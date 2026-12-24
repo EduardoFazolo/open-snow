@@ -49,6 +49,20 @@ export class Weather {
     this.side.value = w.snowSide;
     this.sky.veil = w.sun;
     this.sky.fill = w.fill;
+    // Cloud lights the shade whiter and stronger than open sky does. Its share of the sky, higher parts counting more:
+    this.sky.grey = 0;
+    if (w.clouds) {
+      let sum = 0,
+        all = 0;
+      w.clouds.heights.forEach((h, j, H) => {
+        const k = Math.sin((h * Math.PI) / 180) * Math.cos((h * Math.PI) / 180) * ((H[j + 1] ?? 90) - (H[j - 1] ?? 0));
+        for (const c of w.clouds.cover[j]) {
+          sum += c * k;
+          all += k;
+        }
+      });
+      this.sky.grey = sum / all;
+    }
     t.airToday = w.air;
     t.mistToday = w.mist;
     this.on.value = +!!w.clouds;
@@ -79,7 +93,7 @@ export class Weather {
   /** Sky with today's clouds. d: direction, base: open sky, tex: the cloud patterns, old: the everyday sky. */
   heaven(d, base, tex, old) {
     const { on, map, sky, terrain, blue, lum } = this;
-    base = base.mul(mix(vec3(1), vec3(0.42, 0.75, 1.02), blue));
+    base = base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), blue));
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
@@ -88,15 +102,18 @@ export class Weather {
           q = d.xz.div(d.y.max(0).add(0.1)),
           a = texture(tex, q.div(17).add(0.5)).level(0).toVar(),
           b = texture(tex, q.div(6.1).add(0.31)).level(0).toVar(),
-          p = mix(float(0.5), a.a.mul(0.5).add(b.a.mul(0.22)).add(a.r.mul(0.28)), smoothstep(0.03, 0.4, d.y)).toVar(),
+          fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5),
+          // low down the deck is seen edge on: long level bands instead of fans
+          band = terrain.noiseAt(vec3(atan(d.x, d.z.negate()).mul(2.1), el.mul(34), 3)).mul(0.6).add(terrain.noiseAt(vec3(atan(d.x, d.z.negate()).mul(6.3), el.mul(88), 9)).mul(0.4)).sub(0.5).mul(1.5),
+          p = mix(band, fan, smoothstep(0.1, 0.32, d.y)).add(0.5).clamp(0, 1).toVar(),
           c = here.r,
           open = c.mul(c.oneMinus()).mul(4),
-          much = c.add(p.sub(0.5).mul(1.25).mul(open.mul(0.9).add(0.1))).clamp(0, 1),
+          much = c.pow(0.8).add(p.sub(0.5).mul(1.35).mul(open.mul(0.88).add(0.12))).clamp(0, 1),
           thick = mix(much, smoothstep(0, 1, much), 0.5).mul(0.97),
           s = max(dot(d, sky.uSun), 0),
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
-          tone = mix(vec3(0.95, 0.99, 1.08), vec3(1.06, 1.0, 0.9), smoothstep(0.2, 0.7, here.g)),
-          body = tone.mul(grey).mul(here.g.mul(5.2).add(0.12)).mul(lum).mul(p.sub(0.5).mul(0.4).add(1)).add(sky.uSunColor.mul(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5))));
+          tone = mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
+          body = tone.mul(grey).mul(here.g.mul(5.2).add(0.12)).mul(lum).mul(p.sub(0.5).mul(0.75).add(1)).add(sky.uSunColor.mul(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5))));
         out.assign(mix(base.add(sky.uSunColor.mul(pow(s, 60).mul(0.05).add(pow(s, 700).mul(0.5)))), body, thick));
       });
       return out;
@@ -161,17 +178,20 @@ export class Weather {
       size = varying(vec3(A.w, B.x, A.w)),
       dense = varying(B.y),
       seed = varying(B.z);
-    // heaped on top, torn at the edges, flatter underneath
+    // Torn and drifting: the body is pulled about by slow noise before the finer billows are cut into it.
     const at = p => {
-      const q = p.sub(mid).div(size),
-        r = length(vec3(q.x, q.y.mul(mix(float(1), float(1.5), smoothstep(0.1, -0.5, q.y))), q.z)),
-        o = p.add(vec3(seed.mul(9170), 0, seed.mul(3110))),
-        big = t.noiseAt(o.div(size.x.mul(0.42))),
-        heap = abs(t.noiseAt(o.div(size.x.mul(0.2)).add(3)).mul(2).sub(1)).oneMinus(),
-        fine = abs(t.noiseAt(o.div(size.x.mul(0.085)).add(9)).mul(2).sub(1)).oneMinus(),
-        tiny = t.noiseAt(o.div(size.x.mul(0.034)).add(17)),
-        shape = float(1).sub(r).mul(1.15).add(big.sub(0.5).mul(1.7)).add(heap.sub(0.62).mul(0.55)).add(fine.sub(0.62).mul(0.26)).add(tiny.sub(0.5).mul(0.16)).sub(0.22);
-      return smoothstep(0, 0.42, shape).mul(smoothstep(1, 0.72, r));
+      const o = p.add(vec3(seed.mul(9170), 0, seed.mul(3110))),
+        k = size.x,
+        w1 = t.noiseAt(o.div(k.mul(0.55)).add(41)).sub(0.5),
+        w2 = t.noiseAt(o.div(k.mul(0.55)).add(83)).sub(0.5),
+        w3 = t.noiseAt(o.div(k.mul(0.23)).add(27)).sub(0.5),
+        q = p.sub(mid).div(size).add(vec3(w1, w2.add(w3.mul(0.6)), w1.sub(w2)).mul(0.95)),
+        r = length(q),
+        o2 = o.add(vec3(w1, w2, w3).mul(k.mul(0.35))),
+        heap = abs(t.noiseAt(o2.div(k.mul(0.17)).add(3)).mul(2).sub(1)).oneMinus(),
+        fine = abs(t.noiseAt(o2.div(k.mul(0.07)).add(9)).mul(2).sub(1)).oneMinus(),
+        tiny = t.noiseAt(o2.div(k.mul(0.028)).add(17));
+      return smoothstep(0, 0.75, float(0.72).sub(r).mul(1.5).add(heap.sub(0.62).mul(0.85)).add(fine.sub(0.62).mul(0.42)).add(tiny.sub(0.5).mul(0.24))).mul(smoothstep(1, 0.8, length(p.sub(mid).div(size))));
     };
     const col = Fn(() => {
       const D = normalize(positionWorld.sub(cameraPosition)),

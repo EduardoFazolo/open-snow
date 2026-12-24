@@ -66,6 +66,7 @@ export class Sky {
   uMoon = uniform(V());
   veil = 1; // share of the sun that today's weather lets through
   fill = 1; // and of the sky's light
+  grey = 0; // share of the sky covered by cloud
   uLift = uniform(1);
   uNight = uniform(0);
   uSunColor = uniform(C());
@@ -136,7 +137,12 @@ export class Sky {
       }
     this.ambient.setRGB(...amb.map((a, q) => a / w + [0.0022, 0.0036, 0.007][q] * (0.35 + this.night)));
     this.keyColor.multiplyScalar(this.veil);
-    this.ambient.multiplyScalar(this.fill);
+    {
+      const a = this.ambient,
+        y = (a.r * 0.3 + a.g * 0.55 + a.b * 0.15) * (1 + 0.9 * this.grey),
+        k = 0.85 * this.grey;
+      a.setRGB(a.r + (y - a.r) * k, a.g + (y - a.g) * k, a.b + (y * 1.04 - a.b) * k).multiplyScalar(this.fill);
+    }
     // Eyes adapt: exposure follows the light that actually reaches the snow, but night stays night.
     const L = this.keyColor.g * Math.max(this.key.y, 0.06) + this.ambient.g;
     this.exposure = Math.min(0.53 * Math.pow(L, -0.62), 6.8);

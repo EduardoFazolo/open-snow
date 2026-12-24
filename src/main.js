@@ -154,10 +154,16 @@ renderer.compute(
           .add(room),
       );
     // Combed ice cloud: long fibres that fan out from one corner of the sky.
-    const comb = p.add(vec2(w1, w2).mul(0.3)),
-      along = vec2(comb.x.mul(0.83).add(comb.y.mul(0.56)).mul(0.42), comb.y.mul(0.83).sub(comb.x.mul(0.56)).mul(2.6)),
-      fibre = nz(along.mul(0.7), 53).mul(0.4).add(nz(along.mul(1.9), 59).mul(0.27)).add(nz(along.mul(4.6), 61).mul(0.18)).add(nz(along.mul(11), 67).mul(0.1)).add(nz(along.mul(24), 71).mul(0.05));
-    textureStore(cloudMap, id, vec4(body, deck, shade, smoothstep(0.3, 0.7, fibre))).toWriteOnly();
+    const curl = k => vec2(nz(p.mul(k), 73).sub(0.5), nz(p.mul(k).add(19), 79).sub(0.5)),
+      comb = p.add(curl(0.9).mul(0.75)).add(curl(2.7).mul(0.26)).add(curl(7.5).mul(0.085)).add(curl(19).mul(0.03)),
+      along = vec2(comb.x.mul(0.83).add(comb.y.mul(0.56)).mul(0.62), comb.y.mul(0.83).sub(comb.x.mul(0.56)).mul(1.9)),
+      fibre = nz(along.mul(0.8), 53)
+        .mul(0.44)
+        .add(nz(along.mul(1.9), 59).mul(0.26))
+        .add(nz(along.mul(4.3), 61).mul(0.16))
+        .add(nz(along.mul(9.7), 67).mul(0.09))
+        .add(nz(along.mul(21), 71).mul(0.05));
+    textureStore(cloudMap, id, vec4(body, deck, shade, smoothstep(0.24, 0.76, fibre))).toWriteOnly();
   })().compute(CN * CN),
 );
 terrain.cloudTex = cloudMap;

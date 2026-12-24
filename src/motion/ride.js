@@ -125,12 +125,12 @@ export class Ride {
       w.foot[i].free = false;
       w.foot[i].p.copy(AT.binding[i]);
       w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
-      w.reach[i] = 1;
     }
     const h = w.hold[kind.hand];
     put(h.p, w.board.p, w.board.q, kind.at[0], 0.12, kind.at[1]);
     h.q.copy(w.board.q).multiply(turn(Y, PI / 2 * (kind.at[0] > 0 ? 1 : -1)));
     if (grab > 0.01) w.wrist[kind.hand].lerp(h.p, grab);
+    w.exact = 0;
     w.ease = 1 - 0.25 * tired;
     if (side < 0) mirror(w);
     // Boots stay as they are screwed on, whichever way the rider goes.

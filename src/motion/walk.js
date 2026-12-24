@@ -11,7 +11,7 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 
 const pool = Array.from({ length: 24 }, () => new Quaternion());
 let used = 0;
 const turn = (axis, angle) => pool[(used = (used + 1) % 24)].setFromAxisAngle(axis, angle);
-const local = (p, q, x, y, z, out = new Vector3()) => out.set(x, y, z).applyQuaternion(q).add(p);
+const arm3 = new Vector3(), local = (p, q, x, y, z, out) => out.copy(p).add(arm3.set(x, y, z).applyQuaternion(q)); // out may be p itself
 const half = new Quaternion(), relq = new Quaternion(), ONE = new Quaternion(), chestP = new Vector3(), facing = new Quaternion(), arm = new Quaternion(), foot = new Vector3(), shoe = new Quaternion(), landing = new Quaternion(), target = new Vector3(), normal = new Vector3(), rest = new Vector3(), hip = new Vector3(), ankle = new Vector3(), shoulder = new Vector3(), joint = new Vector3(), forward = new Vector3(), gaze = new Vector3();
 
 export class Walk {
@@ -24,7 +24,7 @@ export class Walk {
     this.plants = [-1, 1].map(s => {
       const f = w.feet[s];
       if (f.heading !== undefined && Math.hypot(f.x - w.pos.x, f.z - w.pos.z) < 0.85) return f;
-      const p = local(w.pos, facing, 0, 0, s * 0.105);
+      const p = local(w.pos, facing, 0, 0, s * 0.105, new Vector3());
       return { x: p.x, y: w.ground.height(p.x, p.z), z: p.z, depth: w.sink, heading: w.yaw + s * 0.09 };
     });
   }
@@ -109,8 +109,7 @@ export class Walk {
       F.free = true;
       local(foot, shoe, 0, -0.05, 0, F.p).add(w.pos);
       F.q.copy(shoe);
-      const distance = hip.distanceTo(ankle), span = Math.sqrt(0.44 ** 2 + 0.42 ** 2 + 2 * 0.44 * 0.42 * Math.cos(flex));
-      o.reach[i] = lerp(1, clamp(distance / span, 0.92, 1.06), rhythm * (1 - run));
+      o.bend[i] = Math.max(flex, settle * 0.12);
       o.knee[i].set(1, 0, s * (0.1 + 0.08 * soft)).applyQuaternion(facing);
       local(chestP, o.chest, 0, 0.448, s * 0.212, shoulder);
       const drift = Math.sin(time * 1.7 + s) * 0.021;
@@ -128,6 +127,7 @@ export class Walk {
     // The board is not carried yet: it waits under the feet, out of sight.
     o.board.p.set(0, 0, 0);
     o.board.q.copy(facing);
+    o.exact = 1;
     o.ease = 1;
     this.side = w.side;
     return o;

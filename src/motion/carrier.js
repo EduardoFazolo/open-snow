@@ -1,14 +1,15 @@
 // One system moves the body. A movement (riding, a grab, a step, getting up) only says where it would like every part to be; the carrier
 // takes each joint there from where it is, with the speed it has, and never asks more of it than muscles can give. Nothing is blended by
 // hand and there are no transitions to author: a wish that jumps is just a body that has to hurry.
-// Each joint follows its wish with a critically damped pull. The speed of the wish itself is fed forward, so a smooth wish is followed
-// without lag; a jump is taken out of that speed and is left to the pull (the idea of inertialization, with a limit on the push).
+// This is inertialization (Bollo, Holden) with a limit on the push: as long as a wish moves the way a body could, the joint moves with it,
+// exactly and without lag. What a wish does that no body could, a jump or a jerk, is left behind as a gap, and a critically damped pull
+// closes the gap from the speed the joint really has.
 import { Vector3, Quaternion } from 'three';
-import { AT, SIZE, LIMIT, BOARD, FOOT, SHIN, THIGH, FORE, ARM, HAND, PELVIS, CHEST, HEAD, BELLY, makeBody } from './skeleton.js';
+import { AT, SIZE, LIMIT, BOARD, FOOT, SHIN, THIGH, FORE, ARM, HAND, PELVIS, CHEST, HEAD, BELLY, SEGMENTS, makeBody } from './skeleton.js';
 
 const { abs, min, max, sqrt, exp, sin, cos, acos, asin, atan2, hypot } = Math;
 export const clamp = (v, a, b) => min(max(v, a), b);
-const STEP = 1 / 120;
+const STEP = 1 / 120, lerp = (a, b, t) => a + (b - a) * t;
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3(), e = new Vector3(), ax = new Vector3(), ay = new Vector3(), az = new Vector3();
 const q = new Quaternion(), r = new Quaternion(), qi = new Quaternion();
 
@@ -81,10 +82,8 @@ class Turn {
     Object.assign(this, { rate, push, top });
   }
   aim(dt, fresh) {
-    between(this.was, this.goal, a).divideScalar(dt);
-    this.jump = fresh || a.length() > this.top * 0.8;
-    if (this.jump) this.lead.multiplyScalar(exp(-12 * dt)).clampLength(0, this.top);
-    else this.lead.copy(a);
+    between(this.was, this.goal, a);
+    follow(this, a, dt, fresh);
   }
   step(h, t, ease) {
     if (this.jump) q.copy(this.goal);
@@ -104,10 +103,7 @@ class Move {
     Object.assign(this, { rate, push, top });
   }
   aim(dt, fresh) {
-    a.subVectors(this.goal, this.was).divideScalar(dt);
-    this.jump = fresh || a.length() > this.top * 0.8;
-    if (this.jump) this.lead.multiplyScalar(exp(-12 * dt)).clampLength(0, this.top);
-    else this.lead.copy(a);
+    follow(this, a.subVectors(this.goal, this.was), dt, fresh);
   }
   step(h, t, ease) {
     if (this.jump) a.copy(this.goal);
@@ -116,6 +112,16 @@ class Move {
     pull(this, a, h, ease);
     this.value.addScaledVector(this.speed, h);
   }
+}
+// The new speed of the wish. The joint takes over as much of the change as muscles could make in this time.
+function follow(o, way, dt, fresh) {
+  way.divideScalar(dt);
+  o.jump = fresh || way.length() > o.top * 0.8;
+  if (o.jump) way.copy(o.lead).multiplyScalar(exp(-12 * dt)).clampLength(0, o.top);
+  d.subVectors(way, o.lead);
+  const need = d.length();
+  o.speed.addScaledVector(d, need > 1e-9 ? min(1, (o.push * dt) / need) : 0);
+  o.lead.copy(way);
 }
 // The wanted speed closes the gap as fast as it still can brake in time; the push towards that speed is limited.
 function pull(o, gap, h, ease) {
@@ -143,13 +149,15 @@ export class Wish {
   curl = [0.2, 0.2];
   /** A hand that holds or touches something: a place in the frame, and how firmly (0..1). */
   hold = pair(() => ({ p: new Vector3(), q: new Quaternion(), firm: 0 }));
-  reach = [1, 1]; // small stretch of a leg, used by the measured walk only
+  bend = [0.5, 0.5]; // how much the knees bend, for the measured walk only
+  exact = 0;
   ease = 1; // below 1: everything slower and softer, a tired or dazed body
 }
 
 export class Carrier {
   p = new Vector3(); // the frame
   q = new Quaternion();
+  v = new Vector3(); // its speed
   body = makeBody(); // result, in the frame
   hips = new Move(26, 95, 6);
   pelvis = new Turn(24, 210, 11);
@@ -159,27 +167,30 @@ export class Carrier {
   arm = pair(() => new Turn(22, 330, 16));
   fore = pair(() => new Turn(24, 420, 20));
   hand = pair(() => new Turn(24, 420, 18));
-  knee = pair(() => new Move(18, 160, 12));
-  foot = pair(() => ({ p: new Move(60, 260, 12), q: new Turn(50, 900, 24), free: false }));
-  board = { p: new Move(70, 420, 8), q: new Turn(60, 1500, 30) };
+  knee = pair(() => new Move(18, 160, 12)); // how far the knee swings out, an angle about the line from hip to ankle
+  foot = pair(() => ({ p: new Move(20, 190, 16), q: new Turn(24, 500, 24), free: false }));
+  board = { p: new Move(36, 260, 8), q: new Turn(34, 650, 26) };
   curl = pair(() => new Move(16, 120, 10));
-  firm = pair(() => new Move(17, 130, 9));
-  reach = pair(() => new Move(60, 100, 8));
+  firm = pair(() => new Move(13, 60, 4.5));
+  bend = pair(() => new Move(40, 700, 14)); // the bend a walking knee wants
+  reach = [1, 1]; // small stretch of each leg that comes out of it
+  exact = new Move(5, 40, 3); // 1: the knees keep the measured bend of a walk and the legs give a few percent instead; 0: real bones only
+  mend = pair(() => ({ swing: new Move(30, 420, 9), bend: new Move(30, 420, 9) })); // what an arm adds so that a hand meets the thing it holds
   fresh = true;
   #turns = [this.pelvis, this.belly, this.chest, this.head, ...this.arm, ...this.fore, ...this.hand, this.board.q, this.foot[0].q, this.foot[1].q];
-  #moves = [this.hips, ...this.knee, this.board.p, this.foot[0].p, this.foot[1].p, ...this.curl, ...this.firm, ...this.reach];
+  #moves = [this.hips, ...this.knee, this.board.p, this.foot[0].p, this.foot[1].p, ...this.curl, ...this.firm, ...this.bend, this.exact];
   #all = [...this.#turns, ...this.#moves];
 
   /** The frame jumped or another movement brings its own: keep the body where it is and only change how it is written down. */
   rebase(p, quat, drift) {
     const back = r2.copy(quat).conjugate(), turn = r3.multiplyQuaternions(back, this.q);
     shift.subVectors(this.p, p).applyQuaternion(back);
-    for (const o of [this.pelvis, this.head, this.board.q]) for (const k of [o.value, o.goal]) k.premultiply(turn);
-    for (const o of [this.pelvis, this.head, this.board.q]) (o.speed.applyQuaternion(turn), o.lead.applyQuaternion(turn));
+    for (const o of [this.pelvis, this.board.q]) for (const k of [o.value, o.goal]) k.premultiply(turn);
+    for (const o of [this.pelvis, this.board.q]) (o.speed.applyQuaternion(turn), o.lead.applyQuaternion(turn));
     for (const o of [this.hips, this.board.p])
       (o.value.applyQuaternion(turn).add(shift), o.goal.applyQuaternion(turn).add(shift), o.speed.applyQuaternion(turn), o.lead.applyQuaternion(turn));
     if (drift) (b.copy(drift).applyQuaternion(back), this.hips.speed.add(b), this.board.p.speed.add(b));
-    for (const o of this.knee) (o.value.applyQuaternion(turn), o.goal.applyQuaternion(turn), o.speed.applyQuaternion(turn));
+    for (const i of SEGMENTS) (this.body[i].p.applyQuaternion(turn).add(shift), this.body[i].q.premultiply(turn));
     this.p.copy(p);
     this.q.copy(quat);
   }
@@ -204,7 +215,7 @@ export class Carrier {
     const back = r2.copy(this.q).conjugate(), P = w[PELVIS], at = (o, s) => (o.p.value.copy(s.p).sub(this.p).applyQuaternion(back), o.q.value.multiplyQuaternions(back, s.q));
     this.hips.value.copy(P.p).sub(this.p).applyQuaternion(back);
     this.pelvis.value.multiplyQuaternions(back, P.q);
-    this.head.value.multiplyQuaternions(back, w[HEAD].q);
+    rel(w[CHEST].q, w[HEAD].q, this.head.value);
     rel(P.q, w[BELLY].q, this.belly.value);
     rel(w[BELLY].q, w[CHEST].q, this.chest.value);
     at(this.board, w[BOARD]);
@@ -212,7 +223,8 @@ export class Carrier {
       rel(w[CHEST].q, w[ARM + 2 * i].q, this.arm[i].value);
       rel(w[ARM + 2 * i].q, w[FORE + 2 * i].q, this.fore[i].value);
       rel(w[FORE + 2 * i].q, w[HAND + i].q, this.hand[i].value);
-      this.knee[i].value.set(1, 0, 0).applyQuaternion(w[THIGH + 2 * i].q).applyQuaternion(back);
+      hipAt.copy(AT.hip[i]).applyQuaternion(P.q).add(P.p);
+      this.knee[i].value.set(swivel(P.q, b.subVectors(w[SHIN + 2 * i].p, hipAt), c.set(1, 0, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
       const f = this.foot[i], s = w[FOOT + i], B = w[BOARD];
       if (f.free) (f.p.value.copy(s.p), f.q.value.copy(s.q));
       else (qi.copy(B.q).conjugate(), f.p.value.copy(s.p).sub(B.p).applyQuaternion(qi), f.q.value.multiplyQuaternions(qi, s.q));
@@ -229,6 +241,7 @@ export class Carrier {
       f.q.value.multiplyQuaternions(qi.copy(B.q).conjugate(), s.q);
     }
     for (const o of [f.p, f.q]) (o.speed.set(0, 0, 0), o.lead.set(0, 0, 0), o.goal.copy(o.value), (o.jump = true));
+    if (free) f.p.speed.copy(this.v);
     f.free = free;
   }
 
@@ -246,7 +259,7 @@ export class Carrier {
       for (const o of this.#all) o.aim(dt, false);
       for (let k = 1; k <= n; k++) for (const o of this.#all) o.step(h, k / n, w.ease);
     }
-    this.compose();
+    this.compose(dt);
   }
   #aim(w) {
     const { body } = this;
@@ -258,9 +271,10 @@ export class Carrier {
     this.belly.goal.slerpQuaternions(ONE, r2, 0.5);
     this.chest.goal.copy(this.belly.goal);
     const chest = r3.multiplyQuaternions(w.pelvis, r2);
-    rel(chest, w.head, r2);
-    limitJoint(r2, LIMIT.neck);
-    this.head.goal.multiplyQuaternions(chest, r2);
+    // The neck works from where the chest really is, so the eyes stay on their line whatever the body does below.
+    rel(this.fresh ? chest : this.body[CHEST].q, w.head, r2);
+    this.head.goal.copy(limitJoint(r2, LIMIT.neck));
+    this.exact.goal.set(w.exact, 0, 0);
     this.board.p.goal.copy(w.board.p);
     this.board.q.goal.copy(w.board.q);
     chestAt(w.hips, w.pelvis, this.belly.goal, chest, base);
@@ -276,21 +290,30 @@ export class Carrier {
       rel(chest, upper, this.arm[i].goal);
       rel(upper, lower, this.fore[i].goal);
       this.hand[i].goal.copy(w.hand[i]);
-      this.knee[i].goal.copy(w.knee[i]).normalize();
       this.curl[i].goal.set(w.curl[i], 0, 0);
-      this.reach[i].goal.set(w.reach[i], 0, 0);
+      this.bend[i].goal.set(w.bend[i], 0, 0);
       this.firm[i].goal.set(w.hold[i].firm, 0, 0);
+      const h = w.hold[i];
+      if (h.firm > 0) {
+        rel(lower, h.q, r2);
+        if (r2.w < 0) r2.set(-r2.x, -r2.y, -r2.z, -r2.w);
+        this.hand[i].goal.slerp(r2, h.firm * min(1, 1.1 / max(2 * acos(min(r2.w, 1)), 1e-3)));
+      }
       const f = this.foot[i], F = w.foot[i];
       if (F.free !== f.free && !this.fresh) this.#release(i, F.free);
       f.free = F.free;
       f.p.goal.copy(F.p);
       f.q.goal.copy(F.q);
+      a.copy(AT.ankle).applyQuaternion(F.q).add(F.p);
+      if (F.free) a.sub(this.p).applyQuaternion(qi.copy(this.q).conjugate());
+      else a.applyQuaternion(w.board.q).add(w.board.p);
+      this.knee[i].goal.set(clamp(swivel(w.pelvis, a.sub(hipAt.copy(AT.hip[i]).applyQuaternion(w.pelvis).add(w.hips)), w.knee[i]), -1.1, 1.1), 0, 0);
     }
     this.wish = w;
   }
   /** From joints to segments, with the feet, and hands that hold on, exactly where they belong. */
-  compose() {
-    const B = this.body, w = this.wish, back = r2.copy(this.q).conjugate();
+  compose(dt = 0) {
+    const B = this.body, back = r2.copy(this.q).conjugate();
     B[BOARD].p.copy(this.board.p.value);
     B[BOARD].q.copy(this.board.q.value);
     for (let i = 0; i < 2; i++) {
@@ -302,22 +325,24 @@ export class Carrier {
     // The hips give way before a leg would have to stretch or fold too far.
     const H = B[PELVIS].p.copy(this.hips.value);
     B[PELVIS].q.copy(this.pelvis.value);
+    const exact = clamp(this.exact.value.x, 0, 1), give = 0.03;
     for (let k = 0; k < 6; k++)
       for (let i = 0; i < 2; i++) {
-        const top = SIZE.leg * this.reach[i].value.x * 0.9992;
+        const top = SIZE.leg * lerp(0.9992, 1.07, exact), from = top - give;
         a.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H).sub(ankle[i]);
-        const len = a.length(), over = ramp(len - top + 0.012, 0.012), under = ramp(0.33 - len, 0.02);
+        const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(0.33 - len, 0.02);
         if (over + under > 1e-6) H.addScaledVector(a, ((under - over) * 0.8) / len);
       }
     B[BELLY].q.multiplyQuaternions(B[PELVIS].q, this.belly.value);
     rel(B[PELVIS].q, r3.multiplyQuaternions(B[BELLY].q, this.chest.value), r3);
     B[CHEST].q.multiplyQuaternions(B[PELVIS].q, limitJoint(r3, LIMIT.spine));
     chestAt(H, B[PELVIS].q, this.belly.value, B[CHEST].q, B[CHEST].p, B[BELLY].p);
-    rel(B[CHEST].q, this.head.value, r3);
-    B[HEAD].q.multiplyQuaternions(B[CHEST].q, limitJoint(r3, LIMIT.neck));
+    B[HEAD].q.multiplyQuaternions(B[CHEST].q, this.head.value);
     B[HEAD].p.copy(AT.neck).applyQuaternion(B[CHEST].q).add(B[CHEST].p).sub(a.copy(AT.skull).applyQuaternion(B[HEAD].q));
     for (let i = 0; i < 2; i++) {
-      const reach = max(this.reach[i].value.x, 0.5), hip = shoulder.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H), pole = this.knee[i].value;
+      const hip = hipAt.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H), pole = kneePole(B[PELVIS].q, b.subVectors(ankle[i], hip), this.knee[i].value.x, c);
+      const span = sqrt(SIZE.thigh ** 2 + SIZE.shin ** 2 + 2 * SIZE.thigh * SIZE.shin * cos(this.bend[i].value.x));
+      const reach = (this.reach[i] = lerp(1, give2(hip.distanceTo(ankle[i]) / span), exact));
       middle(hip, ankle[i], pole, SIZE.thigh * reach, SIZE.shin * reach, joint);
       const shin = B[SHIN + 2 * i], thigh = B[THIGH + 2 * i];
       basis(b.subVectors(joint, ankle[i]), pole, shin.q);
@@ -332,17 +357,39 @@ export class Carrier {
       wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
       hand.q.multiplyQuaternions(low.q, this.hand[i].value);
       const firm = clamp(this.firm[i].value.x, 0, 1);
-      if (firm > 1e-4 && w) {
-        const h = w.hold[i];
-        c.subVectors(joint, shoulder).addScaledVector(b.subVectors(wrist, shoulder).normalize(), -c.dot(b));
-        if (c.lengthSq() < 1e-6) c.set(-1, 0, 0).applyQuaternion(up.q);
-        c.normalize();
-        wrist.lerp(h.p, firm).sub(shoulder).clampLength(0.17, 0.5695).add(shoulder);
-        middle(shoulder, wrist, c, SIZE.arm, SIZE.fore, joint);
-        c.negate();
-        basis(b.subVectors(shoulder, joint), c, up.q);
-        basis(b.subVectors(joint, wrist), c, low.q);
-        hand.q.slerp(h.q, firm);
+      const { swing, bend } = this.mend[i];
+      swing.was.copy(swing.goal);
+      bend.was.copy(bend.goal);
+      swing.goal.set(0, 0, 0);
+      bend.goal.set(0, 0, 0);
+      if (firm > 1e-3 && this.wish) {
+        // Close the last gap the way an arm does: bend the elbow to the distance, then swing the whole arm onto the line. It gets slow when straight.
+        c.copy(this.wish.hold[i].p).sub(shoulder);
+        b.subVectors(wrist, shoulder);
+        const long = max(c.length(), 0.17), L = long > 0.5 ? 0.5 + 0.064 * (1 - exp(-(long - 0.5) / 0.064)) : long, more = clamp(flex(L) - flex(b.length()), -1.6, 1.6);
+        q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), more);
+        r3.multiplyQuaternions(q, low.q);
+        b.set(0, -SIZE.fore, 0).applyQuaternion(r3).add(joint).sub(shoulder).normalize();
+        r3.setFromUnitVectors(b, c.normalize());
+        between(ONE, r3, swing.goal).applyQuaternion(qi.copy(B[CHEST].q).conjugate()).clampLength(0, 1.3).multiplyScalar(firm);
+        bend.goal.x = more * firm;
+      }
+      if (dt > 0) for (const o of [swing, bend]) {
+        o.aim(dt, false);
+        const n = Math.ceil(dt / STEP - 1e-6);
+        for (let k = 1; k <= n; k++) o.step(dt / n, k / n, 1);
+      }
+      if (swing.value.lengthSq() + bend.value.lengthSq() > 1e-10) {
+        const flexNow = 2 * atan2(this.fore[i].value.z, this.fore[i].value.w);
+        q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), clamp(bend.value.x, 0.06 - flexNow, 2.5 - flexNow));
+        low.q.premultiply(q);
+        q.identity();
+        turnBy(q, a.copy(swing.value).applyQuaternion(B[CHEST].q));
+        up.q.premultiply(q);
+        low.q.premultiply(q);
+        joint.set(0, -SIZE.arm, 0).applyQuaternion(up.q).add(shoulder);
+        wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
+        hand.q.multiplyQuaternions(low.q, this.hand[i].value);
       }
       up.p.copy(joint).addScaledVector(b.set(0, 1, 0).applyQuaternion(up.q), -SIZE.fore);
       low.p.copy(wrist);
@@ -350,9 +397,23 @@ export class Carrier {
     }
   }
 }
-const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()];
+const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), DOWN = new Vector3(0, -1, 0), tip = new Quaternion();
+/** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung. There is no pose where it flips over. */
+function kneePole(pelvis, leg, angle, out) {
+  tip.setFromUnitVectors(DOWN, a.copy(leg).applyQuaternion(qi.copy(pelvis).conjugate()).normalize());
+  return out.set(cos(angle), 0, sin(angle)).applyQuaternion(tip).applyQuaternion(pelvis);
+}
+function swivel(pelvis, leg, pole) {
+  qi.copy(pelvis).conjugate();
+  tip.setFromUnitVectors(DOWN, d.copy(leg).applyQuaternion(qi).normalize()).conjugate();
+  d.copy(pole).applyQuaternion(qi).applyQuaternion(tip);
+  return atan2(d.z, d.x);
+}
 /** child seen from parent */
 export const rel = (parent, child, out) => out.multiplyQuaternions(qi.copy(parent).conjugate(), child);
+const flex = L => acos(clamp((L * L - SIZE.arm ** 2 - SIZE.fore ** 2) / (2 * SIZE.arm * SIZE.fore), -1, 1));
+/** The stretch a walking leg may show: free around 1, ever stiffer towards 8 percent. */
+const give2 = x => 1 + 0.085 * Math.tanh((x - 1) / 0.085);
 const ramp = (x, w) => (x <= 0 ? 0 : x >= 2 * w ? x - w : (x * x) / (4 * w));
 /** Place of belly and chest, from the hips up through the two joints of the back. */
 function chestAt(hips, pelvis, bellyRel, chest, out, belly) {

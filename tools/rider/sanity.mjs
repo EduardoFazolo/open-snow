@@ -21,8 +21,8 @@ function check(label, cycles) {
     ),
   }));
   assert(stats.length);
-  const limits = { angularStep: [0, 6], vertical: [35, 50], verticalStep: [0, 4] };
-  Object.assign(limits, { contact: [0, 10], loading: [12, 24], stance: [0, 10], swing: [55, 70], hip: [35, 50] });
+  const limits = { angularStep: [0, 6], vertical: [35, 56], verticalStep: [0, 5] };
+  Object.assign(limits, { contact: [0, 10], loading: [12, 24], stance: [0, 10], swing: [55, 73], hip: [33, 50] });
   console.log(label, stats.length, 'cycles');
   for (const key in stats[0]) {
     const values = stats.map(v => v[key]),

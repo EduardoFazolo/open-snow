@@ -338,6 +338,7 @@ export class Figure {
   }
   #show(p, q, dt, time, wind) {
     const c = this.carrier, b = this.bones;
+    c.v.copy(this.frameV);
     c.carry(this.wish, p, q, dt);
     this.root.position.copy(p);
     this.root.quaternion.copy(q);
@@ -353,7 +354,7 @@ export class Figure {
       o.q.multiplyQuaternions(q, s.q);
     }
     for (let i = 0; i < 2; i++) {
-      b[SHIN + 2 * i].scale.y = b[THIGH + 2 * i].scale.y = c.reach[i].value.x;
+      b[SHIN + 2 * i].scale.y = b[THIGH + 2 * i].scale.y = c.reach[i];
       this.grip[i] = clamp(c.firm[i].value.x, 0, 1);
       this.curls[i] = c.curl[i].value.x + 0.5 * this.grip[i];
     }

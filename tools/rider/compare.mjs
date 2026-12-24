@@ -1,10 +1,9 @@
 // Measure final posed right-side chains on level piste. +X is forward, +Z right.
-import { Group, Bone, Vector3 } from 'three/webgpu';
-import { Figure, boneCount } from '../../src/figure.js';
-import { Walker } from '../../src/walker.js';
+import { Vector3 } from 'three/webgpu';
+import { Figure, Walker } from './headless.mjs';
 import { gait } from '../../src/body.js';
-const b = Array.from({ length: boneCount }, () => new Bone());
-const f = { root: new Group(), bones: b };
+const f = new Figure(),
+  b = f.bones;
 const w = new Walker({
   normal: (x, z, n) => n.set(0, 1, 0),
   height: () => 0,
@@ -21,7 +20,7 @@ const bend = i => axis(i).angleTo(axis(i + 1)) * deg;
 const frames = [];
 for (let j = 0; j < 1440; j++) {
   w.step(1 / 120);
-  Figure.prototype.updateWalk.call(f, w, 1 / 120, j / 120);
+  f.updateWalk(w, 1 / 120, j / 120);
   if (j < 240) continue;
   const phase = (w.phase + (w.side < 0 ? 1 : 0)) / 2;
   const com = point(13).multiplyScalar(0.25).addScaledVector(point(14, 0.521), 0.25).addScaledVector(point(15), 0.08);

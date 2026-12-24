@@ -30,8 +30,8 @@ export function sit(w, time) {
     w.hand[i].setFromAxisAngle(Y, k * -1.1).multiply(turn(Z, 0.25));
     w.curl[i] = 0.35 + 0.06 * sin(time * 0.7 + i);
     w.hold[i].firm = 0;
-    w.reach[i] = 1;
   }
+  w.exact = 0;
   w.ease = 0.6;
   return w;
 }

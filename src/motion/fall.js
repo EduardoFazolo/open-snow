@@ -11,7 +11,7 @@ const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 
 const pool = Array.from({ length: 16 }, () => new Quaternion());
 let used = 0;
 const turn = (axis, angle) => pool[(used = (used + 1) % 16)].setFromAxisAngle(axis, angle);
-const v = new Vector3(), u = new Vector3(), n = new Vector3(), down = new Vector3(), front = new Vector3(), q = new Quaternion(), relq = new Quaternion(), half = new Quaternion(), ONE = new Quaternion(), chestP = new Vector3(), place = new Vector3(), gaze = new Vector3(), tilted = new Quaternion();
+const edgeOn = new Vector3(), topple = new Vector3(), v = new Vector3(), u = new Vector3(), n = new Vector3(), down = new Vector3(), front = new Vector3(), q = new Quaternion(), relq = new Quaternion(), half = new Quaternion(), ONE = new Quaternion(), chestP = new Vector3(), place = new Vector3(), gaze = new Vector3(), tilted = new Quaternion();
 
 export class Fall {
   active = false;
@@ -102,7 +102,7 @@ export class Fall {
       // The board swings round the hips in an arc over the snow, knees drawn in, a radian at a time; then the legs lay it down where he will stand.
       const left = this.#round(hips.p, out[BOARD].p), swing = smooth(abs(left), 0.25, 1), sit = this.up === 'sit', far = left - clamp(left, -1.1, 1.1);
       way.setFromAxisAngle(n, -far);
-      v.copy(down).applyQuaternion(way).multiplyScalar(lerp(sit ? 0.62 : 0.76, 0.58, swing)).addScaledVector(n, 0.05 + 0.1 * swing).add(hips.p);
+      v.copy(down).applyQuaternion(way).multiplyScalar(lerp(sit ? 0.62 : 0.76, 0.58, swing)).addScaledVector(n, min(0.05 + 0.1 * swing, 0.16 + 0.08 * swing - max(height, 0))).add(hips.p); // low over the snow, however high the hips are
       this.off = u.copy(down).multiplyScalar(sit ? 0.62 : 0.76).add(hips.p).distanceTo(out[BOARD].p);
       this.swing = swing;
       // Once it lies there only its turn is held: pulling on would drag him down the hill.
@@ -114,14 +114,19 @@ export class Fall {
     // Both feet are tied to one long board. When the trunk brakes on the snow, legs and board push from behind and the board can stand up
     // on its tip like a strut, for seconds. Nobody lets it: the legs press the end that is up back down, against the weight of the hips.
     this.lies = min(low || drag > 0.25 ? this.lies + dt : max(0, this.lies - 3 * dt), 1);
-    const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.05, 0.3) * (1 - 0.5 * this.shock);
+    const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
     if (press > 0.01)
       for (let k = -1; k <= 1; k += 2) {
         v.set(0, 0, 0.6 * k).applyQuaternion(out[BOARD].q).add(out[BOARD].p);
         const g = this.ground.sample(v.x, v.z), up = (v.y - g.y) / Math.hypot(g.gx, 1, g.gz) - max(height, 0) - 0.08, force = 330 * press * smooth(up, 0, 0.45);
         if (force < 1) continue;
-        b.push(BOARD, v, u.copy(n).multiplyScalar(-force * dt));
-        b.push(PELVIS, hips.p, u.copy(n).multiplyScalar(force * dt));
+        // Standing straight up on its other tip it cannot be pressed down, only tipped over: away from the hips.
+        const steep = smooth(abs(edgeOn.set(0, 0, k).applyQuaternion(out[BOARD].q).dot(n)), 0.6, 0.95);
+        topple.copy(v).sub(hips.p).addScaledVector(n, -topple.dot(n));
+        if (topple.lengthSq() < 0.01) topple.set(n.x, 0, n.z);
+        u.copy(n).multiplyScalar(-1).addScaledVector(topple.normalize(), 1.3 * steep).multiplyScalar(force * dt);
+        b.push(BOARD, v, u);
+        b.push(PELVIS, hips.p, u.multiplyScalar(-1));
       }
     b.step(dt);
     this.#read();

@@ -37,11 +37,10 @@ for (const [n, at] of Object.entries(S)) {
       await Q.onSubmittedWorkDone();
       const r = g.resort,
         f = r.forest,
-        T = g.terrain.group.children,
-        full = T[0].material,
-        flat = new g.THREE.MeshBasicNodeMaterial({ fog: false, color: 0xdddddd });
-      flat.positionNode = full.positionNode;
-      flat.mrtNode = full.mrtNode;
+        sheet = g.terrain.sheet,
+        full = sheet.material,
+        flat = (g.terrain.blank(), sheet.material);
+      sheet.material = full;
       const hide = L => [
         () =>
           L.forEach(o => {
@@ -54,17 +53,8 @@ for (const [n, at] of Object.entries(S)) {
           }),
       ];
       const parts = {
-        'ground paint': [
-          () =>
-            T.forEach(m => {
-              m.material = flat;
-            }),
-          () =>
-            T.forEach(m => {
-              m.material = full;
-            }),
-        ],
-        'ground all': hide(T),
+        'ground paint': [() => (sheet.material = flat), () => (sheet.material = full)],
+        'ground all': hide([sheet]),
         'tree needles': hide([f.group[0]]),
         'tree snow+wood': hide([f.group[1]]),
         'tree pictures': hide([f.group[2]]),

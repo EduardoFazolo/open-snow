@@ -42,7 +42,7 @@ for (const n of list.split(',')) {
       }
       await Q.onSubmittedWorkDone();
       const f = g.resort.forest,
-        T = g.terrain.group,
+        sheet = g.terrain.sheet,
         kids = g.resort.group.parent.children,
         trees = new Set(f.group),
         hide = L => {
@@ -52,13 +52,12 @@ for (const n of list.split(',')) {
             () => L.forEach((o, i) => (o.visible = was[i])),
           ];
         },
-        full = T.children[0].material,
-        flat = new g.THREE.MeshBasicNodeMaterial({ fog: false, color: 0xdddddd });
-      flat.positionNode = full.positionNode;
-      flat.mrtNode = full.mrtNode;
+        full = sheet.material,
+        flat = (g.terrain.blank(), sheet.material);
+      sheet.material = full;
       const parts = {
-        'ground paint': [() => T.children.forEach(m => (m.material = flat)), () => T.children.forEach(m => (m.material = full))],
-        ground: hide([T]),
+        'ground paint': [() => (sheet.material = flat), () => (sheet.material = full)],
+        ground: hide([sheet]),
         trees: hide(f.group),
         'buildings, lifts': hide(g.resort.group.children.filter(o => !trees.has(o) && o !== f.caster)),
         rider: hide([P.figure.root]),

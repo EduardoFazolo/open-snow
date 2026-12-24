@@ -11,11 +11,14 @@ Goal: 10 ms or less for a whole frame at pixel ratio 1.5 in the busiest places, 
 
 ## Whole frame, quiet machine, 2268 x 1473 at 77 % (ms)
 
-| Place | 24 Dec, start | Snow painted once per spot |
-|---|---|---|
-| Petites Crêtes | 10.0 | 8.3 |
-| Powder | 8.9 | 7.5 |
-| Forest | 10.2 | not measured quietly yet |
+| Place | 24 Dec, start | Snow painted once per spot | plus true far mountains and rock from the laser |
+|---|---|---|---|
+| Petites Crêtes | 9.7 | 7.2 | 7.9 |
+| Powder | 7.0 | 6.7 | 7.5 |
+| Under a cliff | not measured | 7.3 | 6.4 |
+| Forest | 10.2 | 10.8 | 10.6 |
+
+Columns come from different runs, so compare within half a millisecond at best. The first column is from another run than the other two.
 
 ## Who spends what (Petites Crêtes, start of 24 Dec, rough)
 
@@ -31,3 +34,13 @@ Goal: 10 ms or less for a whole frame at pixel ratio 1.5 in the busiest places, 
 Untouched snow looks the same from everywhere, so eight nested maps round the rider keep its paint. Only new ground is painted as you move, by the same
 `surfaceFn` the pixels use. Rock, roads and far ground still paint themselves. So: nothing that changes with time, weather or the eye may go into `surfaceFn`;
 put that after the two branches in `mat.colorNode`. If the paint itself must change, set `terrain.paint.level.forEach(l => (l.x = null))`. Memory: 100 MB.
+
+## How the ground is drawn
+1. Shape only (`terrain.shapes`): nine square rings round the rider up to 500 m, then tiles (`src/far-tiles.js`). `tools/bake_tiles.py` measured how far each tile's flat
+   triangles miss the real surface, so the game takes the largest tile that is less than a pixel off, and skips everything hidden behind a ridge. All shapes together: 0.7 ms.
+2. Paint (`terrain.sheet`): one sheet over the picture paints every pixel once. Painted triangle by triangle the same paint also ran along every edge.
+Measured skylines against four photographs: docs/SKYLINE.md.
+
+## Rock
+`tools/bake_crags.py` keeps the 1 m laser shape of the cliffs in the ski area (120 MB) and how much rock each 4 m shows; `tools/bake_stone.py` does the amount for all mountains and
+turns the geology (docs/ROCK.md) into layers and tone. The paint adds detail of every size down to the pixel but keeps the amount of rock right from every distance.

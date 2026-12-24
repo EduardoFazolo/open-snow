@@ -47,13 +47,15 @@ const others = () => {
 };
 const V = [];
 for (const w of who) {
-  const [port, ...q] = w.split('&'),
+  const [addr, js] = w.split('!'), // 5210!game.terrain.x=1 runs a line in the page first
+    [port, ...q] = addr.split('&'),
     p = await b.newPage();
   p.on('pageerror', e => console.log(w, 'ERR', String(e).slice(0, 300)));
   p.on('console', m => m.type() === 'error' && console.log(w, m.text().slice(0, 600)));
   await p.goto(`http://localhost:${port}/?test${q.some(s => s.startsWith('scale')) ? '' : '&scale=0.77'}&${q.join('&')}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
-  V.push([w, p]);
+  if (js) await p.evaluate(js);
+  V.push([w.length > 60 ? w.slice(0, 57) + '...' : w, p]);
 }
 for (const n of list.split(',')) {
   for (const [, p] of V) {

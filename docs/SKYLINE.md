@@ -1,0 +1,61 @@
+# The real mountains against ours
+
+`tools/check/skyline.mjs` takes a real photograph, finds the edge between sky and mountain, and works out where the camera stood, where it looked, its tilt and its lens, by fitting the
+skyline computed from our height files. Then it takes the same picture in the game and lays the lines over each other: red photo, yellow height data, blue game.
+Photographs, authors and licences: kept beside the photographs, not in git.
+
+## Four photographs, December 2026
+
+Typical = half of the skyline is closer than this. Pixels are of a 2400 px wide picture; metres are at the distance of the crest.
+
+| Mountain | Standpoint | Lens | Height data against photo | Camera moved from the given spot | Game against height data |
+|---|---|---|---|---|---|
+| La Meije | Signal de l'Homme, Auris (GPS) | 61 mm | 0.8 px, **2.8 m**, worst tenth 9 m | 7 m | 7 px, **25 m**, worst tenth 109 m |
+| La Muzelle | Col du Jandri | 292 mm | 2.8 px, **1.5 m**, worst tenth 4 m | 13 m | 54 px, **30 m**, worst tenth 53 m |
+| Grandes Rousses, Pic Bayle | Le Mais | 905 mm | 3.8 px, **0.9 m**, worst tenth 2.4 m | 1 m | 105 px, **25 m**, worst tenth 40 m |
+| Aiguilles d'Arves | Signal de l'Homme, Auris (GPS) | 56 mm | 0.6 px, **2.0 m**, worst tenth 11 m | 11 m | 5 px, **17 m**, worst tenth 87 m |
+
+**The height files are right. The drawing is not.** The Meije turns into a ramp, the Muzelle gets a flat top, one needle of the Arves is missing.
+
+## Why, and what would fix it everywhere
+
+1. **Triangles far away are too big (the main fault).** `src/terrain-view.js`, `QUADS = 256`: 64 m from 4 to 8 km, 128 m from 8 to 16 km, 256 m beyond. A crest between two corners is cut off.
+   Proof: triangles rebuilt from our heights with the same spacing predict the game's skyline to 2 to 7 m, instead of 17 to 30 m. Worst tenth of the skyline, in pixels at the game's own lens (71 degrees, 1080 rows):
+
+   | Triangles no bigger than | Meije | Muzelle | Rousses | Arves |
+   |---|---|---|---|---|
+   | as now | 4.5 | 3.7 | 2.1 | 3.5 |
+   | 128 m | 2.7 | 3.3 | 2.1 | 1.8 |
+   | 64 m | 1.4 | 2.2 | 1.0 | 0.8 |
+   | 32 m | 0.7 | 1.0 | 0.4 | 0.4 |
+
+   So at least the crests need 32 m. Not tried: finer triangles only where the ground is steep or on a crest, or moving the corners of big triangles onto the crest.
+2. **Everything beyond 20 km is too low**: 782 summits above 2400 m, middle value 10.7 m, worst 46 m. `tools/bake_far.py` blurs the map (7.6 m) and `tools/bake_peaks.py` writes `far_25m.u16` without the
+   `spline_filter` that `peak_10m.u16` gets (3 m). With the filter and no blur the middle value is 0.0. The blur was there against terraces in the source, so look at the slopes after removing it. About half a pixel at the game's lens, 1.5 pixels at worst.
+3. **Needle tops are missing in the 5 m laser grid itself**: Meije 3969 instead of 3983 m, southern Arves 3505 instead of 3514 m. Our 10 m map loses only 1.3 m more (546 summits, worst 7 m). Only a finer download would help.
+
+## Seen in the same pictures, not measured
+
+- Haze is much too strong at 5 to 20 km on a clear day: the photographs keep nearly black rock at 11 km, ours is pale blue. The sky is too pale.
+- Real rock stands in many small dark ribs with snow between them. Ours are large soft patches.
+- The dates differ (photographs from March and April, our sun is lower), so do not compare shadows or bare brown slopes.
+
+## Limits
+
+- Snow (1 to 3 m, cornices more) is part of the photograph and not of the height files. Below about 2 m the comparison says nothing.
+- Lens and distance can trade against each other. The fit holds the lens within 5 % of what the camera wrote (after allowing for the Arves picture being cropped) and the place within the stated metres; a good fit from a wrong place is possible.
+  "Roche de la Muzelle @ Séa" did that (2 m error, camera 300 m too low), so it was dropped. Use only photographs whose standpoint is known.
+- Clouds touching the crest must be cut out by hand with `skip`.
+
+## After the fix (24 December, tiles as fine as their shape needs)
+
+Typical distance between the game's skyline and the photograph's, pixels of a 2400 px wide picture:
+
+| | Before | After |
+|---|---|---|
+| Meije | 6.4 | 1.9 |
+| Muzelle | 49 | 3.0 |
+| Grandes Rousses | 93 | 3.7 |
+| Arves | 4.6 | 1.2 |
+
+Open: summits beyond 20 km are still about 10 m too low (point 2 above).

@@ -12,8 +12,8 @@
     },
     "control_4m.rgba": {
       "bytes": 72000000,
-      "sha256": "12c12e2623314264eeab3d27e1030bfc43de3fc338996ee60c908cf45c031680",
-      "asset": "control_4m.rgba.12c12e262331.zst"
+      "sha256": "c588fee45c40d76ef0e2ac357a32a97085dd29ec1b9ac66c9fbb81c3e04af632",
+      "asset": "control_4m.rgba.c588fee45c40.zst"
     },
     "cover_20m.rgba": {
       "bytes": 16000000,
@@ -54,6 +54,41 @@
       "bytes": 7630848,
       "sha256": "75fa62883865dba7dbf4def47b9583ea88bb306eec2ecf6e379ff073a1e2a7e5",
       "asset": "trees.f32.75fa62883865.zst"
+    },
+    "crags.r8": {
+      "bytes": 119854080,
+      "sha256": "205a532d7b0ac8a173c957a3133b3ae0f765417b123f53ef3aa34d735b0506f0",
+      "asset": "crags.r8.205a532d7b0a.zst"
+    },
+    "rock_10m.r8": {
+      "bytes": 16000000,
+      "sha256": "8540a58be3fc951c2382a2d4f0e0f2c72296e164fecdbfdeb255a35941a42c86",
+      "asset": "rock_10m.r8.8540a58be3fc.zst"
+    },
+    "rock_20m.rgba": {
+      "bytes": 16000000,
+      "sha256": "9dde607c82aaab99654497331c3730c37b2423505d1c5e23368a4762799a39bd",
+      "asset": "rock_20m.rgba.9dde607c82aa.zst"
+    },
+    "rock_4m.r8": {
+      "bytes": 18000000,
+      "sha256": "b48c1b81d19e1791478dc395100f06fe1315a53d66ee78b7b5550dbbffabc061",
+      "asset": "rock_4m.r8.b48c1b81d19e.zst"
+    },
+    "rock_layers_20m.rgba": {
+      "bytes": 16000000,
+      "sha256": "e8bbab11e1316c922f5a598c03d8caaecba6d4324e7e070c41d23bb0c32da07e",
+      "asset": "rock_layers_20m.rgba.e8bbab11e131.zst"
+    },
+    "stone_20m.rgba": {
+      "bytes": 16000000,
+      "sha256": "3dbab76d23834965aa0d1a4cd505732348a887620ec44d8e8a488d41c2e53584",
+      "asset": "stone_20m.rgba.3dbab76d2383.zst"
+    },
+    "tiles.bin": {
+      "bytes": 4718520,
+      "sha256": "1b62c89a828243bf60c78f20b87d87044930d8910cf066802394ad430f64cd57",
+      "asset": "tiles.bin.1b62c89a8282.zst"
     }
   }
 }

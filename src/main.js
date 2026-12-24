@@ -52,26 +52,32 @@ import { Wake } from './wake.js';
 
 const q = new URLSearchParams(location.search),
   bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer();
-const [meta, h, c, far, peak, cover, bv, bi, bb, tr, tc, ln, rd, resortData] = await Promise.all([
-  fetch('/data/baked/terrain.json').then(r => r.json()),
-  bin('height_2m.f32'),
-  bin('control_4m.rgba'),
-  bin('far_25m.u16'),
-  bin('peak_10m.u16'),
-  bin('cover_20m.rgba'),
-  bin('buildings.v.f32'),
-  bin('buildings.i.u32'),
-  bin('buildings.box.f32'),
-  bin('trees.f32'),
-  bin('trees.cells.u32'),
-  bin('lanes_8m.f32'),
-  bin('roads_4m.rg8'),
-  fetch('/data/baked/resort.json').then(r => r.json()),
-]);
+const [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, resortData] =
+  await Promise.all([
+    fetch('/data/baked/terrain.json').then(r => r.json()),
+    bin('height_2m.f32'),
+    bin('control_4m.rgba'),
+    bin('far_25m.u16'),
+    bin('peak_10m.u16'),
+    bin('cover_20m.rgba'),
+    bin('tiles.bin'),
+    bin('rock_10m.r8'),
+    bin('stone_20m.rgba'),
+    bin('crags.r8'),
+    bin('crags.idx'),
+    bin('buildings.v.f32'),
+    bin('buildings.i.u32'),
+    bin('buildings.box.f32'),
+    bin('trees.f32'),
+    bin('trees.cells.u32'),
+    bin('lanes_8m.f32'),
+    bin('roads_4m.rg8'),
+    fetch('/data/baked/resort.json').then(r => r.json()),
+  ]);
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c));
-// The everyday picture keeps to 24 textures per stage. Ridden snow in film replays needs a few more, where the graphics chip has them.
+// The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
-  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 32));
+  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
   reversedDepthBuffer: true,
@@ -96,9 +102,19 @@ const tracks = new Tracks(),
 const day = new DayTime(+(q.get('hour') ?? 10.5)),
   sky = new Sky().at(day.hour),
   terrain = new TerrainView(
+    cam,
     meta,
     ground,
-    { far: new Uint16Array(far), peak: new Uint16Array(peak), cover: new Uint8Array(cover) },
+    {
+      far: new Uint16Array(far),
+      peak: new Uint16Array(peak),
+      cover: new Uint8Array(cover),
+      tiles,
+      rock10: new Uint8Array(rock10),
+      stone: new Uint8Array(stone),
+      crags: new Uint8Array(crags),
+      cragIdx: new Uint8Array(cragIdx),
+    },
     sky,
     tracks,
     caster.texture,
@@ -106,7 +122,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Uint8Array(rd),
   );
 const weather = (terrain.weather = new Weather(terrain, sky));
-scene.add(terrain.group, weather.mesh);
+scene.add(terrain.sheet, weather.mesh);
 const CLOUD_SPAN = 17,
   CN = 2048,
   cloudMap = new THREE.StorageTexture(CN, CN);
@@ -361,7 +377,11 @@ const tick = uniform(0),
   pipeline = new THREE.RenderPipeline(renderer),
   view = pass(scene, cam);
 view.setMRT(mrt({ output, velocity }));
-view.setResolutionScale(+(q.get('scale') ?? 0.85));
+const sharpness = s => {
+  view.setResolutionScale(s);
+  terrain.shape.setResolutionScale(s);
+};
+sharpness(+(q.get('scale') ?? 0.85));
 const aa =
   q.get('aa') === '0'
     ? view.getTextureNode('output')
@@ -677,12 +697,12 @@ if (!q.has('test')) {
     if (slow > 30 && level > 0) {
       top = Math.max(level - 1, 0);
       level--;
-      view.setResolutionScale(steps[level]);
+      sharpness(steps[level]);
       slow = quick = 0;
       wait = 1.5;
     } else if (quick > 1800 && level < Math.min(top + (quick > 6000 ? 1 : 0), steps.length - 1)) {
       level++;
-      view.setResolutionScale(steps[level]);
+      sharpness(steps[level]);
       slow = quick = 0;
       wait = 4;
     }

@@ -63,26 +63,7 @@ export class SnowDay {
     this.terrain = terrain;
     this.bed.value.needsUpdate = true;
   }
-  // Leave the ordinary game shader alone. Build the second material only
-  // once, on the first ridden day, and reuse it across replays.
-  material(place, color, velocity) {
-    const make = busy => {
-      const mat = new THREE.MeshBasicNodeMaterial({ fog: false });
-      mat.positionNode = place(busy);
-      mat.colorNode = color(busy);
-      mat.mrtNode = velocity;
-      return mat;
-    };
-    const plain = make(false);
-    let ridden;
-    this.switchSurface = busy => {
-      const mat = busy ? (ridden ??= make(true)) : plain;
-      this.terrain.material = mat;
-      for (const tile of this.terrain.group.children) tile.material = mat;
-    };
-    this.terrain.material = plain;
-    return plain;
-  }
+  // The ridden look has its own shader, built on the first ridden day: see switchSurface in terrain-view.js.
   apply(normal, surface, p, dpx, dpy, cut, bare, crumb, ss) {
     const changed = overlay({
       p,

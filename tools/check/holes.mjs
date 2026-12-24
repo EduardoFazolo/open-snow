@@ -10,14 +10,14 @@ const b = await puppeteer.launch({
 });
 const p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', String(e).slice(0, 200)));
-await p.goto('http://localhost:5199/?test&scale=1&aa=0&hour=13');
+await p.goto(`http://localhost:${process.argv[2] ?? 5199}/?test&scale=1&aa=0&hour=13`);
 await p.waitForFunction('window.game?.ready', { timeout: 40000 });
 console.log(
   await p.evaluate(async () => {
     const g = game,
       T = g.terrain,
       slice = T.slice.bind(T),
-      full = T.group.children.map(m => m.geometry.index.count / 2),
+      full = T.rings.map(m => m.geometry.index.count / 2),
       W = 400,
       H = 225,
       c = new OffscreenCanvas(W, H),
@@ -61,8 +61,8 @@ console.log(
       T.slice = slice;
       const s = await snap();
       if (Math.abs(e) < 0.6)
-        share.push(T.group.children.reduce((q, m) => q + m.geometry.drawRange.count, 0) / full.reduce((a, b) => a + b, 0));
-      T.slice = () => T.group.children.forEach((m, i) => m.geometry.setDrawRange(0, full[i]));
+        share.push(T.rings.reduce((q, m) => q + m.geometry.drawRange.count, 0) / full.reduce((a, b) => a + b, 0));
+      T.slice = () => T.rings.forEach((m, i) => m.geometry.setDrawRange(0, full[i]));
       const f = await snap(),
         f2 = await snap();
       let q = 0,

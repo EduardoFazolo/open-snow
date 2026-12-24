@@ -1,6 +1,6 @@
 # all djmd records of a film -> npz: t(s), quat(4), acc(3), wb, iso, shutter
 import sys,struct,numpy as np
-src=open('tools/replay/djmd_dump.py').read().split('# top level')[0]; exec(src)
+src=open(__file__.replace('motion_dump','djmd_dump')).read().split('# top level')[0]; exec(src)
 b=open(sys.argv[1],'rb').read(); i=0; R=[]
 def unpack(s):
     o=[];i=0

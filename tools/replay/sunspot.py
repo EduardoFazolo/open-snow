@@ -11,5 +11,5 @@ def one(t):
     return [t, *f.picture(i).apply(film.rays(c[k])), 0 if edge else a, min(w, h) / max(w, h) * min(a / (w * h * .785), 1)]
 if __name__ == '__main__':
     key, name, a, b, d, out = sys.argv[1:7]
-    with Pool(3, go, (key, name)) as p: r = np.array(p.map(one, np.arange(float(a), float(b), float(d)), chunksize=8))
+    with Pool(film.WORKERS, go, (key, name)) as p: r = np.array(p.map(one, np.arange(float(a), float(b), float(d)), chunksize=8))
     np.savez(out, r=r); g = r[(r[:, 4] > 300) & (r[:, 5] > .7)]; print('sun seen', len(g), 'of', len(r)); print(np.c_[g[::max(1, len(g) // 25), 0], g[::max(1, len(g) // 25), 4:]].round(2))

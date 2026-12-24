@@ -1,5 +1,6 @@
 """Which way the camera's record is turned, without the map: sun, own shadow and gravity.
-python3 attitude.py key name start-iso t0 t1 out.npz sun.npz shadow.npz[,more] [hold]    hold: leave out every other 10 s of shadow and sun and report on them
+python3 attitude.py key name start-iso t0 t1 out.npz sun.npz|none shadow.npz[,more]|none|"t:x,y t:x,y" [hold]
+The third form of shadow: pixels of the top of the helmet's shadow clicked by hand, for a first direction.    hold: leave out every other 10 s of shadow and sun and report on them
 Unknown every second: compass drift and two tilts (as in solve.py), plus one constant error of the accelerometer and where the helmet's top sits next to the lens."""
 import sys, datetime as D
 import numpy as np
@@ -27,7 +28,10 @@ def gravity(f, key, t, s=1.5):
 
 def main():
     key, name, start, t0, t1, out, sunf, shf = sys.argv[1:9]; hold = len(sys.argv) > 9; f = film.Film(key, name); T0 = D.datetime.fromisoformat(start).replace(tzinfo=D.timezone.utc); K = np.arange(float(t0), float(t1) + 1); n = len(K); snow = slope(key)
-    r = np.load(sunf)['r']; r = r[(r[:, 4] > 300) & (r[:, 5] > .7)]; h = np.concatenate([np.load(p)['r'] for p in shf.split(',')]); h = h[h[:, 4] > .3]
+    r = np.load(sunf)['r'] if sunf != 'none' else np.zeros((0, 6)); r = r[(r[:, 4] > 300) & (r[:, 5] > .7)]
+    if ':' in shf: h = np.array([[float(t), *f.picture(round(float(t) * film.FPS / 2) * 2).apply(film.rays(np.array([float(v) for v in p.split(',')]))), 1] for t, p in (o.split(':') for o in shf.split())])  # clicked by hand
+    elif shf == 'none': h = np.zeros((0, 5))
+    else: h = np.concatenate([np.load(p)['r'] for p in shf.split(',')]); h = h[h[:, 4] > .3]
     P = np.r_[np.c_[r[:, :4], np.zeros(len(r))], np.c_[h[:, :4], np.ones(len(h))]]; P = P[(P[:, 0] >= K[0]) & (P[:, 0] <= K[-1])]; t, d, isa = P[:, 0], P[:, 1:4], P[:, 4] > 0; test = hold & ((t // 10) % 2 == 1)
     A = np.array([anti(T0, u) for u in t]); up = np.array([0, 1., 0]) - A * A[:, 1:2]; up /= np.linalg.norm(up, axis=1)[:, None]; rt = np.cross(A, up); d = np.where(isa[:, None], d, -d); nn = np.array([snow(u) for u in t]); head = f.head(t * film.FPS)
     gt = np.arange(K[0], K[-1], .5); g, sure, acc = gravity(f, key, gt); q = f._q(gt * film.FPS); shake = np.linalg.norm(acc, axis=1)

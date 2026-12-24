@@ -4,13 +4,14 @@ The camera writes its true orientation (djmd 2.9, gravity aligned, body axes x a
 debug stream, the pair the stabiliser used: 11.7.4 what it felt, 11.7.3 what it showed. The picture is therefore q * felt^-1 * shown.
 Lens and timing were fitted on three separate stretches of film 0009 (0.3 px at 1280 wide, focal length equal within 0.2 percent).
 """
-import json, subprocess
+import json, os, subprocess
 from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation as R, Slerp
 
-FILMS = Path('films')
-WORK = Path(__file__).resolve().parents[2] / 'shots/replay/raw'
+FILMS = Path(os.environ.get('FIRN_FILMS', Path('films')))  # read only; not needed when the stills are there
+WORK = Path(os.environ.get('FIRN_WORK', Path(__file__).resolve().parents[2] / 'shots/replay/raw'))
+WORKERS = int(os.environ.get('FIRN_WORKERS', 4))
 FPS = 60000 / 1001
 W, H = 1280, 720
 LENS = dict(F=530.6, k1=-.1793, k2=.0425, cx=640 - 4.2, cy=360 - 2.8)
@@ -60,7 +61,10 @@ class Film:
 
     def frames(self, t0, n, step=1, gray=False, big=False):
         """n small frames from second t0, every step-th of 29.97; yields (60 fps index, picture)."""
-        k0 = int(round(t0 * FPS / 2)); w, h = W, H; c = 1 if gray else 3
+        k0 = int(round(t0 * FPS / 2)); w, h = W, H; c = 1 if gray else 3; still = WORK / f'cache/{self.key}_{t0:.2f}c.jpg'
+        if n == 1 and still.exists():  # saved by stills.py: no film needed
+            import cv2
+            yield 2 * k0, cv2.imread(str(still), 0 if gray else 1); return
         vf = [] if step == 1 else ['-vf', f'select=not(mod(n\\,{step}))']
         p = subprocess.Popen(['ffmpeg', '-v', 'error', '-threads', '3', '-ss', f'{(k0 - .5) * 2 / FPS:.6f}', '-i', str(FILMS / f'{self.name}.LRF'), '-map', '0:0', *vf, '-frames:v', str(n),
                               '-fps_mode', 'passthrough', '-pix_fmt', 'gray' if gray else 'bgr24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE)

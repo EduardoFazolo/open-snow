@@ -60,7 +60,8 @@ def find(a, debug=False):
 
 
 if __name__ == '__main__':
-    key, name, start, src, t0, t1, dt, out = sys.argv[1:9]; reach = float(sys.argv[9]) if len(sys.argv) > 9 else 5; nw = int(sys.argv[10]) if len(sys.argv) > 10 else 5; S = np.load(src); T, X = S['t'], S['x']
+    key, name, start, src, t0, t1, dt, out = sys.argv[1:9]; reach = float(sys.argv[9]) if len(sys.argv) > 9 else 5; nw = int(sys.argv[10]) if len(sys.argv) > 10 else film.WORKERS; S = np.load(src); T, X = S['t'], S['x']
+    if X.shape[1] == 3: X = np.c_[np.zeros((len(X), 3)), X]  # straight from attitude.py
     with Pool(nw, setup, (key, name, start)) as p: r = np.array(p.map(find, [(t, np.array([np.interp(t, T, X[:, c]) for c in range(6)]), reach) for t in np.arange(float(t0), float(t1), float(dt))], chunksize=4))
     np.savez(out, r=r); np.set_printoptions(precision=2, suppress=True, linewidth=150); g = r[r[:, 4] > .35]; print(len(g), 'of', len(r), 'offset median', np.median(g[:, 5:7], 0), 'spread', np.median(abs(g[:, 5:7] - np.median(g[:, 5:7], 0)), 0), 'over 1 deg', (np.hypot(*(g[:, 5:7] - np.median(g[:, 5:7], 0)).T) > 1).mean())
     if len(r) < 60: print(r[:, [0, 4, 5, 6, 7, 8]])

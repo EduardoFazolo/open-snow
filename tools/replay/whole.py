@@ -1,6 +1,8 @@
 """Place for a whole ride, with direction already known from attitude.py. python3 whole.py key name att.npz start.npz out.npz t0 t1 "low a-b,a-b" [rounds] [workers]
 Unknown every second: place, eye height over the map's snow, and a small slow correction of compass and tilts. Pulled by the map's outlines, the motion over the snow, and the direction solve.
-Every score is given next to what the same outlines reach by chance, turned 3 to 6 degrees away."""
+Every score is given next to what the same outlines reach by chance, turned 3 to 6 degrees away.
+Reads marks_<key>.json: marks, roofs, weak_motion, slope_seconds. Environment: HOLD='mark name,..' leaves marks out and only reports them, EYE standing eye height (1.6), SLOPE trust in the snow's slope
+in degrees during slope_seconds (0: off), NOMARKS=1. rounds 'b12,6,4,3': search reach in pixels, b = only the end of blue sky, used for direction."""
 import sys, time, json, os
 from multiprocessing import Pool
 import numpy as np, cv2
@@ -9,12 +11,14 @@ from scipy.sparse.linalg import spsolve
 from scipy.spatial.transform import Rotation as R
 import film, relief, match, sky
 from attitude import worlds
-match.AZ = .2; H0 = 1.15
+match.AZ = .2; H0 = float(os.environ.get('EYE', 1.6))
 key, name, attf, startf, out, t0, t1, low = sys.argv[1:9]; ROUNDS = [(a[0] == 'b', float(a.lstrip('b'))) for a in (sys.argv[9] if len(sys.argv) > 9 else 'b30,b20,b12,b8,7,5,4,3,3').split(',')]; NW = int(sys.argv[10]) if len(sys.argv) > 10 else 6
 T = np.arange(float(t0), float(t1)); N = len(T); A = np.load(attf); ATT = np.stack([np.interp(T, A['t'], A['x'][:, c]) for c in range(3)], 1); LOW = [tuple(map(float, a.split('-'))) for a in low.split(',') if '-' in a]
 lowk = np.array([any(a - .5 <= t <= b + .5 for a, b in LOW) for t in T])
 
 
+META = json.loads((film.Path(__file__).parent / f'marks_{key}.json').read_text()) if (film.Path(__file__).parent / f'marks_{key}.json').exists() else {}
+ROOFS = META.get('roofs', [])  # seconds in which a building stands against the sky: the bare mountain says nothing there
 MARKS = json.loads((film.Path(__file__).parent / f'marks_{key}.json').read_text())['marks'] if (film.Path(__file__).parent / f'marks_{key}.json').exists() and not os.environ.get('NOMARKS') else []
 SKIP = set(filter(None, os.environ.get('HOLD', '').split(',')))  # marks to leave out of the fit and only report
 
@@ -22,6 +26,11 @@ SKIP = set(filter(None, os.environ.get('HOLD', '').split(',')))  # marks to leav
 def bearing(x, base, p, at):
     """Degrees between where a mark is seen and where the map has it, and its distance."""
     d = (turn(x) * base).apply(film.rays(np.array(p, float))); dx, dz = at[0] - x[0], at[1] - x[1]; return (np.degrees(np.arctan2(d[0], -d[2]) - np.arctan2(dx, -dz)) + 180) % 360 - 180, float(np.hypot(dx, dz))
+
+
+def lie(x, z, r=4.):
+    """The map's slope (rise per metre east, south) over the patch of snow in front of the board."""
+    o = np.array([(a, b) for a in (-r, 0, r) for b in (-r, 0, r)]); h = np.stack([relief.ground(np.asarray(x) + a, np.asarray(z) + b) for a, b in o], -1); return np.stack([(h * o[:, 0]).sum(-1), (h * o[:, 1]).sum(-1)], -1) / (o[:, 0]**2).sum()
 
 
 def go(): global f; cv2.setNumThreads(1); f = film.Film(key, name)
@@ -51,7 +60,7 @@ def frame(a):
     if ok.sum() < 40: return k, None
     far = (P['sky'] | (P['dist'] > 1200)); X, p0, nn = P['X'][ok], P['p'][ok], P['n'][ok]; w = w[ok] * np.where(P['sky'][ok], 1.6, 1.) * np.where(P['dist'][ok] > 300, 1.2, .4); o = o[ok]; bl = blue[ok]
     def pr(v): return (np.nan_to_num(film.pixels((turn(v) * base).inv().apply(X - pose(v))), nan=-99) * nn).sum(1)
-    q0 = pr(x); r = q0 - (p0 * nn).sum(1) - o; J = np.stack([(pr(x + d) - q0) / d.sum() for d in np.diag([.2, .2, .05, .05, .05, .05])], 1); c = max(reach * .25, .9); u = w / (1 + (r / c)**2); nb, no = bl.sum(), (~bl).sum(); u = np.where(bl, u * 200 / max(nb, 150), u * 120 / max(no, 150)); J = J * [0, 0, 0, 1, 1, 1] if only else J
+    q0 = pr(x); r = q0 - (p0 * nn).sum(1) - o; J = np.stack([(pr(x + d) - q0) / d.sum() for d in np.diag([.2, .2, .05, .05, .05, .05])], 1); c = max(reach * .25, .9); u = w / (1 + (r / c)**2); nb, no = bl.sum(), (~bl).sum(); u = np.where(bl, u * 200 / max(nb, 150), u * 120 / max(no, 150)); J = J * ([0, 0, 0, 1, 1, 1] if only else [.3, .3, .3, 1, 1, 1])  # the map's own errors stay the same from second to second: outlines say much about direction, little about place
     m = lambda s: (float(np.median(abs(r[s]))), float((abs(r[s]) < 2).mean())) if s.sum() > 15 else (np.nan, np.nan); fr = far[ok]; ch = [np.nan, np.nan]
     if last and far.sum() > 40:
         z = []
@@ -65,33 +74,43 @@ def frame(a):
 def main():
     film_ = film.Film(key, name); F = np.load(film.WORK / f'{key}flow.npz'); ft, v, good = F['t'], F['v'].copy(), F['good'] & np.isfinite(F['v']).all(1)
     for c in range(3): v[:, c] = np.interp(ft, ft[good], v[good, c])
+    for a, b in LOW: v[(ft > a) & (ft < b)] *= .5  # flow.py assumes a standing eye; here it is about half as high
     bad = 1 - np.array([good[(ft >= a) & (ft < a + 1)].mean() if ((ft >= a) & (ft < a + 1)).any() else 0 for a in T]); S = np.load(startf); x = np.c_[[np.interp(T, S['t'], S['x'][:, c]) for c in (0, 1)]].T; x = np.c_[x, np.full(N, H0), ATT]; scale = .97; tt = np.r_[ft, ft[-1] + .1001]
     def moved(at):
         w = worlds(*[np.interp(ft, T, at[:, c]) for c in range(3)]).apply(v); P = np.r_[[[0, 0, 0]], np.cumsum(w, 0) * .1001]; return np.stack([np.diff(np.interp(T, tt, P[:, c])) for c in range(3)], 1)
+    # the snow's own tilt as the film shows it (flow.py), one normal a second, record's axes
+    qn, sn = F['r'], F['good'] & (F['r'][:, 7] > .6); nn = np.c_[qn[:, 2], qn[:, 3], -np.ones(len(qn))]; nn /= np.linalg.norm(nn, axis=1)[:, None]; NN = np.array([np.median(nn[sn & (abs(ft - t) < 1)], 0) if (sn & (abs(ft - t) < 1)).sum() > 5 and not lowk[k] else [np.nan] * 3 for k, t in enumerate(T)]); SL = float(os.environ.get('SLOPE', 4.))  # degrees; used only in the seconds listed under slope_seconds in the marks file: elsewhere it pulled the path off crests that fit to 5 cm
+    for k, t in enumerate(T):
+        if not any(a <= t <= b for a, b in META.get('slope_seconds', [])): NN[k] = np.nan
     idx = lambda k, c: k * 6 + c; t_ = time.time()
     with Pool(NW, go) as pool:
         for n, (only, reach) in enumerate(ROUNDS):
             last = n == len(ROUNDS) - 1; res = pool.map(frame, [(k, x[k], (only, reach), last) for k in range(N) if not lowk[k]], chunksize=4); I, J, V = [], [], []; g = np.zeros(N * 6); q = np.full((N, 8), np.nan); ii, jj = np.meshgrid(range(6), range(6), indexing='ij')
             for k, r in res:
                 if r is None: continue
-                B, b, q[k] = r; s = 1.; I += list(k * 6 + ii.ravel()); J += list(k * 6 + jj.ravel()); V += list((B * s).ravel()); g[k * 6:k * 6 + 6] += b * s
+                B, b, q[k] = r; s = .02 if any(a_ <= T[k] <= b_ for a_, b_ in ROOFS) else .6; I += list(k * 6 + ii.ravel()); J += list(k * 6 + jj.ravel()); V += list((B * s).ravel()); g[k * 6:k * 6 + 6] += b * s
             rows = []; add = lambda cs, r, sig, rob=0: rows.append((cs, r, (1 / sig) / (np.sqrt(1 + (r / sig / rob)**2) if rob else 1))); d = moved(x[:, 3:]); L = np.hypot(d[:, 0], d[:, 2]); m = np.diff(x[:, :2], axis=0)
             if not only: scale = float(((m * d[:, [0, 2]]).sum() + .97 * 4 * N) / ((d[:, [0, 2]]**2).sum() + 4 * N))
             for k in range(N - 1):
-                sg = (.05 + .04 * L[k]) * (1 + 6 * bad[k]) * (3 if lowk[k] or lowk[k + 1] else 1)
+                weak = any(p_ <= T[k] <= q_ for p_, q_ in META.get('weak_motion', []))  # seconds in which the picture hardly shows the motion (smooth snow in shade): let the gap spread evenly instead of jumping
+                sg = (.04 + .025 * L[k]) * (1 + 6 * bad[k]) * (12 if weak else 1) * (3 if lowk[k] or lowk[k + 1] else 1)
                 for c, a in ((0, 0), (1, 2)): add({idx(k + 1, c): 1, idx(k, c): -1}, x[k + 1, c] - x[k, c] - scale * d[k, a], sg, 3)
                 add({idx(k + 1, 2): 1, idx(k, 2): -1}, x[k + 1, 2] - x[k, 2], .5 if lowk[k] or lowk[k + 1] else .06)
             for k in range(N):
-                add({idx(k, 2): 1}, x[k, 2] - (.7 if lowk[k] else H0), .4 if lowk[k] else .25)
+                add({idx(k, 2): 1}, x[k, 2] - (.75 if lowk[k] else H0), .4 if lowk[k] else .12)  # standing height is measured: motion scale x 1.65 m
                 for c, sig in ((3, 1.), (4, 1.3), (5, 1.3)): add({idx(k, c): 1}, x[k, c] - ATT[k, c - 3], sig)
             for k in range(1, N - 1):
-                for c, sig in ((3, .03), (4, .15), (5, .15)): e = x[:, c] - ATT[:, c - 3]; add({idx(k - 1, c): 1, idx(k, c): -2, idx(k + 1, c): 1}, e[k - 1] - 2 * e[k] + e[k + 1], sig)
+                for c, sig in ((3, .03), (4, .3), (5, .3)): e = x[:, c] - ATT[:, c - 3]; add({idx(k - 1, c): 1, idx(k, c): -2, idx(k + 1, c): 1}, e[k - 1] - 2 * e[k] + e[k + 1], sig)
+            if SL and not only:
+                w_ = worlds(x[:, 3], x[:, 4], x[:, 5]).apply(np.nan_to_num(NN, nan=-1.)); seen = np.stack([-w_[:, 0] / w_[:, 1], -w_[:, 2] / w_[:, 1]], 1); here = lie(x[:, 0], x[:, 1]); gx, gz = (lie(x[:, 0] + 1, x[:, 1]) - lie(x[:, 0] - 1, x[:, 1])) / 2, (lie(x[:, 0], x[:, 1] + 1) - lie(x[:, 0], x[:, 1] - 1)) / 2
+                for k in np.flatnonzero(np.isfinite(NN[:, 0])):
+                    for c in (0, 1): add({idx(k, 0): gx[k, c], idx(k, 1): gz[k, c]}, here[k, c] - seen[k, c], np.radians(SL) * 1.4, 2)
             for mk in MARKS if n >= int(os.environ.get('MARKS_FROM', 0)) else []:
                 if mk['name'] in SKIP: continue
                 for t, *p in mk['seen']:
                     k = int(round(t - T[0]))
                     if not 0 <= k < N: continue
-                    base = film_.picture(int(round(T[k] * film.FPS / 2)) * 2); r0, dist = bearing(x[k], base, p, mk['at']); J_ = {idx(k, c): (bearing(x[k] + np.eye(6)[c] * .1, base, p, mk['at'])[0] - r0) / .1 for c in range(6)}; add(J_, r0, np.hypot(.5, np.degrees(mk.get('sure', 3.) / max(dist, 5))) * 1.5, 3)
+                    base = film_.picture(int(round(T[k] * film.FPS / 2)) * 2); r0, dist = bearing(x[k], base, p, mk['at']); J_ = {idx(k, c): (bearing(x[k] + np.eye(6)[c] * .1, base, p, mk['at'])[0] - r0) / .1 for c in range(6)}; add(J_, r0, np.hypot(.5, np.degrees(mk.get('sure', 3.) / max(dist, 5))) * .5, 4)
             for cs, r, w in rows:
                 for a1, v1 in cs.items():
                     g[a1] += v1 * r * w * w

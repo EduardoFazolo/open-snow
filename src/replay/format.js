@@ -43,6 +43,7 @@ export const schema = {
   sink: [1, 1000],
   effort: [1, 255],
   cabin: [1, 1, 'step'],
+  body: [71, 10000], // every joint while the ragdoll has him: falls one after another, listed in ride.falls
 };
 const check = ok => {
   if (!ok) throw Error('Invalid Open Snow ride');

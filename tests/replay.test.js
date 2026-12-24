@@ -145,3 +145,28 @@ test('cuts hold the old camera and exclude the next shot from its tangent', () =
   assert.equal(sample(t, 'camera', 2)[0], 500);
   assert.equal(sample(t, 'camera', 2.5)[0], 500.5);
 });
+
+test('falls keep the whole body and come back on time', () => {
+  const r = new Recorder(20),
+    p = { rider: new Rider(), at: new Vector3(), cam: { position: new Vector3(), quaternion: new Quaternion(), fov: 71 }, first: false, steps: [] };
+  const bodyAt = (t, row, at) => {
+    for (let i = 0; i < 3; i++) row[at + i] = 100 * i + t;
+    for (let q = 0; q < 17; q++) row.set([0, Math.sin(t + q), 0, Math.cos(t + q)], at + 3 + 4 * q);
+  };
+  let now = 0;
+  p.figure = { ragdoll: { active: false }, save: (row, at) => bodyAt(now, row, at) };
+  for (let i = 0; i < 600; i++) {
+    now = i / 60;
+    p.figure.ragdoll.active = (now > 2 && now < 4) || (now > 6 && now < 7);
+    r.record(p, 10, i ? 1 / 60 : 0);
+  }
+  const ride = decodeRide(encodeRide(r.snapshot()));
+  assert.equal(ride.falls.length, 2);
+  assert.ok(Math.abs(ride.falls[0].time - 2) < 0.05 && Math.abs(ride.falls[1].time - 6) < 0.05);
+  const want = new Float64Array(71);
+  for (const f of ride.falls)
+    for (let k = 0; k < f.count; k++) {
+      bodyAt(f.time + k / 30, want, 0);
+      for (let c = 0; c < 71; c++) assert.ok(Math.abs(ride.tracks.body.values[(f.from + k) * 71 + c] - want[c]) < 0.002);
+    }
+});

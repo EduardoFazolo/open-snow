@@ -2,7 +2,8 @@ import { filmSnow } from '../snowday.js';
 import { Vector3 } from 'three';
 import { Rider } from '../rider.js';
 import { Walker } from '../walker.js';
-import { sample, stances } from './format.js';
+import { sample, schema, stances } from './format.js';
+import { blend } from './recorder.js';
 
 const scratch = new Float64Array(4);
 const from = new Vector3(),
@@ -177,10 +178,7 @@ export class Player {
     spray.debt.fill(0);
     spray.cloud = spray.airy = 0;
     sound.t = sound.slow = 2;
-    p.figure.channels = undefined;
-    p.figure.contact = p.figure.flying = false;
-    if (p.figure.walking) p.figure.update(p.rider, p.at, p.q, 0, p.time);
-    p.figure.edge = p.figure.grab = p.figure.twist = p.figure.impact = 0;
+    p.figure.reset();
   }
   foot(e) {
     if (e.type !== 'step') return;
@@ -267,7 +265,20 @@ export class Player {
       w.eye.y += 1.68 - w.sink;
       if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
       p.figure.updateWalk(w, dt, t);
-    } else p.replayPose(dt);
+    } else if (!this.fallen(t, dt)) p.replayPose(dt);
+  }
+  /** While he fell the whole body was written down: show that. */
+  fallen(t, dt) {
+    const { falls, tracks } = this.ride,
+      { body } = tracks;
+    const f = body && falls?.find(f => t >= f.time && t <= f.time + (f.count - 1) / body.hz);
+    if (!f) return false;
+    const x = (t - f.time) * body.hz,
+      i = Math.min(Math.floor(x), f.count - 2),
+      w = schema.body[0];
+    blend(body.values, (f.from + i) * w, (f.from + i + 1) * w, x - i, (this.row ??= new Float64Array(w)), 0);
+    this.game.play.figure.show(this.row, 0, dt, t);
+    return true;
   }
   // Keep old snow in view until the new groove, the body springs and the
   // last 2.6 seconds of airborne powder are all ready. Never play old sounds.

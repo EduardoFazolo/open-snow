@@ -1,7 +1,10 @@
 import { schema, stances } from './format.js';
 import { Quaternion } from 'three';
 
-const HZ = 60;
+const HZ = 60,
+  FALL_HZ = 30,
+  BODY = schema.body[0],
+  FALL_ROWS = 180 * FALL_HZ; // the last three minutes of falling
 const rates = {
   position: 60,
   lead: 60,
@@ -85,6 +88,45 @@ function read(row, play, hour) {
   row[o.cabin] = +(kind === 'gondola' || kind === 'cable_car' || kind === 'funicular');
 }
 
+// Falls lie one after another in a single track. Frames come at any rate, so each fall is laid on an even clock here.
+function fallsOf(ring, count, start) {
+  const w = BODY + 1,
+    list = [],
+    values = [],
+    rows = [];
+  for (let k = Math.max(0, count - FALL_ROWS); k < count; k++) if (ring[(k % FALL_ROWS) * w] >= start) rows.push((k % FALL_ROWS) * w);
+  for (let i = 0; i < rows.length; ) {
+    let j = i;
+    while (j + 1 < rows.length && ring[rows[j + 1]] - ring[rows[j]] < 0.25) j++;
+    const t0 = ring[rows[i]],
+      n = Math.floor((ring[rows[j]] - t0) * FALL_HZ + 1e-6) + 1,
+      from = values.length / BODY;
+    for (let q = 0, a = i; q < n; q++) {
+      const t = t0 + q / FALL_HZ;
+      while (a < j - 1 && ring[rows[a + 1]] < t) a++;
+      const b = Math.min(a + 1, j),
+        d = ring[rows[b]] - ring[rows[a]];
+      blend(ring, rows[a] + 1, rows[b] + 1, d > 0 ? Math.min(Math.max((t - ring[rows[a]]) / d, 0), 1) : 0, values);
+    }
+    if (n > 1) list.push({ time: t0 - start, from, count: n });
+    else values.length = from * BODY;
+    i = j + 1;
+  }
+  return { list, values };
+}
+/** One body between two: a place, then turns. */
+export function blend(v, a, b, f, out, at = out.length) {
+  for (let c = 0; c < 3; c++) out[at + c] = v[a + c] + (v[b + c] - v[a + c]) * f;
+  for (let q = 3; q < BODY; q += 4) {
+    let dot = 0,
+      len = 0;
+    for (let c = q; c < q + 4; c++) dot += v[a + c] * v[b + c];
+    for (let c = q; c < q + 4; c++) len += (out[at + c] = v[a + c] * (1 - f) + v[b + c] * f * (dot < 0 ? -1 : 1)) ** 2;
+    len = Math.sqrt(len) || 1;
+    for (let c = q; c < q + 4; c++) out[at + c] /= len;
+  }
+}
+
 export class Recorder {
   previous = new Float64Array(stride);
   current = new Float64Array(stride);
@@ -97,6 +139,8 @@ export class Recorder {
   kinds = new Array(32768);
   times = new Float64Array(32768);
   count = 0;
+  fallen = new Float64Array(FALL_ROWS * (BODY + 1)); // time, then the whole body
+  falls = 0;
   constructor(seconds = 1200) {
     this.capacity = seconds * HZ + 1;
     this.rows = new Float64Array(this.capacity * stride);
@@ -139,6 +183,16 @@ export class Recorder {
           .toArray(this.rows, base + o.orientation);
       this.frames++;
     }
+    const { figure } = play,
+      w = BODY + 1;
+    if (figure?.ragdoll?.active) {
+      const last = this.falls ? this.fallen[((this.falls - 1) % FALL_ROWS) * w] : -1;
+      if (end - last > 1 / FALL_HZ - 1e-6) {
+        const at = (this.falls++ % FALL_ROWS) * w;
+        this.fallen[at] = end;
+        figure.save(this.fallen, at + 1);
+      }
+    }
     this.time = end;
     this.previous = b;
     this.current = a;
@@ -169,6 +223,8 @@ export class Recorder {
         data = this.events[i];
       events.push({ time, type, ...(type === 'crash' ? { speed: data } : type === 'jump' ? { power: data } : data) });
     }
-    return { date: new Date().toISOString(), ...meta, duration: this.duration, tracks, events };
+    const falls = fallsOf(this.fallen, this.falls, start / HZ);
+    if (falls.values.length) tracks.body = { hz: FALL_HZ, values: falls.values };
+    return { date: new Date().toISOString(), ...meta, duration: this.duration, tracks, events, falls: falls.list };
   }
 }

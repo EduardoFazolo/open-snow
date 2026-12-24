@@ -63,8 +63,8 @@ function geometry(bytes) {
       if (data[j + 1] < -0.1) data[j] = data[j + 2] = 0; // its open end is closed
       const low = Math.min(1, (0.02 - data[j + 1]) / 0.13),
         r = Math.hypot(data[j], data[j + 2]) || 1,
-        wide = 1 + 0.42 * low * Math.min(1, r / 0.1);
-      data[j] = data[j] * wide - 0.022 * low;
+        wide = 1 + 0.26 * low * Math.min(1, r / 0.1);
+      data[j] = data[j] * wide - 0.006 * low;
       data[j + 1] -= 0.062 * low;
       data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
     }

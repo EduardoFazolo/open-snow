@@ -16,6 +16,8 @@ const SCENES = {
   spin: { at: [-4231, 331, 350, 17], from: 1.2, long: 4, keys: t => ({ tuck: 1, jump: t > 1.2 && t < 1.85, steer: t > 1.6 && t < 2.8 ? 1 : 0 }) },
   fall: { at: [-4231, 331, 350, 13], from: 1.5, long: 6.5, keys: t => ({ tuck: 1, steer: t < 1.9 ? Math.sin(t * 2) : 0 }), fall: { t: 1.9, cause: 'edge' } },
   hard: { at: [2440, 40, 200, 19], from: 1, long: 7, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
+  knock: { at: [2440, 40, 200, 11], from: 1, long: 3.2, keys: () => ({}), knock: { t: 1.5, impulse: [120, 0, 0] } },
+  save: { at: [2440, 40, 200, 12], from: 1, long: 3.6, keys: t => ({ steer: 0.3 }), stumble: t => (t > 1.4 ? Math.max(0, 1 - (t - 1.4) / 1.3) : 0) },
   slowfall: { at: [2440, 40, 200, 4], from: 1, long: 6, keys: t => ({ steer: -0.4 }), fall: { t: 1.4, cause: 'edge' } },
 };
 const b = await puppeteer.launch({
@@ -34,14 +36,15 @@ try {
     const s = SCENES[name], dir = `${tmpdir()}/open-snow-film-${process.pid}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    await p.evaluate(async (s, keys, view) => {
+    await p.evaluate(async (s, keys, view, shaky) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
       g.ui.show('ride');
       P.manual = true;
       g.setHour(s.hour ?? 11.5);
       P.walking && P.toggleWalk();
       P.start(x, z, (h * Math.PI) / 180, v);
-      const K = (0, eval)('(' + keys + ')');
+      const K = (0, eval)('(' + keys + ')'), S = shaky && (0, eval)('(' + shaky + ')');
+      P.rider.stumble = 0;
       let t = 0, done = false;
       window.tickFilm = async (dt, draw) => {
         Object.assign(P.rider.input, { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, K(t));
@@ -51,6 +54,12 @@ try {
           if (s.fall.vel) vel.add(new g.THREE.Vector3(...s.fall.vel));
           P.figure.fall?.({ cause: s.fall.cause, vel });
         }
+        if (s.knock && t >= s.knock.t && !done) {
+          done = true;
+          const right = new g.THREE.Vector3(...s.knock.impulse).applyQuaternion(P.figure.root.quaternion);
+          P.figure.knock({ part: 'shoulder', impulse: right, point: P.at });
+        }
+        if (S) Object.assign(P.rider, { stumble: S(t), stumbleSide: 1 });
         g.sim(dt);
         t += dt;
         const c = g.cam, F = P.figure, at = F.ragdoll?.active ? F.ragdoll.center : P.at;
@@ -76,7 +85,7 @@ try {
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 12);
       g.terrain.light(g.sky, g.renderer, true);
-    }, { ...s, keys: null }, s.keys.toString(), view);
+    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString());
     const n = Math.round(((s.long - s.from) * 60) / slow / 2); // 30 pictures a second
     for (let i = 0; i < n; i++) {
       await p.evaluate(async slow => {

@@ -193,7 +193,7 @@ export class Fall {
       }
       const x = g.x / g.n, z = g.z / g.n, from = g.at, dx = from ? x - from.x : 9, dz = from ? z - from.z : 9, d = Math.hypot(dx, dz);
       if (d < 0.08) continue;
-      if (d < 1.6) tracks.add((x + from.x) / 2, (z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.03, g.size + g.wide, (0.02 + 0.09 * soft + 0.6 * g.deep) * g.weight, 0.25);
+      if (d < 1.6) tracks.add((x + from.x) / 2, (z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.03, g.size + g.wide, (0.018 + 0.05 * soft + 0.38 * g.deep) * g.weight, 0.25);
       g.at = { x, z };
     }
   }
@@ -277,6 +277,6 @@ export class Fall {
 // A flat hand on the snow, fingers away from the body.
 const PALM_BACK = new Quaternion().setFromAxisAngle(Z, 0.9), PALM_FRONT = new Quaternion().setFromAxisAngle(Z, 1.25);
 // Which furrow a segment belongs to: trunk, head, either arm, legs and board.
-const GROUPS = [{ size: 0.24, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.2, weight: 0.9 }];
+const GROUPS = [{ size: 0.3, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.26, weight: 0.8 }];
 const GROUP = { [PELVIS]: 0, [BELLY]: 0, [CHEST]: 0, [HEAD]: 1, [HAND]: 2, [FORE]: 2, [ARM]: 2, [HAND + 1]: 3, [FORE + 2]: 3, [ARM + 2]: 3, [BOARD]: 4, [FOOT]: 4, [FOOT + 1]: 4, [SHIN]: 4, [SHIN + 2]: 4, [THIGH]: 0, [THIGH + 2]: 0 };
 const ARMS = new Float64Array(29).fill(1), keep = new Vector3(), hipsAt = new Vector3(), v2 = new Vector3();

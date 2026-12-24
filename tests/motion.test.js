@@ -209,7 +209,7 @@ test('a measured head is met by the whole body: standing, riding, sitting', () =
     state = t < 5 ? 'still' : t < 10 ? 'ride' : 'sit';
     board.p.x += state === 'ride' ? 4 / 60 : 0;
     cam.setFromAxisAngle(Y, -1.35 + 0.3 * Math.sin(t)).multiply(Q().setFromAxisAngle(X, -0.3 + 0.2 * Math.sin(t * 1.7)));
-    const p = state === 'sit' ? V().set(-0.42, 0.8, 0.02 * Math.sin(t)) : V().set(0.05 + 0.06 * Math.sin(t * 1.1), 1.55 + 0.05 * Math.sin(t * 2.3), -0.05 + 0.04 * Math.sin(t * 0.8));
+    const p = state === 'sit' ? V().set(-0.42, 0.8, 0.02 * Math.sin(t)) : V().set(0.05 + 0.06 * Math.sin(t * 1.1), 1.52 + 0.05 * Math.sin(t * 2.3), -0.05 + 0.04 * Math.sin(t * 0.8));
     fig.pose({ board, head: { p: p.add(board.p), q: cam }, state, t }, 1 / 60);
     if (t % 5 < 1.6) continue;
     parts[state] = Math.max(parts[state] ?? 0, fig.eye(eye).distanceTo(p));

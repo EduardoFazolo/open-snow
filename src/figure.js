@@ -515,6 +515,7 @@ export class Figure {
     f.center.copy(this.world[13].p);
     front.set(0, 0, -1).applyQuaternion(f.q);
     f.heading = Math.atan2(front.x, -front.z);
+    s.puff = Math.min(1, 0.25 + f.pain);
     if (t >= 1) {
       f.active = false;
       f.phase = 'rest';
@@ -525,7 +526,7 @@ export class Figure {
     }
   }
   curls = [0, 0];
-  state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0 };
+  state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0, puff: 0 };
   sag = new THREE.Vector3();
 
   updateWalk(w, dt, time) {
@@ -616,6 +617,7 @@ export class Figure {
     this.posed = false;
     this.#brush(r, dt);
     s.shaken *= Math.exp(-2.4 * dt);
+    s.puff *= Math.exp(-0.16 * dt);
     Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;

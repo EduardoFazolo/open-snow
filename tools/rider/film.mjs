@@ -18,6 +18,9 @@ const SCENES = {
   hard: { at: [2440, 40, 200, 19], from: 1, long: 7, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
   knock: { at: [2440, 40, 200, 11], from: 1, long: 3.2, keys: () => ({}), knock: { t: 1.5, impulse: [120, 0, 0] } },
   save: { at: [2440, 40, 200, 12], from: 1, long: 3.6, keys: t => ({ steer: 0.3 }), stumble: t => (t > 1.4 ? Math.max(0, 1 - (t - 1.4) / 1.3) : 0) },
+  tree: { at: [-4700, 900, 270, 9], from: 0.6, long: 7, keys: t => ({ tuck: 1 }) },
+  onoff: { at: [2440, 40, 200, 1], from: 1, long: 5, keys: () => ({ brake: 1 }), walk: [1.4, 3.6] },
+  lift: { at: [2440, 40, 200, 1], from: 1, long: 4, keys: () => ({}), lift: 1.2 },
   slowfall: { at: [2440, 40, 200, 4], from: 1, long: 6, keys: t => ({ steer: -0.4 }), fall: { t: 1.4, cause: 'edge' } },
 };
 const b = await puppeteer.launch({
@@ -42,6 +45,7 @@ try {
       P.manual = true;
       g.setHour(s.hour ?? 11.5);
       P.walking && P.toggleWalk();
+      if (P.first !== (view === 'first')) P.toggleView();
       P.start(x, z, (h * Math.PI) / 180, v);
       const K = (0, eval)('(' + keys + ')'), S = shaky && (0, eval)('(' + shaky + ')');
       P.rider.stumble = 0;
@@ -60,10 +64,19 @@ try {
           P.figure.knock({ part: 'shoulder', impulse: right, point: P.at });
         }
         if (S) Object.assign(P.rider, { stumble: S(t), stumbleSide: 1 });
+        if (s.walk && t >= s.walk[0]) (s.walk = s.walk.slice(1), s.walk.length || (s.walk = null), P.toggleWalk(), (P.walker.input.y = 1));
+        if (s.lift && t >= s.lift) {
+          s.lift = 0;
+          const l = g.resort.data.lifts.find(l => l.ride && l.kind === 'chair_lift');
+          P.start(l.pts[0][0] + 3, l.pts[0][2] + 3, 0, 0);
+          P.toggleLift();
+          window.filmAt = null;
+        }
         g.sim(dt);
         t += dt;
         const c = g.cam, F = P.figure, at = F.ragdoll?.active ? F.ragdoll.center : P.at;
-        if (view !== 'game') {
+        if (P.walking) (F.mesh.material = F.exterior);
+        if (view !== 'game' && view !== 'first') {
           const d = (window.filmDir ??= P.rider.vel.clone());
           d.lerp(P.rider.vel.clone().setY(0), F.ragdoll?.active ? 0 : 0.04);
           const f = d.clone().setY(0).normalize(), side = new g.THREE.Vector3(-f.z, 0, f.x);

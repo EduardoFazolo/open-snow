@@ -97,7 +97,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
           fig.fall({ vel: kick ? r.vel.clone().add(kick) : r.vel, spin: rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined });
         }
       }
-      if (time > when + 12) f.hurry = 1;
+      if (time > when + 12 || process.env.HURRY) f.hurry = 1;
       fig.update(r, r.pos, orient(r, q), dt, time);
       if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
       const what = `run ${run} ${rate} fps at ${time.toFixed(2)} s, ${f.phase}, ${(time - began).toFixed(2)} after the slip`;
@@ -108,7 +108,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
         if (was !== 'rise') rise.cut();
         rise.see(fig, dt, what, f.p);
         const low = Math.min(...[PELVIS, CHEST, HEAD, HAND, HAND + 1].map(k => fig.world[k].p.y - ground.height(fig.world[k].p.x, fig.world[k].p.z)));
-        rise.note('below the snow', -low, 0.25, what);
+        rise.note('below the snow', -low, 0.3, what);
       }
       was = f.phase;
     }

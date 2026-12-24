@@ -28,7 +28,7 @@ const TAU = Math.PI * 2,
   SIDES = 12,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
-  FULL = 0.82; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
+  FULL = 0.62; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
 const spin = (a, v) => {
@@ -80,7 +80,7 @@ export class Forest {
       info[o] = k;
       info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
       info[o + 2] = u;
-      info[o + 3] = 0.42 + 0.42 * high + (w - 0.5) * 0.5;
+      info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].species === 'larch' || kinds[k].broad ? 0.62 : 1); // bare twigs hold little
     }
     // Trees lie sorted by place, so 64 in a row stand close together. One ball round each block lets the processor skip whole blocks out of view.
     const B = (this.balls = new Float32Array(Math.ceil(n / 64) * 4));

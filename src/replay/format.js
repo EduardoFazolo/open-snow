@@ -29,7 +29,8 @@ export const schema = {
   orientation: [4, 32767, 'slerp'],
   fov: [1, 1000],
   first: [1, 1, 'step'],
-  lead: [3, 2000],
+  lead: [3, 4000],
+  tickPhase: [1, 1000000, 'step'],
   flip: [1, 10000, 'angle'],
   air: [1, 1000],
   spinRate: [1, 1000],
@@ -184,6 +185,14 @@ export function decodeRide(input) {
   check(at === bytes.length);
   ride.events ??= [];
   check(Array.isArray(ride.events) && ride.events.every(e => Number.isFinite(e?.time) && typeof e.type === 'string'));
+  // These fields enter shader projections and particle emission loops.
+  const fov = ride.lens?.fovY ?? ride.lens?.fov;
+  if (fov !== undefined) check(Number.isFinite(fov) && fov > 0 && fov < 180);
+  for (const e of ride.events) {
+    if (e.type !== 'step' && e.type !== 'toe') continue;
+    check([e.x, e.y, e.z, e.heading, e.depth, e.speed, e.groomed].every(Number.isFinite));
+    check((e.side === -1 || e.side === 1) && e.speed >= 0 && e.speed <= 100 && e.groomed >= 0 && e.groomed <= 1);
+  }
   ride.events.sort((a, b) => a.time - b.time);
   return ride;
 }
@@ -191,13 +200,13 @@ export function decodeRide(input) {
 const qa = new Quaternion(),
   qb = new Quaternion();
 export function sample(tracks, name, time, out) {
-  const { hz, values: v } = tracks[name],
+  const { hz, values: v, cuts } = tracks[name],
     [w, , mode] = schema[name];
   const last = v.length - w,
     x = Math.min(last / w, Math.max(0, time * hz));
   const i = Math.floor(x + 1e-10) * w,
     j = Math.min(i + w, last);
-  const u = Math.max(0, x - i / w);
+  const u = cuts?.has(j / w) ? 0 : Math.max(0, x - i / w);
   if (mode === 'step') return v[i];
   if (w === 1) {
     const period = mode === 'angle' ? 2 * Math.PI : mode === 'clock' ? 24 : mode === 'cycle' ? 2 : 0;
@@ -212,8 +221,8 @@ export function sample(tracks, name, time, out) {
     const a = v[i + c],
       b = v[j + c];
     if (mode === 'cubic') {
-      const m = i ? (b - v[i - w + c]) / 2 : b - a;
-      const n = j < last ? (v[j + w + c] - a) / 2 : b - a;
+      const m = i && !cuts?.has(i / w) ? (b - v[i - w + c]) / 2 : b - a;
+      const n = j < last && !cuts?.has(j / w + 1) ? (v[j + w + c] - a) / 2 : b - a;
       out[c] = a + u * (m + u * (3 * (b - a) - 2 * m - n + u * (m + n - 2 * (b - a))));
     } else out[c] = a + (b - a) * u;
   }

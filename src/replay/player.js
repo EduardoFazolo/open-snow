@@ -1,0 +1,366 @@
+import { Vector3 } from 'three';
+import { Rider } from '../rider.js';
+import { Walker } from '../walker.js';
+import { sample, stances } from './format.js';
+
+const scratch = new Float64Array(4);
+const from = new Vector3(),
+  to = new Vector3();
+const fields = ['heading', 'edge', 'slip', 'skid', 'load', 'crash', 'charge', 'flip', 'air', 'spinRate'];
+const controls = ['steer', 'tuck', 'brake'];
+const value = (tracks, key, t, fallback = 0) => (tracks[key] ? sample(tracks, key, t) : fallback);
+const vector = (out, tracks, key, t) => out.fromArray(sample(tracks, key, t, scratch));
+
+// The sampled state depends only on time, never on which way we got here.
+export function poseAt(tracks, t, r, at) {
+  vector(at, tracks, 'position', t);
+  if (tracks.lead) {
+    const phase = 120 * t + value(tracks, 'tickPhase', t);
+    const fraction = phase - Math.floor(phase + 1e-7);
+    vector(r.pos, tracks, 'lead', t)
+      .multiplyScalar(1 - fraction)
+      .add(at);
+  } else r.pos.copy(at);
+  if (tracks.normal) vector(r.normal, tracks, 'normal', t);
+  else r.normal.set(0, 1, 0);
+  for (const key of fields) r[key] = value(tracks, key, t, key === 'load' ? 1 : 0);
+  for (const key of controls) r.input[key] = value(tracks, key, t);
+  r.grounded = !!value(tracks, 'grounded', t, 1);
+  r.stance = stances[value(tracks, 'stance', t, 1)] ?? 'ride';
+  vector(from, tracks, 'position', t - 1 / 120);
+  vector(to, tracks, 'position', t + 1 / 120);
+  r.vel.subVectors(to, from);
+  const speed = value(tracks, 'speed', t, r.vel.length() * 60);
+  if (!r.vel.lengthSq()) r.forward(r.vel);
+  r.vel.setLength(speed);
+}
+
+function resetSnow(tracks) {
+  tracks.lift();
+  tracks.ox = tracks.oz = tracks.fx = tracks.fz = null;
+  tracks.jobs.length = tracks.farJobs.length = 0;
+  tracks.along = 0;
+  tracks.trailD = tracks.trailW = tracks.tip = undefined;
+}
+const memory = ['last', 'farAt', 'along', 'trailD', 'trailW', 'tip'];
+
+// Replay board contacts on the same fixed grid in both directions. Cache the
+// groove filter once per second. Once the rider has crossed a whole window,
+// earlier cells have wrapped and only that filter can affect today's marks.
+export class Snow {
+  at = new Vector3();
+  checkpoints = [];
+  constructor(ride, play, renderer) {
+    this.ride = ride;
+    this.play = play;
+    this.renderer = renderer;
+    this.rider = new Rider(play.ground);
+    this.seek(0);
+  }
+  seek(t) {
+    const snow = this.play.tracks;
+    resetSnow(snow);
+    vector(this.at, this.ride.tracks, 'position', t);
+    let sec = Math.floor(t);
+    this.near = 0;
+    for (; sec > 0; sec--) {
+      vector(from, this.ride.tracks, 'position', sec);
+      const d = Math.max(Math.abs(from.x - this.at.x), Math.abs(from.z - this.at.z));
+      if (!this.near && d > 45) this.near = sec;
+      if (d > 275) break;
+    }
+    this.far = sec;
+    const start = Math.min(sec, this.checkpoints.length);
+    this.tick = start * 120;
+    this.event = 0;
+    if (start) {
+      const checkpoint = this.checkpoints[start - 1];
+      Object.assign(snow, checkpoint.state);
+      this.event = checkpoint.event;
+    }
+  }
+  advance(t, rebuilding) {
+    const { play, ride, rider: r, at } = this,
+      snow = play.tracks;
+    const end = Math.floor(t * 120 + 1e-7);
+    const deadline = performance.now() + 2.5;
+    let submitted = 0;
+    while (this.tick <= end) {
+      const time = this.tick / 120;
+      poseAt(ride.tracks, time, r, at);
+      while (this.event < ride.events.length && ride.events[this.event].time <= time) {
+        const e = ride.events[this.event++];
+        if (e.type === 'cut') snow.lift();
+        if (e.type === 'step' || e.type === 'toe') play.footprint(e, e.speed);
+      }
+      if (r.stance === 'walk' || r.stance === 'lift') snow.lift();
+      else snow.board(r);
+      if (time < this.near) snow.jobs.length = 0;
+      if (time < this.far) snow.farJobs.length = 0;
+      if (++this.tick % 120 === 0 && this.tick / 120 > this.checkpoints.length) {
+        const state = {};
+        for (const key of memory) state[key] = snow[key];
+        this.checkpoints.push({ state, event: this.event });
+      }
+      if (rebuilding && time >= this.far && (this.tick % 12 === 0 || snow.jobs.length >= 20)) {
+        submitted += snow.jobs.length + snow.farJobs.length;
+        snow.flush(this.renderer, at.x, at.z);
+      }
+      if (rebuilding && (submitted >= 96 || (!(this.tick % 32) && performance.now() > deadline))) return false;
+    }
+    return true;
+  }
+}
+
+export class Player {
+  speed = 1;
+  paused = false;
+  time = 0;
+  view = null;
+  lift = { lift: { kind: 'chair_lift' }, v: 0 };
+  constructor(ride, game, wake) {
+    if (!ride.tracks.position) throw Error('This ride has no board path.');
+    // Do not curve the path across a map drop or a change of camera.
+    const tracks = { ...ride.tracks };
+    for (const key of ['position', 'lead', 'camera', 'orientation', 'headPosition', 'headOrientation']) {
+      if (!tracks[key]) continue;
+      const cuts = new Set();
+      for (const e of ride.events ?? []) {
+        if (e.type === 'cut' || (e.type === 'view' && (key === 'camera' || key === 'orientation')))
+          cuts.add(Math.round(e.time * tracks[key].hz));
+      }
+      if (cuts.size) tracks[key] = { ...tracks[key], cuts };
+    }
+    this.ride = { ...ride, tracks, events: ride.events ?? [] };
+    this.game = game;
+    this.wake = wake;
+    const { play: p, day, cam } = game;
+    this.clocks = [game.spray.blow, wake.clock];
+    this.saved = { rider: p.rider, walker: p.walker, walking: p.walking, ride: p.ride, first: p.first, time: p.time };
+    this.camera = cam.clone();
+    this.at = p.at.clone();
+    this.dir = p.dir.clone();
+    this.q = p.q.clone();
+    this.hour = day.hour;
+    this.date = game.sky.date;
+    p.rider = new Rider(p.ground);
+    p.walker = new Walker(p.ground);
+    p.rider.onLand = this.saved.rider.onLand;
+    p.rider.onCrash = this.saved.rider.onCrash;
+    this.snow = new Snow(this.ride, p, game.renderer);
+    this.seek(0);
+  }
+  seek(time) {
+    this.time = Math.min(this.ride.duration, Math.max(0, time));
+    this.snow.seek(this.time);
+    this.seeking = true;
+    this.warm = Math.min(78, Math.floor(this.time * 30));
+    this.warmed = false;
+    this.wake.clock = this.game.spray.blow = this.time - this.warm / 30;
+    this.event = 0;
+    const p = this.game.play;
+    p.steps.length = 0;
+    p.walker = new Walker(p.ground);
+    while (this.event < this.ride.events.length && this.ride.events[this.event].time <= this.time - this.warm / 30)
+      this.foot(this.ride.events[this.event++]);
+    this.clear();
+  }
+  clear() {
+    const { play: p, spray, sound } = this.game;
+    this.wake.clear();
+    spray.life.fill(0);
+    spray.debt.fill(0);
+    spray.cloud = spray.airy = 0;
+    sound.t = sound.slow = 2;
+    p.figure.channels = undefined;
+    p.figure.contact = p.figure.flying = false;
+    if (p.figure.walking) p.figure.update(p.rider, p.at, p.q, 0, p.time);
+    p.figure.edge = p.figure.grab = p.figure.twist = p.figure.impact = 0;
+  }
+  foot(e) {
+    if (e.type !== 'step') return;
+    const foot = this.game.play.walker.feet[e.side];
+    if (foot) Object.assign(foot, { x: e.x, y: e.y + e.depth, z: e.z, depth: e.depth, heading: e.heading });
+  }
+  toggleView() {
+    this.view = !this.game.play.first;
+    this.game.shutter.value = 0;
+    this.cameraAt();
+  }
+  cameraAt() {
+    const { play: p, cam, ground } = this.game,
+      { tracks, lens } = this.ride,
+      t = this.time;
+    const head = !!(tracks.headPosition && tracks.headOrientation);
+    const recorded = !!value(tracks, 'first', t);
+    p.first = this.view ?? (head || recorded);
+    p.figure.headless(p.first);
+    if (p.figure.ahead) p.figure.ahead.value = +(p.first && !p.walking);
+    let fov = 71;
+    if (p.first && head) {
+      vector(cam.position, tracks, 'headPosition', t);
+      vector(cam.quaternion, tracks, 'headOrientation', t);
+      fov = lens?.fovY ?? lens?.fov ?? 71;
+    } else if (p.first === recorded && tracks.camera && tracks.orientation) {
+      vector(cam.position, tracks, 'camera', t);
+      vector(cam.quaternion, tracks, 'orientation', t);
+      fov = value(tracks, 'fov', t, 71);
+    } else {
+      // For the unrecorded angle use a short chord of the path to steady
+      // the gaze. Scrubbing this camera needs no spring history.
+      vector(from, tracks, 'position', t - 0.32);
+      vector(to, tracks, 'position', t + 0.18);
+      const d = to.sub(from);
+      if (d.lengthSq() < 0.04 || d.lengthSq() > 2500) p.rider.forward(d);
+      d.y *= 0.62;
+      d.normalize();
+      if (p.first) {
+        p.figure.eye(cam.position);
+        cam.position.addScaledVector(d, 0.24);
+        cam.position.y += 0.09;
+      } else {
+        cam.position.copy(p.at).addScaledVector(d, -4.8);
+        cam.position.y += 1.55;
+      }
+      cam.position.y = Math.max(cam.position.y, ground.height(cam.position.x, cam.position.z) + 0.45);
+      from.copy(p.first ? cam.position : p.at).addScaledVector(d, 7);
+      from.y += p.first ? -0.7 : 1.55;
+      cam.lookAt(from);
+    }
+    cam.getWorldDirection(p.dir);
+    if (cam.fov !== fov) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+  pose(t, dt) {
+    const { play: p } = this.game,
+      { tracks } = this.ride,
+      r = p.rider,
+      w = p.walker;
+    p.time = t;
+    poseAt(tracks, t, r, p.at);
+    p.walking = r.stance === 'walk';
+    p.ride = r.stance === 'lift' ? this.lift : null;
+    if (p.ride) {
+      this.lift.v = r.vel.length();
+      this.lift.lift.kind = value(tracks, 'cabin', t) ? 'gondola' : 'chair_lift';
+      r.vel.setScalar(0);
+    }
+    if (p.walking) {
+      w.pos.copy(r.pos);
+      w.vel.copy(r.vel);
+      w.speed = w.vel.length();
+      w.yaw = r.heading;
+      const phase = value(tracks, 'phase', t);
+      w.side = phase >= 1 ? -1 : 1;
+      w.phase = phase % 1;
+      w.sink = value(tracks, 'sink', t);
+      w.effort = value(tracks, 'effort', t);
+      w.eye.copy(w.pos);
+      w.eye.y += 1.68 - w.sink;
+      if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
+      p.figure.updateWalk(w, dt, t);
+    } else p.replayPose(dt);
+  }
+  // Keep old snow in view until the new groove, the body springs and the
+  // last 2.6 seconds of airborne powder are all ready. Never play old sounds.
+  approach() {
+    const { play: p, ground, spray } = this.game,
+      events = this.ride.events;
+    const deadline = performance.now() + 3;
+    while (this.warm > 0) {
+      this.warm--;
+      const t = this.time - this.warm / 30;
+      const begin = this.event;
+      while (this.event < events.length && events[this.event].time <= t) this.foot(events[this.event++]);
+      this.pose(t, 1 / 30);
+      this.warmed = true;
+      const r = p.rider,
+        soft = 1 - ground.surface(r.pos.x, r.pos.z, 0);
+      spray.off = p.walking || !!p.ride;
+      for (let i = begin; i < this.event; i++) {
+        const e = events[i];
+        if (e.type === 'land') spray.burst(r, e.impact, soft);
+        if (e.type === 'step' || e.type === 'toe') spray.kick(e, p.walker);
+      }
+      spray.update(r, 1 / 30, ground);
+      this.wake.update(r, 1 / 30, soft, spray.off);
+      if (performance.now() > deadline && this.warm) return false;
+    }
+    return true;
+  }
+  update(dt) {
+    const { play: p, day, sound, sky } = this.game,
+      { events, tracks } = this.ride;
+    const jump = this.seeking;
+    this.cut = jump;
+    p.steps.length = 0;
+    if (jump && (!this.snow.advance(this.time, true) || !this.approach())) return null;
+    const elapsed = jump || this.paused ? 0 : Math.min(dt * this.speed, this.ride.duration - this.time);
+    this.time += elapsed;
+    if (!jump) this.snow.advance(this.time, false);
+    if (this.ride.duration - this.time < 1e-9) {
+      this.time = this.ride.duration;
+      this.paused = true;
+    }
+    if (!jump && !elapsed) return null;
+    if (jump) this.seeking = false;
+    const firstEvent = this.event;
+    while (this.event < events.length && events[this.event].time <= this.time) {
+      const e = events[this.event++];
+      if (e.type === 'step' || e.type === 'toe') {
+        this.foot(e);
+        p.steps.push(e);
+      }
+      if (e.type === 'jump' && e.power) sound.charge = e.power;
+    }
+    if (!jump || !this.warmed) this.pose(this.time, jump ? 1 / 30 : elapsed);
+    this.cameraAt();
+    day.hour = value(tracks, 'hour', this.time, this.hour);
+    if (tracks.day) {
+      const dayNumber = sample(tracks, 'day', this.time);
+      if (this.dayNumber !== dayNumber) {
+        this.dayNumber = dayNumber;
+        sky.date = new Date(2026, 0, dayNumber);
+      }
+    }
+    if (!jump) {
+      for (let i = firstEvent; i < this.event; i++) {
+        const e = events[i];
+        if (e.type === 'land') p.rider.onLand?.(e);
+        if (e.type === 'crash') p.rider.onCrash?.(e.speed);
+      }
+    }
+    if (jump) this.game.setHour(day.hour);
+    return elapsed;
+  }
+  grade(balance) {
+    const { tracks } = this.ride;
+    // A seek is a cut. Its apparent velocity must not blur the still frame.
+    if (this.cut || this.paused) this.game.shutter.value = 0;
+    else this.game.shutter.value *= this.speed;
+    if (tracks.exposure) this.game.renderer.toneMappingExposure = sample(tracks, 'exposure', this.time);
+    if (tracks.whiteBalance) balance.fromArray(sample(tracks, 'whiteBalance', this.time, scratch));
+  }
+  stop() {
+    const { play: p, cam, sky } = this.game;
+    this.clear();
+    [this.game.spray.blow, this.wake.clock] = this.clocks;
+    Object.assign(p, this.saved);
+    p.at.copy(this.at);
+    p.dir.copy(this.dir);
+    p.q.copy(this.q);
+    p.figure.headless(p.first);
+    cam.position.copy(this.camera.position);
+    cam.quaternion.copy(this.camera.quaternion);
+    cam.fov = this.camera.fov;
+    cam.updateProjectionMatrix();
+    sky.date = this.date;
+    this.game.setHour(this.hour);
+    resetSnow(p.tracks);
+    p.steps.length = 0;
+    if (p.walking) p.figure.updateWalk(p.walker, 0, p.time);
+    else p.figure.update(p.rider, p.at, p.q, 0, p.time);
+  }
+}

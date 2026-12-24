@@ -1,0 +1,192 @@
+import { saveRide, loadRide, listRides, exportRide, importRide } from './store.js';
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+const css = `
+#ui .off *{pointer-events:none!important}
+#library{position:absolute;inset:0;background:rgba(9,22,41,.56);pointer-events:auto;display:grid;align-content:center;justify-content:center}
+#library section{width:min(38rem,90vw);max-height:85vh;overflow:auto;background:rgba(14,30,49,.93);border-radius:5px;padding:1.6rem;box-sizing:border-box}
+#library h2{font-size:1.35rem;font-weight:500;margin:1.2em 0 .3em}
+#library .row,#library form,#library footer,#transport{display:flex;align-items:center;gap:.6em}
+#library .row{border-top:1px solid #ffffff30;padding:.45em 0}
+#library .row button:first-child{flex:1;text-align:left;overflow-wrap:anywhere;padding-left:0}
+#library button,#transport button{margin:0;padding:.55em .8em}
+#library .row button,#transport button{color:inherit;background:transparent}
+#library .row button:hover,#transport button:hover{background:#ffffff1c}
+#library small{opacity:.76;display:block}
+#library input[type=text]{min-width:0;flex:1;font:inherit;padding:.52em;border:1px solid #ffffff48;border-radius:3px;background:transparent;color:inherit}
+#library footer{margin-top:1.8em;justify-content:space-between}
+#transport{position:absolute;bottom:4vh;left:50%;transform:translateX(-50%);width:min(48rem,95vw);pointer-events:auto;background:rgba(13,27,45,.78);padding:.3em .5em;box-sizing:border-box;border-radius:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#transport input{min-width:0;flex:1;accent-color:#f4f1ea;height:4px;cursor:pointer}
+#transport.rest{opacity:0;pointer-events:none}
+#transport.rest *{pointer-events:none}
+#transport[hidden],#library[hidden],#library form[hidden]{display:none}
+@media(max-width:620px){#transport{gap:.1em;font-size:12px}#transport button{padding:.6em .35em}#transport .length{display:none}}
+`;
+export function menu(game, replay) {
+  const { ui, play } = game;
+  document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
+  ui.$('title').insertAdjacentHTML('beforeend', '<button id="replays" class="ghost">Replays</button>');
+  ui.el.insertAdjacentHTML(
+    'beforeend',
+    `<div id="library" hidden><section>
+    <form hidden><input type="text" maxlength="90" aria-label="Ride name" placeholder="Ride name"><button>Save</button><button type="button" class="ghost" id="watch">Watch</button></form>
+    <h2>Your rides</h2><div id="rides"></div><h2>Films</h2><div id="films"></div>
+    <p role="status"></p><footer><button class="ghost" id="importRide">Import a file</button><input type="file" hidden accept=".firn"><button id="back">Back</button></footer>
+    </section></div>
+    <div id="transport" hidden><button id="pause">Pause</button><span id="elapsed"></span>
+    <input id="scrub" aria-label="Time" type="range" min="0" step="any"><span class="length"></span>
+    <button id="rate" aria-label="Speed">1×</button><button id="angle">View</button><button id="closeReplay">Done</button></div>`,
+  );
+  const $ = ui.$,
+    library = $('library'),
+    bar = $('transport'),
+    range = $('scrub');
+  const form = library.querySelector('form'),
+    name = form.querySelector('input'),
+    file = library.querySelector('[type=file]');
+  const status = library.querySelector('p');
+  let previous,
+    timer,
+    run,
+    dragging = false;
+  const attempt = fn => async e => {
+    e?.preventDefault();
+    try {
+      await fn(e);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
+  const refresh = async () => {
+    const rows = await listRides();
+    for (const film of [false, true]) {
+      const list = $(film ? 'films' : 'rides');
+      list.replaceChildren();
+      for (const row of rows.filter(r => !!r.film === film)) {
+        const item = document.createElement('div');
+        item.className = 'row';
+        const watch = document.createElement('button'),
+          detail = document.createElement('small');
+        watch.textContent = row.name;
+        detail.textContent = [row.run !== row.name && row.run, new Date(row.date).toLocaleDateString(), clock(row.duration)]
+          .filter(Boolean)
+          .join('  ·  ');
+        watch.append(detail);
+        watch.onclick = attempt(async () => replay.start(await loadRide(row.id)));
+        const download = document.createElement('button');
+        download.textContent = 'Export';
+        download.onclick = attempt(async () => exportRide(await loadRide(row.id)));
+        item.append(watch, download);
+        list.append(item);
+      }
+      if (!list.childElementCount) list.textContent = film ? 'Import a film to watch it here.' : 'Saved rides will appear here.';
+    }
+  };
+  const open = attempt(async () => {
+    if (ui.mode === 'title' || ui.mode === 'ride') previous = ui.mode;
+    ui.show('library');
+    play.paused = true;
+    play.keys.clear();
+    document.exitPointerLock?.();
+    library.hidden = false;
+    bar.hidden = true;
+    status.textContent = '';
+    run = ui.piste(play.at.x, play.at.z)?.name || '';
+    form.hidden = !replay.recorder.duration;
+    name.value = run || 'Les 2 Alpes';
+    await refresh();
+  });
+  $('replays').onclick = open;
+  $('back').onclick = () => {
+    library.hidden = true;
+    ui.show(previous || 'title');
+  };
+  $('watch').onclick = attempt(() => replay.start(replay.recorder.snapshot({ name: name.value, run })));
+  form.onsubmit = attempt(async () => {
+    await saveRide(replay.recorder.snapshot({ name: name.value.trim() || run || 'Les 2 Alpes', run }));
+    await refresh();
+    status.textContent = 'Ride saved.';
+  });
+  $('importRide').onclick = () => file.click();
+  file.onchange = attempt(async () => {
+    const selected = file.files[0];
+    file.value = '';
+    if (selected) {
+      await importRide(selected);
+      await refresh();
+      status.textContent = 'Imported.';
+    }
+  });
+  function reveal() {
+    if (bar.hidden) return;
+    bar.classList.remove('rest');
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!dragging) bar.classList.add('rest');
+    }, 2500);
+  }
+  addEventListener('pointermove', reveal);
+  addEventListener('pointerdown', reveal);
+  addEventListener('pointerup', () => {
+    dragging = false;
+    reveal();
+  });
+  range.onpointerdown = () => (dragging = true);
+  range.oninput = () => replay.player.seek(range.valueAsNumber);
+  $('pause').onclick = () => {
+    const p = replay.player;
+    if (p.paused && p.time >= p.ride.duration) p.seek(0);
+    p.paused = !p.paused;
+  };
+  $('rate').onclick = () => {
+    const p = replay.player;
+    p.speed = p.speed === 0.125 ? 1 : p.speed / 2;
+  };
+  $('angle').onclick = () => replay.player.toggleView();
+  $('closeReplay').onclick = () => replay.stop();
+  addEventListener(
+    'keydown',
+    e => {
+      if (!['library', 'replay'].includes(ui.mode) && (e.code !== 'KeyP' || ui.mode === 'map')) return;
+      e.stopImmediatePropagation();
+      if (ui.mode === 'library' && e.target === name && e.code !== 'Escape') return;
+      if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return;
+      const p = replay.player;
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        e.preventDefault();
+        if (!e.repeat) p ? replay.stop() : library.hidden ? open() : $('back').click();
+      } else if (p) {
+        e.preventDefault();
+        reveal();
+        if (e.code === 'Space' && !e.repeat) $('pause').click();
+        if (e.code === 'KeyV' && !e.repeat) p.toggleView();
+        if (e.code === 'ArrowLeft' || e.code === 'ArrowRight')
+          p.seek(p.time + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 / 60 : 5));
+      }
+    },
+    true,
+  );
+  return {
+    open,
+    show(p) {
+      if (ui.mode === 'title' || ui.mode === 'ride') previous = ui.mode;
+      library.hidden = true;
+      ui.show('replay');
+      range.max = p.ride.duration;
+      bar.querySelector('.length').textContent = clock(p.ride.duration);
+      bar.hidden = false;
+      reveal();
+      window.dispatchEvent(new Event('open-snow-start'));
+    },
+    hide() {
+      ui.show('library');
+      open();
+    },
+    update(p) {
+      if (!dragging) range.value = p.time;
+      $('elapsed').textContent = clock(p.time);
+      $('pause').textContent = p.paused ? 'Play' : 'Pause';
+      $('rate').textContent = p.speed === 1 ? '1×' : '1/' + 1 / p.speed + '×';
+      $('angle').textContent = play.first ? 'Follow' : 'First person';
+    },
+  };
+}

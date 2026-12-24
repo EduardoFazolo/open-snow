@@ -40,6 +40,7 @@ import { Ground } from './ground.js';
 import { Sky } from './sky.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
+import { attachReplay } from './replay/index.js';
 import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
@@ -431,6 +432,7 @@ let castHour = day.hour,
   castWait = 0;
 const mid = new THREE.Vector3();
 export function frame() {
+  if (replay.busy) return;
   tick.value = (tick.value + 1) % 61;
   terrain.tick.value = tick.value;
   terrain.time.value = play.time % 3600;
@@ -496,13 +498,13 @@ window.game = {
   resort,
   timer: new THREE.GPUTimer(renderer),
   sim(dt) {
-    if (play.paused) {
-      sound.update(dt);
-      return;
+    dt = replay.update(dt);
+    if (dt === null) return;
+    if (!replay.player) {
+      sound.before();
+      if (ui.mode === 'title') idle(dt);
+      else play.update(dt);
     }
-    sound.before();
-    if (ui.mode === 'title') idle(dt);
-    else play.update(dt);
     sound.update(dt);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
@@ -514,13 +516,15 @@ window.game = {
     air.update(dt, spray.gust);
     shutter.value = Math.min(1 / 170 / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
     resort.update(dt, cam.position);
-    ui.update(dt);
+    if (!replay.player) ui.update(dt);
     day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
-    day.update(dt);
+    if (!replay.player) day.update(dt);
+    replay.record(dt);
     probe();
     shadeRider(dt);
     eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
     relight(false);
+    replay.player?.grade(balance.value);
   },
   look(x, z, up, tx, ty, tz) {
     cam.position.set(x, ground.height(x, z) + up, z);
@@ -609,6 +613,7 @@ window.game = {
   }
   play.update(0);
 }
+const replay = attachReplay(game, wake);
 await play.figure.load?.();
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { encodeRide, decodeRide, sample } from '../src/replay/format.js';
 import { Recorder } from '../src/replay/recorder.js';
+import { poseAt, Snow } from '../src/replay/player.js';
 import { Rider } from '../src/rider.js';
 
 const track = (values, hz = 1) => ({ hz, values });
@@ -75,4 +76,72 @@ test('rolling window rebases all lanes and sparse events after wrapping at uneve
   assert.ok(Math.abs(tracks.position.values.at(-3) - 3) < 1e-8);
   assert.equal(events.length, 1);
   assert.ok(Math.abs(events[0].time - 1) < 1e-8);
+});
+
+test('seeking backward or forward reconstructs continuous pose, contact history and groove filters', () => {
+  const ride = decodeRide(
+    encodeRide({
+      duration: 35,
+      events: [{ time: 31.5, type: 'step', speed: 1, x: 315, y: 2968, z: 0, side: 1, heading: 0, depth: 0.03, groomed: 1 }],
+      tracks: {
+        position: track(Array.from({ length: 36 }, (_, i) => [i * 10, 3000 - i, Math.sin(i)]).flat()),
+        grounded: track([1, 1, 1, 0, 1], 0.5),
+        heading: track([0, 1, 2, 3, 4, 5], 0.2),
+        speed: track([10]),
+        steer: track([1, -1], 0.1),
+      },
+    }),
+  );
+  const seen = [],
+    marks = {
+      jobs: [],
+      farJobs: [],
+      lift() {
+        this.last = null;
+      },
+      board(r) {
+        if (!r.grounded) return this.lift();
+        if (this.last) this.along += r.pos.distanceTo(this.last);
+        this.last = r.pos.clone();
+        this.jobs.push(r.pos.x);
+      },
+      flush() {
+        seen.push(...this.jobs);
+        this.jobs.length = 0;
+      },
+    };
+  const play = {
+    tracks: marks,
+    footprint() {
+      marks.jobs.push('step');
+    },
+  };
+  const snow = new Snow(ride, play, null);
+  const state = t => {
+    const r = new Rider(),
+      at = new Vector3();
+    poseAt(ride.tracks, t, r, at);
+    return [r.pos, r.vel, r.heading, r.input.steer, at, marks.along, seen.slice(-400)];
+  };
+  const expected = new Map();
+  for (let tick = 0; tick <= 4200; tick++) {
+    snow.advance(tick / 120, false);
+    marks.flush();
+    if (tick === 3840 || tick === 4200) expected.set(tick / 120, state(tick / 120));
+  }
+  for (const t of [32, 35, 32]) {
+    seen.length = 0;
+    snow.seek(t);
+    while (!snow.advance(t, true)) {}
+    marks.flush();
+    assert.deepEqual(state(t), expected.get(t));
+  }
+});
+
+test('cuts hold the old camera and exclude the next shot from its tangent', () => {
+  const t = { camera: { ...track([0, 0, 0, 1, 0, 0, 500, 0, 0, 501, 0, 0]), cuts: new Set([2]) } };
+  assert.equal(sample(t, 'camera', 0.5)[0], 0.5);
+  assert.equal(sample(t, 'camera', 1.75)[0], 1);
+  assert.equal(sample(t, 'camera', 2)[0], 500);
+  assert.equal(sample(t, 'camera', 2.5)[0], 500.5);
 });

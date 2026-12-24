@@ -5,6 +5,7 @@ const HZ = 60;
 const rates = {
   position: 60,
   lead: 60,
+  tickPhase: 60,
   camera: 60,
   orientation: 60,
   fov: 30,
@@ -49,9 +50,12 @@ const o = offsets;
 function read(row, play, hour) {
   const { rider: r, cam, at, walker: w, walking, ride } = play;
   at.toArray(row, o.position);
-  row[o.lead] = r.pos.x - at.x;
-  row[o.lead + 1] = r.pos.y - at.y;
-  row[o.lead + 2] = r.pos.z - at.z;
+  // Play renders a fraction of the last 120 Hz physics step. Keep its
+  // displacement, not the sawtooth offset that would alias at other rates.
+  const prev = walking || ride ? at : (play.prev ?? at);
+  row[o.lead] = r.pos.x - prev.x;
+  row[o.lead + 1] = r.pos.y - prev.y;
+  row[o.lead + 2] = r.pos.z - prev.z;
   cam.position.toArray(row, o.camera);
   cam.quaternion.toArray(row, o.orientation);
   row[o.fov] = cam.fov;
@@ -110,8 +114,10 @@ export class Recorder {
     const a = this.previous,
       b = this.current;
     read(b, play, hour);
-    if (!this.frames) a.set(b);
     const end = this.frames ? this.time + dt : 0;
+    const phase = ((play.acc ?? 0) - end) * 120;
+    b[o.tickPhase] = phase - Math.round(phase);
+    if (!this.frames) a.set(b);
     if (a[o.grounded] && !b[o.grounded]) this.event('jump', a[o.charge], end);
     for (let i = 0; i < play.steps.length; ++i) this.event(play.steps[i].type, play.steps[i], end);
     const cut = Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]) > 12;

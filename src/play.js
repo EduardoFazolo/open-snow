@@ -45,7 +45,7 @@ export class Play {
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    dom.addEventListener('click', () => dom.requestPointerLock?.());
+    dom.addEventListener('click', () => !this.replaying && dom.requestPointerLock?.());
     addEventListener('mousemove', e => {
       if (document.pointerLockElement === dom) this.look(e.movementX * 0.0026, e.movementY * 0.002);
     });
@@ -103,6 +103,21 @@ export class Play {
     this.figure.root.visible = true;
     this.stats.age = 0;
   }
+  footprint(e, speed) {
+    if (e.type === 'step') this.tracks.boot(e);
+    else if (e.depth > 0.075) {
+      const L = 0.13 + speed * 0.13;
+      this.tracks.add(
+        e.x + Math.sin(e.heading) * (0.13 + L),
+        e.z - Math.cos(e.heading) * (0.13 + L),
+        e.heading + Math.sin(e.x * 71) * 0.12,
+        L,
+        0.03,
+        e.depth * 0.34,
+        3,
+      );
+    }
+  }
   #walk(dt) {
     const w = this.walker,
       on = (...k) => +k.some(c => this.keys.has(c)),
@@ -127,19 +142,7 @@ export class Play {
     this.steps.length = 0;
     for (const e of w.events) {
       this.steps.push(e);
-      if (e.type === 'step') this.tracks.boot(e);
-      else if (e.depth > 0.075) {
-        const L = 0.13 + w.speed * 0.13;
-        this.tracks.add(
-          e.x + Math.sin(e.heading) * (0.13 + L),
-          e.z - Math.cos(e.heading) * (0.13 + L),
-          e.heading + Math.sin(e.x * 71) * 0.12,
-          L,
-          0.03,
-          e.depth * 0.34,
-          3,
-        );
-      }
+      this.footprint(e, w.speed);
     }
     w.events.length = 0;
     const r = this.rider,
@@ -293,6 +296,10 @@ export class Play {
       m = new THREE.Matrix4().makeBasis(x, r.normal, f.negate());
     out.setFromRotationMatrix(m);
     if (r.flip) out.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -r.flip));
+  }
+  replayPose(dt) {
+    this.#pose(this.q);
+    this.figure.update(this.rider, this.at, this.q, dt, this.time);
   }
   update(dt) {
     const r = this.rider;

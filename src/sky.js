@@ -82,8 +82,8 @@ export class Sky {
     })().compute(SKY_W * SKY_H);
   }
   at(hour) {
-    const s = sunAt(hour),
-      m = sunAt((hour + 11.2) % 24);
+    const s = sunAt(hour, this.date),
+      m = sunAt((hour + 11.2) % 24, this.date);
     return this.set(s.elevation, s.azimuth, Math.max(m.elevation + 42, 14), m.azimuth);
   } // near-full winter moon rides high opposite the sun
   set(el, az, mel = 40, maz = 200) {

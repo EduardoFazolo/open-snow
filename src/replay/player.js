@@ -388,7 +388,7 @@ export class Player {
   stop() {
     const { play: p, cam, sky } = this.game;
     this.game.lens.set(null, cam);
-    this.game.weather.set({});
+    this.game.weather.rest();
     if (this.ride.props) this.game.resort.props.show(null);
     p.figure.outfit('own');
     this.clear();

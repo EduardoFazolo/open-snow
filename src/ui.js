@@ -27,7 +27,7 @@ export class UI {
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
     el.innerHTML = `<div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> km/h<i id="legs"></i></span><span><b id="alt">0</b> m</span><span id="trip"></span><span id="trick"></span></div><div id="clock"><canvas id="dial" width="420" height="88"></canvas><b id="time"></b></div><div id="tip"></div>
-      <div id="title"><h1>Open Snow</h1><p>Les 2 Alpes, from the Dôme de la Lauze to the village. No score, no timer. Go where you like.</p><button id="go">Ride</button><button id="openmap" class="ghost">Choose a spot</button></div>
+      <div id="title"><h1>Open Snow</h1><p>Les 2 Alpes, from the Dôme de la Lauze to the village. No score, no timer. Go where you like.</p><button id="go">Ride</button><button id="openmap" class="ghost">Choose a spot</button><button id="weather" class="ghost"></button></div>
       <div id="map" class="off"><canvas></canvas><header><strong>Click anywhere to drop in</strong>Scroll to zoom, drag to move, <kbd style="border-color:#18243a">M</kbd> to close</header><div id="bar" style="position:absolute;left:28px;bottom:26px;border:2px solid #18243a;border-top:0;height:7px;color:#18243a;text-align:center"><span style="position:relative;top:-20px;font-weight:600;white-space:nowrap"></span></div></div>`;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
@@ -40,8 +40,10 @@ export class UI {
       onStart?.();
       this.show('map');
     };
+    $('weather').onclick = () => this.onWeather?.();
     addEventListener('keydown', e => {
       if (e.repeat) return;
+      if (e.code === 'KeyC' && this.mode !== 'map' && !this.play.replaying) this.onWeather?.();
       if (e.code === 'KeyM' && this.mode !== 'title') this.show(this.mode === 'map' ? 'ride' : 'map');
       if (e.code === 'Escape' && this.mode === 'map') this.show('ride');
       if (e.code === 'KeyN') {
@@ -313,7 +315,7 @@ export class UI {
               ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>X</kbd> strap in`
               : ''
             : s.age < 14
-              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>M</kbd> map <kbd>P</kbd> replays`
+              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> misty or clear <kbd>M</kbd> map <kbd>P</kbd> replays`
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;

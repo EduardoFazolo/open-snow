@@ -1,4 +1,4 @@
-import { SnowHistory, snowMap, closeSpan, wideSpan } from './replay/snow-history.js';
+import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import * as THREE from 'three/webgpu';
 import { texture, uniform, wgslFn } from 'three/tsl';
 
@@ -18,33 +18,57 @@ function clods() {
   let seed = 312937;
   const rand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) | 0) >>> 0) / 4294967296;
   const at = (x, y) => (y & (n - 1)) * n + (x & (n - 1));
-  for (const [count, size] of [
-    [700, 11],
-    [5600, 5.2],
-    [39000, 2.7],
-    [110000, 1.2],
-  ]) {
-    for (let i = 0; i < count; i++) {
-      const x = rand() * n,
-        y = rand() * n,
-        a = rand() * 6.283;
-      const r = size * (0.6 + rand()),
-        k = 1 + rand() * 1.4;
+  // A 4 m square. Scatter children about each parent, leaving gaps between
+  // groups. Keep the top envelope rather than adding overlapping heights.
+  for (let i = 0; i < 4400; i++) {
+    const cx = rand() * n,
+      cy = rand() * n;
+    const size = 2.6 + 13.4 * rand() ** 2.9;
+    const count = 4 + size * 1.8;
+    for (let child = 0; child < count; child++) {
+      const reach = child ? size * 3.6 * rand() : 0;
+      const a = rand() * 6.283;
+      const x = cx + Math.cos(a) * reach,
+        y = cy + Math.sin(a) * reach;
+      const r = child ? 1.25 + size * 0.66 * rand() ** 3 : size;
+      const k = 1 + rand() * 0.85;
       const c = Math.cos(a) / r,
         s = Math.sin(a) / r;
-      const peak = r * (0.001 + 0.0036 * rand());
+      const peak = r * (0.024 + 0.042 * rand());
       for (let j = Math.floor(y - r); j <= y + r; j++) {
         for (let l = Math.floor(x - r); l <= x + r; l++) {
           const u = (l - x) * c + (j - y) * s,
             v = ((j - y) * c - (l - x) * s) * k;
           const q = 1 - u * u - v * v;
-          if (q > 0) h[at(l, j)] += peak * q * (1.4 - 0.4 * q);
+          if (q > 0) h[at(l, j)] = Math.max(h[at(l, j)], peak * q * (1.65 - 0.65 * q));
         }
       }
     }
   }
-  const data = Uint8ClampedArray.from(h, v => v * 2048);
-  const t = new THREE.DataTexture(new Uint8Array(data.buffer), n, n, THREE.RedFormat);
+  // Independent smooth fields for blade chatter and bank thickness. Both
+  // travel with the stroke, so every window paints the same broken edge.
+  const data = new Uint8ClampedArray(h.length * 4);
+  for (let i = 0; i < h.length; i++) data[4 * i] = h[i] * 255;
+  for (const [channel, cell] of [
+    [1, 8],
+    [2, 32],
+    [3, 128],
+  ]) {
+    const w = n / cell;
+    const grid = Float32Array.from({ length: w * w }, () => rand() * 255);
+    const value = (x, y) => grid[(y % w) * w + (x % w)];
+    for (let j = 0; j < n; j++) {
+      const y = Math.floor(j / cell),
+        v = j / cell - y;
+      for (let i = 0; i < n; i++) {
+        const x = Math.floor(i / cell),
+          u = i / cell - x;
+        data[4 * (j * n + i) + channel] =
+          (1 - v) * ((1 - u) * value(x, y) + u * value(x + 1, y)) + v * ((1 - u) * value(x, y + 1) + u * value(x + 1, y + 1));
+      }
+    }
+  }
+  const t = new THREE.DataTexture(new Uint8Array(data.buffer), n, n);
   return Object.assign(t, {
     magFilter: THREE.LinearFilter,
     minFilter: THREE.LinearMipmapLinearFilter,
@@ -84,6 +108,7 @@ export class SnowDay {
       day: this.amount,
       center: this.terrain.focus,
       bed: this.near,
+      middle: this.middle,
       distant: this.far,
       crumb,
       ss,
@@ -93,13 +118,21 @@ export class SnowDay {
   }
   // Light scattered back from loose snow softens the rider’s shadow.
   occlusion(caster, groomed) {
-    return caster.mul(groomed.mul(this.amount.y).mul(this.amount.w.oneMinus()).mul(0.235).oneMinus());
+    return caster.mul(groomed.mul(this.amount.y).mul(this.amount.w.oneMinus()).mul(0.28).oneMinus());
   }
   shadow(p, slope, px, groomed, sun, ss) {
     return snowShadow({ p, slope, px, groomed, sun, amount: this.amount, bed: this.near, ss, focus: this.terrain.focus });
   }
   follow(p) {
-    this.history ??= new SnowHistory(this.renderer, this.ground, this.lanes, this.bed.value, this.near.value, this.far.value);
+    this.history ??= new SnowHistory(
+      this.renderer,
+      this.ground,
+      this.lanes,
+      this.bed.value,
+      this.near.value,
+      this.middle.value,
+      this.far.value,
+    );
     this.history.follow(p, this.state);
   }
   set(values) {
@@ -116,6 +149,7 @@ export class SnowDay {
     if (busy && !this.near) {
       this.bed.value = clods();
       this.near = texture(snowMap());
+      this.middle = texture(snowMap());
       this.far = texture(snowMap());
     }
     if (busy && this.history && parts.slice(0, 3).some((v, i) => v !== this.painted[i]))
@@ -134,50 +168,63 @@ const raised =
   wgslFn(`fn raised(p: vec2<f32>, ctl: texture_2d<f32>, uv: vec2<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, radius: f32) -> f32 {
   if(radius>10.0){return 0.0;}
   let mask=textureSampleLevel(ctl,ss,uv,0.0).r;
-  let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,clamp(log2(radius*0.55),0.0,3.5)).z;
-  return (h-0.36)*0.075*(1.0-amount.w)*smoothstep(0.26,0.95,mask)*(1.0-smoothstep(4.0,10.0,radius));
+  let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,clamp(log2(radius*0.78),0.0,3.5)).z;
+  return (h-0.36)*0.061*(1.0-amount.w)*smoothstep(0.26,0.95,mask)*(1.0-smoothstep(4.0,10.0,radius));
 }`);
 
 // Both the cached terrain and its direct fallback feed the same live layer.
 // Its near/far mix depends on the eye and therefore cannot be cached in paint.
 const overlay =
-  wgslFn(`fn snowOverlay(p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
+  wgslFn(`fn snowOverlay(p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
   let e=abs(p-center);
   let r=max(e.x,e.y);
-  if(groomed<=0.26 || r>=156.0 || bare>=0.99){return vec4f(n,1.0);}
-  let pm=sqrt(max(length(dpx)*length(dpy),1e-8));
+  if(groomed<=0.26 || r>=202.0 || bare>=0.99){return vec4f(n,1.0);}
+  // Limit the influence of a long footprint along the view ray. At
+  // grazing angles it can span metres while the groove across it is sharp.
+  let pm=clamp(sqrt(max(length(dpx)*length(dpy),1e-8)),0.0001,0.0045*length(e)+0.003);
   let trail=smoothstep(0.004,0.035,abs(cut.x));
-  let strength=smoothstep(0.26,0.95,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(130.0,156.0,r))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
-  let drift=history(p,r,pm,bed,distant,crumb,day.y,ss);
+  let strength=smoothstep(0.26,0.95,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(155.0,202.0,r))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
+  // Filter across the pixel diagonal. Sampling only its side lets bright
+  // clumps jump between pixels as the camera rolls.
+  let drift=history(p,r,pm*1.4,bed,middle,distant,crumb,day.y,ss);
   let tilt=vec3f(drift.x,0.0,drift.y)*strength;
   return vec4f(normalize(n-tilt+n*dot(n,tilt)),mix(1.0,drift.z,strength));
 }
-fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
-  let far=smoothstep(8.0,15.5,r);
+fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
+  let mid=smoothstep(6.5,15.5,r);
+  let far=smoothstep(23.0,54.0,r);
   var grad=vec2f(0.0);
   var tone=0.0;
-  if (far<1.0) {
-    let level=clamp(log2(pm*94.0),0.0,4.0);
+  if (mid<1.0) {
+    let level=clamp(log2(pm*65.0),0.0,4.0);
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
-    let chips=textureSampleLevel(crumb,ss,p/0.36,log2(pm*3420.0));
-    let loose=lumps*smoothstep(0.29,0.72,h.w)*smoothstep(0.285,0.475,h.z);
-    let flakes=textureSampleLevel(crumb,ss,p/0.82,log2(pm*1450.0));
-    let clump=smoothstep(0.33,0.70,flakes.z);
-    grad+=((h.xy-0.502)*1.12+(chips.xy-0.502)*(1.1+(4.2+4.6*clump)*loose)*lumps+(flakes.xy-0.502)*(0.8+loose*3.6)*lumps)*(1.0-far);
-    tone+=((chips.z-0.5)*2.6+(flakes.z-0.5)*1.6+0.05)*(1.0-far)*loose;
-    tone+=(h.w-0.5)*(1.0-far)*(0.9+0.4*level);
+    let chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));
+    let loose=lumps*smoothstep(0.505,0.61,h.w);
+    let avg=textureSampleLevel(bed,ss,p/${closeSpan}.0,min(4.0,level+1.35));
+    // Preserve the light on broken edges when filtering starts to
+    // average the sun-facing side with its own shadow.
+    let splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));
+    grad+=((h.xy-0.502)*(0.91+0.79*level)+(chips.xy-0.502)*(0.40+loose*(3.1+4.8*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.42+loose*1.28)*lumps)*(1.0-mid);
+    tone+=(max(h.z-0.41,0.0)*1.8+(chips.z-0.5)*loose*4.0
+          +(h.w-avg.w)*(0.45+2.05*level)+(h.z-avg.z)*smoothstep(0.003,0.014,pm)*2.55)*(1.0-mid);
+  }
+  if (mid>0.0 && far<1.0) {
+    let level=clamp(log2(pm*12.0),0.0,4.0);
+    let h=textureSampleLevel(middle,ss,p/${midSpan}.0,level);
+    let avg=textureSampleLevel(middle,ss,p/${midSpan}.0,min(level+2.0,4.0)).w;
+    grad+=(h.xy-0.502)*mid*(1.0-far)*(3.54+1.43*level);
+    tone+=((h.w-avg)*(7.7+5.25*level)+(avg-0.502)*1.3)*mid*(1.0-far);
   }
   if (far>0.0) {
-    let level=clamp(log2(pm*3.2),0.0,4.0);
+    let level=clamp(log2(pm*3.6),0.0,4.0);
     let h=textureSampleLevel(distant,ss,p/${wideSpan}.0,level);
-    grad+=(h.xy-0.502)*far*8.5;
-    // Keep the brightness of the ridges that disappear into a pixel.
-    // Measure against the surrounding bed so busy areas stay the same colour.
     let avg=textureSampleLevel(distant,ss,p/${wideSpan}.0,min(4.0,level+2.0)).w;
-    tone+=((h.w-avg)*(13.0+7.0*level)+(avg-0.6)*2.0)*far;
+    grad+=(h.xy-0.502)*far*(9.0+3.1*level);
+    tone+=((h.w-avg)*(10.4+7.1*level)+(avg-0.502)*1.0)*far;
   }
-  return vec3f(grad,max(mix(0.46,0.26,far),mix(0.92,1.2,far)+tone));
+  return vec3f(grad,max(0.42,mix(0.68,1.03,mid)+0.047*smoothstep(0.0,1.0,pm*140.0)*(1.0-mid)+tone));
 }
+
 `);
 
 // Short shadows from the live sun, allowing for the pitch under the snow.
@@ -193,9 +240,9 @@ const snowShadow =
   let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level).z;
   var diff=0.0;
   for(var i=0;i<5;i++){
-    let d=0.012*exp2(f32(i)*0.8);
+    let d=0.012*exp2(f32(i)*0.91);
     let next=textureSampleLevel(bed,ss,(p+d*dir)/${closeSpan}.0,max(level,f32(i)*0.35)).z;
     diff=max(diff,(next-h)*0.1*amp-rise*d);
   }
-  return 1.0-0.5*smoothstep(0.0005,0.012,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
+  return 1.0-0.74*smoothstep(0.0003,0.007,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
 }`);

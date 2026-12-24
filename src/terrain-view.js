@@ -367,6 +367,8 @@ export class TerrainView {
   skyDir = uniform(new THREE.Vector3(0, 1, 0));
   skyLean = uniform(0);
   snowDay = new SnowDay(this);
+  pure = uniform(0); // set by the weather
+  cloudToday = uniform(1);
   constructor(
     cam,
     meta,
@@ -601,7 +603,8 @@ export class TerrainView {
           .mul(exp(a.div(-2600)))
           .mul(mean(dy.div(2600)))
           .mul(this.air)
-          .mul(vec3(-0.36e-4, -0.54e-4, -0.88e-4)),
+          // Misty air by eye; in pure air what molecules alone take away at 2000 m
+          .mul(mix(vec3(-0.36e-4, -0.54e-4, -0.88e-4), vec3(-0.098e-4, -0.229e-4, -0.56e-4), this.pure)),
       );
       const low = float(1290 - 2.2 * 170),
         a1 = max(a, low),
@@ -633,6 +636,7 @@ export class TerrainView {
         .level(0)
         .b.mul(smoothstep(1500, 4200, dist))
         .mul(0.62)
+        .mul(this.cloudToday)
         .oneMinus();
     // Sky light is not even: near dawn and dusk it pours in from the bright side, which is what shapes snow in shade.
     this.skyLight = Fn(([n]) => {

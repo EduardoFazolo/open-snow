@@ -4,23 +4,33 @@ import {
   positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cameraViewMatrix, wgslFn,
 } from 'three/tsl';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
-// are, how much sun comes through, and banks of cloud in the valleys. `clear` is the game's everyday look. Films bring their own, measured from the picture.
+// are, how much sun comes through, and banks of cloud in the valleys. Films bring their own, measured from the picture.
 const PUFFS = 24,
   NA = 24,
   NE = 16;
-export const clear = {
+export const misty = {
   snowLine: 0, // metres above sea on level ground; 0: snow everywhere
   snowSoft: 260, // height over which it goes from half to full cover
   snowSide: 450, // how much higher the line lies on a slope facing south
   air: 1, // haze, 1 is the everyday amount
   mist: 1, // cold mist in the valleys
-  blue: 0, // 1: dry winter air without dust, the open sky stays deep down to the ridges
+  pure: 0, // 1: only air molecules scatter light, no dust and no made-up glow: deep sky, and haze as thin and blue as physics allows
+  high: 1, // thin high cloud and its shadows
+  colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
+  blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
+/** The days a player can choose from. Misty is the look it began with. */
+export const days = {
+  misty,
+  clear: { ...misty, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92 },
+};
+/** The day the game starts with. This is the only place that says so. */
+export const EVERYDAY = 'misty';
 // How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
 const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0); let mid = peakTap(p, peak);
@@ -33,7 +43,8 @@ fn peakTap(p: vec2<f32>, t: texture_2d<f32>) -> f32 {
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }`);
 export class Weather {
-  now = { ...clear };
+  now = { ...misty };
+  day = EVERYDAY;
   constructor(terrain, sky) {
     this.terrain = terrain;
     this.sky = sky;
@@ -45,20 +56,34 @@ export class Weather {
     this.tint = uniform(new THREE.Color(1, 1, 1));
     this.blue = uniform(0);
     this.lum = uniform(1);
+    this.high = uniform(1);
+    this.colour = uniform(0.8);
     this.map = new THREE.DataTexture(new Float32Array(NA * NE * 4).fill(1), NA, NE, THREE.RGBAFormat, THREE.FloatType);
     Object.assign(this.map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
     this.map.needsUpdate = true;
     this.#puffs();
   }
-  /** Take on a day. Anything not named stays as on a clear day. */
+  /** The player's own choice, remembered. Films put theirs over it and `rest` brings it back. */
+  choose(name) {
+    this.day = days[name] ? name : EVERYDAY;
+    this.rest();
+  }
+  rest() {
+    this.set(days[this.day]);
+  }
+  /** Take on a day. Anything not named stays as on a misty day. */
   set(day) {
-    const w = (this.now = { ...clear, ...day }),
+    const w = (this.now = { ...misty, ...day }),
       t = this.terrain;
     this.line.value = w.snowLine;
     this.soft.value = w.snowSoft;
     this.side.value = w.snowSide;
     this.sky.veil = w.sun;
     this.sky.fill = w.fill;
+    this.sky.pure = w.pure;
+    this.high.value = t.cloudToday.value = w.high;
+    t.pure.value = w.pure;
+    this.colour.value = w.colour;
     // Cloud lights the shade whiter and stronger than open sky does. Its share of the sky, higher parts counting more:
     this.sky.grey = 0;
     if (w.clouds) {

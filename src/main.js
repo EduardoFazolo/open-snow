@@ -38,7 +38,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
-import { Weather } from './weather.js';
+import { Weather, days, EVERYDAY } from './weather.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
@@ -218,8 +218,9 @@ dome.material.colorNode = Fn(() => {
     veiled = film.g
       .mul(smoothstep(0.03, 0.17, up))
       .mul(0.94)
+      .mul(weather.high)
       .toVar();
-  const cloud = body.mul(smoothstep(0.02, 0.26, up)).mul(0.72),
+  const cloud = body.mul(smoothstep(0.02, 0.26, up)).mul(0.72).mul(weather.high),
     glow = pow(max(s, 0), 12)
       .mul(0.5)
       .add(pow(max(s, 0), 180).mul(1.6))
@@ -454,7 +455,7 @@ pipeline.outputNode = Fn(() => {
     l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   {
     const cold = smoothstep(0.02, 0.3, c.b.sub(c.r)),
-      keep = mix(float(1.03), float(0.8), cold);
+      keep = mix(float(1.03), weather.colour, cold);
     c.assign(mix(vec3(l), c, keep.mul(ache.mul(0.62).oneMinus())).clamp(0, 1));
   } // shade on snow is a quiet blue-grey, never a loud blue
   const g = mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.36).toVar(),
@@ -512,6 +513,19 @@ play.rider.onLand = e => {
   if (a.length) ui.say(a.join(' '));
   else if (e.air > 1.2) ui.say(`${e.air.toFixed(1)} s of air`);
 };
+// The day's weather: chosen on the title screen or with C, remembered for next time.
+const pickDay = name => {
+  weather.choose(name);
+  relight(true);
+  ui.$('weather').textContent = weather.day === 'clear' ? 'Clear day' : 'Misty day';
+};
+ui.onWeather = () => {
+  const names = Object.keys(days);
+  pickDay(names[(names.indexOf(weather.day) + 1) % names.length]);
+  localStorage.setItem('open-snow-day', weather.day);
+  if (ui.mode === 'ride') ui.say(ui.$('weather').textContent);
+};
+pickDay(q.get('day') ?? localStorage.getItem('open-snow-day') ?? EVERYDAY);
 const sound = new Sound({ play, ground, resort, day, spray });
 play.heard = e => {
   spray.throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));

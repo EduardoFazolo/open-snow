@@ -2,7 +2,7 @@
 // when seeking backwards. Paths travel at most 72 m, across many grid squares.
 const CELL = 24,
   STEP = 2,
-  COUNT = 130,
+  COUNT = 114,
   RANGE = 72;
 export const STRIDE = 16;
 
@@ -52,15 +52,23 @@ function riders(g, lanes, i, j) {
     const age = (r + random()) / COUNT;
     const ski = random() < 0.64,
       pair = ski ? 0.125 + 0.085 * random() : 0;
-    const carve = random(),
-      traverse = random() < 0.13,
-      stop = random() < 0.14;
+    // Most edges barely touch. A minority of riders sideslip, with the
+    // amount of skid and pressure changing independently on every turn.
+    const skidder = random() < 0.27,
+      traverse = random() < 0.19,
+      stop = random() < 0.19;
     const steps = 19 + Math.floor(random() * (RANGE / STEP - 18));
-    const freq = (6.283 * STEP) / ((ski ? 16 : 24) + 31 * random());
-    const swing = traverse ? 0.22 : 0.25 + 0.86 * random();
+    const freq = (6.283 * STEP) / ((ski ? 17 : 24) + 42 * random());
+    const swing = traverse ? 0.22 : 0.16 + 0.92 * random();
     const bias = (random() - 0.5) * (traverse ? 2.55 : 0.65);
     const seed = random() * 64,
-      weight = 0.28 + 0.92 * random() ** 2;
+      weight = 0.105 + 1.13 * random() ** 2.65,
+      tool = ski ? 0.039 : 0.026 + 0.053 * random(),
+      brakeSide = bias > 0 ? 1 : -1;
+    let turn = -Infinity,
+      slide,
+      grip,
+      pace;
     let phase = random() * 6.283,
       way,
       angle,
@@ -71,12 +79,21 @@ function riders(g, lanes, i, j) {
     let n = 0;
     for (let s = 0; s <= steps; s++) {
       if ((s & 1) === 0) way = heading(g, lanes, x, z, way);
-      const brake = stop ? Math.max(0, 1 - (steps - s) * 0.31) : 0;
-      const edge = Math.sin(phase),
-        skid = carve ** 5 * edge ** 2 + brake;
-      const a = way + bias + swing * Math.cos(phase) + brake * (bias > 0 ? 1 : -1);
-      const w = (ski ? 0.039 : 0.028 + 0.085 * (1 - Math.abs(edge))) + (ski ? 0.086 : 0.18) * skid;
-      const p = weight * (0.32 + 0.68 * Math.abs(edge) + brake) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
+      const cycle = Math.floor(phase / Math.PI);
+      if (cycle !== turn) {
+        turn = cycle;
+        slide = skidder ? 0.145 + 0.76 * random() ** 1.55 : 0.065 * random() ** 4;
+        grip = 0.35 + 0.98 * random();
+        pace = 0.72 + 0.55 * random();
+      }
+      const brake = stop ? Math.max(0, 1 - (steps - s) * 0.28) : 0;
+      const lean = Math.sin(phase);
+      const edge = lean * (1 - brake) - brakeSide * brake;
+      const skid = Math.min(0.93, slide * lean ** 2 + brake * 0.83);
+      const a = way + bias + swing * Math.cos(phase) * (1 - brake) + brake * brakeSide;
+      const w = tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
+      const load = weight * (0.26 + grip * Math.abs(lean)) + skid * 0.49 + brake ** 2;
+      const p = Math.min(1.6, load) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
       if (s) {
         const mid = (a + angle) / 2,
           u = x + STEP * Math.cos(mid),
@@ -97,7 +114,8 @@ function riders(g, lanes, i, j) {
         path[n++] = pair;
         path[n++] = seed;
         path[n++] = age;
-        path[n++] = s;
+        // Negative final index tells the brush to cap a braking stroke.
+        path[n++] = stop && s === steps ? -s : s;
         x = u;
         z = v;
       }
@@ -105,7 +123,7 @@ function riders(g, lanes, i, j) {
       width = w;
       pressure = p;
       outside = edge;
-      phase += freq * (1 + 0.18 * Math.sin(phase * 0.42 + seed));
+      phase += freq * pace;
     }
     if (n) strokes.push(path.subarray(0, n));
   }

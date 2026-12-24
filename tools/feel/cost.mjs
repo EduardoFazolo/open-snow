@@ -62,7 +62,7 @@ for (const [n, [x, z, h, hour, act]] of Object.entries(PLACES)) {
         await new Promise(requestAnimationFrame);
         Object.assign(r.input, {
           tuck: act.brake && i > act.brake ? 0 : 1,
-          brake: +(act.brake && i > act.brake),
+          brake: act.brake && i > act.brake ? 1 : 0,
           steer: act.brake || act.crash ? 0 : Math.sin(i / 25),
           jump: false,
           pitch: 0,

@@ -125,8 +125,9 @@ export class GameAudio {
   constructor(options = {}) {
     this.options = options;
   }
+  /** Built during the title, silent until the first click lets it speak. */
   async start() {
-    if (this.ctx) return this.ctx.resume?.();
+    if (this.ctx) return void this.ctx.resume?.();
     const Ctx = this.options.context ? null : globalThis.AudioContext;
     if (!this.options.context && !Ctx) return;
     const shape = { crisp: -3, body: -1, sweet: -6, ...this.options.shape },
@@ -269,7 +270,6 @@ export class GameAudio {
       };
     }
     this.score = new Score(c, this.groups.music);
-    await c.resume?.();
     this.setMuted(this.muted);
     this.bank.load([
       'edge_bite',
@@ -1078,6 +1078,7 @@ export class GameAudio {
 
   update(dt, s) {
     if (!this.ctx || !this.score) return;
+    if (!this.options.context && this.ctx.state !== 'running') return; // still waiting for the first click
     const now = this.ctx.currentTime;
     if (this.paused !== !!s.paused) {
       this.paused = !!s.paused;

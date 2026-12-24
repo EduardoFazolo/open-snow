@@ -46,7 +46,17 @@ export class Sound {
       crash?.(v);
       this.s.events.push({ type: 'crash', speed: v });
     };
-    addEventListener('open-snow-start', () => void this.audio.start());
+    // Building all of it takes a sixth of a second. Do that while the title drifts by, not when the ride begins.
+    const early = globalThis.requestIdleCallback ?? (f => setTimeout(f, 300));
+    if (!new URLSearchParams(globalThis.location?.search).has('test'))
+      setTimeout(
+        () => early(() => void this.audio.start().then(() => (this.go ? this.audio.start() : this.audio.ctx?.suspend?.()))),
+        900,
+      );
+    addEventListener('open-snow-start', () => {
+      this.go = true;
+      void this.audio.start();
+    });
     this.ends = resort.data.lifts.flatMap(l => [l.pts[0], l.pts.at(-1)]);
   }
   /** Some part of the rider met some part of the mountain. */

@@ -49,6 +49,7 @@ export class Bank {
       .then(b => {
         e.buffer = e.mono && b.numberOfChannels > 1 ? this.#mono(b) : b;
         e.loading = null;
+        if (e.list) this.#order(e);
         return e;
       })
       .catch(err => {
@@ -90,17 +91,8 @@ export class Bank {
         .map(e => this.#fetch(e)),
     );
   }
-  /** One take. force 0..1 leans towards the quieter or the heavier recordings. */
-  take(name, force = 0.5, only) {
-    const e = this.takes[name];
-    if (!e) {
-      this.missing.add(name);
-      return null;
-    }
-    if (!e.buffer) {
-      if (!e.failed) this.#fetch(e);
-      return null;
-    }
+  /** Softest to heaviest, worked out once when a recording arrives, not in the middle of a jump. */
+  #order(e) {
     e.rank ??= e.list
       .map(([a, d], i) => {
         const x = e.buffer.getChannelData(0),
@@ -112,6 +104,19 @@ export class Bank {
       })
       .sort((p, q) => p[1] - q[1])
       .map(p => p[0]);
+  }
+  /** One take. force 0..1 leans towards the quieter or the heavier recordings. */
+  take(name, force = 0.5, only) {
+    const e = this.takes[name];
+    if (!e) {
+      this.missing.add(name);
+      return null;
+    }
+    if (!e.buffer) {
+      if (!e.failed) this.#fetch(e);
+      return null;
+    }
+    this.#order(e);
     const n = e.rank.length,
       seen = (this.bags[name] ??= []),
       want = force * (n - 1);

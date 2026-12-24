@@ -107,13 +107,14 @@ export class Spray {
       });
       If(kind.greaterThan(1.5), () => {
         const ragged = terrain
-          .noiseAt(vec3(q.mul(1.5).add(seed.mul(57)), seed.mul(31)))
-          .mul(0.62)
-          .add(terrain.noiseAt(vec3(q.mul(4.2).sub(seed.mul(23)), seed.mul(11))).mul(0.38));
+          .noiseAt(vec3(q.mul(1.2).add(seed.mul(57)), seed.mul(31).add(age.mul(0.6))))
+          .mul(0.44)
+          .add(terrain.noiseAt(vec3(q.mul(3.4).sub(seed.mul(23)), seed.mul(11))).mul(0.32))
+          .add(terrain.noiseAt(vec3(q.mul(9.5).add(seed.mul(71)), seed.mul(5))).mul(0.24)); // fine grain right up to the edge
         shape.assign(
-          smoothstep(1.0, 0.0, r.add(ragged.sub(0.5).mul(1.5)))
-            .mul(smoothstep(1.0, 0.55, r))
-            .mul(smoothstep(0.34, 0.68, ragged.add(float(1).sub(r).mul(0.16))))
+          smoothstep(1.0, 0.0, r.add(ragged.sub(0.5).mul(0.9)))
+            .mul(smoothstep(1.0, 0.35, r))
+            .mul(smoothstep(0.26, 0.82, ragged.add(float(1).sub(r).mul(0.22))))
             .mul(smoothstep(-0.05, 0.55, rise)),
         );
       }).Else(() => {
@@ -298,7 +299,7 @@ export class Spray {
     r.nose(f);
     s.crossVectors(f, r.normal);
     const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
-      rates = [cut * 26, cut * 120, cut * (14 + 26 * soft) * (0.12 + 0.88 * Math.max(r.skid, soft * lean * lean * 0.5))];
+      rates = [cut * 26, cut * 120, cut * (14 + 26 * soft) * (0.2 + 1.5 * Math.max(r.skid, soft * lean * lean * 0.5))];
     for (let kind = 0; kind < 3; kind++) {
       this.debt[kind] = Math.min(this.debt[kind] + rates[kind] * dt, 70);
       while (this.debt[kind] >= 1) {
@@ -324,6 +325,7 @@ export class Spray {
           v.z,
           kind === CHUNK ? 0.004 + R() ** 7 * 0.03 : kind === GRAIN ? 0.0026 + R() * 0.005 : 0.035 + R() ** 2 * 0.11,
           kind === SMOKE ? 0.3 + R() ** 2 * 1.2 : 0.55 + R() * 0.7,
+          kind === SMOKE ? 0.16 + 0.44 * R() * R() : 1, // many thin veils, never a few solid puffs
         );
       }
     }

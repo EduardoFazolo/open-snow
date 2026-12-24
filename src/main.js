@@ -467,6 +467,7 @@ export function frame() {
       ? cam.position
       : mid.copy(cam.position).lerp(play.at, Math.max(0, 1 - cam.position.distanceTo(play.at) / 40) * 0.6),
   );
+  terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
   dome.position.copy(cam.position);
   dome.updateMatrixWorld();
   terrain.camera(cam);

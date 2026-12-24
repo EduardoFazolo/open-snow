@@ -1,0 +1,164 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn,
+  If,
+  wgslFn,
+  uniform,
+  uniformArray,
+  instanceIndex,
+  textureStore,
+  texture,
+  sampler,
+  uvec2,
+  ivec2,
+  vec2,
+  vec4,
+  int,
+  float,
+  bool,
+  log2,
+  max,
+  abs,
+  floor,
+  mix,
+  fract,
+  dot,
+  sqrt,
+  smoothstep,
+} from 'three/tsl';
+// The look of untouched snow does not depend on where you stand, so it is painted once per spot, not once per pixel per frame.
+// Eight square maps lie nested around the rider, each twice as wide as the one inside. When the rider moves on, only the strip of
+// new ground is painted, by the very same function the pixels use. Rock, roads and ground the maps do not hold yet are painted directly.
+export const N = 1024,
+  LEVELS = 8,
+  FINEST = 1 / 128,
+  STRIP = 32;
+const MAX = 40,
+  PARTS = N / STRIP;
+
+export class SnowPaint {
+  jobs = uniformArray(Array.from({ length: MAX }, () => new THREE.Vector4()));
+  focus = uniform(new THREE.Vector2());
+  mid = uniformArray(Array.from({ length: LEVELS }, () => new THREE.Vector4(0, 0, -1, 0))); // centre x, z, half width that is painted
+  level = Array.from({ length: LEVELS }, () => ({ x: null, z: null, left: PARTS }));
+  constructor() {
+    const map = type => {
+      const t = new THREE.StorageArrayTexture(N, N, LEVELS);
+      return Object.assign(t, {
+        type,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        magFilter: THREE.LinearFilter,
+        minFilter: THREE.LinearFilter,
+        wrapS: THREE.RepeatWrapping,
+        wrapT: THREE.RepeatWrapping,
+        generateMipmaps: false,
+      });
+    };
+    this.a = map(THREE.HalfFloatType); // normal x, z, hollows, 1 where something other than snow shows
+    this.b = map(THREE.UnsignedByteType); // tone, shade, groomed, wear
+  }
+  /** paint(p, px) -> { a, b }: the look of the ground at p for a pixel of px metres. */
+  setup(paint) {
+    this.pass = Fn(() => {
+      const i = int(instanceIndex),
+        per = STRIP * N,
+        j = this.jobs.element(i.div(per)).toVar(),
+        k = i.mod(per).toVar(),
+        wide = j.w.greaterThan(0.5).select(int(N), int(STRIP)).toVar(),
+        c = ivec2(j.xy)
+          .add(ivec2(k.mod(wide), k.div(wide)))
+          .toVar(),
+        cell = float(FINEST).mul(j.z.exp2()).toVar(),
+        v = paint(vec2(c).add(0.5).mul(cell), cell),
+        at = uvec2(c.bitAnd(N - 1));
+      textureStore(this.a, at).depth(int(j.z)).toWriteOnly().store(at, v.a);
+      textureStore(this.b, at).depth(int(j.z)).toWriteOnly().store(at, v.b);
+    })().computeKernel([64]);
+  }
+  /** Follow the rider. Coarse maps first, so there is always something to show. */
+  follow(renderer, x, z, most = 10) {
+    const jobs = this.jobs.array;
+    this.focus.value.set(x, z);
+    let n = 0;
+    for (let l = LEVELS - 1; l >= 0; l--) {
+      const s = this.level[l],
+        cell = FINEST * 2 ** l,
+        snap = v => Math.round(v / cell / STRIP) * STRIP - N / 2,
+        ox = snap(x),
+        oz = snap(z);
+      if (s.x === null || Math.abs(ox - s.x) > N / 2 || Math.abs(oz - s.z) > N / 2) {
+        s.x = ox;
+        s.z = oz;
+        s.left = PARTS;
+      }
+      if (s.left) {
+        while (s.left && n < most) jobs[n++].set(s.x, s.z + --s.left * STRIP, l, 1);
+      } else {
+        const dx = (ox - s.x) / STRIP,
+          dz = (oz - s.z) / STRIP;
+        if (n + Math.abs(dx) + Math.abs(dz) <= Math.max(most, 1)) {
+          s.x = ox;
+          s.z = oz;
+          for (let k = 0; k < Math.abs(dx); k++) jobs[n++].set(dx > 0 ? ox + N - (k + 1) * STRIP : ox + k * STRIP, oz, l, 0);
+          for (let k = 0; k < Math.abs(dz); k++) jobs[n++].set(ox, dz > 0 ? oz + N - (k + 1) * STRIP : oz + k * STRIP, l, 1);
+        } else if (Math.abs(dx) + Math.abs(dz) > most) ((s.left = PARTS), (s.x = ox), (s.z = oz));
+      }
+      this.mid.array[l].set((s.x + N / 2) * cell, (s.z + N / 2) * cell, s.left ? -1 : (N / 2 - 2) * cell, cell);
+    }
+    if (n) renderer.compute(this.pass, [(n * STRIP * N) / 64, 1, 1]);
+    return n;
+  }
+  /** Read the maps. dpx, dpy: the ground one pixel covers. on: whether they hold this spot finely enough.
+      Seen at a flat angle a pixel is long and thin. The map is chosen for its short side and read four times along the long one:
+      choosing by the long side alone would wash every ski track out of the run. */
+  read(p, dpx, dpy) {
+    const la = dot(dpx, dpx).toVar(),
+      lb = dot(dpy, dpy).toVar(),
+      long = la.greaterThan(lb).select(dpx, dpy).toVar(),
+      big = sqrt(max(la, lb)).toVar(),
+      area = abs(dpx.x.mul(dpy.y).sub(dpx.y.mul(dpy.x))), // of the footprint, so area / long side = short side
+      small = max(area.div(max(big, 1e-6)), big.mul(0.25)),
+      e = abs(p.sub(this.focus)),
+      // The smallest map that reaches this far, easing into the next one before its rim so no edge ever shows.
+      t = log2(max(max(e.x, e.y).div(FINEST * (N / 2 - STRIP - 2)), 0.01)).toVar(),
+      reach = floor(t)
+        .add(1)
+        .add(smoothstep(0.8, 1, fract(t))),
+      want = max(log2(max(small.mul(0.7), FINEST).div(FINEST)), reach)
+        .max(0)
+        .toVar(),
+      l0 = int(floor(want)).toVar(),
+      cell = want.exp2().mul(FINEST),
+      on = bool(false).toVar(),
+      a = vec4(0).toVar(),
+      b = vec4(0).toVar();
+    // Never coarser than the pixel itself: then the pixel paints for itself.
+    If(l0.lessThan(LEVELS - 1).and(cell.lessThan(big.mul(1.05))), () => {
+      If(
+        this.mid
+          .element(l0)
+          .z.greaterThan(0)
+          .and(this.mid.element(l0.add(1)).z.greaterThan(0)),
+        () => {
+          const span = float(N * FINEST)
+              .mul(float(l0).exp2())
+              .toVar(),
+            u = p.div(span).toVar(),
+            s = long.div(span).toVar(),
+            f = fract(want).toVar(),
+            one = (t, k, l, o) =>
+              texture(t, u.add(s.mul(o)).mul(k))
+                .depth(l)
+                .level(0),
+            l1 = l0.add(1).toVar();
+          for (const o of [-0.36, -0.12, 0.12, 0.36])
+            a.addAssign(mix(one(this.a, 1, l0, o), one(this.a, 0.5, l1, o), f).mul(0.25));
+          b.assign(mix(one(this.b, 1, l0, 0), one(this.b, 0.5, l1, 0), f));
+          on.assign(a.w.lessThan(0.002));
+        },
+      );
+    });
+    return { on, a, b };
+  }
+}

@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });
-const [, , pre, port, list] = process.argv;
+const [, , pre, port, list, query = ''] = process.argv;
 const b = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -43,7 +43,7 @@ p.on('pageerror', e => {
   console.log('ERR', String(e.stack ?? e).slice(0, 700));
   process.exit(1);
 });
-await p.goto(`http://localhost:${port}/?test&scale=0.85`);
+await p.goto(`http://localhost:${port}/?test&scale=0.85${query}`);
 await p.waitForFunction('window.game?.ready', { timeout: 40000 }).catch(e => {
   console.log('never ready');
   process.exit(1);

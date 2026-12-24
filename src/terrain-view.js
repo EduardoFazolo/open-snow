@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { N, CELL, FAR_N, FAR_CELL } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { noiseTexture } from './noise.js';
+import { SnowPaint } from './snow-paint.js';
 import {
   If,
   floor,
@@ -166,7 +167,7 @@ const surfaceFn = busy =>
   ${busy ? addSnow : ''}
   // Real snow, scanned: fine grain on the open surface, crumbs wherever something broke it.
   let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x; var pit = 0.0;
-  if (px < 0.8) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
+  if (px < 0.8 && dist >= 0.0) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
     let ga = scan(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scan(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
     let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)); }
   var grit = 1.0; if (broken > 0.0) { let cr1 = scan(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
@@ -186,12 +187,28 @@ const surfaceFn = busy =>
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), mix(vec3<f32>(0.030, 0.043, 0.035), vec3<f32>(0.20, 0.225, 0.24), smoothstep(1250.0, 2000.0, g.x) * 0.55 * (0.4 + 1.2 * a2)), trees);
   var clearRoad = 0.0; var paved = vec3<f32>(0.0); if (road > 0.12) { clearRoad = smoothstep(0.20, 0.42, road + (a2 - 0.5) * 0.10); let through = smoothstep(0.62, 0.86, road); let slush = clearRoad * mix(0.10, 1.0, through) * smoothstep(0.36, 0.62, nz(nt, ns, w / 2.3 + 6.0).x * 0.6 + nz(nt, ns, w / 0.31).x * 0.4); paved = mix(mix(vec3<f32>(0.66, 0.67, 0.69), vec3<f32>(0.42, 0.42, 0.43), through), vec3<f32>(0.075, 0.077, 0.082), slush); }
   let glint = (1.0 - bare) * (1.0 - clearRoad);
-  return mat4x4<f32>(vec4<f32>(n, mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(albedo, paved, clearRoad), max(max(bare, trees), clearRoad)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden, 1.0, bare), 0.0), vec4<f32>(0.0));
+  return mat4x4<f32>(vec4<f32>(n, mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(albedo, paved, clearRoad), max(max(bare, trees), clearRoad)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(0.0, 1.0, max(max(bare, trees), max(clearRoad, smoothstep(0.10, 0.12, road))) > 0.001)));
 }
 ${busy ? snowRelief : ''}
 fn scan(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
 fn nz(t: texture_3d<f32>, s: sampler, p: vec3<f32>) -> vec4<f32> { let v = textureSampleLevel(t, s, p / 24.0, 0.0); return vec4<f32>(v.x, (v.yzw - 0.5) * 4.05); }
 fn hash(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
+
+// What the painted maps cannot hold: your own trail, and grain too fine to store. xyz tilt, w shade.
+const snowNearFn =
+  wgslFn(`fn snowNear(w: vec3<f32>, cut: vec3<f32>, px: f32, dist: f32, groomed: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, ss: sampler) -> vec4<f32> {
+  if (px >= 0.8) { return vec4<f32>(cut.y * 0.62, 0.0, cut.z * 0.62, 1.0); }
+  let p = w.xz; var sg = vec3<f32>(cut.y, 0.0, cut.z) * 0.62; let trail = smoothstep(0.004, 0.035, abs(cut.x)) * (1.0 - smoothstep(0.03, 0.14, px)); let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x;
+  if (trail > 0.0) { let q1 = nzN(nt, ns, w / 0.42 + 3.0); let q2 = nzN(nt, ns, w / 0.13 + 8.0); let c1 = scanN(crumbT, ss, p / 0.83, dpx / 0.83, dpy / 0.83); sg += (vec3<f32>(q1.y, 0.0, q1.w) * 0.16 + vec3<f32>(q2.y, 0.0, q2.w) * 0.10 * (1.0 - smoothstep(0.01, 0.05, px)) + vec3<f32>(c1.x, 0.0, c1.y) * 0.055) * trail; }
+  let trade = smoothstep(0.35, 0.65, nzN(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986); let seen = 1.0 - smoothstep(0.3, 0.8, px);
+  let ga = scanN(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scanN(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
+  let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * seen; sg += vec3<f32>(fine.x, 0.0, fine.y); let pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * seen;
+  var grit = 1.0; let broken = smoothstep(0.002, 0.012, abs(cut.x)) * smoothstep(0.75, 1.25, length(cut.yz));
+  if (broken > 0.0) { let cr1 = scanN(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
+  return vec4<f32>(sg, (1.0 - 0.07 * pit) * grit);
+}
+fn scanN(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
+fn nzN(t: texture_3d<f32>, s: sampler, p: vec3<f32>) -> vec4<f32> { let v = textureSampleLevel(t, s, p / 24.0, 0.0); return vec4<f32>(v.x, (v.yzw - 0.5) * 4.05); }`);
 
 // Track depth and slope from the wrapping window, faded out at its rim.
 const trackFn = wgslFn(`fn track(p: vec2<f32>, buf: ptr<storage, array<f32>, read>, focus: vec2<f32>) -> vec3<f32> {
@@ -577,89 +594,33 @@ export class TerrainView {
 
     const lod = uniform(1).onObjectUpdate(({ object }) => object.userData.step),
       at = uniform(new THREE.Vector2()).onObjectUpdate(({ object }, u) => u.value.set(object.position.x, object.position.z));
-    const lean = varyingProperty('vec2', 'vLean');
-    const place = busy => Fn(() => {
-      const g = positionGeometry.xz,
-        p = g.mul(lod).add(at),
-        d = abs(p.sub(this.focus)).div(lod),
-        m = smoothstep(QUADS * 0.36, QUADS * 0.46, max(d.x, d.y));
-      const g2 = g.sub(abs(g).mod(2).mul(m)),
-        q = g2.mul(lod).add(at),
-        r = q.sub(this.focus);
-      const dent = o => trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x,
-        w = lod.mul(0.26),
-        groove = lod.lessThan(0.2).select(
-          dent(vec2(w, w))
-            .add(dent(vec2(w.negate(), w)))
-            .add(dent(vec2(w, w.negate())))
-            .add(dent(vec2(w.negate(), w.negate())))
-            .mul(0.25)
-            .mul(m.oneMinus()),
-          0,
-        );
-      const h = ground3(q).toVar();
-      let height = h.x.add(groove);
-      if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)));
-      lean.assign(h.yz);
-      return vec3(g2.x, height.sub(dot(r, r).div(14800000)), g2.y); // earth curvature with refraction
-    })();
-    const color = busy => Fn(() => {
-      const wp = positionWorld,
-        p = wp.xz,
-        off = p.sub(this.focus),
-        g = vec3(wp.y.add(dot(off, off).div(14800000)), lean).toVar(),
-        v = cameraPosition.sub(wp),
-        dist = length(v),
-        V = v.div(dist);
-      const u = uvOf(p),
-        e = abs(u.sub(0.5)),
-        k = float(1).sub(smoothstep(0.47, 0.499, max(e.x, e.y))),
-        D = V.negate(),
-        sn = normalize(vec3(g.y.negate(), 1, g.z.negate()));
-      // Ground covered by one pixel, from the smooth slope. The mesh's own derivatives jump at every triangle and leave facets in the snow.
-      const facing = dot(D, sn).min(-0.07),
-        foot = q => {
-          const o = q.mul(dist);
-          return o.sub(D.mul(dot(o, sn).div(facing))).xz;
-        },
-        dpx = foot(this.pixR).toVar(),
-        dpy = foot(this.pixU).toVar(),
-        px = max(length(dpx), length(dpy));
-      g.assign(
+    const slopeAt = (p, y, pm) =>
         slopeFn({
           p,
-          y: g.x,
-          pm: length(dpx).mul(length(dpy)).max(1e-8).sqrt(),
+          y,
+          pm,
           near: texture(this.heightTex),
           peak: texture(this.peakTex),
           far: texture(this.farTex),
           area: this.area,
         }),
-      );
-      const wide = p.add(20000).div(40000),
-        cover = texture(coverTex, wide).toVar(),
-        known = smoothstep(19900, 19000, max(abs(p.x), abs(p.y))),
-        open = mix(float(0.92), cover.g, known);
-      const ctlAt = texture(ctl, u).toVar(),
-        town = texture(roadTex, u).toVar(),
-        cut = trackFn({ p, buf: tracks.read, focus: this.rider })
-          .add(farFn({ p, buf: tracks.farRead, focus: this.rider, px }))
-          .toVar(),
-        s = surfaceFn(busy)({
+      plain = surfaceFn(false),
+      paintAt = (busy, o) =>
+        (busy ? surfaceFn(true) : plain)({
           ...(busy && { day: this.snowDay.amount, bed: this.snowDay.bed }),
-          cv: cover,
-          known,
-          w: vec3(p.x, g.x.add(cut.x), p.y),
-          g,
-          c: ctlAt,
-          k,
-          px,
-          dist,
-          cut,
-          road: town.r.mul(k),
-          dpx,
-          dpy,
-          lane: laneFn({ p, groomed: ctlAt.r.mul(k), tex: texture(laneTex), area: this.area }),
+          cv: o.cover,
+          known: o.known,
+          w: vec3(o.p.x, o.g.x.add(o.cut.x), o.p.y),
+          g: o.g,
+          c: o.ctlAt,
+          k: o.k,
+          px: o.px,
+          dist: o.dist,
+          cut: o.cut,
+          road: o.road,
+          dpx: o.dpx,
+          dpy: o.dpy,
+          lane: laneFn({ p: o.p, groomed: o.ctlAt.r.mul(o.k), tex: texture(laneTex), area: this.area }),
           nt: noise3,
           ns: sampler(noise3),
           grainT: scans.grain,
@@ -667,110 +628,234 @@ export class TerrainView {
           rockT: scans.rock,
           trackT: scans.tracks,
           ss: sampler(scans.grain),
+        });
+    this.paint = new SnowPaint();
+    this.paint.setup((p, px) => {
+      const u = uvOf(p),
+        e = abs(u.sub(0.5)),
+        k = float(1).sub(smoothstep(0.47, 0.499, max(e.x, e.y))),
+        g = ground3(p).toVar(),
+        s = paintAt(false, {
+          p,
+          g,
+          px,
+          dist: float(-1), // tells the paint to leave out what only the eye's own distance decides
+          cut: vec3(0),
+          dpx: vec2(px, 0),
+          dpy: vec2(0, px),
+          cover: texture(coverTex, p.add(20000).div(40000)).level(0),
+          known: float(1),
+          k,
+          ctlAt: texture(ctl, u).level(0),
+          road: texture(roadTex, u).level(0).r.mul(k),
         }).toVar(),
-        N = s.element(0).xyz,
-        base = s.element(1).xyz.toVar(),
-        bare = s.element(1).w.toVar(),
-        x = s.element(2).toVar(),
-        L = this.sunDir;
-      const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())).toVar();
-      If(this.weather.line.greaterThan(1), () => {
-        // below today's snow line the ground lies bare (src/weather.js)
-        const gone = this.weather.bare(wp, flatN, px).toVar();
-        base.assign(mix(base.mul(mix(vec3(1), vec3(0.62, 0.55, 0.42), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus()))); // rock and woods lose their white too
-        bare.assign(max(bare, gone));
-        x.x.mulAssign(gone.oneMinus());
-      });
-      const sh = this.shadowMat.mul(vec4(wp, 1)).xy,
-        soft = dot(this.riderEye.sub(wp), L)
-          .max(0.4)
-          .mul(0.0093 / 5)
-          .min(0.05)
-          .toVar(),
-        blur = log2(soft.mul(1024 * 0.42).max(1)),
-        o = soft.mul(0.27),
-        shAt = (x, y) => texture(casterTex, vec2(sh.x.add(o.mul(x)), sh.y.oneMinus().add(o.mul(y)))).level(blur).r,
-        caster = float(0).toVar();
-      If(
-        max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))
-          .lessThan(0.5)
-          .and(dist.lessThan(400)),
-        () => {
-          caster.assign(
-            shAt(0, 0)
-              .mul(2)
-              .add(shAt(1, 0.4))
-              .add(shAt(-0.4, 1))
-              .add(shAt(-1, -0.4))
-              .add(shAt(0.4, -1))
-              .div(6)
-              .mul(smoothstep(0.5, 0.46, max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))))
-              .mul(smoothstep(this.riderReach.add(3), this.riderReach, dot(this.riderEye.sub(wp), L))),
+        n = s.element(0),
+        q = s.element(3);
+      return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
+    });
+    const lean = varyingProperty('vec2', 'vLean');
+    const place = busy =>
+      Fn(() => {
+        const g = positionGeometry.xz,
+          p = g.mul(lod).add(at),
+          d = abs(p.sub(this.focus)).div(lod),
+          m = smoothstep(QUADS * 0.36, QUADS * 0.46, max(d.x, d.y));
+        const g2 = g.sub(abs(g).mod(2).mul(m)),
+          q = g2.mul(lod).add(at),
+          r = q.sub(this.focus);
+        const dent = o => trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x,
+          w = lod.mul(0.26),
+          groove = lod.lessThan(0.2).select(
+            dent(vec2(w, w))
+              .add(dent(vec2(w.negate(), w)))
+              .add(dent(vec2(w, w.negate())))
+              .add(dent(vec2(w.negate(), w.negate())))
+              .mul(0.25)
+              .mul(m.oneMinus()),
+            0,
           );
-        },
-      );
-      const lit = this.sunlit(p)
-        .mul(this.cast(wp))
-        .mul(
-          smoothstep(0.06, 0.34, ctlAt.b)
-            .mul(k)
-            .mul(smoothstep(620, 860, dist))
-            .mul(0.55)
-            .oneMinus(),
-        )
-        .mul(busy ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
-        .mul(grooveShade({ p, h0: cut.x, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
-        .mul(caster.oneMinus())
-        .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
-        .mul(this.cloudShade(p, dist))
-        .toVar();
-      // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.
-      const nl = dot(N, L),
-        wrap = vec3(0.075, 0.065, 0.06).mul(float(1).sub(bare)),
-        diff = max(nl.add(wrap).div(wrap.add(1)), 0);
-      const Hv = normalize(L.add(V)),
-        nh = max(dot(N, Hv), 0),
-        rough = s.element(0).w,
-        sp = float(2).div(pow(rough, 4)).sub(1),
-        fres = pow(float(1).sub(max(dot(Hv, V), 0)), 5)
-          .mul(0.96)
-          .add(0.03);
-      const spec = pow(nh, sp).mul(sp.add(2)).div(8).mul(fres).mul(max(nl, 0)).min(0.16);
-      const spark = x.x.mul(glintFn({ p, px, n: N, h: Hv, dist })).mul(9);
-      // Snow throws light forwards. Looking towards the sun the whole surface lights up, most of all where it falls away from you.
-      const toward = max(dot(D, L), 0),
-        graze = float(1).sub(max(dot(N, V), 0)),
-        glow = toward
-          .pow(3)
-          .mul(graze.pow(3))
-          .mul(0.34)
-          .add(toward.pow(12).mul(graze.pow(2)).mul(0.3))
-          .mul(float(1).sub(bare));
-      const up = N.y.mul(0.5).add(0.5),
-        bounce = mix(this.sunColor, vec3(0.58, 0.92, 1.4).mul(dot(this.sunColor, vec3(0.3, 0.5, 0.2))), 0.94)
-          .mul(0.1)
-          .mul(float(1).sub(up).add(0.12))
-          .mul(lit.mul(0.8).add(0.2));
-      const relief = dot(N.sub(flatN), this.skyDir)
-        .mul(0.55)
-        .mul(float(1).sub(lit.mul(0.75)))
-        .mul(float(1).sub(bare))
-        .clamp(-0.3, 0.3)
-        .add(1);
-      const light = this.sunColor
-        .mul(lit)
-        .mul(diff)
-        .add(this.skyLight(N).mul(relief).mul(open.mul(open).mul(1.08).min(1)))
-        .add(bounce);
-      return this.haze(
-        base
-          .mul(light.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))
-          .mul(x.z)
-          .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
-          .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base)))),
-        wp,
-      );
-    })();
+        const h = ground3(q).toVar();
+        let height = h.x.add(groove);
+        if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)));
+        lean.assign(h.yz);
+        return vec3(g2.x, height.sub(dot(r, r).div(14800000)), g2.y); // earth curvature with refraction
+      })();
+    const color = busy =>
+      Fn(() => {
+        const wp = positionWorld,
+          p = wp.xz,
+          off = p.sub(this.focus),
+          g = vec3(wp.y.add(dot(off, off).div(14800000)), lean).toVar(),
+          v = cameraPosition.sub(wp),
+          dist = length(v),
+          V = v.div(dist);
+        const u = uvOf(p),
+          e = abs(u.sub(0.5)),
+          k = float(1).sub(smoothstep(0.47, 0.499, max(e.x, e.y))),
+          D = V.negate(),
+          sn = normalize(vec3(g.y.negate(), 1, g.z.negate()));
+        // Ground covered by one pixel, from the smooth slope. The mesh's own derivatives jump at every triangle and leave facets in the snow.
+        const facing = dot(D, sn).min(-0.07),
+          foot = q => {
+            const o = q.mul(dist);
+            return o.sub(D.mul(dot(o, sn).div(facing))).xz;
+          },
+          dpx = foot(this.pixR).toVar(),
+          dpy = foot(this.pixU).toVar(),
+          px = max(length(dpx), length(dpy));
+        const wide = p.add(20000).div(40000),
+          cover = texture(coverTex, wide).toVar(),
+          known = smoothstep(19900, 19000, max(abs(p.x), abs(p.y))),
+          open = mix(float(0.92), cover.g, known);
+        const ctlAt = texture(ctl, u).toVar(),
+          town = texture(roadTex, u).toVar(),
+          cut = trackFn({ p, buf: tracks.read, focus: this.rider })
+            .add(farFn({ p, buf: tracks.farRead, focus: this.rider, px }))
+            .toVar(),
+          N = vec3(0, 1, 0).toVar(),
+          base = vec3(1).toVar(),
+          bare = float(0).toVar(),
+          roughAt = float(0.7).toVar(),
+          x = vec4(0).toVar(),
+          L = this.sunDir;
+        const paintHere = () => {
+          g.assign(slopeAt(p, g.x, length(dpx).mul(length(dpy)).max(1e-8).sqrt()));
+          const s = paintAt(busy, { p, g, px, dist, cut, dpx, dpy, cover, known, k, ctlAt, road: town.r.mul(k) }).toVar();
+          N.assign(s.element(0).xyz);
+          roughAt.assign(s.element(0).w);
+          base.assign(s.element(1).xyz);
+          bare.assign(s.element(1).w);
+          x.assign(s.element(2));
+        };
+        // On a ridden-out afternoon the snow changes with the hour, so that look paints itself.
+        if (busy) paintHere();
+        else {
+          const kept = this.paint.read(p, dpx, dpy);
+          If(kept.on, () => {
+            const tiltY = sqrt(max(float(1).sub(dot(kept.a.xy, kept.a.xy)), 0.01)),
+              n0 = vec3(kept.a.x, tiltY, kept.a.y).toVar(),
+              groomed = kept.b.z,
+              near = snowNearFn({
+                w: vec3(p.x, g.x.add(cut.x), p.y),
+                cut,
+                px,
+                dist,
+                groomed,
+                dpx,
+                dpy,
+                nt: noise3,
+                ns: sampler(noise3),
+                grainT: scans.grain,
+                crumbT: scans.crumb,
+                ss: sampler(scans.grain),
+              }).toVar(),
+              sg = near.xyz;
+            N.assign(normalize(n0.sub(sg.sub(n0.mul(dot(sg, n0))))));
+            base.assign(mix(vec3(0.88, 0.905, 0.94), vec3(0.94, 0.95, 0.96), kept.b.x).mul(kept.b.y));
+            roughAt.assign(mix(0.72, 0.6, groomed));
+            x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)), groomed, kept.a.z.mul(near.w), 0));
+          }).Else(paintHere);
+        }
+        const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())).toVar();
+        If(this.weather.line.greaterThan(1), () => {
+          // below today's snow line the ground lies bare (src/weather.js)
+          const gone = this.weather.bare(wp, flatN, px).toVar();
+          base.assign(
+            mix(base.mul(mix(vec3(1), vec3(0.62, 0.55, 0.42), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus())),
+          ); // rock and woods lose their white too
+          bare.assign(max(bare, gone));
+          x.x.mulAssign(gone.oneMinus());
+        });
+        const sh = this.shadowMat.mul(vec4(wp, 1)).xy,
+          soft = dot(this.riderEye.sub(wp), L)
+            .max(0.4)
+            .mul(0.0093 / 5)
+            .min(0.05)
+            .toVar(),
+          blur = log2(soft.mul(1024 * 0.42).max(1)),
+          o = soft.mul(0.27),
+          shAt = (x, y) => texture(casterTex, vec2(sh.x.add(o.mul(x)), sh.y.oneMinus().add(o.mul(y)))).level(blur).r,
+          caster = float(0).toVar();
+        If(
+          max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))
+            .lessThan(0.5)
+            .and(dist.lessThan(400)),
+          () => {
+            caster.assign(
+              shAt(0, 0)
+                .mul(2)
+                .add(shAt(1, 0.4))
+                .add(shAt(-0.4, 1))
+                .add(shAt(-1, -0.4))
+                .add(shAt(0.4, -1))
+                .div(6)
+                .mul(smoothstep(0.5, 0.46, max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))))
+                .mul(smoothstep(this.riderReach.add(3), this.riderReach, dot(this.riderEye.sub(wp), L))),
+            );
+          },
+        );
+        const lit = this.sunlit(p)
+          .mul(this.cast(wp))
+          .mul(
+            smoothstep(0.06, 0.34, ctlAt.b)
+              .mul(k)
+              .mul(smoothstep(620, 860, dist))
+              .mul(0.55)
+              .oneMinus(),
+          )
+          .mul(busy ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
+          .mul(grooveShade({ p, h0: cut.x, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
+          .mul(caster.oneMinus())
+          .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
+          .mul(this.cloudShade(p, dist))
+          .toVar();
+        // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.
+        const nl = dot(N, L),
+          wrap = vec3(0.075, 0.065, 0.06).mul(float(1).sub(bare)),
+          diff = max(nl.add(wrap).div(wrap.add(1)), 0);
+        const Hv = normalize(L.add(V)),
+          nh = max(dot(N, Hv), 0),
+          rough = roughAt,
+          sp = float(2).div(pow(rough, 4)).sub(1),
+          fres = pow(float(1).sub(max(dot(Hv, V), 0)), 5)
+            .mul(0.96)
+            .add(0.03);
+        const spec = pow(nh, sp).mul(sp.add(2)).div(8).mul(fres).mul(max(nl, 0)).min(0.16);
+        const spark = x.x.mul(glintFn({ p, px, n: N, h: Hv, dist })).mul(9);
+        // Snow throws light forwards. Looking towards the sun the whole surface lights up, most of all where it falls away from you.
+        const toward = max(dot(D, L), 0),
+          graze = float(1).sub(max(dot(N, V), 0)),
+          glow = toward
+            .pow(3)
+            .mul(graze.pow(3))
+            .mul(0.34)
+            .add(toward.pow(12).mul(graze.pow(2)).mul(0.3))
+            .mul(float(1).sub(bare));
+        const up = N.y.mul(0.5).add(0.5),
+          bounce = mix(this.sunColor, vec3(0.58, 0.92, 1.4).mul(dot(this.sunColor, vec3(0.3, 0.5, 0.2))), 0.94)
+            .mul(0.1)
+            .mul(float(1).sub(up).add(0.12))
+            .mul(lit.mul(0.8).add(0.2));
+        const relief = dot(N.sub(flatN), this.skyDir)
+          .mul(0.55)
+          .mul(float(1).sub(lit.mul(0.75)))
+          .mul(float(1).sub(bare))
+          .clamp(-0.3, 0.3)
+          .add(1);
+        const light = this.sunColor
+          .mul(lit)
+          .mul(diff)
+          .add(this.skyLight(N).mul(relief).mul(open.mul(open).mul(1.08).min(1)))
+          .add(bounce);
+        return this.haze(
+          base
+            .mul(light.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))
+            .mul(x.z)
+            .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
+            .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base)))),
+          wp,
+        );
+      })();
     const mat = this.snowDay.material(place, color, mrt({ velocity: this.velocity(positionWorld) }));
     const full = grid(false),
       ring = grid(true);

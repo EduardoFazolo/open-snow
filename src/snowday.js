@@ -174,9 +174,9 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,distant:texture_2d<f32>,
     let loose=lumps*smoothstep(0.29,0.72,h.w)*smoothstep(0.285,0.475,h.z);
     let flakes=textureSampleLevel(crumb,ss,p/0.82,log2(pm*1450.0));
     let clump=smoothstep(0.33,0.70,flakes.z);
-    grad+=((h.xy-0.502)*0.67+(chips.xy-0.502)*(0.78+(8.1+8.6*clump)*loose)*lumps+(flakes.xy-0.502)*loose*1.9)*(1.0-far);
-    tone+=((chips.z-0.5)*8.6+0.11)*(1.0-far)*loose;
-    tone+=(h.w-0.5)*(1.0-far)*(0.97+0.4*level);
+    grad+=((h.xy-0.502)*1.35+(chips.xy-0.502)*(0.6+(2.6+3.4*clump)*loose)*lumps+(flakes.xy-0.502)*(0.5+loose*3.4)*lumps)*(1.0-far);
+    tone+=((chips.z-0.5)*2.6+(flakes.z-0.5)*1.6+0.05)*(1.0-far)*loose;
+    tone+=(h.w-0.5)*(1.0-far)*(0.9+0.4*level);
   }
   if (far>0.0) {
     let level=clamp(log2(pm*3.2),0.0,4.0);
@@ -187,7 +187,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,distant:texture_2d<f32>,
     let avg=textureSampleLevel(distant,ss,p/${wideSpan}.0,min(4.0,level+2.0)).w;
     tone+=((h.w-avg)*(9.2+3.4*level)+(avg-0.6)*2.5)*far;
   }
-  return vec3f(grad,max(mix(0.46,0.26,far),mix(0.75,1.11,far)+tone));
+  return vec3f(grad,max(mix(0.46,0.26,far),mix(0.9,1.07,far)+tone));
 }
 `);
 
@@ -208,5 +208,5 @@ const snowShadow =
     let next=textureSampleLevel(bed,ss,(p+d*dir)/${closeSpan}.0,max(level,f32(i)*0.35)).z;
     diff=max(diff,(next-h)*0.1*amp-rise*d);
   }
-  return 1.0-0.28*smoothstep(0.0005,0.010,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
+  return 1.0-0.5*smoothstep(0.0005,0.012,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
 }`);

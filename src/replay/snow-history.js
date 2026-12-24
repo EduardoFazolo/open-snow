@@ -74,8 +74,8 @@ struct V {
   let force=min(1.0,v.profile.z*(0.43+0.87*v.path.z/strip.tracked)*(0.69+2.0*bumps));
   let blade=(1.0-smoothstep(0.0,0.008+aa,abs(outside+0.007)))*outer;
   let coverage=clamp(force*(floor1*(1.0+strip.scraped*0.7)+ridge*0.47+loose*1.7),0.0,1.0);
-  let depth=-0.008*floor1-0.012*blade+(0.005+0.014*skid)*ridge*(0.25+0.75*outer)*strip.lumps+0.063*loose;
-  let tone=-floor1*(0.19+0.12*strip.scraped)+0.21*ridge+1.45*loose;
+  let depth=-(0.011+0.007*skid)*floor1-0.014*blade+(0.008+0.020*skid)*ridge*(0.25+0.75*outer)*strip.lumps+0.063*loose;
+  let tone=-floor1*(0.035+0.02*strip.scraped)+0.10*ridge+0.55*loose; // pressed snow is as white as loose snow: its edges show it, not its colour
   return vec4f(0.36*coverage+depth*force*10.0,0.5*coverage+tone*force,0.0,coverage);
 }`;
 

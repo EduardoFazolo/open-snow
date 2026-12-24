@@ -412,8 +412,10 @@ export class Play {
     out.setFromRotationMatrix(m);
     if (r.flip) out.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -r.flip));
   }
-  replayPose(dt) {
+  /** film: { head: { p, q }, state, t, mount }, where a film shows how the body really was. */
+  replayPose(dt, film) {
     this.#pose(this.q);
+    if (film) return this.figure.pose({ board: { p: this.at, q: this.q }, ...film }, dt);
     this.figure.seat = this.ride?.lift.kind ?? null;
     if (this.figure.ragdoll.active) this.figure.reset();
     this.figure.update(this.rider, this.at, this.q, dt, this.time);

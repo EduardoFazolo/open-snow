@@ -1,5 +1,5 @@
 import { filmSnow } from '../snowday.js';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { Rider } from '../rider.js';
 import { Walker } from '../walker.js';
 import { sample, schema, stances } from './format.js';
@@ -265,7 +265,18 @@ export class Player {
       w.eye.y += 1.68 - w.sink;
       if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
       p.figure.updateWalk(w, dt, t);
-    } else if (!this.fallen(t, dt)) p.replayPose(dt);
+    } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
+  }
+  /** In a film the head is known to the centimetre. The camera sat on top of the helmet, as its shadow shows. */
+  measured(t) {
+    const { tracks } = this.ride;
+    if (!tracks.headPosition || !tracks.headOrientation || this.game.play.ride) return null;
+    const m = (this.film ??= { head: { p: new Vector3(), q: new Quaternion() }, mount: [0.03, 0.17, 0] });
+    vector(m.head.p, tracks, 'headPosition', t);
+    vector(m.head.q, tracks, 'headOrientation', t);
+    m.state = stances[value(tracks, 'stance', t, 1)] ?? 'ride';
+    m.t = t;
+    return m;
   }
   /** While he fell the whole body was written down: show that. */
   fallen(t, dt) {

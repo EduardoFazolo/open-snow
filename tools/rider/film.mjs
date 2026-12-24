@@ -1,0 +1,98 @@
+// Short clips of the rider in the real game, for judging motion. node tools/rider/film.mjs <port> <out folder> scene[,scene] [view=near|side|front|game] [slow=1]
+// Each scene gives <out>/<scene>-<view>.mp4 and a sheet of frames <scene>-<view>.jpg. Needs a running vite.
+import puppeteer from 'puppeteer-core';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const [, , port, out, list, view = 'near', slowText = '1'] = process.argv, slow = +slowText;
+mkdirSync(out, { recursive: true });
+// place: x z heading speed; from: seconds before filming; keys(t): what is pressed
+const SCENES = {
+  carve: { at: [-4231, 331, 350, 12], from: 1.5, long: 5, keys: t => ({ steer: Math.sin((t * 2 * Math.PI) / 3.2) > 0 ? 1 : -1, tuck: 1 }) },
+  gentle: { at: [2440, 40, 200, 7], from: 1, long: 5, keys: t => ({ steer: 0.55 * Math.sin((t * 2 * Math.PI) / 3.6) }) },
+  stop: { at: [2440, 40, 200, 12], from: 1, long: 3.2, keys: t => ({ tuck: +(t < 1.2), brake: +(t > 1.2) }) },
+  jump: { at: [-4231, 331, 350, 14], from: 1.2, long: 3.2, keys: t => ({ tuck: 1, jump: t > 1.3 && t < 1.95 }) },
+  spin: { at: [-4231, 331, 350, 17], from: 1.2, long: 4, keys: t => ({ tuck: 1, jump: t > 1.2 && t < 1.85, steer: t > 1.6 && t < 2.8 ? 1 : 0 }) },
+  fall: { at: [-4231, 331, 350, 13], from: 1.5, long: 6.5, keys: t => ({ tuck: 1, steer: t < 1.9 ? Math.sin(t * 2) : 0 }), fall: { t: 1.9, cause: 'edge' } },
+  hard: { at: [2440, 40, 200, 19], from: 1, long: 7, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
+  slowfall: { at: [2440, 40, 200, 4], from: 1, long: 6, keys: t => ({ steer: -0.4 }), fall: { t: 1.4, cause: 'edge' } },
+};
+const b = await puppeteer.launch({
+  executablePath: CHROME, headless: true,
+  args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=960,540'],
+  defaultViewport: { width: 960, height: 540 },
+});
+try {
+  const p = await b.newPage();
+  p.on('pageerror', e => console.log('ERR', String(e.stack ?? e).slice(0, 500)));
+  p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 400)));
+  await p.goto(`http://localhost:${port}/?test&scale=1`);
+  await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+  await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+  for (const name of list.split(',')) {
+    const s = SCENES[name], dir = `${tmpdir()}/open-snow-film-${process.pid}`;
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await p.evaluate(async (s, keys, view) => {
+      const g = game, P = g.play, [x, z, h, v] = s.at;
+      g.ui.show('ride');
+      P.manual = true;
+      g.setHour(s.hour ?? 11.5);
+      P.walking && P.toggleWalk();
+      P.start(x, z, (h * Math.PI) / 180, v);
+      const K = (0, eval)('(' + keys + ')');
+      let t = 0, done = false;
+      window.tickFilm = async (dt, draw) => {
+        Object.assign(P.rider.input, { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, K(t));
+        if (s.fall && !done && t >= s.fall.t) {
+          done = true;
+          const vel = P.rider.vel.clone();
+          if (s.fall.vel) vel.add(new g.THREE.Vector3(...s.fall.vel));
+          P.figure.fall?.({ cause: s.fall.cause, vel });
+        }
+        g.sim(dt);
+        t += dt;
+        const c = g.cam, F = P.figure, at = F.ragdoll?.active ? F.ragdoll.center : P.at;
+        if (view !== 'game') {
+          const d = (window.filmDir ??= P.rider.vel.clone());
+          d.lerp(P.rider.vel.clone().setY(0), F.ragdoll?.active ? 0 : 0.04);
+          const f = d.clone().setY(0).normalize(), side = new g.THREE.Vector3(-f.z, 0, f.x);
+          const o = view === 'side' ? side.multiplyScalar(3.6).addScaledVector(f, 0.2) : view === 'front' ? f.multiplyScalar(3.6).addScaledVector(side, 1.4) : f.multiplyScalar(-2.9).addScaledVector(side, 1.7);
+          const m = (window.filmAt ??= at.clone());
+          m.lerp(at, 0.5);
+          c.position.copy(m).add(o);
+          c.position.y = Math.max(m.y + 1.25, g.ground.height(c.position.x, c.position.z) + 0.6);
+          c.fov = 46;
+          c.updateProjectionMatrix();
+          c.lookAt(m.x, m.y + (F.ragdoll?.active ? 0.2 : 0.75), m.z);
+        }
+        if (draw) {
+          await new Promise(requestAnimationFrame);
+          g.frame();
+        }
+      };
+      window.filmDir = window.filmAt = null;
+      const n = Math.round(s.from * 60);
+      for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 12);
+      g.terrain.light(g.sky, g.renderer, true);
+    }, { ...s, keys: null }, s.keys.toString(), view);
+    const n = Math.round(((s.long - s.from) * 60) / slow / 2); // 30 pictures a second
+    for (let i = 0; i < n; i++) {
+      await p.evaluate(async slow => {
+        await window.tickFilm(slow / 60, false);
+        await window.tickFilm(slow / 60, true);
+        await game.renderer.backend.device.queue.onSubmittedWorkDone();
+      }, slow);
+      writeFileSync(`${dir}/${String(i).padStart(4, '0')}.jpg`, await p.screenshot({ type: 'jpeg', quality: 90 }));
+    }
+    const file = `${out}/${name}-${view}`;
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', `${dir}/%04d.jpg`, '-pix_fmt', 'yuv420p', '-crf', '20', `${file}.mp4`]);
+    const every = Math.max(1, Math.floor(n / 20));
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-i', `${dir}/%04d.jpg`, '-vf', `select=not(mod(n\\,${every})),crop=540:540,scale=400:-1,tile=5x4`, '-frames:v', '1', '-q:v', '3', `${file}.jpg`]);
+    rmSync(dir, { recursive: true, force: true });
+    console.log(file, n, 'frames');
+  }
+} finally {
+  await b.close();
+}

@@ -62,7 +62,7 @@ export class Ride {
     const chatter = chill * (air ? 0 : 1) * (0.006 * sin(time * 57) + 0.004 * sin(time * 83 + sin(time * 11))) * (0.4 + s.firm);
     const tilt = -roll * (air ? 0.4 : 1) + chatter - 0.1 * throwSide * stumble * sin(time * 9) + 0.02 * stumble * pulse;
     m.soft = lerp(m.soft, s.powder, ease(6, dt));
-    const seat = air ? 0 : 0.012 * cos(tilt) + 0.013 + m.soft * (0.105 + 0.05 * e - 0.035 * wind);
+    const seat = air ? 0 : 0.012 * cos(tilt) + 0.013 + m.soft * (0.045 + 0.06 * smooth(speed, 1, 6) + 0.05 * e - 0.035 * wind); // standing still the deck shows
     const bend = 0.34 + 1.42 * c, legs = sqrt(max(0.1, SIZE.thigh ** 2 + SIZE.shin ** 2 + 2 * SIZE.thigh * SIZE.shin * cos(bend)));
     const fly = up1 * (1 - reach), draw = fly * clamp(0.79 - legs, 0, 0.5) * 0.85;
     w.board.p.set(0, 0.145 * abs(sin(tilt)) - seat + draw, 0);

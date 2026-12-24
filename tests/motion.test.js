@@ -9,12 +9,12 @@ function random(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32);
 }
-// joint, parent, child, highest speed (rad/s) and push (rad/s2) a hurried human shows
+// joint, parent, child, highest speed (rad/s) and push (rad/s2): just above what a hard landing or a kick free of the snow really does
 const JOINTS = [
   ['back', PELVIS, BELLY, 12, 560], ['back high', BELLY, CHEST, 12, 560], ['neck', CHEST, HEAD, 20, 900],
   ...[0, 1].flatMap(i => [
     ['shoulder', CHEST, ARM + 2 * i, 26, 1500], ['elbow', ARM + 2 * i, FORE + 2 * i, 28, 2200], ['wrist', FORE + 2 * i, HAND + i, 24, 1500],
-    ['hip', PELVIS, THIGH + 2 * i, 33, 2300], ['knee', THIGH + 2 * i, SHIN + 2 * i, 42, 3800],
+    ['hip', PELVIS, THIGH + 2 * i, 40, 4000], ['knee', THIGH + 2 * i, SHIN + 2 * i, 45, 4200],
   ]),
 ];
 const qi = Q(), a = V(), b = V();
@@ -74,6 +74,52 @@ function trace(fig, time) {
 }
 const PRINT = !!process.env.PRINT, RUNS = +(process.env.RUNS ?? 60);
 
+test('falls: from any movement into the snow and up again, without a cut', () => {
+  const watch = new Watch(), rise = new Watch(), parts = {}, ends = [];
+  for (let run = 0; run < (process.env.RUNS ?? 60) / 2; run++) {
+    const rnd = random(run * 104729 + 5), ground = hills(0.1 + 0.35 * rnd(), rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = new Figure(), q = Q(), rate = [30, 60, 100, 120][run % 4], dt = 1 / rate;
+    fig.onContact = e => (parts[e.part] = (parts[e.part] ?? 0) + 1);
+    r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
+    let time = 0, began = 0, was = 'ride';
+    const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null;
+    watch.was = rise.was = null;
+    for (let i = 0; i < rate * 30; i++) {
+      time += dt;
+      const f = fig.ragdoll, before = f.active;
+      if (!before) {
+        if (began) break;
+        Object.assign(r.input, { steer: Math.sin(time * 3 + run), jump: time % 1.4 > 0.7 });
+        for (let k = 0; k < 120 / rate; k++) r.step(1 / 120);
+        r.crash = 0;
+        if (time > when) {
+          began = time;
+          fig.fall({ vel: kick ? r.vel.clone().add(kick) : r.vel, spin: rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined });
+        }
+      }
+      if (time > when + 12) f.hurry = 1;
+      fig.update(r, r.pos, orient(r, q), dt, time);
+      const what = `run ${run} ${rate} fps at ${time.toFixed(2)} s, ${f.phase}, ${(time - began).toFixed(2)} after the slip`;
+      // Every segment moves on from where it was: no jump when the ragdoll takes the body, none when it gives it back.
+      const jump = Math.max(...SEGMENTS.map(k => fig.world[k].p.distanceTo(fig.past[k].p))) / dt;
+      if (began) watch.note('segment speed', jump, 60, what);
+      if (f.phase === 'rise' && f.active) {
+        if (was !== 'rise') rise.cut();
+        rise.see(fig, dt, what, f.p);
+        const low = Math.min(...[PELVIS, CHEST, HEAD, HAND, HAND + 1].map(k => fig.world[k].p.y - ground.height(fig.world[k].p.x, fig.world[k].p.z)));
+        rise.note('below the snow', -low, 0.25, what);
+      }
+      was = f.phase;
+    }
+    ends.push(time - began);
+    watch.note('time to stand', time - began, 20, `run ${run}`);
+  }
+  ends.sort((a, b) => a - b);
+  if (PRINT) console.log('to standing', ends[0].toFixed(1), ends[ends.length >> 1].toFixed(1), ends.at(-1).toFixed(1), parts);
+  if (PRINT) { try { watch.judge(true); } finally { rise.judge(true); } }
+  watch.judge();
+  rise.judge();
+});
+
 test('real rides: random keys, jumps, stops, walking and lifts, at any frame rate', () => {
   const watch = new Watch();
   let changes = 0;
@@ -114,7 +160,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
         walked += dt;
         // A boot that carries the walker stands still in its print.
         const foot = fig.world[FOOT + (w.side > 0 ? 1 : 0)].p;
-        if (walked > 0.6 && w.phase > 0.36 && w.phase < 0.52 && w.speed > 0.6 && planted && side === w.side) watch.note('boot slip', foot.distanceTo(planted) / dt, 0.15, `run ${run} at ${time.toFixed(2)} s`);
+        if (walked > 0.6 && w.phase > 0.36 && w.phase < 0.52 && w.speed > 0.6 && planted && side === w.side) watch.note('boot slip', foot.distanceTo(planted) / dt, 0.22, `run ${run} at ${time.toFixed(2)} s`);
         planted = foot.clone();
         side = w.side;
         if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);

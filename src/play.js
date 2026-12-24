@@ -3,6 +3,7 @@ import { Walker } from './walker.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
 import { spring } from './body.js';
+import { obstacles } from './motion/obstacles.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
 const LENS = 71;
@@ -32,6 +33,7 @@ export class Play {
     this.resort = resort;
     this.rider = new Rider(ground);
     this.figure = new Figure();
+    this.figure.obstacles = resort && obstacles(resort);
     this.walker = new Walker(ground);
     this.walking = false;
     this.steps = [];
@@ -255,6 +257,7 @@ export class Play {
       this.walker.place(x, z, heading);
       return;
     }
+    if (this.figure.ragdoll.active || this.rider.pos.distanceToSquared(this.at.set(x, this.rider.pos.y, z)) > 9) this.figure.reset();
     this.rider.place(x, z, heading, v);
     this.fresh = true;
     this.#pose(this.curQ);
@@ -316,18 +319,50 @@ export class Play {
     if (this.ride) {
       this.acc = 0;
       this.#lift(dt);
+      this.figure.seat = this.ride.lift.kind;
       this.figure.update(r, this.at, this.q, dt, this.time);
+      this.#camera(dt);
+      return;
+    }
+    this.figure.seat = null;
+    const doll = this.figure.ragdoll;
+    if (doll.active) {
+      // The body falls by itself; the rider only follows, until it stands on the board again.
+      this.acc = 0;
+      doll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck);
+      this.figure.update(r, this.at, this.q, dt, this.time);
+      this.at.copy(doll.center);
+      if (doll.active) {
+        r.pos.copy(doll.center);
+        r.pos.y = this.ground.height(r.pos.x, r.pos.z);
+        r.vel.copy(doll.velocity);
+      } else {
+        r.place(doll.center.x, doll.center.z, doll.heading, 0);
+        r.vel.copy(doll.velocity);
+        this.#pose(this.curQ);
+        this.prevQ.copy(this.curQ);
+        this.q.copy(this.curQ);
+        this.prev.copy(r.pos);
+        this.at.copy(r.pos);
+      }
+      r.crash = 0;
+      r.skid = r.edge = 0;
       this.#camera(dt);
       return;
     }
     while (this.acc >= DT) {
       this.prev.copy(r.pos);
       this.prevQ.copy(this.curQ);
+      const going = r.vel.clone();
       r.step(DT);
       r.hit(this.resort.collide(r));
       this.#pose(this.curQ);
       this.tracks.board(r);
       this.acc -= DT;
+      if (r.crash > 0) {
+        this.figure.fall({ vel: going });
+        break;
+      }
     }
     const t = this.acc / DT;
     this.at.lerpVectors(this.prev, r.pos, t);

@@ -5,6 +5,7 @@ import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
 import { sit } from './motion/sit.js';
 import { Dress } from './motion/dress.js';
+import { Fall } from './motion/fall.js';
 import {
   smoothstep,
   positionGeometry,
@@ -262,6 +263,10 @@ export class Figure {
   side = 1; // -1: riding switch, tail first
   seat = null; // set to the kind of lift while sitting on one
   grip = [0, 0];
+  /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
+  ragdoll = new Fall();
+  onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
+  obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
   constructor() {
     this.root.add(...this.bones);
     this.ready = build(this).then(mesh => {
@@ -360,6 +365,78 @@ export class Figure {
     }
     this.dress.update(b, dt, time, wind, this.curls, this.grip);
   }
+  /** Lose it. From here the ragdoll has the body, with the motion of this very moment, until it stands again.
+   *  { cause, vel, spin, contact }: all optional, in the world. */
+  fall(e = {}) {
+    if (!this.ground || this.ragdoll.active || this.carrier.fresh) return;
+    const f = this.ragdoll;
+    f.onContact = c => this.onContact?.(c);
+    f.obstacles = this.obstacles;
+    f.begin(this.ground, this.world, this.past, this.pastDt, e);
+  }
+  /** A new start somewhere else: no fall goes on, nothing is carried over. */
+  reset() {
+    this.ragdoll.active = false;
+    this.ragdoll.phase = 'rest';
+    this.frameP.x = NaN;
+  }
+  #tumble(dt, time) {
+    const f = this.ragdoll;
+    if (f.phase !== 'rise') {
+      if (dt <= 0) return;
+      const done = f.fly(dt), out = f.body.out, b = this.bones;
+      this.root.position.copy(f.center);
+      this.root.quaternion.identity();
+      copyBody(this.world, this.past);
+      this.pastDt = dt;
+      for (const i of SEGMENTS) {
+        this.world[i].p.copy(out[i].p);
+        this.world[i].q.copy(out[i].q);
+        b[i].position.subVectors(out[i].p, f.center);
+        b[i].quaternion.copy(out[i].q);
+        b[i].scale.y = 1;
+      }
+      // Hands open to catch the fall, then close loosely.
+      for (let i = 0; i < 2; i++) {
+        this.curls[i] += ((f.phase === 'fall' ? -0.15 : 0.35) - this.curls[i]) * (1 - Math.exp(-8 * dt));
+        this.grip[i] *= Math.exp(-10 * dt);
+      }
+      this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip);
+      this.frameP.copy(f.center);
+      if (done) {
+        f.rise();
+        this.carrier.adopt(this.world, this.past, this.pastDt, f.p, f.q, false, f.velocity);
+        this.side = 1;
+        this.sagV = null;
+        this.sag.set(0, 0, 0);
+        this.ride.channels = undefined;
+        this.ride.edge = 0;
+      }
+      return;
+    }
+    const s = this.state;
+    n.copy(Y).applyQuaternion(f.q);
+    back.copy(f.q).conjugate();
+    s.up.copy(Y).applyQuaternion(back);
+    s.calm.identity();
+    s.q.copy(f.q);
+    Object.assign(s, { side: 1, speed: 0, air: false, height: 0, give: 0, push: 0, powder: 1 - this.ground.surface(f.p.x, f.p.z, 0) });
+    Object.assign(REST, { normal: n, ground: this.ground, pos: f.p });
+    const t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
+    this.frameV.copy(f.velocity);
+    this.#show(f.p, f.q, dt, time, 0.1);
+    f.center.copy(this.world[13].p);
+    front.set(0, 0, -1).applyQuaternion(f.q);
+    f.heading = Math.atan2(front.x, -front.z);
+    if (t >= 1) {
+      f.active = false;
+      f.phase = 'rest';
+      f.center.copy(f.p);
+      this.frameP.copy(f.p);
+      this.frameQ.copy(f.q);
+      this.frameW.set(0, 0, 0);
+    }
+  }
   curls = [0, 0];
   state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0 };
   sag = new THREE.Vector3();
@@ -377,6 +454,8 @@ export class Figure {
   }
 
   update(r, pos, quat, dt, time) {
+    this.ground = r.ground;
+    if (this.ragdoll.active) return this.#tumble(dt, time);
     const changed = this.walking || this.seat !== this.sat;
     this.sat = this.seat;
     if (this.walking) {
@@ -463,4 +542,5 @@ export class Figure {
   }
 }
 const STILL = new THREE.Quaternion(), AROUND = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI), QUARTER = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
-const guess = new THREE.Vector3(), axis = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Vector3(), push = new THREE.Vector3(), spin = new THREE.Quaternion(), face = new THREE.Quaternion(), flip = new THREE.Quaternion(), back = new THREE.Quaternion();
+const REST = { vel: new THREE.Vector3(), input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, edge: 0, slip: 0, skid: 0, charge: 0, load: 1, spinRate: 0, flipRate: 0, flip: 0, air: 0, grounded: true };
+const front = new THREE.Vector3(), guess = new THREE.Vector3(), axis = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Vector3(), push = new THREE.Vector3(), spin = new THREE.Quaternion(), face = new THREE.Quaternion(), flip = new THREE.Quaternion(), back = new THREE.Quaternion();

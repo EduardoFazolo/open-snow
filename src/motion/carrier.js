@@ -195,7 +195,7 @@ export class Carrier {
     this.q.copy(quat);
   }
   /** Take over a body in the world as it is and as it moves (from the ragdoll, or from a saved ride). */
-  adopt(now, before, dt, p, quat, free) {
+  adopt(now, before, dt, p, quat, free, drift) {
     this.p.copy(p);
     this.q.copy(quat);
     this.fresh = false;
@@ -203,6 +203,7 @@ export class Carrier {
     this.#read(before);
     for (const o of this.#all) o.was.copy(o.value);
     this.#read(now);
+    for (const m of this.mend) for (const o of [m.swing, m.bend]) for (const k of [o.value, o.speed, o.goal, o.was, o.lead]) k.set(0, 0, 0);
     for (const o of this.#all) {
       if (o instanceof Turn) between(o.was, o.value, o.speed);
       else o.speed.subVectors(o.value, o.was);
@@ -210,6 +211,8 @@ export class Carrier {
       o.goal.copy(o.value);
       o.lead.set(0, 0, 0);
     }
+    this.exact.value.set(1, 0, 0); // the legs start exactly as they lie
+    if (drift) (a.copy(drift).applyQuaternion(qi.copy(quat).conjugate()), this.hips.speed.sub(a), this.board.p.speed.sub(a));
   }
   #read(w) {
     const back = r2.copy(this.q).conjugate(), P = w[PELVIS], at = (o, s) => (o.p.value.copy(s.p).sub(this.p).applyQuaternion(back), o.q.value.multiplyQuaternions(back, s.q));
@@ -224,6 +227,7 @@ export class Carrier {
       rel(w[ARM + 2 * i].q, w[FORE + 2 * i].q, this.fore[i].value);
       rel(w[FORE + 2 * i].q, w[HAND + i].q, this.hand[i].value);
       hipAt.copy(AT.hip[i]).applyQuaternion(P.q).add(P.p);
+      this.bend[i].value.set(b.set(0, 1, 0).applyQuaternion(w[SHIN + 2 * i].q).angleTo(c.set(0, 1, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
       this.knee[i].value.set(swivel(P.q, b.subVectors(w[SHIN + 2 * i].p, hipAt), c.set(1, 0, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
       const f = this.foot[i], s = w[FOOT + i], B = w[BOARD];
       if (f.free) (f.p.value.copy(s.p), f.q.value.copy(s.q));
@@ -325,17 +329,16 @@ export class Carrier {
     // The hips give way before a leg would have to stretch or fold too far.
     const H = B[PELVIS].p.copy(this.hips.value);
     B[PELVIS].q.copy(this.pelvis.value);
-    const exact = clamp(this.exact.value.x, 0, 1), give = 0.03;
+    const exact = clamp(this.exact.value.x, 0, 1), give = 0.05;
     for (let k = 0; k < 6; k++)
       for (let i = 0; i < 2; i++) {
         const top = SIZE.leg * lerp(0.9992, 1.07, exact), from = top - give;
         a.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H).sub(ankle[i]);
-        const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(0.33 - len, 0.02);
+        const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(0.36 - len, 0.05);
         if (over + under > 1e-6) H.addScaledVector(a, ((under - over) * 0.8) / len);
       }
     B[BELLY].q.multiplyQuaternions(B[PELVIS].q, this.belly.value);
-    rel(B[PELVIS].q, r3.multiplyQuaternions(B[BELLY].q, this.chest.value), r3);
-    B[CHEST].q.multiplyQuaternions(B[PELVIS].q, limitJoint(r3, LIMIT.spine));
+    B[CHEST].q.multiplyQuaternions(B[BELLY].q, this.chest.value);
     chestAt(H, B[PELVIS].q, this.belly.value, B[CHEST].q, B[CHEST].p, B[BELLY].p);
     B[HEAD].q.multiplyQuaternions(B[CHEST].q, this.head.value);
     B[HEAD].p.copy(AT.neck).applyQuaternion(B[CHEST].q).add(B[CHEST].p).sub(a.copy(AT.skull).applyQuaternion(B[HEAD].q));

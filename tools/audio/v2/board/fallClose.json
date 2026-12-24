@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "fallClose snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 150,
+  "sections": [
+    {
+      "label": "tumble",
+      "description": "12 individual two second falls of a person into soft deep snow, body thump then rolling slide, jacket rustle and crunch, no vocalization",
+      "start": 0,
+      "end": 50
+    },
+    {
+      "label": "binding_in",
+      "description": "16 separate binding ratchets then locking onto snowboard boot",
+      "start": 50,
+      "end": 100
+    },
+    {
+      "label": "binding_out",
+      "description": "16 separate binding buckles clicking open with strap release",
+      "start": 100,
+      "end": 150
+    }
+  ]
+}

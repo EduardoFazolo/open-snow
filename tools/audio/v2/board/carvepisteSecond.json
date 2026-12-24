@@ -1,0 +1,21 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "carvepisteSecond snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 110,
+  "sections": [
+    {
+      "label": "carve_piste_soft",
+      "description": "Snowboard held on its edge carving through dense groomed piste, creamy tearing sound of steel slicing a clean groove, deep pressure. Light gentle lean. Controlled low end, highly variable fine snow texture.",
+      "start": 0,
+      "end": 55
+    },
+    {
+      "label": "carve_piste_hard",
+      "description": "Snowboard held on its edge carving through dense groomed piste, creamy tearing sound of steel slicing a clean groove, deep pressure. Powerful loaded edge under high pressure. Controlled low end, highly variable fine snow texture.",
+      "start": 55,
+      "end": 110
+    }
+  ]
+}

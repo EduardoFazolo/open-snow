@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "Premium dry documentary snowboard foley, intimate body-mounted stereo microphones, solid centered close perspective, deep warm tactile low frequencies with fine soft detail. Isolated sound effects only. No speech, music, wind, scenery, hum, engine or reverberation. Sound library session. Each action recorded separately with a clean attack, complete decay and dead silence between takes. Slightly different force and timing every time. No overlapping actions."
+  },
+  "seconds": 132,
+  "sections": [
+    {
+      "label": "land_powder",
+      "description": "19 separate takes spaced evenly with silence. Snowboard lands flat in deep powder, soft deep weighty whumpf with soft snow settling",
+      "start": 0,
+      "end": 44
+    },
+    {
+      "label": "land_piste_light",
+      "description": "22 separate takes spaced evenly with silence. Light landing after tiny jump on packed piste, board slaps and compresses snow briefly",
+      "start": 44,
+      "end": 88
+    },
+    {
+      "label": "land_piste_heavy",
+      "description": "18 separate takes spaced evenly with silence. Heavy two-footed snowboard landing on firm piste, big low punch, flex and short crunchy skid",
+      "start": 88,
+      "end": 132
+    }
+  ]
+}

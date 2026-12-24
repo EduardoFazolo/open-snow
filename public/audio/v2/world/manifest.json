@@ -1,0 +1,852 @@
+{
+  "textures": {
+    "air_summit": {
+      "file": "air_summit.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -9
+    },
+    "air_slope": {
+      "file": "air_slope.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -11
+    },
+    "air_valley": {
+      "file": "air_valley.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -12
+    },
+    "air_night": {
+      "file": "air_night.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -17
+    },
+    "wind_soft": {
+      "file": "wind_soft.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -12
+    },
+    "wind_ridge": {
+      "file": "wind_ridge.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -5
+    },
+    "wind_drift": {
+      "file": "wind_drift.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -15
+    },
+    "rush_slow": {
+      "file": "rush_slow.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -12
+    },
+    "rush_mid": {
+      "file": "rush_mid.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -6
+    },
+    "rush_fast": {
+      "file": "rush_fast.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": 0
+    },
+    "village_day": {
+      "file": "village_day.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -7
+    },
+    "forest_wind": {
+      "file": "forest_wind.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -9
+    },
+    "forest_day": {
+      "file": "forest_day.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -10
+    },
+    "village_evening": {
+      "file": "village_evening.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -10
+    },
+    "village_night": {
+      "file": "village_night.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -14
+    },
+    "chairlift_ride": {
+      "file": "chairlift_ride.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -6
+    },
+    "gondola_ride": {
+      "file": "gondola_ride.opus",
+      "seconds": 96.0,
+      "lufs": -26.0,
+      "suggested_db": -8
+    },
+    "station_hum": {
+      "file": "station_hum.opus",
+      "seconds": 96.0,
+      "lufs": -25.99,
+      "suggested_db": -5
+    }
+  },
+  "takes": {
+    "tree_creak": {
+      "file": "tree_creak.opus",
+      "takes": [
+        [
+          0.0,
+          4.98
+        ],
+        [
+          5.08,
+          3.76
+        ],
+        [
+          8.94,
+          4.72
+        ],
+        [
+          13.76,
+          4.96
+        ],
+        [
+          18.82,
+          4.7
+        ],
+        [
+          23.62,
+          5.0
+        ],
+        [
+          28.72,
+          4.64
+        ],
+        [
+          33.46,
+          4.96
+        ],
+        [
+          38.52,
+          4.94
+        ],
+        [
+          43.56,
+          4.68
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.9 dBTP."
+    },
+    "gust": {
+      "file": "gust.opus",
+      "takes": [
+        [
+          0.0,
+          7.0
+        ],
+        [
+          7.1,
+          7.0
+        ],
+        [
+          14.2,
+          7.0
+        ],
+        [
+          21.3,
+          7.0
+        ],
+        [
+          28.4,
+          7.0
+        ],
+        [
+          35.5,
+          7.0
+        ],
+        [
+          42.6,
+          7.0
+        ],
+        [
+          49.7,
+          7.0
+        ],
+        [
+          56.8,
+          7.0
+        ],
+        [
+          63.9,
+          7.0
+        ],
+        [
+          71.0,
+          7.0
+        ],
+        [
+          78.1,
+          7.0
+        ],
+        [
+          85.2,
+          7.0
+        ],
+        [
+          92.3,
+          7.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.6 dBTP."
+    },
+    "branch_snow": {
+      "file": "branch_snow.opus",
+      "takes": [
+        [
+          0.0,
+          4.18
+        ],
+        [
+          4.28,
+          3.66
+        ],
+        [
+          8.04,
+          4.04
+        ],
+        [
+          12.18,
+          2.4
+        ],
+        [
+          14.68,
+          3.7
+        ],
+        [
+          18.48,
+          3.08
+        ],
+        [
+          21.66,
+          5.0
+        ],
+        [
+          26.76,
+          3.86
+        ],
+        [
+          30.72,
+          5.0
+        ],
+        [
+          35.82,
+          5.0
+        ],
+        [
+          40.92,
+          4.8488125
+        ],
+        [
+          45.8688125,
+          5.04
+        ],
+        [
+          51.0088125,
+          4.7
+        ],
+        [
+          55.8088125,
+          4.183
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.7 dBTP."
+    },
+    "snow_settle": {
+      "file": "snow_settle.opus",
+      "takes": [
+        [
+          0.0,
+          1.22
+        ],
+        [
+          1.32,
+          4.0
+        ],
+        [
+          5.42,
+          1.82
+        ],
+        [
+          7.34,
+          1.9
+        ],
+        [
+          9.34,
+          1.86
+        ],
+        [
+          11.3,
+          1.88
+        ],
+        [
+          13.28,
+          1.36
+        ],
+        [
+          14.74,
+          1.82
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.0 dBTP."
+    },
+    "pylon_pass": {
+      "file": "pylon_pass.opus",
+      "takes": [
+        [
+          0.0,
+          5.1
+        ],
+        [
+          5.2,
+          4.82
+        ],
+        [
+          10.12,
+          4.76
+        ],
+        [
+          14.98,
+          4.38
+        ],
+        [
+          19.46,
+          4.52
+        ],
+        [
+          24.08,
+          3.76
+        ],
+        [
+          27.94,
+          3.8
+        ],
+        [
+          31.84,
+          4.2
+        ],
+        [
+          36.14,
+          4.22
+        ],
+        [
+          40.46,
+          4.96
+        ],
+        [
+          45.52,
+          5.14
+        ],
+        [
+          50.76,
+          5.78
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.9 dBTP."
+    },
+    "sheave_clack": {
+      "file": "sheave_clack.opus",
+      "takes": [
+        [
+          0.0,
+          2.74
+        ],
+        [
+          2.84,
+          2.1
+        ],
+        [
+          5.04,
+          1.66
+        ],
+        [
+          6.8,
+          1.54
+        ],
+        [
+          8.44,
+          1.74
+        ],
+        [
+          10.28,
+          1.98
+        ],
+        [
+          12.36,
+          2.92
+        ],
+        [
+          15.38,
+          1.6
+        ],
+        [
+          17.08,
+          1.7
+        ],
+        [
+          18.88,
+          2.4
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.0 dBTP."
+    },
+    "chair_creak": {
+      "file": "chair_creak.opus",
+      "takes": [
+        [
+          0.0,
+          1.72
+        ],
+        [
+          1.82,
+          1.12
+        ],
+        [
+          3.04,
+          1.9
+        ],
+        [
+          5.04,
+          2.1
+        ],
+        [
+          7.24,
+          1.78
+        ],
+        [
+          9.12,
+          2.38
+        ],
+        [
+          11.6,
+          1.9
+        ],
+        [
+          13.6,
+          2.64
+        ],
+        [
+          16.34,
+          2.04
+        ],
+        [
+          18.48,
+          5.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.6 dBTP."
+    },
+    "cabin_door": {
+      "file": "cabin_door.opus",
+      "takes": [
+        [
+          0.0,
+          2.94
+        ],
+        [
+          3.04,
+          3.06
+        ],
+        [
+          6.2,
+          2.98
+        ],
+        [
+          9.28,
+          2.92
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.8 dBTP."
+    },
+    "skier_pass": {
+      "file": "skier_pass.opus",
+      "takes": [
+        [
+          0.0,
+          4.28
+        ],
+        [
+          4.38,
+          3.7
+        ],
+        [
+          8.18,
+          4.24
+        ],
+        [
+          12.52,
+          3.66
+        ],
+        [
+          16.28,
+          2.04
+        ],
+        [
+          18.42,
+          3.44
+        ],
+        [
+          21.96,
+          1.72
+        ],
+        [
+          23.78,
+          3.48
+        ],
+        [
+          27.36,
+          3.58
+        ],
+        [
+          31.04,
+          3.62
+        ],
+        [
+          34.76,
+          4.18
+        ],
+        [
+          39.04,
+          2.94
+        ],
+        [
+          42.08,
+          4.06
+        ],
+        [
+          46.24,
+          4.06
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.4 dBTP."
+    },
+    "far_voices": {
+      "file": "far_voices.opus",
+      "takes": [
+        [
+          0.0,
+          6.0
+        ],
+        [
+          6.1,
+          1.98
+        ],
+        [
+          8.18,
+          1.58
+        ],
+        [
+          9.86,
+          6.0
+        ],
+        [
+          15.96,
+          6.0
+        ],
+        [
+          22.06,
+          1.72
+        ],
+        [
+          23.88,
+          5.88
+        ],
+        [
+          29.86,
+          2.22
+        ],
+        [
+          32.18,
+          6.0
+        ],
+        [
+          38.28,
+          6.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.7 dBTP."
+    },
+    "chough": {
+      "file": "chough.opus",
+      "takes": [
+        [
+          0.0,
+          2.28
+        ],
+        [
+          2.38,
+          2.1
+        ],
+        [
+          4.58,
+          2.18
+        ],
+        [
+          6.86,
+          4.16
+        ],
+        [
+          11.12,
+          2.24
+        ],
+        [
+          13.46,
+          1.46
+        ],
+        [
+          15.02,
+          1.64
+        ],
+        [
+          16.76,
+          1.7
+        ],
+        [
+          18.56,
+          1.54
+        ],
+        [
+          20.2,
+          1.5
+        ],
+        [
+          21.8,
+          4.92
+        ],
+        [
+          26.82,
+          2.02
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.0 dBTP."
+    },
+    "raven": {
+      "file": "raven.opus",
+      "takes": [
+        [
+          0.0,
+          3.12
+        ],
+        [
+          3.22,
+          3.24
+        ],
+        [
+          6.56,
+          5.72
+        ],
+        [
+          12.38,
+          4.26
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.0 dBTP."
+    },
+    "church_bell": {
+      "file": "church_bell.opus",
+      "takes": [
+        [
+          0.0,
+          10.0
+        ],
+        [
+          10.1,
+          2.52
+        ],
+        [
+          12.72,
+          10.0
+        ],
+        [
+          22.82,
+          1.8
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.8 dBTP."
+    },
+    "dog_far": {
+      "file": "dog_far.opus",
+      "takes": [
+        [
+          0.0,
+          5.84
+        ],
+        [
+          5.94,
+          5.96
+        ],
+        [
+          12.0,
+          4.92
+        ],
+        [
+          17.02,
+          5.28
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.7 dBTP."
+    },
+    "groomer_far": {
+      "file": "groomer_far.opus",
+      "takes": [
+        [
+          0.0,
+          20.0
+        ],
+        [
+          20.1,
+          20.0
+        ],
+        [
+          40.2,
+          20.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.1 dBTP."
+    },
+    "avalanche_blast_far": {
+      "file": "avalanche_blast_far.opus",
+      "takes": [
+        [
+          0.0,
+          11.0
+        ],
+        [
+          11.1,
+          11.0
+        ],
+        [
+          22.2,
+          11.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.7 dBTP."
+    },
+    "shovel": {
+      "file": "shovel.opus",
+      "takes": [
+        [
+          0.0,
+          3.44
+        ],
+        [
+          3.54,
+          3.72
+        ],
+        [
+          7.36,
+          3.32
+        ],
+        [
+          10.78,
+          3.46
+        ],
+        [
+          14.34,
+          3.04
+        ],
+        [
+          17.48,
+          3.5
+        ],
+        [
+          21.08,
+          5.0
+        ],
+        [
+          26.18,
+          5.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.9 dBTP."
+    },
+    "flag_flap": {
+      "file": "flag_flap.opus",
+      "takes": [
+        [
+          0.0,
+          9.0
+        ],
+        [
+          9.1,
+          9.0
+        ],
+        [
+          18.2,
+          9.0
+        ],
+        [
+          27.3,
+          9.0
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.6 dBTP."
+    },
+    "rope_tick": {
+      "file": "rope_tick.opus",
+      "takes": [
+        [
+          0.0,
+          0.62
+        ],
+        [
+          0.72,
+          0.74
+        ],
+        [
+          1.56,
+          0.7
+        ],
+        [
+          2.36,
+          0.74
+        ],
+        [
+          3.2,
+          0.74
+        ],
+        [
+          4.04,
+          0.76
+        ],
+        [
+          4.9,
+          0.66
+        ],
+        [
+          5.66,
+          0.74
+        ]
+      ],
+      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.2 dBTP."
+    }
+  }
+}

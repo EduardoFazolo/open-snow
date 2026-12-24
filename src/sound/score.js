@@ -1,0 +1,81 @@
+// Music comes and goes with the light. Two performances per mood, in three stems that follow your speed.
+const STEMS = ['body', 'detail', 'space'],
+  INTRO = 11.6,
+  unit = x => Math.min(1, Math.max(0, x));
+export class Score {
+  delay = 24;
+  next = {};
+  heard = {};
+  loading = null;
+  playing = null;
+  ready = null;
+  constructor(ctx, out) {
+    this.ctx = ctx;
+    this.parts = STEMS.map(() => {
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      g.connect(out);
+      return g;
+    });
+  }
+  async #load(name) {
+    const r = await fetch(`/audio/${name}.opus`);
+    if (!r.ok) throw Error(`${name} ${r.status}`);
+    return this.ctx.decodeAudioData(await r.arrayBuffer());
+  }
+  update(dt, s, speed, now, off) {
+    const h = s.hour ?? 12,
+      mood = h < 5.5 || h >= 20 ? 'night' : h < 9 ? 'dawn' : h < 16 ? 'day' : 'golden';
+    if (this.playing && (off || now >= this.until || this.playing !== mood)) {
+      const early = now < this.until;
+      this.parts.forEach((p, i) => {
+        p.gain.setTargetAtTime(0, now, off ? 0.2 : 1.4);
+        if (early) this.voices[i].stop(now + (off ? 1.5 : 8));
+      });
+      this.delay = early ? 16 : 110 + 110 * Math.random();
+      this.playing = this.voices = null;
+    }
+    if (off) return;
+    if (!this.playing) {
+      this.delay -= dt * (0.25 + 0.75 * speed);
+      if (this.delay > 2 || this.loading) return;
+      if (this.ready !== mood) {
+        const n = this.next[mood] ?? (Math.random() < 0.5 ? 1 : 2);
+        this.ready = this.buffers = null;
+        this.loading = Promise.all(STEMS.map(k => this.#load(`${mood}${n}-${k}`)))
+          .then(b => {
+            this.buffers = b;
+            this.ready = mood;
+            this.next[mood] = 3 - n;
+          })
+          .catch(e => {
+            console.warn('Open Snow music', e.message);
+            this.delay = 60;
+          })
+          .finally(() => {
+            this.loading = null;
+          });
+        return;
+      }
+      if (this.delay > 0) return;
+      const start = now + 0.05,
+        skip = this.heard[mood] ? INTRO : 0;
+      this.heard[mood] = true;
+      this.playing = mood;
+      this.until = start + this.buffers[0].duration - skip; // the shared opening is only played the first time
+      this.voices = this.buffers.map((b, i) => {
+        const v = this.ctx.createBufferSource();
+        v.buffer = b;
+        v.connect(this.parts[i]);
+        v.start(start, skip);
+        return v;
+      });
+      this.ready = this.buffers = null;
+    }
+    const e = this.playing === 'night' ? 0.37 : 0.61,
+      [body, detail, space] = this.parts;
+    body.gain.setTargetAtTime(e * (0.8 + 0.2 * speed), now, 2);
+    detail.gain.setTargetAtTime(e * (0.55 + 0.5 * speed), now, 2.6);
+    space.gain.setTargetAtTime(e * (0.78 + 0.22 * speed + 0.45 * unit(s.airTime ?? 0)), now, 0.85);
+  }
+}

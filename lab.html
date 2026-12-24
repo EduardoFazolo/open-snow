@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><title>Open Snow sound lab</title>
+<style>
+:root{--ink:#17202b;--soft:#5b6877;--line:#d5dce4;--paper:#f6f8fa;--panel:#fff;--hot:#d9572b;--ok:#2c7a6b}
+@media (prefers-color-scheme:dark){:root{--ink:#e7edf3;--soft:#93a1b0;--line:#2b3642;--paper:#0f151c;--panel:#171f28;--hot:#ff8a5c;--ok:#5fc3ae}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 "Avenir Next",Avenir,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--paper);z-index:3}h1{font-size:18px;font-weight:500;margin:0 10px 0 0}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:5px;padding:.42em .8em;cursor:pointer}button:hover{border-color:var(--soft)}button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}button:focus-visible,input:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+main{display:grid;grid-template-columns:300px 1fr 330px;gap:18px;padding:18px 20px}@media(max-width:1080px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}h2{font-size:14px;font-weight:600;margin:0 0 10px}h3{font-size:12px;font-weight:600;color:var(--soft);margin:14px 0 4px}
+.row{display:grid;grid-template-columns:92px 1fr 46px;gap:8px;align-items:center;margin:3px 0}.row output{text-align:right;color:var(--soft)}input[type=range]{width:100%;accent-color:var(--hot)}
+.layer{display:grid;grid-template-columns:118px 1fr 44px 74px 25px 25px;gap:8px;align-items:center;padding:2px 0}.layer.off{opacity:.42}.layer button{padding:0;height:22px;font-size:12px}.bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok)}
+canvas{width:100%;display:block;border-radius:5px;background:var(--paper)}#scenes{display:flex;flex-wrap:wrap;gap:6px}#shots{display:flex;flex-wrap:wrap;gap:5px}#shots button{font-size:12px;padding:.25em .55em}.num{font-size:26px;font-weight:500}.cap{color:var(--soft);font-size:12px}#note{color:var(--soft)}
+</style>
+<header><h1>Open Snow sound lab</h1><button id="power">Start sound</button><button id="save">Save mix to game</button><button id="undo">Back to saved mix</button><span id="note">Press start, pick a scene, move the faders while it plays.</span></header>
+<main><section><h2>Scene</h2><div id="scenes"></div><h3>Drive it by hand</h3><div id="state"></div></section>
+<section><h2>Mix</h2><div id="groups"></div><div id="layers"></div></section>
+<section><h2>What comes out</h2><div style="display:flex;gap:26px"><div><div class="num" id="lufs">–</div><div class="cap">loudness, LUFS over 3 s</div></div><div><div class="num" id="swing">–</div><div class="cap">swing in dB over 20 s (riding: 4 to 10)</div></div></div>
+<h3>Tone. Line: now. Band: the ride that sounded most real</h3><canvas id="tone" width="600" height="260"></canvas><h3>Loudness, last 30 seconds</h3><canvas id="time" width="600" height="110"></canvas><h3>Play one sound</h3><div id="shots"></div><h3>Not delivered yet</h3><div id="missing" class="cap"></div></section></main>
+<script type="module" src="/src/lab.js"></script></html>

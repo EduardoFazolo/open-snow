@@ -1,0 +1,873 @@
+import { Bank, Weave } from './bank.js';
+import { Space } from './space.js';
+import { Score } from './score.js';
+import MIX from './mix.json';
+// The ears of the game. Every frame it is told what truly happens: how the board stands in the snow, what lies under it,
+// how the wind blows, what is near. From that it plays the mountain. Nothing in here is a loop with a volume knob.
+const { min, max, abs, sqrt, hypot, sin, random } = Math,
+  sat = x => min(1, max(0, x)),
+  db = v => 10 ** (v / 20),
+  ramp = (a, b, x) => {
+    const t = sat((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  },
+  mixIn = (a, b, t) => a + (b - a) * t;
+// layer: [group, textures from slow to fast]
+const TEXTURES = {
+  glide_powder: ['board', ['glide_powder_slow', 'glide_powder_mid', 'glide_powder_fast']],
+  glide_piste: ['board', ['glide_piste_slow', 'glide_piste_mid', 'glide_piste_fast']],
+  glide_hard: ['board', ['glide_hard_mid', 'glide_hard_fast']],
+  carve_piste: ['board', ['carve_piste_soft', 'carve_piste_hard']],
+  carve_powder: ['board', ['carve_powder_soft', 'carve_powder_hard']],
+  skid_piste: ['board', ['skid_piste_soft', 'skid_piste_hard']],
+  skid_powder: ['board', ['skid_powder']],
+  slide_scrape: ['board', ['slide_scrape']],
+  spray_fall: ['board', ['spray_fall']],
+  board_body: ['board', ['board_body']],
+  bed_powder: ['board', ['bed_powder'], 'bed'],
+  bed_edge: ['board', ['bed_edge'], 'bed'],
+  bed_skid: ['board', ['bed_skid'], 'bed'],
+  bed_wind: ['air', ['bed_wind']],
+  bed_gust: ['air', ['bed_wind'], 'gust'],
+  rush: ['air', ['rush_slow', 'rush_mid', 'rush_fast']],
+  wind_soft: ['air', ['wind_soft']],
+  wind_ridge: ['air', ['wind_ridge']],
+  wind_drift: ['air', ['wind_drift']],
+  air_summit: ['air', ['air_summit']],
+  air_slope: ['air', ['air_slope']],
+  air_valley: ['air', ['air_valley']],
+  air_night: ['air', ['air_night']],
+  forest_day: ['world', ['forest_day']],
+  forest_wind: ['world', ['forest_wind']],
+  village_day: ['world', ['village_day']],
+  village_evening: ['world', ['village_evening']],
+  village_night: ['world', ['village_night']],
+  chairlift_ride: ['world', ['chairlift_ride']],
+  gondola_ride: ['world', ['gondola_ride']],
+  station_hum: ['world', ['station_hum'], 'place'],
+};
+const GROUP = {
+  step: 'steps',
+  jacket: 'body',
+  breath_effort: 'body',
+  glove_snow: 'body',
+  binding: 'board',
+  edge_bite: 'board',
+  edge_release: 'board',
+  powder_burst: 'board',
+  chunk_patter: 'board',
+  stop_spray: 'board',
+  bump: 'board',
+  pop: 'board',
+  land_powder: 'board',
+  land_piste: 'board',
+  tumble: 'board',
+};
+// Things that happen on a mountain whether or not you are there. [seconds between, how near and far, height, when]
+const LIFE = {
+  gust: [[9, 26], [8, 30], 4, c => 0.25 + c.gust * 0.9 + c.open * 0.4],
+  tree_creak: [[16, 60], [5, 26], 5, c => c.forest * (0.3 + c.gust)],
+  branch_snow: [[14, 55], [5, 30], 4, c => c.forest * (0.4 + c.gust * 0.8) * c.calm],
+  snow_settle: [[40, 130], [6, 40], -1, c => c.powder * c.calm * 0.8],
+  skier_pass: [[14, 45], [7, 34], 0, c => c.day * c.piste * 0.9],
+  far_voices: [[60, 180], [110, 230], 0, c => c.day * c.piste * 0.6 * (1 - c.village)],
+  chough: [[70, 240], [70, 190], 30, c => c.day * c.calm * (1 - c.village * 0.7)],
+  raven: [[120, 340], [70, 190], 25, c => c.day * c.calm * 0.8],
+  dog_far: [[60, 190], [70, 180], 0, c => c.village * 0.7],
+  groomer_far: [[70, 180], [160, 320], 0, c => c.night * 0.9],
+  avalanche_blast_far: [[240, 700], [400, 700], 60, c => (c.hour > 7.5 && c.hour < 10.5 ? 1 : 0) * ramp(1700, 2300, c.high)],
+  shovel: [[22, 70], [14, 60], 0, c => c.village * c.day * 0.8],
+  flag_flap: [[40, 120], [18, 40], 7, c => c.village * c.day * ramp(0.45, 0.8, c.gust)],
+  rope_tick: [[18, 55], [7, 26], 4, c => max(c.village, c.lift) * (0.25 + c.gust)],
+};
+
+export class GameAudio {
+  levels = { master: 1, world: 1, music: 1 };
+  muted = false;
+  mix = structuredClone(MIX);
+  solo = null;
+  hush = new Set();
+  peaks = {};
+  elapsed = 0;
+  tick = 0;
+  clocks = {};
+  ground = 0;
+  still = 0;
+  lift = null;
+  turn = { armed: true, rel: false };
+  cool = {};
+  duck = 0;
+  effort = 0;
+  roll = 0;
+  edge = 0;
+  constructor(options = {}) {
+    this.options = options;
+  }
+  async start() {
+    if (this.ctx) return this.ctx.resume?.();
+    const Ctx = this.options.context ? null : globalThis.AudioContext;
+    if (!this.options.context && !Ctx) return;
+    const shape = { crisp: -3, body: -1, sweet: -6, ...this.options.shape },
+      c = (this.ctx = this.options.context ?? new Ctx({ latencyHint: 'interactive' })),
+      gain = (to, v = 1) => {
+        const g = c.createGain();
+        g.gain.value = v;
+        g.connect(to);
+        return g;
+      };
+    // Out: everything meets in a gentle glue, then a safety limiter.
+    const limit = c.createDynamicsCompressor(),
+      glue = c.createDynamicsCompressor();
+    Object.assign(limit.threshold, { value: -3 });
+    limit.knee.value = 2;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.002;
+    limit.release.value = 0.12;
+    glue.threshold.value = -13;
+    glue.knee.value = 10;
+    glue.ratio.value = 1.5;
+    glue.attack.value = 0.03;
+    glue.release.value = 0.35;
+    glue.connect(limit);
+    limit.connect(this.options.out ?? c.destination);
+    this.out = limit;
+    this.master = gain(glue, 0);
+    this.active = gain(this.master);
+    this.cabin = c.createBiquadFilter();
+    this.cabin.type = 'lowpass';
+    this.cabin.frequency.value = 20000;
+    this.cabin.Q.value = -2;
+    this.cabin.connect(this.active);
+    this.groups = {};
+    for (const k in this.mix.groups)
+      this.groups[k] = gain(k === 'music' || k === 'body' ? this.active : this.cabin, db(this.mix.groups[k]));
+    this.space = new Space(c, gain(this.cabin, 0.9));
+    {
+      const soft = c.createBiquadFilter(),
+        g = this.groups.steps;
+      soft.type = 'lowshelf';
+      soft.frequency.value = 240;
+      soft.gain.value = -16;
+      const box = c.createBiquadFilter(),
+        thin = c.createBiquadFilter(),
+        ice = c.createBiquadFilter();
+      box.type = 'peaking';
+      box.frequency.value = 260;
+      box.Q.value = 0.9;
+      box.gain.value = -5;
+      thin.type = 'highpass';
+      thin.frequency.value = 180;
+      ice.type = 'highshelf';
+      ice.frequency.value = 4000;
+      ice.gain.value = 0;
+      g.disconnect();
+      g.connect(soft);
+      soft.connect(box);
+      box.connect(thin);
+      thin.connect(ice);
+      ice.connect(this.cabin);
+    } // outdoors a boot has no boom, only the snow
+    // The board is heard where it is. Two points, nose and tail, so a turn sweeps across you.
+    this.boardTone = c.createBiquadFilter();
+    this.boardTone.type = 'lowpass';
+    this.boardTone.Q.value = -2;
+    this.boardTone.frequency.value = 9000;
+    this.boardLow = gain(this.groups.board, 0.42);
+    this.boardPan = this.#panner(this.groups.board);
+    const body = c.createBiquadFilter(),
+      crisp = c.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = 240;
+    body.Q.value = 0.7;
+    body.gain.value = shape.body;
+    this.bodyCut = body.gain;
+    this.bodyBase = shape.body;
+    crisp.type = 'highshelf';
+    crisp.frequency.value = 1300;
+    crisp.gain.value = shape.crisp;
+    const sweet = c.createBiquadFilter();
+    sweet.type = 'peaking';
+    sweet.frequency.value = 4200;
+    sweet.Q.value = 0.8;
+    sweet.gain.value = shape.sweet;
+    this.sweetness = sweet.gain;
+    this.sweetBase = shape.sweet;
+    this.boardTone.connect(body);
+    body.connect(sweet);
+    sweet.connect(crisp); // less mud, more crystal
+    crisp.connect(this.boardPan);
+    crisp.connect(this.boardLow);
+    crisp.connect(gain(this.space.wet, 0.1));
+    // The bed of the ride: one steady, wide stream of snow whose pitch, tone and level lean with the board. It never pumps.
+    this.bedTone = c.createBiquadFilter();
+    this.bedTone.type = 'lowpass';
+    this.bedTone.Q.value = -2;
+    this.bedTone.frequency.value = 6000;
+    this.bedPan = this.#panner(this.groups.board);
+    this.bedTone.connect(this.bedPan);
+    this.gustPan = this.#panner(this.groups.air);
+    this.lean = c.createStereoPanner();
+    this.lean.connect(this.groups.air);
+    this.stationPan = this.#panner(this.groups.world);
+    this.bank = new Bank(c, this.options.sets);
+    this.layers = {};
+    this.meters = {};
+    await this.bank.open();
+    for (const [k, [group, names, place]] of Object.entries(TEXTURES)) {
+      const to =
+          place === 'bed'
+            ? this.bedTone
+            : place === 'gust'
+              ? this.gustPan
+              : group === 'board'
+                ? this.boardTone
+                : k === 'rush'
+                  ? this.lean
+                  : place
+                    ? this.stationPan
+                    : this.groups[group],
+        out = gain(to);
+      this.layers[k] = {
+        group,
+        out,
+        set: names.map(
+          n =>
+            new Weave(
+              this.bank,
+              n,
+              out,
+              place === 'bed' || k.startsWith('bed')
+                ? { span: [6, 12], fade: 2.2 }
+                : group === 'board'
+                  ? { span: [3.5, 8], fade: 0.9 }
+                  : { span: [16, 34], fade: 4.5 },
+            ),
+        ),
+        level: 0,
+      };
+    }
+    this.score = new Score(c, this.groups.music);
+    await c.resume?.();
+    this.setMuted(this.muted);
+    this.bank.load([
+      'edge_bite',
+      'edge_release',
+      'powder_burst',
+      'chunk_patter',
+      'pop',
+      'bump',
+      'land_powder',
+      'stop_spray',
+      'land_piste_light',
+      'land_piste_heavy',
+      'jacket',
+      'step_cold_pack',
+      'step_fresh',
+      'step_crust',
+      'step_run',
+      'gust',
+    ]);
+    return this;
+  }
+  setMuted(b) {
+    this.muted = !!b;
+    if (this.ctx)
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.levels.master * db(this.mix.master), this.ctx.currentTime, 0.05);
+  }
+  setVolume(kind, v) {
+    if (!(kind in this.levels) || !Number.isFinite(v)) return;
+    this.levels[kind] = sat(v);
+    if (kind === 'music') this.remix();
+    else this.setMuted(this.muted);
+  }
+  /** After the lab moves a fader. */
+  remix() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const k in this.groups)
+      this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]) * (k === 'music' ? this.levels.music : 1), t, 0.03);
+    this.setMuted(this.muted);
+  }
+  #panner(out) {
+    const p = this.ctx.createPanner();
+    Object.assign(p, { panningModel: 'HRTF', rolloffFactor: 0 });
+    p.connect(out);
+    return p;
+  }
+  #gain(layer) {
+    if (this.hush.has(layer) || (this.solo && this.solo !== layer)) return 0;
+    return db(this.mix.layers[layer] ?? -12);
+  }
+  /** A living texture. how: 0 slow or soft .. 1 fast or hard. */
+  #texture(layer, level, how, now, lag = 0.07, rate = 1) {
+    const L = this.layers[layer];
+    level = max(level, 0) * this.#gain(layer);
+    L.level = level;
+    L.how = how;
+    const n = L.set.length,
+      at = sat(how) * (n - 1);
+    for (let i = 0; i < n; i++) {
+      const w = n === 1 ? 1 : max(0, 1 - abs(at - i));
+      L.set[i].set(now, level * sin((w * Math.PI) / 2), rate, lag);
+    }
+  }
+  /** One event. o: level 0..1, force picks a softer or heavier take, x y z relative to the ears, wet and far feed the space. */
+  shot(
+    layer,
+    family,
+    { level = 1, force = 0.5, rate = 1, x, y = 0, z, wet = 0.18, far = 0, wait = 0, cut = 20000, thin = 0, rise = 0, near } = {},
+  ) {
+    const g = level * this.#gain(layer);
+    if (g < 0.0008) return;
+    const take = this.bank.take(family, force);
+    if (!take) return;
+    const c = this.ctx,
+      t = c.currentTime + wait + 0.004,
+      src = c.createBufferSource(),
+      v = c.createGain();
+    src.buffer = take.buffer;
+    src.playbackRate.value = rate * (0.97 + random() * 0.06);
+    if (rise) {
+      v.gain.setValueAtTime(0, t);
+      v.gain.linearRampToValueAtTime(g, t + rise);
+    } else v.gain.value = g;
+    let node = src;
+    const d = x === undefined ? 0 : hypot(x, y, z);
+    if (d > 12 || cut < 18000) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.Q.value = -2;
+      f.frequency.value = min(cut, 19000 / (1 + d * 0.022));
+      node.connect(f);
+      node = f;
+    }
+    if (thin) {
+      const f = c.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = thin;
+      f.Q.value = -1;
+      node.connect(f);
+      node = f;
+    }
+    node.connect(v);
+    const group = this.groups[GROUP[layer] ?? 'world'];
+    let pan;
+    if (x === undefined) v.connect(group);
+    else {
+      pan = this.#panner(group);
+      pan.positionX.value = x;
+      pan.positionY.value = y;
+      pan.positionZ.value = z;
+      v.connect(pan);
+    }
+    const w = c.createGain();
+    w.gain.value = wet;
+    v.connect(w);
+    w.connect(this.space.wet);
+    let e;
+    if (far) {
+      e = c.createGain();
+      e.gain.value = far;
+      v.connect(e);
+      e.connect(this.space.far);
+    }
+    src.start(t, take.at, take.length);
+    src.onended = () => {
+      v.disconnect();
+      w.disconnect();
+      pan?.disconnect();
+      e?.disconnect();
+    };
+    this.diary?.push([+t.toFixed(2), family, take.index]);
+    const P = (this.peaks[layer] ??= { n: 0, at: 0 });
+    P.n++;
+    P.at = c.currentTime;
+    P.level = g;
+    P.take = take.index;
+    if (near) this.duck = max(this.duck, near);
+    return src;
+  }
+  #ready(key, seconds) {
+    if (this.elapsed < (this.cool[key] ?? 0)) return false;
+    this.cool[key] = this.elapsed + seconds;
+    return true;
+  }
+
+  #event(e, s) {
+    const at = { x: e.x, y: e.y, z: e.z },
+      g = sat(e.groomed ?? s.groomed ?? 0),
+      b = this.boardAt;
+    if (e.type === 'step') {
+      // whole steps, heel to toe, chosen by what lies under the boot
+      const run = (e.speed ?? 1.3) > 2.4,
+        deep = sat((e.depth ?? 0) / 0.2),
+        odd = random() < 0.22,
+        family =
+          !run && odd && deep < 0.32
+            ? 'step_crust'
+            : run
+              ? 'step_run'
+              : deep > 0.32
+                ? 'step_fresh'
+                : g > 0.45 || s.village > 0.4
+                  ? 'step_cold_pack'
+                  : 'step_crust',
+        f = sat(e.force ?? 0.6);
+      this.shot('step', family, {
+        ...at,
+        level: (0.45 + 0.6 * f) * db((random() - 0.5) * 6),
+        force: random(),
+        rate: 0.96 + 0.04 * (e.side ?? 0) + (random() - 0.5) * 0.13,
+        wet: 0.22 + 0.2 * (s.village ?? 0),
+      });
+      if (random() < 0.55)
+        this.shot('jacket', 'jacket', { level: 0.16 + 0.2 * f, force: 0.1 + 0.3 * f, rate: 0.92, wait: 0.05, wet: 0, cut: 3800 });
+      return;
+    }
+    if (e.type === 'toe') return;
+    if (e.type === 'land') {
+      const hit = sat((e.impact ?? 4) / 10),
+        p = 1 - g,
+        k = sqrt(hit) * sat((e.air ?? 1) * 5);
+      if (k < 0.08) return;
+      if (p > 0.15)
+        this.shot('land_powder', 'land_powder', {
+          ...b,
+          thin: 200,
+          rate: 0.88 + 0.26 * random(),
+          level: k * sqrt(p),
+          force: hit,
+          far: 0.1 * hit,
+          near: 0.5 * hit,
+        });
+      if (g > 0.15)
+        this.shot('land_piste', hit > 0.45 ? 'land_piste_heavy' : 'land_piste_light', {
+          ...b,
+          thin: 270,
+          rate: 0.86 + 0.3 * random(),
+          wet: 0.08,
+          level: k * sqrt(g),
+          force: hit,
+          far: 0.22 * hit,
+          near: 0.5 * hit,
+        });
+      this.shot('powder_burst', 'powder_burst', {
+        ...b,
+        level: k * 1.5 * (0.55 + 0.45 * p),
+        force: 0.2 + 0.5 * hit,
+        wait: 0.02,
+        thin: 140,
+        rate: 0.95 + 0.15 * g,
+      });
+      if (hit > 0.25) {
+        this.shot('chunk_patter', 'chunk_patter', { ...b, level: k, wait: 0.16 });
+        this.shot('breath_effort', 'breath_effort', { level: hit, force: hit, wait: 0.05, wet: 0 });
+      }
+      this.shot('jacket', 'jacket', { level: 0.8 * k, force: 0.8, wait: 0.03, wet: 0 });
+      this.fallSnow = max(this.fallSnow ?? 0, min(1, hit * 1.3) * (0.6 + 0.4 * p));
+      return;
+    }
+    if (e.type === 'pop') {
+      this.shot('pop', 'pop', {
+        ...b,
+        level: (0.35 + 0.65 * (e.power ?? 0.5)) * (0.6 + 0.4 * random()),
+        force: random(),
+        rate: 0.85 + 0.3 * random(),
+      });
+      this.shot('jacket', 'jacket', { level: 0.8, force: 0.7, wet: 0 });
+      return;
+    }
+    if (e.type === 'crash') {
+      const k = 0.55 + 0.45 * sat((e.speed ?? 10) / 18);
+      this.shot('tumble', 'tumble', { ...b, level: k, force: k, near: 0.7, far: 0.12 });
+      this.shot('powder_burst', 'powder_burst', { ...b, level: k * 0.8, force: k, wait: 0.05 });
+      this.shot('breath_effort', 'breath_effort', { level: 1, force: 0.9, wait: 0.25, wet: 0 });
+      this.shot('glove_snow', 'glove_snow', { level: 0.9, wait: 0.9, wet: 0 });
+      return;
+    }
+    if (e.type === 'strap') {
+      this.shot('binding', e.on ? 'binding_in' : 'binding_out', { ...b, level: 1 });
+      return;
+    }
+    if (e.type === 'pylon') {
+      if (s.lifted === 'cabin') {
+        this.shot('pylon_pass', 'pylon_pass', { ...at, level: 0.42, rate: 0.82, cut: 900, wet: 0.05 });
+        return;
+      }
+      this.shot('pylon_pass', 'pylon_pass', { ...at, level: 1, far: 0.08 });
+      this.shot('sheave_clack', 'sheave_clack', { ...at, level: 0.8, wait: 0.4, wet: 0.15 });
+      if (random() < 0.4) this.shot('chair_creak', 'chair_creak', { level: 0.8, wait: 0.5 + random(), x: 0, y: 1.5, z: -0.3 });
+      return;
+    }
+    if (e.type === 'clack') {
+      this.shot('sheave_clack', 'sheave_clack', { ...at, level: 0.4 + 0.6 * random(), wet: 0.25 });
+      return;
+    }
+    if (e.type === 'door') {
+      this.shot('cabin_door', 'cabin_door', { level: 1, x: 0.6, y: 0, z: -0.6 });
+      return;
+    }
+    if (e.type === 'tree')
+      this.shot('tree_pass', 'skier_pass', {
+        ...at,
+        level: sat((e.speed - 6) / 16),
+        force: 0.1,
+        rate: 1.35 + random() * 0.3,
+        cut: 2600,
+        wet: 0.05,
+      });
+  }
+
+  /** The board, straight from the physics. */
+  #board(dt, s, now) {
+    const v = max(s.speed ?? 0, 0),
+      g = sat(s.groomed ?? 0),
+      p = 1 - g,
+      on = s.grounded && s.mode !== 'walk' && !s.lifted,
+      edge = s.edge ?? 0,
+      lean = abs(sin(edge)),
+      skid = sat(s.skid ?? 0),
+      load = min(max(s.load ?? 1, 0.2), 2.4),
+      down = s.crash ? 0.25 : 1,
+      near = s.reach ?? 1;
+    this.blend ??= this.options.blend ?? 1;
+    this.fresh = this.options.fresh ?? 0.8 * g * g; // powder is mostly the bed, a groomed run mostly the board itself
+    if (edge > 0.12 !== this.wasRight && abs(edge) > 0.12) {
+      this.wasRight = edge > 0.12;
+      this.whim = [db((random() - 0.5) * 5), (random() - 0.5) * 0.4, db((random() - 0.5) * 3)];
+    }
+    const whim = (this.whim ??= [1, 0, 1]);
+    /* no two turns alike */ this.contact = mixIn(this.contact ?? 0, on ? 1 : 0, 1 - Math.exp(-dt * (on ? 22 : 11)));
+    const how = sat(v / 23);
+    // Between two turns the board floats and nearly falls silent; in the middle of one it is pressed into the snow and roars.
+    const float = 0.62 + 0.38 * sat(lean * 1.05 * min(load, 1.6) + skid * 0.7 + (1 - sat(v / 4)) * 0.5),
+      go = this.contact * sqrt(sat((v - 0.15) / 13)) * down * near * float * this.fresh;
+    // What lies under the base at this very spot. The same metre of mountain always sounds the same.
+    const rough = s.rough ?? 0,
+      live = whim[2] * db(1.6 * rough),
+      press = sat((load - 0.55) / 1.4),
+      hard = g * sat((s.hard ?? 0.25) + 0.5 * rough),
+      cut = lean * (0.35 + 0.75 * press) * sat(v / 5) * (1 - 0.7 * skid);
+    this.#texture('glide_powder', go * sqrt(p) * (1 - 0.45 * cut) * live, how, now);
+    this.#texture('glide_piste', go * sqrt(g) * (1 - 0.6 * hard) * (1 - 0.2 * cut) * (1 - 0.35 * skid) * live, how, now);
+    this.#texture('glide_hard', go * sqrt(hard) * (1 - 0.35 * cut) * live, sat((v - 7) / 15), now);
+    this.#texture('carve_piste', whim[0] * go * sqrt(g) * (this.calm ?? 0) * sat(v / 6), 0.25 * how, now, 0.3, 0.9);
+    this.#texture('carve_powder', whim[0] * go * sqrt(p) * sat(cut * 1.4), press * 0.5 + how * 0.5 + whim[1], now, 0.07);
+    this.#texture(
+      'skid_piste',
+      0.35 * this.fresh * this.contact * down * near * sqrt(g) * skid * sat(v / 6) * db(1.5 * rough),
+      sat(v / 14) * (0.4 + 0.6 * press),
+      now,
+      0.03,
+    );
+    this.#texture('skid_powder', this.fresh * this.contact * down * near * sqrt(p) * skid * sat(v / 7), 0, now, 0.05);
+    {
+      // steady bed
+      this.calm = mixIn(this.calm ?? 0, sat(lean * (0.5 + 0.5 * sat(load - 0.4))), 1 - Math.exp(-dt * 3.2));
+      /* pressure swells over a third of a second, like breath */ const w = this.blend,
+        V = sat(v / 26),
+        T = this.elapsed,
+        c = this.contact * sqrt(sat((v - 0.12) / 17)) * down * near,
+        press2 = sat((load + (s.charge ?? 0) * 0.35) / 2.3),
+        cut2 = sat(abs(edge)) * (0.44 + 0.84 * press2),
+        drift = 0.028 * sin(T * 0.81) + 0.014 * sin(T * 2.13);
+      this.#texture(
+        'bed_powder',
+        w * c * (0.36 + 0.135 * p) * (0.68 + 0.72 * this.calm) * (1 - 0.22 * sat((v - 15) / 12)),
+        0,
+        now,
+        0.16,
+        0.62 + 0.52 * V + drift,
+      );
+      this.#texture(
+        'bed_edge',
+        0.0 * w * c * (0.11 + 0.3 * g) * (0.19 + 0.63 * cut2) * (1 - 0.55 * skid),
+        0,
+        now,
+        0.065,
+        0.65 + 0.65 * V - drift,
+      );
+      this.#texture('bed_skid', w * c * skid * (0.32 + 0.48 * g), 0, now, 0.03, 0.74 + 0.34 * V + drift);
+      this.bedTone.frequency.setTargetAtTime(
+        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 1600 * skid) * (0.62 + 0.12 * g),
+        now,
+        0.28,
+      );
+      this.sweetness.setTargetAtTime(this.sweetBase + 3.5 * this.calm * (1 - 0.6 * sat((v - 15) / 12)), now, 0.35); // pressing the edge opens the sound slowly, it never clicks const at = s.board ?? { x: 0, y: -1.6, z: -0.5 }; this.bedPan.positionX.setTargetAtTime(at.x, now, 0.02); this.bedPan.positionY.setTargetAtTime(at.y, now, 0.02); this.bedPan.positionZ.setTargetAtTime(at.z, now, 0.02);
+      const breeze =
+        (0.012 + 0.43 * sat((s.wind ?? v) / 26) ** 1.5 + 0.2 * sat((s.airTime ?? 0) * 1.6)) *
+        (0.93 + 0.12 * sin(0.43 * T) + 0.09 * sin(0.87 * T)) *
+        (1 - 0.54 * (s.trees ?? 0)) *
+        (s.lifted ? 0 : 1);
+      this.#texture('bed_wind', w * breeze * 0.88, 0, now, 0.26, 0.77 + 0.29 * V + drift);
+      this.#texture('bed_gust', w * breeze * 0.48, 0, now, 0.32, 0.91 + 0.24 * V - drift);
+      this.gustPan.positionX.setTargetAtTime(5 * Math.cos(0.17 * T), now, 0.05);
+      this.gustPan.positionY.value = 1;
+      this.gustPan.positionZ.setTargetAtTime(4 * sin(0.17 * T), now, 0.05);
+    }
+    this.#texture('slide_scrape', this.contact * near * skid * g * sat(v / 1.5) * (1 - sat((v - 3) / 4)), 0, now, 0.06);
+    this.#texture(
+      'board_body',
+      go * (0.35 + 0.65 * g) * (0.5 + 0.5 * press) * db(2 * abs(rough)),
+      0,
+      now,
+      0.06,
+      0.85 + 0.3 * how,
+    );
+    // Thrown snow comes back down a moment later.
+    const spray = go * sat(v / 9) * (p * (lean * lean * 0.9 + skid) + g * skid * 1.1);
+    this.fallSnow = max((this.fallSnow ?? 0) - dt * (0.35 + 0.5 * (this.fallSnow ?? 0)), 0, spray);
+    this.falling = mixIn(this.falling ?? 0, this.fallSnow, 1 - Math.exp(-dt * (this.fallSnow > (this.falling ?? 0) ? 3.2 : 1.6)));
+    this.#texture('spray_fall', (0.35 + 0.65 * g) * this.falling * near * (1 - 0.86 * sat(go * 1.5)), 0, now, 0.1); // you only hear it land once the board itself is quiet
+    this.bodyCut.setTargetAtTime(this.bodyBase - 10 * (1 - sat((v - 2) / 7)), now, 0.2);
+    this.boardTone.frequency.setTargetAtTime(
+      (3200 + 4200 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (0.8 + 0.2 * g) * (0.55 + 0.45 * near),
+      now,
+      0.06,
+    );
+    const b = (this.boardAt = s.board ? { x: s.board.x, y: s.board.y, z: s.board.z } : { x: 0, y: -1.6, z: -0.4 });
+    this.boardPan.positionX.setTargetAtTime(b.x + (s.side?.x ?? 0) * edge * 0.45, now, 0.03);
+    this.boardPan.positionY.setTargetAtTime(b.y, now, 0.03);
+    this.boardPan.positionZ.setTargetAtTime(b.z + (s.side?.z ?? 0) * edge * 0.45, now, 0.03);
+    // A turn has a beginning, a bite and a let-go.
+    const speedy = sat((v - 2.5) / 12),
+      rate = (abs(edge) - abs(this.edge)) / max(dt, 0.004);
+    this.roll = mixIn(this.roll, (edge - this.edge) / max(dt, 0.004), 1 - Math.exp(-dt * 14));
+    this.edge = edge;
+    if (on && v > 2.5) {
+      if (this.turn.armed && abs(edge) > 0.4) {
+        this.turn.armed = false;
+        this.turn.rel = true;
+        const k = speedy * (0.45 + 0.55 * sat(rate / 4));
+        if (g > 0.2) this.shot('edge_bite', 'edge_bite', { ...b, level: k * sqrt(g), force: sat(0.2 + k * 0.7) });
+      }
+      if (!this.turn.armed && this.turn.rel && abs(edge) < 0.3) {
+        this.turn.rel = false;
+        if (g > 0.3) this.shot('edge_release', 'edge_release', { ...b, level: speedy * g });
+      }
+      if (abs(edge) < 0.22) this.turn.armed = true;
+      const power = sat(v / 17) * (p * (lean * lean * press * 1.1 + skid * 0.9) + g * skid * 0.45);
+      if (power < 0.25) this.fired = false;
+      if (!this.fired && power > 0.42 && this.#ready('burst', 1.5)) {
+        this.fired = true;
+        if (random() < 0.3 + 0.4 * g)
+          this.shot('powder_burst', 'powder_burst', {
+            ...b,
+            rise: 0.3,
+            cut: 1500 + 2500 * g,
+            rate: 0.86 + 0.1 * g,
+            wait: random() * 0.15,
+            level: (0.35 + 0.65 * random()) * (0.5 + 0.6 * power),
+            force: power,
+            near: 0.25 * power,
+          });
+        if (random() < 0.35)
+          this.shot('chunk_patter', 'chunk_patter', { ...b, rise: 0.12, cut: 3200, level: 0.4 + 0.5 * power, wait: 0.3 });
+      }
+      this.power = power;
+      // A hard stop throws a fan of snow that rains down after you stand still.
+      this.braking = skid > 0.5 ? max(this.braking ?? 0, v) : max((this.braking ?? 0) - dt * 6, 0);
+      if (skid > 0.45 && this.braking > 6.5 && v < this.braking * 0.62 && this.#ready('stop', 2.6)) {
+        this.shot('stop_spray', 'stop_spray', {
+          ...b,
+          level: sat(this.braking / 15) * 1.1,
+          force: sat(this.braking / 18),
+          far: 0.06,
+        });
+        this.braking = 0;
+      }
+      if ((s.jolt ?? 0) > 0.2 && this.#ready('bump', 0.22 + random() * 0.9))
+        this.shot('bump', 'bump', { ...b, level: sat(s.jolt) * (0.35 + 0.65 * speedy), force: sat(s.jolt) });
+    }
+    if (abs(this.roll) > 1.5 && this.#ready('jacket', 0.45 + random() * 0.4))
+      this.shot('jacket', 'jacket', {
+        level: sat(abs(this.roll) / 5) * (0.5 + 0.5 * speedy),
+        force: sat(abs(this.roll) / 6),
+        wet: 0,
+      });
+  }
+
+  /** Air, weather and the place you are in. */
+  #place(dt, s, now) {
+    const h = s.hour ?? 12,
+      day = sat(min(h - 6.2, 19.5 - h) / 1.4),
+      night = 1 - sat(min(h - 5.4, 21 - h) / 1.6),
+      evening = ramp(16.6, 18, h) * (1 - ramp(21.4, 22.6, h)),
+      high = s.altitude ?? 2200,
+      trees = sat((s.trees ?? 0) * 1.6),
+      town = sat(s.village ?? 0),
+      v = s.wind ?? s.speed ?? 0,
+      gust = sat(s.gust ?? 0.3),
+      open = sat(s.open ?? 0.4) * (1 - 0.75 * trees) * (1 - 0.6 * town),
+      fast = sat(v / 24),
+      inside = s.lifted === 'cabin' ? 1 : 0,
+      chair = s.lifted === 'chair' ? 1 : 0;
+    const calm = 1 - ramp(0.1, 0.55, fast),
+      up = ramp(1500, 2700, high),
+      c = (this.c = {
+        day,
+        night,
+        evening,
+        high,
+        hour: h,
+        forest: trees,
+        village: town,
+        gust,
+        open,
+        calm,
+        powder: 1 - (s.groomed ?? 0),
+        piste: sat((s.groomed ?? 0) * 1.4) * (1 - town),
+        lift: sat(s.lift ?? 0),
+      });
+    // Speed is mostly air. It swells past the ears, leans with your head, and hushes when you leave the ground.
+    const flight = sat((s.airTime ?? 0) * 2.2),
+      T = this.elapsed,
+      buffet =
+        0.5 * sin(T * 2.3 + 2 * sin(T * 0.7)) + 0.3 * sin(T * 5.9 + 3 * sin(T * 1.3)) + 0.2 * sin(T * 11.3 + 2 * sin(T * 2.9));
+    this.#texture(
+      'rush',
+      (1 - 0.8 * this.blend) *
+        fast ** 1.25 *
+        db((0.7 + 0.6 * fast) * buffet) *
+        (1 + 0.35 * abs(s.across ?? 0)) *
+        (1 + 0.45 * flight) *
+        (1 + 0.12 * gust) *
+        (1 - 0.18 * trees),
+      sat((v - 4) / 19),
+      now,
+      0.16,
+      1 + 0.05 * flight,
+    );
+    this.lean.pan.setTargetAtTime(max(-0.55, min(0.55, (s.across ?? 0) * 0.6)), now, 0.12);
+    const wind = 1 - 0.45 * fast;
+    this.#texture('wind_soft', wind * (0.35 + 0.65 * gust) * (1 - 0.55 * trees) * (1 - 0.45 * town), 0, now, 0.6);
+    this.#texture('wind_ridge', wind * open * (0.1 + 0.9 * gust) * (0.35 + 0.65 * up), 0, now, 0.8, 0.94 + 0.1 * gust);
+    this.#texture('wind_drift', wind * open * gust * gust * calm * (0.3 + 0.7 * up), 0, now, 0.5);
+    const bed = (0.25 + 0.75 * calm) * (1 - 0.8 * night);
+    this.#texture('air_summit', bed * ramp(2300, 2950, high), 0, now, 1.4);
+    this.#texture('air_slope', bed * (1 - ramp(2300, 2950, high)) * (1 - 0.6 * trees) * (1 - 0.7 * town), 0, now, 1.4);
+    this.#texture('air_valley', bed * (1 - ramp(1700, 2300, high)) * (1 - 0.5 * town), 0, now, 1.4);
+    this.#texture('air_night', night * (0.3 + 0.7 * calm) * (1 - 0.35 * town), 0, now, 1.4);
+    this.#texture('forest_day', trees * (0.35 + 0.65 * calm) * (0.45 + 0.55 * day), 0, now, 0.9);
+    this.#texture('forest_wind', trees * (0.25 + 0.75 * gust) * (1 - 0.35 * fast), 0, now, 0.9);
+    const t = town * town * (3 - 2 * town) * (0.4 + 0.6 * calm);
+    this.#texture('village_day', t * day * (1 - evening), 0, now, 1.1);
+    this.#texture('village_evening', t * evening, 0, now, 1.1);
+    this.#texture('village_night', t * max(night - evening * 0.6, 0), 0, now, 1.1);
+    this.#texture('chairlift_ride', chair * (0.7 + 0.3 * gust), 0, now, 0.8);
+    this.#texture('gondola_ride', inside, 0, now, 0.5);
+    this.cabin.frequency.setTargetAtTime(inside ? 1500 : 20000, now, 0.25);
+    const st = s.sources?.find(q => q.kind === 'station');
+    this.#texture('station_hum', st ? st.level * st.level * day : 0, 0, now, 0.5);
+    if (st) {
+      this.stationPan.positionX.setTargetAtTime(st.x, now, 0.05);
+      this.stationPan.positionY.setTargetAtTime(st.y, now, 0.05);
+      this.stationPan.positionZ.setTargetAtTime(st.z, now, 0.05);
+    }
+    this.space.set(
+      now,
+      { open: 0.16 + 0.34 * open, forest: 0.75 * trees, village: 0.8 * town, cabin: inside * 0.9 },
+      s.slopes && s.slopes !== this.slopes ? (this.slopes = s.slopes) : null,
+    );
+    // Life around you. Each kind keeps its own slow, uneven clock, and only runs where it belongs.
+    for (const k in LIFE) {
+      const [every, range, tall, when] = LIFE[k],
+        w = sat(when(c)) * (inside ? 0 : 1);
+      let left = (this.clocks[k] ??= (0.25 + random()) * every[0]);
+      left -= dt * (0.15 + w) * (w > 0.05 ? 1 : 0);
+      if (left <= 0) {
+        left = every[0] + random() * (every[1] - every[0]);
+        const d = range[0] + random() * random() * (range[1] - range[0]),
+          a = random() * Math.PI * 2;
+        this.shot(k, k, {
+          x: sin(a) * d,
+          y: tall * (0.6 + random() * 0.8),
+          z: Math.cos(a) * d,
+          level: ((w * (0.6 + 0.4 * random())) / sqrt(1 + (d / (range[0] * 2.5 + 4)) ** 2)) * 1.25,
+          force: random(),
+          wet: /chough|raven|dog|voices/.test(k) ? 0.9 : 0.25,
+          far: /blast|voices|chough|raven|dog/.test(k) ? 0.4 : 0,
+          cut: /chough|raven|dog|voices/.test(k) ? 4200 : 20000,
+        });
+      }
+      this.clocks[k] = left;
+    }
+    const bell = s.sources?.find(q => q.kind === 'bell');
+    if (bell && day > 0.2) {
+      const strike = Math.floor(h * 2);
+      if (this.bellAt !== undefined && strike !== this.bellAt && bell.level > 0.03)
+        for (let i = 0, n = h % 1 < 0.5 ? ((Math.floor(h) + 11) % 12) + 1 : 1; i < n; i++)
+          this.shot('church_bell', 'church_bell', {
+            x: bell.x,
+            y: bell.y,
+            z: bell.z,
+            level: bell.level,
+            wait: i * 2.4,
+            wet: 0.5,
+            far: 0.3,
+          });
+      this.bellAt = strike;
+    }
+    // Breath follows effort, slowly.
+    const work = s.mode === 'walk' ? sat(s.effort ?? 0) : 0.35 * fast * abs(sin(s.edge ?? 0));
+    this.effort += (work - this.effort) * (1 - Math.exp(-dt / (work > this.effort ? 5 : 11)));
+    if (this.effort > 0.16 && this.#ready('breath', 3.6 - 1.9 * this.effort + random() * 0.8))
+      this.shot('breath_effort', 'breath_effort', { level: 0.25 + 0.6 * this.effort, force: this.effort * 0.7, wet: 0 });
+  }
+
+  #turnHead(s, now) {
+    const l = this.ctx.listener,
+      f = s.fwd,
+      u = s.up;
+    if (!f) return;
+    if (l.forwardX) {
+      for (const [k, v] of [
+        ['forwardX', f.x],
+        ['forwardY', f.y],
+        ['forwardZ', f.z],
+        ['upX', u?.x ?? 0],
+        ['upY', u?.y ?? 1],
+        ['upZ', u?.z ?? 0],
+      ])
+        l[k].setTargetAtTime(v, now, 0.02);
+    } else l.setOrientation(f.x, f.y, f.z, u?.x ?? 0, u?.y ?? 1, u?.z ?? 0);
+  }
+
+  update(dt, s) {
+    if (!this.ctx || !this.score) return;
+    const now = this.ctx.currentTime;
+    if (this.paused !== !!s.paused) {
+      this.paused = !!s.paused;
+      this.active.gain.setTargetAtTime(this.paused ? 0 : 1, now, 0.08);
+    }
+    if (this.paused) return;
+    this.tick += dt;
+    const events = s.events?.length ?? 0;
+    if (!events && this.tick < 0.015) return;
+    dt = min(this.tick, 0.25);
+    this.tick = 0;
+    this.elapsed += dt;
+    this.#board(dt, s, now);
+    for (let i = 0; i < events; i++) this.#event(s.events[i], s);
+    this.#place(dt, s, now);
+    this.#turnHead(s, now);
+    // Big moments push the background back for a breath.
+    this.duck = max(this.duck - dt * 1.3, 0);
+    const d = 1 - 0.55 * this.duck;
+    if (abs(d - (this.ducked ?? 1)) > 0.01) {
+      this.ducked = d;
+      for (const k of ['air', 'world']) this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]) * d, now, 0.05);
+    }
+    this.score.update(
+      dt,
+      s,
+      sat((s.speed ?? 0) / 26),
+      now,
+      this.muted || !this.levels.music || this.hush.has('music') || !!this.solo,
+    );
+    if ((this.clean = (this.clean ?? 0) + dt) > 5) {
+      this.clean = 0;
+      this.bank.sweep(now);
+    }
+  }
+}

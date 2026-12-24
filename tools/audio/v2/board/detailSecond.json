@@ -1,0 +1,21 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "detailSecond snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 110,
+  "sections": [
+    {
+      "label": "spray_fall",
+      "description": "Fine constant shower of thrown snow crystals softly pattering down on snow and waterproof jacket, delicate diffuse dry scatter Controlled low end, highly variable fine snow texture.",
+      "start": 0,
+      "end": 55
+    },
+    {
+      "label": "board_body",
+      "description": "Contact microphones inside wooden snowboard under rubber bindings gliding on snow. Extremely muffled low woody and rubbery vibration with pressure fluctuations, virtually no treble. Controlled low end, highly variable fine snow texture.",
+      "start": 55,
+      "end": 110
+    }
+  ]
+}

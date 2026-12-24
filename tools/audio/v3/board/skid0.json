@@ -1,0 +1,24 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "Snowboard pushing snow sideways, a broad sustained wash of fine granular spray rushing out. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 144,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Gentle skid on groomed snow. Snowboard pushing snow sideways, a broad sustained wash of fine granular spray rushing out."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Forceful skid on groomed snow. Snowboard pushing snow sideways, a broad sustained wash of fine granular spray rushing out."
+    },
+    {
+      "start": 96,
+      "end": 144,
+      "description": "Deep fluffy powder skid. Snowboard pushing snow sideways, a broad sustained wash of fine granular spray rushing out."
+    }
+  ]
+}

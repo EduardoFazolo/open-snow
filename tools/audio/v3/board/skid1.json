@@ -1,0 +1,24 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "Wide fan of snow streaming steadily from a sideways drifting snowboard, tactile tiny crystals tumbling in a soft cascade. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 144,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Gentle skid on groomed snow. Wide fan of snow streaming steadily from a sideways drifting snowboard, tactile tiny crystals tumbling in a soft cascade."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Forceful skid on groomed snow. Wide fan of snow streaming steadily from a sideways drifting snowboard, tactile tiny crystals tumbling in a soft cascade."
+    },
+    {
+      "start": 96,
+      "end": 144,
+      "description": "Deep fluffy powder skid. Wide fan of snow streaming steadily from a sideways drifting snowboard, tactile tiny crystals tumbling in a soft cascade."
+    }
+  ]
+}

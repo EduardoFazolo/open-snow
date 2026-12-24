@@ -1,0 +1,19 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "Razor thin snowboard edge slicing a smooth piste like silk tearing steadily. Warm pressure and a silver ribbon of crystalline mist. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 96,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Light pressure. Razor thin snowboard edge slicing a smooth piste like silk tearing steadily. Warm pressure and a silver ribbon of crystalline mist."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Deep powerful pressure. Razor thin snowboard edge slicing a smooth piste like silk tearing steadily. Warm pressure and a silver ribbon of crystalline mist."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "hardSecond snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 165,
+  "sections": [
+    {
+      "label": "glide_hard_mid",
+      "description": "Flat snowboard running moderately across icy scraped piste, tight irregular grain chatter, firm muted base vibration Controlled low end, highly variable fine snow texture.",
+      "start": 0,
+      "end": 55
+    },
+    {
+      "label": "glide_hard_fast",
+      "description": "Same board flying quickly over scoured hardpack, tight rapid fine firm chatter and irregular deep rolling resonance Controlled low end, highly variable fine snow texture.",
+      "start": 55,
+      "end": 110
+    },
+    {
+      "label": "slide_scrape",
+      "description": "Learner slowly sideslipping on packed snow. Gentle steady gritty edge drag, granular low scrape. Controlled low end, highly variable fine snow texture.",
+      "start": 110,
+      "end": 165
+    }
+  ]
+}

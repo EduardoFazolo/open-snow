@@ -1,0 +1,25 @@
+{
+ "textures": {
+  "bed_powder": {
+   "file": "powder.opus",
+   "seconds": 18.5,
+   "lufs": -23
+  },
+  "bed_edge": {
+   "file": "edge.opus",
+   "seconds": 9.8,
+   "lufs": -23
+  },
+  "bed_skid": {
+   "file": "skid.opus",
+   "seconds": 4.6,
+   "lufs": -23
+  },
+  "bed_wind": {
+   "file": "wind.opus",
+   "seconds": 18,
+   "lufs": -23
+  }
+ },
+ "takes": {}
+}

@@ -1,0 +1,35 @@
+{
+ "textures": {
+  "rush_slow": {
+   "file": "rush_slow.opus",
+   "seconds": 96.0,
+   "lufs": -25.99
+  },
+  "rush_mid": {
+   "file": "rush_mid.opus",
+   "seconds": 96.0,
+   "lufs": -26.01
+  },
+  "rush_fast": {
+   "file": "rush_fast.opus",
+   "seconds": 96.0,
+   "lufs": -25.99
+  },
+  "village_day": {
+   "file": "village_day.opus",
+   "seconds": 96.0,
+   "lufs": -26.0
+  },
+  "village_evening": {
+   "file": "village_evening.opus",
+   "seconds": 96.0,
+   "lufs": -26.0
+  },
+  "village_night": {
+   "file": "village_night.opus",
+   "seconds": 96.0,
+   "lufs": -26.0
+  }
+ },
+ "takes": {}
+}

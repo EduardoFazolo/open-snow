@@ -1,0 +1,33 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "clumps snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 168,
+  "sections": [
+    {
+      "label": "chunk_patter",
+      "description": "24 short clusters of soft broken snow chunks pattering and tumbling a few inches onto hard packed snow. One cluster then silence.",
+      "start": 0,
+      "end": 42
+    },
+    {
+      "label": "bump",
+      "description": "24 muted individual knocks under snowboard as a small ridge passes underneath",
+      "start": 42,
+      "end": 84
+    },
+    {
+      "label": "pop",
+      "description": "24 single quick flexes of snowboard tail springing off the snow",
+      "start": 84,
+      "end": 126
+    },
+    {
+      "label": "edge_release",
+      "description": "24 separate flicks of steel edge letting go of granular snow",
+      "start": 126,
+      "end": 168
+    }
+  ]
+}

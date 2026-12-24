@@ -1,0 +1,21 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "carvepowderSecond snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 110,
+  "sections": [
+    {
+      "label": "carve_powder_soft",
+      "description": "Snowboard held on its edge carving through soft fresh powder, thick flowing whoosh of heavy snow displaced continuously in a big turn. Light gentle lean. Controlled low end, highly variable fine snow texture.",
+      "start": 0,
+      "end": 55
+    },
+    {
+      "label": "carve_powder_hard",
+      "description": "Snowboard held on its edge carving through soft fresh powder, thick flowing whoosh of heavy snow displaced continuously in a big turn. Powerful loaded edge under high pressure. Controlled low end, highly variable fine snow texture.",
+      "start": 55,
+      "end": 110
+    }
+  ]
+}

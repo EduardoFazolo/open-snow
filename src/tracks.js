@@ -1,0 +1,320 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn,
+  wgslFn,
+  storage,
+  instancedArray,
+  uniform,
+  uniformArray,
+  instanceIndex,
+  If,
+  int,
+  vec2,
+  ivec2,
+  float,
+} from 'three/tsl';
+// Snow that remembers. A 41 m window of depth at 2 cm, kept on the GPU and wrapped around the player.
+// Boards and boots press into it, and the surface mesh, its normals and its shading all read the same numbers.
+export const N = 4096,
+  CELL = 0.01,
+  FAR_N = 2048,
+  FAR_CELL = 0.125,
+  FAR_STEP = 128,
+  FAR_BOX = 72;
+const BOX = 352,
+  MAX = 24,
+  STEP = 256; // 1 cm cells, a 41 m window that moves in steps of 2.56 m
+const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
+  if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
+  // A board leaves a soft valley: no rim, no floor, no edge. b.w 0..0.5 also says how far it leaned: that side falls steeper.
+  if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); if (u < -b.x - 0.30) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (b.w - 0.25) * 4.0; let start = smoothstep(-b.x - 0.30, -b.x, u); let W = b.y * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
+  // a: centre xz, direction. b: half length, half width, depth, kind (0 board, 1 left boot, 2 right boot)
+  let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); let rough = select(vn(p / 0.085) * 0.58 + vn(p / 0.034 + 13.0) * 0.42, vn(p / 0.37) * 0.60 + vn(p / 0.10 + 13.0) * 0.40, b.w < 0.5); var out = 0.0; var floorY = b.z;
+  if (b.w < 0.5) { let deepCut = b.z > 0.02; let x = select(abs(v), length(vec2<f32>(max(u - b.x, 0.0), v)), deepCut) - b.y; let wideCut = select(step(0.3, b.x), 0.0, deepCut); let torn = wideCut * ((vn(p / 0.31 + 5.0) - 0.5) * 0.30 + (vn(p / 0.09 + 2.0) - 0.5) * 0.10); if (abs(u) > b.x + select(0.05 + wideCut * 0.2, 1.0, deepCut)) { return old; } out = x; floorY *= 1.0 - smoothstep(b.x - 0.01 - 0.13 * wideCut, b.x + 0.05, abs(u) + torn); floorY *= mix(1.0, 0.70 + 0.6 * vn(p / 0.17 + 40.0), wideCut); }
+  else if (b.w > 2.5) { let go = (u + b.x) / (2.0 * b.x); if (go < -0.15 || go > 1.15) { return old; } let sway = (vn(p / 0.19 + 7.0) - 0.5) * 0.050; out = abs(v + sway) - b.y * (1.15 - 0.6 * go); floorY = b.z * smoothstep(1.1, 0.45, go) * smoothstep(-0.12, 0.10, go) * (0.45 + 1.0 * vn(p / 0.11 + 17.0)); }
+  else { let s = select(1.0, -1.0, b.w > 1.5); let ball = length(vec2<f32>(max(abs(u - 0.062) - 0.040, 0.0), v + s * 0.004)) - 0.053; let heel = length(vec2<f32>(max(abs(u + 0.098) - 0.018, 0.0), v)) - 0.040; let waist = length(vec2<f32>(max(abs(u + 0.02) - 0.06, 0.0), v)) - 0.034; out = min(min(ball, heel), waist);
+    let lug = smoothstep(0.26, 0.40, abs(fract(u * 21.0 + abs(v) * 17.0) - 0.5) * 2.0) * smoothstep(0.004, 0.010, abs(v)) * smoothstep(0.0, -0.012, out); let own = vec2<f32>(hs(a.xy * 7.3), hs(a.yx * 5.1)) - 0.5; floorY = b.z * clamp(1.0 - 0.10 * smoothstep(-0.1, 0.12, u) + own.x * 2.4 * u + own.y * 4.5 * v, 0.6, 1.35) - 0.0035 * (1.0 - lug) * smoothstep(-0.004, -0.010, out); }
+  // Walls lean back as snow gets deeper, crumbs fall in, and a broken rim is pushed up outside.
+  let soft = select(0.0, smoothstep(0.012, 0.05, b.z), b.w < 0.5); let lean = 0.010 + min(b.z * 0.32, 0.040) * (0.72 + 0.56 * vn(p / 0.13 + 21.0)) + select(0.012 * smoothstep(0.03, 0.08, b.z), 0.026, b.w < 0.5) + soft * (0.05 + b.z * 0.42); let jag = (rough - 0.5) * (0.012 + b.z * 0.16); let w = 1.0 - smoothstep(0.0, lean, out + jag);
+  var h = old;
+  if (soft > 0.0) { // one smooth profile from floor to shoulder, so overlapping marks agree with each other exactly
+    if (u < -b.x) { return old; } let base = b.z * w * (1.0 - 0.12 * soft * (vn(p / 0.21 + 40.0) - 0.5)); let q = (out - lean * 0.75) / (0.16 + b.z * 1.15); let swell = select(0.0, b.z * 0.34 * soft * pow(sin(3.14159 * pow(clamp(q, 0.0, 1.0), 0.72)), 2.0) * (0.70 + 0.60 * vn(p / 0.55 + 3.0)), q > 0.0 && q < 1.0);
+    let prof = select(swell, 0.0, u > b.x) - base + (rough - 0.5) * b.z * 0.10 * w; if (u > b.x && prof >= 0.0) { return old; } if (prof > 0.0) { return select(old, max(old, prof), old > -0.004); } return min(old, prof); }
+  if (w > 0.0) { h = min(h, -floorY * w + (rough - 0.5) * (0.0015 + b.z * 0.07) * w * w); }
+  let r = (out - lean) / (0.045 + b.z * 0.35); if (r > 0.0 && r < 1.0 && old > -0.004) { let glide = b.w < 0.5; let lump = select(smoothstep(0.30, 0.75, vn(p / 0.060 + 9.0)) * 1.7 * (0.5 + vn(p / 0.028 + 3.0)), smoothstep(0.42, 0.80, vn(p / 0.23 + 9.0)) * 1.5 * (0.35 + vn(p / 0.052 + 3.0)), glide); if (glide && abs(u) > b.x) { return h; } h = max(h, b.z * 0.26 * lump * smoothstep(0.32, 0.55, vn(p / 0.13 + 31.0)) * (1.0 - r) * smoothstep(0.0, 0.25, r) * (1.0 - smoothstep(b.x, b.x + 0.12, abs(u)))); }
+  return h;
+}
+fn vn(p: vec2<f32>) -> f32 { let i = floor(p); let f0 = p - i; let f = f0 * f0 * (3.0 - 2.0 * f0); return mix(mix(hs(i), hs(i + vec2<f32>(1.0, 0.0)), f.x), mix(hs(i + vec2<f32>(0.0, 1.0)), hs(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
+fn hs(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
+// The same marks at 12.5 cm over a 256 m window, so a line drawn down a whole face is still there when you look back.
+const markFar = wgslFn(`fn markFar(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
+  let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); if (u < -b.x - 0.5) { return old; } let start = smoothstep(-b.x - 0.5, -b.x, u); let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let W = b.y * (1.0 + 0.38 * b.w * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0)));
+}`);
+const f = new THREE.Vector3();
+
+export class Tracks {
+  depth = instancedArray(N * N, 'float');
+  read = storage(this.depth.value, 'float', N * N).toReadOnly();
+  jobs = [];
+  last = null;
+  ox = null;
+  oz = null;
+  far = instancedArray(FAR_N * FAR_N, 'float');
+  farRead = storage(this.far.value, 'float', FAR_N * FAR_N).toReadOnly();
+  farJobs = [];
+  fx = null;
+  fz = null;
+  farAt = null;
+  farCount = uniform(0, 'int');
+  farCorner = uniform(new THREE.Vector2());
+  farStrip = uniform(new THREE.Vector2());
+  farWide = uniform(FAR_STEP, 'int');
+  fa = uniformArray(Array.from({ length: 8 }, () => new THREE.Vector4()));
+  fb = uniformArray(Array.from({ length: 8 }, () => new THREE.Vector4()));
+  a = uniformArray(Array.from({ length: MAX }, () => new THREE.Vector4()));
+  b = uniformArray(Array.from({ length: MAX }, () => new THREE.Vector4()));
+  count = uniform(0, 'int');
+  corner = uniform(new THREE.Vector2());
+  origin = uniform(new THREE.Vector2());
+  prior = uniform(new THREE.Vector2(1e6, 1e6));
+  constructor() {
+    const at = c => c.x.bitAnd(N - 1).add(c.y.bitAnd(N - 1).mul(N));
+    const atF = c => c.x.bitAnd(FAR_N - 1).add(c.y.bitAnd(FAR_N - 1).mul(FAR_N));
+    this.farPass = Fn(() => {
+      const c = ivec2(int(instanceIndex.mod(FAR_BOX)), int(instanceIndex.div(FAR_BOX)))
+          .add(ivec2(this.farCorner))
+          .toVar(),
+        i = atF(c).toVar(),
+        h = this.far.element(i).toVar(),
+        p = vec2(c).add(0.5).mul(FAR_CELL).toVar();
+      for (let k = 0; k < 8; k++)
+        If(int(k).lessThan(this.farCount), () => {
+          h.assign(markFar({ p, old: h, a: this.fa.element(k), b: this.fb.element(k) }));
+        });
+      this.far.element(i).assign(h);
+    })().compute(FAR_BOX * FAR_BOX);
+    this.farStripPass = Fn(() => {
+      const c = ivec2(this.farStrip).add(ivec2(int(instanceIndex).mod(this.farWide), int(instanceIndex).div(this.farWide)));
+      this.far.element(atF(c)).assign(float(0));
+    })().compute(FAR_STEP * FAR_N);
+    this.farWipe = Fn(() => {
+      this.far.element(instanceIndex).assign(float(0));
+    })().compute(FAR_N * FAR_N);
+    this.pressPass = Fn(() => {
+      const c = ivec2(int(instanceIndex.mod(BOX)), int(instanceIndex.div(BOX)))
+          .add(ivec2(this.corner))
+          .toVar(),
+        i = at(c).toVar(),
+        h = this.depth.element(i).toVar(),
+        p = vec2(c).add(0.5).mul(CELL).toVar();
+      for (let k = 0; k < MAX; k++)
+        If(int(k).lessThan(this.count), () => {
+          h.assign(mark({ p, old: h, a: this.a.element(k), b: this.b.element(k) }));
+        });
+      this.depth.element(i).assign(h);
+    })().compute(BOX * BOX);
+    this.stripPass = Fn(() => {
+      const c = ivec2(this.strip).add(ivec2(int(instanceIndex).mod(this.wide), int(instanceIndex).div(this.wide)));
+      this.depth.element(at(c)).assign(float(0));
+    })().compute(STEP * N);
+    // Cells that have just wrapped round to new ground start clean.
+    this.wipePass = Fn(() => {
+      const m = ivec2(int(instanceIndex.mod(N)), int(instanceIndex.div(N))),
+        o = ivec2(this.origin),
+        c = o.add(m.sub(o).bitAnd(N - 1)),
+        q = c.sub(ivec2(this.prior));
+      If(q.x.lessThan(0).or(q.y.lessThan(0)).or(q.x.greaterThanEqual(N)).or(q.y.greaterThanEqual(N)), () => {
+        this.depth.element(at(c)).assign(float(0));
+      });
+    })().compute(N * N);
+  }
+  strip = uniform(new THREE.Vector2());
+  wide = uniform(STEP, 'int');
+  /** One mark in the snow. dir is a compass heading. */
+  add(x, z, heading, hl, hw, depth, kind = 0) {
+    if (this.jobs.length < MAX) this.jobs.push([x, z, Math.sin(heading), -Math.cos(heading), hl, hw, depth, kind]);
+  }
+  boot(e) {
+    this.add(e.x, e.z, e.heading, 0.15, 0.055, e.depth, e.side < 0 ? 1 : 2);
+  }
+  lift() {
+    this.last = null;
+    this.farAt = null;
+  }
+  width = 0.05;
+  /** The board's own groove. The nose opens the snow, so the groove follows the nose's path, and every piece starts exactly
+      where the last one ended. Even a groomed run carries a hand's depth of soft snow. */
+  board(r) {
+    if (!r.grounded) {
+      this.last = this.farAt = null;
+      return;
+    }
+    const g = r.ground.surface(r.pos.x, r.pos.z, 0),
+      rock = Math.max(0, 1 - r.ground.surface(r.pos.x, r.pos.z, 1) * 2.6),
+      L = THREE.MathUtils.lerp,
+      powder = (1 - g) * rock,
+      speed = r.vel.length();
+    r.nose(f);
+    const dir = r.vel.x * f.x + r.vel.z * f.z < 0 ? -1 : 1,
+      x = r.pos.x + f.x * 0.58 * dir,
+      z = r.pos.z + f.z * 0.58 * dir,
+      from = this.last;
+    if (!from) {
+      this.last = { x, z };
+      this.farAt = { x, z };
+      return;
+    }
+    const dx = x - from.x,
+      dz = z - from.z,
+      d = Math.hypot(dx, dz);
+    if (d < 0.1) return;
+    if (d > 3) {
+      this.last = { x, z };
+      this.farAt = { x, z };
+      return;
+    }
+    const lean = Math.abs(Math.sin(r.edge)),
+      across = Math.abs(Math.sin(r.slip)),
+      plane = 1 - 0.3 * Math.min(speed / 18, 1),
+      way = Math.atan2(dx, -dz),
+      yaw = Math.abs(Math.sin(Math.atan2(f.x, -f.z) - way)),
+      k = 1 - Math.exp(-d / 0.9);
+    /* never the same twice: depth and width wander slowly along the way */ const far = (this.along = (this.along ?? 0) + d),
+      wander = 0.5 * Math.sin(far * 1.9) + 0.32 * Math.sin(far * 0.83 + 2) + 0.18 * Math.sin(far * 4.7 + 5),
+      wide = (L(0.4, 0.56, powder) + 0.1 * lean) * (1 + 0.13 * Math.sin(far * 1.13 + 1) + 0.07 * wander) + yaw * 0.4,
+      deep =
+        L(0.075 + 0.045 * lean, 0.2 * (0.8 + 0.4 * lean), powder) *
+        plane *
+        (1 + 0.16 * wander) *
+        (1 - 0.35 * across) *
+        Math.max(rock, 0.1);
+    this.trailW = (this.trailW ?? wide) + (wide - (this.trailW ?? wide)) * k;
+    this.trailD = (this.trailD ?? deep) + (deep - (this.trailD ?? deep)) * k;
+    const bend =
+      from.way === undefined
+        ? 0
+        : Math.abs(
+            Math.atan2(Math.sin(way - from.way), Math.cos(way - from.way)),
+          ); /* in a turn the outer rim needs a little more, or it opens in gaps */
+    this.tip = (this.tip ?? 0) + (-Math.sin(r.edge) - (this.tip ?? 0)) * k;
+    this.add(
+      (x + from.x) / 2,
+      (z + from.z) / 2,
+      way,
+      d / 2 + 0.01 + Math.min(bend, 0.3) * this.trailW * 0.8,
+      this.trailW,
+      this.trailD,
+      0.25 + 0.24 * this.tip,
+    );
+    this.last = { x, z, way };
+    {
+      const q = this.farAt,
+        mx = x - q.x,
+        mz = z - q.z,
+        m = Math.hypot(mx, mz);
+      if (m > 0.55) {
+        if (m < 6)
+          this.farJobs.push([
+            (x + q.x) / 2,
+            (z + q.z) / 2,
+            mx / m,
+            mz / m,
+            m / 2 + 0.06,
+            this.trailW,
+            this.trailD,
+            this.tip ?? 0,
+          ]);
+        this.farAt = { x, z };
+      }
+    }
+  }
+  #flushFar(renderer, x, z) {
+    const snap = v => Math.round(v / FAR_CELL / FAR_STEP) * FAR_STEP - FAR_N / 2,
+      ox = snap(x),
+      oz = snap(z),
+      dx = ox - this.fx,
+      dz = oz - this.fz;
+    if (this.fx !== null && Math.abs(dx) <= FAR_STEP && Math.abs(dz) <= FAR_STEP) {
+      if (dx) {
+        this.farStrip.value.set(dx > 0 ? ox + FAR_N - FAR_STEP : ox, oz);
+        this.farWide.value = FAR_STEP;
+        renderer.compute(this.farStripPass);
+      }
+      if (dz) {
+        this.farStrip.value.set(ox, dz > 0 ? oz + FAR_N - FAR_STEP : oz);
+        this.farWide.value = FAR_N;
+        renderer.compute(this.farStripPass);
+      }
+    } else renderer.compute(this.farWipe);
+    this.fx = ox;
+    this.fz = oz;
+    while (this.farJobs.length) {
+      const j = this.farJobs.splice(0, Math.min(this.farJobs.length, 4)),
+        c = j[j.length >> 1];
+      j.forEach((m, k) => {
+        this.fa.array[k].set(m[0], m[1], m[2], m[3]);
+        this.fb.array[k].set(m[4], m[5], m[6], m[7] ?? 0);
+      });
+      this.farCount.value = j.length;
+      this.farCorner.value.set(Math.floor(c[0] / FAR_CELL) - FAR_BOX / 2, Math.floor(c[1] / FAR_CELL) - FAR_BOX / 2);
+      renderer.compute(this.farPass);
+    }
+  }
+  /** Send this frame's marks to the GPU. Costs nothing when nothing moved. */
+  flush(renderer, x, z) {
+    this.#flushFar(renderer, x, z);
+    const snap = v => Math.round(v / CELL / STEP) * STEP - N / 2,
+      ox = snap(x),
+      oz = snap(z),
+      dx = ox - this.ox,
+      dz = oz - this.oz;
+    // Moving on clears only the strip of new ground; a jump clears everything.
+    if (this.ox !== null && Math.abs(dx) <= STEP && Math.abs(dz) <= STEP) {
+      if (dx) {
+        this.strip.value.set(dx > 0 ? ox + N - STEP : ox, oz);
+        this.wide.value = STEP;
+        renderer.compute(this.stripPass);
+      }
+      if (dz) {
+        this.strip.value.set(ox, dz > 0 ? oz + N - STEP : oz);
+        this.wide.value = N;
+        renderer.compute(this.stripPass);
+      }
+      this.ox = ox;
+      this.oz = oz;
+    } else if (ox !== this.ox || oz !== this.oz) {
+      this.prior.value.set(this.ox ?? 1e6, this.oz ?? 1e6);
+      this.origin.value.set(ox, oz);
+      this.ox = ox;
+      this.oz = oz;
+      renderer.compute(this.wipePass);
+    }
+    while (this.jobs.length) {
+      let k = 0,
+        x0 = 1e9,
+        z0 = 1e9,
+        x1 = -1e9,
+        z1 = -1e9;
+      while (k < this.jobs.length) {
+        const j = this.jobs[k],
+          R = j[7] >= 0.5 && j[7] < 3 ? 0.3 : (j[7] < 0.5 ? Math.max(j[5] * 1.42 + 0.03, 0.34) : 0.32) + j[4],
+          a = Math.min(x0, j[0] - R),
+          b = Math.min(z0, j[1] - R),
+          c = Math.max(x1, j[0] + R),
+          d = Math.max(z1, j[1] + R);
+        if (k && Math.max(c - a, d - b) > BOX * CELL) break;
+        x0 = a;
+        z0 = b;
+        x1 = c;
+        z1 = d;
+        this.a.array[k].set(j[0], j[1], j[2], j[3]);
+        this.b.array[k].set(j[4], j[5], j[6], j[7]);
+        k++;
+      }
+      this.jobs.splice(0, k);
+      this.count.value = k;
+      this.corner.value.set(Math.floor((x0 + x1) / 2 / CELL) - BOX / 2, Math.floor((z0 + z1) / 2 / CELL) - BOX / 2);
+      renderer.compute(this.pressPass);
+    }
+  }
+}

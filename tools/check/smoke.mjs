@@ -1,0 +1,51 @@
+// Does the game really start, ride, walk and draw without an error? node tools/check/smoke.mjs <port>
+import puppeteer from 'puppeteer-core';
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  port = process.argv[2] ?? 5173,
+  bad = [];
+const b = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=960,540'],
+  defaultViewport: { width: 960, height: 540 },
+});
+const p = await b.newPage();
+p.on('pageerror', e => bad.push(String(e).slice(0, 400)));
+p.on('console', m => m.type() === 'error' && bad.push(m.text().slice(0, 400)));
+await p.goto(`http://localhost:${port}/?test&scale=0.7`);
+await p.waitForFunction('window.game?.ready', { timeout: 60000 }).catch(() => bad.push('the game never got ready'));
+const seen = bad.length
+  ? null
+  : await p.evaluate(async () => {
+      const g = game,
+        P = g.play,
+        c = new OffscreenCanvas(96, 54),
+        k = c.getContext('2d');
+      g.ui.show('ride');
+      P.manual = true;
+      P.start(-4231, 331, 6.1, 9);
+      for (let i = 0; i < 150; i++) {
+        P.rider.input.tuck = 1;
+        P.rider.input.steer = Math.sin(i / 25);
+        g.sim(1 / 60);
+        if (i > 110) {
+          await new Promise(requestAnimationFrame);
+          g.frame();
+        }
+      }
+      k.drawImage(g.renderer.domElement, 0, 0, 96, 54);
+      const d = k.getImageData(0, 0, 96, 54).data;
+      let s = 0,
+        q = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        s += d[i];
+        q += d[i] ** 2;
+      }
+      const n = d.length / 4;
+      return { mean: s / n, spread: Math.sqrt(q / n - (s / n) ** 2), speed: P.rider.vel.length() };
+    });
+if (seen && (seen.spread < 8 || seen.mean < 15 || !(seen.speed > 1)))
+  bad.push('picture or ride looks wrong ' + JSON.stringify(seen));
+console.log(bad.length ? 'SMOKE FAILED\n' + bad.slice(0, 5).join('\n') : 'smoke ok ' + JSON.stringify(seen));
+await b.close();
+process.exit(bad.length ? 1 : 0);

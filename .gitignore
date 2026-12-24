@@ -1,0 +1,15 @@
+data/raw/
+# heavy map files: tools/data.mjs
+data/baked/*
+!data/baked/terrain.json
+!data/baked/resort.json
+!data/baked/lamps.f32
+!data/baked/trees.cells.u32
+!data/baked/buildings.box.f32
+.DS_Store
+__pycache__/
+.ruff_cache/
+shots/
+node_modules/
+dist/
+*.part

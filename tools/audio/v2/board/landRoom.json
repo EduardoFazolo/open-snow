@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "landRoom snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 147,
+  "sections": [
+    {
+      "label": "land_powder",
+      "description": "19 separate takes spaced evenly with silence. Snowboard lands flat in deep powder, soft deep weighty whumpf with soft snow settling Softer organic variations, individual performances separated by quiet.",
+      "start": 0,
+      "end": 49
+    },
+    {
+      "label": "land_piste_light",
+      "description": "22 separate takes spaced evenly with silence. Light landing after tiny jump on packed piste, board slaps and compresses snow briefly Softer organic variations, individual performances separated by quiet.",
+      "start": 49,
+      "end": 98
+    },
+    {
+      "label": "land_piste_heavy",
+      "description": "18 separate takes spaced evenly with silence. Heavy two-footed snowboard landing on firm piste, big low punch, flex and short crunchy skid Softer organic variations, individual performances separated by quiet.",
+      "start": 98,
+      "end": 147
+    }
+  ]
+}

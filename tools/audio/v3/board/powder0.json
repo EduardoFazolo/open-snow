@@ -1,0 +1,24 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "A snowboard floating through bottomless champagne powder. Weightless low pillowy billow and cloud of tiny sparkling crystals flowing around the base. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 144,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Slow. A snowboard floating through bottomless champagne powder. Weightless low pillowy billow and cloud of tiny sparkling crystals flowing around the base."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Medium speed. A snowboard floating through bottomless champagne powder. Weightless low pillowy billow and cloud of tiny sparkling crystals flowing around the base."
+    },
+    {
+      "start": 96,
+      "end": 144,
+      "description": "Very fast. A snowboard floating through bottomless champagne powder. Weightless low pillowy billow and cloud of tiny sparkling crystals flowing around the base."
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# Open Snow sound
+
+## Where things are
+
+- `src/sound.js` listens to the game: physics, the snow under the board, gusts, nearby places, the slopes that send sound back.
+- `src/sound/engine.js` turns that into sound. `bank.js` holds the recordings, `space.js` the rooms and echoes, `score.js` the music, `mix.json` every level in dB.
+- `lab.html` is the mixing lab: `npm run dev`, then http://localhost:5173/lab.html. It runs the same engine on test scenes (`src/sound/scenes.js`). "Save mix to game" writes `mix.json`. The save address only answers this computer and only exists in the dev server.
+- `public/audio/v2/board` and `/world` are the recordings with a `manifest.json` each. Prompts, IDs and rebuild steps: `tools/audio/v2/*/NOTES.md`. Music stems are still in `public/audio`.
+- `tools/audio/v1` keeps the first version for reference. Nothing uses it.
+
+## How it works
+
+- Powder is mostly one steady, wide stream of snow and wind (`bed_*`, the first version's recordings in `public/audio/v3/bed`) that leans gently with speed, edge and load. Extra layers on top made it sound like a machine, so keep them few. A groomed run is mostly the newer board recordings (`v3/board`).
+- The scene called Yardstick drives the engine exactly like the ride that was judged most real; compare any change with it.
+- Nothing loops. A long texture is woven from random stretches of its recording. Single events are dealt from a bag, leaning to softer or heavier takes, so none returns until most others were heard.
+- The board is quiet between turns and loud when loaded. Ruts and grain are fixed to the ground, so the same metre always sounds the same. A carve has no sound of its own to start or stop: the stream of snow swells and deepens with pressure over a third of a second. Separate bites and releases at each turn were judged obnoxious and are off. A burst of powder and a landing are events.
+- The wind follows the same gust value that blows the visible snow. Echo delays come from real distances to the hillsides, measured every second. Rooms: open mountain, forest, village street, cabin.
+- Backgrounds load when needed and are dropped after 25 seconds unused.
+
+## Checks
+
+`node tools/audio/lab.mjs 5173 /tmp/lab "" 30` renders all scenes and prints loudness, tone per band against the reference films, swing, repetition and how well loudness follows the riding. `SOLO=rush,step` renders sounds alone. These are numbers, not ears. Let someone who can hear judge blind before keeping a change; a listener on headphones has the last word.
+
+Do not aim for the tone of the reference films: that microphone muffles the snow. The target is crisp and silky, close to `tools/audio/out/ride.wav`: about -5 dB at 150 to 1200 Hz, -9 at 1.2 to 3.5 kHz, -17 at 3.5 to 8 kHz, -22 above, relative to the total. Loudness should wobble less than 1 dB at 1.5 to 12 Hz, or the snow starts to chug.
+
+`public/audio/v3/world` replaces some v2 files of the same name: helmet wind evened out (`tools/audio/v3/world/even.py`) and village voices blurred until no word survives (`blur.py`). Which folders are used, and in which order, is the list in `bank.js`. Breathing is switched off (-60 dB in `mix.json`) because it sounded like chirps.

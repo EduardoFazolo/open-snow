@@ -1,0 +1,39 @@
+import * as THREE from 'three/webgpu';
+import { texture, vec2, vec3, step, mix, normalize, varying, normalLocal, positionWorld } from 'three/tsl';
+
+export function finishes() {
+  const loader = new THREE.TextureLoader();
+  return Object.fromEntries(
+    ['siding', 'render', 'cement', 'masonry', 'steel'].map(name => {
+      const map = loader.load('/resort/' + name + '.webp');
+      Object.assign(map, {
+        wrapS: THREE.RepeatWrapping,
+        wrapT: THREE.RepeatWrapping,
+        flipY: false,
+        anisotropy: 8,
+        colorSpace: THREE.NoColorSpace,
+      });
+      return [name, texture(map)];
+    }),
+  );
+}
+
+// Project in metres after instancing, so scaling a balcony doesn't stretch the grain.
+export function hardwareFinish(maps, rgb) {
+  const n = normalize(varying(normalLocal));
+  const p = positionWorld;
+  const uv = vec2(p.x.mul(n.z).sub(p.z.mul(n.x)).add(p.x.mul(n.y.abs())), p.y.negate().add(p.z.mul(n.y.abs())));
+  const wood = step(rgb.b.mul(1.5), rgb.r);
+  const concrete = step(0.38, rgb.r);
+  const data = mix(
+    mix(maps.steel.sample(uv.div(2.5)), maps.siding.sample(uv.div(1.57)), wood),
+    maps.cement.sample(uv.div(1.805)),
+    concrete,
+  );
+  const strength = step(rgb.r, 0.69);
+  const slope = data.xy.sub(0.502).mul(strength).mul(0.58);
+  return {
+    color: rgb.mul(mix(1, data.b.mul(2), strength)),
+    normal: normalize(n.add(vec3(n.z.mul(slope.x), slope.y, n.x.negate().mul(slope.x)))),
+  };
+}

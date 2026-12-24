@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "Premium dry documentary snowboard foley, intimate body-mounted stereo microphones, solid centered close perspective, deep warm tactile low frequencies with fine soft detail. Isolated sound effects only. No speech, music, wind, scenery, hum, engine or reverberation. One uninterrupted continuous sliding texture per section, already moving throughout. Uneven natural swells of contact pressure and changing grain, no pulse, stops, impacts or isolated gestures."
+  },
+  "seconds": 168,
+  "sections": [
+    {
+      "label": "glide_hard_mid",
+      "description": "Flat snowboard running moderately across icy scraped piste, tight irregular grain chatter, firm muted base vibration",
+      "start": 0,
+      "end": 56
+    },
+    {
+      "label": "glide_hard_fast",
+      "description": "Same board flying quickly over scoured hardpack, tight rapid fine firm chatter and irregular deep rolling resonance",
+      "start": 56,
+      "end": 112
+    },
+    {
+      "label": "slide_scrape",
+      "description": "Learner slowly sideslipping on packed snow. Gentle steady gritty edge drag, granular low scrape.",
+      "start": 112,
+      "end": 168
+    }
+  ]
+}

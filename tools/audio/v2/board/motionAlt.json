@@ -1,0 +1,33 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "motionAlt snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 172,
+  "sections": [
+    {
+      "label": "edge_release",
+      "description": "24 steel snowboard edges releasing snow, short declining brushing flick",
+      "start": 0,
+      "end": 43
+    },
+    {
+      "label": "pop",
+      "description": "22 flexed snowboard tails springing off snowy lip with woody thup and scrape",
+      "start": 43,
+      "end": 86
+    },
+    {
+      "label": "bump",
+      "description": "26 muted brief rubbery knocks from snow ruts under snowboard",
+      "start": 86,
+      "end": 129
+    },
+    {
+      "label": "chunk_patter",
+      "description": "22 little clusters of tumbling snow lumps softly pattering onto packed snow",
+      "start": 129,
+      "end": 172
+    }
+  ]
+}

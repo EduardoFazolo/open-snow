@@ -1,0 +1,109 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "Wildlife field recording far above the tree line. A flock of different yellow-billed Alpine choughs, each individual calls just once in turn from far away over a quiet snow field. Highly varied soft, descending whistles, short shrill squeaks, rising and falling trills, raspy chirrups with long pauses. No repeating sequence. Separate natural variations, dry isolated field effects. No music or voices."
+  },
+  "seconds": 54,
+  "sections": [
+    {
+      "start": 0,
+      "end": 2.7,
+      "description": "One distant descending whistle"
+    },
+    {
+      "start": 2.7,
+      "end": 5.4,
+      "description": "A brief high squeak"
+    },
+    {
+      "start": 5.4,
+      "end": 8.1,
+      "description": "One raspy double chirrup"
+    },
+    {
+      "start": 8.1,
+      "end": 10.8,
+      "description": "One higher trilling call"
+    },
+    {
+      "start": 10.8,
+      "end": 13.5,
+      "description": "One long soft rising whistle"
+    },
+    {
+      "start": 13.5,
+      "end": 16.2,
+      "description": "One distant descending whistle"
+    },
+    {
+      "start": 16.2,
+      "end": 18.9,
+      "description": "A brief high squeak"
+    },
+    {
+      "start": 18.9,
+      "end": 21.6,
+      "description": "One raspy double chirrup"
+    },
+    {
+      "start": 21.6,
+      "end": 24.3,
+      "description": "One higher trilling call"
+    },
+    {
+      "start": 24.3,
+      "end": 27,
+      "description": "One long soft rising whistle"
+    },
+    {
+      "start": 27,
+      "end": 29.7,
+      "description": "One distant descending whistle"
+    },
+    {
+      "start": 29.7,
+      "end": 32.4,
+      "description": "A brief high squeak"
+    },
+    {
+      "start": 32.4,
+      "end": 35.1,
+      "description": "One raspy double chirrup"
+    },
+    {
+      "start": 35.1,
+      "end": 37.8,
+      "description": "One higher trilling call"
+    },
+    {
+      "start": 37.8,
+      "end": 40.5,
+      "description": "One long soft rising whistle"
+    },
+    {
+      "start": 40.5,
+      "end": 43.2,
+      "description": "One distant descending whistle"
+    },
+    {
+      "start": 43.2,
+      "end": 45.9,
+      "description": "A brief high squeak"
+    },
+    {
+      "start": 45.9,
+      "end": 48.6,
+      "description": "One raspy double chirrup"
+    },
+    {
+      "start": 48.6,
+      "end": 51.3,
+      "description": "One higher trilling call"
+    },
+    {
+      "start": 51.3,
+      "end": 54,
+      "description": "One long soft rising whistle"
+    }
+  ]
+}

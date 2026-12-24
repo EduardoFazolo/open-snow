@@ -1,0 +1,19 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "A snowboard carving deep powder throws a big soft wave of snow. Rounded deep billowing body with wide airy crest. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 96,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Light pressure. A snowboard carving deep powder throws a big soft wave of snow. Rounded deep billowing body with wide airy crest."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Deep powerful pressure. A snowboard carving deep powder throws a big soft wave of snow. Rounded deep billowing body with wide airy crest."
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "contact snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 159,
+  "sections": [
+    {
+      "label": "edge_bite",
+      "description": "30 short tight gritty catches of the steel edge of a snowboard first gripping hard snow at turn onset",
+      "start": 0,
+      "end": 53
+    },
+    {
+      "label": "powder_burst",
+      "description": "22 big snowboard slashes throwing powder, deep compact one second swishes",
+      "start": 53,
+      "end": 106
+    },
+    {
+      "label": "step_cold_pack",
+      "description": "32 complete boot steps heel to toe lift on cold packed village snow, squeaky dry crunch",
+      "start": 106,
+      "end": 159
+    }
+  ]
+}

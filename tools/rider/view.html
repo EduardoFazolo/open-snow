@@ -1,0 +1,250 @@
+<link rel="icon" href="data:,"><style>body{margin:0}</style>
+<script type="module">
+import * as T from 'three/webgpu';
+import { Figure } from '/src/figure.js';
+import { Rider } from '/src/rider.js';
+import { Sky } from '/src/sky.js';
+import { Fn, asin, atan, sign, sqrt, abs, texture, vec2 } from 'three/tsl';
+const renderer = new T.WebGPURenderer({ reversedDepthBuffer:true });
+await renderer.init(); renderer.setSize(960,960); document.body.append(renderer.domElement);
+renderer.toneMapping=T.AgXToneMapping; renderer.toneMappingExposure=.65;
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(29,1,.01,50), fig=new Figure();
+await fig.load();
+const sky=new Sky().at(11);
+renderer.compute(sky.pass);
+fig.skyAt=Fn(([d])=>{
+  const el=asin(d.y.clamp(-1,1)).div(Math.PI/2);
+  return texture(sky.texture,vec2(atan(d.x,d.z.negate()).div(2*Math.PI),sign(el).mul(sqrt(abs(el))).mul(.5).add(.5))).level(0).rgb;
+});
+scene.background=new T.Color(0xc4d2db);
+const sun=new T.DirectionalLight(0xfff3e1,3.1);
+sun.position.set(4,6,-3);
+scene.add(fig.root,sun,new T.HemisphereLight(0xc2ddff,0xaaaaaf,2.4));
+const caster=new T.RenderTarget(1024,1024,{depthBuffer:false});
+const shadow=new T.MeshBasicNodeMaterial({side:T.DoubleSide});
+const light=new T.OrthographicCamera(-2.5,2.5,2.5,-2.5,.1,40);
+light.position.copy(sun.position); light.lookAt(0,.9,0);
+const origin=new T.Vector3(), q=new T.Quaternion();
+function draw(){
+  scene.overrideMaterial=shadow; renderer.setRenderTarget(caster); renderer.render(scene,light);
+  scene.overrideMaterial=null; renderer.setRenderTarget(null); renderer.render(scene,cam);
+}
+const state=new Rider();
+window.show=async (name,angle)=>{
+  const r=state;
+  Object.assign(r,{grounded:true,edge:0,crash:0,air:0,spinRate:0,load:1,skid:0,slip:0,charge:0}); r.vel.set(0,0,-9);
+  let eye=[2.5,1.5,-3.1],y=.84;
+  if(name==='carveFront'){r.edge=.86;r.vel.z=-8;r.skid=.08;eye=[1.05,1.2,-4.1]}
+  if(name==='skidFront'){r.edge=-.54;r.vel.z=-8;r.skid=.86;eye=[.12,1.24,-4.1]}
+  if(name==='airFront'){r.grounded=false;r.air=.33;r.vel.z=-12;eye=[0,1.24,-4.1]}
+  if(name==='side')eye=[4.1,1.12,0];
+  if(name==='idle')r.vel.z=0;
+  if(name==='skid'){r.skid=1;r.edge=-.55;eye=[0,1.2,4.1]}
+  if(name==='boot'){eye=[.6,.46,-.71];y=.21}
+  if(name==='back')eye=[-2.7,1.65,2.8];
+  if(name==='chase')eye=[0,1.75,4.45];
+  if(name==='close'){eye=[1.12,1.58,-1.23];y=1.29}
+  if(name==='left'||name==='right'||name==='silhouette'){r.edge=name==='left'?-.96:.96;r.vel.z=-18;eye=[-1.4,1.35,4];y=.71}
+  if(name==='air'){r.grounded=false;r.air=.88;r.spinRate=2;eye=[2.5,.42,-2.6];y=.61}
+  if(name==='landing'){r.load=3;r.skid=.7;eye=[2.3,1.26,-2.65];y=.67}
+  if(name==='crash'){r.crash=.94;eye=[-1.32,2.3,-2.9];y=.35}
+  if(name.startsWith("skid"))r.slip=.98;
+  r.input.steer=r.edge;
+  for(let i=0;i<90;i++)fig.update(r,origin,q,1/60,i/60);
+  if(angle==='rear')eye=[-.8,1.32,4.4];
+  if(angle==='profile')eye=[4.4,1.1,.1];
+  cam.position.set(...eye);cam.lookAt(name==="crash"?-.46:0,y,0);
+  const detail=(i,target,offset)=>{
+    const bone=fig.bones[i], point=new T.Vector3(...target).applyQuaternion(bone.quaternion).add(bone.position);
+    cam.position.copy(point).add(new T.Vector3(...offset).applyQuaternion(bone.quaternion));cam.lookAt(point);
+  };
+  if(name==='boot')detail(1,[0,.14,0],[.45,.27,-.57]);
+  if(name==='helmet')detail(15,[0,.02,0],[.68,.17,-.34]);
+  if(name==='board')detail(0,[0,.04,-.54],[.19,.87,-.36]);
+  if(name==='glove')detail(11,[0,-.073,0],[.15,-.083,-.47]);
+  if(name==='palm')detail(12,[0,-.082,0],[.32,-.12,-.39]);
+  draw();
+  if(name==='silhouette'){
+    scene.overrideMaterial=shadow;
+    renderer.render(scene,cam);
+    scene.overrideMaterial=null;
+  }
+  await new Promise(requestAnimationFrame);
+};
+window.bench=async()=>{
+  cam.fov=60;cam.updateProjectionMatrix();
+  renderer.setSize(1013,658);
+  const timer=new T.GPUTimer(renderer), times=[], empty=[], batch=[];
+  // Include a small reference draw so timestamp queries are valid even without the rider.
+  scene.add(new T.Mesh(new T.BoxGeometry(.01,.01,.01),new T.MeshBasicNodeMaterial()));
+  const copies=[];
+  for(let i=0;i<8;i++){
+    const copy=fig.mesh.clone();
+    copy.bindMode=T.DetachedBindMode;
+    copy.position.set((i<4?i-4:i-3)*.41,0,0);
+    copies.push(copy);scene.add(copy);
+  }
+  async function measure() {
+    scene.overrideMaterial=shadow;renderer.setRenderTarget(caster);
+    timer.begin();renderer.render(scene,light);const silhouette=await timer.end();
+    scene.overrideMaterial=null;renderer.setRenderTarget(null);
+    timer.begin();renderer.render(scene,cam);const color=await timer.end();
+    return [silhouette?.delta,color?.delta];
+  }
+  for(let i=0;i<24;i++){
+    fig.update(state,origin,q,1/60,i/60);
+    for(const copy of copies)copy.visible=false;
+    fig.mesh.visible=Boolean(i%2);
+    const first=await measure();
+    fig.mesh.visible=!fig.mesh.visible;
+    const second=await measure();
+    if(i>=4){times.push(i%2?first:second);empty.push(i%2?second:first)}
+    fig.mesh.visible=true;
+    for(const copy of copies)copy.visible=true;
+    const nine=await measure();
+    if(i>=4)batch.push((nine[0]+nine[1])/9);
+    await new Promise(requestAnimationFrame);
+  }
+  fig.mesh.visible=true;
+  const t=performance.now();
+  for(let i=0;i<3000;i++){state.edge=Math.sin(i*.03);fig.update(state,origin,q,1/60,i/60);fig.root.updateMatrixWorld();fig.mesh.skeleton.update()}
+  const js=(performance.now()-t)/3000;
+  const sorted=times.map(([a,b])=>a+b).sort((a,b)=>a-b);
+  const baseline=empty.map(([a,b])=>a+b).sort((a,b)=>a-b);
+  batch.sort((a,b)=>a-b);
+  return {js,batchMedian:(batch[9]+batch[10])/2,batchP90:batch[17],emptyMedian:(baseline[9]+baseline[10])/2,median:(sorted[9]+sorted[10])/2,p90:sorted[17],times,backend:renderer.backend.constructor.name};
+}
+import { Walker } from '/src/walker.js';
+window.pov=async(name,i)=>{
+  const walk=['piste','powder'].includes(name);
+  renderer.setSize(960,600);
+  cam.near=.1;cam.aspect=1.6;cam.fov=walk?64:78;cam.updateProjectionMatrix();
+  fig.headless(true);
+  if(!walk){
+    const r=state;
+    Object.assign(r,{grounded:name!=='air',edge:name==='left'?-.88:name==='right'?.88:0,crash:0,air:.68,spinRate:0,load:1.25,skid:name==='skid'?.86:0,charge:0});
+    r.vel.set(0,0,-16);r.input.steer=r.edge;
+    for(let j=0;j<90;j++)fig.update(r,origin,q,1/60,j/60);
+    fig.eye(cam.position);cam.rotation.set([0,-.4,-.8,-1.3,-1.4,.6][i],0,-r.edge*.11,'YXZ');
+  }else{
+    fig.walking=false;
+    const w=new Walker({height:()=>0,normal:(x,z,n)=>n.set(0,1,0),surface:(x,z,k)=>+(name==='piste'&&!k)});
+    w.place(0,0,0);w.input.y=1;
+    for(let j=0;j<600;j++){
+      w.step(1/120);fig.updateWalk(w,1/120,j/120);
+      if(j>240&&w.side===(i<4?1:-1)&&w.phase>=(i%4)*.25&&w.phase<(i%4)*.25+.025)break;
+    }
+    cam.position.copy(w.eye);cam.rotation.set(-1.4,0,-w.roll,'YXZ');
+  }
+  await new Promise(requestAnimationFrame);
+  draw();
+  if((i===4 && walk) || (name==='straight' && i===3)){
+    const range=fig.mesh.geometry.drawRange;
+    const expectedStart=walk?fig.mesh.geometry.userData.gearEnd:0;
+    if(range.start!==expectedStart || range.count+range.start!==fig.mesh.geometry.userData.bodyEnd)throw Error('Camera range');
+    scene.overrideMaterial=shadow;
+    const center=fig.root.position.clone();center.y+=.85;
+    light.position.copy(center).add(new T.Vector3(4,2,-2));light.lookAt(center);
+    light.zoom=2;light.updateProjectionMatrix();
+    renderer.render(scene,light);
+    if(range.start!==expectedStart || range.count+range.start!==fig.mesh.geometry.index.count)throw Error('Caster range');
+    scene.overrideMaterial=null;
+    window.silhouette=renderer.domElement.toDataURL('image/jpeg',.95);
+    draw();
+  }
+  return renderer.domElement.toDataURL('image/jpeg',.95);
+};
+window.povBench=async walk=>{
+  await window.pov(walk?'piste':'left',3);
+  const timer=new T.GPUTimer(renderer), loaded=[], empty=[];
+  const ref=new T.Mesh(new T.BoxGeometry(.01,.01,.01),new T.MeshBasicNodeMaterial());
+  ref.position.copy(fig.root.position);scene.add(ref);
+  const center=fig.root.position.clone();center.y+=.85;
+  light.position.copy(center).add(new T.Vector3(4,2,-2));light.lookAt(center);
+  for(let i=0;i<48;i++){
+    fig.mesh.visible=Boolean((i^(i>>1))&1);
+    scene.overrideMaterial=shadow;renderer.setRenderTarget(caster);
+    timer.begin();renderer.render(scene,light);const a=await timer.end();
+    scene.overrideMaterial=null;renderer.setRenderTarget(null);
+    timer.begin();renderer.render(scene,cam);const b=await timer.end();
+    if(i>=8)(fig.mesh.visible?loaded:empty).push(a.delta+b.delta);
+    await new Promise(requestAnimationFrame);
+  }
+  scene.remove(ref);fig.mesh.visible=true;
+  const w=new Walker({height:()=>0,normal:(x,z,n)=>n.set(0,1,0),surface:(x,z,k)=>+!k});
+  w.place(0,0,0);w.input.y=1;w.step(.01);
+  const start=performance.now();
+  for(let j=0;j<4000;j++){
+    if(walk)fig.updateWalk(w,.01,j*.01);else fig.update(state,origin,q,.01,j*.01);
+    fig.root.updateMatrixWorld();fig.mesh.skeleton.update();
+  }
+  const js=(performance.now()-start)/4000;
+  const median=a=>{a.sort((x,y)=>x-y);return (a[9]+a[10])/2};
+  const full=median(loaded),base=median(empty);
+  return {walk,js,full,base,increment:full-base,p90:loaded[17],backend:renderer.backend.constructor.name};
+}
+import { mrt, output, velocity } from 'three/tsl';
+window.verifyHistory=async()=>{
+  const target=new T.RenderTarget(128,128,{count:2,type:T.HalfFloatType});
+  target.textures[0].name='output'; target.textures[1].name='velocity';
+  const outputs=mrt({output,velocity});
+  for(let i=0;i<4;i++){
+    await new Promise(requestAnimationFrame);
+    state.edge=i*.25;
+    fig.update(state,origin,q,1/60,i/60);
+    const skeleton=fig.mesh.skeleton, before=skeleton.boneMatrices.slice(0,fig.bones.length*16);
+    scene.overrideMaterial=shadow;renderer.setRenderTarget(caster);renderer.render(scene,light);
+    scene.overrideMaterial=null;renderer.setRenderTarget(target);renderer.setMRT(outputs);renderer.render(scene,cam);
+    renderer.setMRT(null);renderer.setRenderTarget(null);
+    if(i && (!before.every((x,j)=>x===skeleton.previousBoneMatrices[j]) || before.every((x,j)=>x===skeleton.boneMatrices[j])))throw Error('Lost prior pose at frame '+i);
+  }
+  return 'Shadow + velocity MRT preserved all '+fig.bones.length+' prior transforms';
+};
+// Sample one continuous physics run for all three views. The camera follows
+// travel yaw, leaving the board free to rotate into a braking sideslip.
+window.sequence=async name=>{
+  const ground={normal:(x,z,n)=>n.set(0,1,0),height:()=>0,sample:()=>({y:0,gx:0,gz:0}),surface:(x,z,k)=>+(name!=='powder'&&!k)};
+  const walk=name==='walk'||name==='powder', actor=walk?new Walker(ground):new Rider(ground);
+  actor.place(0,0,0,name==='stop'?8:12);
+  if(walk)actor.input.y=1;
+  const interval={turn:14,stop:10,jump:10,walk:5,powder:6}[name], size=320;
+  const sheets=[0,1,2].map(()=>{
+    const c=document.createElement('canvas');c.width=4*size;c.height=3*size;return c.getContext('2d');
+  });
+  renderer.setSize(size,size);
+  const dt=1/60, warm=walk?130:55;
+  for(let frame=-warm;frame<=11*interval;frame++){
+    const t=frame*dt;
+    if(name==='turn')actor.input.steer=t<.32?-.8:t<1.65?.82:-.63;
+    if(name==='stop')actor.input.brake=+(t>=.1);
+    if(name==='jump')actor.input.jump=t>=-.17&&t<.4;
+    actor.step(dt/2);actor.step(dt/2);
+    if(walk)fig.updateWalk(actor,dt,t);
+    else fig.update(actor,actor.pos,q.setFromAxisAngle(new T.Vector3(0,1,0),-actor.heading-actor.slip),dt,t);
+    if(frame<0||frame%interval)continue;
+    const center=fig.root.position.clone();center.y+=.86;
+    if (!walk) center.add(new T.Vector3(.52*fig.bones[15].position.x,0,0).applyQuaternion(q));
+    // Walking uses the interior range in game. Include the helmet in this
+    // external diagnostic while keeping equipment excluded.
+    const before=fig.mesh.onBeforeRender;
+    if(walk){
+      fig.mesh.material=fig.exterior;
+      fig.mesh.onBeforeRender=(_,scene,camera,g)=>g.setDrawRange(g.userData.gearEnd,g.index.count-g.userData.gearEnd);
+    }
+    for(let i=0;i<sheets.length;i++){
+      await new Promise(requestAnimationFrame);
+      const a=[Math.PI/2,0,Math.PI*.76][i]-(actor.heading||0);
+      cam.position.copy(center).add(new T.Vector3(5.55*Math.sin(a),.36,5.55*Math.cos(a)));
+      cam.lookAt(center);
+      renderer.render(scene,cam);
+      const j=frame/interval, x=j%4*size,y=Math.floor(j/4)*size;
+      const ctx=sheets[i];
+      ctx.drawImage(renderer.domElement,x,y);
+      ctx.fillStyle='#243444';ctx.font='14px monospace';
+      ctx.fillText(t.toFixed(2)+'s  '+(walk?'step '+actor.side:actor.grounded?'ground':'air'),x+8,y+20);
+    }
+    fig.mesh.onBeforeRender=before;
+  }
+  return sheets.map(ctx=>ctx.canvas.toDataURL('image/jpeg',.96));
+};
+</script>

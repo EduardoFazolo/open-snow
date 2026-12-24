@@ -1,0 +1,667 @@
+import * as THREE from 'three/webgpu';
+import {
+  abs,
+  texture,
+  textureStore,
+  instanceIndex,
+  uvec2,
+  mix,
+  vec2,
+  floor,
+  fract,
+  sin,
+  step,
+  pow,
+  max,
+  pass,
+  mrt,
+  output,
+  velocity,
+  vec3,
+  vec4,
+  positionWorld,
+  cameraPosition,
+  normalize,
+  dot,
+  smoothstep,
+  Fn,
+  If,
+  float,
+  min,
+  screenUV,
+  renderOutput,
+  screenCoordinate,
+  uniform,
+} from 'three/tsl';
+import { taau } from './taau.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { DayTime } from './daytime.js';
+import { Ground } from './ground.js';
+import { Sky } from './sky.js';
+import { TerrainView } from './terrain-view.js';
+import { Tracks } from './tracks.js';
+import { Play } from './play.js';
+import { Sound } from './sound.js';
+import { UI } from './ui.js';
+import { Resort } from './resort.js';
+import { Spray, Air } from './spray.js';
+import { Wake } from './wake.js';
+
+const q = new URLSearchParams(location.search),
+  bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer();
+const [meta, h, c, far, peak, cover, bv, bi, bb, tr, tc, ln, rd, resortData] = await Promise.all([
+  fetch('/data/baked/terrain.json').then(r => r.json()),
+  bin('height_2m.f32'),
+  bin('control_4m.rgba'),
+  bin('far_25m.u16'),
+  bin('peak_10m.u16'),
+  bin('cover_20m.rgba'),
+  bin('buildings.v.f32'),
+  bin('buildings.i.u32'),
+  bin('buildings.box.f32'),
+  bin('trees.f32'),
+  bin('trees.cells.u32'),
+  bin('lanes_8m.f32'),
+  bin('roads_4m.rg8'),
+  fetch('/data/baked/resort.json').then(r => r.json()),
+]);
+const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c));
+const renderer = new THREE.WebGPURenderer({
+  antialias: false,
+  reversedDepthBuffer: true,
+  powerPreference: 'high-performance',
+  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: 24 },
+});
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 0.5;
+await renderer.init();
+document.body.append(renderer.domElement);
+const shutter = uniform(0.5),
+  balance = uniform(new THREE.Color(1, 1, 1));
+const scene = new THREE.Scene(),
+  cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
+const tracks = new Tracks(),
+  caster = new THREE.RenderTarget(1024, 1024, {
+    depthBuffer: false,
+    magFilter: THREE.LinearFilter,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    generateMipmaps: true,
+  });
+const day = new DayTime(+(q.get('hour') ?? 10.5)),
+  sky = new Sky().at(day.hour),
+  terrain = new TerrainView(
+    meta,
+    ground,
+    { far: new Uint16Array(far), peak: new Uint16Array(peak), cover: new Uint8Array(cover) },
+    sky,
+    tracks,
+    caster.texture,
+    new Float32Array(ln),
+    new Uint8Array(rd),
+  );
+scene.add(terrain.group);
+const CLOUD_SPAN = 17,
+  CN = 2048,
+  cloudMap = new THREE.StorageTexture(CN, CN);
+Object.assign(cloudMap, {
+  type: THREE.HalfFloatType,
+  magFilter: THREE.LinearFilter,
+  minFilter: THREE.LinearFilter,
+  generateMipmaps: false,
+});
+renderer.compute(
+  Fn(() => {
+    const id = uvec2(instanceIndex.mod(CN), instanceIndex.div(CN)),
+      at = vec2(id).add(0.5).div(CN).sub(0.5).mul(CLOUD_SPAN).toVar();
+    const nz = (v, z) => terrain.noiseAt(vec3(v, z)),
+      p = at.mul(1.3),
+      w1 = nz(p.mul(0.8), 2).sub(0.5),
+      w2 = nz(p.mul(0.8).add(9), 5).sub(0.5),
+      c0 = p.add(vec2(w1, w2).mul(0.42)),
+      fib = vec2(c0.x.mul(0.83).add(c0.y.mul(0.56)), c0.y.mul(0.83).sub(c0.x.mul(0.56)).mul(1.75));
+    const veil = nz(fib.mul(0.9), 7)
+      .mul(0.46)
+      .add(nz(fib.mul(2.1).add(w1.mul(2)), 3).mul(0.25))
+      .add(nz(fib.mul(4.7).add(w2.mul(3)), 11).mul(0.14))
+      .add(nz(fib.mul(10.3), 13).mul(0.09))
+      .add(nz(fib.mul(23), 17).mul(0.06));
+    const body = smoothstep(0.52, 0.86, veil.add(nz(p.mul(0.33), 19).sub(0.5).mul(0.42)));
+    // The heavy deck: heaped cloud with torn edges, open in places so the sun still finds the snow.
+    const q0 = p.mul(1.15).add(31).add(vec2(w2, w1).mul(0.55)),
+      heap = (k, z) => abs(nz(q0.mul(k), z).mul(2).sub(1)).oneMinus(),
+      pile = nz(q0.mul(0.62), 23)
+        .mul(0.4)
+        .add(nz(q0.mul(1.5), 29).mul(0.2))
+        .add(heap(3.1, 31).mul(0.17))
+        .add(heap(7.3, 37).mul(0.11))
+        .add(heap(17, 41).mul(0.07))
+        .add(heap(39, 43).mul(0.04))
+        .sub(0.03),
+      room = nz(p.mul(0.21).add(4), 47).sub(0.5).mul(0.55);
+    const deck = smoothstep(0.5, 0.88, pile.add(room)),
+      shade = smoothstep(
+        0.44,
+        0.66,
+        nz(q0.mul(0.62), 23)
+          .mul(0.7)
+          .add(nz(q0.mul(1.5), 29).mul(0.3))
+          .add(room),
+      );
+    textureStore(cloudMap, id, vec4(body, deck, shade, 1)).toWriteOnly();
+  })().compute(CN * CN),
+);
+terrain.cloudTex = cloudMap;
+const dome = new THREE.Mesh(
+  new THREE.SphereGeometry(80000, 48, 24),
+  new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false }),
+);
+dome.material.colorNode = Fn(() => {
+  const d = normalize(positionWorld.sub(cameraPosition)),
+    s = dot(d, sky.uSun);
+  const m = dot(d, sky.uMoon),
+    up = d.y.max(0),
+    base = terrain.skyAt(d);
+  // Stars on a fixed celestial grid, a soft moon, and thin high cloud that catches the last light.
+  const cell = floor(d.mul(260)),
+    r = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))).mul(43758.5453)),
+    off = fract(d.mul(260)).sub(0.5).length(),
+    star = step(0.9935, r)
+      .mul(smoothstep(0.42, 0.05, off))
+      .mul(r.sub(0.9935).mul(154).pow(6).mul(0.16).add(0.008));
+  const cq = d.xz.div(up.add(0.12)).div(CLOUD_SPAN).add(0.5),
+    film = texture(cloudMap, cq).level(0).toVar(),
+    body = film.r;
+  // The deck is lit through its own depth: silver where it is thin towards the sun, slate underneath where it is thick.
+  const deckAt = v => texture(cloudMap, v).level(0).g,
+    to = sky.uSun.xz.div(sky.uSun.y.max(0.1).add(0.12)).div(CLOUD_SPAN).add(0.5).sub(cq),
+    step1 = to.div(to.length().max(1e-4)).mul(0.012),
+    thick = deckAt(cq.add(step1))
+      .mul(0.6)
+      .add(deckAt(cq.add(step1.mul(2.6))).mul(0.4))
+      .add(film.g.mul(0.35)),
+    through = thick.mul(-3.1).exp(),
+    veiled = film.g
+      .mul(smoothstep(0.03, 0.17, up))
+      .mul(0.94)
+      .toVar();
+  const cloud = body.mul(smoothstep(0.02, 0.26, up)).mul(0.72),
+    glow = pow(max(s, 0), 12)
+      .mul(0.5)
+      .add(pow(max(s, 0), 180).mul(1.6))
+      .add(0.34);
+  const lit = sky.uSunColor.mul(glow).add(terrain.ambient.mul(0.75)),
+    clear = base
+      .add(
+        vec3(0.85, 0.92, 1)
+          .mul(star)
+          .mul(sky.uNight)
+          .mul(smoothstep(0, 0.2, up)),
+      )
+      .add(
+        vec3(0.9, 0.95, 1)
+          .mul(
+            smoothstep(0.99996, 0.999975, m)
+              .mul(0.35)
+              .add(pow(max(m, 0), 900).mul(0.008)),
+          )
+          .mul(sky.uNight),
+      );
+  const heavy = sky.uSunColor
+    .mul(through.mul(pow(max(s, 0), 6).mul(0.95).add(0.34)).add(pow(max(s, 0), 40).mul(through).mul(1.4)))
+    .add(terrain.ambient.mul(mix(float(0.5), float(0.86), through)));
+  return mix(mix(clear, lit, cloud), mix(heavy, base, smoothstep(0.3, 0.03, up).mul(0.55)), veiled).add(
+    veiled
+      .mul(0.93)
+      .oneMinus()
+      .mul(
+        sky.uSunColor.mul(
+          smoothstep(0.999962, 0.999976, dot(d, sky.uSun))
+            .mul(60)
+            .add(pow(max(dot(d, sky.uSun), 0), 700).mul(0.55))
+            .add(pow(max(dot(d, sky.uSun), 0), 60).mul(0.07)),
+        ),
+      ),
+  );
+})();
+dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
+dome.frustumCulled = false;
+dome.renderOrder = 1;
+scene.add(dome);
+terrain.light(sky, renderer, true);
+const resort = new Resort(terrain, ground, {
+  bv: new Float32Array(bv),
+  bi: new Uint32Array(bi),
+  boxes: new Float32Array(bb),
+  trees: new Float32Array(tr),
+  cells: new Uint32Array(tc),
+  resort: resortData,
+});
+scene.add(resort.group);
+const play = new Play(ground, tracks, cam, renderer.domElement, resort),
+  spray = new Spray(terrain),
+  air = new Air(terrain, spray.camVel),
+  wake = new Wake(terrain);
+scene.add(play.figure.root, wake.mesh, spray.mesh, air.mesh);
+const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
+  fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
+// Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
+const camWas = new THREE.Vector3();
+const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1) };
+const reach = (x, y, z) => {
+  const k = sky.key,
+    h = Math.hypot(k.x, k.z) || 1e-4;
+  for (let t = 8; t < 7000; t *= 1.16) if (ground.height(x + (k.x / h) * t, z + (k.z / h) * t) > y + (k.y / h) * t) return 0;
+  return 1;
+};
+let onRider = 1;
+function shadeRider(dt) {
+  const p = play.at;
+  shadeRider.n = ((shadeRider.n ?? 0) + 1) % 3;
+  if (!shadeRider.n) shadeRider.lit = reach(p.x, p.y + 1, p.z);
+  onRider += ((shadeRider.lit ?? 1) - onRider) * (1 - Math.exp(-dt * 9));
+  sunLight.intensity = 3.1 * onRider;
+}
+function probe() {
+  const i = (eye.i = (eye.i + 1) % 9),
+    d = play.dir,
+    a = Math.atan2(d.x, -d.z) + ((i % 3) - 1) * 0.5,
+    r = [6, 45, 170][Math.floor(i / 3)],
+    x = cam.position.x + Math.sin(a) * r,
+    z = cam.position.z - Math.cos(a) * r,
+    y = ground.height(x, z) + 1,
+    k = sky.key,
+    h = Math.hypot(k.x, k.z) || 1e-4;
+  let open = 1;
+  for (let t = 12; t < 7000; t *= 1.16)
+    if (ground.height(x + (k.x / h) * t, z + (k.z / h) * t) > y + (k.y / h) * t) {
+      open = 0;
+      break;
+    }
+  eye.lit[i] = open;
+  let s = 0;
+  eye.lit.forEach((v, n) => {
+    s += (v * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
+  });
+  eye.goal = 1 + (1 - s) * 0.42 * (1 - sky.night);
+}
+function relight(all) {
+  sky.at(day.hour);
+  terrain.light(sky, renderer, all);
+  renderer.toneMappingExposure = sky.exposure * eye.gain * (1 + 0.04 * Math.min(1, Math.max(0, (sky.elevation - 2) / 12)));
+  {
+    const k = sky.keyColor,
+      m = Math.max(k.r * 0.3 + k.g * 0.59 + k.b * 0.11, 1e-6),
+      day1 = Math.min(1, Math.max(0, (sky.elevation - 1) / 12)),
+      a = 0.22 + 0.6 * day1,
+      on = sky.night > 0.5 ? 0 : 1;
+    balance.value.setRGB(...[k.r, k.g, k.b].map(c => (on ? Math.min(Math.max((c / m) ** -a, 0.82), 1.35) : 1)));
+  }
+  sunLight.color.copy(sky.keyColor);
+  fill.color.copy(sky.ambient);
+  fill.groundColor.setRGB(0.19, 0.2, 0.22).multiply(sky.keyColor).add(new THREE.Color().copy(sky.ambient).multiplyScalar(0.4));
+}
+relight(true);
+scene.add(sunLight, sunLight.target, fill);
+// The rider's silhouette seen from the sun, dropped onto the snow as a shadow.
+const sunCam = new THREE.OrthographicCamera(-2.5, 2.5, 2.5, -2.5, 0.1, 40),
+  ink = new THREE.MeshBasicNodeMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false }),
+  shadowScene = new THREE.Scene(),
+  bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
+shadowScene.background = new THREE.Color(0);
+shadowScene.overrideMaterial = ink;
+function castShadow() {
+  const p = play.at;
+  sunCam.position.copy(p).addScaledVector(sky.key, 20);
+  sunCam.position.y += 0.9;
+  sunCam.lookAt(p.x, p.y + 0.9, p.z);
+  sunCam.updateMatrixWorld();
+  terrain.shadowMat.value.copy(bias).multiply(sunCam.projectionMatrix).multiply(sunCam.matrixWorldInverse);
+  shadowScene.add(play.figure.root);
+  renderer.setRenderTarget(caster);
+  renderer.render(shadowScene, sunCam);
+  renderer.setRenderTarget(null);
+  scene.add(play.figure.root);
+  sunLight.position.copy(p).addScaledVector(sky.key, 50);
+  sunLight.target.position.copy(p);
+  terrain.rider.value.set(p.x, p.z);
+  const L = sky.key,
+    eye = terrain.riderEye.value.set(p.x, p.y + 1.9, p.z);
+  let reach = 200;
+  for (let t = 1; t < 200; t += Math.max(0.5, t * 0.05))
+    if (ground.height(eye.x - L.x * t, eye.z - L.z * t) > eye.y - L.y * t) {
+      reach = t;
+      break;
+    }
+  terrain.riderReach.value = reach;
+}
+
+const tick = uniform(0),
+  pipeline = new THREE.RenderPipeline(renderer),
+  view = pass(scene, cam);
+view.setMRT(mrt({ output, velocity }));
+view.setResolutionScale(+(q.get('scale') ?? 0.85));
+const aa =
+  q.get('aa') === '0'
+    ? view.getTextureNode('output')
+    : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
+pipeline.outputColorTransform = false;
+const motion = view.getTextureNode('velocity');
+// A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
+const seen = Fn(() => {
+  const p = screenUV,
+    here = motion.sample(p).toVar(),
+    own = here.z,
+    raw = here.xy.mul(vec2(0.5, -0.5)).mul(shutter),
+    len = raw.length().mul(own),
+    v = raw.mul(min(len, 0.03).div(max(len, 1e-6))).toVar(),
+    jit = fract(fract(dot(screenCoordinate.xy.add(tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5),
+    sum = aa.sample(p).rgb.toVar(),
+    n = float(1).toVar();
+  // Bring back the fine edges the smoothing takes away, never beyond what the neighbours allow, so nothing gets a halo.
+  // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
+  {
+    const e = vec2(1).div(vec2(aa.size())),
+      a = aa.sample(p.add(vec2(e.x, 0))).rgb,
+      b = aa.sample(p.sub(vec2(e.x, 0))).rgb,
+      c = aa.sample(p.add(vec2(0, e.y))).rgb,
+      d = aa.sample(p.sub(vec2(0, e.y))).rgb,
+      low = min(min(a, b), min(c, d)).min(sum),
+      high = max(max(a, b), max(c, d)).max(sum),
+      room = high.sub(low).mul(0.12),
+      most = sum.mul(1.6).toVar();
+    sum.assign(
+      sum
+        .add(
+          sum
+            .sub(min(a, most).add(min(b, most)).add(min(c, most)).add(min(d, most)).mul(0.25))
+            .mul(mix(float(0.85), float(0.25), smoothstep(0.002, 0.016, here.xy.length()))),
+        )
+        .clamp(low.sub(min(room, low.mul(0.08))), high.add(room))
+        .max(0),
+    );
+  }
+  If(len.greaterThan(0.0018), () => {
+    for (let i = 0; i < 4; i++) {
+      const o = v.mul(float(i).add(jit).add(0.5).div(4).sub(0.5)),
+        q = p.add(o),
+        tap = motion.sample(q),
+        there = tap.xy.mul(vec2(0.5, -0.5)).mul(shutter).length().mul(tap.z),
+        k = smoothstep(len.mul(0.25), len.mul(0.7), there);
+      sum.addAssign(aa.sample(q).rgb.mul(k));
+      n.addAssign(k);
+    }
+  });
+  return vec4(sum.div(n), 1);
+})();
+const glare = bloom(aa, 0.13, 0.85, 12),
+  corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
+  film = renderOutput(
+    vec4(
+      seen.rgb
+        .add(glare.rgb)
+        .mul(balance)
+        .mul(mix(float(1), float(0.62), smoothstep(0.3, 0.8, corner))),
+      1,
+    ),
+  );
+// Every real camera has a little sensor noise, more of it in the dark. It also hides banding in skies.
+pipeline.outputNode = Fn(() => {
+  const c = film.rgb.toVar(),
+    l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  {
+    const cold = smoothstep(0.02, 0.3, c.b.sub(c.r)),
+      keep = mix(float(1.03), float(0.8), cold);
+    c.assign(mix(vec3(l), c, keep).clamp(0, 1));
+  } // shade on snow is a quiet blue-grey, never a loud blue
+  const g = mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.36).toVar(),
+    h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453));
+  const noise = h(1.7).add(h(3.1)).sub(1);
+  return vec4(g.add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
+})();
+const resize = () => {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  cam.aspect = innerWidth / innerHeight;
+  cam.updateProjectionMatrix();
+};
+addEventListener('resize', resize);
+resize();
+
+let castHour = day.hour,
+  castWait = 0;
+const mid = new THREE.Vector3();
+export function frame() {
+  tick.value = (tick.value + 1) % 61;
+  terrain.tick.value = tick.value;
+  terrain.time.value = play.time % 3600;
+  glare.threshold.value = 12 + (1.1 - 12) * sky.night;
+  tracks.flush(renderer, play.at.x, play.at.z);
+  const moved = ++castWait > (day.held ? 3 : 90) && Math.abs(day.hour - castHour) > (day.held ? 0.03 : 0.004);
+  if (moved) castWait = 0;
+  if (moved) castHour = day.hour;
+  cam.updateMatrixWorld();
+  resort.castShadows(renderer, sky.key, cam.position, moved);
+  castShadow();
+  resort.forest.choose(renderer, cam);
+  terrain.lens(cam, innerHeight * renderer.getPixelRatio() * view.getResolutionScale());
+  terrain.follow(
+    play.walking || play.ride || ui.mode === 'title' || q.has('fixed')
+      ? cam.position
+      : mid.copy(cam.position).lerp(play.at, Math.max(0, 1 - cam.position.distanceTo(play.at) / 40) * 0.6),
+  );
+  dome.position.copy(cam.position);
+  dome.updateMatrixWorld();
+  terrain.camera(cam);
+  pipeline.render();
+}
+const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
+play.rider.onLand = e => {
+  spray.burst(play.rider, e.impact, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0));
+  const t = Math.round(Math.abs(e.spin) / 180) * 180,
+    a = [];
+  if (e.flips) a.push(`${Math.abs(e.flips) > 1 ? 'Double ' : ''}${e.flips > 0 ? 'Frontflip' : 'Backflip'}`);
+  if (t >= 180) a.push(t);
+  if (a.length) ui.say(a.join(' '));
+  else if (e.air > 1.2) ui.say(`${e.air.toFixed(1)} s of air`);
+};
+const sound = new Sound({ play, ground, resort, day, spray });
+ui.onMute = b => sound.audio.setMuted(b);
+play.onSkip = s => {
+  day.hour = (day.hour + s / 3600) % 24;
+  relight(true);
+  ui.say(`${Math.max(1, Math.round(s / 60))} min later`);
+};
+// Title view: a slow drift over the glacier.
+let drift = 0;
+function idle(dt) {
+  drift += dt * 0.012;
+  const x = 1500 + Math.sin(drift) * 240,
+    z = 520 + Math.cos(drift) * 120;
+  cam.position.set(x, ground.height(x, z) + 42, z);
+  cam.lookAt(5200, 3350, -900 + Math.sin(drift * 0.7) * 500);
+}
+window.game = {
+  shutter,
+  ui,
+  sound,
+  spray,
+  THREE,
+  renderer,
+  cam,
+  ground,
+  frame,
+  sky,
+  terrain,
+  play,
+  resort,
+  timer: new THREE.GPUTimer(renderer),
+  sim(dt) {
+    if (play.paused) {
+      sound.update(dt);
+      return;
+    }
+    sound.before();
+    if (ui.mode === 'title') idle(dt);
+    else play.update(dt);
+    sound.update(dt);
+    if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
+    camWas.copy(cam.position);
+    spray.off = play.walking || !!play.ride;
+    for (const e of play.steps) spray.kick(e, play.walker);
+    spray.eye = cam.position;
+    spray.update(play.rider, dt, ground);
+    wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
+    air.update(dt, spray.gust);
+    shutter.value = Math.min(1 / 170 / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
+    resort.update(dt, cam.position);
+    ui.update(dt);
+    day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
+    day.update(dt);
+    probe();
+    shadeRider(dt);
+    eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
+    relight(false);
+  },
+  look(x, z, up, tx, ty, tz) {
+    cam.position.set(x, ground.height(x, z) + up, z);
+    cam.lookAt(tx, ty, tz);
+    resort.update(0, cam.position);
+    resort.castShadows(renderer, sky.key, cam.position, true);
+  },
+  setHour(h) {
+    day.hour = h;
+    for (let i = 0; i < 9; i++) probe();
+    eye.gain = eye.goal;
+    relight(true);
+    resort.castShadows(renderer, sky.key, cam.position, true);
+  },
+  day,
+};
+{
+  // ?run=Name starts at the top of that run, facing down it. Otherwise the glacier.
+  const way =
+    q.has('run') &&
+    resort.data.pistes
+      .filter(p => p.name === q.get('run') && p.kind === 'downhill')
+      .sort((a, b) => b.pts.length - a.pts.length)[0]?.pts;
+  const spot = q.get('at')?.split(',') ?? [],
+    [ax, az, aim = 0] = spot.map(Number);
+  if (spot.length > 1 && Number.isFinite(ax + az)) {
+    // ?at=x,z,compass[,walk]: exactly here
+    play.start(ax, az, (aim * Math.PI) / 180, 0);
+    if (spot[3] === 'walk') {
+      play.toggleWalk();
+      play.walker.place(ax, az, (aim * Math.PI) / 180);
+      play.walker.pitch = -0.05;
+    }
+  } else if (way) {
+    // clear of the lift station, where the run really begins to fall
+    const fine = way.slice(1).flatMap((c, i) => {
+      const a = way[i],
+        n = Math.max(1, Math.round(Math.hypot(c[0] - a[0], c[1] - a[1]) / 5));
+      return Array.from({ length: n }, (_, k) => [a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]);
+    });
+    const i = Math.max(
+        fine.findIndex((c, k) => k > 8 && k + 8 < fine.length && ground.height(...c) - ground.height(...fine[k + 8]) > 2.5),
+        0,
+      ),
+      c = fine[i],
+      far = fine[Math.min(i + 5, fine.length - 1)];
+    play.start(c[0], c[1], Math.atan2(far[0] - c[0], -(far[1] - c[1])), 2);
+  } else if (q.has('lift') && resort.data.lifts.some(l => l.name === q.get('lift'))) {
+    // ?lift=Name: just off the top of that lift, looking down the valley it came from
+    const l = resort.data.lifts.find(l => l.name === q.get('lift')),
+      t = l.pts.at(-1),
+      b = l.pts[0],
+      back = Math.atan2(b[0] - t[0], -(b[2] - t[2])),
+      B = resort.boxes;
+    let best = null;
+    const clear = (x, z, r) => {
+      for (let i = 0; i < B.length; i += 6) {
+        const dx = x - B[i],
+          dz = z - B[i + 1],
+          c = Math.cos(B[i + 2]),
+          k = Math.sin(B[i + 2]);
+        if (Math.abs(dx * c + dz * k) < Math.abs(B[i + 3]) + r && Math.abs(dz * c - dx * k) < Math.abs(B[i + 4]) + r)
+          return false;
+      }
+      return true;
+    };
+    for (let r = 12; r < 60 && !best; r += 3)
+      for (let k = 0; k < 24; k++) {
+        const w = back + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2618,
+          x = t[0] + Math.sin(w) * r,
+          z = t[2] - Math.cos(w) * r;
+        if (
+          clear(x, z, 3) &&
+          clear(x - Math.sin(back) * 7, z + Math.cos(back) * 7, 1.5) &&
+          Math.abs(ground.height(x, z) - ground.height(t[0], t[2])) < 6
+        ) {
+          best = [x, z];
+          break;
+        }
+      }
+    best ??= [t[0], t[2]];
+    play.start(best[0], best[1], back, 0);
+  } else {
+    const n = ground.normal(2440, 40, new THREE.Vector3());
+    play.start(2440, 40, Math.atan2(n.x, -n.z), 4);
+  }
+  play.update(0);
+}
+await play.figure.load?.();
+document.getElementById('load').style.opacity = 0;
+document.getElementById('load').style.pointerEvents = 'none';
+if (q.has('test')) ui.show('ride');
+if (!q.has('test')) {
+  // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
+  const steps = [0.7, 0.77, 0.85, 1];
+  let level = q.has('scale') ? -1 : 2,
+    /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
+    quick = 0,
+    wait = 3,
+    best = 20,
+    top = steps.length - 1;
+  const pace = ms => {
+    if (level < 0 || document.hidden || ms > 250 || ms < 2) return;
+    best = Math.min(best * 1.0004, Math.max(ms, 6));
+    if ((wait -= ms / 1000) > 0) return;
+    const goal = Math.max(12.5, best * 1.2);
+    slow = ms > goal ? slow + 1 : Math.max(slow - 0.25, 0);
+    quick = ms < goal ? quick + 1 : Math.max(quick - 6, 0);
+    if (slow > 30 && level > 0) {
+      top = Math.max(level - 1, 0);
+      level--;
+      view.setResolutionScale(steps[level]);
+      slow = quick = 0;
+      wait = 1.5;
+    } else if (quick > 1800 && level < Math.min(top + (quick > 6000 ? 1 : 0), steps.length - 1)) {
+      level++;
+      view.setResolutionScale(steps[level]);
+      slow = quick = 0;
+      wait = 4;
+    }
+  };
+  let last = performance.now();
+  renderer.setAnimationLoop(t => {
+    pace(t - last);
+    game.sim(Math.min(Math.max((t - last) / 1000, 0), 0.1));
+    last = t;
+    frame();
+  });
+}
+// The address always holds the place you are standing, so a reload, or a link you send, brings you back to it.
+if (!q.has('test'))
+  setInterval(() => {
+    if (ui.mode !== 'ride' || play.ride || document.hidden) return;
+    const w = play.walking,
+      p = w ? play.walker.pos : play.rider.pos,
+      h = (((((w ? play.walker.yaw : play.rider.heading) * 180) / Math.PI) % 360) + 360) % 360;
+    if (!w && !play.rider.grounded) return;
+    history.replaceState(
+      null,
+      '',
+      `?at=${p.x.toFixed(1)},${p.z.toFixed(1)},${h.toFixed(0)}${w ? ',walk' : ''}&hour=${day.hour.toFixed(2)}`,
+    );
+  }, 2000);
+game.ready = true;

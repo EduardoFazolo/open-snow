@@ -1,0 +1,192 @@
+{
+  "beds": {
+    "air_summit": [
+      -9,
+      "Exposed glacier summit at 3000 metres, immense empty horizon, thin moving air over distant ice cliffs, broad low swells like a mountain breathing"
+    ],
+    "air_slope": [
+      -11,
+      "Open mid mountain snowy piste, soft rounded air washing across undulating white bowls, sheltered little eddies"
+    ],
+    "air_valley": [
+      -12,
+      "Deep alpine valley floor, remote meltwater river and barely perceptible life miles away behind banks of snow"
+    ],
+    "air_night": [
+      -17,
+      "Still moonless alpine winter night outdoors, warm darkness, gentle deep valley air with minute textures, always alive"
+    ],
+    "wind_soft": [
+      -12,
+      "Gentle alpine breeze curling over smooth powder banks in slow irregular billows"
+    ],
+    "wind_ridge": [
+      -5,
+      "Strong powerful wind rolling over a snowy crest with soft distant hollow howl, deep and rounded"
+    ],
+    "wind_drift": [
+      -15,
+      "Ground perspective of fine grains of spindrift sliding across packed snow in soft sheets of wind"
+    ],
+    "rush_slow": [
+      -12,
+      "20 km/h, light silky eddies and gentle cushioned flutter"
+    ],
+    "rush_mid": [
+      -6,
+      "45 km/h, enveloping soft full-bodied air buffeting in uneven waves"
+    ],
+    "rush_fast": [
+      0,
+      "80 km/h, exhilarating powerful bassy pressure surges and fast turbulent air, comfortable rounded top end"
+    ],
+    "forest_day": [
+      -10,
+      "Deep inside a hushed snow laden spruce grove, nearby needles stirring softly, snow absorbs sound, intimate and protected"
+    ],
+    "village_day": [
+      -7,
+      "Distant Alpine ski village square in daylight, diffuse indistinct human babble far terrace, tiny shuffles, shoveling and doors softened by snow, nobody close"
+    ],
+    "forest_wind": [
+      -9,
+      "Wind pouring through high spruce crowns in waves, soft soughing needles overhead, snow deadened below"
+    ],
+    "village_evening": [
+      -10,
+      "Snowy alpine chalet lane at dusk, sparse warm diffuse terrace murmur and faint cutlery clinks and laughter behind thick windows"
+    ],
+    "village_night": [
+      -14,
+      "Deserted village in deep snow late at night, soft building ventilation and very remote snowcat tractor rumbling across valley"
+    ],
+    "chairlift_ride": [
+      -6,
+      "Riding high on an open ski chairlift between towers, steady steel rope hum through seat and soft moving air with slight metal flex"
+    ],
+    "gondola_ride": [
+      -8,
+      "Inside sealed ski gondola cabin gliding between pylons, muted exterior air and gentle cable vibration transmitted through plastic shell and rubber seals"
+    ],
+    "station_hum": [
+      -5,
+      "Outside mountain ski lift terminal, big electric haul motor under heavy rubber wheels and soft revolving bearings heard from across snow"
+    ]
+  },
+  "events": {
+    "gust": [
+      10,
+      8,
+      "rounded alpine wind gust swelling up, curling past then dying away over snow",
+      14
+    ],
+    "tree_creak": [
+      8,
+      5,
+      "snow loaded spruce trunk bending with a woody creak in the cold",
+      10
+    ],
+    "branch_snow": [
+      10,
+      5,
+      "soft clump of powder snow sliding off spruce bough and tumbling into powder with a soft puff",
+      14
+    ],
+    "snow_settle": [
+      6,
+      4,
+      "gentle muted settling tick and whump of snowpack",
+      8
+    ],
+    "pylon_pass": [
+      9,
+      6,
+      "ski chairlift crossing a tower wheel train heard on the chair, approaching low rolling rubber thuds through seat then receding",
+      12
+    ],
+    "sheave_clack": [
+      8,
+      5,
+      "chairlift grip crossing a steel tower roller bank heard from snowy ground thirty metres below, muted series of overhead clacks",
+      10
+    ],
+    "chair_creak": [
+      8,
+      4,
+      "short metal ski chair suspension joint creaking gently under weight",
+      10
+    ],
+    "cabin_door": [
+      4,
+      6,
+      "ski gondola sliding doors moving on rubber guides and latching with padded clunk",
+      4
+    ],
+    "skier_pass": [
+      10,
+      6,
+      "other skier sweeping past listener on packed powder then receding, soft edge swish with natural Doppler",
+      14
+    ],
+    "far_voices": [
+      8,
+      6,
+      "distant happy wordless whoop or laugh from skiers across snowy valley, tiny and reverberant",
+      10
+    ],
+    "chough": [
+      9,
+      5,
+      "wild alpine yellow billed chough in flight, one or two liquid high rolling whistles echoing off distant rock face",
+      12
+    ],
+    "raven": [
+      4,
+      6,
+      "common raven giving a low hoarse croaking call far overhead in mountain air",
+      4
+    ],
+    "church_bell": [
+      4,
+      10,
+      "single soft distant village church bell toll across snowy valley trailing into silence",
+      4
+    ],
+    "dog_far": [
+      4,
+      6,
+      "very distant dog bark beyond chalets with open air reflections",
+      4
+    ],
+    "groomer_far": [
+      3,
+      22,
+      "very distant snow groomer slowly working at night, deep muffled diesel and faint track clatter beyond hill",
+      3
+    ],
+    "avalanche_blast_far": [
+      3,
+      12,
+      "extremely remote avalanche control charge miles away, muffled dull boom with long rolling mountain reflections fading out",
+      3
+    ],
+    "shovel": [
+      6,
+      5,
+      "one shovel scraping snow on cobbles and tossing it onto soft bank outdoors",
+      8
+    ],
+    "flag_flap": [
+      4,
+      10,
+      "fabric piste flag rippling in a breeze for several seconds then settling",
+      4
+    ],
+    "rope_tick": [
+      6,
+      4,
+      "loose cord tapping a thin metal piste pole in wind, brief hollow tick",
+      8
+    ]
+  }
+}

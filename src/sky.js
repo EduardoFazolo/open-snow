@@ -1,0 +1,146 @@
+import * as THREE from 'three/webgpu';
+import { Fn, wgslFn, uniform, textureStore, instanceIndex, uvec2, vec4 } from 'three/tsl';
+import { sunAt } from './daytime.js';
+// Atmosphere (Rayleigh, Mie, ozone). The panorama is solved on the GPU, cheap enough to redo while the sun
+// moves; the few numbers the lights need are solved on the CPU with the same constants.
+const RE = 6360e3,
+  RA = 6420e3,
+  BR = [5.8e-6, 13.5e-6, 33.1e-6],
+  BM = 3.0e-6,
+  OZ = [0.65e-6, 1.88e-6, 0.085e-6],
+  MS = [0.03, 0.046, 0.072],
+  ALT = 2600,
+  S = 20;
+export const SKY_W = 256,
+  SKY_H = 128;
+const radiance = wgslFn(`fn radiance(id: vec2<u32>, sun: vec3<f32>, lift: f32) -> vec3<f32> {
+  let v = (f32(id.y) + 0.5) / ${SKY_H}.0 * 2.0 - 1.0; let el = sign(v) * v * v * 1.5707963; let mu = max(sin(el), -0.02); let cy = sqrt(1.0 - mu * mu); let phi = (f32(id.x) + 0.5) / ${SKY_W}.0 * 6.2831853; let dir = vec3<f32>(sin(phi) * cy, mu, -cos(phi) * cy);
+  let c = dot(dir, sun); let r = 6362600.0; let len = -r * mu + sqrt(max(r * r * mu * mu - r * r + 6420000.0 * 6420000.0, 0.0)); let dt = len / 28.0;
+  let pr = 0.0596831 * (1.0 + c * c) + 0.045; let pm = 0.1193662 * (0.3916 * (1.0 + c * c)) / (2.6084 * pow(1.6084 - 1.56 * c, 1.5)) + 0.02; var acc = vec3<f32>(0.0); var view = vec3<f32>(0.0);
+  for (var i = 0; i < 28; i++) { let t = (f32(i) + 0.5) * dt; let y = sqrt(r * r + t * t + 2.0 * r * t * mu); let h = y - 6360000.0; let d = dens(h) * dt; view += d; let ms = (r * sun.y + t * c) / y; acc += exp(-tau(view + toSun(h, ms))) * (d.x * vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6) * pr + d.y * 3.0e-6 * pm); }
+  acc += vec3<f32>(0.030, 0.046, 0.072) * lift * (1.0 - exp(-tau(view)));
+  let up = max(dir.y, 0.0); return acc * 20.0 + vec3<f32>(0.0011, 0.0019, 0.0042) * (1.0 - 0.5 * up);
+}
+fn dens(h: f32) -> vec3<f32> { return vec3<f32>(exp(-h / 8000.0), exp(-h / 1200.0), max(0.0, 1.0 - abs(h - 25000.0) / 15000.0)); }
+fn tau(d: vec3<f32>) -> vec3<f32> { return vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6) * d.x + 3.3e-6 * d.y + vec3<f32>(0.65e-6, 1.88e-6, 0.085e-6) * d.z; }
+fn toSun(h: f32, mu: f32) -> vec3<f32> { let r = 6360000.0 + h; let dip = r * r * (1.0 - mu * mu); if (mu < 0.0 && dip < 6360000.0 * 6360000.0) { return vec3<f32>(1e9); } let len = -r * mu + sqrt(max(r * r * mu * mu - r * r + 6420000.0 * 6420000.0, 0.0)); let dt = len / 8.0; var o = vec3<f32>(0.0); for (var i = 0; i < 8; i++) { let t = (f32(i) + 0.5) * dt; o += dens(sqrt(r * r + t * t + 2.0 * r * t * mu) - 6360000.0) * dt; } return o; }`);
+const exit = (h, mu) => {
+  const r = RE + h,
+    b = r * mu;
+  return -b + Math.sqrt(Math.max(b * b - r * r + RA * RA, 0));
+};
+function toSun(h, mu, n) {
+  const r = RE + h;
+  if (mu < 0 && r * r * (1 - mu * mu) < RE * RE) return null;
+  const L = exit(h, mu),
+    dt = L / n,
+    o = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) * dt,
+      y = Math.sqrt(r * r + t * t + 2 * r * t * mu) - RE;
+    o[0] += Math.exp(-y / 8000) * dt;
+    o[1] += Math.exp(-y / 1200) * dt;
+    o[2] += Math.max(0, 1 - Math.abs(y - 25000) / 15000) * dt;
+  }
+  return o;
+}
+const trans = (c, o) => Math.exp(-(BR[c] * o[0] + BM * 1.1 * o[1] + OZ[c] * o[2])),
+  ramp = (a, b, x) => {
+    const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+    return t * t * (3 - 2 * t);
+  };
+const V = () => new THREE.Vector3(),
+  C = () => new THREE.Color();
+
+export class Sky {
+  sun = V();
+  moon = V();
+  key = V();
+  keyColor = C();
+  sunColor = C();
+  ambient = C();
+  exposure = 0.5;
+  night = 0;
+  elevation = 0;
+  uSun = uniform(V());
+  uMoon = uniform(V());
+  uLift = uniform(1);
+  uNight = uniform(0);
+  uSunColor = uniform(C());
+  constructor() {
+    this.texture = new THREE.StorageTexture(SKY_W, SKY_H);
+    Object.assign(this.texture, {
+      type: THREE.HalfFloatType,
+      magFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearFilter,
+      wrapS: THREE.RepeatWrapping,
+      generateMipmaps: false,
+    });
+    this.pass = Fn(() => {
+      const id = uvec2(instanceIndex.mod(SKY_W), instanceIndex.div(SKY_W));
+      textureStore(this.texture, id, vec4(radiance({ id, sun: this.uSun, lift: this.uLift }), 1)).toWriteOnly();
+    })().compute(SKY_W * SKY_H);
+  }
+  at(hour) {
+    const s = sunAt(hour),
+      m = sunAt((hour + 11.2) % 24);
+    return this.set(s.elevation, s.azimuth, Math.max(m.elevation + 42, 14), m.azimuth);
+  } // near-full winter moon rides high opposite the sun
+  set(el, az, mel = 40, maz = 200) {
+    const dir = (o, e, a) =>
+      o.set(Math.cos((e *= Math.PI / 180)) * Math.sin((a *= Math.PI / 180)), Math.sin(e), -Math.cos(e) * Math.cos(a));
+    dir(this.sun, el, az);
+    dir(this.moon, mel, maz);
+    this.elevation = el;
+    const o = toSun(ALT, this.sun.y, 40),
+      sunK = o ? 1 : 0;
+    this.sunColor.setRGB(...[0, 1, 2].map(q => sunK * (o ? trans(q, o) : 0) * S * 0.32));
+    // One key light: the sun until it is gone, then the moon. It fades to black before it changes place.
+    const useMoon = el < -3.5,
+      m = ramp(-3.5, -9, el) * 0.017;
+    this.key.copy(useMoon ? this.moon : this.sun);
+    this.keyColor.setRGB(0.62 * m, 0.78 * m, 1.0 * m);
+    if (!useMoon) this.keyColor.copy(this.sunColor);
+    this.night = ramp(-3, -12, el);
+    const lift = Math.min(1, Math.max(0, (el + 6) / 20)),
+      amb = [0, 0, 0];
+    let w = 0;
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 8; i++) {
+        const mu = (j + 0.5) / 4,
+          cy = Math.sqrt(1 - mu * mu),
+          a = ((i + 0.5) / 4) * Math.PI,
+          c = mu * this.sun.y + cy * (Math.sin(a) * this.sun.x - Math.cos(a) * this.sun.z),
+          pr = 0.0596831 * (1 + c * c) + 0.045,
+          len = exit(ALT, mu),
+          dt = len / 12,
+          view = [0, 0, 0],
+          r = RE + ALT;
+        w += mu;
+        for (let k = 0; k < 12; k++) {
+          const t = (k + 0.5) * dt,
+            y = Math.sqrt(r * r + t * t + 2 * r * t * mu),
+            h = y - RE,
+            d = [Math.exp(-h / 8000) * dt, Math.exp(-h / 1200) * dt, Math.max(0, 1 - Math.abs(h - 25000) / 15000) * dt];
+          view[0] += d[0];
+          view[1] += d[1];
+          view[2] += d[2];
+          const s = toSun(h, (r * this.sun.y + t * c) / y, 5);
+          if (s)
+            for (let q = 0; q < 3; q++)
+              amb[q] += trans(q, [view[0] + s[0], view[1] + s[1], view[2] + s[2]]) * d[0] * BR[q] * pr * S * mu;
+        }
+        for (let q = 0; q < 3; q++) amb[q] += MS[q] * lift * (1 - trans(q, view)) * S * mu;
+      }
+    this.ambient.setRGB(...amb.map((a, q) => a / w + [0.0022, 0.0036, 0.007][q] * (0.35 + this.night)));
+    // Eyes adapt: exposure follows the light that actually reaches the snow, but night stays night.
+    const L = this.keyColor.g * Math.max(this.key.y, 0.06) + this.ambient.g;
+    this.exposure = Math.min(0.53 * Math.pow(L, -0.62), 6.8);
+    this.uSun.value.copy(this.sun);
+    this.uMoon.value.copy(this.moon);
+    this.uLift.value = lift;
+    this.uNight.value = this.night;
+    this.uSunColor.value.copy(this.sunColor);
+    return this;
+  }
+}

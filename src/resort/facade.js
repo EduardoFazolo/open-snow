@@ -1,0 +1,164 @@
+import { widths, sills, heads } from './architecture.js';
+import { wgslFn } from 'three/tsl';
+
+// Local metres, with the viewing ray expressed in the wall basis.
+// Alpha carries reflected sky weight or a negative packed room temperature and radiance.
+export const facade =
+  wgslFn(`fn facade(uv: vec2<f32>, kind: f32, seed: f32, px: f32, ray: vec2<f32>, bay: f32, shop: f32, height: f32, layoutCode: f32,
+  siding: texture_2d<f32>, plasterMap: texture_2d<f32>, cement: texture_2d<f32>, masonry: texture_2d<f32>,
+  ss: sampler, dx: vec2<f32>, dy: vec2<f32>) -> mat4x4<f32> {
+  var result: mat4x4<f32>;
+  let wing = floor(round(layoutCode)/8.0);
+  let family = round(layoutCode)-wing*8.0;
+  if ((kind > 0.5 && kind < 1.5)) { result[0] = vec4<f32>(0.90,0.925,0.95,0.0); return result; }
+  if (kind > 4.5 && kind < 5.5) {
+    let strip = step(0.05,fract(uv.x*0.55))*step(0.32,uv.y%4.8)*step(uv.y%4.8,2.84);
+    let lamp = step(0.53,h2(vec2<f32>(floor(uv.x/5.45),floor(uv.y/4.8))+seed+height*0.37));
+    let ribs = smoothstep(0.02,0.13,fract(uv.x*2.8)+px);
+    let metal = mix(vec3<f32>(0.13,0.15,0.165),vec3<f32>(0.4,0.43,0.44),ribs);
+    result[0] = vec4<f32>(mix(metal,vec3<f32>(0.027,0.044,0.05),strip),select(strip,-26.14,lamp*strip>0.5)); return result;
+  }
+  if (kind > 6.5) {
+    let block = grain(cement,ss,uv,dx,dy,1.805);
+    let panel = abs(fract(uv.x/bay)-0.5)*bay;
+    let landing = fract((uv.y+1.23)/2.75);
+    let opening = kind<7.5 && panel<bay*0.235 && panel>0.04 && landing>0.12 && landing<0.93 && uv.y>0.1;
+    let light = h2(vec2<f32>(floor((uv.y+1.23)/2.75),seed*57.0+wing));
+    result[0]=vec4<f32>(vec3<f32>(0.235,0.22,0.194)*block.z,0.0);
+    if (opening) { result[0]=vec4<f32>(0.025,0.032,0.036,select(0.68,-28.13,light<0.36)); }
+    return result;
+  }
+  if (kind > 2.5) {
+    let bayU=uv.x/max(bay,1.0);
+    let cell=vec2<f32>(floor(bayU)+wing,round(uv.y/2.75));
+    let lamp=onLight(seed,cell);
+    let glow=lamp*(1.0-smoothstep(0.1,0.55,abs(fract(bayU)-0.5)))*(0.23-0.1*shop);
+    let ledge=select(vec3<f32>(0.36,0.345,0.32)*(0.58+0.34*shop),vec3<f32>(0.085,0.061,0.045),kind<3.5);
+    result[0] = vec4<f32>(select(ledge,vec3<f32>(0.87,0.89,0.92),kind>5.5),select(0.0,-(1.0+floor(h2(cell+seed*83.0)*15.0)+glow*0.55),glow>0.001 && kind<5.5)); return result;
+  }
+  let s = fract(seed * vec3<f32>(17.3,53.7,91.1));
+  let plaster = mix(vec3<f32>(0.46,0.33,0.24),vec3<f32>(0.79,0.78,0.74),sqrt(s.x));
+  let tone = mix(vec3<f32>(0.12,0.060,0.033),vec3<f32>(0.43,0.268,0.145),s.y);
+  let wood = tone;
+  let phase = s.xy*3.0;
+  if (kind > 1.5) {
+    let t = grain(siding,ss,uv+phase,dx,dy,1.57);
+    result[0] = vec4<f32>(wood*0.68*t.z,0.0);
+    return result;
+  }
+  let f = uv.y/2.75;
+  let level = floor(f);
+  let u = uv.x / max(bay,1.0);
+  let cell = vec2<f32>(floor(u)+wing,level);
+  let r = h2(cell+seed*31.0);
+  let ground = level == 0.0;
+  let retail = ground && shop > 0.5;
+  let style = clamp(i32(round(family)),0,5);
+  let width = array<f32,6>(${widths.join(',')})[style];
+  let sill = array<f32,6>(${sills.join(',')})[style];
+  let head = array<f32,6>(${heads.join(',')})[style];
+  let halfW = bay * select(select(width*0.5,0.205,ground),0.446,retail);
+  let low = select(select(sill,0.83,ground),0.16,retail);
+  let high = select(head,2.38,retail);
+  let q = vec2<f32>((fract(u)-0.5)*bay,fract(f)*2.75);
+  let edge = min(halfW-abs(q.x),min(q.y-low,high-q.y));
+  let aa = clamp(px*0.55,0.003,0.19);
+  let timber = select(f >= 1.0+floor(s.z*2.0),f >= 5.0,s.y<0.37);
+  var clad = timber;
+  if (style==0) { clad=f>1.0; }
+  if (style==1) { clad=abs(q.x)<=bay*0.415; }
+  if (style==2) { clad=q.y<0.37 || q.y>2.34; }
+  if (style==3) { clad=abs(q.x)>bay*0.405; }
+  if (style==4) { clad=level>=floor(height/2.75)-1.0; }
+  if (style==5) { clad=abs(q.x)>bay*0.425; }
+  var wall = select(plaster,wood,clad);
+  var scan: vec3<f32>;
+  if (uv.y < select(0.76,2.75,s.x<0.38)) {
+    wall=mix(vec3<f32>(0.145,0.132,0.12),vec3<f32>(0.37,0.345,0.30),s.z);
+    scan=grain(masonry,ss,uv+phase,dx,dy,1.52);
+    scan=scan*vec3<f32>(1.55,1.55,1.0);
+  } else if (clad) {
+    if (style==1) {
+      scan=grain(siding,ss,uv.yx+phase,dx.yx,dy.yx,1.57).yxz;
+    } else { scan=grain(siding,ss,uv+phase,dx,dy,1.57); }
+  } else if (style==2 || style==5) {
+    wall=select(vec3<f32>(0.42,0.4,0.365),vec3<f32>(0.126,0.15,0.16),style==5)*(0.67+s.z*0.59);
+    scan=grain(cement,ss,uv+phase,dx,dy,1.805);
+  } else {
+    scan=grain(plasterMap,ss,uv+phase,dx,dy,1.0);
+  }
+  let streak=0.5+0.5*sin(uv.x*8.4+sin(uv.x*23.0)+seed*28.0);
+  let runoff=exp(-10.0*abs(abs(q.x)-halfW))*smoothstep(0.0,0.55,q.y-low+0.75)*step(q.y,low);
+  let melt=exp(-1.3*max(height-uv.y,0.0));
+  wall *= scan.z*(1.0-(0.14+0.46*streak)*runoff-(0.32+0.38*streak)*melt);
+  wall *= 0.42+0.58*smoothstep(-0.12,0.91,uv.y+0.18*scan.z+0.08*streak);
+  result[1]=vec4<f32>(scan.xy,0.0,0.0);
+  if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
+  let lamp = onLight(seed,cell);
+  let frame = select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32);
+  let surround = smoothstep(-0.114-aa,-0.114+aa,edge);
+  result[1] *= 1.0-surround;
+  wall = mix(wall,frame*(0.48+0.52*smoothstep(-0.02,0.0,-edge)),surround);
+  let reveal = q + ray*0.125;
+  let inset = min(halfW-abs(reveal.x),min(reveal.y-low,high-reveal.y));
+  let bar = min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028);
+  let glass = smoothstep(-aa,aa,min(min(inset,edge),bar));
+  // Intersect the ray with the first of the back, side, floor and ceiling planes.
+  let toEdge = vec2<f32>(select(-1.72,1.72,ray.x>0.0),select(0.0,2.63,ray.y>0.0));
+  let travel = abs(toEdge-q)/max(abs(ray),vec2<f32>(0.001));
+  let depth = min(2.9+r*1.7,min(travel.x,travel.y));
+  let hit = q+ray*depth;
+  let side = step(travel.x,depth);
+  let ceiling = step(2.62,hit.y);
+  let floorMask = step(hit.y,0.01);
+  let fabric = h2(cell+seed*49.1);
+  let drape = reveal.x+ray.x*0.14;
+  let curtainX = abs(drape+(fabric-0.5)*0.46)/max(halfW,0.1);
+  let opening = select(select(r*1.18,1.65,r>0.81),-0.08,r<0.2);
+  let curtain = smoothstep(0.0,0.055,curtainX-opening)*select(1.0,0.0,retail);
+  let roller=h2(cell+seed*101.0);
+  let blind=select(0.0,smoothstep(-aa,aa,reveal.y-mix(low,high,fract(roller*6.0))),roller<0.31 && !retail);
+  let pleat = drape*(14.0+13.0*fabric)+sin(drape*8.0+q.y*0.4)*1.65;
+  let folds = 0.69+(0.105*sin(pleat)+0.064*sin(pleat*1.81))*(1.0-smoothstep(0.02,0.1,px));
+  let fabricColor=mix(vec3<f32>(0.105,0.045,0.022),vec3<f32>(0.52,0.47,0.37),fabric);
+  let interior = (0.39+0.43*r+0.41*ceiling-0.17*side-0.22*floorMask) * (0.45+0.55*smoothstep(0.15,1.28,hit.y));
+  // A sideboard sits forward of the back wall. Books, recessed joints
+  // and a projecting worktop break up the silhouette against the lamp.
+  let cabinet=q+ray*(1.6+0.8*r)-vec2<f32>((fabric-0.5)*1.62,0.27*(roller-0.5));
+  let along=abs(cabinet.x);
+  let visible=step(1.6+0.8*r,depth);
+  let door=fract(cabinet.x*1.8);
+  let panel=step(along,1.11)*step(0.08,cabinet.y)*step(cabinet.y,0.81);
+  let handle=step(abs(door-0.83),0.028)*step(abs(cabinet.y-0.68),0.065);
+  let worktop=step(along,1.16)*step(abs(cabinet.y-0.83),0.029);
+  let book=h2(vec2<f32>(floor(cabinet.x*16.0),r));
+  let books=step(abs(cabinet.x+0.57),0.28)*step(0.86,cabinet.y)*step(cabinet.y,0.98+0.26*book);
+  let furniture=step(0.28,roller)*visible*max(max(panel,worktop),books);
+  let oak=vec3<f32>(0.074,0.04,0.021)*(0.8+0.2*sin(cabinet.x*63.0)+worktop*1.3+handle*1.8)
+    *smoothstep(0.0,0.04,door);
+  let finish=mix(oak,mix(vec3<f32>(0.14,0.048,0.021),vec3<f32>(0.03,0.083,0.08),book),books);
+  let roomColor = mix(mix(vec3<f32>(0.026,0.032,0.041)*interior,finish,furniture),fabricColor*folds*0.46,curtain);
+  let pane=mix(roomColor,vec3<f32>(0.19,0.17,0.14)*(0.87+0.13*sin(reveal.y*136.0)*(1.0-smoothstep(0.007,0.025,px))),blind);
+  let fixture=vec2<f32>((fabric-0.5)*1.8,select(1.18,2.03,r>0.49));
+  let offset=q+ray*(0.7+r*1.3)-fixture;
+  let shade=(1.0-smoothstep(0.12,0.14,abs(offset.y)))*(1.0-smoothstep(0.19,0.21,abs(offset.x)+offset.y*0.32));
+  let light=exp(-0.53*dot(hit-fixture,hit-fixture));
+  let bulb=shade*step(0.7+r*1.3,depth)*step(0.3,fabric);
+  let spill=0.087*exp(-3.45*abs(edge))*smoothstep(0.0,0.52,q.y);
+  let glow=mix(interior*(0.37+0.72*light)*(1.0-furniture*0.74)+0.97*bulb,folds*(0.21+0.55*fabric),curtain)*glass*(1.0-blind*0.81)+spill;
+  let temp=pow(h2(cell+seed*83.0),1.7);
+  let open=select(1.0,0.09,roller>0.967 && q.x>0.0 && !retail);
+  let alpha=select(glass*open*(0.56+0.55*fabric),-(1.0+16.0*step(0.5,glass*open)+floor(temp*15.0)+min(0.98,glow*(0.15+0.74*roller*roller))),lamp*glow>0.001);
+  result[0] = vec4<f32>(mix(wall,pane,glass),alpha);
+  return result;
+}
+fn grain(tex: texture_2d<f32>, ss: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, size: f32) -> vec3<f32> {
+  let scale=vec2<f32>(1.0,-1.0)/size;
+  let t=textureSampleGrad(tex,ss,uv*scale,dx*scale,dy*scale);
+  return vec3<f32>((t.xy-0.502)*0.83,t.z*2.0);
+}
+fn onLight(seed:f32,cell:vec2<f32>) -> f32 {
+  let n = (u32(round(seed * 65535.0)) + u32(cell.x)*193u + u32(cell.y)*569u + u32(cell.x)*u32(cell.y)*71u)%1009u;
+  return select(0.0,1.0,(n*n)%1009u<132u+u32(round(seed*65535.0))%207u);
+}
+fn h2(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }`);

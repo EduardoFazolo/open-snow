@@ -1,0 +1,405 @@
+"""Build in metres, Y up. The bind pose stacks the limb chains vertically."""
+import bpy, math, struct, os
+from math import sin, cos, pi, sqrt, exp, copysign
+from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
+import json, subprocess
+from pathlib import Path
+out=Path(__file__).resolve().parents[2]/'public/rider'
+P=[]; F=[]; A=[]; weld=[]
+tau=2*pi
+# Each swatch has its own textile / hard surface response in the atlas.
+ink,slate,jade,fire,rust,bone,steel,glass,boot,strap,tape,zipper,deck,base,gold,shadow=range(16)
+joint=0
+def vert(p,m,u,v,shade=1,w=None):
+    j,k,t=w or (joint,0,0)
+    if m==rust and joint!=14: shade*=.58
+    A.append(((m%4+.014+.972*u)/4,(m//4+.014+.972*v)/4,shade,j,k,t))
+    P.append(p)
+def grid(n,h,fn,closed=False,reverse=False):
+    for i in range(h+1):
+        start=len(P)
+        for j in range(n+1):
+            a=len(P); fn(j/n,i/h)
+            if i and j:
+                for f in [(a-n-2,a-1,a),(a-n-2,a,a-n-1)]:
+                    F.append(f[::-1] if reverse else f)
+        if closed: weld.append((start,start+n))
+def signed(x,p): return copysign(abs(x)**p,x)
+def loft(m,rows,n=20,p=1,warp=None,arc=(-pi,pi),weight=None):
+    def point(u,v):
+        i=round(v*(len(rows)-1))
+        y,x,z,c,d,*etc=rows[i]
+        a=arc[0]+u*(arc[1]-arc[0])
+        X=c+x*signed(cos(a),p); Z=d+z*signed(sin(a),p)
+        shade=etc[0] if etc else 1
+        if warp: X,y,Z,shade=warp(X,y,Z,a,shade)
+        vert((X,y,Z),m(u,v) if callable(m) else m,u,v,shade,weight(y) if weight else None)
+    grid(n,len(rows)-1,point,arc==(-pi,pi))
+def pad(m,x,y,z,rx,ry,rz,n=16,p=.52):
+    loft(m,[(y+ry*h,rx*r,rz*r,x,z,b) for h,r,b in [(-1,0,.55),(-.96,.85,.67),(-.68,1,.85),(.68,1,1),(.96,.85,1),(1,0,1)]],n,p)
+def cord(m,points,r=.003,n=6,weight=None):
+    ps=list(map(Vector,points)); axis=Vector((0,0,1))
+    for i,q in enumerate(ps):
+        t=(ps[min(len(ps)-1,i+1)]-ps[max(0,i-1)]).normalized()
+        if abs(axis.dot(t))>.98: axis=Vector((1,0,0))
+        b=t.cross(axis).normalized(); axis=b.cross(t)
+        start=len(P)
+        for j in range(n+1):
+            a=tau*j/n; pt=q+r*(axis*cos(a)-b*sin(a))
+            vert(tuple(pt),m,j/n,i/(len(ps)-1),1,weight(pt.y) if weight else None)
+            if i and j:
+                l=len(P)-1; F.extend([(l-n-2,l-1,l),(l-n-2,l,l-n-1)])
+        weld.append((start,start+n))
+def blend(j,k,y,a,b):
+    t=max(0,min(1,(y-a)/(b-a)))
+    return j,k,t*t*(3-2*t)
+# Carved rail, laminated core and steel edge. Round tips use denser stations.
+def rail(z):
+    a=abs(z); return .126+.021*(min(.59,a)/.59)**2 if a<=.59 else .147*sqrt(max(0,1-((a-.59)/.19)**2))
+def camber(z): return .012+.007*max(0,1-(z/.56)**2)+1.18*max(0,abs(z)-.56)**2
+def sheet(u,v,m,h):
+    z=-.78*cos(v*pi); x=(2*u-1)*rail(z)
+    vert((x,camber(z)+h,z),m,.5+x/.30 if m==deck else u,(z+.78)/1.56)
+grid(6,84,lambda u,v:sheet(u,v,deck,.011))
+grid(6,84,lambda u,v:sheet(u,v,base,0),reverse=True)
+gear=[]
+for s in [-1,1]:
+    joint=0
+    # Fine exposed steel bevel above the running surface.
+    def bevel(u,v):
+        z=-.78*cos(v*pi)
+        vert((s*rail(z)*(1+.004*u),camber(z)+.00075*u,z),steel,u,v)
+    grid(1,84,bevel,reverse=s>0)
+    for mat,h,d in [(ink,.00075,.01025)]:
+        grid(1,84,lambda u,v:sheet(.5+s*(.502-.002*u),v,mat,h+d*u),reverse=s>0)
+    joint=1 if s<0 else 2
+    pad(ink,0,.037,0,.142,.011,.072,28)
+    pad(strap,0,.047,0,.139,.004,.069,24)
+    for side in [-1,1]:
+        cord(strap,[(-.108,.045,side*.061),(-.065,.064,side*.073),(.026,.057,side*.072),(.113,.042,side*.06)],.008)
+    gear.extend(F); F.clear()
+    shoeStart=len(P)
+    # Closed upper. The vamp turns up into the tongue at the instep.
+    # Use matching rings on the rand and upper to avoid exposed open strips.
+    def footform(x,y,z,a,b):
+        return x,y+.011*max(0,cos(a))**7,z*(1-.12*exp(-((x+.035)/.051)**2)),b
+    outsole=[(.055,.143,.064,.003,0),(.061,.148,.068,.003,0),(.071,.149,.069,.003,0),(.075,.147,.068,.003,0)]
+    loft(shadow,[(.055,0,0,0,0)]+outsole+[(.076,0,0,0,0)],40,.7,footform)
+    for k in range(13):
+        x=(k-6)*.021
+        for side in [-1,1]:
+            z=side*(.045-.009*exp(-((x+.035)/.05)**2)-.013*(abs(x)/.126)**5)
+            pad(boot,x,.056+.007*max(0,x/.126)**5,z,.008,.006,.021,8,.42)
+    loft(strap,[(.071,.149,.069,.003,0),(.076,.15,.07,.003,0),(.08,.148,.069,.003,0),(.083,.144,.067,.003,0)],40,.7,footform)
+    upper=[(.072,.146,.068,.003,0),(.084,.148,.068,.003,0),(.097,.146,.068,.003,0),
+           (.109,.142,.067,.003,0),(.119,.134,.065,.002,0),(.125,.123,.063,-.004,0),
+           (.131,.106,.062,-.019,0),(.143,.094,.063,-.032,0),(.165,.087,.064,-.04,0),
+           (.19,.078,.061,-.043,0),(.212,.071,.058,-.043,0),(.218,.064,.054,-.043,0),(.22,0,0,-.043,0)]
+    loft(jade,upper,40,.7,footform)
+    for y,rx,rz in [(.082,.149,.069),(.113,.14,.067)]:
+        cord(ink,[footform(.003+rx*signed(cos(a),.7),y,rz*signed(sin(a),.7),a,1)[:3]
+                  for a in [tau*i/40 for i in range(41)]],.00145,5)
+    loft(ink,[(.124,.032,.032,.084,0),(.134,.033,.043,.078,0),(.145,.026,.047,.053,0),
+              (.163,.019,.05,.041,0),(.199,.018,.049,.036,0),(.22,.015,.043,.038,0),
+              (.23,.01,.041,.037,0),(.232,0,0,.036,0)],24,.7)
+    track=[(.103,.14),(.078,.15),(.061,.164),(.055,.183),(.054,.204),(.054,.226)]
+    for side in [-1,1]:
+        cord(strap,[(x-.01,y-.003,side*.042) for x,y in track],.006)
+        cord(boot,[(-.106,.094,side*.063),(-.069,.118,side*.061),(-.026,.125,side*.058),(.047,.168,side*.044)],.004)
+        for k,(x,y) in enumerate(track[:-1]):
+            X,Y=track[k+1]
+            pad(steel,x-.009,y,side*.038,.005,.005,.004,8,.84)
+            cord(tape,[(x-.007,y,side*.038),((x+X)/2+.003,(y+Y)/2+.003+k*.0003+side*.002,0),
+                       (X-.007,Y,-side*.038)],.0023)
+    # Lock wheel and rolled tongue binding.
+    for mat,r,y in [(boot,.022,.149),(steel,.018,.153),(shadow,.015,.155)]:
+        pad(mat,.087,y,0,r*.72,.004,r,16,.96)
+    cord(fire,[(.089,.159,-.009),(.089,.159,.004)],.0016)
+    # The flexible shaft closes around the shin. Both chains share the
+    # ankle pivot but have different bind origins, so rebase the high rings.
+    for i in range(shoeStart,len(P)):
+        x,y,z=P[i]
+        if y>.193:
+            P[i]=(x+.052,y-.137,z)
+            A[i]=(*A[i][:3],3 if s<0 else 5,0,0)
+    shoeFaces=F[:]; F.clear()
+    # Heel cup, curved highback with padded insert, two ratchet straps.
+    for m,r in [(strap,.085),(ink,.079)]:
+        startFace=len(F)
+        loft(m,[(.05,r,.079,-.064,0),(.124,r,.08,-.06,0),(.228,r,.072,-.053,0),(.274,r,.068,-.045,0),(.296,r-.006,.061,-.045,0)],24,warp=lambda x,y,z,a,b:(x,y-.038*(abs(z)/.08)**2*min(1,(y-.05)*9),z,b),arc=(1.53,4.75))
+        # The pad faces the calf. The outside shell faces the snow.
+        if m==ink: F[startFace:]=[f[::-1] for f in F[startFace:]]
+    for sign in [-1,1]:
+        cord(strap,[(-.146,.079,sign*.007),(-.136,.144,sign*.016),(-.127,.222,sign*.021),(-.122,.277,sign*.025)],.008)
+        cord(ink,[(-.14,.071,sign*.026),(-.13,.151,sign*.04),(-.12,.238,sign*.045),(-.119,.278,sign*.033)],.005)
+        pad(steel,-.062,.089,sign*.08,.012,.012,.004,12,.95)
+    cord(ink,[(-.045-.084*cos(a),.296-.024*sin(a)**2,.062*sin(a)) for a in [(k/24-.5)*pi for k in range(25)]],.004)
+    for x,y,w,r in [(.099,.144,.020,.061),(.038,.176,.028,.069)]:
+        def strapPoint(a,offset=0):
+            return (x+offset+.004*cos(a),.049+(y-.049)*signed(cos(a),.74),r*signed(sin(a),.78))
+        # Width points along X. Face the webbing out in the culled POV pass.
+        grid(24,4,lambda u,v:vert(strapPoint((u-.5)*pi,w*(2*v-1)),strap,u,v),reverse=True)
+        pad(ink,x,y-.028,0,w,.026,r*.76,12,.8)
+        for side in [-1,1]:
+            cord(ink,[strapPoint((k/24-.5)*pi,side*w) for k in range(25)],.002)
+            pad(ink,x,.055,side*r,w+.002,.011,.006,10)
+        pad(strap,x+.004,y,0,w+.002,.006,.039,12)
+        pad(ink,x+.004,y+.006,0,w*.75,.002,.032,10)
+        # Pivot, lever, bridge and transverse ladder teeth.
+        pad(steel,x,.083,s*r,.018,.016,.006,12)
+        for side in [-1,1]:
+            cord(steel,[(x+side*.013,.08,s*(r+.007)),(x+side*.014,.101,s*(r+.007)),(x+side*.012,.11,s*(r+.003))],.003)
+        cord(tape,[(x-.012,.11,s*(r+.003)),(x+.012,.11,s*(r+.003))],.004)
+        pad(fire,x,.084,s*(r+.012),.004,.004,.002,8)
+        pad(ink,x,.081,s*(r+.009),.01,.007,.003,8)
+        for k in range(6):
+            X,Y,Z=strapPoint(.56+k*.092)
+            pad(ink,X,Y,s*(Z+.002),w*.7,.0018,.002,8)
+    for z in [-.07,.07]: pad(strap,-.009,.058,z,.12,.015,.006,14)
+    gear.extend(F); F.clear()
+    if s<0: boots=shoeFaces
+    else: boots.extend(shoeFaces)
+F=gear+boots
+# Cloth profiles sampled at regular spacing. Bias folds fade around the circumference.
+def fabric(m,profile,steps,n,phase,amount,weight,p=.87):
+    rows=[]
+    for i in range(steps+1):
+        y=profile[0][0]+(profile[-1][0]-profile[0][0])*i/steps
+        for j,(a,b) in enumerate(zip(profile,profile[1:])):
+            if y<=b[0]+1e-6: break
+        # Cubic profile tangents keep the silhouette continuous over the knee and shoulder.
+        prev,nxt=profile[max(0,j-1)],profile[min(len(profile)-1,j+2)]
+        h=b[0]-a[0]; t=(y-a[0])/h
+        def curve(k):
+            m=(b[k]-prev[k])*h/(b[0]-prev[0])
+            n=(nxt[k]-a[k])*h/(nxt[0]-a[0])
+            return a[k]+(b[k]-a[k])*t*t*(3-2*t)+t*(1-t)*((1-t)*m-t*n)
+        rows.append([y]+[curve(k) for k in range(1,len(a))])
+    def fold(x,y,z,a,ao):
+        # Long tension lines and shorter compression folds behind each joint.
+        # Diagonal compression on the inside of the elbow and behind the knee.
+        inside=cos(a) if m==fire else -cos(a)
+        bias=.5+.5*sin(a+phase)
+        q=phase+53*y+3.3*sin(a+phase+4*y)+1.4*sin(2*a-7*y)
+        ridge=.52*sin(q)-.32*exp(-3*(1+cos(q+.6)))
+        d=amount(y)*(ridge*(.56+.30*inside+.14*bias)+.22*sin(5*a+6*y))
+        if m in (fire,slate):
+            # Short asymmetric ridges pinch into a narrow trough. The elbow
+            # faces forward and the back of the knee faces backward.
+            arm=m==fire
+            crease=y-(.265 if arm else .416)+.026*sin(a+phase)+.011*sin(2*a-phase)
+            cuff=y-(.084 if arm else .132)+.018*cos(2*a+phase)
+            def tuck(t,width):
+                return exp(-((t+width)/width)**2)-1.2*exp(-((t-width*.45)/(.72*width))**2)
+            d+=(.34+.66*inside)**2*((.004 if arm else .010)*tuck(crease,.021 if arm else .014)+.005*tuck(crease+.049+.012*sin(a),.013))
+            d+=(.004+.002*bias)*tuck(cuff,.012)
+            if not arm:
+                d+=.006*max(0,-inside)*tuck(y-.545+.022*sin(3*a+phase),.016)
+                d+=.004*sin(6*a+phase+9*y)*exp(-85*(y-.615)**2)
+            if arm:
+                z*=1-.15*min(1,max(0,(y-.032)*16),max(0,(.58-y)*9))
+        elif m==rust:
+            d+=.006*sin(9*a+27*y)*exp(-340*(y+.062)**2)
+        return x+d*cos(a),y+.002*sin(3*a+4*y+phase)*min(1,(rows[-1][0]-y)*36),z+d*sin(a),ao*(.98+min(.02,d*6))
+    start=len(P)
+    loft(m,rows,n,p,fold,weight=weight)
+    # Interpolate the actual cut cloth so zips and welts deform with it.
+    def surface(a,y,r=.001):
+        i=min(steps-1,max(0,int((y-rows[0][0])*steps/(rows[-1][0]-rows[0][0]))))
+        v=(y-rows[i][0])/(rows[i+1][0]-rows[i][0])
+        u=((a+pi)/tau%1)*n; j=int(u); k=start+i*(n+1)+j
+        def row(l): return Vector(P[l]).lerp(Vector(P[l+1]),u-j)
+        return tuple(row(k).lerp(row(k+n+1),v)+Vector((r*cos(a),0,r*sin(a))))
+    return surface
+def welt(surface,m,a,b,y0,y1,w,weight,lift=.002,steps=18):
+    def point(u,v):
+        y=y0+(y1-y0)*v
+        pt=surface(a+(b-a)*v+(2*u-1)*w,y,lift+.0006*sin(pi*u))
+        vert(pt,m,u,v,1,weight(pt[1]))
+    grid(86 if w==pi else 6,steps,point)
+def seam(surface,a,y0,y1,weight,m,r=.001):
+    cord(m,[surface(a,y0+(y1-y0)*k/30,.0016) for k in range(31)],r,5,weight)
+for s in [-1,1]:
+    j=3 if s<0 else 5; joint=j
+    leg=lambda y:blend(j,j+1,y,.31,.53)
+    trouser=fabric(slate,[(.045,.085,.083,0,0,.38),(.069,.099,.094,0,0,.78),(.105,.097,.089,0,0,1),(.22,.086,.082,0,0,1),(.36,.092,.087,.004,0,1),(.423,.103,.089,.008,0,1),(.51,.095,.092,0,0,.82),(.683,.101,.094,0,0,.85),(.755,.091,.081,0,0,.73),(.81,.071,.065,0,0,.53),(.86,.05,.041,0,0,.45)],76,54,s*2,lambda y:.005+.007*exp(-100*(y-.125)**2)+.006*exp(-120*(y-.42)**2),leg)
+    loft(ink,[(.042,.087,.083,0,0),(.059,.093,.09,0,0)],24)
+    # Curved seam at the top of the articulated knee panel.
+    cord(shadow,[trouser(a,.50+.026*cos(a)+.035*s*sin(a),.0005)
+              for a in [-1.64+i*3.28/24 for i in range(25)]],.00085,5,leg)
+    seam(trouser,s*1.63,.07,.763,leg,ink,.00155)
+    welt(trouser,shadow,s*1.3,s*1.45,.566,.716,.37,leg)
+    welt(trouser,zipper,s*1.07,s*1.22,.574,.708,.038,leg,.0035)
+    # Wrist to shoulder, articulated through the elbow.
+    j=7 if s<0 else 9; joint=j
+    sleeve=lambda y:blend(j,j+1,y,.14,.40)
+    arm=fabric(fire,[(0,.048,.046,0,0,.48),(.038,.059,.057,0,0,.85),(.085,.065,.063,0,0,1),(.16,.072,.07,0,0,1),(.267,.088,.084,-.009,0,.98),(.36,.079,.077,0,0,1),(.50,.082,.078,0,0,.9),(.568,.083,.078,0,0,1),(.605,.074,.067,0,0,1),(.629,.052,.047,0,0,1),(.641,.03,.028,0,0,1),(.648,.001,.001,0,0,1)],82,50,s*.9,lambda y:(.006+.004*exp(-260*(y-.26)**2)+.005*exp(-450*(y-.082)**2))*min(1,abs(y-.646)*14,y*24),sleeve,.80)
+    loft(rust,[(.004,.044,.042,0,0),(.001,.05,.049,0,0),(.005,.053,.052,0,0),(.032,.061,.06,0,0),(.036,.058,.056,0,0)],36)
+    seam(arm,s*2.41,.036,.593,sleeve,rust,.00145)
+    # The hook-and-loop tab wraps the outer cuff, independently of
+    # the gathered fabric underneath it.
+    loft(ink,[(.008,.055,.054,0,0),(.01,.056,.055,0,0),(.025,.0605,.0595,0,0),(.027,.0605,.0595,0,0)],12,arc=(s*1.59-.68,s*1.59+.68))
+    angle=s*1.55
+    welt(arm,rust,angle,angle,.368,.493,.52,sleeve,.0015)
+    welt(arm,zipper,s*1.19,s*1.19,.376,.484,.056,sleeve,.003)
+    cord(gold,[arm(s*1.19,.481,.005),arm(s*1.23,.469,.006),arm(s*1.26,.455,.006)],.0018,6,sleeve)
+    joint=11 if s<0 else 12
+    loft(ink,[(-.038,.044,.04,0,0),(-.025,.049,.043,0,0),(.015,.047,.046,0,0)],28)
+    # Insulated palm, four curled finger stalls and an opposed thumb.
+    loft(ink,[(-.112,.048,.026,.002,-s*.003),(-.093,.055,.033,0,0),(-.076,.053,.034,0,0),(-.05,.044,.036,0,0),(-.023,.043,.036,0,0)],32,.77)
+    for k in range(4):
+        x=.039-.026*k; l=[.074,.082,.075,.059][k]
+        curl=.61+.115*k+s*.132
+        rings=[(1,0),(.975,.57),(.93,.86),(.86,1),(.73,.93),(.66,1),(.49,1),(.43,.93),(.36,1),(.17,1.04),(0,1)]
+        # Sweep each ring in the normal plane of its curved centreline.
+        def finger(t,r,a):
+            w=t*curl; h=r*.016*sin(a)
+            return (x+(.007-.003*k)*t+r*.0128*cos(a),
+                    -.095-l*sin(w)/curl-s*h*sin(w),
+                    -s*(.003+l*(1-cos(w))/curl)+h*cos(w))
+        joint=18+(0 if s<0 else 4)+k
+        for m,angle in [(boot,(-pi,0)),(ink,(0,pi))]:
+            def stall(u,v):
+                t,r=rings[round(v*(len(rings)-1))]
+                mat=m if s>0 else (ink if m==boot else boot)
+                vert(finger(t,r,angle[0]+u*pi),mat,u,v)
+            grid(8,len(rings)-1,stall)
+        cord(strap,[finger(t,r,0) for t,r in rings],.00095,5)
+        joint=11 if s<0 else 12
+        # Follow the superellipse rather than bridging open air at the knuckle.
+        def piping(rx,rz,y):
+            X=x*min(1,rx/.053)
+            return X,y,s*(rz*(1-abs(X/rx)**(2/.77))**(.77/2)+.0005)
+        cord(shadow,[piping(*r) for r in [(.053,.029,-.103),(.055,.033,-.093),(.053,.034,-.076),(.049,.035,-.062)]],.0012)
+    loft(boot,[(-.133,0,0,.05,-s*.049),(-.13,.012,.014,.052,-s*.048),(-.118,.018,.018,.058,-s*.04),(-.10,.018,.019,.061,-s*.03),(-.085,.022,.022,.056,-s*.021),(-.067,.022,.023,.04,-s*.014),(-.049,.017,.016,.027,-s*.01)],22,.91)
+    loft(strap,[(-.046,.045,.038,0,0),(-.043,.047,.04,0,0),(-.028,.05,.044,0,0),(-.026,.047,.041,0,0)],28)
+    pad(boot,0,-.036,s*.041,.025,.01,.003,12)
+    pad(strap,-.008,-.036,s*.045,.013,.008,.002,10)
+    cord(tape,[(.007,-.042,s*.045),(.007,-.03,s*.045)],.001)
+    loft(boot,[(-.116,0,0,0,-s*.019),(-.11,.044,.011,0,-s*.019),(-.101,.049,.014,0,-s*.021),(-.075,.047,.015,0,-s*.022),(-.051,.037,.012,0,-s*.026),(-.045,0,0,0,-s*.026)],24,.8)
+    cord(strap,[(-.039,-.101,-s*.031),(0,-.092,-s*.038),(.035,-.099,-s*.032)],.0012)
+joint=13
+loft(slate,[(y,.127*r,.177*r,-.012,0) for y,r in [(-.108,.28),(-.094,.68),(-.065,.91),(-.021,1),(.034,.96),(.068,.76),(.089,0)]],40,.88)
+joint=14
+coat=lambda y:blend(16,14,y,-.075,.145)
+shell=fabric(rust,[(-.103,.143,.197,-.005,0,.48),(-.08,.161,.218,-.009,0,.78),(-.033,.172,.223,-.01,0,1),(.06,.169,.213,-.008,0,1),(.18,.15,.197,0,0,1),(.325,.155,.213,0,0,1),(.438,.135,.228,-.004,0,.96),(.485,.104,.211,0,0,1),(.523,.073,.126,0,0,1),(.53,0,0,0,0,.6)],74,86,.63,lambda y:(.005+.008*exp(-95*(y-.01)**2))*min(1,max(0,(.39-y)*12)),coat,.92)
+# Turn the cut edge inward, then gather it into the pelvic liner. Sample
+# the hem itself so flutter and delayed yaw cannot split the outer join.
+def lining(u,v):
+    a=tau*u-pi
+    lip=Vector(shell(a,-.103,0))
+    seat=Vector((.094*cos(a)-.012,-.047,.142*sin(a)))
+    pt=lip.lerp(seat,v)
+    pt.y-=.021*sin(pi*v)
+    vert(pt,rust,u,v,.48-.3*v,(16,13,v))
+grid(86,3,lining,True,True)
+# Taped storm yoke follows the same underlying fabric.
+welt(shell,rust,0,0,.353,.526,pi,coat,.002,25)
+welt(shell,rust,0,0,-.102,-.084,pi,coat,.002,3)
+for s in [-1,1]:
+    seam(shell,s*2.52,-.082,.351,coat,rust,.0014)
+    welt(shell,rust,s*.94,s*.68,-.016,.165,.067,coat,.0024)
+    welt(shell,zipper,s*.94,s*.68,-.016,.165,.021,coat,.0038)
+    cord(gold,[shell(s*.68,.165,.006),shell(s*.71,.144,.008),shell(s*.725,.134,.008)],.002,6,coat)
+welt(shell,rust,0,0,-.1,.501,.106,coat,.004,80)
+welt(shell,zipper,0,0,-.1,.501,.022,coat,.0055,80)
+# Interdigitated moulded teeth on the centre tape, weighted like the shell.
+for i in range(188):
+    y=-.096+.00315*i
+    sign=(-1)**i
+    cord(strap,[shell(sign*.022,y,.006),shell(-sign*.002,y,.007)],.00135,5,coat)
+for s in [-1,1]: seam(shell,s*.09,-.082,.345,coat,fire,.0008)
+welt(shell,zipper,-.48,-.42,.219,.345,.025,coat,.0026)
+cord(gold,[shell(-.42,.345,.004),shell(-.43,.317,.006)],.0019)
+cord(ink,[shell(0,.449,.008),shell(0,.43,.009)],.005)
+cord(gold,[shell(0,.431,.01),shell(.015,.394,.014)],.002)
+bodyEnd=len(F)
+cord(zipper,[(.126,.49,0),(.138,.55,0),(.142,.585,0)],.007,8,coat)
+# Collapsed hood draped over upper back, raised collar, drawcord.
+hood=lambda y:blend(17,14,y,.30,.55)
+loft(fire,[(.283,.006,.009,-.194,0,.55),(.299,.035,.079,-.19,0,.8),(.346,.062,.146,-.167,0,1),(.41,.072,.177,-.15,0,1),(.486,.098,.176,-.132,0,.85),(.512,.093,.166,-.126,0,.65),(.523,.081,.156,-.118,0,.36),(.428,.044,.115,-.121,0,.26)],36,.88,lambda x,y,z,a,b:(x+.008*sin(5*a+y*16),y+.023*cos(a)+.009*sin(3*a),z,b),weight=hood)
+cord(rust,[(-.209,.291,0),(-.237,.333,0),(-.229,.405,0),(-.235,.466,0),(-.222,.492,0)],.0025,weight=hood)
+for s in [-1,1]:
+    cord(rust,[(-.206,.304,s*.061),(-.207,.347,s*.122),(-.191,.411,s*.159),(-.179,.471,s*.165)],.003,weight=hood)
+    cord(rust,[(-.24,.461,0),(-.229,.463,s*.065),(-.211,.478,s*.108),(-.183,.493,s*.144),(-.143,.51,s*.163)],.004,weight=hood)
+    cord(rust,[(-.151,.36,s*.111),(-.131,.364,s*.166),(-.085,.368,s*.207)],.003)
+    cord(ink,[(-.166,.031,s*.137),(-.178,-.025,s*.144),(-.177,-.079,s*.155)],.0014,weight=coat)
+loft(fire,[(.461,.129,.157,0,0,.57),(.51,.136,.146,0,0),(.548,.141,.14,0,0),(.572,.144,.138,0,0),(.576,.138,.132,0,0,.55),(.51,.099,.094,0,0,.25)],84,.83,lambda x,y,z,a,b:(x,y+.014*cos(a)+.006*sin(3*a),z,b))
+for s in [-1,1]:
+    cord(ink,[(.121,.569,s*.087),(.137,.485,s*.076)],.002)
+    pad(boot,.137,.485,s*.076,.004,.011,.005,8)
+    pad(steel,.122,.564,s*.087,.005,.006,.006,10)
+    pad(ink,.127,.562,s*.087,.004,.004,.004,10)
+joint=15
+# Balaclava, ears, shell, rubber lip, strap and mirror visor. Face points +X.
+loft(ink,[(-.183,.065,.063,-.009,0),(-.091,.093,.084,.008,0),(-.07,.108,.089,.012,0),(-.008,.116,.103,.003,0),(.088,.092,.09,0,0)],32,.84)
+fabric(slate,[(-.16,.066,.06,-.017,0,.42),(-.123,.087,.077,-.005,0,.72),(-.087,.108,.093,.009,0,1),(-.062,.117,.099,.012,0,1),(-.029,.116,.104,.011,0,.7),(-.017,.109,.097,.01,0,.48)],32,48,1,lambda y:.011,None,.91)
+for s in [-1,1]:
+    pad(boot,-.03,-.022,s*.098,.047,.063,.02,18,.78)
+    cord(strap,[(-.04,-.024,s*.112),(.009,-.091,s*.085),(.051,-.109,s*.063)],.008)
+def rim(x,y,z,a,b): return x,y+(.04*cos(a)+.009*cos(2*a))*max(0,1-y/.164),z,b
+loft(boot,[(.021,.115,.103,-.012,0),(-.002,.128,.113,-.012,0),(.001,.136,.12,-.012,0),(.019,.139,.123,-.012,0)],56,.89,rim)
+dome=[(.012,.142,.124,-.012,0,.7)]
+for i in range(23):
+    a=i*pi/44
+    dome.append((.024+.142*sin(a),.145*cos(a)**.82,.126*cos(a)**.79,-.012-.002*sin(a),0))
+loft(bone,dome,64,.89,rim)
+for s in [-1,1]:
+    # Bonded vents follow the curvature of the shell.
+    for a in [1.28,1.56,1.84]:
+        cord(shadow,[rim(-.013+.135*signed(cos(t),.89),.081,.1185*s*signed(sin(t),.89),t,1)[:3]
+                     for t in (a-.064,a,a+.064)],.0034)
+    for z in [.037,.061]:
+        cord(shadow,[(-.066,.144-(z-.037)*.45,s*z),(-.029,.156-(z-.037)*.45,s*z),(.003,.157-(z-.037)*.45,s*z)],.004)
+
+loft(strap,[(-.024,.148,.126,-.01,0),(-.02,.149,.127,-.01,0),(.012,.149,.127,-.01,0),(.015,.148,.126,-.01,0)],40,.93,lambda x,y,z,a,b:(x,y+.019*cos(a),z,b),(.86,tau-.86))
+pad(boot,-.16,-.022,0,.006,.027,.026)
+for s in [-1,1]:
+    for x in [-.089,-.081,.052,.059]:
+        z=.129*sqrt(1-((x+.01)/.151)**2)
+        cord(tape,[(x,-.021+.12*x,s*z),(x,.012+.12*x,s*z)],.0018)
+    pad(boot,.071,.006,s*.118,.018,.023,.008,14,.63)
+    pad(strap,.074,.006,s*.125,.009,.014,.002,12,.7)
+for m,r,h in [(ink,.14,.052),(glass,.147,.044)]:
+    def lens(u,v):
+        a=(u-.5)*2.25; b=v*2-1
+        vert((r*cos(a*.91)-.008*b*b+.005,.007+h*b*(1-.29*abs(b*a)**4)+.018*exp(-36*a*a)*(1-v)**3,.132*sin(a)),m,u,v)
+    grid(48,16,lens)
+    if m==glass:
+        for b in [-1,1]:
+            cord(ink,[(r*cos(a*.91)-.003,.007+h*b*(1-.29*abs(a)**4)+(.018*exp(-36*a*a) if b<0 else 0),.132*sin(a))
+                      for a in [(k/48-.5)*2.25 for k in range(49)]],.0024,6)
+# Blender computes smooth normals before packing indexed arrays for a single draw.
+mesh=bpy.data.meshes.new('Open Snow'); mesh.from_pydata(P,[],F); mesh.update()
+N=[v.normal.copy() for v in mesh.vertices]
+for i,j in weld: N[i]=N[j]=(N[i]+N[j]).normalized()
+# Bake the short-range visibility of the articulated outfit. The far field
+# changes with the pose and is deliberately excluded from this local bake.
+pose=json.loads(subprocess.check_output(['node',str(Path(__file__).with_name('pose.mjs'))]))
+M=[Matrix([a[i:i+4] for i in range(0,16,4)]).transposed() for a in pose]
+def skin(p,n,attr):
+    _,_,_,j,k,t=attr
+    m=M[j]*(1-t)+M[k]*t
+    return m@Vector(p),(m.to_3x3()@n).normalized()
+posed,normals=zip(*(skin(*item) for item in zip(P,N,A)))
+tree=BVHTree.FromPolygons(posed,F,all_triangles=True)
+print("mesh",len(P),len(F),flush=True)
+assert len(P)<65536
+samples=24
+rays=[Vector((sqrt(t)*cos(i*2.39996),sqrt(t)*sin(i*2.39996),sqrt(1-t))) for i in range(samples) for t in [(i+.5)/samples]]
+for i,(p,n) in enumerate(zip(posed,normals)):
+    if not n.length: continue
+    orient=Vector((0,0,1)).rotation_difference(n)
+    start=p+n*.002; occ=0
+    for ray in rays:
+        distance=tree.ray_cast(start,orient@ray,.064)[3]
+        if distance is not None: occ+=1-distance/.064
+    u,v,shade,j,k,t=A[i]
+    A[i]=(u,v,shade*max(.67,1-.52*occ/samples) if j in (7,9,14,16,17) else shade*max(.36,1-.92*occ/samples),j,k,t)
+print('vertices',len(P),'triangles',len(F))
+assert len(P)<65536
+with open(out/'shell.bin','wb') as f:
+    f.write(struct.pack('<3I',len(P),3*len(gear),3*bodyEnd))
+    for p,n,a in zip(P,N,A): f.write(struct.pack('<12f',*p,*n,*a))
+    for face in F: f.write(struct.pack('<3H',*face))

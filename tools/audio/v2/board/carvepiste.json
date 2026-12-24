@@ -1,0 +1,21 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "Premium dry documentary snowboard foley, intimate body-mounted stereo microphones, solid centered close perspective, deep warm tactile low frequencies with fine soft detail. Isolated sound effects only. No speech, music, wind, scenery, hum, engine or reverberation. One uninterrupted continuous sliding texture per section, already moving throughout. Uneven natural swells of contact pressure and changing grain, no pulse, stops, impacts or isolated gestures."
+  },
+  "seconds": 156,
+  "sections": [
+    {
+      "label": "carve_piste_soft",
+      "description": "Snowboard held on its edge carving through dense groomed piste, creamy tearing sound of steel slicing a clean groove, deep pressure. Light gentle lean.",
+      "start": 0,
+      "end": 78
+    },
+    {
+      "label": "carve_piste_hard",
+      "description": "Snowboard held on its edge carving through dense groomed piste, creamy tearing sound of steel slicing a clean groove, deep pressure. Powerful loaded edge under high pressure.",
+      "start": 78,
+      "end": 156
+    }
+  ]
+}

@@ -1,0 +1,216 @@
+import { Vector3 } from 'three';
+import { GameAudio } from './sound/engine.js';
+// Listens to the game for the sound engine: physics, the snow under the board, the wind that moves the spray, the real
+// slopes that throw sound back, and what stands nearby. One reused state object.
+const { min, max, abs, hypot, floor, sin, cos, sqrt } = Math,
+  sat = x => min(1, max(0, x)),
+  hash = (i, j) => {
+    const n = sin(i * 127.1 + j * 311.7) * 43758.5453;
+    return n - floor(n);
+  };
+const bumps = (x, z) => {
+  const i = floor(x),
+    j = floor(z),
+    u = x - i,
+    v = z - j,
+    a = u * u * (3 - 2 * u),
+    b = v * v * (3 - 2 * v);
+  return (
+    ((hash(i, j) * (1 - a) + hash(i + 1, j) * a) * (1 - b) + (hash(i, j + 1) * (1 - a) + hash(i + 1, j + 1) * a) * b) * 2 - 1
+  );
+};
+export class Sound {
+  audio = new GameAudio();
+  s = { events: [], sources: [], village: 0, lift: 0, open: 0.4, slopes: [] };
+  t = 1;
+  slow = 1;
+  charge = 0;
+  places = [];
+  trunks = [];
+  clack = 2;
+  constructor({ play, ground, resort, day, spray }) {
+    Object.assign(this, { play, ground, resort, day, spray });
+    const r = play.rider,
+      land = r.onLand,
+      crash = r.onCrash;
+    r.onLand = e => {
+      land?.(e);
+      this.s.events.push({ type: 'land', impact: e.impact, air: e.air });
+    };
+    r.onCrash = v => {
+      crash?.(v);
+      this.s.events.push({ type: 'crash', speed: v });
+    };
+    addEventListener('open-snow-start', () => void this.audio.start());
+    this.ends = resort.data.lifts.flatMap(l => [l.pts[0], l.pts.at(-1)]);
+  }
+  before() {
+    this.charge = this.play.rider.charge;
+  }
+  /** A few times a second: what is around. */
+  #around(o, p) {
+    const { s, resort, ground, play } = this,
+      b = resort.boxes;
+    let v = 1e9,
+      l = 1e9;
+    for (let i = 0; i < b.length; i += 6) v = min(v, (b[i] - p.x) ** 2 + (b[i + 1] - p.z) ** 2);
+    s.village = p.y < 1900 ? max(0, 1 - max(sqrt(v) - 12, 0) / 190) : max(0, 1 - sqrt(v) / 45) * 0.35;
+    const add = (kind, x, y, z, reach) => {
+      const d = hypot(x - o.x, y - o.y, z - o.z);
+      if (d < reach) this.places.push({ kind, wx: x, wy: y, wz: z, d, level: 1 - d / reach });
+    };
+    this.places.length = 0;
+    for (const e of this.ends) {
+      l = min(l, (e[0] - p.x) ** 2 + (e[2] - p.z) ** 2);
+      if (abs(e[0] - o.x) < 90 && abs(e[2] - o.z) < 90) add('station', e[0], e[1] + 3, e[2], 85);
+    }
+    add('bell', -5930, 1672, -80, 1700);
+    this.places.sort((a, c) => a.d - c.d);
+    s.sources = this.places;
+    s.lift = max(0, 1 - sqrt(l) / 70);
+    this.masts = resort.masts.filter(m => hypot(m.p[0] - o.x, m.p[2] - o.z) < 75);
+    this.trunks.length = 0;
+    if (r2(play) > 25)
+      resort.forest.around(p.x, p.z, 16, (k, T) => {
+        this.trunks.push([T[k * 4], T[k * 4 + 1], T[k * 4 + 2], 0]);
+      });
+  }
+  /** Every second or so: how open the ground is, and which hillsides send sound back. */
+  #horizon(o) {
+    const g = this.ground,
+      y = g.height(o.x, o.z);
+    let ring = 0;
+    for (let i = 0; i < 8; i++) ring += g.height(o.x + cos(i * 0.785) * 70, o.z + sin(i * 0.785) * 70) / 8;
+    this.s.open = sat(0.42 + (y - ring) / 16);
+    const found = [];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * 6.2832,
+        x = cos(a),
+        z = sin(a);
+      for (let t = 110, last = -1e9; t < 950; t *= 1.13) {
+        const h = g.height(o.x + x * t, o.z + z * t);
+        if (h > o.y + 6 + t * 0.03) {
+          found.push({ d: t, x: x * 10, y: 2, z: z * 10, face: sat(((h - last) / (t * 0.13)) * 0.9) });
+          break;
+        }
+        last = h;
+      }
+    }
+    found.sort((a, b) => a.d - b.d);
+    this.s.slopes = found.filter((e, i) => found.findIndex(f => abs(f.d - e.d) < 35) === i).slice(0, 4);
+  }
+  update(dt) {
+    const { s, play, resort } = this,
+      r = play.rider,
+      w = play.walking,
+      ride = play.ride,
+      c = play.cam,
+      o = c.position,
+      p = w ? play.walker.pos : r.pos,
+      speed = ride ? 0 : r.vel.length();
+    if ((this.t += dt) > 0.22) {
+      this.t = 0;
+      this.#around(o, p);
+    }
+    if ((this.slow += dt) > 1.1) {
+      this.slow = 0;
+      this.#horizon(o);
+    }
+    if (this.charge && !r.charge && !r.grounded) s.events.push({ type: 'pop', power: this.charge });
+    if (this.wasWalk !== undefined && this.wasWalk !== w) s.events.push({ type: 'strap', on: !w });
+    this.wasWalk = w;
+    const snow = this.ground.surface(p.x, p.z, 0),
+      hour = this.day.hour,
+      cold = sat((p.y - 1300) / 1900);
+    Object.assign(s, {
+      speed,
+      edge: r.edge,
+      skid: r.skid,
+      groomed: snow,
+      load: r.load,
+      grounded: r.grounded && !ride && !w,
+      airTime: r.grounded || w || ride ? 0 : r.air,
+      crash: r.crash,
+      charge: r.charge,
+      altitude: p.y,
+      hour,
+      trees: this.ground.surface(p.x, p.z, 2),
+      paused: play.paused || document.hidden,
+      mode: w ? 'walk' : 'ride',
+      effort: w ? play.walker.effort : 0,
+      gust: this.spray?.gust ?? 0.3,
+      reach: play.first ? 1 : 0.84,
+    });
+    s.lifted = ride ? (['gondola', 'cable_car', 'funicular'].includes(ride.lift.kind) ? 'cabin' : 'chair') : '';
+    s.wind = ride ? ride.v : w ? play.walker.speed : speed;
+    // The snow itself: ruts and grain fixed to the mountain, harder in the cold morning and where many have scraped.
+    s.rough =
+      snow * (0.6 * bumps(p.x / 1.5, p.z / 1.5) + 0.4 * bumps(p.x / 6.1, p.z / 6.1)) +
+      (1 - snow) * 0.55 * bumps(p.x / 5.3 + 40, p.z / 5.3);
+    s.hard = sat(0.12 + 0.45 * sat((10.5 - hour) / 2.5) + 0.35 * sat((hour - 15.2) / 1.5) + 0.35 * bumps(p.x / 34, p.z / 34));
+    const cell = floor(p.x / 0.9) * 7919 + floor(p.z / 0.9),
+      h = hash(cell, 3);
+    s.jolt =
+      cell !== this.cell && r.grounded
+        ? max(snow * sat((h - 0.84) / 0.16) * (0.4 + 0.6 * s.hard), sat((r.load - 1.7) / 1.2) * 0.8)
+        : 0;
+    this.cell = cell;
+    // Everything placed is sent relative to the ears, in world axes.
+    c.getWorldDirection((this.f ??= new Vector3()));
+    s.fwd = this.f;
+    s.up = (this.u ??= new Vector3()).set(0, 1, 0).applyQuaternion(c.quaternion);
+    s.board = (this.b ??= new Vector3()).copy(r.pos).sub(o);
+    const rx = -s.fwd.z,
+      rz = s.fwd.x,
+      rl = hypot(rx, rz) || 1,
+      vx = r.vel.x,
+      vz = r.vel.z;
+    s.across = speed > 1 ? ((vx * rx + vz * rz) / rl / speed) * sat(speed / 9) : 0;
+    s.side = { x: cos(r.heading), z: sin(r.heading) };
+    for (const e of play.steps) {
+      let ex = e.x - o.x,
+        ez = e.z - o.z;
+      const side = (ex * rx + ez * rz) / rl,
+        wide = max(-0.75, min(0.75, side * 5)) - side;
+      ex += (rx / rl) * wide;
+      ez += (rz / rl) * wide;
+      s.events.push({ ...e, x: ex, y: e.y - o.y, z: ez, cold });
+    }
+    for (const q of s.sources) {
+      q.x = q.wx - o.x;
+      q.y = q.wy - o.y;
+      q.z = q.wz - o.z;
+    }
+    if (ride) {
+      for (const m of this.masts ?? []) {
+        const d = hypot(m.p[0] - p.x, m.p[2] - p.z);
+        if (d < 3.5 && this.mast !== m) {
+          this.mast = m;
+          s.events.push({ type: 'pylon', x: 0, y: 2.6, z: 0.2 });
+        }
+      }
+      if (this.wasRide !== ride) s.events.push({ type: 'door' });
+    } else {
+      this.mast = null;
+      if ((this.clack -= dt) < 0 && this.masts?.length && hour > 8.4 && hour < 17.2) {
+        const m = this.masts[floor(Math.random() * this.masts.length)];
+        this.clack = 2.2 + Math.random() * 5;
+        s.events.push({ type: 'clack', x: m.p[0] - o.x, y: m.p[1] + m.h - o.y, z: m.p[2] - o.z });
+      }
+    }
+    this.wasRide = ride;
+    // Trunks that fly past close by, each at the moment it passes.
+    if (speed > 6)
+      for (const T of this.trunks) {
+        const dx = T[0] - p.x,
+          dz = T[2] - p.z,
+          ahead = dx * vx + dz * vz;
+        if (T[3] > 0 && ahead <= 0 && dx * dx + dz * dz < 30)
+          s.events.push({ type: 'tree', speed, x: T[0] - o.x, y: 0, z: T[2] - o.z });
+        T[3] = ahead;
+      }
+    this.audio.update(dt, s);
+    s.events.length = 0;
+  }
+}
+const r2 = play => play.rider.vel.lengthSq();

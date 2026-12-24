@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "Premium dry documentary snowboard foley, intimate body-mounted stereo microphones, solid centered close perspective, deep warm tactile low frequencies with fine soft detail. Isolated sound effects only. No speech, music, wind, scenery, hum, engine or reverberation. Sound library session. Each action recorded separately with a clean attack, complete decay and dead silence between takes. Slightly different force and timing every time. No overlapping actions."
+  },
+  "seconds": 144,
+  "sections": [
+    {
+      "label": "step_fresh",
+      "description": "30 separate takes spaced evenly with silence. One complete padded snowboard boot footstep sinking into deep fresh snow, soft compression and lift",
+      "start": 0,
+      "end": 48
+    },
+    {
+      "label": "step_crust",
+      "description": "26 separate takes spaced evenly with silence. Single full snowboard boot step breaking brittle crust then crunching into snow and lifting",
+      "start": 48,
+      "end": 96
+    },
+    {
+      "label": "step_run",
+      "description": "32 separate takes spaced evenly with silence. One isolated quick running stride in heavy snowboard boots on compact snow, short punchy crunch and toe lift",
+      "start": 96,
+      "end": 144
+    }
+  ]
+}

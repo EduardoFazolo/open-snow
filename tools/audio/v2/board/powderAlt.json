@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "powderAlt snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 171,
+  "sections": [
+    {
+      "label": "glide_powder_slow",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at slow walking pace. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled. Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 0,
+      "end": 57
+    },
+    {
+      "label": "glide_powder_mid",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at medium cruising speed. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled. Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 57,
+      "end": 114
+    },
+    {
+      "label": "glide_powder_fast",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at fast downhill speed. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled. Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 114,
+      "end": 171
+    }
+  ]
+}

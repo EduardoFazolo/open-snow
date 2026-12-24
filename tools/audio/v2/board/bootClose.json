@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "bootClose snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 165,
+  "sections": [
+    {
+      "label": "step_fresh",
+      "description": "32 isolated full snowboard boot steps pressing deep powder, soft weight transfer and lift",
+      "start": 0,
+      "end": 55
+    },
+    {
+      "label": "step_crust",
+      "description": "32 full single steps crunching through frozen crust and lifting out",
+      "start": 55,
+      "end": 110
+    },
+    {
+      "label": "step_run",
+      "description": "34 individual quick running footfalls in snowboard boots, short compact crunch with toe lift",
+      "start": 110,
+      "end": 165
+    }
+  ]
+}

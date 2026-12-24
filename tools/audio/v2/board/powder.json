@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "Premium dry documentary snowboard foley, intimate body-mounted stereo microphones, solid centered close perspective, deep warm tactile low frequencies with fine soft detail. Isolated sound effects only. No speech, music, wind, scenery, hum, engine or reverberation. One uninterrupted continuous sliding texture per section, already moving throughout. Uneven natural swells of contact pressure and changing grain, no pulse, stops, impacts or isolated gestures."
+  },
+  "seconds": 168,
+  "sections": [
+    {
+      "label": "glide_powder_slow",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at slow walking pace. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled.",
+      "start": 0,
+      "end": 56
+    },
+    {
+      "label": "glide_powder_mid",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at medium cruising speed. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled.",
+      "start": 56,
+      "end": 112
+    },
+    {
+      "label": "glide_powder_fast",
+      "description": "Same waxed snowboard gliding straight through deep fresh powder at fast downhill speed. Hushed pillowy rolling low body, fine snow flowing continuously around the base, soft and muffled.",
+      "start": 112,
+      "end": 168
+    }
+  ]
+}

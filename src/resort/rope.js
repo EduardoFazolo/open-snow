@@ -1,0 +1,120 @@
+import { Vector3 } from 'three/webgpu';
+
+function path(at, sag) {
+  const p = [at[0]],
+    d = [0];
+  for (let i = 1; i < at.length; i++) {
+    const a = at[i - 1],
+      b = at[i],
+      L = a.distanceTo(b),
+      n = Math.ceil(L / 12);
+    for (let j = 1; j <= n; j++) {
+      const t = j / n,
+        q = a.clone().lerp(b, t);
+      q.y -= 4 * sag * L * t * (1 - t);
+      d.push(d.at(-1) + q.distanceTo(p.at(-1)));
+      p.push(q);
+    }
+  }
+  return { p, d, len: d.at(-1) };
+}
+
+export function rig(l, ground) {
+  if (['funicular', 'magic_carpet'].includes(l.kind))
+    return {
+      ride: path(
+        l.pts.map(([x, y, z]) => new Vector3(x, y + 0.5, z)),
+        0,
+      ),
+    };
+  const heavy = l.mast > 7,
+    sag = heavy ? 0.018 : 0.01;
+  const gauge = l.kind === 'cable_car' ? 4 : ['gondola', 'mixed_lift'].includes(l.kind) ? 3 : heavy ? 2.5 : 1;
+  const points = [];
+  // Keep every survey node. Some ways only contain the two terminals.
+  function span(a, b, ha, hb) {
+    const dx = b[0] - a[0],
+      dz = b[2] - a[2],
+      length = Math.hypot(dx, dz);
+    let divide = !heavy && length > 125;
+    for (let u = 4; !divide && u < length - 3; u += 4) {
+      const f = u / length;
+      const clearance =
+        a[1] + ha + (b[1] + hb - a[1] - ha) * f - 4 * sag * length * f * (1 - f) - ground.height(a[0] + dx * f, a[2] + dz * f);
+      divide = clearance < (heavy ? 4 : 2.8);
+    }
+    if (divide && length > 18) {
+      const x = a[0] + dx / 2,
+        z = a[2] + dz / 2,
+        m = [x, ground.height(x, z), z];
+      span(a, m, ha, l.mast);
+      span(m, b, l.mast, hb);
+    } else points.push({ p: a, h: ha, heavy, gauge });
+  }
+  for (let i = 1; i < l.pts.length; i++)
+    span(l.pts[i - 1], l.pts[i], i === 1 ? 4.6 : l.mast, i === l.pts.length - 1 ? 4.6 : l.mast);
+  points.push({ p: l.pts.at(-1), h: 4.6, heavy, gauge });
+  points.forEach((m, i) => {
+    const a = points[Math.max(0, i - 1)].p,
+      b = points[Math.min(i + 1, points.length - 1)].p;
+    m.s = new Vector3(a[2] - b[2], 0, b[0] - a[0]).normalize();
+    m.center = new Vector3(...m.p);
+    m.center.y += m.h;
+  });
+  // On steep transverse slopes the uphill strand can clip terrain even
+  // when the centreline clears. Raise hardware, never move survey nodes.
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1],
+      b = points[i];
+    let extra = 0;
+    for (const k of [-1, 1]) {
+      const left = a.center.clone().addScaledVector(a.s, k * gauge);
+      const right = b.center.clone().addScaledVector(b.s, k * gauge);
+      const strand = path([left, right], sag).p;
+      for (let j = 1; j < strand.length; j++) {
+        const u = strand[j - 1],
+          v = strand[j];
+        for (let m = 0; m <= 12; m++) {
+          const f = m / 12;
+          const y = ground.height(u.x + (v.x - u.x) * f, u.z + (v.z - u.z) * f);
+          extra = Math.max(extra, y + 1.95 - (u.y + (v.y - u.y) * f));
+        }
+      }
+    }
+    if (extra > 0)
+      for (const m of [a, b]) {
+        m.h += extra;
+        m.center.y += extra;
+      }
+  }
+  const ends = [points[0], points.at(-1)];
+  for (const [i, m] of ends.entries()) {
+    let high = m.center.y;
+    for (let j = 0; j < 32; j++) {
+      const a = (j * Math.PI) / 16;
+      const y = ground.height(m.center.x + gauge * Math.sin(a), m.center.z + gauge * Math.cos(a));
+      high = Math.max(high, y + 1.1);
+    }
+    // The departure and arrival wheels at a shared steep summit need
+    // separate vertical clearances.
+    if (!i && high > m.center.y) high += 1.6;
+    m.h += high - m.center.y;
+    m.center.y = high;
+  }
+  const paths = [1, -1].map(k =>
+    path(
+      points.map(m => m.center.clone().addScaledVector(m.s, k * gauge)),
+      sag,
+    ),
+  );
+  const turns = ends.map(({ center, s }, i) =>
+    Array.from({ length: 17 }, (_, j) => {
+      const a = (j * Math.PI) / 16;
+      return center
+        .clone()
+        .addScaledVector(s, gauge * Math.cos(a))
+        .addScaledVector(new Vector3(s.z, 0, -s.x), (i ? 1 : -1) * gauge * Math.sin(a));
+    }),
+  );
+  return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[0], gauge, heavy };
+}

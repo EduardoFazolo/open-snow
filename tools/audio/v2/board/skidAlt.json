@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "skidAlt snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Uninterrupted changing grain of continuous friction with no stops, rhythm or isolated events, matching start and end for seamless looping."
+  },
+  "seconds": 171,
+  "sections": [
+    {
+      "label": "skid_piste_soft",
+      "description": "Snowboard skidding sideways over packed piste, quiet ploughing rasp, low friction and fine dry grains Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 0,
+      "end": 57
+    },
+    {
+      "label": "skid_piste_hard",
+      "description": "Same board braking strongly sideways, forceful stuttering edge scraping packed snow with weight, irregular dense chatter Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 57,
+      "end": 114
+    },
+    {
+      "label": "skid_powder",
+      "description": "Sideways snowboard ploughing through fresh soft powder, heavy tumbling muffled snow rolling off the edge Rich irregular pressure changes through the feet, soft edged natural fluctuations.",
+      "start": 114,
+      "end": 171
+    }
+  ]
+}

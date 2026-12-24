@@ -1,0 +1,19 @@
+{
+  "id": "removed",
+  "caption": {
+    "description": "A single long clean snowboard edge carving a perfect arc through groomed snow. Silky continuous shearing hiss with fine snow spray. Dry stereo outdoor sound effect isolated in still air. Constant smooth unbroken flow at each setting, seamless loop steady through both ends. No wind, bumps, pulses, scraping, ice, crunch, voices, other sounds or music."
+  },
+  "seconds": 96,
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Light pressure. A single long clean snowboard edge carving a perfect arc through groomed snow. Silky continuous shearing hiss with fine snow spray."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Deep powerful pressure. A single long clean snowboard edge carving a perfect arc through groomed snow. Silky continuous shearing hiss with fine snow spray."
+    }
+  ]
+}

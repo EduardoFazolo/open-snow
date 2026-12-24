@@ -1,0 +1,27 @@
+{
+  "id": "Task ID: removed",
+  "caption": {
+    "description": "bodyRoom snowboard documentary foley. Close dry stereo, warm bass, fine natural detail, no speech music wind or ambience. Separate single actions one at a time with clean silence between each and entire natural decay. Slight variations of force and timing."
+  },
+  "seconds": 147,
+  "sections": [
+    {
+      "label": "jacket",
+      "description": "30 small separate insulated nylon jacket sleeve movements brushing torso Softer organic variations, individual performances separated by quiet.",
+      "start": 0,
+      "end": 49
+    },
+    {
+      "label": "glove_snow",
+      "description": "20 brief soft sweeps of a mitten brushing snow Softer organic variations, individual performances separated by quiet.",
+      "start": 49,
+      "end": 98
+    },
+    {
+      "label": "breath_effort",
+      "description": "22 natural quiet short unvoiced exhalations of effort through a fleece neck warmer, neutral, no gasps Softer organic variations, individual performances separated by quiet.",
+      "start": 98,
+      "end": 147
+    }
+  ]
+}

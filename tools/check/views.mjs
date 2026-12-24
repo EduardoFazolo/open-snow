@@ -1,0 +1,96 @@
+// Pictures of set views. node air.mjs <prefix> <port> name,name
+import puppeteer from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+mkdirSync('shots', { recursive: true });
+const [, , pre, port, list] = process.argv;
+const b = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'],
+  defaultViewport: { width: 1600, height: 900 },
+});
+// ride: x z heading hour. view: v x z up heading pitch hour
+const S = {
+  wood9: ['v', -4700, 900, 7, 270, -5, 9.8],
+  tree3: ['v', -4822, 834, 2.4, 240, 6, 13],
+  piste: ['v', -4231, 331, 1.8, 300, -14, 13.5],
+  trees: ['v', -4830, 830, 1.7, 240, 5, 13],
+  wood: ['v', -4700, 900, 7, 270, -4, 11],
+  stand: ['v', -4830, 830, 3, 200, 0, 14.5],
+  fnoon: [-4700, 900, 270, 13],
+  fmorn: [-4700, 900, 270, 10.2],
+  cretes: [-4231, 331, 350, 13.9],
+  cgold: [-4231, 331, 350, 16.2],
+  powder: [2440, 40, 200, 14.6],
+  meije: ['v', 6000, 1500, 30, 75, -4, 14.5],
+  muzelle: ['v', -4231, 331, 25, 185, -3, 13.5],
+  valley: ['v', -4231, 331, 60, 300, -9, 9.6],
+  south: ['v', 2440, 40, 40, 160, -5, 15.3],
+  arves: ['v', 2440, 40, 60, 20, -3, 10.5],
+  sunset: ['v', -4231, 331, 40, 240, -2, 16.6],
+  village: ['v', -5901, 78, 1.7, 180, 4, 12.5],
+  night: ['v', -5901, 78, 1.7, 180, 4, 21],
+};
+const p = await b.newPage();
+p.on('console', m => {
+  if (m.type() === 'error') {
+    console.log(m.text().slice(0, 900));
+    setTimeout(() => process.exit(1), 700);
+  }
+});
+p.on('pageerror', e => {
+  console.log('ERR', String(e.stack ?? e).slice(0, 700));
+  process.exit(1);
+});
+await p.goto(`http://localhost:${port}/?test&scale=0.85`);
+await p.waitForFunction('window.game?.ready', { timeout: 40000 }).catch(e => {
+  console.log('never ready');
+  process.exit(1);
+});
+await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+for (const n of list.split(',')) {
+  await p.evaluate(async s => {
+    const g = game,
+      P = g.play,
+      R = P.rider,
+      raf = () => new Promise(requestAnimationFrame),
+      view = s[0] === 'v',
+      [x, z] = view ? s.slice(1) : s;
+    g.ui.show('ride');
+    P.manual = true;
+    g.setHour(s.at(-1));
+    g.terrain.light(g.sky, g.renderer, true);
+    P.start(x, z, ((view ? s[4] : s[2]) * Math.PI) / 180, view ? 0 : 9);
+    P.figure.root.visible = !view;
+    for (const k of ['spray']) g[k].mesh.visible = !view;
+    for (let i = 0; i < (view ? 26 : 250); i++) {
+      if (view) {
+        const a = (s[4] * Math.PI) / 180,
+          e = (s[5] * Math.PI) / 180,
+          y = g.ground.height(x, z) + s[3];
+        P.paused = true;
+        P.at.set(x, y, z);
+        g.cam.position.set(x, y, z);
+        g.cam.fov = 55;
+        g.cam.updateProjectionMatrix();
+        g.cam.lookAt(x + Math.sin(a) * Math.cos(e), y + Math.sin(e), z - Math.cos(a) * Math.cos(e));
+        g.cam.updateMatrixWorld();
+        g.resort.update(0, g.cam.position);
+      } else {
+        P.paused = false;
+        R.input.tuck = 1;
+        R.input.steer = Math.max(-1, Math.min(1, 1.5 * Math.sin(((i / 60) * 2 * Math.PI) / 3.4)));
+        g.sim(1 / 60);
+      }
+      if (view || i > 205) {
+        await raf();
+        g.frame();
+      }
+    }
+    await g.renderer.backend.device.queue.onSubmittedWorkDone();
+  }, S[n]);
+  await p.screenshot({ path: `shots/${pre}_${n}.png` });
+}
+await b.close();
+process.exit(0);

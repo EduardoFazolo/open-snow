@@ -701,7 +701,7 @@ export class GameAudio {
       );
       this.#texture('bed_skid', w * c * skid * (0.32 + 0.48 * g), 0, now, 0.03, 0.74 + 0.34 * V + drift);
       this.bedTone.frequency.setTargetAtTime(
-        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 1600 * skid) * (0.8 + 0.12 * g),
+        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 500 * skid) * (0.8 + 0.12 * g),
         now,
         0.28,
       );

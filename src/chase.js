@@ -99,7 +99,8 @@ export class Chase {
       falling = !!play.falling;
     // Follow the way, look a little into the turn, tip with it.
     if (speed > 1.5 && riding) want.copy(r.vel);
-    else r.forward(want);
+    else if (Math.abs(r.input.steer) > 0.1 || !riding) r.forward(want);
+    else want.copy(play.dir); // standing still: keep the view he stopped with
     want.y *= 0.62;
     const fell = (this.fell += ((falling ? 1 : 0) - this.fell) * ease(falling ? 5 : 1.6, dt)); // 1 while he tumbles
     if (fell > 0.01) want.y = Math.max(want.y, -0.35 * Math.hypot(want.x, want.z)); // stay calm and level above it

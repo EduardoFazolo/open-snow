@@ -10,7 +10,7 @@ export class Bank {
   bags = {};
   constructor(ctx, sets) {
     this.ctx = ctx;
-    this.sets = sets ?? ['v2/board', 'v2/world', 'v3/board', 'v3/world', 'v3/bed', 'v4/board'];
+    this.sets = sets ?? ['v2/board', 'v2/world', 'v3/board', 'v3/world', 'v3/bed'];
   } // later recordings replace earlier ones of the same name
   async open() {
     const found = await Promise.all(

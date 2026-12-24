@@ -334,6 +334,7 @@ export class Play {
       doll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.at.copy(doll.center);
+      if (doll.active && doll.phase !== 'rise') doll.plough(this.tracks);
       if (doll.active) {
         r.pos.copy(doll.center);
         r.pos.y = this.ground.height(r.pos.x, r.pos.z);

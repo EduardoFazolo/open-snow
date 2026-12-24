@@ -198,3 +198,44 @@ test('a fall can be written down as numbers and shown again exactly', () => {
   }
   assert.ok(worst < 0.004, `${worst} m apart`);
 });
+
+test('a measured head is met by the whole body: standing, riding, sitting', () => {
+  const fig = new Figure(), eye = V(), board = { p: V().set(4, 100, -7), q: Q() }, cam = Q(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+  fig.ground = hills(0);
+  const parts = {};
+  let worst = 0, turnOff = 0, state = '';
+  for (let i = 0; i < 900; i++) {
+    const t = i / 60;
+    state = t < 5 ? 'still' : t < 10 ? 'ride' : 'sit';
+    board.p.x += state === 'ride' ? 4 / 60 : 0;
+    cam.setFromAxisAngle(Y, -1.35 + 0.3 * Math.sin(t)).multiply(Q().setFromAxisAngle(X, -0.3 + 0.2 * Math.sin(t * 1.7)));
+    const p = state === 'sit' ? V().set(-0.42, 0.8, 0.02 * Math.sin(t)) : V().set(0.05 + 0.06 * Math.sin(t * 1.1), 1.55 + 0.05 * Math.sin(t * 2.3), -0.05 + 0.04 * Math.sin(t * 0.8));
+    fig.pose({ board, head: { p: p.add(board.p), q: cam }, state, t }, 1 / 60);
+    if (t % 5 < 1.6) continue;
+    parts[state] = Math.max(parts[state] ?? 0, fig.eye(eye).distanceTo(p));
+    worst = Math.max(worst, parts[state]);
+    turnOff = Math.max(turnOff, Q().copy(cam).multiply(Q().setFromAxisAngle(Y, Math.PI / 2)).angleTo(fig.world[HEAD].q));
+  }
+  if (PRINT) console.log('eye off by', parts, 'm, turned off by', turnOff.toFixed(3));
+  assert.ok(worst < 0.03, `eye ${worst} m away`);
+  assert.ok(turnOff < 0.05, `head ${turnOff} rad off`);
+});
+
+test('a knock moves the body and it catches itself', () => {
+  const ground = hills(0.2, 0.2), r = new Rider(ground), fig = new Figure(), calm = new Figure(), q = Q(), watch = new Watch();
+  r.place(0, 0, Math.PI, 8);
+  let most = 0, left = 0;
+  for (let i = 0; i < 300; i++) {
+    r.step(1 / 120), r.step(1 / 120);
+    if (i === 90) fig.knock({ part: 'shoulder', impulse: V().set(140, 0, 0), point: fig.world[8].p.clone() });
+    for (const f of [fig, calm]) f.update(r, r.pos, orient(r, q), 1 / 60, i / 60);
+    watch.see(fig, 1 / 60, 'knock', r.pos);
+    const off = fig.world[HEAD].p.distanceTo(calm.world[HEAD].p);
+    most = Math.max(most, off);
+    left = off;
+  }
+  if (PRINT) console.log('head thrown', most.toFixed(3), 'm, after', left.toFixed(3));
+  assert.ok(most > 0.08 && most < 0.7, `thrown ${most}`);
+  assert.ok(left < 0.03, `still ${left} off`);
+  watch.judge();
+});

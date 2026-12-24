@@ -236,6 +236,21 @@ export class Carrier {
       else (qi.copy(B.q).conjugate(), f.p.value.copy(s.p).sub(B.p).applyQuaternion(qi), f.q.value.multiplyQuaternions(qi, s.q));
     }
   }
+  /** A blow without a fall: the part gives, the rest is carried along, and the muscles bring everything back. Impulse in N s, in the frame. */
+  kick(part, impulse, side = 0) {
+    a.copy(impulse).clampLength(0, 260);
+    this.hips.speed.addScaledVector(a, 1 / 70);
+    const high = part === 'head' ? 0.75 : part === 'hip' || part === 'knee' || part === 'board' || part === 'foot' ? 0 : 0.42;
+    // Turn of the trunk about the hips from a push at that height: axis = up x push.
+    b.set(0, high, 0).applyQuaternion(this.body[CHEST].q).cross(a).multiplyScalar(1 / 9);
+    this.pelvis.speed.addScaledVector(b, 0.3);
+    c.copy(b).applyQuaternion(qi.copy(this.body[PELVIS].q).conjugate());
+    this.belly.speed.addScaledVector(c, 0.5);
+    this.chest.speed.addScaledVector(c, 0.5);
+    c.copy(b).applyQuaternion(qi.copy(this.body[CHEST].q).conjugate());
+    this.head.speed.addScaledVector(c, part === 'head' ? 1.6 : -0.7);
+    if (part === 'arm' || part === 'hand' || part === 'shoulder') this.arm[side].speed.addScaledVector(c.set(a.z, 0, -a.x).applyQuaternion(qi), -0.12);
+  }
   /** A foot leaves the binding or steps into it. */
   #release(i, free) {
     const f = this.foot[i], s = this.body[FOOT + i], B = this.body[BOARD];

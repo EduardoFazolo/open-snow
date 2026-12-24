@@ -22,7 +22,7 @@ export class Dress {
     const gust = spring(this, 'gust', wind * (1 + 0.25 * Math.sin(time * 5.7) + 0.12 * Math.sin(time * 9.1)), 9, dt);
     const flutter = gust * (0.02 * Math.sin(time * 19 + Math.sin(time * 3.1)) + 0.012 * Math.sin(time * 33)), s = this.slip;
     // The hem follows the hips, half a step late, pulled a little by the belly above it.
-    b[HEM].quaternion.copy(pelvis.quaternion).slerp(belly.quaternion, 0.42).multiply(turn(Y, flutter + 0.35 * s.y)).multiply(turn(Z, 0.25 * s.z)).multiply(turn(X, 0.25 * s.x));
+    b[HEM].quaternion.copy(pelvis.quaternion).slerp(belly.quaternion, 0.22).multiply(turn(Y, flutter + 0.35 * s.y)).multiply(turn(Z, 0.25 * s.z)).multiply(turn(X, 0.25 * s.x));
     b[HEM].position.copy(v.set(flutter * 0.2, flutter * 0.2, 0.01 * gust).applyQuaternion(pelvis.quaternion)).add(pelvis.position);
     b[HOOD].quaternion.copy(chest.quaternion).multiply(turn(Z, flutter + 0.35 * s.z)).multiply(turn(Y, 0.5 * s.y)).multiply(turn(X, 0.35 * s.x));
     b[HOOD].position.copy(v.set(flutter * 0.24, gust * 0.009 + flutter * 0.33, 0.018 * gust).applyQuaternion(chest.quaternion)).add(chest.position);

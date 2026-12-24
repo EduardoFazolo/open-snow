@@ -4,6 +4,7 @@ import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
 import { sit } from './motion/sit.js';
+import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
 import {
@@ -385,6 +386,55 @@ export class Figure {
     f.obstacles = this.obstacles;
     f.begin(this.ground, this.world, this.past, this.pastDt, e);
   }
+  /** A knock that is not a fall: a branch, a shoulder against a trunk. { part, impulse (N s, world), point }. The body gives and catches itself. */
+  knock({ part = 'shoulder', impulse, point }) {
+    if (this.ragdoll.active) return;
+    back.copy(this.root.quaternion).conjugate();
+    axis.copy(impulse).applyQuaternion(back);
+    const side = point ? +(push.copy(point).sub(this.root.position).applyQuaternion(back).z > 0) : 0, s = this.state;
+    this.carrier.kick(part, axis, side);
+    s.shaken = Math.min(1, s.shaken + impulse.length() / 220);
+    s.shakenSide = Math.sign(axis.z || 1);
+  }
+  /** Shoulders, head and hands meet trunks while riding past. */
+  #brush(r, dt) {
+    this.brushed = Math.max(0, (this.brushed ?? 0) - dt);
+    if (!this.obstacles || this.brushed || r.vel.lengthSq() < 4) return;
+    for (const [k, y, radius, part] of BRUSH) {
+      const o = this.world[k];
+      push.set(0, y, 0).applyQuaternion(o.q).add(o.p);
+      if (!this.obstacles(push.x, push.y, push.z, radius, HIT)) continue;
+      n.set(HIT.nx, HIT.ny, HIT.nz);
+      const speed = -r.vel.dot(n);
+      if (speed < 0.5) continue;
+      this.brushed = 0.35;
+      const force = Math.min(speed * 14, 240);
+      this.knock({ part, impulse: axis.copy(n).multiplyScalar(force).clone(), point: push });
+      this.onContact?.({ point: push, normal: n, force, speed, part, material: HIT.material });
+      return;
+    }
+  }
+  /** Show the body at a measured moment (replays of films). In the world: board { p, q } (its place on the snow and its turn),
+   *  head { p, q } (the eye of the helmet camera, turned like a three.js camera) as a firm target,
+   *  mount: where that camera sits on the head (forward, up, left-right from the middle of the helmet), state: still, ride, sit, strap, kneel, rise, lie. */
+  pose({ board, head, state = 'still', t, mount = LENS }, dt) {
+    if (this.walking) this.walking = false;
+    if (this.mesh) this.headless(this.first);
+    const p = place.copy(board.p), q = face.copy(board.q), changed = this.posed !== true;
+    this.posed = true;
+    axis.set(0, 0, 0);
+    if (dt > 0 && this.frameP.distanceToSquared(p) < 9) axis.subVectors(p, this.frameP).divideScalar(dt);
+    this.#frame(p, q, dt, axis.clone(), changed && !this.carrier.fresh);
+    let aim = null;
+    if (head) {
+      back.copy(q).conjugate();
+      EYE.q.copy(back).multiply(head.q).multiply(QUARTER);
+      EYE.p.copy(head.p).sub(p).applyQuaternion(back).sub(axis.set(...mount).applyQuaternion(EYE.q));
+      aim = EYE;
+    }
+    stance(this.wish, state, t, aim);
+    this.#show(p, q, dt, t, 0.1);
+  }
   /** A new start somewhere else: no fall goes on, nothing is carried over. */
   reset() {
     this.ragdoll.active = false;
@@ -475,7 +525,7 @@ export class Figure {
     }
   }
   curls = [0, 0];
-  state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0 };
+  state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0 };
   sag = new THREE.Vector3();
 
   updateWalk(w, dt, time) {
@@ -563,6 +613,9 @@ export class Figure {
       s.calm.set(-s.calm.x, -s.calm.y, s.calm.z, s.calm.w);
     }
     const groomed = ground?.surface(pos.x, pos.z, 0) ?? 1, rock = ground?.surface(pos.x, pos.z, 1) ?? 0;
+    this.posed = false;
+    this.#brush(r, dt);
+    s.shaken *= Math.exp(-2.4 * dt);
     Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
@@ -592,4 +645,6 @@ export class Figure {
 }
 const STILL = new THREE.Quaternion(), AROUND = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI), QUARTER = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
 const REST = { vel: new THREE.Vector3(), input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, edge: 0, slip: 0, skid: 0, charge: 0, load: 1, spinRate: 0, flipRate: 0, flip: 0, air: 0, grounded: true };
+const LENS = [0.154, 0.071, 0.076];
+const BRUSH = [[8, 0.57, 0.13, 'shoulder'], [10, 0.57, 0.13, 'shoulder'], [15, 0, 0.16, 'head'], [11, -0.08, 0.07, 'hand'], [12, -0.08, 0.07, 'hand']], HIT = {}, EYE = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
 const front = new THREE.Vector3(), guess = new THREE.Vector3(), axis = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Vector3(), push = new THREE.Vector3(), spin = new THREE.Quaternion(), face = new THREE.Quaternion(), flip = new THREE.Quaternion(), back = new THREE.Quaternion();

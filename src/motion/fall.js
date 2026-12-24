@@ -37,10 +37,11 @@ export class Fall {
         // A blow takes the breath and the strength for a moment.
         const hard = e.force / 420;
         if (e.part !== 'board' && e.part !== 'foot') this.shock = min(1, max(this.shock, hard));
-        this.pain += hard * (e.part === 'head' ? 0.5 : 0.22);
+        this.pain += hard * (e.part === 'head' ? 0.7 : e.part === 'board' ? 0.1 : 0.38);
         this.onContact?.(e);
       };
     }
+    for (const g of GROUPS) g.at = null;
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
@@ -77,11 +78,11 @@ export class Fall {
     const slow = 1 - smooth(speed, 1.2, 4.5);
     // Head down, nobody holds a plank: the body folds and rolls over.
     this.over = smooth(-v.set(0, 1, 0).applyQuaternion(out[CHEST].q).dot(n), 0.1, 0.7);
-    const effort = (0.2 + 0.22 * (1 - lying) * (1 - this.over) + 0.25 * slow * lying) * (1 - 0.85 * this.shock) * (1 - 0.35 * this.over);
+    const effort = (0.2 + 0.42 * (1 - lying) * (1 - this.over) + 0.25 * slow * lying) * (1 - 0.85 * this.shock) * (1 - 0.35 * this.over);
     // The arms come first: up before the face within a fifth of a second, whatever the rest of the body does.
     const guard = (1 - lying) * (1 - 0.5 * this.shock);
     ARMS[ARM] = ARMS[ARM + 2] = ARMS[FORE] = ARMS[FORE + 2] = 1 + 2.2 * guard;
-    ARMS[HEAD] = 1.6 + 1.2 * guard + 1.2 * this.over;
+    ARMS[HEAD] = 2.4 + 1.2 * guard + 1.2 * this.over;
     // Legs in a slide are heavy: board and boots drop onto the snow and drag. They only work again to bring the board round.
     // In the first moment they give way, or a deep crouch would throw the rider back into the air like a spring.
     const legs = smooth(this.time, 0.12, 0.7) * lerp(0.7, 0.16 + 0.6 * slow, lying);
@@ -149,7 +150,7 @@ export class Fall {
     for (let i = 0; i < 2; i++) {
       const k = 2 * i - 1, arm = A[ARM + 2 * i].q, flail = (1 - lying) * (1 - can) * 0.5;
       // guard: elbows in front of the ribs, gloves by the face
-      arm.copy(A[CHEST].q).multiply(turn(X, -k * (0.3 + 0.5 * flail + 0.1 * lying))).multiply(turn(Z, 0.85 + 0.35 * flail * sin(t * 9 + i * 2) - 0.35 * lying));
+      arm.copy(A[CHEST].q).multiply(turn(X, -k * (0.34 + 0.5 * flail + (0.3 + 0.12 * k) * lying))).multiply(turn(Z, 0.85 + 0.35 * flail * sin(t * 9 + i * 2) - 0.35 * lying));
       v.copy(u).multiplyScalar(-1);
       v.z -= k * 0.22;
       relq.copy(A[CHEST].q).multiply(basis(v, X, half));
@@ -172,6 +173,30 @@ export class Fall {
     A[BOARD].q.copy(A[FOOT].q);
   }
 
+  /** The body ploughs: a soft valley behind trunk, head, hands and board, in the same snow the board writes in. */
+  plough(tracks) {
+    const m = this.body.marks;
+    for (const g of GROUPS) (g.n = g.x = g.z = g.deep = g.wide = 0);
+    for (let i = 0; i < m.count; i++) {
+      const k = m[i], g = GROUPS[GROUP[k.segment]];
+      g.n++;
+      g.x += k.point.x;
+      g.z += k.point.z;
+      g.deep = max(g.deep, k.depth);
+      g.wide = max(g.wide, k.radius);
+    }
+    const soft = 1 - this.ground.surface(this.center.x, this.center.z, 0), bare = this.ground.surface(this.center.x, this.center.z, 1) > 0.4;
+    for (const g of GROUPS) {
+      if (!g.n || bare) {
+        g.at = null;
+        continue;
+      }
+      const x = g.x / g.n, z = g.z / g.n, from = g.at, dx = from ? x - from.x : 9, dz = from ? z - from.z : 9, d = Math.hypot(dx, dz);
+      if (d < 0.08) continue;
+      if (d < 1.6) tracks.add((x + from.x) / 2, (z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.03, g.size + g.wide, (0.02 + 0.09 * soft + 0.6 * g.deep) * g.weight, 0.25);
+      g.at = { x, z };
+    }
+  }
   /** The body lies still: choose the exact spot and start to rise. The board goes where it will stand, right below the hips. */
   rise() {
     const hips = this.body.out[PELVIS].p, s = this.ground.sample(hips.x, hips.z);
@@ -183,7 +208,7 @@ export class Fall {
     this.ground.sample(this.p.x, this.p.z);
     this.phase = 'rise';
     this.got = 0;
-    this.long = this.up === 'sit' ? 2.0 : 2.2;
+    this.long = this.up === 'sit' ? 2.1 : 2.3;
     this.body.stop();
     // What is left of the slide dies away while getting up.
     this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, 2.5);
@@ -204,7 +229,7 @@ export class Fall {
     else hipsAt.set(lerp(lerp(0.66, 0.52, a), 0.34, swing), lerp(lerp(0.18, 0.38, a), 0.46, swing), 0);
     w.hips.lerpVectors(hipsAt, keep, up);
     if (sit) w.hips.x += 0.2 * sin(PI * up);
-    const bend = sit ? lerp(-0.3, 1.0, swing) : lerp(1.4, 1.2, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
+    const bend = sit ? lerp(lerp(-1.3, -0.25, a), 0.9, swing) : lerp(1.4, 1.2, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.
@@ -222,9 +247,9 @@ export class Fall {
     relq.copy(w.pelvis).conjugate().multiply(w.chest);
     chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chestP);
     for (let i = 0; i < 2; i++) {
-      const s = 2 * i - 1, early = sit && !i, push = 1 - smooth(t, early ? 0.26 : 0.6, early ? 0.4 : 0.74), touch = push * smooth(t, 0.04, 0.2);
-      if (sit) place.set(lerp(-0.78, -0.56, swing), 0, s * 0.34);
-      else place.set(lerp(1.0, 0.82, swing), 0, s * 0.25);
+      const s = 2 * i - 1, early = sit && !i, push = 1 - smooth(t, early ? 0.26 : 0.62, early ? 0.42 : 0.8), touch = push * smooth(t, 0.04, 0.2);
+      if (sit) place.set(-0.66, 0, s * 0.36);
+      else place.set(0.92, 0, s * 0.25);
       place.y = this.#over(place) + 0.075;
       // The free hand reaches forward over the knees for balance.
       v.set(0.46, -0.2 + 0.08 * up, s * 0.26).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));
@@ -251,4 +276,7 @@ export class Fall {
 }
 // A flat hand on the snow, fingers away from the body.
 const PALM_BACK = new Quaternion().setFromAxisAngle(Z, 0.9), PALM_FRONT = new Quaternion().setFromAxisAngle(Z, 1.25);
+// Which furrow a segment belongs to: trunk, head, either arm, legs and board.
+const GROUPS = [{ size: 0.24, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.2, weight: 0.9 }];
+const GROUP = { [PELVIS]: 0, [BELLY]: 0, [CHEST]: 0, [HEAD]: 1, [HAND]: 2, [FORE]: 2, [ARM]: 2, [HAND + 1]: 3, [FORE + 2]: 3, [ARM + 2]: 3, [BOARD]: 4, [FOOT]: 4, [FOOT + 1]: 4, [SHIN]: 4, [SHIN + 2]: 4, [THIGH]: 0, [THIGH + 2]: 0 };
 const ARMS = new Float64Array(29).fill(1), keep = new Vector3(), hipsAt = new Vector3(), v2 = new Vector3();

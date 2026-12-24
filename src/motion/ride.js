@@ -76,7 +76,7 @@ export class Ride {
     if (!air) c = clamp(c + chill * (1 - 0.5 * onToes) * (0.05 * alive.a + 0.03 * alive.b * (0.5 + pressure)) + calm * 0.05 * sin(time * 0.83 + sin(time * 0.31)), 0.02, 1.25);
     // Out of breath after a fall: deep breaths, hands low, bent over the knees for a while.
     const puff = s.puff * calm;
-    c = clamp(c + 0.14 * puff, 0.02, 1.25);
+    c = clamp(c + 0.14 * puff + 0.11 * calm * (air ? 0 : 1), 0.02, 1.25); // soft knees, also when nothing happens
     const breath = sin(time * 1.85) * (0.007 - 0.003 * wind) + 0.022 * s.puff * sin(time * 4.4);
     // Arms and shoulders arrive a moment after the body has changed sides.
     const late = clamp(bank - spring(m, 'late', bank, 7, dt), -0.7, 0.7), lateSpin = clamp(spinning - spring(m, 'lateSpin', spinning, 6, dt), -0.8, 0.8);
@@ -138,8 +138,8 @@ export class Ride {
       const k = i * 2 - 1, own = sin(time * 2.7 + k * 1.7) * (0.014 + 0.012 * wind) + 0.016 * sin(time * 5.3 + k * 1.1) * chill, free = 1 - grab * (i === kind.hand ? 1 : 0);
       const wind2 = stumble * sin(time * 11 + i * 2.4);
       const out = 0.19 + 0.09 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.07 * c + 0.05 * pressure + 0.17 * wave + 0.05 * brake + (i ? 0.02 : 0.05) - 0.1 * abs(spinning) + own + (grab > 0 && i !== kind.hand ? 0.12 * grab : 0);
-      const ahead = 0.15 - 0.4 * late + k * 0.3 * lateSpin + 0.035 * alive[i ? 'b' : 'a'] * chill + 0.05 * c + (i ? 0.04 * toe - 0.07 * heel : 0.1 * heel + 0.03) + 0.07 * brake + 0.03 * k * transfer + spinning * k * 0.18 - 0.16 * r.charge + 0.2 * wind2 + own;
-      const lift = -0.42 + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) + 0.12 * reach * (air ? 1 : 0) + 0.07 * c + 0.05 * pressure + 0.2 * wave + 0.28 * pop + 0.12 * wind2 + 0.35 * max(-s.give, 0) + 0.05 * k * transfer + own + 0.03 * k * edge + (grab > 0 && i !== kind.hand ? 0.34 * grab : 0) - 0.05 * puff;
+      const ahead = 0.15 + 0.05 * calm - 0.4 * late + k * 0.3 * lateSpin + 0.035 * alive[i ? 'b' : 'a'] * chill + 0.05 * c + (i ? 0.04 * toe - 0.07 * heel : 0.1 * heel + 0.03) + 0.07 * brake + 0.03 * k * transfer + spinning * k * 0.18 - 0.16 * r.charge + 0.2 * wind2 + own;
+      const lift = -0.42 + 0.055 * calm + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) + 0.12 * reach * (air ? 1 : 0) + 0.07 * c + 0.05 * pressure + 0.2 * wave + 0.28 * pop + 0.12 * wind2 + 0.35 * max(-s.give, 0) + 0.05 * k * transfer + own + 0.03 * k * edge + (grab > 0 && i !== kind.hand ? 0.34 * grab : 0) - 0.05 * puff;
       w.wrist[i].copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP).add(v.set(ahead, lift, k * out).applyQuaternion(back));
       w.elbow[i].copy(elbow.set(-0.8, -0.45, k * 0.62)).applyQuaternion(back);
       w.hand[i].setFromAxisAngle(Y, k * -0.25 + own * 3).multiply(turn(Z, -0.14 + 0.1 * wave)).multiply(turn(X, k * (0.08 + 0.16 * wave)));

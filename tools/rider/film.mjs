@@ -56,7 +56,7 @@ try {
           done = true;
           const vel = P.rider.vel.clone();
           if (s.fall.vel) vel.add(new g.THREE.Vector3(...s.fall.vel));
-          P.figure.fall?.({ cause: s.fall.cause, vel });
+          P.rider.onFall ? P.rider.onFall({ cause: s.fall.cause, vel }) : P.figure.fall({ cause: s.fall.cause, vel });
         }
         if (s.knock && t >= s.knock.t && !done) {
           done = true;

@@ -94,7 +94,9 @@ export class Fall {
     // ---- bring the board round below the body while the slide dies down
     const f = this.steer, gather = f ? 0 : lying * (1 - smooth(speed, 1.6, 5.5 + 2 * this.hurry));
     if (gather > 0.02) {
-      if (!this.up || this.got < 0.15) this.up = this.#side(out);
+      // He may still roll over: then the plan changes with him, or he would lie on his back with the arms of a man on his knees.
+      const side = this.#side(out);
+      if (side !== this.up) ((this.up = side), (this.got = 0), (this.still = 0));
       this.got += dt * gather;
       this.#stand(hips.p, n);
       // from hips to board: over the snow, legs a little bent
@@ -125,7 +127,7 @@ export class Fall {
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */
   #side(out) {
     const face = v.set(1, 0, 0).applyQuaternion(out[CHEST].q).dot(n) + 0.5 * u.set(1, 0, 0).applyQuaternion(out[PELVIS].q).dot(n);
-    return face > -0.15 ? 'sit' : 'kneel';
+    return face > (this.up === 'sit' ? -0.55 : this.up ? 0.25 : -0.15) ? 'sit' : 'kneel';
   }
   /** The frame to get up in: board across the hill, the body on the uphill side of it. */
   #stand(hips, n) {
@@ -201,7 +203,7 @@ export class Fall {
   rise() {
     const hips = this.body.out[PELVIS].p, s = this.ground.sample(hips.x, hips.z);
     n.set(-s.gx, 1, -s.gz).normalize();
-    this.up ??= this.#side(this.body.out);
+    this.up = this.#side(this.body.out);
     this.#stand(hips, n);
     this.p.copy(hips).addScaledVector(down, this.up === 'sit' ? 0.52 : 0.66);
     this.p.y = this.ground.height(this.p.x, this.p.z);

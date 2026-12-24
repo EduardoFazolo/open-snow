@@ -44,8 +44,40 @@ const seen = bad.length
       const n = d.length / 4;
       return { mean: s / n, spread: Math.sqrt(q / n - (s / n) ** 2), speed: P.rider.vel.length() };
     });
+// The film replay draws with its own snow, sky and lens: a change anywhere in the ground can break it unseen.
+const film = bad.length
+  ? null
+  : await p.evaluate(async () => {
+      const { decodeRide } = await import('/src/replay/format.js'),
+        g = game,
+        raf = () => new Promise(requestAnimationFrame),
+        list = await (await fetch('/films/index.json')).json(),
+        c = new OffscreenCanvas(96, 54),
+        k = c.getContext('2d');
+      if (!list.length) return null;
+      g.replay.start(decodeRide(await (await fetch(`/films/${list[0].id}.firn`)).arrayBuffer()));
+      const q = g.replay.player;
+      q.seek(q.ride.duration * 0.78);
+      for (let i = 0; i < 4000 && q.seeking; i++) {
+        await raf();
+        g.sim(1 / 60);
+      }
+      for (let i = 0; i < 12; i++) {
+        await raf();
+        g.sim(1 / 60);
+        g.frame();
+      }
+      k.drawImage(g.renderer.domElement, 0, 0, 96, 54);
+      const d = k.getImageData(0, 0, 96, 54).data;
+      let s = 0,
+        n = 0;
+      for (let i = 0; i < d.length; i += 4, n++) s += d[i];
+      await g.renderer.backend.device.queue.onSubmittedWorkDone();
+      return { name: list[0].name, mean: s / n };
+    });
+if (film && film.mean < 15) bad.push('the film replay is black ' + JSON.stringify(film));
 if (seen && (seen.spread < 8 || seen.mean < 15 || !(seen.speed > 1)))
   bad.push('picture or ride looks wrong ' + JSON.stringify(seen));
-console.log(bad.length ? 'SMOKE FAILED\n' + bad.slice(0, 5).join('\n') : 'smoke ok ' + JSON.stringify(seen));
+console.log(bad.length ? 'SMOKE FAILED\n' + bad.slice(0, 5).join('\n') : 'smoke ok ' + JSON.stringify({ ...seen, film }));
 await b.close();
 process.exit(bad.length ? 1 : 0);

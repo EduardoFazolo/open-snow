@@ -69,11 +69,14 @@ const [meta, h, c, far, peak, cover, bv, bi, bb, tr, tc, ln, rd, resortData] = a
   fetch('/data/baked/resort.json').then(r => r.json()),
 ]);
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c));
+// The everyday picture keeps to 24 textures per stage. Ridden snow in film replays needs a few more, where the graphics chip has them.
+const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
+  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 32));
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
   reversedDepthBuffer: true,
   powerPreference: 'high-performance',
-  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: 24 },
+  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: textures },
 });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;

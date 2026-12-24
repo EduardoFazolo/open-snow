@@ -664,12 +664,19 @@ export class TerrainView {
           ss: sampler(scans.grain),
         }).toVar(),
         N = s.element(0).xyz,
-        base = s.element(1).xyz,
-        bare = s.element(1).w,
-        x = s.element(2),
+        base = s.element(1).xyz.toVar(),
+        bare = s.element(1).w.toVar(),
+        x = s.element(2).toVar(),
         L = this.sunDir;
-      const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())),
-        sh = this.shadowMat.mul(vec4(wp, 1)).xy,
+      const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())).toVar();
+      If(this.weather.line.greaterThan(1), () => {
+        // below today's snow line the ground lies bare (src/weather.js)
+        const gone = this.weather.bare(wp, flatN, px).toVar();
+        base.assign(mix(base.mul(mix(vec3(1), vec3(0.62, 0.55, 0.42), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus()))); // rock and woods lose their white too
+        bare.assign(max(bare, gone));
+        x.x.mulAssign(gone.oneMinus());
+      });
+      const sh = this.shadowMat.mul(vec4(wp, 1)).xy,
         soft = dot(this.riderEye.sub(wp), L)
           .max(0.4)
           .mul(0.0093 / 5)
@@ -805,8 +812,8 @@ export class TerrainView {
     this.glowBack.value = 0.022 * Math.min(1, Math.max(0, (sky.elevation - 1) / 14));
     this.lamps.value = 0.16 * Math.min(1, Math.max(0, (3 - sky.elevation) / 9));
     this.gold.value = Math.max(0, 1 - Math.max(0, sky.elevation - 4) / 34) * Math.min(1, Math.max(0, (sky.elevation + 3) / 5));
-    this.mist.value = 0.55 + 0.45 * this.gold.value;
-    this.air.value = 1 + 0.08 * this.gold.value;
+    this.mist.value = (0.55 + 0.45 * this.gold.value) * (this.mistToday ?? 1);
+    this.air.value = (1 + 0.08 * this.gold.value) * (this.airToday ?? 1);
     this.skyDir.value.set(sky.sun.x, 0.25, sky.sun.z).normalize();
     this.skyLean.value = Math.max(0.3, 0.55 * Math.exp(-((sky.elevation - 1) ** 2) / 260));
     if (!this.left && this.done.distanceToSquared(sky.key) > 3e-5) {

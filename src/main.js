@@ -38,6 +38,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
+import { Weather } from './weather.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
@@ -101,7 +102,8 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Float32Array(ln),
     new Uint8Array(rd),
   );
-scene.add(terrain.group);
+const weather = (terrain.weather = new Weather(terrain, sky));
+scene.add(terrain.group, weather.mesh);
 const CLOUD_SPAN = 17,
   CN = 2048,
   cloudMap = new THREE.StorageTexture(CN, CN);
@@ -110,6 +112,8 @@ Object.assign(cloudMap, {
   magFilter: THREE.LinearFilter,
   minFilter: THREE.LinearFilter,
   generateMipmaps: false,
+  wrapS: THREE.MirroredRepeatWrapping,
+  wrapT: THREE.MirroredRepeatWrapping,
 });
 renderer.compute(
   Fn(() => {
@@ -149,7 +153,11 @@ renderer.compute(
           .add(nz(q0.mul(1.5), 29).mul(0.3))
           .add(room),
       );
-    textureStore(cloudMap, id, vec4(body, deck, shade, 1)).toWriteOnly();
+    // Combed ice cloud: long fibres that fan out from one corner of the sky.
+    const comb = p.add(vec2(w1, w2).mul(0.3)),
+      along = vec2(comb.x.mul(0.83).add(comb.y.mul(0.56)).mul(0.42), comb.y.mul(0.83).sub(comb.x.mul(0.56)).mul(2.6)),
+      fibre = nz(along.mul(0.7), 53).mul(0.4).add(nz(along.mul(1.9), 59).mul(0.27)).add(nz(along.mul(4.6), 61).mul(0.18)).add(nz(along.mul(11), 67).mul(0.1)).add(nz(along.mul(24), 71).mul(0.05));
+    textureStore(cloudMap, id, vec4(body, deck, shade, smoothstep(0.3, 0.7, fibre))).toWriteOnly();
   })().compute(CN * CN),
 );
 terrain.cloudTex = cloudMap;
@@ -211,7 +219,7 @@ dome.material.colorNode = Fn(() => {
   const heavy = sky.uSunColor
     .mul(through.mul(pow(max(s, 0), 6).mul(0.95).add(0.34)).add(pow(max(s, 0), 40).mul(through).mul(1.4)))
     .add(terrain.ambient.mul(mix(float(0.5), float(0.86), through)));
-  return mix(mix(clear, lit, cloud), mix(heavy, base, smoothstep(0.3, 0.03, up).mul(0.55)), veiled).add(
+  const usual = mix(mix(clear, lit, cloud), mix(heavy, base, smoothstep(0.3, 0.03, up).mul(0.55)), veiled).add(
     veiled
       .mul(0.93)
       .oneMinus()
@@ -224,6 +232,7 @@ dome.material.colorNode = Fn(() => {
         ),
       ),
   );
+  return weather.heaven(d, base, cloudMap, usual);
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
 dome.frustumCulled = false;
@@ -418,7 +427,7 @@ pipeline.outputNode = Fn(() => {
   const g = mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.36).toVar(),
     h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453));
   const noise = h(1.7).add(h(3.1)).sub(1);
-  return vec4(g.add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
+  return vec4(weather.film(g).add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
 })();
 const resize = () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -497,6 +506,7 @@ window.game = {
   frame,
   sky,
   terrain,
+  weather,
   play,
   resort,
   timer: new THREE.GPUTimer(renderer),

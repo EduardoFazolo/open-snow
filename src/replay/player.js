@@ -147,6 +147,7 @@ export class Player {
     p.walker = new Walker(p.ground);
     p.rider.onLand = this.saved.rider.onLand;
     p.rider.onCrash = this.saved.rider.onCrash;
+    if (ride.weather?.[0]) game.weather.set(ride.weather[0]);
     this.snow = new Snow(this.ride, p, game.renderer);
     this.seek(0);
   }
@@ -347,6 +348,7 @@ export class Player {
   stop() {
     const { play: p, cam, sky } = this.game;
     this.game.lens.set(null, cam);
+    this.game.weather.set({});
     this.clear();
     [this.game.spray.blow, this.wake.clock] = this.clocks;
     Object.assign(p, this.saved);

@@ -1,0 +1,232 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, If, abs, atan, asin, cameraPosition, clamp, cos, dot, exp, float, fract, instancedBufferAttribute, length, max, min, mix, mrt, normalize,
+  positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cameraViewMatrix,
+} from 'three/tsl';
+// The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
+// are, how much sun comes through, and banks of cloud in the valleys. `clear` is the game's everyday look. Films bring their own, measured from the picture.
+const PUFFS = 24,
+  NA = 24,
+  NE = 16;
+export const clear = {
+  snowLine: 0, // metres above sea on level ground; 0: snow everywhere
+  snowSoft: 260, // height over which it goes from half to full cover
+  snowSide: 450, // how much higher the line lies on a slope facing south
+  air: 1, // haze, 1 is the everyday amount
+  mist: 1, // cold mist in the valleys
+  blue: 0, // 1: dry winter air without dust, the open sky stays deep down to the ridges
+  sun: 1, // share of the sun that gets through the veil
+  fill: 1, // light from the sky
+  clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
+  puffs: [], // { x, y, z, w, h, thick }
+  grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
+};
+const up01 = h => Math.sqrt(Math.max(h, 0) / 90);
+export class Weather {
+  now = { ...clear };
+  constructor(terrain, sky) {
+    this.terrain = terrain;
+    this.sky = sky;
+    this.line = uniform(0);
+    this.soft = uniform(260);
+    this.side = uniform(450);
+    this.on = uniform(0);
+    this.tone = uniform(new THREE.Vector4(1, 0, 1, 0)); // gain, contrast, colour, on
+    this.tint = uniform(new THREE.Color(1, 1, 1));
+    this.blue = uniform(0);
+    this.lum = uniform(1);
+    this.map = new THREE.DataTexture(new Float32Array(NA * NE * 4).fill(1), NA, NE, THREE.RGBAFormat, THREE.FloatType);
+    Object.assign(this.map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
+    this.map.needsUpdate = true;
+    this.#puffs();
+  }
+  /** Take on a day. Anything not named stays as on a clear day. */
+  set(day) {
+    const w = (this.now = { ...clear, ...day }),
+      t = this.terrain;
+    this.line.value = w.snowLine;
+    this.soft.value = w.snowSoft;
+    this.side.value = w.snowSide;
+    this.sky.veil = w.sun;
+    this.sky.fill = w.fill;
+    t.airToday = w.air;
+    t.mistToday = w.mist;
+    this.on.value = +!!w.clouds;
+    this.blue.value = w.blue;
+    this.lum.value = w.clouds?.gain ?? 1;
+    if (w.clouds) {
+      const { heights: H, cover, light } = w.clouds,
+        d = this.map.image.data;
+      for (let j = 0; j < NE; j++) {
+        const el = ((j + 0.5) / NE) ** 2 * 90;
+        let k = H.findIndex(h => h > el);
+        if (k < 0) k = H.length;
+        const a = Math.max(k - 1, 0),
+          b = Math.min(k, H.length - 1),
+          f = a === b ? 0 : (el - H[a]) / (H[b] - H[a]);
+        for (let i = 0; i < NA; i++) {
+          d[(j * NA + i) * 4] = cover[a][i] + (cover[b][i] - cover[a][i]) * f;
+          d[(j * NA + i) * 4 + 1] = light[a][i] + (light[b][i] - light[a][i]) * f;
+        }
+      }
+      this.map.needsUpdate = true;
+    }
+    const g = w.grade;
+    this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
+    this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
+    this.place(w.puffs);
+  }
+  /** Sky with today's clouds. d: direction, base: open sky, tex: the cloud patterns, old: the everyday sky. */
+  heaven(d, base, tex, old) {
+    const { on, map, sky, terrain, blue, lum } = this;
+    base = base.mul(mix(vec3(1), vec3(0.42, 0.75, 1.02), blue));
+    return Fn(() => {
+      const out = old.toVar();
+      If(on.greaterThan(0.5), () => {
+        const el = asin(d.y.clamp(-1, 1)).max(0),
+          here = texture(map, vec2(atan(d.x, d.z.negate()).div(2 * Math.PI), sqrt(el.div(Math.PI / 2)))).level(0).toVar(),
+          q = d.xz.div(d.y.max(0).add(0.1)),
+          a = texture(tex, q.div(17).add(0.5)).level(0).toVar(),
+          b = texture(tex, q.div(6.1).add(0.31)).level(0).toVar(),
+          p = mix(float(0.5), a.a.mul(0.5).add(b.a.mul(0.22)).add(a.r.mul(0.28)), smoothstep(0.03, 0.4, d.y)).toVar(),
+          c = here.r,
+          open = c.mul(c.oneMinus()).mul(4),
+          much = c.add(p.sub(0.5).mul(1.25).mul(open.mul(0.9).add(0.1))).clamp(0, 1),
+          thick = mix(much, smoothstep(0, 1, much), 0.5).mul(0.97),
+          s = max(dot(d, sky.uSun), 0),
+          grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
+          tone = mix(vec3(0.95, 0.99, 1.08), vec3(1.06, 1.0, 0.9), smoothstep(0.2, 0.7, here.g)),
+          body = tone.mul(grey).mul(here.g.mul(5.2).add(0.12)).mul(lum).mul(p.sub(0.5).mul(0.4).add(1)).add(sky.uSunColor.mul(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5))));
+        out.assign(mix(base.add(sky.uSunColor.mul(pow(s, 60).mul(0.05).add(pow(s, 700).mul(0.5)))), body, thick));
+      });
+      return out;
+    })();
+  }
+  /** Ground below the snow line: how much of it lies bare. n: smooth ground normal. Returns 0..1. */
+  bare(wp, n, px) {
+    const { terrain: t, line, soft, side, on } = this;
+    return Fn(() => {
+      const out = float(0).toVar();
+      If(line.greaterThan(1), () => {
+        const w = t.noiseAt(wp.div(260)),
+          m = t.noiseAt(wp.div(61).add(5)),
+          f = mix(t.noiseAt(wp.div(13).add(2)), float(0.5), smoothstep(6, 30, px)),
+          h = line.add(n.z.mul(side)).sub(wp.y).div(soft),
+          patch = w.mul(0.4).add(m.mul(0.35)).add(f.mul(0.25)).sub(0.5).mul(2.6);
+        out.assign(smoothstep(-0.16, 0.16, h.add(patch).add(n.y.oneMinus().mul(0.5))));
+      });
+      return out;
+    })();
+  }
+  /** Dry winter grass, scrub and stones. */
+  soil(wp) {
+    const t = this.terrain,
+      a = t.noiseAt(wp.div(180).add(7)),
+      b = t.noiseAt(wp.div(24).add(1));
+    return mix(vec3(0.062, 0.05, 0.036), vec3(0.125, 0.102, 0.078), a.mul(0.6).add(b.mul(0.4)));
+  }
+  /** The filming camera's way of drawing: gain, contrast round middle grey, colour, tint. Display values in and out. */
+  film(c) {
+    const { tone, tint } = this;
+    return Fn(() => {
+      const o = c.toVar();
+      If(tone.w.greaterThan(0.5), () => {
+        const v = o.mul(tint).mul(tone.x).clamp(0, 1).toVar(),
+          l = dot(v, vec3(0.2126, 0.7152, 0.0722)).toVar(),
+          s = v.mul(v).mul(v.mul(-2).add(3));
+        v.assign(mix(v, s, tone.y));
+        l.assign(dot(v, vec3(0.2126, 0.7152, 0.0722)));
+        o.assign(mix(vec3(l), v, tone.z).clamp(0, 1));
+      });
+      return o;
+    })();
+  }
+  // Banks of cloud below and beside the summits: soft bodies of real size, lit through their own depth.
+  #puffs() {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.pa = new THREE.InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4);
+    this.pb = new THREE.InstancedBufferAttribute(new Float32Array(PUFFS * 4), 4);
+    const t = this.terrain,
+      A = instancedBufferAttribute(this.pa),
+      B = instancedBufferAttribute(this.pb),
+      m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+      right = vec3(cameraViewMatrix.element(0).x, cameraViewMatrix.element(1).x, cameraViewMatrix.element(2).x),
+      top = vec3(cameraViewMatrix.element(0).y, cameraViewMatrix.element(1).y, cameraViewMatrix.element(2).y),
+      R = max(A.w, B.x);
+    // drawn on a plane through the middle, so a slope in front hides it and a slope behind does not
+    m.positionNode = A.xyz.add(right.mul(positionGeometry.x).add(top.mul(positionGeometry.y)).mul(R.mul(1.05)));
+    const mid = varying(A.xyz),
+      size = varying(vec3(A.w, B.x, A.w)),
+      dense = varying(B.y),
+      seed = varying(B.z);
+    // heaped on top, torn at the edges, flatter underneath
+    const at = p => {
+      const q = p.sub(mid).div(size),
+        r = length(vec3(q.x, q.y.mul(mix(float(1), float(1.5), smoothstep(0.1, -0.5, q.y))), q.z)),
+        o = p.add(vec3(seed.mul(9170), 0, seed.mul(3110))),
+        big = t.noiseAt(o.div(size.x.mul(0.42))),
+        heap = abs(t.noiseAt(o.div(size.x.mul(0.2)).add(3)).mul(2).sub(1)).oneMinus(),
+        fine = abs(t.noiseAt(o.div(size.x.mul(0.085)).add(9)).mul(2).sub(1)).oneMinus(),
+        tiny = t.noiseAt(o.div(size.x.mul(0.034)).add(17)),
+        shape = float(1).sub(r).mul(1.15).add(big.sub(0.5).mul(1.7)).add(heap.sub(0.62).mul(0.55)).add(fine.sub(0.62).mul(0.26)).add(tiny.sub(0.5).mul(0.16)).sub(0.22);
+      return smoothstep(0, 0.42, shape).mul(smoothstep(1, 0.72, r));
+    };
+    const col = Fn(() => {
+      const D = normalize(positionWorld.sub(cameraPosition)),
+        o = cameraPosition.sub(mid).div(size),
+        d = D.div(size),
+        a = dot(d, d),
+        b = dot(o, d),
+        c = dot(o, o).sub(1),
+        disc = b.mul(b).sub(a.mul(c)).toVar(),
+        out = vec4(0).toVar();
+      If(disc.greaterThan(0).and(dense.greaterThan(0)), () => {
+        const s = sqrt(disc),
+          t0 = max(b.negate().sub(s).div(a), 0).toVar(),
+          t1 = b.negate().add(s).div(a),
+          N = 16,
+          dt = t1.sub(t0).div(N),
+          jit = fract(fract(dot(screenCoordinate.xy.add(t.tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)),
+          left = float(1).toVar(),
+          sum = vec3(0).toVar();
+        Loop(N, ({ i }) => {
+          const p = cameraPosition.add(D.mul(t0.add(dt.mul(float(i).add(jit))))).toVar(),
+            k = at(p).toVar();
+          If(k.greaterThan(0.01), () => {
+            const over = at(p.add(t.sunDir.mul(size.y.mul(0.28)))).add(at(p.add(t.sunDir.mul(size.y.mul(0.7))))),
+              sun = exp(over.mul(-1.25)).mul(0.62).add(0.06),
+              low = p.y.sub(mid.y).div(size.y).mul(0.25).add(0.75),
+              light = t.sunColor.mul(sun.mul(0.72)).add(t.ambient.mul(low).mul(0.95)),
+              gone = exp(k.mul(dt).mul(dense).div(size.y).mul(-3.2));
+            sum.addAssign(light.mul(left).mul(gone.oneMinus()));
+            left.mulAssign(gone);
+          });
+        });
+        const hide = left.oneMinus().toVar();
+        out.assign(vec4(t.haze(sum.div(max(hide, 1e-3)), mid), hide));
+      });
+      return out;
+    })();
+    m.colorNode = col.rgb;
+    m.opacityNode = col.a;
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    this.mesh = new THREE.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+    this.mesh.visible = false;
+  }
+  place(list) {
+    const from = this.terrain.focus.value;
+    list = [...list].slice(0, PUFFS).sort((a, b) => Math.hypot(b.x - from.x, b.z - from.y) - Math.hypot(a.x - from.x, a.z - from.y)); // far ones first
+    this.pb.array.fill(0);
+    list.forEach((p, i) => {
+      this.pa.array.set([p.x, p.y, p.z, p.w], i * 4);
+      this.pb.array.set([p.h, p.thick ?? 1, (i * 0.37) % 1, 0], i * 4);
+    });
+    this.pa.needsUpdate = this.pb.needsUpdate = true;
+    this.mesh.geometry.instanceCount = list.length;
+    this.mesh.visible = list.length > 0;
+  }
+}

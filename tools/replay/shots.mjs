@@ -1,7 +1,10 @@
+// Give a json file instead of js to try several days in one go: { name: { weather numbers } } makes <prefix>-<name>_t.png
 // The game through the film's lens at given moments. node tools/replay/shots.mjs <port> <film id> <prefix> t,t,t  (seconds in the original film) [js to run first]
 import puppeteer from 'puppeteer-core';
-import { mkdirSync } from 'node:fs';
-const [, , port, id, pre, list, first = ''] = process.argv;
+import { mkdirSync, readFileSync } from 'node:fs';
+const [, , port, id, pre, list, arg = ''] = process.argv;
+const days = arg.endsWith('.json') ? JSON.parse(readFileSync(arg)) : { '': null },
+  first = arg.endsWith('.json') ? '' : arg;
 mkdirSync('shots/replay/game', { recursive: true });
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });
 const p = await b.newPage(), bad = m => { console.log('ERR', String(m).slice(0, 900)); setTimeout(() => process.exit(1), 500); };
@@ -17,6 +20,9 @@ for (const t of list.split(',').map(Number)) {
     q.paused = true; for (let i = 0; i < 22; i++) { await raf(); g.shutter.value = 0; g.frame(); }
     await g.renderer.backend.device.queue.onSubmittedWorkDone();
   }, t - t0);
-  await p.screenshot({ path: `shots/replay/game/${pre}_${t}.png` });
+  for (const [n, day] of Object.entries(days)) {
+    if (day) await p.evaluate(async day => { const g = game, raf = () => new Promise(requestAnimationFrame), was = g.replay.player.ride.weather[0]; g.weather.set({ ...was, ...day, grade: { ...was.grade, ...day.grade } }); g.setHour(g.day.hour); g.terrain.light(g.sky, g.renderer, true); for (let i = 0; i < 24; i++) { await raf(); g.shutter.value = 0; g.frame(); } await g.renderer.backend.device.queue.onSubmittedWorkDone(); }, day);
+    await p.screenshot({ path: `shots/replay/game/${pre}${n && '-' + n}_${t}.png` });
+  }
 }
 await b.close(); process.exit(0);

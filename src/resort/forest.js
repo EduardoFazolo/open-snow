@@ -40,7 +40,7 @@ const inside = wgslFn(`fn inside(p: vec3<f32>, l: vec3<f32>, size: vec4<f32>, sh
   let span = max(size.x - size.w, 0.5); var o = 0.0; let s = size.z * 0.42;
   for (var i = 0; i < 5; i++) { let q = p + l * s * (f32(i) + 0.6); let f = (q.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.04; o += smoothstep(1.02, 0.62, length(q.xz) / r) * smoothstep(-0.04, 0.03, f); }
   let f = (p.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.08; let e = clamp(length(p.xz) / r, 0.0, 1.0);
-  let k = min(shape.y * 1.6, 1.0); return vec2<f32>(exp(-o * s * shape.y), mix(1.0, mix(0.42, 1.0, e * e) * mix(0.78, 1.0, clamp(f * 1.6 + 0.2, 0.0, 1.0)), k));
+  let k = min(shape.y * 1.6, 1.0); return vec2<f32>(exp(-o * s * shape.y), mix(1.0, mix(0.5, 1.0, e * e) * mix(0.82, 1.0, clamp(f * 1.6 + 0.2, 0.0, 1.0)), k));
 }`);
 
 export class Forest {
@@ -73,7 +73,7 @@ export class Forest {
         v = (u * 57.31) % 1,
         w = (u * 913.7) % 1,
         room = trim[i * 3 + 2],
-        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v),
+        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, h > 12 ? this.#crowd(i) : 0),
         high = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
       info[o] = k;
       info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
@@ -104,6 +104,18 @@ export class Forest {
       m.userData.noCast = m !== this.caster;
       resort.group.add(m);
     }
+  }
+  /** How many trees of its own size stand within 6 m: in a closed stand the lower boughs die for want of light. */
+  #crowd(i) {
+    const T = this.T, x = T[i * 4], z = T[i * 4 + 2], h = T[i * 4 + 3], c = this.resort.cellAt(x, z);
+    let n = 0;
+    if (c) for (let k = c[0]; k < c[1]; k++) if (k !== i && (T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < 49 && T[k * 4 + 3] > h * 0.62) n++;
+    return n;
+  }
+  /** Below the snow line of the day (src/weather.js) trees stand green. */
+  #load(I, T) {
+    const line = this.t.weather.line;
+    return I.w.mul(line.greaterThan(1).select(smoothstep(line.sub(90), line.add(160), T.y), 1));
   }
   /** One long list of draws, each reading its own stretch of the list of chosen boughs. */
   #draws() {
@@ -205,7 +217,7 @@ export class Forest {
           p = spin(a, A.xyz.add(turn(Q, vec3(0, 0, L.mul(0.5)))).mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz).toVar(), r = L.mul(s).mul(0.62).add(0.25).toVar();
         If(seen(p, r).not(), () => { Return(); });
         m.assign(max(length(p.sub(this.eye)).sub(r.mul(0.7)), 0.1).mul(M.y.mul(0.24).add(0.88)));
-        snowy.assign(M.w.mul(I.w).add(fract(M.y.mul(17.7).add(I.z.mul(31))).sub(0.5).mul(0.62)));
+        snowy.assign(M.w.mul(this.#load(I, T)).add(fract(M.y.mul(17.7).add(I.z.mul(31))).sub(0.5).mul(0.62)));
       });
       m.divAssign(this.lod.mul(this.zoom));
       for (let l = 0; l < LODS; l++) {
@@ -307,8 +319,8 @@ export class Forest {
       wrap = mix(float(0.22), float(0.3), s.snow), diff = max(nl.add(wrap).div(wrap.add(1)), 0),
       // light that comes through: a glow at the thin rims of snow, a green shine through needles against the sun
       through = mix(toward.pow(5).mul(0.55).add(max(nl.negate(), 0).mul(0.16)), toward.pow(4).mul(0.5).add(max(nl.negate(), 0).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), s.snow).mul(s.wood.mul(s.snow.oneMinus()).oneMinus()),
-      h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.045).mul(s.snow.oneMinus()),
-      sk = t.skyLight(s.n);
+      h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(s.snow.oneMinus()),
+      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.32).add(0.4)));
     return s.albedo
       .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky)).add(t.sunColor.mul(mix(0.05, 0.15, sun)).mul(s.n.y.mul(-0.5).add(0.6)).mul(sky.mul(0.8).add(0.2))).add(air.lamp))
       .add(t.sunColor.mul(sun).mul(shine)).add(sk.mul(rim).mul(sky))
@@ -338,7 +350,7 @@ export class Forest {
     };
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(I.w).clamp(0, 0.75), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).clamp(0, 0.75), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2))), open = two.x, sun = two.y, cut = two.z, bareTree = two.w, air = this.#air(wp), slid = varying(sway.sub(moved(this.before)).mul(s));
     m.positionNode = wp;
@@ -457,9 +469,9 @@ export class Forest {
       k = uint(I.x), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), s = T.w.div(K.x);
     const mid = T.xyz.add(vec3(0, K2.w.mul(s), 0)), see = cast ? t.sunDir : normalize(this.eye.sub(mid)), az = atan(see.x, see.z), el = asin(see.y.clamp(-1, 1)).clamp(-0.12, 1.0),
       right = vec3(cos(az), 0, sin(az).negate()), up = vec3(sin(az).mul(sin(el)).negate(), cos(el), cos(az).mul(sin(el)).negate()), to = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el))),
-      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(10.5).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
+      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(11.5).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
       half = K2.xy, wp = mid.add(right.mul(g.x.mul(half.x).mul(I.y)).add(up.mul(g.y.mul(half.y))).mul(s));
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), at = varying(g), angle = varying(fract(az.div(TAU).sub(I.z).add(2)).mul(SIDES)), one = varying(vec4(el, I.x, I.z, I.y)), rise = one.x, id = one.y, u = one.z, wide = one.w, two = varying(vec4(half, s, I.w)), H = two.xy, S = two.z, load = two.w,
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), at = varying(g), angle = varying(fract(az.div(TAU).sub(I.z).add(2)).mul(SIDES)), one = varying(vec4(el, I.x, I.z, I.y)), rise = one.x, id = one.y, u = one.z, wide = one.w, two = varying(vec4(half, s, this.#load(I, T))), H = two.xy, S = two.z, load = two.w,
       film = this.film.textures[0], film2 = this.film.textures[1], rows = NK * RISES.length, d = length(T.xyz.sub(this.eye));
     m.positionNode = wp;
     // One of the nearest pictures, chosen pixel by pixel. Its depth moves every point to where it belongs from here, so the pictures agree.
@@ -492,7 +504,7 @@ export class Forest {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
         const shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92);
-        alb.assign(mix(alb, id.lessThan(5.5).select(vec3(0.03, 0.045, 0.022), id.lessThan(8.5).select(vec3(0.1, 0.075, 0.05), id.lessThan(10.5).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))), shed));
+        alb.assign(mix(alb, id.lessThan(6.5).select(vec3(0.03, 0.045, 0.022), id.lessThan(9.5).select(vec3(0.1, 0.075, 0.05), id.lessThan(11.5).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))), shed));
         snow.mulAssign(shed.oneMinus());
         c.rgb.assign(this.#light({ albedo: alb.mul(mix(this.#tint(u), vec3(1), max(snow, step(shape.y, 0.2).mul(0.7)))), n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)), own.y.mul(open), air));
       });

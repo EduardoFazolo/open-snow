@@ -76,8 +76,8 @@ const SHARE = {
   9: [0.3, 0.22, 0.08, 0.4],
   10: [0.34, 0.36, 0.28, 0.02],
 };
-/** The kind of tree for a place, a height above the sea and a height of its own. u, v: two random numbers of that tree. */
-export function kindAt(x, z, y, h, u, v) {
+/** The kind of tree for a place, a height above the sea and a height of its own. u, v: two random numbers of that tree. crowd: neighbours of its size. */
+export function kindAt(x, z, y, h, u, v, crowd = 0) {
   const i = Math.min(Math.max(Math.floor((x + 9000) / 8), 0), W - 1),
     j = Math.min(Math.max(Math.floor((z + 8000) / 8), 0), H - 1);
   let s = SHARE[map[(j * W + i) * 4] >> 4];
@@ -97,6 +97,7 @@ export function kindAt(x, z, y, h, u, v) {
   if (h < 7.4) return no.spruce_young;
   if (v < 0.09) return no.spruce_storm;
   const high = Math.min(Math.max((y - 1350) / 450, 0), 1); // the higher, the narrower and the more loaded
+  if (h > 12 && crowd > 3) return no.spruce_stand;
   if (h > 14.5) return no[v < 0.2 + 0.5 * high ? 'spruce_slim' : 'spruce_tall'];
   return no[v < 0.42 - 0.26 * high ? 'spruce_green' : 'spruce_mid'];
 }

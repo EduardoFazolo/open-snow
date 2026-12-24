@@ -171,16 +171,17 @@ class Card:
 def noise(shape, s, r): a = nd.gaussian_filter(r.normal(0, 1, shape), s, mode="wrap"); return a / a.std()
 
 SNOW_AT = {}
-def snow(pic, load, seed, L, line_only):
+def snow(pic, load, seed, L, line_only, fingers=False):
     """Snow lies where the bough catches it from above, heaps up, bridges small gaps, rounds itself off and breaks into clumps."""
     r = np.random.default_rng(seed); cell = .01; pad = 8; per = cell * FAR; h, w = (int(s / per) for s in pic["cov"].shape); fine = nd.uniform_filter  # picture dots per snow cell
     at_ = np.mgrid[0:h, 0:w]; zoom = lambda a: nd.map_coordinates(fine(a, 2), [(at_[0] + .5) * per - .5, (at_[1] + .5) * per - .5], order=1); cov, hgt = np.pad(zoom(pic["cov"]), pad), np.pad(zoom(pic["h"] * pic["cov"]), pad)
-    soft = 1.3 if line_only else 2.2; g = nd.gaussian_filter(cov, soft); H = nd.gaussian_filter(hgt, soft) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
+    soft = 1.2 if line_only or fingers else 2.2; g = nd.gaussian_filter(cov, soft); H = nd.gaussian_filter(hgt, soft) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
     n1, n2, n3 = noise(g.shape, 7, r), noise(g.shape, 4.5, r), noise(g.shape, 1.8, r); gy, gx = np.gradient(H); steep = np.clip((np.hypot(gx, gy) / cell - .7) / .9, 0, 1)
-    if line_only: s = np.clip(g * 2.4, 0, 1) - (.86 - .36 * load) + .20 * n1 + .06 * n2 - .7 * steep; w0, T = 2.6, .010 + .022 * load
+    if fingers: s = np.clip(g * 1.7, 0, 1) - .56 + .17 * n1 + .08 * n2 - .5 * steep; w0, T = 2.8, .034
+    elif line_only: s = np.clip(g * 2.4, 0, 1) - (.86 - .36 * load) + .20 * n1 + .06 * n2 - .7 * steep; w0, T = 2.6, .010 + .022 * load
     else: s = np.clip(g * 1.35, 0, 1) - (1.01 - .56 * load) + .21 * n1 + .12 * n2 + .08 * n3 - .55 * steep; w0, T = 6.5, .022 + .058 * load
-    inside = (s > 0) & (g > (.10 if line_only else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 45)   # no crumbs hanging in the air
-    d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) * np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25)
+    inside = (s > 0) & (g > (.10 if line_only or fingers else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 16 if fingers else 45)   # no crumbs hanging in the air
+    d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) * (1 if fingers else np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25))
     lo, hi = H[g > .03].min() - .05, H[g > .03].max() + .2; Y = np.arange(lo, hi, cell)[:, None, None]; bottom = H - .008 - .22 * th
     vol = np.clip((H + th - Y) / cell + .5, 0, 1) * np.clip((Y - bottom) / cell + .5, 0, 1) * inside; vol = nd.gaussian_filter(vol.astype(np.float32), 1.05)
     if vol.max() < .55: return None
@@ -199,13 +200,13 @@ def bough(species, L, seed, loads, dead=False):
     r = np.random.default_rng(seed); tw = TWIGS["broad" if dead else species]; cards = []; n = 24; t = np.linspace(0, 1, n + 1)
     lift, sag, curl = dict(spruce=(.10, .34, .20), pine=(.05, .20, .42), larch=(.06, .24, .20), broad=(.0, .02, .10))[species]; k = r.uniform(.8, 1.2); wig = nd.gaussian_filter1d(np.cumsum(r.normal(0, .012 if species == "spruce" else .024, (n + 1, 2)), 0), 1.6, axis=0)
     A = np.stack([wig[:, 0] * L, L * (lift * t - sag * k * t ** 1.7 + curl * t ** 3.4) + wig[:, 1] * L * .4, L * t * .97], 1); A -= A[0]; D = unit(np.gradient(A, axis=0)); at = lambda f: (V3(*[np.interp(f, t, A[:, i]) for i in range(3)]), unit(V3(*[np.interp(f, t, D[:, i]) for i in range(3)])))
-    side = 1; f = dict(spruce=.10, pine=.30, larch=.12, broad=.22)[species]; gap = dict(spruce=.040, pine=.066, larch=.062, broad=.085)[species] / L * (1 if L > 1 else .85); widest = dict(spruce=.33, pine=.27, larch=.30, broad=.34)[species] * L
+    side = 1; f = dict(spruce=.10, pine=.30, larch=.12, broad=.22)[species]; gap = dict(spruce=.040, pine=.066, larch=.062, broad=.085)[species] / L * (1 if L > 1 else .85); widest = dict(spruce=.39, pine=.27, larch=.30, broad=.34)[species] * L
     while f < .985 and not (dead and f > .8):
         o, d = at(f); env = (1 - f) ** .62 * min(1, .35 + f * 2.4); l = max(widest * env * r.uniform(.72, 1.18), .13 if species != "pine" else .2); a = side * r.uniform(.72, 1.02) * (1 - .35 * f); x = V3(d[0] * np.cos(a) + d[2] * np.sin(a), d[1], d[2] * np.cos(a) - d[0] * np.sin(a))
         hang = dict(spruce=(-.18, .26), pine=(.30, -.18), larch=(-.12, .30), broad=(.18, -.1))[species]; x[1] += hang[0] + r.normal(0, .10); q = min(tw, key=lambda q: abs(np.log(q["L"] / l)) + r.random() * .15)
         cards.append(Card(q, o, x, l / q["L"], hang[1] * r.uniform(.5, 1.5), dict(spruce=.30, pine=-.25, larch=.1, broad=0)[species] * r.uniform(.6, 1.4), r.normal(0, .22), f, .50 + .5 * min(1, f * 1.25 + .1)))
-        if species == "pine" or (species == "spruce" and r.random() < .5): # a second twig, turned on edge, so a bough is full from the side too
-            y = x + V3(0, .35 if species == "pine" else -.42, 0); cards.append(Card(q, o, y, l / q["L"] * .78, hang[1], .2, r.choice([-1, 1]) * r.uniform(.7, 1.3), f, .42 + .4 * f))
+        if species == "pine" or (species == "spruce" and r.random() < .85): # a second twig, turned on edge, so a bough is full from the side too
+            y = x * (1 if species == "pine" else .8) + V3(0, .35 if species == "pine" else -r.uniform(.45, 1.5), 0); cards.append(Card(q, o, y, l / q["L"] * (.78 if species == "pine" else r.uniform(.6, .95)), hang[1], .2, r.choice([-1, 1]) * r.uniform(.7, 1.3), f, .42 + .4 * f))
         if dead: f += gap * r.uniform(1.2, 3.5)
         side = -side; f += gap * r.uniform(.7, 1.3)
     if not dead: o, d = at(.86 if species != "pine" else .8); q = tw[-2]; l = L * .16 + .08; cards.append(Card(q, o, d, l / q["L"], .05, .2, 0, 1, 1))
@@ -226,8 +227,18 @@ def bough(species, L, seed, loads, dead=False):
         for c in cards:
             z = np.linspace(0, c.tw["L"] * .8, 9); e = c.at(np.stack([0 * z, 0 * z, z], 1)); q.append((e[:-1], e[1:], np.full((8, 2), .011), np.ones((8, 3))))
         pic = picture(tuple(np.concatenate([b[i] for b in q]) for i in range(4)), rect, FAR, ss=4)
+    fingers = None
+    if species in ("spruce", "pine") and not dead:
+        q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .05 * min(1, L / 1.5), np.ones((n, 3)))]
+        for c in cards:
+            if abs(c.x[1]) > .75 or c.d[1] < -.6: continue
+            m = c.tw["half"] * .62; Lc = c.tw["L"]
+            for x0, z0, x1, z1 in [(0, 0, 0, Lc * .92)] + [(0, Lc * f, s * m * (1 - f) ** .6, Lc * min(f + .22, .97)) for f in np.arange(.08, .85, .14) for s in (-1, 1)]:
+                if r.random() < .22: continue
+                e = c.at(np.stack([np.linspace(x0, x1, 5), 0 * np.arange(5), np.linspace(z0, z1, 5)], 1)); w = np.linspace(.040, .022, 5) * r.uniform(.6, 1.25); q.append((e[:-1], e[1:], np.stack([w[:-1], w[1:]], 1), np.ones((4, 3))))
+        fingers = picture(tuple(np.concatenate([b[i] for b in q]) for i in range(4)), rect, FAR, ss=4)
     for j, load in enumerate(loads):
-        s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead); k = (L / 2.2) ** 1.3
+        s = snow(fingers if fingers and load < .6 else pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6); k = (L / 2.2) ** 1.3
         for i, target in enumerate((9000, 3000, 620, 130, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
     return dict(species=species, L=L, lod=lod)
 
@@ -298,6 +309,7 @@ tree("spruce_mid",   "spruce", 11.5, 2.05, .82, .03, .37, 5,  .50, .52, .95, .15
 tree("spruce_green", "spruce", 13,  2.25, .86, .075, .42, 5,  .55, .42, .35, .16,  0, 4, dead=9, sweep=.12, dust=.12)
 tree("spruce_young", "spruce", 5.2, 1.30, .85, .015, .235, 5, .60, .30, 1.0, .06,  0, 5, dust=.5)
 tree("spruce_storm", "spruce", 14,  1.95, .70, .10, .47, 5,  .35, .60, .62, .19,  0, 6, dead=14, sparse=.28, broken=.16, sweep=.35)
+tree("spruce_stand", "spruce", 22,  1.75, .62, .46, .46, 5,  .45, .55, .7,  .20,  0, 21, dead=46, sweep=.3)
 tree("larch_tall",   "larch",  20,  2.70, .72, .13, .55, 5,  .55, .32, .55, .23,  1, 7, dead=8, sweep=.4)
 tree("larch_mid",    "larch",  12,  2.05, .80, .07, .42, 5,  .60, .22, .75, .145, 1, 8, dead=4, sweep=.45)
 tree("larch_young",  "larch",  5.5, 1.25, .85, .04, .27, 4,  .70, .10, .8,  .055, 1, 9, sweep=.15)

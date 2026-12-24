@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });
-const [, , pre, port, list, query = ''] = process.argv;
+const [, , pre, port, list, query = '', js = ''] = process.argv; // js: run in the page first, for example 'game.terrain.snowDay.set({ tracked: 1 })'
 const b = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -49,6 +49,7 @@ await p.waitForFunction('window.game?.ready', { timeout: 40000 }).catch(e => {
   process.exit(1);
 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+if (js) await p.evaluate(js);
 for (const n of list.split(',')) {
   await p.evaluate(async s => {
     const g = game,

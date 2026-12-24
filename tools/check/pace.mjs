@@ -1,4 +1,4 @@
-// Old and new in turns of a few frames, so both feel the same load from other programs. node cost3.mjs
+// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port]
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -11,8 +11,8 @@ const b = await puppeteer.launch({
 });
 const V = {};
 for (const [n, port] of [
-  ['old', 5173],
-  ['new', 5199],
+  ['old', +(process.argv[2] ?? 5173)],
+  ['new', +(process.argv[3] ?? 5199)],
 ]) {
   const p = (V[n] = await b.newPage());
   p.on('pageerror', e => console.log(n, 'ERR', String(e).slice(0, 200)));
@@ -27,6 +27,7 @@ for (const [n, at] of Object.entries({
   cretes: [-4231, 331, 350, 13.9],
   powder: [2440, 40, 200, 14.6],
   forest: [-4700, 900, 270, 13],
+  thick: [-5045, -1709, 300, 13],
 })) {
   const o = { old: [], new: [] };
   for (const v in V) {

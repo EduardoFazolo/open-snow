@@ -409,6 +409,21 @@ export class TerrainView {
       magFilter: THREE.NearestFilter,
       minFilter: THREE.NearestFilter,
     });
+    // Around the trunks (drawn by the forest): how deep the snow has sunk, its slope both ways, and how much sky the crown takes. 64 m wide.
+    this.wells = new THREE.RenderTarget(1024, 1024, {
+      type: THREE.HalfFloatType,
+      magFilter: THREE.LinearFilter,
+      minFilter: THREE.LinearFilter,
+      depthBuffer: false,
+    });
+    this.wellAt = uniform(new THREE.Vector2(1e6, 1e6));
+    const wellFn = p => {
+      const u = p.sub(this.wellAt).div(64).add(0.5),
+        e = abs(u.sub(0.5));
+      return texture(this.wells.texture, u)
+        .level(0)
+        .mul(smoothstep(0.42, 0.3, max(e.x, e.y)));
+    };
     this.castMat = uniform(new THREE.Matrix4());
     this.castAt = uniform(new THREE.Vector3());
     this.castFar = new THREE.RenderTarget(2048, 2048, {
@@ -420,12 +435,12 @@ export class TerrainView {
     this.farMat = uniform(new THREE.Matrix4());
     this.farAt = uniform(new THREE.Vector3());
     this.castFrom = uniform(new THREE.Vector3());
-    this.castDepth = wp => dot(wp.sub(this.castFrom), this.sunDir); // while a shadow picture is being drawn
+    this.castDepth = wp => dot(wp.sub(this.castFrom), this.sunDir).add(5000); // while a shadow picture is being drawn. Never below 0: colours are cut off there
     const look = (wp, far) => {
         const u = (far ? this.farMat : this.castMat).mul(vec4(wp, 1)).xy;
         return vec2(u.x, u.y.oneMinus()).mul(2048);
       },
-      deep = (wp, far) => dot(wp.sub(far ? this.farAt : this.castAt), this.sunDir),
+      deep = (wp, far) => dot(wp.sub(far ? this.farAt : this.castAt), this.sunDir).add(5000),
       low = max(this.sunDir.y, 0.12);
     const nearPart = d => smoothstep(158, 118, d),
       farPart = d => smoothstep(860, 640, d);
@@ -477,6 +492,7 @@ export class TerrainView {
     const ground3 = p =>
       groundFn({ p, near: texture(this.heightTex), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area });
     this.noiseAt = p => noise3.sample(p.div(24)).level(0).r;
+    this.slopeAt = p => noise3.sample(p.div(24)).level(0).yzw.sub(0.5).mul(4.05); // which way the same noise rises
     this.sunlit = Fn(([p]) => {
       const u = uvOf(p),
         e = abs(u.sub(0.5));
@@ -675,7 +691,7 @@ export class TerrainView {
             0,
           );
         const h = ground3(q).toVar();
-        let height = h.x.add(groove);
+        let height = h.x.add(groove).add(lod.lessThan(0.3).select(wellFn(q).x.mul(m.oneMinus()), 0));
         if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)));
         lean.assign(h.yz);
         return vec3(g2.x, height.sub(dot(r, r).div(14800000)), g2.y); // earth curvature with refraction
@@ -709,7 +725,9 @@ export class TerrainView {
           open = mix(float(0.92), cover.g, known);
         const ctlAt = texture(ctl, u).toVar(),
           town = texture(roadTex, u).toVar(),
+          well = wellFn(p).toVar(),
           cut = trackFn({ p, buf: tracks.read, focus: this.rider })
+            .add(well.xyz)
             .add(farFn({ p, buf: tracks.farRead, focus: this.rider, px }))
             .toVar(),
           N = vec3(0, 1, 0).toVar(),
@@ -845,7 +863,7 @@ export class TerrainView {
         const light = this.sunColor
           .mul(lit)
           .mul(diff)
-          .add(this.skyLight(N).mul(relief).mul(open.mul(open).mul(1.08).min(1)))
+          .add(this.skyLight(N).mul(relief).mul(open.mul(open).mul(1.08).min(1).mul(well.w.mul(-0.62).add(1))))
           .add(bounce);
         return this.haze(
           base

@@ -15,7 +15,7 @@ p.on('pageerror', e => console.log('ERR', String(e).slice(0, 200)));
 p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 300)));
 await p.goto(`http://localhost:${port}/?test&scale=0.77`);
 await p.waitForFunction('window.game?.ready', { timeout: 40000 });
-const S = { cretes: [-4231, 331, 350, 13.9], forest: [-4700, 900, 270, 13] };
+const S = { cretes: [-4231, 331, 350, 13.9], forest: [-4700, 900, 270, 13], thick: [-5045, -1709, 300, 13] };
 for (const [n, at] of Object.entries(S)) {
   if (only && only !== n) continue;
   console.log(
@@ -65,8 +65,10 @@ for (const [n, at] of Object.entries(S)) {
             }),
         ],
         'ground all': hide(T),
-        'tree models': hide(f.group.slice(0, 5)),
-        'tree pictures': hide([f.group[5]]),
+        'tree needles': hide([f.group[0]]),
+        'tree snow+wood': hide([f.group[1]]),
+        'tree pictures': hide([f.group[2]]),
+        'all trees': hide(f.group),
         'buildings+lifts': hide(r.group.children.filter(o => !f.group.includes(o) && o !== f.caster)),
         rider: hide([P.figure.root]),
         'tree choosing': [

@@ -1,11 +1,14 @@
 // Where the sun and moon really are over Les 2 Alpes (45.007 N, 6.124 E), by local clock time.
+// The map's north is Lambert-93 grid north. Here it lies 2.27 degrees east of true north, so every bearing is counted from there.
+// Checked in the reference films: the shadow of the camera falls within half a degree of where this puts it.
 const LAT = (45.007 * Math.PI) / 180,
   LON = 6.124,
-  R = Math.PI / 180;
+  R = Math.PI / 180,
+  GRID = Math.sin(46.5 * R) * (LON - 3);
 const dayOfYear = d =>
   Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5);
 export function sunAt(hour, date = new Date(2026, 11, 24)) {
-  // degrees; azimuth clockwise from north; winter time (UTC+1)
+  // degrees; azimuth clockwise from the map's north; winter time (UTC+1)
   const n = dayOfYear(date),
     b = (2 * Math.PI * (n - 81)) / 364,
     eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
@@ -15,7 +18,7 @@ export function sunAt(hour, date = new Date(2026, 11, 24)) {
   const y = Math.sin(LAT) * Math.sin(dec) + Math.cos(LAT) * Math.cos(dec) * Math.cos(H),
     e = -Math.cos(dec) * Math.sin(H),
     no = Math.sin(dec) * Math.cos(LAT) - Math.cos(dec) * Math.sin(LAT) * Math.cos(H);
-  return { elevation: Math.asin(y) / R, azimuth: (Math.atan2(e, no) / R + 360) % 360 };
+  return { elevation: Math.asin(y) / R, azimuth: (Math.atan2(e, no) / R - GRID + 360) % 360 };
 }
 export class DayTime {
   hour = 10.5;

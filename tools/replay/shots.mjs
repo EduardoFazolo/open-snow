@@ -1,0 +1,22 @@
+// The game through the film's lens at given moments. node tools/replay/shots.mjs <port> <film id> <prefix> t,t,t  (seconds in the original film) [js to run first]
+import puppeteer from 'puppeteer-core';
+import { mkdirSync } from 'node:fs';
+const [, , port, id, pre, list, first = ''] = process.argv;
+mkdirSync('shots/replay/game', { recursive: true });
+const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });
+const p = await b.newPage(), bad = m => { console.log('ERR', String(m).slice(0, 900)); setTimeout(() => process.exit(1), 500); };
+p.on('pageerror', e => bad(e.stack ?? e)); p.on('console', m => m.type() === 'error' && bad(m.text()));
+await p.goto(`http://localhost:${port}/?test&scale=1.4`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+const t0 = await p.evaluate(async (id, first) => { const { decodeRide } = await import('/src/replay/format.js'); const r = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()); game.ui.show('ride'); game.play.manual = true; if (first) await eval(`(async()=>{${first}})()`); game.replay.start(r); return r.source.from_; }, id, first);
+for (const t of list.split(',').map(Number)) {
+  await p.evaluate(async t => {
+    const g = game, raf = () => new Promise(requestAnimationFrame), q = g.replay.player; q.paused = false; q.seek(Math.max(t - 0.2, 0));
+    for (let i = 0; i < 4000 && q.seeking; i++) { await raf(); g.sim(1 / 60); }
+    g.terrain.light(g.sky, g.renderer, true); for (let i = 0; i < 12; i++) { await raf(); g.sim(1 / 60); g.frame(); }
+    q.paused = true; for (let i = 0; i < 22; i++) { await raf(); g.shutter.value = 0; g.frame(); }
+    await g.renderer.backend.device.queue.onSubmittedWorkDone();
+  }, t - t0);
+  await p.screenshot({ path: `shots/replay/game/${pre}_${t}.png` });
+}
+await b.close(); process.exit(0);

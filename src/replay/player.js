@@ -228,7 +228,8 @@ export class Player {
       cam.lookAt(from);
     }
     cam.getWorldDirection(p.dir);
-    if (cam.fov !== fov) {
+    this.game.lens.set(p.first && head ? lens : null, cam);
+    if (!this.game.lens.now && cam.fov !== fov) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
@@ -322,7 +323,7 @@ export class Player {
       const dayNumber = sample(tracks, 'day', this.time);
       if (this.dayNumber !== dayNumber) {
         this.dayNumber = dayNumber;
-        sky.date = new Date(2026, 0, dayNumber);
+        sky.date = new Date(2025, 0, dayNumber);
       }
     }
     if (!jump) {
@@ -345,6 +346,7 @@ export class Player {
   }
   stop() {
     const { play: p, cam, sky } = this.game;
+    this.game.lens.set(null, cam);
     this.clear();
     [this.game.spray.blow, this.wake.clock] = this.clocks;
     Object.assign(p, this.saved);

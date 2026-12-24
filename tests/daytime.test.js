@@ -17,7 +17,7 @@ test('24 December sun matches the almanac for Les 2 Alpes', t => {
   assert.ok(Math.abs(noon - 21.6) < 0.4);
   assert.ok(rise > 8.0 && rise < 8.5);
   assert.ok(set > 16.7 && set < 17.2);
-  assert.ok(Math.abs(sunAt((rise + set) / 2).azimuth - 180) < 1.5);
+  assert.ok(Math.abs(sunAt((rise + set) / 2).azimuth - 177.73) < 1.5);
 });
 test('the dial glides, wraps past midnight and settles', () => {
   const d = new DayTime(23.9);

@@ -41,6 +41,7 @@ import { Sky } from './sky.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
+import { lens, through } from './replay/lens.js';
 import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
@@ -349,7 +350,7 @@ pipeline.outputColorTransform = false;
 const motion = view.getTextureNode('velocity');
 // A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
 const seen = Fn(() => {
-  const p = screenUV,
+  const p = through().toVar(),
     here = motion.sample(p).toVar(),
     own = here.z,
     raw = here.xy.mul(vec2(0.5, -0.5)).mul(shutter),
@@ -399,7 +400,7 @@ const glare = bloom(aa, 0.13, 0.85, 12),
   film = renderOutput(
     vec4(
       seen.rgb
-        .add(glare.rgb)
+        .add(glare.getTextureNode().sample(through()).rgb)
         .mul(balance)
         .mul(mix(float(1), float(0.62), smoothstep(0.3, 0.8, corner))),
       1,
@@ -484,6 +485,8 @@ function idle(dt) {
 }
 window.game = {
   shutter,
+  lens,
+  view,
   ui,
   sound,
   spray,

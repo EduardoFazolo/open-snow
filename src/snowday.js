@@ -63,7 +63,15 @@ export class SnowDay {
     this.terrain = terrain;
     this.bed.value.needsUpdate = true;
   }
-  // The ridden look has its own shader, built on the first ridden day: see switchSurface in terrain-view.js.
+  /** Two looks of the ground: everyday and ridden. make(ridden) builds one, put(look) wears it. The ridden one is built only once, on the
+      first ridden day, and the everyday one is never touched. */
+  looks(make, put) {
+    const plain = make(false);
+    let ridden;
+    this.switchSurface = busy => put(busy ? (ridden ??= make(true)) : plain);
+    put(plain);
+    return plain;
+  }
   apply(normal, surface, p, dpx, dpy, cut, bare, crumb, ss) {
     const changed = overlay({
       p,

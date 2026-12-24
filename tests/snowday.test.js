@@ -43,28 +43,26 @@ test('a ride can carry all four snow settings separately from its camera and hou
   assert.deepEqual(decodeRide(encodeRide(ride)).snowDay, afternoon);
 });
 
-test('fresh cover and leaving a film both select the original material, with no extra terrain work', () => {
-  const tiles = [{}, {}];
-  const terrain = { group: { children: tiles } };
-  const snow = new SnowDay(terrain);
+test('fresh cover and leaving a film both select the original look, with no extra terrain work', () => {
+  const snow = new SnowDay({});
   const saved = snow.state;
   const builds = [];
-  const plain = snow.material(
-    busy => builds.push(busy),
-    () => null,
-    null,
+  let worn;
+  const plain = snow.looks(
+    busy => (builds.push(busy), { busy }),
+    look => (worn = look),
   );
+  assert.equal(worn, plain);
   assert.deepEqual(builds, [false]);
   snow.set(afternoon);
-  const busy = terrain.material;
+  const busy = worn;
   assert.notEqual(busy, plain);
-  assert.ok(tiles.every(tile => tile.material === busy));
   snow.set({ fresh: 1, lumps: NaN });
   assert.equal(snow.state.lumps, 1);
-  assert.equal(terrain.material, plain);
+  assert.equal(worn, plain);
   snow.set({ fresh: 0.3 });
-  assert.equal(terrain.material, busy);
+  assert.equal(worn, busy);
   snow.set(saved);
   assert.deepEqual(builds, [false, true]);
-  assert.ok(tiles.every(tile => tile.material === plain));
+  assert.equal(worn, plain);
 });

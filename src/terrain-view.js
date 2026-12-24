@@ -1016,17 +1016,16 @@ export class TerrainView {
       m.colorNode = vec3(0.8);
       this.sheet.material = m;
     };
-    const looks = { false: [shapeOf(place(false)), sheetOf(false)] };
-    const mat = looks.false[0];
-    this.sheet = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), looks.false[1]), {
-      frustumCulled: false,
-      renderOrder: 0.5,
-    });
-    this.snowDay.switchSurface = busy => {
-      const [form, paint] = (looks[busy] ??= [shapeOf(place(busy)), sheetOf(busy)]);
-      this.rings.forEach(ring => (ring.material = form));
-      this.sheet.material = paint;
-    };
+    this.sheet = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), { frustumCulled: false, renderOrder: 0.5 });
+    let form;
+    this.snowDay.looks(
+      busy => [shapeOf(place(busy)), sheetOf(busy)],
+      ([shape, paint]) => {
+        form = shape;
+        this.rings.forEach(ring => (ring.material = shape));
+        this.sheet.material = paint;
+      },
+    );
     const full = grid(false),
       ring = grid(true);
     for (let i = 0; i < LEVELS; i++) {
@@ -1034,7 +1033,7 @@ export class TerrainView {
         geo = new THREE.BufferGeometry();
       geo.setAttribute('position', src.attributes.position);
       geo.setIndex(src.index);
-      const m = new THREE.Mesh(geo, mat),
+      const m = new THREE.Mesh(geo, form),
         s = BASE * 2 ** i;
       m.userData.starts = src.starts;
       m.scale.set(s, 1, s);

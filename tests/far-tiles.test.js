@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FarTiles, HALF, STEPS, QUADS } from '../src/far-tiles.js';
+
+// A flat world with one rough spot: a single tile chain at x, z = 10000 needs the finest triangles.
+const world = () => {
+  const n = STEPS.map(s => (2 * HALF) / (QUADS * s)),
+    b = new ArrayBuffer(n.reduce((a, v) => a + v * v * 6, 0));
+  let o = 0;
+  n.forEach((v, l) => {
+    const a = new Uint16Array(b, o, v * v * 3),
+      i = Math.floor((10000 + HALF) / (QUADS * STEPS[l]));
+    if (l < STEPS.length - 1) a[(i * v + i) * 3] = 60000;
+    o += v * v * 6;
+  });
+  return b;
+};
+const open = new Float64Array(20).map((_, i) => (i % 4 === 3 ? 1 : 0));
+
+test('far tiles cover the whole ground once, and are fine only where the shape needs it', () => {
+  const t = new FarTiles(world()),
+    n = t.choose(0, 10, 0, open, 0, 0, 0, 0.001, 1, 0);
+  let area = 0,
+    finest = 1e9,
+    at = null;
+  for (let i = 0; i < n; i++) {
+    const [x, z, s] = t.list.subarray(i * 4, i * 4 + 3);
+    area += (s * QUADS) ** 2;
+    if (s < finest) ((finest = s), (at = [x, z]));
+  }
+  assert.equal(area, (2 * HALF) ** 2);
+  assert.equal(finest, 4);
+  assert.ok(Math.abs(at[0] - 10000) < 512 && Math.abs(at[1] - 10000) < 512);
+  assert.ok(n < 100);
+});
+
+test('a high ridge hides what lies low behind it, never what rises above it', () => {
+  const t = new FarTiles(world());
+  t.horizon((x, z) => (Math.abs(x - 2000) < 150 ? 900 : 0), 0, 10, 0);
+  const seen = () => {
+    const n = t.choose(0, 10, 0, open, 0, 0, 0, 0.001, 1, 0);
+    return Array.from({ length: n }, (_, i) => t.list[i * 4]).some(x => x > 8000 && x < 12000);
+  };
+  assert.equal(seen(), false);
+  for (const L of t.level) for (let i = 2; i < L.low.length; i += 3) L.low[i] = 16000;
+  assert.equal(seen(), true);
+});

@@ -570,7 +570,7 @@ export class Figure {
     }
     if (first || !this.walk.plants || this.frameP.distanceToSquared(w.pos) > 1) this.walk.start(w);
     this.#frame(w.pos, STILL, dt, w.vel, first);
-    this.walk.wish(this.wish, w, dt, time);
+    this.walk.wish(this.wish, w, dt, time, this.carrier.foot);
     this.#show(w.pos, STILL, dt, time, 0.13 * Math.min(w.speed / 1.35, 1.5));
   }
 
@@ -656,6 +656,9 @@ export class Figure {
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;
     this.ride.wish(this.wish, r, s, dt, time);
+    // From a chair or from walking onto the board: he takes a moment to find his stance.
+    this.settling = changed ? 1 : (this.settling ?? 0) * Math.exp(-2.5 * dt);
+    this.wish.ease *= 1 - 0.45 * this.settling;
     this.#show(place, face, dt, time, wind);
   }
   #sag(r, p, dt, air) {
@@ -670,7 +673,7 @@ export class Figure {
     // The push of the legs becomes the speed of the jump: seen from the rider the hips stop rising in that moment.
     if (air && !this.flew && r.charge === 0 && this.ride.coil > 0.05) {
       this.sagV.copy(r.vel);
-      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y = Math.min(o.y, 0.2);
+      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y = Math.min(o.y, 0.2 + 0.4 * o.y);
     }
     this.flew = air;
     if (axis.length() * n > 3) return void (this.sagV = null);

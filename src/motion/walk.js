@@ -18,6 +18,7 @@ export class Walk {
   /** Start walking from feet that stand somewhere already (world places), or from the walker's own. */
   start(w) {
     this.channels = undefined;
+    this.off = [new Vector3(), new Vector3()];
     this.speed = 0;
     this.side = w.side;
     facing.setFromAxisAngle(Y, Math.PI / 2 - w.yaw);
@@ -29,7 +30,7 @@ export class Walk {
     });
   }
   /** Fill the wish. The frame is the walker's place, axes of the world. */
-  wish(o, w, dt, time) {
+  wish(o, w, dt, time, feet) {
     const yaw = Math.PI / 2 - w.yaw;
     facing.setFromAxisAngle(Y, yaw);
     const moving = Math.min(w.speed / 1.35, 1.5), run = smooth(w.speed, 1.9, 3);
@@ -60,10 +61,15 @@ export class Walk {
     chestAt(o.hips, o.pelvis, half.slerpQuaternions(ONE, relq, 0.5), o.chest, chestP);
     for (let i = 0; i < 2; i++) {
       const s = i * 2 - 1, f = w.feet[s];
+      let landed = false;
       // Walker.place leaves old print records intact. Adopt one only after the corresponding support transition.
-      if (s === w.side && this.side !== w.side) this.plants[i] = f;
+      if (s === w.side && this.side !== w.side) {
+        this.plants[i] = f;
+        this.off[i].set(0, 0, 0);
+        landed = feet?.[i].free;
+      }
       const { x, y, z, depth, heading } = this.plants[i], phase = cycle + (i ? 0 : 0.5);
-      foot.set(x, y - depth, z).sub(w.pos);
+      foot.set(x, y - depth, z).add(this.off[i]).sub(w.pos);
       w.ground.normal(x, z, normal);
       const slope = Math.hypot(normal.x, normal.z);
       shoe.setFromUnitVectors(Y, normal).multiply(turn(Y, Math.PI / 2 - heading));
@@ -108,6 +114,13 @@ export class Walk {
       const F = o.foot[i];
       F.free = true;
       local(foot, shoe, 0, -0.05, 0, F.p).add(w.pos);
+      // A boot stands where it really came down, and the snow stops it there. In a hurried step that is a little beside the print it aimed for.
+      if (landed) {
+        const b = feet[i].p;
+        F.p.add(this.off[i].subVectors(b.value, F.p).setY(0).clampLength(0, 0.25));
+        for (const k of [b.speed, b.lead]) (k.x = 0), (k.z = 0);
+        (b.goal.x = b.value.x), (b.goal.z = b.value.z);
+      }
       F.q.copy(shoe);
       o.bend[i] = Math.max(flex, settle * 0.12);
       o.knee[i].set(1, 0, s * (0.1 + 0.08 * soft)).applyQuaternion(facing);

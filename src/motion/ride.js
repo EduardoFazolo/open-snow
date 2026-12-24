@@ -81,9 +81,9 @@ export class Ride {
       : 0.2 + 0.18 * chill + 0.09 * wind + 0.12 * r.input.tuck * chill + 0.4 * r.charge + 0.2 * pressure + 0.12 * brake + 0.2 * (r.compress ?? max(load, 0) * 0.6) -
         0.3 * unload - 0.2 * onHeels + m.press * (1 - 0.6 * onToes) + 0.1 * tired + 0.42 * stumble + (0.012 + 0.02 * pressure) * pulse * chill;
     // On the toes the whole body leans as one: long legs, hips over the edge. Knees that bend there end up in the snow.
-    if (!air) c = lerp(c, 0.35 * max(c - 0.6, 0) - 0.03, 0.95 * onToes * (1 - r.charge));
+    if (!air) c = lerp(c, 0.35 * max(c - 0.6, 0) - 0.03 + 0.22 * r.charge, 0.95 * onToes);
     // On the heels he stands against the edge on long, springy legs. Deep knees there would be a chair.
-    if (!air) c = lerp(c, 0.26 + 0.45 * max(c - 0.45, 0), 0.9 * onHeels * (1 - r.charge));
+    if (!air) c = lerp(c, 0.26 + 0.45 * max(c - 0.45, 0), 0.9 * max(onHeels, 0.75 * smooth(-bank, 0.05, 0.4)) * (1 - 0.7 * r.charge));
     c = lerp(c, 0.02, 0.9 * shove);
     c = clamp(c - s.give * 2.35 * (1 - shove), 0.02, 1.25);
     // Nobody rides like a statue: the legs never stop working, and standing still is shifting weight and looking around.

@@ -125,7 +125,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
 test('real rides: random keys, jumps, stops, walking and lifts, at any frame rate', () => {
   const watch = new Watch();
   let changes = 0;
-  for (let run = 0; run < RUNS; run++) {
+  for (let run = +(process.env.FROM ?? 0); run < RUNS; run++) {
     const rnd = random(run * 7919 + 1), ground = hills(0.12 + 0.3 * rnd(), 0.4 + rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), w = new Walker(ground), fig = new Figure(), q = Q();
     const rate = [30, 60, 100, 120][run % 4];
     r.place(0, 0, Math.PI * rnd(), 3 + 12 * rnd());
@@ -169,7 +169,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
         watch.see(fig, dt, what, w.pos);
       } else {
         const was = r.pos.clone(), wasQ = orient(r, Q()), prev = was.clone(), prevQ = wasQ.clone();
-        if (mode === 'ride') for (; acc >= 1 / 120; acc -= 1 / 120) { prev.copy(r.pos); orient(r, prevQ); r.step(1 / 120); if (r.crash) (fig.reset(), watch.cut()); /* there the ragdoll takes over, tested above */ r.crash = 0; r.input.jump &&= r.charge < 1; }
+        if (mode === 'ride') for (; acc >= 1 / 120; acc -= 1 / 120) { prev.copy(r.pos); orient(r, prevQ); r.step(1 / 120); if (r.crash) (fig.reset(), watch.cut(), prev.copy(r.pos), orient(r, prevQ)); /* there the ragdoll takes over, tested above */ r.crash = 0; r.input.jump &&= r.charge < 1; }
         else acc = 0;
         // as Play does: between the last two steps
         const now = orient(r, Q()), t = Math.min(acc * 120, 1);

@@ -174,20 +174,20 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,distant:texture_2d<f32>,
     let loose=lumps*smoothstep(0.29,0.72,h.w)*smoothstep(0.285,0.475,h.z);
     let flakes=textureSampleLevel(crumb,ss,p/0.82,log2(pm*1450.0));
     let clump=smoothstep(0.33,0.70,flakes.z);
-    grad+=((h.xy-0.502)*1.35+(chips.xy-0.502)*(0.6+(2.6+3.4*clump)*loose)*lumps+(flakes.xy-0.502)*(0.5+loose*3.4)*lumps)*(1.0-far);
+    grad+=((h.xy-0.502)*1.12+(chips.xy-0.502)*(1.1+(4.2+4.6*clump)*loose)*lumps+(flakes.xy-0.502)*(0.8+loose*3.6)*lumps)*(1.0-far);
     tone+=((chips.z-0.5)*2.6+(flakes.z-0.5)*1.6+0.05)*(1.0-far)*loose;
     tone+=(h.w-0.5)*(1.0-far)*(0.9+0.4*level);
   }
   if (far>0.0) {
     let level=clamp(log2(pm*3.2),0.0,4.0);
     let h=textureSampleLevel(distant,ss,p/${wideSpan}.0,level);
-    grad+=(h.xy-0.502)*far*5.4;
+    grad+=(h.xy-0.502)*far*8.5;
     // Keep the brightness of the ridges that disappear into a pixel.
     // Measure against the surrounding bed so busy areas stay the same colour.
     let avg=textureSampleLevel(distant,ss,p/${wideSpan}.0,min(4.0,level+2.0)).w;
-    tone+=((h.w-avg)*(9.2+3.4*level)+(avg-0.6)*2.5)*far;
+    tone+=((h.w-avg)*(13.0+7.0*level)+(avg-0.6)*2.0)*far;
   }
-  return vec3f(grad,max(mix(0.46,0.26,far),mix(0.9,1.07,far)+tone));
+  return vec3f(grad,max(mix(0.46,0.26,far),mix(0.92,1.2,far)+tone));
 }
 `);
 

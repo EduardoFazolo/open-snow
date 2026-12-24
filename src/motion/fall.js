@@ -230,6 +230,10 @@ export class Fall {
     this.phase = 'rise';
     this.got = 0;
     this.long = (this.up === 'sit' ? 2.5 : 2.5) + 1.1 * min(this.pain, 1) * (1 - this.hurry);
+    // He gets up from how he is: someone who already sits does not lie down first.
+    v.set(0, 1, 0).applyQuaternion(this.body.out[CHEST].q).applyQuaternion(relq.copy(this.q).conjugate());
+    this.from = clamp(Math.atan2(v.x, v.y), -1.3, -0.25);
+    if (this.up === 'sit') this.got = 0.2 * this.long * smooth(this.from, -1.2, -0.3);
     this.body.stop();
     // What is left of the slide dies away while getting up.
     this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, 2.5);
@@ -253,7 +257,7 @@ export class Fall {
     hipsAt.y += 0.09 * slump;
     w.hips.lerpVectors(hipsAt, keep, up);
     if (sit) w.hips.x += 0.2 * sin(PI * up);
-    const bend = sit ? lerp(lerp(-1.3, -0.25, a), 0.9, swing) : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
+    const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.

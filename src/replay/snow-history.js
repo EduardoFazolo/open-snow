@@ -106,7 +106,10 @@ fn heightAt(i:vec2i)->f32 { return textureLoad(src,i,0).x; }
 export function snowMap() {
   return Object.assign(new THREE.StorageTexture(size, size), {
     generateMipmaps: true,
-    minFilter: THREE.LinearMipmapLinearFilter,
+    // WGSL shares the terrain’s repeat/trilinear sampler. Suppress Three's
+    // unused per-map samplers to fit the 16-sampler fragment limit.
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
     wrapS: THREE.RepeatWrapping,
     wrapT: THREE.RepeatWrapping,
   });
@@ -195,15 +198,17 @@ export class SnowHistory {
     });
   }
   follow({ x, z }, state) {
-    const trim = this.levels[1].x;
+    const { x: oldX, z: oldZ } = this.levels[1];
+    if (x !== this.lastX || z !== this.lastZ) this.paths.advance();
+    this.lastX = x;
+    this.lastZ = z;
 
     for (const level of this.levels) {
       const center = v => Math.round(v / (level.pixel * block)) * block - size / 2;
       for (const rect of strips(level, center(x), center(z))) this.draw(level, state, ...rect);
     }
-    if (this.levels[1].x !== trim || this.lastRow !== this.levels[1].z) {
+    if (this.levels[1].x !== oldX || this.levels[1].z !== oldZ) {
       this.paths.trim(x, z, wideSpan / 2);
-      this.lastRow = this.levels[1].z;
     }
   }
   draw(level, state, x, z, w, h) {
@@ -230,7 +235,7 @@ export class SnowHistory {
       paths = cache.paths;
     } else {
       const full = w === size && h === size;
-      const reach = full ? 0 : pad;
+      const reach = full ? pad + 4 : pad;
       paths = this.paths.collect(left - reach, top - reach, width + 2 * reach, height + 2 * reach, state.tracked);
       if (!full)
         level[axis] = {

@@ -49,6 +49,10 @@ test('the same tracks cross strip boundaries after a seek, in time order and wit
   }
   paths.trim(1500, 1500, 160);
   assert.equal(paths.cells.size, 0);
+  paths.trim(0, 0, 160);
+  paths.advance();
+  assert.equal(paths.cells.size, 1);
+  while (paths.upcoming.length) paths.advance();
   assert.deepEqual(paths.collect(...rect, 1), day);
   assert.equal(paths.collect(...rect, 0).length, 0);
 });

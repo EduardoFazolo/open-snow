@@ -118,6 +118,36 @@ export class SnowPaths {
     this.ground = ground;
     this.lanes = lanes;
   }
+  source(i, j) {
+    const key = j * 65536 + i;
+    let cell = this.cells.get(key);
+    if (!cell) {
+      cell = riders(this.ground, this.lanes, i, j).map(data => {
+        let left = Infinity,
+          top = Infinity,
+          right = -Infinity,
+          bottom = -Infinity;
+        for (let k = 0; k < data.length; k += STRIDE) {
+          left = Math.min(left, data[k]);
+          right = Math.max(right, data[k]);
+          top = Math.min(top, data[k + 1]);
+          bottom = Math.max(bottom, data[k + 1]);
+        }
+        return { left, top, right, bottom, data, age: data[14] };
+      });
+      this.cells.set(key, cell);
+    }
+    return cell;
+  }
+  // Prepare one new source per moving frame, ahead of the outer map.
+  // Otherwise crossing a grid boundary can generate an entire row at once.
+  advance() {
+    const key = this.upcoming?.pop();
+    if (key !== undefined) {
+      const j = Math.round(key / 65536);
+      this.source(key - j * 65536, j);
+    }
+  }
   // Keep only sources in reach of the outer window. The path bounds reject
   // most riders before we need to look at their individual turns.
   collect(x, z, w, h, tracked) {
@@ -126,24 +156,7 @@ export class SnowPaths {
       lastJ = Math.floor((z + h + RANGE) / CELL);
     for (let j = Math.floor((z - RANGE) / CELL); j <= lastJ; j++)
       for (let i = Math.floor((x - RANGE) / CELL); i <= lastI; i++) {
-        const key = j * 65536 + i;
-        let cell = this.cells.get(key);
-        if (!cell) {
-          cell = riders(this.ground, this.lanes, i, j).map(data => {
-            let left = Infinity,
-              top = Infinity,
-              right = -Infinity,
-              bottom = -Infinity;
-            for (let k = 0; k < data.length; k += STRIDE) {
-              left = Math.min(left, data[k]);
-              right = Math.max(right, data[k]);
-              top = Math.min(top, data[k + 1]);
-              bottom = Math.max(bottom, data[k + 1]);
-            }
-            return { left, top, right, bottom, data, age: data[14] };
-          });
-          this.cells.set(key, cell);
-        }
+        const cell = this.source(i, j);
         for (const path of cell) {
           if (path.age >= tracked) break;
           if (path.right < x || path.left > x + w || path.bottom < z || path.top > z + h) continue;
@@ -153,10 +166,18 @@ export class SnowPaths {
     return list.sort((a, b) => a.age - b.age);
   }
   trim(x, z, radius) {
+    const margin = radius + RANGE + 10 + CELL;
+    this.upcoming = [];
+    for (let j = Math.floor((z - margin) / CELL); j <= Math.floor((z + margin) / CELL); j++) {
+      for (let i = Math.floor((x - margin) / CELL); i <= Math.floor((x + margin) / CELL); i++) {
+        const key = j * 65536 + i;
+        if (!this.cells.has(key)) this.upcoming.push(key);
+      }
+    }
     for (const key of this.cells.keys()) {
       const j = Math.round(key / 65536),
         i = key - j * 65536;
-      if (Math.max(Math.abs(i * CELL - x), Math.abs(j * CELL - z)) > radius + RANGE + CELL * 2) this.cells.delete(key);
+      if (Math.max(Math.abs(i * CELL - x), Math.abs(j * CELL - z)) > margin + CELL) this.cells.delete(key);
     }
   }
 }

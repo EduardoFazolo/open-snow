@@ -11,13 +11,10 @@ def predict(eye, rot, tilt=70):
     ok = np.isfinite(p).all(1) & (p[:, 0] > 6) & (p[:, 0] < 1273) & (p[:, 1] > 6) & (p[:, 1] < 713); r, d, p = r[ok], d[ok], p[ok]
     # normal from the neighbour on the same edge
     o = np.lexsort((r[:, 2], r[:, 0])); r, d, p = r[o], d[o], p[o]; n = np.full((len(r), 2), np.nan); k = r[:, 0].astype(int); start = np.searchsorted(k, np.arange(len(az) + 2))
-    for q in range(len(r)):
-        lo, hi = start[k[q] + 1], start[k[q] + 2]
-        if hi > lo:
-            j = lo + np.argmin(abs(np.log(r[lo:hi, 2] / r[q, 2])))
-            if abs(np.log(r[j, 2] / r[q, 2])) < .12:
-                t = p[j] - p[q]; L = np.hypot(*t)
-                if .2 < L < 12: n[q] = np.array([-t[1], t[0]]) / L
+    lo, hi = start[k + 1], start[k + 2]; W_ = int((hi - lo).max()) if len(r) else 0; best = np.full(len(r), np.inf); j = np.zeros(len(r), int); lg = np.log(r[:, 2])
+    for m in range(W_):  # the m-th edge one step to the right, for all points at once
+        c = np.minimum(lo + m, len(r) - 1); e = np.where(lo + m < hi, abs(lg[c] - lg), np.inf); g = e < best; best[g] = e[g]; j[g] = c[g]
+    t = p[j] - p; L = np.hypot(*t.T); g = (best < .12) & (L > .2) & (L < 12); n[g] = np.stack([-t[g, 1], t[g, 0]], 1) / L[g, None]
     ok = np.isfinite(n[:, 0]); r, d, p, n = r[ok], d[ok], p[ok], n[ok]; X = eye + d * r[:, 2:3]; X[:, 1] += 0  # curve is put back when projecting
     return dict(X=X, p=p, n=n, sky=r[:, 3] > 0, dist=r[:, 2] / 1, dir=d)
 

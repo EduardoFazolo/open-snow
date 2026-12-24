@@ -4,9 +4,9 @@ from pathlib import Path
 import numpy as np
 B = Path(__file__).resolve().parents[2] / 'data/baked'
 _m = json.loads((B / 'terrain.json').read_text())
-near = np.memmap(B / 'height_2m.f32', '<f4', 'r', shape=(_m['height'], _m['width']))
-peak = np.memmap(B / 'peak_10m.u16', '<u2', 'r', shape=(4000, 4000))
-far = np.memmap(B / 'far_25m.u16', '<u2', 'r', shape=(4000, 4000))
+near = np.asarray(np.memmap(B / 'height_2m.f32', '<f4', 'r', shape=(_m['height'], _m['width'])))
+peak = np.asarray(np.memmap(B / 'peak_10m.u16', '<u2', 'r', shape=(4000, 4000)))
+far = np.asarray(np.memmap(B / 'far_25m.u16', '<u2', 'r', shape=(4000, 4000)))
 resort = json.loads((B / 'resort.json').read_text())
 
 

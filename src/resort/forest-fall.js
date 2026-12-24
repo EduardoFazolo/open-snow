@@ -23,7 +23,7 @@ export class Fall {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false }), g = positionGeometry.xy;
     m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp, 1)).add(vec4(g.mul(size).mul(born).mul(few), 0, 0)));
     m.mrtNode = mrt({ velocity: vec4(0) });
-    const mu = max(dot(normalize(wp.sub(cameraPosition)), t.sunDir), 0), lit = t.sunlit(wp.xz).mul(t.castFor(wp, wp)),
+    const mu = max(dot(normalize(wp.sub(cameraPosition)), t.sunDir), 0), lit = t.sunlit(wp.xz).mul(t.castFor(wp.add(t.sunDir.mul(5)), wp)),
       light = varying(t.sunColor.mul(lit).mul(pow(mu, 5).mul(1.5).add(0.52)).add(t.skyLight(vec3(0, 1, 0)).mul(0.95))), at = varying(g),
       fade = varying(mix(select(way.lessThan(1), float(1), float(0)).mul(landed.mul(smoothstep(0, 0.4, way)).oneMinus().max(0.0)), min(age.mul(7), 1).mul(pow(way.oneMinus(), 1.6)).mul(B.z.mul(0.32).add(0.24)).mul(near), smoke)), soft = varying(smoke), id = varying(vec3(h3, h4, way));
     m.colorNode = light;

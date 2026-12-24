@@ -1,0 +1,20 @@
+# The forest
+
+| What | Source | Licence |
+|---|---|---|
+| Where every tree stands and how tall it is | IGN LiDAR HD | Etalab 2.0 |
+| What kind of tree grows where (`public/trees/species.png`) | IGN BD Forêt v2, `LANDCOVER.FORESTINVENTORY.V2:formation_vegetale`, data.geopf.fr | Etalab 2.0 |
+| Bark (`public/trees/bark.webp`) | Poly Haven `fir_tree_01` and `pine_tree_01`, bark maps | CC0 1.0 |
+| Needle and wood colours | measured from the twig scans of the same two models | CC0 1.0 |
+| Twigs, boughs, snow, trunks (`leaf`, `form`, `forest.*`) | grown by `tools/trees/build.py` | ours |
+
+**How it works.** A tree is a trunk plus up to 250 boughs out of a library of 17. The graphics chip gives each bough its own detail by its own distance (5 steps).
+Beyond 60 to 86 m a tree is one picture out of 24, taken at start-up from the very same model, with surface direction and depth kept.
+Snow is a real volume settled on each bough, heavy or light. Every tree has its own load; higher up they carry more.
+
+**Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
+`tools/trees/species.py` makes the species map.
+
+**For other lanes.** `forest.shake(index, force 0..1, heading)` makes a tree shudder and drop its snow. `forest.touch(position, radius)` says which trunk or boughs a body
+touches: `{ index, trunk, depth, nx, nz }`. Snow wells round trunks are drawn by `forest.sink` into `terrain.wells`.
+Pictures: `node tools/check/tree.mjs <prefix> <port> spruce_tall:3,larch_mid:-1` (metres from the crown, negative: from the trunk); `SHAKE=0.9` runs into it.

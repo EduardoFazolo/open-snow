@@ -40,12 +40,13 @@ const part = (n, A) => {
 };
 export const kinds = plan.kinds,
   boughs = plan.boughs,
-  records = part('rec', Float32Array);
+  records = part('rec', Float32Array),
+  size = plan.size;
 const attributes = {
-  position: new THREE.BufferAttribute(part('pos', Float32Array), 3),
+  position: new THREE.BufferAttribute(part('pos', Int16Array), 4, true), // times `size`, metres
   normal: new THREE.BufferAttribute(part('nrm', Int8Array), 4, true),
   along: new THREE.BufferAttribute(part('tan', Int8Array), 4, true),
-  uv: new THREE.BufferAttribute(part('uv', Float32Array), 2),
+  uv: new THREE.BufferAttribute(part('uv', Uint16Array), 2, true), // bark repeats: stored as (uv + 8) / 64
   what: new THREE.BufferAttribute(part('mix', Uint8Array), 4, true),
 };
 const index = new THREE.BufferAttribute(part('idx', Uint32Array), 1);

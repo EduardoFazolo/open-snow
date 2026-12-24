@@ -6,7 +6,7 @@ import {
 } from 'three/tsl';
 import { pruning } from './trees.js';
 import { Fall } from './forest-fall.js';
-import { kinds, boughs, records, shapes, leaf, form, barks, kindAt } from './tree-library.js';
+import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, kindAt } from './tree-library.js';
 // Every tree of the real forest, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
@@ -251,8 +251,9 @@ export class Forest {
     const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(3)),
       at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255));
     const n = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz;
+    const at0 = attribute('position', 'vec4').xyz.mul(unit);
     return {
-      p: trunk.select(positionGeometry, A.xyz.add(turn(Q, positionGeometry.mul(A.w)))),
+      p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(A.w)))),
       n: trunk.select(n, turn(Q, n)),
       u: trunk.select(u, turn(Q, u)),
       phase: trunk.select(float(0), M.y),
@@ -262,7 +263,7 @@ export class Forest {
   }
   /** What the surface is at this pixel: its colour, its direction, and how it holds snow. Same for models and for their pictures. */
   #surface(isLeaf, N, U, what, q, barkNo, dust, eyeDir, bare = float(0)) {
-    const uv = attribute('uv', 'vec2');
+    const uv = isLeaf ? attribute('uv', 'vec2') : attribute('uv', 'vec2').mul(64);
     if (isLeaf) {
       const c0 = texture(leaf, uv), grey0 = dot(c0.rgb, vec3(0.3, 0.55, 0.15)), c = vec4(mix(vec3(grey0), c0.rgb, 0.78), c0.a), f = texture(form, uv),
         px = max(length(uv.dFdx().mul(vec2(4096, 2048))), length(uv.dFdy().mul(vec2(4096, 2048)))),
@@ -279,7 +280,7 @@ export class Forest {
       const bk = vec4(0).toVar();
       If(barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)), () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
       const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
-      skin.assign(mix(bk.rgb.mul(2.1), vec3(grey).mul(vec3(3.0, 2.9, 2.75)), step(1.5, barkNo)));
+      skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(3.0, 2.9, 2.75)), step(1.5, barkNo)));
       const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-1.1)).add(-0.06);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
       n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(1.6).mul(stuck.oneMinus())))));

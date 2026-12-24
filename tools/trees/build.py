@@ -173,11 +173,11 @@ def noise(shape, s, r): a = nd.gaussian_filter(r.normal(0, 1, shape), s, mode="w
 SNOW_AT = {}
 def snow(pic, load, seed, L, line_only):
     """Snow lies where the bough catches it from above, heaps up, bridges small gaps, rounds itself off and breaks into clumps."""
-    r = np.random.default_rng(seed); cell = .01; f = int(cell * FAR); pad = 8; h, w = (s // 2.5 for s in pic["cov"].shape); h, w = int(h), int(w)
-    zoom = lambda a: nd.zoom(a[:int(h * 2.5), :int(w * 2.5)], (h / int(h * 2.5), w / int(w * 2.5)), order=1); cov, hgt = np.pad(zoom(pic["cov"]), pad), np.pad(zoom(pic["h"] * pic["cov"]), pad)
-    g = nd.gaussian_filter(cov, 2.2); H = nd.gaussian_filter(hgt, 2.2) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
+    r = np.random.default_rng(seed); cell = .01; pad = 8; per = cell * FAR; h, w = (int(s / per) for s in pic["cov"].shape); fine = nd.uniform_filter  # picture dots per snow cell
+    at_ = np.mgrid[0:h, 0:w]; zoom = lambda a: nd.map_coordinates(fine(a, 2), [(at_[0] + .5) * per - .5, (at_[1] + .5) * per - .5], order=1); cov, hgt = np.pad(zoom(pic["cov"]), pad), np.pad(zoom(pic["h"] * pic["cov"]), pad)
+    soft = 1.3 if line_only else 2.2; g = nd.gaussian_filter(cov, soft); H = nd.gaussian_filter(hgt, soft) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
     n1, n2, n3 = noise(g.shape, 7, r), noise(g.shape, 4.5, r), noise(g.shape, 1.8, r); gy, gx = np.gradient(H); steep = np.clip((np.hypot(gx, gy) / cell - .7) / .9, 0, 1)
-    if line_only: s = np.clip(g * 2.6, 0, 1) - (.80 - .3 * load) + .18 * n1 + .06 * n2 - .7 * steep; w0, T = 3.2, .012 + .018 * load
+    if line_only: s = np.clip(g * 2.4, 0, 1) - (.86 - .36 * load) + .20 * n1 + .06 * n2 - .7 * steep; w0, T = 2.6, .010 + .022 * load
     else: s = np.clip(g * 1.35, 0, 1) - (1.01 - .56 * load) + .21 * n1 + .12 * n2 + .08 * n3 - .55 * steep; w0, T = 6.5, .022 + .058 * load
     inside = (s > 0) & (g > (.10 if line_only else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 45)   # no crumbs hanging in the air
     d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) * np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25)
@@ -221,9 +221,14 @@ def bough(species, L, seed, loads, dead=False):
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.array([0, n]); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
     lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([sheet(4, 6)]), solid=st(i1, 3)), dict(leaf=join([sheet(2, 3)]), solid=[0, 0])]
+    if species in ("larch", "broad") or dead: # bare wood carries snow on its branches, not on its finest twigs
+        q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .012, np.ones((n, 3)))]
+        for c in cards:
+            z = np.linspace(0, c.tw["L"] * .8, 9); e = c.at(np.stack([0 * z, 0 * z, z], 1)); q.append((e[:-1], e[1:], np.full((8, 2), .011), np.ones((8, 3))))
+        pic = picture(tuple(np.concatenate([b[i] for b in q]) for i in range(4)), rect, FAR, ss=4)
     for j, load in enumerate(loads):
-        s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad")); k = (L / 2.2) ** 1.3
-        for i, target in enumerate((14000, 3000, 620, 130, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
+        s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead); k = (L / 2.2) ** 1.3
+        for i, target in enumerate((9000, 3000, 620, 130, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}
@@ -313,10 +318,11 @@ for d in ("fir", "pine"):
 Image.fromarray(byte(np.concatenate(strip)), "RGBA").save(OUT / "bark.webp", quality=88, alpha_quality=90, method=6, exact=True)
 s = Store; cat = np.concatenate; P = cat(s.pos).astype("<f4"); N, T, UV, M, I = cat(s.nrm), cat(s.tan), cat(s.uv), cat(s.mix), cat(s.idx).astype("<u4")
 i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype("i1"); u8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype("u1")
-pack = [P, i8(np.c_[N, M[:, 3]]), i8(np.c_[T, M[:, 1]]), UV.astype("<f4"), np.c_[M[:, 0].astype("u1"), u8(M[:, 1]), u8(M[:, 2]), u8(M[:, 3])], I]; R = cat([k["rec"] for k in KINDS]).astype("<f4"); pack.append(R)
+far = float(np.abs(P).max()) * 1.0001; q16 = np.round(P / far * 32767).astype("<i2"); tight = lambda a: a if a.max() > 65535 else a.astype("<u2")
+pack = [np.c_[q16, np.zeros(len(P), "<i2")], i8(np.c_[N, M[:, 3]]), i8(np.c_[T, M[:, 1]]), np.round(np.clip(np.where(M[:, :1] > .5, (UV + 8) / 64, UV), 0, 1) * 65535).astype("<u2"), np.c_[M[:, 0].astype("u1"), u8(M[:, 1]), u8(M[:, 2]), u8(M[:, 3])], I]; R = cat([k["rec"] for k in KINDS]).astype("<f4"); pack.append(R)
 at = []; blob = b""
 for a in pack: at.append([len(blob), a.size]); blob += a.tobytes(); blob += b"\0" * (-len(blob) % 4)
 (OUT / "forest.bin").write_bytes(blob); o = 0; kinds = []
 for k in KINDS: n = len(k["rec"]); kinds.append({**{a: b for a, b in k.items() if a != "rec"}, "first": o, "count": n}); o += n
-(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, vertices=len(P)), separators=(",", ":")))
+(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, vertices=len(P), size=far), separators=(",", ":")))
 print("vertices", len(P), "triangles", len(I) // 3, "MB", round(len(blob) / 1e6, 1))

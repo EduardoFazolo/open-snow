@@ -1,0 +1,59 @@
+{
+  "files": {
+    "buildings.i.u32": {
+      "bytes": 6536400,
+      "sha256": "2770e3c9912f427fdc069cda5a6efa0322ee23350fbc27952ceebec99598aac4",
+      "asset": "buildings.i.u32.2770e3c9912f.zst"
+    },
+    "buildings.v.f32": {
+      "bytes": 43634800,
+      "sha256": "8d996f6e3f14963937f6fddc394b38ca398a54ce07547676a4f0a1cd674f8937",
+      "asset": "buildings.v.f32.8d996f6e3f14.zst"
+    },
+    "control_4m.rgba": {
+      "bytes": 72000000,
+      "sha256": "12c12e2623314264eeab3d27e1030bfc43de3fc338996ee60c908cf45c031680",
+      "asset": "control_4m.rgba.12c12e262331.zst"
+    },
+    "cover_20m.rgba": {
+      "bytes": 16000000,
+      "sha256": "27c0615d18ef8863b7ed552efc57dd70b2aa9cc6ffc0b74217a8d114f5b463b4",
+      "asset": "cover_20m.rgba.27c0615d18ef.zst"
+    },
+    "far_25m.f32": {
+      "bytes": 64000000,
+      "sha256": "0a48b721f0f89689445a98260ea7bac1af9ee4e4c0ba97db58d2993ab0a75f55",
+      "asset": "far_25m.f32.0a48b721f0f8.zst"
+    },
+    "far_25m.u16": {
+      "bytes": 32000000,
+      "sha256": "9fcb4b00b4d6e326a190375ac113429e4fc9d4da1debfa31a33d7689c51079b3",
+      "asset": "far_25m.u16.9fcb4b00b4d6.zst"
+    },
+    "height_2m.f32": {
+      "bytes": 288000000,
+      "sha256": "735f1d084cbd3ee5422f5b2361aa61b1260a7ae84c675d8f453fc97fb49ca234",
+      "asset": "height_2m.f32.735f1d084cbd.zst"
+    },
+    "lanes_8m.f32": {
+      "bytes": 36000000,
+      "sha256": "0fde95f570701a8f013ca2e92a34104336f49f195a0128b42439a06413513693",
+      "asset": "lanes_8m.f32.0fde95f57070.zst"
+    },
+    "peak_10m.u16": {
+      "bytes": 32000000,
+      "sha256": "b407b9baf8bff1616d7d88efd2d20dcf69ca189fc973b0a7f4a557855d16fb75",
+      "asset": "peak_10m.u16.b407b9baf8bf.zst"
+    },
+    "roads_4m.rg8": {
+      "bytes": 36000000,
+      "sha256": "5a25fa96486616ad690797965621aefe0b2c5b8e2aa202a39a8adeb97a81a62c",
+      "asset": "roads_4m.rg8.5a25fa964866.zst"
+    },
+    "trees.f32": {
+      "bytes": 7630848,
+      "sha256": "75fa62883865dba7dbf4def47b9583ea88bb306eec2ecf6e379ff073a1e2a7e5",
+      "asset": "trees.f32.75fa62883865.zst"
+    }
+  }
+}

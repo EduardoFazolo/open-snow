@@ -48,6 +48,7 @@ export const LIMIT = {
   neck: { bend: 0.85, back: 0.8, side: 0.62, twist: 1.35 },
   knee: [0.05, 2.45],
   elbow: [0.06, 2.5],
+  ankle: 0.42, // how far a shin leans over the toes in a snowboard boot before the boot carries it
   hip: { bend: 2.2, back: 0.35, side: 1.0, twist: 0.8 },
 };
 

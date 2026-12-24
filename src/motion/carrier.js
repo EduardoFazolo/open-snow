@@ -229,7 +229,7 @@ export class Carrier {
       hipAt.copy(AT.hip[i]).applyQuaternion(P.q).add(P.p);
       this.bend[i].value.set(b.set(0, 1, 0).applyQuaternion(w[SHIN + 2 * i].q).angleTo(c.set(0, 1, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
       // Which way the knee points: from where it really is, helped by the turn of the thigh when the leg is almost straight.
-      c.set(0.06, SIZE.shin, 0).applyQuaternion(w[SHIN + 2 * i].q).add(w[SHIN + 2 * i].p).sub(hipAt);
+      c.set(0.18, SIZE.shin, 0).applyQuaternion(w[SHIN + 2 * i].q).add(w[SHIN + 2 * i].p).sub(hipAt);
       this.knee[i].value.set(swivel(P.q, b.subVectors(w[SHIN + 2 * i].p, hipAt), c), 0, 0);
       const f = this.foot[i], s = w[FOOT + i], B = w[BOARD];
       if (f.free) (f.p.value.copy(s.p), f.q.value.copy(s.q));
@@ -362,12 +362,24 @@ export class Carrier {
       }
     }
     const exact = clamp(this.exact.value.x, 0, 1), give = 0.05;
-    for (let k = 0; k < 6; k++)
+    const bound = 1 - exact;
+    for (let k = 0; k < 7; k++)
       for (let i = 0; i < 2; i++) {
         const top = SIZE.leg * lerp(0.9992, 1.07, exact), from = top - give;
-        a.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H).sub(ankle[i]);
+        hipAt.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H);
+        a.subVectors(hipAt, ankle[i]);
         const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(lerp(0.36, 0.3, exact) - len, 0.05);
         if (over + under > 1e-6) H.addScaledVector(a, ((under - over) * 0.8) / len);
+        if (bound < 0.01 || k > 4) continue;
+        // A boot holds the shin: when it would lean too far over the toes, knee and hips come back over the feet.
+        const pole = kneePole(B[PELVIS].q, b.subVectors(ankle[i], hipAt), this.knee[i].value.x, c);
+        middle(hipAt, ankle[i], pole, SIZE.thigh, SIZE.shin, joint);
+        qi.copy(B[FOOT + i].q).conjugate();
+        b.subVectors(joint, ankle[i]).applyQuaternion(qi);
+        const back = ramp(atan2(b.x, b.y) - LIMIT.ankle, 0.1);
+        if (back < 1e-5) continue;
+        a.copy(b).applyAxisAngle(AXLE, back).sub(b).applyQuaternion(B[FOOT + i].q);
+        H.addScaledVector(a, 0.55 * bound);
       }
     B[BELLY].q.multiplyQuaternions(B[PELVIS].q, this.belly.value);
     B[CHEST].q.multiplyQuaternions(B[BELLY].q, this.chest.value);
@@ -432,7 +444,7 @@ export class Carrier {
     }
   }
 }
-const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
+const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), AXLE = new Vector3(0, 0, 1), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
 /** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung.
  *  Measured from a leg half lifted, the middle of what a hip can do, so the one direction where it would flip lies far behind the back. */
 function kneePole(pelvis, leg, angle, out) {

@@ -14,7 +14,7 @@ const JOINTS = [
   ['back', PELVIS, BELLY, 12, 560], ['back high', BELLY, CHEST, 12, 560], ['neck', CHEST, HEAD, 20, 900],
   ...[0, 1].flatMap(i => [
     ['shoulder', CHEST, ARM + 2 * i, 30, 1500], ['elbow', ARM + 2 * i, FORE + 2 * i, 28, 2200], ['wrist', FORE + 2 * i, HAND + i, 24, 1500],
-    ['hip', PELVIS, THIGH + 2 * i, 40, 4000], ['knee', THIGH + 2 * i, SHIN + 2 * i, 45, 4200],
+    ['hip', PELVIS, THIGH + 2 * i, 42, 4000], ['knee', THIGH + 2 * i, SHIN + 2 * i, 45, 4200],
   ]),
 ];
 const qi = Q(), a = V(), b = V();

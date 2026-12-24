@@ -519,6 +519,7 @@ export class Figure {
     if (t >= 1) {
       f.active = false;
       f.phase = 'rest';
+      s.shaken = 0.5 * Math.min(1, f.pain) * (1 - f.hurry); // still unsteady
       f.center.copy(f.p);
       this.frameP.copy(f.p);
       this.frameQ.copy(f.q);

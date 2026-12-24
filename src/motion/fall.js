@@ -81,7 +81,7 @@ export class Fall {
     const effort = (0.2 + 0.42 * (1 - lying) * (1 - this.over) + 0.25 * slow * lying) * (1 - 0.85 * this.shock) * (1 - 0.35 * this.over);
     // The arms come first: up before the face within a fifth of a second, whatever the rest of the body does.
     const guard = (1 - lying) * (1 - 0.5 * this.shock);
-    ARMS[ARM] = ARMS[ARM + 2] = ARMS[FORE] = ARMS[FORE + 2] = lerp(1 + 2.2 * guard, 0.3, lying * slow);
+    ARMS[ARM] = ARMS[ARM + 2] = ARMS[FORE] = ARMS[FORE + 2] = lerp(1.7 + 1.8 * guard, 0.3, lying * slow);
     ARMS[HEAD] = 2.4 + 1.2 * guard + 1.2 * this.over;
     // Legs in a slide are heavy: board and boots drop onto the snow and drag. They only work again to bring the board round.
     // In the first moment they give way, or a deep crouch would throw the rider back into the air like a spring.
@@ -138,7 +138,7 @@ export class Fall {
     this.goalQ.copy(tilted).multiply(turn(Z, this.up === 'sit' ? 0.45 : -1.35));
   }
   #protect(n, speed, lying, height) {
-    const A = this.#aim, out = this.body.out, curl = 0.35 + 0.35 * (1 - lying) + 0.2 * this.shock, t = this.time;
+    const A = this.#aim, out = this.body.out, curl = 0.4 + 0.55 * (1 - lying) + 0.2 * this.shock, t = this.time;
     A[PELVIS].q.identity();
     A[BELLY].q.setFromAxisAngle(Z, -0.3 * curl);
     A[CHEST].q.setFromAxisAngle(Z, -0.62 * curl);
@@ -150,7 +150,7 @@ export class Fall {
     for (let i = 0; i < 2; i++) {
       const k = 2 * i - 1, arm = A[ARM + 2 * i].q, flail = (1 - lying) * (1 - can) * 0.5;
       // guard: elbows in front of the ribs, gloves by the face
-      arm.copy(A[CHEST].q).multiply(turn(X, -k * (0.34 + 0.5 * flail + (0.3 + 0.12 * k) * lying))).multiply(turn(Z, 0.85 + 0.35 * flail * sin(t * 9 + i * 2) - 0.35 * lying));
+      arm.copy(A[CHEST].q).multiply(turn(X, -k * (0.3 + 0.35 * flail + (0.12 + 0.14 * k) * lying))).multiply(turn(Z, 0.85 + 0.35 * flail * sin(t * 9 + i * 2) - 0.35 * lying));
       v.copy(u).multiplyScalar(-1);
       v.z -= k * 0.22;
       relq.copy(A[CHEST].q).multiply(basis(v, X, half));
@@ -208,7 +208,7 @@ export class Fall {
     this.ground.sample(this.p.x, this.p.z);
     this.phase = 'rise';
     this.got = 0;
-    this.long = (this.up === 'sit' ? 2.5 : 2.5) + 0.7 * min(this.pain, 1) * (1 - this.hurry);
+    this.long = (this.up === 'sit' ? 2.5 : 2.5) + 1.1 * min(this.pain, 1) * (1 - this.hurry);
     this.body.stop();
     // What is left of the slide dies away while getting up.
     this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, 2.5);
@@ -226,7 +226,10 @@ export class Fall {
     // ---- the way of the hips. On the back: sit up, pull the heels close, lean over the knees, push. Face down: push up onto the
     // knees, bring the hips back over the board, stand.
     if (sit) hipsAt.set(lerp(-0.56, -0.38, swing), lerp(0.13, 0.2, swing), 0);
-    else hipsAt.set(lerp(lerp(0.66, 0.52, a), 0.36, swing), lerp(lerp(0.18, 0.36, a), 0.4, swing), 0);
+    else hipsAt.set(lerp(lerp(0.66, 0.52, a), 0.38, swing), lerp(lerp(0.18, 0.3, a), 0.36, swing), 0);
+    // After a hard crash the first push fails: the elbow gives way, he drops back, and tries again.
+    const fail = smooth(this.pain, 0.35, 0.8) * (1 - this.hurry), slump = fail * (smooth(t, 0.3, 0.37) * (1 - smooth(t, 0.38, 0.44)) - 0.8 * smooth(t, 0.38, 0.44) * (1 - smooth(t, 0.46, 0.54)));
+    hipsAt.y += 0.09 * slump;
     w.hips.lerpVectors(hipsAt, keep, up);
     if (sit) w.hips.x += 0.2 * sin(PI * up);
     const bend = sit ? lerp(lerp(-1.3, -0.25, a), 0.9, swing) : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
@@ -235,7 +238,7 @@ export class Fall {
     // The trunk turns towards the hand it leans on.
     // Nobody sits up straight from the back: over the rear side, on that hand, and the shoulder stays with it until the hips are up.
     const over = sit ? 0.55 * sin(PI * smooth(t, 0, 0.42)) + 0.34 * swing : 0;
-    q.setFromAxisAngle(Y, sit ? -0.75 * smooth(t, 0.05, 0.3) * k : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + over));
+    q.setFromAxisAngle(Y, sit ? -0.75 * smooth(t, 0.05, 0.3) * k : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + over - 0.16 * min(slump, 0) * (sit ? 1 : 0.6))).multiply(turn(Z, 0.22 * slump));
     w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, 0.58, 0.97));
     // Shake the head clear, then look at the way ahead.
     const shake = 0.4 * tired * sin(t * 26) * smooth(t, 0.12, 0.2) * (1 - smooth(t, 0.34, 0.42));
@@ -243,7 +246,7 @@ export class Fall {
     look(q, gaze, Y);
     w.head.slerpQuaternions(q, half.copy(w.head), up);
     // ---- board on its uphill edge
-    w.board.q.slerp(q.setFromAxisAngle(Z, sit ? 0.32 : -1.2 + 0.45 * swing), k);
+    w.board.q.slerp(q.setFromAxisAngle(Z, sit ? 0.32 : -1.3 + 0.1 * swing), k * (sit ? 1 : 1 - 0.4 * smooth(t, 0.46, 0.6)));
     w.board.p.y += k * (sit ? 0.045 : 0.115);
     // ---- hands on the snow, really on it, until the weight stands on the board: the rear hand beside the hip, or both under the shoulders
     relq.copy(w.pelvis).conjugate().multiply(w.chest);
@@ -266,7 +269,7 @@ export class Fall {
       w.hold[i].q.copy(sit ? PALM_BACK : PALM_FRONT);
     }
     w.hips.y = max(w.hips.y, 0.12 + this.#over(w.hips));
-    w.ease = lerp(0.36 - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.hurry * 0.5)) * lerp(0.7, 1, a);
+    w.ease = lerp((sit ? 0.36 : 0.62) - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.hurry * 0.5)) * lerp(sit ? 0.7 : 0.9, 1, a);
     return t;
   }
   /** Snow above the flat plane of the frame at a place in it. */

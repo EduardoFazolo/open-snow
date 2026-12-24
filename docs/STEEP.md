@@ -46,6 +46,8 @@ project. Two people studied it separately (Astra: load meter, camera, sound, cra
   frame first, the view follows.
 - **Said** by racers: start turning early, only turn as much as needed, bumps kill speed, forward on the stick for speed.
 - A second stick slides the board sideways and brakes. So carving and sliding are two different things the player chooses.
+- The [3DVF interview](https://3dvf.com/redaction/dossier-1326-ubisoft-annecy-retour-sur-le-jeu-steep-html/) says nothing on load or speed, only that leaving a track
+  should be a pleasure of its own.
 - **Not found**: any number for real speed. There is no speed on screen on the board.
 
 ## Camera

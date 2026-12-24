@@ -83,8 +83,8 @@ export class Chase {
         if (dx * dx + dz * dz > 64) continue;
         const along = (dx * ex + dz * ez) / L,
           lat = dx * right.x + dz * right.z,
-          room = 0.75 + T[k * 4 + 3] * 0.014;
-        if (along < -1.5 || along > L + 0.8 || Math.abs(lat) > room) continue;
+          room = 1 + T[k * 4 + 3] * 0.014;
+        if (along < -3 || along > L + 1 || Math.abs(lat) > room) continue;
         const need = (lat > 0 ? -1 : 1) * (room - Math.abs(lat));
         if (Math.abs(need) > Math.abs(push)) push = need;
       }
@@ -142,7 +142,7 @@ export class Chase {
     head.copy(at);
     head.y += 1.35;
     cam.position.copy(at).add(this.offset);
-    this.step += (this.aside(at, cam.position, side) - this.step) * ease(9, dt);
+    this.step += (this.aside(at, cam.position, side) - this.step) * ease(13, dt);
     cam.position.addScaledVector(side, this.step);
     const way = this.open(head, cam.position);
     if (anew) this.free = way;

@@ -1,5 +1,5 @@
 // Is the camera ever inside a house, under the snow or in a trunk? Rides away from hundreds of real walls and trees.
-//   bash tools/turn.sh node tools/feel/walls.mjs <port>
+//   bash tools/turn.sh node tools/feel/walls.mjs <port> [house|tree]     one half each, so both can run at the same time
 import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -13,7 +13,7 @@ p.on('pageerror', e => console.log('ERR', String(e).slice(0, 300)));
 await p.goto(`http://localhost:${process.argv[2] ?? 5317}/?test&scale=0.5`);
 await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 console.log(
-  await p.evaluate(() => {
+  await p.evaluate(only => {
     const g = game,
       P = g.play,
       r = P.rider,
@@ -66,7 +66,7 @@ console.log(
     const boxes = [];
     for (let k = 0; k < B.length; k += 6) boxes.push([Math.hypot(B[k] + 3966, B[k + 1] - 831), k]);
     boxes.sort((a, b) => a[0] - b[0]);
-    for (const [, k] of [...boxes.slice(0, 40), ...boxes.slice(40).filter((_, i) => i % 40 === 0)])
+    for (const [, k] of only === 'tree' ? [] : [...boxes.slice(0, 40), ...boxes.slice(40).filter((_, i) => i % 40 === 0)])
       for (let q = 0; q < 4; q++) {
         const a = B[k + 2] + (q * Math.PI) / 2,
           reach = (q % 2 ? B[k + 4] : B[k + 3]) + 1.2,
@@ -75,7 +75,7 @@ console.log(
         if (!inside({ x, y: g.ground.height(x, z) + 0.5, z }, 0.4))
           go('house', x, z, Math.atan2(Math.cos(a), -Math.sin(a)), v => inside(v));
       }
-    for (let k = 0, n = 0; k < T.length / 4 && n < 200; k += 977, n++) {
+    for (let k = 0, n = 0; only !== 'house' && k < T.length / 4 && n < 200; k += 977, n++) {
       const x = T[k * 4] + 1.2,
         z = T[k * 4 + 2],
         near = v => {
@@ -89,7 +89,7 @@ console.log(
       go('tree', x, z, Math.PI / 2, near);
     }
     return JSON.stringify(out);
-  }),
+  }, process.argv[3]),
 );
 await b.close();
 process.exit(0);

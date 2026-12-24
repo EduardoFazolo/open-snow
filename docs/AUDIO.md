@@ -17,7 +17,15 @@
 - The wind follows the same gust value that blows the visible snow. Echo delays come from real distances to the hillsides, measured every second. Rooms: open mountain, forest, village street, cabin.
 - Backgrounds load when needed and are dropped after 25 seconds unused.
 
+- What the rider feels arrives as `load` (g, sideways pull included), `strain`, `stumble`, `ahead` (seconds to the landing) and `fear` (how bad it will be).
+- `public/audio/v4/board` holds weight, falling bodies, breath, tree passes, deep powder, slides and flight (Astra, notes in `tools/audio/v4/board`). A landing
+  brings the lows back: about +4 dB below 150 Hz for a hop, +15 dB for a hard one. Every blow of a body is one `hit` event from `play.contact`: thud, a crisp
+  sting, falling snow, rattle. The first blow dulls the hearing for a second, later bounces hardly do.
+- The heart is made in the engine, not recorded. It is heard with nearly empty legs, and in the air when the landing ahead is too big.
+
 ## Checks
+
+`python3 tools/feel/listen.py clip.mp4 8.5 10.9` prints the level by band before, at and after a moment.
 
 `node tools/audio/lab.mjs 5173 /tmp/lab "" 30` renders all scenes and prints loudness, tone per band against the reference films, swing, repetition and how well loudness follows the riding. `SOLO=rush,step` renders sounds alone. These are numbers, not ears. Let someone who can hear judge blind before keeping a change; a listener on headphones has the last word.
 

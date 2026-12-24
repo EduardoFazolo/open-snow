@@ -31,4 +31,4 @@
 
 Do not aim for the tone of the reference films: that microphone muffles the snow. The target is crisp and silky, close to `tools/audio/out/ride.wav`: about -5 dB at 150 to 1200 Hz, -9 at 1.2 to 3.5 kHz, -17 at 3.5 to 8 kHz, -22 above, relative to the total. Loudness should wobble less than 1 dB at 1.5 to 12 Hz, or the snow starts to chug.
 
-`public/audio/v3/world` replaces some v2 files of the same name: helmet wind evened out (`tools/audio/v3/world/even.py`) and village voices blurred until no word survives (`blur.py`). Which folders are used, and in which order, is the list in `bank.js`. Breathing is switched off (-60 dB in `mix.json`) because it sounded like chirps.
+`public/audio/v3/world` replaces some v2 files of the same name: helmet wind evened out (`tools/audio/v3/world/even.py`) and village voices blurred until no word survives (`blur.py`). Which folders are used, and in which order, is the list in `bank.js`. The first breathing (`breath_effort`) stays switched off because it sounded like chirps. The one in `v4` is only heard when he is out of breath, after a fall or a fright.

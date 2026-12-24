@@ -7,7 +7,8 @@ until mkdir "$L" 2>/dev/null; do p=$(cat "$L/pid" 2>/dev/null || true); if [ -n 
 port=$((5400 + RANDOM % 400)); server=; trap 'rm -rf "$L"; [ -n "$server" ] && kill $server 2>/dev/null' EXIT
 git fetch -q origin; git rebase origin/main || { echo "conflict: solve it keeping BOTH sides' intent, git rebase --continue, then run this again"; exit 1; }
 node tools/data.mjs get; node --test tests/*.test.js
-npx vite --port $port --strictPort > /dev/null 2>&1 & server=$!; sleep 4
+npx vite --port $port --strictPort > /dev/null 2>&1 & server=$!
+for i in $(seq 90); do curl -s -o /dev/null "http://localhost:$port/" && break; kill -0 $server 2>/dev/null || { echo "the test server did not start"; exit 1; }; sleep 1; done # a busy Mac needs longer than a few seconds
 bash tools/turn.sh node tools/check/smoke.mjs $port
 git push origin HEAD:main
 if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes): tell the lead"; fi

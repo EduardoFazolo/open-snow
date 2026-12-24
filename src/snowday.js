@@ -158,7 +158,7 @@ const overlay =
   if(groomed<=0.26 || r>=156.0 || bare>=0.99){return vec4f(n,1.0);}
   let pm=sqrt(max(length(dpx)*length(dpy),1e-8));
   let trail=smoothstep(0.004,0.035,abs(cut.x));
-  let strength=smoothstep(0.26,0.95,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(130.0,156.0,r))*(1.0-bare)*(1.0-trail);
+  let strength=smoothstep(0.26,0.95,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(130.0,156.0,r))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
   let drift=history(p,r,pm,bed,distant,crumb,day.y,ss);
   let tilt=vec3f(drift.x,0.0,drift.y)*strength;
   return vec4f(normalize(n-tilt+n*dot(n,tilt)),mix(1.0,drift.z,strength));

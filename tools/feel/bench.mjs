@@ -104,7 +104,7 @@ for (const hold of [0.05, 0.12, 0.2, 0.35, 0.6]) {
   r.input.jump = true;
   run(r, hold);
   r.input.jump = false;
-  r.step(DT);
+  run(r, 0.1, () => r.grounded); // the legs push for a moment first
   let air = 0,
     high = 0;
   run(r, 5, t => {

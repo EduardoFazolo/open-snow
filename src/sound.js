@@ -151,7 +151,7 @@ export class Sound {
       flow: r.flow,
       low: r.low,
       ahead: r.landing && !r.grounded ? r.landing.time : 9,
-      fear: r.landing && !r.grounded ? sat((r.landing.g - 6) / 8) * sat((r.air - 0.5) * 2) : 0, // what is coming
+      fear: ride || w || play.falling ? 0 : r.danger, // what is coming, over the next edge or at the end of this flight
       above: r.grounded || ride || w ? 0 : max(p.y - this.ground.height(p.x, p.z), 0),
       falling: play.falling,
       slide: play.falling ? play.figure.ragdoll?.slide : null,

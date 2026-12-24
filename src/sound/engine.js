@@ -995,7 +995,14 @@ export class GameAudio {
     if (!inside) this.cabin.frequency.setTargetAtTime(20000 * 0.085 ** dull, now, dull > (this.dullWas ?? 0) ? 0.03 : 0.3);
     this.dullWas = dull;
     // The heart is only there when it matters.
-    const pulse = on && !walk ? max(ramp(0.5, 0.95, strain), 0.8 * (s.fear ?? 0)) : 0;
+    const pulse =
+      on && !walk
+        ? max(
+            ramp(0.5, 0.95, strain),
+            0.9 *
+              (this.fear = mixIn(this.fear ?? 0, s.fear ?? 0, 1 - Math.exp(-dt * ((s.fear ?? 0) > (this.fear ?? 0) ? 9 : 2)))),
+          )
+        : 0;
     if (pulse > 0.02 && (this.beat = (this.beat ?? 0) - dt) <= 0) {
       this.beat = 0.92 - 0.36 * pulse;
       this.#thud(now + 0.01, 54, 0.5 * pulse);

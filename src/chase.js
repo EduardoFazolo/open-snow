@@ -113,19 +113,21 @@ export class Chase {
     d.applyAxisAngle(side, play.pitch);
     const pace = spring(play, 'pace', Math.min(speed / 25, 1.2), 1.5, dt),
       high = spring(play, 'high', down || !riding ? 0 : 0.35 + 0.8 * clamp((r.landing?.time ?? 0) / 1.6, 0, 1), 3.2, dt),
+      over = spring(play, 'over', down && !falling ? r.danger : 0, 3, dt), // danger behind the lip: rise and look over it
       press = spring(play, 'press', down ? clamp(r.g - 1, -0.4, 2.5) : -0.35, 9, dt);
     // Close behind and low when it runs, so that the ground rushes by. Pressed into a turn or a hollow, the lens sinks too.
     goal
       .copy(at)
       .addScaledVector(d, -(4.05 - 0.3 * pace + 0.7 * fell))
       .addScaledVector(side, lead * 0.62);
-    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press + 0.55 * fell;
+    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press + 0.55 * fell + 1.5 * over;
     goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
     goal.sub(at);
     // Off a steep drop the hill behind him is high: come nearer instead of staying up there.
     {
       const L = goal.length();
-      if (L > 4.9 + 0.7 * fell) goal.multiplyScalar((4.9 + 0.7 * fell) / L);
+      const most = 4.9 + 0.8 * fell + 0.8 * over;
+      if (L > most) goal.multiplyScalar(most / L);
     }
     const anew = play.fresh;
     if (anew) {
@@ -160,7 +162,7 @@ export class Chase {
     this.seek +=
       ((land && land.time < 3 && play.yaw * play.yaw < 0.04 ? 0.42 * clamp((r.air - 0.25) / 0.5, 0, 1) : 0) - this.seek) *
       ease(2.6, dt);
-    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
+    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) - 0.9 * over + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
     if (land) {
       const L = Math.hypot(land.x - at.x, land.z - at.z) || 1,
         k = 7 / Math.max(L, 7);

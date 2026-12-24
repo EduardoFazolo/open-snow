@@ -21,7 +21,7 @@ const DT = 1 / 120,
     r.input.jump = true;
     run(r, hold);
     r.input.jump = false;
-    run(r, 0.1, () => r.grounded); // the legs push for a moment first
+    run(r, 0.13, () => r.grounded); // the legs push for a moment first
   };
 test('a turn answers at once and arrives with weight', () => {
   const r = go(plane(14), 15);
@@ -147,4 +147,43 @@ test('a grab held to the snow is not the next jump', () => {
   r.input.jump = false;
   r.step(DT);
   assert.ok(r.grounded);
+});
+
+test('slope and snow decide about a big drop, not the height alone', () => {
+  // a flat run-in, 16 m down, then a face of so many degrees
+  const land = (deg, groomed) => {
+    const k = Math.tan((deg * Math.PI) / 180),
+      r = go(
+        plane(0, groomed, d => (d < 8 ? 0 : -16 - k * (d - 8))),
+        22,
+      );
+    let fell = false;
+    r.onCrash = () => (fell = true);
+    run(r, 6, () => !fell && !(r.pos.z < -10 && r.grounded));
+    return fell;
+  };
+  assert.ok(!land(40, 0), 'steep powder should hold');
+  assert.ok(land(0, 0), 'flat powder should not');
+  assert.ok(land(0, 1) && land(25, 1), 'a groomed run should not');
+});
+test('danger behind an edge is felt while the brake can still save him', () => {
+  const lip = 140,
+    r = go(
+      plane(12, 1, d => (d < lip ? 0 : -30)),
+      24,
+    );
+  let at = 0;
+  r.input.tuck = 1;
+  run(r, 8, () => {
+    if (r.danger > 0.5 && !at) at = -r.pos.z;
+    return !at && r.pos.z > -lip;
+  });
+  assert.ok(at > 0 && lip - at > 45, `felt ${lip - at} m before the edge`);
+  r.input.tuck = 0;
+  r.input.brake = 1;
+  run(r, 6);
+  assert.ok(r.grounded && -r.pos.z < lip, 'braking then did not save him');
+  const calm = go(plane(14), 25);
+  calm.input.tuck = 1;
+  run(calm, 6, () => void assert.ok(calm.danger < 0.05));
 });

@@ -7,7 +7,7 @@ const SIDECUT = 7.5,
   MAX_EDGE = 1.08,
   ABSORB = 3.0,
   LEGS = 0.5, // metres of travel in the knees and hips, to take up a landing
-  PUSH = 0.07, // seconds between letting go and leaving the snow
+  PUSH = 0.1, // seconds between letting go and leaving the snow
   THROWN = 14; // g that no legs hold
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b),
   mix = (a, b, t) => a + (b - a) * t,
@@ -23,6 +23,9 @@ const f = new Vector3(),
   n = new Vector3(),
   next = new Vector3(),
   was = new Vector3();
+/** How far snow gives way under a landing, in metres. The harder the blow, the deeper he sinks, and on a steep face the snow
+    shears off downhill and takes the blow with it. Piste and rock give nothing. slope: radians, soft: 0..1 */
+const give = (into, slope, soft) => soft * (0.28 + 0.013 * into) * (1 + 1.7 * ramp(slope, 0.38, 0.72));
 /** What a shock of so many g takes out of the legs, 0..1. Ordinary bumps take nothing. */
 const cost = g => Math.max(0.086 * (g - 1) * ramp(g, 1.9, 3.2), 0);
 
@@ -73,6 +76,8 @@ export class Rider {
   onPop = null;
   #spot = { time: 9, impact: 0, off: 0, slope: 0, g: 1, x: 0, y: 0, z: 0 };
   #look = 0;
+  danger = 0; // 0..1: riding on like this ends in a fall, felt before the edge is reached
+  edge0 = 0;
   constructor(ground) {
     this.ground = ground;
   }
@@ -167,6 +172,8 @@ export class Rider {
     const up = this.grounded;
     up ? this.#ride(dt) : this.#fly(dt);
     this.#feel(dt, up);
+    if (this.grounded && !this.crash) this.#scout(dt);
+    else if (this.landing) this.danger = ramp(this.landing.g, 8, 14);
   }
 
   /** Legs, balance and rhythm. */
@@ -301,7 +308,10 @@ export class Rider {
       this.charge = 1 - Math.exp(-this.hold / 0.13);
     } else if (this.charge > 0) {
       // The legs need a moment to push. It shows, and the snow feels it.
-      if (!this.push) this.power = this.charge;
+      if (!this.push) {
+        this.power = this.charge;
+        this.onPop?.(this.power); // heard and felt in the picture the key is let go
+      }
       this.push += dt;
       this.charge = Math.max(this.power * (1 - this.push / PUSH), 0.001);
       if (this.push >= PUSH) {
@@ -348,7 +358,60 @@ export class Rider {
     this.vel.addScaledVector(this.normal, 0.75 * p);
     this.vel.y += 0.25 * p;
     this.trick = power > 0.3;
-    this.onPop?.(power);
+  }
+
+  /** Untracked snow, 0..1. Bare rock is never soft. */
+  #soft(x, z) {
+    return (1 - this.ground.surface(x, z, 0)) * (1 - ramp(this.ground.surface(x, z, 1), 0.3, 0.7));
+  }
+  /** What lies behind the next edge. A few times a second the way ahead is ridden in thought, straight on, for three seconds.
+      Nobody can see over a rounded lip, but a rider knows his mountain. */
+  #scout(dt) {
+    if ((this.edge0 -= dt) > 0) return;
+    this.edge0 = 0.12;
+    const { pos, vel, ground } = this;
+    const v0 = vel.length();
+    let worst = 0;
+    // at this speed, and at the speed the hill will soon have given him
+    if (v0 > 7)
+      for (const faster of [1, 1 + 7 / v0]) {
+        const h = 0.06;
+        let { x, y, z } = pos,
+          vx = vel.x * faster,
+          vy = vel.y * faster,
+          vz = vel.z * faster,
+          air = 0;
+        for (let t = 0; t < 7; t += h) {
+          if (t > 4.2 && !air) break; // too far to matter, unless he is already in the air by then
+          vy -= G * h;
+          x += vx * h;
+          y += vy * h;
+          z += vz * h;
+          const s = ground.sample(x, z);
+          if (y > s.y + 0.15) {
+            air += h;
+            continue;
+          }
+          y = s.y;
+          const m = Math.hypot(s.gx, 1, s.gz),
+            into = (vx * s.gx - vy + vz * s.gz) / m;
+          if (into > 0) {
+            vx -= (into * s.gx) / m;
+            vy += into / m;
+            vz -= (into * s.gz) / m;
+            if (air > 0.35)
+              worst = Math.max(
+                worst,
+                1 + (into * into) / (2 * G * (LEGS + give(into, Math.atan(Math.hypot(s.gx, s.gz)), this.#soft(x, z)))),
+              );
+          }
+          air = 0;
+        }
+      }
+    // Turning past a drop is no danger. It has to stay ahead for a moment before it counts, and goes at once when he looks elsewhere.
+    const seen = ramp(worst, 8, 12);
+    this.stays = seen > 0.3 ? (this.stays ?? 0) + 0.12 : Math.max((this.stays ?? 0) - 0.24, 0);
+    this.danger = seen * ramp(this.stays, 0.3, 0.75);
   }
 
   /** Where and how this flight will end, a few dozen times a second. */
@@ -388,7 +451,7 @@ export class Rider {
     o.impact = into;
     o.slope = Math.atan(Math.hypot(s.gx, s.gz));
     o.off = Math.abs(Math.sin(wrap(Math.atan2(vx, -vz) - this.heading)));
-    o.g = 1 + (into * into) / (2 * G * (LEGS + 0.3 * (1 - ground.surface(x, z, 0))));
+    o.g = 1 + (into * into) / (2 * G * (LEGS + give(into, o.slope, this.#soft(x, z))));
     this.landing = o;
   }
 
@@ -405,6 +468,7 @@ export class Rider {
       this.late += dt;
       if (!input.jump && this.late < 0.2) {
         this.charge *= 0.85;
+        this.onPop?.(this.charge);
         this.#pop(ctl);
       } else if (this.late >= 0.2) {
         this.charge = this.hold = this.push = 0;
@@ -472,7 +536,7 @@ export class Rider {
     const { pos, vel, normal, ground } = this;
     pos.y = y;
     normal.copy(n);
-    const soft = 1 - ground.surface(pos.x, pos.z, 0),
+    const soft = this.#soft(pos.x, pos.z),
       impact = Math.max(-vel.dot(n), 0),
       fast = vel.length(),
       speed = vel.addScaledVector(n, impact).length();
@@ -487,7 +551,7 @@ export class Rider {
     const across = speed > 3 ? vel.dot(right.crossVectors(f, n)) / speed : 0,
       off = Math.abs(across),
       tip = Math.abs(wrap(this.flip)),
-      g = 1 + (impact * impact) / (2 * G * (LEGS + 0.3 * soft)),
+      g = 1 + (impact * impact) / (2 * G * (LEGS + give(impact, Math.acos(Math.min(n.y, 1)), soft))),
       felt = g + off * off * Math.min(speed, 25) * 0.16 + ramp(tip, 0.3, 1) * 3,
       c = cost(felt),
       gone = this.strain,

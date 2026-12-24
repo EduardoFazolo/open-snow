@@ -1,3 +1,4 @@
+import { filmSnow } from '../snowday.js';
 import { Vector3 } from 'three';
 import { Rider } from '../rider.js';
 import { Walker } from '../walker.js';
@@ -141,6 +142,9 @@ export class Player {
     this.at = p.at.clone();
     this.dir = p.dir.clone();
     this.q = p.q.clone();
+    this.snowDay = game.terrain.snowDay.state;
+    if (ride.snowDay) game.terrain.snowDay.set(ride.snowDay);
+    else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0)));
     this.hour = day.hour;
     this.date = game.sky.date;
     p.rider = new Rider(p.ground);
@@ -360,6 +364,7 @@ export class Player {
     cam.quaternion.copy(this.camera.quaternion);
     cam.fov = this.camera.fov;
     cam.updateProjectionMatrix();
+    this.game.terrain.snowDay.set(this.snowDay);
     sky.date = this.date;
     this.game.setHour(this.hour);
     resetSnow(p.tracks);

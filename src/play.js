@@ -446,15 +446,18 @@ export class Play {
       this.figure.ragdoll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck, +r.input.jump);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#follow();
+      this.#boughs(dt);
       this.#camera(dt);
       return;
     }
     this.#tremble(dt);
+    this.#boughs(dt);
     while (this.acc >= DT && !this.falling) {
       this.prev.copy(r.pos);
       this.prevQ.copy(this.curQ);
       r.step(DT);
       this.#bump(this.resort.collide(r));
+      this.#slipPast(DT);
       this.#pose(this.curQ);
       this.tracks.board(r);
       this.acc -= DT;
@@ -473,6 +476,46 @@ export class Play {
     this.figure.update(r, this.at, this.q, dt, this.time);
     this.#camera(dt);
   }
+  /** Riding or tumbling through boughs: they give, hold him back a little, and let go of their snow. */
+  #boughs(dt) {
+    const r = this.rider,
+      v = r.vel.length(),
+      forest = this.resort.forest;
+    if (v < 1.5 || !forest?.touch || this.ground.surface(r.pos.x, r.pos.z, 2) < 0.01) return;
+    const t = forest.touch(this.at, 0.25);
+    if (!t) return;
+    const deep = clamp(t.depth, 0, 1.2),
+      way = Math.atan2(r.vel.z, r.vel.x);
+    forest.shake(t.index, clamp((t.trunk ? 0.3 : 0.08) + deep * v * 0.028, 0, 1), way);
+    if (t.trunk || this.falling) return;
+    r.vel.multiplyScalar(Math.exp(-0.9 * deep * dt));
+    if (deep > 0.7 && v > 13) r.stumble = Math.max(r.stumble, 0.22);
+    if ((this.twig = (this.twig ?? 0) - dt) > 0) return;
+    this.twig = 0.2 + 0.12 * Math.random();
+    const e = this.#leaf;
+    e.normal.set(t.nx, 0, t.nz);
+    e.point.copy(this.at).addScaledVector(e.normal, -0.4);
+    e.point.y += 1.1;
+    e.speed = v * 0.5;
+    e.force = (30 + 170 * deep) * clamp(v / 14, 0.2, 1.2);
+    this.contact(e);
+  }
+  /** Stuck against a trunk or a wall: he shuffles the board round until it slides past. */
+  #slipPast(dt) {
+    const r = this.rider,
+      n = this.resort.pressed;
+    if (!n || r.crash || !r.grounded || r.vel.lengthSq() > 9) return;
+    const x = Math.sin(r.heading),
+      z = -Math.cos(r.heading),
+      into = -(x * n.x + z * n.z);
+    if (into < 0.05) return;
+    // the shorter way round, unless the player says otherwise
+    const side = r.input.steer || Math.sign(x * n.z - z * n.x) || 1;
+    r.heading += Math.sign(side) * 2.4 * dt;
+    r.vel.x += -n.z * -Math.sign(side) * 2.2 * dt;
+    r.vel.z += n.x * -Math.sign(side) * 2.2 * dt;
+  }
+  #leaf = { point: V(), normal: V(), force: 0, speed: 0, part: 'arm', material: 'branch' };
   #hitAt = { point: V(), normal: V(), force: 0, speed: 0, part: 'shoulder', material: 'wall' };
   #bump(speed) {
     if (speed < 1.2) return;
@@ -486,6 +529,8 @@ export class Play {
     e.force = 80 * speed;
     e.material = t?.material ?? 'wall';
     const down = r.crash > 0;
+    if (e.material === 'wood' && t.tree >= 0)
+      this.resort.forest?.shake?.(t.tree, clamp(speed / 9, 0.15, 1), Math.atan2(-e.normal.z, -e.normal.x));
     r.hit(speed, e);
     if (!down && !r.crash) this.contact(e);
   }

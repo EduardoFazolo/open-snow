@@ -409,16 +409,18 @@ export class Resort {
       v = r.vel,
       T = this.trees;
     let hit = 0;
-    const bounce = (nx, nz, depth, material = 'wall') => {
+    this.pressed = null; // what he leans against right now
+    const bounce = (nx, nz, depth, material = 'wall', tree = -1) => {
       p.x += nx * depth;
       p.z += nz * depth;
       const into = -(v.x * nx + v.z * nz);
+      this.pressed = { x: nx, z: nz };
       if (into > 0) {
         v.x += nx * into * 1.15;
         v.z += nz * into * 1.15;
         if (into > hit) {
           hit = into;
-          this.touched = { x: nx, z: nz, material }; // what the last blow was, for the camera, the sound and the body
+          this.touched = { x: nx, z: nz, material, tree }; // what the last blow was, for the camera, the sound and the body
         }
       }
     };
@@ -435,11 +437,11 @@ export class Resort {
           const o = k * 4,
             dx = p.x - T[o],
             dz = p.z - T[o + 2],
-            R = 0.28 + T[o + 3] * 0.012,
+            R = 0.25 + T[o + 3] * 0.011,
             d2 = dx * dx + dz * dz;
           if (d2 < R * R && p.y < T[o + 1] + T[o + 3] * 0.8) {
             const d = Math.sqrt(d2) || 1e-3;
-            bounce(dx / d, dz / d, R - d, 'wood');
+            bounce(dx / d, dz / d, R - d, 'wood', k);
           }
         }
       }

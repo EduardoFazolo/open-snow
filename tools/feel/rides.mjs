@@ -80,12 +80,12 @@ export const RIDES = {
     ],
   },
   forest: {
-    at: [-5200, 420, 270, 6],
+    at: [-7400, 2000, null, 6],
     s: 14,
-    hour: 12,
+    hour: 13,
     keys: [
-      [0, 14, { tuck: 1 }],
-      [0, 14, { steer: swing(2.6, 0.9) }],
+      [0, 14, { tuck: 0.5 }],
+      [0, 14, { steer: swing(2.8, 0.75) }],
     ],
   },
 };

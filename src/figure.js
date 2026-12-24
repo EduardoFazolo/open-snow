@@ -285,6 +285,7 @@ export class Figure {
   world = makeBody();
   past = makeBody();
   pastDt = 1 / 60;
+  goofy = false; // right foot forward, seen from measured heads
   side = 1; // -1: riding switch, tail first
   seat = null; // set to the kind of lift while sitting on one
   grip = [0, 0];
@@ -442,7 +443,16 @@ export class Figure {
   pose({ board, head, state = 'still', t, mount = LENS }, dt) {
     if (this.walking) this.walking = false;
     if (this.mesh) this.headless(this.first);
-    const p = place.copy(board.p), q = face.copy(board.q), changed = this.posed !== true;
+    const p = place.copy(board.p), q = face.copy(board.q);
+    if (head) {
+      // Which way does he face? Along his gaze, or along the top of the picture when he looks at his feet. Riders of either stance: the board is the same both ways.
+      axis.set(0, 0, -1).applyQuaternion(head.q);
+      push.set(0, 1, 0).applyQuaternion(head.q).multiplyScalar(-axis.y).add(axis);
+      const toes = push.dot(axis.set(1, 0, 0).applyQuaternion(q));
+      if (this.goofy ? toes > 0.35 : toes < -0.35) this.goofy = !this.goofy;
+      if (this.goofy) q.multiply(AROUND);
+    }
+    const changed = this.posed !== true;
     this.posed = true;
     axis.set(0, 0, 0);
     if (dt > 0 && this.frameP.distanceToSquared(p) < 9) axis.subVectors(p, this.frameP).divideScalar(dt);

@@ -13,7 +13,7 @@ const STATES = {
   still: { hips: [-0.03, 0.93], bend: 0.12, board: 0, up: 0, hands: [0.1, 0.86, 0.42] },
   ride: { hips: [-0.06, 0.88], bend: 0.24, board: 0, up: 0, hands: [0.16, 0.86, 0.46] },
   sit: { hips: [-0.52, 0.13], bend: 0.12, board: 0.35, up: 0.045, hands: [-0.12, 0.42, 0.26] },
-  strap: { hips: [-0.52, 0.13], bend: 1.2, wide: 0.8, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
+  strap: { hips: [-0.52, 0.13], bend: 1.2, wide: 0.8, ahead: 0.34, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
   kneel: { hips: [0.46, 0.44], bend: 1.15, board: -1.15, up: 0.115, hands: [0.95, 0.06, 0.25], snow: true },
   rise: { hips: [-0.3, 0.34], bend: 0.95, board: 0.15, up: 0.02, hands: [0.25, 0.3, 0.3] },
   lie: { hips: [-0.74, 0.12], bend: -1.35, board: 0.6, up: 0.06, hands: [-1.05, 0.12, 0.42] },
@@ -23,13 +23,14 @@ STATES.fall = STATES.kneel;
 /** Fill the wish for a quiet state. head: { p, q } in the frame, or null. */
 export function stance(w, state, time, head) {
   const s = STATES[state] ?? STATES.still, breath = 0.012 * sin(time * 1.7), sway = 0.012 * sin(time * 0.71) + 0.008 * sin(time * 1.33);
-  w.hips.set(s.hips[0], s.hips[1] + breath * 0.5, sway);
+  w.hips.set(s.hips[0] - (s.ahead ?? 0), s.hips[1] + breath * 0.5, sway);
   w.pelvis.setFromAxisAngle(Y, 0.12).multiply(turn(Z, -0.45 * s.bend));
   w.chest.setFromAxisAngle(Y, 0.18).multiply(turn(Z, -s.bend + breath)).multiply(turn(X, sway));
   look(w.head, gaze.set(1, -0.25, -0.5).normalize(), Y);
-  if (head) reachHead(w, head);
-  w.board.p.set(0, s.up, 0);
+  // Bent over the bindings the head is out in front of the board.
+  w.board.p.set(-(s.ahead ?? 0), s.up, 0);
   w.board.q.setFromAxisAngle(Z, s.board);
+  if (head) reachHead(w, head);
   back(w);
   for (let i = 0; i < 2; i++) {
     const k = 2 * i - 1, own = 0.012 * sin(time * 1.1 + i * 2);
@@ -45,7 +46,7 @@ export function stance(w, state, time, head) {
     // Closing a binding: both hands at one boot, then at the other, small quick pulls.
     if (s.work) {
       const other = sin(time * 0.7) > 0 ? 1 : -1, pull = max(0, sin(time * 5.3 + i)) * 0.05;
-      w.wrist[i].set(0.02 + 0.05 * i, 0.24 + pull, other * 0.27 + k * 0.07);
+      w.wrist[i].set(0.02 + 0.05 * i - s.ahead, 0.24 + pull, other * 0.27 + k * 0.07);
     }
     w.elbow[i].set(s.work ? -0.4 : -0.7, s.work ? -0.3 : -0.2, k * (s.work ? 0.95 : 0.7));
     w.hand[i].setFromAxisAngle(Y, k * -0.3).multiply(turn(Z, s.snow ? 1.0 : -0.1));
@@ -72,8 +73,11 @@ export function reachHead(w, head) {
     if (gap.lengthSq() < 1e-8) return;
     w.hips.add(gap);
     // legs: ankles are 0.29 to the side and 0.14 up
-    const dx = w.hips.x + 0.05, dy = w.hips.y - 0.14, dz = w.hips.z, side = 0.175, len = sqrt(dx * dx + dy * dy + dz * dz + side * side), far = SIZE.leg * 1.05;
-    if (len > far) w.hips.multiplyScalar(lerp(1, sqrt(max(0.1, far * far - side * side)) / sqrt(dx * dx + dy * dy + dz * dz), 1));
+    const dx = w.hips.x + 0.05 - w.board.p.x, dy = w.hips.y - 0.14, dz = w.hips.z, side = 0.175, len = sqrt(dx * dx + dy * dy + dz * dz + side * side), far = SIZE.leg * 1.05;
+    if (len > far) {
+      const k = sqrt(max(0.1, far * far - side * side)) / sqrt(dx * dx + dy * dy + dz * dz);
+      w.hips.set(w.board.p.x - 0.05 + dx * k, 0.14 + dy * k, dz * k);
+    }
     w.hips.y = max(w.hips.y, 0.11);
     // what is left is lean
     back(w);

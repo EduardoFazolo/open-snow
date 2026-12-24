@@ -42,6 +42,8 @@ Partial trouble: `figure.knock({ part, impulse, point })` for a push that is no 
 
 `figure.fall({ vel, spin, contact })` starts one from the motion of that instant. `figure.ragdoll` has `active`, `phase` (fall, slide, rest, rise), `center`, `velocity`, `heading`, `slide`, `hurry` (0..1, get up faster) and `steer` (`{ head: { p, q }, hips, board, strength }`, to follow a recorded fall). `figure.onContact` gets `{ point, normal, force, speed, part, material }` for each new hit; it reuses its objects. `figure.save(row, at)` and `figure.show(row, at, dt, time)` write and show the whole body as `Figure.size` numbers.
 
+`figure.outfit('film')` dresses the same model like the rider of the helmet films (black, yellow cuffs, white board drawn in `outfit.js`); `'own'` is the everyday look. Film rides switch by themselves.
+
 ### Checks
 
 `tests/motion.test.js` throws thousands of random changes at the body (real rides, walking, lifts, falls, at 30 to 120 frames a second) and watches the speed and push of every joint, joint limits, gaps, slipping boots and hands in the snow. `RUNS=400 PRINT=1 node --test tests/motion.test.js` for a long run with numbers, `ONLY=<run> AT=<second>` to look at one moment. `tools/rider/film.mjs` makes clips and frame sheets in the real game.

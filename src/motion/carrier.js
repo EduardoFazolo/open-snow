@@ -376,8 +376,8 @@ export class Carrier {
         middle(hipAt, ankle[i], pole, SIZE.thigh, SIZE.shin, joint);
         qi.copy(B[FOOT + i].q).conjugate();
         b.subVectors(joint, ankle[i]).applyQuaternion(qi);
-        if (!k) boots[i] = clamp(b.y / 0.2 - 0.15, 0, 1); // not while the body is thrown below the board
-        const over2 = ramp(atan2(b.x, b.y) - LIMIT.ankle, 0.1), back = boots[i] * (0.45 * Math.tanh(over2 / 0.45));
+        if (!k) boots[i] = 2.4 * (1 - clamp(b.y / 0.3 - 0.1, 0, 1)); // the limit opens while the body is thrown below the board
+        const back = 0.45 * Math.tanh(ramp(atan2(b.x, b.y) - LIMIT.ankle - boots[i], 0.1) / 0.45);
         if (back < 1e-5) continue;
         a.copy(b).applyAxisAngle(AXLE, back).sub(b).applyQuaternion(B[FOOT + i].q);
         H.addScaledVector(a, 0.55 * bound);

@@ -108,7 +108,7 @@ export class Weather {
           p = mix(band, fan, smoothstep(0.1, 0.32, d.y)).add(0.5).clamp(0, 1).toVar(),
           c = here.r,
           open = c.mul(c.oneMinus()).mul(4),
-          much = c.pow(0.8).add(p.sub(0.5).mul(1.35).mul(open.mul(0.88).add(0.12))).clamp(0, 1),
+          much = c.pow(0.62).add(p.sub(0.5).mul(1.15).mul(open.mul(0.85).add(0.15))).clamp(0, 1),
           thick = mix(much, smoothstep(0, 1, much), 0.5).mul(0.97),
           s = max(dot(d, sky.uSun), 0),
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
@@ -140,7 +140,7 @@ export class Weather {
     const t = this.terrain,
       a = t.noiseAt(wp.div(180).add(7)),
       b = t.noiseAt(wp.div(24).add(1));
-    return mix(vec3(0.062, 0.05, 0.036), vec3(0.125, 0.102, 0.078), a.mul(0.6).add(b.mul(0.4)));
+    return mix(vec3(0.03, 0.024, 0.019), vec3(0.075, 0.061, 0.049), a.mul(0.6).add(b.mul(0.4)));
   }
   /** The filming camera's way of drawing: gain, contrast round middle grey, colour, tint. Display values in and out. */
   film(c) {

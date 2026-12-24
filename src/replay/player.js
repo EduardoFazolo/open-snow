@@ -297,6 +297,7 @@ export class Player {
     return true;
   }
   update(dt) {
+    this.dt = dt;
     const { play: p, day, sound, sky } = this.game,
       { events, tracks } = this.ride;
     const jump = this.seeking;
@@ -346,6 +347,13 @@ export class Player {
     // A seek is a cut. Its apparent velocity must not blur the still frame.
     if (this.cut || this.paused) this.game.shutter.value = 0;
     else this.game.shutter.value *= this.speed;
+    if (tracks.stops && this.game.lens.now) {
+      // what the filming camera did, instead of the game's own eye
+      const { renderer, sky } = this.game;
+      renderer.toneMappingExposure = sky.exposure * 2 ** sample(tracks, 'stops', this.time);
+    }
+    if (tracks.shutter && this.game.lens.now && !this.cut && !this.paused)
+      this.game.shutter.value = Math.min(sample(tracks, 'shutter', this.time) / Math.max(this.dt || 1 / 60, 1 / 240), 1.2) * this.speed;
     if (tracks.exposure) this.game.renderer.toneMappingExposure = sample(tracks, 'exposure', this.time);
     if (tracks.whiteBalance) balance.fromArray(sample(tracks, 'whiteBalance', this.time, scratch));
   }

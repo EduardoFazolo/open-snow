@@ -1,3 +1,4 @@
+import { decodeRide } from './format.js';
 import { saveRide, loadRide, listRides, exportRide, importRide } from './store.js';
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 const css = `
@@ -56,8 +57,11 @@ export function menu(game, replay) {
       status.textContent = error.message;
     }
   };
+  let built; // the reference films, rebuilt from their camera's own record
   const refresh = async () => {
     const rows = await listRides();
+    built ??= await fetch('/films/index.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
+    rows.push(...built.map(f => ({ ...f, film: true, built: true })));
     for (const film of [false, true]) {
       const list = $(film ? 'films' : 'rides');
       list.replaceChildren();
@@ -71,10 +75,13 @@ export function menu(game, replay) {
           .filter(Boolean)
           .join('  ·  ');
         watch.append(detail);
-        watch.onclick = attempt(async () => replay.start(await loadRide(row.id)));
+        const load = row.built
+          ? async () => decodeRide(await (await fetch(`/films/${row.id}.firn`)).arrayBuffer())
+          : () => loadRide(row.id);
+        watch.onclick = attempt(async () => replay.start(await load()));
         const download = document.createElement('button');
         download.textContent = 'Export';
-        download.onclick = attempt(async () => exportRide(await loadRide(row.id)));
+        download.onclick = attempt(async () => exportRide(await load()));
         item.append(watch, download);
         list.append(item);
       }

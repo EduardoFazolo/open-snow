@@ -23,6 +23,8 @@ export const schema = {
   headPosition: [3, 2000, 'cubic'],
   headOrientation: [4, 32767, 'slerp'],
   exposure: [1, 10000],
+  stops: [1, 1000], // the filming camera's own exposure, in stops round the day's usual
+  shutter: [1, 1000000], // seconds the shutter stayed open
   whiteBalance: [3, 10000],
   // Live game extras. Keep the original view even when the ride changes cameras.
   camera: [3, 2000, 'cubic'],

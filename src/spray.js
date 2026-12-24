@@ -176,39 +176,84 @@ export class Spray {
       );
     }
   }
-  /** A landing throws a ring of snow outwards. */
+  /** A landing presses the snow out from under the board: a low sheet off both edges, torn, still travelling with the rider. */
   burst(r, impact, soft) {
-    for (let k = 0, m = Math.min(impact * 5, 34) * (0.25 + soft); k < m; k++) {
-      const a = R() * 6.28,
-        u = (0.5 + R() * 0.7) * impact * 0.36;
-      this.#spawn(
-        SMOKE,
-        r.pos.x + Math.cos(a) * 0.3,
-        r.pos.y + 0.1,
-        r.pos.z + Math.sin(a) * 0.3,
-        Math.cos(a) * u + r.vel.x * 0.5,
-        u * (0.3 + R() * 0.5),
-        Math.sin(a) * u + r.vel.z * 0.5,
-        0.22 + R() * 0.3,
-        0.9 + R() * 1.1,
-        0.42,
-      );
-    }
-    const n = Math.min(impact * 34, 260) * (0.35 + soft);
+    r.nose(f);
+    s.crossVectors(f, r.normal);
+    const hit = Math.min(impact / 9, 1.3),
+      depth = 0.22 + 0.78 * soft,
+      sheet = (kind, n, wide, size, span, veil) => {
+        for (let k = 0; k < n; k++) {
+          const at = R() * 1.7 - 0.85,
+            way = R() < 0.5 ? 1 : -1,
+            tear = R() * R(),
+            u = (0.6 + impact * wide * (0.35 + 1.1 * tear)) * (1 - 0.35 * Math.abs(at)),
+            fore = 0.55 + R() * 0.4;
+          v.copy(r.vel)
+            .multiplyScalar(fore)
+            .addScaledVector(s, way * u)
+            .addScaledVector(r.normal, u * (0.12 + 0.75 * R() * R()))
+            .addScaledVector(f, (at * 0.8 + (R() - 0.5) * 0.9) * u * 0.5);
+          const o = 0.13 + R() * 0.12;
+          this.#spawn(
+            kind,
+            r.pos.x + f.x * at + s.x * way * o,
+            r.pos.y + 0.04,
+            r.pos.z + f.z * at + s.z * way * o,
+            v.x,
+            v.y,
+            v.z,
+            size(),
+            span(),
+            veil(),
+          );
+        }
+      };
+    // a haze that hangs, crumbs that fall, grains that glitter
+    sheet(
+      SMOKE,
+      hit * 90 * depth,
+      0.3,
+      () => 0.09 + R() * R() * 0.34,
+      () => 0.45 + R() * 1.3 * depth,
+      () => (0.05 + 0.2 * R()) * (0.5 + 0.5 * depth),
+    );
+    sheet(
+      CHUNK,
+      hit * 70 * depth,
+      0.36,
+      () => 0.005 + R() ** 5 * 0.04,
+      () => 1.4,
+      () => 1,
+    );
+    sheet(
+      GRAIN,
+      hit * 190 * depth,
+      0.44,
+      () => 0.003 + R() * 0.005,
+      () => 1.2,
+      () => 1,
+    );
+  }
+  /** A body hitting or ploughing the snow: thrown up at that spot, along the way it was going. */
+  throwUp(e, vel, soft) {
+    const hit = Math.min(e.force / 420, 1.4) * (e.material === 'powder' || e.material === 'piste' ? 1 : 0.35),
+      n = hit * 70 * (0.3 + 0.7 * soft);
     for (let k = 0; k < n; k++) {
       const a = R() * 6.28,
-        u = (0.4 + R()) * impact * 0.42,
-        kind = R() < 0.3 * soft ? SMOKE : R() < 0.35 ? CHUNK : GRAIN;
+        u = (0.4 + e.speed * 0.3) * (0.3 + R()),
+        kind = R() < 0.42 ? SMOKE : R() < 0.4 ? CHUNK : GRAIN;
       this.#spawn(
         kind,
-        r.pos.x + Math.cos(a) * 0.25,
-        r.pos.y + 0.04,
-        r.pos.z + Math.sin(a) * 0.25,
-        Math.cos(a) * u + r.vel.x * 0.55,
-        u * (0.35 + R() * 0.6),
-        Math.sin(a) * u + r.vel.z * 0.55,
-        kind === SMOKE ? 0.16 + R() * 0.3 : kind ? 0.004 + R() * 0.006 : 0.007 + R() ** 4 * 0.045,
-        kind === SMOKE ? 0.9 + R() * 0.9 : 1.3,
+        e.point.x + Math.cos(a) * 0.2 * R(),
+        e.point.y + 0.03,
+        e.point.z + Math.sin(a) * 0.2 * R(),
+        vel.x * (0.3 + 0.5 * R()) + Math.cos(a) * u * 0.7 + e.normal.x * u * 0.6,
+        vel.y * 0.2 + e.normal.y * u * (0.3 + R() * 0.8),
+        vel.z * (0.3 + 0.5 * R()) + Math.sin(a) * u * 0.7 + e.normal.z * u * 0.6,
+        kind === SMOKE ? 0.1 + R() * R() * 0.4 : kind === CHUNK ? 0.006 + R() ** 4 * 0.05 : 0.003 + R() * 0.005,
+        kind === SMOKE ? 0.6 + R() * 1.3 : 1.3,
+        kind === SMOKE ? 0.08 + 0.22 * R() : 1,
       );
     }
   }

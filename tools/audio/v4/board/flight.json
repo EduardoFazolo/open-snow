@@ -1,0 +1,18 @@
+{
+  "seconds": 96,
+  "caption": {
+    "description": "Full open mountain air rushing evenly past your ears in free flight, a hint of soft ski trouser flutter. Soft rich airy low wind, no whistle, buffeting or flapping. Outdoor stereo field recording, steady unbroken sound from start to end, constant speed and level, no pulses, bumps, people talking, music or other events."
+  },
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "Full open mountain air rushing evenly past your ears in free flight, a hint of soft ski trouser flutter. Soft rich airy low wind, no whistle, buffeting or flapping. Close perspective."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "Full open mountain air rushing evenly past your ears in free flight, a hint of soft ski trouser flutter. Soft rich airy low wind, no whistle, buffeting or flapping. Wide stereo perspective."
+    }
+  ]
+}

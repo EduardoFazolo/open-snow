@@ -352,6 +352,8 @@ function castShadow() {
   terrain.riderReach.value = reach;
 }
 
+// How hard the last blow was, 0..1: the picture pales and closes in a little, and opens again as the legs come back.
+const ache = uniform(0);
 const tick = uniform(0),
   pipeline = new THREE.RenderPipeline(renderer),
   view = pass(scene, cam);
@@ -417,7 +419,7 @@ const glare = bloom(aa, 0.13, 0.85, 12),
       seen.rgb
         .add(glare.getTextureNode().sample(through()).rgb)
         .mul(balance)
-        .mul(mix(float(1), float(0.62), smoothstep(0.3, 0.8, corner))),
+        .mul(mix(float(1), float(0.62).sub(ache.mul(0.3)), smoothstep(float(0.3).sub(ache.mul(0.16)), 0.8, corner))),
       1,
     ),
   );
@@ -428,7 +430,7 @@ pipeline.outputNode = Fn(() => {
   {
     const cold = smoothstep(0.02, 0.3, c.b.sub(c.r)),
       keep = mix(float(1.03), float(0.8), cold);
-    c.assign(mix(vec3(l), c, keep).clamp(0, 1));
+    c.assign(mix(vec3(l), c, keep.mul(ache.mul(0.62).oneMinus())).clamp(0, 1));
   } // shade on snow is a quiet blue-grey, never a loud blue
   const g = mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.36).toVar(),
     h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453));
@@ -475,7 +477,8 @@ export function frame() {
 }
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
 play.rider.onLand = e => {
-  spray.burst(play.rider, e.impact, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0));
+  spray.burst(play.rider, e.impact, e.soft);
+  play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];
   if (e.flips) a.push(`${Math.abs(e.flips) > 1 ? 'Double ' : ''}${e.flips > 0 ? 'Frontflip' : 'Backflip'}`);
@@ -484,6 +487,10 @@ play.rider.onLand = e => {
   else if (e.air > 1.2) ui.say(`${e.air.toFixed(1)} s of air`);
 };
 const sound = new Sound({ play, ground, resort, day, spray });
+play.heard = e => {
+  spray.throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
+  sound.contact(e);
+};
 ui.onMute = b => sound.audio.setMuted(b);
 play.onSkip = s => {
   day.hour = (day.hour + s / 3600) % 24;
@@ -520,12 +527,14 @@ window.game = {
   sim(dt) {
     dt = replay.update(dt);
     if (dt === null) return;
+    const real = dt;
     if (!replay.player) {
+      dt = play.pace(dt);
       sound.before();
       if (ui.mode === 'title') idle(dt);
       else play.update(dt);
     }
-    sound.update(dt);
+    sound.update(real);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride;
@@ -536,6 +545,12 @@ window.game = {
     air.update(dt, spray.gust);
     shutter.value = Math.min(1 / 170 / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
     resort.update(dt, cam.position);
+    {
+      const r = play.rider,
+        x = Math.min(Math.max((r.strain - 0.55) / 0.4, 0), 1) * (play.walking || play.ride ? 0 : 1),
+        goal = Math.max(x * x * (3 - 2 * x), 0.6 * r.stumble);
+      ache.value += (goal - ache.value) * (1 - Math.exp(-dt * (goal > ache.value ? 14 : 1.6)));
+    }
     if (!replay.player) ui.update(dt);
     day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
     if (!replay.player) day.update(dt);

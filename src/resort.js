@@ -409,14 +409,17 @@ export class Resort {
       v = r.vel,
       T = this.trees;
     let hit = 0;
-    const bounce = (nx, nz, depth) => {
+    const bounce = (nx, nz, depth, material = 'wall') => {
       p.x += nx * depth;
       p.z += nz * depth;
       const into = -(v.x * nx + v.z * nz);
       if (into > 0) {
         v.x += nx * into * 1.15;
         v.z += nz * into * 1.15;
-        hit = Math.max(hit, into);
+        if (into > hit) {
+          hit = into;
+          this.touched = { x: nx, z: nz, material }; // what the last blow was, for the camera, the sound and the body
+        }
       }
     };
     for (let j = -1; j <= 1; j += 2)
@@ -436,7 +439,7 @@ export class Resort {
             d2 = dx * dx + dz * dz;
           if (d2 < R * R && p.y < T[o + 1] + T[o + 3] * 0.8) {
             const d = Math.sqrt(d2) || 1e-3;
-            bounce(dx / d, dz / d, R - d);
+            bounce(dx / d, dz / d, R - d, 'wood');
           }
         }
       }

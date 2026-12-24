@@ -10,7 +10,7 @@ export class Bank {
   bags = {};
   constructor(ctx, sets) {
     this.ctx = ctx;
-    this.sets = sets ?? ['v2/board', 'v2/world', 'v3/board', 'v3/world', 'v3/bed'];
+    this.sets = sets ?? ['v2/board', 'v2/world', 'v3/board', 'v3/world', 'v3/bed', 'v4/board'];
   } // later recordings replace earlier ones of the same name
   async open() {
     const found = await Promise.all(
@@ -38,7 +38,8 @@ export class Bank {
             set,
             hint: t.suggested_db,
           };
-        for (const [k, t] of Object.entries(m.takes ?? {})) this.takes[k] = { url: root + t.file, list: t.takes, set };
+        for (const [k, t] of Object.entries(m.takes ?? {}))
+          this.takes[k] = { url: root + t.file, list: t.takes, kind: t.kind, set };
       }
   }
   #fetch(e) {
@@ -90,7 +91,7 @@ export class Bank {
     );
   }
   /** One take. force 0..1 leans towards the quieter or the heavier recordings. */
-  take(name, force = 0.5) {
+  take(name, force = 0.5, only) {
     const e = this.takes[name];
     if (!e) {
       this.missing.add(name);
@@ -117,6 +118,7 @@ export class Bank {
     let best = 0,
       score = 1e9;
     for (let k = 0; k < n; k++) {
+      if (only && e.kind?.[e.rank[k]] !== only) continue;
       const age = seen.lastIndexOf(e.rank[k]),
         tired = age < 0 ? 0 : ((age + 1) / seen.length) * n * 1.2,
         s = Math.abs(k - want) * 0.55 + tired + Math.random() * n * 0.45;

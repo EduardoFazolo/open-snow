@@ -1,0 +1,18 @@
+{
+  "seconds": 96,
+  "caption": {
+    "description": "A clothed body sliding on its back continuously down a firm packed groomed piste. Crisp dry fine granular scrape and close jacket fabric friction. Outdoor stereo field recording, steady unbroken sound from start to end, constant speed and level, no pulses, bumps, people talking, music or other events."
+  },
+  "sections": [
+    {
+      "start": 0,
+      "end": 48,
+      "description": "A clothed body sliding on its back continuously down a firm packed groomed piste. Crisp dry fine granular scrape and close jacket fabric friction. Close perspective."
+    },
+    {
+      "start": 48,
+      "end": 96,
+      "description": "A clothed body sliding on its back continuously down a firm packed groomed piste. Crisp dry fine granular scrape and close jacket fabric friction. Wide stereo perspective."
+    }
+  ]
+}

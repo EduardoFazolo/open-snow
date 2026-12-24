@@ -14,6 +14,7 @@ const css = `
 #title{position:absolute;left:6vw;bottom:9vh;max-width:30rem}#title h1{font:500 clamp(52px,8vw,112px)/.92 "Avenir Next",Avenir,sans-serif;letter-spacing:-.045em;margin:0 0 .22em}#title p{margin:0 0 1.5em;font-size:17px;max-width:26em}
 button{pointer-events:auto;font:inherit;font-weight:500;color:#13233a;background:#f4f1ea;border:0;border-radius:3px;padding:.72em 1.25em;margin-right:.5em;cursor:pointer;text-shadow:none}button.ghost{background:rgba(16,28,48,.42);color:#f4f1ea}button:focus-visible{outline:2px solid #ffb35c;outline-offset:3px}button:hover{background:#fff}button.ghost:hover{background:rgba(16,28,48,.62)}
 #hud{position:absolute;left:28px;bottom:24px;display:flex;gap:26px;align-items:baseline;font-variant-numeric:tabular-nums}#hud b{font-weight:500;font-size:25px;letter-spacing:-.02em}#where{position:absolute;left:28px;top:24px;font-size:19px;font-weight:500}#where i{display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.5em}
+#pace{position:relative}#legs{position:absolute;left:0;bottom:-7px;width:100%;height:2px;border-radius:1px;background:#f4f1ea;transform-origin:0 50%;opacity:0;transition:opacity .6s ease,background .3s linear}
 #clock{position:absolute;right:28px;bottom:24px;text-align:right;font-variant-numeric:tabular-nums}#clock b{font-weight:500;font-size:25px}#dial{width:210px;height:44px;display:block;margin-left:auto}
 #tip{position:absolute;left:50%;bottom:15vh;transform:translateX(-50%);font-size:17px;white-space:nowrap}kbd{font:500 .84em "Avenir Next",system-ui;border:1px solid rgba(244,241,234,.75);border-radius:3px;padding:.06em .48em;margin:0 .2em}
 #map{position:absolute;inset:0;background:#e6ebf0;pointer-events:auto;cursor:crosshair;overflow:hidden;color:#18243a;text-shadow:none}#map canvas{position:absolute;transform-origin:0 0}#map header{position:absolute;left:24px;top:20px;background:#f7f5f0;padding:.7em 1em;border-radius:3px}#map header strong{font-weight:500;font-size:19px;display:block}
@@ -25,7 +26,7 @@ export class UI {
     Object.assign(this, { ground, resort, play, day });
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
-    el.innerHTML = `<div id="where"></div><div id="hud"><span><b id="kmh">0</b> km/h</span><span><b id="alt">0</b> m</span><span id="trip"></span><span id="trick"></span></div><div id="clock"><canvas id="dial" width="420" height="88"></canvas><b id="time"></b></div><div id="tip"></div>
+    el.innerHTML = `<div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> km/h<i id="legs"></i></span><span><b id="alt">0</b> m</span><span id="trip"></span><span id="trick"></span></div><div id="clock"><canvas id="dial" width="420" height="88"></canvas><b id="time"></b></div><div id="tip"></div>
       <div id="title"><h1>Open Snow</h1><p>Les 2 Alpes, from the Dôme de la Lauze to the village. No score, no timer. Go where you like.</p><button id="go">Ride</button><button id="openmap" class="ghost">Choose a spot</button></div>
       <div id="map" class="off"><canvas></canvas><header><strong>Click anywhere to drop in</strong>Scroll to zoom, drag to move, <kbd style="border-color:#18243a">M</kbd> to close</header><div id="bar" style="position:absolute;left:28px;bottom:26px;border:2px solid #18243a;border-top:0;height:7px;color:#18243a;text-align:center"><span style="position:relative;top:-20px;font-weight:600;white-space:nowrap"></span></div></div>`;
     document.body.append(el);
@@ -264,7 +265,20 @@ export class UI {
     this.$('trick').textContent = s;
     this.sayT = 2.6;
   }
+  /** What the legs have left: one thin line under the speed, only there while something is missing. */
+  #legs() {
+    const s = this.play.rider.strain ?? 0,
+      on = s > 0.04 && !this.play.walking && !this.play.ride;
+    if (on || this.legsOn) {
+      const l = this.$('legs').style;
+      l.transform = `scaleX(${(1 - s).toFixed(3)})`;
+      l.background = s > 0.7 ? '#ffb35c' : '#f4f1ea';
+      if (on !== this.legsOn) l.opacity = on ? 0.9 : 0;
+      this.legsOn = on;
+    }
+  }
   update(dt) {
+    this.#legs();
     const r = this.play.rider,
       s = this.play.stats;
     if (this.sayT > 0 && (this.sayT -= dt) <= 0) this.$('trick').textContent = '';
@@ -299,7 +313,7 @@ export class UI {
               ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>X</kbd> strap in`
               : ''
             : s.age < 14
-              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> pop <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>M</kbd> map <kbd>P</kbd> replays`
+              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> squeeze and jump, again in the air to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>M</kbd> map <kbd>P</kbd> replays`
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;

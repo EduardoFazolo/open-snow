@@ -1,0 +1,171 @@
+// Rides a written-down ride in the real game and films it, with the sound the game makes to it.
+//   bash tools/turn.sh node tools/feel/clip.mjs <port> <ride> <out.mp4> [mute]
+// The same ride on two versions of the game gives a fair before and after.
+import puppeteer from 'puppeteer-core';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RIDES } from './rides.mjs';
+const [, , port = 5317, name = 'turns', out = `shots/${name}.mp4`, mute] = process.argv,
+  ride = RIDES[name],
+  dir = mkdtempSync(join(tmpdir(), 'open-snow-clip-'));
+const plain = {
+  ...ride,
+  keys: ride.keys.map(([a, b, k]) => [
+    a,
+    b,
+    { ...k, steer: undefined },
+    typeof k.steer === 'function' ? Array.from({ length: Math.ceil(ride.s * 60) + 1 }, (_, i) => k.steer(i / 60 - a)) : k.steer,
+  ]),
+};
+const b = await puppeteer.launch({
+  executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  headless: true,
+  protocolTimeout: 600000,
+  args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'],
+  defaultViewport: { width: 1280, height: 720 },
+});
+let bad = 0;
+try {
+  const p = await b.newPage();
+  p.on('pageerror', e => (bad++, console.log('ERR', String(e).slice(0, 300))));
+  let n = 0;
+  await p.exposeFunction('keep', d => writeFileSync(join(dir, `${String(n++).padStart(5, '0')}.jpg`), Buffer.from(d, 'base64')));
+  await p.goto(`http://localhost:${port}/?test&scale=0.85&hour=${ride.hour}`);
+  await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+  const log = await p.evaluate(async R => {
+    const g = game,
+      P = g.play,
+      r = P.rider,
+      c = new OffscreenCanvas(1280, 720),
+      k = c.getContext('2d');
+    g.ui.show('ride');
+    if (R.first) P.toggleView();
+    document.getElementById('tip').style.display = 'none';
+    P.manual = true;
+    const heard = [],
+      A = g.sound.audio,
+      log = [];
+    A.update = (dt, s) =>
+      heard.push(JSON.stringify({ ...s, dt, slopes: s.slopes, fwd: { ...s.fwd }, up: { ...s.up }, board: { ...s.board } }));
+    window.heard = heard;
+    const [x, z, a, v] = R.at,
+      nn = g.ground.normal(x, z, r.vel.clone()),
+      down = Math.atan2(nn.x, -nn.z);
+    P.start(x, z, a === null ? down : (a * Math.PI) / 180, v);
+    g.setHour(R.hour);
+    for (const [ev, w] of [
+      ['onLand', e => `land ${e.impact.toFixed(1)} m/s ${e.g?.toFixed(1) ?? ''} g`],
+      ['onCrash', (v, why) => `FALL ${why ?? ''}`],
+    ]) {
+      const old = r[ev];
+      r[ev] = (...q) => {
+        old?.(...q);
+        log.push([T, w(...q)]);
+      };
+    }
+    let T = 0;
+    for (let i = 0; i < R.s * 60; i++) {
+      T = i / 60;
+      Object.assign(r.input, { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '' });
+      for (const [f, t, inp, st] of R.keys)
+        if (T >= f && T < t) {
+          for (const q in inp) if (inp[q] !== undefined) r.input[q] = q === 'jump' ? !!inp[q] : inp[q];
+          if (st !== undefined && st !== null) r.input.steer = Array.isArray(st) ? st[i] : st;
+        }
+      g.sim(1 / 60);
+      if (i % 2) continue;
+      await new Promise(requestAnimationFrame);
+      g.frame();
+      k.drawImage(g.renderer.domElement, 0, 0, 1280, 720);
+      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+      let t = '';
+      for (let j = 0; j < u.length; j += 32768) t += String.fromCharCode(...u.subarray(j, j + 32768));
+      await keep(btoa(t));
+      if (i % 30 === 0)
+        log.push([
+          T,
+          `${(r.vel.length() * 3.6).toFixed()} km/h, ${(r.g ?? r.load).toFixed(1)} g, legs ${((1 - (r.strain ?? 0)) * 100).toFixed()} %`,
+        ]);
+    }
+    return log;
+  }, plain);
+  if (process.env.LOG) for (const [t, w] of log) console.log(t.toFixed(1).padStart(5), w);
+  else for (const [t, w] of log) if (/land|FALL/.test(w)) console.log(t.toFixed(1).padStart(5), w);
+  if (!mute) {
+    const pcm = await p.evaluate(async () => {
+      const { GameAudio } = await import('/src/sound/engine.js'),
+        S = heard.map(s => JSON.parse(s)),
+        rate = 48000,
+        lead = 2,
+        total = S.reduce((a, s) => a + s.dt, 0),
+        real = new OfflineAudioContext(2, Math.ceil(rate * (total + lead)), rate);
+      let now = 0;
+      const ctx = new Proxy(real, {
+          get(o, k) {
+            if (k === 'currentTime') return now;
+            if (k === 'resume') return async () => {};
+            const v = o[k];
+            return typeof v === 'function' ? v.bind(o) : v;
+          },
+        }),
+        a = new GameAudio({ context: ctx });
+      let seed = 4242;
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      a.setVolume('music', 0);
+      await a.start();
+      await a.bank.load(Object.keys(a.bank.takes));
+      const settle = async () => {
+        for (const e of [...Object.values(a.bank.textures), ...Object.values(a.bank.takes)]) if (e.loading) await e.loading;
+      };
+      for (let i = 0; i < lead * 60; i++) {
+        now = i / 60;
+        a.update(1 / 60, { ...S[0], events: [] });
+        await settle();
+      }
+      for (const [i, s] of S.entries()) {
+        a.update(s.dt, s);
+        now += s.dt;
+        if (i % 4 === 0) await settle();
+      }
+      const o = await real.startRendering(),
+        l = o.getChannelData(0),
+        r = o.getChannelData(1),
+        x = new Int16Array((l.length - lead * rate) * 2);
+      for (let i = 0, j = lead * rate; j < l.length; i++, j++) {
+        x[i * 2] = Math.max(-1, Math.min(1, l[j])) * 32767;
+        x[i * 2 + 1] = Math.max(-1, Math.min(1, r[j])) * 32767;
+      }
+      const u = new Uint8Array(x.buffer);
+      let t = '';
+      for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768));
+      return btoa(t);
+    });
+    writeFileSync(join(dir, 's.pcm'), Buffer.from(pcm, 'base64'));
+  }
+} finally {
+  await b.close();
+}
+execFileSync('ffmpeg', [
+  '-v',
+  'error',
+  '-y',
+  '-framerate',
+  '30',
+  '-i',
+  join(dir, '%05d.jpg'),
+  ...(mute ? [] : ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', join(dir, 's.pcm')]),
+  '-c:v',
+  'libx264',
+  '-crf',
+  '19',
+  '-pix_fmt',
+  'yuv420p',
+  ...(mute ? [] : ['-c:a', 'aac', '-b:a', '256k']),
+  '-shortest',
+  out,
+]);
+rmSync(dir, { recursive: true });
+console.log(out, bad ? `${bad} errors` : '');
+process.exit(bad ? 1 : 0);

@@ -2,13 +2,12 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
-import { spring } from './body.js';
 import { obstacles } from './motion/obstacles.js';
+import { Chase } from './chase.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
 const LENS = 71;
-const UP = new THREE.Vector3(0, 1, 0),
-  V = () => new THREE.Vector3(),
+const V = () => new THREE.Vector3(),
   ease = (r, dt) => 1 - Math.exp(-r * dt),
   DT = 1 / 120,
   clamp = THREE.MathUtils.clamp;
@@ -17,7 +16,6 @@ export class Play {
   acc = 0;
   time = 0;
   dir = new THREE.Vector3(0, 0, -1);
-  offset = V();
   yaw = 0;
   pitch = 0;
   idle = 9;
@@ -40,19 +38,111 @@ export class Play {
     this.tracks = tracks;
     this.cam = cam;
     this.ground = ground;
+    this.chase = new Chase(resort, ground);
+    const r = this.rider;
+    r.onFall = e => this.#fall(e);
+    r.onPop = power => this.rumble(0.12 + 0.2 * power, 0.35, 90);
+    this.figure.onContact = e => this.contact(e);
     addEventListener('keydown', e => {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code === 'KeyR' && !e.repeat) this.rewind();
       this.keys.add(e.code);
+      if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => {
+      this.keys.clear();
+      this.tapped.clear();
+    });
     dom.addEventListener('click', () => !this.replaying && dom.requestPointerLock?.());
     addEventListener('mousemove', e => {
       if (document.pointerLockElement === dom) this.look(e.movementX * 0.0026, e.movementY * 0.002);
     });
   }
   paused = false;
+  tapped = new Set();
+  falling = false; // the body, not the board, decides where he goes
+  slow = 0; // seconds of stretched time left after a hard hit
+  heard = null; // ({ point, normal, force, speed, part, material }) for sound and snow
+  hum = [0, 0];
+  buzz = 0;
+  /** Time stands almost still for a blink when it really hurts. The world asks this how long its next moment lasts. */
+  pace(dt) {
+    if (this.paused || !(this.slow > 0)) return dt;
+    this.slow = Math.max(this.slow - dt, 0);
+    return dt * (1 - 0.72 * Math.min(this.slow / 0.22, 1));
+  }
+  rumble(strong, weak, ms) {
+    const a = this.pad?.vibrationActuator;
+    a?.playEffect?.('dual-rumble', {
+      duration: ms,
+      strongMagnitude: clamp(strong, 0, 1),
+      weakMagnitude: clamp(weak, 0, 1),
+    })?.catch?.(() => {});
+    this.buzz = ms / 1000;
+  }
+  /** What the hands feel the whole time: the grain of the snow, and the pull of the turn. */
+  #tremble(dt) {
+    if (!this.pad?.vibrationActuator || (this.buzz -= dt) > 0) return;
+    const r = this.rider,
+      v = r.vel.length(),
+      on = r.grounded && !this.ride && !this.walking && !this.falling,
+      hard = this.ground.surface(r.pos.x, r.pos.z, 0),
+      weak = on ? Math.min(v / 30, 1) * (0.05 + 0.13 * hard) + 0.3 * r.skid * Math.min(v / 12, 1) : 0,
+      strong = on ? 0.16 * clamp(r.g - 1.4, 0, 1.6) + 0.35 * r.stumble : 0;
+    if (weak + strong > 0.02) this.rumble(strong, weak, 110);
+  }
+  /** Something of the rider met something of the mountain. The one place all impacts pass through. */
+  contact(e) {
+    const k = clamp(e.speed / 11, 0, 1) * (e.part === 'hand' || e.material === 'branch' ? 0.35 : 1);
+    this.chase.knock(k * 0.6, e.normal.x * Math.cos(this.rider.heading) + e.normal.z * Math.sin(this.rider.heading));
+    this.joltV += k * 0.8;
+    if (k > 0.12) this.rumble(k, 0.5 * k, 80 + 160 * k);
+    this.heard?.(e);
+  }
+  landed(e) {
+    const k = clamp((e.g - 1.4) / 9, 0, 1);
+    this.chase.knock(0.25 * clamp(e.impact / 5, 0, 1) + 0.9 * k, this.rider.stumbleSide * this.rider.stumble);
+    if (e.g > 1.5) this.rumble(0.15 + 0.85 * k, 0.3 + 0.4 * k, 70 + 170 * k);
+  }
+  #fall(e) {
+    const v = e.vel.length();
+    this.slow = Math.max(this.slow, 0.1 + 0.22 * clamp(v / 22, 0, 1));
+    this.figure.fall(e);
+    this.falling = this.figure.ragdoll.active;
+    // The body reports its own blows against the snow. Walls and trunks are ours.
+    if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall')) this.contact(e.contact);
+    else {
+      this.chase.knock(0.8, 1);
+      this.rumble(0.9, 0.5, 200);
+    }
+    return this.falling;
+  }
+  /** While the body tumbles, the rider is wherever it is, until it stands on the board again. */
+  #follow() {
+    const b = this.figure.ragdoll,
+      r = this.rider;
+    this.at.copy(b.center);
+    if (b.active) {
+      if (b.phase !== 'rise') b.plough(this.tracks); // the furrow he leaves
+      r.pos.copy(b.center);
+      r.pos.y = this.ground.height(r.pos.x, r.pos.z);
+      r.vel.copy(b.velocity);
+      r.crash = 0.4;
+      r.skid = r.edge = 0;
+      return;
+    }
+    this.falling = false;
+    r.place(b.center.x, b.center.z, b.heading, 0);
+    r.vel.copy(b.velocity);
+    r.strain = 0.35;
+    this.#pose(this.curQ);
+    this.prevQ.copy(this.curQ);
+    this.q.copy(this.curQ);
+    this.prev.copy(r.pos);
+    this.at.copy(r.pos);
+    this.tracks.lift();
+  }
   ride = null;
   first = false;
   shake = 0;
@@ -123,7 +213,7 @@ export class Play {
   #walk(dt) {
     const w = this.walker,
       on = (...k) => +k.some(c => this.keys.has(c)),
-      pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean),
+      pad = (this.pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean)),
       ax = n => {
         const v = pad?.axes[n] ?? 0;
         return Math.abs(v) > 0.14 ? v : 0;
@@ -257,8 +347,10 @@ export class Play {
       this.walker.place(x, z, heading);
       return;
     }
-    if (this.figure.ragdoll.active || this.rider.pos.distanceToSquared(this.at.set(x, this.rider.pos.y, z)) > 9) this.figure.reset();
+    if (this.figure.ragdoll.active || this.rider.pos.distanceToSquared(this.at.set(x, this.rider.pos.y, z)) > 9)
+      this.figure.reset();
     this.rider.place(x, z, heading, v);
+    this.falling = false;
     this.fresh = true;
     this.#pose(this.curQ);
     this.prevQ.copy(this.curQ);
@@ -273,9 +365,10 @@ export class Play {
   }
   #input(dt) {
     if (this.manual) return;
-    const on = (...k) => +k.some(c => this.keys.has(c)),
+    const on = (...k) => +k.some(c => this.keys.has(c) || this.tapped.has(c)),
       i = this.rider.input,
-      pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean),
+      up = !this.rider.grounded,
+      pad = (this.pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean)),
       ax = n => {
         const v = pad?.axes[n] ?? 0;
         return Math.abs(v) > 0.14 ? v : 0;
@@ -284,13 +377,32 @@ export class Play {
     i.steer = clamp(on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + ax(0), -1, 1);
     i.tuck = Math.max(on('KeyW', 'ArrowUp'), b(7));
     i.brake = Math.max(on('KeyS', 'ArrowDown'), b(6));
-    i.jump = !!(on('Space') || b(0)); // Flips need a fresh press in the air. Holding W over a bump must never throw the rider on their head.
-    if (this.rider.grounded) this.carry = i.tuck > 0.05 || i.brake > 0.05;
-    else if (i.tuck < 0.05 && i.brake < 0.05) this.carry = false;
-    i.pitch = clamp((this.carry ? 0 : i.tuck - i.brake) - (this.rider.grounded ? 0 : ax(1)), -1, 1);
+    // Space, or A: hold to crouch, let go to jump. In the air it takes hold of the board. The two triggers grab as well.
+    const left = up && b(6) > 0.3,
+      right = up && b(7) > 0.3;
+    i.jump = !!(on('Space') || b(0) || left || right);
+    i.grab = left
+      ? 'melon'
+      : right
+        ? 'indy'
+        : i.tuck && !b(7)
+          ? 'nose'
+          : i.brake && !b(6)
+            ? 'tail'
+            : i.steer < -0.3
+              ? 'melon'
+              : 'indy';
+    // Flips need a jump that was meant and a fresh press. Holding W over a bump must never throw the rider on their head.
+    const ky = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown');
+    if (!up) this.carry = !!ky;
+    else if (!ky) this.carry = false;
+    i.pitch = clamp((this.carry ? 0 : ky) - (up ? ax(1) : 0), -1, 1);
+    this.tapped.clear();
     if (ax(2) || ax(3)) this.look(ax(2) * 2.4 * dt, ax(3) * 1.6 * dt);
     if (b(3) && !this.padY) this.rewind();
+    if (b(4) && !this.padL) this.toggleView();
     this.padY = b(3);
+    this.padL = b(4);
   }
   #pose(out) {
     const r = this.rider,
@@ -327,45 +439,23 @@ export class Play {
       return;
     }
     this.figure.seat = null;
-    const doll = this.figure.ragdoll;
-    if (doll.active) {
-      // The body falls by itself; the rider only follows, until it stands on the board again.
+    if (this.falling) {
       this.acc = 0;
-      doll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck);
+      this.figure.ragdoll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck, +r.input.jump);
       this.figure.update(r, this.at, this.q, dt, this.time);
-      this.at.copy(doll.center);
-      if (doll.active && doll.phase !== 'rise') doll.plough(this.tracks);
-      if (doll.active) {
-        r.pos.copy(doll.center);
-        r.pos.y = this.ground.height(r.pos.x, r.pos.z);
-        r.vel.copy(doll.velocity);
-        r.crash = 0.5;
-      } else {
-        r.place(doll.center.x, doll.center.z, doll.heading, 0);
-        r.vel.copy(doll.velocity);
-        this.#pose(this.curQ);
-        this.prevQ.copy(this.curQ);
-        this.q.copy(this.curQ);
-        this.prev.copy(r.pos);
-        this.at.copy(r.pos);
-      }
-      r.skid = r.edge = 0;
+      this.#follow();
       this.#camera(dt);
       return;
     }
-    while (this.acc >= DT) {
+    this.#tremble(dt);
+    while (this.acc >= DT && !this.falling) {
       this.prev.copy(r.pos);
       this.prevQ.copy(this.curQ);
-      const going = r.vel.clone();
       r.step(DT);
-      r.hit(this.resort.collide(r));
+      this.#bump(this.resort.collide(r));
       this.#pose(this.curQ);
       this.tracks.board(r);
       this.acc -= DT;
-      if (r.crash > 0) {
-        this.figure.fall({ vel: going });
-        break;
-      }
     }
     const t = this.acc / DT;
     this.at.lerpVectors(this.prev, r.pos, t);
@@ -380,6 +470,22 @@ export class Play {
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
     this.#camera(dt);
+  }
+  #hitAt = { point: V(), normal: V(), force: 0, speed: 0, part: 'shoulder', material: 'wall' };
+  #bump(speed) {
+    if (speed < 1.2) return;
+    const r = this.rider,
+      e = this.#hitAt,
+      t = this.resort.touched;
+    e.normal.set(t?.x ?? -Math.sin(r.heading), 0, t?.z ?? Math.cos(r.heading));
+    e.point.copy(r.pos).addScaledVector(e.normal, -0.35);
+    e.point.y += 0.9;
+    e.speed = speed;
+    e.force = 80 * speed;
+    e.material = t?.material ?? 'wall';
+    const down = r.crash > 0;
+    r.hit(speed, e);
+    if (!down && !r.crash) this.contact(e);
   }
   /** Through the rider's goggles: steady gaze down the line, the body and board moving underneath. */
   #goggles(dt) {
@@ -403,7 +509,7 @@ export class Play {
       t = this.time,
       n = (a, b, c) => (Math.sin(t * a) + Math.sin(t * b + 1.3) + Math.sin(t * c + 4.1)) / 3;
     this.shake += (rough - this.shake) * ease(8, dt);
-    const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.load - 1, 0), 2) : 0;
+    const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.g - 1, 0) * 0.45, 2.4) : 0;
     this.wasAir = !r.grounded;
     this.joltV += hit * 0.55 - (this.jolt * 210 + this.joltV * 19) * dt;
     this.jolt += this.joltV * dt;
@@ -421,7 +527,7 @@ export class Play {
     cam.rotation.set(
       p - this.jolt * 0.32 + n(61, 83, 47) * 0.0042 * this.shake,
       -h + n(53, 71, 39) * 0.0026 * this.shake,
-      this.bank + (r.grounded ? 0 : 0),
+      this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5),
       'YXZ',
     );
     this.dir.copy(this.gaze);
@@ -432,62 +538,12 @@ export class Play {
   }
   #camera(dt) {
     if (this.first) return this.#goggles(dt);
-    const { cam, at, ground, rider: r } = this,
-      speed = r.vel.length();
+    const speed = this.rider.vel.length();
     this.idle += dt;
     if (this.idle > 1.6 && speed > 3) {
       this.yaw *= 1 - ease(1.4, dt);
       this.pitch *= 1 - ease(1.4, dt);
     }
-    // Follow where you are going, not where the board points: carving feels calm instead of twitchy. The view looks a
-    // little into the turn, tips with it, and hangs on a soft spring, so the rider swings across the picture.
-    const want = speed > 1.5 && !this.ride ? r.vel.clone() : r.forward(V());
-    want.y *= 0.62;
-    want.normalize();
-    const lead = (this.sway = spring(this, 'sway', r.grounded && !this.ride ? r.edge * Math.min(speed / 9, 1) : 0, 5, dt));
-    want.applyAxisAngle(UP, -lead * 0.26);
-    this.dir.lerp(want, ease(1.7 + Math.min(speed, 20) * 0.11, dt)).normalize();
-    const d = this.dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw),
-      side = V()
-        .crossVectors(d, new THREE.Vector3(0, 1, 0))
-        .normalize();
-    d.applyAxisAngle(side, this.pitch);
-    const calm = spring(this, 'pace', Math.min(speed / 22, 1.3), 1.6, dt),
-      high = spring(this, 'high', r.grounded ? 0 : 0.55, 4, dt);
-    if (r.grounded && this.wasUp) this.dipV = -Math.min(Math.max(r.load - 1, 0), 2) * 1.9;
-    this.wasUp = !r.grounded;
-    this.dipV = (this.dipV ?? 0) - ((this.dip ?? 0) * 120 + (this.dipV ?? 0) * 15) * dt;
-    this.dip = (this.dip ?? 0) + this.dipV * dt;
-    const goal = at
-      .clone()
-      .addScaledVector(d, -(4.3 + 0.8 * calm))
-      .addScaledVector(side, lead * 0.55);
-    goal.y += 1.55 + high;
-    goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
-    goal.sub(at);
-    if (this.fresh) {
-      this.offset.copy(goal);
-      this.fresh = false;
-    } else {
-      const k = ease(6.5, dt);
-      this.offset.lerp(goal, k);
-    }
-    cam.position.copy(at).add(this.offset);
-    cam.position.y += this.dip;
-    cam.position.y = Math.max(cam.position.y, ground.height(cam.position.x, cam.position.z) + 0.45);
-    cam.lookAt(at.x + d.x * 7, at.y + 1.55 + d.y * 6 + this.dip * 0.4, at.z + d.z * 7);
-    {
-      const t = this.time,
-        g = this.ground.surface(r.pos.x, r.pos.z, 0),
-        rough = r.grounded && !this.ride ? (Math.max(speed - 7, 0) / 22) * (0.35 + 0.65 * g + r.skid) : 0;
-      this.shake += (Math.min(rough, 1.2) - this.shake) * ease(5, dt);
-      cam.rotateZ(-lead * Math.min(speed / 14, 1) * 0.085 + Math.sin(t * 23 + Math.sin(t * 7)) * 0.0016 * this.shake);
-      cam.rotateX(Math.sin(t * 31 + 1.7 * Math.sin(t * 9)) * 0.0022 * this.shake);
-    }
-    const fov = LENS - 7 + clamp(speed - 5, 0, 25) * 0.52;
-    if (Math.abs(fov - cam.fov) > 0.01) {
-      cam.fov += (fov - cam.fov) * ease(2.5, dt);
-      cam.updateProjectionMatrix();
-    }
+    this.chase.update(this, dt, LENS);
   }
 }

@@ -1,0 +1,187 @@
+import * as THREE from 'three/webgpu';
+import { spring } from './body.js';
+// The camera that rides behind. It follows where you are going, not where the board points, a good half second later: first the
+// rider swings across the picture, then the view comes round. It sinks with him when he is pressed down, looks for the landing
+// while he flies, and never enters a house, a trunk or the snow.
+const UP = new THREE.Vector3(0, 1, 0),
+  V = () => new THREE.Vector3(),
+  { clamp, lerp } = THREE.MathUtils,
+  ease = (r, dt) => 1 - Math.exp(-r * dt),
+  want = V(),
+  d = V(),
+  side = V(),
+  goal = V(),
+  head = V(),
+  aim = V();
+export class Chase {
+  offset = V();
+  free = 1; // how much of the way back is open
+  step = 0; // metres stepped aside for a trunk
+  throwV = 0;
+  thrown = 0; // the picture is knocked by a hit and swings back
+  rollV = 0;
+  rolled = 0;
+  aimed = V();
+  seek = 0;
+  constructor(resort, ground) {
+    Object.assign(this, { resort, ground });
+  }
+  /** A hit, 0..1. side: which way it throws. */
+  knock(k, way = 0) {
+    this.throwV -= 2.6 * k;
+    this.rollV += way * 1.5 * k;
+  }
+  /** How far from a to b one can see before a wall or the ground is in the way, 0..1. */
+  open(a, b) {
+    const { resort, ground } = this,
+      n = 9,
+      B = resort.boxes;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n,
+        x = lerp(a.x, b.x, t),
+        y = lerp(a.y, b.y, t),
+        z = lerp(a.z, b.z, t);
+      if (y < ground.height(x, z) + 0.2) return Math.max((i - 1) / n, 0);
+      for (const k of resort.bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []) {
+        const c = Math.cos(B[k + 2]),
+          s = Math.sin(B[k + 2]),
+          dx = x - B[k],
+          dz = z - B[k + 1];
+        // eaves reach over the walls, and the lens needs room
+        if (y < B[k + 5] + 0.7 && Math.abs(dx * c + dz * s) < B[k + 3] + 0.9 && Math.abs(dz * c - dx * s) < B[k + 4] + 0.9)
+          return Math.max((i - 1) / n, 0);
+      }
+    }
+    return 1;
+  }
+  /** Is this point inside a house? */
+  inside(q) {
+    const B = this.resort.boxes;
+    for (const k of this.resort.bg.get(Math.floor(q.x / 40) * 4096 + Math.floor(q.z / 40)) ?? []) {
+      const c = Math.cos(B[k + 2]),
+        s = Math.sin(B[k + 2]),
+        dx = q.x - B[k],
+        dz = q.z - B[k + 1];
+      if (q.y < B[k + 5] + 0.3 && Math.abs(dx * c + dz * s) < B[k + 3] + 0.35 && Math.abs(dz * c - dx * s) < B[k + 4] + 0.35)
+        return true;
+    }
+    return false;
+  }
+  /** How far to step aside, in metres to the right, so that the trunks he has just passed do not come through the lens. */
+  aside(at, cam, right) {
+    const { resort } = this,
+      T = resort.trees,
+      c = resort.cellAt(at.x, at.z),
+      ex = cam.x - at.x,
+      ez = cam.z - at.z,
+      L = Math.hypot(ex, ez) || 1;
+    let push = 0;
+    if (c)
+      for (let k = c[0]; k < c[1]; k++) {
+        const dx = T[k * 4] - at.x,
+          dz = T[k * 4 + 2] - at.z;
+        if (dx * dx + dz * dz > 64) continue;
+        const along = (dx * ex + dz * ez) / L,
+          lat = dx * right.x + dz * right.z,
+          room = 0.75 + T[k * 4 + 3] * 0.014;
+        if (along < -1.5 || along > L + 0.8 || Math.abs(lat) > room) continue;
+        const need = (lat > 0 ? -1 : 1) * (room - Math.abs(lat));
+        if (Math.abs(need) > Math.abs(push)) push = need;
+      }
+    return push;
+  }
+  update(play, dt, lens) {
+    const { cam, at, rider: r } = play,
+      { ground } = this,
+      speed = r.vel.length(),
+      riding = !play.ride,
+      down = r.grounded && riding,
+      falling = !!play.falling;
+    // Follow the way, look a little into the turn, tip with it.
+    if (speed > 1.5 && riding) want.copy(r.vel);
+    else r.forward(want);
+    want.y *= 0.62;
+    want.normalize();
+    const lead = (play.sway = spring(play, 'sway', down && !falling ? r.edge * Math.min(speed / 9, 1) : 0, 4.2, dt));
+    want.applyAxisAngle(UP, -lead * 0.2);
+    play.dir.lerp(want, ease((1.5 + Math.min(speed, 20) * 0.08) * (falling ? 0.5 : 1), dt)).normalize();
+    d.copy(play.dir).applyAxisAngle(UP, play.yaw);
+    side.crossVectors(d, UP).normalize();
+    d.applyAxisAngle(side, play.pitch);
+    const pace = spring(play, 'pace', Math.min(speed / 25, 1.2), 1.5, dt),
+      high = spring(play, 'high', down || !riding ? 0 : 0.35 + 0.8 * clamp((r.landing?.time ?? 0) / 1.6, 0, 1), 3.2, dt),
+      press = spring(play, 'press', down ? clamp(r.g - 1, -0.4, 2.5) : -0.35, 9, dt);
+    // Close behind and low when it runs, so that the ground rushes by. Pressed into a turn or a hollow, the lens sinks too.
+    goal
+      .copy(at)
+      .addScaledVector(d, -(4.05 - 0.3 * pace + (falling ? 1.3 : 0)))
+      .addScaledVector(side, lead * 0.62);
+    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press;
+    goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
+    goal.sub(at);
+    // Off a steep drop the hill behind him is high: come nearer instead of staying up there.
+    {
+      const L = goal.length();
+      if (L > 4.9) goal.multiplyScalar(4.9 / L);
+    }
+    const anew = play.fresh;
+    if (anew) {
+      this.offset.copy(goal);
+      this.step = 0;
+      this.thrown = this.throwV = this.rolled = this.rollV = this.seek = 0;
+      play.fresh = false;
+    } else this.offset.lerp(goal, ease(6, dt));
+    this.throwV -= (this.thrown * 130 + this.throwV * 15) * dt;
+    this.thrown += this.throwV * dt;
+    this.rollV -= (this.rolled * 60 + this.rollV * 8) * dt;
+    this.rolled += this.rollV * dt;
+    // Walls and trunks: come closer at once, go back slowly. Too close, look over his head.
+    head.copy(at);
+    head.y += 1.35;
+    cam.position.copy(at).add(this.offset);
+    this.step += (this.aside(at, cam.position, side) - this.step) * ease(9, dt);
+    cam.position.addScaledVector(side, this.step);
+    const way = this.open(head, cam.position);
+    if (anew) this.free = way;
+    this.free += (way - this.free) * ease(way < this.free ? 16 : 1.8, dt);
+    if (this.free < 0.995) {
+      const back = goal.copy(cam.position);
+      cam.position.lerpVectors(head, back, Math.max(this.free, 0.12));
+      if (this.inside(cam.position)) cam.position.lerpVectors(head, back, Math.max((this.free = Math.min(way, this.free)), 0.12));
+      cam.position.y += 0.75 * clamp((0.5 - this.free) / 0.4, 0, 1);
+    }
+    cam.position.y += this.thrown;
+    cam.position.y = Math.max(cam.position.y, ground.height(cam.position.x, cam.position.z) + 0.4);
+    // In a long flight the eye goes to the snow that is coming.
+    const land = r.landing;
+    this.seek +=
+      ((land && land.time < 3 && play.yaw * play.yaw < 0.04 ? 0.42 * clamp((r.air - 0.25) / 0.5, 0, 1) : 0) - this.seek) *
+      ease(2.6, dt);
+    aim.set(at.x + d.x * 7, at.y + 1.5 + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
+    if (land) {
+      const L = Math.hypot(land.x - at.x, land.z - at.z) || 1,
+        k = 7 / Math.max(L, 7);
+      this.aimed.set(at.x + (land.x - at.x) * k, at.y + 1.2 + (land.y - at.y) * k, at.z + (land.z - at.z) * k);
+    }
+    if (this.seek > 0.003) aim.lerp(this.aimed, this.seek);
+    cam.lookAt(aim);
+    // Hard snow and speed set the picture trembling, never shaking.
+    const t = play.time,
+      g = ground.surface(r.pos.x, r.pos.z, 0),
+      rough = down ? (Math.max(speed - 9, 0) / 24) * (0.3 + 0.6 * g + 0.8 * r.skid) + 0.5 * clamp(r.g - 2, 0, 1.5) : 0;
+    play.shake += (Math.min(rough, 1.3) - play.shake) * ease(5, dt);
+    cam.rotateZ(
+      -lead * Math.min(speed / 14, 1) * 0.1 +
+        this.rolled * 0.12 +
+        (down ? r.stumbleSide * r.stumble * 0.05 * Math.sin(t * 7.5) : 0) +
+        Math.sin(t * 23 + Math.sin(t * 7)) * 0.0014 * play.shake,
+    );
+    cam.rotateX(Math.sin(t * 31 + 1.7 * Math.sin(t * 9)) * 0.0019 * play.shake);
+    // The lens of the reference camera, and a little wider when it runs.
+    const fov = lens + 9 * clamp((speed - 8) / 26, 0, 1);
+    if (Math.abs(fov - cam.fov) > 0.01) {
+      cam.fov += (fov - cam.fov) * ease(2, dt);
+      cam.updateProjectionMatrix();
+    }
+  }
+}

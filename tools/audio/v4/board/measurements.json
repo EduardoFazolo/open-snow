@@ -1,0 +1,980 @@
+{
+  "textures": {
+    "deep_powder": {
+      "perspectives": [
+        {
+          "source": "deep_powder",
+          "score": 5.678,
+          "wobble": 1.43,
+          "tone": 5.99,
+          "repeat": 0.038,
+          "bands": [
+            -3.3,
+            -5.7,
+            -8.0,
+            -18.5,
+            -23.7,
+            -27.2
+          ],
+          "start": 2
+        },
+        {
+          "source": "deep_powder",
+          "score": 5.779,
+          "wobble": 1.14,
+          "tone": 5.59,
+          "repeat": 0.03,
+          "bands": [
+            -5.2,
+            -3.6,
+            -7.1,
+            -15.7,
+            -19.4,
+            -23.9
+          ],
+          "start": 50
+        }
+      ],
+      "peak": -11.2,
+      "lufs": -23.0,
+      "seam": -49.7,
+      "bands": [
+        -3.68,
+        -4.44,
+        -7.47,
+        -15.84,
+        -27.89,
+        -35.99
+      ],
+      "wobble": 0.516,
+      "swing": 3.8,
+      "correlation": 0.589
+    },
+    "slide_powder": {
+      "perspectives": [
+        {
+          "source": "slide_powder",
+          "score": 8.55,
+          "wobble": 1.44,
+          "tone": 6.58,
+          "repeat": 0.055,
+          "bands": [
+            -17.6,
+            -7.3,
+            -4.6,
+            -6.7,
+            -9.2,
+            -9.3
+          ],
+          "start": 2
+        },
+        {
+          "source": "slide_powder",
+          "score": 8.927,
+          "wobble": 1.9,
+          "tone": 6.47,
+          "repeat": 0.039,
+          "bands": [
+            -20.2,
+            -6.2,
+            -3.8,
+            -7.5,
+            -11.2,
+            -10.8
+          ],
+          "start": 50
+        }
+      ],
+      "peak": -10.94,
+      "lufs": -22.99,
+      "seam": -60.2,
+      "bands": [
+        -6.45,
+        -4.55,
+        -4.91,
+        -10.81,
+        -18.79,
+        -25.7
+      ],
+      "wobble": 0.411,
+      "swing": 3.21,
+      "correlation": 0.748
+    },
+    "slide_piste": {
+      "perspectives": [
+        {
+          "source": "slide_piste",
+          "score": 7.808,
+          "wobble": 2.19,
+          "tone": 5.54,
+          "repeat": 0.028,
+          "bands": [
+            -9.4,
+            -3.0,
+            -5.7,
+            -12.9,
+            -14.5,
+            -15.1
+          ],
+          "start": 50
+        },
+        {
+          "source": "slide_piste",
+          "score": 7.843,
+          "wobble": 2.2,
+          "tone": 5.24,
+          "repeat": 0.028,
+          "bands": [
+            -11.4,
+            -3.6,
+            -5.3,
+            -10.2,
+            -12.5,
+            -13.9
+          ],
+          "start": 2
+        }
+      ],
+      "peak": -11.63,
+      "lufs": -22.99,
+      "seam": -50.3,
+      "bands": [
+        -9.39,
+        -6.08,
+        -4.36,
+        -7.13,
+        -12.18,
+        -17.65
+      ],
+      "wobble": 0.349,
+      "swing": 2.72,
+      "correlation": 0.755
+    },
+    "flight": {
+      "perspectives": [
+        {
+          "source": "flight",
+          "score": 6.735,
+          "wobble": 0.74,
+          "tone": 8.47,
+          "repeat": 0.045,
+          "bands": [
+            -5.2,
+            -5.0,
+            -5.7,
+            -15.8,
+            -30.8,
+            -39.5
+          ],
+          "start": 2
+        },
+        {
+          "source": "flight",
+          "score": 7.595,
+          "wobble": 0.73,
+          "tone": 8.24,
+          "repeat": 0.058,
+          "bands": [
+            -9.4,
+            -3.8,
+            -3.9,
+            -13.0,
+            -27.9,
+            -38.2
+          ],
+          "start": 50
+        }
+      ],
+      "peak": -11.6,
+      "lufs": -23.0,
+      "seam": -50.2,
+      "bands": [
+        -4.34,
+        -5.48,
+        -6.5,
+        -10.14,
+        -16.66,
+        -23.01
+      ],
+      "wobble": 0.428,
+      "swing": 3.13,
+      "correlation": 0.596
+    }
+  },
+  "takes": {
+    "weight_powder": {
+      "sources": [
+        {
+          "session": "weight_powder",
+          "slot": 9,
+          "speed": 1.12022,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 5,
+          "speed": 0.80893,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 7,
+          "speed": 1.07513,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 3,
+          "speed": 0.80049,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 0,
+          "speed": 0.94407,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 6,
+          "speed": 1.01389,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 15,
+          "speed": 1.05057,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 1,
+          "speed": 0.79773,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 17,
+          "speed": 0.9523,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 4,
+          "speed": 0.8086,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 12,
+          "speed": 0.76033,
+          "lead": 0
+        },
+        {
+          "session": "weight_powder",
+          "slot": 8,
+          "speed": 0.94494,
+          "lead": 0
+        }
+      ],
+      "peak": -4.77
+    },
+    "weight_piste": {
+      "sources": [
+        {
+          "session": "weight_piste",
+          "slot": 3,
+          "speed": 0.95692,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 13,
+          "speed": 0.86467,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 0,
+          "speed": 0.89757,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 8,
+          "speed": 0.82169,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 15,
+          "speed": 0.82869,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 11,
+          "speed": 0.98723,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 4,
+          "speed": 1.0529,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 7,
+          "speed": 0.86422,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 10,
+          "speed": 0.93195,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 19,
+          "speed": 0.92967,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 17,
+          "speed": 0.82332,
+          "lead": 0
+        },
+        {
+          "session": "weight_piste",
+          "slot": 1,
+          "speed": 1.0161,
+          "lead": 0
+        }
+      ],
+      "peak": -5.07
+    },
+    "powder_spill": {
+      "sources": [
+        {
+          "session": "powder_spill",
+          "slot": 9,
+          "speed": 1.03643,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 3,
+          "speed": 0.93183,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 13,
+          "speed": 0.88731,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 2,
+          "speed": 0.96878,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 5,
+          "speed": 0.81869,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 0,
+          "speed": 0.84794,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 11,
+          "speed": 1.0626,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 1,
+          "speed": 0.78131,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 15,
+          "speed": 1.01082,
+          "lead": 0
+        },
+        {
+          "session": "powder_spill",
+          "slot": 14,
+          "speed": 0.89781,
+          "lead": 0
+        }
+      ],
+      "peak": -4.68
+    },
+    "body_powder": {
+      "sources": [
+        {
+          "slot": 3,
+          "speed": 0.89279
+        },
+        {
+          "slot": 2,
+          "speed": 0.94772
+        },
+        {
+          "slot": 1,
+          "speed": 0.9205
+        },
+        {
+          "slot": 7,
+          "speed": 1.07885
+        },
+        {
+          "slot": 5,
+          "speed": 0.99548
+        },
+        {
+          "slot": 4,
+          "speed": 0.79423
+        },
+        {
+          "slot": 6,
+          "speed": 0.80888
+        },
+        {
+          "slot": 14,
+          "speed": 0.83427
+        },
+        {
+          "slot": 0,
+          "speed": 0.89595
+        },
+        {
+          "slot": 17,
+          "speed": 0.94464
+        },
+        {
+          "slot": 16,
+          "speed": 1.04592
+        },
+        {
+          "slot": 10,
+          "speed": 0.78051
+        }
+      ],
+      "peak": -5.06
+    },
+    "body_piste": {
+      "sources": [
+        {
+          "slot": 2,
+          "speed": 0.91458
+        },
+        {
+          "slot": 17,
+          "speed": 1.10366
+        },
+        {
+          "slot": 3,
+          "speed": 0.86396
+        },
+        {
+          "slot": 19,
+          "speed": 0.91233
+        },
+        {
+          "slot": 1,
+          "speed": 1.04391
+        },
+        {
+          "slot": 12,
+          "speed": 0.98762
+        },
+        {
+          "slot": 11,
+          "speed": 0.88326
+        },
+        {
+          "slot": 14,
+          "speed": 0.93507
+        },
+        {
+          "slot": 0,
+          "speed": 1.02081
+        },
+        {
+          "slot": 5,
+          "speed": 0.73097
+        },
+        {
+          "slot": 6,
+          "speed": 0.74008
+        },
+        {
+          "slot": 4,
+          "speed": 0.98766
+        }
+      ],
+      "peak": -4.89
+    },
+    "body_wood": {
+      "sources": [
+        {
+          "slot": 12,
+          "speed": 1.0279
+        },
+        {
+          "slot": 3,
+          "speed": 0.88396
+        },
+        {
+          "slot": 2,
+          "speed": 0.961
+        },
+        {
+          "slot": 11,
+          "speed": 0.93138
+        },
+        {
+          "slot": 0,
+          "speed": 0.75145
+        },
+        {
+          "slot": 7,
+          "speed": 0.9154
+        }
+      ],
+      "peak": -4.98
+    },
+    "branch_brush": {
+      "sources": [
+        {
+          "session": "branch_brush_b",
+          "slot": 1,
+          "speed": 1.25235,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 3,
+          "speed": 1.20038,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush",
+          "slot": 20,
+          "speed": 1.34295,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 0,
+          "speed": 1.24002,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush",
+          "slot": 1,
+          "speed": 1.28096,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 6,
+          "speed": 1.16734,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 10,
+          "speed": 1.06414,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush",
+          "slot": 22,
+          "speed": 1.14295,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush",
+          "slot": 4,
+          "speed": 1.11843,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 7,
+          "speed": 1.08289,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 2,
+          "speed": 0.9669,
+          "lead": 0
+        },
+        {
+          "session": "branch_brush_b",
+          "slot": 9,
+          "speed": 0.91519,
+          "lead": -0.13
+        }
+      ],
+      "peak": -4.41
+    },
+    "body_wall": {
+      "sources": [
+        {
+          "slot": 11,
+          "speed": 0.95339
+        },
+        {
+          "slot": 1,
+          "speed": 0.83725
+        },
+        {
+          "slot": 7,
+          "speed": 0.89737
+        },
+        {
+          "slot": 0,
+          "speed": 0.7746
+        },
+        {
+          "slot": 8,
+          "speed": 0.77844
+        }
+      ],
+      "peak": -4.7
+    },
+    "body_rock": {
+      "sources": [
+        {
+          "session": "body_rock_b",
+          "slot": 1,
+          "speed": 0.94478,
+          "lead": 0
+        },
+        {
+          "session": "body_rock",
+          "slot": 0,
+          "speed": 1.00485,
+          "lead": 0
+        },
+        {
+          "session": "body_rock_b",
+          "slot": 0,
+          "speed": 0.95885,
+          "lead": 0
+        },
+        {
+          "session": "body_rock_b",
+          "slot": 4,
+          "speed": 0.78889,
+          "lead": 0
+        },
+        {
+          "session": "body_rock",
+          "slot": 5,
+          "speed": 0.89599,
+          "lead": 0
+        },
+        {
+          "session": "body_rock_b",
+          "slot": 10,
+          "speed": 0.80319,
+          "lead": 0
+        }
+      ],
+      "peak": -4.91
+    },
+    "gear_rattle": {
+      "sources": [
+        {
+          "session": "gear_rattle_b",
+          "slot": 1,
+          "speed": 0.99991,
+          "lead": -0.09
+        },
+        {
+          "session": "gear_rattle_b",
+          "slot": 2,
+          "speed": 0.84075,
+          "lead": -0.1
+        },
+        {
+          "session": "gear_rattle_b",
+          "slot": 5,
+          "speed": 1.06773,
+          "lead": -0.14
+        },
+        {
+          "session": "gear_rattle",
+          "slot": 1,
+          "speed": 0.86585,
+          "lead": 0
+        },
+        {
+          "session": "gear_rattle",
+          "slot": 0,
+          "speed": 0.93849,
+          "lead": 0
+        },
+        {
+          "session": "gear_rattle_b",
+          "slot": 4,
+          "speed": 1.00329,
+          "lead": -0.19
+        },
+        {
+          "session": "gear_rattle",
+          "slot": 8,
+          "speed": 0.74144,
+          "lead": 0
+        },
+        {
+          "session": "gear_rattle_b",
+          "slot": 0,
+          "speed": 0.77383,
+          "lead": -0.44
+        }
+      ],
+      "peak": -4.6
+    },
+    "breath_ride": {
+      "sources": [
+        {
+          "slot": 0,
+          "speed": 1.0529
+        },
+        {
+          "slot": 13,
+          "speed": 0.75824
+        },
+        {
+          "slot": 6,
+          "speed": 0.87473
+        },
+        {
+          "slot": 1,
+          "speed": 0.90831
+        },
+        {
+          "slot": 3,
+          "speed": 0.80317
+        },
+        {
+          "slot": 22,
+          "speed": 0.97946
+        },
+        {
+          "slot": 19,
+          "speed": 0.77757
+        },
+        {
+          "slot": 5,
+          "speed": 0.81464
+        },
+        {
+          "slot": 2,
+          "speed": 1.09355
+        },
+        {
+          "slot": 12,
+          "speed": 0.80803
+        },
+        {
+          "slot": 14,
+          "speed": 0.97483
+        },
+        {
+          "slot": 16,
+          "speed": 1.13108
+        },
+        {
+          "slot": 18,
+          "speed": 0.93378
+        },
+        {
+          "slot": 4,
+          "speed": 0.8972
+        },
+        {
+          "slot": 11,
+          "speed": 0.94775
+        },
+        {
+          "slot": 15,
+          "speed": 0.78713
+        },
+        {
+          "slot": 25,
+          "speed": 0.7904
+        },
+        {
+          "slot": 24,
+          "speed": 0.82067
+        },
+        {
+          "slot": 7,
+          "speed": 0.76482
+        },
+        {
+          "slot": 17,
+          "speed": 0.95126
+        },
+        {
+          "slot": 29,
+          "speed": 0.91538
+        },
+        {
+          "slot": 30,
+          "speed": 1.06789
+        },
+        {
+          "slot": 10,
+          "speed": 0.80431
+        },
+        {
+          "slot": 27,
+          "speed": 0.88349
+        }
+      ],
+      "peak": -4.93
+    },
+    "breath_hit": {
+      "sources": [
+        {
+          "slot": 0,
+          "speed": 1.01309
+        },
+        {
+          "slot": 13,
+          "speed": 0.89101
+        },
+        {
+          "slot": 7,
+          "speed": 0.85614
+        },
+        {
+          "slot": 15,
+          "speed": 0.96288
+        },
+        {
+          "slot": 6,
+          "speed": 0.89952
+        },
+        {
+          "slot": 1,
+          "speed": 0.98336
+        },
+        {
+          "slot": 8,
+          "speed": 1.04594
+        },
+        {
+          "slot": 10,
+          "speed": 0.73101
+        },
+        {
+          "slot": 16,
+          "speed": 0.82875
+        },
+        {
+          "slot": 4,
+          "speed": 0.77867
+        }
+      ],
+      "peak": -5.13
+    },
+    "breath_relief": {
+      "sources": [
+        {
+          "slot": 1,
+          "speed": 0.78803
+        },
+        {
+          "slot": 5,
+          "speed": 0.69058
+        },
+        {
+          "slot": 2,
+          "speed": 0.69755
+        },
+        {
+          "slot": 7,
+          "speed": 0.76543
+        },
+        {
+          "slot": 8,
+          "speed": 0.78378
+        }
+      ],
+      "peak": -4.69
+    },
+    "tree_whoosh": {
+      "sources": [
+        {
+          "slot": 0,
+          "speed": 1.04494
+        },
+        {
+          "slot": 7,
+          "speed": 1.09769
+        },
+        {
+          "slot": 3,
+          "speed": 0.80711
+        },
+        {
+          "slot": 4,
+          "speed": 0.84407
+        },
+        {
+          "slot": 8,
+          "speed": 1.05057
+        },
+        {
+          "slot": 10,
+          "speed": 1.03638
+        },
+        {
+          "slot": 11,
+          "speed": 0.96554
+        },
+        {
+          "slot": 15,
+          "speed": 0.92029
+        },
+        {
+          "slot": 13,
+          "speed": 0.80118
+        },
+        {
+          "slot": 16,
+          "speed": 0.9728
+        },
+        {
+          "slot": 19,
+          "speed": 0.83067
+        },
+        {
+          "slot": 21,
+          "speed": 0.81614
+        }
+      ],
+      "peak": -4.79
+    }
+  }
+}

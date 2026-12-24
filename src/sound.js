@@ -35,7 +35,12 @@ export class Sound {
       crash = r.onCrash;
     r.onLand = e => {
       land?.(e);
-      this.s.events.push({ type: 'land', impact: e.impact, air: e.air });
+      this.s.events.push({ type: 'land', impact: e.impact, air: e.air, g: e.g, cost: e.cost, saved: e.saved, off: e.off });
+    };
+    const pop = r.onPop;
+    r.onPop = power => {
+      pop?.(power);
+      this.s.events.push({ type: 'pop', power });
     };
     r.onCrash = v => {
       crash?.(v);
@@ -43,6 +48,20 @@ export class Sound {
     };
     addEventListener('open-snow-start', () => void this.audio.start());
     this.ends = resort.data.lifts.flatMap(l => [l.pts[0], l.pts.at(-1)]);
+  }
+  /** Some part of the rider met some part of the mountain. */
+  contact(e) {
+    const o = this.play.cam.position;
+    this.s.events.push({
+      type: 'hit',
+      part: e.part,
+      material: e.material,
+      force: e.force,
+      speed: e.speed,
+      x: e.point.x - o.x,
+      y: e.point.y - o.y,
+      z: e.point.z - o.z,
+    });
   }
   before() {
     this.charge = this.play.rider.charge;
@@ -116,7 +135,6 @@ export class Sound {
       this.slow = 0;
       this.#horizon(o);
     }
-    if (this.charge && !r.charge && !r.grounded) s.events.push({ type: 'pop', power: this.charge });
     if (this.wasWalk !== undefined && this.wasWalk !== w) s.events.push({ type: 'strap', on: !w });
     this.wasWalk = w;
     const snow = this.ground.surface(p.x, p.z, 0),
@@ -127,8 +145,17 @@ export class Sound {
       edge: r.edge,
       skid: r.skid,
       groomed: snow,
-      load: r.load,
-      grounded: r.grounded && !ride && !w,
+      load: r.g, // all that presses: the ground from below and the turn from the side
+      strain: r.strain,
+      stumble: r.stumble,
+      flow: r.flow,
+      low: r.low,
+      ahead: r.landing && !r.grounded ? r.landing.time : 9,
+      fear: r.landing && !r.grounded ? sat((r.landing.g - 6) / 8) * sat((r.air - 0.5) * 2) : 0, // what is coming
+      above: r.grounded || ride || w ? 0 : max(p.y - this.ground.height(p.x, p.z), 0),
+      falling: play.falling,
+      slide: play.falling ? play.figure.ragdoll?.slide : null,
+      grounded: r.grounded && !ride && !w && !play.falling,
       airTime: r.grounded || w || ride ? 0 : r.air,
       crash: r.crash,
       charge: r.charge,

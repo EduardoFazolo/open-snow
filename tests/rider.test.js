@@ -90,7 +90,7 @@ test('pop leaves the snow and lands', () => {
   r.input.jump = true;
   run(r, 0.5);
   r.input.jump = false;
-  r.step(DT);
+  run(r, 0.1); // the legs push for a moment first
   assert.ok(!r.grounded);
   let s = 0;
   while (!r.grounded && s < 10) {

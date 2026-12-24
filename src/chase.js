@@ -101,7 +101,7 @@ export class Chase {
     if (speed > 1.5 && riding) want.copy(r.vel);
     else if (Math.abs(r.input.steer) > 0.1 || !riding) r.forward(want);
     else want.copy(play.dir); // standing still: keep the view he stopped with
-    want.y *= 0.62;
+    want.y = Math.min(want.y * 0.62, 0.02 * Math.min(speed, 4)); // going up, look along the snow, not into the sky
     const fell = (this.fell += ((falling ? 1 : 0) - this.fell) * ease(falling ? 5 : 1.6, dt)); // 1 while he tumbles
     if (fell > 0.01) want.y = Math.max(want.y, -0.35 * Math.hypot(want.x, want.z)); // stay calm and level above it
     want.normalize();
@@ -160,7 +160,7 @@ export class Chase {
     this.seek +=
       ((land && land.time < 3 && play.yaw * play.yaw < 0.04 ? 0.42 * clamp((r.air - 0.25) / 0.5, 0, 1) : 0) - this.seek) *
       ease(2.6, dt);
-    aim.set(at.x + d.x * 7, at.y + 1.5 + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
+    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
     if (land) {
       const L = Math.hypot(land.x - at.x, land.z - at.z) || 1,
         k = 7 / Math.max(L, 7);

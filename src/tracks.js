@@ -181,9 +181,9 @@ export class Tracks {
       k = 1 - Math.exp(-d / 0.9);
     /* never the same twice: depth and width wander slowly along the way */ const far = (this.along = (this.along ?? 0) + d),
       wander = 0.5 * Math.sin(far * 1.9) + 0.32 * Math.sin(far * 0.83 + 2) + 0.18 * Math.sin(far * 4.7 + 5),
-      wide = (L(0.4, 0.56, powder) + 0.1 * lean) * (1 + 0.13 * Math.sin(far * 1.13 + 1) + 0.07 * wander) + yaw * 0.4,
+      wide = (L(0.42, 0.66, powder) + 0.1 * lean) * (1 + 0.13 * Math.sin(far * 1.13 + 1) + 0.07 * wander) + yaw * 0.4,
       deep =
-        L(0.075 + 0.045 * lean, 0.2 * (0.8 + 0.4 * lean), powder) *
+        L(0.07 + 0.04 * lean, 0.16 * (0.8 + 0.4 * lean), powder) *
         plane *
         (1 + 0.16 * wander) *
         (1 - 0.35 * across) *

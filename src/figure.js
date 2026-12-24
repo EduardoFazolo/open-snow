@@ -1,5 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { balance, spring, gait } from './body.js';
+import { BONES, FOOT, SHIN, THIGH, HEAD, BELLY, CHEST, SEGMENTS, AT, makeBody, copyBody } from './motion/skeleton.js';
+import { Carrier, Wish, between, clamp } from './motion/carrier.js';
+import { Ride } from './motion/ride.js';
+import { Walk } from './motion/walk.js';
+import { sit } from './motion/sit.js';
+import { Dress } from './motion/dress.js';
 import {
   smoothstep,
   positionGeometry,
@@ -24,14 +29,8 @@ import {
   positionViewDirection,
 } from 'three/tsl';
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const X = V(1),
-  Y = V(0, 1),
-  Z = V(0, 0, 1),
-  lerp = THREE.MathUtils.lerp,
-  clamp = THREE.MathUtils.clamp;
-const turn = (axis, angle) => new THREE.Quaternion().setFromAxisAngle(axis, angle);
-const local = (p, q, x, y, z) => V(x, y, z).applyQuaternion(q).add(p);
+const X = new THREE.Vector3(1, 0, 0),
+  Y = new THREE.Vector3(0, 1, 0);
 
 function geometry(bytes) {
   const g = new THREE.BufferGeometry(),
@@ -70,6 +69,19 @@ function geometry(bytes) {
       indices[i * 4 + 2] = indices[i * 4] === 3 ? 26 : 27;
       weights[i * 4] -= w;
       weights[i * 4 + 2] = w;
+    }
+    // The jacket was made for one stiff trunk. Give it a back: hem, belly, chest, by height above the hips.
+    if (data[j + 9] === 14 || data[j + 9] === 16) {
+      const chestShare = data[j + 9] === 14 ? 1 - data[j + 11] : data[j + 10] === 14 ? data[j + 11] : 0;
+      if (chestShare > 0) {
+        const y = data[j + 1],
+          up = THREE.MathUtils.smootherstep(y, 0.13, 0.4),
+          low = 1 - THREE.MathUtils.smoothstep(y, -0.05, 0.17);
+        const k = i * 4,
+          hem = Math.max(1 - chestShare, low * 0.9);
+        indices.set([16, 14, BELLY, 0], k);
+        weights.set([hem, (1 - hem) * up, (1 - hem) * (1 - up), 0], k);
+      }
     }
     const u = data[j + 6] * 4,
       v = data[j + 7] * 4,
@@ -233,66 +245,23 @@ async function build(figure) {
   return mesh;
 }
 
-// All bones use a common rest frame. Adjacent segments share a pivot and
-// blend across the knee / elbow. Keep the effector at a reachable distance.
-function solve(a, b, pole, upper, lower) {
-  const axis = b.clone().sub(a);
-  const length = clamp(axis.length(), Math.abs(upper - lower) + 0.001, upper + lower - 0.001);
-  axis.normalize();
-  const along = (upper * upper - lower * lower + length * length) / (2 * length);
-  pole.addScaledVector(axis, -pole.dot(axis)).normalize();
-  return a
-    .clone()
-    .addScaledVector(axis, along)
-    .addScaledVector(pole, Math.sqrt(Math.max(0, upper * upper - along * along)));
-}
-function pose(bone, p, q, offset = 0) {
-  bone.quaternion.copy(q);
-  bone.position.copy(p);
-  if (offset) bone.position.addScaledVector(Y.clone().applyQuaternion(q), -offset);
-}
-function limb(bone, a, b, offset = 0) {
-  pose(bone, a, new THREE.Quaternion().setFromUnitVectors(Y, b.clone().sub(a).normalize()), offset);
-}
-
-export const boneCount = 28;
-
-function fingers(b, i, tension, time, grip = 0) {
-  const hand = b[11 + i],
-    s = 2 * i - 1;
-  for (let k = 0; k < 4; k++) {
-    const curl =
-      grip * (0.28 - 0.09 * k) -
-      0.14 +
-      0.05 * k +
-      tension * (0.24 + 0.07 * k) +
-      0.055 * Math.sin(time * (2 + k * 0.29) + s * 1.4 + k);
-    const q = hand.quaternion.clone().multiply(turn(X, s * curl));
-    const pivot = local(hand.position, hand.quaternion, 0, -0.095, -s * 0.003);
-    pose(b[18 + i * 4 + k], local(pivot, q, 0, 0.095, s * 0.003), q);
-  }
-}
-function trouser(b, i, wind, time) {
-  const shin = b[3 + i * 2],
-    cuff = b[26 + i];
-  const wave = Math.sin(time * 31 + i * 2) + 0.46 * Math.sin(time * 49 + 3 * i);
-  cuff.scale.copy(shin.scale);
-  pose(
-    cuff,
-    local(shin.position, shin.quaternion, 0.003 * wave * wind, 0.002 * wave * wind, wind * (0.005 + 0.003 * wave)),
-    shin.quaternion,
-  );
-}
+export const boneCount = BONES;
 
 export class Figure {
   root = new THREE.Group();
   bones = Array.from({ length: boneCount }, () => new THREE.Bone());
-  crouch = 0.23;
-  edge = 0;
-  twist = 0;
-  grab = 0;
-  impact = 0;
-  flying = false;
+  wish = new Wish();
+  carrier = new Carrier();
+  dress = new Dress();
+  ride = new Ride();
+  walk = new Walk();
+  /** The whole body in the world, now and one frame ago: what a fall starts from. */
+  world = makeBody();
+  past = makeBody();
+  pastDt = 1 / 60;
+  side = 1; // -1: riding switch, tail first
+  seat = null; // set to the kind of lift while sitting on one
+  grip = [0, 0];
   constructor() {
     this.root.add(...this.bones);
     this.ready = build(this).then(mesh => {
@@ -334,475 +303,163 @@ export class Figure {
       .add(this.root.position);
   }
 
-  updateWalk(w, dt, time) {
-    const b = this.bones,
-      yaw = Math.PI / 2 - w.yaw,
-      facing = turn(Y, yaw);
-    if (!this.walking || this.root.position.distanceToSquared(w.pos) > 1) {
-      this.walking = true;
-      this.channels = undefined;
-      this.contact = false;
-      if (this.mesh) this.mesh.material = this.interior;
-      this.plants = [-1, 1].map(s => {
-        const foot = w.feet[s];
-        if (foot.heading !== undefined && Math.hypot(foot.x - w.pos.x, foot.z - w.pos.z) < 0.85) return foot;
-        const p = local(w.pos, facing, 0, 0, s * 0.105);
-        return { x: p.x, y: w.ground.height(p.x, p.z), z: p.z, depth: w.sink, heading: w.yaw + s * 0.09 };
-      });
-      this.walkSide = w.side;
-      this.stepSpeed = 0;
-      this.edge = this.grab = this.impact = this.twist = this.tweak = 0;
-      this.flying = false;
+  /** The body as a whole goes to another place at once: a new start, a rewind. */
+  #place(p, q) {
+    this.carrier.fresh = true;
+    this.dress.fresh = true;
+    this.frameP.copy(p);
+    this.frameQ.copy(q);
+    this.frameV.set(0, 0, 0);
+    this.frameW.set(0, 0, 0);
+    this.sag.set(0, 0, 0);
+    this.sagV = null;
+    this.calmN = null;
+  }
+  frameP = new THREE.Vector3(NaN);
+  frameQ = new THREE.Quaternion();
+  frameV = new THREE.Vector3();
+  frameW = new THREE.Vector3();
+  /** The frame the body rides in moves smoothly, or it jumps (a landing in switch, another movement, a reset). A jump must not move the body. */
+  #frame(p, q, dt, vel, changed) {
+    const c = this.carrier;
+    if (!(p.distanceToSquared(this.frameP) < 9)) this.#place(p, q);
+    else if (dt > 0) {
+      guess.copy(this.frameP).addScaledVector(this.frameV, dt);
+      spin.setFromAxisAngle(axis.copy(this.frameW).normalize(), this.frameW.length() * dt).multiply(this.frameQ);
+      const off = between(spin, q, axis).length();
+      if (changed || off > 0.12 + 1.2 * dt || guess.distanceTo(p) > 0.25) {
+        c.rebase(p, q, changed ? axis.subVectors(this.frameV, vel) : null);
+        this.frameW.set(0, 0, 0);
+      } else between(this.frameQ, q, this.frameW).divideScalar(dt);
+      this.frameV.copy(vel);
+      this.frameP.copy(p);
+      this.frameQ.copy(q);
     }
-    this.root.position.copy(w.pos);
-    this.root.quaternion.identity();
-    const moving = Math.min(w.speed / 1.35, 1.5);
-    // Avoid a discontinuity when Walker settles phase at a standstill.
-    const active = THREE.MathUtils.smoothstep(w.speed, 0.08, 0.35);
-    this.stepSpeed = lerp(this.stepSpeed, moving, 1 - Math.exp(-10 * dt));
-    const settle = 1 - active,
-      drive = active * Math.min(1.12, this.stepSpeed);
-    const cycle = (w.phase + (w.side < 0 ? 1 : 0)) * 0.5;
-    const variation = 0.78 * Math.sin(time * 3.13) + 0.52 * Math.sin(time * 1.77 + 0.7);
-    const sample = (key, p = cycle) => gait(key, p, variation);
-    const rad = Math.PI / 180,
-      swing = sample('rotation') * 0.15 * drive;
-    const soft = clamp((w.sink - 0.016) / 0.17, 0, 1);
-    const strideWave = Math.sin(Math.PI * w.phase);
-    const extract = soft * active * strideWave ** 2;
-    const eye = w.eye.clone().sub(w.pos);
-    // Two smooth rises per stride. Walker filters the camera separately.
-    const rhythm = active * Math.min(1, this.stepSpeed * 1.8);
-    const rise = -Math.cos(2 * Math.PI * w.phase - 0.32);
-    const hips = local(
-      V(),
-      facing,
-      -0.219 + 0.052 * rhythm,
-      0.904 - w.sink + rhythm * (0.017 + 0.023 * rise + 0.006 * soft) + 0.004 * settle * Math.sin(time * 2),
-      drive * 0.0013 * sample('lateral') + 0.006 * Math.sin(time * 1.65),
-    );
-    const pelvis = turn(Y, yaw + rad * drive * sample('rotation'))
-      .multiply(turn(Z, -rad * drive * sample('tilt')))
-      .multiply(turn(X, rad * rhythm * sample('list')));
-    const breath = Math.sin(time * 1.81) * 0.012;
-    const chest = turn(Y, yaw + rad * 0.74 * drive * sample('shoulder'))
-      .multiply(turn(Z, -0.06 - 0.024 * moving - 0.045 * soft - 0.035 * extract + breath))
-      .multiply(turn(X, -0.48 * rad * drive * sample('list') + 0.012 * Math.sin(time * 2.1)));
-    pose(b[13], hips, pelvis);
-    pose(b[14], hips, chest);
-    const glance = spring(this, 'glance', -0.035 * swing + 0.045 * Math.sin(time * 1.13), 12, dt);
-    pose(b[15], local(eye, facing, -0.115, -0.075, 0), turn(Y, yaw + glance).multiply(turn(Z, -0.06 + breath)));
-    pose(
-      b[16],
-      hips,
-      turn(Y, yaw + rad * drive * sample('spine'))
-        .multiply(turn(Z, -0.11))
-        .multiply(turn(X, 0.35 * rad * drive * sample('list'))),
-    );
-    pose(b[17], hips, chest);
+  }
+  #show(p, q, dt, time, wind) {
+    const c = this.carrier, b = this.bones;
+    c.carry(this.wish, p, q, dt);
+    this.root.position.copy(p);
+    this.root.quaternion.copy(q);
+    if (dt > 0) {
+      copyBody(this.world, this.past);
+      this.pastDt = dt;
+    }
+    for (const i of SEGMENTS) {
+      const s = c.body[i], o = this.world[i];
+      b[i].position.copy(s.p);
+      b[i].quaternion.copy(s.q);
+      o.p.copy(s.p).applyQuaternion(q).add(p);
+      o.q.multiplyQuaternions(q, s.q);
+    }
     for (let i = 0; i < 2; i++) {
-      const s = i * 2 - 1,
-        f = w.feet[s];
-      // Walker.place leaves old print records intact. Adopt one only
-      // after the corresponding support transition.
-      if (s === w.side && this.walkSide !== w.side) this.plants[i] = f;
-      const { x, y, z, depth, heading } = this.plants[i];
-      const foot = V(x, y - depth, z).sub(w.pos);
-      const normal = V();
-      w.ground.normal(foot.x + w.pos.x, foot.z + w.pos.z, normal);
-      const shoe = new THREE.Quaternion().setFromUnitVectors(Y, normal).multiply(turn(Y, Math.PI / 2 - heading));
-      const phase = cycle + (i ? 0 : 0.5);
-      const slope = Math.hypot(normal.x, normal.z);
-      if (s !== w.side && active > 0) {
-        // The swinging foot starts at its last contact. Predict the same
-        // landing Walker will emit, including the lateral stance offset.
-        const p = w.phase,
-          h = Math.atan2(w.vel.x, -w.vel.z);
-        const stride = 0.2 + 0.36 * w.speed;
-        const ahead = (1.34 - p) * stride;
-        const x = Math.sin(h) * ahead + Math.cos(h) * s * 0.1;
-        const z = -Math.cos(h) * ahead + Math.sin(h) * s * 0.1;
-        const wx = x + w.pos.x,
-          wz = z + w.pos.z;
-        const depth = w.depthAt(wx, wz) * (0.88 + 0.24 * Math.abs(Math.sin(wx * 91.7 + wz * 47.3)));
-        const target = V(x, w.ground.height(wx, wz) - w.pos.y - depth, z);
-        const t = THREE.MathUtils.smoothstep(p, 0.15 + 0.07 * soft, 1);
-        w.ground.normal(wx, wz, normal);
-        const landing = new THREE.Quaternion().setFromUnitVectors(Y, normal).multiply(turn(Y, Math.PI / 2 - h - s * 0.09));
-        foot.lerp(target, t);
-        shoe.slerp(landing, t);
-        foot.y += 0.017 * Math.sin(Math.PI * t) + 0.074 * extract;
-        foot.addScaledVector(Z.clone().applyQuaternion(facing), s * 0.024 * soft * Math.sin(Math.PI * t));
-      }
-      if (settle && (s !== w.side || Math.cos(heading - w.yaw) < 0.5)) {
-        // Replant both feet if a turn in place would cross the legs.
-        const rest = local(V(), facing, 0.074 - s * 0.046, 0, s * 0.15);
-        // This is a new, unprinted contact. The last print can be 20 cm
-        // deep and behind us after turning. Keep the vamp above its rim.
-        rest.y = w.ground.height(w.pos.x + rest.x, w.pos.z + rest.z) - w.pos.y - Math.min(w.sink, 0.036);
-        foot.lerp(rest, settle);
-        w.ground.normal(w.pos.x + rest.x, w.pos.z + rest.z, normal);
-        shoe.slerp(new THREE.Quaternion().setFromUnitVectors(Y, normal).multiply(turn(Y, yaw - s * 0.18)), settle);
-      }
-      // Keep the active heel or toe fixed in the print as the foot rolls.
-      const roll = sample('toe', phase);
-      const pitch = rad * active * roll * (1 - 0.28 * soft);
-      const pivot = pitch < 0 ? 0.14 : -0.137;
-      foot.add(local(V(), shoe, pivot, 0, 0));
-      shoe.multiply(turn(Z, pitch));
-      foot.sub(local(V(), shoe, pivot, 0, 0));
-      const hip = local(hips, pelvis, 0, 0, s * 0.116);
-      const ankle = local(foot, shoe, -0.052, 0.087, 0);
-      const flex = rad * (sample('knee', phase) + soft * (2 + (s === w.side ? 3 : 6) * strideWave ** 2));
-      // Blend the free ankle into the clinical arc between the two rockers.
-      // Preserve terrain height and the predicted contact at both ends.
-      if (s !== w.side) {
-        const free = THREE.MathUtils.smoothstep(w.phase, 0.08, 0.4) * (1 - THREE.MathUtils.smoothstep(w.phase, 0.72, 1));
-        const thighPitch = rad * (sample('hip', phase) - 8 + soft * 15 * strideWave ** 2);
-        const forward = X.clone().applyQuaternion(facing);
-        const advance = 0.44 * Math.sin(thighPitch) + 0.42 * Math.sin(thighPitch - flex);
-        const correction = free * rhythm * (advance - ankle.clone().sub(hip).dot(forward));
-        ankle.addScaledVector(forward, correction);
-        foot.addScaledVector(forward, correction);
-      }
-      pose(b[1 + i], foot, shoe, 0.05);
-      // Fit both links equally to the planted boot at the desired bend.
-      const distance = hip.distanceTo(ankle);
-      const span = Math.sqrt(0.44 ** 2 + 0.42 ** 2 + 2 * 0.44 * 0.42 * Math.cos(flex));
-      const reach = lerp(Math.max(1, (distance + 0.001) / 0.86), clamp(distance / span, 0.92, 1.08), rhythm);
-      const knee = solve(hip, ankle, V(1, 0, s * (0.1 + 0.08 * soft)).applyQuaternion(facing), 0.44 * reach, 0.42 * reach);
-      const shin = b[3 + i * 2],
-        thigh = b[4 + i * 2];
-      limb(shin, ankle, knee);
-      shin.scale.y = thigh.scale.y = reach;
-      limb(thigh, knee, hip, 0.42 * reach);
-      shin.quaternion.multiply(facing);
-      thigh.quaternion.multiply(facing);
-      const shoulder = local(hips, chest, 0, 0.448, s * 0.212);
-      const drift = Math.sin(time * 1.7 + s) * 0.021;
-      const swingAngle = sample('arm', phase);
-      const arm = rad * drive * clamp(swingAngle, -24, 14) + settle * (-0.14 + 0.05 * s) + drift;
-      const bend = rad * lerp(28, sample('elbow', phase), rhythm);
-      const spread = 0.18 + 0.33 * slope + 0.095 * soft + 0.04 * Math.sin(time * 3 + s);
-      const upper = facing
-        .clone()
-        .multiply(turn(X, -s * spread))
-        .multiply(turn(Z, arm));
-      const elbow = local(shoulder, upper, 0, -0.3, 0);
-      const wrist = local(elbow, upper.multiply(turn(Z, bend)), 0, -0.27, 0);
-      limb(b[7 + i * 2], wrist, elbow);
-      limb(b[8 + i * 2], elbow, shoulder, 0.27);
-      b[7 + i * 2].quaternion.multiply(facing);
-      b[8 + i * 2].quaternion.multiply(facing);
-      const hand = b[7 + i * 2].quaternion
-        .clone()
-        .multiply(turn(Y, s * (0.24 + 0.15 * swing) + drift * 5))
-        .multiply(turn(Z, -0.09 + s * 0.11 * swing + drift * 4));
-      pose(b[11 + i], wrist, hand);
-      fingers(b, i, 0.24 + 0.14 * s * swing, time);
-      trouser(b, i, 0.13 * moving, time);
+      b[SHIN + 2 * i].scale.y = b[THIGH + 2 * i].scale.y = c.reach[i].value.x;
+      this.grip[i] = clamp(c.firm[i].value.x, 0, 1);
+      this.curls[i] = c.curl[i].value.x + 0.5 * this.grip[i];
     }
-    this.walkSide = w.side;
+    this.dress.update(b, dt, time, wind, this.curls, this.grip);
+  }
+  curls = [0, 0];
+  state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0 };
+  sag = new THREE.Vector3();
+
+  updateWalk(w, dt, time) {
+    const first = !this.walking;
+    if (first) {
+      this.walking = true;
+      if (this.mesh) this.mesh.material = this.interior;
+    }
+    if (first || !this.walk.plants || this.frameP.distanceToSquared(w.pos) > 1) this.walk.start(w);
+    this.#frame(w.pos, STILL, dt, w.vel, first);
+    this.walk.wish(this.wish, w, dt, time);
+    this.#show(w.pos, STILL, dt, time, 0.13 * Math.min(w.speed / 1.35, 1.5));
   }
 
   update(r, pos, quat, dt, time) {
+    const changed = this.walking || this.seat !== this.sat;
+    this.sat = this.seat;
     if (this.walking) {
       this.walking = false;
-      this.channels = undefined;
       if (this.mesh) this.headless(this.first);
-      for (const bone of this.bones) bone.scale.setScalar(1);
     }
-    this.root.position.copy(pos);
-    this.root.quaternion.copy(quat);
+    const speed = r.vel.length(), wind = Math.min(speed / 23, 1), ground = r.ground, air = !r.grounded, s = this.state;
     if (this.snowed) {
-      const soft = 1 - (r.ground?.surface(pos.x, pos.z, 0) ?? 1),
-        v = r.vel.length(),
-        goal = r.grounded ? Math.min(1, 0.35 + 0.65 * soft + 0.3 * r.skid) * Math.min(v / 6, 1) : 0;
-      this.snowed.value +=
-        (Math.max(goal, 0.25) - this.snowed.value) * (1 - Math.exp(-dt * (goal > this.snowed.value ? 0.5 : 0.03)));
+      const soft = 1 - (ground?.surface(pos.x, pos.z, 0) ?? 1),
+        goal = r.grounded ? Math.min(1, 0.35 + 0.65 * soft + 0.3 * r.skid) * Math.min(speed / 6, 1) : 0;
+      this.snowed.value += (Math.max(goal, 0.25) - this.snowed.value) * (1 - Math.exp(-dt * (goal > this.snowed.value ? 0.5 : 0.03)));
     }
-    const b = this.bones,
-      air = !r.grounded,
-      speed = r.vel.length(),
-      wind = Math.min(speed / 23, 1);
-    const ease = rate => 1 - Math.exp(-rate * dt),
-      smooth = THREE.MathUtils.smoothstep;
-    if (this.flying && !air) {
-      this.landed = 0;
-      this.compression = clamp((r.load - 1) * 1.16, 0.22, 0.84);
+    place.copy(pos);
+    if (this.seat) {
+      face.copy(quat).multiply(QUARTER);
+      this.#frame(place, face, dt, r.vel, changed);
+      sit(this.wish, time, this.seat);
+      return this.#show(place, face, dt, time, 0.12);
     }
-    this.landed = air ? 1 : (this.landed ?? 1) + dt;
-    const age = this.landed;
-    this.impact =
-      (this.compression || 0) *
-      (smooth(age, 0.025, 0.145) * (1 - smooth(age, 0.215, 0.44)) -
-        0.17 * smooth(age, 0.34, 0.49) * (1 - smooth(age, 0.49, 0.72)));
-    const ankleFlex = (this.compression || 0) * smooth(age, 0, 0.045) * (1 - smooth(age, 0.045, 0.16));
-    const recover = this.impact - 0.42 * ankleFlex;
-    if (!air) this.coil = r.charge;
-    const pop = air ? (this.coil || 0) * (1 - smooth(r.air, 0.09, 0.31)) : 0;
-    this.flying = air;
+    // A landing in switch turns the numbers round, not the rider: the same body now rides tail first.
+    face.copy(quat);
+    if (this.side < 0) face.multiply(AROUND);
+    if (this.frameP.distanceToSquared(pos) < 9) {
+      if (face.angleTo(this.frameQ) > 1.75) {
+        this.side = -this.side;
+        face.multiply(AROUND);
+      }
+    } else if (this.side < 0) {
+      this.side = 1;
+      face.copy(quat);
+    }
+    // In the air everything turns about the middle of the body, not about the board.
+    if (r.flip) {
+      n.copy(Y).applyQuaternion(quat);
+      place.addScaledVector(n, -0.82);
+      n.copy(Y).applyQuaternion(spin.copy(quat).multiply(flip.setFromAxisAngle(X, r.flip)));
+      place.addScaledVector(n, 0.82);
+    }
+    this.#frame(place, face, dt, r.vel, changed);
+    n.copy(Y).applyQuaternion(face);
 
-    const fall = smooth(1.6 - r.crash, 0, 0.43) * smooth(r.crash, 0, 0.69);
-    const roll = fall * Math.sin((1.6 - r.crash) * 8);
-    // Release the grab before touchdown. Project clearance along the
-    // surface normal so a steep descent doesn't look like an early landing.
-    const closing = -r.vel.dot(r.normal);
-    const clearance = air && r.ground?.height ? (r.pos.y - r.ground.height(r.pos.x, r.pos.z)) * r.normal.y : Infinity;
-    const extend = air && closing > 0.2 ? 1 - smooth(clearance / closing, 0.14, 0.48) : 0;
-    this.grab = lerp(this.grab, air ? smooth(r.air, 0.1, 0.26) * (1 - extend) : 0, ease(extend > 0.2 ? 30 : 25));
-    this.edge = lerp(this.edge, r.edge * Math.min(speed / 9, 1) * (1 - fall), ease(12));
-    const { edge, pressure, brake, bank, lead, transfer, correction, vibration } = balance(this, r, quat, dt, time, speed);
-    const grab = this.grab,
-      abs = Math.abs(edge);
-    const heel = Math.max(0, -edge);
-    // Follow the build and release of pressure even on a held edge.
-    const toe = smooth(edge, 0.08, 0.76) * (1 - brake) * 0.82;
-    const loadTime = (this.loadTime = toe > 0.12 ? (this.loadTime ?? 0) + dt : 0);
-    const arc = toe * Math.sin(4.6 * loadTime - 0.94);
-    const sink = spring(this, 'sink', brake * smooth(speed, 0.28, 2.2), 9, dt);
-    const release =
-      Math.max(smooth(Math.abs(transfer), 0.42, 1) * (1 - brake), r.input.brake * (1 - brake)) * smooth(speed, 1, 4);
-    const loadChange = r.load - spring(this, 'load', r.load, 16, dt);
-    const chatter = sink * (0.006 * Math.sin(time * 43) + 0.004 * Math.sin(time * 63) - 0.023 * loadChange);
-    const pulse = Math.sin(time * 6.8 + 0.7 * Math.sin(time * 2.3)) + 0.42 * Math.sin(time * 11.6 + 0.5);
-    const trim = (0.027 + 0.042 * pressure + 0.021 * brake) * pulse;
-    const flex = air
-      ? 0.06 + 0.89 * smooth(r.air, 0.065, 0.34) - 0.65 * extend
-      : 0.4 +
-        0.26 * smooth(speed, 1.5, 9) +
-        0.1 * wind +
-        0.12 * r.input.tuck +
-        0.42 * r.charge +
-        0.3 * pressure +
-        0.055 * r.skid +
-        0.22 * sink -
-        0.34 * release +
-        trim +
-        0.064 * arc +
-        0.15 * Math.max(r.load - 1, 0) +
-        this.impact;
-    this.crouch = lerp(this.crouch, clamp(flex, 0.04, 1), ease(air ? 32 : this.impact > 0.1 ? 26 : release > 0.1 ? 21 : 9));
-    const c = this.crouch,
-      breath = Math.sin(time * 1.85) * (0.006 - 0.004 * wind);
-    this.tweak = lerp(this.tweak ?? 0, air ? smooth(r.air, 0.04, 0.28) * (1 - extend) : 0, ease(air ? 17 : 25));
-    const tuck = this.tweak;
-    // The highback opens the ankle on heels. Pressure on the tongue
-    // increases deck angle on toes without tipping the entire rider.
-    const rollTarget = bank * 0.68 + edge * (edge > 0 ? 0.5 - 0.23 * brake : 0.16) + 0.12 * brake * Math.sign(edge);
-    const tilt = -clamp(rollTarget, -0.83, 1.02) + vibration * 2.1 + 0.016 * pressure * pulse + fall * (1.12 + 0.21 * roll);
-    const boardQ = turn(Z, tilt);
-    // The running surface is 12 mm above the bind plane at the contact
-    // stations. Seat the loaded rail in the cut and release it on takeoff.
-    const powder = (this.soft = lerp(
-      this.soft ?? 0,
-      (1 - (r.ground?.surface(pos.x, pos.z, 0) ?? 1)) * (1 - Math.min(1, 2.6 * (r.ground?.surface(pos.x, pos.z, 1) ?? 0))),
-      ease(6),
-    ));
-    const seat =
-      (0.012 * Math.cos(tilt) + 0.013 + powder * (0.105 + 0.05 * abs - 0.035 * wind)) * (air ? 1 - smooth(r.air, 0, 0.095) : 1);
-    const origin = V(0, 0.145 * Math.abs(Math.sin(tilt)) + 0.085 * fall - seat, 0);
-    // Tweak the tail across the flight path and draw the nose up.
-    boardQ
-      .premultiply(turn(X, (air ? 0 : powder * (0.085 + 0.05 * wind)) + 0.23 * tuck + 0.19 * pop * smooth(r.air, 0, 0.09)))
-      .premultiply(turn(Y, -0.48 * tuck));
-    pose(b[0], origin, boardQ);
-    const lean = turn(Z, -bank);
-    const rail = clamp(-tilt * 3, -1, 1) * 0.126;
-    const pivot = local(origin, boardQ, rail, 0.012, 0);
-    const fore =
-      -0.025 +
-      0.045 * wind +
-      0.025 * r.skid +
-      0.083 * r.charge +
-      0.038 * pop +
-      0.012 * pulse * (1 - grab) -
-      0.041 * tuck +
-      0.033 * transfer +
-      0.028 * arc -
-      0.031 * sink;
-    const opening = 0.15 + 0.1 * wind + 0.035 * r.skid - 0.23 * tuck + 0.42 * (r.slip || 0);
-    const pelvis = lean.clone().multiply(turn(Y, opening));
-    const targetYaw = opening + clamp(0.31 + lead + 0.043 * pulse + 0.28 * (r.slip || 0), -0.42, 0.42);
-    const yaw = spring(this, 'spine', lerp(targetYaw, 0.44 + 0.19 * wind + lead - 0.21 * tuck, grab), 32, dt);
-    const twist = clamp(yaw, opening - 0.43, opening + 0.43);
-    const hinge = spring(
-      this,
-      'hinge',
-      lerp(0.3 + 0.58 * c - 0.08 * toe + 0.1 * heel + 0.08 * recover, 0.13 + 0.56 * c + 0.17 * tuck + 0.09 * grab, grab),
-      23,
-      dt,
-    );
-    // Legs tip with the board, the chest stays taller: that bend at the hip is what holds an edge.
-    const chest = turn(Z, -bank * (edge > 0 ? 0.56 : 0.8) + 1.25 * fall)
-      .multiply(turn(Y, twist + 0.47 * roll))
-      .multiply(turn(Z, -hinge + 0.28 * fall + breath * 2))
-      .multiply(turn(X, 0.68 * grab - 0.1 * r.skid + 0.09 * edge + correction));
-    // Work in the reaction frame. Choose leg length from knee flexion,
-    // allowing for stance width and the displacement from ankle to rail.
-    const ankleMid = local(origin, boardQ, -0.05, 0.137, 0);
-    const offset = ankleMid.clone().sub(pivot).applyQuaternion(lean.clone().invert());
-    const setback = 0.035 + 0.094 * c + 0.012 * toe - 0.016 * heel - 0.025 * brake - 0.024 * ankleFlex + 0.006 * pulse;
-    const bend = 0.62 + 1.12 * c - 0.1 * toe + 0.15 * heel * (1 - brake) + 0.14 * ankleFlex;
-    const span = 0.44 ** 2 + 0.42 ** 2 + 2 * 0.44 * 0.42 * Math.cos(bend);
-    const height = offset.y + Math.sqrt(Math.max(0.19, span - 0.175 ** 2 - (offset.x + setback) ** 2 - fore ** 2));
-    const hips = local(pivot, lean, -setback - 0.47 * fall + 0.27 * correction, height + breath + chatter - vibration, fore);
-    if (air)
-      hips.lerp(
-        local(
-          origin,
-          lean,
-          -0.058 - 0.106 * c + correction,
-          0.942 - 0.295 * c + breath - 0.115 * tuck - 0.055 * grab,
-          lerp(fore, -0.045 + 0.069 * wind - 0.041 * tuck, grab),
-        ),
-        smooth(r.air, 0, 0.08) * (1 - extend),
-      );
-    hips.y = lerp(hips.y, 0.179 + 0.035 * Math.abs(roll), fall);
-    pose(b[13], hips, pelvis);
-    pose(b[14], hips, chest);
-    const gust = spring(this, 'gust', wind * (1 + 0.25 * Math.sin(time * 5.7)) + 0.22 * this.impact, 9, dt);
-    const flutter = gust * (0.021 * Math.sin(time * 19) + 0.013 * Math.sin(time * 33));
-    const drag = spring(this, 'drag', twist, 12, dt) - twist;
-    pose(
-      b[16],
-      local(hips, chest, flutter * 0.21, flutter * 0.2 + 0.012 * c - 0.012 * tuck, 0.01 * gust),
-      pelvis
-        .clone()
-        .slerp(chest, 0.31 - 0.19 * tuck)
-        .multiply(turn(Y, flutter + drag * 0.31)),
-    );
-    pose(
-      b[17],
-      local(hips, chest, flutter * 0.24, gust * 0.009 + flutter * 0.33, 0.018 * gust),
-      chest
-        .clone()
-        .multiply(turn(Z, flutter))
-        .multiply(turn(Y, drag * 0.5)),
-    );
-    const neck = local(hips, chest, 0.012, 0.521, 0);
-    const gaze = spring(
-      this,
-      'gaze',
-      1.46 + lead - 0.14 * transfer + 0.81 * (r.slip || 0) - 0.36 * toe - 0.15 * arc + 0.024 * Math.sin(time * 1.31),
-      26,
-      dt,
-    );
-    const head = turn(Z, -0.26 * bank + 1.16 * fall)
-      .multiply(turn(Y, gaze))
-      .multiply(turn(Z, -0.09 - 0.19 * hinge - 0.09 * grab + 0.03 * Math.sin(time * 1.4)));
-    pose(b[15], local(neck, head, 0.026, 0.127, 0.029), head);
-    for (let i = 0; i < 2; i++) {
-      const s = i * 2 - 1,
-        foot = local(origin, boardQ, 0, 0, s * 0.288);
-      const shoe = boardQ.clone().multiply(turn(Y, -s * (i ? 0.17 : 0.31)));
-      pose(b[1 + i], foot, shoe);
-      const ankle = local(foot, shoe, -0.052, 0.137, 0),
-        hip = local(
-          hips,
-          pelvis,
-          0,
-          s * (-0.009 * wind - 0.012 * r.skid - 0.025 * tuck - 0.061 * pop - 0.015 * recover),
-          s * 0.113,
-        );
-      const reach = Math.max(1, (hip.distanceTo(ankle) + 0.001) / 0.86);
-      const knee = solve(
-        hip,
-        ankle,
-        V(
-          1,
-          0.05,
-          s * ((i ? 0.17 : 0.31) - 0.23 * tuck) + 0.04 * transfer + 0.023 * s * Math.sin(time * 3.2 + i),
-        ).applyQuaternion(lean),
-        0.44 * reach,
-        0.42 * reach,
-      );
-      limb(b[3 + i * 2], ankle, knee);
-      limb(b[4 + i * 2], knee, hip, 0.42 * reach);
-      b[3 + i * 2].scale.y = b[4 + i * 2].scale.y = reach;
-
-      const shoulder = local(hips, chest, 0, 0.448, s * 0.212);
-      trouser(b, i, gust, time);
-      const flutterArm = Math.sin(time * 2.7 + s * 1.7) * (0.022 + 0.025 * wind) + 0.032 * Math.sin(time * 7.3 + s * 1.1);
-      const side = i ? 'rear' : 'leadArm';
-      const reachOut = spring(
-        this,
-        side + 'Out',
-        0.115 +
-          0.14 * smooth(speed, 1.5, 8) +
-          0.1 * c +
-          0.095 * wind +
-          0.105 * pressure +
-          0.083 * r.skid +
-          0.115 * tuck +
-          0.04 * pop -
-          0.13 * brake -
-          0.045 * sink +
-          0.06 * s * arc +
-          0.12 * this.impact +
-          0.11 * Math.max(0, -edge) * i +
-          s * 0.067 * transfer +
-          flutterArm,
-        i ? 12 : 16,
-        dt,
-      );
-      const lift = spring(
-        this,
-        side + 'Lift',
-        0.1 * smooth(speed, 1.5, 8) +
-          0.07 * c +
-          0.06 * wind +
-          0.055 * pressure +
-          0.08 * r.skid +
-          (0.15 + 0.09 * s) * recover +
-          (0.21 - 0.075 * s) * pop +
-          0.05 * s * pulse +
-          0.1 * toe +
-          0.096 * s * arc -
-          0.087 * brake +
-          s * (0.064 * edge - 0.042 * r.skid + 0.025 * wind) +
-          0.24 * tuck +
-          flutterArm,
-        i ? 14 : 18,
-        dt,
-      );
-      const swing = spring(
-        this,
-        side + 'Swing',
-        0.105 -
-          0.083 * s +
-          0.035 * brake -
-          0.12 * edge +
-          0.275 * toe +
-          0.124 * s * arc +
-          0.12 * i * Math.min(0, edge) +
-          0.1 * s * transfer +
-          0.11 * s * r.skid -
-          0.28 * fall +
-          flutterArm +
-          (0.12 + 0.083 * s) * pop +
-          0.095 * s * recover -
-          0.105 * r.charge,
-        i ? 11 : 17,
-        dt,
-      );
-      const wrist = local(shoulder, turn(Y, twist), swing, -0.513 + lift, s * reachOut);
-      if (i) wrist.lerp(local(origin, boardQ, 0.166, 0.15, 0.074), grab);
-      wrist.y = Math.max(0.12, wrist.y);
-      wrist
-        .sub(shoulder)
-        .clampLength(0.12, lerp(0.53 + 0.015 * s * edge - 0.023 * brake - 0.075 * toe, 0.566, grab))
-        .add(shoulder);
-      const elbow = solve(shoulder, wrist, V(-0.78, -0.68, s * 0.45).applyQuaternion(turn(Y, twist)), 0.3, 0.27);
-      limb(b[7 + i * 2], wrist, elbow);
-      limb(b[8 + i * 2], elbow, shoulder, 0.27);
-      const glove = b[7 + i * 2].quaternion
-        .clone()
-        .multiply(turn(Z, -0.18 + s * 0.16 * edge))
-        .multiply(turn(Y, 0.62 + s * 0.07 + flutterArm * 4));
-      if (i) glove.slerp(boardQ.clone().multiply(turn(Y, Math.PI / 2)), grab);
-      pose(b[11 + i], wrist, glove);
-      fingers(b, i, 0.2 + 0.31 * pressure + 0.22 * r.skid + (i ? 0.62 : 0) * grab, time, i * grab);
+    // The heavy body keeps moving while the snow pushes the board up or stops its fall; the legs are the spring in between.
+    this.#sag(r, place, dt, air);
+    s.give = clamp(this.sag.dot(n), -0.42, 0.13);
+    // The trunk stays calm while the board follows every ripple.
+    if (!this.calmN || n.dot(this.calmN) < 0.5) this.calmN = n.clone();
+    this.calmN.lerp(n, 1 - Math.exp(-(air ? 14 : 5) * dt)).normalize();
+    back.copy(face).conjugate();
+    s.calm.setFromUnitVectors(Y, axis.copy(this.calmN).applyQuaternion(back).lerp(Y, 0.35).normalize());
+    s.up.copy(Y).applyQuaternion(back);
+    s.up.lerp(Y, 1 - THREE.MathUtils.smoothstep(s.up.y, 0.1, 0.75)).normalize();
+    // Push along the board, in g, smoothed: the weight goes back when the snow brakes.
+    const forth = axis.set(0, 0, -this.side).applyQuaternion(face).dot(r.vel);
+    if (dt > 0) this.push = (this.push ?? 0) + (clamp((forth - (this.forth ?? forth)) / dt / 9.81, -1.5, 1.5) - (this.push ?? 0)) * (1 - Math.exp(-5 * dt));
+    this.forth = forth;
+    s.push = this.push ?? 0;
+    if (this.side < 0) {
+      s.up.z *= -1;
+      s.calm.set(-s.calm.x, -s.calm.y, s.calm.z, s.calm.w);
+    }
+    const groomed = ground?.surface(pos.x, pos.z, 0) ?? 1, rock = ground?.surface(pos.x, pos.z, 1) ?? 0;
+    Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
+    s.q.copy(face);
+    s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
+    this.ride.wish(this.wish, r, s, dt, time);
+    this.#show(place, face, dt, time, wind);
+  }
+  #sag(r, p, dt, air) {
+    if (!this.sagV) {
+      this.sagV = r.vel.clone();
+      this.sag.set(0, 0, 0);
+      (this.sagP ??= new THREE.Vector3()).copy(p);
+    }
+    const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n, w = 7.5;
+    axis.subVectors(p, this.sagP).divideScalar(n);
+    this.sagP.copy(p);
+    if (axis.length() * n > 3) return void (this.sagV = null);
+    for (let k = 0; k < n; k++) {
+      push.subVectors(this.sagV, r.vel).multiplyScalar(-2 * w).addScaledVector(this.sag, -w * w);
+      if (air) push.y -= 9.81;
+      this.sagV.addScaledVector(push, h);
+      this.sag.addScaledVector(this.sagV, h).sub(axis);
     }
   }
 }
+const STILL = new THREE.Quaternion(), AROUND = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI), QUARTER = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
+const guess = new THREE.Vector3(), axis = new THREE.Vector3(), n = new THREE.Vector3(), place = new THREE.Vector3(), push = new THREE.Vector3(), spin = new THREE.Quaternion(), face = new THREE.Quaternion(), flip = new THREE.Quaternion(), back = new THREE.Quaternion();

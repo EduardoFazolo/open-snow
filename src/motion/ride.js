@@ -1,0 +1,161 @@
+// Riding, braking, popping, flying, grabbing, landing: where a snowboarder would like the body to be. Only wishes; the carrier does the moving.
+// Written for a rider going nose first. Riding switch is the same body seen in a mirror.
+import { Vector3, Quaternion, MathUtils } from 'three';
+import { AT, SIZE, STANCE } from './skeleton.js';
+import { basis, chestAt, clamp } from './carrier.js';
+import { spring, balance } from '../body.js';
+
+const { smoothstep: smooth, lerp } = MathUtils, { sin, cos, abs, max, min, sqrt, sign, PI } = Math;
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
+const pool = Array.from({ length: 24 }, () => new Quaternion());
+let used = 0;
+const turn = (axis, angle) => pool[(used = (used + 1) % 24)].setFromAxisAngle(axis, angle);
+const put = (out, p, q, x, y, z) => out.set(x, y, z).applyQuaternion(q).add(p);
+const v = new Vector3(), u = new Vector3(), pivot = new Vector3(), mid = new Vector3(), trunk = new Vector3(), gaze = new Vector3(), up = new Vector3(), chestP = new Vector3(), elbow = new Vector3();
+const lean = new Quaternion(), half = new Quaternion(), relq = new Quaternion(), back = new Quaternion(), ONE = new Quaternion(), ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+/** Where a hand takes the board: hand (0 front, 1 rear), place on the deck, how the board is shown, how the body folds. */
+const GRABS = {
+  indy: { hand: 1, at: [0.15, 0.075], yaw: -0.4, nose: 0.2, bend: 0.12 },
+  mute: { hand: 0, at: [0.15, -0.075], yaw: 0.35, nose: 0.05, bend: 0.16 },
+  melon: { hand: 0, at: [-0.15, -0.06], yaw: -0.45, nose: 0.16, bend: 0.02 },
+  stale: { hand: 1, at: [-0.15, 0.09], yaw: 0.4, nose: 0.02, bend: 0.06 },
+  nose: { hand: 0, at: [0.05, -0.74], yaw: 0, nose: 0.34, bend: 0.2 },
+  tail: { hand: 1, at: [0.05, 0.74], yaw: 0, nose: 0.42, bend: 0.1 },
+};
+GRABS.stalefish = GRABS.stale;
+
+export class Ride {
+  soft = 0;
+  edge = 0;
+  /** Fill the wish. s: rider seen in the frame, prepared by the figure (see Figure.update). */
+  wish(w, r, s, dt, time) {
+    const { side, speed, air } = s, m = this;
+    const wind = min(speed / 23, 1), steer = r.input.steer * side, slip = (r.slip || 0) * side;
+    if (!s.held) m.edge = lerp(m.edge, r.edge * side * min(speed / 9, 1), ease(14, dt));
+    const { edge, pressure, brake, bank, lead, transfer, correction } = balance(m, r, s, dt, time, speed, steer, slip);
+    const e = abs(edge), heel = max(0, -bank), toe = max(0, bank), felt = r.g ?? r.load, load = clamp(felt - 1, -0.7, 1.6);
+    const stumble = r.stumble || 0, throwSide = (r.stumbleSide || 0) * side, tired = r.strain || 0;
+    const chill = smooth(speed, 1.5, 9);
+
+    // ---- in the air: 0 on the snow, 1 flying; `reach` stretches the legs for the snow
+    const closing = -r.vel.dot(r.normal), height = s.height, soon = r.landing ? r.landing.time : closing > 0.2 ? height / closing : 9;
+    const reach = air ? 1 - smooth(soon, 0.1, 0.42) : 0, up1 = air ? smooth(r.air, 0.03, 0.2) : 0;
+    const kind = GRABS[r.grabKind] ?? GRABS.indy, wants = r.grab !== undefined ? r.grab : air ? smooth(r.air, 0.3, 0.5) : 0;
+    const grab = air ? wants * (1 - smooth(1 - soon, 0.45, 0.7)) * smooth(r.air, 0.12, 0.3) : 0;
+    const spinning = air ? clamp(r.spinRate * side * 0.22, -1, 1) : 0, flipping = air ? clamp(abs(r.flipRate) / 5, 0, 1) : 0;
+    const pop = air ? (m.coil || 0) * (1 - smooth(r.air, 0.09, 0.31)) : 0;
+    if (!air) m.coil = r.charge;
+
+    // ---- how low. The snow's own bumps and the landing come in through `give`: the body keeps moving while the board is stopped.
+    const pulse = sin(time * 6.8 + 0.7 * sin(time * 2.3)) + 0.42 * sin(time * 11.6 + 0.5);
+    const unload = max(smooth(abs(transfer), 0.5, 1.2) * (1 - brake), 0) * smooth(speed, 1, 5) * (air ? 0 : 1);
+    let c = air
+      ? lerp(lerp(0.1, 0.6 + 0.2 * flipping + 0.24 * grab, smooth(r.air, 0.07, 0.36)), 0.16, reach)
+      : 0.2 + 0.2 * chill + 0.09 * wind + 0.12 * r.input.tuck * chill + 0.4 * r.charge + 0.2 * pressure + 0.12 * brake + 0.2 * (r.compress ?? max(load, 0) * 0.6) -
+        0.17 * unload + 0.1 * tired + 0.25 * stumble + (0.012 + 0.02 * pressure) * pulse * chill;
+    c = clamp(c - s.give * 2.35, 0.02, 1.12);
+    const breath = sin(time * 1.85) * (0.007 - 0.003 * wind);
+
+    // ---- the board: rolled by the feet, seated in its own groove, in the air drawn up under a body that keeps its flight
+    const roll = clamp(bank * 0.68 + edge * (edge > 0 ? 0.5 - 0.23 * brake : 0.16) + 0.12 * brake * sign(edge), -0.86, 1.02);
+    const chatter = chill * (air ? 0 : 1) * (0.006 * sin(time * 57) + 0.004 * sin(time * 83 + sin(time * 11))) * (0.4 + s.firm);
+    const tilt = -roll * (air ? 0.4 : 1) + chatter - 0.1 * throwSide * stumble * sin(time * 9) + 0.02 * stumble * pulse;
+    m.soft = lerp(m.soft, s.powder, ease(6, dt));
+    const seat = air ? 0 : 0.012 * cos(tilt) + 0.013 + m.soft * (0.105 + 0.05 * e - 0.035 * wind);
+    const bend = 0.34 + 1.42 * c, legs = sqrt(max(0.1, SIZE.thigh ** 2 + SIZE.shin ** 2 + 2 * SIZE.thigh * SIZE.shin * cos(bend)));
+    const fly = up1 * (1 - reach), draw = fly * clamp(0.79 - legs, 0, 0.5) * 0.85;
+    w.board.p.set(0, 0.145 * abs(sin(tilt)) - seat + draw, 0);
+    w.board.q
+      .setFromAxisAngle(Y, fly * (kind.yaw * grab * 0.9 + spinning * 0.16))
+      .multiply(turn(X, (air ? 0 : m.soft * (0.085 + 0.05 * wind)) + fly * (0.05 + kind.nose * grab) + 0.2 * pop * smooth(r.air, 0, 0.09)))
+      .multiply(turn(Z, tilt));
+
+    // ---- shoulders lead the turn, hips follow, board last. Chest and pelvis share the bend, so the waist never folds like a hinge.
+    const open = 0.3 + 0.1 * wind + 0.5 * slip * (1 - 0.3 * brake) + 0.14 * edge * (1 - brake) + spinning * 0.18;
+    const yaw = open + clamp(0.16 + 1.5 * lead + 0.3 * slip + 0.028 * pulse * chill + spinning * 0.34 - 0.3 * grab * (kind.hand ? 1 : -0.4), -0.5, 0.5);
+    const fold = 0.2 + 0.52 * c + 0.08 * heel * (1 - brake) - 0.16 * toe - 0.1 * brake + kind.bend * grab + 0.24 * flipping * sign(r.flipRate || 1) * 0.5 + 0.1 * stumble * pulse;
+    lean.setFromAxisAngle(Z, -bank);
+    const angle = bank * (bank > 0 ? 0.3 : 0.2) * (1 - 0.4 * brake); // the chest stays taller than the legs: that holds the edge
+    w.pelvis.copy(lean).multiply(turn(Z, angle * 0.45)).multiply(turn(Y, open)).multiply(turn(Z, -0.46 * fold)).multiply(turn(X, 0.05 * pulse * 0.3 * chill - 0.06 * grab));
+    w.chest
+      .copy(s.calm)
+      .multiply(lean)
+      .multiply(turn(Z, angle))
+      .multiply(turn(Y, yaw))
+      .multiply(turn(Z, -fold + breath * 1.6))
+      .multiply(turn(X, correction + 0.12 * edge * (1 - brake) + (kind.hand ? 0.3 : -0.3) * grab + 0.3 * throwSide * stumble));
+
+    // ---- hips: placed so that body weight stands over the edge along the force it feels, at the height the knees ask for
+    const rail = clamp(-tilt * 3, -1, 1) * 0.126;
+    put(pivot, w.board.p, w.board.q, rail, 0.012, 0);
+    put(mid, w.board.p, w.board.q, AT.ankle.x + 0.012, AT.ankle.y, 0).sub(pivot).applyQuaternion(back.copy(lean).conjugate());
+    halfway(w.pelvis, w.chest);
+    chestAt(v.set(0, 0, 0), w.pelvis, half, w.chest, trunk);
+    trunk.add(u.set(0.012, 0.36, 0).applyQuaternion(w.chest)).applyQuaternion(back); // weight of belly, chest, head and arms, from the hips
+    const knees = 0.2 * sin(bend / 2) * 1.1, over = clamp(-(36 * trunk.x + 22 * (0.45 * mid.x + knees)) / (45 + 22 * 0.55), -0.36, 0.16);
+    const along = -0.02 + 0.03 * wind + 0.05 * r.charge - 0.2 * trunk.z * 0.5 + 0.02 * transfer + 0.01 * pulse * chill - clamp(s.push, -0.5, 0.5) * 0.12 + 0.12 * throwSide * stumble * sin(time * 5.1);
+    const dx = over - mid.x, tall = mid.y + sqrt(max(0.06, legs * legs - 0.175 ** 2 - dx * dx - along * along));
+    w.hips.set(over + 0.2 * correction, tall + breath, along).applyQuaternion(lean).add(pivot);
+
+    // ---- head: level with the world, looks down the line and into the turn
+    const far = PI / 2 - 0.1 + slip * 1.0 + 0.34 * steer * (1 - brake) * -0.55 + spinning * 0.5 + 0.03 * sin(time * 1.31) + 0.02 * sin(time * 0.47);
+    gaze.set(cos(far), 0, -sin(far));
+    up.copy(s.up).lerp(Y, 0.3).applyAxisAngle(gaze, bank * 0.16).normalize();
+    gaze.y = -0.1 - 0.05 * c - (air ? 0.22 * smooth(1 - soon, 0, 0.8) + 0.12 : 0) - 0.25 * grab * 0.4 - s.down;
+    look(w.head, gaze.normalize(), up);
+
+    // ---- arms: loose, low and wide enough to correct with; they answer the body, never lead it
+    chestAt(w.hips, w.pelvis, half, w.chest, chestP);
+    back.copy(w.chest).slerp(level(yaw), 0.45); // half with the chest, half with the hill
+    const wave = stumble * 1.0 + 0.4 * unload + (air ? 0.25 * (1 - grab) * (1 - 0.7 * abs(spinning)) : 0);
+    for (let i = 0; i < 2; i++) {
+      const k = i * 2 - 1, own = sin(time * 2.7 + k * 1.7) * (0.014 + 0.012 * wind) + 0.016 * sin(time * 5.3 + k * 1.1) * chill, free = 1 - grab * (i === kind.hand ? 1 : 0);
+      const wind2 = stumble * sin(time * 11 + i * 2.4);
+      const out = 0.13 + 0.09 * chill + 0.07 * c + 0.05 * pressure + 0.17 * wave + 0.05 * brake + (i ? 0.02 : 0.05) - 0.1 * abs(spinning) + own;
+      const ahead = 0.13 + 0.05 * c + (i ? 0.04 * toe - 0.07 * heel : 0.1 * heel + 0.03) + 0.07 * brake + 0.03 * k * transfer + spinning * k * 0.18 - 0.16 * r.charge + 0.2 * wind2 + own;
+      const lift = -0.43 + 0.05 * chill + 0.07 * c + 0.05 * pressure + 0.2 * wave + 0.28 * pop + 0.12 * wind2 + 0.35 * max(-s.give, 0) + 0.05 * k * transfer + own + 0.03 * k * edge;
+      w.wrist[i].copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP).add(v.set(ahead, lift, k * out).applyQuaternion(back));
+      w.elbow[i].copy(elbow.set(-0.8, -0.45, k * 0.62)).applyQuaternion(back);
+      w.hand[i].setFromAxisAngle(Y, k * -0.25 + own * 3).multiply(turn(Z, -0.14 + 0.1 * wave)).multiply(turn(X, k * (0.08 + 0.16 * wave)));
+      w.curl[i] = 0.16 + 0.2 * pressure + 0.12 * brake - 0.12 * wave + 0.05 * sin(time * 1.3 + i);
+      w.hold[i].firm = free < 1 ? 1 - free : 0;
+      // ---- knees point where the boots point, a little apart when low
+      w.knee[i].set(1, 0, k * (abs(STANCE[i]) * 0.9 + 0.1 * c - 0.1 * grab) + 0.05 * transfer).applyQuaternion(lean);
+      w.foot[i].free = false;
+      w.foot[i].p.copy(AT.binding[i]);
+      w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
+      w.reach[i] = 1;
+    }
+    const h = w.hold[kind.hand];
+    put(h.p, w.board.p, w.board.q, kind.at[0], 0.12, kind.at[1]);
+    h.q.copy(w.board.q).multiply(turn(Y, PI / 2 * (kind.at[0] > 0 ? 1 : -1)));
+    if (grab > 0.01) w.wrist[kind.hand].lerp(h.p, grab);
+    w.ease = 1 - 0.25 * tired;
+    if (side < 0) mirror(w);
+    // Boots stay as they are screwed on, whichever way the rider goes.
+    for (let i = 0; i < 2; i++) w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
+    return w;
+  }
+}
+const flat = new Quaternion();
+const level = yaw => flat.setFromAxisAngle(Y, yaw);
+/** half: belly against pelvis when the back bends evenly */
+function halfway(pelvis, chest) {
+  relq.copy(pelvis).conjugate().multiply(chest);
+  return half.slerpQuaternions(ONE, relq, 0.5);
+}
+/** Turn a head so it faces `dir` with `up` as level as that allows. */
+export function look(out, dir, upwards) {
+  v.copy(upwards).addScaledVector(dir, -upwards.dot(dir));
+  return basis(v, dir, out);
+}
+const flipV = o => (o.z = -o.z), flipQ = o => o.set(-o.x, -o.y, o.z, o.w), swap = l => ([l[0], l[1]] = [l[1], l[0]]);
+/** Nose and tail change places: left does what right did. */
+export function mirror(w) {
+  flipV(w.hips);
+  flipV(w.board.p);
+  for (const o of [w.pelvis, w.chest, w.head, w.board.q]) flipQ(o);
+  for (let i = 0; i < 2; i++) (flipV(w.wrist[i]), flipV(w.elbow[i]), flipV(w.knee[i]), flipV(w.hold[i].p), flipQ(w.hold[i].q), flipQ(w.hand[i]));
+  for (const l of [w.wrist, w.elbow, w.knee, w.hold, w.hand, w.curl]) swap(l);
+}

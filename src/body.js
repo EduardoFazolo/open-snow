@@ -15,9 +15,9 @@ export function spring(state, key, goal, frequency, dt) {
 
 // Resolve the snow reaction (dv/dt - gravity) across the actual board,
 // including the yaw of a sideslip. Ignore launch impulses and teleports.
-export function balance(state, r, quat, dt, time, speed) {
+export function balance(state, r, s, dt, time, speed, steer = r.input.steer, slipped = r.slip || 0) {
   const previous = (state.velocity ??= new Vector3());
-  const across = (state.across ??= new Vector3()).set(1, 0, 0).applyQuaternion(quat);
+  const across = (state.across ??= new Vector3()).set(1, 0, 0).applyQuaternion(s.q);
   const accel = (state.accel ??= new Vector3()).subVectors(r.vel, previous);
   // Play advances Rider in whole 120 Hz steps. Infer their count from
   // displacement so a 144 Hz display doesn't alternate bank and zero bank.
@@ -32,7 +32,7 @@ export function balance(state, r, quat, dt, time, speed) {
   const unchanged = !distance && !accel.lengthSq() && speed > 1;
   const force = (state.force = reliable ? (unchanged ? state.force : accel.dot(across) / elapsed + 9.81 * across.y) : 0);
 
-  const slip = r.grounded ? r.slip || 0 : 0;
+  const slip = r.grounded ? slipped : 0;
   const brake = smoothstep(Math.abs(slip), 0.04, 1.18);
   const edge = lerp(state.edge, Math.sign(slip) * 1.03, brake);
   const pressure = Math.min(1, Math.abs(edge) * 1.15);
@@ -44,16 +44,11 @@ export function balance(state, r, quat, dt, time, speed) {
   const target = clamp(filtered, reaction - 0.021, reaction + 0.021);
   const prior = state.channels.inclination ?? 0;
   const bank = (state.channels.inclination = prior + clamp(target - prior, -8 * dt, 8 * dt));
-  const transfer = clamp(r.input.steer - edge, -1, 1);
+  const transfer = clamp(steer - edge, -1, 1);
   const correction =
     0.022 * Math.sin(time * 6.4 + 0.6 * edge) + 0.013 * Math.sin(time * 2.17) + 0.008 * Math.sin(time * 3.73 + 1);
-  const lead = spring(state, 'lead', -0.15 * r.input.steer - 0.066 * r.spinRate + correction, 36, dt);
-  const load = clamp(r.load - 1, -0.6, 1.6);
-  const vibration =
-    smoothstep(speed, 3, 19) *
-    (r.grounded ? 1 : 0) *
-    (0.0035 * Math.sin(time * 57) + 0.0023 * Math.sin(time * 83 + Math.sin(time * 11)) + 0.009 * load);
-  return { edge, pressure, brake, bank, lead, transfer, correction, vibration };
+  const lead = spring(state, 'lead', -0.15 * steer - 0.066 * r.spinRate * s.side + correction, 36, dt);
+  return { edge, pressure, brake, bank, lead, transfer, correction };
 }
 
 // Heel strike at 0%, toe-off near 60%. Five-percent landmarks interpolated

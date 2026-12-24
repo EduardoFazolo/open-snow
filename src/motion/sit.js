@@ -1,0 +1,37 @@
+// Sitting on a chairlift: leaning back, board hanging from the boots, looking around at the valley.
+import { Vector3, Quaternion } from 'three';
+import { AT, STANCE } from './skeleton.js';
+import { chestAt } from './carrier.js';
+import { look } from './ride.js';
+
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), chest = new Vector3(), gaze = new Vector3(), half = new Quaternion(), relq = new Quaternion(), t = new Quaternion(), ONE = new Quaternion(), { sin, cos } = Math;
+const turn = (axis, a) => t.setFromAxisAngle(axis, a);
+/** The frame looks along the ride (+X). The seat is 0.66 above it. */
+export function sit(w, time) {
+  const sway = 0.03 * sin(time * 0.9) + 0.015 * sin(time * 1.7 + 1), breath = 0.012 * sin(time * 1.7), kick = 0.05 * sin(time * 1.13) + 0.04 * sin(time * 0.61 + 2);
+  w.hips.set(-0.02, 0.8, 0);
+  w.pelvis.setFromAxisAngle(Z, 0.2);
+  w.chest.setFromAxisAngle(Y, 0.1 * sin(time * 0.31)).multiply(turn(Z, 0.05 + breath)).multiply(turn(X, sway * 0.4));
+  const yaw = 0.7 * sin(time * 0.23) * sin(time * 0.11 + 1), down = -0.12 + 0.1 * sin(time * 0.17);
+  look(w.head, gaze.set(cos(yaw) * cos(down), sin(down), -sin(yaw) * cos(down)), Y);
+  w.board.p.set(0.5 + kick, 0.17 + 0.02 * sin(time * 1.3), 0.02);
+  w.board.q.setFromAxisAngle(Y, -0.22 + sway).multiply(turn(Z, 0.2 + kick)).multiply(turn(X, 0.08 + sway));
+  relq.copy(w.pelvis).conjugate().multiply(w.chest);
+  chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chest);
+  for (let i = 0; i < 2; i++) {
+    const k = 2 * i - 1;
+    w.foot[i].free = false;
+    w.foot[i].p.copy(AT.binding[i]);
+    w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
+    w.knee[i].set(1, 0.5, k * 0.12);
+    // Gloves rest on the thighs.
+    w.wrist[i].set(0.3, 0.99 + 0.006 * sin(time * 1.7), k * 0.17);
+    w.elbow[i].set(-0.7, -0.5, k * 0.55);
+    w.hand[i].setFromAxisAngle(Y, k * -1.1).multiply(turn(Z, 0.25));
+    w.curl[i] = 0.35 + 0.06 * sin(time * 0.7 + i);
+    w.hold[i].firm = 0;
+    w.reach[i] = 1;
+  }
+  w.ease = 0.6;
+  return w;
+}

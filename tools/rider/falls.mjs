@@ -1,0 +1,70 @@
+// What the body does in many different falls, in numbers. node tools/rider/falls.mjs [falls] [--list]
+// "up": the board stands higher over the snow than the hips by more than 25 cm while the trunk lies on the snow.
+import { THREE, Figure, Rider, hills, orient } from './headless.mjs';
+import { BOARD, PELVIS, CHEST, HEAD, HAND } from '../../src/motion/skeleton.js';
+
+const V = () => new THREE.Vector3(), n = V(), a = V();
+export function random(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32);
+}
+/** One fall of a rider at some speed on some hill. each(fig, dt, time since the slip) is called for every picture. */
+export function fallOnce(run, each, tune) {
+  const rnd = random(run * 104729 + 5), slope = 0.1 + 0.4 * rnd(), ground = hills(slope, rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), dt = 1 / 60;
+  r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
+  const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null, spin = rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined;
+  let time = 0, began = 0;
+  tune?.(fig);
+  for (let i = 0; i < 60 * 30; i++) {
+    time += dt;
+    if (!fig.ragdoll.active) {
+      if (began) break;
+      Object.assign(r.input, { steer: Math.sin(time * 3 + run), jump: time % 1.4 > 0.7 });
+      r.step(1 / 120), r.step(1 / 120);
+      r.crash = 0;
+      if (time > when) {
+        began = time;
+        fig.fall({ vel: kick ? r.vel.clone().add(kick) : r.vel, spin });
+      }
+    }
+    fig.update(r, r.pos, orient(r, q), dt, time);
+    if (began) each(fig, dt, time - began, ground);
+  }
+  return { time: time - began, slope };
+}
+/** Height of a segment over the snow, square to the hill. */
+export function over(fig, k, ground) {
+  const p = fig.world[k].p, s = ground.sample(p.x, p.z);
+  return (p.y - s.y) / Math.hypot(s.gx, 1, s.gz);
+}
+/** How long the board stays up in the air while the trunk is on the snow: longest stretch, sum, and time on the snow. */
+export function boardUp(run, tune) {
+  let now = 0, longest = 0, sum = 0, lying = 0, legs = 0;
+  const end = fallOnce(run, (fig, dt, t, ground) => {
+    const f = fig.ragdoll;
+    if (f.phase === 'rise') return;
+    const trunk = Math.min(over(fig, CHEST, ground), over(fig, PELVIS, ground), over(fig, HEAD, ground)) < 0.3;
+    if (!trunk) return void (now = Math.max(0, now - dt));
+    lying += dt;
+    const up = over(fig, BOARD, ground) - Math.max(over(fig, PELVIS, ground), 0) > 0.25;
+    now = up ? now + dt : 0;
+    if (up) sum += dt;
+    longest = Math.max(longest, now);
+  }, tune);
+  return { run, longest, sum, lying, time: end.time, slope: end.slope };
+}
+/** The test: nobody lies on the snow with a heavy board standing in the air. */
+export function checkBoards(assert, from, to) {
+  const all = Array.from({ length: to - from }, (_, i) => boardUp(from + i)), long = all.filter(o => o.longest > 0.4), worst = all.reduce((a, b) => (b.longest > a.longest ? b : a)), sum = k => all.reduce((s, o) => s + o[k], 0);
+  assert.ok(worst.longest < 0.7, `fall ${worst.run}: board up for ${worst.longest.toFixed(2)} s`);
+  assert.ok(long.length <= 0.06 * all.length, `${long.length} of ${all.length} falls with the board up for over 0.4 s`);
+  assert.ok(sum('sum') < 0.025 * sum('lying'), `board up ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time on the snow`);
+  assert.ok(all.every(o => o.time < 20), 'someone never gets up');
+}
+if (process.argv[1]?.endsWith('falls.mjs')) {
+  const all = Array.from({ length: +(process.argv[2] ?? 200) }, (_, i) => boardUp(i)), by = k => all.map(o => o[k]).sort((x, y) => x - y), at = (l, p) => l[Math.floor((l.length - 1) * p)].toFixed(2);
+  const L = by('longest'), sum = k => all.reduce((s, o) => s + o[k], 0);
+  console.log(`board up while lying: ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time; longest stretch middle ${at(L, 0.5)} s, 9 in 10 under ${at(L, 0.9)}, worst ${at(L, 1)}; over 0.5 s in ${L.filter(x => x > 0.5).length} of ${L.length}`);
+  console.log(`to standing: middle ${at(by('time'), 0.5)} s, 9 in 10 under ${at(by('time'), 0.9)}`);
+  if (process.argv.includes('--list')) for (const o of all.sort((x, y) => y.longest - x.longest).slice(0, 12)) console.log(o.run, 'longest', o.longest.toFixed(2), 'lying', o.lying.toFixed(1), 'slope', o.slope.toFixed(2));
+}

@@ -45,7 +45,7 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, got: 0, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
@@ -99,20 +99,30 @@ export class Fall {
       if (side !== this.up) ((this.up = side), (this.got = 0), (this.still = 0));
       this.got += dt * gather;
       this.#stand(hips.p, n);
-      // from hips to board: over the snow, legs a little bent
-      v.copy(down).multiplyScalar(this.up === 'sit' ? 0.62 : 0.76).addScaledVector(n, (this.up === 'sit' ? 0.05 : 0.04) + 0.05 * sin(min(this.got, 1) * PI)).add(hips.p);
-      this.off = v.distanceTo(out[BOARD].p);
-      b.guide(BOARD, v, this.goalQ, (0.1 + 0.25 * smooth(this.got, 0.8, 3)) * gather * smooth(this.got, 0, 0.5) * (1 - 0.7 * this.shock));
-    } else b.guide(BOARD, null, null, 0);
+      // The board swings round the hips in an arc over the snow, knees drawn in, a radian at a time; then the legs lay it down where he will stand.
+      const left = this.#round(hips.p, out[BOARD].p), swing = smooth(abs(left), 0.25, 1), sit = this.up === 'sit', far = left - clamp(left, -1.1, 1.1);
+      way.setFromAxisAngle(n, -far);
+      v.copy(down).applyQuaternion(way).multiplyScalar(lerp(sit ? 0.62 : 0.76, 0.58, swing)).addScaledVector(n, 0.05 + 0.1 * swing).add(hips.p);
+      this.off = u.copy(down).multiplyScalar(sit ? 0.62 : 0.76).add(hips.p).distanceTo(out[BOARD].p);
+      this.swing = swing;
+      // Once it lies there only its turn is held: pulling on would drag him down the hill.
+      b.guide(BOARD, this.off < 0.24 ? null : v, way.multiply(this.goalQ), lerp(0.16, 0.34, smooth(this.got, 0.3, 1.5)) * gather * smooth(this.got, 0, 0.35) * (1 - 0.7 * this.shock));
+    } else ((this.swing = 0), b.guide(BOARD, null, null, 0));
     if (f) for (const [k, seg] of [['head', HEAD], ['hips', PELVIS], ['board', BOARD]]) b.guide(seg, f[k]?.p ?? null, f[k]?.q ?? null, f[k] ? (f.strength ?? 0.6) : 0);
-    // Upside down on the shoulders is no place to stay: less brake, and the heavy board tips over to the side it leans to.
+    // Upside down on the shoulders is no place to stay: less brake there.
     b.grip *= 1 - 0.55 * this.over;
-    if (this.over > 0.25 && lying > 0.3 && !f) {
-      const B = out[BOARD].p;
-      v.subVectors(B, hips.p).addScaledVector(n, -v.dot(n));
-      const lean = v.dot(u.set(0, 0, 1).applyQuaternion(out[PELVIS].q)) >= 0 ? 1 : -1;
-      b.push(BOARD, B, u.multiplyScalar(lean).addScaledVector(n, -u.dot(n) - 0.6).multiplyScalar(130 * this.over * dt));
-    }
+    // Both feet are tied to one long board. When the trunk brakes on the snow, legs and board push from behind and the board can stand up
+    // on its tip like a strut, for seconds. Nobody lets it: the legs press the end that is up back down, against the weight of the hips.
+    this.lies = min(low || drag > 0.25 ? this.lies + dt : max(0, this.lies - 3 * dt), 1);
+    const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.05, 0.3) * (1 - 0.5 * this.shock);
+    if (press > 0.01)
+      for (let k = -1; k <= 1; k += 2) {
+        v.set(0, 0, 0.6 * k).applyQuaternion(out[BOARD].q).add(out[BOARD].p);
+        const g = this.ground.sample(v.x, v.z), up = (v.y - g.y) / Math.hypot(g.gx, 1, g.gz) - max(height, 0) - 0.08, force = 330 * press * smooth(up, 0, 0.45);
+        if (force < 1) continue;
+        b.push(BOARD, v, u.copy(n).multiplyScalar(-force * dt));
+        b.push(PELVIS, hips.p, u.copy(n).multiplyScalar(force * dt));
+      }
     b.step(dt);
     this.#read();
 
@@ -138,6 +148,15 @@ export class Fall {
     basis(n, front, tilted);
     this.q.copy(tilted);
     this.goalQ.copy(tilted).multiply(turn(Z, this.up === 'sit' ? 0.45 : -1.35));
+  }
+  /** How far the board still has to go round the hips, over the snow, signed. Half a turn is the same both ways: stay with the way once taken. */
+  #round(hips, board) {
+    v.subVectors(board, hips).addScaledVector(n, -v.dot(n));
+    if (v.lengthSq() < 0.01) return 0;
+    const left = Math.atan2(relq2.crossVectors(v, down).dot(n), v.dot(down));
+    if (abs(left) > 2.4 && this.sense) return this.sense * (left * this.sense > 0 ? abs(left) : 2 * PI - abs(left));
+    this.sense = Math.sign(left) || 1;
+    return left;
   }
   #protect(n, speed, lying, height) {
     const A = this.#aim, out = this.body.out, curl = 0.4 + 0.55 * (1 - lying) + 0.2 * this.shock, t = this.time;
@@ -168,8 +187,8 @@ export class Fall {
       arm.slerp(relq, calm);
       A[FORE + 2 * i].q.copy(arm).multiply(turn(Z, lerp(lerp(1.65 - 0.5 * lying, 0.4, can), this.up === 'kneel' ? 1.5 : 0.3, calm)));
       A[HAND + i].q.copy(A[FORE + 2 * i].q).multiply(turn(Z, 0.35 * can));
-      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, this.up === 'kneel' ? 0.25 : 0.75, lying), 1.35, this.over)));
-      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, 0.9, lying), 1.6, this.over)));
+      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying), lying), 1.35, this.over)));
+      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying), lying), 1.6, this.over)));
       A[FOOT + i].q.copy(A[SHIN + 2 * i].q);
     }
     A[BOARD].q.copy(A[FOOT].q);
@@ -286,4 +305,5 @@ const PALM_BACK = new Quaternion().setFromAxisAngle(Z, 0.9), PALM_FRONT = new Qu
 // Which furrow a segment belongs to: trunk, head, either arm, legs and board.
 const GROUPS = [{ size: 0.3, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.26, weight: 0.8 }];
 const GROUP = { [PELVIS]: 0, [BELLY]: 0, [CHEST]: 0, [HEAD]: 1, [HAND]: 2, [FORE]: 2, [ARM]: 2, [HAND + 1]: 3, [FORE + 2]: 3, [ARM + 2]: 3, [BOARD]: 4, [FOOT]: 4, [FOOT + 1]: 4, [SHIN]: 4, [SHIN + 2]: 4, [THIGH]: 0, [THIGH + 2]: 0 };
+const way = new Quaternion(), relq2 = new Vector3();
 const ARMS = new Float64Array(29).fill(1), keep = new Vector3(), hipsAt = new Vector3(), v2 = new Vector3();

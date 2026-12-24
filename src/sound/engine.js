@@ -565,9 +565,9 @@ export class GameAudio {
     }
     if (e.type === 'hit') {
       const brush = e.material === 'branch',
-        k = sat((e.force ?? 200) / 480) ** 0.7,
+        k = sat((e.force ?? 200) / 420) ** 0.6,
         name = HITS[e.material] ?? 'body_piste';
-      if (k < 0.05) return;
+      if (k < 0.14 || (k < 0.4 && !this.#ready('touch', 0.09))) return;
       this.shot(brush ? 'brush' : 'body_hit', name, {
         ...at,
         level: e.part === 'hand' ? 0.4 * k : k,
@@ -581,7 +581,7 @@ export class GameAudio {
       if (k > 0.35 && this.#ready('gear', 0.4)) this.shot('gear', 'gear_rattle', { ...at, level: k, force: k, wait: 0.04 });
       if (k > 0.45 && /back|hip|shoulder|board/.test(e.part ?? '') && this.#ready('winded', 1.4))
         this.shot('breath_hit', 'breath_hit', { level: 0.5 + 0.5 * k, force: k, wait: 0.06, wet: 0 });
-      this.dull = max(this.dull ?? 0, e.part === 'head' ? 1 : 0.85 * k);
+      if (k > 0.35 || e.part === 'head') this.dull = max(this.dull ?? 0, e.part === 'head' ? 0.5 + 0.5 * k : 0.85 * k);
       return;
     }
     if (e.type === 'crash' && this.bank.takes.body_powder) {
@@ -731,7 +731,7 @@ export class GameAudio {
       0.86 + 0.22 * how - 0.06 * press,
     );
     const sl = s.slide,
-      drag = sl ? sat(sl.speed / 12) ** 0.7 * (0.35 + 0.65 * sat(sl.area ?? 0.6)) : 0;
+      drag = sl ? sat(sl.speed / 12) ** 0.6 * (0.55 + 0.45 * sat((sl.area ?? 0.6) * 1.5)) * sat(sl.speed * 2) : 0;
     this.#texture('slide_powder', drag * sqrt(p), 0, now, 0.05, 0.85 + 0.25 * sat((sl?.speed ?? 0) / 18));
     this.#texture('slide_piste', drag * sqrt(g), 0, now, 0.05, 0.85 + 0.25 * sat((sl?.speed ?? 0) / 18));
     this.#texture('slide_scrape', this.contact * near * skid * g * sat(v / 1.5) * (1 - sat((v - 3) / 4)), 0, now, 0.06);
@@ -959,7 +959,7 @@ export class GameAudio {
     const strain = sat(s.strain ?? 0),
       walk = s.mode === 'walk',
       on = !s.lifted;
-    this.dull = max((this.dull ?? 0) - dt * 0.55, 0);
+    this.dull = max((this.dull ?? 0) - dt * 0.7, 0);
     const dull = max(this.dull, ramp(0.62, 0.97, strain) * 0.85),
       inside = s.lifted === 'cabin';
     if (!inside) this.cabin.frequency.setTargetAtTime(20000 * 0.045 ** dull, now, dull > (this.dullWas ?? 0) ? 0.03 : 0.3);

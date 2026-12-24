@@ -77,15 +77,15 @@
     "bed_gust": -1,
     "weight": -3,
     "spill": -12,
-    "body_hit": -3,
+    "body_hit": -1,
     "brush": -12,
     "gear": -20,
     "breath_ride": -30,
     "breath_hit": -16,
     "heart": -16,
     "deep_powder": -13,
-    "slide_powder": -4,
-    "slide_piste": -6,
+    "slide_powder": 1,
+    "slide_piste": -2,
     "flight": -9
   }
 }

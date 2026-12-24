@@ -237,8 +237,9 @@ export class Spray {
   }
   /** A body hitting or ploughing the snow: thrown up at that spot, along the way it was going. */
   throwUp(e, vel, soft) {
-    const hit = Math.min(e.force / 420, 1.4) * (e.material === 'powder' || e.material === 'piste' ? 1 : 0.35),
-      n = hit * 70 * (0.3 + 0.7 * soft);
+    const hit = Math.min((e.force / 260) ** 0.6, 1.5) * (e.material === 'powder' || e.material === 'piste' ? 1 : 0.35),
+      n = hit < 0.12 ? 0 : hit * 210 * (0.3 + 0.7 * soft),
+      floor = Math.max(e.point.y, this.ground?.height(e.point.x, e.point.z) ?? e.point.y); // a body sinks in, the snow comes from the top
     for (let k = 0; k < n; k++) {
       const a = R() * 6.28,
         u = (0.4 + e.speed * 0.3) * (0.3 + R()),
@@ -246,18 +247,45 @@ export class Spray {
       this.#spawn(
         kind,
         e.point.x + Math.cos(a) * 0.2 * R(),
-        e.point.y + 0.03,
+        floor + 0.05 + 0.1 * R(),
         e.point.z + Math.sin(a) * 0.2 * R(),
-        vel.x * (0.3 + 0.5 * R()) + Math.cos(a) * u * 0.7 + e.normal.x * u * 0.6,
-        vel.y * 0.2 + e.normal.y * u * (0.3 + R() * 0.8),
-        vel.z * (0.3 + 0.5 * R()) + Math.sin(a) * u * 0.7 + e.normal.z * u * 0.6,
+        vel.x * (0.45 + 0.55 * R()) + Math.cos(a) * u * 0.7 + e.normal.x * u * 0.6,
+        vel.y * 0.45 + e.normal.y * u * (0.3 + R() * 0.8),
+        vel.z * (0.45 + 0.55 * R()) + Math.sin(a) * u * 0.7 + e.normal.z * u * 0.6,
         kind === SMOKE ? 0.1 + R() * R() * 0.4 : kind === CHUNK ? 0.006 + R() ** 4 * 0.05 : 0.003 + R() * 0.005,
         kind === SMOKE ? 0.6 + R() * 1.3 : 1.3,
-        kind === SMOKE ? 0.08 + 0.22 * R() : 1,
+        kind === SMOKE ? 0.12 + 0.3 * R() : 1,
+      );
+    }
+  }
+  /** A body ploughing down the slope: snow rolls up in front of it and hangs behind. slide: { speed, area, point } */
+  plough(slide, vel, dt, soft) {
+    const sp = Math.min(slide.speed, 26) * (0.45 + 0.55 * slide.area),
+      floor = Math.max(slide.point.y, this.ground?.height(slide.point.x, slide.point.z) ?? slide.point.y);
+    this.pile = Math.min((this.pile ?? 0) + sp * (0.3 + 0.7 * soft) * 46 * dt, 140);
+    while (this.pile >= 1) {
+      this.pile--;
+      const a = R() * 6.28,
+        kind = R() < 0.4 ? SMOKE : R() < 0.35 ? CHUNK : GRAIN,
+        u = (0.4 + slide.speed * 0.1) * (0.3 + R()),
+        t = R() * dt,
+        keep = kind === SMOKE ? 0.4 + 0.5 * R() : 0.6 + 0.42 * R();
+      this.#spawn(
+        kind,
+        slide.point.x + Math.cos(a) * 0.4 * R() - vel.x * t,
+        floor + 0.05 + 0.12 * R(),
+        slide.point.z + Math.sin(a) * 0.4 * R() - vel.z * t,
+        vel.x * keep + Math.cos(a) * u,
+        u * (0.3 + 0.9 * R()) + vel.y * keep,
+        vel.z * keep + Math.sin(a) * u,
+        kind === SMOKE ? 0.1 + R() * R() * 0.42 : kind === CHUNK ? 0.006 + R() ** 4 * 0.05 : 0.003 + R() * 0.005,
+        kind === SMOKE ? 0.5 + R() * 1.2 : 1.2,
+        kind === SMOKE ? (0.09 + 0.24 * R()) * (0.4 + 0.6 * soft) : 1,
       );
     }
   }
   update(r, dt, ground) {
+    this.ground = ground;
     const sp = this.off || !r.grounded ? 0 : r.vel.length(),
       soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),
       lean = Math.abs(Math.sin(r.edge)),

@@ -537,7 +537,9 @@ window.game = {
     sound.update(real);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
-    spray.off = play.walking || !!play.ride;
+    spray.off = play.walking || !!play.ride || play.falling;
+    if (play.falling && play.figure.ragdoll.slide.speed > 1)
+      spray.plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
     for (const e of play.steps) spray.kick(e, play.walker);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);

@@ -108,7 +108,7 @@ export class Play {
   #fall(e) {
     const v = e.vel.length();
     this.slow = Math.max(this.slow, 0.1 + 0.22 * clamp(v / 22, 0, 1));
-    this.figure.fall(e);
+    this.figure.fall({ cause: e.cause, vel: e.vel }); // his true speed is enough: the body meets the snow or the trunk by itself
     this.falling = this.figure.ragdoll.active;
     // The body reports its own blows against the snow. Walls and trunks are ours.
     if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall')) this.contact(e.contact);

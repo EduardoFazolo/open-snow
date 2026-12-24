@@ -21,6 +21,7 @@ export class Chase {
   thrown = 0; // the picture is knocked by a hit and swings back
   rollV = 0;
   rolled = 0;
+  fell = 0;
   aimed = V();
   seek = 0;
   constructor(resort, ground) {
@@ -31,9 +32,9 @@ export class Chase {
     this.throwV -= 2.6 * k;
     this.rollV += way * 1.5 * k;
   }
-  /** How far from a to b one can see before a wall or the ground is in the way, 0..1. */
+  /** How far from a to b one can see before a wall is in the way, 0..1. The ground only lifts the lens. */
   open(a, b) {
-    const { resort, ground } = this,
+    const { resort } = this,
       n = 9,
       B = resort.boxes;
     for (let i = 1; i <= n; i++) {
@@ -41,7 +42,6 @@ export class Chase {
         x = lerp(a.x, b.x, t),
         y = lerp(a.y, b.y, t),
         z = lerp(a.z, b.z, t);
-      if (y < ground.height(x, z) + 0.2) return Math.max((i - 1) / n, 0);
       for (const k of resort.bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []) {
         const c = Math.cos(B[k + 2]),
           s = Math.sin(B[k + 2]),
@@ -101,6 +101,8 @@ export class Chase {
     if (speed > 1.5 && riding) want.copy(r.vel);
     else r.forward(want);
     want.y *= 0.62;
+    const fell = (this.fell += ((falling ? 1 : 0) - this.fell) * ease(falling ? 5 : 1.6, dt)); // 1 while he tumbles
+    if (fell > 0.01) want.y = Math.max(want.y, -0.35 * Math.hypot(want.x, want.z)); // stay calm and level above it
     want.normalize();
     const lead = (play.sway = spring(play, 'sway', down && !falling ? r.edge * Math.min(speed / 9, 1) : 0, 4.2, dt));
     want.applyAxisAngle(UP, -lead * 0.2);
@@ -114,20 +116,20 @@ export class Chase {
     // Close behind and low when it runs, so that the ground rushes by. Pressed into a turn or a hollow, the lens sinks too.
     goal
       .copy(at)
-      .addScaledVector(d, -(4.05 - 0.3 * pace + (falling ? 1.3 : 0)))
+      .addScaledVector(d, -(4.05 - 0.3 * pace + 0.7 * fell))
       .addScaledVector(side, lead * 0.62);
-    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press;
+    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press + 0.55 * fell;
     goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
     goal.sub(at);
     // Off a steep drop the hill behind him is high: come nearer instead of staying up there.
     {
       const L = goal.length();
-      if (L > 4.9) goal.multiplyScalar(4.9 / L);
+      if (L > 4.9 + 0.7 * fell) goal.multiplyScalar((4.9 + 0.7 * fell) / L);
     }
     const anew = play.fresh;
     if (anew) {
       this.offset.copy(goal);
-      this.step = 0;
+      this.step = this.fell = 0;
       this.thrown = this.throwV = this.rolled = this.rollV = this.seek = 0;
       play.fresh = false;
     } else this.offset.lerp(goal, ease(6, dt));
@@ -164,6 +166,7 @@ export class Chase {
       this.aimed.set(at.x + (land.x - at.x) * k, at.y + 1.2 + (land.y - at.y) * k, at.z + (land.z - at.z) * k);
     }
     if (this.seek > 0.003) aim.lerp(this.aimed, this.seek);
+    if (fell > 0.01) aim.lerp(head.set(at.x, at.y + 0.5, at.z), 0.72 * fell); // he is what matters now
     cam.lookAt(aim);
     // Hard snow and speed set the picture trembling, never shaking.
     const t = play.time,

@@ -21,7 +21,7 @@ const DT = 1 / 120,
     r.input.jump = true;
     run(r, hold);
     r.input.jump = false;
-    r.step(DT);
+    run(r, 0.1, () => r.grounded); // the legs push for a moment first
   };
 test('a turn answers at once and arrives with weight', () => {
   const r = go(plane(14), 15);

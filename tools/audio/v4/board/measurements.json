@@ -424,52 +424,76 @@
     "body_powder": {
       "sources": [
         {
+          "session": "body_powder",
           "slot": 3,
-          "speed": 0.89279
+          "speed": 0.89279,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 2,
-          "speed": 0.94772
+          "speed": 0.94772,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 1,
-          "speed": 0.9205
+          "speed": 0.9205,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 7,
-          "speed": 1.07885
+          "speed": 1.07885,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 5,
-          "speed": 0.99548
+          "speed": 0.99548,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 4,
-          "speed": 0.79423
+          "speed": 0.79423,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 6,
-          "speed": 0.80888
+          "speed": 0.80888,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 14,
-          "speed": 0.83427
+          "speed": 0.83427,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 0,
-          "speed": 0.89595
+          "speed": 0.89595,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 17,
-          "speed": 0.94464
+          "speed": 0.94464,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 16,
-          "speed": 1.04592
+          "speed": 1.04592,
+          "lead": 0
         },
         {
+          "session": "body_powder",
           "slot": 10,
-          "speed": 0.78051
+          "speed": 0.78051,
+          "lead": 0
         }
       ],
       "peak": -5.06
@@ -477,52 +501,76 @@
     "body_piste": {
       "sources": [
         {
+          "session": "body_piste",
           "slot": 2,
-          "speed": 0.91458
+          "speed": 0.91458,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 17,
-          "speed": 1.10366
+          "speed": 1.10366,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 3,
-          "speed": 0.86396
+          "speed": 0.86396,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 19,
-          "speed": 0.91233
+          "speed": 0.91233,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 1,
-          "speed": 1.04391
+          "speed": 1.04391,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 12,
-          "speed": 0.98762
+          "speed": 0.98762,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 11,
-          "speed": 0.88326
+          "speed": 0.88326,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 14,
-          "speed": 0.93507
+          "speed": 0.93507,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 0,
-          "speed": 1.02081
+          "speed": 1.02081,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 5,
-          "speed": 0.73097
+          "speed": 0.73097,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 6,
-          "speed": 0.74008
+          "speed": 0.74008,
+          "lead": 0
         },
         {
+          "session": "body_piste",
           "slot": 4,
-          "speed": 0.98766
+          "speed": 0.98766,
+          "lead": 0
         }
       ],
       "peak": -4.89
@@ -530,28 +578,40 @@
     "body_wood": {
       "sources": [
         {
+          "session": "body_wood",
           "slot": 12,
-          "speed": 1.0279
+          "speed": 1.0279,
+          "lead": 0
         },
         {
+          "session": "body_wood",
           "slot": 3,
-          "speed": 0.88396
+          "speed": 0.88396,
+          "lead": 0
         },
         {
+          "session": "body_wood",
           "slot": 2,
-          "speed": 0.961
+          "speed": 0.961,
+          "lead": 0
         },
         {
+          "session": "body_wood",
           "slot": 11,
-          "speed": 0.93138
+          "speed": 0.93138,
+          "lead": 0
         },
         {
+          "session": "body_wood",
           "slot": 0,
-          "speed": 0.75145
+          "speed": 0.75145,
+          "lead": 0
         },
         {
+          "session": "body_wood",
           "slot": 7,
-          "speed": 0.9154
+          "speed": 0.9154,
+          "lead": 0
         }
       ],
       "peak": -4.98
@@ -636,24 +696,34 @@
     "body_wall": {
       "sources": [
         {
+          "session": "body_wall",
           "slot": 11,
-          "speed": 0.95339
+          "speed": 0.95339,
+          "lead": 0
         },
         {
+          "session": "body_wall",
           "slot": 1,
-          "speed": 0.83725
+          "speed": 0.83725,
+          "lead": 0
         },
         {
+          "session": "body_wall",
           "slot": 7,
-          "speed": 0.89737
+          "speed": 0.89737,
+          "lead": 0
         },
         {
+          "session": "body_wall",
           "slot": 0,
-          "speed": 0.7746
+          "speed": 0.7746,
+          "lead": 0
         },
         {
+          "session": "body_wall",
           "slot": 8,
-          "speed": 0.77844
+          "speed": 0.77844,
+          "lead": 0
         }
       ],
       "peak": -4.7
@@ -697,7 +767,7 @@
           "lead": 0
         }
       ],
-      "peak": -4.91
+      "peak": -4.88
     },
     "gear_rattle": {
       "sources": [
@@ -755,100 +825,148 @@
     "breath_ride": {
       "sources": [
         {
+          "session": "breath_ride",
           "slot": 0,
-          "speed": 1.0529
+          "speed": 1.0529,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 13,
-          "speed": 0.75824
+          "speed": 0.75824,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 6,
-          "speed": 0.87473
+          "speed": 0.87473,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 1,
-          "speed": 0.90831
+          "speed": 0.90831,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 3,
-          "speed": 0.80317
+          "speed": 0.80317,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 22,
-          "speed": 0.97946
+          "speed": 0.97946,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 19,
-          "speed": 0.77757
+          "speed": 0.77757,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 5,
-          "speed": 0.81464
+          "speed": 0.81464,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 2,
-          "speed": 1.09355
+          "speed": 1.09355,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 12,
-          "speed": 0.80803
+          "speed": 0.80803,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 14,
-          "speed": 0.97483
+          "speed": 0.97483,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 16,
-          "speed": 1.13108
+          "speed": 1.13108,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 18,
-          "speed": 0.93378
+          "speed": 0.93378,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 4,
-          "speed": 0.8972
+          "speed": 0.8972,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 11,
-          "speed": 0.94775
+          "speed": 0.94775,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 15,
-          "speed": 0.78713
+          "speed": 0.78713,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 25,
-          "speed": 0.7904
+          "speed": 0.7904,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 24,
-          "speed": 0.82067
+          "speed": 0.82067,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 7,
-          "speed": 0.76482
+          "speed": 0.76482,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 17,
-          "speed": 0.95126
+          "speed": 0.95126,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 29,
-          "speed": 0.91538
+          "speed": 0.91538,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 30,
-          "speed": 1.06789
+          "speed": 1.06789,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 10,
-          "speed": 0.80431
+          "speed": 0.80431,
+          "lead": 0.32
         },
         {
+          "session": "breath_ride",
           "slot": 27,
-          "speed": 0.88349
+          "speed": 0.88349,
+          "lead": 0.32
         }
       ],
       "peak": -4.93
@@ -856,44 +974,64 @@
     "breath_hit": {
       "sources": [
         {
+          "session": "breath_hit",
           "slot": 0,
-          "speed": 1.01309
+          "speed": 1.01309,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 13,
-          "speed": 0.89101
+          "speed": 0.89101,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 7,
-          "speed": 0.85614
+          "speed": 0.85614,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 15,
-          "speed": 0.96288
+          "speed": 0.96288,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 6,
-          "speed": 0.89952
+          "speed": 0.89952,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 1,
-          "speed": 0.98336
+          "speed": 0.98336,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 8,
-          "speed": 1.04594
+          "speed": 1.04594,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 10,
-          "speed": 0.73101
+          "speed": 0.73101,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 16,
-          "speed": 0.82875
+          "speed": 0.82875,
+          "lead": 0
         },
         {
+          "session": "breath_hit",
           "slot": 4,
-          "speed": 0.77867
+          "speed": 0.77867,
+          "lead": 0
         }
       ],
       "peak": -5.13
@@ -901,77 +1039,111 @@
     "breath_relief": {
       "sources": [
         {
+          "session": "breath_relief",
           "slot": 1,
-          "speed": 0.78803
+          "speed": 0.98065,
+          "lead": 0.32
         },
         {
+          "session": "breath_relief",
           "slot": 5,
-          "speed": 0.69058
+          "speed": 0.86071,
+          "lead": 0.32
         },
         {
+          "session": "breath_relief",
           "slot": 2,
-          "speed": 0.69755
+          "speed": 0.86929,
+          "lead": 0.32
         },
         {
+          "session": "breath_relief",
           "slot": 7,
-          "speed": 0.76543
+          "speed": 0.95284,
+          "lead": 0.32
         },
         {
+          "session": "breath_relief",
           "slot": 8,
-          "speed": 0.78378
+          "speed": 0.97542,
+          "lead": 0.32
         }
       ],
-      "peak": -4.69
+      "peak": -4.88
     },
     "tree_whoosh": {
       "sources": [
         {
+          "session": "tree_whoosh",
           "slot": 0,
-          "speed": 1.04494
+          "speed": 1.04494,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 7,
-          "speed": 1.09769
+          "speed": 1.09769,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 3,
-          "speed": 0.80711
+          "speed": 0.80711,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 4,
-          "speed": 0.84407
+          "speed": 0.84407,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 8,
-          "speed": 1.05057
+          "speed": 1.05057,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 10,
-          "speed": 1.03638
+          "speed": 1.03638,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 11,
-          "speed": 0.96554
+          "speed": 0.96554,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 15,
-          "speed": 0.92029
+          "speed": 0.92029,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 13,
-          "speed": 0.80118
+          "speed": 0.80118,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 16,
-          "speed": 0.9728
+          "speed": 0.9728,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 19,
-          "speed": 0.83067
+          "speed": 0.83067,
+          "lead": 0
         },
         {
+          "session": "tree_whoosh",
           "slot": 21,
-          "speed": 0.81614
+          "speed": 0.81614,
+          "lead": 0
         }
       ],
       "peak": -4.79

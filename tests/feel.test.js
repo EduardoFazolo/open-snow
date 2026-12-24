@@ -1,0 +1,150 @@
+// The rules of the ride (docs/STEEP.md). Each one was learned from play, so none may break by accident.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Rider } from '../src/rider.js';
+import { plane } from '../tools/feel/plane.mjs';
+const DT = 1 / 120,
+  go = (g, v) => {
+    const r = new Rider(g);
+    r.place(0, 0, 0, v);
+    return r;
+  },
+  run = (r, s, each) => {
+    for (let i = 0; i < s / DT; i++) {
+      if (each?.(i * DT) === false) return i * DT;
+      r.step(DT);
+    }
+    return s;
+  },
+  drop = h => d => (d < 8 ? 0 : -h),
+  jump = (r, hold = 0.2) => {
+    r.input.jump = true;
+    run(r, hold);
+    r.input.jump = false;
+    r.step(DT);
+  };
+test('a turn answers at once and arrives with weight', () => {
+  const r = go(plane(14), 15);
+  r.input.tuck = r.input.steer = 1;
+  run(r, 1.5);
+  const full = r.edge;
+  r.input.steer = -1;
+  run(r, 0.05);
+  assert.ok(r.edge < full - 0.02, 'nothing after three pictures');
+  const t = 0.05 + run(r, 2, () => r.edge > -0.9 * full);
+  assert.ok(t > 0.55 && t < 0.95, `${t} s from side to side`);
+});
+test('turns keep the speed', () => {
+  const r = go(plane(12), 15);
+  r.input.tuck = 1;
+  run(r, 12, t => void (r.input.steer = Math.sin(t * 2)));
+  assert.ok(r.vel.length() > 15, `${r.vel.length()}`);
+});
+test('nothing but hill, snow and air limits the speed', () => {
+  const r = go(plane(30), 20);
+  r.input.tuck = 1;
+  run(r, 60);
+  assert.ok(r.vel.length() * 3.6 > 145, `${r.vel.length() * 3.6} km/h`);
+});
+test('a hard brake from very high speed really stops', () => {
+  const r = go(plane(18), 32);
+  r.input.brake = 1;
+  const t = run(r, 10, () => r.vel.length() > 1);
+  assert.ok(t < 4.5, `${t} s`);
+});
+test('a fifth of a second is enough for a jump, and a moment too late still counts', () => {
+  const r = go(plane(10), 12);
+  jump(r);
+  assert.ok(!r.grounded && r.trick);
+  let high = 0;
+  run(r, 3, () => {
+    high = Math.max(high, r.pos.y - r.ground.height(r.pos.x, r.pos.z));
+    return !r.grounded;
+  });
+  assert.ok(high > 0.6, `${high} m`);
+  const q = go(plane(0, 1, drop(6)), 12);
+  q.input.jump = true;
+  run(q, 3, () => q.grounded);
+  run(q, 0.1);
+  const before = q.vel.y;
+  q.input.jump = false;
+  q.step(DT);
+  assert.ok(q.vel.y > before + 1.5, 'the late press was lost');
+});
+test('the first bad landing warns, the next one throws', () => {
+  const r = go(plane(0, 1, drop(4)), 16);
+  let falls = 0;
+  r.onCrash = () => falls++;
+  run(r, 3, () => !(r.pos.z < -10 && r.grounded));
+  assert.equal(falls, 0);
+  assert.ok(r.strain > 0.4 && r.stumble > 0.2, `strain ${r.strain}, wobble ${r.stumble}`);
+  const q = go(plane(0, 1, drop(4)), 16);
+  q.onCrash = () => falls++;
+  q.strain = 0.9;
+  run(q, 3, () => !(q.pos.z < -10 && (q.grounded || falls)));
+  assert.equal(falls, 1);
+});
+test('small bumps never throw anybody, even with empty legs', () => {
+  const r = go(
+    plane(12, 1, d => 0.35 * Math.sin(d * 0.35)),
+    18,
+  );
+  let falls = 0;
+  r.onCrash = () => falls++;
+  r.input.tuck = 1;
+  run(r, 20, () => void (r.strain = 0.96));
+  assert.equal(falls, 0);
+});
+test('powder is softer than a groomed run', () => {
+  const take = groomed => {
+    const r = go(plane(0, groomed, drop(3)), 14);
+    run(r, 3, () => !(r.pos.z < -10 && r.grounded));
+    return r.strain;
+  };
+  assert.ok(take(0) < take(1) * 0.8);
+});
+test('calm riding pays the legs back, faster with a light brake', () => {
+  const left = brake => {
+    const r = go(plane(8), 12);
+    r.strain = 0.6;
+    r.input.brake = brake;
+    run(r, 2);
+    return r.strain;
+  };
+  assert.ok(left(0) < 0.42 && left(0.3) < left(0));
+});
+test('let go of a spin in time and the board meets the snow straight', () => {
+  for (const turn of [0.35, 0.6, 0.9, 1.2]) {
+    const r = go(
+      plane(24, 1, d => (d < 20 ? 0 : -7)),
+      16,
+    );
+    let done;
+    r.onLand = e => (done = e);
+    run(r, 3, () => r.pos.z > -17);
+    jump(r);
+    r.input.steer = 1;
+    run(r, turn);
+    r.input.steer = 0;
+    run(r, 4, () => !r.grounded);
+    assert.ok(done && done.off < 0.3, `held ${turn} s: across ${done?.off}, spun ${done?.spin}`);
+  }
+});
+test('braking after a bump is not a backflip', () => {
+  const r = go(plane(10, 1, drop(4)), 16);
+  run(r, 3, () => r.grounded);
+  r.input.brake = 1;
+  r.input.pitch = -1;
+  run(r, 3, () => !r.grounded);
+  assert.ok(Math.abs(r.flip) < 0.05);
+});
+test('a grab held to the snow is not the next jump', () => {
+  const r = go(plane(12, 1, drop(3)), 14);
+  jump(r);
+  r.input.jump = true;
+  run(r, 4, () => !r.grounded);
+  run(r, 0.3);
+  r.input.jump = false;
+  r.step(DT);
+  assert.ok(r.grounded);
+});

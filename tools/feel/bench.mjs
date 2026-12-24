@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 import { Vector3 } from 'three';
 import { Ground } from '../../src/ground.js';
+import { plane } from './plane.mjs';
 const three = import.meta.resolve('three'),
   pick = process.argv[2];
 registerHooks({ resolve: (s, c, next) => (s === 'three' ? { url: three, shortCircuit: true } : next(s, c)) });
@@ -21,23 +22,6 @@ const D = new URL('../../data/baked/', import.meta.url),
     f32('height_2m.f32'),
     fs.readFileSync(new URL('control_4m.rgba', D)),
   );
-/** An endless even slope, to see the board and nothing else. */
-export const plane = (deg, groomed = 1, shape = () => 0) => {
-  const k = Math.tan((deg * Math.PI) / 180),
-    h = (x, z) => k * z + shape(-z),
-    g = {
-      s: {},
-      sample(x, z) {
-        return Object.assign(this.s, { y: h(x, z), gx: 0, gz: k - (shape(-z + 1e-4) - shape(-z)) / 1e-4 });
-      },
-      height: h,
-      normal(x, z, o) {
-        return o.set(0, 1, -g.sample(x, z).gz).normalize();
-      },
-      surface: (x, z, c) => (c === 0 ? groomed : 0),
-    };
-  return g;
-};
 const row = (n, v) => console.log(n.padEnd(46), v),
   go = (ground, v) => {
     const r = new Rider(ground);

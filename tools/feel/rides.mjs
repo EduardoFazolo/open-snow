@@ -58,4 +58,6 @@ export const RIDES = {
     ],
   },
   hut: { at: [-3966, 831, 298, 0], s: 7, hour: 12, keys: [[1, 7, { tuck: 1 }]] },
+  first: { at: [2440, 40, null, 12], s: 12, hour: 12, first: true, keys: [[0, 12, { tuck: 1 }], [0, 12, { steer: swing(3.4, 0.8) }], [4, 4.2, { jump: 1 }]] },
+  forest: { at: [-5200, 420, 270, 6], s: 14, hour: 12, keys: [[0, 14, { tuck: 1 }], [0, 14, { steer: swing(2.6, 0.9) }]] },
 };

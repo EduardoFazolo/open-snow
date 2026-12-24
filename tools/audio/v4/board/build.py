@@ -1,9 +1,10 @@
 """Run from this directory. Share v3's spectral shaping, metering and Opus writer."""
 
+import sys
 from contextlib import chdir
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
-import sys
+
 import numpy as np
 
 here = Path(__file__).resolve().parent
@@ -30,7 +31,7 @@ def even(x):
     # Reduce sparse ticking in deep snow and thin pitched streaks in air.
     # Follow each local spectrum over 140 ms, keeping broad colour changes.
     sig, nd = base.sig, base.nd
-    kw = dict(fs=S, nperseg=2048, noverlap=1536)
+    kw = {"fs": S, "nperseg": 2048, "noverlap": 1536}
     f, _, z = sig.stft(x.astype("f"), **kw)
     p = nd.gaussian_filter1d(abs(z) ** 2, 6, axis=1)
     local = base.db(p)
@@ -94,7 +95,7 @@ def prepare(k):
         **base.stats(z),
     )
     base.update(
-        k, "textures", dict(file=k + ".opus", seconds=len(z) / S, lufs=lu), record
+        k, "textures", {"file": k + ".opus", "seconds": len(z) / S, "lufs": lu}, record
     )
     print(k, record, flush=True)
 

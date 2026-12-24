@@ -3,9 +3,11 @@
 import json
 import sys
 from pathlib import Path
+
 import numpy as np
 import soundfile as sf
-from scipy import signal as sig, ndimage as nd
+from scipy import ndimage as nd
+from scipy import signal as sig
 
 from build import S, base, board3, out, raw
 
@@ -101,11 +103,10 @@ def source(k, i, lead=0):
     return base.mono(x)
 
 
-def layer(name, rng, n, lo, hi):
+def layer(name, rng, n, lo, hi, region=None):
     folder = board3 if (board3 / (name + ".opus")).exists() else out
-    x, sr = sf.read(
-        folder / (name + ".opus"), start=int(rng.uniform(0.1, 36) * S), frames=n
-    )
+    start = rng.uniform(0.1, 36) if region is None else region + rng.uniform(0, 0.35)
+    x, sr = sf.read(folder / (name + ".opus"), start=int(start * S), frames=n)
     assert sr == S and len(x) == n
     x = cut(base.mono(x), lo, hi)
     return x / x.std()
@@ -205,6 +206,12 @@ def impact(k, x, f, rng):
         hit *= np.exp(-np.maximum(0, t - at) / 0.118)
         edge = layer("slide_scrape", rng, n, 620, 9800)
         hit += edge * pulse(t, at * 0.71, rng.uniform(0.065, 0.155)) * 0.40
+        # A separate gritty tail keeps the contact distinct from the
+        # smoother piste. These are the six rough scrapes in session B.
+        slot = [3, 5, 7, 9, 6, 8][round(5 * f)]
+        rough = cut(source("body_rock_b", slot)[:S], 380, 6800)
+        rough = unit(align(rough, at + 0.084, n))
+        hit += rough * pulse(t, at + 0.047, 0.16) * 0.52
         fabric += edge * pulse(t, at * 0.54, 0.091)
     if wood:
         dust = layer("spray_fall", rng, n, 800, 7900)
@@ -268,7 +275,7 @@ def detail(k, x, f, rng, speed):
 def breath_colour(x, y):
     # Transfer the broad, moving resonances of a recorded breath to a
     # noise carrier. Smoothing over several hundred Hz rejects whistles.
-    kw = dict(fs=S, nperseg=1024, noverlap=768)
+    kw = {"fs": S, "nperseg": 1024, "noverlap": 768}
     _, _, z = sig.stft(x, **kw)
     _, _, carrier = sig.stft(y, **kw)
 
@@ -319,17 +326,20 @@ def air(k, x, i, rng):
         # Keep the long unvoiced release and slow the shortest huffs.
         n = round(S * rng.uniform(0.31, 0.52) if hit else S * rng.uniform(2.12, 3.38))
         e = np.interp(np.arange(n) / n, np.arange(len(e)) / len(e), e)
-        # Time-stretch noisy exhalation in short grains. A rate change
-        # alone pitched the longer releases down into the wind bed.
         if relief:
-            w = np.hanning(3840)
-            y = np.zeros(n)
-            for j in range(0, n - len(w), len(w) // 2):
-                start = round(j * (len(x) - len(w)) / (n - len(w)))
-                y[j : j + len(w)] += x[start : start + len(w)] * w
-            x = y
-        else:
-            x = sig.resample(x, n)
+            # Stretch the recorded release envelope over unvoiced air.
+            # Avoid both the little mouth noises in the rest and the
+            # stutter that repeating short pieces of the breath can make.
+            t = np.arange(n) / n
+            offset = 7.8 * slots[k].index(i)
+            carrier = layer("flight", rng, n, 410, 1720, offset)
+            carrier += 0.46 * layer("flight", rng, n, 1540, 5300, offset + 3.8)
+            contour = nd.uniform_filter1d(e / e.max(), 4800) ** 0.54
+            tail = int(0.56 * n)
+            contour[tail:] = np.minimum.accumulate(contour[tail:])
+            contour *= np.sin(np.pi * t**0.64) ** 0.53
+            return breath_colour(x, carrier * contour)
+        x = sig.resample(x, n)
     else:
         # Use the clean breath's changing shape. A filtered, unpitched
         # carrier avoids sharp formants, little chirps and lip sounds.
@@ -372,17 +382,15 @@ def air(k, x, i, rng):
     avg = nd.gaussian_filter(p, (5, 4))
     z *= np.clip(avg / (p + 1e-15), 0.001, 5) ** 0.47
     dry = sig.istft(z, S, nperseg=1024, noverlap=768)[1][: len(x)]
-    dry = unit(cut(dry, 430 if hit else 260, 5350))
-    dry = soften(dry, 1.2 if hit else 0.7)
+    dry = unit(cut(dry, 430, 5350))
+    dry = soften(dry, 1.2)
     n = len(x)
     t = np.arange(n) / n
     breeze = layer("flight", rng, n, 330, 2100)
     fine = layer("flight", rng, n, 1650, 6100)
-    contour = nd.uniform_filter1d(e / e.max(), 1200 if hit else 3600) ** 0.65
+    contour = nd.uniform_filter1d(e / e.max(), 1200) ** 0.65
     contour *= np.sin(np.pi * t**0.66) ** 0.78
-    y = dry * (0.78 if hit else 1.0) + (breeze + 0.42 * fine) * contour * (
-        0.50 if hit else 0.28
-    )
+    y = dry * 0.78 + (breeze + 0.42 * fine) * contour * 0.5
     return y * pulse(t, 0.08, 2.8)
 
 
@@ -427,7 +435,9 @@ def bank(k):
         y = 3.25 * np.tanh(y / 3.25)
         y *= base.amp((f - 1) * (10 if k.startswith(("body", "weight")) else 7))
         parts.append(y)
-        records.append(dict(session=session, slot=i, speed=round(speed, 5), lead=lead))
+        records.append(
+            {"session": session, "slot": i, "speed": round(speed, 5), "lead": lead}
+        )
     # Match the energy ranking used by Bank.take and carry the metadata
     # along when two similarly sized gestures swap places.
     order = sorted(range(len(rows)), key=lambda j: np.sum(parts[j] ** 2))
@@ -448,10 +458,10 @@ def bank(k):
     if tp > -3:
         z = base.encode(k, x * base.amp(-3.8 - tp), 98)
         tp = base.peak(z)
-    item = dict(file=k + ".opus", takes=takes)
+    item = {"file": k + ".opus", "takes": takes}
     if k == "breath_ride":
         item["kind"] = ["out" if r["slot"] % 2 else "in" for r in records]
-    base.update(k, "takes", item, dict(sources=records, peak=tp))
+    base.update(k, "takes", item, {"sources": records, "peak": tp})
     print(k, len(rows), tp, flush=True)
 
 

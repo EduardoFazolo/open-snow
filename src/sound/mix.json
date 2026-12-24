@@ -9,7 +9,7 @@
     "music": -5
   },
   "layers": {
-    "glide_powder": -4,
+    "glide_powder": -2.5,
     "glide_piste": -7.5,
     "glide_hard": -18,
     "carve_piste": -7,
@@ -83,7 +83,7 @@
     "breath_ride": -30,
     "breath_hit": -16,
     "heart": -16,
-    "deep_powder": -9,
+    "deep_powder": -13,
     "slide_powder": -4,
     "slide_piste": -6,
     "flight": -9

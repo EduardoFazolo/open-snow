@@ -701,15 +701,15 @@ export class GameAudio {
       );
       this.#texture('bed_skid', w * c * skid * (0.32 + 0.48 * g), 0, now, 0.03, 0.74 + 0.34 * V + drift);
       this.bedTone.frequency.setTargetAtTime(
-        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 1600 * skid) * (0.62 + 0.12 * g),
+        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 1600 * skid) * (0.8 + 0.12 * g),
         now,
         0.28,
       );
       this.sweetness.setTargetAtTime(this.sweetBase + 3.5 * this.calm * (1 - 0.6 * sat((v - 15) / 12)), now, 0.35); // pressing the edge opens the sound slowly, it never clicks
       const at = s.board ?? { x: 0, y: -1.6, z: -0.5 };
-      this.bedPan.positionX.setTargetAtTime(at.x * 0.6, now, 0.05);
-      this.bedPan.positionY.setTargetAtTime(at.y * 0.3, now, 0.05);
-      this.bedPan.positionZ.setTargetAtTime(min(at.z, -0.6), now, 0.05);
+      this.bedPan.positionX.setTargetAtTime(at.x * 0.5 + 0.25 * edge, now, 0.06); // it sweeps with the turn, and stays in front, where the ears are open
+      this.bedPan.positionY.setTargetAtTime(-0.12, now, 0.05);
+      this.bedPan.positionZ.setTargetAtTime(-1, now, 0.05);
       const breeze =
         (0.012 + 0.43 * sat((s.wind ?? v) / 26) ** 1.5 + 0.2 * sat((s.airTime ?? 0) * 1.6)) *
         (0.93 + 0.12 * sin(0.43 * T) + 0.09 * sin(0.87 * T)) *
@@ -750,7 +750,7 @@ export class GameAudio {
     this.#texture('spray_fall', (0.35 + 0.65 * g) * this.falling * near * (1 - 0.86 * sat(go * 1.5)), 0, now, 0.1); // you only hear it land once the board itself is quiet
     this.bodyCut.setTargetAtTime(this.bodyBase - 10 * (1 - sat((v - 2) / 7)), now, 0.2);
     this.boardTone.frequency.setTargetAtTime(
-      (3200 + 4200 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (0.8 + 0.2 * g) * (0.55 + 0.45 * near),
+      (3200 + 4200 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (1.05 + 0.1 * g) * (0.55 + 0.45 * near),
       now,
       0.06,
     );

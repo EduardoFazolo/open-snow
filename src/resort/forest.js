@@ -236,6 +236,9 @@ export class Forest {
         If(seen(p, r).not(), () => { Return(); });
         m.assign(max(length(p.sub(this.eye)).sub(r.mul(0.7)), 0.1).mul(M.y.mul(0.24).add(0.88)));
         snowy.assign(M.w.mul(this.#load(I, T)).add(fract(M.y.mul(17.7).add(I.z.mul(31))).sub(0.5).mul(0.62)));
+        // The camera pushing through a bough must never look out from inside its snow: the snow round the lens is left out.
+        const from = spin(a, A.xyz.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), way = p.sub(from).mul(2), t = dot(this.eye.sub(from), way).div(max(dot(way, way), 1e-4)).clamp(0, 1);
+        If(length(this.eye.sub(from.add(way.mul(t)))).lessThan(min(L.mul(s).mul(0.24), 0.5).add(0.06)), () => { snowy.assign(0); });
       });
       m.divAssign(this.lod.mul(this.zoom));
       for (let l = 0; l < LODS; l++) {

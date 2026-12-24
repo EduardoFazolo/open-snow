@@ -757,7 +757,7 @@ export class TerrainView {
             0,
           );
         const h = ground3(q).toVar();
-        let height = h.x.add(groove).add(lod.lessThan(0.3).select(wellFn(q).x.mul(m.oneMinus()), 0));
+        let height = h.x.add(groove).add(lod.lessThan(0.3).select(wellFn(q).x.mul(lod.greaterThan(0.2).select(m.oneMinus(), 1)), 0));
         if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)));
         lean.assign(h.yz);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),

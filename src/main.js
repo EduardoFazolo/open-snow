@@ -376,7 +376,9 @@ const ache = uniform(0);
 const tick = uniform(0),
   pipeline = new THREE.RenderPipeline(renderer),
   view = pass(scene, cam);
-view.setMRT(mrt({ output, velocity }));
+// Spray, blown snow and clouds write "no motion of my own" with no weight. three.js does not blend extra outputs unless told to: without this every flake
+// wiped out the motion of the mountain behind it, and the smoothing tore the distance to shreds while riding.
+view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
 const sharpness = s => {
   view.setResolutionScale(s);
   terrain.shape.setResolutionScale(s);

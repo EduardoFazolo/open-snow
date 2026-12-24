@@ -654,6 +654,7 @@ export class Figure {
     Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
+    s.hips = this.carrier.hips.value.y;
     this.ride.wish(this.wish, r, s, dt, time);
     this.#show(place, face, dt, time, wind);
   }
@@ -666,8 +667,11 @@ export class Figure {
     const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n, w = 7.5;
     axis.subVectors(p, this.sagP).divideScalar(n);
     this.sagP.copy(p);
-    // A pop is a jump of the body: it goes up first and pulls the board after it, legs long.
-    if (air && !this.flew && r.charge === 0 && this.ride.coil > 0.05) this.sagV.copy(r.vel).addScaledVector(r.normal, 1.7 * this.ride.coil);
+    // The push of the legs becomes the speed of the jump: seen from the rider the hips stop rising in that moment.
+    if (air && !this.flew && r.charge === 0 && this.ride.coil > 0.05) {
+      this.sagV.copy(r.vel);
+      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y = Math.min(o.y, 0.2);
+    }
     this.flew = air;
     if (axis.length() * n > 3) return void (this.sagV = null);
     for (let k = 0; k < n; k++) {

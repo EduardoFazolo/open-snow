@@ -11,7 +11,7 @@ export function random(seed) {
 /** One fall of a rider at some speed on some hill. each(fig, dt, time since the slip) is called for every picture. */
 export function fallOnce(run, each, tune) {
   const rnd = random(run * 104729 + 5), slope = 0.1 + 0.4 * rnd(), ground = hills(slope, rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), dt = 1 / 60;
-  r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
+  r.place(0, 0, 2 * Math.PI * rnd(), 2 + 20 * rnd());
   const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null, spin = rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined;
   let time = 0, began = 0;
   tune?.(fig);

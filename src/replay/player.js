@@ -146,6 +146,7 @@ export class Player {
     this.snowDay = game.terrain.snowDay.state;
     if (ride.snowDay) game.terrain.snowDay.set(ride.snowDay);
     else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0)));
+    p.figure.outfit(ride.film ? 'film' : 'own');
     this.hour = day.hour;
     this.date = game.sky.date;
     p.rider = new Rider(p.ground);
@@ -385,6 +386,7 @@ export class Player {
     const { play: p, cam, sky } = this.game;
     this.game.lens.set(null, cam);
     this.game.weather.set({});
+    p.figure.outfit('own');
     this.clear();
     [this.game.spray.blow, this.wake.clock] = this.clocks;
     Object.assign(p, this.saved);

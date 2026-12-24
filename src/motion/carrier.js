@@ -376,7 +376,8 @@ export class Carrier {
         middle(hipAt, ankle[i], pole, SIZE.thigh, SIZE.shin, joint);
         qi.copy(B[FOOT + i].q).conjugate();
         b.subVectors(joint, ankle[i]).applyQuaternion(qi);
-        const back = ramp(atan2(b.x, b.y) - LIMIT.ankle, 0.1);
+        if (!k) boots[i] = clamp(b.y / 0.2 - 0.15, 0, 1); // not while the body is thrown below the board
+        const over2 = ramp(atan2(b.x, b.y) - LIMIT.ankle, 0.1), back = boots[i] * (0.45 * Math.tanh(over2 / 0.45));
         if (back < 1e-5) continue;
         a.copy(b).applyAxisAngle(AXLE, back).sub(b).applyQuaternion(B[FOOT + i].q);
         H.addScaledVector(a, 0.55 * bound);
@@ -444,7 +445,7 @@ export class Carrier {
     }
   }
 }
-const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), AXLE = new Vector3(0, 0, 1), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
+const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], boots = [0, 0], hipAt = new Vector3(), AXLE = new Vector3(0, 0, 1), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
 /** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung.
  *  Measured from a leg half lifted, the middle of what a hip can do, so the one direction where it would flip lies far behind the back. */
 function kneePole(pelvis, leg, angle, out) {

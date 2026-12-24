@@ -7,6 +7,7 @@ import { sit } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
+import { dyes, whiteDeck } from './motion/outfit.js';
 import {
   smoothstep,
   positionGeometry,
@@ -24,6 +25,8 @@ import {
   float,
   step,
   uniform,
+  uniformArray,
+  int,
   varying,
   mix,
   max,
@@ -115,6 +118,7 @@ function geometry(bytes) {
     surface.fill(data[j + 8], i * 6 + 3, i * 6 + 6);
     // Where snow sticks: the deck, the boots, the shins and a little above the knee. Kept beside the fabric number.
     const part = data[j + 9];
+    if (part === 11 || part === 12 || (part >= 18 && part <= 25)) surface[6 * i + 2] += 4; // gloves, for the outfits
     surface[6 * i + 2] +=
       0.4 * (part === 0 ? 0.55 : part <= 2 ? 1 : part === 3 || part === 5 ? clamp(1.0 - data[j + 1] * 2.9, 0, 1) : 0);
   }
@@ -184,9 +188,14 @@ async function build(figure) {
   mat.metalnessNode = texture(finish).level(detail(512).min(1)).b;
   mat.roughnessNode = texture(finish).level(detail(512).min(1.5)).g;
   const this_snow = (figure.snowed = uniform(0));
+  const tints = (figure.tints = uniformArray(dyes('own')));
+  figure.prints = { own: print };
+  figure.printed = texture(print, printUV);
   mat.colorNode = Fn(() => {
     const dye = texture(map).level(detail(1024)).rgb.toVar();
-    const cut = attribute('weave', 'vec3');
+    const cut = attribute('weave', 'vec3').toVar();
+    const glove = step(3.9, cut.z).toVar();
+    cut.z.subAssign(glove.mul(4));
     const fine = texture(weave, cut.xy).rgb;
     const grain = cut.z.lessThan(1.5).select(fine.r, cut.z.lessThan(2.5).select(fine.g, fine.b));
     dye.mulAssign(
@@ -198,6 +207,10 @@ async function build(figure) {
         float(1),
       ),
     );
+    // The outfit: one dye per painted field, its own for boots and gloves.
+    const field = uv().mul(4).floor().clamp(0, 3),
+      boot = step(0.36, cut.z.fract());
+    dye.mulAssign(tints.element(int(field.x.add(field.y.mul(4)).add(boot.mul(16)).add(glove.mul(32)))));
     // Snow clings to boots, shins and the deck, more the deeper and longer you ride.
     const low = attribute('weave', 'vec3').z.fract().div(0.4).clamp(0, 1),
       cloud = globalThis.game?.terrain?.noiseAt,
@@ -213,7 +226,7 @@ async function build(figure) {
     const dx = printUV.dFdx().toVar(),
       dy = printUV.dFdy().toVar();
     If(deck, () => {
-      dye.assign(texture(print, printUV).grad(dx, dy).rgb);
+      dye.assign(figure.printed.grad(dx, dy).rgb);
     });
     return mix(dye, vec3(0.8, 0.84, 0.9), stuck.mul(0.85));
   })();
@@ -292,6 +305,7 @@ export class Figure {
       this.interior.opacityNode = this.ahead.lessThan(0.5).select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
+      this.outfit(this.wears);
       // The override pass needs the complete head even in goggles. Draw
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
@@ -309,6 +323,14 @@ export class Figure {
   headless(on) {
     this.first = on;
     if (this.mesh) this.mesh.material = on || this.walking ? this.interior : this.exterior;
+  }
+  /** 'own' or 'film': other clothes and another board on the same body. */
+  outfit(name = 'own') {
+    this.wears = name;
+    if (!this.tints || this.worn === name) return;
+    this.worn = name;
+    dyes(name).forEach((v, i) => this.tints.array[i].copy(v));
+    this.printed.value = this.prints[name] ??= whiteDeck();
   }
   /** Eye point in world space, from the posed head. */
   eye(out) {
@@ -564,7 +586,7 @@ export class Figure {
     if (this.snowed) {
       const soft = 1 - (ground?.surface(pos.x, pos.z, 0) ?? 1),
         goal = r.grounded ? Math.min(1, 0.35 + 0.65 * soft + 0.3 * r.skid) * Math.min(speed / 6, 1) : 0;
-      this.snowed.value += (Math.max(goal, 0.25) - this.snowed.value) * (1 - Math.exp(-dt * (goal > this.snowed.value ? 0.5 : 0.03)));
+      this.snowed.value += (Math.max(goal, this.worn === 'film' ? 0.8 : 0.25) - this.snowed.value) * (1 - Math.exp(-dt * (goal > this.snowed.value ? 0.5 : 0.03)));
     }
     place.copy(pos);
     if (this.seat) {

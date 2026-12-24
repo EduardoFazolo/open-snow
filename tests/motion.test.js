@@ -169,7 +169,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
         watch.see(fig, dt, what, w.pos);
       } else {
         const was = r.pos.clone(), wasQ = orient(r, Q()), prev = was.clone(), prevQ = wasQ.clone();
-        if (mode === 'ride') for (; acc >= 1 / 120; acc -= 1 / 120) { prev.copy(r.pos); orient(r, prevQ); const tip = Math.abs(Math.sin(r.flip / 2)); r.step(1 / 120); if (r.crash && tip > 0.5) (fig.reset(), watch.cut()); /* on his head the ragdoll takes over, tested below */ r.crash = 0; r.input.jump &&= r.charge < 1; }
+        if (mode === 'ride') for (; acc >= 1 / 120; acc -= 1 / 120) { prev.copy(r.pos); orient(r, prevQ); r.step(1 / 120); if (r.crash) (fig.reset(), watch.cut()); /* there the ragdoll takes over, tested above */ r.crash = 0; r.input.jump &&= r.charge < 1; }
         else acc = 0;
         // as Play does: between the last two steps
         const now = orient(r, Q()), t = Math.min(acc * 120, 1);

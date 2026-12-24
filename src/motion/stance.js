@@ -10,10 +10,10 @@ const v = new Vector3(), u = new Vector3(), gaze = new Vector3(), chest = new Ve
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
 // hips, bend of the trunk, roll of the board, height of the board, hands (forward, up, out from the middle), hands on the snow
 const STATES = {
-  still: { hips: [-0.03, 0.93], bend: 0.12, board: 0, up: 0, hands: [0.1, 0.86, 0.36] },
-  ride: { hips: [-0.06, 0.88], bend: 0.24, board: 0, up: 0, hands: [0.16, 0.86, 0.42] },
+  still: { hips: [-0.03, 0.93], bend: 0.12, board: 0, up: 0, hands: [0.1, 0.86, 0.42] },
+  ride: { hips: [-0.06, 0.88], bend: 0.24, board: 0, up: 0, hands: [0.16, 0.86, 0.46] },
   sit: { hips: [-0.52, 0.13], bend: 0.12, board: 0.35, up: 0.045, hands: [-0.12, 0.42, 0.26] },
-  strap: { hips: [-0.46, 0.13], bend: 0.95, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
+  strap: { hips: [-0.52, 0.13], bend: 1.2, wide: 0.8, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
   kneel: { hips: [0.46, 0.44], bend: 1.15, board: -1.15, up: 0.115, hands: [0.95, 0.06, 0.25], snow: true },
   rise: { hips: [-0.3, 0.34], bend: 0.95, board: 0.15, up: 0.02, hands: [0.25, 0.3, 0.3] },
   lie: { hips: [-0.74, 0.12], bend: -1.35, board: 0.6, up: 0.06, hands: [-1.05, 0.12, 0.42] },
@@ -36,7 +36,7 @@ export function stance(w, state, time, head) {
     w.foot[i].free = false;
     w.foot[i].p.copy(AT.binding[i]);
     w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
-    w.knee[i].set(1, s.bend > 0.5 ? 0.2 : 0, k * (abs(STANCE[i]) + (s.hips[1] < 0.3 ? 0.35 : 0.08)));
+    w.knee[i].set(1, s.bend > 0.5 ? 0.2 : 0, k * (abs(STANCE[i]) + (s.wide ?? (s.hips[1] < 0.3 ? 0.35 : 0.08))));
     // With a measured head the legs may give a few percent, so that a taller person fits: the knee keeps the bend its length asks for.
     u.copy(AT.ankle).applyQuaternion(w.foot[i].q).add(AT.binding[i]).applyQuaternion(w.board.q).add(w.board.p).sub(v.copy(AT.hip[i]).applyQuaternion(w.pelvis).add(w.hips));
     const long = Math.min(u.length(), SIZE.leg * 0.997);
@@ -47,7 +47,7 @@ export function stance(w, state, time, head) {
       const other = sin(time * 0.7) > 0 ? 1 : -1, pull = max(0, sin(time * 5.3 + i)) * 0.05;
       w.wrist[i].set(0.02 + 0.05 * i, 0.24 + pull, other * 0.27 + k * 0.07);
     }
-    w.elbow[i].set(-0.7, -0.2, k * 0.7);
+    w.elbow[i].set(s.work ? -0.4 : -0.7, s.work ? -0.3 : -0.2, k * (s.work ? 0.95 : 0.7));
     w.hand[i].setFromAxisAngle(Y, k * -0.3).multiply(turn(Z, s.snow ? 1.0 : -0.1));
     w.curl[i] = s.work ? 0.75 : s.snow ? -0.1 : 0.25;
     w.hold[i].firm = s.snow ? 1 : 0;

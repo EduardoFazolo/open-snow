@@ -39,9 +39,10 @@ try {
     const s = SCENES[name], dir = `${tmpdir()}/open-snow-film-${process.pid}`;
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    await p.evaluate(async (s, keys, view, shaky) => {
+    await p.evaluate(async (s, keys, view, shaky, outfit) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
       g.ui.show('ride');
+      P.figure.outfit(outfit);
       P.manual = true;
       g.setHour(s.hour ?? 11.5);
       P.walking && P.toggleWalk();
@@ -98,7 +99,7 @@ try {
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 12);
       g.terrain.light(g.sky, g.renderer, true);
-    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString());
+    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own');
     const n = Math.round(((s.long - s.from) * 60) / slow / 2); // 30 pictures a second
     for (let i = 0; i < n; i++) {
       await p.evaluate(async slow => {

@@ -98,6 +98,9 @@ export class Play {
     this.chase.knock(k * 0.6, e.normal.x * Math.cos(this.rider.heading) + e.normal.z * Math.sin(this.rider.heading));
     this.joltV += k * 0.8;
     if (k > 0.12) this.rumble(k, 0.5 * k, 80 + 160 * k);
+    // where rock shows through, it is rock he hits
+    if ((e.material === 'powder' || e.material === 'piste') && this.ground.surface(e.point.x, e.point.z, 1) > 0.55)
+      e.material = 'rock';
     this.heard?.(e);
   }
   landed(e) {

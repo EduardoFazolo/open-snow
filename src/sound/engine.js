@@ -71,6 +71,7 @@ const GROUP = {
   body_hit: 'board',
   brush: 'board',
   gear: 'board',
+  sting: 'board',
   breath_ride: 'body',
   breath_hit: 'body',
 };
@@ -566,27 +567,56 @@ export class GameAudio {
     if (e.type === 'hit') {
       const brush = e.material === 'branch',
         k = sat((e.force ?? 200) / 420) ** 0.6,
-        name = HITS[e.material] ?? 'body_piste';
+        board = /board|foot/.test(e.part ?? ''),
+        soft = e.material === 'powder',
+        ground = soft || e.material === 'piste',
+        // the board slaps, the body thuds, and nobody lands twice the same way
+        name = board && ground ? (soft ? 'weight_powder' : 'weight_piste') : (HITS[e.material] ?? 'body_piste');
       if (k < 0.14 || (k < 0.4 && !this.#ready('touch', 0.09))) return;
+      const again = this.elapsed - (this.lastHit ?? -9) < 2.5, // a later bounce of the same tumble
+        tune = (board ? 1.12 : /head|hand|arm/.test(e.part ?? '') ? 1.2 : 0.94) * (0.86 + 0.3 * random());
       this.shot(brush ? 'brush' : 'body_hit', name, {
         ...at,
-        level: e.part === 'hand' ? 0.4 * k : k,
-        force: k,
-        near: brush ? 0.1 : 0.75 * k,
+        level: (e.part === 'hand' ? 0.4 * k : k) * (again ? 0.8 : 1),
+        force: sat(k + (random() - 0.5) * 0.4),
+        rate: brush ? 0.9 + 0.2 * random() : tune,
+        near: brush ? 0.1 : 0.6 * k,
         far: brush ? 0 : 0.14 * k,
         wet: 0.08,
       });
-      if (!brush && k > 0.3 && e.material !== 'powder')
-        this.shot('spill', 'powder_spill', { ...at, level: 0.6 * k, force: k, wait: 0.1, rise: 0.1 });
-      if (k > 0.35 && this.#ready('gear', 0.4)) this.shot('gear', 'gear_rattle', { ...at, level: k, force: k, wait: 0.04 });
-      if (k > 0.45 && /back|hip|shoulder|board/.test(e.part ?? '') && this.#ready('winded', 1.4))
-        this.shot('breath_hit', 'breath_hit', { level: 0.5 + 0.5 * k, force: k, wait: 0.06, wet: 0 });
-      if (k > 0.35 || e.part === 'head') this.dull = max(this.dull ?? 0, e.part === 'head' ? 0.5 + 0.5 * k : 0.85 * k);
+      if (brush) return;
+      this.lastHit = this.elapsed;
+      // The sting: a short crisp crunch of snow, or grit on stone, right at the blow.
+      if (k > 0.3)
+        this.shot('sting', soft ? 'powder_burst' : ground ? 'land_piste_heavy' : 'body_rock', {
+          ...at,
+          thin: soft ? 700 : 1100,
+          level: (k - 0.15) * (soft ? 0.8 : 1),
+          force: k,
+          rate: 0.95 + 0.35 * random(),
+          wet: 0.05,
+        });
+      if (k > 0.3 && ground)
+        this.shot('spill', 'powder_spill', {
+          ...at,
+          level: 0.7 * k,
+          force: k,
+          wait: 0.08 + 0.12 * random(),
+          rise: 0.08,
+          thin: 300,
+        });
+      if (k > 0.35 && this.#ready('gear', 0.5))
+        this.shot('gear', 'gear_rattle', { ...at, level: k, force: random(), rate: 0.9 + 0.25 * random(), wait: 0.03 });
+      if (k > 0.45 && this.#ready('winded', 2.2))
+        this.shot('breath_hit', 'breath_hit', { level: 0.55 + 0.45 * k, force: k, wait: 0.07, wet: 0 });
+      // The first real blow takes the hearing for a moment. In a long tumble it comes back between the bounces.
+      if (!again || e.part === 'head') this.dull = max(this.dull ?? 0, e.part === 'head' ? 0.35 + 0.4 * k : 0.8 * k);
+      else this.dull = max(this.dull ?? 0, 0.3 * k);
       return;
     }
     if (e.type === 'crash' && this.bank.takes.body_powder) {
-      this.dull = max(this.dull ?? 0, 0.6);
       this.relief = 1;
+      this.effort = 1; // out of breath for a while
       return;
     }
     if (e.type === 'crash') {
@@ -959,10 +989,10 @@ export class GameAudio {
     const strain = sat(s.strain ?? 0),
       walk = s.mode === 'walk',
       on = !s.lifted;
-    this.dull = max((this.dull ?? 0) - dt * 0.7, 0);
+    this.dull = max((this.dull ?? 0) - dt * 0.8, 0);
     const dull = max(this.dull, ramp(0.62, 0.97, strain) * 0.85),
       inside = s.lifted === 'cabin';
-    if (!inside) this.cabin.frequency.setTargetAtTime(20000 * 0.045 ** dull, now, dull > (this.dullWas ?? 0) ? 0.03 : 0.3);
+    if (!inside) this.cabin.frequency.setTargetAtTime(20000 * 0.085 ** dull, now, dull > (this.dullWas ?? 0) ? 0.03 : 0.3);
     this.dullWas = dull;
     // The heart is only there when it matters.
     const pulse = on && !walk ? max(ramp(0.5, 0.95, strain), 0.8 * (s.fear ?? 0)) : 0;
@@ -992,9 +1022,9 @@ export class GameAudio {
         const e = this.effort,
           half = (2.3 - 1.35 * e) * (0.88 + 0.24 * random());
         this.inhale = this.out ? half * 1.15 : half * 0.85;
-        // you hear yourself breathe when it is quiet or when it is hard
+        // Only heard when he is really out of breath: after a fall, a fright, a long hard pull.
         this.shot('breath_ride', 'breath_ride', {
-          level: (0.18 + 0.82 * e) * (this.out ? 1 : 0.6) * db((random() - 0.5) * 4),
+          level: ramp(0.42, 0.9, e) * (this.out ? 1 : 0.55) * db((random() - 0.5) * 4),
           force: sat(e + (random() - 0.5) * 0.3),
           only: this.out ? 'out' : 'in',
           rate: 0.94 + 0.12 * e,

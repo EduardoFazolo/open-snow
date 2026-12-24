@@ -76,16 +76,17 @@
     "bed_wind": -1,
     "bed_gust": -1,
     "weight": -3,
-    "spill": -12,
+    "spill": -10,
     "body_hit": -1,
     "brush": -12,
-    "gear": -20,
-    "breath_ride": -30,
-    "breath_hit": -16,
+    "gear": -14,
+    "breath_ride": -20,
+    "breath_hit": -12,
     "heart": -16,
     "deep_powder": -13,
     "slide_powder": 1,
     "slide_piste": -2,
-    "flight": -9
+    "flight": -9,
+    "sting": -6
   }
 }

@@ -53,6 +53,7 @@ export class Forest {
   want = 1;
   span = 14; // metres: how far a leaning top may wander is a share of this
   before = uniform(0);
+  busy = uniform(0);
   shakes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
   shedding = [];
   wait = 0;
@@ -81,6 +82,18 @@ export class Forest {
       info[o + 2] = u;
       info[o + 3] = 0.42 + 0.42 * high + (w - 0.5) * 0.5;
     }
+    // Trees lie sorted by place, so 64 in a row stand close together. One ball round each block lets the processor skip whole blocks out of view.
+    const B = (this.balls = new Float32Array(Math.ceil(n / 64) * 4));
+    for (let b = 0; b < B.length / 4; b++) {
+      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (let i = b * 64; i < Math.min(b * 64 + 64, n); i++) for (let a = 0; a < 3; a++) {
+        const v = T[i * 4 + a], h = T[i * 4 + 3];
+        lo[a] = Math.min(lo[a], v - (a === 1 ? 1 : h * 0.4));
+        hi[a] = Math.max(hi[a], v + (a === 1 ? h * 1.1 : h * 0.4));
+      }
+      B.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2], b * 4);
+    }
+    this.blocks = new THREE.StorageBufferAttribute(new Uint32Array(B.length / 4), 1);
     this.trees = new THREE.StorageBufferAttribute(T, 4);
     this.info = new THREE.StorageBufferAttribute(info, 4);
     this.recs = new THREE.StorageBufferAttribute(records, 4);
@@ -139,7 +152,7 @@ export class Forest {
       });
       kinds.forEach((k, i) => add(solidAt, k.lod[l].solid, (NB * 3 + i) * LODS + l, this.start(NB + i, 0, l), TCAP[l]));
     }
-    const quad = new THREE.PlaneGeometry(2, 2, 1, 4);
+    const quad = new THREE.PlaneGeometry(2, 2, 1, 2);
     this.cardGeo = quad.clone();
     this.castGeo = quad.clone();
     const cardAt = [], castAt = [];
@@ -165,6 +178,7 @@ export class Forest {
   }
   #pick() {
     const { n } = this,
+      blocks = storage(this.blocks, 'uint', this.blocks.count).toReadOnly(),
       trees = storage(this.trees, 'vec4', n).toReadOnly(),
       info = storage(this.info, 'vec4', n).toReadOnly(),
       recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(),
@@ -183,20 +197,22 @@ export class Forest {
     };
     this.zero = Fn(() => { atomicStore(counts.element(instanceIndex), uint(0)); })().compute(BINS + 2);
     this.pick = Fn(() => {
-      const T = trees.element(instanceIndex).toVar(),
+      const me = blocks.element(instanceIndex.div(64)).mul(64).add(instanceIndex.mod(64)).toVar();
+      If(me.greaterThanEqual(uint(n)), () => { Return(); });
+      const T = trees.element(me).toVar(),
         d = length(T.xyz.sub(this.eye)).toVar();
       If(d.greaterThan(REACH), () => { Return(); });
       If(seen(T.xyz.add(vec3(0, T.w.mul(0.5), 0)), T.w.mul(0.62).add(0.5)).not(), () => { Return(); });
-      const from = this.#switch(info.element(instanceIndex).z).toVar();
+      const from = this.#switch(info.element(me).z).toVar();
       If(d.lessThan(from.add(BAND)), () => {
         const slot = atomicAdd(counts.element(uint(NEAR)), uint(1)).toVar();
-        If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(instanceIndex); });
+        If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); });
       });
       If(d.greaterThan(from), () => {
         const slot = atomicAdd(counts.element(uint(CARD)), uint(1)).toVar();
-        If(slot.lessThan(CARDS), () => { cards.element(slot).assign(instanceIndex); });
+        If(slot.lessThan(CARDS), () => { cards.element(slot).assign(me); });
       });
-    })().compute(n);
+    })().computeKernel([64]);
     // Each bough of each close tree picks its own detail. Two neighbours overlap for a short stretch and melt into each other.
     const edge = [0, 3.6, 10.5, 27, 50, 1e6],
       caps = uniformArray(CAP, 'uint'), tcaps = uniformArray(TCAP, 'uint');
@@ -245,7 +261,7 @@ export class Forest {
           });
         });
       }
-    })().compute(NEAR_MAX * 256);
+    })().computeKernel([64]);
     const args = storage(this.args, 'uint', this.args.count), from = storage(this.from, 'uvec2', this.drawn).toReadOnly();
     this.finish = Fn(() => {
       const f = from.element(instanceIndex);
@@ -347,17 +363,18 @@ export class Forest {
       K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
     const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
     // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
-    const moved = time => {
+    const moved = Fn(([time]) => {
       const gust = sin(time.mul(0.31).add(T.x.mul(0.021)).add(T.z.mul(0.017))).mul(0.5).add(0.5), bend = high.mul(high).mul(sin(time.mul(1.15).add(I.z.mul(40)))).mul(gust.mul(0.05).add(0.012)),
-        nod = tip.mul(sin(time.mul(g.phase.mul(1.1).add(1.7)).add(g.phase.mul(50)).add(I.z.mul(90)))).mul(gust.mul(0.022).add(0.006)), still = vec3(bend, nod, bend.mul(0.6));
-      let o = still;
-      for (let i = 0; i < 4; i++) {
-        const S = this.shakes.element(i), age = max(time.sub(S.y), 0), on = step(abs(who1.sub(S.x)), 0.5).mul(S.z);
-        o = o.add(vec3(cos(S.w), 0, sin(S.w)).mul(pow(high, 1.4)).mul(sin(age.mul(8.5)).mul(exp(age.mul(-1.5)))).mul(on.mul(0.32)));
-        o = o.add(vec3(0, tip.mul(sin(age.mul(g.phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)), 0));
-      }
+        nod = tip.mul(sin(time.mul(g.phase.mul(1.1).add(1.7)).add(g.phase.mul(50)).add(I.z.mul(90)))).mul(gust.mul(0.022).add(0.006)), o = vec3(bend, nod, bend.mul(0.6)).toVar();
+      If(this.busy.greaterThan(0.5), () => {
+        for (let i = 0; i < 4; i++) {
+          const S = this.shakes.element(i), age = max(time.sub(S.y), 0), on = step(abs(who1.sub(S.x)), 0.5).mul(S.z);
+          o.addAssign(vec3(cos(S.w), 0, sin(S.w)).mul(pow(high, 1.4)).mul(sin(age.mul(8.5)).mul(exp(age.mul(-1.5)))).mul(on.mul(0.32)));
+          o.y.addAssign(tip.mul(sin(age.mul(g.phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)));
+        }
+      });
       return o;
-    };
+    });
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
@@ -607,21 +624,33 @@ export class Forest {
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
     renderer.compute(this.zero);
-    renderer.compute(this.pick);
-    renderer.compute(this.pickBoughs);
+    const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;
+    let seen = 0;
+    for (let b = 0; b < B.length; b += 4) {
+      const bx = B[b], by = B[b + 1], bz = B[b + 2], r = B[b + 3];
+      if ((bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2 > (REACH + r) ** 2) continue;
+      let k = 0;
+      while (k < 4 && P[k].x * bx + P[k].y * by + P[k].z * bz + P[k].w > -r) k++;
+      if (k === 4) out[seen++] = b / 4;
+    }
+    this.blocks.clearUpdateRanges();
+    this.blocks.addUpdateRange(0, Math.max(seen, 1));
+    this.blocks.needsUpdate = true;
+    let close = 0;
+    this.around(x, z, this.lod.value * this.zoom.value * 74 + BAND + 1, () => { close++; });
+    if (seen) renderer.compute(this.pick, [seen, 1, 1]);
+    if (close) renderer.compute(this.pickBoughs, [Math.min(close, NEAR_MAX) * 4, 1, 1]);
+    this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
     renderer.compute(this.finish);
     this.was = this.t.time.value;
   }
   /** Every tree within reach of a point, on the processor: for sound, for touch, and for judging how thick the forest is. */
   around(x, z, reach, each) {
-    const T = this.T, done = (this.done ??= new Set());
-    done.clear();
-    for (const a of [-1, 1])
-      for (const b of [-1, 1]) {
-        const c = this.resort.cellAt(x + a * reach, z + b * reach);
-        if (!c || done.has(c[0])) continue;
-        done.add(c[0]);
-        for (let k = c[0]; k < c[1]; k++) if ((T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < reach * reach) each(k, T);
+    const T = this.T, g = this.resort.ground;
+    for (let j = Math.floor((z - reach - g.north) / 200); j <= (z + reach - g.north) / 200; j++)
+      for (let i = Math.floor((x - reach - g.west) / 200); i <= (x + reach - g.west) / 200; i++) {
+        const c = this.resort.cellAt(g.west + i * 200 + 1, g.north + j * 200 + 1);
+        if (c) for (let k = c[0]; k < c[1]; k++) if ((T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < reach * reach) each(k, T);
       }
   }
   /** Somebody ran into tree `index`, or brushed it. force 0..1: 0.1 a sleeve against a bough, 1 a crash at speed. way: heading of the push, radians in the

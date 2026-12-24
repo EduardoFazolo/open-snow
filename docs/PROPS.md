@@ -1,0 +1,31 @@
+# Things along the runs
+
+`src/resort/props.js` draws marker poles, snow lances, fan guns, signs, flags, barriers, nets, slat fences, terraces and people from plain lists. All models are
+original and built in code: no files, no brands, no faces. Every thing reads its height and slope from the ground when it is placed.
+
+A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special ones:
+
+| type | extra |
+|---|---|
+| `net`, `slats` | `pts` from post to post, `high`, `posts` (post height, 0 for low stakes), `gap` |
+| `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |
+| `person` | `pose` stand, sit, bench, ride; `skis`; `way` [[seconds, x, z], ...] for somebody on the move |
+
+- `props.show({ things, clear })` takes a list. Inside `clear` [x0, z0, x1, z1] only that list stands. `props.show(null)` brings back the everyday resort.
+- Everyday rules: poles every 55 m on both sides of a marked run; a round plate at every fourth; lances every 72 m along one side of groomed runs below 2750 m, off the
+  runs, away from lifts, houses, trees, rock and steep ground; a fan gun instead on some of the gentler places. These are plausible, not surveyed.
+- People that move write where each point of them stood one picture earlier. Their shadow is a drawn streak, because the shadow picture is only redrawn now and then.
+
+## Places from a film
+`node tools/replay/places.mjs tools/replay/props/<film>.json --write` turns pixels from several frames into map places and stores them in the ride. The head of the script
+explains the list. `move` shifts the solved path once, `marks` are surveyed pylons and roof corners that show how well the camera fits.
+
+Film r9 (`public/films/r9.firn`, solved for the whole film): around 806 to 841 s its path still stands 0.2, 6.6 m from the surveyed place, because its Crêtes marks use the old
+OpenStreetMap pylon feet (see below). `sight` corrects the sight lines by that much; the ride's own path is left alone. Surveyed marks at four moments then fall within 3 pixels
+of the film (1280 wide). Things seen in one frame only have no check: the gun below the station moved 13 m between two solutions.
+
+## Walls
+Above 1950 m buildings are timber huts, and those the survey calls industrial are lift halls of glass and steel. `tools/resort/looks.json` holds the few that neither can know.
+Ridges run the way the laser saw the roof fall.
+
+Check: `ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port>` (cost on and off, a moving person, everyday resort after a film).

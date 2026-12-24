@@ -62,7 +62,8 @@ def skied(deck, slope, canopy, step=2):
 
 def groom(ground, off, runs, west, north, step=2, slope=None):
     H, W = ground.shape; N = H * W; num = np.zeros(N); den = np.zeros(N); flat = np.zeros(N); lines = {}; moved = []
-    def sample(p): return nd.map_coordinates(ground, [(p[..., 1] - north) / step - .5, (p[..., 0] - west) / step - .5], order=1, mode="nearest").astype(float)
+    # Samples fall anywhere inside a 2 m cell. Each is measured against the snow at its own spot: averaging plain heights put a comb of 40 cm steps on every steep bank.
+    def sample(p, of=ground): return nd.map_coordinates(of, [(p[..., 1] - north) / step - .5, (p[..., 0] - west) / step - .5], order=1, mode="nearest").astype(float)
     for r in runs:
         pts, m = snap(sample, r["pts"] if r["traced"] else trace(slope, r["pts"], west, north), 5) if r["kind"] == "downhill" else (r["pts"], 0); moved.append(m); lines[r["id"]] = pts; a = sections(pts, 1, 5)
         if a is None: continue
@@ -75,6 +76,6 @@ def groom(ground, off, runs, west, north, step=2, slope=None):
         cover = g + np.where(inside, .2 if road else .35, .9 if road else 1.05); top = np.maximum(h, cover); top = nd.gaussian_filter1d(top, .7, axis=1); deck = inside & (top - P < .7); w = np.where(deck, 1.0, .03) * np.clip(((half + 7 if road else 36) - np.abs(U)) / (4 if road else 8), 0, 1)
         c, rr = ((X[..., 0] - west) / step).astype(int), ((X[..., 1] - north) / step).astype(int); ok = (c >= 0) & (c < W) & (rr >= 0) & (rr < H); f = (rr * W + c)[ok]
         if road: deck = deck & False  # ploughed, not groomed
-        uq, inv = np.unique(f, return_inverse=True); num[uq] += np.bincount(inv, (top * w)[ok]); den[uq] += np.bincount(inv, w[ok]); flat[f[deck[ok]]] = 1  # any pass over a cell counts: the arms of a hairpin overlap
-    base = np.where(den > 0, num / np.maximum(den, 1e-9) - off.ravel(), 0).reshape(H, W); D = den.reshape(H, W); a = nd.gaussian_filter(D, .6); rise = nd.gaussian_filter(base * D, .6) / np.maximum(a, 1e-6); k = np.clip(a / .06, 0, 1)
+        uq, inv = np.unique(f, return_inverse=True); num[uq] += np.bincount(inv, ((top - sample(X, off)) * w)[ok]); den[uq] += np.bincount(inv, w[ok]); flat[f[deck[ok]]] = 1  # any pass over a cell counts: the arms of a hairpin overlap
+    base = np.where(den > 0, num / np.maximum(den, 1e-9), 0).reshape(H, W); D = den.reshape(H, W); a = nd.gaussian_filter(D, .6); rise = nd.gaussian_filter(base * D, .6) / np.maximum(a, 1e-6); k = np.clip(a / .06, 0, 1)
     print("runs", len(runs), "moved sideways on average", round(float(np.mean(moved)), 1), "m"); return off + rise * k, nd.gaussian_filter(flat.reshape(H, W), .8), lines

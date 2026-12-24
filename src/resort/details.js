@@ -1,6 +1,6 @@
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
-import { design, spacing, widths, sills, heads, occupied, wingOffset } from './architecture.js';
+import { design, HALL, HIGH, TIMBER, spacing, widths, sills, heads, occupied, wingOffset } from './architecture.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -58,7 +58,8 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
     if (count) mesh.instanceMatrix.addUpdateRange(0, count * 16);
     mesh.instanceMatrix.needsUpdate = true;
   });
-  return (x, y, z, c, s, w = 1, h = 1, d = 1, light = 0) => {
+  // lean: how far the part's own up axis tips over per metre, in x and z. pitch: rise per metre along its length.
+  return (x, y, z, c, s, w = 1, h = 1, d = 1, light = 0, lean, pitch = 0) => {
     const i = Math.floor(x / size),
       j = Math.floor(z / size),
       key = i * 4096 + j;
@@ -68,7 +69,9 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
       else tiles.get(key).lights.push(light, light);
     }
     const a = tiles.get(key).data;
-    matrix.set(c * w, 0, -s * d, x, 0, h, 0, y, s * w, 0, c * d, z, 0, 0, 0, 1).toArray(a, a.length);
+    matrix
+      .set(c * w, lean ? lean[0] * h : 0, -s * d, x, 0, h, pitch * d, y, s * w, lean ? lean[1] * h : 0, c * d, z, 0, 0, 0, 1)
+      .toArray(a, a.length);
   };
 }
 
@@ -132,6 +135,7 @@ function stationShells(data, v) {
 }
 
 export function details(resort, v, basic, cores) {
+  const looks = new Map((resort.data.looks ?? []).map(([, , style, seed]) => [seed, style]));
   const shells = stationShells(resort.data, v);
   const t = resort.t,
     rgb = attribute('finish', 'vec3');
@@ -393,7 +397,8 @@ export function details(resort, v, basic, cores) {
       hut = null;
       last = seed;
       box += 6;
-      family = design(seed, 4 * resort.boxes[box + 3] * resort.boxes[box + 4], v[a + 27]);
+      family = looks.get(seed);
+      family ??= v[a + 1] - v[a + 7] > HIGH ? TIMBER : design(seed, 4 * resort.boxes[box + 3] * resort.boxes[box + 4], v[a + 27]);
       chimney = false;
     }
     if (kind === 1 && path && v[a + 4] === 1) {
@@ -472,9 +477,9 @@ export function details(resort, v, basic, cores) {
         const u = (j + 0.5) * bay;
         if (j === core) continue;
         for (let f = 0; f * 2.75 + heads[family] <= H + 0.06; f++) {
-          const low = f ? sills[family] : shop ? 0.16 : 0.83;
+          const low = f || family === HALL ? sills[family] : shop ? 0.16 : 0.83;
           const high = !f && shop ? 2.38 : heads[family];
-          const width = bay * (f ? widths[family] : shop ? 0.892 : 0.41);
+          const width = bay * (f || family === HALL ? widths[family] : shop ? 0.892 : 0.41);
           put(frame, u, f * 2.75 + low, 0, width, high - low, 1, +lit(j, f));
           if ((f || !shop) && (family === 0 || family === 4) && bay > 2.4)
             for (const k of [-1, 1])
@@ -515,7 +520,7 @@ export function details(resort, v, basic, cores) {
         info.set([bay, 1.2, H, layout], (j / 10) * 4);
         if (v[j + 8] === 1) v[j + 8] = 6;
       }
-      const rail = [timberRail, glazing, concrete, steelRail, timberRail, glazing][family];
+      const rail = [timberRail, glazing, concrete, steelRail, timberRail, glazing, timberRail, steelRail][family];
       const level = Math.round(h / 2.75);
       for (let j = 0; j < n; j++) {
         const u = 0.5 + (j + 0.5) * w;

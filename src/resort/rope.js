@@ -1,5 +1,6 @@
 import { Vector3 } from 'three/webgpu';
 
+/** sag: part of the span length, or the measured dip of every span in metres. */
 function path(at, sag) {
   const p = [at[0]],
     d = [0];
@@ -7,11 +8,12 @@ function path(at, sag) {
     const a = at[i - 1],
       b = at[i],
       L = a.distanceTo(b),
-      n = Math.ceil(L / 12);
+      n = Math.max(1, Math.ceil(L / 12)),
+      dip = Array.isArray(sag) ? sag[i - 1] : sag * L;
     for (let j = 1; j <= n; j++) {
       const t = j / n,
         q = a.clone().lerp(b, t);
-      q.y -= 4 * sag * L * t * (1 - t);
+      q.y -= 4 * dip * t * (1 - t);
       d.push(d.at(-1) + q.distanceTo(p.at(-1)));
       p.push(q);
     }
@@ -27,9 +29,24 @@ export function rig(l, ground) {
         0,
       ),
     };
-  const heavy = l.mast > 7,
-    sag = heavy ? 0.018 : 0.01;
-  const gauge = l.kind === 'cable_car' ? 4 : ['gondola', 'mixed_lift'].includes(l.kind) ? 3 : heavy ? 2.5 : 1;
+  const heavy = l.mast > 7;
+  const gauge = l.half ?? (l.kind === 'cable_car' ? 4 : ['gondola', 'mixed_lift'].includes(l.kind) ? 3 : heavy ? 2.5 : 1);
+  return finish(l, ground, l.heads ? surveyed(l, ground, heavy, gauge) : guessed(l, ground, heavy, gauge), heavy, gauge);
+}
+
+// Feet, heads and sag as the laser saw them. Nothing is raised or added: the real lift clears the real ground.
+function surveyed(l, ground, heavy, gauge) {
+  const points = l.pts.map(([x, , z], i) => {
+    const y = ground.height(x, z),
+      center = new Vector3(...l.heads[i]);
+    return { p: i && i < l.pts.length - 1 ? [x, y, z] : l.pts[i], h: center.y - y, heavy, gauge, center };
+  });
+  return { points, sag: l.sag };
+}
+
+// Built after the flight: only a line on the map, sometimes just its two ends. Masts of the usual height, more or taller ones where the ground asks.
+function guessed(l, ground, heavy, gauge) {
+  const sag = heavy ? 0.018 : 0.01;
   const points = [];
   // Keep every survey node. Some ways only contain the two terminals.
   function span(a, b, ha, hb) {
@@ -54,13 +71,11 @@ export function rig(l, ground) {
   for (let i = 1; i < l.pts.length; i++)
     span(l.pts[i - 1], l.pts[i], i === 1 ? 4.6 : l.mast, i === l.pts.length - 1 ? 4.6 : l.mast);
   points.push({ p: l.pts.at(-1), h: 4.6, heavy, gauge });
-  points.forEach((m, i) => {
-    const a = points[Math.max(0, i - 1)].p,
-      b = points[Math.min(i + 1, points.length - 1)].p;
-    m.s = new Vector3(a[2] - b[2], 0, b[0] - a[0]).normalize();
+  for (const m of points) {
     m.center = new Vector3(...m.p);
     m.center.y += m.h;
-  });
+  }
+  across(points);
   // On steep transverse slopes the uphill strand can clip terrain even
   // when the centreline clears. Raise hardware, never move survey nodes.
   for (let i = 1; i < points.length; i++) {
@@ -87,6 +102,21 @@ export function rig(l, ground) {
         m.center.y += extra;
       }
   }
+  return { points, sag };
+}
+
+// Which way each crossarm points, and how steeply the rope runs over it.
+function across(points) {
+  points.forEach((m, i) => {
+    const a = points[Math.max(0, i - 1)].center,
+      b = points[Math.min(i + 1, points.length - 1)].center;
+    m.s = new Vector3(a.z - b.z, 0, b.x - a.x).normalize();
+    m.pitch = (b.y - a.y) / Math.max(Math.hypot(b.x - a.x, b.z - a.z), 1);
+  });
+}
+
+function finish(l, ground, { points, sag }, heavy, gauge) {
+  across(points);
   const ends = [points[0], points.at(-1)];
   for (const [i, m] of ends.entries()) {
     let high = m.center.y;
@@ -116,5 +146,7 @@ export function rig(l, ground) {
         .addScaledVector(new Vector3(s.z, 0, -s.x), (i ? 1 : -1) * gauge * Math.sin(a));
     }),
   );
+  // Lifts with a detachable grip are the wide ones: long wheel trains with a platform beside them.
+  for (const m of points) m.modern = heavy && l.kind !== 'cable_car' && gauge > 2.35;
   return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[0], gauge, heavy };
 }

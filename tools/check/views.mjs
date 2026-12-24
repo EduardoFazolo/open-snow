@@ -1,4 +1,4 @@
-// Pictures of set views. node air.mjs <prefix> <port> name,name
+// Pictures of set views. node views.mjs <prefix> <port> name,name      or any place: name=x:z:up:heading:pitch:hour
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -41,6 +41,7 @@ const S = {
   c500b: ['v', 6668, 2463, 1.8, 324, 34, 12.5],
   night: ['v', -5901, 78, 1.7, 180, 4, 21],
 };
+for (const a of list.split(',')) if (a.includes('=')) S[a.split('=')[0]] = ['v', ...a.split('=')[1].split(':').map(Number)];
 const p = await b.newPage();
 p.on('console', m => {
   if (m.type() === 'error') {
@@ -59,7 +60,7 @@ await p.waitForFunction('window.game?.ready', { timeout: 40000 }).catch(e => {
 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 if (js) await p.evaluate(js);
-for (const n of list.split(',')) {
+for (const n of list.split(',').map(a => a.split('=')[0])) {
   await p.evaluate(async s => {
     const g = game,
       P = g.play,

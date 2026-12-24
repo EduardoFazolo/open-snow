@@ -663,9 +663,10 @@ export class TerrainView {
         wp,
       );
     });
-    this.velocity = wp => {
+    // was: where the same point stood one picture ago, for things that move by themselves
+    this.velocity = (wp, was = wp) => {
       const a = this.viewProj.mul(vec4(wp, 1)),
-        b = this.prevViewProj.mul(vec4(wp, 1));
+        b = this.prevViewProj.mul(vec4(was, 1));
       return vec4(a.xy.div(a.w).sub(b.xy.div(b.w)), smoothstep(75, 14, length(wp.sub(cameraPosition))), 1);
     };
 
@@ -883,7 +884,7 @@ export class TerrainView {
           // below today's snow line the ground lies bare (src/weather.js)
           const gone = this.weather.bare(wp, flatN, px).toVar();
           base.assign(
-            mix(base.mul(mix(vec3(1), vec3(0.62, 0.55, 0.42), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus())),
+            mix(base.mul(mix(vec3(1), vec3(0.34, 0.3, 0.25), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus())),
           ); // rock and woods lose their white too
           bare.assign(max(bare, gone));
           x.x.mulAssign(gone.oneMinus());

@@ -154,11 +154,13 @@ export class Player {
     p.rider.onLand = this.saved.rider.onLand;
     p.rider.onCrash = this.saved.rider.onCrash;
     if (ride.weather?.[0]) game.weather.set(ride.weather[0]);
+    if (ride.props) game.resort.props.show(ride.props); // what really stood along this film
     this.snow = new Snow(this.ride, p, game.renderer);
     this.seek(0);
   }
   seek(time) {
     this.time = Math.min(this.ride.duration, Math.max(0, time));
+    this.game.resort.props.at(this.time);
     this.snow.seek(this.time);
     this.seeking = true;
     this.warm = Math.min(78, Math.floor(this.time * 30));
@@ -331,6 +333,7 @@ export class Player {
     if (jump && (!this.snow.advance(this.time, true) || !this.approach())) return null;
     const elapsed = jump || this.paused ? 0 : Math.min(dt * this.speed, this.ride.duration - this.time);
     this.time += elapsed;
+    this.game.resort.props.at(this.time);
     if (!jump) this.snow.advance(this.time, false);
     if (this.ride.duration - this.time < 1e-9) {
       this.time = this.ride.duration;
@@ -386,6 +389,7 @@ export class Player {
     const { play: p, cam, sky } = this.game;
     this.game.lens.set(null, cam);
     this.game.weather.set({});
+    if (this.ride.props) this.game.resort.props.show(null);
     p.figure.outfit('own');
     this.clear();
     [this.game.spray.blow, this.wake.clock] = this.clocks;

@@ -39,7 +39,8 @@ export const facade =
   let s = fract(seed * vec3<f32>(17.3,53.7,91.1));
   let plaster = mix(vec3<f32>(0.46,0.33,0.24),vec3<f32>(0.79,0.78,0.74),sqrt(s.x));
   let tone = mix(vec3<f32>(0.12,0.060,0.033),vec3<f32>(0.43,0.268,0.145),s.y);
-  let wood = tone;
+  // weathered darker up on the mountain
+  let wood = tone*select(1.0,0.5,round(layoutCode)%8.0==6.0 && kind<0.5);
   let phase = s.xy*3.0;
   if (kind > 1.5) {
     let t = grain(siding,ss,uv+phase,dx,dy,1.57);
@@ -53,12 +54,12 @@ export const facade =
   let r = h2(cell+seed*31.0);
   let ground = level == 0.0;
   let retail = ground && shop > 0.5;
-  let style = clamp(i32(round(family)),0,5);
-  let width = array<f32,6>(${widths.join(',')})[style];
-  let sill = array<f32,6>(${sills.join(',')})[style];
-  let head = array<f32,6>(${heads.join(',')})[style];
-  let halfW = bay * select(select(width*0.5,0.205,ground),0.446,retail);
-  let low = select(select(sill,0.83,ground),0.16,retail);
+  let style = clamp(i32(round(family)),0,7);
+  let width = array<f32,8>(${widths.join(',')})[style];
+  let sill = array<f32,8>(${sills.join(',')})[style];
+  let head = array<f32,8>(${heads.join(',')})[style];
+  let halfW = bay * select(select(width*0.5,0.205,ground && style!=7),0.446,retail);
+  let low = select(select(sill,0.83,ground && style!=7),0.16,retail);
   let high = select(head,2.38,retail);
   let q = vec2<f32>((fract(u)-0.5)*bay,fract(f)*2.75);
   let edge = min(halfW-abs(q.x),min(q.y-low,high-q.y));
@@ -71,9 +72,11 @@ export const facade =
   if (style==3) { clad=abs(q.x)>bay*0.405; }
   if (style==4) { clad=level>=floor(height/2.75)-1.0; }
   if (style==5) { clad=abs(q.x)>bay*0.425; }
+  if (style==6) { clad=true; }
+  if (style==7) { clad=false; }
   var wall = select(plaster,wood,clad);
   var scan: vec3<f32>;
-  if (uv.y < select(0.76,2.75,s.x<0.38)) {
+  if (uv.y < select(select(0.76,2.75,s.x<0.38),0.5,style>5)) {
     wall=mix(vec3<f32>(0.145,0.132,0.12),vec3<f32>(0.37,0.345,0.30),s.z);
     scan=grain(masonry,ss,uv+phase,dx,dy,1.52);
     scan=scan*vec3<f32>(1.55,1.55,1.0);
@@ -81,6 +84,9 @@ export const facade =
     if (style==1) {
       scan=grain(siding,ss,uv.yx+phase,dx.yx,dy.yx,1.57).yxz;
     } else { scan=grain(siding,ss,uv+phase,dx,dy,1.57); }
+  } else if (style==7) {
+    wall=vec3<f32>(0.23,0.255,0.265)*(0.8+0.3*smoothstep(0.02,0.13,fract(uv.x*2.8)+px));
+    scan=vec3<f32>(0.0,0.0,1.0);
   } else if (style==2 || style==5) {
     wall=select(vec3<f32>(0.42,0.4,0.365),vec3<f32>(0.126,0.15,0.16),style==5)*(0.67+s.z*0.59);
     scan=grain(cement,ss,uv+phase,dx,dy,1.805);
@@ -95,7 +101,7 @@ export const facade =
   result[1]=vec4<f32>(scan.xy,0.0,0.0);
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
   let lamp = onLight(seed,cell);
-  let frame = select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32);
+  let frame = select(select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32),vec3<f32>(0.05,0.06,0.065),style==7);
   let surround = smoothstep(-0.114-aa,-0.114+aa,edge);
   result[1] *= 1.0-surround;
   wall = mix(wall,frame*(0.48+0.52*smoothstep(-0.02,0.0,-edge)),surround);

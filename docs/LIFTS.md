@@ -1,0 +1,90 @@
+# Lifts and roofs from the laser
+
+Source: IGN LiDAR HD, classified points (`.copc.laz`), Licence Ouverte / Etalab 2.0, https://geoservices.ign.fr/lidarhd. Flown 31 August to 7 September 2021.
+Attribution: "IGN, LiDAR HD". Lines, seats, ride times and capacities: OpenStreetMap contributors (ODbL).
+
+## Rebuild
+1. `python3 -I tools/resort/lidar.py data/baked/resort.json <points folder outside the repo>` fetches only strips along the lifts (about 630 MB kept). The server
+   allows about one request a second; the tool joins requests and waits its turn. Needs `laspy[lazrs] numpy requests`.
+   The numbering of lifts comes from the map file, so use a `resort.json` whose inner points are still the map's (any version before this one).
+2. `python3 -I tools/resort/pylons.py <that resort.json> <points folder> tools/resort/pylons.json table.md views` finds pylons, rope heights, sag and spacing, and draws a side view
+   of every lift to check by eye. Takes about 15 s.
+3. `bake_terrain`, `bake_resort`, `bake_roads`, `bake_lanes`, `finish` as before. The bake reads `pylons.json` only; the points are not needed.
+
+Each lift in `resort.json` may now carry `heads` (true x, altitude, z of the rope at every support), `sag` (dip of each span in metres), `half` (half the distance between the
+ropes), `flow` (people an hour) and `minutes` (ride time). `pts` holds the feet. Lifts without `heads` are guessed from the map line, as before.
+
+## What was wrong
+The map knew nearly every pylon, but not one height. Error of the drawn rope at the pylons, against the wheels in the laser:
+
+| Lift | Pylons on the map | Measured | Missing on the map | Foot moved 3 to 10 m | Usual move | Rope height at the pylons, error before | worst before | after | Between the ropes |
+|---|---|---|---|---|---|---|---|---|---|
+| Signal | 14 | 14 | 0 | 0 | 0.9 m | 2.2 m | -5.9 m | 0.06 m | 3.2 m |
+| Bellecombe | 14 | 13 | 0 | 0 | 0.9 m | 1.7 m | +5.3 m | 0.08 m | 4.4 m |
+| Thuit Crêtes | 9 | 8 | 0 | 0 | 1.2 m | 1.1 m | +5.3 m | 0.19 m | 4.2 m |
+| Petite Aiguille | 11 | 11 | 0 | 0 | 0.5 m | 3.5 m | -4.6 m | 0.14 m | 3.2 m |
+| Fée | 22 | 22 | 0 | 0 | 0.9 m | 3.2 m | -7.8 m | 0.07 m | 3.8 m |
+| Super Diable | 17 | 16 | 0 | 1 | 0.4 m | 3.6 m | -8.2 m | 0.11 m | 4.0 m |
+| Village 1800 | 15 | 13 | 1 | 0 | 0.8 m | 4.0 m | -8.8 m | 0.07 m | 3.6 m |
+| Diable | 18 | 18 | 0 | 1 | 1.0 m | 1.8 m | +7.3 m | 0.18 m | 4.4 m |
+| Côte | 9 | 8 | 0 | 1 | 1.0 m | 1.8 m | -7.7 m | 0.06 m | 3.8 m |
+| Mont-de-Lans | 12 | 9 | 0 | 0 | 1.3 m | 2.7 m | +3.8 m | 0.10 m | 2.6 m |
+| Venosc | 15 | 15 | 3 | 2 | 1.5 m | 3.8 m | +40.1 m | 0.16 m | 3.4 m |
+| Alpette | 3 | 2 | 0 | 0 | 0.7 m | 0.6 m | +0.6 m | 0.05 m | 3.4 m |
+| Signal | 10 | 9 | 0 | 0 | 0.6 m | 1.9 m | +5.3 m | 0.13 m | 4.4 m |
+| Sautet | 6 | 6 | 0 | 0 | 0.8 m | 1.6 m | -3.4 m | 0.10 m | 5.0 m |
+| Pierre Grosse | 15 | 14 | 0 | 9 | 3.6 m | 3.4 m | -15.7 m | 0.06 m | 2.6 m |
+| Crêtes | 15 | 15 | 0 | 13 | 6.9 m | 2.8 m | +6.1 m | 0.10 m | 7.2 m |
+| Toura | 10 | 11 | 2 | 0 | 1.5 m | 4.7 m | -8.6 m | 0.10 m | 6.8 m |
+
+"After" compares with the same wheels the heads were taken from, so it only proves that nothing was lost on the way. The +40 m on Venosc was the old workaround that raised
+masts until the rope cleared the slope.
+
+The independent check: the rope itself is seen on the Crêtes chair, 298 points along it lie 0.15 m from the drawn rope (typical), 0.6 m for the worst tenth.
+
+Drag lifts keep the poles of the map; their heights are measured:
+
+| Lift | Kind | Poles on the map | Measured | Height before | Height measured |
+|---|---|---|---|---|---|
+| Puy Salié 1 | t-bar | 14 | 13 | 6 | 7.6 to 10.3 |
+| Lauze | t-bar | 8 | 7 | 6 | 8.1 to 8.9 |
+| Trifides | platter | 1 | 1 | 6 | 10.6 to 10.6 |
+| Puy Salié 2 | t-bar | 14 | 13 | 6 | 7.6 to 11.2 |
+| Lutins | platter | 7 | 5 | 6 | 6.0 to 11.4 |
+| Côte Brune | drag_lift | 7 | 6 | 6 | 7.2 to 8.8 |
+| Plateau d'Emparis | platter | 15 | 13 | 6 | 7.0 to 11.7 |
+| Champamé | drag_lift | 5 | 5 | 6 | 7.3 to 10.9 |
+| Balmettes | platter | 9 | 8 | 6 | 6.8 to 8.6 |
+| Plagnes | platter | 8 | 7 | 6 | 7.4 to 10.1 |
+
+Trifides and Plateau d'Emparis have too few poles on the map for the rope to clear the snow, so the game still spaces those itself.
+
+Kept as on the map, with masts of the usual measured height, because the laser cannot judge them:
+
+| Lift | Why |
+|---|---|
+| Vallée Blanche | another lift or none in the laser |
+| Glaciers de La Meije I | huge towers and spans, not for this method |
+| Glaciers de La Meije II | huge towers and spans, not for this method |
+| Girose | poles not seen |
+| Dôme Nord | poles not seen |
+| Muretouse | poles not seen |
+| Mickeys | poles not seen |
+| Super Venosc | another lift or none in the laser |
+| Grand Viking | poles not seen |
+| Envers | poles not seen |
+| Belle Étoile | another lift or none in the laser |
+| Jandri I | another lift or none in the laser |
+| Dôme Sud | nothing there in the laser |
+| Gentianes | poles not seen |
+| Orée des pistes | poles not seen |
+| Jandri II | another lift or none in the laser |
+| Séa | poles not seen |
+
+## Roofs
+`tools/bake_resort.py` takes roof altitudes from the LiDAR HD rasters (ground + height) inside each footprint instead of the map's `hauteur`. The map was off by more than 3 m on
+1,344 of 4,135 roof parts. Footprints over 300 m2 are cut where the roof really steps by more than 2.2 m. What was built after 2021 keeps the map's height, or 5 m if it has none.
+
+## Two faults found on the way
+- `tools/snow.py` averaged heights inside a 2 m cell as if all were taken at its centre: a comb of up to 40 cm on every steep bank beside a run, and random snow depth on cliffs.
+- Shadows: three.js cuts material colours off at zero, so depths on the far side of the camera from the sun were lost. See `LIFT` in `src/terrain-view.js`.

@@ -10,6 +10,7 @@ camera.position.set(3300, ground.height(3300, 300) + 25, 300);
 camera.lookAt(-9000, 2300, 600);
 camera.updateMatrixWorld();
 const { lifts } = JSON.parse(read('resort.json'));
+let measured = 0;
 assert.equal(lifts.length, 55);
 let ends = 0,
   masts = 0,
@@ -28,6 +29,13 @@ for (const l of lifts) {
         const p = pts[i - 1].clone().lerp(pts[i], j / 12);
         assert(p.y > ground.height(p.x, p.z), l.name + ' buried rope ' + p.toArray());
       }
+  }
+  if (l.heads) {
+    // drawn exactly where the laser saw them
+    measured += r.masts.length;
+    assert.equal(l.heads.length, l.pts.length);
+    assert.equal(l.sag.length, l.pts.length - 1);
+    r.masts.forEach((m, i) => assert(Math.hypot(...m.center.toArray().map((v, k) => v - l.heads[i + 1][k])) < 0.01, l.name));
   }
   ends += r.ends.length;
   masts += r.masts.length;
@@ -51,4 +59,4 @@ for (const l of lifts) {
       console.log(l.name, Math.round((1 + screen.x) * 1512), Math.round((1 - screen.y) * 982));
   }
 }
-console.log({ lifts: lifts.length, surface, ends, masts });
+console.log({ lifts: lifts.length, surface, ends, masts, measured });

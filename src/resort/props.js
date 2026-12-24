@@ -1,0 +1,781 @@
+// Small things along the runs: marker poles, snow guns, nets, fences, tables and people. Everything is placed from plain data,
+// { type, x, z, turn } or { type, pts }, and reads its height from the ground when it is put there.
+//   props.show({ things, clear })   what a film or a place brings along; inside `clear` [x0, z0, x1, z1] only those stand, nothing placed by rule
+//   props.show(null)                back to the everyday resort, whose poles and guns follow a few simple rules (see everyday)
+//   props.at(seconds)               the clock the people move by
+import * as THREE from 'three/webgpu';
+import {
+  attribute,
+  cameraPosition,
+  float,
+  instancedBufferAttribute,
+  instancedDynamicBufferAttribute,
+  length,
+  max,
+  mix,
+  normalLocal,
+} from 'three/tsl';
+import {
+  normalize,
+  positionGeometry,
+  normalGeometry,
+  positionWorld,
+  smoothstep,
+  step,
+  varying,
+  vec3,
+  vec4,
+  uv,
+  abs,
+  fract,
+  mrt,
+} from 'three/tsl';
+import { block, join, paint } from './details.js';
+import { rod } from './lifts.js';
+
+const snow = [0.86, 0.88, 0.91],
+  black = [0.02, 0.024, 0.028],
+  steel = [0.3, 0.32, 0.33],
+  orange = [0.72, 0.1, 0.018],
+  blue = [0.012, 0.115, 0.24],
+  teal = [0.02, 0.17, 0.13],
+  padding = [0.012, 0.055, 0.045],
+  wood = [0.19, 0.085, 0.035],
+  // these three are swapped for the clothes of each person
+  JACKET = [2, 0, 0],
+  TROUSERS = [3, 0, 0],
+  HELMET = [4, 0, 0],
+  skin = [0.42, 0.24, 0.16];
+const tube = (r, R, h, x, y, z, rgb, n = 10) => paint(new THREE.CylinderGeometry(r, R, h, n).translate(x, y, z), rgb);
+const ball = (rx, ry, rz, x, y, z, rgb) => paint(new THREE.SphereGeometry(1, 9, 6).scale(rx, ry, rz).translate(x, y, z), rgb);
+
+// ---- the models: y = 0 is the snow, everything reaches a little below it --------------------------------------------------------------
+/** A fan gun on its orange tripod, blowing along +z. */
+function gun() {
+  const lie = g => g.rotateX(Math.PI / 2 - 0.38).translate(0, 2.42, 0.05);
+  const drum = (r, R, len, at, rgb, open = false) =>
+    paint(lie(new THREE.CylinderGeometry(r, R, len, 14, 1, open).translate(0, at, 0)), rgb);
+  return join([
+    ball(2.1, 0.32, 1.9, 0, -0.06, 0, snow),
+    tube(0.13, 0.2, 1.25, 0, 0.72, 0, orange),
+    ...[0, 1, 2].flatMap(i => {
+      const a = (i * Math.PI * 2) / 3 + 0.5,
+        c = Math.sin(a),
+        s = Math.cos(a);
+      return [
+        rod([c * 0.1, 0.45, s * 0.1], [c * 1.55, 0.3, s * 1.55], 0.075, orange),
+        rod([c * 1.55, 0.1, s * 1.55], [c * 1.55, 0.42, s * 1.55], 0.09, orange),
+      ];
+    }),
+    tube(0.46, 0.42, 0.36, 0, 1.5, 0, blue, 14),
+    block(0.62, 0.5, 0.5, 0.05, 1.78, -0.2, blue),
+    drum(0.5, 0.44, 1.05, 0, blue),
+    drum(0.58, 0.58, 0.2, 0.6, black),
+    drum(0.44, 0.44, 0.03, 0.71, [0.05, 0.055, 0.06]),
+    drum(0.46, 0.4, 0.16, -0.58, black),
+    ball(0.56, 0.2, 0.72, 0, 2.95, 0.02, snow), // what fell on it stays on it
+    ball(0.4, 0.1, 0.34, 0.05, 2.06, -0.24, snow),
+  ]);
+}
+/** A snow lance: a thin mast that leans over the run, padded where people ride past. */
+const lance = () =>
+  join([
+    tube(0.42, 0.42, 2.4, 0, 0.75, 0, padding, 12),
+    tube(0.3, 0.42, 0.08, 0, 1.98, 0, snow, 12),
+    rod([0, 1.7, 0], [0, 9.4, 1.35], 0.055, steel),
+    rod([0, 9.4, 1.35], [0, 9.55, 1.9], 0.09, steel),
+    block(0.3, 0.5, 0.22, 0.2, 2.5, 0.1, steel),
+  ]);
+const sign = () =>
+  join([
+    tube(0.2, 0.2, 2.5, 0, 0.75, 0, padding, 10),
+    tube(0.04, 0.04, 4.2, 0, 2.1, 0, steel, 6),
+    block(1.25, 0.85, 0.05, 0, 4.15, 0, JACKET),
+    block(1.27, 0.07, 0.09, 0, 4.61, 0, snow),
+  ]);
+const disc = () =>
+  join([
+    tube(0.03, 0.03, 2.8, 0, 0.95, 0, steel, 6),
+    paint(new THREE.CylinderGeometry(0.29, 0.29, 0.035, 18).rotateX(Math.PI / 2).translate(0, 2.25, 0.03), JACKET),
+    paint(new THREE.CylinderGeometry(0.33, 0.33, 0.02, 18).rotateX(Math.PI / 2).translate(0, 2.25, 0.01), snow),
+  ]);
+/** A tall banner on a pole with a padded foot. */
+const flag = () =>
+  join([
+    tube(0.24, 0.24, 2.5, 0, 0.8, 0, [0.2, 0.014, 0.014], 10),
+    tube(0.035, 0.035, 5, 0, 2.5, 0, steel, 6),
+    block(1.05, 2.3, 0.04, 0.42, 3.55, 0, JACKET),
+  ]);
+const feather = () =>
+  join([
+    rod([0, -0.4, 0], [0.5, 3.1, 0], 0.035, steel),
+    ...[0, 1, 2, 3].map(i =>
+      paint(
+        new THREE.BoxGeometry(0.75 - i * 0.1, 0.84, 0.035).rotateZ(-0.16).translate(0.42 + i * 0.13, 0.85 + i * 0.78, 0),
+        JACKET,
+      ),
+    ),
+  ]);
+/** A low padded barrier. */
+const barrier = () =>
+  join([
+    block(2.5, 0.72, 0.3, 0, 0.26, 0, orange),
+    block(0.42, 0.73, 0.31, -0.62, 0.26, 0, [0.09, 0.03, 0.02]),
+    block(0.42, 0.73, 0.31, 0.5, 0.26, 0, [0.09, 0.03, 0.02]),
+    block(2.4, 0.1, 0.3, 0, 0.66, 0, snow),
+  ]);
+/** A round shelter under a cap of snow. */
+const dome = () =>
+  join([
+    tube(1.02, 0.98, 2, 0, 0.9, 0, [0.03, 0.026, 0.024], 14),
+    tube(1.22, 1.2, 0.12, 0, 1.92, 0, wood, 14),
+    paint(new THREE.SphereGeometry(1.24, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.05, 1).translate(0, 1.96, 0), snow),
+  ]);
+const table = () =>
+  join([
+    block(1.8, 0.07, 0.8, 0, 0.76, 0, wood),
+    ...[-1, 1].flatMap(k => [block(1.8, 0.06, 0.3, 0, 0.45, k * 0.72, wood), block(0.09, 0.8, 1.3, k * 0.7, 0.36, 0, wood)]),
+  ]);
+/** The big awning over a terrace: a low tent roof on five posts. */
+const canopy = () => {
+  const roof = new THREE.ConeGeometry(1, 1.5, 4, 1, true)
+    .rotateY(Math.PI / 4)
+    .scale(7.4, 1, 5.4)
+    .translate(0, 3.55, 0);
+  return join([
+    paint(roof, [0.004, 0.105, 0.066]),
+    ...[-1, 1].flatMap(k => [
+      block(10.4, 0.4, 0.05, 0, 2.68, k * 3.8, [0.004, 0.085, 0.055]),
+      block(0.05, 0.4, 7.6, k * 5.2, 2.68, 0, [0.004, 0.085, 0.055]),
+    ]),
+    ...[
+      [0, 0],
+      [-5, -3.6],
+      [5, -3.6],
+      [-5, 3.6],
+      [5, 3.6],
+    ].map(([x, z]) => tube(0.06, 0.06, 3.4, x, 1.3, z, steel, 6)),
+  ]);
+};
+
+// People: plain figures, no faces. Every pose faces +z.
+const leg = (a, b, c) => [
+  rod(a, b, 0.085, TROUSERS),
+  rod(b, c, 0.07, TROUSERS),
+  block(0.13, 0.17, 0.3, c[0], c[1] + 0.02, c[2] + 0.05, black),
+];
+const arm = (a, b, c) => [rod(a, b, 0.065, JACKET), rod(b, c, 0.055, JACKET), ball(0.06, 0.06, 0.06, ...c, black)];
+const trunk = (y, z, lean = 0) => [
+  paint(new THREE.CapsuleGeometry(0.17, 0.34, 3, 9).scale(1.12, 1, 0.8).rotateX(lean).translate(0, y, z), JACKET),
+  ball(0.17, 0.12, 0.14, 0, y - 0.3, z - lean * 0.24, TROUSERS),
+];
+const head = (y, z) => [
+  ball(0.105, 0.13, 0.115, 0, y, z, skin),
+  ball(0.135, 0.13, 0.145, 0, y + 0.045, z - 0.018, HELMET),
+  block(0.2, 0.075, 0.05, 0, y + 0.015, z + 0.115, black),
+];
+const ski = (x, turn = 0) =>
+  paint(new THREE.BoxGeometry(0.085, 0.03, 1.66).rotateY(turn).translate(x, 0.035, 0.1), [0.3, 0.05, 0.04]);
+const poses = {
+  stand: () =>
+    join([
+      ...leg([-0.1, 0.86, 0], [-0.12, 0.46, 0.03], [-0.13, 0.08, 0]),
+      ...leg([0.1, 0.86, 0], [0.13, 0.46, 0.02], [0.15, 0.08, 0.02]),
+      ...trunk(1.19, 0),
+      ...arm([-0.22, 1.4, 0], [-0.31, 1.13, 0.03], [-0.25, 0.92, 0.17]),
+      ...arm([0.22, 1.4, 0], [0.31, 1.13, 0.02], [0.27, 0.92, 0.14]),
+      ...head(1.64, 0.02),
+    ]),
+  // on the snow, with the board flat beside
+  sit: () =>
+    join([
+      ...leg([-0.1, 0.16, 0], [-0.14, 0.42, 0.36], [-0.14, 0.1, 0.68]),
+      ...leg([0.1, 0.16, 0], [0.15, 0.42, 0.36], [0.17, 0.1, 0.68]),
+      ...trunk(0.46, -0.05, 0.12),
+      ...arm([-0.22, 0.66, 0], [-0.32, 0.44, 0.12], [-0.2, 0.42, 0.36]),
+      ...arm([0.22, 0.66, 0], [0.33, 0.42, -0.08], [0.36, 0.1, -0.2]),
+      ...head(0.92, 0.02),
+      paint(
+        new THREE.CapsuleGeometry(0.14, 1.24, 2, 8).rotateZ(1.571).scale(1, 0.16, 1).translate(1.35, 0.07, 0.4),
+        [0.42, 0.44, 0.45],
+      ),
+    ]),
+  bench: () =>
+    join([
+      ...leg([-0.1, 0.52, 0], [-0.12, 0.52, 0.4], [-0.12, 0.08, 0.44]),
+      ...leg([0.1, 0.52, 0], [0.12, 0.52, 0.4], [0.14, 0.08, 0.42]),
+      ...trunk(0.86, 0, 0.1),
+      ...arm([-0.22, 1.06, 0.02], [-0.3, 0.82, 0.16], [-0.12, 0.84, 0.4]),
+      ...arm([0.22, 1.06, 0.02], [0.3, 0.82, 0.16], [0.14, 0.84, 0.38]),
+      ...head(1.32, 0.05),
+    ]),
+  // on a board, sideways to the way ahead
+  ride: () =>
+    join([
+      ...leg([0, 0.7, -0.1], [0.12, 0.42, -0.24], [0.02, 0.1, -0.3]),
+      ...leg([0, 0.7, 0.1], [0.12, 0.42, 0.24], [0.02, 0.1, 0.3]),
+      ...trunk(1.0, 0, 0.1),
+      ...arm([0, 1.2, -0.2], [0.05, 1.06, -0.46], [0.12, 0.98, -0.64]),
+      ...arm([0, 1.2, 0.2], [0.07, 1.06, 0.44], [0.14, 1.0, 0.64]),
+      ...head(1.45, 0.05),
+      paint(
+        new THREE.CapsuleGeometry(0.14, 1.26, 2, 8).rotateX(1.571).scale(1, 0.14, 1).translate(0, 0.04, 0),
+        [0.06, 0.07, 0.08],
+      ),
+    ]),
+  ski: () =>
+    join([
+      ...leg([-0.1, 0.78, -0.04], [-0.14, 0.45, 0.12], [-0.15, 0.1, 0]),
+      ...leg([0.1, 0.78, -0.04], [0.14, 0.45, 0.12], [0.15, 0.1, 0]),
+      ...trunk(1.08, 0.03, 0.28),
+      ...arm([-0.22, 1.28, 0.08], [-0.36, 1.06, 0.16], [-0.38, 1.0, 0.42]),
+      ...arm([0.22, 1.28, 0.08], [0.36, 1.06, 0.16], [0.38, 1.0, 0.42]),
+      ...head(1.52, 0.16),
+      ski(-0.17, 0.1),
+      ski(0.17, -0.1),
+      rod([-0.38, 1.02, 0.42], [-0.44, 0.03, -0.05], 0.014, steel),
+      rod([0.38, 1.02, 0.42], [0.44, 0.03, -0.05], 0.014, steel),
+    ]),
+};
+// [builder, width and height of the shadow it throws, farthest distance it is drawn from]
+export const kinds = {
+  gun: [gun, 1.0, 3, 1500],
+  lance: [lance, 0.55, 2, 1100],
+  sign: [sign, 0.34, 2.2, 1300],
+  disc: [disc, 0.12, 2.3, 650],
+  flag: [flag, 0.7, 4.4, 1500],
+  feather: [feather, 0.5, 3.2, 1500],
+  barrier: [barrier, 2.3, 0.6, 1100],
+  dome: [dome, 2, 3, 1500],
+  table: [table, 1.4, 0.7, 600],
+  canopy: [canopy, 0, 0, 1800],
+  ...Object.fromEntries(
+    Object.entries(poses).map(([k, f]) => ['person-' + k, [f, 0.4, { sit: 0.9, bench: 0, ride: 1.5 }[k] ?? 1.7, 1100]]),
+  ),
+};
+const jackets = [
+  [0.016, 0.019, 0.026],
+  [0.022, 0.032, 0.062],
+  [0.13, 0.018, 0.016],
+  [0.02, 0.05, 0.052],
+  [0.15, 0.085, 0.02],
+  [0.03, 0.03, 0.034],
+  [0.2, 0.205, 0.21],
+  [0.05, 0.014, 0.034],
+  [0.012, 0.045, 0.09],
+  [0.045, 0.05, 0.028],
+];
+const trousers = [
+  [0.018, 0.02, 0.026],
+  [0.05, 0.05, 0.055],
+  [0.2, 0.17, 0.13],
+  [0.03, 0.04, 0.07],
+  [0.13, 0.13, 0.13],
+];
+const colours = { sign: teal, disc: [0.02, 0.12, 0.42], flag: [0.8, 0.42, 0.01], feather: [0.36, 0.015, 0.015] };
+const dice = seed => {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** One model, many places. The nearest ones are drawn; people that move tell where they stood a picture ago. */
+class Crowd {
+  constructor(props, geo, reach, live) {
+    const { t } = props;
+    Object.assign(this, { props, reach, live, list: [], geo });
+    const n = (this.room = live ? 48 : 420);
+    // One buffer for the clothes and one for where they stood: a draw may only use eight.
+    const row = (b, at) =>
+      (live && b === this.was ? instancedDynamicBufferAttribute : instancedBufferAttribute)(b, 'vec4', b.stride, at);
+    this.look = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 8), 8);
+    if (live) this.was = new THREE.InstancedInterleavedBuffer(new Float32Array(n * 12), 12).setUsage(THREE.DynamicDrawUsage);
+    const jacket = varying(row(this.look, 0).xyz),
+      legs = varying(row(this.look, 4).xyz),
+      f = attribute('finish', 'vec3');
+    const own = varying(f),
+      dye = mix(own, mix(jacket, mix(legs, jacket.mul(0.35).add(0.05), step(3.5, own.x)), step(2.5, own.x)), step(1.5, own.x));
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = t.shade(dye, normalize(varying(normalLocal)), positionWorld, vec3(0));
+    m.userData.cast = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
+    m.userData.cast.colorNode = vec4(t.castDepth(positionWorld), 0, 0, 1);
+    let was = positionWorld;
+    if (live) {
+      const [a, b, c] = [0, 4, 8].map(at => row(this.was, at)),
+        p = vec4(positionGeometry, 1);
+      was = varying(vec3(a.dot(p), b.dot(p), c.dot(p)));
+    }
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld, was) });
+    this.mesh = new THREE.InstancedMesh(geo, m, n);
+    if (live) this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.mesh.userData.noCast = live; // its shadow would stand still while it walks: the drawn streak moves with it
+    props.resort.group.add(this.mesh);
+  }
+  /** Choose the ones near enough to matter. */
+  pick(cam) {
+    const near = this.list.filter(o => (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2 < this.reach ** 2);
+    if (near.length > this.room)
+      near.sort((a, b) => (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 - (b.x - cam.x) ** 2 - (b.z - cam.z) ** 2).length = this.room;
+    this.shown = near;
+    this.mesh.count = near.length;
+    near.forEach((o, i) => {
+      this.look.array.set([...o.rgb, 0, ...o.legs, 0], i * 8);
+      // Thin things are widened a little far away, like the marker poles, or they dissolve in the snow.
+      if (o.thin) o.w = Math.min(Math.max(Math.hypot(o.x - cam.x, o.z - cam.z) / 190, 1), 1.75);
+      this.set(i, o);
+    });
+    this.look.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.live) this.rest();
+  }
+  /** Upright, but skis, boards and feet lie along the slope: the model is sheared, not tipped over. What stands on one post is not. */
+  set(i, { x, y, z, c, s, gx, gz, k = 1, tip = 0, w = 1, level }) {
+    if (level) gx = gz = 0;
+    const a = this.mesh.instanceMatrix.array,
+      o = i * 16,
+      lean = tip * 0.9;
+    a.set(
+      [
+        ...[c * k * w, (gx * c - gz * s) * k * w, -s * k * w, 0],
+        ...[lean * c * k, k, -lean * s * k, 0],
+        ...[s * k * w, (gx * s + gz * c) * k * w, c * k * w, 0],
+        ...[x, y, z, 1],
+      ],
+      o,
+    );
+  }
+  /** Nothing moved since the last picture. */
+  rest() {
+    const a = this.mesh.instanceMatrix.array,
+      w = this.was.array;
+    for (let i = 0; i < this.mesh.count; i++)
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) w[i * 12 + r * 4 + c] = a[i * 16 + c * 4 + r];
+    this.was.needsUpdate = true;
+  }
+}
+
+/** Where someone is on their way at a moment, and which way they face. */
+export function along(way, t, out) {
+  const n = way.length;
+  let i = 0;
+  while (i < n - 2 && way[i + 1][0] < t) i++;
+  const at = (k, c) => way[Math.min(Math.max(k, 0), n - 1)][c],
+    a = way[i],
+    b = way[i + 1],
+    f = Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1);
+  const curve = c => {
+    const p = at(i - 1, c),
+      q = a[c],
+      r = b[c],
+      s = at(i + 2, c);
+    return [
+      q + 0.5 * f * (r - p + f * (2 * p - 5 * q + 4 * r - s + f * (3 * (q - r) + s - p))),
+      0.5 * (r - p + f * (2 * (2 * p - 5 * q + 4 * r - s) + 3 * f * (3 * (q - r) + s - p))),
+    ];
+  };
+  const [x, dx] = curve(1),
+    [z, dz] = curve(2);
+  out.x = x;
+  out.z = z;
+  const v = Math.hypot(dx, dz);
+  if (v > 0.05) {
+    out.s = dx / v;
+    out.c = dz / v;
+  }
+  out.going = t > way[0][0] && t < way[n - 1][0] ? v / (b[0] - a[0]) : 0;
+}
+
+export class Props {
+  constructor(resort, basic) {
+    this.resort = resort;
+    this.t = resort.t;
+    this.ground = resort.ground;
+    this.basic = basic;
+    this.crowds = {};
+    this.strips = [];
+    this.last = new THREE.Vector2(1e9, 0);
+    this.time = this.drawn = 0;
+    this.rule = this.#everyday();
+    this.#markers();
+    this.#streaks();
+    this.show(null);
+  }
+  /** Poles every 55 m on both sides of a marked run, orange tips on the right. Lances along one side of the lower, groomed runs, where a resort
+      makes its snow, and a fan gun at every sixth place, on the gentler ground. A round plate in the colour of the run at every fourth pole. */
+  #everyday() {
+    const col = {
+        novice: [0.05, 0.32, 0.1],
+        easy: [0.03, 0.14, 0.5],
+        intermediate: [0.55, 0.035, 0.025],
+        advanced: [0.012, 0.012, 0.014],
+        expert: [0.012, 0.012, 0.014],
+      },
+      { ground, resort } = this,
+      poles = [],
+      things = [],
+      runs = resort.data.pistes.filter(p => p.kind === 'downhill' && col[p.level] && !p.area);
+    const grid = new Map(),
+      key = (x, z) => Math.floor(x / 30) * 8192 + Math.floor(z / 30);
+    const put = (x, z) => (grid.get(key(x, z)) ?? grid.set(key(x, z), []).get(key(x, z))).push([x, z]);
+    const free = (x, z, r) => {
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++)
+          if (grid.get(key(x + i * 30, z + j * 30))?.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < r * r)) return false;
+      return true;
+    };
+    // the middle of every run, lifts and houses are no place for a machine
+    for (const p of runs)
+      for (let i = 1; i < p.pts.length; i++) {
+        const [a, b] = [p.pts[i - 1], p.pts[i]],
+          n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6);
+        for (let k = 0; k < n; k++) put(a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n);
+      }
+    for (const m of resort.masts) put(m.p[0], m.p[2]);
+    for (let i = 0; i < resort.boxes.length; i += 6) put(resort.boxes[i], resort.boxes[i + 1]);
+    runs.forEach((p, r) => {
+      let left = 25,
+        walked = 0,
+        count = 0;
+      const side = dice(r) < 0.5 ? -1 : 1,
+        makes = p.level !== 'expert' && p.pts.length > 3;
+      for (let i = 1; i < p.pts.length; i++) {
+        const [q, w] = [p.pts[i - 1], p.pts[i]],
+          dx = w[0] - q[0],
+          dz = w[1] - q[1],
+          L = Math.hypot(dx, dz);
+        while (left < L) {
+          count++;
+          for (const s of [-1, 1]) {
+            const x = q[0] + (dx * left) / L - (dz / L) * s * 15,
+              z = q[1] + (dz * left) / L + (dx / L) * s * 15;
+            if (ground.surface(x, z, 0) >= 0.75) continue;
+            poles.push([x, ground.height(x, z), z, ...col[p.level], s]);
+            if (s > 0 && count % 4 === 1)
+              things.push({
+                type: 'disc',
+                x: x + (dx / L) * 0.5,
+                z: z + (dz / L) * 0.5,
+                turn: (Math.atan2(-dx, -dz) * 180) / Math.PI,
+                rgb: col[p.level],
+              });
+          }
+          left += 55;
+        }
+        for (; makes && walked < L; walked += 72) {
+          const x = q[0] + (dx * walked) / L - (dz / L) * side * 18.5,
+            z = q[1] + (dz * walked) / L + (dx / L) * side * 18.5,
+            g = ground.sample(x, z),
+            slope = Math.hypot(g.gx, g.gz);
+          if (g.y > 2750 || slope > 0.62 || ground.surface(x, z, 1) > 0.15 || ground.surface(x, z, 2) > 0.12 || !free(x, z, 13))
+            continue;
+          put(x, z);
+          const fan = things.length % 6 === 0 && slope < 0.33;
+          things.push({
+            type: fan ? 'gun' : 'lance',
+            x,
+            z,
+            turn: (Math.atan2((dz / L) * side + dx / L, (-dx / L) * side + dz / L) * 180) / Math.PI,
+          });
+        }
+        left -= L;
+        walked -= L;
+      }
+    });
+    return { poles, things };
+  }
+  /** The thin marker poles: thousands of them, so they stay one draw and are widened a little far away. */
+  #markers() {
+    const n = this.rule.poles.length,
+      { t } = this;
+    this.spot = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    this.paint = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    const P = instancedBufferAttribute(this.spot),
+      K = varying(instancedBufferAttribute(this.paint)),
+      y = varying(positionGeometry.y),
+      wide = max(length(P.xyz.sub(cameraPosition)).mul(0.0009).div(0.028), 1).min(3);
+    const m = this.basic(
+      t,
+      t.shade(
+        mix(K.xyz, vec3(0.75, 0.16, 0.02), step(1.5, y).mul(step(0, K.w))),
+        normalize(varying(normalGeometry)),
+        positionWorld,
+        vec3(0),
+      ),
+      vec3(positionGeometry.x.mul(wide), positionGeometry.y, positionGeometry.z.mul(wide)).add(P.xyz),
+    );
+    this.poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.028, 0.028, 2.1, 8).translate(0, 0.85, 0), m, n);
+    this.poles.frustumCulled = false;
+    this.resort.group.add(this.poles);
+  }
+  /** The shadow of small things on the snow, drawn as a streak: the wide shadow picture is too coarse to hold a person. */
+  #streaks() {
+    const n = (this.streakRoom = 900),
+      { t } = this;
+    this.foot = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // x y z height
+    this.lie = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // slope x, slope z, width, 1: moves
+    const F = instancedDynamicBufferAttribute(this.foot),
+      G = instancedDynamicBufferAttribute(this.lie),
+      S = t.sunDir,
+      q = uv();
+    const far = F.w.div(max(S.y.sub(G.x.mul(S.x)).sub(G.y.mul(S.z)), 0.09)),
+      aside = normalize(vec3(S.z, 0, S.x.negate())).mul(
+        q.x
+          .sub(0.5)
+          .mul(G.z)
+          .mul(mix(float(1), float(0.75), q.y)),
+      ),
+      flat = S.mul(vec3(-1, 0, -1))
+        .mul(far.mul(q.y))
+        .add(aside);
+    const wp = F.xyz.add(vec3(flat.x, flat.x.mul(G.x).add(flat.z.mul(G.y)).add(0.05), flat.z)),
+      d = length(F.xyz.sub(cameraPosition)),
+      strong = varying(mix(smoothstep(110, 160, d), float(1), G.w).mul(smoothstep(0.04, 0.12, S.y)));
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.02)); // a touch nearer, or the coarser snow far away swallows it
+    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
+    const across = abs(q.x.sub(0.5)).mul(2);
+    m.opacityNode = strong
+      .mul(t.sunlit(positionWorld.xz))
+      .mul(smoothstep(1, 0.55, across))
+      .mul(smoothstep(1, 0.7, q.y))
+      .mul(0.92);
+    this.streak = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, n);
+    this.streak.frustumCulled = false;
+    this.streak.userData.noCast = true;
+    this.streak.count = 0;
+    this.resort.group.add(this.streak);
+  }
+  /** Take on a list of things. */
+  show(list) {
+    const { resort, ground } = this,
+      box = list?.clear,
+      hidden = (x, z) => box && x > box[0] && x < box[2] && z > box[1] && z < box[3];
+    for (const c of Object.values(this.crowds)) c.list = [];
+    for (const o of this.strips.splice(0)) {
+      resort.group.remove(o);
+      o.geometry.dispose();
+    }
+    let n = 0;
+    for (const [x, y, z, r, g, b, s] of this.rule.poles) {
+      if (hidden(x, z)) continue;
+      this.spot.setXYZW(n, x, y, z, 1);
+      this.paint.setXYZW(n++, r, g, b, s);
+    }
+    this.poles.count = n;
+    this.spot.needsUpdate = this.paint.needsUpdate = true;
+    const things = this.rule.things
+      .filter(o => !hidden(o.x, o.z))
+      .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));
+    things.forEach((o, i) => this.#stand(o, i));
+    this.dirty = true;
+    this.resort.sat = this.resort.sat2 = null; // the shadow pictures are out of date
+  }
+  /** A terrace is tables, an awning and guests; a net is a strip; the rest is what it is. */
+  #unfold(o, seed) {
+    if (o.type === 'net' || o.type === 'slats') {
+      this.#strip(o);
+      return [];
+    }
+    if (o.type !== 'terrace') return [o];
+    const [[ax, az], [bx, bz]] = o.pts,
+      L = Math.hypot(bx - ax, bz - az),
+      u = [(bx - ax) / L, (bz - az) / L],
+      v = [u[1], -u[0]], // away from the run
+      deep = o.deep ?? 10,
+      at = (a, b) => ({ x: ax + u[0] * a + v[0] * b, z: az + u[1] * a + v[1] * b }),
+      face = (Math.atan2(u[0], u[1]) * 180) / Math.PI,
+      out = [];
+    const cols = Math.max(1, Math.floor(L / 3.4)),
+      rows = Math.max(1, Math.floor(deep / 2.9)),
+      people = o.people ?? 30;
+    let guests = 0;
+    const { boxes } = this.resort,
+      inside = ({ x, z }) => {
+        for (let i = 0; i < boxes.length; i += 6) {
+          const c = Math.cos(boxes[i + 2]),
+            s = Math.sin(boxes[i + 2]),
+            p = x - boxes[i],
+            q = z - boxes[i + 1];
+          if (Math.abs(p * c + q * s) < boxes[i + 3] + 0.8 && Math.abs(q * c - p * s) < boxes[i + 4] + 0.8) return true;
+        }
+        return false;
+      };
+    if (o.shade) out.push({ type: 'canopy', ...at(L * o.shade[0], deep * o.shade[1]), turn: face + 90 });
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const a = ((c + 0.5) * L) / cols,
+          b = 1.4 + ((r + 0.5) * (deep - 1.4)) / rows;
+        out.push({ type: 'table', ...at(a, b), turn: face + 90 });
+        for (const [da, side] of [
+          [-0.55, -1],
+          [0.05, -1],
+          [0.6, -1],
+          [-0.5, 1],
+          [0.1, 1],
+          [0.62, 1],
+        ]) {
+          if (guests >= people * 0.8 || dice(seed + r * 31 + c * 7 + da * 13 + side) < 0.25) continue;
+          guests++;
+          out.push({
+            type: 'person',
+            pose: 'bench',
+            ...at(a + da, b + side * 0.72),
+            turn: Math.atan2(-v[0] * side, -v[1] * side) * (180 / Math.PI),
+          });
+        }
+      }
+    for (let i = guests; i < people; i++)
+      out.push({
+        type: 'person',
+        ...at(dice(seed + i * 3.1) * (L + 3), dice(seed + i * 5.7) * deep),
+        turn: dice(seed + i * 9.3) * 360,
+      });
+    return out.filter(p => p.type === 'canopy' || !inside(p));
+  }
+  #stand(o, i) {
+    const live = !!o.way,
+      name = o.type === 'person' ? 'person-' + (o.pose === 'ride' && o.skis ? 'ski' : (o.pose ?? 'stand')) : o.type,
+      kind = kinds[name];
+    if (!kind) return;
+    const id = name + (live ? '*' : ''),
+      crowd = (this.crowds[id] ??= new Crowd(this, (kind[4] ??= kind[0]()), kind[3], live)),
+      person = o.type === 'person',
+      seed = i + (o.x ?? o.way[0][1]) * 0.37,
+      turn = ((o.turn ?? dice(seed + 5) * 360) * Math.PI) / 180;
+    const it = {
+      x: o.x,
+      z: o.z,
+      c: Math.cos(turn),
+      s: Math.sin(turn),
+      k: person ? 0.93 + dice(seed + 2) * 0.13 : 1,
+      rgb: o.rgb ?? (person ? jackets[Math.floor(dice(seed) * jackets.length)] : (colours[name] ?? snow)),
+      legs: trousers[Math.floor(dice(seed + 1) * trousers.length)],
+      way: o.way,
+      wide: kind[1],
+      high: kind[2],
+      phase: dice(seed + 3) * 6.28,
+      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy'].includes(name),
+      thin: person || ['sign', 'lance', 'disc', 'flag'].includes(name),
+    };
+    if (live) along(o.way, this.time, it);
+    this.#ground(it);
+    crowd.list.push(it);
+  }
+  #ground(it) {
+    const g = this.ground.sample(it.x, it.z);
+    it.y = g.y - 0.03;
+    it.gx = g.gx;
+    it.gz = g.gz;
+  }
+  /** Nets and slat fences follow the ground from post to post. */
+  #strip({ type, pts, rgb = [0.02, 0.32, 0.2], high, posts = 4.2, gap }) {
+    const slats = type === 'slats',
+      { ground, t } = this,
+      parts = [],
+      net = [],
+      index = [];
+    high ??= slats ? 2.9 : 1.8;
+    gap ??= slats ? 3 : posts ? 12 : 6;
+    const at = [];
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]],
+        n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (slats ? 0.24 : 2)));
+      for (let k = i > 1 ? 1 : 0; k <= n; k++) at.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }
+    let since = 1e9;
+    at.forEach(([x, z], i) => {
+      const y = ground.height(x, z),
+        [ax, az] = at[Math.max(i - 1, 0)],
+        [bx, bz] = at[Math.min(i + 1, at.length - 1)],
+        turn = Math.atan2(-(bz - az), bx - ax);
+      since += Math.hypot(x - ax, z - az);
+      const post = since >= gap || i === at.length - 1;
+      if (post) since = 0;
+      const add = (w, h, d, up, c) =>
+        parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(0, up, 0).rotateY(turn).translate(x, y, z), c));
+      if (slats) {
+        const s = dice(i) * 0.12;
+        add(0.13, high - s, 0.03, (high - s) / 2 + 0.12, [0.2 + s * 0.6, 0.115 + s * 0.35, 0.05 + s * 0.2]);
+        if (post) add(0.14, high + 0.9, 0.14, high / 2 - 0.25, [0.1, 0.07, 0.045]);
+      } else {
+        if (post)
+          add(posts ? 0.13 : 0.05, (posts || high) + 0.6, posts ? 0.13 : 0.05, (posts || high) / 2 - 0.3, [0.05, 0.042, 0.04]);
+        const v = net.length / 3;
+        net.push(x, y + 0.04, z, x, y + high, z);
+        if (i) index.push(v - 2, v, v - 1, v - 1, v, v + 1);
+      }
+    });
+    const add = (geo, m, cast) => {
+      const o = new THREE.Mesh(geo, m);
+      o.frustumCulled = false;
+      o.userData.noCast = !cast;
+      this.strips.push(o);
+      this.resort.group.add(o);
+    };
+    this.solid ??= this.basic(
+      t,
+      t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+    );
+    if (parts.length) add(join(parts), this.solid, true);
+    if (net.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(net, 3));
+      g.setIndex(index);
+      const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      m.colorNode = t.shade(vec3(...rgb), vec3(0, 0.8, 0.6), positionWorld, vec3(0));
+      // Threads up close; farther away only how much they cover.
+      const p = positionWorld,
+        near = smoothstep(26, 9, length(p.sub(cameraPosition))),
+        thread = step(0.86, max(fract(p.y.mul(14)), fract(p.x.add(p.z).mul(10))));
+      m.opacityNode = mix(float(0.46), thread, near);
+      add(g, m, false);
+    }
+  }
+  at(time) {
+    this.time = time;
+  }
+  /** Once per simulated step: who is near, and where everybody is now. */
+  update(cam) {
+    if (this.dirty || Math.hypot(cam.x - this.last.x, cam.z - this.last.y) > 40) {
+      this.last.set(cam.x, cam.z);
+      for (const c of Object.values(this.crowds)) c.pick(cam);
+      this.dirty = false;
+      this.#shadows(true);
+    }
+  }
+  /** Once per picture, right before it is drawn. */
+  frame() {
+    const moved = this.time !== this.drawn;
+    if (!moved && this.still) return;
+    for (const c of Object.values(this.crowds)) {
+      if (!c.live || !c.shown?.length) continue;
+      c.rest(); // where the last picture had them
+      if (!moved) continue;
+      c.shown.forEach((it, i) => {
+        along(it.way, this.time, it);
+        this.#ground(it);
+        // a rider swings from edge to edge
+        it.tip = Math.min(it.going / 9, 0.3) * Math.sin(this.time * 1.9 + it.phase);
+        c.set(i, it);
+      });
+      c.mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (moved) this.#shadows(false);
+    this.still = !moved;
+    // a jump in time is a cut, not a very fast walk
+    if (Math.abs(this.time - this.drawn) > 0.5)
+      for (const c of Object.values(this.crowds)) if (c.live && c.shown?.length) c.rest();
+    this.drawn = this.time;
+  }
+  #shadows() {
+    let n = 0;
+    for (const c of Object.values(this.crowds))
+      for (const it of c.shown ?? []) {
+        if (!it.high || n >= this.streakRoom) continue;
+        this.foot.setXYZW(n, it.x, it.y, it.z, it.high * it.k);
+        this.lie.setXYZW(n++, it.gx, it.gz, it.wide * (it.w ?? 1), +c.live);
+      }
+    this.streak.count = n;
+    this.foot.needsUpdate = this.lie.needsUpdate = true;
+  }
+}

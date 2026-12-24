@@ -17,7 +17,6 @@ import {
   length,
   mix,
   smoothstep,
-  instancedBufferAttribute,
   instancedDynamicBufferAttribute,
   sin,
   cos,
@@ -37,7 +36,8 @@ import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
-import { loadingAreas, hardware, streetLights, chair, cabinGeo } from './resort/lifts.js';
+import { Props } from './resort/props.js';
+import { loadingAreas, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
 import { finishes } from './resort/finishes.js';
 import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
@@ -67,8 +67,8 @@ export class Resort {
     this.maps = finishes();
     this.#buildings(raw.bv, raw.bi);
     this.#lifts();
-    this.#poles();
     this.#boxGrid();
+    this.props = new Props(this, basic);
     summit(this, basic);
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
@@ -179,7 +179,7 @@ export class Resort {
       idx = [],
       masts = [],
       ends = [],
-      cars = { chair: [], cabin: [] };
+      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [] };
     this.lines = [];
     for (const l of this.data.lifts) {
       const lineRig = rig(l, this.ground);
@@ -203,13 +203,17 @@ export class Resort {
           if (i) idx.push(b - 2, b, b - 1, b - 1, b, b + 1);
         }
       }
-      const cabin = ['gondola', 'cable_car', 'mixed_lift'].includes(l.kind),
-        gap = l.kind === 'cable_car' ? 1e9 : cabin ? 70 : heavy ? 26 : 14;
+      const cabin = ['gondola', 'cable_car', 'mixed_lift'].includes(l.kind);
       if (!heavy) continue;
+      // Real speed and spacing where the map knows the ride time and how many people an hour the lift carries.
+      const seats = parseInt(l.seats) || (cabin ? 8 : 4),
+        speed = l.minutes ? Math.min(Math.max(paths[0].len / l.minutes / 60, 2), 7) : cabin ? 5.5 : 4.2,
+        gap =
+          l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
       const line = {
         paths,
-        speed: cabin ? 5.5 : 4.2,
-        list: cabin ? 'cabin' : 'chair',
+        speed,
+        list: cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
         n: Math.max(1, Math.floor(paths[0].len / gap)),
       };
       for (let i = 0; i < line.n * 2; i++) cars[line.list].push(0);
@@ -251,22 +255,31 @@ export class Resort {
     r.userData.noCast = true;
     this.group.add(r);
     const pole = new THREE.InstancedMesh(
-        new THREE.CylinderGeometry(0.34, 0.55, 1, 12).translate(0, 0.5, 0),
-        basic(t, steel(vec3(0.34, 0.36, 0.37))),
+        new THREE.CylinderGeometry(0.4, 0.49, 1, 14).translate(0, 0.5, 0),
+        basic(t, steel(vec3(0.2, 0.205, 0.2))),
         masts.length,
       ),
-      arm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.42, 0.5), basic(t, steel(vec3(0.28, 0.3, 0.31))), masts.length),
-      o = new THREE.Object3D();
+      arm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.42, 0.5), basic(t, steel(vec3(0.25, 0.262, 0.265))), masts.length),
+      o = new THREE.Object3D(),
+      up = new THREE.Vector3(0, 1, 0),
+      foot = new THREE.Vector3(),
+      axis = new THREE.Vector3();
     masts.forEach((m, i) => {
-      const k = m.heavy ? 1 : 0.69;
-      o.position.set(m.p[0], m.p[1] - 1.5, m.p[2]);
-      o.rotation.set(0, 0, 0);
-      o.scale.set(k, m.h + 1.62, k);
+      // From 1.5 m under the snow, along its true lean, to the crossarm just below the wheels.
+      const k = m.modern ? 1 : m.heavy ? 0.86 : 0.55,
+        under = m.modern ? 0.95 : m.heavy ? 0.7 : 0.35;
+      foot.set(...m.p);
+      axis.copy(m.center).sub(foot);
+      const long = axis.length();
+      axis.normalize();
+      o.quaternion.setFromUnitVectors(up, axis);
+      o.position.copy(foot).addScaledVector(axis, -1.5);
+      o.scale.set(k, long + 1.5 - under + 0.2, k);
       o.updateMatrix();
       pole.setMatrixAt(i, o.matrix);
-      o.position.y = m.p[1] + m.h + (m.heavy ? 0.25 : 0);
-      o.rotation.y = Math.atan2(-m.s.z, m.s.x);
-      o.scale.set(m.gauge * 2 + 0.9, k, k);
+      o.position.copy(m.center).addScaledVector(up, -under);
+      o.rotation.set(0, Math.atan2(-m.s.z, m.s.x), 0);
+      o.scale.set(m.gauge * 2 - 0.14, k, k);
       o.updateMatrix();
       arm.setMatrixAt(i, o.matrix);
     });
@@ -277,20 +290,27 @@ export class Resort {
     loadingAreas(this, basic, ends);
     // Carriers: one yaw and position each, moved along the rope every frame.
     this.cars = {};
-    const distantChair = join([
-      block(0.08, 2.6, 0.08, 0, -1.3, 0, [0.24, 0.25, 0.25]),
-      block(2.4, 0.63, 0.34, 0, -2.75, 0, [0.066, 0.074, 0.08]),
-    ]);
+    const distantChair = n =>
+      join([
+        block(0.08, 1.7, 0.08, 0, -0.85, 0.1, [0.24, 0.25, 0.25]),
+        block(chairWidth(n) * 0.8, 0.14, 0.09, 0, -1.86, 0.1, [0.47, 0.485, 0.46]),
+        ...[-1, 1].map(k => block(0.07, 1.1, 0.07, (k * chairWidth(n)) / 2, -2.5, 0.1, [0.3, 0.32, 0.33])),
+        block(chairWidth(n), 0.63, 0.34, 0, -2.75, 0, [0.028, 0.036, 0.044]),
+        block(chairWidth(n), 0.13, 0.05, 0, -2.99, 0.19, [0.47, 0.485, 0.46]),
+      ]);
     const distantCabin = join([
       block(0.12, 1.62, 0.12, 0, -0.81, 0, [0.24, 0.25, 0.25]),
       block(2, 2.06, 2.25, 0, -2.61, 0, [0.082, 0.093, 0.109]),
     ]);
     for (const [k, geo, close] of [
-      ['chair', chair(), true],
+      ...[2, 4, 6, 8].flatMap(n => [
+        ['chair' + n, chair(n), true],
+        ['chair' + n, distantChair(n), false],
+      ]),
       ['cabin', cabinGeo(), true],
-      ['chair', distantChair, false],
       ['cabin', distantCabin, false],
     ]) {
+      if (!cars[k].length) continue;
       const a = new THREE.InstancedBufferAttribute(new Float32Array(cars[k].length * 4), 4),
         p = instancedDynamicBufferAttribute(a),
         c = cos(p.w),
@@ -302,7 +322,7 @@ export class Resort {
           attribute('finish', 'vec3'),
           n,
           positionWorld,
-          k === 'chair'
+          k !== 'cabin'
             ? vec3(0)
             : t
                 .skyAt(normalize(vec3(n.x, 0.25, n.z)))
@@ -315,58 +335,6 @@ export class Resort {
       this.group.add(mesh);
       this.cars[k + (close ? 'Near' : 'Far')] = { mesh, a };
     }
-  }
-  #poles() {
-    const col = {
-        novice: [0.05, 0.32, 0.1],
-        easy: [0.03, 0.14, 0.5],
-        intermediate: [0.55, 0.035, 0.025],
-        advanced: [0.012, 0.012, 0.014],
-        expert: [0.012, 0.012, 0.014],
-      },
-      a = [],
-      c = [];
-    for (const p of this.data.pistes) {
-      if (p.kind !== 'downhill' || !col[p.level] || p.area) continue;
-      let left = 25;
-      for (let i = 1; i < p.pts.length; i++) {
-        const [q, r] = [p.pts[i - 1], p.pts[i]],
-          dx = r[0] - q[0],
-          dz = r[1] - q[1],
-          L = Math.hypot(dx, dz);
-        while (left < L) {
-          for (const s of [-1, 1]) {
-            const x = q[0] + (dx * left) / L - (dz / L) * s * 15,
-              z = q[1] + (dz * left) / L + (dx / L) * s * 15;
-            if (this.ground.surface(x, z, 0) < 0.75) {
-              a.push(x, this.ground.height(x, z), z, 1);
-              c.push(...col[p.level], s);
-            }
-          }
-          left += 55;
-        }
-        left -= L;
-      }
-    }
-    const P = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(a), 4)),
-      K = varying(instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(c), 4))),
-      t = this.t,
-      y = varying(positionGeometry.y),
-      g = new THREE.CylinderGeometry(0.028, 0.028, 2.1, 8).translate(0, 0.85, 0),
-      wide = max(length(P.xyz.sub(cameraPosition)).mul(0.0009).div(0.028), 1).min(3);
-    const m = basic(
-        t,
-        t.shade(
-          mix(K.xyz, vec3(0.75, 0.16, 0.02), step(1.5, y).mul(step(0, K.w))),
-          normalize(varying(normalGeometry)),
-          positionWorld,
-          vec3(0),
-        ),
-        vec3(positionGeometry.x.mul(wide), positionGeometry.y, positionGeometry.z.mul(wide)).add(P.xyz),
-      ),
-      o = new THREE.InstancedMesh(g, m, a.length / 4);
-    o.frustumCulled = false;
-    this.group.add(o);
   }
   along(path, s, out) {
     let a = 0,
@@ -523,6 +491,7 @@ export class Resort {
   update(dt, cam) {
     this.time += dt;
     this.#grow(cam);
+    this.props.update(cam);
     const q = (this.q ??= new THREE.Vector3());
     for (const key in this.cars) this.cars[key].mesh.count = 0;
     for (const l of this.lines) {

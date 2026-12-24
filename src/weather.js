@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, abs, atan, asin, cameraPosition, clamp, cos, dot, exp, float, fract, instancedBufferAttribute, length, max, min, mix, mrt, normalize,
-  positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cameraViewMatrix,
+  positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cameraViewMatrix, wgslFn,
 } from 'three/tsl';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
 // are, how much sun comes through, and banks of cloud in the valleys. `clear` is the game's everyday look. Films bring their own, measured from the picture.
@@ -21,7 +21,17 @@ export const clear = {
   puffs: [], // { x, y, z, w, h, thick }
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
-const up01 = h => Math.sqrt(Math.max(h, 0) / 90);
+// How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
+const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
+  var o = vec2<f32>(0.0); let mid = peakTap(p, peak);
+  for (var k = 0; k < 2; k++) { let d = select(24.0, 75.0, k == 1); let s = peakTap(p + vec2<f32>(d, 0.0), peak) + peakTap(p - vec2<f32>(d, 0.0), peak) + peakTap(p + vec2<f32>(0.0, d), peak) + peakTap(p - vec2<f32>(0.0, d), peak); o[k] = (s * 0.25 - mid) / d; }
+  return o;
+}
+fn peakTap(p: vec2<f32>, t: texture_2d<f32>) -> f32 {
+  let u = clamp((p + 20000.0) / 10.0 - 0.5, vec2<f32>(0.0), vec2<f32>(3998.0)); let i = vec2<i32>(floor(u)); let f = u - floor(u); var h = vec4<f32>(0.0);
+  for (var k = 0; k < 4; k++) { let c = textureLoad(t, i + vec2<i32>(k & 1, k >> 1), 0).xy * 255.0; h[k] = (c.x + c.y * 256.0) * 0.06; }
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}`);
 export class Weather {
   now = { ...clear };
   constructor(terrain, sky) {
@@ -129,8 +139,13 @@ export class Weather {
           m = t.noiseAt(wp.div(61).add(5)),
           f = mix(t.noiseAt(wp.div(13).add(2)), float(0.5), smoothstep(6, 30, px)),
           h = line.add(n.z.mul(side)).sub(wp.y).div(soft),
-          patch = w.mul(0.4).add(m.mul(0.35)).add(f.mul(0.25)).sub(0.5).mul(2.6);
-        out.assign(smoothstep(-0.16, 0.16, h.add(patch).add(n.y.oneMinus().mul(0.5))));
+          patch = w.mul(0.4).add(m.mul(0.35)).add(f.mul(0.25)).sub(0.5).mul(1.5).toVar();
+        // Near the line the shape of the ground decides: wind and sun strip the ribs, gullies keep their snow to the very bottom.
+        If(abs(h).lessThan(2.6), () => {
+          const hollow = hollowFn({ p: wp.xz, peak: texture(t.peakTex) });
+          patch.subAssign(hollow.x.mul(15).add(hollow.y.mul(8)).clamp(-1.15, 1.15));
+        });
+        out.assign(smoothstep(-0.2, 0.2, h.add(patch).add(n.y.oneMinus().mul(1.1)).sub(0.15)));
       });
       return out;
     })();

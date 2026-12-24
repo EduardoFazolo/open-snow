@@ -5,9 +5,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); m = json.loads((OUT/"terrain.json").read_text()); W, H = m["width"], m["height"]
-hgt = np.fromfile(OUT/"height_2m.f32", "<f4").reshape(H, W); mask = Image.new("L", (W, H), 0); d = ImageDraw.Draw(mask); box = np.fromfile(OUT/"buildings.box.f32", "<f4").reshape(-1, 6)
+hgt = np.fromfile(OUT/"height_2m.f32", "<f4").reshape(H, W); mask = Image.new("L", (W, H), 0); d = ImageDraw.Draw(mask); houses = np.fromfile(OUT/"houses.f32", "<f4").reshape(-1, 2)  # whole houses, not the parts their roofs are cut into
 from scipy.spatial import cKDTree
-near = cKDTree(box[:, :2]); lamps, n = [], 0
+near = cKDTree(houses); lamps, n = [], 0
 for f in json.loads((RAW/"vector"/"troncon_de_route.json").read_text()):
     p = f["properties"]; kind = p.get("nature") or ""
     if not any(k in kind for k in ("chaussée", "Rond-point", "Bretelle")): continue

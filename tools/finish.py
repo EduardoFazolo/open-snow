@@ -23,11 +23,4 @@ assert gone == 5, gone
 to = np.cumsum(~drop) - 1; I = I[~drop[I].any(1)]; V[~drop].tofile(out/"buildings.v.f32"); to[I].astype("<u4").tofile(out/"buildings.i.u32")
 B = np.fromfile(new/"buildings.box.f32", "<f4").reshape(-1, 6); B[np.hypot(B[:, 0]-own[0][0], B[:, 1]-own[0][1]).argmin()] = [-3989.9, 841.6, np.arctan2(-13.6, 5.8), 6.6, 3.3, 2413]
 np.r_[B, np.array([[-3956.3, 853.4, np.arctan2(8, 38), 3.6, 2.3, 2413]], "<f4")].astype("<f4").tofile(out/"buildings.box.f32")
-R = json.loads((new/"resort.json").read_text())  # two pylons of the Crêtes lift stand 7 m further south on the aerial photo than on the map
-for l in R["lifts"]:
-    if l["name"] == "Crêtes":
-        for q in l["pts"]:
-            for was, now in (((-4271.1, 196.3), (-4268.5, 203.0)), ((-4284.8, 169.0), (-4283.0, 176.0))):
-                if abs(q[0] - was[0]) + abs(q[2] - was[1]) < 1: q[0], q[2] = now; q[1] = round(float(a[int((now[1] + 8000) / 2), int((now[0] + 9000) / 2)]), 1)
-(out/"resort.json").write_text(json.dumps(R, ensure_ascii=False))
-for n in ("terrain.json", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "lamps.f32"): shutil.copy(new/n, out/n)
+for n in ("resort.json", "terrain.json", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "lamps.f32"): shutil.copy(new/n, out/n)

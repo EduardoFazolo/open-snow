@@ -10,10 +10,13 @@ const on = uniform(0),
 const angle = (l, r) => Math.min(r * (1 + l.k1 * r * r + l.k2 * r ** 4), 1.35);
 export const lens = {
   now: null,
+  changed: null, // told when the lens goes on or off
   /** The lens to look through, or null for the game's own flat one. */
   set(l, cam) {
+    const was = this.now;
     this.now = l?.F ? l : null;
     on.value = +!!this.now;
+    if (!was !== !this.now) this.changed?.();
     if (!this.now) return;
     const a = cam.aspect;
     let w = 0,

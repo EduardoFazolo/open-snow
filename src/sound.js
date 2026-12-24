@@ -210,8 +210,8 @@ export class Sound {
     }
     if (ride) {
       for (const m of this.masts ?? []) {
-        const d = hypot(m.p[0] - p.x, m.p[2] - p.z);
-        if (d < 3.5 && this.mast !== m) {
+        const d = hypot(m.center.x - p.x, m.center.z - p.z); // the rope passes half a crossarm from the mast
+        if (d < m.gauge + 1.5 && this.mast !== m) {
           this.mast = m;
           s.events.push({ type: 'pylon', x: 0, y: 2.6, z: 0.2 });
         }

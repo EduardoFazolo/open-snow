@@ -483,6 +483,7 @@ export function frame() {
   if (moved) castWait = 0;
   if (moved) castHour = day.hour;
   cam.updateMatrixWorld();
+  resort.props.frame();
   resort.castShadows(renderer, sky.key, cam.position, moved);
   castShadow();
   resort.forest.choose(renderer, cam);
@@ -680,7 +681,10 @@ document.getElementById('load').style.pointerEvents = 'none';
 if (q.has('test')) ui.show('ride');
 if (!q.has('test')) {
   // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
-  const steps = [0.7, 0.77, 0.85, 1];
+  const steps = [0.7, 0.77, 0.85, 1],
+    // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
+    sharp = s => sharpness(s * (lens.now ? 1.4 : 1));
+  lens.changed = () => level >= 0 && sharp(steps[level]);
   let level = q.has('scale') ? -1 : 2,
     /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
     quick = 0,
@@ -697,12 +701,12 @@ if (!q.has('test')) {
     if (slow > 30 && level > 0) {
       top = Math.max(level - 1, 0);
       level--;
-      sharpness(steps[level]);
+      sharp(steps[level]);
       slow = quick = 0;
       wait = 1.5;
     } else if (quick > 1800 && level < Math.min(top + (quick > 6000 ? 1 : 0), steps.length - 1)) {
       level++;
-      sharpness(steps[level]);
+      sharp(steps[level]);
       slow = quick = 0;
       wait = 4;
     }

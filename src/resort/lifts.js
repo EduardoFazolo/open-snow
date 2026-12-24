@@ -8,8 +8,11 @@ const iron = [0.089, 0.107, 0.12],
   rubber = [0.023, 0.029, 0.031],
   red = [0.48, 0.038, 0.018],
   glass = [0.032, 0.078, 0.092],
-  snow = [0.88, 0.9, 0.92];
-const rod = (a, b, r, color = metal) => {
+  snow = [0.88, 0.9, 0.92],
+  pale = [0.47, 0.485, 0.46], // bare aluminium and galvanised steel
+  pad = [0.026, 0.034, 0.042],
+  green = [0.012, 0.088, 0.034];
+export const rod = (a, b, r, color = metal) => {
   const p = new THREE.Vector3(...a),
     q = new THREE.Vector3(...b),
     d = q.clone().sub(p),
@@ -18,29 +21,48 @@ const rod = (a, b, r, color = metal) => {
   geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
   return paint(geo.translate(mid.x, mid.y, mid.z), color);
 };
-export function chair() {
+/** Half a metre a head, as measured. */
+export const chairWidth = seats => 0.5 * seats + 0.1;
+export function chair(seats) {
+  const w = chairWidth(seats),
+    k = w / 2,
+    q = seats > 2 ? k * 0.8 : 0.42;
+  // grip and the bent arm it hangs on, then the pale beam that spreads the load to both sides
   const parts = [
-    block(0.19, 0.18, 0.68, 0, -0.035, 0, iron),
-    rod([0, 0, 0], [0, -0.38, 0.28], 0.068),
-    rod([0, -0.38, 0.28], [0, -1.98, 0.28], 0.063),
-    rod([-1.19, -2.66, -0.59], [1.19, -2.66, -0.59], 0.039),
-    block(2.4, 0.085, 0.55, 0, -3.09, -0.22, iron),
+    block(0.17, 0.2, 0.62, 0, -0.03, 0, iron),
+    rod([0, 0, 0], [0, -0.3, 0.3], 0.06, metal),
+    rod([0, -0.3, 0.3], [0, -1.18, 0.36], 0.06, metal),
+    rod([0, -1.18, 0.36], [0, -1.6, 0.13], 0.06, metal),
+    rod([-q, -1.95, 0.1], [q, -1.95, 0.1], 0.05, pale),
+    block(Math.min(0.5, q), 0.12, 0.09, 0, -1.63, 0.1, pale),
   ];
-  for (const x of [-0.885, -0.295, 0.295, 0.885]) {
+  for (const s of [-1, 1])
     parts.push(
-      block(0.568, 0.124, 0.55, x, -3, -0.215, rubber),
-      block(0.57, 0.541, 0.105, x, -2.674, 0.083, iron),
-      block(0.57, 0.075, 0.112, x, -2.386, 0.083, red),
-      rod([x, -2.66, -0.59], [x, -3.54, -0.77], 0.021),
-      block(0.39, 0.048, 0.13, x, -3.55, -0.77, rubber),
+      rod([s * 0.16, -1.62, 0.1], [s * q, -1.93, 0.1], 0.052, pale),
+      rod([s * q * 0.4, -1.72, 0.1], [s * q * 0.4, -1.95, 0.1], 0.04, pale),
+      rod([s * q, -1.95, 0.1], [s * k, -2.18, 0.13], 0.042, metal),
+      rod([s * k, -2.18, 0.13], [s * k, -3.04, 0.1], 0.042, metal),
+      rod([s * k, -3.04, 0.1], [s * k, -3.07, -0.45], 0.042, metal),
+      rod([s * k, -2.72, 0.1], [s * k, -2.7, -0.32], 0.032, iron),
     );
+  parts.push(
+    block(w - 0.06, 0.12, 0.54, 0, -3, -0.2, pad),
+    block(w - 0.06, 0.52, 0.09, 0, -2.69, 0.1, pad),
+    block(w - 0.1, 0.075, 0.5, 0, -3.09, -0.17, iron),
+    block(w - 0.08, 0.13, 0.05, 0, -2.99, 0.17, pale),
+    // the bar is up on an empty chair, foot rests folded behind it
+    rod([-k + 0.05, -2.22, -0.28], [k - 0.05, -2.22, -0.28], 0.03, iron),
+  );
+  for (const s of [-1, 1]) parts.push(rod([s * (k - 0.05), -2.22, -0.28], [s * (k - 0.02), -2.62, 0.09], 0.028, iron));
+  for (let i = 1; i < seats; i++)
+    parts.push(
+      block(0.016, 0.5, 0.1, -k + 0.05 + i * 0.5, -2.69, 0.095, iron),
+      block(0.016, 0.13, 0.55, -k + 0.05 + i * 0.5, -3, -0.2, iron),
+    );
+  for (let i = 0; i < seats; i += 2) {
+    const x = -k + 0.55 + i * 0.5;
+    parts.push(rod([x, -2.22, -0.28], [x, -2.12, -0.72], 0.02, iron), block(0.62, 0.035, 0.1, x, -2.12, -0.74, iron));
   }
-  for (const x of [-1.19, 1.19])
-    parts.push(
-      rod([0, -1.98, 0.28], [x, -2.2, 0.16], 0.045),
-      rod([x, -2.2, 0.16], [x, -3.06, 0.04], 0.042),
-      rod([x, -2.58, 0.14], [x, -2.66, -0.59], 0.031),
-    );
   return join(parts);
 }
 export function cabinGeo() {
@@ -69,35 +91,86 @@ export function cabinGeo() {
 export function hardware(resort, basic, ends) {
   const t = resort.t;
   const mat = basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalLocal)), positionWorld, vec3(0)));
-  const wheels = [block(0.155, 0.18, 2.27, 0, -0.32, 0, iron), block(0.22, 0.53, 0.25, 0, -0.08, 0, metal)];
-  for (const z of [-0.94, -0.55, -0.18, 0.18, 0.55, 0.94]) {
-    wheels.push(
-      paint(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 10).rotateZ(1.571).translate(0, -0.17, z), rubber),
-      paint(new THREE.CylinderGeometry(0.11, 0.11, 0.19, 8).rotateZ(1.571).translate(0, -0.17, z), metal),
-    );
-  }
-  const train = batch(resort, join(wheels), mat, 490, 380);
+  // One line of wheels under the rope. Its middle is the rope's own height at the pylon.
+  const train = (n, r, step) => {
+    const L = n * step + 0.2,
+      parts = [block(0.13, 0.2, L, 0, -r * 2.1, 0, iron), block(0.22, 0.5, 0.25, 0, -r * 2.6, 0, metal)];
+    for (let i = 0; i < n; i++) {
+      const z = (i - (n - 1) / 2) * step;
+      parts.push(
+        paint(new THREE.CylinderGeometry(r, r, 0.14, 12).rotateZ(1.571).translate(0, -r, z), rubber),
+        paint(new THREE.CylinderGeometry(r * 0.72, r * 0.72, 0.17, 8).rotateZ(1.571).translate(0, -r, z), metal),
+      );
+    }
+    return parts;
+  };
+  // Work platform with railings, hung on the outside of the wheels (+x).
+  const deck = (L, parts) => {
+    const y = -1.12,
+      out = 0.94;
+    for (const x of [0.36, 0.63, 0.9]) parts.push(block(0.05, 0.07, L, x, y, 0, metal));
+    for (let z = -L / 2 + 0.2; z < L / 2; z += 0.42) parts.push(block(0.58, 0.035, 0.2, 0.63, y + 0.05, z, metal));
+    for (let i = 0; i <= 4; i++) parts.push(block(0.045, 1.12, 0.045, out, y + 0.56, (i / 4 - 0.5) * (L - 0.05), metal));
+    for (const h of [0.56, 1.1]) parts.push(block(0.04, 0.04, L, out, y + h, 0, metal));
+    for (const z of [-L / 2, L / 2])
+      parts.push(block(0.6, 0.04, 0.04, 0.65, y + 1.1, z, metal), block(0.045, 1.12, 0.045, 0.36, y + 0.56, z, metal));
+    // stays back to the mast head
+    for (const z of [-L * 0.4, L * 0.4]) parts.push(rod([0.4, y - 0.05, z], [-0.7, y - 0.05, 0], 0.045, metal));
+    return parts;
+  };
+  const wide = batch(resort, join(deck(5.4, train(10, 0.23, 0.5))), mat, 560, 260);
+  const plain = batch(resort, join(train(6, 0.17, 0.37)), mat, 490, 420);
+  // Frame on top, for lifting the rope off its wheels. As wide as the lift: x is in half spacings.
+  const frame = batch(
+    resort,
+    join([
+      block(1.86, 0.24, 0.24, 0, 2.02, 0, metal),
+      block(1.86, 0.05, 0.36, 0, 2.15, 0, metal),
+      ...[-1, 1].flatMap(k => [
+        block(0.07, 2.75, 0.2, k * 0.5, 0.62, 0, metal),
+        block(0.03, 0.4, 0.42, k * 0.93, 1.98, 0, iron),
+        rod([k * 0.5, 0.9, 0], [k * 0.8, 1.95, 0], 0.045, metal),
+      ]),
+    ]),
+    mat,
+    900,
+    260,
+  );
   const ladder = batch(
     resort,
     join([
-      block(0.041, 1, 0.052, -0.21, 0.5, 0, metal),
-      block(0.041, 1, 0.052, 0.21, 0.5, 0, metal),
-      ...Array.from({ length: 3 }, (_, i) => block(0.43, 0.033, 0.032, 0, (i + 0.5) / 3, 0, iron)),
+      block(0.05, 1, 0.052, -0.21, 0.5, 0, pale),
+      block(0.05, 1, 0.052, 0.21, 0.5, 0, pale),
+      ...Array.from({ length: 3 }, (_, i) => block(0.43, 0.036, 0.036, 0, (i + 0.5) / 3, 0, pale)),
     ]),
     mat,
-    178,
-    1350,
+    260,
+    1500,
   );
-  for (const {
-    p: [x, y, z],
-    s,
-    gauge,
-    h,
-    heavy,
-  } of resort.masts) {
+  // Padding where people ride past: up to about 1.8 m above the snow.
+  const mattress = batch(
+    resort,
+    join([
+      paint(new THREE.CylinderGeometry(0.8, 0.8, 2.6, 16).translate(0, 0.5, 0), green),
+      paint(new THREE.CylinderGeometry(0.6, 0.78, 0.09, 16).translate(0, 1.84, 0), snow),
+    ]),
+    mat,
+    900,
+    200,
+  );
+  for (const m of resort.masts) {
+    const { p, s, gauge, h, heavy, modern, center: c, pitch } = m;
     for (const k of [-1, 1])
-      train(x + s.x * gauge * k, y + h, z + s.z * gauge * k, s.x, s.z, 1, heavy ? 1 : 0.68, heavy ? 1 : 0.58);
-    if (heavy) for (let i = 0; i < h - 1; i++) ladder(x - s.z * 0.59, y + i, z + s.x * 0.59, s.x, s.z);
+      (modern ? wide : plain)(
+        c.x + s.x * gauge * k, c.y, c.z + s.z * gauge * k, s.x * k, s.z * k, 1, heavy ? 1 : 0.68, heavy ? 1 : 0.58, 0, null, pitch * k); // prettier-ignore
+    if (!heavy) continue;
+    const lean = [(c.x - p[0]) / h, (c.z - p[2]) / h],
+      out = modern ? 0.6 : 0.54; // on the uphill side
+    if (modern) frame(c.x, c.y, c.z, s.x, s.z, gauge);
+    for (let i = 0; i < h - 1.2; i++)
+      ladder(p[0] + lean[0] * i + s.z * out, p[1] + i, p[2] + lean[1] * i - s.x * out, s.x, s.z, 1, 1, 1, 0, lean);
+    if ([-9, 0, 9].some(d => resort.ground.surface(p[0] + s.x * d, p[2] + s.z * d, 0) > 0.35))
+      mattress(...p, s.x, s.z, 1, 1, 1, 0, lean);
   }
   const parts = [
     block(1, 0.39, 13, 0, 5.24, 0, iron),
@@ -127,7 +200,7 @@ export function hardware(resort, basic, ends) {
   ends.forEach(({ p, s, gauge, heavy, h }, i) => {
     terminal.setMatrixAt(i, new THREE.Matrix4().makeScale(gauge, h / 4.6, gauge).setPosition(p[0], p[1] + h, p[2]));
     if (ownStation(p)) return void terminal.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
-    if (heavy) station(p[0], p[1], p[2], s.x, s.z, gauge * 2 + 4.3);
+    if (heavy) station(p[0], p[1], p[2], s.x, s.z, gauge * 2 + 2.6, Math.min(Math.max(h / 4.6, 0.85), 1.5));
   });
   terminal.frustumCulled = false;
   resort.group.add(terminal);

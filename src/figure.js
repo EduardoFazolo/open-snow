@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BONES, FOOT, SHIN, THIGH, HEAD, BELLY, CHEST, SEGMENTS, AT, makeBody, copyBody } from './motion/skeleton.js';
+import { BONES, SHIN, THIGH, BELLY, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
@@ -327,7 +327,7 @@ export class Figure {
   /** The frame the body rides in moves smoothly, or it jumps (a landing in switch, another movement, a reset). A jump must not move the body. */
   #frame(p, q, dt, vel, changed) {
     const c = this.carrier;
-    if (!(p.distanceToSquared(this.frameP) < 9)) this.#place(p, q);
+    if (!(p.distanceToSquared(this.frameP) < 9) || (changed && !dt)) this.#place(p, q);
     else if (dt > 0) {
       guess.copy(this.frameP).addScaledVector(this.frameV, dt);
       spin.setFromAxisAngle(axis.copy(this.frameW).normalize(), this.frameW.length() * dt).multiply(this.frameQ);
@@ -379,6 +379,32 @@ export class Figure {
     this.ragdoll.active = false;
     this.ragdoll.phase = 'rest';
     this.frameP.x = NaN;
+  }
+  /** The whole body as numbers, for recordings: a place and 17 turns. Write `Figure.size` values into `row` from `at`. */
+  static size = 3 + 4 * SEGMENTS.length;
+  save(row, at = 0) {
+    this.world[SEGMENTS[0]].p.toArray(row, at);
+    SEGMENTS.forEach((k, i) => this.world[k].q.toArray(row, at + 3 + 4 * i));
+    return row;
+  }
+  /** Show a recorded body exactly (falls). The next ordinary update carries on from it without a jump. */
+  show(row, at, dt, time) {
+    if (dt > 0) copyBody(this.world, this.past);
+    this.pastDt = dt || 1 / 60;
+    const w = this.world;
+    SEGMENTS.forEach((k, i) => w[k].q.fromArray(row, at + 3 + 4 * i).normalize());
+    w[13].p.fromArray(row, at);
+    joinBody(w);
+    this.root.position.copy(w[13].p);
+    this.root.quaternion.identity();
+    this.root.updateMatrixWorld();
+    for (const k of SEGMENTS) {
+      this.bones[k].position.subVectors(w[k].p, w[13].p);
+      this.bones[k].quaternion.copy(w[k].q);
+      this.bones[k].scale.y = 1;
+    }
+    this.dress.update(this.bones, dt, time, 0.2, this.curls, this.grip);
+    this.shown = true;
   }
   #tumble(dt, time) {
     const f = this.ragdoll;
@@ -455,6 +481,15 @@ export class Figure {
 
   update(r, pos, quat, dt, time) {
     this.ground = r.ground;
+    if (this.shown) {
+      this.shown = false;
+      this.carrier.adopt(this.world, this.past, this.pastDt, pos, quat, false);
+      this.frameP.copy(pos);
+      this.frameQ.copy(quat);
+      this.frameV.copy(r.vel);
+      this.side = 1;
+      this.sagV = null;
+    }
     if (this.ragdoll.active) return this.#tumble(dt, time);
     const changed = this.walking || this.seat !== this.sat;
     this.sat = this.seat;

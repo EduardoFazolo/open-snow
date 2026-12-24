@@ -60,3 +60,21 @@ export function copyBody(from, to) {
   }
   return to;
 }
+const a = new Vector3();
+const hang = (b, child, atChild, parent, atParent) => b[child].p.copy(atParent).applyQuaternion(b[parent].q).add(b[parent].p).sub(a.copy(atChild).applyQuaternion(b[child].q));
+const KNEE = v(0, 0.42, 0), HIP = v(0, 0.86, 0), ELBOW = v(0, 0.27, 0), SHOULDER = v(0, 0.57, 0), ZERO = v(0, 0, 0);
+/** Put every segment where its joint is, given the hips and all turns. The board hangs on the front foot. */
+export function joinBody(b) {
+  hang(b, BELLY, AT.lumbar, PELVIS, AT.lumbar);
+  hang(b, CHEST, AT.thoracic, BELLY, AT.thoracic);
+  hang(b, HEAD, AT.skull, CHEST, AT.neck);
+  for (let i = 0; i < 2; i++) {
+    hang(b, ARM + 2 * i, SHOULDER, CHEST, AT.shoulder[i]);
+    hang(b, FORE + 2 * i, ELBOW, ARM + 2 * i, ELBOW);
+    hang(b, HAND + i, ZERO, FORE + 2 * i, ZERO);
+    hang(b, THIGH + 2 * i, HIP, PELVIS, AT.hip[i]);
+    hang(b, SHIN + 2 * i, KNEE, THIGH + 2 * i, KNEE);
+    hang(b, FOOT + i, AT.ankle, SHIN + 2 * i, ZERO);
+  }
+  hang(b, BOARD, AT.binding[0], FOOT, ZERO);
+}

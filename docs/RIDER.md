@@ -18,7 +18,7 @@ For the bake, keep the six 1k JPEGs outside the repository. Name each pair `<ass
 
 Figure starts fetching assets in its constructor. Await `play.figure.load()` before dismissing the loading screen. Play supplies world translation, heading, slope and flips. Keep the current scene attachment, camera and shadow calls. The 1.56 m board runs along Z with its nose at negative Z. Both boots stay fixed to the deck, 57.6 cm apart. Knees use separate bend directions and hip heights. Edge, speed, skid, tuck, impact and spin drive the pelvis, shoulders and hands. During flight the board rolls with the feet and the rider draws the nose up and across the flight path.
 
-The rider uses one indexed SkinnedMesh with 65,413 vertices, 110,936 triangles, 28 bones and two MeshStandardNodeMaterial variants sharing textures. It draws once per pass. The complete asset set is 6,664,558 bytes. Estimated resident geometry and mipmapped textures total 28.3 MB before driver overhead. The binary begins with three little-endian uint32 values for vertex count, end of equipment indices and end of body indices. Each vertex holds 12 float32 values for XYZ, normal XYZ, UV, baked visibility, two bone indices and the second bone's weight. The remaining data is a uint16 triangle list.
+The rider uses one indexed SkinnedMesh with 65,413 vertices, 110,936 triangles, 29 bones (one added at load) and two MeshStandardNodeMaterial variants sharing textures. It draws once per pass. The complete asset set is 6,664,558 bytes. Estimated resident geometry and mipmapped textures total 28.3 MB before driver overhead. The binary begins with three little-endian uint32 values for vertex count, end of equipment indices and end of body indices. Each vertex holds 12 float32 values for XYZ, normal XYZ, UV, baked visibility, two bone indices and the second bone's weight. The remaining data is a uint16 triangle list.
 
 Two 1024-square atlases store sRGB dye and linear tangent normals. A 512-square atlas carries linear roughness (G) and metalness (B). All three use trilinear mip filtering with 4× anisotropy. A separate 512 × 2560 sRGB print maps the original layered ridge design, scratches and edge snow in deck coordinates. The deck uses a Fresnel clear-coat approximation. The visor, steel and deck sample the live sky by world reflection direction. Local terrain sun visibility attenuates the visor and shifts its reflection toward blue in shade. The visor blends into an original cylindrical ridge and snow apron near the horizon. The ridge is illustrative and does not sample the local terrain. The game supplies the radiance lookup through `game.terrain.skyAt`. Hosts can set `figure.skyAt` before the first shader build, as the isolated viewer does. Snow on the knees, cuffs and boot uppers is baked. Seam cords and pocket welts follow sampled cloth profiles and share their joint weights. Compression folds are sculpted across the knee and elbow weight gradients. They compress and fan out with the joint. The jacket centre zip has 188 individual teeth. The hood lip turns inward and the helmet has a separate liner. Each glove has four curved finger stalls and an opposed thumb, with wrist rotation driven by gait or balance. Bones 18–25 pivot the four finger stalls on each glove individually. The thumbs remain with the palm. Bones 26–27 move loose fabric between ankle and knee. Their third weights come from bind height at load time, so the first-person mask still classifies each trouser by its shin and thigh. Neither the cloth nor the hands have a collision solver. Deep compression can still cause intersections at the hem.
 
@@ -26,56 +26,23 @@ Two 1024-square atlases store sRGB dye and linear tangent normals. A 512-square 
 
 I inspected successive frames of [Justaride’s softboot turns, 2:20–2:23](https://www.youtube.com/watch?v=9m-UOv-UuX0&t=140s). The rider rises briefly between edges. One hand trails low while the board moves across under the torso. In [Snowboard Addiction’s jump lesson, 0:24–0:31](https://www.youtube.com/watch?v=okIzkg4fplA&t=24s), the hips sink before the lip and the arms open as both legs extend. The following freeze frame is excluded from timing. Both videos were visual references only. No footage or motion data is distributed. The stop, aerial grab and landing curves are design choices.
 
-The rig projects velocity change per second minus gravity across the board, including sideslip. The target is atan(a/9.81). Deck roll is independent of the body's inclination. The pelvis is positioned relative to the contact rail in the inclined frame. The distance to the ankle follows the law of cosines for the requested knee bend, with each knee bending toward its own boot toe. The upper body responds to steering before the filtered edge changes sign. Arm targets have separate damped responses.
+### How the body moves (`src/motion/`)
 
-On the flat test slope, the table independently measures acceleration from successive Rider velocities. Inclination is measured from the support point to a mass estimate using 52% trunk, 8% head, 10% hands as a proxy for the arms, 20% thighs and 10% lower legs. The support point moves from the deck centre to the rail by 19° of roll. This is a rig estimate. It excludes equipment mass. Positive angles indicate toeside. No inclination is reported in flight.
+Nobody poses the bones directly. Every movement (`ride.js`, `walk.js`, `sit.js`, the getting up in `fall.js`) fills in a *wish*: where hips, chest, head, hands, feet and board would like to be. One system, `carrier.js`, takes each joint there from where it is, with the speed it has. While a wish moves the way a body could, the joint follows it exactly. What no body could do (another movement begins, a landing in switch, a grab that is let go halfway) stays behind as a gap that a critically damped pull closes, with a limit on speed and push per joint. This is inertialization (David Bollo, GDC 2018; Daniel Holden's public articles on springs and dead blending) with human limits. So any movement joins any other at any moment and no transition is written anywhere.
 
-The 12 turn samples agree within 2° after rounding. For the full 60 Hz trace run `ALL_FRAMES=1 node tools/rider/angles.mjs`. At 0.50 s Rider's grip limit changes the target from −33° to +20° in a frame. The pose limits angular travel to 8 rad/s and reaches −24° on that frame. The mismatch exceeds 3° through 0.62 s and briefly again at 1.67–1.70 s. The underlying point mass has no rotational inertia. Pose measurements alone cannot settle how quickly a real rider could change edges here.
+`skeleton.js` is the one body all parts share: 17 segments with sizes, masses and joint limits. The jacket was modelled on one stiff trunk; at load its weights are spread over hem, belly and chest (bone 28), so the back bends in two places and the waist is no hinge. Knees are one angle about the line from hip to ankle and the neck works from the chest, so there is no pose in which a joint flips over.
 
-The table samples the resulting skeleton in degrees, rounded to the nearest degree. Run `node tools/rider/angles.mjs` to regenerate it. Times in seconds match the side and rear sheets, read left to right. Each pair is front/rear. Ankle measures shin tilt toward the toes in the boot frame. Knee and elbow measure bend from straight. Thigh measures inclination from the surface normal. Hip measures the 3D angle between thigh and torso. Shoulder and head yaw are projected about local up, from facing the toes toward the nose. Spine twist is shoulder yaw minus pelvis yaw. These are rig measurements, with no anatomical calibration. In particular the rear shin can reach 70° in the grab.
+Riding: `balance` in `body.js` gives the lean from the force across the board. The hips are then placed so that the weight of trunk, arms and legs stands over the loaded edge along that force. Pelvis and back share the bend, the chest stays taller than the legs, the head stays level with the world and looks down the line. A filter with the body's own inertia (`#sag` in `figure.js`) keeps the body moving while the snow pushes the board up or stops it: bumps and landings are absorbed by the legs, a hard landing deeper than a soft one. In the air the hips keep their flight and the board is drawn up; flips turn about the middle of the body. Riding switch is the same wish seen in a mirror.
 
-The turn begins on heels, changes to toes at 0.32 s and returns toward heels at 1.65 s. The stop starts at 8 m/s and applies full brake at 0.10 s. The jump releases at 0.40 s, draws up through 0.83 s and lands between 1.17 and 1.33 s. Each run uses a flat piste, 120 Hz physics and 60 Hz pose updates. Cameras follow travel yaw and rider translation, including height. The walking inspection restores the helmet in the viewer only.
+### Falls
 
-| Run | s | a (m/s²) | atan(a/g) | Inclination | Deck | Ankle | Knee | Thigh | Hip | Spine | Shoulders | Elbow | Head |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| turn | 0.00 | -13.82 | -55 | -54 | -45 | 4/11 | 60/66 | 99/99 | 66/55 | 11 | 18 | 62/50 | 89 |
-| turn | 0.23 | -13.87 | -55 | -53 | -46 | 7/15 | 67/74 | 103/104 | 72/61 | 13 | 20 | 36/50 | 91 |
-| turn | 0.47 | -7.54 | -38 | -36 | -29 | -11/0 | 23/37 | 62/65 | 40/38 | 11 | 20 | 74/45 | 76 |
-| turn | 0.70 | 9.03 | 43 | 41 | 43 | 12/16 | 21/20 | 39/43 | 17/15 | 6 | 14 | 65/60 | 68 |
-| turn | 0.93 | 11.59 | 50 | 48 | 55 | 7/14 | 24/28 | 43/44 | 18/20 | 4 | 11 | 74/78 | 57 |
-| turn | 1.17 | 12.12 | 51 | 50 | 57 | 10/19 | 34/41 | 40/39 | 27/27 | 5 | 12 | 74/89 | 55 |
-| turn | 1.40 | 11.93 | 51 | 50 | 59 | 9/14 | 34/35 | 39/42 | 26/25 | 4 | 11 | 74/92 | 57 |
-| turn | 1.63 | 11.55 | 50 | 49 | 58 | 8/8 | 30/25 | 40/46 | 21/21 | 3 | 10 | 74/79 | 63 |
-| turn | 1.87 | -2.91 | -17 | -15 | -9 | 0/1 | 27/24 | 36/34 | 28/22 | 20 | 30 | 44/78 | 92 |
-| turn | 2.10 | -5.79 | -31 | -29 | -24 | 2/7 | 42/46 | 63/62 | 47/40 | 21 | 30 | 40/59 | 92 |
-| turn | 2.33 | -6.65 | -34 | -33 | -28 | 6/11 | 53/56 | 74/73 | 58/49 | 20 | 29 | 39/60 | 91 |
-| turn | 2.57 | -6.76 | -35 | -33 | -28 | 4/8 | 50/50 | 72/70 | 55/45 | 16 | 24 | 49/48 | 89 |
-| stop | 0.00 | 0.00 | 0 | 1 | 0 | 12/16 | 31/31 | 22/20 | 30/24 | 16 | 26 | 43/46 | 83 |
-| stop | 0.17 | 4.11 | 23 | 22 | 24 | 11/21 | 20/25 | 23/26 | 22/11 | 16 | 37 | 54/74 | 93 |
-| stop | 0.33 | 5.41 | 29 | 28 | 40 | 13/23 | 50/49 | 19/25 | 39/22 | 21 | 51 | 62/86 | 123 |
-| stop | 0.50 | 5.57 | 30 | 30 | 43 | 16/24 | 61/56 | 19/26 | 48/25 | 23 | 58 | 61/75 | 141 |
-| stop | 0.67 | 5.53 | 29 | 29 | 43 | 19/28 | 69/63 | 20/25 | 54/29 | 24 | 60 | 61/62 | 146 |
-| stop | 0.83 | 5.45 | 29 | 29 | 43 | 21/29 | 73/65 | 20/25 | 57/31 | 24 | 59 | 61/66 | 148 |
-| stop | 1.00 | 5.31 | 28 | 29 | 42 | 23/32 | 76/69 | 22/24 | 61/36 | 23 | 58 | 61/75 | 149 |
-| stop | 1.17 | 4.79 | 26 | 27 | 39 | 25/33 | 78/71 | 23/23 | 63/40 | 22 | 52 | 62/82 | 142 |
-| stop | 1.33 | 3.57 | 20 | 21 | 30 | 22/25 | 61/53 | 18/21 | 50/32 | 23 | 46 | 63/74 | 125 |
-| stop | 1.50 | 0.00 | 0 | 1 | 6 | 16/17 | 48/40 | 27/24 | 41/28 | 25 | 41 | 47/48 | 107 |
-| stop | 1.67 | 0.00 | 0 | 0 | 1 | 14/14 | 36/28 | 23/20 | 33/22 | 20 | 31 | 44/43 | 94 |
-| stop | 1.83 | 0.00 | 0 | 1 | 0 | 13/12 | 32/24 | 21/18 | 29/20 | 17 | 27 | 43/43 | 87 |
-| jump | 0.00 | 0.00 | 0 | 1 | 0 | 14/23 | 39/46 | 28/26 | 38/32 | 16 | 27 | 43/51 | 83 |
-| jump | 0.17 | 0.00 | 0 | 1 | 0 | 18/30 | 51/61 | 37/33 | 50/43 | 21 | 32 | 43/77 | 85 |
-| jump | 0.33 | 0.00 | 0 | 1 | 0 | 23/35 | 63/73 | 44/39 | 61/52 | 20 | 32 | 43/77 | 86 |
-| jump | 0.50 | 0.00 | — | — | 0 | 21/25 | 44/50 | 29/27 | 40/35 | 18 | 29 | 94/73 | 86 |
-| jump | 0.67 | 0.00 | — | — | -4 | 38/56 | 113/106 | 79/53 | 106/90 | 7 | 8 | 99/19 | 85 |
-| jump | 0.83 | 0.00 | — | — | -6 | 35/66 | 123/119 | 94/58 | 138/115 | -11 | -13 | 91/40 | 84 |
-| jump | 1.00 | 0.00 | — | — | -6 | 37/70 | 125/119 | 93/56 | 140/116 | -13 | -15 | 85/48 | 85 |
-| jump | 1.17 | 0.00 | — | — | -1 | 23/24 | 57/51 | 38/26 | 76/61 | 10 | 16 | 64/69 | 86 |
-| jump | 1.33 | 0.00 | 0 | 2 | 0 | 18/23 | 44/44 | 28/25 | 42/33 | 20 | 31 | 43/83 | 86 |
-| jump | 1.50 | 0.00 | 0 | 0 | 0 | 31/39 | 82/87 | 52/51 | 72/65 | 17 | 28 | 46/64 | 86 |
-| jump | 1.67 | 0.00 | 0 | 2 | 0 | 23/30 | 61/64 | 39/38 | 63/54 | 16 | 27 | 57/79 | 84 |
-| jump | 1.83 | 0.00 | 0 | 1 | 0 | 13/17 | 34/33 | 23/21 | 36/27 | 15 | 27 | 43/59 | 84 |
+`ragdoll.js` is the physics: 17 rigid bodies, XPBD on a fixed 1/960 s clock, human joint limits, muscles with limited strength, snow that gives way and drags, trees and walls. `fall.js` is the will in it: reach for the snow, guard the head, go limp after a hard hit, bring the board round below the body, then sit up (lying on the back) or rise over the knees (face down). At that moment the carrier adopts the body exactly as it lies and moves, so there is no cut.
 
-Full braking briefly unloads the legs. As sideslip builds, the deck reaches about 43.5° and the rider sinks with load changes and small vibration. The stop follows Rider's return to zero slip at rest. A jump starts with the hips shifting toward the tail. On release the nose lifts, the rear knee stays soft and the arms open unevenly. Landing starts with ankle motion over 45 ms. Knee compression starts after 25 ms, peaks by 145 ms and releases through 440 ms with a small rebound. The torso follows a damped hinge. The board has no independent tail flex or tail contact constraint.
+`figure.fall({ vel, spin, contact })` starts one from the motion of that instant. `figure.ragdoll` has `active`, `phase` (fall, slide, rest, rise), `center`, `velocity`, `heading`, `slide`, `hurry` (0..1, get up faster) and `steer` (`{ head: { p, q }, hips, board, strength }`, to follow a recorded fall). `figure.onContact` gets `{ point, normal, force, speed, part, material }` for each new hit; it reuses its objects. `figure.save(row, at)` and `figure.show(row, at, dt, time)` write and show the whole body as `Figure.size` numbers.
+
+### Checks
+
+`tests/motion.test.js` throws thousands of random changes at the body (real rides, walking, lifts, falls, at 30 to 120 frames a second) and watches the speed and push of every joint, joint limits, gaps, slipping boots and hands in the snow. `RUNS=400 PRINT=1 node --test tests/motion.test.js` for a long run with numbers, `ONLY=<run> AT=<second>` to look at one moment. `tools/rider/film.mjs` makes clips and frame sheets in the real game.
 
 The shell uses the terrain’s `skyLight` for diffuse irradiance and the existing directional key for direct light. The isolated viewer retains its studio hemisphere. The exposed steel bevel runs out 0.50–0.59 mm over a 0.75 mm rise. The dark sidewall meets it at that height. The sky reflection on steel is reduced to 13%. The tip rises 57 mm above the running surface. A low sun still projects the raised tips and binding highbacks beyond the legs. Cubic profile interpolation and denser circumferential rings smooth the close-up cloth. The hood follows delayed torso yaw and wind pressure. The gathered hem follows the pelvis more closely in a tuck. A folded return joins the exact shell edge to a ring embedded in the pelvis, blending from the hem bone to the pelvis bone. The trouser inserts ripple with separate phases.
 
@@ -121,7 +88,7 @@ Play supplies the board orientation including slip. Figure uses signed slip for 
 
 The main pass requests `mrt({ output, velocity })`. In three.js 0.188, `NodeBuilder.needsPreviousData()` detects that attachment. In `src/nodes/accessors/Skinning.js` inside three, the first skeleton update in each animation frame copies the old matrices before updating the bone texture. Lines 288–290 skin `positionPrevious` with the previous matrices and inverse bind transform. VelocityNode then uses the previous camera and object transforms. Keep the built-in velocity output. A static world-position override would lose joint motion.
 
-The WebGPU check renders the shadow override and a two-target velocity pass in four consecutive animation frames. It verifies that all 28 matrices in the previous palette equal the preceding draw's current palette and that the pose changed. Multiple synchronous draws in a single animation frame reuse a pose. This check covers the animation inputs to velocity, without measuring temporal reconstruction quality.
+The WebGPU check renders the shadow override and a two-target velocity pass in four consecutive animation frames. It verifies that all 29 matrices in the previous palette equal the preceding draw's current palette and that the pose changed. Multiple synchronous draws in a single animation frame reuse a pose. This check covers the animation inputs to velocity, without measuring temporal reconstruction quality.
 
 ## Rebuild and verify
 
@@ -130,8 +97,6 @@ Run from the repository root with Node available to Blender for the occlusion ba
 ```sh
 python3 tools/rider/maps.py /tmp/r9scan.4ft4af
 blender -b --factory-startup -t 2 --python-exit-code 1 -P tools/rider/model.py
-node tools/rider/motion.mjs
-node tools/rider/angles.mjs
 node tools/rider/sequences.mjs /tmp/open-snow-r11-motion turn stop jump
 node tools/rider/verify.mjs /tmp/open-snow-rider-final
 node tools/rider/sanity.mjs
@@ -142,4 +107,4 @@ CLEAN=1 DPR=2 node tools/shots.mjs /tmp/open-snow-r11-motion '' pov,walk,ride
 
 The gait check saves eight in-game phases for each surface and the repeated powder route. Add `--debug` to isolate the snow, raised rider, boots and remaining clothing after the turn. The detail viewer saves the board, binding, glove, palm and helmet alongside full poses.
 
-The 200 ms sliding-window check measured at least 29 mm of movement in a wrist or the pelvis in each sampled run. Peak stop roll was 43.50° and landing compression above 0.38 lasted 250 ms. The CPU check also covers 540 riding frames, 2,880 walking frames on tilted surfaces, a stopped half turn and 15 planar rail contacts including both braking directions. The 37 loaded contacts had less than 0.01 mm drift at the active heel or toe pivot in CPU transforms. At the held grab the four skinned finger surfaces came within 1.2–2.8 mm of the bevel between the bindings. This measures proximity and cannot rule out local intersections. The 5,000-iteration Node loops for pose, world matrices and skeleton (including Walker stepping on foot) each averaged below 0.03 ms per update on the development machine. These exclude rendering and terrain shader displacement. Other programs shared the GPU during captures, so the 1.2 ms GPU budget remains unverified.
+At the held grab the four skinned finger surfaces came within 1.2–2.8 mm of the bevel between the bindings with the first rig. The 5,000-iteration Node loops for pose, world matrices and skeleton (including Walker stepping on foot) each averaged below 0.03 ms per update on the development machine. These exclude rendering and terrain shader displacement. Other programs shared the GPU during captures, so the 1.2 ms GPU budget remains unverified.

@@ -302,6 +302,8 @@ export class Play {
   }
   replayPose(dt) {
     this.#pose(this.q);
+    this.figure.seat = this.ride?.lift.kind ?? null;
+    if (this.figure.ragdoll.active) this.figure.reset();
     this.figure.update(this.rider, this.at, this.q, dt, this.time);
   }
   update(dt) {
@@ -336,6 +338,7 @@ export class Play {
         r.pos.copy(doll.center);
         r.pos.y = this.ground.height(r.pos.x, r.pos.z);
         r.vel.copy(doll.velocity);
+        r.crash = 0.5;
       } else {
         r.place(doll.center.x, doll.center.z, doll.heading, 0);
         r.vel.copy(doll.velocity);
@@ -345,7 +348,6 @@ export class Play {
         this.prev.copy(r.pos);
         this.at.copy(r.pos);
       }
-      r.crash = 0;
       r.skid = r.edge = 0;
       this.#camera(dt);
       return;

@@ -181,3 +181,18 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
   if (PRINT) console.log(changes, 'changes');
   watch.judge(PRINT);
 });
+
+test('a fall can be written down as numbers and shown again exactly', () => {
+  const ground = hills(0.3, 0.6), r = new Rider(ground), fig = new Figure(), copy = new Figure(), q = Q();
+  r.place(0, 0, Math.PI, 11);
+  let worst = 0;
+  for (let i = 0; i < 260; i++) {
+    if (!fig.ragdoll.active) (r.step(1 / 120), r.step(1 / 120));
+    if (i === 60) fig.fall({ vel: r.vel });
+    fig.update(r, r.pos, orient(r, q), 1 / 60, i / 60);
+    if (i < 62 || fig.ragdoll.phase === 'rise') continue;
+    copy.show(fig.save(new Float64Array(Figure.size)), 0, 1 / 60, i / 60);
+    for (const k of SEGMENTS) worst = Math.max(worst, fig.world[k].p.distanceTo(copy.world[k].p));
+  }
+  assert.ok(worst < 0.004, `${worst} m apart`);
+});

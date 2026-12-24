@@ -13,7 +13,7 @@ function random(seed) {
 const JOINTS = [
   ['back', PELVIS, BELLY, 12, 560], ['back high', BELLY, CHEST, 12, 560], ['neck', CHEST, HEAD, 20, 900],
   ...[0, 1].flatMap(i => [
-    ['shoulder', CHEST, ARM + 2 * i, 26, 1500], ['elbow', ARM + 2 * i, FORE + 2 * i, 28, 2200], ['wrist', FORE + 2 * i, HAND + i, 24, 1500],
+    ['shoulder', CHEST, ARM + 2 * i, 30, 1500], ['elbow', ARM + 2 * i, FORE + 2 * i, 28, 2200], ['wrist', FORE + 2 * i, HAND + i, 24, 1500],
     ['hip', PELVIS, THIGH + 2 * i, 40, 4000], ['knee', THIGH + 2 * i, SHIN + 2 * i, 45, 4200],
   ]),
 ];
@@ -69,7 +69,7 @@ function trace(fig, time) {
   const c = fig.carrier, f = v => v.toArray().map(x => x.toFixed(3)).join(' ');
   for (const i of [0, 1]) {
     a.copy(AT.hip[i]).applyQuaternion(c.body[PELVIS].q).add(c.body[PELVIS].p).sub(c.body[SHIN + 2 * i].p);
-    console.log(time.toFixed(3), i, 'leg', f(a), a.length().toFixed(4), 'reach', c.reach[i].toFixed(3), 'swivel', c.knee[i].value.x.toFixed(2), c.knee[i].goal.x.toFixed(2), 'firm', c.firm[i].value.x.toFixed(2), 'hips', f(c.hips.value), 'knee', angle(c.body, SHIN + 2 * i, THIGH + 2 * i).toFixed(2), 'exact', c.exact.value.x.toFixed(2), 'moved', c.body[PELVIS].p.distanceTo(c.hips.value).toFixed(3), 'foot', c.foot[i].free, f(c.foot[i].p.speed));
+    console.log(time.toFixed(3), i, 'leg', f(a), a.length().toFixed(4), 'reach', c.reach[i].toFixed(3), 'swivel', c.knee[i].value.x.toFixed(2), c.knee[i].goal.x.toFixed(2), 'firm', c.firm[i].value.x.toFixed(2), 'hips', f(c.hips.value), 'knee', angle(c.body, SHIN + 2 * i, THIGH + 2 * i).toFixed(2), 'dir', f(a.clone().applyQuaternion(c.body[PELVIS].q.clone().conjugate()).normalize()), 'exact', c.exact.value.x.toFixed(2), 'moved', c.body[PELVIS].p.distanceTo(c.hips.value).toFixed(3), 'foot', c.foot[i].free, f(c.foot[i].p.speed));
   }
 }
 const PRINT = !!process.env.PRINT, RUNS = +(process.env.RUNS ?? 60);
@@ -81,6 +81,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
     fig.onContact = e => (parts[e.part] = (parts[e.part] ?? 0) + 1);
     r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
     let time = 0, began = 0, was = 'ride';
+    if (process.env.ONLY && run !== +process.env.ONLY) continue;
     const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null;
     watch.was = rise.was = null;
     for (let i = 0; i < rate * 30; i++) {
@@ -98,6 +99,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
       }
       if (time > when + 12) f.hurry = 1;
       fig.update(r, r.pos, orient(r, q), dt, time);
+      if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
       const what = `run ${run} ${rate} fps at ${time.toFixed(2)} s, ${f.phase}, ${(time - began).toFixed(2)} after the slip`;
       // Every segment moves on from where it was: no jump when the ragdoll takes the body, none when it gives it back.
       const jump = Math.max(...SEGMENTS.map(k => fig.world[k].p.distanceTo(fig.past[k].p))) / dt;

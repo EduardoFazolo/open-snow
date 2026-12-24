@@ -56,6 +56,17 @@ function geometry(bytes) {
   ];
   const indices = new Uint16Array(count * 4),
     weights = new Float32Array(count * 4);
+  // The seat of the trousers was a flat plug hidden in the jacket. Folded deep, the jacket opened on a hole: give him a behind.
+  for (let j = 0; j < data.length; j += 12)
+    if (data[j + 9] === 13 && data[j + 1] < 0.02) {
+      if (data[j + 1] < -0.1) data[j] = data[j + 2] = 0; // its open end is closed
+      const low = Math.min(1, (0.02 - data[j + 1]) / 0.13),
+        r = Math.hypot(data[j], data[j + 2]) || 1,
+        wide = 1 + 0.42 * low * Math.min(1, r / 0.1);
+      data[j] = data[j] * wide - 0.022 * low;
+      data[j + 1] -= 0.062 * low;
+      data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
+    }
   for (let i = 0; i < count; i++) {
     const j = 12 * i;
     indices[i * 4] = data[j + 9];
@@ -446,7 +457,7 @@ export class Figure {
     s.up.copy(Y).applyQuaternion(back);
     s.calm.identity();
     s.q.copy(f.q);
-    Object.assign(s, { side: 1, speed: 0, air: false, height: 0, give: 0, push: 0, powder: 1 - this.ground.surface(f.p.x, f.p.z, 0) });
+    Object.assign(s, { side: 1, speed: 0, air: false, height: 0, give: 0, push: 0, powder: 0.15 * (1 - this.ground.surface(f.p.x, f.p.z, 0)) });
     Object.assign(REST, { normal: n, ground: this.ground, pos: f.p });
     const t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
     this.frameV.copy(f.velocity);
@@ -567,6 +578,9 @@ export class Figure {
     const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n, w = 7.5;
     axis.subVectors(p, this.sagP).divideScalar(n);
     this.sagP.copy(p);
+    // A pop is a jump of the body: it goes up first and pulls the board after it, legs long.
+    if (air && !this.flew && r.charge === 0 && this.ride.coil > 0.05) this.sagV.copy(r.vel).addScaledVector(r.normal, 1.7 * this.ride.coil);
+    this.flew = air;
     if (axis.length() * n > 3) return void (this.sagV = null);
     for (let k = 0; k < n; k++) {
       push.subVectors(this.sagV, r.vel).multiplyScalar(-2 * w).addScaledVector(this.sag, -w * w);

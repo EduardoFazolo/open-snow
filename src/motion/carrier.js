@@ -228,7 +228,9 @@ export class Carrier {
       rel(w[FORE + 2 * i].q, w[HAND + i].q, this.hand[i].value);
       hipAt.copy(AT.hip[i]).applyQuaternion(P.q).add(P.p);
       this.bend[i].value.set(b.set(0, 1, 0).applyQuaternion(w[SHIN + 2 * i].q).angleTo(c.set(0, 1, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
-      this.knee[i].value.set(swivel(P.q, b.subVectors(w[SHIN + 2 * i].p, hipAt), c.set(1, 0, 0).applyQuaternion(w[THIGH + 2 * i].q)), 0, 0);
+      // Which way the knee points: from where it really is, helped by the turn of the thigh when the leg is almost straight.
+      c.set(0.06, SIZE.shin, 0).applyQuaternion(w[SHIN + 2 * i].q).add(w[SHIN + 2 * i].p).sub(hipAt);
+      this.knee[i].value.set(swivel(P.q, b.subVectors(w[SHIN + 2 * i].p, hipAt), c), 0, 0);
       const f = this.foot[i], s = w[FOOT + i], B = w[BOARD];
       if (f.free) (f.p.value.copy(s.p), f.q.value.copy(s.q));
       else (qi.copy(B.q).conjugate(), f.p.value.copy(s.p).sub(B.p).applyQuaternion(qi), f.q.value.multiplyQuaternions(qi, s.q));
@@ -287,7 +289,10 @@ export class Carrier {
       shoulder.copy(AT.shoulder[i]).applyQuaternion(chest).add(base);
       wrist.subVectors(w.wrist[i], shoulder).clampLength(0.17, 0.562).add(shoulder);
       middle(shoulder, wrist, w.elbow[i], SIZE.arm, SIZE.fore, joint);
+      // Seen square to the line from shoulder to hand, or the arm would turn inside out when it reaches along its own elbow.
+      b.subVectors(shoulder, wrist).normalize();
       c.copy(w.elbow[i]).negate();
+      c.addScaledVector(b, -c.dot(b));
       // Bending the elbow turns about one axis: use the plane of the arm itself, however straight it is.
       basis(b.subVectors(shoulder, joint), c, upper);
       basis(b.subVectors(joint, wrist), c, lower);
@@ -295,7 +300,8 @@ export class Carrier {
       rel(upper, lower, this.fore[i].goal);
       this.hand[i].goal.copy(w.hand[i]);
       this.curl[i].goal.set(w.curl[i], 0, 0);
-      this.bend[i].goal.set(w.bend[i], 0, 0);
+      // Without a measured bend the knees are what the leg makes of them, and the stretch fades to none.
+      this.bend[i].goal.set(w.exact ? w.bend[i] : up3(this.body[SHIN + 2 * i].q, b).angleTo(up3(this.body[THIGH + 2 * i].q, c)), 0, 0);
       this.firm[i].goal.set(w.hold[i].firm, 0, 0);
       const h = w.hold[i];
       if (h.firm > 0) {
@@ -329,12 +335,23 @@ export class Carrier {
     // The hips give way before a leg would have to stretch or fold too far.
     const H = B[PELVIS].p.copy(this.hips.value);
     B[PELVIS].q.copy(this.pelvis.value);
+    // Strapped in, the hips stay on their side of the board: they go round it, never through it.
+    if (!this.foot[0].free && !this.foot[1].free) {
+      b.set(0, 1, 0).applyQuaternion(B[BOARD].q);
+      const deep = ramp(0.3 - a.subVectors(H, B[BOARD].p).dot(b), 0.08);
+      if (deep > 0) {
+        H.addScaledVector(b, deep);
+        this.hips.value.copy(H);
+        const v = this.hips.speed.dot(b);
+        if (v < 0) this.hips.speed.addScaledVector(b, -v * 0.5);
+      }
+    }
     const exact = clamp(this.exact.value.x, 0, 1), give = 0.05;
     for (let k = 0; k < 6; k++)
       for (let i = 0; i < 2; i++) {
         const top = SIZE.leg * lerp(0.9992, 1.07, exact), from = top - give;
         a.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H).sub(ankle[i]);
-        const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(0.36 - len, 0.05);
+        const len = a.length(), over = len > from ? len - from - give * (1 - exp(-(len - from) / give)) : 0, under = ramp(lerp(0.36, 0.3, exact) - len, 0.05);
         if (over + under > 1e-6) H.addScaledVector(a, ((under - over) * 0.8) / len);
       }
     B[BELLY].q.multiplyQuaternions(B[PELVIS].q, this.belly.value);
@@ -383,7 +400,7 @@ export class Carrier {
         for (let k = 1; k <= n; k++) o.step(dt / n, k / n, 1);
       }
       if (swing.value.lengthSq() + bend.value.lengthSq() > 1e-10) {
-        const flexNow = 2 * atan2(this.fore[i].value.z, this.fore[i].value.w);
+        const f = this.fore[i].value, flexNow = 2 * atan2(f.w < 0 ? -f.z : f.z, abs(f.w));
         q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), clamp(bend.value.x, 0.06 - flexNow, 2.5 - flexNow));
         low.q.premultiply(q);
         q.identity();
@@ -400,20 +417,22 @@ export class Carrier {
     }
   }
 }
-const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), DOWN = new Vector3(0, -1, 0), tip = new Quaternion();
-/** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung. There is no pose where it flips over. */
+const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], hipAt = new Vector3(), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
+/** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung.
+ *  Measured from a leg half lifted, the middle of what a hip can do, so the one direction where it would flip lies far behind the back. */
 function kneePole(pelvis, leg, angle, out) {
-  tip.setFromUnitVectors(DOWN, a.copy(leg).applyQuaternion(qi.copy(pelvis).conjugate()).normalize());
-  return out.set(cos(angle), 0, sin(angle)).applyQuaternion(tip).applyQuaternion(pelvis);
+  tip.setFromUnitVectors(LEG, a.copy(leg).applyQuaternion(qi.copy(pelvis).conjugate()).normalize());
+  return out.copy(AHEAD).multiplyScalar(cos(angle)).setZ(sin(angle)).applyQuaternion(tip).applyQuaternion(pelvis);
 }
 function swivel(pelvis, leg, pole) {
   qi.copy(pelvis).conjugate();
-  tip.setFromUnitVectors(DOWN, d.copy(leg).applyQuaternion(qi).normalize()).conjugate();
+  tip.setFromUnitVectors(LEG, d.copy(leg).applyQuaternion(qi).normalize()).conjugate();
   d.copy(pole).applyQuaternion(qi).applyQuaternion(tip);
-  return atan2(d.z, d.x);
+  return atan2(d.z, d.dot(AHEAD));
 }
 /** child seen from parent */
 export const rel = (parent, child, out) => out.multiplyQuaternions(qi.copy(parent).conjugate(), child);
+const up3 = (q, out) => out.set(0, 1, 0).applyQuaternion(q);
 const flex = L => acos(clamp((L * L - SIZE.arm ** 2 - SIZE.fore ** 2) / (2 * SIZE.arm * SIZE.fore), -1, 1));
 /** The stretch a walking leg may show: free around 1, ever stiffer towards 8 percent. */
 const give2 = x => 1 + 0.085 * Math.tanh((x - 1) / 0.085);

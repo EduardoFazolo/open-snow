@@ -37,13 +37,13 @@ export function balance(state, r, s, dt, time, speed, steer = r.input.steer, sli
   const edge = lerp(state.edge, Math.sign(slip) * 1.03, brake);
   const pressure = Math.min(1, Math.abs(edge) * 1.15);
   // Smooth fixed-step jitter, but don't carry a stale bank across the fall line.
-  const reaction = 0.88 * clamp(Math.atan2(force, 9.81), -0.86, 0.86);
+  const reaction = 0.88 * clamp(Math.atan2(force, 9.81), -0.76, 0.74);
   const filtered = spring(state, 'bank', reaction, 46, dt);
   // When side slip reverses, Rider's grip clamp can change the target
   // by over 50 degrees in one tick. Bound angular travel through release.
   const target = clamp(filtered, reaction - 0.021, reaction + 0.021);
   const prior = state.channels.inclination ?? 0;
-  const bank = (state.channels.inclination = prior + clamp(target - prior, -8 * dt, 8 * dt));
+  const bank = (state.channels.inclination = prior + clamp(target - prior, -5.5 * dt, 5.5 * dt));
   const transfer = clamp(steer - edge, -1, 1);
   const correction =
     0.022 * Math.sin(time * 6.4 + 0.6 * edge) + 0.013 * Math.sin(time * 2.17) + 0.008 * Math.sin(time * 3.73 + 1);

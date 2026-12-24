@@ -295,10 +295,10 @@ const grooveShade =
 }`);
 // Sixteen looks with smooth weights: the edge of a shadow is soft and lies perfectly still.
 // Read by hand: the ground has no sampler to spare (16 at most).
-const wellsFn = wgslFn(`fn wells(p: vec2<f32>, at: vec2<f32>, tex: texture_2d<f32>) -> vec4<f32> {
-  let u = (p - at) / 64.0; let e = max(abs(u.x), abs(u.y)); if (e > 0.42) { return vec4<f32>(0.0); }
+const wellsFn = wgslFn(`fn wells(p: vec2<f32>, at: vec2<f32>, eye: vec2<f32>, tex: texture_2d<f32>) -> vec4<f32> {
+  let far = length(p - eye); let u = (p - at) / 64.0; if (far > 25.0 || max(abs(u.x), abs(u.y)) > 0.49) { return vec4<f32>(0.0); } // fades by true distance: the window itself moves in steps
   let q = (u + 0.5) * 1024.0 - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q);
-  return smoothstep(0.42, 0.3, e) * mix(mix(textureLoad(tex, i, 0), textureLoad(tex, i + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(tex, i + vec2<i32>(0, 1), 0), textureLoad(tex, i + vec2<i32>(1, 1), 0), f.x), f.y);
+  return smoothstep(25.0, 16.0, far) * (vec4<f32>(-4.0, -4.0, -4.0, 0.0) + mix(mix(textureLoad(tex, i, 0), textureLoad(tex, i + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(tex, i + vec2<i32>(0, 1), 0), textureLoad(tex, i + vec2<i32>(1, 1), 0), f.x), f.y));
 }`);
 const softShadow = wgslFn(`fn softShadow(tex: texture_2d<f32>, p: vec2<f32>, d: f32) -> f32 {
   let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0;
@@ -484,7 +484,7 @@ export class TerrainView {
       depthBuffer: false,
     });
     this.wellAt = uniform(new THREE.Vector2(1e6, 1e6));
-    const wellFn = p => wellsFn({ p, at: this.wellAt, tex: texture(this.wells.texture) });
+    const wellFn = p => wellsFn({ p, at: this.wellAt, eye: cameraPosition.xz, tex: texture(this.wells.texture) });
     this.castMat = uniform(new THREE.Matrix4());
     this.castAt = uniform(new THREE.Vector3());
     this.castFar = new THREE.RenderTarget(2048, 2048, {

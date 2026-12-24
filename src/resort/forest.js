@@ -51,6 +51,7 @@ export class Forest {
   center = uniform(new THREE.Vector3());
   reach = uniform(290);
   want = 1;
+  span = 14; // metres: how far a leaning top may wander is a share of this
   before = uniform(0);
   shakes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
   shedding = [];
@@ -213,6 +214,7 @@ export class Forest {
       }).Else(() => {
         const at = uint(K.y).add(b).mul(3).toVar(), A = recs.element(at).toVar(), Q = recs.element(at.add(1)).toVar(), M = recs.element(at.add(2)).toVar();
         lib.assign(uint(M.x));
+        If(this.#own(M.y, I.z.add(0.37)).lessThan(0.07), () => { Return(); });
         const L = this.long.element(lib).mul(A.w).toVar(), a = I.z.mul(TAU),
           p = spin(a, A.xyz.add(turn(Q, vec3(0, 0, L.mul(0.5)))).mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz).toVar(), r = L.mul(s).mul(0.62).add(0.25).toVar();
         If(seen(p, r).not(), () => { Return(); });
@@ -259,13 +261,20 @@ export class Forest {
     })().compute(n);
   }
   /** A corner of bough b of kind k, in metres of the model tree. b = 255 is the trunk. */
-  #shape(k, b) {
+  #own(phase, u) {
+    return fract(sin(phase.mul(91.7).add(u.mul(263.1))).mul(4375.85));
+  }
+  #bend(u, high, p) {
+    const a = u.mul(171), w = high.mul(high).mul(fract(u.mul(53.7)).pow(2).mul(0.075)), side = p.x.mul(cos(a)).add(p.z.mul(sin(a))).mul(0.2);
+    return vec3(p.x.add(cos(a).mul(side)), p.y, p.z.add(sin(a).mul(side))).add(vec3(cos(a), 0, sin(a)).mul(w).mul(this.span));
+  }
+  #shape(k, b, whose = null) {
     const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(3)),
-      at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255));
+      at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
     const n = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz;
     const at0 = attribute('position', 'vec4').xyz.mul(unit);
     return {
-      p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(A.w)))),
+      p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(big)))),
       n: trunk.select(n, turn(Q, n)),
       u: trunk.select(u, turn(Q, u)),
       phase: trunk.select(float(0), M.y),
@@ -284,7 +293,8 @@ export class Forest {
         n1 = normalize(u0.mul(a).add(v0.mul(b)).add(n0.mul(sqrt(max(float(1).sub(a.mul(a)).sub(b.mul(b)), 0.05))))),
         back = step(0, dot(eyeDir, n0)),
         n = mix(n1, n1.sub(n0.mul(dot(n1, n0).mul(2))), back),
-        lies = smoothstep(dust.oneMinus(), dust.oneMinus().add(0.28), n.y.mul(0.42).add(f.z.mul(0.55)).add(c.g.mul(1.1))).mul(back.oneMinus()).mul(0.9);
+        patch = this.t.noiseAt(q.mul(5)).sub(0.5).mul(0.9).add(this.t.noiseAt(q.mul(31)).sub(0.5).mul(0.55)),
+        lies = smoothstep(dust.oneMinus(), dust.oneMinus().add(0.34), n.y.mul(0.42).add(f.z.mul(0.55)).add(c.g.mul(1.1)).add(patch)).mul(back.mul(-0.75).add(1)).mul(0.85);
       return { cover, albedo: mix(c.rgb.mul(0.92).mul(back.mul(-0.2).add(1)), vec3(0.8, 0.84, 0.9), lies), n, snow: lies, thin: float(0.6), wood: bare };
     }
     const snow = step(0.0025, what.x).mul(step(what.x, 0.006)).toVar(), n0 = normalize(N).toVar(), skin = vec3(0).toVar(), n = vec3(n0).toVar(), stuck = float(0).toVar(), white = vec3(0.9, 0.925, 0.96), dx = uv.dFdx(), dy = uv.dFdy(), qx = q.dFdx(), qy = q.dFdy();
@@ -292,16 +302,16 @@ export class Forest {
       const bk = vec4(0).toVar();
       If(barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)), () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
       const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
-      skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(3.0, 2.9, 2.75)), step(1.5, barkNo)));
-      const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-1.1)).add(-0.06);
+      skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(3.0, 2.9, 2.75)), step(1.5, barkNo)).mul(smoothstep(0.1, 0.6, bk.a).mul(0.75).add(0.4)).mul(this.t.noiseAt(q.mul(vec3(5, 1.3, 5))).mul(0.7).add(0.65)));
+      const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-2.1)).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.12);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
-      n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(1.6).mul(stuck.oneMinus())))));
+      n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
     }).Else(() => {
       // Snow up close is a heap of crumbs: dents the size of a fist, of a finger, of a grain, each only where a pixel can show it.
       const px = max(length(qx), length(qy)), bump = vec3(0).toVar();
-      bump.addAssign(this.t.slopeAt(q.mul(11)).mul(smoothstep(0.05, 0.02, px)).mul(0.1));
-      If(px.lessThan(0.012), () => { bump.addAssign(this.t.slopeAt(q.mul(37).add(5)).mul(smoothstep(0.012, 0.004, px)).mul(0.13)); });
-      If(px.lessThan(0.004), () => { bump.addAssign(this.t.slopeAt(q.mul(131).add(9)).mul(smoothstep(0.004, 0.0012, px)).mul(0.17)); });
+      bump.addAssign(this.t.slopeAt(q.mul(11)).mul(smoothstep(0.05, 0.02, px)).mul(0.17));
+      If(px.lessThan(0.012), () => { bump.addAssign(this.t.slopeAt(q.mul(37).add(5)).mul(smoothstep(0.012, 0.004, px)).mul(0.22)); });
+      If(px.lessThan(0.004), () => { bump.addAssign(this.t.slopeAt(q.mul(131).add(9)).mul(smoothstep(0.004, 0.0012, px)).mul(0.24)); });
       If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
       n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
     });
@@ -320,9 +330,9 @@ export class Forest {
       // light that comes through: a glow at the thin rims of snow, a green shine through needles against the sun
       through = mix(toward.pow(5).mul(0.55).add(max(nl.negate(), 0).mul(0.16)), toward.pow(4).mul(0.5).add(max(nl.negate(), 0).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), s.snow).mul(s.wood.mul(s.snow.oneMinus()).oneMinus()),
       h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(s.snow.oneMinus()),
-      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.32).add(0.4)));
+      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.5).add(0.62).mul(s.snow.mul(-0.55).add(1))));
     return s.albedo
-      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky)).add(t.sunColor.mul(mix(0.05, 0.15, sun)).mul(s.n.y.mul(-0.5).add(0.6)).mul(sky.mul(0.8).add(0.2))).add(air.lamp))
+      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky)).add(t.sunColor.mul(mix(0.08, 0.2, sun)).mul(s.n.y.mul(-0.5).add(0.6)).mul(sky.mul(0.8).add(0.2))).add(air.lamp))
       .add(t.sunColor.mul(sun).mul(shine)).add(sk.mul(rim).mul(sky))
       .mul(air.pass).add(air.add);
   }
@@ -334,8 +344,8 @@ export class Forest {
   #model(geo, isLeaf, melts = isLeaf) {
     const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
       T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
-      K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b), what = attribute('what', 'vec4');
-    const flat = g.p.mul(vec3(I.y, 1, I.y)), high = flat.y.div(K.x).max(0), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
+      K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
+    const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
     // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
     const moved = time => {
       const gust = sin(time.mul(0.31).add(T.x.mul(0.021)).add(T.z.mul(0.017))).mul(0.5).add(0.5), bend = high.mul(high).mul(sin(time.mul(1.15).add(I.z.mul(40)))).mul(gust.mul(0.05).add(0.012)),
@@ -350,7 +360,7 @@ export class Forest {
     };
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).clamp(0, 0.75), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2))), open = two.x, sun = two.y, cut = two.z, bareTree = two.w, air = this.#air(wp), slid = varying(sway.sub(moved(this.before)).mul(s));
     m.positionNode = wp;
@@ -526,23 +536,24 @@ export class Forest {
     this.wellGeo = g;
     this.wellMax = MAX;
     const A = attribute('wa', 'vec4'), B = attribute('wb', 'vec4'), p = A.xy.add(positionGeometry.xy.mul(side)), n = p.sub(t.wellAt).div(32), at = varying(p), a = varying(A), b = varying(B);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide });
     m.vertexNode = vec4(n.x, n.y.negate(), 0.5, 1);
     m.colorNode = Fn(() => {
       const d = at.sub(a.xy), r = max(length(d).sub(a.z), 0), way = normalize(d.add(1e-4)), rag = t.noiseAt(vec3(at.mul(3.2), a.x)).sub(0.5), rag2 = t.noiseAt(vec3(at.mul(13), a.y)).sub(0.5),
-        w = b.x.mul(rag.mul(0.5).add(1)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).add(1),
+        w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).add(1),
         lip = exp(r.sub(w.mul(2.1)).div(w.mul(0.8)).pow(2).negate()).mul(0.045).mul(rag.mul(2).add(1)),
         pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(under).mul(green.mul(0.75).add(0.25)),
-        h = hole.mul(b.x).mul(0.62).mul(lee).negate().add(lip).sub(under.mul(0.05).mul(green)).sub(pits).add(rag2.mul(0.02).mul(under));
-      return vec4(h, 0, 0, hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
+        down = hole.mul(b.x).mul(0.5).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(rag2.add(0.5).mul(0.02).mul(under));
+      return vec4(down, up, 0, // colours are cut off below 0, so down and up are kept apart
+        hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
     })();
     const deep = (this.deep = new THREE.RenderTarget(1024, 1024, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false })), stamps = new THREE.Mesh(g, m);
     stamps.frustumCulled = false;
     this.wellScene = new THREE.Scene();
     this.wellScene.add(stamps);
-    const s = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.NoBlending }), uvq = varying(positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5)), h = (x, y) => texture(deep.texture, uvq.add(vec2(x, y).div(1024))).level(0).r, c = texture(deep.texture, uvq).level(0);
+    const s = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.NoBlending }), uvq = varying(positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5)), h = (x, y) => { const t = texture(deep.texture, uvq.add(vec2(x, y).div(1024))).level(0); return t.g.sub(t.r); }, c = texture(deep.texture, uvq).level(0);
     s.vertexNode = vec4(positionGeometry.xy, 0.5, 1);
-    s.colorNode = vec4(c.r, h(1, 0).sub(h(-1, 0)).mul(8), h(0, 1).sub(h(0, -1)).mul(8), c.a.min(1));
+    s.colorNode = vec4(c.g.sub(c.r).max(-1.5).add(4), h(1, 0).sub(h(-1, 0)).mul(8).clamp(-3, 3).add(4), h(0, 1).sub(h(0, -1)).mul(8).clamp(-3, 3).add(4), c.a.min(1)); // + 4 for the same reason
     const face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), s);
     face.frustumCulled = false;
     this.slopeScene = new THREE.Scene();

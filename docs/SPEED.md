@@ -59,3 +59,8 @@ Stones (`src/stones.js`), with against without, all samples quiet: rockiest plac
 | 5.6 | 5.6 | 6.1 | 8.3 | 9.5 | 9.0 |
 
 10 to 14 of 14 samples quiet each. The forest gained most from the Trees lane's own work. This is graphics time only, at 77 % scale; the processor's share is not in it.
+
+## Memory
+`bash tools/turn.sh node tools/check/memory.mjs <port>` tells what the game holds in main memory. Raw maps went from 975 to 787 MB on 24 December: maps only the graphics
+chip reads are let go after loading (`handOver` in `src/terrain-view.js`). Largest left: the 2 m heights, 288 MB here and again on the chip. As 16 bits with one base height
+per 128 m block they would need half; the worst step would be 7 mm, on the steepest cliffs. With one base for the whole map the step is 5 cm: too coarse for snow.

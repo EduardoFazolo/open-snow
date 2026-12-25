@@ -54,7 +54,7 @@ import { Stones } from './stones.js';
 
 const q = new URLSearchParams(location.search),
   bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer();
-const [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
+let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
   await Promise.all([
     fetch('/data/baked/terrain.json').then(r => r.json()),
     bin('height_2m.f32'),
@@ -128,6 +128,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Float32Array(ln),
     new Uint8Array(rd),
   );
+rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
 const CLOUD_SPAN = 17,
@@ -227,7 +228,10 @@ dome.material.colorNode = Fn(() => {
       .mul(0.94)
       .mul(weather.high)
       .toVar();
-  const cloud = body.mul(smoothstep(0.02, 0.26, up)).mul(0.72).mul(weather.high),
+  const cloud = body
+      .mul(smoothstep(0.02, 0.26, up))
+      .mul(0.72)
+      .mul(weather.high),
     glow = pow(max(s, 0), 12)
       .mul(0.5)
       .add(pow(max(s, 0), 180).mul(1.6))

@@ -360,6 +360,15 @@ const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {
   return x;
 };
 
+/** For maps only the graphics chip reads: once it has its own copy, ours is let go. */
+const handOver = t => {
+  t.onUpdate = () => {
+    t.image.data = null;
+    t.onUpdate = null;
+  };
+  return t;
+};
+
 export class TerrainView {
   group = new THREE.Group();
   shapes = new THREE.Scene(); // the ground's bare form; what you see of it is `sheet`
@@ -466,6 +475,7 @@ export class TerrainView {
         { unpackAlignment: 1 },
       ),
       cragOf = (p, pm, much) => cragFn({ p, pm, much, area: this.area, idx: texture(cragPage), tex: texture(cragTex) });
+    [rockTex, stoneTex, cragTex, cragPage, roadTex].forEach(handOver);
     const ctl = dataTex(ground.control, cw, ch, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
     ctl.minFilter = THREE.LinearMipmapLinearFilter;
     ctl.generateMipmaps = true;

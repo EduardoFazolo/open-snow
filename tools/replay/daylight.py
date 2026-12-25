@@ -1,9 +1,9 @@
 """How bright the day was, second by second: snow within 40 m in the film against the same patch in the game. python3 daylight.py key name solve.npz prefix t,t,...
-Draw the pictures first (shots.mjs). Every other second is kept aside to judge the smooth line laid through the rest. Writes `daylight` into weather/<key>.json."""
-import sys, json, numpy as np, cv2
+Draw the pictures first (shots.mjs). Every other second is kept aside to judge the smooth line laid through the rest. DAY=--write writes `daylight` into weather/<key>.json, KIND=passing the shade of single clouds."""
+import os, sys, json, numpy as np, cv2
 from pathlib import Path
-key, name, src, pre, ts = sys.argv[1:6]; sys.argv = sys.argv[:4] + ['x', ts]; from compare import scene, f, G
-W = Path(__file__).parent / f'weather/{key}.json'; day = json.loads(W.read_text()); old = day[0].get('daylight') or [[0, 1]]; w = np.array([.21, .72, .07]); rows = []
+key, name, src, pre, ts = sys.argv[1:6]; sys.argv = sys.argv[:4] + ['x', ts]; kind = os.environ.get('KIND', 'daylight'); from compare import scene, f, G
+W = Path(__file__).parent / f'weather/{key}.json'; day = json.loads(W.read_text()); old = day[0].get(kind) or [[0, 1]]; w = np.array([.21, .72, .07]); rows = []
 for t in [float(a) for a in ts.split(',')]:
     p = G / f'{pre}_{t:g}.png'
     if not p.exists(): continue
@@ -19,5 +19,5 @@ def line(q, at, width):
 a, b = r[::2], r[1::2]
 for width in (15, 25, 40, 70, 1e4): print(f'line {width:g} s wide: kept-aside seconds off by {np.exp(np.abs(np.r_[b[:, 1] - line(a, b[:, 0], width), a[:, 1] - line(b, a[:, 0], width)]).mean()) - 1:.3f}')
 print('as it was', (np.exp(np.abs(r[:, 1] - np.log(np.interp(r[:, 0], *np.array(old).T))).mean()) - 1).round(3)); print([(int(t), round(float(np.exp(v)), 2)) for t, v in r[:, :2]])
-if len(sys.argv) and '--write' in __import__('os').environ.get('DAY', ''):
-    at = np.arange(r[0, 0], r[-1, 0] + 1, 20.); day[0]['daylight'] = [[float(t), round(float(np.exp(v)), 3)] for t, v in zip(at, line(r, at, 25))]; W.write_text(json.dumps(day)); print('wrote', day[0]['daylight'])
+if len(sys.argv) and '--write' in os.environ.get('DAY', ''):
+    at = np.arange(r[0, 0], r[-1, 0] + 1, 20.); day[0][kind] = [[float(t), round(float(np.exp(v)), 3)] for t, v in zip(at, line(r, at, 25))]; W.write_text(json.dumps(day)); print('wrote', day[0][kind])

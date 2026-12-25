@@ -98,7 +98,7 @@ export class Spray {
         body = facing.mul(0.42).add(0.8),
         ball = max(facing, 0).mul(0.34).add(0.4),
         through = pow(ahead, 5).mul(1.5).add(pow(ahead, 40).mul(3)).add(body);
-      return direct.mul(mix(ball, through.mul(0.62), smoke)).add(around.mul(mix(float(1.02), float(1.16), smoke)));
+      return direct.mul(mix(ball, through.mul(0.62), smoke)).add(around.mul(mix(float(1.02), float(1.16), smoke))).mul(terrain.passing);
     })();
     m.opacityNode = Fn(() => {
       const shape = float(0).toVar();

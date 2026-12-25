@@ -363,9 +363,9 @@ function relight(all) {
       on = sky.night > 0.5 ? 0 : 1;
     balance.value.setRGB(...[k.r, k.g, k.b].map(c => (on ? Math.min(Math.max((c / m) ** -a, 0.82), 1.35) : 1)));
   }
-  sunLight.color.copy(sky.keyColor);
-  fill.color.copy(sky.ambient);
-  fill.groundColor.setRGB(0.19, 0.2, 0.22).multiply(sky.keyColor).add(new THREE.Color().copy(sky.ambient).multiplyScalar(0.4));
+  sunLight.color.copy(sky.snowSun).multiplyScalar(terrain.passing.value);
+  fill.color.copy(sky.ambient).multiplyScalar(terrain.passing.value);
+  fill.groundColor.setRGB(0.19, 0.2, 0.22).multiply(sunLight.color).add(new THREE.Color().copy(fill.color).multiplyScalar(0.4));
 }
 relight(true);
 scene.add(sunLight, sunLight.target, fill);

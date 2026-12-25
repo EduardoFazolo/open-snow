@@ -404,6 +404,8 @@ export class TerrainView {
   pure = uniform(0); // set by the weather
   back = uniform(0); // film days: how strongly the air between us and far mountains glows towards the sun
   cloudToday = uniform(1);
+  beyond = uniform(new THREE.Color(1, 1, 1)); // light left on the land more than 14 km away, when clouds stand over it
+  passing = uniform(1); // light left under the cloud that is over the rider now (src/weather.js)
   constructor(
     cam,
     meta,
@@ -670,7 +672,12 @@ export class TerrainView {
         .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))));
       // Measured in the reference film: 14 to 20 degrees from the sun dark faces 8 km away look 40 to 50 levels of 255 brighter, and blue; at 34 degrees hardly.
       const lit = this.sunColor.mul(vec3(0.5, 0.79, 1)).mul(this.back).mul(mu.pow(16)).mul(exp(d.div(-9000)).oneMinus());
-      return color.mul(t).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
+      // Under a cloud the camera balances for shade, so sunlit land further off looks warm (reference film, 490 and 790 s).
+      const off = this.passing.oneMinus().max(0),
+        away = mix(vec3(this.passing), vec3(off.mul(0.3).add(1), off.mul(0.05).add(1), off.mul(-0.3).add(1)), smoothstep(700, 2600, d)).mul(
+          mix(vec3(1), this.beyond, smoothstep(10500, 17000, d)),
+        );
+      return color.mul(t).mul(away).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
     });
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.
     this.cloudShade = (p, dist) =>
@@ -1232,7 +1239,8 @@ export class TerrainView {
   light(sky, renderer, all) {
     this.snowDay.renderer = renderer;
     this.sunDir.value.copy(sky.key);
-    this.sunColor.value.copy(sky.keyColor);
+    this.sunColor.value.copy(sky.snowSun);
+    this.passing.value = sky.night > 0 ? 1 : sky.passing;
     this.ambient.value.copy(sky.ambient);
     {
       const c = this.ambient.value,

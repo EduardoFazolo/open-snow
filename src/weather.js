@@ -52,6 +52,8 @@ export const misty = {
   back: 0, // films: how strongly the air glows in front of far mountains that stand towards the sun
   high: 1, // thin high cloud and its shadows
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
+  beyond: [1, 1, 1], // light left on the land more than 14 km away, when clouds stand over it
+  warmth: [1, 1, 1], // colour of sunlight on snow
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
   glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
@@ -133,6 +135,9 @@ export class Weather {
     this.sky.veil = w.sun;
     this.sky.fill = w.fill;
     this.sky.pure = w.pure;
+    this.sky.passing = 1;
+    t.beyond.value.setRGB(...w.beyond);
+    this.sky.warmth = w.warmth;
     this.high.value = t.cloudToday.value = w.high;
     t.pure.value = w.pure;
     t.back.value = w.back;
@@ -209,14 +214,18 @@ export class Weather {
       }),
     );
   }
-  /** Thicker or thinner cloud over the whole valley: `daylight` lists [second, how bright], round the day's own 1. */
+  /** Thicker or thinner cloud over the whole valley: `daylight` lists [second, how bright], round the day's own 1. `passing` the same for one cloud's
+   * shade: only what stands within a kilometre or two darkens, the sky and the far mountains stay. */
   daylight(day, time) {
-    const list = day?.daylight;
-    if (!list || this.from !== day) return;
-    const k = list.findIndex(d => d[0] > time),
-      b = list.at(k),
-      a = list[k < 0 ? list.length - 1 : Math.max(k - 1, 0)];
-    this.sky.white = this.now.white * (a[1] + (a === b ? 0 : ((b[1] - a[1]) * (time - a[0])) / (b[0] - a[0])));
+    if (this.from !== day) return;
+    const at = list => {
+      const k = list.findIndex(d => d[0] > time),
+        b = list.at(k),
+        a = list[k < 0 ? list.length - 1 : Math.max(k - 1, 0)];
+      return a[1] + (a === b ? 0 : ((b[1] - a[1]) * (time - a[0])) / (b[0] - a[0]));
+    };
+    if (day.daylight) this.sky.white = this.now.white * at(day.daylight);
+    if (day.passing) this.sky.passing = at(day.passing);
   }
   /** The sky moves on: `days` is a film's list, first its day, then the same sky at other times as { at: seconds, clouds }. */
   pass(days, time) {

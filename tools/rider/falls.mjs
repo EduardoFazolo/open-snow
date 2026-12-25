@@ -54,11 +54,13 @@ export function boardUp(run, tune) {
   }, tune);
   return { run, longest, sum, lying, time: end.time, slope: end.slope };
 }
-/** Sitting up from the back: how high the seat gets off the snow before the weight comes over the board. Null when he gets up another way. */
-export function seatUp(run) {
+/** Sitting up from the back: how high the seat gets off the snow before the weight comes over the board. Null when he gets up another way.
+ *  key: the player wants on from the first moment, so he gets up out of the slide. */
+export function seatUp(run, key = false) {
   let most = null;
   fallOnce(run, (fig, dt, t, ground) => {
     const f = fig.ragdoll, part = f.got / f.long;
+    if (key) f.hurry = 1;
     if (f.phase === 'rise' && f.up === 'sit' && f.from < -0.6 && part > 0.1 && part < 0.45) most = Math.max(most ?? 0, over(fig, PELVIS, ground));
   });
   return most;

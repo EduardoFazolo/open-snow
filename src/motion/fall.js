@@ -186,6 +186,8 @@ export class Fall {
     if (!f && this.up !== null && lying > 0.7 && this.time > 4.6 && speed < 4 + 6 * (this.time - 4.6)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
     // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
     if (this.whip > 3 && this.time < 7) return false; // not while the board still whips round him
+    // Nor in the middle of a bounce, or half on his face: who sits up needs his seat on the snow.
+    if (this.up === 'sit' && this.time < 5 && (height > 0.3 || v.set(1, 0, 0).applyQuaternion(out[CHEST].q).dot(n) < -0.25)) return false;
     return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.12 + 0.5 * hurt, smooth(this.rush, 0.4, 0.9)));
   }
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */

@@ -14,3 +14,7 @@ test('sitting up from the back, the seat stays on the snow', () => {
   assert.ok(all.length >= 8, `only ${all.length} falls to judge`);
   assert.ok(all[all.length >> 1] < 0.18 && all.at(-1) < 0.27, all.map(h => h.toFixed(2)).join(' ')); // m; his swinging legs once carried him up to 0.33 and higher
 });
+test('in a hurry he waits for his seat to touch the snow, he does not sit up in the middle of a bounce', () => {
+  const all = Array.from({ length: 60 }, (_, i) => seatUp(i, true)).filter(h => h !== null).sort((a, b) => a - b);
+  assert.ok(all.length >= 20 && all.at(-1) < 0.31, all.map(h => h.toFixed(2)).join(' ')); // m; once 0.31 here and 0.40 on the real hill
+});

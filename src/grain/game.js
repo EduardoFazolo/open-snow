@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, wgslFn, instancedArray, instanceIndex, int, ivec2, vec2, uniform, texture, sampler, float } from 'three/tsl';
 import { RideSnow } from './ride.js';
-import { MAP, TEXEL, SPAN } from './ride.wgsl.js';
+import { MAP, TEXEL, SPAN, AIR, PUFF } from './ride.wgsl.js';
 import { BOARD } from '../motion/skeleton.js';
 // The new snow in the game (only on the test page, newsnow.html). The mountain gives the ground, the rider's own board does the cutting, the game's ground
 // asks here how deep the snow is cut and how it leans, and what flies is laid over the finished picture.
@@ -14,12 +14,21 @@ const HZ = 720,
 const look = wgslFn(`fn newSnow(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>) -> vec4<f32> {
   let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec4<f32>(0.0); }
   let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}); return k * vec4<f32>(v.w, v.xyz); }`);
-const shade = wgslFn(`fn newShade(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>) -> vec2<f32> {
+const shade = wgslFn(`fn newShade(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>, dust: texture_2d<f32>, air: vec3<f32>) -> vec2<f32> {
   let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec2<f32>(1.0); }
-  let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}).xy; return mix(vec2<f32>(1.0), vec2<f32>(pow(v.x, 1.9), v.y), k); }`);
+  let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}).xy; 
+  let o = abs(p - air.xy); let cloud = select(0.0, textureSampleLevel(dust, s, p / ${(AIR[0] * PUFF).toFixed(5)}, 0.0).x * air.z, max(o.x, o.y) < ${((AIR[0] * PUFF) / 2 - 0.2).toFixed(2)}); // the shadow of the powder in the air
+  return mix(vec2<f32>(1.0), vec2<f32>(pow(v.x, 1.9) * (0.2 + 0.8 * exp(-cloud * 1.3)), v.y * (0.75 + 0.25 * exp(-cloud))), k); }`);
 const foreign = t => Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); // "nearest": brings no sampler of its own, see terrain-view.js
 export class GameSnow {
+  airy = uniform(new THREE.Vector3()); // middle of the dust, and how strong it is
   mid = uniform(new THREE.Vector3()); // middle of the maps, and 1 once they are filled
+  thick = 3; // how much a given dust hides
+  sunny = 1.8; // how bright the lit side is
+  burst = 1.05; // how much of a push goes up (see ride.js)
+  top = 16; // metres per second; no push throws snow faster
+  much = 18; // dust that flying snow sheds (75 in the box, where the snow is deeper)
+  dark = 1; // how much more the shaded side of the cloud darkens than in the box
   on = false; // he rides, and this snow makes his track
   left = 0;
   idle = 99;
@@ -30,9 +39,11 @@ export class GameSnow {
     this.base = instancedArray(MAP * MAP, 'float');
     backend.createStorageAttribute(this.base.value);
     const snow = (this.snow = new RideSnow(device, 'rgba16float', { base: backend.get(this.base.value).buffer }));
-    Object.assign(snow, { rise0: ZERO, ahead: 0 });
+    Object.assign(snow, { rise0: ZERO, ahead: 0, over: 1.8, clear: 0.72 });
     this.shape = texture(foreign(snow.Q));
     this.light = texture(foreign(snow.Lit));
+    this.dust = texture(foreign(snow.Cast));
+    globalThis.newSnow = this;
     const none = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
     this.picture = texture(new THREE.ExternalTexture(none));
     this.none = none;
@@ -40,7 +51,7 @@ export class GameSnow {
   // ---- for the game's ground (src/terrain-view.js)
   dent(p, by) { return look({ p, t: this.shape, s: sampler(by), dx: vec2(0.05, 0), dy: vec2(0, 0.05), mid: this.mid }).x; }
   cut(p, dx, dy, by) { return look({ p, t: this.shape, s: sampler(by), dx, dy, mid: this.mid }); }
-  shade(p, dx, dy, by) { return shade({ p, t: this.light, s: sampler(by), dx, dy, mid: this.mid }); }
+  shade(p, dx, dy, by) { return shade({ p, t: this.light, s: sampler(by), dx, dy, mid: this.mid, dust: this.dust, air: this.airy }); }
   // ----
   /** Everything it needs from the game. */
   join(o) {
@@ -55,6 +66,9 @@ export class GameSnow {
       }
     };
   }
+  /** He lands: for a moment the board pushes the snow out harder. impact in metres per second. */
+  land(impact) { this.hit = Math.max(this.hit, clamp((impact - 1.5) / 5, 0, 1.6)); }
+  hit = 0;
   /** Time that has passed since the last picture. */
   pass(dt) { this.left += dt; }
   #now() {
@@ -74,7 +88,7 @@ export class GameSnow {
     this.last = now;
     const V = steps ? now.at.clone().sub(was.at).divideScalar(dt) : new THREE.Vector3(), turn = steps ? 2 * new THREE.Vector3().copy(now.q.clone().multiply(was.q.clone().conjugate())).dot(now.N) / dt * Math.sign(now.q.dot(was.q) || 1) : 0;
     const firm = play.ground.surface(now.at.x, now.at.z, 0), speed = V.length();
-    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm);
+    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm); const hit = this.hit; this.hit *= Math.exp(-dt * 7); snow.dust = this.much * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick; snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top;
     const kmh = speed * (r.skid > 0.5 ? 1.5 : 1);
     snow.cell = kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;
     // the sun moves: old patches get their light anew, a few at a time
@@ -84,6 +98,7 @@ export class GameSnow {
     snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off }); }, sun);
     this.device.queue.submit([e.finish()]);
     this.mid.value.set(now.at.x, now.at.z, 1);
+    this.airy.value.set(snow.sky[0] + snow.home[0], snow.sky[2] + snow.home[1], snow.thick);
     this.flies = true;
   }
   /** What flies, once the game knows how deep its picture is. */
@@ -91,10 +106,13 @@ export class GameSnow {
     if (!this.flies || !this.board) { if (this.shown) { this.picture.value = this.blank ??= new THREE.ExternalTexture(this.none); this.shown = null; } return; }
     const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2()), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
-    snow.sunC = [c.r * onHim, c.g * onHim, c.b * onHim]; snow.skyC = [a.r, a.g, a.b].map(v => v * 1.957 * this.glow);
+    snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
+    const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, this.lit());
+    snow.skyC = [a.r, a.g, a.b].map((v, i) => mix(v, grey * [0.98, 1, 1.08][i], 0.65) * 1.957 * sky);
     const e = this.device.createCommandEncoder(), t = snow.air2(e, { eye: cam.position.toArray(), right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], w: size.x, h: size.y, tanY }, this.sun, this.board, depth, [P[10], P[14]]);
     this.device.queue.submit([e.finish()]);
     if (this.shown !== t) { this.shown = t; this.picture.value = new THREE.ExternalTexture(t); }
   }
-  glow = 1.4;
+  shady = 1.35; // the same when he rides in shade
+  glow = 0.7; // light of the sky on it
 }

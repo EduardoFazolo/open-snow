@@ -1,6 +1,6 @@
 import * as W from './ride.wgsl.js';
 const { NX, NY, MAP, TEXEL, SPAN, TILE, AIR } = W,
-  SLOTS = 16,
+  SLOTS = 25, // steps in one picture, and one place for moving the ring
   MIPS = 4,
   STEP = 64, // texels in a patch
   SIDE = MAP / STEP,
@@ -23,6 +23,7 @@ export class RideSnow {
   grip = 0.12;
   calm = 0.05;
   dust = 75;
+  over = 1.2; // metres: the middle of the dust above the board
   home = [0, 0];
   time = 0;
   frame = 0;
@@ -55,6 +56,7 @@ export class RideSnow {
     this.D = tex([MAP, MAP], 'rgba32float');
     this.Q = tex([MAP, MAP], 'rgba16float', { mipLevelCount: MIPS });
     this.Lit = tex([MAP, MAP], 'rgba8unorm', { mipLevelCount: MIPS });
+    this.Cast = tex([AIR[0] / 2, AIR[2] / 2], 'rgba16float', { usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING | TU.COPY_SRC });
     this.some = tex(AIR.map(v => v / 8), 'rgba16float', { dimension: '3d' });
     this.dots = tex([64, 64, 64], 'r8unorm', { dimension: '3d', usage: TU.TEXTURE_BINDING | TU.COPY_DST });
     { let v = 7; const a = new Uint8Array(64 ** 3).map(() => ((v = Math.imul(v ^ (v >>> 15), 2246822519) + 0x9e3779b9), (v ^ (v >>> 13)) >>> 24)); device.queue.writeTexture({ texture: this.dots }, a, { bytesPerRow: 64, rowsPerImage: 64 }, [64, 64, 64]); }
@@ -82,7 +84,7 @@ export class RideSnow {
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
       toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
       fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y),
-      blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some),
+      blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some), cast: sim(W.cast, dim, this.Cast.createView(), this.wrap, D),
     };
     this.pictures(format, D, this.Q.createView(), airs, dim, [this.Lit.createView(), some, this.dots.createView()]);
   }
@@ -127,12 +129,12 @@ export class RideSnow {
   start(x, z, y = 0) { this.homeY = this.own ? 0 : Math.round((y - this.rise0) / SPAN) * SPAN; this.home = [Math.round(x / SPAN) * SPAN, Math.round(z / SPAN) * SPAN]; this.lo = null; this.woken.clear(); this.device.queue.writeBuffer(this.P, 0, new Uint8Array(this.most * 128)); this.clean = true; }
   /** One picture. pose(i) gives the board at step i: {at, T, S, N, V, turn} in world metres. */
   run(e, steps, pose, sun, mark) {
-    steps = Math.min(steps, SLOTS);
+    steps = Math.min(steps, SLOTS - 1);
     const q = this.device.queue, dt = steps / this.hz, poses = Array.from({ length: Math.max(steps, 1) }, (_, i) => pose(i)), now = poses[0], [hx, hz] = this.home, shift = [Math.round((now.at[0] - hx) / SPAN) * SPAN, Math.round((now.at[2] - hz) / SPAN) * SPAN], up = this.own ? 0 : Math.abs(now.at[1] - this.rise0 - this.homeY) > SPAN * 0.7 ? Math.round((now.at[1] - this.rise0 - this.homeY) / SPAN) * SPAN : 0, moved = shift[0] || shift[1] || up;
     this.home = [hx + shift[0], hz + shift[1]]; this.homeY += up; this.time += dt; this.frame++;
     const [ox, oz] = this.home, oy = this.rise0 + this.homeY, v = Math.hypot(...now.V), back = Math.min(v * 0.12, 3.6) / Math.max(v, 1e-3), box = MAP / 2, mid = [now.at[0], now.at[2] + this.ahead].map(a => Math.round(a / TEXEL / STEP) * STEP), lo = mid.map(a => a - box), old = this.lo;
     this.mid = [mid[0] * TEXEL - ox, mid[1] * TEXEL - oz]; this.lo = lo;
-    const sky = (this.sky = [now.at[0] - now.V[0] * back - ox, now.at[1] - now.V[1] * back + 1.2 - oy, now.at[2] - now.V[2] * back - oz]);
+    const sky = (this.sky = [now.at[0] - now.V[0] * back - ox, now.at[1] - now.V[1] * back + this.over - oy, now.at[2] - now.V[2] * back - oz]);
     // new ground ahead
     const strips = [];
     if (!old || lo.some((a, i) => Math.abs(a - old[i]) >= MAP)) strips.push([...lo, MAP, MAP]);
@@ -146,20 +148,20 @@ export class RideSnow {
     const tiles = this.wake(poses, dt).slice(0, 4096);
     if (tiles.length) q.writeBuffer(this.T, 0, new Int32Array(tiles.flatMap(([x, z]) => [x - Math.round(ox / TILE), z - Math.round(oz / TILE)])));
     poses.forEach((p, i) => q.writeBuffer(this.S, i * 256, this.uniform(p, now, dt, steps, tiles.length, sky)));
-    if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, 15 * 256, a); }
+    if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, (SLOTS - 1) * 256, a); }
     q.writeBuffer(this.Sun, 0, new Float32Array([...sun, 0]));
     for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); q.writeBuffer(this.Z, 0, new Uint32Array([4, 0, 0, 0]));
     const heads = new Uint32Array([0, 64, 1, 0, 0, 16, 1, 0, 0, 4, 1, 0, 0, 1, 1, 0]); e.clearBuffer(this.E); e.clearBuffer(this.F); for (const k of ['E', 'F']) q.writeBuffer(this.Heads ??= this.device.createBuffer({ size: 64, usage: U.COPY_SRC | U.COPY_DST }), 0, heads), e.copyBufferToBuffer(this.Heads, 0, this[k], 0, 64);
     const slots = Math.ceil(this.most / 64), last = poses.length - 1, probe = this.probe; let pass = e.beginComputePass(probe ? probe('start') : mark ? { timestampWrites: mark } : {}); const part = name => { if (probe) { pass.end(); pass = e.beginComputePass(probe(name)); } }, go = (name, s, ...n) => { const j = this.jobs[name]; pass.setPipeline(j.p); pass.setBindGroup(0, j.g[s]); n[0] instanceof GPUBuffer ? pass.dispatchWorkgroupsIndirect(n[0], n[1] ?? 0) : pass.dispatchWorkgroups(...n); };
     const paint = () => { if (!whole) go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); go('lean', 0, this.F); part('lit'); go('lit', 0, this.F); part('halve'); for (let k = 1; k < MIPS; k++) go('halve' + k, 0, this.F, 16 * k); };
-    part('newground'); if (moved) go('move', 15, slots);
+    part('newground'); if (moved) go('move', SLOTS - 1, slots);
     strips.forEach((r, i) => go('fresh', i, r[2] / 8, r[3] / 8)); if (whole) { go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); }
     if (steps) {
       part('dig'); if (tiles.length) go('dig', 0, tiles.length);
       part('sort'); go('sort', 0, slots); go('blocks', 0, this.blocks / 64);
       part('grains'); for (let s = 0; s < steps; s++) { go('toGrid', s, this.L); go('onGrid', s, this.B); go('toGrains', s, this.L); }
       part('fly'); go('fly', last, this.Y); part('settle'); go('settle', last, this.X);
-      part('shed'); go('shed', last, this.X); part('blow'); const i = (this.turn = 1 - (this.turn ?? 1)); go('blow' + i, last, AIR[0] / 4, AIR[1] / 4, AIR[2] / 4); part('dim'); go('dim' + i, last, AIR[0] / 8, AIR[1] / 8, AIR[2] / 8); go('some', 0, AIR[0] / 32, AIR[1] / 32, AIR[2] / 32);
+      part('shed'); go('shed', last, this.X); part('blow'); const i = (this.turn = 1 - (this.turn ?? 1)); go('blow' + i, last, AIR[0] / 4, AIR[1] / 4, AIR[2] / 4); part('dim'); go('dim' + i, last, AIR[0] / 8, AIR[1] / 8, AIR[2] / 8); go('some', 0, AIR[0] / 32, AIR[1] / 32, AIR[2] / 32); if (!this.own) go('cast', last, AIR[0] / 16, AIR[2] / 16);
     }
     part('paint'); if (steps || strips.length || this.old > 0) { paint(); if (steps) go('forget', 0, SIDE * SIDE / 64); }
     part('loose'); go('loose', 0, this.X);
@@ -200,7 +202,7 @@ export class RideSnow {
   /** What the pictures need to know: the camera, the light, the board. pack: how the game packs depth. */
   see(view, sun, board, pack = [0, 0]) {
     const { w, h } = view, [ox, oz] = this.home, oy = this.rise0 + this.homeY, at = q => [q[0] - ox, q[1] - oy, q[2] - oz], f = new Float32Array(60), put = (i, ...v) => f.set(v, i * 4);
-    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, 0); put(9, ...at(board.at), 1); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
+    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, this.dark ?? 0); put(9, ...at(board.at), this.clear ?? 0); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
     this.device.queue.writeBuffer(this.C, 0, f); this.device.queue.writeBuffer(this.Eye, 0, new Float32Array([...at(view.eye), 0]));
   }
   /** Only what flies, for the game: crumbs and cloud on a clear ground, in front of whatever its depth picture holds. Returns the picture. */

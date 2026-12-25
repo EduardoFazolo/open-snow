@@ -10,8 +10,9 @@ const v = new Vector3(), u = new Vector3(), gaze = new Vector3(), chest = new Ve
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
 // hips, bend of the trunk, roll of the board, height of the board, hands (forward, up, out from the middle), hands on the snow
 const STATES = {
-  still: { hips: [-0.03, 0.93], bend: 0.12, wide: -0.6, board: 0, up: 0, hang: [0.1, -0.5, 0.04] },
-  ride: { hips: [-0.06, 0.88], bend: 0.24, wide: -0.6, board: 0, up: 0, hang: [0.17, -0.46, 0.06] },
+  still: { hips: [-0.03, 0.93], bend: 0.08, wide: -0.6, board: 0, up: 0, hang: [0.02, -0.53, 0.05] },
+  // At an easy pace, as the films show him: nearly upright, soft knees, both arms hanging beside the coat.
+  ride: { hips: [-0.05, 0.9], bend: 0.13, wide: -0.6, board: 0, up: 0, hang: [0.04, -0.52, 0.055] },
   sit: { hips: [-0.52, 0.13], bend: 0.12, lean: [-0.45, 1.0], board: 0.35, up: 0.045, hands: [-0.12, 0.42, 0.26] },
   strap: { hips: [-0.52, 0.13], bend: 1.2, wide: 0.8, ahead: 0.34, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
   // Down in the snow, as the films show it: folded forward over straight arms, the head in front of the hands, hips and legs behind.

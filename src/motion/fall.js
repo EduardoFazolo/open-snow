@@ -172,7 +172,7 @@ export class Fall {
     this.still = lying > 0.9 && speed < 1.1 + this.rush + 11 * this.on ? this.still + dt : 0;
     if (this.phase === 'slide' && speed < 0.5) this.phase = 'rest';
     const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.9 * hurt, this.rush);
-    if (!f && this.up !== null && lying > 0.7 && this.time > 5.4 && speed < 3 + 2 * (this.time - 5.4)) return true; // whatever the snow does, nobody lies there for ever
+    if (!f && this.up !== null && lying > 0.7 && this.time > 5.4 && speed < 3 + 2 * (this.time - 5.4)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
     // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
     return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.4 + 0.9 * hurt, smooth(this.rush, 0.4, 0.9)));
   }
@@ -277,7 +277,9 @@ export class Fall {
     this.long = 2.4 - 0.5 * this.rush * (1 - hurt) + 1.1 * min(this.pain, 1) * (1 - 0.35 * this.rush);
     // He gets up from how he is: someone who already sits does not lie down first.
     v.set(0, 1, 0).applyQuaternion(this.body.out[CHEST].q).applyQuaternion(relq.copy(this.q).conjugate());
-    this.from = clamp(Math.atan2(v.x, v.y), -1.3, -0.25);
+    // How far he has sat up already is how steep his back is, whichever way he lies: on his side he lies as well.
+    const steep = Math.asin(clamp(v.y, -1, 1));
+    this.from = clamp(min(steep - PI / 2, Math.atan2(v.x, v.y)), -1.3, -0.25);
     if (this.up === 'sit') this.got = 0.2 * this.long * smooth(this.from, -1.2, -0.3);
     // The board may still lie on the wrong side when he has waited long enough: then he turns on his seat with it, never pulls it past his hips.
     v.subVectors(hips, this.p).applyQuaternion(relq.copy(this.q).conjugate());
@@ -291,10 +293,10 @@ export class Fall {
     this.hand = this.body.out[HAND].p.y - this.ground.height(this.body.out[HAND].p.x, this.body.out[HAND].p.z) + 0.06 < this.body.out[HAND + 1].p.y - this.ground.height(this.body.out[HAND + 1].p.x, this.body.out[HAND + 1].p.z) ? 0 : 1;
     this.body.stop();
     // What is left of the slide dies away while getting up.
-    this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, max(2.5, 13 * this.on));
+    this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, max(2.5, 13 * smooth(this.on, 0, 0.15)));
     this.fast = smooth(this.velocity.length(), 2.2, 5);
-    this.long *= 1 - 0.3 * this.fast; // the slide itself lifts him over the edge
-    this.got *= 1 - 0.3 * this.fast;
+    this.long *= 1 - 0.08 * this.fast; // the slide itself lifts him over the edge
+    this.got *= 1 - 0.08 * this.fast;
     this.first = this.got / this.long; // where in the movement he begins
     this.way = this.up === 'kneel' ? 'over the knees' : this.fast > 0.5 ? 'out of the slide' : this.arc ? 'spin on the seat' : this.hand ? 'rear hand' : 'front hand';
   }
@@ -316,7 +318,7 @@ export class Fall {
       this.velocity.addScaledVector(n, -this.velocity.dot(n));
     }
     stand(w);
-    const sit = this.up === 'sit', a = smooth(t, 0, 0.32), swing = smooth(t, 0.3, 0.52), up = smooth(t, 0.52, 0.9), k = 1 - up;
+    const sit = this.up === 'sit', a = smooth(t, 0, 0.34), swing = smooth(t, 0.14, 0.58), up = smooth(t, 0.52, 0.9), k = 1 - up;
     keep.copy(w.hips);
     // ---- the way of the hips. On the back: sit up, pull the heels close, lean over the knees, push. Face down: push up onto the
     // knees, bring the hips back over the board, stand.
@@ -333,7 +335,7 @@ export class Fall {
     // The weight has to come over the feet before the legs can lift it. Facing down a slope the hill does a part of that.
     v.set(0, 1, 0).applyQuaternion(relq.copy(this.q).conjugate());
     if (sit) w.hips.x += (0.1 - 0.16 * clamp(v.x / v.y, 0, 0.6)) * smooth(t, 0.42, 0.62) * (1 - smooth(t, 0.8, 0.98)) + 0.05 * sin(PI * over2);
-    const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) + (0.42 - 0.2 * this.fast) * over2 + 0.45 * tuck : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
+    const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) + (0.42 - 0.2 * this.fast) * over2 + 0.25 * tuck : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.
@@ -390,7 +392,7 @@ export class Fall {
       for (const d of [...w.knee, ...w.elbow]) d.applyQuaternion(spinQ);
     }
     for (const p of w.wrist) p.y = max(p.y, this.#over(p) + 0.06); // reaching forward with the chest still low, a hand slides over the snow, not into it
-    w.ease = lerp((sit ? 0.36 : 0.62) - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.rush * 0.5)) * lerp(sit ? 0.7 : 0.9, 1, a);
+    w.ease = lerp((sit ? 0.36 : 0.62) - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.rush * 0.5 * smooth(t - this.first, 0, 0.35))) * lerp(sit ? 0.7 : 0.9, 1, a);
     return this.fast > 0.5 && t > 0.9 ? 1 : t; // on the move he does not stand up straight first, he rides
   }
   /** Snow above the flat plane of the frame at a place in it. */

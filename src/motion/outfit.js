@@ -75,7 +75,7 @@ export function loose(data) {
     } else if (bone === 14 || bone === 16 || bone === 17) {
       const low = 1 - smooth(y, -0.1, 0.22), wide = 1.07 + 0.1 * low - (bone === 17 ? 0.03 : 0);
       data[j] = x * (wide + 0.05 * low);
-      data[j + 1] = y - 0.17 * low;
+      data[j + 1] = y - 0.29 * low; // the coat closes over the thighs
       data[j + 2] = z * wide;
     }
   }

@@ -208,9 +208,14 @@ export class Carrier {
     for (const o of this.#all) o.was.copy(o.value);
     this.#read(now);
     for (const m of this.mend) for (const o of [m.swing, m.bend]) for (const k of [o.value, o.speed, o.goal, o.was, o.lead]) k.set(0, 0, 0);
+    // What he slides along with the frame is not his own speed: off with it before anything is limited to what muscles do.
+    if (drift) d.copy(drift).applyQuaternion(qi.copy(quat).conjugate()).multiplyScalar(max(dt, 1e-4));
+    else d.set(0, 0, 0);
+    shift.copy(d);
     for (const o of this.#all) {
       if (o instanceof Turn) between(o.was, o.value, o.speed);
       else o.speed.subVectors(o.value, o.was);
+      if (o === this.hips || o === this.board.p) o.speed.sub(shift);
       o.speed.divideScalar(max(dt, 1e-4)).clampLength(0, o.top);
       o.goal.copy(o.value);
       o.lead.set(0, 0, 0);
@@ -223,7 +228,6 @@ export class Carrier {
     this.twist.fill(0);
     this.laid = true;
     this.room = free ? 0.3 : clamp(a.subVectors(now[PELVIS].p, now[BOARD].p).dot(b) - 0.09, -0.4, 0.3);
-    if (drift) (a.copy(drift).applyQuaternion(qi.copy(quat).conjugate()), this.hips.speed.sub(a), this.board.p.speed.sub(a));
   }
   #read(w) {
     const back = r2.copy(this.q).conjugate(), P = w[PELVIS], at = (o, s) => (o.p.value.copy(s.p).sub(this.p).applyQuaternion(back), o.q.value.multiplyQuaternions(back, s.q));

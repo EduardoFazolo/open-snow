@@ -1,5 +1,5 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
-//   DPR=2 takes them as sharp as the player sees them.
+//   DPR=2 takes them as sharp as the player sees them. The same dice every time; TRIES=3 throws them three times and gives the mean and the spread.
 //   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,land,hit,fall,slide,deep] [behind,first] [hours, 10,13.9] [clear|misty]
 // Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from 'puppeteer-core';
@@ -52,6 +52,14 @@ try {
       close() {}
       send() {}
     };
+    let a = 1;
+    window.dice = n => (a = n * 7919);
+    Math.random = () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
   });
   await p.goto(`http://localhost:${port}/?test&scale=0.85&day=${day}`);
   await Promise.race([p.waitForFunction('window.game?.ready', { timeout: 90000 }), broken]);
@@ -61,11 +69,15 @@ try {
     writeFileSync(path, Buffer.from(d, 'base64'));
     return d;
   };
-  for (const [view, hour, n] of views
+  const tries = +(process.env.TRIES ?? 1);
+  let parts = [];
+  for (const [view, hour, n, go] of views
     .split(',')
-    .flatMap(v => hours.split(',').flatMap(h => list.split(',').map(n => [v, h, n])))) {
+    .flatMap(v =>
+      hours.split(',').flatMap(h => list.split(',').flatMap(n => Array.from({ length: tries }, (_, go) => [v, h, n, go + 1]))),
+    )) {
     const said = await p.evaluate(
-      async (s, first, hour) => {
+      async (s, first, hour, go) => {
         const g = game,
           P = g.play,
           R = P.rider,
@@ -78,6 +90,7 @@ try {
         if (!!P.first !== first) P.toggleView();
         P.start(s.at[0], s.at[1], (s.at[2] * Math.PI) / 180, s.at[3]);
         g.powder?.clear();
+        dice(go);
         let fell = false,
           flew = 0,
           end = s.shoot;
@@ -102,8 +115,9 @@ try {
       S[n],
       view === 'first',
       hour,
+      go,
     );
-    const name = `shots/powder/${pre}_${n}_${view}_${hour}${day === 'clear' ? '' : '_' + day}`;
+    const name = `shots/powder/${pre}_${n}_${view}_${hour}${day === 'clear' ? '' : '_' + day}${go > 1 ? '_try' + go : ''}`;
     const on = await shot(`${name}.png`);
     await p.evaluate(async () => {
       const g = game,
@@ -123,7 +137,7 @@ try {
       window.gone = gone;
     });
     const off = await shot(`${name}_off.png`);
-    const part = await p.evaluate(
+    const one = await p.evaluate(
       async (a, b) => {
         for (const o of gone) o.visible = true;
         const px = async d => {
@@ -142,10 +156,15 @@ try {
       on,
       off,
     );
+    parts.push(one);
+    if (go < tries) continue;
+    const part = parts.reduce((a, b) => a + b) / tries,
+      spread = tries > 1 ? ` (${parts.map(x => x.toFixed(1)).join(' ')})` : '';
+    parts = [];
     const low = view === 'behind' && day === 'clear' && +hour === 13.9 && part < (S[n].least ?? 0);
     if (low) bad++;
     console.log(
-      `${n.padEnd(6)} ${view.padEnd(7)} ${hour} h ${part.toFixed(1).padStart(5)} % of the picture${low ? `  TOO LITTLE, at least ${S[n].least}` : ''}   ${said}`,
+      `${n.padEnd(6)} ${view.padEnd(7)} ${hour} h ${part.toFixed(1).padStart(5)} % of the picture${spread}${low ? `  TOO LITTLE, at least ${S[n].least}` : ''}   ${said}`,
     );
   }
 } finally {

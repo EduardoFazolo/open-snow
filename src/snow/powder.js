@@ -211,12 +211,17 @@ export class Powder {
       ahead = varying(max(dot(normalize(at.sub(cameraPosition)), terrain.sunDir), 0)),
       sun = varying(terrain.sunColor.mul(terrain.sunlit(at.xz)).mul(terrain.castPlain(at)).mul(terrain.passing)),
       // In the shade of a mountain flying snow gathers light from the whole sky, the ground only from the half above it: it stands out a little paler.
-      sky = varying(
-        terrain
-          .skyLight(vec3(0, 1, 0))
-          .mul(terrain.passing)
-          .mul(float(1.6).sub(terrain.sunlit(at.xz).mul(0.6))),
-      );
+      skies = varying(
+        vec4(
+          terrain
+            .skyLight(vec3(0, 1, 0))
+            .mul(terrain.passing)
+            .mul(float(1.6).sub(terrain.sunlit(at.xz).mul(0.6))),
+          terrain.sunlit(at.xz).oneMinus(),
+        ),
+      ),
+      sky = skies.xyz,
+      dim = skies.w; // 1: no sun here
     m.vertexNode = flat(step(0.012, shown.mul(Q.x))); // what cannot be seen costs nothing
     m.fragmentNode = null;
     // Crumbs carry their own motion and no speed blur: smeared along the way of the ground behind them they turned into woven cloth.
@@ -317,9 +322,10 @@ export class Powder {
                             .mul(0.22)
                             .add(open.mul(0.14))
                             .add(lit.mul(0.16))
-                            .add(crumbs.mul(0.26))
+                            .add(crumbs.mul(dim.mul(0.2).add(0.26)))
                             .add(0.36)
-                            .sub(deep.mul(0.08)),
+                            // without sun only this tells it from the ground: the foot of the plume sees little sky, its crumbs see all of it
+                            .sub(deep.mul(dim.mul(0.3).add(0.08))),
                         ),
                       ),
                     a,
@@ -576,7 +582,8 @@ export class Powder {
       t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
       side = Math.max(t.turn, t.skid),
       out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1);
-    this.fore = Math.min(this.fore + t.much * Math.min(sp, 16) * 27 * dt, 30);
+    const deep = ramp(soft, 0.5, 0.95) * sat(side * 1.5);
+    this.fore = Math.min(this.fore + t.much * Math.min(sp, 16) * 27 * (1 + 0.7 * deep) * dt, 30);
     f.copy(r.vel).normalize();
     s.crossVectors(f, r.normal);
     while (this.fore >= 1) {
@@ -590,7 +597,15 @@ export class Powder {
       v.copy(r.vel)
         .multiplyScalar(1.02 + 0.14 * R())
         .addScaledVector(s, way * (0.5 + sp * 0.13 * side) * (0.4 + R()))
-        .addScaledVector(r.normal, (1 + 2.1 * Math.sqrt(Math.max(t.high, 0.05))) * (0.32 + 0.7 * tall));
+        .addScaledVector(
+          r.normal,
+          (1 + 2.1 * Math.sqrt(Math.max(t.high, 0.05))) * (0.32 + 0.7 * tall) * (1 + deep * (0.35 + 0.75 * tall * tall)),
+        );
+      // Deep snow comes up to his chest, and some of it hangs in the air until he has gone through it.
+      if (R() < 0.2 * deep) {
+        this.#puff(o.x, o.y + 0.1, o.z, v.x, v.y, v.z, 0.2 + 0.2 * R(), 0.7 + 0.5 * R(), 0.3 + 0.3 * R());
+        continue;
+      }
       this.#sheet(o.x, o.y + 0.03, o.z, v, side + 0.6 + 0.8 * R(), soft);
     }
   }

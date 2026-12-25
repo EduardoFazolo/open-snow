@@ -167,7 +167,8 @@ class Card:
     def at(s, p):
         q = p * s.k; L = s.tw["L"] * s.k; return s.o + s.d * q[:, 2:3] + s.x * q[:, 0:1] + s.y * (q[:, 1:2] - s.fold * np.abs(q[:, 0:1])) + V3(0, -1, 0) * (s.sag * q[:, 2:3] ** 2 / L)
     def blades(s): a, b, w, c = s.tw["bl"]; return s.at(a), s.at(b), w * s.k, c * (.55 + .45 * s.ao)
-    def mesh(s, nu):
+    def mesh(s, nu, big=1):
+        if big != 1: k = s.k; s.k = k * big; m = s.mesh(nu); s.k = k; return m
         x0, x1, z0, z1 = s.tw["rect"]; U = np.linspace(z0, z1, nu + 1); G = np.array([[x, 0, z] for z in U for x in (x0, 0, x1)]); P = s.at(G); e = 1e-3; tx = s.at(G + [e, 0, 0]) - P; tx[1::3] = s.x * e; tz = s.at(G + [0, 0, e]) - P; u0, v0, u1, v1 = s.tw["uv"]
         uv = np.array([[a, v0 + (v1 - v0) * i / nu] for i in range(nu + 1) for a in (u0, (u0 + u1) / 2, u1)]); q = [i * 3 + j for i in range(nu) for j in (0, 1)]; I = np.array([[i, i + 3, i + 1, i + 1, i + 3, i + 4] for i in q])
         N = np.cross(tz, tx); M = np.array([[0, 0, s.t, s.ao]] * len(P)); return P, N, tx, uv, M, I
@@ -238,7 +239,7 @@ def bough(species, L, seed, loads, dead=False):
         P = np.stack([xx.ravel(), y, zz.ravel()], 1); g = P.reshape(nz + 1, nx + 1, 3); du, dv = np.gradient(g, axis=1), np.gradient(g, axis=0); N = np.cross(dv, du).reshape(-1, 3); UV = np.stack([uv[0] + (uv[2] - uv[0]) * c[1] / (ww - 1), uv[1] + (uv[3] - uv[1]) * c[0] / (hh - 1)], 1); q = np.array([j * (nx + 1) + i for j in range(nz) for i in range(nx)])
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.arange(0, n + 1, 8); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
-    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([sheet(4, 6)]), solid=st(i1, 3)), dict(leaf=join([sheet(2, 3)]), solid=[0, 0])]
+    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22) for c in cards[::2]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([sheet(2, 3)]), solid=[0, 0])]
     if species in ("larch", "broad") or dead: # bare wood carries snow on its branches, not on its finest twigs
         q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .012, np.ones((n, 3)))]
         for c in cards:
@@ -247,7 +248,7 @@ def bough(species, L, seed, loads, dead=False):
     fingers = species in ("spruce", "pine") and not dead
     for j, load in enumerate(loads):
         s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
-        for i, target in enumerate((18000, 2400, 480, 120, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
+        for i, target in enumerate((18000, 2400, 480, 190, 48)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}

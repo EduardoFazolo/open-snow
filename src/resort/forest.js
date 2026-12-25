@@ -23,7 +23,7 @@ const TAU = Math.PI * 2,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
   NEAR_MAX = 512,
-  EDGE = [0, 3, 8, 16, 34, 1e6], // metres at which a bough takes its next, plainer shape
+  EDGE = [0, 3, 8, 17, 36, 1e6], // metres at which a bough takes its next, plainer shape
   CARDS = 200000,
   REACH = 2560,
   BAND = 12,

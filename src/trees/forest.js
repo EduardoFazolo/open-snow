@@ -387,8 +387,8 @@ export class Forest {
   #tint(u, tone) { // 0 greens, 1 autumn browns, 2 bare wood
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
     const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
-      // one larch in fifteen still holds its golden needles, the others go from brown to rust
-      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
+      // one larch in twenty still holds its golden needles (as bright and yellow as the one in the reference film), the others go from brown to rust
+      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.65, 1.33, 0.78), step(0.95, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
     return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {

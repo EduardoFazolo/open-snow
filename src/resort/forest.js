@@ -62,7 +62,7 @@ export class Forest extends Trees {
       info[o] = k + 0.9 * closed;
       info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
       info[o + 2] = u;
-      info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].species === 'larch' || kinds[k].broad ? 0.75 : 1); // bare twigs hold little
+      info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].evergreen ? 1 : 0.35); // bare twigs hold little: in the reference film larches are brown with a few white crumbs, next to spruces with full loads
     }
     super({ trees: T, info, cells: { west: g.west, north: g.north, size: 200, at: (x, z) => resort.cellAt(x, z) }, normal: (x, z, out) => g.normal(x, z, out) }, resort.t, resort.group);
     this.moved = moved;

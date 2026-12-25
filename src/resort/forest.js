@@ -55,9 +55,11 @@ export class Forest extends Trees {
         v = (u * 57.31) % 1,
         w = (u * 913.7) % 1,
         room = trim[i * 3 + 2],
-        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, crowd(resort, i)),
+        near = crowd(resort, i),
+        closed = Math.min(near / 3, 1),
+        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, near),
         high = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
-      info[o] = k;
+      info[o] = k + 0.9 * closed;
       info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
       info[o + 2] = u;
       info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].species === 'larch' || kinds[k].broad ? 0.75 : 1); // bare twigs hold little

@@ -124,7 +124,7 @@ ${spline}`);
 
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, alive: f32, used: f32) -> mat4x4<f32> {
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32) -> mat4x4<f32> {
   let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; let groomed = c.r * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
@@ -213,7 +213,7 @@ const surfaceFn =
   // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
   // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
   let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))); let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
-  let hung = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
+  let hung = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   var clearRoad = 0.0; var paved = vec3<f32>(0.0); if (road > 0.12) { clearRoad = smoothstep(0.20, 0.42, road + (a2 - 0.5) * 0.10); let through = smoothstep(0.62, 0.86, road); let slush = clearRoad * mix(0.10, 1.0, through) * smoothstep(0.36, 0.62, nz(nt, ns, w / 2.3 + 6.0).x * 0.6 + nz(nt, ns, w / 0.31).x * 0.4); paved = mix(mix(vec3<f32>(0.66, 0.67, 0.69), vec3<f32>(0.42, 0.42, 0.43), through), vec3<f32>(0.075, 0.077, 0.082), slush); }
   let glint = (1.0 - bare) * (1.0 - clearRoad);
@@ -411,6 +411,7 @@ export class TerrainView {
   back = uniform(0); // film days: how strongly the air between us and far mountains glows towards the sun
   cloudToday = uniform(1);
   beyond = uniform(new THREE.Color(1, 1, 1)); // light left on the land more than 14 km away, when clouds stand over it
+  treeSnow = uniform(0.62); // snow on the trees today, 0 to 1 (set by the weather): woods too far away for single trees whiten with it
   passing = uniform(1); // light left under the cloud that is over the rider now (src/weather.js)
   constructor(
     cam,
@@ -782,6 +783,7 @@ export class TerrainView {
           ss: sampler(scans.grain),
           alive: this.snowDay.life,
           used: this.snowDay.used,
+          hang: this.treeSnow,
         });
     this.paint = new SnowPaint();
     this.paint.setup((p, px) => {

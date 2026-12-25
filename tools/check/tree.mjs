@@ -53,7 +53,7 @@ for (const n of list.split(',')) {
         if (best < 0)
           for (let i = 0; i < F.n; i += strict ? 7 : 1) {
             if (
-              I[i * 4] !== k ||
+              (I[i * 4] | 0) !== k ||
               Math.abs(T[i * 4 + 2]) > 7200 ||
               Math.abs(T[i * 4]) > 8200 ||
               T[i * 4 + 1] < (strict ? 1350 : 1100)

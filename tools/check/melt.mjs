@@ -14,7 +14,7 @@ for (const n of list.split(',')) {
     g.ui.show('ride'); P.manual = P.paused = true; P.figure.root.visible = false; g.spray.mesh.visible = false; g.setHour(12.5);
     const s = g.sky.key, a = Math.atan2(s.x, s.z) + 0.9, d = +m; let best = -1, score = -1e9;
     for (let i = 0; i < F.n; i += 3) {
-      if (I[i * 4] !== k || Math.abs(T[i * 4 + 2]) > 7000 || Math.abs(T[i * 4]) > 8000) continue;
+      if ((I[i * 4] | 0) !== k || Math.abs(T[i * 4 + 2]) > 7000 || Math.abs(T[i * 4]) > 8000) continue;
       const x = T[i * 4], z = T[i * 4 + 2], y = T[i * 4 + 1], v = -Math.abs(Math.log(T[i * 4 + 3] / kd.H)) * 6; if (v < score) continue;
       let ok = true; for (let t = 6; t < 5000 && ok; t *= 1.15) ok = G.height(x + s.x * t, z + s.z * t) < y + 2 + s.y * t;
       for (let t = 2; t <= d && ok; t += 3) ok = G.height(x + Math.sin(a) * t, z + Math.cos(a) * t) < y + 1.5 + ((G.height(x + Math.sin(a) * d, z + Math.cos(a) * d) + 2 - y) * t) / d;

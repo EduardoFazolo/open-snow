@@ -114,7 +114,7 @@ export class Weather {
     this.sky = sky;
     this.line = uniform(0);
     this.thin = uniform(0);
-    this.trees = uniform(misty.trees);
+    this.trees = Object.assign(terrain.treeSnow, { value: misty.trees });
     this.soft = uniform(260);
     this.side = uniform(450);
     this.on = uniform(0);

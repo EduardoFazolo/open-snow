@@ -22,6 +22,10 @@ is in `src/resort/forest.js`, `species.js` and `trees.js`. After a change that m
 twigs branch, level by level (gaps, reach, angles), with needles, buds and cones, and under `look` its colour from afar and how much sun its crown takes. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
 Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.
 
+**Closed stands.** The reference film shows them solid and nearly black from 2.8 km (`node tools/check/stands.mjs <port> <prefix>` takes that view). Three rules make it so:
+neighbours take the sky from a tree in a stand, needles too far to be seen singly do not shine, and the woods painted on the ground whiten only with the day's snow on the trees.
+Known gap: the survey names one tree for about 120 m2 of closed forest, our crowns cover far less, so from 100 m to 2 km snow still shows between them. Wider crowns cost 2 to 3 %.
+
 **Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
 `tools/trees/species.py` makes the species map.
 

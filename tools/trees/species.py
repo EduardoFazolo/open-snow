@@ -1,14 +1,14 @@
 """What really grows where: IGN BD Foret v2 (open licence Etalab 2.0) -> one small picture, 8 m a pixel, on the axes of the game's map.
   curl the layer LANDCOVER.FORESTINVENTORY.V2:formation_vegetale for BBOX 943000,6431000,961000,6447000 (EPSG:2154) as json, then
   python species.py <file.json> public/trees/species.png
-Grey level = class * 16: 0 open ground or heath, 1 broad-leaved, 2 larch, 3 spruce and fir, 4 mountain and stone pine, 5 mixed conifers,
+Grey level = class * 16: 0 open ground or heath, 1 broad-leaved, 2 larch, 3 spruce and fir (also "one conifer, not a pine": larch has a class of its own), 4 mountain and stone pine, 5 mixed conifers,
 6 mostly broad-leaved with conifers, 7 mostly conifers with broad-leaved, 8 open broad-leaved, 9 open mixed, 10 open conifers."""
 import json, sys
 import numpy as np
 from PIL import Image, ImageDraw
 X0, Y1, W, H, S = 943000, 6447000, 18000, 16000, 8
 def kind(c):
-    for k, v in (("FF2-63", 2), ("FF2G61", 3), ("FF2G58", 4), ("FF31", 6), ("FF32", 7), ("FF1", 1), ("FO1", 8), ("FO2", 10), ("FO3", 9), ("FF2", 5)):
+    for k, v in (("FF2-63", 2), ("FF2G61", 3), ("FF2-90", 3), ("FF2G58", 4), ("FF31", 6), ("FF32", 7), ("FF1", 1), ("FO1", 8), ("FO2", 10), ("FO3", 9), ("FF2", 5)):
         if c.startswith(k): return v
     return 0
 im = Image.new("L", (W // S, H // S), 0)

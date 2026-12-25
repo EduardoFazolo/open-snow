@@ -1,5 +1,5 @@
 import { kinds } from './library.js';
-/** From a plain list of trees to what Forest wants. trees: [{ x, z, kind, height, y = 0, width = 1, snow = 0.6, chance }], kind is a name out of species.json.
+/** From a plain list of trees to what Forest wants. trees: [{ x, z, kind, height, y = 0, width = 1, snow = 0.6, chance, closed = 0 }], kind is a name out of species.json.
     normal(x, z, out): which way the ground faces; flat if left out. */
 export function standOf(trees, normal = (x, z, out) => out.set(0, 1, 0), size = 200) {
   const no = Object.fromEntries(kinds.map((k, i) => [k.name, i])),
@@ -13,7 +13,7 @@ export function standOf(trees, normal = (x, z, out) => out.set(0, 1, 0), size = 
   list.forEach((t, i) => {
     if (!(t.kind in no)) throw new Error(`no tree is called ${t.kind}. There are: ${kinds.map(k => k.name).join(', ')}`);
     T.set([t.x, t.y ?? 0, t.z, t.height ?? kinds[no[t.kind]].H], i * 4);
-    info.set([no[t.kind], t.width ?? 1, t.chance ?? Math.random(), t.snow ?? 0.6], i * 4);
+    info.set([no[t.kind] + 0.9 * (t.closed ?? 0), t.width ?? 1, t.chance ?? Math.random(), t.snow ?? 0.6], i * 4);
     const s = squares.get(key(t));
     s ? (s[1] = i + 1) : squares.set(key(t), [i, i + 1]);
   });

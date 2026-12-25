@@ -52,3 +52,10 @@ Old and new measured in the same run, same trees: Petites Crêtes 8.5 -> 6.4 ms,
 (both forest rows from 6 to 7 quiet samples of 14, so less certain). Forest is still over the goal of 10.
 
 Stones (`src/stones.js`), with against without, all samples quiet: rockiest place 7.9 -> 7.9 ms, second rockiest 8.9 -> 9.3, Petites Crêtes 5.9 -> 5.8 (no real difference).
+
+## All six places on a quiet chip (24 December, 22:15), 2268 x 1473 at 77 %, ms
+| Petites Crêtes | Powder | Under a cliff | Boulder field | Forest | Thick forest |
+|---|---|---|---|---|---|
+| 5.6 | 5.6 | 6.1 | 8.3 | 9.5 | 9.0 |
+
+10 to 14 of 14 samples quiet each. The forest gained most from the Trees lane's own work. This is graphics time only, at 77 % scale; the processor's share is not in it.

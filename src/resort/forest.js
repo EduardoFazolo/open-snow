@@ -45,6 +45,31 @@ const inside = wgslFn(`fn inside(p: vec3<f32>, l: vec3<f32>, size: vec4<f32>, sh
   let k = min(shape.y * 1.6, 1.0); return vec2<f32>(exp(-o * s * shape.y), mix(1.0, mix(0.5, 1.0, e * e) * mix(0.82, 1.0, clamp(f * 1.6 + 0.2, 0.0, 1.0)), k));
 }`);
 
+const WALL = Math.tan((55 * Math.PI) / 180), LEDGE = Math.tan((48 * Math.PI) / 180);
+/** No tree grows out of a wall. Where the ground is steeper than 55 degrees it takes root on the nearest ledge within 4.5 m. Without a ledge, or where
+    another tree already stands there, it is left out: on sheer rock the laser often took the wall itself for a crown. */
+function rooted(resort) {
+  const T = resort.trees, g = resort.ground, taken = new Set(), spot = (x, z) => Math.round(x / 1.6) * 100003 + Math.round(z / 1.6), slope = (x, z) => { const s = g.sample(x, z); return Math.hypot(s.gx, s.gz); }, steep = [];
+  for (let o = 0; o < T.length; o += 4) slope(T[o], T[o + 2]) > WALL ? steep.push(o) : taken.add(spot(T[o], T[o + 2]));
+  let ledge = 0;
+  for (const o of steep) {
+    const x = T[o], z = T[o + 2], cell = resort.cellAt(x, z)?.[0];
+    let found = false;
+    for (let r = 1.5; r < 4.6 && !found; r += 1.5)
+      for (let k = 0; k < 8 && !found; k++) {
+        const X = x + Math.cos(k * 0.7854 + r) * r, Z = z + Math.sin(k * 0.7854 + r) * r;
+        if (slope(X, Z) > LEDGE || taken.has(spot(X, Z)) || resort.cellAt(X, Z)?.[0] !== cell) continue;
+        T[o] = X;
+        T[o + 2] = Z;
+        taken.add(spot(X, Z));
+        found = true;
+        ledge++;
+      }
+    if (!found) T[o + 3] = 0; // kept in the list, so every number stays valid, but not there
+  }
+  return { steep: steep.length, ledge, gone: steep.length - ledge };
+}
+
 export class Forest {
   lod = uniform(1);
   zoom = uniform(1);
@@ -69,11 +94,13 @@ export class Forest {
       info = (this.I = new Float32Array(n * 4));
     this.t = resort.t;
     this.resort = resort;
+    this.moved = rooted(resort);
     // Roots follow the snow you really see, whatever was baked. The trunk itself reaches well below it.
     for (let i = 0; i < n; i++) {
       const o = i * 4,
         h = T[o + 3];
       T[o + 1] = g.height(T[o], T[o + 2]) - 0.04;
+      if (!h) T[o + 3] = 0.01; // left out: too small to see, to touch or to count
       const s = Math.sin(T[o] * 12.9898 + T[o + 2] * 78.233) * 43758.5453,
         u = s - Math.floor(s),
         v = (u * 57.31) % 1,
@@ -694,7 +721,7 @@ export class Forest {
     for (let j = Math.floor((z - reach - g.north) / 200); j <= (z + reach - g.north) / 200; j++)
       for (let i = Math.floor((x - reach - g.west) / 200); i <= (x + reach - g.west) / 200; i++) {
         const c = this.resort.cellAt(g.west + i * 200 + 1, g.north + j * 200 + 1);
-        if (c) for (let k = c[0]; k < c[1]; k++) if ((T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < reach * reach) each(k, T);
+        if (c) for (let k = c[0]; k < c[1]; k++) if (T[k * 4 + 3] > 0.1 && (T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < reach * reach) each(k, T);
       }
   }
   /** Somebody ran into tree `index`, or brushed it. force 0..1: 0.1 a sleeve against a bough, 1 a crash at speed. way: heading of the push, radians in the

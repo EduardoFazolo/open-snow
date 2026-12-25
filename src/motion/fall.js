@@ -28,6 +28,8 @@ export class Fall {
   p = new Vector3(); // the frame to stand up in
   q = new Quaternion();
   goalQ = new Quaternion(); // how the board should lie
+  wasQ = new Quaternion();
+  roll = 0;
 
   begin(ground, world, past, dt, { vel, spin, contact, impulse } = {}) {
     if (this.body?.ground !== ground) {
@@ -85,7 +87,11 @@ export class Fall {
     ARMS[HEAD] = 2.4 + 1.2 * guard + 1.2 * this.over;
     // Legs in a slide are heavy: board and boots drop onto the snow and drag. They only work again to bring the board round.
     // In the first moment they give way, or a deep crouch would throw the rider back into the air like a spring.
-    const legs = smooth(this.time, 0.12, 0.7) * lerp(0.7, 0.16 + 0.6 * slow, lying);
+    const legs = smooth(this.time, 0.12, 0.7) * lerp(0.42, 0.16 + 0.6 * slow, lying);
+    // How fast the trunk turns over: a quick roll pulls the knees in, a slow one lets them swing open.
+    const spun = dt > 0 ? min(out[CHEST].q.angleTo(this.wasQ) / dt, 14) : 0;
+    this.wasQ.copy(out[CHEST].q);
+    this.roll += (spun - this.roll) * (1 - exp(-9 * dt));
     ARMS[THIGH] = ARMS[THIGH + 2] = ARMS[SHIN] = ARMS[SHIN + 2] = legs;
     b.setMuscle(this.#aim, effort, ARMS);
     // Heels, elbows and gloves dig in: nobody slides for ever. More when asked to hurry.
@@ -197,8 +203,10 @@ export class Fall {
       arm.slerp(relq, calm);
       A[FORE + 2 * i].q.copy(arm).multiply(turn(Z, lerp(lerp(1.65 - 0.5 * lying, 0.4, can), this.up === 'kneel' ? 1.5 : 0.3, calm)));
       A[HAND + i].q.copy(A[FORE + 2 * i].q).multiply(turn(Z, 0.35 * can));
-      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying), lying), 1.35, this.over)));
-      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying), lying), 1.6, this.over)));
+      // In the tumble no knee keeps its angle.
+      const tuck = (1 - lying) * clamp((this.roll - 4) / 5, -0.8, 0.9) + (1 - lying) * 0.3 * k * sin(t * 5.3 + 1) + 0.35 * this.shock * (1 - lying);
+      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying), lying), 1.35, this.over) + 0.4 * tuck));
+      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying), lying), 1.6, this.over) - 0.75 * tuck));
       A[FOOT + i].q.copy(A[SHIN + 2 * i].q);
     }
     A[BOARD].q.copy(A[FOOT].q);

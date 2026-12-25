@@ -58,8 +58,25 @@ export class Watch {
     this.note('back bend', a.set(0, 1, 0).applyQuaternion(w[PELVIS].q).angleTo(b.set(0, 1, 0).applyQuaternion(w[CHEST].q)), 1.1, where);
     this.note('neck turn', rel(w, CHEST, HEAD).angleTo(new THREE.Quaternion()), 1.75, where);
   }
+  /** The clothes: never inside him for long, never torn, never a jump. */
+  clothes(fig, dt, where) {
+    const c = fig.dress.cloth, { deep, long, far, what } = c.check(), was = (this.sheet ??= new Float64Array(c.x.length));
+    this.inside = deep > 0.02 ? (this.inside ?? 0) + dt : 0;
+    this.note('cloth inside, s', this.inside, 0.5, `${where} ${what.deep}`);
+    this.note('cloth stretch', long, 3.5, `${where} ${what.long}`);
+    this.note('cloth reach', far, 0.3, where);
+    // seen from the body, but in the directions of the world: his own frame may turn round at once
+    let jump = 0;
+    for (let k = 0; k < was.length; k++) {
+      const off = c.x[k] - c.goal[k];
+      jump = Math.max(jump, Math.abs(off - was[k]));
+      was[k] = off;
+    }
+    if (this.wore === c) this.note('cloth jump', jump * Math.min(1, 1 / 60 / dt), 0.15, where);
+    this.wore = c;
+  }
   cut() {
-    this.was = null;
+    this.was = this.wore = null;
   }
   judge(print) {
     const bad = Object.entries(this.worst).filter(([, o]) => !(o.value <= o.limit));
@@ -74,6 +91,8 @@ function trace(fig, time) {
     console.log(time.toFixed(3), i, 'leg', f(a), a.length().toFixed(4), 'reach', c.reach[i].toFixed(3), 'swivel', c.knee[i].value.x.toFixed(2), c.knee[i].goal.x.toFixed(2), 'firm', c.firm[i].value.x.toFixed(2), 'hips', f(c.hips.value), 'knee', angle(c.body, SHIN + 2 * i, THIGH + 2 * i).toFixed(2), 'dir', f(a.clone().applyQuaternion(c.body[PELVIS].q.clone().conjugate()).normalize()), 'exact', c.exact.value.x.toFixed(2), 'moved', c.body[PELVIS].p.distanceTo(c.hips.value).toFixed(3), 'foot', c.foot[i].free, f(c.foot[i].p.speed));
   }
 }
+// PART=2/6 takes every sixth run from the third on: a long test split over several processes.
+const [PART, PARTS] = (process.env.PART ?? '0/1').split('/').map(Number);
 const PRINT = !!process.env.PRINT, RUNS = +(process.env.RUNS ?? 60);
 
 test('falls: from any movement into the snow and up again, without a cut', () => {
@@ -83,7 +102,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
     fig.onContact = e => (parts[e.part] = (parts[e.part] ?? 0) + 1);
     r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
     let time = 0, began = 0, was = 'ride', pressed = false;
-    if (process.env.ONLY && run !== +process.env.ONLY) continue;
+    if ((process.env.ONLY && run !== +process.env.ONLY) || run % PARTS !== PART) continue;
     const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null;
     watch.was = rise.was = null;
     for (let i = 0; i < rate * 30; i++) {
@@ -108,6 +127,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
       // Every segment moves on from where it was: no jump when the ragdoll takes the body, none when it gives it back.
       const jump = Math.max(...SEGMENTS.map(k => fig.world[k].p.distanceTo(fig.past[k].p))) / dt;
       if (began) watch.note('segment speed', jump, 60, what);
+      watch.clothes(fig, dt, what);
       if (f.phase === 'rise' && f.active) {
         if (was !== 'rise') rise.cut();
         rise.see(fig, dt, what, f.p);
@@ -135,7 +155,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
     r.place(0, 0, Math.PI * rnd(), 3 + 12 * rnd());
     let left = 0, mode = 'ride', time = 0, acc = 0, what = '', walked = 0, planted = null, side = 0;
     watch.cut();
-    if (process.env.ONLY && run !== +process.env.ONLY) continue;
+    if ((process.env.ONLY && run !== +process.env.ONLY) || run % PARTS !== PART) continue;
     for (let i = 0; i < rate * 20; i++) {
       const dt = (1 / rate) * (rnd() < 0.05 ? 1.7 : 1);
       if ((left -= dt) < 0) {
@@ -171,6 +191,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
         side = w.side;
         if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
         watch.see(fig, dt, what, w.pos);
+        watch.clothes(fig, dt, what);
       } else {
         const was = r.pos.clone(), wasQ = orient(r, Q()), prev = was.clone(), prevQ = wasQ.clone();
         if (mode === 'ride') for (; acc >= 1 / 120; acc -= 1 / 120) { prev.copy(r.pos); orient(r, prevQ); r.step(1 / 120); if (r.crash) (fig.reset(), watch.cut(), prev.copy(r.pos), orient(r, prevQ)); /* there the ragdoll takes over, tested above */ r.crash = 0; r.input.jump &&= r.charge < 1; }
@@ -181,6 +202,7 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
         if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
         fig.update(r, at, mode === 'ride' ? prevQ.slerp(now, t) : now, dt, time);
         watch.see(fig, dt, what, at);
+        watch.clothes(fig, dt, what);
       }
     }
   }

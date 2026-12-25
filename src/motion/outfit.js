@@ -124,6 +124,20 @@ export function loose(data) {
     }
   }
 }
+/** How each outfit is cut from the one model. The everyday jacket reaches well over the hips; the trousers are wide from the seat down and fall over the boot. */
+export function cut(name, data) {
+  if (name === 'film') return loose(data);
+  for (let j = 0; j < data.length; j += 12) {
+    const bone = data[j + 9], x = data[j], y = data[j + 1], z = data[j + 2];
+    if (bone === 14 || bone === 16) data[j + 1] -= 0.05 * (1 - smooth(y, -0.1, 0.16));
+    else if (bone === 3 || bone === 5) {
+      const l = Math.hypot(x, z) || 1, wide = 1 + ((0.026 * (1 - smooth(y, 0.5, 0.68)) - 0.008 * (1 - smooth(y, 0.045, 0.1))) * smooth(l, 0.03, 0.07)) / l;
+      data[j] = x * wide;
+      data[j + 2] = z * wide;
+      data[j + 1] = y - 0.02 * (1 - smooth(y, 0.04, 0.2));
+    }
+  }
+}
 /** The camera on top of the helmet, with its foot. Added at the end, where the head is. */
 export function helmetCamera(data, index) {
   const old = data.length / 12, corners = [], faces = [];

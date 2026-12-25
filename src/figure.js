@@ -6,9 +6,12 @@ import { Walk } from './motion/walk.js';
 import { sit, holds } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
+import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
+import { hang, folded, shade, settle, tucked, crust, damp } from './motion/shell.js';
+import { lie } from './motion/caked.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
-import { dyes, whiteDeck, loose, helmetCamera, closedCuffs } from './motion/outfit.js';
+import { dyes, whiteDeck, cut, helmetCamera, closedCuffs } from './motion/outfit.js';
 import {
   smoothstep,
   positionGeometry,
@@ -33,9 +36,10 @@ import {
   max,
   normalView,
   positionViewDirection,
-  positionView,
+  positionView, cameraProjectionMatrix, vec4,
   screenCoordinate,
   frameId,
+  normalMap as normalMapped,
 } from 'three/tsl';
 
 const X = new THREE.Vector3(1, 0, 0),
@@ -57,9 +61,9 @@ function geometry(bytes, name = 'own') {
     ['uv', 2, 6],
   ])
     g.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
-  const surface = new Float32Array(count * 6);
+  const surface = new Float32Array(count * 11), spot = [0, 0, 0, 0]; // fabric, shade, and where it hangs on the simulated cloth
   // Nominal panel width, length and channel of the repeatable scan.
-  const cuts = [
+  const scans = [
     [0.278 / 0.28522, 0.102 / 0.2789, 3],
     [0.59 / 0.26456, 0.815 / 0.2644, 2],
     null,
@@ -79,66 +83,74 @@ function geometry(bytes, name = 'own') {
       data[j + 1] -= 0.062 * low;
       data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
     }
-  if (name === 'film') loose(data);
+  const sewn = data.slice(); // as modelled: where each corner belongs on the nets
+  cut(name, data);
   for (let i = 0; i < count; i++) {
     const j = 12 * i;
     indices[i * 4] = data[j + 9];
     indices[i * 4 + 1] = data[j + 10];
     weights[i * 4] = 1 - data[j + 11];
     weights[i * 4 + 1] = data[j + 11];
-    // Loose fabric below the knee. Keep primary indices 3/5 for the
-    // first-person mask, and fade the moving insert out at both seams.
-    if (indices[i * 4] === 3 || indices[i * 4] === 5) {
-      const t = clamp((data[j + 1] - 0.06) / 0.25, 0, 1);
-      const w = Math.sin(Math.PI * t) ** 2;
-      indices[i * 4 + 2] = indices[i * 4] === 3 ? 26 : 27;
-      weights[i * 4] -= w;
-      weights[i * 4 + 2] = w;
-    }
     // The jacket was made for one stiff trunk. Give it a back: hem, belly, chest, by height above the hips.
     if (data[j + 9] === 14 || data[j + 9] === 16) {
       const chestShare = data[j + 9] === 14 ? 1 - data[j + 11] : data[j + 10] === 14 ? data[j + 11] : 0;
       if (chestShare > 0) {
-        const y = data[j + 1],
-          up = THREE.MathUtils.smootherstep(y, 0.13, 0.4),
-          low = 1 - THREE.MathUtils.smoothstep(y, -0.05, 0.17);
-        const k = i * 4,
-          hem = Math.max(1 - chestShare, low * 0.9);
-        indices.set([16, 14, BELLY, 0], k);
-        weights.set([hem, (1 - hem) * up, (1 - hem) * (1 - up), 0], k);
+        const [b0, b1, b2, w0, w1, w2] = trunk(data[j + 1], chestShare);
+        indices.set([b0, b1, b2, 0], i * 4);
+        weights.set([w0, w1, w2, 0], i * 4);
       }
     }
     const u = data[j + 6] * 4,
       v = data[j + 7] * 4,
       tile = Math.floor(u) + 4 * Math.floor(v);
-    const cut = cuts[tile],
+    const scan = scans[tile],
       bone = data[j + 9];
     if (
-      cut &&
+      scan &&
       ((tile === 0 && (bone === 11 || bone === 12 || (bone >= 18 && bone <= 25))) ||
         (tile === 1 && (bone === 3 || bone === 5)) ||
         (tile === 3 && (bone === 7 || bone === 9)) ||
         (tile === 4 && (bone === 16 || bone === 14)))
     ) {
-      surface[6 * i] = (((u % 1) - 0.014) / 0.972) * cut[0];
-      surface[6 * i + 1] = (((v % 1) - 0.014) / 0.972) * cut[1];
-      surface[6 * i + 2] = cut[2];
+      surface[11 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
+      surface[11 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
+      surface[11 * i + 2] = scan[2];
     }
-    surface.fill(data[j + 8], i * 6 + 3, i * 6 + 6);
+    surface.fill(data[j + 8], i * 11 + 3, i * 11 + 6);
     // Where snow sticks: the deck, the boots, the shins and a little above the knee. Kept beside the fabric number.
     const part = data[j + 9];
-    if (part === 11 || part === 12 || (part >= 18 && part <= 25)) surface[6 * i + 2] += 4; // gloves, for the outfits
-    surface[6 * i + 2] +=
+    if (part === 11 || part === 12 || (part >= 18 && part <= 25)) surface[11 * i + 2] += 4; // gloves, for the outfits
+    // What is sewn to trousers, sleeves or jacket moves with that cloth. Its lining fades into the body, and turns its other side out.
+    // Seat and upper trousers lie flat under the jacket, or they would bulge through it when he folds.
+    const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
+    if (under) for (let k = 0; k < 3; k++) data[j + k] -= under * data[j + 3 + k];
+    const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10], far = Math.hypot(x, z);
+    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : 0;
+    if (cloth > 0) {
+      // Patches and seams lie a little prouder than modelled, or a fold below would show through.
+      if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];
+      onNet(part, x, y, z, spot);
+      surface.set([spot[0], spot[1], cloth * (data[j + 3] * x + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 11 + 6);
+    } else {
+      // Everything else only needs to know which field of snow it lies in; the bottom of the board and the linings in none.
+      if (!lie(part, x, y, z, spot)) onNet(part, x, y, z, spot);
+      const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
+      surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
+    }
+    surface[11 * i + 2] +=
       0.4 * (part === 0 ? 0.55 : part <= 2 ? 1 : part === 3 || part === 5 ? clamp(1.0 - data[j + 1] * 2.9, 0, 1) : 0);
   }
+  closeSeams(index, surface, 11, 6);
   // The bindings stay on the board when the boots walk away.
   for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
   g.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   // Share one slot to leave room for the shadow and velocity pass inputs.
-  const cloth = new THREE.InterleavedBuffer(surface, 6);
+  const cloth = new THREE.InterleavedBuffer(surface, 11);
   g.setAttribute('weave', new THREE.InterleavedBufferAttribute(cloth, 3, 0));
   g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 3, 3));
+  g.setAttribute('net', new THREE.InterleavedBufferAttribute(cloth, 4, 6));
+  g.setAttribute('pleat', new THREE.InterleavedBufferAttribute(cloth, 1, 10));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
@@ -146,6 +158,9 @@ function geometry(bytes, name = 'own') {
 // Keep the directional key and specular response. Substitute the snow's
 // directional skylight for the generic hemisphere diffuse irradiance.
 class ShellMaterial extends THREE.MeshStandardNodeMaterial {
+  setupModelViewProjection() {
+    return cameraProjectionMatrix.mul(vec4(positionView.mul(tucked.div(positionView.length().max(0.05)).add(1)), 1)); // same spot of the picture, a little deeper
+  }
   setupLightingModel(builder) {
     const model = super.setupLightingModel(builder);
     const terrain = globalThis.game?.terrain;
@@ -196,10 +211,11 @@ async function build(figure) {
       b = uv().dFdy().mul(size);
     return max(a.dot(a), b.dot(b)).max(1e-8).log2().mul(0.5).clamp(0, 2);
   };
-  mat.metalnessNode = texture(finish).level(detail(512).min(1)).b;
+  mat.positionNode = hang(figure);
+  mat.normalNode = folded(normalMapped(texture(normalMap)));
+  mat.metalnessNode = texture(finish).level(detail(512).min(1)).b.mul(crust.oneMinus());
   // A scratched, snowy deck: matt enough that the sun is a sheen on it, never a mirror flash.
-  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g, deck.select(float(0.55), float(0)));
-  const this_snow = (figure.snowed = uniform(0));
+  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g, deck.select(float(0.55), float(0))).mul(damp.mul(-0.25).add(1)).max(crust.mul(0.9));
   const tints = (figure.tints = uniformArray(dyes('own')));
   figure.prints = { own: print };
   figure.printed = texture(print, printUV);
@@ -223,24 +239,16 @@ async function build(figure) {
     const field = uv().mul(4).floor().clamp(0, 3),
       boot = step(0.36, cut.z.fract());
     dye.mulAssign(tints.element(int(field.x.add(field.y.mul(4)).add(boot.mul(16)).add(glove.mul(32)))));
-    // Snow clings to boots, shins and the deck, more the deeper and longer you ride.
-    const low = attribute('weave', 'vec3').z.fract().div(0.4).clamp(0, 1),
-      cloud = globalThis.game?.terrain?.noiseAt,
-      clump = cloud
-        ? cloud(positionGeometry.mul(23))
-            .mul(0.55)
-            .add(cloud(positionGeometry.mul(61).add(7)).mul(0.45))
-        : float(0.5),
-      stuck = smoothstep(0.5, 0.38, clump.add(low.mul(this_snow).mul(-0.22)).add(0.13))
-        .mul(smoothstep(0, 0.25, low))
-        .mul(this_snow)
-        .toVar();
+    dye.mulAssign(shade);
     const dx = printUV.dFdx().toVar(),
       dy = printUV.dFdy().toVar();
     If(deck, () => {
       dye.assign(figure.printed.grad(dx, dy).rgb);
     });
-    return mix(dye, vec3(0.8, 0.84, 0.9), stuck.mul(0.85));
+    // Snow lies on it, and what has melted leaves the cloth dark.
+    settle();
+    dye.mulAssign(mix(1, 0.6, damp.mul(deck.select(float(0), float(1)))));
+    return mix(dye, vec3(0.86, 0.89, 0.93), crust);
   })();
   // TerrainView owns the current radiance lookup. The asset viewer can
   // inject the same function, or use the studio fallback without a game.
@@ -270,7 +278,7 @@ async function build(figure) {
         reflection.assign(mix(ridge, sky, d.y.smoothstep(0.09, 0.32)).mul(tint));
       });
     });
-    return reflection;
+    return reflection.mul(crust.oneMinus());
   })();
   figure.cut = name => geometry(bytes, name);
   figure.cuts = { own: geometry(bytes) };
@@ -365,6 +373,8 @@ export class Figure {
     this.wears = name;
     if (!this.tints || this.worn === name) return;
     this.worn = name;
+    this.dress.cloth.wear(name);
+    this.dress.snow.start(name === 'film' ? 0.011 : 0.0035);
     dyes(name).forEach((v, i) => this.tints.array[i].copy(v));
     this.printed.value = this.prints[name] ??= whiteDeck();
     this.mesh.geometry = this.cuts[name] ??= this.cut(name);
@@ -436,7 +446,7 @@ export class Figure {
       this.curls[i] = c.curl[i].value.x + 0.5 * this.grip[i];
     }
     this.#bindings();
-    this.dress.update(b, dt, time, wind, this.curls, this.grip);
+    this.dress.update(b, dt, time, wind, this.curls, this.grip, this.root, this.ground);
   }
   /** The safety bar of the chair, seen from the body. Set from outside: { left, right, axis, up } in the world, or null. */
   bar = null;
@@ -566,11 +576,13 @@ export class Figure {
       this.bones[k].scale.y = 1;
     }
     this.#bindings();
-    this.dress.update(this.bones, dt, time, 0.2, this.curls, this.grip);
+    this.dress.update(this.bones, dt, time, 0.2, this.curls, this.grip, this.root, this.ground);
     this.shown = true;
   }
   #tumble(dt, time) {
     const f = this.ragdoll;
+    Object.assign(this.dress.powder, { sink: 0, spray: 0.3 * Math.min(1, f.velocity.length() / 6) * (1 - this.ground.surface(f.center.x, f.center.z, 0)), vel: f.velocity });
+    if (f.phase === 'rise') this.dress.snow.shaking = 1;
     if (f.phase !== 'rise') {
       if (dt <= 0) return;
       const done = f.fly(dt), out = f.body.out, b = this.bones;
@@ -591,7 +603,7 @@ export class Figure {
         this.grip[i] *= Math.exp(-10 * dt);
       }
       this.#bindings();
-      this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip);
+      this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip, this.root, this.ground);
       this.frameP.copy(f.center);
       if (done) {
         f.rise();
@@ -678,11 +690,8 @@ export class Figure {
       if (this.mesh) this.headless(this.first);
     }
     const speed = r.vel.length(), wind = Math.min(speed / 23, 1), ground = r.ground, air = !r.grounded, s = this.state;
-    if (this.snowed) {
-      const soft = 1 - (ground?.surface(pos.x, pos.z, 0) ?? 1),
-        goal = r.grounded ? Math.min(1, 0.35 + 0.65 * soft + 0.3 * r.skid) * Math.min(speed / 6, 1) : 0;
-      this.snowed.value += (Math.max(goal, this.worn === 'film' ? 0.8 : 0.25) - this.snowed.value) * (1 - Math.exp(-dt * (goal > this.snowed.value ? 0.5 : 0.03)));
-    }
+    const soft = 1 - (ground?.surface(pos.x, pos.z, 0) ?? 1);
+    Object.assign(this.dress.powder, { sink: air ? 0 : (r.sink ?? 0), spray: air ? 0 : Math.min(speed / 7, 1) * (0.1 + (0.12 + 0.03 * Math.min(speed, 16)) * soft + 0.12 * r.skid), vel: r.vel });
     place.copy(pos);
     if (this.seat) {
       face.copy(quat).multiply(QUARTER);

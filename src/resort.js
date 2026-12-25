@@ -683,14 +683,20 @@ export class Resort {
       same grid of the ground, so a redraw gives the very same shadows and nobody can see it happen. */
   castShadows(renderer, sun, cam, force) {
     const t = this.t,
-      turned = !this.sunWas || this.sunWas.distanceToSquared(sun) > 1e-9;
-    const close = force || !this.sat || this.sat.distanceTo(cam) > 22;
+      come = t.walls?.fresh, // a rock wall that has only now arrived
+      close = force || come || !this.sat || this.sat.distanceTo(cam) > 22;
     if (close) {
       this.sat = cam.clone();
       this.#sunView(renderer, sun, cam, 190, t.castTex, t.castMat, t.castAt);
       this.sunWas = (this.sunWas ?? new THREE.Vector3()).copy(sun);
     }
-    if (force || !this.sat2 || (!close && this.sat2.distanceTo(cam) > 90)) { // never both on one picture while riding: the wide one waits for the next
+    // Never two on one picture while riding: the finest lets the middle one go first (it has half a metre to spare), the wide one waits for both.
+    const finest = force || come || !this.sat0 || this.sat0.distanceTo(cam) > (close ? 4.9 : 4.3);
+    if (finest) {
+      this.sat0 = cam.clone();
+      this.#sunView(renderer, sun, cam, 23, t.castNear, t.nearMat, t.nearAt);
+    }
+    if (force || !this.sat2 || (!close && !finest && this.sat2.distanceTo(cam) > 90)) {
       this.sat2 = cam.clone();
       this.#sunView(renderer, sun, cam, 960, t.castFar, t.farMat, t.farAt);
     }
@@ -718,7 +724,9 @@ export class Resort {
       .multiply(c.projectionMatrix)
       .multiply(c.matrixWorldInverse);
     this.t.castFrom.value.copy(at);
-    this.forest.shade(renderer, at, half * 1.5);
+    const near = half < 50,
+      trees = (near && this.forest.nearCaster) || this.forest.caster; // the trees' real shape, if they have one for this
+    this.forest.shade(renderer, at, near ? Math.min(Math.max(30 / Math.max(sun.y, 0.05), 60), 285) : half * 1.5, near); // a tree far up the sun's way still throws its shadow here
     const s = (this.ss ??= Object.assign(new THREE.Scene(), { background: new THREE.Color(-1e5, 0, 0) })),
       parent = this.group.parent,
       kids = this.group.children,
@@ -728,8 +736,8 @@ export class Resort {
       if (o.userData.noCast) o.visible = false;
       else o.material = o.material.userData.cast;
     });
-    this.forest.caster.visible = true;
-    for (const c of this.casters ?? []) c.cast(renderer, at, half); // stones
+    trees.visible = true;
+    for (const c of this.casters ?? []) c.cast(renderer, at, half, sun); // stones and rock walls
     s.add(this.group);
     renderer.setRenderTarget(target);
     renderer.render(s, c);
@@ -739,7 +747,7 @@ export class Resort {
       o.material = was[i];
       o.visible = seen[i];
     });
-    this.forest.caster.visible = false;
+    trees.visible = false;
   }
   /** Right before a picture is drawn. */
   frame() {

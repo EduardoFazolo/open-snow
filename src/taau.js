@@ -14,6 +14,7 @@ import {
 import {
   float,
   Fn,
+  If,
   texture,
   uniform,
   uv,
@@ -29,6 +30,8 @@ import {
   OnBeforeRenderPipeline,
   OnAfterRenderPipeline,
   safeHalfFloat,
+  projectionDepth,
+  getViewPosition,
 } from 'three/tsl';
 import { clipAABB, flickerReduction, sampleCurrentDepth } from 'three/addons/tsl/utils/TAAUtils.js';
 import { haltonSequence } from 'three/addons/math/Halton.js';
@@ -525,12 +528,20 @@ class TAAUNode extends Node {
       // The depth before is worked out for a world that stands still. The rider keeps pace with the camera instead: at 20 m/s that made him a third of a metre
       // wrong in every frame, and he never had any history: hard steps all along his outline. So a point is also the same one when it kept its distance to
       // the camera. A limb may come or go by 4 % of the distance in a frame, 16 cm at 4 m.
-      const rawBefore = this._reprojection.previousDepthNode.sample(historyUV).r;
-      const depthKept = builder.renderer.reversedDepthBuffer ? rawBefore.oneMinus() : rawBefore;
-      const isDisocclusion = closestDepth
-        .sub(previousDepth)
-        .greaterThan(this.depthThreshold)
-        .and(closestDepth.sub(depthKept).greaterThan(closestDepth.oneMinus().mul(0.04).max(this.depthThreshold)));
+      // Only for what really moves by itself: its way across the picture differs from what the camera alone gives. Still snow and rock never keep a false past.
+      // Asked only where the plain depth says no: that is a few pixels in a hundred.
+      const rawBefore = this._reprojection.previousDepthNode.sample(historyUV).r.toVar();
+      const isDisocclusion = closestDepth.sub(previousDepth).greaterThan(this.depthThreshold).toVar();
+      If(isDisocclusion, () => {
+        const texelUV = vec2(closestPositionTexel).add(0.5).div(inputSizeF);
+        const depthNow = projectionDepth(this.depthNode.load(closestPositionTexel).r, this._cameraNearFar.x, this._cameraNearFar.y);
+        const placeNow = this._reprojection.cameraWorldMatrix.mul(vec4(getViewPosition(texelUV, depthNow, this._reprojection.cameraProjectionMatrixInverse), 1));
+        const placeWas = this._reprojection.previousCameraProjectionMatrix.mul(this._reprojection.previousCameraViewMatrix.mul(vec4(placeNow.xyz, 1)));
+        const stillUV = placeWas.xy.div(placeWas.w).mul(vec2(0.5, -0.5)).add(0.5);
+        const ownMotion = texelUV.sub(stillUV).sub(uvNode.sub(historyUV)).mul(inputSizeF).length().greaterThan(1.5);
+        const depthKept = builder.renderer.reversedDepthBuffer ? rawBefore.oneMinus() : rawBefore;
+        isDisocclusion.assign(ownMotion.not().or(closestDepth.sub(depthKept).greaterThan(closestDepth.oneMinus().mul(0.04).max(this.depthThreshold))));
+      });
       const still = uvNode.sub(historyUV).mul(inputSizeF).length().lessThan(0.35);
       const hasValidHistory = isValidUV.and(isEdge.and(still).or(isDisocclusion.not()));
 

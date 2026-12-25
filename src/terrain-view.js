@@ -5,7 +5,7 @@ import { villageSpill } from './resort/spill.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
-import { Walls, unfold } from './walls.js';
+import { Walls, fold, unfold } from './walls.js';
 import { FarTiles, QUADS as TILE, MOST } from './far-tiles.js';
 import {
   If,
@@ -54,6 +54,7 @@ import {
   log2,
   fract,
   screenCoordinate,
+  select,
 } from 'three/tsl';
 
 const PALE = new THREE.Color(),
@@ -92,80 +93,91 @@ const spline =
   basis +
   packed +
   /* wgsl */ `
-fn spl(tex: texture_2d<f32>, uv: vec2<f32>, cell: f32) -> vec3<f32> {
-  let size = vec2<f32>(textureDimensions(tex)); let p = clamp(uv - 0.5, vec2<f32>(1.0), size - 3.0);
-  let i = vec2<i32>(floor(p)); let f = p - floor(p);
+// The 2 m map comes in tiles of 64 that repeat their neighbours' edge (see Ground.pack): all sixteen numbers lie in one tile.
+// The chip fetches them four at once, which gives the same numbers in a third of the reads.
+fn spl(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>, cell: f32) -> vec3<f32> {
+  let size = vec2<f32>(textureDimensions(tex) / 68u * 64u); let p = clamp(uv - 0.5, vec2<f32>(1.0), size - 3.0);
+  let i = vec2<i32>(floor(p)); let f = p - floor(p); let tile = (i >> vec2<u32>(6u)) * 68; let own = i & vec2<i32>(63);
+  let low = byte2(textureLoad(tex, tile + vec2<i32>(67, 0), 0)) / 16.0; let unit = byte2(textureLoad(tex, tile + vec2<i32>(67, 1), 0)) / 1048560.0;
   let wx = wgt(f.x); var wz = wgt(f.y); let dx = slp(f.x); var dz = slp(f.y); var o = vec3<f32>(0.0);
-  for (var r = 0; r < 4; r++) {
-    let q = i + vec2<i32>(-1, r - 1);
-    let h = vec4<f32>(textureLoad(tex, q, 0).r, textureLoad(tex, q + vec2<i32>(1, 0), 0).r, textureLoad(tex, q + vec2<i32>(2, 0), 0).r, textureLoad(tex, q + vec2<i32>(3, 0), 0).r);
-    let row = dot(h, wx); o += vec3<f32>(row * wz[r], dot(h, dx) * wz[r], row * dz[r]);
+  let one = 1.0 / vec2<f32>(textureDimensions(tex)); let at = vec2<f32>(tile + own) + 1.0;
+  for (var r = 0; r < 4; r += 2) {
+    let a = four(tex, sm, (at + vec2<f32>(0.0, f32(r))) * one); let b = four(tex, sm, (at + vec2<f32>(2.0, f32(r))) * one);
+    let h = vec4<f32>(a.wz, b.wz); let k = vec4<f32>(a.xy, b.xy); let rows = vec2<f32>(dot(h, wx), dot(k, wx)); let z = vec2<f32>(wz[r], wz[r + 1]);
+    o += vec3<f32>(dot(rows, z), dot(vec2<f32>(dot(h, dx), dot(k, dx)), z), dot(rows, vec2<f32>(dz[r], dz[r + 1])));
   }
-  return vec3<f32>(o.x, o.yz / cell);
+  return vec3<f32>(low + o.x * unit, o.yz * unit / cell);
 }
+fn four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
+fn byte2(v: vec4<f32>) -> f32 { return v.r * 255.0 + v.g * 65280.0; }
 fn inside(p: vec2<f32>, area: vec4<f32>) -> f32 { let a = p - area.xy; let b = area.xy + area.zw - p; return smoothstep(20.0, 600.0, min(min(a.x, a.y), min(b.x, b.y))); }
 `;
 // Slope of the ground as seen from afar: the 2 m map near you, laser heights every 10 m further out, 25 m on the horizon.
 // Each map is only read where a pixel can show it.
 const slopeFn =
-  wgslFn(`fn slopeFar(p: vec2<f32>, y: f32, pm: f32, near: texture_2d<f32>, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
+  wgslFn(`fn slopeFar(p: vec2<f32>, y: f32, pm: f32, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
   let k = inside(p, area); let a = max(smoothstep(1.4, 3.6, pm), 1.0 - k); let m = massif(p); let b = max(smoothstep(9.0, 24.0, pm), 1.0 - m); var s = vec2<f32>(0.0);
-  if (a < 1.0) { s = spl(near, (p - area.xy) / 2.0, 2.0).yz * (1.0 - a); } if (a > 0.0 && b < 1.0) { s += peaks(peak, p).yz * a * (1.0 - b); } if (a > 0.0 && b > 0.0) { s += skyline(far, p).yz * a * b; }
+  if (a < 1.0) { s = spl(near, sm, (p - area.xy) / 2.0, 2.0).yz * (1.0 - a); } if (a > 0.0 && b < 1.0) { s += peaks(peak, p).yz * a * (1.0 - b); } if (a > 0.0 && b > 0.0) { s += skyline(far, p).yz * a * b; }
   return vec3<f32>(y, s);
 }
 ${spline}`); // for the paint; groundFn is for the shape, so the helpers never meet twice
 const groundFn =
-  wgslFn(`fn ground(p: vec2<f32>, near: texture_2d<f32>, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
-  let k = inside(p, area); if (k >= 1.0) { return spl(near, (p - area.xy) / 2.0, 2.0); } let m = massif(p); var f = vec3<f32>(0.0);
+  wgslFn(`fn ground(p: vec2<f32>, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
+  let k = inside(p, area); if (k >= 1.0) { return spl(near, sm, (p - area.xy) / 2.0, 2.0); } let m = massif(p); var f = vec3<f32>(0.0);
   if (m > 0.0) { f = peaks(peak, p) * m; } if (m < 1.0) { f += skyline(far, p) * (1.0 - m); }
-  if (k > 0.0) { f = mix(f, spl(near, (p - area.xy) / 2.0, 2.0), k); } return f;
+  if (k > 0.0) { f = mix(f, spl(near, sm, (p - area.xy) / 2.0, 2.0), k); } return f;
 }
 ${spline}`);
 
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32) -> mat4x4<f32> {
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32) -> mat4x4<f32> {
   let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; /* round an island the groomer turned sharply: its edge is a metre wide, not the eight metres between two cells of the map */ let groomed = mix(c.r, smoothstep(0.40, 0.66, c.r + (a2 - 0.5) * 0.30), smoothstep(0.0, 0.10, c.a)) * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
   // Rock. much: how much of it the laser shows here, crag: its real shape at 1 m, lay: how it is layered. Snow and rock meet in detail of every
   // size down to the pixel; sizes too small to see turn into a soft share instead, so the amount of rock is the same from every distance.
-  var bare = 0.0; var rg = vec3<f32>(0.0); var cav = 0.0; var stone = vec3<f32>(0.0); let C0 = clamp(much, 0.0, 0.995) * (1.0 - groomed); let nR = select(normalize(vec3<f32>(-g.y - crag.y, 1.0, -g.z - crag.z)), wall.xyz, built); var nS = n0;
+  var bare = 0.0; var rim = 0.0; var rg = vec3<f32>(0.0); var cav = 0.0; var stone = vec3<f32>(0.0); let C0 = clamp(much, 0.0, 0.995) * (1.0 - groomed); let nR = select(normalize(vec3<f32>(-g.y - crag.y, 1.0, -g.z - crag.z)), wall.xyz, built); var nS = n0;
   if (C0 > 0.02) {
     let lb = (lay.zw * 255.0 - 128.0) / 127.0; let bn = normalize(vec3<f32>(lb.x, sqrt(max(1.0 - dot(lb, lb), 0.03)), lb.y)); let along = normalize(vec3<f32>(bn.z + 1e-3, 0.0, -bn.x)); let dipv = cross(bn, along); let sx = mix(1.4, 3.4, lay.x);
     // Rock breaks, it does not bend: blocks cut by three crossing sets of cracks, at five sizes, each tilted and set a little forward or back. Rows are shifted
     // against each other, so cracks end where they meet the next layer. Whole blocks are bare or carry snow, which puts the edge of the snow on real ledges.
-    let qr = vec3<f32>(dot(w, along) / sx, dot(w, bn), dot(w, dipv) / 1.5); var F = 0.0; var miss = 0.0; var l = 61.0; var am = 1.0; var tone = 1.0; var gap = 0.0;
+    let qr = vec3<f32>(dot(w, along) / sx, dot(w, bn), dot(w, dipv) / 1.5); var F = 0.0; var Fb = 0.0; var miss = 0.0; var l = 61.0; var am = 1.0; var tone = 1.0; var gap = 0.0;
     for (var i = 0; i < 7; i++) { let see = 1.0 - smoothstep(0.20, 0.50, pm / l); if (see > 0.0) { let t = nz(nt, ns, qr / l + f32(i) * 3.7); var v = t.x - 0.5; var turn = (along * t.y / sx + bn * t.z + dipv * t.w / 1.5) * 0.13;
         if (i > 0 && i < 6) { var bq = joints(qr / l, i, t); if (pm < l * 0.10) { let chip = nz(nt, ns, qr / (l * 0.21) + 13.0 + f32(i)); bq += chip.yzw * 0.22 * (1.0 - smoothstep(0.05, 0.10, pm / l)); } let b = block(bq);
           // A block is a tilted broken face, not a lid: snow buries its low side, so the edge of the snow runs across it instead of round it.
           let bf = fract(shifted(bq)) - 0.5; // Seen from near, the side of a block of several metres is a ruler line: there the big sizes follow uneven forms and only the small ones stay angular.
           let straight = select(1.0, smoothstep(0.012, 0.05, pm / l), i < 4); v = v * mix(1.45, 0.85, straight) + ((b.w - 0.5) * 0.14 + dot(bf, b.xyz) * 0.80) * mix(0.12, 1.0, straight); turn += (along * b.x + bn * b.y + dipv * b.z) * 0.62; let wide = clamp(pm / l * 2.2, 0.030, 0.2); let e = blockEdge(bq); gap = max(gap, (1.0 - smoothstep(wide * 0.4, wide * 1.5, e)) * see * (0.030 / wide) * smoothstep(0.35, 0.65, b.w + t.x - 0.5)); }
-        let made = select(1.0, 0.12, built && i < 4); /* what is larger than a metre the wall already has, for real */ F += v * am * see * mix(1.0, made, 0.6); rg += turn * see * made; tone += v * see * 0.30; } miss += am * am * (1.0 - see * see); am *= 0.80; l *= 0.37; }
+        let made = select(1.0, 0.12, built && i < 4); /* what is larger than a metre the wall already has, for real */ F += v * am * see * mix(1.0, made, 0.6); /* seen from near, one even tone and one even tilt per block look like folded paper: there the scanned surface takes over */ let plain = mix(select(0.30, 0.55, built && i > 3), 1.0, smoothstep(0.004, 0.05, pm / l)); rg += turn * see * made * plain; tone += v * see * 0.30 * plain; } miss += am * am * (1.0 - see * see); if (i < 5) { Fb = F; } am *= 0.80; l *= 0.37; }
     // Layered rock: treads that hold snow, risers that shed it, each bed a little lighter or darker.
     let warp = nz(nt, ns, w / 27.0 + 4.0); var bl = 13.0; for (var i = 0; i < 2; i++) { let see = (1.0 - smoothstep(0.10, 0.30, pm / bl)) * lay.x; if (see > 0.01) { let sb = dot(w, bn) / bl + warp.x * 1.6 + (nz(nt, ns, w / (bl * 0.55) + 2.0).x - 0.5) * 0.42; let fb = fract(sb); let hb = hash(vec2<f32>(floor(sb), f32(i) + 3.0)); let tread = smoothstep(0.62, 0.80, fb) * smoothstep(1.0, 0.94, fb); F -= tread * see * 0.30 * (0.4 + 1.2 * hb); rg += bn * (0.35 - tread * 1.1) * see * (0.25 + 0.5 * hb); tone *= 1.0 + (hb - 0.5) * 0.34 * see; } bl = 2.1; }
-    // The rock's own surface, scanned, at three sizes.
-    var pw = pow(abs(nR), vec3<f32>(5.0)); pw /= pw.x + pw.y + pw.z; let dx3 = vec3<f32>(dpx.x, dot(g.yz, dpx), dpx.y); let dy3 = vec3<f32>(dpy.x, dot(g.yz, dpy), dpy.y); var size = 5.75; var crack = 0.0;
-    for (var i = 0; i < 3; i++) { let see = 1.0 - smoothstep(0.02, 0.07, pm / size); if (see > 0.0) { var o = vec3<f32>(0.0); var t = 0.0; let f = 1.0 / size; let sh = f32(i) * 0.37;
+    // The rock's own surface, scanned, at four sizes; the smallest only close by.
+    // Seen along its face, real rock shows the sides of its bumps, never a print squeezed into streaks: there the scan is laid on facing you.
+    let toEye = dot(nR, to); var pw = pow(abs(normalize(nR + (to - nR * toEye) * 1.3 * select(0.0, smoothstep(0.55, 0.15, abs(toEye)), built))), vec3<f32>(5.0)); pw /= pw.x + pw.y + pw.z; let dx3 = vec3<f32>(dpx.x, select(dot(g.yz, dpx), crag.y, built), dpx.y); let dy3 = vec3<f32>(dpy.x, select(dot(g.yz, dpy), crag.z, built), dpy.y); /* a wall brings its own, a slope says nothing on an overhang */ var size = 1.7; var crack = 0.0;
+    for (var i = 0; i < 4; i++) { let see = 1.0 - smoothstep(0.02, 0.07, pm / size); if (see > 0.0) { var o = vec3<f32>(0.0); var t = 0.0; let f = 1.0 / size; let sh = f32(i) * 0.37;
       if (pw.x > 0.08) { let q = scan(rockT, ss, vec2<f32>(w.z, -w.y) * f + sh, vec2<f32>(dx3.z, -dx3.y) * f, vec2<f32>(dy3.z, -dy3.y) * f); o += vec3<f32>(0.0, -q.y, q.x) * pw.x; t += (q.z - 1.0) * pw.x; }
       if (pw.z > 0.08) { let q = scan(rockT, ss, vec2<f32>(w.x, -w.y) * f + sh, vec2<f32>(dx3.x, -dx3.y) * f, vec2<f32>(dy3.x, -dy3.y) * f); o += vec3<f32>(q.x, -q.y, 0.0) * pw.z; t += (q.z - 1.0) * pw.z; }
       if (pw.y > 0.08) { let q = scan(rockT, ss, w.xz * f + sh, dpx * f, dpy * f); o += vec3<f32>(q.x, 0.0, q.y) * pw.y; t += (q.z - 1.0) * pw.y; }
-      rg += o * 0.40 * see; crack += t * see; } size *= 4.0; }
+      rg += o * array<f32, 4>(0.60, 0.95, 0.60, 0.35)[i] * see; crack += t * see; } /* the scan is 6.8 m wide in truth, and there its relief stands at full height */ size *= 4.0; }
     let rough1 = normalize(nR - (rg - nR * dot(rg, nR))); let up = rough1.y - nR.y;
     // Rock shows where it is steep or sticks out; snow stays on whatever faces up and in every crack.
     let c1 = max(C0, 1.0 - C0); let far1 = 5.5556 * (1.0 - pow((1.0 - c1) / c1, 0.1186)) * select(-1.0, 1.0, C0 > 0.5); let own = crag.w * (1.0 - smoothstep(0.8, 3.0, pm));
     // Where the laser knows the wall, the laser decides which patches are bare: rock that is steep at 1 m or stands out of the snow. The invented blocks
     // only fray the edge there. Elsewhere they decide alone, in the measured amount.
     let steep1 = (smoothstep(0.80, 0.42, nR.y) - 0.5) * 1.1; let real = clamp(crag.x * 0.95 + 0.05, -0.75, 0.75) + steep1;
-    var E = mix(far1 * 0.30 + F - gap * 0.35, far1 * 0.12 + F * 0.42 + real * 0.62 - gap * 0.10, own) + crack * 0.22 - up * mix(0.60, 0.42, own); if (built) { E = min(E, (0.5 - crag.x) * 1.1 + F * 0.42 - up * 0.30 + crack * 0.12); } /* its snow lies as a real layer with a frayed rim, and a dusting clings to what is a little too steep for it */ let soft1 = 0.018 + 0.30 * sqrt(miss) * 1.05; bare = smoothstep(-soft1, soft1, E) * smoothstep(0.02, 0.06, C0);
+    var E = mix(far1 * 0.30 + F - gap * 0.35, far1 * 0.12 + F * 0.42 + real * 0.62 - gap * 0.10, own) + crack * 0.22 - up * mix(0.60, 0.42, own); if (built) { E = (0.5 - crag.x) * 1.3 + mix(F, Fb, 1.0 - smoothstep(0.02, 0.12, pm)) * mix(0.16, 0.80, smoothstep(0.03, 0.10, pm)) + 0.80 * smoothstep(0.80, 0.58, nR.y) - up * 0.05 * smoothstep(0.02, 0.12, pm) + 0.9 * smoothstep(0.52, 0.26, nR.y) + (nz(nt, ns, w / 1.9 + 3.0).x - 0.5) * mix(0.34, 0.10, smoothstep(0.03, 0.10, pm)) + (nz(nt, ns, w / 0.6 + 7.0).x - 0.5) * 0.16 * (1.0 - smoothstep(0.03, 0.15, pm)) + clamp(crack, -0.6, 0.4) * 0.22; /* snow stays in the cracks and leaves the chips first */ /* steeper than 60 to 75 degrees nothing stays lying */ } /* a wall has its own snow, lying where its shape over 1 to 3 m holds it (tools/bake_walls.py). Steeper than 37 to 55 degrees it sheds more of it, and from afar the broken blocks tear its edge: with round noise alone the rock lay in round patches, like a cow's coat. Near by the small forms only fray its rim: when they decided too, the whole wall was sprinkled with equal specks */ let soft1 = select(0.018, 0.005, built && pm < 0.03) + 0.30 * sqrt(miss) * 1.05; if (!built) { E += 1.6 * smoothstep(0.46, 0.27, n0.y); } /* the ground itself steeper than 63 to 74 degrees: a cliff, whatever the maps say */ bare = smoothstep(-soft1, soft1, E) * smoothstep(0.02, 0.06, C0);
     // Snow has thickness: within a hand or two of the rock it curls down to it, so the edge catches light and shade.
     let bank = exp(-max(-E, 0.0) / 0.07) * (1.0 - smoothstep(0.10, 0.6, pm)) * smoothstep(0.02, 0.08, C0); let lean1 = rg - n0 * dot(rg, n0);
     nS = normalize(mix(n0, nR, 0.7 * own * smoothstep(0.03, 0.25, C0)) + lean1 / max(length(lean1), 0.25) * bank * 0.5 * smoothstep(0.55, 0.90, nR.y)); // only where snow lies; on a wall it would turn every rim blue
-    if (built) { nS = nR; }
-    // Warm grey-brown, measured on the aerial photos; it varies by a factor of two, with rust and dark lichen, and is dark in every crack.
+    if (built) { nS = normalize(nR + normalize(vec3<f32>(nR.x, 1e-4, nR.z)) * 0.9 * exp(-max(-E, 0.0) / 0.06) * (1.0 - smoothstep(0.02, 0.12, pm))); } // the rim curls over, outwards
+    // Dark stone: snow in the same light is 9 to 15 times brighter, in photographs from the ground and in the films. Not one tan but grey, olive brown, rust and
+    // nearly black lichen side by side, and dark in every crack.
+    let close1 = 1.0 - smoothstep(0.02, 0.12, pm); if (bare > 0.0) { // under whole snow nobody sees what colour the stone is
     let patchy = nz(nt, ns, w / 19.0 + 6.0).x; let streak = nz(nt, ns, vec3<f32>(w.x, w.y * 0.16, w.z) / 3.7 + 9.0).x;
-    stone = vec3<f32>(0.172, 0.152, 0.123) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.40, 1.65); stone = mix(stone, vec3<f32>(0.170, 0.106, 0.066), 0.50 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.072, 0.069, 0.063), 0.55 * smoothstep(0.52, 0.78, streak * 0.6 + a1 * 0.4)); stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.18 * gap); /* a crack is a change of shape and light first, hardly a drawn line */
-    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); }
+    stone = mix(vec3<f32>(0.067, 0.054, 0.041), vec3<f32>(0.056, 0.055, 0.053), smoothstep(0.42, 0.62, a1 * 0.6 + broad * 0.4)) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.62, 1.65); stone = mix(stone, vec3<f32>(0.102, 0.062, 0.036), 0.55 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.036, 0.034, 0.030), 0.65 * smoothstep(0.50, 0.72, streak * 0.6 + a2 * 0.4)); if (built) { /* never one even tone over a few metres; and wet, dark runs down from the snow that melts above */ let m4 = nz(nt, ns, w / 4.3 + 11.0).x - 0.5; let m1 = nz(nt, ns, w / 1.1 + 15.0).x - 0.5; stone *= clamp(0.90 + m4 * 1.5 + m1 * 0.9, 0.45, 1.45); stone = mix(stone, vec3<f32>(dot(stone, vec3<f32>(0.3, 0.6, 0.1))) * vec3<f32>(0.96, 1.0, 1.05), clamp(0.15 - m4 * 2.6, 0.0, 0.8)); let runs = nz(nt, ns, vec3<f32>(w.x, w.y * 0.10, w.z) / 0.62 + 21.0).x; stone *= 1.0 - 0.55 * smoothstep(0.50, 0.66, runs) * smoothstep(1.1, 0.15, E) * smoothstep(0.75, 0.45, nR.y); } stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.18 * gap); /* a crack is a change of shape and light first, hardly a drawn line */
+    // Snow on rock has thickness: the stone right under its rim lies in its shade, and the rim itself turns away from the light. Only near enough to see it.
+    stone *= 1.0 - 0.55 * exp(-max(E, 0.0) / 0.07) * close1; }
+    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); rim = exp(-max(-E, 0.0) / 0.05) * close1 * (1.0 - bare); }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
@@ -219,7 +231,7 @@ const surfaceFn =
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   var clearRoad = 0.0; var paved = vec3<f32>(0.0); if (road > 0.12) { clearRoad = smoothstep(0.20, 0.42, road + (a2 - 0.5) * 0.10); let through = smoothstep(0.62, 0.86, road); let slush = clearRoad * mix(0.10, 1.0, through) * smoothstep(0.36, 0.62, nz(nt, ns, w / 2.3 + 6.0).x * 0.6 + nz(nt, ns, w / 0.31).x * 0.4); paved = mix(mix(vec3<f32>(0.66, 0.67, 0.69), vec3<f32>(0.42, 0.42, 0.43), through), vec3<f32>(0.075, 0.077, 0.082), slush); }
   let glint = (1.0 - bare) * (1.0 - clearRoad);
-  return mat4x4<f32>(vec4<f32>(n, mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(albedo, paved, clearRoad), max(max(bare, trees), clearRoad)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(0.0, 1.0, C0 > 0.02 || max(trees, max(clearRoad, smoothstep(0.10, 0.12, road))) > 0.001)));
+  return mat4x4<f32>(vec4<f32>(n, mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(albedo, paved, clearRoad), max(max(bare, trees), clearRoad)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(0.0, 1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || max(trees, max(clearRoad, smoothstep(0.10, 0.12, road))) > 0.001)));
 }
 ${slopes}
 fn scan(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
@@ -299,12 +311,12 @@ const farFn = wgslFn(`fn farTrack(p: vec2<f32>, buf: ptr<storage, array<f32>, re
 }
 fn fwgt(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(s*s*s, 3.0*t*t*t - 6.0*t*t + 4.0, 3.0*s*s*s - 6.0*s*s + 4.0, t*t*t) / 6.0; }
 fn fslp(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(-s*s, 3.0*t*t - 4.0*t, -3.0*s*s + 4.0*s, t*t) * 0.5; }`);
-// Ice crystals. Each cell of a grid sized to the pixel holds one tiny mirror with its own tilt; it flashes only when that
+// Ice crystals. Each cell of a grid sized to the pixel (the mean of its two sides: by the longer one, dots grew five wide where you look along the snow) holds one tiny mirror with its own tilt; it flashes only when that
 // tilt sends the sun into the eye. Two grid sizes are blended, so sparkle neither swims nor pops as you move.
 const glintFn = wgslFn(`fn glints(p: vec2<f32>, px: f32, n: vec3<f32>, h: vec3<f32>, dist: f32) -> f32 {
   if (dist > 48.0) { return 0.0; } let l = log2(max(px * 1.6, 0.006)); let lo = floor(l); let f = l - lo; let hs = h.xz / max(h.y, 0.08) - n.xz / max(n.y, 0.08); var sum = 0.0;
   for (var k = 0; k < 2; k++) { let cs = exp2(lo + f32(k)); let q = p / cs + f32(k) * 17.3 + lo * 3.7; let c = floor(q); let r = gh(c); let at = fract(q) - 0.5 - (r.xy - 0.5) * 0.5;
-    let tilt = (r.zw - 0.5) * 1.9; let miss = length(hs - tilt) ; let dotty = smoothstep(0.42, 0.10, length(at)); let bright = 0.35 + 1.3 * fract(r.x * 7.7 + r.w * 3.1);
+    let tilt = (r.zw - 0.5) * 1.3; let miss = length(hs - tilt) ; let dotty = smoothstep(0.42, 0.10, length(at)); let luck = fract(r.x * 7.7 + r.w * 3.1); let bright = 0.12 + 2.0 * luck * luck * luck * luck; /* most crystals are tiny, a few flash */
     sum += dotty * bright * smoothstep(0.075, 0.010, miss) * select(1.0 - f, f, k == 1); }
   return sum * (1.0 - smoothstep(20.0, 48.0, dist));
 }
@@ -331,11 +343,15 @@ const wellsFn = wgslFn(`fn wells(p: vec2<f32>, at: vec2<f32>, eye: vec2<f32>, te
   let q = (u + 0.5) * 1024.0 - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q);
   return smoothstep(25.0, 16.0, far) * (vec4<f32>(-4.0, -4.0, -4.0, 0.0) + mix(mix(textureLoad(tex, i, 0), textureLoad(tex, i + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(tex, i + vec2<i32>(0, 1), 0), textureLoad(tex, i + vec2<i32>(1, 1), 0), f.x), f.y));
 }`);
-const softShadow = wgslFn(`fn softShadow(tex: texture_2d<f32>, p: vec2<f32>, d: f32) -> f32 {
-  let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0;
-  if (any(i < vec2<i32>(1)) || any(i > vec2<i32>(2044))) { return 0.0; }
-  for (var r = 0; r < 4; r++) { var h = vec4<f32>(0.0); for (var c = 0; c < 4; c++) { h[c] = step(d, textureLoad(tex, i + vec2<i32>(c - 1, r - 1), 0).r); } sum += dot(h, wx) * wy[r]; }
-  return sum;
+// A shadow picture read with a soft edge four dots wide. Gives the shade, and how far away towards the sun the thing is that throws it.
+const softShadow = wgslFn(`fn softShadow(tex: texture_2d<f32>, p: vec2<f32>, d: f32) -> vec2<f32> {
+  let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0; var away = 0.0; var n = 0.0;
+  if (any(i < vec2<i32>(1)) || any(i > vec2<i32>(textureDimensions(tex)) - 4)) { return vec2<f32>(0.0); }
+  for (var r = 0; r < 4; r++) {
+    var h = vec4<f32>(0.0); for (var c = 0; c < 4; c++) { h[c] = textureLoad(tex, i + vec2<i32>(c - 1, r - 1), 0).r - d; }
+    let on = step(vec4<f32>(0.0), h); sum += dot(on, wx) * wy[r]; away += dot(on, h); n += dot(on, vec4<f32>(1.0));
+  }
+  return vec2<f32>(sum, away / max(n, 1.0));
 }
 fn swgt(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(s*s*s, 3.0*t*t*t - 6.0*t*t + 4.0, 3.0*s*s*s - 6.0*s*s + 4.0, t*t*t) / 6.0; }`);
 const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: texture_2d<f32>, sun: vec3<f32>) -> f32 {
@@ -349,16 +365,17 @@ const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: 
 }
 ${whole}`);
 const shadowFn = wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, peak: texture_2d<f32>, sun: vec3<f32>) -> f32 {
-  let size = vec2<i32>(textureDimensions(tex)); let p0 = vec2<f32>(id) * 2.0 + 1.0; let y0 = textureLoad(tex, vec2<i32>(p0), 0).r + 0.6;
+  let size = vec2<i32>(textureDimensions(tex) / 68u * 64u); let p0 = vec2<f32>(id) * 2.0 + 1.0; let y0 = tiled(tex, vec2<i32>(p0)) + 0.6;
   let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 6.0;
   for (var i = 0; i < 190; i++) {
     let q = vec2<i32>(p0 + dir * t * 0.5); let y = y0 + rise * t; if (y > 4100.0) { break; } var h = 0.0;
-    if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { let w = vec2<i32>((vec2<f32>(q) * 2.0 + vec2<f32>(11000.0, 12000.0)) / 10.0); if (any(w < vec2<i32>(0)) || any(w > vec2<i32>(3999))) { break; } h = two(textureLoad(peak, w, 0)) * 0.06 + 600.0; } else { h = textureLoad(tex, q, 0).r; }
+    if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { let w = vec2<i32>((vec2<f32>(q) * 2.0 + vec2<f32>(11000.0, 12000.0)) / 10.0); if (any(w < vec2<i32>(0)) || any(w > vec2<i32>(3999))) { break; } h = two(textureLoad(peak, w, 0)) * 0.06 + 600.0; } else { h = tiled(tex, q); }
     open = min(open, 0.5 + (y - h) / (0.6 + t * 0.012)); if (open <= 0.0) { break; }
     t += max(3.0, t * 0.032);
   }
   return smoothstep(0.0, 1.0, open);
 }
+fn tiled(tex: texture_2d<f32>, i: vec2<i32>) -> f32 { let t = (i >> vec2<u32>(6u)) * 68; return two(textureLoad(tex, t + vec2<i32>(67, 0), 0)) / 16.0 + two(textureLoad(tex, t + (i & vec2<i32>(63)) + 1, 0)) * two(textureLoad(tex, t + vec2<i32>(67, 1), 0)) / 1048560.0; }
 ${whole}`);
 
 const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {
@@ -429,7 +446,11 @@ export class TerrainView {
     lanes,
     roads,
   ) {
-    if (walls) this.walls = new Walls(...walls, this.focus);
+    if (walls) {
+      this.walls = new Walls(...walls, this.focus);
+      ground.touch = this.walls.touch;
+      this.walls.hides = (...o) => ground.hides(...o);
+    }
     const spill = villageSpill(),
       scans = {};
     for (const n of ['grain', 'crumb', 'rock', 'tracks']) {
@@ -448,6 +469,7 @@ export class TerrainView {
       scans[n] = texture(t);
     }
     const roadTex = new THREE.DataTexture(roads, meta.width >> 1, meta.height >> 1, THREE.RGFormat, THREE.UnsignedByteType);
+    this.lowTex = dataTex(ground.low.data, ground.low.w, ground.low.h, THREE.RedFormat, THREE.FloatType);
     Object.assign(roadTex, {
       magFilter: THREE.LinearFilter,
       minFilter: THREE.LinearFilter,
@@ -470,7 +492,7 @@ export class TerrainView {
       cw = W >> 1,
       ch = H >> 1;
     this.area = uniform(new THREE.Vector4(meta.west, meta.north, W * 2, H * 2));
-    this.heightTex = dataTex(ground.data, W, H, THREE.RedFormat, THREE.FloatType);
+    this.heightTex = dataTex(new Uint8Array(ground.tiles.buffer), ground.tw, ground.th, THREE.RGFormat, THREE.UnsignedByteType);
     const pair = d => {
       const t = dataTex(new Uint8Array(d.buffer), 4000, 4000, THREE.RGFormat, THREE.UnsignedByteType);
       return t;
@@ -548,6 +570,15 @@ export class TerrainView {
     });
     this.farMat = uniform(new THREE.Matrix4());
     this.farAt = uniform(new THREE.Vector3());
+    // Right round the camera, 4.5 cm a dot: single branches. 46 m wide.
+    this.castNear = new THREE.RenderTarget(1024, 1024, {
+      type: THREE.FloatType,
+      format: THREE.RedFormat,
+      magFilter: THREE.NearestFilter,
+      minFilter: THREE.NearestFilter,
+    });
+    this.nearMat = uniform(new THREE.Matrix4());
+    this.nearAt = uniform(new THREE.Vector3());
     this.castFrom = uniform(new THREE.Vector3());
     this.castDepth = wp => dot(wp.sub(this.castFrom), this.sunDir).add(5000); // while a shadow picture is being drawn. Never below 0: colours are cut off there
     const look = (wp, far) => {
@@ -558,35 +589,55 @@ export class TerrainView {
       low = max(this.sunDir.y, 0.12);
     const nearPart = d => smoothstep(158, 118, d),
       farPart = d => smoothstep(860, 640, d);
+    // The sun is half a degree wide, so an edge is as wide as a hundredth of the way to what throws it: 15 cm under a fir, 2 m
+    // from the top of a lift tower in the evening. Each picture has the edge its dots give it, and the three are mixed by that distance.
+    // Each picture costs sixteen reads, so the next one is only asked where the finer one does not have the whole answer.
     this.cast = Fn(([wp]) => {
       const d = length(wp.sub(cameraPosition)).toVar(),
         k = nearPart(d).toVar(),
-        dark = float(0).toVar();
-      If(k.greaterThan(0), () => {
-        dark.assign(
+        fine = vec2(0).toVar(),
+        mid = vec2(0).toVar(),
+        wide = float(0).toVar(),
+        rest = float(1).toVar(); // how much the coarser pictures have to say
+      If(d.lessThan(18), () => {
+        const u = this.nearMat.mul(vec4(wp, 1)).xy;
+        fine.assign(
           softShadow({
-            tex: texture(this.castTex.texture),
-            p: look(wp, false),
-            d: deep(wp, false).add(float(0.22).div(low).add(0.2)),
-          }).mul(k),
+            tex: texture(this.castNear.texture),
+            p: vec2(u.x, u.y.oneMinus()).mul(1024),
+            d: dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05)),
+          }),
         );
+        rest.assign(smoothstep(18, 14, d).mul(smoothstep(20, 70, fine.y).oneMinus()).oneMinus());
       });
-      If(k.lessThan(1).and(d.lessThan(860)), () => {
-        dark.addAssign(
-          softShadow({
-            tex: texture(this.castFar.texture),
-            p: look(wp, true),
-            d: deep(wp, true).add(float(0.75).div(low).add(0.6)),
-          })
-            .mul(k.oneMinus())
-            .mul(farPart(d)),
-        );
+      If(rest.greaterThan(0), () => {
+        If(k.greaterThan(0), () => {
+          mid.assign(
+            softShadow({
+              tex: texture(this.castTex.texture),
+              p: look(wp, false),
+              d: deep(wp, false).add(float(0.22).div(low).add(0.2)),
+            }),
+          );
+        });
+        const own = max(k.oneMinus(), smoothstep(50, 200, mid.y)).toVar(); // high things near by: their edge is wider than the middle picture can draw
+        If(own.greaterThan(0).and(d.lessThan(860)), () => {
+          wide.assign(
+            softShadow({
+              tex: texture(this.castFar.texture),
+              p: look(wp, true),
+              d: deep(wp, true).add(float(0.75).div(low).add(0.6)),
+            }).x.mul(farPart(d)),
+          );
+        });
+        wide.assign(mix(mid.x, wide, own));
       });
-      return dark.oneMinus();
+      return mix(fine.x, wide, rest).oneMinus();
     });
-    /** One plain look at the same shadow maps, for things lit per corner instead of per pixel. seen = where the thing itself stands. */
-    this.castFor = (wp, seen) => {
-      const d = length(seen.sub(cameraPosition)),
+    /** One plain look at the same shadow maps, for things lit per corner instead of per pixel. seen = where the thing itself stands.
+        eye: where it is seen from. Compute steps have no camera and must name it. */
+    this.castFor = (wp, seen, eye = cameraPosition) => {
+      const d = length(seen.sub(eye)),
         k = nearPart(d),
         one = (map, far, bias) => step(deep(wp, far).add(bias), texture(map.texture, look(wp, far).div(2048)).level(0).r);
       return one(this.castTex, false, 0.6)
@@ -604,10 +655,11 @@ export class TerrainView {
     };
     const uvOf = p => p.sub(this.area.xy).div(this.area.zw);
     const ground3 = p =>
-      groundFn({ p, near: texture(this.heightTex), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area });
+      groundFn({ p, near: texture(this.heightTex), sm: sampler(noise3), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area });
     /** Height of the snow at a place, for things laid on it. */
     this.groundAt = p => ground3(p).x;
     if (this.walls) this.walls.slope = p => ground3(p).yz;
+    if (this.walls) this.walls.rocky = p => texture(ctl, uvOf(p)).level(0).g;
     this.noiseAt = p => noise3.sample(p.div(24)).level(0).r;
     this.lumpAt = p => noise3.sample(p.div(24)).level(0).mul(vec4(1, 4.05, 4.05, 4.05)).sub(vec4(0, 2.025, 2.025, 2.025)); // both in one look: the noise, and its slope
     this.slopeAt = p => noise3.sample(p.div(24)).level(0).yzw.sub(0.5).mul(4.05); // which way the same noise rises
@@ -778,6 +830,7 @@ export class TerrainView {
           y,
           pm,
           near: texture(this.heightTex),
+          sm: sampler(noise3),
           peak: texture(this.peakTex),
           far: texture(this.farTex),
           area: this.area,
@@ -794,8 +847,9 @@ export class TerrainView {
           dist: o.dist,
           cut: o.cut,
           much: o.much,
-          crag: o.wall ? o.wall.w.greaterThan(0).select(vec4(o.snowy, 0, 0, 1), cragOf(o.p, o.pm, o.much)) : cragOf(o.p, o.pm, o.much),
+          crag: o.wall ? o.wall.w.greaterThan(0).select(vec4(o.snowy, o.rise ?? vec2(0), 1), cragOf(o.p, o.pm, o.much)) : cragOf(o.p, o.pm, o.much),
           wall: o.wall ?? vec4(0),
+          to: o.to ?? vec3(0),
           lay: o.lay,
           road: o.road,
           dpx: o.dpx,
@@ -844,7 +898,9 @@ export class TerrainView {
         .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain))),
       texture(ctl, uvOf(p)).level(0).r,
     );
-    const lean = varyingProperty('vec2', 'vLean');
+    this.rockShade = uniform(0.8);
+    const lean = varyingProperty('vec2', 'vLean'),
+      under = varyingProperty('float', 'vUnder'); // steep ground below a wall's own mesh
     const place = busy =>
       Fn(() => {
         const g = positionGeometry.xz,
@@ -873,6 +929,7 @@ export class TerrainView {
         lean.assign(h.yz);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),
           shift = vec3(0).toVar();
+        under.assign(0);
         If(far1.lessThan(250), () => {
           const much = texture(ctl, uvOf(q)).level(0).g.toVar();
           If(much.greaterThan(0.16), () => {
@@ -891,7 +948,17 @@ export class TerrainView {
             );
           });
           // Where a wall has its own mesh the ground goes down, straight down: pushed inwards it would come out behind a thin ridge.
-          if (this.walls) shift.y.subAssign(this.walls.over(q).mul(length(vec3(h.y, 1, h.z)).clamp(1, 4)).mul(1.6).mul(smoothstep(245, 190, far1)));
+          if (this.walls) {
+            const own = this.walls.over(q).mul(smoothstep(245, 190, far1)).toVar();
+            shift.mulAssign(own.oneMinus()); // the wall brings its own shape: raised by up to 5 m as well, the ground came out through it in stripes and splinters
+            shift.y.subAssign(own.mul(length(vec3(h.y, 1, h.z)).clamp(1, 4)).mul(1.6));
+            // Steep ground a step beside the wall is that same rock: left white it stood in the rock as a window with straight edges.
+            const steep = smoothstep(1.1, 1.5, length(h.yz)).toVar();
+            If(steep.greaterThan(0), () => {
+              const by = [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(o => this.walls.over(q.add(vec2(...o)))).reduce((a, b) => a.max(b));
+              under.assign(own.max(by.mul(this.walls.beside)).mul(steep));
+            });
+          }
         });
         return vec3(g2.x.add(shift.x.div(lod)), height.add(shift.y).sub(dot(r, r).div(14800000)), g2.y.add(shift.z.div(lod))); // earth curvature with refraction
       })();
@@ -969,6 +1036,8 @@ export class TerrainView {
             much,
             wall: vec4(nw, wide3),
             snowy: lean.z.sub(1),
+            rise: vec2(foot1x.y, foot1y.y),
+            to: V,
             lay,
           }).toVar();
           N.assign(s.element(0).xyz);
@@ -1082,7 +1151,8 @@ export class TerrainView {
         // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.
         const nl = dot(N, L),
           wrap = vec3(0.075, 0.065, 0.06).mul(float(1).sub(bare)),
-          diff = max(nl.add(wrap).div(wrap.add(1)), 0);
+          // Broken rock shades itself: a third of what faces the sun lies behind some edge too small to draw. Photographs: sunlit rock is 9 to 15 times darker than the snow.
+          diff = max(nl.add(wrap).div(wrap.add(1)), 0).mul(bare.mul(-0.36).add(1));
         const Hv = normalize(L.add(V)),
           nh = max(dot(N, Hv), 0),
           rough = roughAt,
@@ -1107,6 +1177,14 @@ export class TerrainView {
             .mul(0.1)
             .mul(float(1).sub(up).add(0.12))
             .mul(lit.mul(0.8).add(0.2));
+        // Rock in the shade still sees the snow that lies in the sun: a third of what a wall looks at is right below it, a third within a stone's throw,
+        // a third is the slopes across the valley.
+        const across = float(0).toVar();
+        If(bare.greaterThan(0.05).and(up.lessThan(0.93)), () => {
+          const out = N.xz.div(max(length(N.xz), 0.05));
+          across.assign(lit.add(this.sunlit(p.add(out.mul(60)))).add(this.sunlit(p.add(out.mul(900)))).div(3));
+        });
+        const snowlight = this.sunColor.mul(L.y.max(0)).mul(across).mul(up.oneMinus()).mul(bare).mul(0.5);
         const relief = dot(N.sub(flatN), this.skyDir)
           .mul(this.snowDay.life.mul(this.dawn.mul(0.9).add(0.6).add(smoothstep(0.3, 0, lit).mul(0.5))).add(0.55)) // most in full shade; where a little warm sun gets in, a darker sky turns the snow brown
           .mul(float(1).sub(lit.mul(0.75)))
@@ -1130,11 +1208,14 @@ export class TerrainView {
             this.skyLight(N)
               // Snow throws most of the sky's light back up, so a wall above snow is never black.
               .mul(bare.mul(up.oneMinus()).mul(0.7).div(up.max(0.25)).add(1))
+              // Rock in full shade is lit by all the bright snow around it, more than the sky alone gives: dark in photographs, never pure black. Further off the air does that.
+              .mul(vec3(1.3, 1.0, 0.78).mul(bare.mul(lit.oneMinus()).mul(this.rockShade).mul(exp(dist.div(-250)).add(exp(dist.div(-50)).mul(2)))).add(1))
               .mul(relief)
               .mul(press)
-              .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(-0.62).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
+              .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(bare.mul(0.27).add(-0.62)).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
-          .add(bounce);
+          .add(bounce)
+          .add(snowlight);
         const incident = busy ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light;
         return this.haze(
           base
@@ -1150,7 +1231,8 @@ export class TerrainView {
     const shapeOf = at => {
       const m = new THREE.MeshBasicNodeMaterial({ fog: false });
       m.positionNode = at;
-      m.fragmentNode = vec4(lean, 0, 1);
+      // Steep ground that still looks out from under a wall is the rock behind it, never snow: it is handed on as bare wall.
+      m.fragmentNode = this.walls ? select(under.greaterThan(0.5), vec4(fold({ n: normalize(vec3(lean.x.negate(), 1, lean.y.negate())) }), 1, 1), vec4(lean, 0, 1)) : vec4(lean, 0, 1);
       return m;
     };
     this.shapes.add(this.group);
@@ -1231,6 +1313,7 @@ export class TerrainView {
             e = q.sub(this.focus),
             h = ground3(q).toVar();
           lean.assign(h.yz);
+          under.assign(0);
           return vec3(q.x, h.x.sub(dot(e, e).div(14800000)).sub(positionGeometry.y.mul(tile.w)), q.y);
         })(),
       );
@@ -1239,14 +1322,13 @@ export class TerrainView {
     fg.setAttribute('tile', this.farList);
     this.farMesh = Object.assign(new THREE.Mesh(fg, farMat), { frustumCulled: false, renderOrder: 0.01 * (LEVELS + 1) });
     this.group.add(this.farMesh);
-    const near = ground.data,
-      A = meta.west,
+    const A = meta.west,
       B = meta.north;
     this.rough = (x, z) => {
       // a quick height anywhere, good to a few metres: only for deciding what a ridge hides
       const i = ((x - A) / 2) | 0,
         j = ((z - B) / 2) | 0;
-      if (i > 300 && j > 300 && i < W - 300 && j < H - 300) return near[j * W + i];
+      if (i > 300 && j > 300 && i < W - 300 && j < H - 300) return ground.at(i, j);
       const m = Math.max(Math.abs(x), Math.abs(z));
       if (m < 19900) return peak[(((z + 20000) / 10) | 0) * 4000 + (((x + 20000) / 10) | 0)] * 0.06 + 600;
       return m < 49900 ? far[(((z + 50000) / 25) | 0) * 4000 + (((x + 50000) / 25) | 0)] * 0.075 - 10 : -999;

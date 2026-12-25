@@ -26,7 +26,7 @@ export function bankField(g, data, x, z, w, h, lanes) {
   const top = Math.floor(z / 2) - 2;
   const width = Math.ceil(w / 2) + 4;
   const height = Math.ceil(h / 2) + 4;
-  const grid = g.data;
+  const grid = g.at ? (i, j) => g.at(i, j) : (i, j) => g.data[j * g.w + i]; // in the game the heights are packed, see Ground.pack
   let k = 0;
   for (let j = top; j < top + height; j++) {
     const v = j - g.north / 2;
@@ -37,14 +37,13 @@ export function bankField(g, data, x, z, w, h, lanes) {
         k += 4;
         continue;
       }
-      const q = v * g.w + u;
-      const l = grid[q - 2],
-        r = grid[q + 2],
-        a = grid[q - 2 * g.w],
-        b = grid[q + 2 * g.w];
+      const l = grid(u - 2, v),
+        r = grid(u + 2, v),
+        a = grid(u, v - 2),
+        b = grid(u, v + 2);
       // A hollow collects snow. A convex break has a short lip on
       // the flatter side. Use curvature across the fall line as well.
-      const bend = l + r + a + b - 4 * grid[q];
+      const bend = l + r + a + b - 4 * grid(u, v);
       const sx = (r - l) / 8,
         sz = (b - a) / 8;
       const pitch = Math.sqrt(sx * sx + sz * sz);

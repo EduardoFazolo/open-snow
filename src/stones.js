@@ -37,6 +37,7 @@ import {
   sqrt,
   mrt,
   screenCoordinate,
+  sampler,
   atomicAdd,
   atomicStore,
   atomicMin,
@@ -53,15 +54,20 @@ const ROOM = [128, 1536, 8192], // most stones of one shape per model
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 
 /** The game's own ground (cubic B-spline over the 2 m map), so banked snow meets it exactly. */
-const underFn = wgslFn(`fn stoneGround(p: vec2<f32>, tex: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
-  let q = clamp((p - area.xy) * 0.5 - 0.5, vec2<f32>(1.0), vec2<f32>(textureDimensions(tex)) - 3.0); let i = vec2<i32>(floor(q)); let f = q - floor(q);
+const underFn = wgslFn(`fn stoneGround(p: vec2<f32>, tex: texture_2d<f32>, sm: sampler, area: vec4<f32>) -> vec3<f32> {
+  let q = clamp((p - area.xy) * 0.5 - 0.5, vec2<f32>(1.0), vec2<f32>(textureDimensions(tex) / 68u * 64u) - 3.0); let i = vec2<i32>(floor(q)); let f = q - floor(q);
+  let tile = (i >> vec2<u32>(6u)) * 68; let k = tile + (i & vec2<i32>(63)); let low = stoneTwo(tex, tile + vec2<i32>(67, 0)) / 16.0; let unit = stoneTwo(tex, tile + vec2<i32>(67, 1)) / 1048560.0; // see Ground.pack
   let s = 1.0 - f; let wa = s * s * s / 6.0; let wb = (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0; let wc = (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0; let wd = f * f * f / 6.0;
   let da = -0.5 * s * s; let db = 1.5 * f * f - 2.0 * f; let dc = -1.5 * s * s + 2.0 * s; let dd = 0.5 * f * f;
   let wx = vec4<f32>(wa.x, wb.x, wc.x, wd.x); let dx = vec4<f32>(da.x, db.x, dc.x, dd.x); let wy = vec4<f32>(wa.y, wb.y, wc.y, wd.y); let dy = vec4<f32>(da.y, db.y, dc.y, dd.y); var o = vec3<f32>(0.0);
-  for (var r = 0; r < 4; r++) { let y = i.y + r - 1; let h = vec4<f32>(textureLoad(tex, vec2<i32>(i.x - 1, y), 0).r, textureLoad(tex, vec2<i32>(i.x, y), 0).r, textureLoad(tex, vec2<i32>(i.x + 1, y), 0).r, textureLoad(tex, vec2<i32>(i.x + 2, y), 0).r);
-    let row = dot(h, wx); o += vec3<f32>(row * wy[r], dot(h, dx) * wy[r] * 0.5, row * dy[r] * 0.5); }
-  return o;
-}`);
+  let one = 1.0 / vec2<f32>(textureDimensions(tex)); let at = vec2<f32>(k) + 1.0;
+  for (var r = 0; r < 4; r += 2) { let a = stoneFour(tex, sm, (at + vec2<f32>(0.0, f32(r))) * one); let b = stoneFour(tex, sm, (at + vec2<f32>(2.0, f32(r))) * one);
+    let g = vec4<f32>(a.wz, b.wz); let h = vec4<f32>(a.xy, b.xy); let rows = vec2<f32>(dot(g, wx), dot(h, wx)); let y = vec2<f32>(wy[r], wy[r + 1]);
+    o += vec3<f32>(dot(rows, y), dot(vec2<f32>(dot(g, dx), dot(h, dx)), y) * 0.5, dot(rows, vec2<f32>(dy[r], dy[r + 1])) * 0.5); }
+  return vec3<f32>(low + o.x * unit, o.yz * unit);
+}
+fn stoneFour(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
+fn stoneTwo(tex: texture_2d<f32>, q: vec2<i32>) -> f32 { let v = textureLoad(tex, q, 0); return v.r * 255.0 + v.g * 65280.0; }`);
 
 /** One shape as a mesh. part: x how well snow lies here, or for the banked snow how far out (0 to 1); y 0 rock, 1 banked snow; z, w place on the map. */
 function model(S, k, grid, bank) {
@@ -302,7 +308,7 @@ export class Stones {
       trim = floor(A.w.div(65536)).div(100),
       down = () => {
         const at = whole.toVar(),
-          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), area: t.area }).x);
+          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area }).x);
         at.y.subAssign(trim.mul(smoothstep(trim, trim.mul(2.5).add(0.001), d).oneMinus()));
         return at;
       },
@@ -320,17 +326,12 @@ export class Stones {
       carry = varying(load),
       free = varying(step(0.5, abs(floor(F.w.div(256)).mod(4).sub(1)))), // a piece of a cliff keeps the plain colour of the wall
       bankN = varyingProperty('vec4', 'vStoneBank'); // and how high it lies over the ground
-    m.positionNode = Fn(() => {
-      const at = level > 1 ? whole.toVar() : down();
-      if (level > 1) {
-        near.assign(at.sub(A.xyz));
-        return at;
-      }
+    const banked = () => {
       // Snow banked against the uphill and the sheltered side, dying out into the ground. The other sides stay open: there the ground itself
       // has the shallow hollow of sun and wind (StoneField.carve).
       const kind = floor(F.w.div(256)).mod(4),
         out = rot(vec3(p.x.mul(F.x), 0, p.z.mul(F.y))).xz.mul(mix(0.22, 0.85, part.x)),
-        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), area: t.area }),
+        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area }),
         mid = under(vec2(0)).toVar(),
         steep = length(mid.yz),
         up = mid.yz.div(max(steep, 0.02)),
@@ -352,14 +353,27 @@ export class Stones {
         hx = rise(out.add(vec2(step1, 0))).sub(h0).div(step1),
         hz = rise(out.add(vec2(0, step1))).sub(h0).div(step1),
         // None on a cliff, nor on ground too steep to hold it.
-        none = step(1.1, steep).add(step(0.5, kind).mul(step(kind, 1.5))).min(1),
-        snowAt = vec3(A.x.add(out.x), g0.x.add(h0).sub(none.mul(30)), A.z.add(out.y)),
-        isBank = step(0.5, part.y);
+        none = step(1.1, steep).add(step(0.5, kind).mul(step(kind, 1.5))).min(1);
       // Where it thins out it takes the direction of the ground itself, so its border cannot be seen.
       const over = h0.div(size.mul(0.06).add(0.04)).toVar(),
         part2 = smoothstep(0, 1, over);
       bankN.assign(vec4(normalize(vec3(g0.y.add(hx.mul(part2)).negate(), 1, g0.z.add(hz.mul(part2)).negate())), over));
-      at.assign(mix(at, snowAt, isBank));
+      return vec3(A.x.add(out.x), g0.x.add(h0).sub(none.mul(30)), A.z.add(out.y));
+    };
+    m.positionNode = Fn(() => {
+      if (level > 1) {
+        const at = whole.toVar();
+        near.assign(at.sub(A.xyz));
+        return at;
+      }
+      const at = vec3(0).toVar();
+      // The stone and its bank are two sets of corners, and each only asks the ground what it needs itself.
+      If(part.y.lessThan(0.5), () => {
+        at.assign(down());
+        bankN.assign(vec4(0, 1, 0, 1)); // not used, but never empty: it is made one long in the picture
+      }).Else(() => {
+        at.assign(banked());
+      });
       near.assign(at.sub(A.xyz));
       return at;
     })();
@@ -429,7 +443,7 @@ export class Stones {
       const light0 = mix(float(0.62), float(1.3), look.x.mul(0.6).add(big.mul(0.55)).sub(0.08).clamp(0, 1)),
         rust = smoothstep(0.56, 0.74, t.noiseAt(w.div(0.8).add(31)).mul(0.7).add(mid.mul(0.3)).add(look.y.sub(0.5).mul(0.12))),
         lichen = smoothstep(0.5, 0.62, t.noiseAt(w.div(0.7).add(57)).mul(0.4).add(t.noiseAt(w.div(0.045)).mul(0.2)).add(fine.mul(0.3)).add(tone.oneMinus().mul(0.1)).add(n0.y.mul(0.03))),
-        stone = mix(mix(vec3(0.24, 0.216, 0.172), vec3(0.24, 0.145, 0.078), rust.mul(mix(0.25, 0.6, free))), vec3(0.085, 0.083, 0.072), lichen.mul(0.4))
+        stone = mix(mix(vec3(0.13, 0.108, 0.082), vec3(0.142, 0.088, 0.052), rust.mul(mix(0.25, 0.6, free))), vec3(0.05, 0.047, 0.041), lichen.mul(0.4))
           .mul(light0)
           .mul(mix(1, 0.66, free)) // loose stones are weathered and far darker than the living rock: measured on three photographs
           .mul(tone.sub(0.5).mul(1.3).add(1).clamp(0.4, 1.5))
@@ -454,6 +468,7 @@ export class Stones {
         light = t.sunColor
           .mul(sun)
           .mul(max(dot(n, t.sunDir), 0))
+          .mul(dust.oneMinus().mul(-0.36).add(1)) // broken rock shades itself, as on the walls
           .add(around)
           .add(t.sunColor.mul(mix(0.015, 0.2, day)).mul(n.y.mul(-0.5).add(0.6)).mul(dim)) // bright snow lights the shaded side from below
           .add(lamp.mul(n.y.mul(-0.25).add(0.75)));
@@ -506,7 +521,7 @@ export class Stones {
     if (!this.field.n) return;
     this.center.value.copy(at);
     this.reach.value = half * 1.5;
-    this.least.value = half > 400 ? 4.5 : 0.7;
+    this.least.value = half > 400 ? 4.5 : half > 50 ? 0.7 : 0.2;
     this.#strip(at.z, half * 1.5, this.pickCast);
     renderer.compute((this.castSteps ??= [this.zeroCast, this.pickCast, this.clamp]));
     for (const m of this.casters) m.visible = this.group.visible;

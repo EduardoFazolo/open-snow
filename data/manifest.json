@@ -99,6 +99,21 @@
       "bytes": 3171938,
       "sha256": "daf0524a46f460db32c9fcb2b38a1628625471615b25f133f4b546d6bc1fbdfe",
       "asset": "stones.bin.daf0524a46f4.zst"
+    },
+    "walls0.bin": {
+      "bytes": 949898848,
+      "sha256": "f47f8c8b8246d8dd7b83aae6c24b1e48406e64db3e9d94b726823610ea4ad5a5",
+      "asset": "walls0.bin.f47f8c8b8246.zst"
+    },
+    "walls1.bin": {
+      "bytes": 949809056,
+      "sha256": "a99111ac908d733c94dde3b830df17fc37983a4b808d3b314f12b8781b8f1296",
+      "asset": "walls1.bin.a99111ac908d.zst"
+    },
+    "walls2.bin": {
+      "bytes": 104166176,
+      "sha256": "2203b5567253893e3a1237ed0e20e95450de94fb7ce7053ca85223983bb554cf",
+      "asset": "walls2.bin.2203b5567253.zst"
     }
   }
 }

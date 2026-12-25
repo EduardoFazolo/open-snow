@@ -11,11 +11,12 @@ import { kinds, boughs, records, size as unit, shapes, leaf, form, barks } from 
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
 // Is a tree top behind the mountain? Twelve looks along the line of sight, closer together near the eye. The ground must stand clearly above the line, the more
 // so further out, where it is drawn coarser: a tree is dropped only when nobody could see it, so nothing pops at a ridge.
+// tex: the lowest ground of every 8 m (Ground.low), so it never hides too much, and the looks of many trees lie close together in memory.
 const behindFn = wgslFn(`fn behind(eye: vec3<f32>, top: vec3<f32>, tex: texture_2d<f32>, area: vec4<f32>) -> f32 {
   let way = top - eye; let d = length(way.xz); let size = vec2<i32>(textureDimensions(tex)) - 1;
   for (var k = 0; k < 12; k++) {
     let f = pow((f32(k) + 0.5) / 12.0, 1.6); if (d * (1.0 - f) < 12.0) { break; }
-    let p = eye + way * f; let i = clamp(vec2<i32>((p.xz - area.xy) / 2.0), vec2<i32>(0), size);
+    let p = eye + way * f; let i = clamp(vec2<i32>((p.xz - area.xy) / 8.0), vec2<i32>(0), size);
     if (textureLoad(tex, i, 0).r > p.y + 3.0 + 0.008 * d * f) { return 1.0; }
   }
   return 0.0;
@@ -220,8 +221,8 @@ export class Forest {
         If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); breathe(slot, T); });
       });
       If(d.greaterThan(from), () => {
-        if (this.t.heightTex) If(d.greaterThan(120), () => {
-          If(behindFn({ eye: this.eye, top: T.xyz.add(vec3(0, T.w.mul(1.06), 0)), tex: texture(this.t.heightTex), area: this.t.area }).greaterThan(0.5), () => { Return(); });
+        if (this.t.lowTex) If(d.greaterThan(120), () => {
+          If(behindFn({ eye: this.eye, top: T.xyz.add(vec3(0, T.w.mul(1.06), 0)), tex: texture(this.t.lowTex), area: this.t.area }).greaterThan(0.5), () => { Return(); });
         });
         const slot = atomicAdd(counts.element(uint(CARD)), uint(1)).toVar();
         If(slot.lessThan(CARDS), () => { cards.element(slot).assign(me); breathe(slot.add(NEAR_MAX), T); });

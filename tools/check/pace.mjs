@@ -1,4 +1,4 @@
-// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place]
+// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place or name=x:z:heading:hour]
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -23,13 +23,14 @@ for (const [n, port, query = ''] of [
     game.play.manual = true;
   });
 }
-for (const [n, at] of Object.entries({
+const PLACES = {
   cretes: [-4231, 331, 350, 13.9],
   powder: [2440, 40, 200, 14.6],
   forest: [-4700, 900, 270, 13],
   thick: [-5045, -1709, 300, 13],
-})) {
-  if (process.argv[6] && !process.argv[6].split(',').includes(n)) continue;
+};
+const some = process.argv[6]?.split(',').map(a => (a.includes('=') ? [a.split('=')[0], a.split('=')[1].split(':').map(Number)] : [a, PLACES[a]]));
+for (const [n, at] of some ?? Object.entries(PLACES)) {
   const o = { old: [], new: [] };
   for (const v in V) {
     await V[v].bringToFront();

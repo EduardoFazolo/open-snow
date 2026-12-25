@@ -17,12 +17,11 @@ export function panorama(g) {
       const u = Math.floor((x - g.west) / g.step),
         v = Math.floor((z - g.north) / g.step);
       if (u < 1 || u >= g.w - 1 || v < 1 || v >= g.h - 1) break;
-      const j = u + v * g.w,
-        h = g.data[j],
+      const h = g.at(u, v),
         limit = Math.min(H, Math.round(H * (0.42 + (h - 1675) / d)));
       if (limit <= row) continue;
-      const nx = g.data[j - 1] - g.data[j + 1],
-        nz = g.data[j - g.w] - g.data[j + g.w],
+      const nx = g.at(u - 1, v) - g.at(u + 1, v),
+        nz = g.at(u, v - 1) - g.at(u, v + 1),
         ny = g.step * 2;
       const s = 127 / Math.hypot(nx, ny, nz);
       const cover = 245 - 175 * g.surface(x, z, 1) - 119 * g.surface(x, z, 2);

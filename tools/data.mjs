@@ -3,7 +3,7 @@
 //                                              node tools/data.mjs put     upload what changed and rewrite the manifest (then commit it)
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
@@ -43,9 +43,31 @@ if (process.argv[2] === 'put') {
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
 } else if (process.argv[2] === 'get') {
   mkdirSync(DIR, { recursive: true });
+  // Another worktree on this machine often has the file already: cloned from there it is instant and takes no disk.
+  const others = execFileSync('git', ['worktree', 'list', '--porcelain'])
+    .toString()
+    .split('\n')
+    .flatMap(l => (l.startsWith('worktree ') ? [join(l.slice(9), DIR)] : []));
+  const nearby = (name, f, path) =>
+    others.some(dir => {
+      const from = join(dir, name);
+      if (!existsSync(from) || statSync(from).size !== f.bytes || sha(readFileSync(from)) !== f.sha256) return false;
+      rmSync(path + '.new', { force: true });
+      try {
+        execFileSync('cp', ['-c', from, path + '.new'], { stdio: 'ignore' }); // Mac: shares the bytes. Node's own copy does not
+      } catch {
+        copyFileSync(from, path + '.new');
+      }
+      renameSync(path + '.new', path);
+      return true;
+    });
   for (const [name, f] of Object.entries(manifest.files)) {
     const path = join(DIR, name);
     if (existsSync(path) && statSync(path).size === f.bytes && sha(readFileSync(path)) === f.sha256) continue;
+    if (nearby(name, f, path)) {
+      console.log('cloned', name, (f.bytes / 1e6).toFixed(0), 'MB');
+      continue;
+    }
     gh('release', 'download', TAG, '--pattern', f.asset, '--dir', temp, '--clobber');
     const raw = zstdDecompressSync(readFileSync(join(temp, f.asset)));
     if (sha(raw) !== f.sha256) throw Error(`${name}: checksum differs`);

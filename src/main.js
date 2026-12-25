@@ -89,13 +89,27 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
   (await fetch('/data/baked/walls.json')
-    .then(async r => (/json/.test(r.headers.get('content-type')) ? [await r.json(), part('walls.bin')] : null))
+    .then(async r => {
+      if (!/json/.test(r.headers.get('content-type'))) return null;
+      const index = await r.json(),
+        files = index.starts.map((_, i) => part(`walls${i}.bin`));
+      return [
+        index,
+        (from, to) => {
+          const i = index.starts.findLastIndex(s => s <= from),
+            o = index.starts[i];
+          return files[i](from - o, to - o); // a square never lies in two files
+        },
+      ];
+    })
     .catch(() => null));
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
   stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
 leaveIslands(ground, resortData); // no groomer gets close to a pylon
+ground.pack(); // from here on two bytes a height
+h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
   textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));
@@ -325,6 +339,10 @@ scene.add(stones.group);
 if (stones.casters) {
   resort.group.add(...stones.casters);
   resort.casters = [stones];
+}
+if (terrain.walls) {
+  resort.group.add(...terrain.walls.shades(terrain.castDepth));
+  (resort.casters ??= []).push(terrain.walls);
 }
 const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   spray = new Spray(terrain),

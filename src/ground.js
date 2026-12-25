@@ -13,9 +13,92 @@ export class Ground {
     this.dz = new Float64Array(4);
     this.s = { y: 0, gx: 0, gz: 0 };
   }
+  /** Half the memory: two bytes a height, in tiles of 64 that each know their own lowest point and how much they rise. On a gentle slope that is good
+      to a millimetre, on a cliff of 500 m to four. Every tile repeats the edge of its neighbours, so one look at a place never needs two tiles.
+      A tile is 68 wide: 67 heights and in the last column its lowest point and its rise, in sixteenths of a metre. The chip gets the very same numbers. */
+  pack() {
+    this.low = this.#lowest();
+    const { w, h, data } = this,
+      across = Math.ceil(w / 64),
+      down = Math.ceil(h / 64),
+      W = across * 68,
+      tiles = new Uint16Array(W * down * 68),
+      col = new Int32Array(67);
+    for (let b = 0; b < down; b++)
+      for (let a = 0; a < across; a++) {
+        for (let i = 0; i < 67; i++) col[i] = Math.min(Math.max(a * 64 - 1 + i, 0), w - 1);
+        let low = Infinity,
+          high = -Infinity;
+        for (let j = 0; j < 67; j++) {
+          const o = Math.min(Math.max(b * 64 - 1 + j, 0), h - 1) * w;
+          for (let i = 0; i < 67; i++) {
+            const v = data[o + col[i]];
+            if (v < low) low = v;
+            if (v > high) high = v;
+          }
+        }
+        const l = Math.max(Math.floor(low * 16), 0),
+          rise = Math.max(Math.ceil(high * 16) - l, 1),
+          k = 65535 / (rise / 16),
+          at = b * 68 * W + a * 68;
+        for (let j = 0; j < 67; j++) {
+          const o = Math.min(Math.max(b * 64 - 1 + j, 0), h - 1) * w,
+            t = at + j * W;
+          for (let i = 0; i < 67; i++) tiles[t + i] = (data[o + col[i]] - l / 16) * k + 0.5;
+        }
+        tiles[at + 67] = l;
+        tiles[at + W + 67] = rise;
+      }
+    Object.assign(this, { tiles, tw: W, th: down * 68, data: null });
+    return this;
+  }
+  /** The lowest ground of every 8 m: what surely stands in the way of a look across the valley. */
+  #lowest() {
+    const { w, h, data } = this,
+      W = w >> 2,
+      H = h >> 2,
+      low = new Float32Array(W * H);
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        const o = j * 4 * w + i * 4,
+          u = o + 3 * w;
+        low[j * W + i] = Math.min(data[o], data[o + 3], data[u], data[u + 3]); // on any slope the lowest of 16 lies in a corner
+      }
+    return { data: low, w: W, h: H };
+  }
+  /** Does the mountain hide a ball at x y z, r metres wide each way, from this eye? Only a clear yes counts: over its top and both its shoulders. */
+  hides(eye, x, y, z, r) {
+    const { low } = this,
+      vx = x - eye.x,
+      vz = z - eye.z,
+      d = Math.hypot(vx, vz),
+      sx = (-vz / d) * r,
+      sz = (vx / d) * r,
+      rise = y + r - eye.y,
+      end = 1 - (r + 8) / d;
+    for (let side = -1; side < 2; side++) {
+      let hit = false;
+      for (let f = 6 / d; f < end && !hit; f += Math.max(6 / d, 0.03)) {
+        const i = Math.floor((eye.x + (vx + sx * side) * f - this.west) / 8),
+          j = Math.floor((eye.z + (vz + sz * side) * f - this.north) / 8);
+        hit = i >= 0 && j >= 0 && i < low.w && j < low.h && low.data[j * low.w + i] > eye.y + rise * f + 0.5;
+      }
+      if (!hit) return false;
+    }
+    return true;
+  }
+  /** One number of the map: column i, row j. */
+  at(i, j) {
+    if (!this.tiles) return this.data[j * this.w + i];
+    const { tiles, tw } = this,
+      o = (j >> 6) * 68 * tw + (i >> 6) * 68;
+    return tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
+  }
+  touch = null; // what lies on it and is ridden like it: the rock walls (src/walls.js)
   sample(x, z) {
     // height and slope; returns a shared object
-    const { w, h, step, data, wx, wz, dx, dz, s } = this;
+    const { w, h, step, wx, wz, dx, dz, s, tiles, tw } = this,
+      data = tiles ?? this.data;
     const u = Math.min(Math.max((x - this.west) / step - 0.5, 1), w - 3),
       v = Math.min(Math.max((z - this.north) / step - 0.5, 1), h - 3);
     const i = Math.floor(u),
@@ -26,9 +109,20 @@ export class Ground {
     slopes(v - j, dz);
     let y = 0,
       gx = 0,
-      gz = 0;
+      gz = 0,
+      from = (j - 1) * w + i - 1,
+      row1 = w,
+      low = 0,
+      unit = 1;
+    if (tiles) {
+      const o = (j >> 6) * 68 * tw + (i >> 6) * 68;
+      from = o + (j & 63) * tw + (i & 63);
+      row1 = tw;
+      low = tiles[o + 67] / 16;
+      unit = tiles[o + tw + 67] / 1048560; // sixteenths of a metre, over 65535 steps
+    }
     for (let r = 0; r < 4; r++) {
-      const o = (j - 1 + r) * w + i - 1,
+      const o = from + r * row1,
         a = data[o],
         b = data[o + 1],
         c = data[o + 2],
@@ -38,9 +132,10 @@ export class Ground {
       gz += row * dz[r];
       gx += (a * dx[0] + b * dx[1] + c * dx[2] + d * dx[3]) * wz[r];
     }
-    s.y = y;
-    s.gx = gx / step;
-    s.gz = gz / step;
+    s.y = low + y * unit;
+    s.gx = (gx * unit) / step;
+    s.gz = (gz * unit) / step;
+    this.touch?.(x, z, s);
     return s;
   }
   height(x, z) {
@@ -57,14 +152,14 @@ export class Ground {
     return this.control[(j * this.cw + i) * 4 + k] / 255;
   }
 }
-function weights(t, o) {
+export function weights(t, o) {
   const s = 1 - t;
   o[0] = (s * s * s) / 6;
   o[1] = (3 * t * t * t - 6 * t * t + 4) / 6;
   o[2] = (3 * s * s * s - 6 * s * s + 4) / 6;
   o[3] = (t * t * t) / 6;
 }
-function slopes(t, o) {
+export function slopes(t, o) {
   const s = 1 - t;
   o[0] = (-s * s) / 2;
   o[1] = (3 * t * t - 4 * t) / 2;

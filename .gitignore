@@ -5,6 +5,7 @@ data/baked/*
 !data/baked/resort.json
 !data/baked/lamps.f32
 !data/baked/crags.idx
+!data/baked/walls.json
 !data/baked/trees.cells.u32
 !data/baked/buildings.box.f32
 .DS_Store

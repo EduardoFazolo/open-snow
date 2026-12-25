@@ -38,6 +38,11 @@ So give every rock the same wide spread of light and dark, and tell them apart b
 How sure the colours are: hue within about 3 %; brightness only within about 25 %. The photos are toned for looking at, not measuring. They were tied to old summer snow in the same pictures, **assumed** to reflect
 0.55 (usual range 0.45 to 0.65). Sandstone rests on 5 photos that share no other rock.
 
+**The game does not use these colours as they stand (25 December).** They come from aerial photos in high summer sun. Beside snow, in ground photographs and in the films, rock is far darker:
+snow is 9 to 15 times brighter than sunlit rock, and 13 to 15 times brighter than the shaded rocky dome in film r9 at 240 s, which is also slightly *cooler* than the snow round it.
+Ground photos and films win, because that is how it is seen from the slope. So `src/terrain-view.js` starts from grey-brown 0.067 0.054 0.041 and grey 0.056 0.055 0.053, with rust and near-black lichen between them, and
+a third of the direct sun is lost to edges too small to draw. The table still tells which rock is lighter than which. The brown "rocks" in film r3 at 275 s are most likely tufts of dry grass: do not take a stone colour from them.
+
 ### Close, middle, far
 
 Read by eye on 20 cm photos of 60 cliffs (100 m wide each) unless a source is named. A counting program was tried and thrown away: it gave the same answer for pure noise.

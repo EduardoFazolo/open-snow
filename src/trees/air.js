@@ -30,7 +30,7 @@ export function plainAir({ sun = [0.55, 0.5, 0.45], sunColor = [3.4, 3.0, 2.5], 
       return vec4(a.xy.div(a.w).sub(b.xy.div(b.w)), 0, 1);
     },
     weather: { trees: uniform(snow), line: uniform(0) }, // snow on the trees, 0 to 1, and the height above which it lies (0: everywhere)
-    // Left out here. heightTex and area: heights of the ground, so trees behind a mountain are not drawn. wells and wellAt: hollows in the snow round trunks.
+    // Left out here. lowTex and area: the lowest ground of every 8 m, so trees behind a mountain are not drawn. wells and wellAt: hollows in the snow round trunks.
     look(camera) {
       prevViewProj.value.copy(viewProj.value);
       viewProj.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

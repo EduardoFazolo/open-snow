@@ -62,8 +62,14 @@ Stones (`src/stones.js`), with against without, all samples quiet: rockiest plac
 
 ## Memory
 `bash tools/turn.sh node tools/check/memory.mjs <port>` tells what the game holds in main memory. Raw maps went from 975 to 787 MB on 24 December: maps only the graphics
-chip reads are let go after loading (`handOver` in `src/terrain-view.js`). Largest left: the 2 m heights, 288 MB here and again on the chip. As 16 bits with one base height
-per 128 m block they would need half; the worst step would be 7 mm, on the steepest cliffs. With one base for the whole map the step is 5 cm: too coarse for snow.
+chip reads are let go after loading (`handOver` in `src/terrain-view.js`). The 2 m heights are now kept as 16 bits
+with a base for each small block (`src/ground.js`, `tests/pack.test.js`): 163 instead of 288 MB, here and again on the chip. Middle error 0.15 mm, worst 2.5 mm.
+
+## Rock walls and their shadows (25 December, quiet Mac, 24 of 24 samples quiet at each place)
+Whole frame against the live game of the same hour (0f973f8, without walls), in turns: Petites Crêtes 102.5 %, forest 102.8 %, powder 102.9 %, boulder field 104.1 % (9.8 ms), under a steep cliff 105.2 % (8.0 ms).
+Won back on the way, with the same picture dot for dot: rock colours only where rock shows; heights read four at once (`textureGather`, a third of the reads); walls behind a ridge are not
+drawn (`Ground.hides`, 117 pieces down to 44 at c40a); the smoothing asks how a thing moved only where the old picture does not fit. A new shadow picture next to a cliff took 8.2 ms once, against
+3.5 on open ground; it is redrawn only after 14 m of riding. `tools/check/shadow_cost.mjs` measures it. Still open: get that below 4 ms.
 
 ## Feel lane: spray, wake, riding, sound (measured by the Feel lane, 24 December)
 1512 x 982, doubled pixels, scale 0.77, each thing shown and hidden in turn, middle of 9 pairs. The Mac was busy (load 9 to 24): rough numbers.

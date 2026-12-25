@@ -120,6 +120,7 @@ try {
                 g.cam.lookAt(still[0] + Math.sin(h) * Math.cos(e), still[1] + Math.sin(e), still[2] - Math.cos(h) * Math.cos(e));
                 g.cam.updateMatrixWorld();
                 g.resort.update(0, g.cam.position);
+                if (!i) g.setHour(hour); // only now, on the spot, or the picture keeps the brightness of the place before
               } else {
                 P.paused = false;
                 Object.assign(R.input, { steer: 0, tuck: 1, brake: 0 });

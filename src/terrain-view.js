@@ -167,7 +167,7 @@ const surfaceFn =
     stone = vec3<f32>(0.172, 0.152, 0.123) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.40, 1.65); stone = mix(stone, vec3<f32>(0.170, 0.106, 0.066), 0.50 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.072, 0.069, 0.063), 0.55 * smoothstep(0.52, 0.78, streak * 0.6 + a1 * 0.4)); stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.18 * gap); /* a crack is a change of shape and light first, hardly a drawn line */
     cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
-  var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * 2.6); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
+  var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
   for (var i = 0; i < 6; i++) { let see = 1.0 - smoothstep(0.25, 0.7, px / l); if (see <= 0.0) { break; } let windy = i < 4; let base = select(w, wind, windy); let t = nz(nt, ns, turnM * base / l + f32(i) * 2.3); let g0 = transpose(turnM) * t.yzw; let v = vec3<f32>(g0.x * 0.82 - g0.z * 0.57, g0.y, g0.x * 0.57 + g0.z * 0.82);
     let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(1.0, 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; }
@@ -179,7 +179,7 @@ const surfaceFn =
       let t = nz(nt, ns, vec3<f32>((dot(p, cr) + bow * sl * 0.3) / (sl * 0.55), w.y / 9.0, dot(p, ax) / (sl * 2.4)) + f32(i) * 4.1 + f32(j) * 7.7); let flank = clamp((t.x - 0.5) * 7.0, -1.0, 1.0); let crest = 1.0 - abs(t.x * 2.0 - 1.0); let dcr = cr * t.y; let dax = ax * t.w * 0.35; let amt = blown * part * see * (0.25 + 0.75 * crest) * (0.30 - 0.05 * f32(i));
       sg += vec3<f32>(dcr.x + dax.x, 0.0, dcr.y + dax.y) * -flank * amt; } sl *= 0.37; } }
   var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss, c.a * k); sg += vec3<f32>(s9.x, 0.0, s9.z); sunk = s9.y; }
-  if (life > 0.0 && groomed > 0.1) { let roll = drifts(w, px, nt, ns) * life * 0.15 * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
+  if (life > 0.0 && groomed > 0.1) { let roll = swells(w, px, nt, ns) * life * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
   // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
   let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
   if (onRun > 0.05 && px < 2.2) {
@@ -406,6 +406,7 @@ export class TerrainView {
   sea = uniform(0); // cloud lying in the valleys, see src/weather.js
   skyDir = uniform(new THREE.Vector3(0, 1, 0));
   skyLean = uniform(0);
+  dawn = uniform(0); // the sun just under or over the horizon: snow is warm on its side and deep blue away from it
   snowDay = new SnowDay(this);
   pure = uniform(0); // set by the weather
   back = uniform(0); // film days: how strongly the air between us and far mountains glows towards the sun
@@ -719,6 +720,7 @@ export class TerrainView {
         .add(
           this.ambient
             .mul(n.y.mul(0.5).add(0.5))
+            .mul(mix(vec3(1), mix(vec3(0.7, 0.9, 1.16), vec3(1.46, 1.0, 0.82), smoothstep(-0.05, 0.62, dot(n, this.skyDir))), this.dawn.mul(this.snowDay.life)))
             .mul(dot(n, this.skyDir).mul(this.skyLean).mul(1.5).add(this.skyLean.mul(-0.35)).add(1).max(0.62)),
         ),
     );
@@ -1080,10 +1082,11 @@ export class TerrainView {
             .mul(float(1).sub(up).add(0.12))
             .mul(lit.mul(0.8).add(0.2));
         const relief = dot(N.sub(flatN), this.skyDir)
-          .mul(this.snowDay.life.mul(0.6).add(0.55))
+          .mul(this.snowDay.life.mul(this.dawn.mul(0.9).add(0.6)).add(0.55))
           .mul(float(1).sub(lit.mul(0.75)))
           .mul(float(1).sub(bare))
           .clamp(-0.3, 0.3)
+          .mul(mix(vec3(1), vec3(2.1, 1.35, 0.8), this.dawn.mul(this.snowDay.life)))
           .add(1);
         const light = this.sunColor
           .mul(lit)
@@ -1302,6 +1305,7 @@ export class TerrainView {
     this.mist.value = (0.55 + 0.45 * this.gold.value) * (this.mistToday ?? 1);
     this.air.value = (1 + 0.08 * this.gold.value) * (this.airToday ?? 1);
     this.skyDir.value.set(sky.sun.x, 0.25, sky.sun.z).normalize();
+    this.dawn.value = Math.min(1, Math.max(0, (sky.elevation + 7) / 4)) * Math.min(1, Math.max(0, (3.5 - sky.elevation) / 3.5));
     this.skyLean.value = Math.max(0.3, 0.55 * Math.exp(-((sky.elevation - 1) ** 2) / 260));
     if (!this.left && this.done.distanceToSquared(sky.key) > 3e-5) {
       this.left = BANDS;

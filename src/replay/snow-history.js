@@ -9,7 +9,7 @@ export const closeSpan = 32,
   midSpan = 112,
   wideSpan = 512;
 const header = /* wgsl */ `
-struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32 }
+struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> strip: Strip;
 `;
 const paint =
@@ -254,7 +254,7 @@ export class SnowHistory {
         entries: resources.map((resource, binding) => ({ binding, resource })).filter(e => e.resource),
       });
     const unif = {
-      buffer: (this.settings = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })),
+      buffer: (this.settings = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })),
     };
     // A moving edge is only one or two blocks wide. Give it a matching
     // render target so tile GPUs needn't load and store a full 3072² image.
@@ -433,6 +433,10 @@ export class SnowHistory {
       north,
       state.scraped,
       state.tracked,
+      this.calm, // 1 in free riding, 0 for the films
+      0,
+      0,
+      0,
     ]);
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);
     this.banks.paint(x * pixel, z * pixel, w * pixel, h * pixel);

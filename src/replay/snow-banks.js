@@ -61,7 +61,7 @@ export function bankField(g, data, x, z, w, h, lanes) {
       data[k++] = ridden + (255 * e * e * (3 - 2 * e) - ridden) * isle;
       // There it lies on flat ground: a low heap of crumbs, without the crack and the lip that loose snow gets on a steep shoulder.
       data[k++] = pitch * 220 * (1 - isle) + 34 * isle;
-      data[k++] = 128 + bend * 36 * (1 - isle) + 24 * isle;
+      data[k++] = 128 + bend * 36 * (1 - isle) + 38 * isle;
       // Spare half of the rock mask stores the turn. Interpolate at
       // survey centres, independently of the current strip origin.
       let turn = 0;
@@ -155,7 +155,10 @@ fn bank(p:vec2f)->vec2f {
   // above the debris and a soft toe below it.
   let cut=field.x+0.11*(loads.w-0.5)+0.046*(drift.z-0.5)+0.009*(broken.y-0.5);
   let slide=slope*smoothstep(0.43,0.78,loads.z)*smoothstep(0.32,0.324,cut)*(1.0-smoothstep(0.36,0.51,cut));
-  let rubble=plough*(0.08+1.20*smoothstep(0.25,0.76,spill))+rim*0.55;
+  // Free riding: only a narrow band along the very edge, in separate heaps, and clean snow between them. The films keep the bank their lens drew.
+  let few=strip.calm*smoothstep(0.47,0.58,broken.w+0.35*(drift.w-0.5));
+  let band=mix(1.0,few*(1.0-smoothstep(0.05,0.13,crown)),strip.calm);
+  let rubble=(plough*(0.08+1.20*smoothstep(0.25,0.76,spill))+rim*0.55)*band;
   let fines=textureSampleLevel(clods,tile,p/5.83,max(0.0,log2(strip.pixel*176.0)));
   let chips=textureSampleLevel(clods,tile,q/2.76,max(0.0,log2(strip.pixel*371.0)));
   // Lobes collect at the foot of the slope, with the larger
@@ -167,7 +170,7 @@ fn bank(p:vec2f)->vec2f {
     heap=max(0.41*big,0.169*small)+0.036*small;
   }
   let coarse=heap+0.033*fines.x+0.014*chips.x;
-  let height=rubble*(0.043+coarse)+rim*(0.235+0.094*broken.z);
+  let height=rubble*(0.043*(1.0-0.8*strip.calm)+coarse*(1.0+0.3*strip.calm))+rim*(0.235+0.094*broken.z);
   // Shallow fragments abandoned by earlier passes. At a tight
   // bend, braking riders shovel a deeper bed across the run.
   let busy=smoothstep(0.22,0.83,strip.tracked)*smoothstep(0.54,0.85,field.x);

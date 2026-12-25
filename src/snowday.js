@@ -213,7 +213,9 @@ export class SnowDay {
     );
     const fences = this.history.paths.setFences(this.player?.ride.props?.things),
       crowd = this.history.paths.crowd(this.player?.ride.film ? null : this.traffic, this.state.tracked);
-    if (fences || crowd) {
+    const quiet = this.player?.ride.film ? 0 : 1;
+    if (fences || crowd || quiet !== this.history.calm) {
+      this.history.calm = quiet;
       for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
     }
     this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
@@ -321,7 +323,8 @@ const overlay =
     let m=smoothstep(7.0,15.4,r);
     let f=smoothstep(23.0,54.0,r);
     var a=vec4f(0.0);
-    if(m<1.0){a+=textureSampleLevel(bed,ss,p/${closeSpan}.0,max(log2(pm*108.0),3.2*calm))*(1.0-m);}
+    if(m<1.0){a+=textureSampleLevel(bed,ss,p/${closeSpan}.0,max(log2(pm*108.0),3.2*calm))*(1.0-m);
+      if(calm>0.0){let lump=smoothstep(0.505,0.55,a.w/(1.0-m+0.001)); if(lump>0.0){a=mix(a,textureSampleLevel(bed,ss,p/${closeSpan}.0,max(log2(pm*108.0),0.8))*(1.0-m),lump*calm);}}} // old tracks are rounded, but clods stay crisp and apart
     if(m>0.0&&f<1.0){a+=textureSampleLevel(middle,ss,p/${midSpan}.0,max(log2(pm*25.0),1.4*calm))*m*(1.0-f);}
     if(f>0.0){a+=textureSampleLevel(distant,ss,p/${wideSpan}.0,log2(pm*5.0))*f;}
     let tilt=vec3f(a.x-0.502,0,a.y-0.502)*(1.01+1.6*f)*(1.0+0.5*calm); // everyday: the wind has filled and rounded them, so only broad furrows are left

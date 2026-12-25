@@ -11,30 +11,53 @@ export function noiseTexture() {
     s = (Math.imul(s, 1664525) + 1013904223) | 0;
     lat[i] = (s >>> 8) / 16777216;
   }
-  const at = (x, y, z) => lat[((z % CELLS) * CELLS + (y % CELLS)) * CELLS + (x % CELLS)],
-    out = new Uint8Array(S ** 3 * 4),
-    k = CELLS / S;
+  // The three directions share one row of numbers: cell, next cell, the soft step between them and its slope.
+  const out = new Uint8Array(S ** 3 * 4),
+    I = new Int32Array(S),
+    J = new Int32Array(S),
+    U = new Float64Array(S),
+    D = new Float64Array(S);
+  for (let x = 0; x < S; x++) {
+    const p = (x + 0.5) * (CELLS / S),
+      i = Math.floor(p),
+      t = p - i;
+    I[x] = i % CELLS;
+    J[x] = (i + 1) % CELLS;
+    U[x] = t * t * t * (t * (t * 6 - 15) + 10);
+    D[x] = 30 * t * t * (t * (t - 2) + 1);
+  }
+  const mx = (a, b, t) => a + (b - a) * t;
   for (let z = 0, o = 0; z < S; z++)
-    for (let y = 0; y < S; y++)
+    for (let y = 0; y < S; y++) {
+      const a = (I[z] * CELLS + I[y]) * CELLS,
+        b = (I[z] * CELLS + J[y]) * CELLS,
+        c = (J[z] * CELLS + I[y]) * CELLS,
+        d = (J[z] * CELLS + J[y]) * CELLS,
+        uy = U[y],
+        uz = U[z];
       for (let x = 0; x < S; x++, o += 4) {
-        const p = [x, y, z].map(v => (v + 0.5) * k),
-          i = p.map(Math.floor),
-          f = p.map((v, q) => v - i[q]),
-          u = f.map(t => t * t * t * (t * (t * 6 - 15) + 10)),
-          d = f.map(t => 30 * t * t * (t * (t - 2) + 1));
-        const c = [];
-        for (let n = 0; n < 8; n++) c.push(at(i[0] + (n & 1), i[1] + ((n >> 1) & 1), i[2] + (n >> 2)));
-        const mx = (a, b, t) => a + (b - a) * t,
-          y0 = mx(mx(c[0], c[1], u[0]), mx(c[2], c[3], u[0]), u[1]),
-          y1 = mx(mx(c[4], c[5], u[0]), mx(c[6], c[7], u[0]), u[1]);
-        const gx = d[0] * mx(mx(c[1] - c[0], c[3] - c[2], u[1]), mx(c[5] - c[4], c[7] - c[6], u[1]), u[2]),
-          gy = d[1] * mx(mx(c[2] - c[0], c[3] - c[1], u[0]), mx(c[6] - c[4], c[7] - c[5], u[0]), u[2]),
-          gz = d[2] * (y1 - y0);
-        out[o] = mx(y0, y1, u[2]) * 255;
+        const i = I[x],
+          j = J[x],
+          ux = U[x],
+          c0 = lat[a + i],
+          c1 = lat[a + j],
+          c2 = lat[b + i],
+          c3 = lat[b + j],
+          c4 = lat[c + i],
+          c5 = lat[c + j],
+          c6 = lat[d + i],
+          c7 = lat[d + j],
+          y0 = mx(mx(c0, c1, ux), mx(c2, c3, ux), uy),
+          y1 = mx(mx(c4, c5, ux), mx(c6, c7, ux), uy),
+          gx = D[x] * mx(mx(c1 - c0, c3 - c2, uy), mx(c5 - c4, c7 - c6, uy), uz),
+          gy = D[y] * mx(mx(c2 - c0, c3 - c1, ux), mx(c6 - c4, c7 - c5, ux), uz),
+          gz = D[z] * (y1 - y0);
+        out[o] = mx(y0, y1, uz) * 255;
         out[o + 1] = 127.5 + gx * 63;
         out[o + 2] = 127.5 + gy * 63;
         out[o + 3] = 127.5 + gz * 63;
       }
+    }
   const t = new THREE.Data3DTexture(out, S, S, S);
   Object.assign(t, {
     format: THREE.RGBAFormat,

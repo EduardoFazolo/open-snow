@@ -137,6 +137,7 @@ function stationShells(data, v) {
 export function details(resort, v, basic, cores) {
   const looks = new Map((resort.data.looks ?? []).map(([, , style, seed]) => [seed, style]));
   const shells = stationShells(resort.data, v);
+  resort.housed = new Set([...shells.values()].flat().map(([x, z]) => x + ' ' + z));
   const t = resort.t,
     rgb = attribute('finish', 'vec3');
   const finish = hardwareFinish(resort.maps, rgb);
@@ -338,7 +339,7 @@ export function details(resort, v, basic, cores) {
     join([
       block(1, 0.6, 4, 0, 0, 1.6, zinc),
       block(1, 0.37, 4.12, 0, 0.45, 1.6, snow),
-      block(1, 0.27, 0.16, 0, -0.21, 3.56, [0.51, 0.05, 0.02]),
+      block(1, 0.27, 0.16, 0, -0.21, 3.56, [0.26, 0.28, 0.285]),
     ]),
     1500,
     500,
@@ -471,7 +472,7 @@ export function details(resort, v, basic, cores) {
     }
     const core = count >= 6 && H > 8 && y < 1950 && !shells.has(seed) ? Math.floor(count * (0.32 + 0.36 * seed)) : -1;
     const recess = 0.38 + 0.47 * seed;
-    if (L > 1.4 && y < 2150) {
+    if (L > 1.4 && (y < 2150 || family === TIMBER)) {
       if (shop) put(blind, L / 2, 2.52, 0, L - 0.1);
       for (let j = 0; j < count; j++) {
         const u = (j + 0.5) * bay;
@@ -486,7 +487,7 @@ export function details(resort, v, basic, cores) {
               put(shutter, u + k * (width * 0.5 + 0.133 * bay), f * 2.75 + (low + high) * 0.5, 0, bay * 0.2, (high - low) / 1.49);
         }
       }
-      for (let j = 0; j < L; j += 2.2) {
+      for (let j = 0; j < L && y < 2150; j += 2.2) {
         const u = Math.min(L, j + 1.1),
           h = resort.ground.height(x + c * u, z + s * u) - y;
         put(drift, u, h - 0.18, 0, 1.76, 0.26 + 0.13 * Math.cos(j + seed * 27) ** 2, 0.46 + 0.25 * seed);
@@ -586,11 +587,11 @@ export function details(resort, v, basic, cores) {
             }
         }
       }
-      if (!pitched && L > 14 && Math.sin(x + seed * 23) > -0.42) {
+      if (family !== HALL && !pitched && L > 14 && Math.sin(x + seed * 23) > -0.42) {
         put(seed < 0.47 ? extractor : vent, L * (0.35 + 0.29 * seed), H - 0.1, -2.3, 0.68 + seed * 0.65, 0.64 + seed * 0.86);
         if (L > 23 && seed > 0.43) put(extractor, L * 0.29, H - 0.1, -3.4, 0.85, 1.34);
       }
-      if (!chimney && L > 6 && H > 3 && seed > 0.12 && (!pitched || L > D)) {
+      if (family !== HALL && !chimney && L > 6 && H > 3 && seed > 0.12 && (!pitched || L > D)) {
         put(flue, L * (0.26 + seed * 0.38), ridge - 0.15, pitched ? -D * 0.47 : -1.65, 0.67 + seed * 0.58, 0.76 + seed * 0.61);
         chimney = true;
       }

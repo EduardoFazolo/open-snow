@@ -9,6 +9,11 @@ a = np.fromfile(new/"height_2m.f32", "<f4").reshape(H, W).astype(np.float64); X,
 def bank(x, z, sx, sz, h, turn=0.0):
     i, j = np.nonzero(abs(X-x) < 14)[0], np.nonzero(abs(Z-z) < 14)[0]; u, v = X[i][None]-x, Z[j][:, None]-z; p, q = u*np.cos(turn)+v*np.sin(turn), -u*np.sin(turn)+v*np.cos(turn); a[np.ix_(j, i)] += h*np.exp(-((p/sx)**2+(q/sz)**2))
 bank(-3965.6, 825.6, 4.0, 2.5, 1.05, -.35); bank(-3969.6, 823, 2.6, 2.0, .45, -.45); bank(-3981, 818, 1.8, 6, .35, .38)
+def ramp(x, z, dx, dz, x0, x1, z0, z1, top, soft=1.6):
+    """A flat heap of snow at one altitude, in local metres (z along dx dz), easing down over `soft` metres at the sides and three times that at the far end."""
+    i, j = np.nonzero(abs(X-x) < 40)[0], np.nonzero(abs(Z-z) < 40)[0]; L = np.hypot(dx, dz); dx, dz = dx/L, dz/L; u, v = X[i][None]-x, Z[j][:, None]-z; p, q = u*dz-v*dx, u*dx+v*dz
+    e = lambda t: t*t*(3-2*t); k = e(np.clip((p-x0)/soft+1, 0, 1))*e(np.clip((x1-p)/soft+1, 0, 1))*e(np.clip((q-z0)/soft+1, 0, 1))*e(np.clip((z1-q)/(3*soft)+1, 0, 1)); s_ = np.ix_(j, i); a[s_] += np.maximum(top-a[s_], 0)*k
+ramp(-3969.5, 795.7, 51, 106, .9, 5.4, 1.2, 5, 2410.1)  # where riders of the Crêtes chair stand up; edge and height from the film at 343 and 346 s
 # The game reads this grid through a cubic B-spline, which rounds everything off. Storing spline coefficients makes the surface pass through the real heights.
 s = nd.spline_filter(a, 3, output=np.float64, mode="mirror"); s = np.clip(s, a - 2.5, a + 2.5); print("sharpening, 1st to 99th percentile", np.percentile(s[::7, ::7] - a[::7, ::7], [1, 99]).round(2), "m"); s.astype("<f4").tofile(out/"height_2m.f32")
 co = np.fromfile(new/"control_4m.rgba", np.uint8).reshape(H//2, W//2, 4)

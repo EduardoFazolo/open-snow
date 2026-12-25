@@ -11,9 +11,9 @@ export const TIMBER = 6,
   HALL = 7,
   HIGH = 1950; // metres above sea: from here on nobody lives in blocks of flats
 export const spacing = [3.2, 4.1, 2.85, 3.55, 3.85, 4.55, 2.7, 1.9];
-export const widths = [0.39, 0.61, 0.48, 0.72, 0.44, 0.77, 0.42, 0.9];
-export const sills = [0.64, 0.15, 0.45, 0.18, 0.72, 0.12, 0.8, 0.1];
-export const heads = [2.17, 2.31, 2.19, 2.24, 2.3, 2.39, 2.05, 2.62];
+export const widths = [0.39, 0.61, 0.48, 0.72, 0.44, 0.77, 0.42, 0.72];
+export const sills = [0.64, 0.15, 0.45, 0.18, 0.72, 0.12, 0.8, 1.0];
+export const heads = [2.17, 2.31, 2.19, 2.24, 2.3, 2.39, 2.05, 2.1];
 export function occupied(seed, bay, floor) {
   return (
     ((Math.round(seed * 65535) + bay * 193 + floor * 569 + bay * floor * 71) % 1009) ** 2 % 1009 <

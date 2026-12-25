@@ -1,4 +1,5 @@
 import { Vector3 } from 'three/webgpu';
+import { SADDLE, measured } from './towers.js';
 
 /** sag: part of the span length, or the measured dip of every span in metres. */
 function path(at, sag) {
@@ -30,8 +31,17 @@ export function rig(l, ground) {
       ),
     };
   const heavy = l.mast > 7;
-  const gauge = l.half ?? (l.kind === 'cable_car' ? 4 : ['gondola', 'mixed_lift'].includes(l.kind) ? 3 : heavy ? 2.5 : 1);
-  return finish(l, ground, l.heads ? surveyed(l, ground, heavy, gauge) : guessed(l, ground, heavy, gauge), heavy, gauge);
+  const big = l.kind === 'gondola' && parseInt(l.seats) >= 20; // three ropes a side, lattice towers
+  const gauge =
+    l.half ?? (big ? 5.5 : l.kind === 'cable_car' ? 4 : ['gondola', 'mixed_lift'].includes(l.kind) ? 3 : heavy ? 2.5 : 1);
+  return finish(
+    l,
+    ground,
+    l.heads ? surveyed(l, ground, heavy, gauge) : guessed(l, ground, heavy, gauge, big),
+    heavy,
+    gauge,
+    big,
+  );
 }
 
 // Feet, heads and sag as the laser saw them. Nothing is raised or added: the real lift clears the real ground.
@@ -45,8 +55,11 @@ function surveyed(l, ground, heavy, gauge) {
 }
 
 // Built after the flight: only a line on the map, sometimes just its two ends. Masts of the usual height, more or taller ones where the ground asks.
-function guessed(l, ground, heavy, gauge) {
-  const sag = heavy ? 0.018 : 0.01;
+function guessed(l, ground, heavy, gauge, big) {
+  const sag = big ? 0.022 : heavy ? 0.018 : 0.01,
+    mast = big ? 34 : l.mast, // the one big tower that could be measured stands 51 m; the others are not known
+    end = big ? 10 : 4.6,
+    room = big ? 11 : 1.95; // cabins of the big gondola hang deep
   const points = [];
   // Keep every survey node. Some ways only contain the two terminals.
   function span(a, b, ha, hb) {
@@ -54,6 +67,7 @@ function guessed(l, ground, heavy, gauge) {
       dz = b[2] - a[2],
       length = Math.hypot(dx, dz);
     let divide = !heavy && length > 125;
+    if (big) return void points.push({ p: a, h: ha, heavy, gauge }); // long free spans, no masts in between
     for (let u = 4; !divide && u < length - 3; u += 4) {
       const f = u / length;
       const clearance =
@@ -64,17 +78,25 @@ function guessed(l, ground, heavy, gauge) {
       const x = a[0] + dx / 2,
         z = a[2] + dz / 2,
         m = [x, ground.height(x, z), z];
-      span(a, m, ha, l.mast);
-      span(m, b, l.mast, hb);
+      span(a, m, ha, mast);
+      span(m, b, mast, hb);
     } else points.push({ p: a, h: ha, heavy, gauge });
   }
-  for (let i = 1; i < l.pts.length; i++)
-    span(l.pts[i - 1], l.pts[i], i === 1 ? 4.6 : l.mast, i === l.pts.length - 1 ? 4.6 : l.mast);
-  points.push({ p: l.pts.at(-1), h: 4.6, heavy, gauge });
+  for (let i = 1; i < l.pts.length; i++) span(l.pts[i - 1], l.pts[i], i === 1 ? end : mast, i === l.pts.length - 1 ? end : mast);
+  points.push({ p: l.pts.at(-1), h: end, heavy, gauge });
   for (const m of points) {
     m.center = new Vector3(...m.p);
     m.center.y += m.h;
   }
+  if (big)
+    for (const t of measured[l.name] ?? []) {
+      const m = points.find(q => Math.hypot(q.p[0] - t.near[0], q.p[2] - t.near[1]) < 3);
+      if (!m) continue;
+      m.p = [t.foot[0], ground.height(...t.foot), t.foot[1]];
+      m.center.set(...t.top);
+      m.h = m.center.y - m.p[1];
+      m.fixed = true;
+    }
   across(points);
   // On steep transverse slopes the uphill strand can clip terrain even
   // when the centreline clears. Raise hardware, never move survey nodes.
@@ -92,12 +114,22 @@ function guessed(l, ground, heavy, gauge) {
         for (let m = 0; m <= 12; m++) {
           const f = m / 12;
           const y = ground.height(u.x + (v.x - u.x) * f, u.z + (v.z - u.z) * f);
-          extra = Math.max(extra, y + 1.95 - (u.y + (v.y - u.y) * f));
+          extra = Math.max(
+            extra,
+            y +
+              room *
+                Math.min(
+                  1,
+                  6 * Math.min((j - 1 + f) / (strand.length - 1), 1 - (j - 1 + f) / (strand.length - 1)) + (big ? 0.18 : 1),
+                ) -
+              (u.y + (v.y - u.y) * f),
+          );
         }
       }
     }
     if (extra > 0)
       for (const m of [a, b]) {
+        if (m.fixed) continue;
         m.h += extra;
         m.center.y += extra;
       }
@@ -115,7 +147,7 @@ function across(points) {
   });
 }
 
-function finish(l, ground, { points, sag }, heavy, gauge) {
+function finish(l, ground, { points, sag }, heavy, gauge, big) {
   across(points);
   const ends = [points[0], points.at(-1)];
   for (const [i, m] of ends.entries()) {
@@ -131,12 +163,38 @@ function finish(l, ground, { points, sag }, heavy, gauge) {
     m.h += high - m.center.y;
     m.center.y = high;
   }
-  const paths = [1, -1].map(k =>
-    path(
-      points.map(m => m.center.clone().addScaledVector(m.s, k * gauge)),
-      sag,
-    ),
-  );
+  const inner = big ? points.slice(1, -1) : [];
+  for (const m of inner) m.saddles = [];
+  const paths = [1, -1].map(k => {
+    const at = points.map(m => m.center.clone().addScaledVector(m.s, k * gauge));
+    if (!big) return path(at, sag);
+    // Over a lattice tower the ropes lie on a long curved saddle instead of breaking at a point.
+    const p = [at[0]],
+      dip = [];
+    at.forEach((c, i) => {
+      if (!i) return;
+      if (i === at.length - 1) return void (p.push(c), dip.push(sag * p.at(-2).distanceTo(c)));
+      const to = (q, hang) => {
+        const d = q.clone().sub(c);
+        d.y -= 4 * hang * d.length();
+        return c.clone().addScaledVector(d.normalize(), SADDLE);
+      };
+      const a = to(at[i - 1], sag),
+        b = to(at[i + 1], sag),
+        arc = Array.from({ length: 9 }, (_, j) => {
+          const t = j / 8;
+          return a
+            .clone()
+            .multiplyScalar((1 - t) ** 2)
+            .addScaledVector(c, 2 * t * (1 - t))
+            .addScaledVector(b, t * t);
+        });
+      dip.push(sag * p.at(-1).distanceTo(a));
+      arc.forEach((q, j) => (p.push(q), j && dip.push(0)));
+      points[i].saddles.push(arc);
+    });
+    return path(p, dip);
+  });
   const turns = ends.map(({ center, s }, i) =>
     Array.from({ length: 17 }, (_, j) => {
       const a = (j * Math.PI) / 16;
@@ -146,7 +204,9 @@ function finish(l, ground, { points, sag }, heavy, gauge) {
         .addScaledVector(new Vector3(s.z, 0, -s.x), (i ? 1 : -1) * gauge * Math.sin(a));
     }),
   );
-  // Lifts with a detachable grip are the wide ones: long wheel trains with a platform beside them.
-  for (const m of points) m.modern = heavy && l.kind !== 'cable_car' && gauge > 2.35;
-  return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[0], gauge, heavy };
+  // A detachable grip lets the rope run fast and the chairs creep through the station: twice as fast as a fixed one, and with a hall at both ends.
+  const speed = l.minutes ? paths[0].len / l.minutes / 60 : 0,
+    fast = heavy && l.kind !== 'cable_car' && (speed ? speed > 3.2 : l.kind !== 'chair_lift' || parseInt(l.seats) >= 6);
+  for (const m of points) m.modern = fast;
+  return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[0], gauge, heavy, big };
 }

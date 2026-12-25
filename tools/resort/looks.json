@@ -18,5 +18,67 @@
   "reach": 4,
   "style": 7,
   "why": "belongs to the gondola hall"
+ },
+ {
+  "great": [
+   [
+    -4244.9,
+    2197.13,
+    -327.4
+   ],
+   [
+    -4194.3,
+    2204.08,
+    -305.8
+   ],
+   [
+    -4200.0,
+    2203.96,
+    -293.7
+   ],
+   [
+    -4212.9,
+    2202.19,
+    -299.2
+   ],
+   [
+    -4225.7,
+    2200.29,
+    -307.9
+   ],
+   [
+    -4239.3,
+    2198.26,
+    -317.1
+   ],
+   [
+    -4246.9,
+    2197.13,
+    -322.2
+   ]
+  ],
+  "why": "LiDAR HD 2021: one plane, 2197.1 to 2204 m over 55 m; the same slanted roof in the film at 817 to 841 s"
+ },
+ {
+  "rail": [
+   [
+    -4379.7,
+    -350.4
+   ],
+   [
+    -4383.4,
+    -343.2
+   ],
+   [
+    -4401.0,
+    -350.7
+   ],
+   [
+    -4397.3,
+    -358.6
+   ]
+  ],
+  "y": 2187.6,
+  "why": "roof terrace of the restaurant's front wing, with its wooden railing: reference film, 817 to 841 s"
  }
 ]

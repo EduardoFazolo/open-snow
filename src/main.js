@@ -505,7 +505,7 @@ export function frame() {
   if (moved) castWait = 0;
   if (moved) castHour = day.hour;
   cam.updateMatrixWorld();
-  resort.props.frame();
+  resort.frame();
   resort.castShadows(renderer, sky.key, cam.position, moved);
   castShadow();
   resort.forest.choose(renderer, cam);
@@ -608,6 +608,7 @@ window.game = {
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
     shutter.value = Math.min(1 / 170 / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
+    resort.seat = play.ride ? { at: play.at, first: play.first } : null;
     resort.update(dt, cam.position);
     {
       const r = play.rider,

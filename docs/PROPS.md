@@ -9,6 +9,7 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 |---|---|
 | `net`, `slats` | `pts` from post to post, `high`, `posts` (post height, 0 for low stakes), `gap` |
 | `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |
+| `crowd` | `x`, `z`, `r`, `n`: people standing about in groups of one to four |
 | `person` | `pose` stand, sit, bench, ride; `skis`; `way` [[seconds, x, z], ...] for somebody on the move |
 
 - `props.show({ things, clear })` takes a list. Inside `clear` [x0, z0, x1, z1] only that list stands. `props.show(null)` brings back the everyday resort.
@@ -29,3 +30,6 @@ Above 1950 m buildings are timber huts, and those the survey calls industrial ar
 Ridges run the way the laser saw the roof fall.
 
 Check: `ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port>` (cost on and off, a moving person, everyday resort after a film).
+
+People more than 120 m away are drawn up to 22 % taller, wider and darker: at true size snow swallows them, while the film shows them clearly.
+The two crowds beside the restaurant in film r9 stand where the film shows people; how many and how they group is a guess.

@@ -5,6 +5,8 @@
 //   props.at(seconds)               the clock the people move by
 import * as THREE from 'three/webgpu';
 import {
+  floor,
+  min,
   attribute,
   cameraPosition,
   float,
@@ -136,6 +138,14 @@ const table = () =>
     block(1.8, 0.07, 0.8, 0, 0.76, 0, wood),
     ...[-1, 1].flatMap(k => [block(1.8, 0.06, 0.3, 0, 0.45, k * 0.72, wood), block(0.09, 0.8, 1.3, k * 0.7, 0.36, 0, wood)]),
   ]);
+/** A big parasol, dark green, with a little snow on it. */
+const umbrella = () =>
+  join([
+    tube(0.03, 0.03, 2.9, 0, 1.2, 0, steel, 6),
+    paint(new THREE.ConeGeometry(1.75, 0.62, 8, 1, true).translate(0, 2.55, 0), [0.004, 0.075, 0.047]),
+    paint(new THREE.CylinderGeometry(1.75, 1.72, 0.2, 8, 1, true).translate(0, 2.16, 0), [0.003, 0.055, 0.035]),
+    paint(new THREE.ConeGeometry(0.75, 0.25, 8).translate(0, 2.8, 0), snow),
+  ]);
 /** The big awning over a terrace: a low tent roof on five posts. */
 const canopy = () => {
   const roof = new THREE.ConeGeometry(1, 1.5, 4, 1, true)
@@ -249,6 +259,7 @@ export const kinds = {
   dome: [dome, 2, 3, 1500],
   table: [table, 1.4, 0.7, 600],
   canopy: [canopy, 0, 0, 1800],
+  umbrella: [umbrella, 0, 0, 1500],
   ...Object.fromEntries(
     Object.entries(poses).map(([k, f]) => ['person-' + k, [f, 0.4, { sit: 0.9, bench: 0, ride: 1.5 }[k] ?? 1.7, 1100]]),
   ),
@@ -321,8 +332,14 @@ class Crowd {
     this.mesh.count = near.length;
     near.forEach((o, i) => {
       this.look.array.set([...o.rgb, 0, ...o.legs, 0], i * 8);
+      // Far away snow bleeds into small dark figures from all sides: they are drawn a little bigger and darker, as an eye or a camera sees them.
+      if (o.person) {
+        const f = Math.min(Math.max((Math.hypot(o.x - cam.x, o.z - cam.z) - 120) / 160, 0), 1);
+        o.k = o.size * (1 + 0.22 * f);
+        for (let c = 0; c < 7; c++) this.look.array[i * 8 + c] *= 1 - 0.5 * f;
+      }
       // Thin things are widened a little far away, like the marker poles, or they dissolve in the snow.
-      if (o.thin) o.w = Math.min(Math.max(Math.hypot(o.x - cam.x, o.z - cam.z) / 190, 1), 1.75);
+      if (o.thin) o.w = Math.min(Math.max(Math.hypot(o.x - cam.x, o.z - cam.z) / 170, 1), 2.3);
       this.set(i, o);
     });
     this.look.needsUpdate = this.mesh.instanceMatrix.needsUpdate = true;
@@ -542,6 +559,7 @@ export class Props {
     this.streak = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, n);
     this.streak.frustumCulled = false;
     this.streak.userData.noCast = true;
+    this.streak.renderOrder = 2;
     this.streak.count = 0;
     this.resort.group.add(this.streak);
   }
@@ -576,6 +594,23 @@ export class Props {
       this.#strip(o);
       return [];
     }
+    if (o.type === 'crowd') {
+      // people stand about in twos, threes and fours, turned to each other
+      const out = [];
+      for (let g = 0; out.length < o.n; g++) {
+        const a = dice(seed + g * 5.3) * 6.283,
+          r = Math.sqrt(dice(seed + g * 9.1)) * o.r,
+          x = o.x + Math.cos(a) * r,
+          z = o.z + Math.sin(a) * r,
+          n = Math.min(1 + Math.floor(dice(seed + g * 2.7) * 4), o.n - out.length);
+        for (let i = 0; i < n; i++) {
+          const b = (i / n) * 6.283 + a,
+            w = n > 1 ? 0.75 : 0;
+          out.push({ type: 'person', x: x + Math.sin(b) * w, z: z + Math.cos(b) * w, turn: ((b + Math.PI) * 180) / Math.PI });
+        }
+      }
+      return out;
+    }
     if (o.type !== 'terrace') return [o];
     const [[ax, az], [bx, bz]] = o.pts,
       L = Math.hypot(bx - ax, bz - az),
@@ -606,6 +641,8 @@ export class Props {
         const a = ((c + 0.5) * L) / cols,
           b = 1.4 + ((r + 0.5) * (deep - 1.4)) / rows;
         out.push({ type: 'table', ...at(a, b), turn: face + 90 });
+        if (o.shade && dice(seed + r * 17 + c * 23) < 0.4)
+          out.push({ type: 'umbrella', ...at(a, b), turn: dice(r + c * 3) * 360 });
         for (const [da, side] of [
           [-0.55, -1],
           [0.05, -1],
@@ -648,13 +685,15 @@ export class Props {
       c: Math.cos(turn),
       s: Math.sin(turn),
       k: person ? 0.93 + dice(seed + 2) * 0.13 : 1,
+      size: 0.93 + dice(seed + 2) * 0.13,
+      person,
       rgb: o.rgb ?? (person ? jackets[Math.floor(dice(seed) * jackets.length)] : (colours[name] ?? snow)),
       legs: trousers[Math.floor(dice(seed + 1) * trousers.length)],
       way: o.way,
       wide: kind[1],
       high: kind[2],
       phase: dice(seed + 3) * 6.28,
-      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy'].includes(name),
+      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy', 'umbrella'].includes(name),
       thin: person || ['sign', 'lance', 'disc', 'flag'].includes(name),
     };
     if (live) along(o.way, this.time, it);
@@ -673,13 +712,14 @@ export class Props {
       { ground, t } = this,
       parts = [],
       net = [],
+      far = [], // metres along
       index = [];
     high ??= slats ? 2.9 : 1.8;
     gap ??= slats ? 3 : posts ? 12 : 6;
     const at = [];
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]],
-        n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / (slats ? 0.24 : 2)));
+        n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
       for (let k = i > 1 ? 1 : 0; k <= n; k++) at.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
     }
     let since = 1e9;
@@ -693,22 +733,21 @@ export class Props {
       if (post) since = 0;
       const add = (w, h, d, up, c) =>
         parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(0, up, 0).rotateY(turn).translate(x, y, z), c));
-      if (slats) {
-        const s = dice(i) * 0.12;
-        add(0.13, high - s, 0.03, (high - s) / 2 + 0.12, [0.2 + s * 0.6, 0.115 + s * 0.35, 0.05 + s * 0.2]);
-        if (post) add(0.14, high + 0.9, 0.14, high / 2 - 0.25, [0.1, 0.07, 0.045]);
-      } else {
-        if (post)
-          add(posts ? 0.13 : 0.05, (posts || high) + 0.6, posts ? 0.13 : 0.05, (posts || high) / 2 - 0.3, [0.05, 0.042, 0.04]);
-        const v = net.length / 3;
-        net.push(x, y + 0.04, z, x, y + high, z);
-        if (i) index.push(v - 2, v, v - 1, v - 1, v, v + 1);
-      }
+      if (post)
+        slats
+          ? add(0.14, high + 0.9, 0.14, high / 2 - 0.25, [0.1, 0.07, 0.045])
+          : add(posts ? 0.13 : 0.05, (posts || high) + 0.6, posts ? 0.13 : 0.05, (posts || high) / 2 - 0.3, [0.05, 0.042, 0.04]);
+      const v = net.length / 3,
+        run = i ? far.at(-2) + Math.hypot(x - ax, z - az) : 0;
+      net.push(x, y + (slats ? 0.12 : 0.04), z, x, y + high, z);
+      far.push(run, 0, run, high);
+      if (i) index.push(v - 2, v, v - 1, v - 1, v, v + 1);
     });
     const add = (geo, m, cast) => {
       const o = new THREE.Mesh(geo, m);
       o.frustumCulled = false;
       o.userData.noCast = !cast;
+      if (!cast) o.renderOrder = 2;
       this.strips.push(o);
       this.resort.group.add(o);
     };
@@ -720,14 +759,41 @@ export class Props {
     if (net.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(net, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(far, 2));
       g.setIndex(index);
-      const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      m.colorNode = t.shade(vec3(...rgb), vec3(0, 0.8, 0.6), positionWorld, vec3(0));
-      // Threads up close; farther away only how much they cover.
-      const p = positionWorld,
-        near = smoothstep(26, 9, length(p.sub(cameraPosition))),
-        thread = step(0.86, max(fract(p.y.mul(14)), fract(p.x.add(p.z).mul(10))));
-      m.opacityNode = mix(float(0.46), thread, near);
+      const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+        q = uv(),
+        wide = q.fwidth();
+      // How much of a pixel the slats or threads cover, exactly, whatever the distance. Drawn as separate boards they shimmer in every turn.
+      const cover = (x, w, part) => {
+        const s = max(w, 0.02),
+          sum = v =>
+            floor(v)
+              .mul(part)
+              .add(min(fract(v), part));
+        return sum(x.add(s.mul(0.5)))
+          .sub(sum(x.sub(s.mul(0.5))))
+          .div(s)
+          .clamp(0, 1);
+      };
+      if (slats) {
+        const n = q.x.div(0.24),
+          tone = fract(floor(n).mul(0.754877))
+            .sub(0.5)
+            .mul(smoothstep(0.7, 0.25, wide.x.div(0.24)));
+        m.colorNode = t.shade(vec3(0.225, 0.13, 0.058).mul(tone.mul(0.5).add(1)), vec3(0, 0.75, 0.66), positionWorld, vec3(0));
+        m.opacityNode = cover(n, wide.x.div(0.24), 0.56);
+      } else {
+        m.colorNode = t.shade(vec3(...rgb), vec3(0, 0.8, 0.6), positionWorld, vec3(0));
+        const a = cover(q.x.mul(10), wide.x.mul(10), 0.14),
+          b = cover(q.y.mul(14), wide.y.mul(14), 0.14);
+        // seen at a slant the threads close up
+        m.opacityNode = a
+          .add(b)
+          .sub(a.mul(b))
+          .mul(mix(float(1), float(1.75), smoothstep(8, 40, length(positionWorld.sub(cameraPosition)))));
+      }
+      m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
       add(g, m, false);
     }
   }

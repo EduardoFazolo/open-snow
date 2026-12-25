@@ -12,9 +12,9 @@ export const facade =
   let family = round(layoutCode)-wing*8.0;
   if ((kind > 0.5 && kind < 1.5)) { result[0] = vec4<f32>(0.90,0.925,0.95,0.0); return result; }
   if (kind > 4.5 && kind < 5.5) {
-    let strip = step(0.05,fract(uv.x*0.55))*step(0.32,uv.y%4.8)*step(uv.y%4.8,2.84);
+    let strip = slats(uv.x*0.55,px*0.55,0.95)*step(0.32,uv.y%4.8)*step(uv.y%4.8,2.84);
     let lamp = step(0.53,h2(vec2<f32>(floor(uv.x/5.45),floor(uv.y/4.8))+seed+height*0.37));
-    let ribs = smoothstep(0.02,0.13,fract(uv.x*2.8)+px);
+    let ribs = slats(uv.x*2.8,px*2.8,0.92);
     let metal = mix(vec3<f32>(0.13,0.15,0.165),vec3<f32>(0.4,0.43,0.44),ribs);
     result[0] = vec4<f32>(mix(metal,vec3<f32>(0.027,0.044,0.05),strip),select(strip,-26.14,lamp*strip>0.5)); return result;
   }
@@ -40,11 +40,11 @@ export const facade =
   let plaster = mix(vec3<f32>(0.46,0.33,0.24),vec3<f32>(0.79,0.78,0.74),sqrt(s.x));
   let tone = mix(vec3<f32>(0.12,0.060,0.033),vec3<f32>(0.43,0.268,0.145),s.y);
   // weathered darker up on the mountain
-  let wood = tone*select(1.0,0.5,round(layoutCode)%8.0==6.0 && kind<0.5);
+  let wood = tone*select(1.0,0.21,round(layoutCode)%8.0==6.0 && kind<0.5);
   let phase = s.xy*3.0;
   if (kind > 1.5) {
     let t = grain(siding,ss,uv+phase,dx,dy,1.57);
-    result[0] = vec4<f32>(wood*0.68*t.z,0.0);
+    result[0] = vec4<f32>(wood*0.45*t.z,0.0);
     return result;
   }
   let f = uv.y/2.75;
@@ -85,7 +85,7 @@ export const facade =
       scan=grain(siding,ss,uv.yx+phase,dx.yx,dy.yx,1.57).yxz;
     } else { scan=grain(siding,ss,uv+phase,dx,dy,1.57); }
   } else if (style==7) {
-    wall=vec3<f32>(0.23,0.255,0.265)*(0.8+0.3*smoothstep(0.02,0.13,fract(uv.x*2.8)+px));
+    wall=vec3<f32>(0.23,0.255,0.265)*(0.8+0.3*slats(uv.x*2.8,px*2.8,0.92));
     scan=vec3<f32>(0.0,0.0,1.0);
   } else if (style==2 || style==5) {
     wall=select(vec3<f32>(0.42,0.4,0.365),vec3<f32>(0.126,0.15,0.16),style==5)*(0.67+s.z*0.59);
@@ -121,9 +121,9 @@ export const facade =
   let drape = reveal.x+ray.x*0.14;
   let curtainX = abs(drape+(fabric-0.5)*0.46)/max(halfW,0.1);
   let opening = select(select(r*1.18,1.65,r>0.81),-0.08,r<0.2);
-  let curtain = smoothstep(0.0,0.055,curtainX-opening)*select(1.0,0.0,retail);
+  let curtain = smoothstep(0.0,0.055,curtainX-opening)*select(1.0,0.0,retail || style==7);
   let roller=h2(cell+seed*101.0);
-  let blind=select(0.0,smoothstep(-aa,aa,reveal.y-mix(low,high,fract(roller*6.0))),roller<0.31 && !retail);
+  let blind=select(0.0,smoothstep(-aa,aa,reveal.y-mix(low,high,fract(roller*6.0))),roller<0.31 && !retail && style!=7);
   let pleat = drape*(14.0+13.0*fabric)+sin(drape*8.0+q.y*0.4)*1.65;
   let folds = 0.69+(0.105*sin(pleat)+0.064*sin(pleat*1.81))*(1.0-smoothstep(0.02,0.1,px));
   let fabricColor=mix(vec3<f32>(0.105,0.045,0.022),vec3<f32>(0.52,0.47,0.37),fabric);
@@ -139,7 +139,7 @@ export const facade =
   let worktop=step(along,1.16)*step(abs(cabinet.y-0.83),0.029);
   let book=h2(vec2<f32>(floor(cabinet.x*16.0),r));
   let books=step(abs(cabinet.x+0.57),0.28)*step(0.86,cabinet.y)*step(cabinet.y,0.98+0.26*book);
-  let furniture=step(0.28,roller)*visible*max(max(panel,worktop),books);
+  let furniture=select(1.0,0.0,style==7)*step(0.28,roller)*visible*max(max(panel,worktop),books);
   let oak=vec3<f32>(0.074,0.04,0.021)*(0.8+0.2*sin(cabinet.x*63.0)+worktop*1.3+handle*1.8)
     *smoothstep(0.0,0.04,door);
   let finish=mix(oak,mix(vec3<f32>(0.14,0.048,0.021),vec3<f32>(0.03,0.083,0.08),book),books);
@@ -166,5 +166,10 @@ fn grain(tex: texture_2d<f32>, ss: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: ve
 fn onLight(seed:f32,cell:vec2<f32>) -> f32 {
   let n = (u32(round(seed * 65535.0)) + u32(cell.x)*193u + u32(cell.y)*569u + u32(cell.x)*u32(cell.y)*71u)%1009u;
   return select(0.0,1.0,(n*n)%1009u<132u+u32(round(seed*65535.0))%207u);
+}
+// Share of a row of slats (one per unit, each as wide as "part") that a stretch of width w covers: exact at every distance, so nothing can shimmer.
+fn slats(x: f32, w: f32, part: f32) -> f32 {
+  let s=max(w,0.02); let a=x-s*0.5+1.0-part; let b=x+s*0.5+1.0-part;
+  return clamp((floor(b)*part+max(fract(b)-1.0+part,0.0)-floor(a)*part-max(fract(a)-1.0+part,0.0))/s,0.0,1.0);
 }
 fn h2(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }`);

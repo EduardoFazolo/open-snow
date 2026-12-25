@@ -52,7 +52,12 @@ def steps(P, deep=0):
             if gain > best[0]: best = (gain, (u * c, np.array([-u[1], u[0]])))
     if best[0] < .45: return [P]
     o, n = best[1]; parts = [g for g in split(P, LineString([o - n * 3e4, o + n * 3e4])).geoms if g.area > 12]; return [w for g in parts for w in steps(g, deep + 1)] if len(parts) > 1 and min(g.area for g in parts) > 30 else [P]
-seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); looks = []  # how a building looks where neither rule nor survey can know
+seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # how a building looks where neither rule nor survey can know
+def under(P):
+    """The lowest point of a great roof over this footprint, if most of it lies under one: nothing below may stick out through it."""
+    for G in great:
+        q = np.array(G); A = Polygon(q[:, [0, 2]])
+        if P.intersection(A).area > .5 * P.area: a = np.linalg.lstsq(np.c_[q[:, [0, 2]], np.ones(len(q))], q[:, 1], rcond=None)[0]; return min(a[0] * x + a[1] * z + a[2] for x, z in P.exterior.coords)
 rng = np.random.default_rng(7); gabled = 0; seen = [0, 0, 0]; off = []; whole = []; turned = 0
 for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
     g, pr = f["geometry"], f["properties"]
@@ -68,7 +73,9 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             R = P.minimum_rotated_rectangle; r = np.array(R.exterior.coords)[:-1]; gable = P.area / R.area > 0.80 and P.area < 900 and hh < 24 and not (floor > 1950 and (pr.get("nature") or "").startswith("Industriel"))
             if q:
                 was = top; D = min(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); lo_, mid_, hi_ = np.percentile(q[2], [10, 50, 90]); W_ = max(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); e_ = (r[1] - r[0]) / np.hypot(*(r[1] - r[0])); c_ = r.mean(0); far_ = [abs((q[0] - c_[0]) * a_ + (q[1] - c_[1]) * b_) for a_, b_ in ((e_[0], e_[1]), (-e_[1], e_[0]))]; fall = [-np.corrcoef(f_, q[2])[0, 1] if len(q[2]) > 11 and f_.std() > 0 and q[2].std() > 0 else 0 for f_ in far_]; first_long = np.hypot(*(r[1] - r[0])) >= np.hypot(*(r[2] - r[1])); down_long, down_short = (fall if first_long else fall[::-1]); across = bool(down_long > .45 and down_long > down_short + .3); D = W_ if across else D; turned += across; gable = gable and hi_ - lo_ > .6; pitch = float(np.clip((hi_ - lo_) * 1.25, .5, .4 * D)) if gable else None
-                top = max(float(mid_) + (pitch / 2 if gable else 0), floor + 2.3); hh = top - floor; seen[0] += 1; off.append(was - top)
+                top = max(float(mid_) + (pitch / 2 if gable else 0), floor + 2.3); cap = under(P)
+                if cap: top, gable, pitch = max(min(top, cap - .9), floor + 2.3), False, None
+                hh = top - floor; seen[0] += 1; off.append(was - top)
             seen[2] += 1
             def wall(pts, y1s):
                 m = len(pts)
@@ -143,7 +150,7 @@ for e in osm:
     if e["type"] == "way" and "piste:type" in t: pistes.append(dict(name=t.get("name") or t.get("piste:name") or "", kind=t["piste:type"], level=t.get("piste:difficulty", ""), area=t.get("area") == "yes", pts=lines.get(str(e["id"])) or line(e)))
     if e["type"] == "node" and t.get("natural") in ("peak", "saddle") and t.get("name"):
         x, y = to.transform(e["lon"], e["lat"]); peaks.append(dict(name=t["name"], ele=t.get("ele"), x=round(x - OX, 1), z=round(OY - y, 1)))
-(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
+(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
 
 # Trees: one per crown top in the lidar canopy, kept off pistes, roofs and out of buildings.
 def tile(xy):

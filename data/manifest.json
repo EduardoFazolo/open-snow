@@ -1,14 +1,14 @@
 {
   "files": {
     "buildings.i.u32": {
-      "bytes": 4774824,
-      "sha256": "656c6487b5020482d9c0a03623238bdee92b1fbe121d0436b417dd6a274f04f8",
-      "asset": "buildings.i.u32.656c6487b502.zst"
+      "bytes": 4773096,
+      "sha256": "9a09ec82edab222faae53d5636e341f7dd71580b21c8dd5fe3251b55f8ad8188",
+      "asset": "buildings.i.u32.9a09ec82edab.zst"
     },
     "buildings.v.f32": {
-      "bytes": 31891600,
-      "sha256": "282f1d9c61087f8062ccbb7f2ce91c654586e7db7c3e1319e3de6df47e4738dc",
-      "asset": "buildings.v.f32.282f1d9c6108.zst"
+      "bytes": 31880080,
+      "sha256": "90940e40be526d395536ad0efea937616b5e23def3d98803674be4f8961b49a3",
+      "asset": "buildings.v.f32.90940e40be52.zst"
     },
     "control_4m.rgba": {
       "bytes": 72000000,
@@ -32,8 +32,8 @@
     },
     "height_2m.f32": {
       "bytes": 288000000,
-      "sha256": "86b30fa4d90849cf7bc1f2efc02358bc0bf8357c25c90348ac6c8ef12c518339",
-      "asset": "height_2m.f32.86b30fa4d908.zst"
+      "sha256": "c948b9e64c59fc4110f7fb8fc84be7550ebfc960f71221a624233d54e61a64f7",
+      "asset": "height_2m.f32.c948b9e64c59.zst"
     },
     "lanes_8m.f32": {
       "bytes": 36000000,

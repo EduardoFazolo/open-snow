@@ -48,7 +48,7 @@ for (const l of lifts) {
     assert(Math.abs(m.s.length() - 1) < 1e-6);
     assert(m.center.y > ground.height(m.p[0], m.p[2]));
     for (const j of [0, 1]) {
-      const attachment = m.center.clone().addScaledVector(m.s, j ? -m.gauge : m.gauge);
+      const attachment = m.saddles?.[j][4] ?? m.center.clone().addScaledVector(m.s, j ? -m.gauge : m.gauge);
       assert(
         r.paths[j].p.some(p => p.distanceTo(attachment) < 1e-6),
         l.name,

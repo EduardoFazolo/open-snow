@@ -27,17 +27,20 @@ import {
   atan,
   varying,
   mrt,
+  mx_noise_float,
+  min,
   step,
   abs,
 } from 'three/tsl';
 import { driftNormal, trail } from './resort/roof.js';
-import { summit } from './resort/summit.js';
+import { ownStation, summit } from './resort/summit.js';
 import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
-import { loadingAreas, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
+import { greatRoofs, roofRails } from './resort/greatroof.js';
+import { bars, loadingAreas, bigCabin, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
 import { finishes } from './resort/finishes.js';
 import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
@@ -52,6 +55,49 @@ const basic = (t, color, pos) => {
   m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
   return m;
 };
+
+/** Where a chair is at which second. Detachable grips let go of the rope: the chair brakes to walking pace in the station and speeds up again on the way out,
+    so in there the chairs follow each other a few metres apart. when[i]: seconds at i metres. */
+function timetable(len, speed, detaches, creep) {
+  const slow = detaches ? Math.min(1, speed) : speed,
+    brake = 2.4, // twice the braking, in m/s2
+    n = Math.max(2, Math.ceil(len)),
+    when = new Float32Array(n + 1),
+    pace = x => Math.min(speed, Math.sqrt(slow * slow + brake * Math.max(Math.min(x, len - x) - creep, 0)));
+  for (let i = 1; i <= n; i++) when[i] = when[i - 1] + len / n / pace(((i - 0.5) * len) / n);
+  return { when, T: when[n], pace };
+}
+/** The way of the chairs: along the rope, on through the hall on a level rail, and round its back to the middle, where the other side takes over.
+    Without it chairs vanish at the wheel. on: metres of rail past the wheel, at the bottom and at the top. */
+function round(path, end, k, on) {
+  const extra = (e, top) => {
+    const s = e.s.clone().multiplyScalar(k * e.gauge),
+      out = new THREE.Vector3(e.s.z, 0, -e.s.x).multiplyScalar(top ? 1 : -1), // away from the line
+      c = e.center.clone().addScaledVector(out, on[top]);
+    const arc = Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 7) * (Math.PI / 2);
+      return c
+        .clone()
+        .addScaledVector(s, Math.cos(a))
+        .addScaledVector(out, e.gauge * Math.sin(a));
+    });
+    return on[top] > 0.5 ? arc : arc.slice(1);
+  };
+  const p = [...extra(end[0], 0).reverse(), ...path.p, ...extra(end[1], 1)],
+    d = [0];
+  for (let i = 1; i < p.length; i++) d.push(d[i - 1] + p[i].distanceTo(p[i - 1]));
+  return { p, d, len: d.at(-1) };
+}
+/** Metres along the line at a second. */
+function placeAt({ when }, t, len) {
+  let a = 0,
+    b = when.length - 1;
+  while (b - a > 1) {
+    const m = (a + b) >> 1;
+    when[m] <= t ? (a = m) : (b = m);
+  }
+  return ((a + (t - when[a]) / Math.max(when[b] - when[a], 1e-6)) * len) / (when.length - 1);
+}
 
 export class Resort {
   group = new THREE.Group();
@@ -70,6 +116,8 @@ export class Resort {
     this.#boxGrid();
     this.props = new Props(this, basic);
     summit(this, basic);
+    greatRoofs(this, basic);
+    roofRails(this, basic);
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
@@ -179,18 +227,32 @@ export class Resort {
       idx = [],
       masts = [],
       ends = [],
-      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [] };
+      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [], big: [] };
     this.lines = [];
     for (const l of this.data.lifts) {
       const lineRig = rig(l, this.ground);
       l.ride = lineRig.ride;
       if (!lineRig.paths) continue;
-      const { paths, turns, heavy } = lineRig;
+      const { paths, turns, heavy, big } = lineRig;
       l.gauge = lineRig.gauge;
       masts.push(...lineRig.masts);
       ends.push(...lineRig.ends);
       // Face each strip towards the camera even on nearly end-on spans.
-      for (const points of [paths[0].p, ...turns, paths[1].p]) {
+      // The big gondola runs on two thick ropes a side and is pulled by a third below them.
+      const side = (pts, across, down) =>
+        pts.map((q, i) => {
+          const a = pts[Math.max(i - 1, 0)],
+            b = pts[Math.min(i + 1, pts.length - 1)],
+            n = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+          return new THREE.Vector3(q.x - ((b.z - a.z) / n) * across, q.y - down, q.z + ((b.x - a.x) / n) * across);
+        });
+      const strands = big
+        ? [
+            ...paths.flatMap(({ p }) => [side(p, -0.45, 0), side(p, 0.45, 0), side(p, 0, 0.55)]),
+            ...turns.map(p => side(p, 0, 0.55)),
+          ]
+        : [paths[0].p, ...turns, paths[1].p];
+      for (const points of strands) {
         for (let i = 0; i < points.length; i++) {
           const p = points[i],
             b = rope.length / 3;
@@ -210,12 +272,18 @@ export class Resort {
         speed = l.minutes ? Math.min(Math.max(paths[0].len / l.minutes / 60, 2), 7) : cabin ? 5.5 : 4.2,
         gap =
           l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
+      const ends_ = lineRig.ends,
+        on = [0, 1].map(i => (ownStation(ends_[i].p) ? 12 : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5)),
+        rails = ends_[0].modern ? [1, -1].map((k, i) => round(paths[i], ends_, k, on)) : paths,
+        len = rails[0].len;
       const line = {
-        paths,
+        paths: rails,
         speed,
-        list: cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
-        n: Math.max(1, Math.floor(paths[0].len / gap)),
+        list: big ? 'big' : cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
+        n: 1,
+        ...timetable(len, speed, ends_[0].modern, Math.max(...on) + 9),
       };
+      line.n = Math.max(1, Math.floor((line.T * speed) / gap));
       for (let i = 0; i < line.n * 2; i++) cars[line.list].push(0);
       this.lines.push(line);
     }
@@ -225,6 +293,19 @@ export class Resort {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(ropeD, 3));
     g.setIndex(idx);
     const steel = c => t.shade(c, normalize(varying(normalGeometry)), positionWorld, vec3(0));
+    // A rope thinner than a pixel breaks into dots. It is drawn one pixel wide instead and let through as much light as its true width leaves:
+    // the same amount of dark, but in one piece.
+    const away = length(positionGeometry.sub(cameraPosition)),
+      looks = max(
+        away.mul(0.00036).mul(
+          // End-on spans need extra coverage at the reduced scene resolution.
+          smoothstep(0.5, 0.87, abs(dot(normalGeometry, normalize(positionGeometry.sub(cameraPosition)))))
+            .mul(0.52)
+            .add(1),
+        ),
+        0.026,
+      ),
+      drawn = max(looks, away.mul(length(t.pixR)).mul(0.56));
     const rm = basic(
       t,
       t.shade(
@@ -233,38 +314,43 @@ export class Resort {
         positionWorld,
         vec3(0),
       ),
-      positionGeometry.add(
-        normalize(cross(normalGeometry, positionGeometry.sub(cameraPosition))).mul(
-          max(
-            length(positionGeometry.sub(cameraPosition))
-              .mul(0.00036)
-              .mul(
-                // End-on spans need extra coverage at the reduced scene resolution.
-                smoothstep(0.5, 0.87, abs(dot(normalGeometry, normalize(positionGeometry.sub(cameraPosition)))))
-                  .mul(0.52)
-                  .add(1),
-              ),
-            0.024,
-          ),
-        ),
-      ),
+      positionGeometry.add(normalize(cross(normalGeometry, positionGeometry.sub(cameraPosition))).mul(drawn)),
     );
+    rm.opacityNode = varying(looks.div(drawn));
+    rm.transparent = true;
+    rm.depthWrite = false;
     rm.side = THREE.DoubleSide;
     const r = new THREE.Mesh(g, rm);
     r.frustumCulled = false;
     r.userData.noCast = true;
+    r.renderOrder = 2; // after the snow has its paint
     this.group.add(r);
+    // Rain has drawn dark streaks down the zinc. They fade out with distance, before they could shimmer.
+    const weathered = c => {
+      const w = positionWorld,
+        near = smoothstep(140, 30, length(w.sub(cameraPosition))),
+        blot = mx_noise_float(w.mul(vec3(1.3, 0.35, 1.3))),
+        streak = mx_noise_float(w.mul(vec3(9, 0.55, 9)));
+      return c
+        .mul(blot.mul(0.34).add(streak.mul(0.42).mul(near)).add(0.96))
+        .mul(mix(vec3(1), vec3(1.08, 0.97, 0.84), blot.max(0).mul(1.4).min(1)));
+    };
     const pole = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(0.4, 0.49, 1, 14).translate(0, 0.5, 0),
-        basic(t, steel(vec3(0.2, 0.205, 0.2))),
+        basic(t, steel(weathered(vec3(0.3, 0.308, 0.3)))),
         masts.length,
       ),
-      arm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.42, 0.5), basic(t, steel(vec3(0.25, 0.262, 0.265))), masts.length),
+      arm = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 0.42, 0.5),
+        basic(t, steel(weathered(vec3(0.17, 0.168, 0.158)))),
+        masts.length,
+      ),
       o = new THREE.Object3D(),
       up = new THREE.Vector3(0, 1, 0),
       foot = new THREE.Vector3(),
       axis = new THREE.Vector3();
     masts.forEach((m, i) => {
+      if (m.saddles) return void [pole, arm].forEach(q => q.setMatrixAt(i, o.matrix.makeScale(0, 0, 0))); // stands on its own steel
       // From 1.5 m under the snow, along its true lean, to the crossarm just below the wheels.
       const k = m.modern ? 1 : m.heavy ? 0.86 : 0.55,
         under = m.modern ? 0.95 : m.heavy ? 0.7 : 0.35;
@@ -290,17 +376,28 @@ export class Resort {
     loadingAreas(this, basic, ends);
     // Carriers: one yaw and position each, moved along the rope every frame.
     this.cars = {};
-    const distantChair = n =>
-      join([
-        block(0.08, 1.7, 0.08, 0, -0.85, 0.1, [0.24, 0.25, 0.25]),
-        block(chairWidth(n) * 0.8, 0.14, 0.09, 0, -1.86, 0.1, [0.47, 0.485, 0.46]),
-        ...[-1, 1].map(k => block(0.07, 1.1, 0.07, (k * chairWidth(n)) / 2, -2.5, 0.1, [0.3, 0.32, 0.33])),
-        block(chairWidth(n), 0.63, 0.34, 0, -2.75, 0, [0.028, 0.036, 0.044]),
-        block(chairWidth(n), 0.13, 0.05, 0, -2.99, 0.19, [0.47, 0.485, 0.46]),
+    // Seen from far: the same few bars in quiet tones. Black against white made them look cut out of paper.
+    const frame = [0.13, 0.137, 0.14],
+      shell = [0.075, 0.084, 0.092];
+    const distantChair = n => {
+      const w = chairWidth(n);
+      return bars([
+        [0.12, 1.75, 0.12, 0, -0.88, 0.2, frame],
+        [w * 0.8, 0.14, 0.12, 0, -2.4, 0.1, [0.24, 0.247, 0.24]],
+        [w * 0.35, 0.12, 0.1, 0, -2.2, 0.1, frame],
+        ...[-1, 1].map(k => [0.09, 0.95, 0.09, (k * w) / 2, -3.2, 0.1, frame]),
+        [w, 0.06, 0.06, 0, -2.88, -0.28, frame],
+        [w, 0.5, 0.12, 0, -3.36, 0.08, shell],
+        [w, 0.16, 0.56, 0, -3.66, -0.18, shell],
       ]);
-    const distantCabin = join([
-      block(0.12, 1.62, 0.12, 0, -0.81, 0, [0.24, 0.25, 0.25]),
-      block(2, 2.06, 2.25, 0, -2.61, 0, [0.082, 0.093, 0.109]),
+    };
+    const distantBig = bars([
+      [0.3, 3.5, 0.3, 0, -1.7, 0, frame],
+      [2.6, 2.5, 3.9, 0, -5, 0, [0.05, 0.058, 0.066]],
+    ]);
+    const distantCabin = bars([
+      [0.14, 1.62, 0.14, 0, -0.81, 0, frame],
+      [2, 2.06, 2.25, 0, -2.61, 0, [0.09, 0.1, 0.116]],
     ]);
     for (const [k, geo, close] of [
       ...[2, 4, 6, 8].flatMap(n => [
@@ -309,14 +406,34 @@ export class Resort {
       ]),
       ['cabin', cabinGeo(), true],
       ['cabin', distantCabin, false],
+      ['big', bigCabin(), true],
+      ['big', distantBig, false],
     ]) {
       if (!cars[k].length) continue;
-      const a = new THREE.InstancedBufferAttribute(new Float32Array(cars[k].length * 4), 4),
-        p = instancedDynamicBufferAttribute(a),
+      // where it hangs now, and where it hung one picture ago
+      const a = new THREE.InstancedInterleavedBuffer(new Float32Array(cars[k].length * 8), 8).setUsage(THREE.DynamicDrawUsage),
+        p = instancedDynamicBufferAttribute(a, 'vec4', 8, 0),
+        old = instancedDynamicBufferAttribute(a, 'vec4', 8, 4).xyz,
         c = cos(p.w),
         s = sin(p.w),
         rot = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))),
         n = normalize(varying(rot(normalGeometry)));
+      // Far away every bar is kept a pixel thick and let through the light its true thickness would: nothing blinks, nothing glares.
+      const px = length(p.xyz.sub(cameraPosition)).mul(length(t.pixR));
+      let body = positionGeometry,
+        cover = null;
+      if (!close) {
+        const half = attribute('half', 'vec3'),
+          drawn = max(half, px.mul(0.52)),
+          share = half.div(drawn);
+        body = attribute('mid', 'vec3').add(positionGeometry.sub(attribute('mid', 'vec3')).mul(drawn.div(half)));
+        // a bar is long one way and thin two ways: the thicker of the two decides
+        cover = share.x
+          .add(share.y)
+          .add(share.z)
+          .sub(max(share.x, max(share.y, share.z)))
+          .sub(min(share.x, min(share.y, share.z)));
+      }
       const glass = step(-3.1, varying(positionGeometry.y)).mul(step(varying(positionGeometry.y), -2.05)),
         color = t.shade(
           attribute('finish', 'vec3'),
@@ -329,9 +446,17 @@ export class Resort {
                 .mul(glass)
                 .mul(0.18),
         );
-      const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(positionGeometry).add(p.xyz)), cars[k].length);
+      const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(body).add(p.xyz)), cars[k].length);
       mesh.frustumCulled = false;
-      mesh.material.mrtNode = null;
+      if (cover) {
+        // In the shadow picture the camera is the sun, kilometres away: there every bar keeps its true size.
+        mesh.material.userData.cast.positionNode = rot(positionGeometry).add(p.xyz);
+        mesh.material.opacityNode = varying(cover);
+        mesh.material.transparent = true;
+        mesh.material.depthWrite = false;
+        mesh.renderOrder = 2.1;
+      }
+      mesh.material.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(rot(body).add(old))) });
       this.group.add(mesh);
       this.cars[k + (close ? 'Near' : 'Far')] = { mesh, a };
     }
@@ -346,6 +471,7 @@ export class Resort {
     }
     const t = (s - path.d[a]) / Math.max(path.d[b] - path.d[a], 1e-6);
     out.lerpVectors(path.p[a], path.p[b], t);
+    (this.way ??= new THREE.Vector3()).subVectors(path.p[b], path.p[a]).normalize();
     return Math.atan2(-(path.p[b].x - path.p[a].x), -(path.p[b].z - path.p[a].z));
   }
   cellAt(x, z) {
@@ -489,28 +615,78 @@ export class Resort {
     });
     this.forest.caster.visible = false;
   }
+  /** Right before a picture is drawn. */
+  frame() {
+    this.props.frame();
+    // Two pictures in a row without a step in between: nothing moves.
+    if (this.time === this.drawn && this.gone && this.eye) this.#carriers(this.eye, 0);
+    this.drawn = this.time;
+  }
   update(dt, cam) {
     this.time += dt;
     this.#grow(cam);
     this.props.update(cam);
+    this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
+    const since = this.time - (this.drawn ?? this.time);
+    this.#carriers(cam, since < 0.3 ? since : 0);
+  }
+  /** Somebody rides a lift: seat = { at, first }. The nearest strand's chairs are shifted along so that one of them hangs exactly there. */
+  #mine() {
+    const at = this.seat?.at;
+    if (!at) return null;
+    let best = { d: 1.6 ** 2 };
+    for (const line of this.lines)
+      for (const k of [0, 1]) {
+        const { p, d: at_ } = line.paths[k];
+        for (let i = 1; i < p.length; i++) {
+          const a = p[i - 1],
+            dx = p[i].x - a.x,
+            dz = p[i].z - a.z,
+            u = Math.min(Math.max(((at.x - a.x) * dx + (at.z - a.z) * dz) / Math.max(dx * dx + dz * dz, 1e-6), 0), 1),
+            d = (a.x + dx * u - at.x) ** 2 + (a.z + dz * u - at.z) ** 2,
+            s = at_[i - 1] + (at_[i] - at_[i - 1]) * u,
+            y = a.y + (p[i].y - a.y) * u;
+          if (d < best.d && y > at.y && y < at.y + 8) best = { d, line, k, s: k ? line.paths[1].len - s : s };
+        }
+      }
+    if (!best.line) return null;
+    const { line, s } = best,
+      gap = line.T / line.n,
+      m = line.when.length - 1,
+      x = Math.min(Math.max((s / line.paths[0].len) * m, 0), m - 1e-3),
+      i = Math.floor(x),
+      want = line.when[i] + (line.when[i + 1] - line.when[i]) * (x - i) - this.time;
+    line.phase = ((want % gap) + gap) % gap;
+    return best;
+  }
+  #carriers(cam, since) {
+    this.gone = since > 0;
     const q = (this.q ??= new THREE.Vector3());
     for (const key in this.cars) this.cars[key].mesh.count = 0;
+    const own = this.#mine();
     for (const l of this.lines) {
       const near = this.cars[l.list + 'Near'],
-        far = this.cars[l.list + 'Far'];
+        far = this.cars[l.list + 'Far'],
+        len = l.paths[0].len;
       for (let i = 0; i < l.n; i++) {
-        const s = ((i / l.n) * l.paths[0].len + this.time * l.speed) % l.paths[0].len;
+        const s = placeAt(l, ((i / l.n) * l.T + this.time + (l.phase ?? 0)) % l.T, len);
         for (let k = 0; k < 2; k++) {
           const y = this.along(l.paths[k], k ? l.paths[1].len - s : s, q);
+          // From inside, the seat below and the arm above are out of sight: do not draw them into the eye.
+          if (own?.line === l && own.k === k && this.seat.first && Math.abs(s - own.s) < 1) continue;
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
-          const bucket = d < 260 ** 2 ? near : far,
+          const bucket = d < (l.list === 'big' ? 420 : 150) ** 2 ? near : far,
             a = bucket.a.array,
-            o = bucket.mesh.count++ * 4;
+            o = bucket.mesh.count++ * 8,
+            back = (k ? 1 : -1) * l.pace(s) * since; // metres along the strand to where it was
           a[o] = q.x;
           a[o + 1] = q.y;
           a[o + 2] = q.z;
           a[o + 3] = y + k * Math.PI;
+          a[o + 4] = q.x + this.way.x * back;
+          a[o + 5] = q.y + this.way.y * back;
+          a[o + 6] = q.z + this.way.z * back;
         }
       }
     }

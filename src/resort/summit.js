@@ -1,6 +1,7 @@
 // Top of the Crêtes chairlift, 2400 m. Built by hand from a helmet film
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
+import { hull, vault } from './lifts.js';
 import {
   Fn,
   cameraPosition,
@@ -33,8 +34,10 @@ const PLAIN = 0,
   SNOW = 4,
   RIBS = 5,
   GLASS = 6,
-  STONE = 7;
-const red = [0.2, 0.05, 0.026],
+  STONE = 7,
+  SNOWED = 8, // boards with snow stuck to them
+  GRAVEL = 9;
+const red = [0.085, 0.027, 0.016],
   brown = [0.31, 0.145, 0.055],
   cream = [0.63, 0.6, 0.5],
   white = [0.64, 0.62, 0.55],
@@ -42,7 +45,7 @@ const red = [0.2, 0.05, 0.026],
   steel = [0.16, 0.17, 0.18],
   black = [0.025, 0.028, 0.032],
   snow = [0.86, 0.88, 0.91],
-  larch = [0.36, 0.2, 0.095],
+  larch = [0.19, 0.115, 0.066],
   concrete = [0.3, 0.3, 0.28],
   pad = [0.33, 0.012, 0.016],
   orange = [0.86, 0.1, 0.045],
@@ -187,26 +190,55 @@ export function summit(resort, basic) {
     all = [];
 
   {
-    // The low red-brown hut beside the signpost. Its gable and white window face the plaza, two cream doors face the run.
+    // The low red-brown hut beside the signpost. Its gable and white window face the plaza, two cream doors open on a grating beside the run.
+    // Heights measured in the film at 418, 422 and 432 s: doorstep 2406.75, eave 2409.6, ridge 2411.25 m.
     const g = H(-3971, 820.4),
-      base = g - 3,
-      p = gableHut({ w: 7.3, l: 9, base, eave: 2411.15, ridge: 2413.05, over: 0.85, wall: red, style: UPRIGHT, trim: brown }),
+      fl = 2406.75,
+      p = gableHut({
+        w: 7.3,
+        l: 9,
+        base: fl - 0.1,
+        eave: 2409.6,
+        ridge: 2411.25,
+        over: 0.85,
+        wall: red,
+        style: UPRIGHT,
+        trim: brown,
+      }),
       f = 4.5;
-    p.push(box(7.4, 1.2, 9.1, 0, g - 0.45, 0, concrete, CONCRETE), ...windowAt(2.05, 1.25, 1.05, g + 1.62, f + 0.03, cream, 3));
+    p.push(
+      box(7.2, 5, 8.9, 0, fl - 2.55, 0, white, CONCRETE),
+      box(7.36, 0.42, 9.06, 0, fl + 0.02, 0, [0.06, 0.065, 0.07]),
+      ...windowAt(1.9, 1.15, 0.55, 2408.45, f + 0.03, cream, 3),
+    );
     const vent = [-1.15, f + 0.42];
     p.push(
-      bar([vent[0], g + 2.35, f], [vent[0], g + 2.35, vent[1]], 0.1, white, 12),
-      bar([vent[0], g + 2.3, vent[1]], [vent[0], g + 5.15, vent[1]], 0.1, white, 12),
-      bar([vent[0], g + 5.1, vent[1]], [vent[0] - 0.4, g + 5.36, vent[1]], 0.115, [0.2, 0.17, 0.13], 12),
+      bar([vent[0], 2409.75, f], [vent[0], 2409.75, vent[1]], 0.1, white, 12),
+      bar([vent[0], 2409.7, vent[1]], [vent[0], 2411.45, vent[1]], 0.1, white, 12),
+      bar([vent[0], 2411.4, vent[1]], [vent[0] - 0.4, 2411.62, vent[1]], 0.115, [0.2, 0.17, 0.13], 12),
     );
+    // built facing +z, turned to face the run: x counts along the wall towards the plaza
+    const y = fl + 0.05,
+      out = 5.05,
+      grate = [0.1, 0.11, 0.115],
+      rails = [];
+    for (const x of [-2.1, -0.55, 1.1]) rails.push(bar([x, y - 0.7, out], [x, y + 1.02, out], 0.028, grey));
+    for (const h of [0.42, 0.74, 1.02])
+      rails.push(
+        bar([-2.1, y + h, out], [1.1, y + h, out], 0.024, grey),
+        bar([-2.1, y + h, 3.7], [-2.1, y + h, out], 0.024, grey),
+      );
     p.push(
       ...sideways([
-        box(0.95, 2.05, 0.06, -0.6, g + 1.35, 3.68, cream),
-        box(0.95, 2.05, 0.06, 1.35, g + 1.35, 3.68, cream),
-        ...windowAt(0.8, 0.9, -2.9, g + 1.85, 3.67, cream, 2),
-        box(6.2, 0.08, 1.25, 0.2, g + 0.28, 4.25, steel),
-        ...[-2.9, -1.35, 0.2, 1.75, 3.3].flatMap(x => [bar([x, g - 0.6, 4.85], [x, g + 1.35, 4.85], 0.025, grey)]),
-        ...[0.85, 1.35].map(y => bar([-2.9, g + y, 4.85], [3.3, g + y, 4.85], 0.022, grey)),
+        box(0.95, 2.05, 0.07, 1.05, fl + 1.1, 3.68, cream),
+        box(0.95, 2.05, 0.07, 2.75, fl + 1.1, 3.68, cream),
+        box(0.5, 0.75, 0.03, 1.1, fl + 1.55, 3.73, black, GLASS),
+        ...windowAt(0.9, 1.05, -1.35, fl + 1.35, 3.67, cream, 2),
+        box(6.2, 0.07, 1.4, 0.95, y, 4.35, grate, LEVEL),
+        ...[0, 1, 2].map(i => box(0.42, 0.06, 1.35, 4.25 + i * 0.42, y - 0.18 - i * 0.18, 4.35, grate, LEVEL)),
+        ...rails,
+        ...[-1.8, 0.6, 3].map(x => bar([x, y - 0.05, out - 0.1], [x, y - 1.5, 3.7], 0.045, steel)),
+        bar([-4.35, 2409.45, 4.45], [-4.35, fl - 1.4, 3.75], 0.045, grey),
       ]),
     );
     all.push(place(p, -3972.8, 815.4, 3.4, 8.4));
@@ -297,40 +329,141 @@ export function summit(resort, basic) {
     all.push(place(p, -3998.4, 852.3, 30, 10.6));
   }
   {
-    // Crêtes chairlift terminal: a pale hull on one column, tapering below, dark glass vault above.
+    // Crêtes chairlift terminal, open all round: a pale hull a metre under the rope on two posts in the middle, chairs passing on both sides.
+    // Hull outline from the aerial photo, posts and ramp from the film (330 to 349 s), rope height from the laser.
     const g = H(-3969.6, 795.7),
-      low = g + 3.7,
+      rope = 2414.09,
+      deck = 2410.1,
+      w = 5.35,
       p = [];
-    const hull = [
-      [-2.5, low],
-      [2.5, low],
-      [5.2, low + 1.55],
-      [5.3, low + 2.35],
-      [-5.3, low + 2.35],
-      [-5.2, low + 1.55],
-    ];
-    p.push(prism(hull, 22, -11, [0.5, 0.51, 0.5], PLAIN));
-    p.push(prism(arch(10.4, 2.1, low + 2.35, 0.1, 18).fill, 19.6, -9.8, [0.03, 0.036, 0.045], RIBS));
-    for (const z of [-10.6, 10.2]) p.push(prism(arch(10.8, 2.25, low + 2.3, 0.05, 18).fill, 1.1, z - 0.4, [0.55, 0.56, 0.55]));
+    const scaled = pts => pts.map(([x, y]) => [x * w, rope + y]);
+    p.push(prism(scaled(hull), 25, -12.5, [0.92, 0.93, 0.92], PLAIN));
+    p.push(prism(scaled(vault), 22.8, -11.4, [0.03, 0.036, 0.045], RIBS));
+    for (const z of [-12.5, 11.4])
+      p.push(prism(scaled(vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05])), 1, z, [0.6, 0.61, 0.6]));
+    const cap = vault.filter((_, i) => i > 2 && i < 12);
     p.push(
       prism(
-        arch(10.9, 2.3, low + 2.36, 0.13, 18).shell.filter((_, i, l) => i > 5 && i < l.length - 6),
-        21,
-        -10.6,
+        scaled([...cap.map(([x, y]) => [x, y + 0.03]), ...cap.map(([x, y]) => [x, y + 0.24]).reverse()]),
+        22.6,
+        -11.3,
         snow,
         SNOW,
       ),
+      box(3.4, 1.3, 0.08, 0, rope + 2.1, 12.54, black, GLASS),
+      box(0.9, 0.8, 0.06, -2.9, rope + 2, 12.55, orange),
+      box(5.6, 1.5, 0.08, 0.3, rope + 1.9, -12.54, black, GLASS),
+      // the post at the drop, on its concrete block
+      box(0.95, 6, 1.1, 0, rope - 3.9, -10.8, [0.075, 0.082, 0.088]),
+      box(2.1, 4, 2.1, 0, g - 2.45, -10.8, concrete, CONCRETE),
+      box(6.4, 0.1, 0.5, 0, rope - 1.03, -10.8, [0.075, 0.082, 0.088]),
     );
+    // ladder to the hull, a little aslant, with a sign on it
+    for (const x of [0.8, 1.25]) p.push(bar([x, g - 2.6, -12], [x, rope - 1, -11.1], 0.035, grey));
+    for (let i = 0; i < 17; i++) p.push(box(0.45, 0.04, 0.05, 1.02, g - 2.3 + i * 0.35, -11.95 + (i * 0.32 * 0.8) / 5.7, grey));
+    // the broad post beside the ramp: grey steel, its front a slanting chequer plate over a low plinth
     p.push(
-      bar([0, g - 3, -7.6], [0, low + 0.1, -7.6], 0.62, steel, 20),
-      box(2, 1.6, 2, 0, g - 0.5, -7.6, concrete, CONCRETE),
-      box(1.5, 4.6, 2.6, 0, g + 1.6, 6.4, [0.27, 0.32, 0.33]),
-      box(3.4, 1.5, 0.08, 0, low + 1.2, 11.04, black, GLASS),
-      box(0.9, 0.8, 0.06, -2.9, low + 2.8, 10.95, orange),
+      ...[
+        [
+          [
+            [-1.2, g - 1],
+            [1.3, g - 1],
+            [1.3, deck + 0.08],
+            [-1.2, deck + 0.08],
+          ],
+          1.9,
+          -0.15,
+          [0.27, 0.32, 0.33],
+        ],
+        [
+          [
+            [1.15, g - 1],
+            [4, g - 1],
+            [4, rope - 0.9],
+            [2.35, rope - 0.9],
+          ],
+          1.9,
+          -0.15,
+          [0.2, 0.235, 0.24],
+        ],
+        [
+          [
+            [1.05, deck + 0.08],
+            [1.13, deck + 0.08],
+            [2.33, rope - 0.9],
+            [2.25, rope - 0.9],
+          ],
+          1.94,
+          -0.17,
+          [0.42, 0.4, 0.36],
+        ],
+      ].map(([pts, wide, x, rgb]) => prism(pts, wide, x, rgb).applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2))),
     );
-    for (const k of [-1, 1])
-      for (let i = 0; i < 9; i++) p.push(box(0.26, 0.34, 2.2, k * 3.1, low - 0.16, -9.6 + i * 2.4, i % 2 ? steel : grey));
-    all.push(place(p, -3969.5, 795.7, 51, 106));
+    for (const [x, y, z, tilt] of [
+      [-0.36, deck + 2.1, 1.74, 0.42],
+      [0.9, g + 1.1, -11.75, 0],
+      [-0.9, rope - 1.45, -11.45, 0],
+    ]) {
+      // faces the chairs that arrive (-z)
+      const face = (geo, rgb, off) =>
+        p.push(dress(geo.translate(0, 0, off).rotateY(Math.PI).rotateX(tilt).translate(x, y, z), rgb));
+      face(new THREE.CylinderGeometry(0.37, 0.37, 0.03, 28).rotateX(1.571), [0.012, 0.085, 0.24], 0.03);
+      // a small figure standing up from a seat
+      for (const [w, h, a, u, v] of [
+        [0.09, 0.09, 0, 0.09, 0.13],
+        [0.07, 0.26, 0.35, 0.03, -0.03],
+        [0.16, 0.05, 0, 0.03, -0.16],
+        [0.05, 0.13, 0, 0.09, -0.22],
+        [0.04, 0.38, 0, -0.15, -0.02],
+        [0.14, 0.04, 0, -0.09, -0.19],
+      ])
+        face(new THREE.PlaneGeometry(w, h).rotateZ(-a).translate(-u, v, 0), white, 0.05);
+    }
+    // joints between the panels of the underside, and the dark slots the hangers run in
+    for (let z = -10; z <= 10; z += 2.5) p.push(box(5, 0.012, 0.03, 0, rope - 1.004, z, [0.3, 0.31, 0.31]));
+    for (const x of [-1.2, 1.2]) p.push(box(0.03, 0.012, 25, x, rope - 1.004, 0, [0.3, 0.31, 0.31]));
+    for (const k of [-1, 1]) p.push(box(0.34, 0.5, 24.8, k * 3.6, rope - 0.42, 0, [0.02, 0.022, 0.024]));
+    for (const k of [-1, 1]) p.push(box(0.16, 0.24, 24, k * 3.6, rope - 0.62, 0, steel)); // rails the chairs run on
+    all.push(place(p, -3969.95, 795.92, 51, 106));
+    // The unloading ramp is snow (tools/finish.py heaps it up) behind a red wooden edge.
+    const at = (x, z) => [-3969.5 + x * 0.9011 + z * 0.4336, 795.7 - x * 0.4336 + z * 0.9011],
+      edge = [];
+    // One curved red board along the front, leaning outwards.
+    const sheet = (nu, nv, f, rgb, style) => {
+      const q = new THREE.PlaneGeometry(1, 1, nu, nv),
+        v = q.attributes.position;
+      for (let i = 0; i < v.count; i++) v.setXYZ(i, ...f(v.getX(i) + 0.5, 0.5 - v.getY(i)));
+      edge.push(dress(q, rgb, style));
+    };
+    sheet(
+      24,
+      3,
+      (u, v) => [0.25 + u * 5.2, deck + 0.02 - v * 0.6, -0.35 * Math.sin(u * Math.PI) - v * 0.55],
+      [0.2, 0.014, 0.014],
+      SNOWED,
+    );
+    // Bare ground beside the ramp: a sheet that dives under the snow at its ragged rim.
+    sheet(
+      34,
+      34,
+      (u, v) => {
+        const x = -0.9 + (u - 0.5) * 5.4,
+          z = -3.6 + (v - 0.5) * 5,
+          a = Math.atan2(z + 3.6, x + 0.9),
+          r =
+            Math.hypot((x + 0.9) / 2.2, (z + 3.6) / 1.9) *
+            (1 + 0.16 * Math.sin(a * 3 + 1) + 0.1 * Math.sin(a * 7) + 0.07 * Math.sin(a * 13 + 2)),
+          lump = 0.02 * Math.sin(x * 9.1 + z * 4.3) + 0.02 * Math.sin(z * 11.7 - x * 3.1);
+        return [x, H(...at(x, z)) + 0.05 - 0.13 * Math.max(r - 0.55, 0) ** 1.5 * 3 + lump * Math.max(1 - r, 0), z];
+      },
+      [0.105, 0.084, 0.062],
+      GRAVEL,
+    );
+    edge.push(
+      box(0.16, 0.2, 9.5, 0.2, deck - 0.12, 4.7, larch, LEVEL),
+      box(2.6, 0.07, 3.4, 6, deck - 0.05, 1.7, [0.07, 0.065, 0.06], LEVEL),
+    );
+    all.push(place(edge, ...at(0, 0), 51, 106));
   }
   {
     // Lift operators' cabin on the uphill side: larch boards over a stone foot.
@@ -348,7 +481,13 @@ export function summit(resort, basic) {
         drift: 0.24,
       });
     p.push(
-      box(8.6, 3.9, 13.6, 0, g - 1.05, 0, [0.27, 0.25, 0.21], STONE),
+      box(8.6, 4.1, 13.6, 0, g - 0.95, 0, [0.27, 0.25, 0.21], STONE),
+      ...windowAt(2.3, 1.2, 1.1, g + 1.85, -6.83, brown, 2, -1),
+      box(0.95, 2.1, 0.08, -1.6, g + 1.05, -6.83, [0.1, 0.055, 0.03], UPRIGHT),
+      // porch at the corner: a stone column, a larch post on it, a plank walk
+      box(0.75, 2.4, 0.75, 4.6, g - 0.1, -7.1, [0.27, 0.25, 0.21], STONE),
+      box(0.42, 1.2, 0.42, 4.6, g + 1.65, -7.1, larch, UPRIGHT),
+      box(3.2, 0.14, 1.5, 3.2, g + 0.02, -7.5, [0.2, 0.17, 0.14], LEVEL),
       ...sideways([
         ...windowAt(1.4, 1.1, -3.4, g + 1.75, 4.24, white, 2),
         ...windowAt(1.4, 1.1, 1.2, g + 1.75, 4.24, white, 2),
@@ -422,12 +561,15 @@ export function summit(resort, basic) {
   for (const barrier of [
     run(
       [
-        [-3974.6, 826.4],
-        [-3978.2, 822.6],
-        [-3979.6, 814],
-        [-3980.6, 804],
+        // six stakes, each seen in the film at 418, 425, 428 and 432 s
+        [-3977.9, 823.9],
+        [-3978.7, 823.7],
+        [-3979.2, 822.9],
+        [-3979.8, 821.7],
+        [-3980.2, 820.6],
+        [-3981, 819.6],
       ],
-      2.2,
+      9,
     ),
     run(
       [
@@ -440,9 +582,9 @@ export function summit(resort, basic) {
   ])
     barrier.forEach(([x, z], i) => {
       const y = H(x, z);
-      all.push(place([bar([0, y - 0.3, 0], [0, y + 1.08, 0], 0.022, orange)], x, z, 0, 1));
+      all.push(place([bar([0, y - 0.3, 0], [0, y + 1.08, 0], 0.022, [0.33, 0.012, 0.03])], x, z, 0, 1));
       if (i) s += Math.hypot(x - barrier[i - 1][0], z - barrier[i - 1][1]);
-      bp.push(x, y + 0.42, z, x, y + 0.92, z);
+      bp.push(x, y + 0.2, z, x, y + 0.7, z);
       bv.push(s, 0, s, 1);
       if (i) {
         const v = bp.length / 3 - 2;
@@ -528,15 +670,36 @@ export function summit(resort, basic) {
       ribs = smoothstep(0.42, 0.5, abs(fract(face.y.div(1.15)).sub(0.5)))
         .mul(0.45)
         .oneMinus();
-    const cell = mx_noise_float(vec3(wp.x.mul(2.4), wp.y.mul(4.2), wp.z.mul(2.4)))
-      .mul(0.42)
-      .add(1);
+    // rough stones in courses, each its own grey or brown, with dark joints
+    const course = face.y.div(0.23),
+      rowId = floor(course),
+      lie = face.x.div(0.44).add(fract(sin(rowId.mul(37.7)).mul(91.3)).mul(3)),
+      stoneId = fract(sin(floor(lie).mul(12.99).add(rowId.mul(78.2))).mul(4375.5)),
+      joint = smoothstep(0, 0.09, fract(course))
+        .mul(smoothstep(1, 0.91, fract(course)))
+        .mul(smoothstep(0, 0.05, fract(lie)))
+        .mul(smoothstep(1, 0.95, fract(lie))),
+      cell = mix(float(1), mix(float(0.35), stoneId.mul(0.75).add(0.7), joint), smoothstep(0.12, 0.03, px)).mul(
+        mx_noise_float(wp.mul(6)).mul(0.14).add(1),
+      );
     const c = look.xyz
       .mul(mix(float(1), board, wood))
       .mul(mix(float(1), damp, step(st, 3.5)))
       .mul(mix(float(1), rough, is(CONCRETE)))
       .mul(mix(float(1), ribs, is(RIBS)))
       .mul(mix(float(1), cell, is(STONE)));
+    // Snow holds on in patches, more of it towards the upper edge; gravel is small stones of many greys with snow between them.
+    const patch = mx_noise_float(vec3(wp.x.mul(1.9), wp.y.mul(3.2), wp.z.mul(1.9)))
+        .add(mx_noise_float(wp.mul(7)).mul(0.55))
+        .add(mx_noise_float(wp.mul(23)).mul(0.3)),
+      stuck = smoothstep(-0.1, 0.14, patch)
+        .mul(is(SNOWED))
+        .add(smoothstep(0.42, 0.6, patch).mul(is(GRAVEL))),
+      stones = mx_noise_float(wp.mul(31))
+        .mul(0.55)
+        .add(mx_noise_float(wp.mul(11)).mul(0.45))
+        .add(1),
+      laid = mix(c.mul(mix(float(1), stones, is(GRAVEL))), vec3(...snow), stuck);
     const eye = normalize(wp.sub(cameraPosition)),
       bump = is(SNOW),
       n = normalize(
@@ -558,7 +721,7 @@ export function summit(resort, basic) {
           )
           .add(is(RIBS).mul(0.03)),
       );
-    return t.shade(c, n, wp, shine);
+    return t.shade(laid, n, wp, shine);
   })();
   const mesh = new THREE.Mesh(geo, basic(t, color));
   mesh.material.side = THREE.DoubleSide;
@@ -591,7 +754,7 @@ export function summit(resort, basic) {
         .mul(step(0.2, q.y))
         .mul(step(q.y, 0.8)),
       edge = step(0.93, q.y).add(step(q.y, 0.07)).min(1);
-    ribbon(bp, bv, bi, { rgb: mix(vec3(...orange), vec3(0.02), max(k, edge)) });
+    ribbon(bp, bv, bi, { rgb: mix(vec3(0.8, 0.13, 0.075), vec3(0.02), max(k, edge)) });
   }
   {
     const q = uv(),

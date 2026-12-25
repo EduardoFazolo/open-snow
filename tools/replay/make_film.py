@@ -35,6 +35,12 @@ if seen:
     print('board seen at', [(a, round(float(np.degrees(o))), round(float(l), 2)) for (a, _, l), o in zip(seen, off)], '(second, degrees off the way of travel, length m; a real one is about 1.5)')
 head = way + turn; along = f.acc[np.clip(np.round(t * film.FPS).astype(int), 0, f.n - 1)]; load = np.clip(G(np.linalg.norm(along, axis=1), 6), .2, 2.6); load = np.where(lift, 1, load)
 rate = np.gradient(G(way, 12), t); on = (st == 1) & ~lift; edge = np.where(on, np.clip(np.arctan(sp * rate / 9.81), -1., 1.), 0); edge = G(edge, 6); skid = np.where(on, np.clip(abs(sp * np.sin(turn)) / 4, 0, 1), 0); skid = np.maximum(skid, np.where(on, np.clip(-np.gradient(G(sp, 10), t) / 4, 0, .8), 0)); skid = G(skid, 6)
+# When the board really scraped, and how hard: from the loudness of the film's own sound (bands.py, numbers only). Louder at 1 to 9 kHz than usual at this speed = the edge is working.
+hits = []; bp = film.WORK / f'{key}_bands.npy'
+if bp.exists():
+    B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 2.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); extra = hi - np.polyval(fit, np.log(np.maximum(sb, .5))); lo, up = np.percentile(extra[k_], [35, 97]); bite = np.interp(t + .1, tb, G(np.clip((extra - lo) / (up - lo), 0, 1), 2.)); skid = (.1 + .5 * bite) * on * np.clip(sp / 2, 0, 1)  # .1 s ahead: the engine answers softly
+    for a_, b_, s_ in M['stances']:
+        if s_ == 'fall': j_ = (tb > a_ - 2) & (tb < b_ + 1); when = tb[j_][B[j_].mean(1).argmax()]; hits.append(dict(time=round(float(when - t0), 3), type='crash', speed=round(float(max(np.interp(when - .3, t, sp), 3)), 2)))
 feet = np.stack([x, np.where(lift, eye[:, 1] - .85, g), z], 1); d = .5; gx = (relief.ground(x + d, z) - relief.ground(x - d, z)) / (2 * d); gz = (relief.ground(x, z + d) - relief.ground(x, z - d)) / (2 * d); nn = np.stack([-gx, np.ones_like(gx), -gz], 1); nn[lift] = [0, 1, 0]; nn /= np.linalg.norm(nn, axis=1)[:, None]
 crash = np.zeros(n + 1)
 for a, b, s in M['stances']:
@@ -43,7 +49,7 @@ day = D.datetime.fromisoformat(start) + D.timedelta(seconds=t0, hours=1); hour =
 clock = np.arange(f.n) / film.FPS; ev = np.log2(f.m['iso'] * f.m['shutter']); sky = here.parent / f'weather/{key}.json'  # what the camera did with the light, and the day's weather
 ride = dict(name=title, run=run, date=day.isoformat(), film=True, duration=n / 60, lens={c: L[c] for c in ('F', 'k1', 'k2', 'cx', 'cy')}, source=dict(film=name, from_=t0),
             tracks=dict(position=tr(30, feet[k]), heading=tr(30, head[k]), normal=tr(30, nn[k]), speed=tr(30, sp[k]), edge=tr(30, edge[k]), skid=tr(30, skid[k]), load=tr(30, load[k]), crash=tr(30, crash[k]), stance=tr(30, st[k]), grounded=tr(1, [1]), headPosition=tr(60, eye), headOrientation=tr(60, q), hour=tr(1, hour + np.arange(int(t1 - t0) + 2) / 3600), day=tr(1, [day.timetuple().tm_yday]),
-                        stops=tr(15, np.interp(t[::4], clock, G(ev, 2) - np.median(ev))), shutter=tr(15, np.interp(t[::4], clock, f.m['shutter']))), events=[], weather=json.loads(sky.read_text()) if sky.exists() else [])
+                        stops=tr(15, np.interp(t[::4], clock, G(ev, 2) - np.median(ev))), shutter=tr(15, np.interp(t[::4], clock, f.m['shutter']))), events=hits, weather=json.loads(sky.read_text()) if sky.exists() else [])
 root = here.parents[2]; out = root / f'public/films/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
 subprocess.run(['node', '--input-type=module', '-e', js], input=json.dumps(ride).encode(), check=True, cwd=root)
 jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (t > 404))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})

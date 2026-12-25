@@ -272,9 +272,10 @@ export class Resort {
     m.side = THREE.DoubleSide;
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;
-    // Drawn once in its own paint, the chip has its own copy of the corners: ours (45 MB) is let go. A shadow picture alone would not have sent `wall`.
-    o.onAfterRender = (renderer, scene, camera, geometry, material) => {
-      if (material !== m) return;
+    // Once the chip has its own copy of the corners, ours (45 MB) is let go. The rehearsed start (warm.js) comes by here too without having sent anything,
+    // and a shadow picture sends only a part: so the chip is asked.
+    o.onAfterRender = ({ backend }) => {
+      if (![b, g.attributes.wall].every(a => backend.get(a).buffer)) return;
       b.array = new Float32Array(0);
       g.attributes.wall.array = new Float32Array(0);
       o.onAfterRender = () => {};

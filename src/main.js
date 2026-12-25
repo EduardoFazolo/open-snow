@@ -39,6 +39,7 @@ import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
+import { inSlices } from './slices.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
@@ -125,6 +126,7 @@ const renderer = new THREE.WebGPURenderer({
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
 await renderer.init();
+inSlices(renderer.backend.device);
 document.body.append(renderer.domElement);
 const shutter = uniform(0.5),
   balance = uniform(new THREE.Color(1, 1, 1));

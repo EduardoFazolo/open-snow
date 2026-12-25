@@ -272,6 +272,13 @@ export class Resort {
     m.side = THREE.DoubleSide;
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;
+    // Drawn once in its own paint, the chip has its own copy of the corners: ours (45 MB) is let go. A shadow picture alone would not have sent `wall`.
+    o.onAfterRender = (renderer, scene, camera, geometry, material) => {
+      if (material !== m) return;
+      b.array = new Float32Array(0);
+      g.attributes.wall.array = new Float32Array(0);
+      o.onAfterRender = () => {};
+    };
     this.group.add(o);
   }
   #lifts() {

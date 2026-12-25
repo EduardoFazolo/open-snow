@@ -4,6 +4,7 @@ import { Quaternion } from 'three';
 const HZ = 60,
   FALL_HZ = 30,
   BODY = schema.body[0],
+  PAGE = 300 * HZ, // rows are kept in pages of five minutes, made when they are needed
   FALL_ROWS = 180 * FALL_HZ; // the last three minutes of falling
 const rates = {
   position: 60,
@@ -141,10 +142,21 @@ export class Recorder {
   count = 0;
   fallen = new Float64Array(FALL_ROWS * (BODY + 1)); // time, then the whole body
   falls = 0;
-  constructor(seconds = 1200) {
+  pages = [];
+  /** Up to three hours are kept whole, 6.6 MB for every five minutes ridden. Only then the oldest makes room. */
+  constructor(seconds = 10800) {
     this.capacity = seconds * HZ + 1;
-    this.rows = new Float64Array(this.capacity * stride);
   }
+  /** The page that holds a row of the ring; the row begins there at (i % PAGE) * stride. */
+  #page(i) {
+    const k = Math.floor(i / PAGE);
+    return (this.pages[k] ??= new Float64Array(Math.min(PAGE, this.capacity - k * PAGE) * stride));
+  }
+  /** One value of the ring, for the tests. */
+  at(row, column) {
+    return this.#page(row)[(row % PAGE) * stride + column];
+  }
+  static stride = stride;
   get duration() {
     return Math.max(0, Math.min(this.capacity, this.frames) - 1) / HZ;
   }
@@ -168,19 +180,21 @@ export class Recorder {
     const view = a[o.first] !== b[o.first];
     if (cut || view) this.event(cut ? 'cut' : 'view', null, this.frames / HZ);
     while (this.frames <= end * HZ + 1e-7) {
-      const base = (this.frames % this.capacity) * stride;
+      const row = this.frames % this.capacity,
+        rows = this.#page(row),
+        base = (row % PAGE) * stride;
       const f = cut || !dt || !this.frames ? 1 : Math.min(1, (this.frames / HZ - this.time) / dt);
       for (let i = 0; i < stride; i++) {
         let d = b[i] - a[i];
         const period = periods[i];
         if (period) d -= Math.round(d / period) * period;
-        this.rows[base + i] = stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) ? b[i] : a[i] + d * f;
+        rows[base + i] = stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) ? b[i] : a[i] + d * f;
       }
       if (!view && f < 1)
         this.qa
           .fromArray(a, o.orientation)
           .slerp(this.qb.fromArray(b, o.orientation), f)
-          .toArray(this.rows, base + o.orientation);
+          .toArray(rows, base + o.orientation);
       this.frames++;
     }
     const { figure } = play,
@@ -203,7 +217,6 @@ export class Recorder {
     if (!this.frames) throw Error('Ride for a moment first.');
     const start = Math.max(0, this.frames - this.capacity),
       count = this.frames - start,
-      rows = this.rows,
       tracks = {},
       lanes = [],
       events = [];
@@ -214,9 +227,10 @@ export class Recorder {
       tracks[name] = { hz, values };
       lanes.push({ from: o[name], width, step, values });
     }
-    // Once through the ring, a whole row at a time: one pass per track reads the same 23 MB 29 times and holds the picture up.
-    for (let i = 0, row = (start % this.capacity) * stride; i < count; i++, row += stride) {
-      if (row === rows.length) row = 0;
+    // Once through the ring, a whole row at a time: one pass per track reads the same megabytes 29 times and holds the picture up.
+    for (let i = 0, at = start % this.capacity, rows, row; i < count; i++, at++, row += stride) {
+      if (at === this.capacity) at = 0;
+      if (!i || at % PAGE === 0) (rows = this.#page(at)), (row = (at % PAGE) * stride);
       for (const { from, width, step, values } of lanes) {
         if (i % step) continue;
         for (let c = 0, k = (i / step) * width; c < width; c++) values[k + c] = rows[row + from + c];

@@ -89,7 +89,7 @@ export class Fall {
     ARMS[HEAD] = 2.4 + 1.2 * guard + 1.2 * this.over;
     // Legs in a slide are heavy: board and boots drop onto the snow and drag. They only work again to bring the board round.
     // In the first moment they give way, or a deep crouch would throw the rider back into the air like a spring.
-    const legs = smooth(this.time, 0.12, 0.7) * lerp(0.42, 0.16 + 0.6 * slow, lying);
+    const legs = smooth(this.time, 0.12, 0.7) * lerp(0.42, 0.13 + 0.63 * slow * smooth(this.got, 0.05, 0.5), lying); // limp until they are needed to bring the board round
     // How fast the trunk turns over: a quick roll pulls the knees in, a slow one lets them swing open.
     const spun = dt > 0 ? min(out[CHEST].q.angleTo(this.wasQ) / dt, 14) : 0;
     this.wasQ.copy(out[CHEST].q);
@@ -177,11 +177,11 @@ export class Fall {
     return left;
   }
   #protect(n, speed, lying, height) {
-    const A = this.#aim, out = this.body.out, curl = 0.4 + 0.55 * (1 - lying) + 0.2 * this.shock, t = this.time;
+    const A = this.#aim, out = this.body.out, curl = 0.4 + 0.55 * (1 - lying) + 0.2 * this.shock + 0.5 * this.over * (1 - lying), t = this.time;
     A[PELVIS].q.identity();
     A[BELLY].q.setFromAxisAngle(Z, -0.3 * curl);
     A[CHEST].q.setFromAxisAngle(Z, -0.62 * curl);
-    A[HEAD].q.copy(A[CHEST].q).multiply(turn(Z, lerp(-0.75, this.up === 'kneel' ? 0.35 : -0.4, lying)));
+    A[HEAD].q.copy(A[CHEST].q).multiply(turn(Z, lerp(-0.75 - 0.3 * this.over, this.up === 'kneel' ? 0.35 : -0.4, lying)));
     // Where would the hands meet the snow? Along the flight, down to the hill.
     u.copy(this.body.velocity).multiplyScalar(0.12).addScaledVector(n, -1).normalize().applyQuaternion(q.copy(out[CHEST].q).conjugate());
     const can = smooth(u.x + 0.35 * -u.y, -0.35, 0.3) * (1 - lying) * smooth(1.6 - height, 0, 0.6);
@@ -324,7 +324,12 @@ export class Fall {
       v.set(0.46 + 0.1 * load, -0.24 + 0.1 * up + 0.12 * load + 0.1 * s * over2 * (1 - stand2), s * (0.24 + 0.14 * over2 * (1 - stand2))).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));
       v.lerp(w.wrist[i], smooth(t, 0.7, 1));
       w.wrist[i].copy(v).lerp(place, push);
-      w.elbow[i].lerp(u.set(sit ? -0.5 : -0.35, 0.15, s * 0.9), push).normalize();
+      // On its way from behind the hip to the front the hand goes over the knee, not through it.
+      const round = sin(PI * push);
+      w.wrist[i].z += s * 0.1 * round;
+      w.wrist[i].y += (early ? 0.46 : 0.06) * round;
+      w.wrist[i].x += (early ? 0.1 : 0) * round;
+      w.elbow[i].lerp(u.set(sit ? -0.5 : -0.35, 0.15, s * 0.9), max(push, round)).normalize();
       w.hand[i].slerp(q.setFromAxisAngle(Z, sit ? 0.5 : 1.1), push);
       w.curl[i] = lerp(w.curl[i], -0.1, push);
       w.knee[i].set(1, 0, s * (abs(STANCE[i]) + 0.25 * k));

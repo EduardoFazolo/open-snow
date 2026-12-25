@@ -614,11 +614,14 @@ export class Figure {
     Object.assign(REST, { normal: n, ground: this.ground, pos: f.p });
     const t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
     this.frameV.copy(f.velocity);
+    this.carrier.floor = f.floor;
     this.#show(f.p, f.q, dt, time, 0.1);
+    this.carrier.floor = null;
     f.center.copy(this.world[13].p);
     front.set(0, 0, -1).applyQuaternion(f.q);
     f.heading = Math.atan2(front.x, -front.z);
     s.puff = Math.min(1, 0.25 + f.pain);
+    s.crouch = 1;
     if (t >= 1) {
       f.active = false;
       f.phase = 'rest';
@@ -729,6 +732,7 @@ export class Figure {
     this.#brush(r, dt);
     s.shaken *= Math.exp(-2.4 * dt);
     s.puff *= Math.exp(-0.16 * dt);
+    s.crouch = (s.crouch ?? 0) * Math.exp(-1.5 * dt);
     Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;

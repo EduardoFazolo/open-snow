@@ -176,6 +176,7 @@ export class Carrier {
   lay = [0, 1, 2, 3].map(() => new Quaternion());
   twist = [0, 0, 0, 0];
   laid = false;
+  floor = null; // (place in the frame) => height of the snow there, while he gets up
   room = 0.3; // how far the hips stay above the board, along its own up
   reach = [1, 1]; // small stretch of each leg that comes out of it
   exact = new Move(5, 40, 3); // 1: the knees keep the measured bend of a walk and the legs give a few percent instead; 0: real bones only
@@ -220,6 +221,9 @@ export class Carrier {
       o.goal.copy(o.value);
       o.lead.set(0, 0, 0);
     }
+    // Taking hold of himself he first stiffens his back: the swing it has from the tumble does not run on.
+    for (const o of [this.belly, this.chest]) o.speed.multiplyScalar(0.3);
+    if (drift) for (const o of [...this.arm, ...this.fore]) o.speed.multiplyScalar(0.3); // out of a fall: the snow stops an arm, it does not swing on through it
     this.exact.value.set(1, 0, 0); // the legs start exactly as they lie
     b.set(0, 1, 0).applyQuaternion(now[BOARD].q);
     // How thighs and shins are twisted about their own length, which the falling body does as it likes. It fades out, see compose.
@@ -464,6 +468,18 @@ export class Carrier {
         joint.set(0, -SIZE.arm, 0).applyQuaternion(up.q).add(shoulder);
         wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
         hand.q.multiplyQuaternions(low.q, this.hand[i].value);
+      }
+      // The snow carries a hand: the deeper it goes in, the more the whole arm is lifted out.
+      const deep = this.floor ? this.floor(wrist) - wrist.y : 0;
+      if (deep > 0.06) {
+        b.subVectors(wrist, shoulder).normalize();
+        c.copy(wrist).setY(wrist.y + deep - 0.06 - 0.07 * (1 - exp((0.06 - deep) / 0.07))).sub(shoulder).normalize();
+        q.setFromUnitVectors(b, c);
+        up.q.premultiply(q);
+        low.q.premultiply(q);
+        hand.q.premultiply(q);
+        joint.set(0, -SIZE.arm, 0).applyQuaternion(up.q).add(shoulder);
+        wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
       }
       up.p.copy(joint).addScaledVector(b.set(0, 1, 0).applyQuaternion(up.q), -SIZE.fore);
       low.p.copy(wrist);

@@ -54,6 +54,15 @@ export function boardUp(run, tune) {
   }, tune);
   return { run, longest, sum, lying, time: end.time, slope: end.slope };
 }
+/** Sitting up from the back: how high the seat gets off the snow before the weight comes over the board. Null when he gets up another way. */
+export function seatUp(run) {
+  let most = null;
+  fallOnce(run, (fig, dt, t, ground) => {
+    const f = fig.ragdoll, part = f.got / f.long;
+    if (f.phase === 'rise' && f.up === 'sit' && f.from < -0.6 && part > 0.1 && part < 0.45) most = Math.max(most ?? 0, over(fig, PELVIS, ground));
+  });
+  return most;
+}
 /** Seconds in which a forearm or glove goes through a leg while he gets up. */
 export function armThroughLeg(run) {
   const ends = (w, k, y0, y1) => [y0, y1].map(y => V().set(0, y, 0).applyQuaternion(w[k].q).add(w[k].p)), leg = new THREE.Line3(), p = V(), c = V();

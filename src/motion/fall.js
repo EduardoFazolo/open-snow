@@ -40,6 +40,7 @@ export class Fall {
   roll = 0;
   arc = 0;
   first = 0;
+  flat = 0; // seconds he has been lying on the snow without turning over
   hand = 1; // the one he pushes up from: 0 front, 1 rear
   way = '';
   on = 0;
@@ -62,12 +63,13 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, rush: 0, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, rush: 0, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
       this.body.push(contact.segment ?? { board: BOARD, foot: BOARD, knee: SHIN, hip: PELVIS, back: CHEST, shoulder: ARM, hand: HAND, arm: FORE, head: HEAD }[contact.part] ?? CHEST, contact.point, v);
     }
+    this.fell = this.body.velocity.length(); // who falls fast slides out longer
     this.#read();
   }
   #read() {
@@ -122,7 +124,7 @@ export class Fall {
     const hurt = smooth(this.pain, 0.12, 1) * (1 - 0.8 * smooth(this.time, 2, 3.4));
     // Nobody has to wait until he lies still. Once the hard blows are over, a rider who wants on swings the board below him in the slide,
     // sets the edge and comes up out of it with the speed he has left. `on`: how much he does that.
-    this.on = f0(this.steer) * smooth(this.rush, 0.4, 0.9) * smooth(this.time, 0.45 + 1.7 * hurt, 0.8 + 1.9 * hurt) * (1 - smooth(this.shock, 0.12, 0.35)) * (1 - smooth(abs(this.roll), 5, 9));
+    this.on = f0(this.steer) * smooth(this.rush, 0.4, 0.9) * smooth(this.time, 0.3 + 1.7 * hurt, 0.6 + 1.9 * hurt) * (1 - smooth(this.shock, 0.12, 0.35)) * (1 - smooth(abs(this.roll), 5, 9));
     const f = this.steer, gather = f ? 0 : lying * (1 - smooth(speed, 1.6 + 9 * this.on, 5.5 + 2 * this.rush + 9 * this.on));
     if (gather > 0.02) {
       // He may still roll over: then the plan changes with him, or he would lie on his back with the arms of a man on his knees.
@@ -131,10 +133,10 @@ export class Fall {
       this.got += dt * gather;
       this.#stand(hips.p, n);
       // The board swings round the hips in an arc over the snow, knees drawn in, a radian at a time; then the legs lay it down where he will stand.
-      const left = this.#round(hips.p, out[BOARD].p), swing = smooth(abs(left), 0.25, 1), sit = this.up === 'sit', far = left - clamp(left, -1.1, 1.1);
+      const left = this.#round(hips.p, out[BOARD].p), swing = smooth(abs(left), 0.25, 1), sit = this.up === 'sit', reach = sit ? 0.62 + 0.2 * smooth(speed, 1, 4) : 0.76, far = left - clamp(left, -1.1, 1.1);
       way.setFromAxisAngle(n, -far);
-      v.copy(down).applyQuaternion(way).multiplyScalar(lerp(sit ? 0.62 : 0.76, 0.58, swing)).addScaledVector(n, min(0.05 + 0.1 * swing, 0.16 + 0.08 * swing - max(height, 0))).add(hips.p); // low over the snow, however high the hips are
-      this.off = u.copy(down).multiplyScalar(sit ? 0.62 : 0.76).add(hips.p).distanceTo(out[BOARD].p);
+      v.copy(down).applyQuaternion(way).multiplyScalar(lerp(reach, 0.58, swing)).addScaledVector(n, min(0.05 + 0.1 * swing, 0.16 + 0.08 * swing - max(height, 0))).add(hips.p); // low over the snow, however high the hips are
+      this.off = u.copy(down).multiplyScalar(reach).add(hips.p).distanceTo(out[BOARD].p);
       this.swing = swing;
       // Once it lies there only its turn is held: pulling on would drag him down the hill.
       b.guide(BOARD, this.off < 0.24 ? null : v, way.multiply(this.goalQ), lerp(0.16, 0.34, smooth(this.got, 0.3, 1.5)) * gather * smooth(this.got, 0, 0.35) * (1 - 0.7 * this.shock));
@@ -169,12 +171,15 @@ export class Fall {
 
     // ---- done? The board lies below and the body has come to rest
     const ready = gather > 0.02 && out[BOARD].q.angleTo(this.goalQ) < 0.8 + 0.3 * this.rush + 0.4 * this.still && this.off < 0.38 + 0.25 * this.still;
-    this.still = lying > 0.9 && speed < 1.1 + this.rush + 11 * this.on ? this.still + dt : 0;
+    // Nobody gets up out of a somersault. He lies on the snow and slides for a moment: only that counts as the end of the fall.
+    const flat = v.set(0, 1, 0).applyQuaternion(out[CHEST].q).dot(n) > -0.55 && height < (this.up === 'kneel' ? 0.5 : 0.36) && abs(this.roll) < 6.5; // sliding on his seat counts as well, or he would lie down again only to get up
+    this.flat = flat ? this.flat + dt : max(0, this.flat - dt);
+    this.still = lying > 0.9 && this.flat > (lerp(0.55, 0.45, this.rush) + 0.28 * smooth(this.fell, 7, 12) + 0.3 * smooth(this.fell, 13, 20)) * (1 - 0.8 * smooth(this.time, 1.8, 3.8)) && speed < 1.1 + this.rush + 11 * this.on ? this.still + dt : 0;
     if (this.phase === 'slide' && speed < 0.5) this.phase = 'rest';
-    const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.9 * hurt, this.rush);
-    if (!f && this.up !== null && lying > 0.7 && this.time > 5.4 && speed < 3 + 2 * (this.time - 5.4)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
+    const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.5 * hurt, this.rush);
+    if (!f && this.up !== null && lying > 0.7 && this.time > 4.6 && speed < 4 + 6 * (this.time - 4.6)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
     // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
-    return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.4 + 0.9 * hurt, smooth(this.rush, 0.4, 0.9)));
+    return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.12 + 0.5 * hurt, smooth(this.rush, 0.4, 0.9)));
   }
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */
   #side(out) {
@@ -209,7 +214,8 @@ export class Fall {
     // Where would the hands meet the snow? Along the flight, down to the hill.
     u.copy(this.body.velocity).multiplyScalar(0.12).addScaledVector(n, -1).normalize().applyQuaternion(q.copy(out[CHEST].q).conjugate());
     const can = smooth(u.x + 0.35 * -u.y, -0.35, 0.3) * (1 - lying) * smooth(1.6 - height, 0, 0.6);
-    const calm = lying * (1 - smooth(speed, 1.5, 4));
+    const drag = lying * smooth(this.flat, 0.08, 0.35), open = this.up === 'kneel' ? 0 : drag; // the tumbling is over: arms and legs fall open and drag
+    const calm = max(lying * (1 - smooth(speed, 1.5, 4)), drag);
     for (let i = 0; i < 2; i++) {
       const k = 2 * i - 1, arm = A[ARM + 2 * i].q, flail = (1 - lying) * (1 - can) * 0.5;
       // guard: elbows in front of the ribs, gloves by the face
@@ -231,8 +237,8 @@ export class Fall {
       A[HAND + i].q.copy(A[FORE + 2 * i].q).multiply(turn(Z, 0.35 * can));
       // In the tumble no knee keeps its angle.
       const high = smooth(out[BOARD].p.y - out[PELVIS].p.y, -0.05, 0.3), tuck = 1.1 * (high - 0.35) * lying + 0.3 * lying * k * sin(t * 4.1) + (1 - lying) * clamp((this.roll - 4) / 5, -0.8, 0.9) + (1 - lying) * 0.3 * k * sin(t * 5.3 + 1) + 0.35 * this.shock * (1 - lying);
-      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying), lying), 1.35, this.over) + 0.4 * tuck));
-      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying), lying), 1.6, this.over) - 0.75 * tuck));
+      const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying) - 0.35 * open, lying), 1.35, this.over) + 0.4 * tuck));
+      A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying) - 0.7 * open, lying), 1.6, this.over) - 0.75 * tuck));
       A[FOOT + i].q.copy(A[SHIN + 2 * i].q);
     }
     A[BOARD].q.copy(A[FOOT].q);
@@ -274,7 +280,7 @@ export class Fall {
     this.phase = 'rise';
     this.got = 0;
     const hurt = smooth(this.pain, 0.12, 1);
-    this.long = 2.4 - 0.5 * this.rush * (1 - hurt) + 1.1 * min(this.pain, 1) * (1 - 0.35 * this.rush);
+    this.long = 3.7 - 0.4 * this.rush * (1 - hurt) + 0.8 * min(this.pain, 1) * (1 - 0.35 * this.rush);
     // He gets up from how he is: someone who already sits does not lie down first.
     v.set(0, 1, 0).applyQuaternion(this.body.out[CHEST].q).applyQuaternion(relq.copy(this.q).conjugate());
     // How far he has sat up already is how steep his back is, whichever way he lies: on his side he lies as well.
@@ -318,58 +324,72 @@ export class Fall {
       this.velocity.addScaledVector(n, -this.velocity.dot(n));
     }
     stand(w);
-    const sit = this.up === 'sit', a = smooth(t, 0, 0.34), swing = smooth(t, 0.14, 0.58), up = smooth(t, 0.52, 0.9), k = 1 - up;
+    // Without a slide to pull him up, sitting up is work: slower, over the elbow, with the shoulder low until the arm is straight.
+    const sit = this.up === 'sit', sitting = sit, work = sit ? (1 - this.fast) * smooth(-this.from, 0.5, 1) : 0, a = smooth(t, this.from < -0.6 ? 0.07 : 0, 0.32 + 0.12 * work), swing = smooth(t, 0.24 + 0.1 * work, 0.56 + 0.02 * work), up = smooth(t, sitting ? 0.62 : 0.52, sitting ? 0.97 : 0.9), k = 1 - up;
     keep.copy(w.hips);
     // ---- the way of the hips. On the back: sit up, pull the heels close, lean over the knees, push. Face down: push up onto the
     // knees, bring the hips back over the board, stand.
     const lean = this.hand ? 1 : -1, tuck = sit && this.arc ? smooth(t, this.first, this.first + 0.08) * (1 - smooth(t, this.first + 0.14, this.first + 0.3)) : 0;
-    if (sit) hipsAt.set(lerp(-0.56 - 0.13 * sin(PI * smooth(t, 0, 0.3)) * (1 - tuck), -0.38, swing) + 0.2 * tuck, lerp(0.13, 0.2, swing), 0.05 * lean * sin(PI * smooth(t, 0.05, 0.55)));
+    if (sit) hipsAt.set(lerp(-0.68, -0.47, smooth(t, 0.26, 0.56)) + 0.16 * tuck, 0.1, 0.05 * lean * sin(PI * smooth(t, 0.05, 0.55)));
     else hipsAt.set(lerp(lerp(0.66, 0.52, a), 0.38, swing), lerp(lerp(0.18, 0.3, a), 0.36, swing), 0);
     // After a hard crash the first push fails: the elbow gives way, he drops back, and tries again.
     const fail = smooth(this.pain, 0.4, 0.9) * (1 - 0.5 * this.rush) * (1 - this.fast), slump = fail * (smooth(t, 0.3, 0.37) * (1 - smooth(t, 0.38, 0.44)) - 0.8 * smooth(t, 0.38, 0.44) * (1 - smooth(t, 0.46, 0.54)));
     hipsAt.y += 0.09 * slump;
     if (!sit) hipsAt.y -= 0.05 * smooth(t, 0.4, 0.54) * (1 - smooth(t, 0.56, 0.68));
     // First forward, low, until the weight is over the feet; only then up.
-    const over2 = smooth(t, 0.42, 0.64), stand2 = smooth(t, 0.6, 0.93);
-    w.hips.set(lerp(hipsAt.x, keep.x, over2), lerp(hipsAt.y + (sit ? 0.1 : 0) * over2, keep.y, stand2), lerp(hipsAt.z, keep.z, over2));
+    const over2 = smooth(t, sit ? 0.46 : 0.42, sit ? 0.7 : 0.64), stand2 = smooth(t, sit ? 0.5 : 0.63, sit ? 0.97 : 0.95);
+    w.hips.set(lerp(hipsAt.x, keep.x, over2), lerp(hipsAt.y + (sit ? 0.16 : 0) * over2, keep.y, stand2), lerp(hipsAt.z, keep.z, over2));
     // The weight has to come over the feet before the legs can lift it. Facing down a slope the hill does a part of that.
     v.set(0, 1, 0).applyQuaternion(relq.copy(this.q).conjugate());
-    if (sit) w.hips.x += (0.1 - 0.16 * clamp(v.x / v.y, 0, 0.6)) * smooth(t, 0.42, 0.62) * (1 - smooth(t, 0.8, 0.98)) + 0.05 * sin(PI * over2);
+    if (sit) w.hips.x += (0.1 - 0.16 * clamp(v.x / v.y, 0, 0.6)) * smooth(t, 0.48, 0.68) * (1 - smooth(t, 0.82, 1)) + 0.04 * sin(PI * over2);
     const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) + (0.42 - 0.2 * this.fast) * over2 + 0.25 * tuck : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.
     // Nobody sits up straight from the back: over the rear side, on that hand, and the shoulder stays with it until the hips are up.
     // Then he sinks onto that arm, the elbow bends under the weight, and straightens to throw the hips over the feet.
-    const load = smooth(t, 0.4, 0.56) * (1 - smooth(t, 0.58, 0.72)), over = sit ? 0.55 * sin(PI * smooth(t, 0, 0.42)) + 0.34 * swing + 0.3 * load : 0;
-    q.setFromAxisAngle(Y, sit ? -0.75 * lean * smooth(t, 0.05, 0.3) * k * (1 - 0.6 * tuck) : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + lean * over * (1 - tuck) - 0.16 * min(slump, 0) * (sit ? lean : 0.6))).multiply(turn(Z, 0.22 * slump));
-    w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, 0.66, 0.98));
+    const load = smooth(t, 0.36, 0.48) * (1 - smooth(t, 0.5, 0.64)), over = sit ? (0.55 + 0.4 * work) * sin(PI * smooth(t, 0, 0.42 + 0.12 * work)) + 0.34 * swing + 0.3 * load : 0;
+    q.setFromAxisAngle(Y, sit ? -0.75 * lean * smooth(t, 0.05, 0.3) * k * (1 - 0.6 * tuck) : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + lean * over * (1 - 0.25 * tuck) - 0.16 * min(slump, 0) * (sit ? lean : 0.6))).multiply(turn(Z, 0.22 * slump));
+    w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, sit ? 0.68 : 0.66, 1));
     // Shake the head clear, then look at the way ahead.
     const shake = 0.4 * tired * sin(t * 26) * smooth(t, 0.12, 0.2) * (1 - smooth(t, 0.34, 0.42));
-    gaze.set(1, sit ? -0.35 + 0.3 * up : -0.7 + 0.7 * up, -0.3 - shake).normalize();
+    gaze.set(1, sit ? -0.35 + 0.3 * up + 0.2 * smooth(t, 0, 0.08) * (1 - smooth(t, 0.14, 0.3)) - 0.45 * smooth(t, 0.2, 0.34) * (1 - smooth(t, 0.5, 0.7)) : -0.7 + 0.7 * up, -0.3 - shake).normalize();
     look(q, gaze, Y);
     w.head.slerpQuaternions(q, half.copy(w.head), up);
     // ---- board on its uphill edge
     w.board.q.slerp(q.setFromAxisAngle(Z, sit ? 0.32 : -1.3 + 0.1 * swing), k * (sit ? 1 : 1 - 0.4 * smooth(t, 0.46, 0.6)));
     w.board.p.y += k * (sit ? 0.045 : 0.115);
+    // Where the force comes from: lying on his back he swings his legs up, and as board and boots come down they pull the chest up.
+    const swung = (t - this.first) / 0.3, rock = sit && this.from < -0.6 && swung < 1 ? sin(PI * smooth(swung, 0, 1)) * (1 - 0.5 * this.fast) : 0;
+    // The sole turns to the sky with them: a flat board that rises would lift the hips off the snow.
+    w.board.p.y += 0.28 * rock;
+    w.board.p.x -= 0.08 * rock;
+    w.board.q.multiply(turn(Z, 0.85 * rock));
     // ---- hands on the snow, really on it, until the weight stands on the board: the rear hand beside the hip, or both under the shoulders
     relq.copy(w.pelvis).conjugate().multiply(w.chest);
     chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chestP);
     for (let i = 0; i < 2; i++) {
-      const s = 2 * i - 1, early = sit && i !== this.hand, push = 1 - smooth(t, early ? 0.26 : 0.68 + 0.08 * this.fast, early ? 0.42 : 0.84 + 0.08 * this.fast), touch = push * smooth(t, 0.04, 0.2);
-      if (sit) place.set(-0.6, 0, s * 0.38);
+      const s = 2 * i - 1, early = sit && i !== this.hand, push = 1 - smooth(t, early ? 0.3 : sit ? 0.66 : 0.7, early ? 0.46 : sit ? 0.8 : 0.86), touch = push * smooth(t, 0.04, 0.2);
+      // The hand he leans on comes along with the hips, always a little behind them.
+      if (sit) place.set(w.hips.x - lerp(0.1, 0.24, smooth(t, 0.5, 0.75)), 0, s * lerp(0.4, 0.34, over2));
       else place.set(0.92, 0, s * 0.25);
-      place.y = this.#over(place) + 0.075;
+      place.y = this.#over(place) + (sit ? 0.045 : 0.05); // pressed into it, not laid on top
       // The free hand reaches forward over the knees for balance.
       v.set(0.46 + 0.1 * load, -0.24 + 0.1 * up + 0.12 * load + 0.1 * s * over2 * (1 - stand2), s * (0.24 + 0.14 * over2 * (1 - stand2))).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));
-      v.lerp(w.wrist[i], smooth(t, 0.7, 1));
+      if (sit && early) {
+        const low2 = smooth(t, 0.4, 0.52) * (1 - smooth(t, 0.66, 0.8));
+        u.set(0.34, 0, s * 0.3);
+        u.y = this.#over(u) + 0.07;
+        v.lerp(u, low2);
+      }
+      v.lerp(w.wrist[i], smooth(t, 0.8, 1));
       w.wrist[i].copy(v).lerp(place, push);
       // On its way from behind the hip to the front the hand goes over the knee, not through it.
       const round = sin(PI * push);
       w.wrist[i].z += s * 0.1 * round;
       w.wrist[i].y += (early ? 0.46 : 0.06) * round;
       w.wrist[i].x += (early ? 0.1 : 0) * round;
-      w.elbow[i].lerp(u.set(sit ? -0.5 : -0.35, 0.15, s * 0.9), max(push, round)).normalize();
+      w.elbow[i].lerp(u.set(sit ? -0.5 : -0.35, 0.15, s * 0.9), max(push, round, early ? smooth(t, 0.34, 0.42) * (1 - smooth(t, 0.6, 0.74)) : 0)).normalize(); // reaching forward, the elbow stays outside the knee
       w.hand[i].slerp(q.setFromAxisAngle(Z, sit ? 0.5 : 1.1), push);
       w.curl[i] = lerp(w.curl[i], -0.1, push);
       w.knee[i].set(1, 0, s * (abs(STANCE[i]) + 0.25 * k) + (sit ? 0.22 * lean * sin(PI * smooth(t, 0.1, 0.6)) : 0));
@@ -395,6 +415,7 @@ export class Fall {
     w.ease = lerp((sit ? 0.36 : 0.62) - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.rush * 0.5 * smooth(t - this.first, 0, 0.35))) * lerp(sit ? 0.7 : 0.9, 1, a);
     return this.fast > 0.5 && t > 0.9 ? 1 : t; // on the move he does not stand up straight first, he rides
   }
+  floor = at => this.#over(at);
   /** Snow above the flat plane of the frame at a place in it. */
   #over(at) {
     v2.copy(at).applyQuaternion(this.q).add(this.p);

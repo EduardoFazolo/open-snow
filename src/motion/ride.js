@@ -157,6 +157,8 @@ export class Ride {
     if (!air) c = clamp(c + chill * (1 - 0.5 * onToes) * (0.1 * alive.a + 0.04 * alive.b * (0.5 + pressure)) + calm * (0.08 * sin(time * 0.83 + sin(time * 0.31)) + 0.025 * sin(time * 2.1)), 0.02, 1.25);
     // The bend he rests in: longer legs when nothing presses, lower where it is steep and hard, and never quite the same for long.
     if (!air) c = clamp(c + loose * (mine.knees.x * (1 - 0.6 * onToes) - 0.09 * rest + 0.1 * s.firm * smooth(1 - r.normal.y, 0.03, 0.14)) * (1 - r.charge), 0.02, 1.25);
+    // Just up from the snow he rides away low and only then grows tall.
+    c = clamp(c + 0.5 * (s.crouch ?? 0) * (air ? 0 : 1), 0.02, 1.25);
     // Out of breath after a fall: deep breaths, hands low, bent over the knees for a while.
     const puff = s.puff * calm;
     c = clamp(c + 0.14 * puff + (0.17 + 0.05 * puff * sin(time * 4.4)) * calm * (air ? 0 : 1), 0.02, 1.25); // soft knees, also when nothing happens
@@ -184,7 +186,7 @@ export class Ride {
     // ---- shoulders lead the turn, hips follow, board last. Chest and pelvis share the bend, so the waist never folds like a hinge.
     const open = 0.3 + 0.1 * wind + 0.5 * slip * (1 - 0.3 * brake) + 0.14 * edge * (1 - brake) + spinning * 0.18;
     const yaw = open + clamp(0.16 + 0.2 * onHeels - 0.7 * r.charge * steer + 1.5 * lead - 0.2 * transfer * chill * (air ? 0 : 1) + 0.3 * slip + 0.028 * pulse * chill + 0.05 * alive.b * chill + mine.twist.x * loose - 1.1 * m.press * sign(m.edge) + 0.09 * calm * sin(time * 0.37) + spinning * 0.52 - 0.3 * grab * (kind.hand ? 1 : -0.4), -0.5, 0.5);
-    const fold = 0.2 + 0.52 * c + 0.08 * heel * (1 - brake) - 0.36 * onToes * (1 - 1.9 * r.charge) - 0.27 * onHeels * (1 - clamp(4 * hit, 0, 1)) + lerp(1.15, 1.75, onHeels) * hit + 0.9 * m.press * max(onToes, onHeels) - 0.1 * brake + (0.3 + 0.07 * sin(time * 4.4)) * puff + 0.14 * r.charge * smooth(m.wait, 0, 0.8) + 0.035 * calm * sin(time * 1.13 + sin(time * 0.37)) + (mine.back.x - 0.07 * rest) * loose + (0.42 + kind.bend) * grab + 0.24 * flipping * sign(r.flipRate || 1) * 0.5 + 0.1 * stumble * pulse;
+    const fold = 0.2 + 0.52 * c + 0.08 * heel * (1 - brake) - 0.36 * onToes * (1 - 1.9 * r.charge) - 0.27 * onHeels * (1 - clamp(4 * hit, 0, 1)) + lerp(1.15, 1.75, onHeels) * hit + 0.9 * m.press * max(onToes, onHeels) - 0.1 * brake + (0.3 + 0.07 * sin(time * 4.4)) * puff + 0.22 * (s.crouch ?? 0) + 0.14 * r.charge * smooth(m.wait, 0, 0.8) + 0.035 * calm * sin(time * 1.13 + sin(time * 0.37)) + (mine.back.x - 0.07 * rest) * loose + (0.42 + kind.bend) * grab + 0.24 * flipping * sign(r.flipRate || 1) * 0.5 + 0.1 * stumble * pulse;
     lean.setFromAxisAngle(Z, -bank);
     const angle = bank * (bank > 0 ? 0.3 : 0.3) * (1 - 0.4 * brake); // the chest stays taller than the legs: that holds the edge
     w.pelvis.copy(lean).multiply(turn(Z, angle * 0.45)).multiply(turn(Y, open)).multiply(turn(Z, -0.46 * fold)).multiply(turn(X, 0.05 * pulse * 0.3 * chill - 0.06 * grab));

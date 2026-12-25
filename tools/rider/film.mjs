@@ -14,15 +14,15 @@ const SCENES = {
   stop: { at: [2440, 40, 200, 12], from: 1, long: 3.2, keys: t => ({ tuck: +(t < 1.2), brake: +(t > 1.2) }) },
   jump: { at: [-4231, 331, 350, 14], from: 1.2, long: 3.2, keys: t => ({ tuck: 1, jump: t > 1.3 && t < 1.95 }) },
   spin: { at: [-4231, 331, 350, 17], from: 1.2, long: 4, keys: t => ({ tuck: 1, jump: t > 1.2 && t < 1.85, steer: t > 1.6 && t < 2.8 ? 1 : 0 }) },
-  fall: { at: [-4231, 331, 350, 13], from: 1.5, long: 6.5, keys: t => ({ tuck: 1, steer: t < 1.9 ? Math.sin(t * 2) : 0 }), fall: { t: 1.9, cause: 'edge' } },
-  hard: { at: [2440, 40, 200, 19], from: 1, long: 7, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
+  fall: { at: [-4231, 331, 350, 13], from: 1.5, long: 8, keys: t => ({ tuck: 1, steer: t < 1.9 ? Math.sin(t * 2) : 0 }), fall: { t: 1.9, cause: 'edge' } },
+  hard: { at: [2440, 40, 200, 19], from: 1, long: 8, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
   knock: { at: [2440, 40, 200, 11], from: 1, long: 3.2, keys: () => ({}), knock: { t: 1.5, impulse: [120, 0, 0] } },
   save: { at: [2440, 40, 200, 12], from: 1, long: 3.6, keys: t => ({ steer: 0.3 }), stumble: t => (t > 1.4 ? Math.max(0, 1 - (t - 1.4) / 1.3) : 0) },
   tree: { at: [-4700, 900, 270, 9], from: 0.6, long: 7, keys: t => ({ tuck: 1 }) },
   onoff: { at: [2440, 40, 200, 1], from: 1, long: 5, keys: () => ({ brake: 1 }), walk: [1.4, 3.6] },
   straps: { at: [2440, 40, 200, 1], from: 1, long: 7.2, keys: () => ({ brake: 1 }), walk: [1.2, 5], buckle: true },
   lift: { at: [2440, 40, 200, 1], from: 1, long: 4, keys: () => ({}), lift: 1.2 },
-  slowfall: { at: [2440, 40, 200, 4], from: 1, long: 6, keys: t => ({ steer: -0.4 }), fall: { t: 1.4, cause: 'edge' } },
+  slowfall: { at: [2440, 40, 200, 4], from: 1, long: 7.5, keys: t => ({ steer: -0.4 }), fall: { t: 1.4, cause: 'edge' } },
 };
 const b = await puppeteer.launch({
   executablePath: CHROME, headless: true,

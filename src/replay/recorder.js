@@ -202,17 +202,25 @@ export class Recorder {
   snapshot(meta = {}) {
     if (!this.frames) throw Error('Ride for a moment first.');
     const start = Math.max(0, this.frames - this.capacity),
+      count = this.frames - start,
+      rows = this.rows,
       tracks = {},
+      lanes = [],
       events = [];
     for (const [name, hz] of Object.entries(rates)) {
       const width = schema[name][0],
-        step = HZ / hz;
-      const values = new Float64Array(Math.ceil((this.frames - start) / step) * width);
-      for (let i = start, k = 0; i < this.frames; i += step) {
-        const base = (i % this.capacity) * stride + o[name];
-        for (let c = 0; c < width; c++) values[k++] = this.rows[base + c];
-      }
+        step = HZ / hz,
+        values = new Float64Array(Math.ceil(count / step) * width);
       tracks[name] = { hz, values };
+      lanes.push({ from: o[name], width, step, values });
+    }
+    // Once through the ring, a whole row at a time: one pass per track reads the same 23 MB 29 times and holds the picture up.
+    for (let i = 0, row = (start % this.capacity) * stride; i < count; i++, row += stride) {
+      if (row === rows.length) row = 0;
+      for (const { from, width, step, values } of lanes) {
+        if (i % step) continue;
+        for (let c = 0, k = (i / step) * width; c < width; c++) values[k + c] = rows[row + from + c];
+      }
     }
     tracks.day = { hz: 1, values: [358] }; // The live sky defaults to 24 December 2026.
     for (let j = Math.max(0, this.count - this.events.length); j < this.count; j++) {

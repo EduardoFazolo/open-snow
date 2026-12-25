@@ -34,7 +34,23 @@ export class Play {
     this.resort = resort;
     this.rider = new Rider(ground);
     this.figure = new Figure();
-    this.figure.obstacles = resort && obstacles(resort);
+    // What a limb can hit: trunks and walls, and the real stones as soon as they are there.
+    const solid = resort && obstacles(resort),
+      limb = V(),
+      rest = V();
+    this.figure.obstacles =
+      solid &&
+      ((x, y, z, radius, out) => {
+        const met = solid(x, y, z, radius, out),
+          h = this.stones?.hit(limb.set(x, y, z), rest, radius);
+        if (!h || (met && out.depth >= h.depth)) return met;
+        out.nx = h.normal.x;
+        out.ny = h.normal.y;
+        out.nz = h.normal.z;
+        out.depth = h.depth;
+        out.material = 'rock';
+        return true;
+      });
     this.walker = new Walker(ground);
     this.walking = false;
     this.steps = [];
@@ -118,7 +134,7 @@ export class Play {
     this.falling = this.figure.ragdoll.active;
     this.down = 0;
     // The body reports its own blows against the snow. Walls and trunks are ours.
-    if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall')) this.contact(e.contact);
+    if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall' || e.cause === 'rock')) this.contact(e.contact);
     else {
       this.chase.knock(0.8, 1);
       this.rumble(0.9, 0.5, 200);
@@ -241,7 +257,11 @@ export class Play {
     this.figure.buckled = s;
     // Through his own eyes: at the boot he works on, then at the other one, and up again when it is done.
     this.peers = s.t > 0.12 && s.t < (s.out ? OUT : IN - 0.4) ? 1 : 0;
-    this.boot.lerpVectors(this.figure.world[1].p, this.figure.world[2].p, THREE.MathUtils.smoothstep(s.t, s.out ? 0.62 : 1.3, s.out ? 0.95 : 1.6));
+    this.boot.lerpVectors(
+      this.figure.world[1].p,
+      this.figure.world[2].p,
+      THREE.MathUtils.smoothstep(s.t, s.out ? 0.62 : 1.3, s.out ? 0.95 : 1.6),
+    );
     if (s.t < (s.out ? OUT : IN)) return !s.out;
     this.strapping = null;
     if (s.out) {
@@ -550,6 +570,7 @@ export class Play {
       r.step(DT);
       this.#bump(this.resort.collide(r));
       this.#slipPast(DT);
+      this.#stones();
       this.#pose(this.curQ);
       this.tracks.board(r);
       this.acc -= DT;
@@ -607,6 +628,49 @@ export class Play {
     r.heading += Math.sign(side) * 3.6 * dt;
     r.vel.x += -n.z * -Math.sign(side) * 5 * dt;
     r.vel.z += n.x * -Math.sign(side) * 5 * dt;
+  }
+  /** Real stones: a low one is ridden over or knocks him, a high one stops him. */
+  stones = null;
+  #ball = V();
+  #stones() {
+    const r = this.rider;
+    if (!this.stones || r.crash) return;
+    for (let i = 0; i < 3; i++) {
+      // at the height of the shins: whatever lies lower the board and the knees take
+      const p = this.#ball.copy(r.pos);
+      p.y += 0.62;
+      const h = this.stones.hit(p, r.vel, 0.34);
+      if (!h) return;
+      const n = h.normal,
+        flat = Math.hypot(n.x, n.z),
+        speed = Math.max(h.speed, 0);
+      r.pos.addScaledVector(n, h.depth);
+      if (flat < 0.45) {
+        // its top: he slides or hops over it
+        const into = -r.vel.dot(n);
+        if (into > 0) r.vel.addScaledVector(n, into);
+        if (speed > 1.5) this.#blow('board', speed, n, h.point);
+        continue;
+      }
+      if (speed > 0) r.vel.addScaledVector(n, speed * 1.1);
+      this.resort.pressed = { x: n.x / flat, z: n.z / flat };
+      this.#blow('knee', speed, n, h.point);
+      if (r.crash) return;
+    }
+  }
+  #blow(part, speed, normal, point) {
+    if (speed < 1.2) return;
+    const e = this.#hitAt,
+      r = this.rider;
+    e.normal.copy(normal);
+    e.point.copy(point);
+    e.part = part;
+    e.material = 'rock';
+    e.speed = speed;
+    e.force = 80 * speed;
+    r.hit(part === 'board' ? speed * 0.6 : speed, e);
+    if (!r.crash) this.contact(e);
+    e.part = 'shoulder';
   }
   #leaf = { point: V(), normal: V(), force: 0, speed: 0, part: 'arm', material: 'branch' };
   #hitAt = { point: V(), normal: V(), force: 0, speed: 0, part: 'shoulder', material: 'wall' };

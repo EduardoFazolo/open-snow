@@ -291,6 +291,7 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   spray = new Spray(terrain),
   air = new Air(terrain, spray.camVel),
   wake = new Wake(terrain);
+play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root, wake.mesh, spray.mesh, air.mesh);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);

@@ -33,6 +33,14 @@ try {
   p.on('pageerror', e => (bad++, console.log('ERR', String(e).slice(0, 300))));
   let n = 0;
   await p.exposeFunction('keep', d => writeFileSync(join(dir, `${String(n++).padStart(5, '0')}.jpg`), Buffer.from(d, 'base64')));
+  await p.evaluateOnNewDocument(() => {
+    // a file saved meanwhile must not reload the page in the middle of a recording
+    window.WebSocket = class {
+      addEventListener() {}
+      close() {}
+      send() {}
+    };
+  });
   await p.goto(`http://localhost:${port}/?test&scale=0.85&hour=${ride.hour}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
   const log = await p.evaluate(async R => {

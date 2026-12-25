@@ -13,6 +13,14 @@ const b = await puppeteer.launch({
 });
 const p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', String(e).slice(0, 300)));
+await p.evaluateOnNewDocument(() => {
+  // a file saved meanwhile must not reload the page in the middle of a recording
+  window.WebSocket = class {
+    addEventListener() {}
+    close() {}
+    send() {}
+  };
+});
 await p.goto(`http://localhost:${port}/lab.html`);
 await p.evaluate(
   (t, solo) => ((window.S = JSON.parse(t)), (window.solo = solo)),

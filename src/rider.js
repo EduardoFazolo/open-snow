@@ -122,7 +122,7 @@ export class Rider {
     if (speed < 1.2 || this.crash > 0) return;
     const g = 1 + (speed * speed) / (2 * G * 0.14);
     if (speed > 4.5 || (speed > 2.5 && this.strain > 0.72))
-      this.fall(contact?.material === 'wood' ? 'tree' : 'wall', speed, contact);
+      this.fall({ wood: 'tree', rock: 'rock' }[contact?.material] ?? 'wall', speed, contact);
     else
       this.shock(
         g * 0.6,
@@ -232,7 +232,7 @@ export class Rider {
     this.scrub = mix(
       this.scrub,
       input.tuck > 0.05 ? 0 : clamp((speed - this.cruise) / 3.0, 0, 1),
-      ease(input.tuck > 0.05 ? 6 : 1.8, dt),
+      ease(input.tuck > 0.05 ? 6 : 0.75, dt), // he leans into it, nobody slams the board across for no reason
     );
     // Going straight he folds up small against the wind, a turn opens him again.
     this.low = mix(this.low, input.tuck * ctl * (1 - 0.85 * Math.abs(input.steer)) * (input.jump ? 0.6 : 1), ease(2.2, dt));

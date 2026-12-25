@@ -705,8 +705,16 @@ export class GameAudio {
       slow = 1 - sat((v - 4) / 9), // 1 at an easy pace
       own = (this.own = mixIn(this.own ?? 0, whim[1] * 5, 1 - Math.exp(-dt * 1.5))); // -1..1, this turn's own colour
     // Between two turns the board floats and nearly falls silent; in the middle of one it is pressed into the snow and roars.
-    const float = 0.62 + 0.38 * sat(lean * 1.05 * min(load, 1.6) + skid * 0.7 + (1 - sat(v / 4)) * 0.5),
-      go = this.contact * sqrt(sat((v - 0.15) / 13)) * down * near * float * this.fresh * (1 + 1.5 * slow); // at an easy pace the board is what one hears
+    const float =
+        0.62 - 0.3 * slow + (0.38 + 0.3 * slow) * sat(lean * 1.05 * min(load, 1.6) + skid * 0.7 + (1 - sat(v / 4)) * 0.35),
+      go =
+        this.contact *
+        sqrt(sat((v - 0.15) / 13)) *
+        down *
+        near *
+        float *
+        this.fresh *
+        (1 + slow * (0.15 + 1.1 * (this.calm ?? 0))); // at an easy pace a turn swells out of near silence and sinks back into it
     // What lies under the base at this very spot. The same metre of mountain always sounds the same.
     const rough = s.rough ?? 0,
       live = whim[2] * db(1.6 * rough),
@@ -774,7 +782,7 @@ export class GameAudio {
         0.28,
       );
       this.bedThin.gain.setTargetAtTime(-9 * slow, now, 0.5);
-      this.crispness.setTargetAtTime(this.crispBase + 5.5 * slow, now, 0.5);
+      this.crispness.setTargetAtTime(this.crispBase + slow * (1 + 5 * this.calm), now, 0.5);
       this.sweetness.setTargetAtTime(this.sweetBase + 3.5 * this.calm * (1 - 0.6 * sat((v - 15) / 12)), now, 0.35); // pressing the edge opens the sound slowly, it never clicks
       const at = s.board ?? { x: 0, y: -1.6, z: -0.5 };
       this.bedPan.positionX.setTargetAtTime(at.x * 0.5 + 0.25 * edge, now, 0.06); // it sweeps with the turn, and stays in front, where the ears are open
@@ -814,7 +822,7 @@ export class GameAudio {
         (1 - 0.6 * sat((v - 5) / 12)) *
         (0.35 + 0.65 * g) *
         (0.7 + 0.5 * hard) *
-        (0.75 + 0.45 * (this.calm ?? 0)) *
+        (0.12 + 1.1 * (this.calm ?? 0)) *
         db(5 * (s.patch ?? 0.5 * sin(this.elapsed * 0.9))),
       0,
       now,
@@ -979,7 +987,7 @@ export class GameAudio {
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
         this.still ?? 1,
-        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.72 * ramp(0.6, 3.2, v),
+        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.5 * ramp(0.6, 3.2, v),
         1 - Math.exp(-dt * 0.7),
       )),
       wind = (1 - 0.45 * fast) * still;

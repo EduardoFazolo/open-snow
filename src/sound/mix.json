@@ -51,7 +51,7 @@
     "gondola_ride": -12,
     "station_hum": -12,
     "pylon_pass": -4,
-    "sheave_clack": -9,
+    "sheave_clack": -16,
     "chair_creak": -26,
     "cabin_door": -8,
     "tree_creak": -60,
@@ -88,6 +88,6 @@
     "slide_piste": -2,
     "flight": -9,
     "sting": -6,
-    "silk": 2
+    "silk": -1
   }
 }

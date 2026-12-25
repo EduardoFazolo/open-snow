@@ -69,7 +69,7 @@ struct V {
   let along=v.path.w;
   let uv=vec2f(x+along*0.27,along-x*0.27)+v.path.y;
   let lod=log2(strip.pixel*112.0);
-  let broken=textureSampleLevel(clods,tile,uv*0.205,lod-0.11);
+  let broken=textureSampleLevel(clods,tile,uv*0.159,lod-0.47);
   let slow=textureSampleLevel(clods,tile,uv*vec2f(0.13,0.051),max(0.0,lod-1.0));
   // Riders break the same soft deposits, while hard crust resists them.
   // Use world coordinates for that layer, independent of ribbon orientation.
@@ -119,7 +119,7 @@ struct V {
   // A sliding board crushes most of the surface but skips over
   // harder fragments. Keep these inside wide sweeps, away from the lip.
   let islands=strip.lumps*skid*scrape*remnants*(broken.x+0.45*chips.x);
-  let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.054*pieces+0.025*islands;
+  let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.063*pieces+0.025*islands;
   let coverage=clamp(scrape+pile*lip*0.46+pieces*2.25,0.0,1.0);
   // Store loose material separately. Smooth bottoms keep their albedo.
   return vec4f(0.36*coverage+(depth+raised)*10.0,0.5*coverage+min(0.48,raised*13.0),0.0,coverage);

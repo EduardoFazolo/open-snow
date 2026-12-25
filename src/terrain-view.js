@@ -772,6 +772,11 @@ export class TerrainView {
         q = s.element(3);
       return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
+    this.snowDay.anchor = p => vec2(
+      ground3(p).x.add(wellFn(p).x).add(trackFn({ p, buf: tracks.read, focus: this.rider }).x)
+        .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain))),
+      texture(ctl, uvOf(p)).level(0).r,
+    );
     const lean = varyingProperty('vec2', 'vLean');
     const place = busy =>
       Fn(() => {
@@ -924,7 +929,7 @@ export class TerrainView {
         }
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())).toVar();
-        if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN);
+        if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V);
         If(this.weather.line.greaterThan(1), () => {
           // below today's snow line the ground lies bare (src/weather.js)
           const gone = this.weather.bare(wp, flatN, px).toVar();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three/webgpu';
-import { contacts, refine } from '../src/replay/snow-close.js';
+import { contacts, refine, Handprints } from '../src/replay/snow-close.js';
 import { stances } from '../src/replay/format.js';
 
 test('a fall and a push up leave world-space marks, independent of playback direction', () => {
@@ -52,4 +52,58 @@ test('refining the centre and restoring it preserves the rest of the terrain and
   assert.ok(rings.every((m, i) => m.geometry === original[i]));
   refine(terrain, true);
   assert.equal(inner, rings[0]);
+});
+
+test('a glove leaves one stationary print per plant, which fills in after release', () => {
+  const hand = { p: new THREE.Vector3(8, 100.2, 3), q: new THREE.Quaternion() };
+  const play = { rider: { stance: 'lie' }, figure: { world: { 11: hand } }, ground: { height: () => 100 } };
+  const hands = new Handprints();
+  const data = new Float32Array(120);
+  const sample = t => {
+    hands.pose(t, play);
+    hands.write(data, t);
+    return data[71];
+  };
+  assert.equal(sample(0), 0);
+  assert.equal(data[74], 0);
+  hand.p.x += 0.06;
+  for (let i = 1; i <= 10; i++) assert.equal(sample(i / 10), 1);
+  assert.deepEqual([...data.slice(72, 75)], [8, 3, 1]);
+  hand.p.x = 9;
+  assert.equal(sample(1.1), 1);
+  assert.equal(sample(1.2), 2);
+  assert.equal(data[76], 9);
+  hand.p.y += 0.4;
+  assert.equal(sample(2.7), 2);
+  assert.ok(data[74] > 0 && data[74] < 1);
+  assert.equal(sample(3.2), 0);
+  hand.p.y -= 0.4;
+  play.rider.stance = 'ride';
+  assert.equal(sample(4), 0);
+});
+
+test('measured push-ups use the wrist target in the rider frame when the glove cannot reach it', () => {
+  const wrist = new THREE.Vector3(0, 0.06, 0.25);
+  const hand = { p: new THREE.Vector3(8, 100.35, 3), q: new THREE.Quaternion() };
+  const figure = {
+    world: { 11: hand },
+    posed: true,
+    wish: { wrist: [wrist] },
+    frameP: new THREE.Vector3(8, 100, 3),
+    frameQ: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
+  };
+  const play = { rider: { stance: 'rise' }, figure, ground: { height: () => 100 } };
+  const tracks = { headPosition: { hz: 1, values: [8, 100.7, 3] }, headOrientation: { hz: 1, values: [0, 0, 0, 1] } };
+  const data = new Float32Array(120);
+  const hands = new Handprints();
+  hands.pose(0, play, tracks);
+  hands.pose(0.2, play, tracks);
+  hands.write(data, 0.2);
+  assert.deepEqual([...data.slice(71, 75)], [1, 8.25, 3, 1]);
+  assert.deepEqual(wrist.toArray(), [0, 0.06, 0.25]);
+  tracks.headPosition.values[1] = 102;
+  hands.pose(3, play, tracks);
+  hands.pose(3.2, play, tracks);
+  hands.write(data, 3.2);
+  assert.equal(data[71], 0);
 });

@@ -1,3 +1,4 @@
+import { Handprints } from './snow-close.js';
 import { filmSnow } from '../snowday.js';
 import { Quaternion, Vector3 } from 'three';
 import { Rider } from '../rider.js';
@@ -163,6 +164,7 @@ export class Player {
     this.time = Math.min(this.ride.duration, Math.max(0, time));
     this.game.resort.props.at(this.time);
     this.snow.seek(this.time);
+    this.hands = new Handprints();
     this.seeking = true;
     this.warm = Math.min(78, Math.floor(this.time * 30));
     this.warmed = false;
@@ -272,6 +274,7 @@ export class Player {
       if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
       p.figure.updateWalk(w, dt, t);
     } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
+    if (this.game.terrain.snowDay.busy && this.view !== false) this.hands.pose(t, p, tracks);
   }
   /** In a film the head is known to the centimetre. The camera sat on top of the helmet, as its shadow shows. */
   measured(t) {

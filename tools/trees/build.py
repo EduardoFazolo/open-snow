@@ -83,7 +83,8 @@ def twig(kind, L, seed):
         l = levels[k]; step = l["step"]; total = (len(P) - 1) * step; wood(B, P, *l["thick"], bark * l.get("tone", 1), r); Q = P[min(int(len(P) * l.get("bare", 0)), len(P) - 2):]
         if leaf_ and l.get("leaves", 0): needles(B, Q, r, l["leaves"], leaf_["length"], leaf_["tilt"], leaf_["width"], V3(*leaf_["dark"]), V3(*leaf_["light"]), lift=leaf_["lift"], brown=leaf_["brown"])
         if buds: # little knobs along the wood, where next year's leaves sleep
-            n = max(1, int(total / buds["gap"])); i = r.integers(0, len(P) - 1, n); p = P[i] + (P[i + 1] - P[i]) * r.random((n, 1)); d = unit(P[i + 1] - P[i]); e = unit(np.cross(d, [0, 1, 0])) * r.choice([-1, 1], (n, 1)) + r.normal(0, .5, (n, 3)) + d * buds["forward"]
+            n = max(1, int(total / buds["gap"])); even = buds.get("even", 0); g = (np.arange(n) + .5 + r.normal(0, .16, n)) / n * (len(P) - 1) if even else r.random(n) * (len(P) - 1); g = np.clip(g, 0, len(P) - 1.001); i = g.astype(int); p = P[i] + (P[i + 1] - P[i]) * (g - i)[:, None]; d = unit(P[i + 1] - P[i])
+            e = unit(np.cross(d, [0, 1, 0])) * (np.where(np.arange(n) % 2, 1, -1)[:, None] if even else r.choice([-1, 1], (n, 1))) + r.normal(0, .5, (n, 3)) + d * buds["forward"] # even: at equal distances, left and right in turn
             B.add(p, p + unit(e) * buds["size"][0], buds["size"][1], buds["size"][2], bark * buds["tone"])
         if k: ends.append(P[len(P) // 2])
         if k + 1 == len(levels): return
@@ -97,9 +98,11 @@ def twig(kind, L, seed):
                     shoot(line(P[i], d, max(2, int(l1 / n["step"])), n["step"], r, n["wander"], V3(-side * x, y, g)), k + 1)
             side = -side if k == 0 else r.choice([-1, 1]); z += gap
     shoot(line((0, 0, 0), (0, 0, 1), int(L / levels[0]["step"]), levels[0]["step"], r, .035), 0)
-    for _ in range(int(L * R.get("cones", 0))): # last year's cones stay on: little brown eggs
-        p = ends[r.integers(len(ends))] + V3(0, .006, 0); u = unit(r.normal(0, 1, 3) * [1, .3, 1]) # each sits on a shoot
-        for t in range(6): c = p + u * (t - 2.5) * .0036; w = .0125 * np.sqrt(max(.1, 1 - ((t - 2.2) / 3.4) ** 2)); B.add(c + V3(0, .001 * (t % 2), 0), c + u * .0048, w, w * .8, V3(.095, .058, .033) * (1.2 if t % 2 else .75))
+    for _ in range(int(L * R.get("cones", 0))): # last year's cones stay on: little brown eggs of overlapping scales
+        p = ends[r.integers(len(ends))] + V3(0, .006, 0); u = unit(r.normal(0, 1, 3) * [1, .3, 1]); x = unit(np.cross(u, [0, 1, 0])) # each sits on a shoot
+        for t in range(9):
+            w = .0056 * np.sqrt(max(.08, 1 - ((t - 3.2) / 5.6) ** 2)); c = p + u * (t - 4) * .0021 + V3(0, .0007 * t, 0)
+            for k in (-1, 0, 1) if t % 2 else (-.55, .55): a = c + x * k * w * .62; B.add(a, a + unit(u + x * k * .55) * .0046, w * .85, w * .30, V3(.125, .076, .043) * r.uniform(.7, 1.25))
     return B.done(), half
 
 
@@ -115,6 +118,8 @@ def put(p, deep):
     form[y:y + h, x:x + w] = np.stack([n[..., 0] * .5 + .5, n[..., 2] * .5 + .5, np.clip(fill(p["h"]) / deep * .5 + .5, 0, 1)], -1)
     return [x / AW, y / AH, (x + w) / AW, (y + h) / AH]
 
+for k, v in list(SPECIES.items()): # a species may have other twigs for close up, drawn like those of any species
+    if "close" in v: SPECIES[k + ":close"] = v["close"]
 TWIGS = {k: v["twigs"] for k, v in SPECIES.items()}
 for L, kind, i in sorted(((L, k, i) for k, v in TWIGS.items() for i, L in enumerate(v)), reverse=True): # longest first, so the picture fills up without gaps
     bl, half = twig(kind, L, 100 + i * 7 + len(kind)); half = min(half, float(np.abs(np.r_[bl[0][:, 0], bl[1][:, 0]]).max()) + .004); rect = (-half, half, -.02, max(L, float(bl[1][:, 2].max())) + .006)
@@ -168,16 +173,16 @@ def snow(pic, load, seed, L, line_only, fingers=False, axis=None):
     at_ = np.mgrid[0:h, 0:w]; zoom = lambda a: nd.map_coordinates(fine(a, 2), [(at_[0] + .5) * per - .5, (at_[1] + .5) * per - .5], order=1); cov, hgt = np.pad(zoom(pic["cov"]), pad), np.pad(zoom(pic["h"] * pic["cov"]), pad)
     soft = 1.2 if line_only else 2.2; g = nd.gaussian_filter(cov, soft); H = nd.gaussian_filter(hgt, soft) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
     n1, n2, n3 = noise(g.shape, 7, r), noise(g.shape, 4.5, r), noise(g.shape, 1.8, r); gy, gx = np.gradient(H); steep = np.clip((np.hypot(gx, gy) / cell - .7) / .9, 0, 1)
-    if fingers: s = np.clip(g * 1.5, 0, 1) - 1.16 + .42 * n1 + .10 * n2 + .05 * n3 - .5 * steep + .30 * np.clip(((np.arange(g.shape[0]) - pad) * cell / L)[:, None] - .25, -.3, .5); w0, T = 5.0, .044
+    if fingers: s = np.clip(g * 1.5, 0, 1) - 1.16 + .42 * n1 + .10 * n2 + .05 * n3 - .5 * steep + .30 * np.clip(((np.arange(g.shape[0]) - pad) * cell / L)[:, None] - .25, -.3, .5); w0, T = 5.0, .060
     elif line_only: s = np.clip(g * 2.4, 0, 1) - (.86 - .36 * load) + .20 * n1 + .06 * n2 - .7 * steep; w0, T = 2.6, .010 + .022 * load
-    else: s = np.clip(g * 1.35, 0, 1) - (1.01 - .56 * load) + .21 * n1 + .12 * n2 + .08 * n3 - .55 * steep; w0, T = 6.5, .022 + .058 * load
+    else: s = np.clip(g * 1.35, 0, 1) - (1.01 - .56 * load) + .21 * n1 + .12 * n2 + .08 * n3 - .55 * steep; w0, T = 6.0, .030 + .076 * load
     zz = (np.arange(g.shape[0]) - pad + .5) * cell + pic["rect"][2]; s = s - 2 * np.clip(1 - (zz - .05 - .07 * L) / .06, 0, 1)[:, None]   # next to the trunk the crown keeps the snow off
     inside = (s > 0) & (g > (.10 if line_only else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 60 if fingers else 45)
     if line_only: # a side twig is as thin as a match: snow on it would seem to hang in the air. Only what lies on the branch itself stays
         q = np.round([(axis[:, 2] - pic["rect"][2]) / cell + pad - .5, (axis[:, 0] - pic["rect"][0]) / cell + pad - .5]).astype(int); q = np.clip(q, 0, np.array(g.shape)[:, None] - 1); lab, _ = nd.label(inside); inside &= np.isin(lab, np.setdiff1d(lab[q[0], q[1]], [0]))   # no crumbs hanging in the air
     d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) * (1 if fingers else np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25))
-    lo, hi = H[g > .03].min() - .14, H[g > .03].max() + .26; Y = np.arange(lo, hi, cell)[:, None, None]; bottom = H - .008 - .22 * th
-    ys = np.arange(len(Y)); n3d = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 1.5, mode="wrap"); n3d /= n3d.std(); n3e = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 3.2, mode="wrap"); n3e /= n3e.std(); lump = (n3d * .55 + n3e * .7) * cell * (.55 if line_only or fingers else 1.) # crumbs of 3 cm, lumps of 8
+    lo, hi = H[g > .03].min() - .14, H[g > .03].max() + .26; Y = np.arange(lo, hi, cell)[:, None, None]; bottom = H - .008 - .26 * th
+    ys = np.arange(len(Y)); n3d = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 1.5, mode="wrap"); n3d /= n3d.std(); n3e = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 3.2, mode="wrap"); n3e /= n3e.std(); lump = (n3d * .55 + n3e * .7) * cell * (.55 if line_only else .8 if fingers else 1.) # crumbs of 3 cm, lumps of 8
     vol = np.clip((H + th + lump - Y) / cell + .5, 0, 1) * np.clip((Y - bottom + lump) / cell + .5, 0, 1) * inside; vol = nd.gaussian_filter(vol.astype(np.float32), .8)
     vol[0] = vol[-1] = 0; vol[:, 0] = vol[:, -1] = 0; vol[:, :, 0] = vol[:, :, -1] = 0   # closed all round: a lump cut off by the box shows as a sheet of paper
     if line_only and vol.max() > .42: # every piece must lie on the branch, measured in space
@@ -214,6 +219,13 @@ def bough(species, L, seed, loads, dead=False):
         if dead: f += gap * r.uniform(1.2, 3.5)
         side = -side; f += gap * r.uniform(.7, 1.3)
     if not dead: o, d = at(.86 if species != "pine" else .8); q = tw[-2]; l = L * .16 + .08; cards.append(Card(q, o, d, l / q["L"], .05, .2, 0, 1, 1))
+    close = S.get("close") if not dead else None; near = cards
+    if close: # up to 6 m: finer twigs, more of them. Further off the denser ones stand in for them, at the same cover
+        h = np.random.default_rng(seed + 7000); fine_ = TWIGS[species + ":close"]; near = []
+        for c in cards:
+            for j in range(int(close["times"] + h.random())): # 1.3: one, and every third time a second
+                l = c.k * c.tw["L"] * h.uniform(.75, 1.15); q = min(fine_, key=lambda q: abs(np.log(q["L"] / l)) + h.random() * .2)
+                near.append(Card(q, c.o + c.d * h.uniform(0, .02), c.d + h.normal(0, .22, 3) + V3(0, -close["hang"] * h.uniform(.4, 1.5), 0), l / q["L"], c.sag * 1.4, .1, h.uniform(-1.4, 1.4), c.t, c.ao))
     B = [c.blades() for c in cards]; R = np.interp(t, [0, 1], [.0085 * L ** .8 + .003, S["tip"]]); bark = V3(*S["wood"])
     B.append((A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2, np.tile(bark, (n, 1)))); bl = tuple(np.concatenate([b[i] for b in B]) for i in range(4)); lo = np.minimum(bl[0], bl[1]).min(0); hi = np.maximum(bl[0], bl[1]).max(0)
     rect = (lo[0] - .01, hi[0] + .01, min(lo[2], 0) - .01, hi[2] + .01); pic = picture(bl, rect, FAR, ss=4); deep = max(hi[1], -lo[1]); uv = put(pic, .5); on = pic["cov"] > .1
@@ -225,7 +237,7 @@ def bough(species, L, seed, loads, dead=False):
         P = np.stack([xx.ravel(), y, zz.ravel()], 1); g = P.reshape(nz + 1, nx + 1, 3); du, dv = np.gradient(g, axis=1), np.gradient(g, axis=0); N = np.cross(dv, du).reshape(-1, 3); UV = np.stack([uv[0] + (uv[2] - uv[0]) * c[1] / (ww - 1), uv[1] + (uv[3] - uv[1]) * c[0] / (hh - 1)], 1); q = np.array([j * (nx + 1) + i for j in range(nz) for i in range(nx)])
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.arange(0, n + 1, 8); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
-    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22 if species != "pine" else 1) for c in cards[::2 if species != "pine" else 1]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.flat(1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].flat()]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
+    lod = [dict(leaf=join([c.mesh(5) for c in near]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in near]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in (near if close and close.get("levels", 2) > 2 else cards)]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22 if species != "pine" else 1) for c in cards[::2 if species != "pine" else 1]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.flat(1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].flat()]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
     if species == "broad" and not dead: # bare twigs painted on one big sheet look like feathers: these keep their real twigs all the way out. (Larches do not: theirs are so fine that they vanish.)
         lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.flat(1.3) for c in cards[::3]] + [cards[-1].flat()]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
     if not S["evergreen"] or dead: # bare wood carries snow on its branches, not on its finest twigs
@@ -241,8 +253,8 @@ def bough(species, L, seed, loads, dead=False):
 
 BOUGHS = {}
 def grow(name, *a, **k): BOUGHS[name] = bough(*a, **k); print(name, [(l["leaf"][1] // 3, l["solid"][1] // 3, *[l[s][1] // 3 for s in l if s.startswith("snow")]) for l in BOUGHS[name]["lod"]], flush=True)
-LOADS = {k: v["snow"] for k, v in SPECIES.items()}
-SIZES = {k: v["boughs"] for k, v in SPECIES.items()}
+LOADS = {k: v["snow"] for k, v in SPECIES.items() if ":" not in k}
+SIZES = {k: v["boughs"] for k, v in SPECIES.items() if ":" not in k}
 for L, sp, i in sorted(((L, k, i) for k, v in SIZES.items() for i, L in enumerate(v)), reverse=True): grow(f"{sp}{i}", sp, L, 7 + i * 13 + len(sp), LOADS[sp])
 grow("dead0", "spruce", 1.1, 77, (.12, .05), dead=True)
 print("rows used", cur[1] + cur[2], flush=True); names = list(BOUGHS)
@@ -315,9 +327,26 @@ for t in RECIPE["trees"]: tree(**t)
 srgb = lambda a: np.where(a <= .0031308, a * 12.92, 1.055 * np.maximum(a, 1e-9) ** (1 / 2.4) - .055); byte = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)
 Image.fromarray(byte(np.dstack([srgb(leaf[..., :3] * 4 ** .5), leaf[..., 3]])), "RGBA").save(OUT / "leaf.webp", quality=90, alpha_quality=95, method=6, exact=True)   # colour is stored twice as bright: needles are dark
 Image.fromarray(byte(form)).save(OUT / "form.webp", quality=88, method=6)
+def cracked(fine, grain, seed=5, n=1024, wide=14, tall=3.3):
+    """Bark of an old larch or pine, one tile 0.9 m wide: long plates pushed apart by the growing trunk, deep furrows between them, thin scales flaking off on top.
+    wide, tall: plates across and up. fine, grain: colour and height of a scan, for what is smaller than a scale. Returns colour and height, both repeat."""
+    r = np.random.default_rng(seed); f = lambda s, sx=1: noise((n, n), (s, s * sx), r); y, x = np.mgrid[0:n, 0:n] / n
+    wx, wy = f(30, .7) * .009 + f(9, .6) * .0034 + f(3.2, .8) * .0022, f(34) * .014 + f(5) * .004
+    def cells(nx, ny, k): # distance to the nearest border between plates, 0 on it; and a number of its own for each plate
+        q = np.random.default_rng(k); m = int(nx * ny); p = np.stack([(np.arange(m) * .61803 + q.random()) % 1, (np.arange(m) + q.random(m)) / m], 1); p[:, 0] = (p[:, 0] + q.normal(0, .25 / nx, m)) % 1
+        P = np.concatenate([p + [i, j] for i in (-1, 0, 1) for j in (-1, 0, 1)]); own = np.tile(q.random(m), 9); d, i = cKDTree(P * [nx, ny]).query(np.stack([(x + wx).ravel() * nx, (y + wy).ravel() * ny], 1), k=2, workers=4); return ((d[:, 1] - d[:, 0]) / 2).reshape(n, n), own[i[:, 0]].reshape(n, n)
+    e, own = cells(wide, tall, seed); e2, own2 = cells(wide * 2.3, tall * 3.4, seed + 1); ramp = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+    deep = ramp(e + f(4, .5) * .009, .015, .15); thin = ramp(e2 + f(3) * .012, .0, .09); g = (grain - nd.gaussian_filter(grain, 12, mode="wrap")); g = g / g.std()
+    flake = f(17, .7) * .55 + f(7, .8) * .32 + f(2.6) * .16; step = flake * 2.4 + own * 3; layer = np.floor(step) + ramp(step - np.floor(step), .0, .16); layer = layer - nd.gaussian_filter(layer, 40, mode="wrap") # thin sheets, one on the other, each with a torn edge
+    H = deep * (.60 + .12 * own + .07 * np.clip(layer, -2, 2) + .05 * thin) + g * .035 * (.4 + .6 * deep) + f(1.6, .6) * .02
+    scale = ramp(-layer * .5 + f(18) * .3, -.1, .9); tone = fine.mean(2, keepdims=True); tone = np.clip(tone / nd.gaussian_filter(tone, (20, 20, 0), mode="wrap"), .5, 1.7)
+    grey, red, pit = V3(.066, .056, .050), V3(.066, .047, .037), V3(.020, .012, .008) # linear, before the shader's 2.7
+    col = grey * (1 - scale[..., None]) + red * scale[..., None]; soft = deep[..., None] ** .7; col = pit * (1 - soft) + col * soft; col = col * (.85 + .3 * own[..., None]) * tone ** 1.3 * (.8 + .2 * thin[..., None]) * (1 + .13 * np.clip(layer, -2, 2)[..., None]) * np.exp(f(1.5, .7) * .10)[..., None]
+    return col, np.clip((H - H.mean()) / H.std() * .2 + .55, 0, 1)
 strip = []
 for d in ("fir", "pine"):
     im = lambda k: np.asarray(Image.open(SCAN / d / f"bark_{k}_2k.jpg").convert("RGB").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
+    if d == "pine": c, h = cracked(im("diff"), im("disp")[..., 0]); strip.append(np.dstack([srgb(c), h])); continue
     strip.append(np.dstack([im("diff") * (.45 + .55 * im("ao")), np.clip((lambda h: (h - nd.gaussian_filter(h, 40, mode="wrap")) / h.std() * .2 + .5)(im("disp")[..., 0]), 0, 1)]))
 Image.fromarray(byte(np.concatenate(strip)), "RGBA").save(OUT / "bark.webp", quality=88, alpha_quality=90, method=6, exact=True)
 s = Store; cat = np.concatenate; P = cat(s.pos).astype("<f4"); N, T, UV, M, I = cat(s.nrm), cat(s.tan), cat(s.uv), cat(s.mix), cat(s.idx).astype("<u2")
@@ -328,5 +357,5 @@ at = []; blob = b""
 for a in pack: at.append([len(blob), a.size]); blob += a.tobytes(); blob += b"\0" * (-len(blob) % 4)
 (OUT / "forest.bin").write_bytes(blob); o = 0; kinds = []
 for k in KINDS: n = len(k["rec"]); kinds.append({**{a: b for a, b in k.items() if a != "rec"}, "first": o, "count": n}); o += n
-(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, species={n: dict(evergreen=s["evergreen"], **s["look"]) for n, s in SPECIES.items()}, vertices=len(P), size=far), separators=(",", ":")))
+(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, species={n: dict(evergreen=s["evergreen"], **s["look"]) for n, s in SPECIES.items() if ":" not in n}, vertices=len(P), size=far), separators=(",", ":")))
 print("vertices", len(P), "triangles", len(I) // 3, "MB", round(len(blob) / 1e6, 1))

@@ -4,7 +4,7 @@
 |---|---|---|
 | Where every tree stands and how tall it is | IGN LiDAR HD | Etalab 2.0 |
 | What kind of tree grows where (`public/trees/species.png`) | IGN BD Forêt v2, `LANDCOVER.FORESTINVENTORY.V2:formation_vegetale`, data.geopf.fr | Etalab 2.0 |
-| Bark (`public/trees/bark.webp`) | Poly Haven `fir_tree_01` and `pine_tree_01`, bark maps | CC0 1.0 |
+| Bark (`public/trees/bark.webp`) | upper half: Poly Haven `fir_tree_01`; lower half (larch, pine): grown by `cracked()` in `build.py`, only its fine grain comes from `pine_tree_01` | CC0 1.0 |
 | Needle and wood colours | measured from the twig scans of the same two models | CC0 1.0 |
 | Twigs, boughs, snow, trunks (`leaf`, `form`, `forest.*`) | grown by `tools/trees/build.py` | ours |
 
@@ -21,6 +21,9 @@ is in `src/resort/forest.js`, `species.js` and `trees.js`. After a change that m
 **A new species is a recipe, not code.** Everything about a species sits in `tools/trees/species.json`: how its boughs lift, sag and curl, and under `twig` how its
 twigs branch, level by level (gaps, reach, angles), with needles, buds and cones, and under `look` its colour from afar and how much sun its crown takes. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
 Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.
+
+**Close up.** A species may have a second twig recipe, `close`, for the nearest two or three levels of detail: finer twigs and more of them (`times`), hanging (`hang`).
+Larch and stone pine have one. The old bark with plates and furrows is only on trunks, branches keep fine bark.
 
 **Closed stands.** The reference film shows them solid and nearly black from 2.8 km (`node tools/check/stands.mjs <port> <prefix>` takes that view). Three rules make it so:
 neighbours take the sky from a tree in a stand, needles too far to be seen singly do not shine, and the woods painted on the ground whiten only with the day's snow on the trees.

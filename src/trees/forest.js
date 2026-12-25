@@ -334,11 +334,12 @@ export class Forest {
     const snow = step(0.0025, what.x).mul(step(what.x, 0.006)).toVar(), n0 = normalize(N).toVar(), skin = vec3(0).toVar(), n = vec3(n0).toVar(), stuck = float(0).toVar(), white = vec3(0.9, 0.925, 0.96), dx = uv.dFdx(), dy = uv.dFdy(), qx = q.dFdx(), qy = q.dFdy();
     If(snow.lessThan(0.5), () => {
       const bk = vec4(0).toVar();
-      If(barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)), () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
-      const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
+      const old = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).and(what.y.greaterThan(0.5)); // only a trunk is old enough for plates and furrows
+      If(old, () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
+      const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = old.select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
       skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(2.45, 2.2, 1.9)), step(1.5, barkNo)).mul(smoothstep(0.1, 0.6, bk.a).mul(0.75).add(0.4)).mul(this.t.noiseAt(q.mul(vec3(5, 1.3, 5))).mul(0.7).add(0.65)).mul(smoothstep(-0.1, 0.9, q.y).mul(0.4).add(0.6)));
       If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
-      const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-2.1)).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
+      const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(old.select(float(-0.7), float(-2.1)))).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
       const splash = smoothstep(0.05, -0.05, q.y.add(0.4).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
       stuck.assign(max(stuck, splash.mul(0.96)));
@@ -352,8 +353,8 @@ export class Forest {
       If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
       n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
     });
-    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
-    If(rim.greaterThan(0.02), () => { // only at thin edges, and only where a dot on the screen is finer than a needle tuft
+    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y.mul(bare.mul(4).add(2))).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
+    If(rim.greaterThan(0.02), () => { // only at thin edges (on a bare branch all snow is thin: there only the very rim), and only where a dot on the screen is finer than a needle tuft
       const through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim);
       s.mulAssign(through.oneMinus());
       skin.assign(bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)));

@@ -32,7 +32,7 @@ for (const n of list.split(',')) {
         P = g.play,
         raf = () => new Promise(requestAnimationFrame),
         [name, dist] = n.split(':'),
-        lib = await import('/src/resort/tree-library.js'),
+        lib = await import('/src/trees/library.js'),
         k = lib.kinds.findIndex(q => q.name === name),
         T = F.T,
         I = F.I;

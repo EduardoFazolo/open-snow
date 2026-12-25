@@ -10,7 +10,7 @@ await p.waitForFunction('window.game?.ready', { timeout: 90000 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 for (const n of list.split(',')) {
   const r = await p.evaluate(async n => {
-    const g = game, F = g.resort.forest, P = g.play, lib = await import('/src/resort/tree-library.js'), [name, m] = n.split(':'), k = lib.kinds.findIndex(q => q.name === name), T = F.T, I = F.I, G = g.ground, kd = lib.kinds[k];
+    const g = game, F = g.resort.forest, P = g.play, lib = await import('/src/trees/library.js'), [name, m] = n.split(':'), k = lib.kinds.findIndex(q => q.name === name), T = F.T, I = F.I, G = g.ground, kd = lib.kinds[k];
     g.ui.show('ride'); P.manual = P.paused = true; P.figure.root.visible = false; g.spray.mesh.visible = false; g.setHour(12.5);
     const s = g.sky.key, a = Math.atan2(s.x, s.z) + 0.9, d = +m; let best = -1, score = -1e9;
     for (let i = 0; i < F.n; i += 3) {

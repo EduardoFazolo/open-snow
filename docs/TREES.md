@@ -12,6 +12,12 @@
 Beyond 60 to 86 m a tree is one picture out of 24, taken at start-up from the very same model, with surface direction and depth kept.
 Snow is a real volume settled on each bough, heavy or light. Every tree has its own load; higher up they carry more.
 
+**Use it elsewhere.** `src/trees/` knows nothing of this game. It needs `src/noise.js`, the files in `public/trees/` (not `species.png`) and three.js with WebGPU and
+reversed depth. `standOf([{ x, z, kind: 'spruce_tall', height: 18 }, ...])` makes a stand, `plainAir()` a sun and a sky, `new Forest(stand, air, scene)` the forest;
+call `choose(renderer, camera)` before every picture. `trees.html` is the smallest working example: an empty scene with a flat floor
+(`node tools/check/alone.mjs <port> <prefix>` photographs it and lists what else it loads). What belongs to Les 2 Alpes, where trees stand, which species, cliffs, walls,
+is in `src/resort/forest.js`, `species.js` and `trees.js`. After a change that must not change the picture, `tools/check/programs.mjs` compares what the graphics chip is given.
+
 **A new species is a recipe, not code.** Everything about a species sits in `tools/trees/species.json`: how its boughs lift, sag and curl, and under `twig` how its
 twigs branch, level by level (gaps, reach, angles), with needles, buds and cones. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
 Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.

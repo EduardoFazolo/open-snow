@@ -1,0 +1,761 @@
+import * as THREE from 'three/webgpu';
+import {
+  Fn, If, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
+  positionWorld, cameraPosition, texture, vec2, vec3, vec4, float, uint, sin, cos, atan, asin, mix, smoothstep, step, normalize,
+  dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat4, output, bool,
+} from 'three/tsl';
+import { Fall } from './fall.js';
+import { kinds, boughs, records, size as unit, shapes, leaf, form, barks } from './library.js';
+// A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
+// bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
+// picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
+// Is a tree top behind the mountain? Twelve looks along the line of sight, closer together near the eye. The ground must stand clearly above the line, the more
+// so further out, where it is drawn coarser: a tree is dropped only when nobody could see it, so nothing pops at a ridge.
+const behindFn = wgslFn(`fn behind(eye: vec3<f32>, top: vec3<f32>, tex: texture_2d<f32>, area: vec4<f32>) -> f32 {
+  let way = top - eye; let d = length(way.xz); let size = vec2<i32>(textureDimensions(tex)) - 1;
+  for (var k = 0; k < 12; k++) {
+    let f = pow((f32(k) + 0.5) / 12.0, 1.6); if (d * (1.0 - f) < 12.0) { break; }
+    let p = eye + way * f; let i = clamp(vec2<i32>((p.xz - area.xy) / 2.0), vec2<i32>(0), size);
+    if (textureLoad(tex, i, 0).r > p.y + 3.0 + 0.008 * d * f) { return 1.0; }
+  }
+  return 0.0;
+}`);
+const last = s => kinds.reduce((m, k, i) => (k.species === s ? i + 0.5 : m), 0), SPRUCES = last('spruce'), LARCHES = last('larch'), PINES = last('pine'); // kinds are listed species by species
+const TAU = Math.PI * 2,
+  NB = boughs.length,
+  NK = kinds.length,
+  LODS = 5,
+  CAP = [96, 512, 1536, 4096, 6144],
+  TCAP = [16, 32, 96, 192, 320],
+  CAPS = CAP.reduce((a, b) => a + b),
+  TCAPS = TCAP.reduce((a, b) => a + b),
+  BINS = (NB * 3 + NK) * LODS,
+  LIST = NB * 3 * CAPS + NK * TCAPS,
+  NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
+  NEAR_MAX = 512,
+  EDGE = [0, 3, 8, 17, 36, 1e6], // metres at which a bough takes its next, plainer shape
+  CARDS = 200000,
+  REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
+  reachOf = h => h.mul(400).clamp(2560, REACH),
+  BAND = 12,
+  SIDES = 12,
+  RISES = [0.03, 0.62],
+  TW = 128, TH = 256,
+  FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
+const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
+const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
+const spin = (a, v) => {
+  const c = cos(a), s = sin(a);
+  return vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+};
+// How much sun is left after its way through the tree's own crown, and how open the place is to the sky. p in metres of the model.
+const inside = wgslFn(`fn inside(p: vec3<f32>, l: vec3<f32>, size: vec4<f32>, shape: vec2<f32>) -> vec2<f32> {
+  let span = max(size.x - size.w, 0.5); var o = 0.0; let s = size.z * 0.42;
+  for (var i = 0; i < 5; i++) { let q = p + l * s * (f32(i) + 0.6); let f = (q.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.04; o += smoothstep(1.02, 0.62, length(q.xz) / r) * smoothstep(-0.04, 0.03, f); }
+  let f = (p.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.08; let e = clamp(length(p.xz) / r, 0.0, 1.0);
+  let k = min(shape.y * 1.6, 1.0); return vec2<f32>(exp(-o * s * shape.y), mix(1.0, mix(0.5, 1.0, e * e) * mix(0.82, 1.0, clamp(f * 1.6 + 0.2, 0.0, 1.0)), k));
+}`);
+
+/** It knows nothing of the place it stands in. It is given
+    stand   trees   Float32Array, four numbers a tree: x, y of the root, z, height. Trees of one cell stand together in the list (standOf in stand.js sorts them)
+            info    Float32Array, four numbers a tree: which kind (number in the library), width (1 = as drawn), chance (0 to 1, its own), snow it carries (0 to 1)
+            cells   { west, north, size, at(x, z) } squares of `size` metres; at() answers [first, last + 1] of the trees in that square, or null
+            normal  (x, z, out) which way the ground faces
+    air     sun, sky, haze and noise: every entry is named and explained in air.js. Parts a scene does not have may be left out there.
+    group   where its meshes go. Call choose(renderer, camera) once a frame before drawing. */
+export class Forest {
+  lod = uniform(1);
+  zoom = uniform(1);
+  planes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4()));
+  eye = uniform(new THREE.Vector3());
+  center = uniform(new THREE.Vector3());
+  reach = uniform(290);
+  want = 1;
+  span = 14; // metres: how far a leaning top may wander is a share of this
+  before = uniform(0);
+  busy = uniform(0);
+  swing = uniform(0); // how far the view turned in this frame, in picture dots
+  glide = uniform(0); // and how far something one metre away slid past
+  shakes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
+  shedding = [];
+  wait = 0;
+  constructor({ trees: T, info, cells, normal }, air, group) {
+    const n = (this.n = T.length / 4);
+    Object.assign(this, { T, I: info, cells, normal, t: air });
+    // Trees lie sorted by place, so 64 in a row stand close together. One ball round each block lets the processor skip whole blocks out of view.
+    const B = (this.balls = new Float32Array(Math.ceil(n / 64) * 4));
+    for (let b = 0; b < B.length / 4; b++) {
+      const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      for (let i = b * 64; i < Math.min(b * 64 + 64, n); i++) for (let a = 0; a < 3; a++) {
+        const v = T[i * 4 + a], h = T[i * 4 + 3];
+        lo[a] = Math.min(lo[a], v - (a === 1 ? 1 : h * 0.4));
+        hi[a] = Math.max(hi[a], v + (a === 1 ? h * 1.1 : h * 0.4));
+      }
+      B.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2], b * 4);
+    }
+    this.blocks = new THREE.StorageBufferAttribute(new Uint32Array(B.length / 4), 1);
+    this.trees = new THREE.StorageBufferAttribute(T, 4);
+    this.info = new THREE.StorageBufferAttribute(info, 4);
+    this.recs = new THREE.StorageBufferAttribute(records, 4);
+    const evergreen = k => (k.species === 'spruce' ? 0.62 : k.species === 'pine' ? 0.42 : k.species === 'larch' ? 0.11 : 0.06);
+    this.kind = uniformArray(kinds.flatMap(k => [
+      new THREE.Vector4(k.H, k.first, k.reach, k.foot),
+      new THREE.Vector4(k.shape, evergreen(k), k.dust, k.bark),
+      new THREE.Vector4(k.reach * 1.32, k.top * 0.53, k.count, k.top * 0.5),
+    ]));
+    this.long = uniformArray(boughs.map(b => b.L));
+    this.#draws();
+    this.#pick();
+    this.#film();
+    this.group = [this.#model(this.leafGeo, true), this.#model(this.solidGeo, false), this.#model(this.farGeo, false, true), this.#card(this.cardGeo, false)];
+    if (this.t.wells) this.#wells();
+    this.fall = new Fall(this.t);
+    group.add(this.fall.mesh);
+    this.caster = this.#card(this.castGeo, true);
+    this.caster.visible = false;
+    for (const m of [...this.group, this.caster]) {
+      m.frustumCulled = false;
+      m.userData.noCast = m !== this.caster;
+      m.renderOrder = m === this.group[1] ? -0.3 : m === this.group[0] ? -0.2 : m === this.group[2] ? -0.1 : 0; // solid snow and wood first: they hide needles that then cost nothing
+      group.add(m);
+    }
+  }
+  /** Below the snow line of the day trees stand green. */
+  #load(I, T) {
+    const line = this.t.weather.line;
+    return I.w.mul(line.greaterThan(1).select(smoothstep(line.sub(90), line.add(160), T.y), 1)).mul(this.t.weather.trees);
+  }
+  /** One long list of draws, each reading its own stretch of the list of chosen boughs. */
+  #draws() {
+    const args = [], from = [], leafAt = [], near = [], far = [];
+    const add = (to, [first, count, corner = 0], bin, start, cap) => {
+      if (!count) return;
+      to.push(args.length * 4);
+      (to.who ??= []).push(bin < NB * 3 * LODS ? Math.floor(bin / (3 * LODS)) * LODS + (bin % LODS) : bin - NB * 2 * LODS); // which bough or trunk, at which level
+      from.push(bin, cap);
+      args.push(count, 0, first, corner, start);
+    };
+    this.start = (lib, type, l) => lib < NB ? (lib * 3 + type) * CAPS + CAP.slice(0, l).reduce((a, b) => a + b, 0) : NB * 3 * CAPS + (lib - NB) * TCAPS + TCAP.slice(0, l).reduce((a, b) => a + b, 0);
+    for (let l = 0; l < LODS; l++) {
+      const solidAt = l < LODS - 1 ? near : far; // close snow and wood never dissolve, so the chip can skip whatever they hide
+      boughs.forEach((b, i) => {
+        const s = b.lod[l];
+        add(leafAt, s.leaf, i * 3 * LODS + l, this.start(i, 0, l), CAP[l]);
+        add(solidAt, s.solid, i * 3 * LODS + l, this.start(i, 0, l), CAP[l]);
+        add(solidAt, s.snow0, (i * 3 + 1) * LODS + l, this.start(i, 1, l), CAP[l]);
+        add(solidAt, s.snow1, (i * 3 + 2) * LODS + l, this.start(i, 2, l), CAP[l]);
+      });
+      kinds.forEach((k, i) => add(solidAt, k.lod[l].solid, (NB * 3 + i) * LODS + l, this.start(NB + i, 0, l), TCAP[l]));
+    }
+    const quad = new THREE.PlaneGeometry(2, 2, 1, 2);
+    this.cardGeo = quad.clone();
+    this.castGeo = quad.clone();
+    const cardAt = [], castAt = [];
+    add(cardAt, [0, quad.index.count], CARD, 0, CARDS);
+    add(castAt, [0, quad.index.count], CAST, 0, CARDS);
+    this.args = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1);
+    this.from = new THREE.StorageBufferAttribute(new Uint32Array(from), 2);
+    this.drawn = from.length / 2;
+    this.offers = [leafAt, near, far];
+    this.uses = kinds.map(k => [...new Set(Array.from({ length: k.count }, (_, b) => records[(k.first + b) * 12 + 8]))]);
+    this.wanted = new Uint8Array((NB + NK) * LODS);
+    this.leafGeo = shapes().setIndirect(this.args, leafAt);
+    this.solidGeo = shapes().setIndirect(this.args, near);
+    this.farGeo = shapes().setIndirect(this.args, far);
+    this.cardGeo.setIndirect(this.args, cardAt);
+    this.castGeo.setIndirect(this.args, castAt);
+    this.list = new THREE.StorageBufferAttribute(new Uint32Array(LIST), 1);
+    this.nearList = new THREE.StorageBufferAttribute(new Uint32Array(NEAR_MAX), 1);
+    this.cardList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
+    this.castList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
+    this.counts = new THREE.StorageBufferAttribute(new Uint32Array(BINS + 3), 1);
+  }
+  /** 1 where a tree crosses the screen fast. The smoothing then has no past to lean on, so twigs get one steady edge instead of a new grain every frame. */
+  #rush(d) {
+    return smoothstep(1.2, 4.5, this.swing.add(this.glide.div(max(d, 1))));
+  }
+  /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
+  #switch(u, h) {
+    // The picture is 256 dots high. It takes over as soon as the tree is no taller than that on the screen: small trees early, tall ones late.
+    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42)));
+  }
+  #pick() {
+    const { n } = this,
+      blocks = storage(this.blocks, 'uint', this.blocks.count).toReadOnly(),
+      trees = storage(this.trees, 'vec4', n).toReadOnly(),
+      info = storage(this.info, 'vec4', n).toReadOnly(),
+      recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(),
+      counts = storage(this.counts, 'uint', BINS + 3).toAtomic(),
+      near = storage(this.nearList, 'uint', NEAR_MAX),
+      cards = storage(this.cardList, 'uint', CARDS),
+      casts = storage(this.castList, 'uint', CARDS),
+      list = storage(this.list, 'uint', LIST);
+    const seen = (c, r) => {
+      const k = float(1).toVar();
+      for (let i = 0; i < 4; i++) {
+        const p = this.planes.element(i);
+        k.mulAssign(step(r.negate(), dot(p.xyz, c).add(p.w)));
+      }
+      return k.greaterThan(0.5);
+    };
+    this.zero = Fn(() => { atomicStore(counts.element(instanceIndex), uint(0)); })().compute(BINS + 2);
+    this.pick = Fn(() => {
+      const me = blocks.element(instanceIndex.div(64)).mul(64).add(instanceIndex.mod(64)).toVar();
+      If(me.greaterThanEqual(uint(n)), () => { Return(); });
+      const T = trees.element(me).toVar(),
+        d = length(T.xyz.sub(this.eye)).toVar();
+      If(d.greaterThan(reachOf(T.w)), () => { Return(); });
+      If(seen(T.xyz.add(vec3(0, T.w.mul(0.5), 0)), T.w.mul(0.62).add(0.5)).not(), () => { Return(); });
+      const from = this.#switch(info.element(me).z, T.w).toVar();
+      If(d.lessThan(from.add(BAND)), () => {
+        const slot = atomicAdd(counts.element(uint(NEAR)), uint(1)).toVar();
+        If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); });
+      });
+      If(d.greaterThan(from), () => {
+        if (this.t.heightTex) If(d.greaterThan(120), () => {
+          If(behindFn({ eye: this.eye, top: T.xyz.add(vec3(0, T.w.mul(1.06), 0)), tex: texture(this.t.heightTex), area: this.t.area }).greaterThan(0.5), () => { Return(); });
+        });
+        const slot = atomicAdd(counts.element(uint(CARD)), uint(1)).toVar();
+        If(slot.lessThan(CARDS), () => { cards.element(slot).assign(me); });
+      });
+    })().computeKernel([64]);
+    // Each bough of each close tree picks its own detail. Two neighbours overlap for a short stretch and melt into each other.
+    const edge = EDGE,
+      caps = uniformArray(CAP, 'uint'), tcaps = uniformArray(TCAP, 'uint');
+    this.pickBoughs = Fn(() => {
+      const slot = instanceIndex.div(256).toVar(), b = instanceIndex.mod(256).toVar();
+      If(slot.greaterThanEqual(atomicLoad(counts.element(uint(NEAR))).min(NEAR_MAX)), () => { Return(); });
+      const who = near.element(slot).toVar(), T = trees.element(who).toVar(), I = info.element(who).toVar(),
+        k = uint(I.x).toVar(), K = this.kind.element(k.mul(3)).toVar(), K2 = this.kind.element(k.mul(3).add(2)), trunk = b.equal(uint(255)).toVar();
+      If(trunk.not().and(b.greaterThanEqual(uint(K2.z))), () => { Return(); });
+      const s = T.w.div(K.x).toVar(), m = float(0).toVar(), lib = uint(0).toVar(), snowy = float(0).toVar();
+      If(trunk, () => {
+        lib.assign(k.add(NB));
+        const v = this.eye.sub(T.xyz);
+        m.assign(length(vec3(v.x, v.y.sub(v.y.clamp(0, T.w)), v.z)).mul(0.8));
+      }).Else(() => {
+        const at = uint(K.y).add(b).mul(3).toVar(), A = recs.element(at).toVar(), Q = recs.element(at.add(1)).toVar(), M = recs.element(at.add(2)).toVar();
+        lib.assign(uint(M.x));
+        If(this.#own(M.y, I.z.add(0.37)).lessThan(0.07), () => { Return(); });
+        const L = this.long.element(lib).mul(A.w).toVar(), a = I.z.mul(TAU),
+          p = spin(a, A.xyz.add(turn(Q, vec3(0, 0, L.mul(0.5)))).mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz).toVar(), r = L.mul(s).mul(0.62).add(0.25).toVar();
+        If(seen(p, r).not(), () => { Return(); });
+        m.assign(max(length(p.sub(this.eye)).sub(r.mul(0.7)), 0.1).mul(M.y.mul(0.24).add(0.88)));
+        const today = this.#load(I, T).toVar();
+        snowy.assign(M.w.mul(today).add(fract(M.y.mul(17.7).add(I.z.mul(31))).sub(0.5).mul(0.62).mul(smoothstep(0, 0.12, today))).sub(M.w.lessThan(0).select(1, 0)));
+        // The camera pushing through a bough must never look out from inside its snow: the snow round the lens is left out.
+        const from = spin(a, A.xyz.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), way = p.sub(from).mul(2), t = dot(this.eye.sub(from), way).div(max(dot(way, way), 1e-4)).clamp(0, 1);
+        If(length(this.eye.sub(from.add(way.mul(t)))).lessThan(min(L.mul(s).mul(0.36), 0.75).add(0.08)), () => { snowy.assign(0); });
+      });
+      m.divAssign(this.lod.mul(this.zoom));
+      for (let l = 0; l < LODS; l++) {
+        const lo = edge[l], hi = edge[l + 1];
+        If(m.greaterThanEqual(lo * 0.86).and(m.lessThan(hi)), () => {
+          const f = uint(15).toVar();
+          if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(0.86).div(0.14).mul(15))); });
+          if (l < LODS - 1) If(m.greaterThan(hi * 0.86), () => { f.assign(uint(m.div(hi).sub(0.86).div(0.14).mul(15)).add(16)); });
+          const e = who.bitOr(b.shiftLeft(uint(19))).bitOr(f.shiftLeft(uint(27))).toVar();
+          const put = (bin, start, cap) => {
+            const i = atomicAdd(counts.element(bin), uint(1)).toVar();
+            If(i.lessThan(cap), () => { list.element(start.add(i)).assign(e); });
+          };
+          const o = CAP.slice(0, l).reduce((a, b) => a + b, 0), q = TCAP.slice(0, l).reduce((a, b) => a + b, 0);
+          If(trunk, () => {
+            put(uint(NB * 3 * LODS + l).add(k.mul(LODS)), uint(NB * 3 * CAPS + q).add(k.mul(TCAPS)), uint(TCAP[l]));
+          }).Else(() => {
+            put(lib.mul(3 * LODS).add(l), lib.mul(3 * CAPS).add(o), uint(CAP[l]));
+            If(snowy.greaterThan(0.26), () => {
+              const heavy = snowy.greaterThan(0.6).select(uint(1), uint(2)).toVar();
+              put(lib.mul(3).add(heavy).mul(LODS).add(l), lib.mul(3).add(heavy).mul(CAPS).add(o), uint(CAP[l]));
+            });
+          });
+        });
+      }
+    })().computeKernel([64]);
+    const args = storage(this.args, 'uint', this.args.count), from = storage(this.from, 'uvec2', this.drawn).toReadOnly();
+    this.finish = Fn(() => {
+      const f = from.element(instanceIndex);
+      args.element(instanceIndex.mul(5).add(1)).assign(atomicLoad(counts.element(f.x)).min(f.y));
+    })().compute(this.drawn);
+    this.zeroCast = Fn(() => { atomicStore(counts.element(uint(CAST)), uint(0)); })().compute(1);
+    this.pickCast = Fn(() => {
+      const T = trees.element(instanceIndex).toVar();
+      If(length(T.xz.sub(this.center.xz)).lessThan(this.reach), () => {
+        const slot = atomicAdd(counts.element(uint(CAST)), uint(1)).toVar();
+        If(slot.lessThan(CARDS), () => { casts.element(slot).assign(instanceIndex); });
+      });
+    })().compute(n);
+  }
+  /** A corner of bough b of kind k, in metres of the model tree. b = 255 is the trunk. */
+  #own(phase, u) {
+    return fract(sin(phase.mul(91.7).add(u.mul(263.1))).mul(4375.85));
+  }
+  #bend(u, high, p) {
+    const a = u.mul(171), w = high.mul(high).mul(fract(u.mul(53.7)).pow(2).mul(0.075)), side = p.x.mul(cos(a)).add(p.z.mul(sin(a))).mul(0.2);
+    return vec3(p.x.add(cos(a).mul(side)), p.y, p.z.add(sin(a).mul(side))).add(vec3(cos(a), 0, sin(a)).mul(w).mul(this.span));
+  }
+  #shape(k, b, whose = null) {
+    const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(3)),
+      at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
+    const n = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz;
+    const at0 = attribute('position', 'vec4').xyz.mul(unit);
+    return {
+      p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(big)))),
+      n: trunk.select(n, turn(Q, n)),
+      u: trunk.select(u, turn(Q, u)),
+      phase: trunk.select(float(0), M.y),
+      shade: trunk.select(float(1), M.z),
+      swing: trunk.select(float(0), A.w),
+    };
+  }
+  /** What the surface is at this pixel: its colour, its direction, and how it holds snow. Same for models and for their pictures. */
+  #surface(isLeaf, N, U, what, q, barkNo, dust, eyeDir, bare = float(0)) {
+    const uv = isLeaf ? attribute('uv', 'vec2') : attribute('uv', 'vec2').mul(64);
+    if (isLeaf) {
+      const c0 = texture(leaf, uv), grey0 = dot(c0.rgb, vec3(0.3, 0.55, 0.15)), c = vec4(mix(vec3(grey0), c0.rgb, 0.78), c0.a), f = texture(form, uv),
+        px = max(length(uv.dFdx().mul(vec2(4096, 2048))), length(uv.dFdy().mul(vec2(4096, 2048)))),
+        cover = c.a.mul(log2(max(px, 1)).min(5).mul(0.09).add(1)),
+        n0 = normalize(N), u0 = normalize(U.sub(n0.mul(dot(U, n0)))), v0 = cross(u0, n0), a = f.x.mul(2).sub(1), b = f.y.mul(2).sub(1),
+        n1 = normalize(u0.mul(a).add(v0.mul(b)).add(n0.mul(sqrt(max(float(1).sub(a.mul(a)).sub(b.mul(b)), 0.05))))),
+        back = step(0, dot(eyeDir, n0)),
+        n = mix(n1, n1.sub(n0.mul(dot(n1, n0).mul(2))), back),
+        patch = this.t.noiseAt(q.mul(5)).sub(0.5).mul(0.9).add(this.t.noiseAt(q.mul(31)).sub(0.5).mul(0.55)),
+        lies = smoothstep(dust.oneMinus(), dust.oneMinus().add(0.34), n.y.mul(0.42).add(f.z.mul(0.55)).add(c.g.mul(1.1)).add(patch)).mul(back.mul(-0.75).add(1)).mul(0.85);
+      return { cover, albedo: mix(c.rgb.mul(0.92).mul(back.mul(-0.2).add(1)), vec3(0.8, 0.84, 0.9), lies), n, snow: lies, thin: float(0.6), wood: bare };
+    }
+    const snow = step(0.0025, what.x).mul(step(what.x, 0.006)).toVar(), n0 = normalize(N).toVar(), skin = vec3(0).toVar(), n = vec3(n0).toVar(), stuck = float(0).toVar(), white = vec3(0.9, 0.925, 0.96), dx = uv.dFdx(), dy = uv.dFdy(), qx = q.dFdx(), qy = q.dFdy();
+    If(snow.lessThan(0.5), () => {
+      const bk = vec4(0).toVar();
+      If(barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)), () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
+      const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
+      skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(2.45, 2.2, 1.9)), step(1.5, barkNo)).mul(smoothstep(0.1, 0.6, bk.a).mul(0.75).add(0.4)).mul(this.t.noiseAt(q.mul(vec3(5, 1.3, 5))).mul(0.7).add(0.65)).mul(smoothstep(-0.1, 0.9, q.y).mul(0.4).add(0.6)));
+      If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
+      const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-2.1)).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
+      stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
+      const splash = smoothstep(0.05, -0.05, q.y.add(0.4).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
+      stuck.assign(max(stuck, splash.mul(0.96)));
+      n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
+    }).Else(() => {
+      // Snow up close is a heap of crumbs: dents the size of a fist, of a finger, of a grain, each only where a pixel can show it.
+      const px = max(length(qx), length(qy)), bump = vec3(0).toVar();
+      bump.addAssign(this.t.slopeAt(q.mul(11)).mul(smoothstep(0.05, 0.02, px)).mul(0.17));
+      If(px.lessThan(0.012), () => { bump.addAssign(this.t.slopeAt(q.mul(37).add(5)).mul(smoothstep(0.012, 0.004, px)).mul(0.22)); });
+      If(px.lessThan(0.004), () => { bump.addAssign(this.t.slopeAt(q.mul(131).add(9)).mul(smoothstep(0.004, 0.0012, px)).mul(0.24)); });
+      If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
+      n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
+    });
+    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
+    If(rim.greaterThan(0.02), () => { // only at thin edges, and only where a dot on the screen is finer than a needle tuft
+      const through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim);
+      s.mulAssign(through.oneMinus());
+      skin.assign(bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)));
+    });
+    return { cover: float(1), albedo: mix(skin, white, s), n, snow: s, thin: what.y.oneMinus().mul(snow), wood: snow.oneMinus() };
+  }
+  /** Air between the eye and a tree, worked out at its corners: what it lets through and what it adds. */
+  #air(wp) {
+    const add = this.t.haze(vec3(0), wp), spare = varying(vec2(this.t.lampAt(wp.xz), this.t.sunlit(wp.xz)));
+    return { add: varying(add), pass: varying(this.t.haze(vec3(1), wp).sub(add)), lamp: vec3(0.7, 0.41, 0.19).mul(spare.x), field: spare.y };
+  }
+  /** Light on needles, bark and snow. sun: how much of it arrives, sky: how open the place is. */
+  #light(s, wp, sun, sky, air, field) { // field: how much of the open snow round the tree lies in the sun
+    const t = this.t, L = t.sunDir, D = normalize(wp.sub(cameraPosition)), nl = dot(s.n, L), toward = max(dot(D, L), 0),
+      wrap = mix(float(0.22), float(0.3), s.snow), diff = max(nl.add(wrap).div(wrap.add(1)), 0),
+      // light that comes through: a glow at the thin rims of snow, a green shine through needles against the sun
+      through = mix(toward.pow(5).mul(0.55).add(max(nl.negate(), 0).mul(0.16)), toward.pow(4).mul(0.5).add(max(nl.negate(), 0).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), s.snow).mul(s.wood.mul(s.snow.oneMinus()).oneMinus()),
+      h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(s.snow.oneMinus()),
+      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.5).add(0.62).mul(s.snow.mul(-0.55).add(1))));
+    const real = s.albedo
+      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky).mul(s.snow.max(s.wood).mul(-0.45).add(1.45))).add(t.sunColor.mul(t.sunDir.y.max(0)).mul(field).mul(0.42).mul(s.n.y.mul(-0.5).add(0.62)).mul(sky.mul(0.7).add(0.3))).add(air.lamp))
+      .add(t.sunColor.mul(sun).mul(shine)).add(sk.mul(rim).mul(sky))
+      .mul(air.pass).add(air.add);
+    return real;
+  }
+  /** Every tree has its own green. */
+  #tint(u, larch) { // larch: 0 evergreen, 1 larch, 2 broad-leaved
+    const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
+    const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
+      // one larch in fifteen still holds its golden needles, the others go from brown to rust
+      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
+    return larch.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), larch.greaterThan(0.5).select(gold, green));
+  }
+  #model(geo, isLeaf, melts = isLeaf) {
+    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
+      T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
+      K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
+    const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
+    // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
+    const moved = Fn(([time]) => {
+      const gust = sin(time.mul(0.31).add(T.x.mul(0.021)).add(T.z.mul(0.017))).mul(0.5).add(0.5), bend = high.mul(high).mul(sin(time.mul(1.15).add(I.z.mul(40)))).mul(gust.mul(0.05).add(0.012)),
+        nod = tip.mul(sin(time.mul(g.phase.mul(1.1).add(1.7)).add(g.phase.mul(50)).add(I.z.mul(90)))).mul(gust.mul(0.022).add(0.006)), o = vec3(bend, nod, bend.mul(0.6)).toVar();
+      If(this.busy.greaterThan(0.5), () => {
+        for (let i = 0; i < 4; i++) {
+          const S = this.shakes.element(i), age = max(time.sub(S.y), 0), on = step(abs(who1.sub(S.x)), 0.5).mul(S.z);
+          o.addAssign(vec3(cos(S.w), 0, sin(S.w)).mul(pow(high, 1.4)).mul(sin(age.mul(8.5)).mul(exp(age.mul(-1.5)))).mul(on.mul(0.32)));
+          o.y.addAssign(tip.mul(sin(age.mul(g.phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)));
+        }
+      });
+      return o;
+    });
+    const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
+      u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2).add(step(K1.y, 0.085)))), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
+    m.positionNode = wp;
+    m.colorNode = Fn(() => {
+      const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
+        grain = grainOf(t.tick.mul(5.588)).toVar(), lvl = floor(cut.add(0.5)), out = lvl.greaterThan(15.5), w = out.select(lvl.sub(16), lvl).div(15),
+        keep = x.cover.greaterThanEqual(isLeaf ? mix(fract(grain.mul(5.31).add(0.37)).mul(mix(float(0.86), float(0.34), crisp)).add(mix(float(0.08), float(0.2), crisp)), float(0.36), rush) : 0.5).and(grain.greaterThanEqual(fade)).and(out.select(grain.greaterThanEqual(w), grain.lessThanEqual(w))).toVar(),
+        c = vec4(0, 0, 0, 1).toVar();
+      if (melts) Discard(keep.not());
+      If(melts ? keep : bool(true), () => {
+        x.albedo = x.albedo.mul(mix(this.#tint(u, sort), vec3(1), max(x.snow, isLeaf ? 0 : 0.7)));
+        const foot = isLeaf ? float(1) : smoothstep(-0.42, 0.3, q.y).toVar(); // the rim of the hollow keeps the sun, and half the sky, from the foot of the trunk
+        c.rgb.assign(this.#light(x, positionWorld, isLeaf ? sun : sun.mul(foot.mul(foot)), isLeaf ? open : open.mul(foot.mul(0.6).add(0.4)), air, isLeaf ? field : field.mul(foot)));
+      });
+      return c;
+    })();
+    const v0 = t.viewProj.mul(vec4(positionWorld, 1)), v1 = t.prevViewProj.mul(vec4(positionWorld.sub(slid), 1));
+    m.mrtNode = mrt({ velocity: vec4(v0.xy.div(v0.w).sub(v1.xy.div(v1.w)), t.velocity(positionWorld).z, 1) });
+    return new THREE.Mesh(geo, m);
+  }
+  /** Shade of the mountain, of other trees and of houses. The test starts outside the crown: the tree's own shade is worked out exactly. */
+  #sun(wp, h) {
+    return this.t.sunlit(wp.xz).mul(this.t.castFor(wp.add(this.t.sunDir.mul(h.mul(0.3).add(1.4))), wp));
+  }
+  /** Take the pictures: every kind from all sides, drawn twice as fine and then averaged down. */
+  #film() {
+    const opts = { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, count: 2 },
+      name = rt => {
+        rt.textures[0].name = 'output'; rt.textures[1].name = 'second';
+        rt.textures[0].colorSpace = THREE.SRGBColorSpace; rt.textures[1].colorSpace = THREE.NoColorSpace;
+        return rt;
+      };
+    this.film = name(new THREE.RenderTarget(SIDES * TW, NK * RISES.length * TH, { ...opts, generateMipmaps: true, depthBuffer: false }));
+    this.rough = name(new THREE.RenderTarget(SIDES * TW * 2, RISES.length * TH * 2, { ...opts, minFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true, samples: 4 }));
+    for (const x of this.film.textures) x.anisotropy = 2;
+    const views = SIDES * RISES.length, entries = [], args = [], runs = kinds.map(() => ({ leaf: [], solid: [] }));
+    kinds.forEach((k, ki) => {
+      const by = new Map(), put = (key, e) => (by.has(key) ? by.get(key).push(e) : by.set(key, [e]));
+      for (let b = 0; b < k.count; b++) {
+        const o = (k.first + b) * 12, lib = records[o + 8], load = records[o + 11], w = load * FULL + (((records[o + 9] * 17.7) % 1) - 0.5) * 0.62, heavy = w > 0.6 ? 'snow0' : w > 0.26 ? 'snow1' : null, s = boughs[lib].lod[2];
+        put(`leaf ${s.leaf}`, b); put(`solid ${s.solid}`, b);
+        if (heavy) put(`solid ${s[heavy]}`, b);
+      }
+      put(`solid ${k.lod[2].solid}`, 255);
+      for (const [key, all] of by) {
+        const [part, range] = key.split(' '), [first, count, corner] = range.split(',').map(Number);
+        if (!count) continue;
+        runs[ki][part].push(args.length * 4);
+        args.push(count, all.length * views, first, corner, entries.length);
+        for (let v = 0; v < views; v++) for (const b of all) entries.push(b | (v << 8) | (ki << 16));
+      }
+    });
+    const list = storage(new THREE.StorageBufferAttribute(new Uint32Array(entries), 1), 'uint', entries.length).toReadOnly(), ind = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1), rises = uniformArray(RISES);
+    const mat = isLeaf => {
+      const e = list.element(instanceIndex), b = e.bitAnd(uint(255)), v = e.shiftRight(uint(8)).bitAnd(uint(255)), k = e.shiftRight(uint(16)), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), g = this.#shape(k, b),
+        col = float(v.mod(uint(SIDES))), row = v.div(uint(SIDES)), a = col.mul(TAU / SIDES), el = rises.element(row), tw = vec3(sin(a).mul(cos(el)), sin(el), cos(a).mul(cos(el))), rt = vec3(cos(a), 0, sin(a).negate()), up = vec3(sin(a).mul(sin(el)).negate(), cos(el), cos(a).mul(sin(el)).negate()),
+        c = g.p.sub(vec3(0, K2.w, 0)), x = dot(c, rt).div(K2.x).clamp(-0.99, 0.99), y = dot(c, up).div(K2.y).clamp(-0.995, 0.995), z = dot(c, tw).div(K2.x), what = attribute('what', 'vec4');
+      const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide });
+      m.vertexNode = vec4(col.add(0.5).add(x.mul(0.5)).div(SIDES).mul(2).sub(1), float(1).sub(float(row).add(0.5).sub(y.mul(0.5)).div(RISES.length).mul(2)), z.mul(0.24).add(0.5), 1);
+      const N = varying(g.n), U = varying(g.u), W = varying(what), q = varying(g.p), R = varying(rt), Up = varying(up), To = varying(tw), some = varying(vec4(K1.w, K1.z.mul(0.85), z, what.w.mul(g.shade))), bark = some.x, dust = some.y, Z = some.z, op = some.w;
+      const s = Fn(() => {
+        const x = this.#surface(isLeaf, N, U, W, q, bark, dust, To.negate());
+        if (isLeaf) Discard(x.cover.lessThan(grainOf(float(3)).mul(0.86).add(0.08)));
+        return mat4of(x, R, Up, Z, op);
+      });
+      const r = s().toVar();
+      m.colorNode = r.element(0);
+      m.mrtNode = mrt({ second: r.element(1) });
+      return m;
+    };
+    const mat4of = (x, R, Up, Z, op) => mat4(vec4(x.albedo, 1), vec4(dot(x.n, R).mul(0.5).add(0.5), dot(x.n, Up).mul(0.5).add(0.5), Z.mul(0.5).add(0.5).clamp(0, 1), op.mul(0.8).add(0.2)), vec4(0), vec4(0));
+    const ml = mat(true), ms = mat(false);
+    this.sets = kinds.map((k, i) => {
+      const stage = new THREE.Scene();
+      for (const [m, p] of [[ml, 'leaf'], [ms, 'solid']]) {
+        if (!runs[i][p].length) continue;
+        const o = new THREE.Mesh(shapes().setIndirect(ind, runs[i][p]), m);
+        o.frustumCulled = false;
+        stage.add(o);
+      }
+      return stage;
+    });
+    this.shelf = uniform(0);
+    const cm = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending, transparent: true }), rows = NK * RISES.length, uvq = positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5);
+    cm.vertexNode = vec4(positionGeometry.x, float(1).sub(this.shelf.add(uvq.y).mul(RISES.length).div(rows).mul(2)), 0.5, 1);
+    cm.colorNode = texture(this.rough.textures[0], varying(uvq));
+    cm.mrtNode = mrt({ second: texture(this.rough.textures[1], varying(uvq)) });
+    const copy = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), cm);
+    copy.frustumCulled = false;
+    this.copy = new THREE.Scene();
+    this.copy.add(copy);
+  }
+  develop(renderer) {
+    if (this.ready) return;
+    this.ready = true;
+    const a = renderer.getClearAlpha(), c = renderer.getClearColor(new THREE.Color()), auto = renderer.autoClear, was = renderer.getMRT(), cam = new THREE.OrthographicCamera();
+    renderer.setClearColor(0, 0);
+    renderer.setMRT(mrt({ output, second: vec4(0) }));
+    this.sets.forEach((s, i) => {
+      renderer.autoClear = true;
+      renderer.setRenderTarget(this.rough);
+      renderer.render(s, cam);
+      this.shelf.value = i;
+      renderer.autoClear = i === 0;
+      renderer.setRenderTarget(this.film);
+      renderer.render(this.copy, cam);
+    });
+    renderer.setRenderTarget(null);
+    renderer.setMRT(was);
+    renderer.autoClear = auto;
+    renderer.setClearColor(c, a);
+    this.rough.dispose();
+    this.sets = this.copy = null;
+  }
+  #card(geo, cast) {
+    const t = this.t, who = storage(cast ? this.castList : this.cardList, 'uint', CARDS).toReadOnly().element(instanceIndex), T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who),
+      k = uint(I.x), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), s = T.w.div(K.x);
+    const mid = T.xyz.add(vec3(0, K2.w.mul(s), 0)), see = cast ? t.sunDir : normalize(this.eye.sub(mid)), az = atan(see.x, see.z), el = asin(see.y.clamp(-1, 1)).clamp(-0.12, 1.0),
+      right = vec3(cos(az), 0, sin(az).negate()), up = vec3(sin(az).mul(sin(el)).negate(), cos(el), cos(az).mul(sin(el)).negate()), to = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el))),
+      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(PINES).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
+      half = K2.xy, wp = mid.add(right.mul(g.x.mul(half.x).mul(I.y)).add(up.mul(g.y.mul(half.y))).mul(s));
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), at = varying(g), angle = varying(fract(az.div(TAU).sub(I.z).add(2)).mul(SIDES)), one = varying(vec4(el, I.x, I.z, I.y)), rise = one.x, id = one.y, u = one.z, wide = one.w, two = varying(vec4(half, s, this.#load(I, T))), H = two.xy, S = two.z, load = two.w,
+      film = this.film.textures[0], film2 = this.film.textures[1], rows = NK * RISES.length, d = length(T.xyz.sub(this.eye));
+    m.positionNode = wp;
+    // One of the nearest pictures, chosen pixel by pixel. Its depth moves every point to where it belongs from here, so the pictures agree.
+    const look = (pick, pick2, low = at.y) => {
+      const c0 = floor(angle), c = c0.add(step(pick, smoothstep(0.3, 0.7, angle.sub(c0)))), r = step(pick2, smoothstep(0.25, 0.75, rise.sub(RISES[0]).div(RISES[1] - RISES[0]))), da = angle.sub(c).mul(TAU / SIDES), de = rise.sub(mix(float(RISES[0]), float(RISES[1]), r)),
+        cell = q => vec2(c.mod(SIDES).add(0.5).add(q.x.clamp(-0.985, 0.985).mul(0.5)).div(SIDES), floor(id.add(0.5)).mul(RISES.length).add(r).add(0.5).sub(q.y.clamp(-0.99, 0.99).mul(0.5)).div(rows)),
+        dx = at.dFdx(), dy = at.dFdy(), gx = vec2(dx.x.div(2 * SIDES), dx.y.div(-2 * rows)), gy = vec2(dy.x.div(2 * SIDES), dy.y.div(-2 * rows)),
+        px = max(length(dx.mul(vec2(TW / 2, TH / 2))), length(dy.mul(vec2(TW / 2, TH / 2)))).toVar(), q = vec2(at.x, low).toVar();
+      If(px.lessThan(1.7), () => {
+        const a0 = texture(film, cell(q)).grad(gx, gy).a.toVar(), z = texture(film2, cell(q)).grad(gx, gy).z.div(max(a0, 0.05)).mul(2).sub(1).mul(step(0.1, a0)).toVar();
+        q.assign(vec2(at.x.mul(cos(da)).add(z.mul(sin(da))), low.mul(cos(de)).add(z.mul(sin(de)).mul(H.x.div(H.y)))));
+      });
+      return { a: texture(film, cell(q)).grad(gx, gy).toVar(), b: texture(film2, cell(q)).grad(gx, gy).toVar(), px };
+    };
+    if (cast) {
+      m.colorNode = Fn(() => {
+        const x = look(float(0.5), float(0.5), max(at.y, -0.9));
+        Discard(x.a.a.lessThan(0.4).or(grainOf(float(0)).greaterThan(smoothstep(-1.7, -0.98, at.y))));
+        const z = x.b.z.div(max(x.a.a, 0.05)).mul(2).sub(1);
+        return vec4(t.castDepth(positionWorld).add(z.mul(H.x).mul(S)), 0, 0, 1);
+      })();
+      m.userData.cast = m;
+      return new THREE.Mesh(geo, m);
+    }
+    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    m.colorNode = Fn(() => {
+      const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
+      Discard(keep.not());
+      If(keep, () => {
+        const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
+          p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
+        const plain = id.lessThan(SPRUCES).select(vec3(0.03, 0.045, 0.022), id.lessThan(LARCHES).select(vec3(0.17, 0.095, 0.045), id.lessThan(PINES).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))),
+          tint = this.#tint(u, step(shape.y, 0.2).add(step(shape.y, 0.085))), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
+          // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
+          share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px);
+        alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
+        snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
+        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open), air, field));
+      });
+      return c;
+    })();
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    return new THREE.Mesh(geo, m);
+  }
+  /** Snow sinks round a warm trunk, clumps fall from the crown and pit the surface, and the crown shades it all. Drawn from above for the ground. */
+  #wells() {
+    const t = this.t, MAX = 220, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2), side = 9;
+    g.setAttribute('position', q.attributes.position);
+    g.setIndex(q.index);
+    this.wa = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
+    this.wb = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
+    g.setAttribute('wa', this.wa);
+    g.setAttribute('wb', this.wb);
+    g.instanceCount = 0;
+    this.wellGeo = g;
+    this.wellMax = MAX;
+    const A = attribute('wa', 'vec4'), B = attribute('wb', 'vec4'), p = A.xy.add(positionGeometry.xy.mul(side)), n = p.sub(t.wellAt).div(32), at = varying(p), a = varying(A), b = varying(B);
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide });
+    m.vertexNode = vec4(n.x, n.y.negate(), 0.5, 1);
+    m.colorNode = Fn(() => {
+      const d = at.sub(a.xy), r = max(length(d).sub(a.z), 0), way = normalize(d.add(1e-4)), rag = t.noiseAt(vec3(at.mul(3.2), a.x)).sub(0.5), rag2 = t.noiseAt(vec3(at.mul(13), a.y)).sub(0.5),
+        w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).add(1),
+        lip = exp(r.sub(w.mul(2.1)).div(w.mul(0.8)).pow(2).negate()).mul(0.045).mul(rag.mul(2).add(1)),
+        pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(under).mul(green.mul(0.75).add(0.25)),
+        down = hole.mul(b.x).mul(0.5).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(rag2.add(0.5).mul(0.02).mul(under));
+      return vec4(down, up, 0, // colours are cut off below 0, so down and up are kept apart
+        hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
+    })();
+    const deep = (this.deep = new THREE.RenderTarget(1024, 1024, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false })), stamps = new THREE.Mesh(g, m);
+    stamps.frustumCulled = false;
+    this.wellScene = new THREE.Scene();
+    this.wellScene.add(stamps);
+    const s = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.NoBlending }), uvq = varying(positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5)), h = (x, y) => { const t = texture(deep.texture, uvq.add(vec2(x, y).div(1024))).level(0); return t.g.sub(t.r); }, c = texture(deep.texture, uvq).level(0);
+    s.vertexNode = vec4(positionGeometry.xy, 0.5, 1);
+    s.colorNode = vec4(c.g.sub(c.r).max(-1.5).add(4), h(1, 0).sub(h(-1, 0)).mul(8).clamp(-3, 3).add(4), h(0, 1).sub(h(0, -1)).mul(8).clamp(-3, 3).add(4), c.a.min(1)); // + 4 for the same reason
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), s);
+    face.frustumCulled = false;
+    this.slopeScene = new THREE.Scene();
+    this.slopeScene.add(face);
+  }
+  sink(renderer, x, z) {
+    const at = this.t.wellAt.value;
+    if (Math.abs(at.x - x) < 5 && Math.abs(at.y - z) < 5) return;
+    at.set(Math.round(x * 16) / 16, Math.round(z * 16) / 16);
+    let n = 0;
+    const N = (this.wn ??= new THREE.Vector3()), I = this.I;
+    this.around(x, z, 38, (k, T) => {
+      if (n >= this.wellMax) return;
+      const o = k * 4, kd = kinds[I[o]], s = T[o + 3] / kd.H;
+      this.normal(T[o], T[o + 2], N);
+      this.wa.array.set([T[o], T[o + 2], kd.r0 * s * 1.35, Math.min(kd.reach * s * I[o + 1], 7)], n * 4);
+      this.wb.array.set([Math.min(0.24 + 0.022 * T[o + 3], 0.62), kd.species === 'spruce' || kd.species === 'pine' ? 1 : 0, N.x, N.z], n * 4);
+      n++;
+    });
+    this.wellGeo.instanceCount = n;
+    this.wa.needsUpdate = this.wb.needsUpdate = true;
+    const a = renderer.getClearAlpha(), c = renderer.getClearColor(new THREE.Color()), cam = (this.flat ??= new THREE.OrthographicCamera());
+    renderer.setClearColor(0, 0);
+    renderer.setRenderTarget(this.deep);
+    renderer.render(this.wellScene, cam);
+    renderer.setRenderTarget(this.t.wells);
+    renderer.render(this.slopeScene, cam);
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(c, a);
+  }
+  /** Once a frame: which trees are in view, and as what. */
+  choose(renderer, cam) {
+    this.develop(renderer);
+    const f = (this.f ??= new THREE.Frustum()), m = (this.m ??= new THREE.Matrix4());
+    f.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), renderer.coordinateSystem, cam.reversedDepth);
+    for (let i = 0; i < 4; i++) {
+      const p = f.planes[i];
+      this.planes.array[i].set(p.normal.x, p.normal.y, p.normal.z, p.constant);
+    }
+    this.before.value = this.was ?? this.t.time.value;
+    {
+      const e = cam.matrixWorld.elements, L = (this.last ??= { x: e[8], y: e[9], z: e[10], p: cam.position.clone() }), dots = 450 / Math.tan((cam.fov * Math.PI) / 360),
+        turned = Math.acos(Math.min(1, e[8] * L.x + e[9] * L.y + e[10] * L.z)) * dots, went = cam.position.distanceTo(L.p) * dots, ease = (u, v) => { u.value += (Math.min(v, 400) - u.value) * (v > u.value ? 0.5 : 0.12); };
+      ease(this.swing, turned);
+      ease(this.glide, went);
+      Object.assign(L, { x: e[8], y: e[9], z: e[10] });
+      L.p.copy(cam.position);
+    }
+    this.eye.value.copy(cam.position);
+    if (this.t.wells) this.sink(renderer, cam.position.x, cam.position.z);
+    this.#settle();
+    this.zoom.value = Math.min(Math.max(0.7 / Math.tan((cam.fov * Math.PI) / 360), 0.8), 1.6);
+    // Thick forest gets a shorter reach for full models. It eases there, so nothing jumps.
+    if ((this.wait -= 1) <= 0) {
+      this.wait = 12;
+      let k = 0;
+      this.around(cam.position.x, cam.position.z, 62, () => { k++; });
+      this.want = Math.min(1, Math.max(0.6, Math.sqrt(78 / Math.max(k, 1))));
+    }
+    this.lod.value += (this.want - this.lod.value) * 0.03;
+    const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;
+    let seen = 0;
+    for (let b = 0; b < B.length; b += 4) {
+      const bx = B[b], by = B[b + 1], bz = B[b + 2], r = B[b + 3];
+      if ((bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2 > (REACH + r) ** 2) continue;
+      let k = 0;
+      while (k < 4 && P[k].x * bx + P[k].y * by + P[k].z * bz + P[k].w > -r) k++;
+      if (k === 4) out[seen++] = b / 4;
+    }
+    this.blocks.clearUpdateRanges();
+    this.blocks.addUpdateRange(0, Math.max(seen, 1));
+    this.blocks.needsUpdate = true;
+    // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
+    const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
+    let close = 0;
+    this.around(x, z, scale * 54 + BAND + 1, i => {
+      close++;
+      const o = i * 4, h = T[o + 3], low = T[o + 1];
+      for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;
+      const k = I[o], kd = kinds[k], s = h / kd.H, R = (kd.reach * 1.3 + 4.5) * s + 0.5, flat = Math.hypot(T[o] - x, T[o + 2] - z), up = Math.max(y - low - h * 1.1, low - y, 0), tall = Math.max(Math.abs(y - low), Math.abs(y - low - h * 1.1)),
+        least = (Math.max(Math.hypot(Math.max(flat - R, 0), up) - 1, 0) * 0.86) / scale, most = (Math.hypot(flat + R, tall) * 1.14) / scale;
+      for (let l = 0; l < LODS; l++) {
+        if (most < EDGE[l] * 0.86) break;
+        if (least * 0.8 < EDGE[l + 1]) W[(NB + k) * LODS + l] = 1;
+        if (least < EDGE[l + 1]) for (const b of this.uses[k]) W[b * LODS + l] = 1;
+      }
+    });
+    [this.leafGeo, this.solidGeo, this.farGeo].forEach((g, j) => { g.indirectOffset = this.offers[j].filter((_, i) => W[this.offers[j].who[i]]); });
+    this.pick.dispatchSize = [seen, 1, 1];
+    this.pickBoughs.dispatchSize = [Math.min(close, NEAR_MAX) * 4, 1, 1];
+    renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.finish])); // one pass: the chip need not stop and start between them
+    this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
+    this.was = this.t.time.value;
+  }
+  /** Every tree within reach of a point, on the processor: for sound, for touch, and for judging how thick the forest is. */
+  around(x, z, reach, each) {
+    const T = this.T, { west, north, size } = this.cells;
+    for (let j = Math.floor((z - reach - north) / size); j <= (z + reach - north) / size; j++)
+      for (let i = Math.floor((x - reach - west) / size); i <= (x + reach - west) / size; i++) {
+        const c = this.cells.at(west + (i + 0.5) * size, north + (j + 0.5) * size);
+        if (c) for (let k = c[0]; k < c[1]; k++) if (T[k * 4 + 3] > 0.1 && (T[k * 4] - x) ** 2 + (T[k * 4 + 2] - z) ** 2 < reach * reach) each(k, T);
+      }
+  }
+  /** Somebody ran into tree `index`, or brushed it. force 0..1: 0.1 a sleeve against a bough, 1 a crash at speed. way: heading of the push, radians in the
+      x/z plane. The tree shudders and lets go of its snow in a cloud; what has fallen stays fallen. */
+  shake(index, force = 0.5, way = 0) {
+    const o = index * 4, T = this.T, I = this.I, k = kinds[I[o]], now = this.t.time.value, s = T[o + 3] / k.H, f = Math.min(Math.max(force, 0), 1), n = this.normal(T[o], T[o + 2], (this.up ??= new THREE.Vector3()));
+    let i = this.shakes.array.findIndex(v => v.x === index);
+    if (i >= 0 && now - this.shakes.array[i].y < 0.35) return; // still ringing from the last knock
+    if (i < 0) i = this.ring = ((this.ring ?? 0) + 1) % 4;
+    this.shakes.array[i].set(index, now, f * Math.min(1, 9 / T[o + 3] + 0.25), way);
+    const load = Math.max(I[o + 3] * this.t.weather.trees.value, 0);
+    if (load > 0.12) {
+      this.fall.drop(T[o], T[o + 1], T[o + 2], T[o + 3], k.reach * s * I[o + 1], f * Math.min(load + 0.25, 1), [n.x / n.y, n.z / n.y], k.foot / k.H, f > 0.3 ? 1 : 0.45);
+      this.shedding.push({ o, from: I[o + 3], to: I[o + 3] * (1 - f * 0.85), at: now });
+    }
+  }
+  /** What a body at p (radius r) touches: { index, trunk, depth, nx, nz } of the nearest trunk hit, or of the boughs it is brushing. */
+  touch(p, r = 0.25) {
+    let hit = null;
+    this.around(p.x, p.z, 7, (k, T) => {
+      const o = k * 4, kd = kinds[this.I[o]], s = T[o + 3] / kd.H, dx = p.x - T[o], dz = p.z - T[o + 2], d = Math.hypot(dx, dz) || 1e-3, y = (p.y + 0.9 - T[o + 1]) / s;
+      if (y > kd.H * 0.97 || y < -2) return;
+      const trunk = kd.r0 * s * Math.max(1 - Math.max(y, 0) / kd.H, 0.1) + r, f = (y - kd.foot) / (kd.H - kd.foot), crown = kd.broad || f < -0.02 ? 0 : kd.reach * s * this.I[o + 1] * Math.max(1 - Math.max(f, 0), 0) ** kd.shape * 0.8;
+      const wood = d < trunk;
+      if (!wood && (d > crown || hit?.trunk)) return;
+      const depth = (wood ? trunk : crown) - d;
+      if (!hit || (wood && !hit.trunk) || depth > hit.depth) hit = { index: k, trunk: wood, depth, nx: dx / d, nz: dz / d };
+    });
+    return hit;
+  }
+  /** Snow that has let go leaves the boughs within half a second. Now and then the sun loosens a little by itself. */
+  #settle() {
+    const now = this.t.time.value, I = this.I;
+    if (this.shedding.length) {
+      this.shedding = this.shedding.filter(d => {
+        const a = Math.min(Math.max((now - d.at - 0.05) / 0.55, 0), 1);
+        I[d.o + 3] = d.from + (d.to - d.from) * a;
+        this.info.addUpdateRange(d.o, 4);
+        return a < 1;
+      });
+      this.info.needsUpdate = true;
+    }
+    if (now > (this.slide ?? 0) || now < (this.slide ?? 0) - 60) {
+      this.slide = now + 2.5 + Math.random() * 6;
+      const e = this.eye.value, near = [];
+      this.around(e.x, e.z, 42, k => { if (I[k * 4 + 3] > 0.55 && kinds[I[k * 4]].species !== 'broad') near.push(k); });
+      if (near.length) {
+        const k = near[Math.floor(Math.random() * near.length)], o = k * 4, T = this.T, kd = kinds[I[o]], n = this.normal(T[o], T[o + 2], (this.up ??= new THREE.Vector3())), at = 0.25 + Math.random() * 0.6;
+        this.fall.drop(T[o], T[o + 1], T[o + 2], T[o + 3], ((kd.reach * T[o + 3]) / kd.H) * I[o + 1], 0.05 + Math.random() * 0.07, [n.x / n.y, n.z / n.y], at, at + 0.06);
+      }
+    }
+    this.fall.update(0.5 + 0.5 * Math.sin(now * 0.31));
+  }
+  /** Trees for one shadow picture. */
+  shade(renderer, at, reach) {
+    this.develop(renderer);
+    this.center.value.copy(at);
+    this.reach.value = reach;
+    renderer.compute((this.castSteps ??= [this.zeroCast, this.pickCast, this.finish]));
+  }
+}

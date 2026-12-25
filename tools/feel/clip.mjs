@@ -1,6 +1,7 @@
 // Rides a written-down ride in the real game and films it, with the sound the game makes to it.
 //   bash tools/turn.sh node tools/feel/clip.mjs <port> <ride> <out.mp4> [mute]
 // The same ride on two versions of the game gives a fair before and after.
+// STATES=ride.json also writes down what the game told the sound engine; hear.mjs makes sound of that without drawing anything.
 import puppeteer from 'puppeteer-core';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -114,6 +115,7 @@ try {
   }, plain);
   if (process.env.LOG) for (const [t, w] of log) console.log(t.toFixed(1).padStart(5), w);
   else for (const [t, w] of log) if (/land|FALL/.test(w)) console.log(t.toFixed(1).padStart(5), w);
+  if (process.env.STATES) writeFileSync(process.env.STATES, '[' + (await p.evaluate(() => heard.join(','))) + ']'); // for hear.mjs
   if (!mute) {
     const pcm = await p.evaluate(async () => {
       const { GameAudio } = await import('/src/sound/engine.js'),

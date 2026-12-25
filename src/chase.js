@@ -13,6 +13,7 @@ const UP = new THREE.Vector3(0, 1, 0),
   goal = V(),
   head = V(),
   aim = V(),
+  TURNS = [0, 0.4, -0.4, 0.75, -0.75, 1, -1],
   CORNERS = [
     [-1, -1],
     [1, -1],
@@ -23,6 +24,9 @@ export class Chase {
   offset = V();
   free = 1; // how much of the way back is open
   step = 0; // metres stepped aside for a trunk
+  swing = 0; // radians the camera has gone round him because a wall stands behind
+  way = 0;
+  lift = 0; // metres raised to clear what lies between
   sides = new Map(); // trunk -> the side the camera passes it on
   throwV = 0;
   thrown = 0; // the picture is knocked by a hit and swings back
@@ -205,7 +209,17 @@ export class Chase {
     // Walls and trunks: come closer at once, go back slowly. Too close, look over his head.
     head.copy(at);
     head.y += 1.35;
-    cam.position.copy(at).add(this.offset);
+    // A wall right behind him: go round to where there is room, rather than press against his back.
+    {
+      const room = a => this.open(head, goal.copy(this.offset).applyAxisAngle(UP, a).add(at));
+      if (anew || (this.look = (this.look ?? 0) - dt) < 0) {
+        this.look = 0.15;
+        if (room(this.way) < 0.8 || (this.way && room(0) > 0.95))
+          this.way = this.inside(head) ? 0 : (TURNS.find(a => room(a) > 0.9) ?? 0);
+      }
+      this.swing = anew ? this.way : this.swing + (this.way - this.swing) * ease(this.way ? 2.6 : 1.1, dt);
+    }
+    cam.position.copy(this.offset).applyAxisAngle(UP, this.swing).add(at);
     this.step += (this.aside(at, cam.position, side) - this.step) * ease(13, dt);
     cam.position.addScaledVector(side, this.step);
     const way = this.open(head, cam.position);
@@ -219,7 +233,24 @@ export class Chase {
     }
     cam.position.y += this.thrown;
     this.clear(cam.position);
-    cam.position.y = Math.max(cam.position.y, ground.height(cam.position.x, cam.position.z) + 0.4);
+    // Over the snow and well clear of rock, whose blocks stand higher than the ground they lie on. It begins to rise before he takes it
+    // over the lip: what counts is the highest ground between him and a little behind the lens.
+    {
+      const c = cam.position;
+      let low = 0;
+      for (const t of [0.45, 0.7, 0.85, 1, 1.2]) {
+        const x = at.x + (c.x - at.x) * t,
+          z = at.z + (c.z - at.z) * t,
+          line = at.y + 1 + (c.y - at.y - 1) * t;
+        low = Math.max(
+          low,
+          (ground.height(x, z) + 0.4 + 1.8 * Math.min(ground.surface(x, z, 1) * 1.6, 1) - line) / Math.max(t, 0.6),
+        );
+      }
+      this.lift += (low - this.lift) * (anew ? 1 : ease(low > this.lift ? 13 : 2.2, dt));
+      c.y += this.lift;
+      c.y = Math.max(c.y, ground.height(c.x, c.z) + 0.4 + 0.5 * ground.surface(c.x, c.z, 1));
+    }
     // In a long flight the eye goes to the snow that is coming.
     const land = r.landing;
     this.seek +=
@@ -233,6 +264,7 @@ export class Chase {
     }
     if (this.seek > 0.003) aim.lerp(this.aimed, this.seek);
     if (fell > 0.01) aim.lerp(head.set(at.x, at.y + 0.5, at.z), 0.72 * fell); // he is what matters now
+    if (Math.abs(this.swing) > 0.05) aim.lerp(head.set(at.x, at.y + 1.1, at.z), Math.min(Math.abs(this.swing) * 0.55, 0.85)); // beside him, look at him
     cam.lookAt(aim);
     // Hard snow and speed set the picture trembling, never shaking.
     const t = play.time,
@@ -242,7 +274,7 @@ export class Chase {
     cam.rotateZ(
       -lead * Math.min(speed / 14, 1) * 0.1 +
         this.rolled * 0.12 +
-        (down ? r.stumbleSide * r.stumble * 0.05 * Math.sin(t * 7.5) : 0) +
+        (down ? r.stumbleSide * r.stumble * 0.085 * Math.sin(t * 7.5) : 0) +
         Math.sin(t * 23 + Math.sin(t * 7)) * 0.0014 * play.shake,
     );
     cam.rotateX(Math.sin(t * 31 + 1.7 * Math.sin(t * 9)) * 0.0019 * play.shake);

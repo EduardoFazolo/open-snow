@@ -154,6 +154,7 @@ export class Sound {
       speed,
       edge: r.edge,
       skid: r.skid,
+      brake: r.input.brake,
       groomed: snow,
       load: r.g, // all that presses: the ground from below and the turn from the side
       strain: r.strain,
@@ -185,6 +186,7 @@ export class Sound {
       snow * (0.6 * bumps(p.x / 1.5, p.z / 1.5) + 0.4 * bumps(p.x / 6.1, p.z / 6.1)) +
       (1 - snow) * 0.55 * bumps(p.x / 5.3 + 40, p.z / 5.3);
     s.hard = sat(0.12 + 0.45 * sat((10.5 - hour) / 2.5) + 0.35 * sat((hour - 15.2) / 1.5) + 0.35 * bumps(p.x / 34, p.z / 34));
+    s.patch = bumps(p.x / 13 + 7, p.z / 13); // some places are harder, some softer, a few seconds apart
     const cell = floor(p.x / 0.9) * 7919 + floor(p.z / 0.9),
       h = hash(cell, 3);
     s.jolt =

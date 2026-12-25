@@ -30,6 +30,7 @@ const TEXTURES = {
   bed_wind: ['air', ['bed_wind']],
   bed_gust: ['air', ['bed_wind'], 'gust'],
   deep_powder: ['board', ['deep_powder']],
+  silk: ['board', ['spray_fall'], 'silk'],
   slide_powder: ['board', ['slide_powder']],
   slide_piste: ['board', ['slide_piste']],
   flight: ['air', ['flight']],
@@ -114,7 +115,7 @@ export class GameAudio {
   tick = 0;
   clocks = {};
   ground = 0;
-  still = 0;
+  still = 1;
   lift = null;
   turn = { armed: true, rel: false };
   cool = {};
@@ -208,6 +209,8 @@ export class GameAudio {
     crisp.type = 'highshelf';
     crisp.frequency.value = 1300;
     crisp.gain.value = shape.crisp;
+    this.crispness = crisp.gain;
+    this.crispBase = shape.crisp;
     const sweet = c.createBiquadFilter();
     sweet.type = 'peaking';
     sweet.frequency.value = 4200;
@@ -227,7 +230,18 @@ export class GameAudio {
     this.bedTone.Q.value = -2;
     this.bedTone.frequency.value = 6000;
     this.bedPan = this.#panner(this.groups.board);
-    this.bedTone.connect(this.bedPan);
+    // At walking pace the low middle of the snow would be a drone. It steps back, and fine crystals are heard instead.
+    this.bedThin = c.createBiquadFilter();
+    this.bedThin.type = 'peaking';
+    this.bedThin.frequency.value = 260;
+    this.bedThin.Q.value = 0.5;
+    this.bedTone.connect(this.bedThin);
+    this.bedThin.connect(this.bedPan);
+    this.silkTone = c.createBiquadFilter();
+    this.silkTone.type = 'highpass';
+    this.silkTone.frequency.value = 2400;
+    this.silkTone.Q.value = -3;
+    this.silkTone.connect(this.bedPan);
     this.gustPan = this.#panner(this.groups.air);
     this.lean = c.createStereoPanner();
     this.lean.connect(this.groups.air);
@@ -240,15 +254,17 @@ export class GameAudio {
       const to =
           place === 'bed'
             ? this.bedTone
-            : place === 'gust'
-              ? this.gustPan
-              : group === 'board'
-                ? this.boardTone
-                : k === 'rush'
-                  ? this.lean
-                  : place
-                    ? this.stationPan
-                    : this.groups[group],
+            : place === 'silk'
+              ? this.silkTone
+              : place === 'gust'
+                ? this.gustPan
+                : group === 'board'
+                  ? this.boardTone
+                  : k === 'rush'
+                    ? this.lean
+                    : place
+                      ? this.stationPan
+                      : this.groups[group],
         out = gain(to);
       this.layers[k] = {
         group,
@@ -668,7 +684,12 @@ export class GameAudio {
       on = s.grounded && s.mode !== 'walk' && !s.lifted,
       edge = s.edge ?? 0,
       lean = abs(sin(edge)),
-      skid = sat(s.skid ?? 0),
+      // The scrape of a sideways board swells over a quarter of a second. Only a real stop comes at once.
+      skid = (this.scrape = mixIn(
+        this.scrape ?? 0,
+        sat(s.skid ?? 0) * (0.5 + 0.5 * sat((s.brake ?? 1) * 1.5)),
+        1 - Math.exp(-dt * ((s.skid ?? 0) > (this.scrape ?? 0) ? 2.6 + 7 * sat((s.brake ?? 0) * 1.2) : 6)),
+      )),
       load = min(max(s.load ?? 1, 0.2), 2.4),
       down = s.crash ? 0.25 : 1,
       near = s.reach ?? 1;
@@ -680,10 +701,12 @@ export class GameAudio {
     }
     const whim = (this.whim ??= [1, 0, 1]);
     /* no two turns alike */ this.contact = mixIn(this.contact ?? 0, on ? 1 : 0, 1 - Math.exp(-dt * (on ? 22 : 11)));
-    const how = sat(v / 23);
+    const how = sat(v / 23),
+      slow = 1 - sat((v - 4) / 9), // 1 at an easy pace
+      own = (this.own = mixIn(this.own ?? 0, whim[1] * 5, 1 - Math.exp(-dt * 1.5))); // -1..1, this turn's own colour
     // Between two turns the board floats and nearly falls silent; in the middle of one it is pressed into the snow and roars.
     const float = 0.62 + 0.38 * sat(lean * 1.05 * min(load, 1.6) + skid * 0.7 + (1 - sat(v / 4)) * 0.5),
-      go = this.contact * sqrt(sat((v - 0.15) / 13)) * down * near * float * this.fresh;
+      go = this.contact * sqrt(sat((v - 0.15) / 13)) * down * near * float * this.fresh * (1 + 1.5 * slow); // at an easy pace the board is what one hears
     // What lies under the base at this very spot. The same metre of mountain always sounds the same.
     const rough = s.rough ?? 0,
       live = whim[2] * db(1.6 * rough),
@@ -715,7 +738,13 @@ export class GameAudio {
         drift = 0.028 * sin(T * 0.81) + 0.014 * sin(T * 2.13);
       this.#texture(
         'bed_powder',
-        w * c * (0.36 + 0.135 * p) * (0.68 + 0.72 * this.calm) * (1 - 0.22 * sat((v - 15) / 12)),
+        w *
+          c *
+          (1 - 0.6 * slow) *
+          db(1.6 * own) *
+          (0.36 + 0.135 * p) *
+          (0.68 - 0.26 * slow + (0.72 + 0.3 * slow) * this.calm) *
+          (1 - 0.22 * sat((v - 15) / 12)),
         0,
         now,
         0.16,
@@ -729,12 +758,23 @@ export class GameAudio {
         0.065,
         0.65 + 0.65 * V - drift,
       );
-      this.#texture('bed_skid', w * c * skid * (0.32 + 0.48 * g), 0, now, 0.03, 0.74 + 0.34 * V + drift);
+      this.#texture(
+        'bed_skid',
+        w * c * skid * (1 - 0.5 * slow * (1 - sat(s.brake ?? 1))) * (0.32 + 0.48 * g),
+        0,
+        now,
+        0.03,
+        0.74 + 0.34 * V + drift,
+      );
       this.bedTone.frequency.setTargetAtTime(
-        (1400 + 4200 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 500 * skid) * (0.8 + 0.12 * g),
+        (2500 + 3100 * V + (2600 - 1500 * sat((v - 15) / 12)) * this.calm + 500 * skid) *
+          (0.8 + 0.12 * g) *
+          (1 + 0.16 * own + 0.25 * hard + 0.12 * (s.patch ?? 0)),
         now,
         0.28,
       );
+      this.bedThin.gain.setTargetAtTime(-9 * slow, now, 0.5);
+      this.crispness.setTargetAtTime(this.crispBase + 5.5 * slow, now, 0.5);
       this.sweetness.setTargetAtTime(this.sweetBase + 3.5 * this.calm * (1 - 0.6 * sat((v - 15) / 12)), now, 0.35); // pressing the edge opens the sound slowly, it never clicks
       const at = s.board ?? { x: 0, y: -1.6, z: -0.5 };
       this.bedPan.positionX.setTargetAtTime(at.x * 0.5 + 0.25 * edge, now, 0.06); // it sweeps with the turn, and stays in front, where the ears are open
@@ -764,7 +804,30 @@ export class GameAudio {
       drag = sl ? sat(sl.speed / 12) ** 0.6 * (0.55 + 0.45 * sat((sl.area ?? 0.6) * 1.5)) * sat(sl.speed * 2) : 0;
     this.#texture('slide_powder', drag * sqrt(p), 0, now, 0.05, 0.85 + 0.25 * sat((sl?.speed ?? 0) / 18));
     this.#texture('slide_piste', drag * sqrt(g), 0, now, 0.05, 0.85 + 0.25 * sat((sl?.speed ?? 0) / 18));
-    this.#texture('slide_scrape', this.contact * near * skid * g * sat(v / 1.5) * (1 - sat((v - 3) / 4)), 0, now, 0.06);
+    // Cold crystals under the base: a whisper, stronger on hard and wind-packed patches, almost gone in deep powder and in the roar of speed.
+    this.#texture(
+      'silk',
+      this.contact *
+        down *
+        near *
+        sat(v / 2.5) *
+        (1 - 0.6 * sat((v - 5) / 12)) *
+        (0.35 + 0.65 * g) *
+        (0.7 + 0.5 * hard) *
+        (0.75 + 0.45 * (this.calm ?? 0)) *
+        db(5 * (s.patch ?? 0.5 * sin(this.elapsed * 0.9))),
+      0,
+      now,
+      0.25,
+      0.92 + 0.1 * how + 0.05 * own,
+    );
+    this.#texture(
+      'slide_scrape',
+      this.contact * near * skid * (0.25 + 0.75 * sat(s.brake ?? 1)) * g * sat(v / 1.5) * (1 - sat((v - 3) / 4)),
+      0,
+      now,
+      0.06,
+    );
     this.#texture(
       'board_body',
       go * (0.35 + 0.65 * g) * (0.5 + 0.5 * press) * db(2 * abs(rough)),
@@ -780,7 +843,7 @@ export class GameAudio {
     this.#texture('spray_fall', (0.35 + 0.65 * g) * this.falling * near * (1 - 0.86 * sat(go * 1.5)), 0, now, 0.1); // you only hear it land once the board itself is quiet
     this.bodyCut.setTargetAtTime(this.bodyBase - 10 * (1 - sat((v - 2) / 7)), now, 0.2);
     this.boardTone.frequency.setTargetAtTime(
-      (3200 + 4200 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (1.05 + 0.1 * g) * (0.55 + 0.45 * near),
+      (5000 + 2400 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (1.05 + 0.1 * g) * (0.55 + 0.45 * near),
       now,
       0.06,
     );
@@ -826,7 +889,7 @@ export class GameAudio {
       this.power = power;
       // A hard stop throws a fan of snow that rains down after you stand still.
       this.braking = skid > 0.5 ? max(this.braking ?? 0, v) : max((this.braking ?? 0) - dt * 6, 0);
-      if (skid > 0.45 && this.braking > 6.5 && v < this.braking * 0.62 && this.#ready('stop', 2.6)) {
+      if ((s.brake ?? 1) > 0.3 && skid > 0.45 && this.braking > 6.5 && v < this.braking * 0.62 && this.#ready('stop', 2.6)) {
         this.shot('stop_spray', 'stop_spray', {
           ...b,
           level: sat(this.braking / 15) * 1.1,
@@ -913,11 +976,17 @@ export class GameAudio {
       );
     }
     this.#senses(dt, s, now);
-    const wind = 1 - 0.45 * fast;
+    // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
+    const still = (this.still = mixIn(
+        this.still ?? 1,
+        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.72 * ramp(0.6, 3.2, v),
+        1 - Math.exp(-dt * 0.7),
+      )),
+      wind = (1 - 0.45 * fast) * still;
     this.#texture('wind_soft', wind * (0.35 + 0.65 * gust) * (1 - 0.55 * trees) * (1 - 0.45 * town), 0, now, 0.6);
     this.#texture('wind_ridge', wind * open * (0.1 + 0.9 * gust) * (0.35 + 0.65 * up), 0, now, 0.8, 0.94 + 0.1 * gust);
     this.#texture('wind_drift', wind * open * gust * gust * calm * (0.3 + 0.7 * up), 0, now, 0.5);
-    const bed = (0.25 + 0.75 * calm) * (1 - 0.8 * night);
+    const bed = (0.25 + 0.75 * calm) * (1 - 0.8 * night) * still;
     this.#texture('air_summit', bed * ramp(2300, 2950, high), 0, now, 1.4);
     this.#texture('air_slope', bed * (1 - ramp(2300, 2950, high)) * (1 - 0.6 * trees) * (1 - 0.7 * town), 0, now, 1.4);
     this.#texture('air_valley', bed * (1 - ramp(1700, 2300, high)) * (1 - 0.5 * town), 0, now, 1.4);

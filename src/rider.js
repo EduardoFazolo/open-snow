@@ -200,9 +200,9 @@ export class Rider {
         : 1.2;
       this.strain = Math.max(this.strain - 0.1 * calm * dt, 0);
     }
-    // Standing up again: quicker when the player leaves the board alone or steers against the lean.
+    // The second after a hard blow is his to save. Standing up again: quicker when the player leaves the board alone or steers against the lean.
     const against = -input.steer * this.stumbleSide;
-    this.stumble = Math.max(this.stumble - dt * (0.75 + 0.5 * Math.max(against, 0) + 0.3 * (1 - Math.abs(input.steer))), 0);
+    this.stumble = Math.max(this.stumble - dt * (0.5 + 0.5 * Math.max(against, 0) + 0.3 * (1 - Math.abs(input.steer))), 0);
     const deep = this.grounded ? clamp((this.g - 1) / 2.4, 0, 1) : 0;
     this.compress = mix(this.compress, Math.max(deep, 0.8 * this.stumble), ease(deep > this.compress ? 16 : 5, dt));
     // Turn after turn, each let go in time: the board begins to run by itself.

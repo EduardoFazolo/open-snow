@@ -116,6 +116,7 @@ export class Play {
     this.slow = Math.max(this.slow, 0.1 + 0.22 * clamp(v / 22, 0, 1));
     this.figure.fall({ cause: e.cause, vel: e.vel }); // his true speed is enough: the body meets the snow or the trunk by itself
     this.falling = this.figure.ragdoll.active;
+    this.down = 0;
     // The body reports its own blows against the snow. Walls and trunks are ours.
     if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall')) this.contact(e.contact);
     else {
@@ -521,7 +522,12 @@ export class Play {
     this.figure.seat = null;
     if (this.falling) {
       this.acc = 0;
-      this.figure.ragdoll.hurry = Math.max(Math.abs(r.input.steer), r.input.tuck, +r.input.jump);
+      this.figure.ragdoll.hurry = Math.max(
+        Math.abs(r.input.steer),
+        r.input.tuck,
+        +r.input.jump,
+        0.85 * clamp(((this.down += dt) - 1.4) / 1.6, 0, 1),
+      ); // a fall that goes on is no fun: soon he wants up by himself
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#follow();
       this.#boughs(dt);
@@ -598,9 +604,9 @@ export class Play {
     if (into < 0.05) return;
     // the shorter way round, unless the player says otherwise
     const side = r.input.steer || Math.sign(x * n.z - z * n.x) || 1;
-    r.heading += Math.sign(side) * 2.4 * dt;
-    r.vel.x += -n.z * -Math.sign(side) * 2.2 * dt;
-    r.vel.z += n.x * -Math.sign(side) * 2.2 * dt;
+    r.heading += Math.sign(side) * 3.6 * dt;
+    r.vel.x += -n.z * -Math.sign(side) * 5 * dt;
+    r.vel.z += n.x * -Math.sign(side) * 5 * dt;
   }
   #leaf = { point: V(), normal: V(), force: 0, speed: 0, part: 'arm', material: 'branch' };
   #hitAt = { point: V(), normal: V(), force: 0, speed: 0, part: 'shoulder', material: 'wall' };

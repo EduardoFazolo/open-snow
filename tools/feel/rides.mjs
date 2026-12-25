@@ -93,4 +93,7 @@ export const RIDES = {
   calm2: { follow: 'Muzelle', skip: 100, s: 150, hour: 15.6, fps: 6, turns: 5, push: 0.35 },
   calm3: { follow: 'Vallée Blanche', skip: 0, s: 150, hour: 12.5, fps: 6, turns: 6, push: 0.2 },
   calm4: { follow: 'Vallée Blanche', skip: 1100, s: 150, hour: 16.4, fps: 6, turns: 7, push: 0 },
+  // starts with a lift station right behind his back
+  wall: { follow: 'Vallée Blanche', skip: 0, s: 9, hour: 12.5, fps: 30, turns: 6, push: 0.2 },
+  ease: { follow: 'Muzelle', skip: 100, s: 80, hour: 15.6, fps: 1, turns: 5, push: 0.35 },
 };

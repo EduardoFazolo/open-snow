@@ -37,7 +37,7 @@
     "wind_soft": -14,
     "wind_ridge": -7,
     "wind_drift": -20,
-    "gust": -11,
+    "gust": -16,
     "air_summit": -13,
     "air_slope": -15,
     "air_valley": -17,
@@ -57,7 +57,7 @@
     "tree_creak": -60,
     "branch_snow": -9,
     "snow_settle": -22,
-    "skier_pass": -13,
+    "skier_pass": -21,
     "tree_pass": -13,
     "far_voices": -60,
     "chough": -60,
@@ -87,6 +87,7 @@
     "slide_powder": 1,
     "slide_piste": -2,
     "flight": -9,
-    "sting": -6
+    "sting": -6,
+    "silk": 2
   }
 }

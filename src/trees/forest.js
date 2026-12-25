@@ -705,6 +705,7 @@ export class Forest {
     this.pick.dispatchSize = [seen, 1, 1];
     this.pickBoughs.dispatchSize = [Math.min(close, NEAR_MAX) * 4, 1, 1];
     renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.finish])); // one pass: the chip need not stop and start between them
+    if (this.breath.array.length) this.breath.array = new Float32Array(0); // written and read by the chip alone: it has its own copy now, ours is let go
     this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
     this.was = this.t.time.value;
   }

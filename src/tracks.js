@@ -83,6 +83,10 @@ const markFar = wgslFn(`fn markFar(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); if (u < -b.x - 0.5) { return old; } let start = smoothstep(-b.x - 0.5, -b.x, u); let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let W = b.y * (1.0 + 0.38 * b.w * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0)));
 }`);
 const f = new THREE.Vector3();
+/** Only the graphics chip reads and writes these maps. After the first pass over one it has its own copy, and ours is let go (as in terrain-view.js). */
+const handOver = map => {
+  if (map.value.array.length) map.value.array = new Float32Array(0);
+};
 
 export class Tracks {
   depth = instancedArray(N * N, 'float');
@@ -307,7 +311,10 @@ export class Tracks {
         this.farWide.value = FAR_N;
         renderer.compute(this.farStripPass);
       }
-    } else renderer.compute(this.farWipe);
+    } else {
+      renderer.compute(this.farWipe);
+      handOver(this.far);
+    }
     this.fx = ox;
     this.fz = oz;
     while (this.farJobs.length) {
@@ -354,6 +361,7 @@ export class Tracks {
       this.ox = ox;
       this.oz = oz;
       renderer.compute(this.wipePass);
+      handOver(this.depth);
     }
     while (this.jobs.length) {
       let k = 0,

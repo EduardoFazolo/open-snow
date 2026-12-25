@@ -23,6 +23,7 @@ const TAU = Math.PI * 2,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
   NEAR_MAX = 512,
+  EDGE = [0, 3.6, 10.5, 27, 50, 1e6], // metres at which a bough takes its next, plainer shape
   CARDS = 200000,
   REACH = 2560,
   BAND = 12,
@@ -140,6 +141,7 @@ export class Forest {
     const add = (to, [first, count], bin, start, cap) => {
       if (!count) return;
       to.push(args.length * 4);
+      (to.who ??= []).push(bin < NB * 3 * LODS ? Math.floor(bin / (3 * LODS)) * LODS + (bin % LODS) : bin - NB * 2 * LODS); // which bough or trunk, at which level
       from.push(bin, cap);
       args.push(count, 0, first, 0, start);
     };
@@ -164,6 +166,9 @@ export class Forest {
     this.args = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1);
     this.from = new THREE.StorageBufferAttribute(new Uint32Array(from), 2);
     this.drawn = from.length / 2;
+    this.offers = [leafAt, near, far];
+    this.uses = kinds.map(k => [...new Set(Array.from({ length: k.count }, (_, b) => records[(k.first + b) * 12 + 8]))]);
+    this.wanted = new Uint8Array((NB + NK) * LODS);
     this.leafGeo = shapes().setIndirect(this.args, leafAt);
     this.solidGeo = shapes().setIndirect(this.args, near);
     this.farGeo = shapes().setIndirect(this.args, far);
@@ -221,7 +226,7 @@ export class Forest {
       });
     })().computeKernel([64]);
     // Each bough of each close tree picks its own detail. Two neighbours overlap for a short stretch and melt into each other.
-    const edge = [0, 3.6, 10.5, 27, 50, 1e6],
+    const edge = EDGE,
       caps = uniformArray(CAP, 'uint'), tcaps = uniformArray(TCAP, 'uint');
     this.pickBoughs = Fn(() => {
       const slot = instanceIndex.div(256).toVar(), b = instanceIndex.mod(256).toVar();
@@ -647,7 +652,6 @@ export class Forest {
       this.want = Math.min(1, Math.max(0.6, Math.sqrt(150 / Math.max(k, 1))));
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
-    renderer.compute(this.zero);
     const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;
     let seen = 0;
     for (let b = 0; b < B.length; b += 4) {
@@ -660,12 +664,26 @@ export class Forest {
     this.blocks.clearUpdateRanges();
     this.blocks.addUpdateRange(0, Math.max(seen, 1));
     this.blocks.needsUpdate = true;
+    // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
+    const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
     let close = 0;
-    this.around(x, z, this.lod.value * this.zoom.value * 74 + BAND + 1, () => { close++; });
-    if (seen) renderer.compute(this.pick, [seen, 1, 1]);
-    if (close) renderer.compute(this.pickBoughs, [Math.min(close, NEAR_MAX) * 4, 1, 1]);
+    this.around(x, z, scale * 74 + BAND + 1, i => {
+      close++;
+      const o = i * 4, h = T[o + 3], low = T[o + 1];
+      for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;
+      const k = I[o], kd = kinds[k], s = h / kd.H, R = (kd.reach * 1.3 + 4.5) * s + 0.5, flat = Math.hypot(T[o] - x, T[o + 2] - z), up = Math.max(y - low - h * 1.1, low - y, 0), tall = Math.max(Math.abs(y - low), Math.abs(y - low - h * 1.1)),
+        least = (Math.max(Math.hypot(Math.max(flat - R, 0), up) - 1, 0) * 0.86) / scale, most = (Math.hypot(flat + R, tall) * 1.14) / scale;
+      for (let l = 0; l < LODS; l++) {
+        if (most < EDGE[l] * 0.86) break;
+        if (least * 0.8 < EDGE[l + 1]) W[(NB + k) * LODS + l] = 1;
+        if (least < EDGE[l + 1]) for (const b of this.uses[k]) W[b * LODS + l] = 1;
+      }
+    });
+    [this.leafGeo, this.solidGeo, this.farGeo].forEach((g, j) => { g.indirectOffset = this.offers[j].filter((_, i) => W[this.offers[j].who[i]]); });
+    this.pick.dispatchSize = [seen, 1, 1];
+    this.pickBoughs.dispatchSize = [Math.min(close, NEAR_MAX) * 4, 1, 1];
+    renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.finish])); // one pass: the chip need not stop and start between them
     this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
-    renderer.compute(this.finish);
     this.was = this.t.time.value;
   }
   /** Every tree within reach of a point, on the processor: for sound, for touch, and for judging how thick the forest is. */
@@ -733,8 +751,6 @@ export class Forest {
     this.develop(renderer);
     this.center.value.copy(at);
     this.reach.value = reach;
-    renderer.compute(this.zeroCast);
-    renderer.compute(this.pickCast);
-    renderer.compute(this.finish);
+    renderer.compute((this.castSteps ??= [this.zeroCast, this.pickCast, this.finish]));
   }
 }

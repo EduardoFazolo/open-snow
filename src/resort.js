@@ -693,25 +693,25 @@ export class Resort {
   }
   /** Redraw the sun's view of trees, roofs and pylons when the camera has moved far enough. The picture always lies on the
       same grid of the ground, so a redraw gives the very same shadows and nobody can see it happen. */
-  castShadows(renderer, sun, cam, force) {
+  castShadows(renderer, sun, cam, force, moved) {
+    // Three pictures seen from the sun: near, middle, wide. One a frame at most: a redraw of all three was the longest hitch while riding.
+    // `moved`: the sun has gone on a little, all three are due, each in its turn. `force`: all of them now.
     const t = this.t,
-      come = t.walls?.fresh, // a rock wall that has only now arrived
-      close = force || come || !this.sat || this.sat.distanceTo(cam) > 22;
-    if (close) {
-      this.sat = cam.clone();
-      this.#sunView(renderer, sun, cam, 190, t.castTex, t.castMat, t.castAt);
-      this.sunWas = (this.sunWas ?? new THREE.Vector3()).copy(sun);
-    }
-    // Never two on one picture while riding: the finest lets the middle one go first (it has half a metre to spare), the wide one waits for both.
-    const finest = force || come || !this.sat0 || this.sat0.distanceTo(cam) > (close ? 4.9 : 4.3);
-    if (finest) {
-      this.sat0 = cam.clone();
-      this.#sunView(renderer, sun, cam, 23, t.castNear, t.nearMat, t.nearAt);
-    }
-    if (force || !this.sat2 || (!close && !finest && this.sat2.distanceTo(cam) > 90)) {
-      this.sat2 = cam.clone();
-      this.#sunView(renderer, sun, cam, 960, t.castFar, t.farMat, t.farAt);
-    }
+      due = (this.due ??= [false, false, false]),
+      off = [this.sat0, this.sat, this.sat2].map(p => (p ? p.distanceTo(cam) : Infinity)),
+      draw = k => {
+        due[k] = false;
+        this[['sat0', 'sat', 'sat2'][k]] = cam.clone();
+        this.#sunView(renderer, sun, cam, [23, 190, 960][k], ...[[t.castNear, t.nearMat, t.nearAt], [t.castTex, t.castMat, t.castAt], [t.castFar, t.farMat, t.farAt]][k]);
+      };
+    if (moved) due.fill(true);
+    if (t.walls?.fresh) due[0] = due[1] = true; // a rock wall that has only now arrived
+    if (force || off[0] > 40) return [1, 0, 2].forEach(k => (force || k < 2 || off[2] > 90) && draw(k)); // somewhere else at once
+    // The finest first when it runs out of room; else the middle one goes before it, and the wide one waits for both.
+    if (off[0] > 4.9) draw(0);
+    else if (due[1] || off[1] > 22) draw(1);
+    else if (due[0] || off[0] > 4.3) draw(0);
+    else if (due[2] || off[2] > 90) draw(2);
   }
   #sunView(renderer, sun, cam, half, target, matrix, origin) {
     const c = (this.sc ??= new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 5000)),

@@ -936,7 +936,12 @@ export class Powder {
     }
     this.mesh.count = this.shade.count = n / 4;
     this.mesh.visible = this.shade.visible = n > 0; // nothing in the air costs nothing
-    if (n) for (const x of this.A) x.needsUpdate = true;
+    if (n)
+      for (const x of this.A) {
+        x.clearUpdateRanges();
+        x.addUpdateRange(0, n); // only what flies goes to the graphics chip
+        x.needsUpdate = true;
+      }
   }
   #field(k, ax, bx) {
     const p = this.p,

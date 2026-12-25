@@ -1469,7 +1469,7 @@ export class TerrainView {
     });
   }
   /** Mountain shadows are refreshed a strip at a time, so a moving sun never costs a full pass in one frame. */
-  light(sky, renderer, all) {
+  light(sky, renderer, all, quick = true, fresh = true) {
     this.snowDay.renderer = renderer;
     this.sunDir.value.copy(sky.key);
     this.sunColor.value.copy(sky.snowSun);
@@ -1481,7 +1481,7 @@ export class TerrainView {
       c.lerp(PALE.setRGB(y, y, y), 0.06);
       c.multiplyScalar(1 - 0.4 * Math.min(1, Math.max(0, (sky.elevation - 1) / 10)));
     }
-    renderer.compute(sky.pass);
+    if (fresh) renderer.compute(sky.pass);
     this.glowBack.value = 0.022 * Math.min(1, Math.max(0, (sky.elevation - 1) / 14));
     this.lamps.value = 0.16 * Math.min(1, Math.max(0, (3.5 - sky.elevation) / 2.5)); // lit all night at one strength; it is the sky that grows dark round them
     this.gold.value = Math.max(0, 1 - Math.max(0, sky.elevation - 4) / 34) * Math.min(1, Math.max(0, (sky.elevation + 3) / 5));
@@ -1494,7 +1494,7 @@ export class TerrainView {
       this.left = BANDS;
       this.done.copy(sky.key);
     }
-    const n = all ? BANDS : Math.min(this.left, 2);
+    const n = all ? BANDS : Math.min(this.left, quick ? 2 : 1);
     this.left = all ? 0 : this.left - n;
     const rows = this.shadowTex.image.height / BANDS,
       home = Math.min(BANDS - 1, Math.max(0, Math.floor(((this.focus.value.y - this.area.value.y) / this.area.value.w) * BANDS)));

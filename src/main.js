@@ -400,9 +400,13 @@ function probe() {
   });
   eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
+let skyWas = null;
 function relight(all) {
-  sky.at(day.hour);
-  terrain.light(sky, renderer, all);
+  // The sun creeps: four times a second is enough, unless the sky is being turned or the weather changes.
+  const now = [day.hour, sky.date, sky.veil, sky.fill, sky.pure, sky.warmth, sky.skylight, sky.white, sky.grey],
+    fresh = all || !skyWas || Math.abs(now[0] - skyWas[0]) > 0.25 / 3600 || now.some((v, i) => i && v !== skyWas[i]);
+  if (fresh) sky.at((skyWas = now)[0]);
+  terrain.light(sky, renderer, all, day.held !== 0, fresh);
   renderer.toneMappingExposure = sky.exposure * eye.gain * (1 + 0.04 * Math.min(1, Math.max(0, (sky.elevation - 2) / 12)));
   {
     const k = sky.keyColor,
@@ -664,7 +668,7 @@ export function frame() {
   cam.updateMatrixWorld();
   resort.frame();
   for (const o of resort.group.children) o.layers.mask = 1;
-  resort.castShadows(renderer, sky.key, cam.position, moved);
+  resort.castShadows(renderer, sky.key, cam.position, false, moved);
   skipUnseen();
   castShadow();
   resort.forest.choose(renderer, cam);
@@ -951,10 +955,10 @@ if (!q.has('test')) {
   };
   let last = performance.now();
   renderer.setAnimationLoop(t => {
-    pace(t - last);
+    if (ui.mode !== 'map') pace(t - last);
     game.sim(Math.min(Math.max((t - last) / 1000, 0), 0.1));
     last = t;
-    frame();
+    if (ui.mode !== 'map') frame(); // the map covers everything
   });
 }
 // The address always holds the place you are standing, so a reload, or a link you send, brings you back to it.

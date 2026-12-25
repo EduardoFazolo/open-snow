@@ -432,7 +432,7 @@ export class Forest {
     });
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2).add(step(K1.y, 0.085)))), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;

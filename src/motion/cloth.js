@@ -147,7 +147,7 @@ export class Cloth {
       return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
     }));
     for (const [g, p] of PIECES.entries()) {
-      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0 } = garment(o, part).cut, long = p.long + spare, { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, stiff) : stiff); // its open end is sewn double
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0 } = garment(o, part).cut, long = p.long + spare, { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, p.own === 3 ? 1.6 : 0) : stiff); // its open end is sewn double
       this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);

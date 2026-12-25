@@ -12,6 +12,7 @@ import { lie } from './motion/caked.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
+import { roll, linedLegs } from './motion/edges.js';
 import { outfit as wardrobe, dyes, cut, PARTS } from './motion/wardrobe.js';
 import {
   smoothstep,
@@ -58,6 +59,7 @@ export function geometry(bytes, outfit = 'own', thin = null) {
   let data = new Float32Array(bytes.slice(12, 12 + count * 48));
   let camera;
   ({ data, index, at: bodyEnd } = closedCuffs(data, index, bodyEnd));
+  ({ data, index, at: bodyEnd } = linedLegs(data, index, bodyEnd));
   ({ data, camera } = helmetCamera(data));
   g.userData = { gearEnd, bodyEnd };
   count = data.length / 12;
@@ -99,6 +101,7 @@ export function geometry(bytes, outfit = 'own', thin = null) {
     }
   const sewn = data.slice(); // as modelled: where each corner belongs on the nets
   cut(outfit, data);
+  roll(outfit, sewn, data);
   for (let i = 0; i < count; i++) {
     const j = 12 * i;
     indices[i * 4] = data[j + 9];

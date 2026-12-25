@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 import { THREE, Figure, Rider, hills, orient } from '../tools/rider/headless.mjs';
 import { geometry } from '../src/figure.js';
 import { Cloth } from '../src/motion/cloth.js';
-import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes, patternOf } from '../src/motion/wardrobe.js';
+import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes, patternOf, fabricOf } from '../src/motion/wardrobe.js';
 import { sew, seams } from '../src/motion/sewn.js';
+import { roll, linedLegs } from '../src/motion/edges.js';
 
 const f = readFileSync(new URL('../public/rider/shell.bin', import.meta.url)), bytes = f.buffer.slice(f.byteOffset, f.byteOffset + f.length);
 const SMALL = [jacket({ long: -0.02, wide: -0.006, sleeve: -0.004 }), trousers({ wide: 0, hem: 0, long: 0 })], BIG = [jacket({ long: 0.16, wide: 0.03, hem: 0.02, sleeve: 0.02, cuff: 0.006, loose: 1.3 }), trousers({ wide: 0.055, long: 0.04, seat: 0.08, loose: 1.3 })];
@@ -70,4 +71,27 @@ test('the seams follow what he wears: both sides alike, and a pattern of one\'s 
   assert.ok(count() > 0 && count() < usual);
   const [left, right] = ['leg0', 'leg1'].map(p => patternOf('own', p));
   left.lines.forEach((l, i) => l.at.forEach(([t, y], k) => assert.deepEqual([-t + 0, y], [right.lines[i].at[k][0] + 0, right.lines[i].at[k][1]])));
+});
+
+test('every hem and cuff is rolled as thick as its fabric says, and the trousers are closed from below', () => {
+  const [count, , end] = new Uint32Array(bytes, 0, 3);
+  const { data, index, at, many } = linedLegs(new Float32Array(bytes.slice(12, 12 + 48 * count)), new Uint16Array(bytes, 12 + 48 * count), end);
+  assert.ok(many > 40 && many < 60, `${many} pieces of lining`);
+  assert.equal((at - end) / 3, 6 * many);
+  assert.ok(Math.max(...index.subarray(end, at)) < data.length / 12);
+  for (const name of Object.keys(OUTFITS)) {
+    const o = OUTFITS[name], rolled = data.slice();
+    roll(o, data, rolled);
+    for (const [bone, part] of [[16, 'jacket'], [7, 'jacket'], [9, 'jacket'], [3, 'trousers'], [5, 'trousers'], [14, 'jacket'], [17, 'jacket']]) {
+      const thick = fabricOf(o, part).thick;
+      let most = 0, moved = 0;
+      for (let j = 0; j < data.length; j += 12) {
+        if (data[j + 9] !== bone) continue;
+        const d = Math.hypot(rolled[j] - data[j], rolled[j + 1] - data[j + 1], rolled[j + 2] - data[j + 2]);
+        most = Math.max(most, d), (moved += d > 0);
+        assert.ok(Math.abs(Math.hypot(rolled[j + 3], rolled[j + 4], rolled[j + 5]) - 1) < 0.02, `${name}: light of bone ${bone}`);
+      }
+      assert.ok(moved > 50 && Math.abs(most - thick) < 0.0005, `${name}, bone ${bone}: ${most} instead of ${thick}, ${moved} corners`);
+    }
+  }
 });

@@ -26,10 +26,13 @@ function creases(out, size, k, { many, angle, stray, long, thin, seed }) {
       }
   }
 }
-function sheet(size, layers, format = THREE.RGBAFormat) {
+const drawn = (size, layers) => {
   const h = new Float32Array(size * size * 4);
   layers.forEach((l, k) => [l].flat().forEach(o => creases(h, size, k, o)));
-  const t = new THREE.DataTexture(Uint8Array.from(h, v => 255 * min(1, max(0, v)) + 0.5), size, size, format, THREE.UnsignedByteType);
+  return h;
+};
+const byte = v => 255 * min(1, max(0, v)) + 0.5;
+function finish(t) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -38,16 +41,53 @@ function sheet(size, layers, format = THREE.RGBAFormat) {
   t.needsUpdate = true;
   return t;
 }
-/** Folds, 0.55 m a side: rings, long pleats and the two diagonals. Which of them show is up to how the cloth is squeezed. */
-export const folds = () => sheet(512, [[0, 0.5], [PI / 2, 0.45], [-PI / 4, 0.5], [PI / 4, 0.5]].map(([angle, stray], k) => [
-  { many: 26, angle, stray, long: [0.22, 0.55], thin: [0.02, 0.04], seed: 11 + k },
-  { many: 60, angle, stray: stray * 1.7, long: [0.08, 0.24], thin: [0.008, 0.018], seed: 31 + k },
-]));
+/** The same sheet with every edge rounded off: the mean over 2r + 1 points, twice each way. */
+function rounded(h, size, r) {
+  let a = h, b = new Float32Array(h.length);
+  const all = h.length, part = 1 / (2 * r + 1);
+  for (let pass = 0; pass < 4; pass++) {
+    const go = pass & 1 ? 4 * size : 4, line = pass & 1 ? 4 : 4 * size, span = size * go;
+    for (let l = 0; l < size; l++)
+      for (let k = l * line, end = k + 4; k < end; k++) {
+        const last = k + span;
+        let sum = 0, on = k + r * go, off = last - r * go;
+        for (let i = off; i < last; i += go) sum += a[i];
+        for (let i = k; i <= on; i += go) sum += a[i];
+        for (let i = k; i < last; i += go) {
+          b[i] = sum * part;
+          if ((on += go) >= last) on -= span;
+          sum += a[on] - a[off];
+          if ((off += go) >= last) off -= span;
+        }
+      }
+    [a, b] = [b, a === h ? new Float32Array(all) : a];
+  }
+  return a;
+}
+/** Folds, 0.55 m a side: rings, long pleats and the two diagonals. Which of them show is up to how the cloth is squeezed.
+ *  Four copies, from sharp to round, for fabrics that crease more or less sharply. All at full size: a small copy has flat steps close up, and the edge of a shadow turns into a comb. */
+export const ROUND = 3;
+export const folds = () => {
+  const size = 512, h = drawn(size, [[0, 0.5], [PI / 2, 0.45], [-PI / 4, 0.5], [PI / 4, 0.5]].map(([angle, stray], k) => [
+    { many: 26, angle, stray, long: [0.22, 0.55], thin: [0.02, 0.04], seed: 11 + k },
+    { many: 60, angle, stray: stray * 1.7, long: [0.08, 0.24], thin: [0.008, 0.018], seed: 31 + k },
+  ]));
+  const all = new Uint16Array(h.length * (ROUND + 1));
+  for (let n = 0; n <= ROUND; n++) {
+    const from = n ? rounded(h, size, n) : h, to = n * h.length;
+    for (let i = 0; i < from.length; i++) all[to + i] = THREE.DataUtils.toHalfFloat(min(1, max(0, from[i])));
+  }
+  const t = new THREE.DataArrayTexture(all, size, size, ROUND + 1);
+  t.format = THREE.RGBAFormat;
+  t.type = THREE.HalfFloatType;
+  t.onUpdate = () => (t.onUpdate = t.image.data = null); // the graphics chip has it now
+  return finish(t);
+};
 /** Crumple, 0.3 m a side: what cloth remembers of having been worn and stuffed in a bag. Large: soft and long. Small: a few sharp ones, in groups. */
-export const crumple = () => sheet(512, [
+export const crumple = () => finish(new THREE.DataTexture(Uint8Array.from(drawn(512, [
   [{ many: 40, angle: 0, stray: PI, long: [0.3, 0.8], thin: [0.03, 0.06], seed: 5 }, { many: 50, angle: 0, stray: PI, long: [0.12, 0.3], thin: [0.014, 0.024], seed: 6 }],
   [{ many: 170, angle: 0, stray: PI, long: [0.06, 0.2], thin: [0.006, 0.011], seed: 7 }],
-]);
+]), byte), 512, 512, THREE.RGBAFormat, THREE.UnsignedByteType));
 
 // The sewing lines, drawn on the nets: how far the next one is, which way it runs, what it is, and what lies doubled.
 const FINE = 16, W = SHEET.width * FINE, H = SHEET.height * FINE;

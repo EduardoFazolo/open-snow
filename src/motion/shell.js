@@ -104,9 +104,8 @@ const relief = (at, look, dx, dy, px) => {
   const sum = deep.dot(vec4(1)).toVar(), on = sum.smoothstep(0.0002, 0.002).toVar();
   // From further away the fine creases melt together; what is left stands out more, as it does to the eye.
   const far = px.smoothstep(0.0015, 0.006).toVar();
-  // Cloth that does not crease sharply folds round: its folds are read from a softer copy of the picture.
-  const soft = float(1).sub(look.x.div(0.0016)).clamp(0, 1).mul(0.014).toVar(), wide = (d, axis) => d.mul(0.6).add(axis.mul(soft));
-  const fold = texture(folds, at).grad(wide(dx, vec2(sign(dx.x), 0)), wide(dy, vec2(0, sign(dy.y)))).dot(deep).sub(deep.dot(vec4(MEAN))).mul(far.mul(1.1).add(1)), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
+  // Cloth that does not crease sharply folds round: it has its own copy of the folds.
+  const fold = texture(folds, at).depth(int(float(1).sub(look.x.div(0.0016)).clamp(0, 1).mul(sewn.ROUND).add(0.5))).grad(dx, dy).dot(deep).sub(deep.dot(vec4(MEAN))).mul(far.mul(1.1).add(1)), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
   const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.15)).mul(look.x).mul(sum.div(0.017).mul(0.75).add(0.14)).mul(far.mul(0.5).add(1));
   // The sewing lines. `spot` leads back to the net: ten columns round a sleeve and the hood, twelve to a repeat elsewhere.
   const row = at.y.mul(REPEAT / TALL).toVar(), around = step(30, row).mul(step(row, 56)).max(step(70, row)).mul(-2).add(12);
@@ -180,7 +179,7 @@ export function hang(figure) {
       const bent = cross(long.add(dv.div(TALL).mul(part)), round.add(du.div(net.w).mul(part))).normalize();
       normalLocal.assign(bent.mul(out));
       // The folds stand out for real, so the outline has them too.
-      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).mul(1.7).max(-0.003).add(tube(net.y.mul(own.w)).mul(stuffed));
+      const lift = texture(folds, where).depth(int(0)).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).mul(1.7).max(-0.003).add(tube(net.y.mul(own.w)).mul(stuffed));
       positionLocal.addAssign(bent.mul(lift));
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });

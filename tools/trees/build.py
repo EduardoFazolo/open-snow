@@ -218,7 +218,7 @@ def bough(species, L, seed, loads, dead=False):
     r = np.random.default_rng(seed); tw = TWIGS["broad" if dead else species]; cards = []; n = 24; t = np.linspace(0, 1, n + 1)
     lift, sag, curl = dict(spruce=(.10, .34, .20), pine=(.05, .20, .42), larch=(.06, .24, .20), broad=(.0, .02, .10))[species]; k = r.uniform(.8, 1.2); wig = nd.gaussian_filter1d(np.cumsum(r.normal(0, .012 if species == "spruce" else .024, (n + 1, 2)), 0), 1.6, axis=0)
     A = np.stack([wig[:, 0] * L, L * (lift * t - sag * k * t ** 1.7 + curl * t ** 3.4) + wig[:, 1] * L * .4, L * t * .97], 1); A -= A[0]; D = unit(np.gradient(A, axis=0)); at = lambda f: (V3(*[np.interp(f, t, A[:, i]) for i in range(3)]), unit(V3(*[np.interp(f, t, D[:, i]) for i in range(3)])))
-    side = 1; f = dict(spruce=.10, pine=.30, larch=.12, broad=.22)[species]; gap = dict(spruce=.040, pine=.066, larch=.040, broad=.058)[species] / L * (1 if L > 1 else .85); widest = dict(spruce=.39, pine=.27, larch=.30, broad=.34)[species] * L
+    side = 1; f = dict(spruce=.10, pine=.30, larch=.12, broad=.22)[species]; gap = dict(spruce=.040, pine=.066, larch=.040, broad=.034)[species] / L * (1 if L > 1 else .85); widest = dict(spruce=.39, pine=.27, larch=.30, broad=.42)[species] * L
     while f < .985 and not (dead and f > .8):
         o, d = at(f); env = (1 - f) ** .62 * min(1, .35 + f * 2.4); l = max(widest * env * r.uniform(.72, 1.18), .13 if species != "pine" else .2); a = side * r.uniform(.72, 1.02) * (1 - .35 * f); x = V3(d[0] * np.cos(a) + d[2] * np.sin(a), d[1], d[2] * np.cos(a) - d[0] * np.sin(a))
         hang = dict(spruce=(-.18, .26), pine=(.30, -.18), larch=(-.12, .30), broad=(.18, -.1))[species]; x[1] += hang[0] + r.normal(0, .2); q = min(tw, key=lambda q: abs(np.log(q["L"] / l)) + r.random() * .15)
@@ -278,7 +278,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         def limb(p, d, l, w, lv): # one arm carries on where its parent ends, just as thick; the others leave from its side
             q = line(p, d, 6, l / 6, r, .10, V3(0, .05, 0)); tubes.append((q, np.linspace(w, w * .66, 7), lv)); on = unit(q[6] - q[4])
             if lv >= 4 or w < .010:
-                for f in (.25, .5, .75, 1): i = int(6 * f); a = r.uniform(0, 6.28); e = unit(q[min(i, 6)] - q[max(i - 1, 0)]) + V3(np.cos(a), .15, np.sin(a)) * (.9 if f < 1 else .15); add(q[min(i, 6)], e, crown * r.uniform(.28, .46))
+                for f in (.25, .5, .75, 1): i = int(6 * f); a = r.uniform(0, 6.28); e = unit(q[min(i, 6)] - q[max(i - 1, 0)]) + V3(np.cos(a), .15, np.sin(a)) * (.9 if f < 1 else .15); add(q[min(i, 6)], e, crown * r.uniform(.38, .62))
                 return
             limb(q[6], on + r.normal(0, .16, 3), l * r.uniform(.72, .88), w * .66, lv + 1)
             for _ in range(r.integers(1, 4) if lv > 1 else 2): a = r.uniform(0, 6.28); limb(q[r.integers(2, 6)], on + V3(np.cos(a), r.uniform(-.1, .4), np.sin(a)) * r.uniform(.6, 1.05), l * r.uniform(.55, .8), w * r.uniform(.4, .55), lv + 1)
@@ -302,7 +302,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         for _ in range(dead): y = r.uniform(.05, 1) * start * H + .35; a = r.uniform(0, 6.28); e = r.uniform(-.5, .05); add(mid(y), V3(np.cos(a), e, np.sin(a)), r.uniform(.4, 1.1), lib="dead0", w=.3, shade=.7)
     rec = rec[:255]; lod = []
     for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 3), (4, 4, 2)):
-        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .28) * .75; ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
+        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .28) * .42; ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
         lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .035 * np.sin(a * 3 + y[:, None] * 2.1)
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
         parts += [tube(q[::1 if sides > 10 else 2 if sides > 5 else 3], w[::1 if sides > 10 else 2 if sides > 5 else 3], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest]

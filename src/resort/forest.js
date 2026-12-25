@@ -371,7 +371,7 @@ export class Forest {
   /** Every tree has its own green. */
   #tint(u, larch = null) {
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
-    const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.5, 1.22, 0.7), a).mul(b.mul(0.5).add(0.8)),
+    const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
       // one larch in fifteen still holds its golden needles, the others go from brown to rust
       gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
     return larch ? mix(green, gold, larch) : green;

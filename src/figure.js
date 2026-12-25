@@ -7,7 +7,7 @@ import { sit, holds } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
-import { hang, folded, worked, settle, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
+import { hang, folded, worked, settle, through, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
@@ -36,11 +36,12 @@ import {
   max,
   normalView,
   positionViewDirection,
-  positionView, cameraProjectionMatrix, vec4,
+  positionView, cameraProjectionMatrix, cameraViewMatrix, vec4,
   screenCoordinate,
   frameId,
   normalMap as normalMapped,
   specularColor,
+  diffuseColor,
   specularColorBlended,
   specularF90,
 } from 'three/tsl';
@@ -309,6 +310,12 @@ async function build(figure) {
         const ridge = hills.r.mul(vec3(0.26, 0.42, 0.64)).mul(sky.g);
         reflection.assign(mix(ridge, sky, d.y.smoothstep(0.09, 0.32)).mul(tint));
       });
+    });
+    // The sun on the other side of a thin cloth: it glows in its own colour, deeper than where the light falls on it.
+    const t = globalThis.game?.terrain;
+    if (t?.sunlit) If(woven.greaterThan(0.25).and(look.w.greaterThan(0)), () => {
+      const behind = normalView.dot(cameraViewMatrix.transformDirection(t.sunDir)).negate().smoothstep(0.05, 0.7).toVar();
+      If(behind.greaterThan(0), () => reflection.addAssign(diffuseColor.rgb.pow(1.25).mul(t.sunColor).mul(behind.mul(look.w).mul(through()).mul(t.sunlit(positionWorld.xz)))));
     });
     return reflection.mul(crust.oneMinus());
   })();

@@ -48,17 +48,17 @@ export const patternOf = (o, piece) => {
  *  weave: which of the three scanned cloths (1 fine, 2 twill, 3 leather), grain: how strongly it shows, size: how often it repeats
  *  rough: added to the roughness, fuzz: soft light along the outline
  *  folds: how deep they get, quilt: height of filled tubes in metres, tubes: how many to a metre
- *  crisp: how sharply it creases and stays creased, metres high, sheen: how much light it throws back, sewn: how much the seams pull it together
+ *  crisp: how sharply it creases and stays creased, metres high, sheen: how much light it throws back, sewn: how much the seams pull it together, thin: how much sun shines through it
  *  stiff: how much it resists bending and crumpling, weight: heavy cloth cares less for the wind, snow: how much sticks */
-const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, stiff: 1, weight: 1, snow: 1, ...o });
+const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, thin: 0.5, stiff: 1, weight: 1, snow: 1, ...o });
 export const FABRICS = {
   shell: fabric({}),
-  twill: fabric({ weave: 2, grain: 2.25, crisp: 0.0014, sheen: 0.35 }),
-  leather: fabric({ weave: 3, sheen: 0.3 }),
-  softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, crisp: 0.0006, sheen: 0.3, stiff: 2, weight: 1.5 }),
-  fleece: fabric({ weave: 3, grain: 2.6, size: 0.6, rough: 0.3, fuzz: 0.5, folds: 0.45, crisp: 0.0003, sheen: 0, sewn: 0.6, stiff: 1.6, weight: 1.6, snow: 1.35 }),
-  denim: fabric({ weave: 2, grain: 3.2, size: 0.7, rough: 0.2, folds: 1.15, crisp: 0.0018, sheen: 0, sewn: 1.4, stiff: 2.6, weight: 2.2, snow: 1.2 }),
-  down: fabric({ weave: 1, grain: 0.5, rough: 0, folds: 0.35, crisp: 0.0011, sheen: 1, quilt: 0.014, tubes: 13, stiff: 3, weight: 1.3 }),
+  twill: fabric({ weave: 2, grain: 2.25, crisp: 0.0014, sheen: 0.35, thin: 0.25 }),
+  leather: fabric({ weave: 3, sheen: 0.3, thin: 0 }),
+  softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, crisp: 0.0006, sheen: 0.3, thin: 0.1, stiff: 2, weight: 1.5 }),
+  fleece: fabric({ weave: 3, grain: 2.6, size: 0.6, rough: 0.3, fuzz: 0.5, folds: 0.45, crisp: 0.0003, sheen: 0, sewn: 0.6, thin: 0.15, stiff: 1.6, weight: 1.6, snow: 1.35 }),
+  denim: fabric({ weave: 2, grain: 2, size: 1.4, rough: 0.2, folds: 1.15, crisp: 0.0018, sheen: 0, sewn: 1.4, thin: 0.05, stiff: 2.6, weight: 2.2, snow: 1.2 }),
+  down: fabric({ weave: 1, grain: 0.5, rough: 0, folds: 0.35, crisp: 0.0011, sheen: 1, thin: 0.2, quilt: 0.014, tubes: 13, stiff: 3, weight: 1.3 }),
 };
 
 // Dyes. The model is painted from sixteen flat fields; an outfit has a dye for each field, told apart for each part of him.

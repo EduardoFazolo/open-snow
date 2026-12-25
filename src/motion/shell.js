@@ -28,7 +28,7 @@ const smoothAt = (map, at, size = SIZE) => {
 const folds = sewn.folds(), crumple = sewn.crumple(), strains = new THREE.DataTexture(new Float32Array(SHEET.width * SHEET.height * 4), SHEET.width, SHEET.height, THREE.RGBAFormat, THREE.FloatType);
 strains.minFilter = strains.magFilter = THREE.LinearFilter;
 strains.needsUpdate = true;
-/** The fabric of each part of him, three lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net; crispness, sheen, pull of the seams. */
+/** The fabric of each part of him, three lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net; crispness, sheen, pull of the seams, light through it. */
 const cloths = uniformArray(Array.from({ length: 3 * PARTS.length }, () => new THREE.Vector4()));
 export const fabricAt = (slot, line) => cloths.element(int(slot).mul(3).add(line));
 export const dress = o => {
@@ -36,7 +36,7 @@ export const dress = o => {
     const f = fabricOf(o, part);
     cloths.array[3 * k].set(f.weave, f.grain, f.size, f.rough);
     cloths.array[3 * k + 1].set(f.fuzz, f.folds, f.quilt, f.tubes * TALL);
-    cloths.array[3 * k + 2].set(f.crisp, f.sheen, f.sewn, 0);
+    cloths.array[3 * k + 2].set(f.crisp, f.sheen, f.sewn, f.thin);
   });
   sewn.sew(o);
 };
@@ -71,12 +71,12 @@ const big = () => {
 const heap = (much, lump) => much.mul(2.2).sub(lump.sub(0.3).max(0).mul(0.05)).sub(0.0008);
 /** Its height over the cloth: round at the edge, flat and soft on top. */
 const pad = (h, much) => h.max(0).div(-0.004).exp().oneMinus().mul(much.mul(0.75).add(0.0015));
-// Thickness, damp; then the place on the filled tubes and their height. One input for both: the first person view uses all sixteen a pixel may have.
+// Thickness, damp (-1: a lining, where no snow lies); then the place on the filled tubes and their height. One input for both: the first person view uses all sixteen a pixel may have.
 const caked = varying(vec4(0), 'cakedV');
 export const crust = property('float', 'crustV'), damp = property('float', 'dampV'), heaped = property('float', 'heapedV');
 /** Called first in the colour of the shell: how much of this pixel is snow, how damp the cloth beside it is. */
 export const settle = () => {
-  crust.assign(0), heaped.assign(0), damp.assign(caked.y);
+  crust.assign(0), heaped.assign(0), damp.assign(caked.y.max(0));
   If(caked.x.greaterThan(0.00004), () => {
     const { p, h } = big(), c = lumps(2, 62, p).toVar(), d = lumps(0, 155, p).toVar(), e = lumps(1, 390).toVar();
     const up = heap(caked.x, h.add(c.mul(0.18)).add(d.mul(0.12)).add(e.mul(0.07))).toVar();
@@ -132,6 +132,13 @@ export const worked = (dye, look) => {
   dye.mulAssign(low.mul(r.dark.oneMinus()).mul(r.zip.oneMinus()));
 };
 
+/** How much sun comes through from the other side, 0..1. The lining lets it in from outside; from his side it only gets out where nothing of him is in the way: at the hems and in the hood. */
+export const through = Fn(() => {
+  const row = spot.y.mul(REPEAT / TALL).toVar(), up = row.lessThan(30).select(row.mod(15), row.sub(56)).toVar();
+  const hem = up.smoothstep(1.5, 3).oneMinus().mul(0.4).mul(step(row, 30).max(step(56, row).mul(step(row, 70)))), hood = step(70, row).mul(0.6);
+  return caked.y.negate().smoothstep(0.5, 1).max(hem).max(hood).mul(deep.dot(vec4(1)).smoothstep(0.0002, 0.002)).mul(crust.oneMinus());
+});
+
 export function hang(figure) {
   const cloth = figure.dress.cloth, now = sheet(cloth.sheet.slice()), was = sheet(cloth.sheet.slice());
   const up = Array.from({ length: 31 }, () => new THREE.Vector4(0, 1, 0, 0)), ups = uniformArray(up);
@@ -171,7 +178,7 @@ export function hang(figure) {
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });
     // Snow has a body: it stands off the cloth. Nothing lies on the inside of a hem or under the board.
-    const much = net.z.lessThan(0).select(vec2(0), smoothAt(cakes, net.xy, FIELDS).xy).toVar();
+    const much = net.z.lessThan(0).select(vec2(0, net.z.lessThan(-0.01).select(float(-1), float(0))), smoothAt(cakes, net.xy, FIELDS).xy).toVar();
     caked.assign(vec4(much, net.y.mul(own.w), stuffed));
     If(much.x.greaterThan(0.00004), () => {
       const thick = normalLocal.normalize().mul(pad(heap(much.x, big().h.add(0.185)), much.x)).toVar();

@@ -1,7 +1,8 @@
-// How long real falls last on real slopes, from the slip until he stands, and how far he slides.  node tools/feel/falls.mjs [from s] [over s] [most]
+// How long real falls last on real slopes, from the slip until he stands, and how far he slides.  node tools/feel/falls.mjs [key]     with the game's own urge to get up (src/motion/fall.js); key: the player holds one
 import fs from 'node:fs';
 import { THREE, Figure, Rider, orient } from '../rider/headless.mjs';
 import { Ground } from '../../src/ground.js';
+import { urge } from '../../src/motion/fall.js';
 const D = new URL('../../data/baked/', import.meta.url),
   f32 = n => {
     const b = fs.readFileSync(new URL(n, D));
@@ -12,7 +13,7 @@ const D = new URL('../../data/baked/', import.meta.url),
     f32('height_2m.f32'),
     fs.readFileSync(new URL('control_4m.rgba', D)),
   ),
-  [from = 0.6, over = 0.8, most = 1] = process.argv.slice(2).map(Number),
+  held = process.argv[2] === 'key' ? { tuck: 1 } : {},
   dt = 1 / 60,
   all = [];
 for (const [name, x, z] of [
@@ -45,7 +46,7 @@ for (const [name, x, z] of [
       } else {
         const d = fig.ragdoll;
         if (!d.active) break;
-        d.hurry = most * Math.min(Math.max((t - fell - from) / over, 0), 1);
+        d.hurry = urge(t - fell, held);
         way += d.velocity.length() * dt;
       }
       fig.update(r, r.pos, orient(r, q), dt, t);
@@ -56,5 +57,5 @@ for (const [name, x, z] of [
   }
 all.sort((a, b) => a - b);
 console.log(
-  `hurry from ${from} s over ${over} s to ${most}: middle ${all[all.length >> 1].toFixed(1)} s, shortest ${all[0].toFixed(1)}, longest ${all.at(-1).toFixed(1)}`,
+  `${held.tuck ? 'key held' : 'no key'}: middle ${all[all.length >> 1].toFixed(1)} s, shortest ${all[0].toFixed(1)}, longest ${all.at(-1).toFixed(1)}`,
 );

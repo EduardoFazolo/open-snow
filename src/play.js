@@ -4,6 +4,7 @@ import { Rider } from './rider.js';
 import { Figure } from './figure.js';
 import { obstacles } from './motion/obstacles.js';
 import { OUT, IN } from './motion/strap.js';
+import { urge } from './motion/fall.js';
 import { Chase } from './chase.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
@@ -548,12 +549,7 @@ export class Play {
     this.figure.seat = null;
     if (this.falling) {
       this.acc = 0;
-      this.figure.ragdoll.hurry = Math.max(
-        Math.abs(r.input.steer),
-        r.input.tuck,
-        +r.input.jump,
-        clamp(((this.down += dt) - 0.6) / 0.8, 0, 1),
-      ); // a fall that goes on is no fun: soon he wants up by himself. On real slopes about 5 s (tools/feel/falls.mjs)
+      this.figure.ragdoll.hurry = urge((this.down += dt), r.input);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#follow(dt);
       this.#boughs(dt);

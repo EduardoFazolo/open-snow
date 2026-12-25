@@ -451,7 +451,7 @@ export class Carrier {
       }
       if (swing.value.lengthSq() + bend.value.lengthSq() > 1e-10) {
         const f = this.fore[i].value, flexNow = 2 * atan2(f.w < 0 ? -f.z : f.z, abs(f.w));
-        q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), clamp(bend.value.x, 0.06 - flexNow, 2.5 - flexNow));
+        q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), clamp(bend.value.x, min(0, 0.06 - flexNow), max(0, 2.5 - flexNow)));
         low.q.premultiply(q);
         q.identity();
         turnBy(q, a.copy(swing.value).applyQuaternion(B[CHEST].q));

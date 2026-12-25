@@ -1,6 +1,7 @@
 // What the body does in many different falls, in numbers. node tools/rider/falls.mjs [falls] [--list]
 // "up": the board stands higher over the snow than the hips by more than 25 cm while the trunk lies on the snow.
 import { THREE, Figure, Rider, hills, orient } from './headless.mjs';
+import { urge } from '../../src/motion/fall.js';
 import { BOARD, PELVIS, CHEST, HEAD, HAND } from '../../src/motion/skeleton.js';
 
 const V = () => new THREE.Vector3(), n = V(), a = V();
@@ -93,14 +94,15 @@ export async function bySpeed(speeds = [3, 6, 10, 15, 20, 25], each = 16, key = 
       r.place(px, pz, Math.atan2(n.x, -n.z) + 1.4 * rnd() - 0.7, speed);
       for (let k = 0; k < 12; k++) (r.step(dt / 2), r.step(dt / 2), (r.crash = 0), fig.update(r, r.pos, orient(r, q), dt, k * dt));
       fig.fall({ vel: r.vel, spin: V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.3 * speed) });
-      let t = 0, way = '';
+      let t = 0, way = '', lay = 0;
       for (; fig.ragdoll.active && t < 25; t += dt) {
         const f = fig.ragdoll;
-        f.hurry = key ? Math.min(Math.max((t - 0.6) / 0.8, 0), 1) : 0;
+        f.hurry = urge(t, key ? { tuck: 1 } : {});
         fig.update(r, r.pos, orient(r, q), dt, 1 + t);
+        if (f.phase === 'rise') lay ||= t;
         if (f.phase === 'rise') way = f.way ?? (f.up === 'sit' ? (f.arc ? 'spin' : 'heel') : 'toe');
       }
-      falls.push({ t, pain: fig.ragdoll.pain, way });
+      falls.push({ t, lay, pain: fig.ragdoll.pain, way });
     }
     return { speed, falls };
   });
@@ -112,7 +114,7 @@ if (process.argv[1]?.endsWith('falls.mjs')) {
       for (const { speed, falls } of await bySpeed(undefined, 16, key)) {
         const t = falls.map(f => f.t).sort((a, b) => a - b), p = falls.map(f => f.pain).sort((a, b) => a - b), ways = {};
         for (const f of falls) ways[f.way] = (ways[f.way] ?? 0) + 1;
-        console.log(`  ${(speed * 3.6).toFixed().padStart(3)} km/h: down ${t[8].toFixed(1)} s (${t[1].toFixed(1)} to ${t[14].toFixed(1)}), pain ${p[8].toFixed(2)}, up by`, JSON.stringify(ways));
+        console.log(`  ${(speed * 3.6).toFixed().padStart(3)} km/h: down ${t[8].toFixed(1)} s (${t[1].toFixed(1)} to ${t[14].toFixed(1)}), never over ${t[15].toFixed(1)}, lies ${falls.map(f => f.lay).sort((a, b) => a - b)[8].toFixed(1)} s of it, pain ${p[8].toFixed(2)}, up by`, JSON.stringify(ways));
       }
     }
   if (process.argv.includes('--speed')) process.exit(0);

@@ -1,6 +1,7 @@
 // The body never glitches: thousands of random changes at random moments, watched joint by joint.
 import test from 'node:test';
 import { OUT, IN, edge } from '../src/motion/strap.js';
+import { urge } from '../src/motion/fall.js';
 import assert from 'node:assert/strict';
 import { THREE, Figure, Rider, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { BOARD, FOOT, SHIN, THIGH, FORE, ARM, HAND, PELVIS, CHEST, HEAD, BELLY, AT, SIZE, SEGMENTS } from '../src/motion/skeleton.js';
@@ -81,7 +82,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
     const rnd = random(run * 104729 + 5), ground = hills(0.1 + 0.35 * rnd(), rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = new Figure(), q = Q(), rate = [30, 60, 100, 120][run % 4], dt = 1 / rate;
     fig.onContact = e => (parts[e.part] = (parts[e.part] ?? 0) + 1);
     r.place(0, 0, Math.PI * (0.5 + rnd()), 2 + 20 * rnd());
-    let time = 0, began = 0, was = 'ride';
+    let time = 0, began = 0, was = 'ride', pressed = false;
     if (process.env.ONLY && run !== +process.env.ONLY) continue;
     const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null;
     watch.was = rise.was = null;
@@ -98,8 +99,9 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
           fig.fall({ vel: kick ? r.vel.clone().add(kick) : r.vel, spin: rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined });
         }
       }
-      // every second rider holds a key: he comes up out of the slide
-      if (time > when + 12 || process.env.HURRY || (run % 2 && began && time > began + 0.6)) f.hurry = 1;
+      // As in the game: some hold a key from the start, some press and let go at any moment, some let him rest.
+      if (began && run % 3 === 2 && rnd() < dt * 1.5) pressed = !pressed;
+      f.hurry = began ? urge(time - began, run % 3 === 1 || pressed ? { tuck: 1 } : {}) : 0;
       fig.update(r, r.pos, orient(r, q), dt, time);
       if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
       const what = `run ${run} ${rate} fps at ${time.toFixed(2)} s, ${f.phase}, ${(time - began).toFixed(2)} after the slip`;
@@ -115,7 +117,7 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
       was = f.phase;
     }
     ends.push(time - began);
-    watch.note('time to stand', time - began, 20, `run ${run}`);
+    watch.note('time to stand', time - began, 14, `run ${run}`);
   }
   ends.sort((a, b) => a - b);
   if (PRINT) console.log('to standing', ends[0].toFixed(1), ends[ends.length >> 1].toFixed(1), ends.at(-1).toFixed(1), parts);

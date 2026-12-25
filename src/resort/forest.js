@@ -279,7 +279,7 @@ export class Forest {
         snowy.assign(M.w.mul(today).add(fract(M.y.mul(17.7).add(I.z.mul(31))).sub(0.5).mul(0.62).mul(smoothstep(0, 0.12, today))).sub(M.w.lessThan(0).select(1, 0)));
         // The camera pushing through a bough must never look out from inside its snow: the snow round the lens is left out.
         const from = spin(a, A.xyz.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), way = p.sub(from).mul(2), t = dot(this.eye.sub(from), way).div(max(dot(way, way), 1e-4)).clamp(0, 1);
-        If(length(this.eye.sub(from.add(way.mul(t)))).lessThan(min(L.mul(s).mul(0.24), 0.5).add(0.06)), () => { snowy.assign(0); });
+        If(length(this.eye.sub(from.add(way.mul(t)))).lessThan(min(L.mul(s).mul(0.36), 0.75).add(0.08)), () => { snowy.assign(0); });
       });
       m.divAssign(this.lod.mul(this.zoom));
       for (let l = 0; l < LODS; l++) {
@@ -363,7 +363,7 @@ export class Forest {
       If(barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)), () => { bk.assign(texture(barks[1], uv).grad(dx, dy)); }).Else(() => { bk.assign(texture(barks[0], uv).grad(dx, dy)); });
       const grey = dot(bk.rgb, vec3(0.3, 0.5, 0.2)), side = normalize(cross(n0, vec3(0.02, 1, 0.03))), hx = barkNo.greaterThan(0.5).and(barkNo.lessThan(1.5)).select(texture(barks[1], uv.add(vec2(0.004, 0))).grad(dx, dy).a, texture(barks[0], uv.add(vec2(0.004, 0))).grad(dx, dy).a);
       skin.assign(mix(bk.rgb.mul(2.7), vec3(grey).mul(vec3(2.45, 2.2, 1.9)), step(1.5, barkNo)).mul(smoothstep(0.1, 0.6, bk.a).mul(0.75).add(0.4)).mul(this.t.noiseAt(q.mul(vec3(5, 1.3, 5))).mul(0.7).add(0.65)).mul(smoothstep(-0.1, 0.9, q.y).mul(0.4).add(0.6)));
-      skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6)));
+      If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
       const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-2.1)).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
       n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
@@ -376,8 +376,12 @@ export class Forest {
       If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
       n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
     });
-    const rim = smoothstep(0.42, 0.04, what.y).mul(snow), through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim), s = max(snow, stuck).mul(through.oneMinus());
-    skin.assign(mix(skin, bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)), snow));
+    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
+    If(rim.greaterThan(0.02), () => { // only at thin edges, and only where a dot on the screen is finer than a needle tuft
+      const through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim);
+      s.mulAssign(through.oneMinus());
+      skin.assign(bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)));
+    });
     return { cover: float(1), albedo: mix(skin, white, s), n, snow: s, thin: what.y.oneMinus().mul(snow), wood: snow.oneMinus() };
   }
   /** Air between the eye and a tree, worked out at its corners: what it lets through and what it adds. */

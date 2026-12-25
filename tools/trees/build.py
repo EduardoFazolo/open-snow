@@ -243,6 +243,8 @@ def bough(species, L, seed, loads, dead=False):
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.arange(0, n + 1, 8); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
     lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22) for c in cards[::2]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([sheet(2, 3)]), solid=[0, 0])]
+    if species == "broad" and not dead: # bare twigs painted on one big sheet look like feathers: these keep their real twigs all the way out. (Larches do not: theirs are so fine that they vanish.)
+        lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.mesh(1, 1.3) for c in cards[::3]] + [cards[-1].mesh(1)]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
     if species in ("larch", "broad") or dead: # bare wood carries snow on its branches, not on its finest twigs
         q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .012, np.ones((n, 3)))]
         for c in cards:
@@ -275,11 +277,12 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
     r = np.random.default_rng(seed); rec = []; lib_ = sorted(n for n in names if n.startswith(species)); Ls = np.array([BOUGHS[n]["L"] for n in lib_]); tubes = []
     ph = r.uniform(0, 6.28, 3); crook = .024 if fork else .010; mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * crook * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
     rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012); depth = lambda y, reach: 1.
-    def hold(d, w): # snow slides off what stands steep: thin bare wood keeps it up to about 30 degrees, needles up to about 55
-        up = abs(float(unit(np.asarray(d, float))[1])); lo, hi = (.35, .62) if species in ("broad", "larch") else (.60, .88)
-        return w * (1 - (up - lo) / (hi - lo)) if lo < up < hi else w if up <= lo else -3.
+    def hold(d, w, roll): # snow slides off what leans, whether the bough climbs or lies on its side: thin bare wood from 22 degrees on, needles from 36
+        lean = np.degrees(np.arccos(np.clip(np.sqrt(max(0, 1 - float(unit(np.asarray(d, float))[1]) ** 2)) * np.cos(roll), 0, 1))); lo, hi = (22, 40) if species in ("broad", "larch") else (36, 58)
+        return w * (1 - (lean - lo) / (hi - lo)) if lo < lean < hi else w if lean <= lo else -3.
     def add(p, d, want, s=None, roll=None, lib=None, w=None, shade=1.):
-        i = int(np.argmin(np.abs(np.log(Ls / want)) + r.random(len(Ls)) * .22)) if lib is None else None; name_ = lib_[i] if lib is None else lib; k = want / BOUGHS[name_]["L"]; rec.append([*p, float(np.clip(k, .45, 1.6)), *frame(d, r.normal(0, .3) if roll is None else roll), names.index(name_), r.random(), shade, hold(d, load if w is None else w)])
+        roll = r.normal(0, .3) if roll is None else roll
+        i = int(np.argmin(np.abs(np.log(Ls / want)) + r.random(len(Ls)) * .22)) if lib is None else None; name_ = lib_[i] if lib is None else lib; k = want / BOUGHS[name_]["L"]; rec.append([*p, float(np.clip(k, .45, 1.6)), *frame(d, roll), names.index(name_), r.random(), shade, hold(d, load if w is None else w, roll)])
     if fork: # broad-leaved trees: limbs that divide again and again, boughs only at the ends
         def limb(p, d, l, w, lv): # one arm carries on where its parent ends, just as thick; the others leave from its side
             q = line(p, d, 6, l / 6, r, .10, V3(0, .05, 0)); tubes.append((q, np.linspace(w, w * .66, 7) * np.r_[1.32, 1.08, np.ones(5)] * np.exp(r.normal(0, .045, 7)), lv)); on = unit(q[6] - q[4])

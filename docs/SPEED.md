@@ -50,3 +50,5 @@ turns the geology (docs/ROCK.md) into layers and tone. The paint adds detail of 
 and `terrain.sheet` paints last, only where the mark is left. New solid materials need nothing special; transparent ones are left alone.
 Old and new measured in the same run, same trees: Petites Crêtes 8.5 -> 6.4 ms, under a cliff 7.7 -> 7.1, forest 13.2 -> 11.0, thick forest 13.3 -> 11.5
 (both forest rows from 6 to 7 quiet samples of 14, so less certain). Forest is still over the goal of 10.
+
+Stones (`src/stones.js`), with against without, all samples quiet: rockiest place 7.9 -> 7.9 ms, second rockiest 8.9 -> 9.3, Petites Crêtes 5.9 -> 5.8 (no real difference).

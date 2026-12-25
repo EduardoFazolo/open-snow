@@ -89,6 +89,16 @@
       "bytes": 4718520,
       "sha256": "1b62c89a828243bf60c78f20b87d87044930d8910cf066802394ad430f64cd57",
       "asset": "tiles.bin.1b62c89a8282.zst"
+    },
+    "stone_shapes.bin": {
+      "bytes": 13382080,
+      "sha256": "8ab0e5ab2f8dcd62187a9d941b1a6dd2706488782dbf44cfe364d24db59131e2",
+      "asset": "stone_shapes.bin.8ab0e5ab2f8d.zst"
+    },
+    "stones.bin": {
+      "bytes": 3023035,
+      "sha256": "a771a8c1166e5595fa3c456b38477563564e8f093bcb9917ccdec49d9e377642",
+      "asset": "stones.bin.a771a8c1166e.zst"
     }
   }
 }

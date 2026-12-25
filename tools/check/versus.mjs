@@ -13,6 +13,8 @@ export const SPOTS = {
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],
+  rocks: [5350, 5850, 45, 12], // most stones in view on the whole map
+  rocks2: [5550, 5750, 315, 13],
 };
 const b = await puppeteer.launch({
   executablePath: CHROME,

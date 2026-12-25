@@ -12,6 +12,8 @@ const S = {
   cretes: [-4231, 331, 350, 13.9],
   wood: [-5045, -1709, 300, 13],
   powder: [2440, 40, 200, 14.6],
+  stones: [7960, 2760, 175, 12.5],
+  stones2: [3400, 1640, 180, 13],
 };
 const b = await puppeteer.launch({
   executablePath: CHROME,

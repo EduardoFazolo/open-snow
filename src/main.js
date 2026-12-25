@@ -49,10 +49,12 @@ import { UI } from './ui.js';
 import { Resort } from './resort.js';
 import { Spray, Air } from './spray.js';
 import { Wake } from './wake.js';
+import { StoneField } from './stone-field.js';
+import { Stones } from './stones.js';
 
 const q = new URLSearchParams(location.search),
   bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer();
-const [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, resortData] =
+const [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
   await Promise.all([
     fetch('/data/baked/terrain.json').then(r => r.json()),
     bin('height_2m.f32'),
@@ -72,9 +74,14 @@ const [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, b
     bin('trees.cells.u32'),
     bin('lanes_8m.f32'),
     bin('roads_4m.rg8'),
+    bin('stones.bin'),
+    bin('stone_shapes.bin'),
     fetch('/data/baked/resort.json').then(r => r.json()),
   ]);
-const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c));
+const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
+  stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
+stoneField.carve(ground); // before anything reads the ground
+stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
   textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));
@@ -274,6 +281,12 @@ const resort = new Resort(terrain, ground, {
   resort: resortData,
 });
 scene.add(resort.group);
+const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));
+scene.add(stones.group);
+if (stones.casters) {
+  resort.group.add(...stones.casters);
+  resort.casters = [stones];
+}
 const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   spray = new Spray(terrain),
   air = new Air(terrain, spray.camVel),
@@ -496,6 +509,7 @@ export function frame() {
   resort.castShadows(renderer, sky.key, cam.position, moved);
   castShadow();
   resort.forest.choose(renderer, cam);
+  stones.choose(renderer, cam);
   terrain.lens(cam, innerHeight * renderer.getPixelRatio() * view.getResolutionScale());
   terrain.follow(
     play.walking || play.ride || ui.mode === 'title' || q.has('fixed')
@@ -570,6 +584,7 @@ window.game = {
   weather,
   play,
   resort,
+  stones,
   timer: new THREE.GPUTimer(renderer),
   sim(dt) {
     dt = replay.update(dt);

@@ -477,6 +477,7 @@ export class Resort {
       else o.material = o.material.userData.cast;
     });
     this.forest.caster.visible = true;
+    for (const c of this.casters ?? []) c.cast(renderer, at, half); // stones
     s.add(this.group);
     renderer.setRenderTarget(target);
     renderer.render(s, c);

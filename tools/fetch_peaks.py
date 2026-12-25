@@ -10,7 +10,7 @@ def one(j):
     kind, x, y = j; layer, n = LAYERS[kind]; f = raw/f"{kind}_{x}_{y}.bil"
     if f.exists(): return "skip"
     for k in range(5):
-        r = subprocess.run(["curl", "-sS", "--fail", "-g", "-m", "120", "-A", "l2a-freeride-game/0.1", f"{WMS}&LAYERS={layer}&BBOX={x},{y},{x+5000},{y+5000}&WIDTH={n}&HEIGHT={n}"], capture_output=True)
+        r = subprocess.run(["curl", "-sS", "--fail", "-g", "-m", "120", "-A", "Mozilla/5.0", f"{WMS}&LAYERS={layer}&BBOX={x},{y},{x+5000},{y+5000}&WIDTH={n}&HEIGHT={n}"], capture_output=True)
         if r.returncode == 0 and len(r.stdout) == n * n * 4: t = f.with_suffix(".part"); t.write_bytes(r.stdout); t.rename(f); return "ok"
         time.sleep(2 * 2 ** k)
     return f"FAILED {f.name} {r.stderr[:120]} {r.stdout[:160]}"

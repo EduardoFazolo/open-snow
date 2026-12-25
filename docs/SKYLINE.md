@@ -81,3 +81,23 @@ Two faults, both measured:
 
 The off-the-MNT columns are ground points only. "Real relief" is the spread, over 30 to 50 cm patches, that two random halves of the ground points both see; their noise is 0.02 to 0.04 m.
 A and B were drawn by a fixed random seed from the squares already fetched.
+
+### Why the copy was shifted, and which layers are (24 December)
+The IGN picture server is exact in the survey's own 0.5 m cells. Asked for larger cells it answers from reduced copies that lie off their place, by an amount that follows no simple rule
+(moving the box by 0.5 m moved the result by 1.0 m). Cure: ask for 0.5 m cells and average them ourselves (`tools/fetch_data.py`).
+
+| Layer | Asked cell | File must move east | south | Held against |
+|---|---|---|---|---|
+| ground (mnt) | 0.5 m | 0.00 to +0.02 | -0.01 to 0.00 | laser points, 4 places |
+| the same, averaged to 1 m by us | 1 m | 0.00 to +0.02 | -0.01 to +0.01 | laser points, 3 places |
+| **ground (mnt), what we have** | 1 m | 0.00 | **+0.50** | laser points, 15 map squares |
+| ground, trial | 2 m | +0.02 | +1.52 | laser points, 1 place |
+| ground, trial | 5 m | -0.24 | -0.73 | laser points, 1 place |
+| ground (peaks), what we have | 5 m | 0.00 | -0.5 | the 1 m ground, 8 x 8 km, its own shift taken off |
+| plain (peaks) | 5 m | 0.15 | 0.25 | the same; an older survey, 1.6 m off in height, so weak |
+| far | 25 m | -1.0 | +0.25 | the same, weak |
+| tree heights (mnh) | 2 m | 0.00 | 0.00 | the 0.5 m file; that one agrees with the points to one cell |
+| wood | 10 m | 0.00 | -0.2 | mnh |
+| aerial photo | 1 m | 0.0 | 0.0 | only the same photo at 0.2 m, so its true place is not proven |
+
+The signs of the peaks, plain, far and wood rows are those of `file value = ground at (place + shift)`; all are under a sixth of a cell.

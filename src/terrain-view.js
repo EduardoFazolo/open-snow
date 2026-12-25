@@ -917,7 +917,8 @@ export class TerrainView {
                 .add(shAt(0.4, -1))
                 .div(6)
                 .mul(smoothstep(0.5, 0.46, max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))))
-                .mul(smoothstep(this.riderReach.add(3), this.riderReach, dot(this.riderEye.sub(wp), L))),
+                .mul(smoothstep(this.riderReach.add(3), this.riderReach, dot(this.riderEye.sub(wp), L)))
+                .mul(smoothstep(-0.4, -0.08, dot(this.riderEye.sub(vec3(0, 1.9, 0)).sub(wp), L))), // his shadow never falls towards the sun
             );
           },
         );

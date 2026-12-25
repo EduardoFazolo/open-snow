@@ -12,11 +12,18 @@ const UP = new THREE.Vector3(0, 1, 0),
   side = V(),
   goal = V(),
   head = V(),
-  aim = V();
+  aim = V(),
+  CORNERS = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ];
 export class Chase {
   offset = V();
   free = 1; // how much of the way back is open
   step = 0; // metres stepped aside for a trunk
+  sides = new Map(); // trunk -> the side the camera passes it on
   throwV = 0;
   thrown = 0; // the picture is knocked by a hit and swings back
   rollV = 0;
@@ -67,28 +74,82 @@ export class Chase {
     }
     return false;
   }
-  /** How far to step aside, in metres to the right, so that the trunks he has just passed do not come through the lens. */
+  /** How far to step aside, in metres to the right, so that the trunks he passes do not come through the lens. Once a side is chosen
+      for a trunk it stays chosen, however he weaves. */
   aside(at, cam, right) {
-    const { resort } = this,
+    const { resort, sides } = this,
       T = resort.trees,
-      c = resort.cellAt(at.x, at.z),
       ex = cam.x - at.x,
       ez = cam.z - at.z,
       L = Math.hypot(ex, ez) || 1;
-    let push = 0;
-    if (c)
+    let push = 0,
+      last = -1;
+    for (const id of sides.keys()) if (Math.hypot(T[id * 4] - at.x, T[id * 4 + 2] - at.z) > 11) sides.delete(id);
+    for (const [i, j] of CORNERS) {
+      const c = resort.cellAt(at.x + i * 7, at.z + j * 7);
+      if (!c || c[0] === last) continue;
+      last = c[0];
       for (let k = c[0]; k < c[1]; k++) {
         const dx = T[k * 4] - at.x,
           dz = T[k * 4 + 2] - at.z;
-        if (dx * dx + dz * dz > 64) continue;
+        if (dx * dx + dz * dz > 80) continue;
         const along = (dx * ex + dz * ez) / L,
           lat = dx * right.x + dz * right.z,
-          room = 1 + T[k * 4 + 3] * 0.014;
-        if (along < -3 || along > L + 1 || Math.abs(lat) > room) continue;
-        const need = (lat > 0 ? -1 : 1) * (room - Math.abs(lat));
+          room = 0.95 + T[k * 4 + 3] * 0.012;
+        if (along < -4 || along > L + 1.2) continue;
+        let way = sides.get(k);
+        if (!way) {
+          if (Math.abs(lat) > room) continue;
+          sides.set(k, (way = lat > 0 ? -1 : 1));
+        }
+        // the camera has to be at least `room` beside it, on the chosen side
+        const need = way > 0 ? Math.max(lat + room, 0) : Math.min(lat - room, 0);
         if (Math.abs(need) > Math.abs(push)) push = need;
       }
-    return push;
+    }
+    return Math.max(Math.min(push, 2.2), -2.2);
+  }
+  /** Nothing gets into the lens: slide it round a trunk, or out of a wall by the shortest way. */
+  clear(q) {
+    const { resort } = this,
+      T = resort.trees,
+      B = resort.boxes;
+    let last = -1;
+    for (const [i, j] of CORNERS) {
+      const c = resort.cellAt(q.x + i, q.z + j);
+      if (!c || c[0] === last) continue;
+      last = c[0];
+      for (let k = c[0]; k < c[1]; k++) {
+        const dx = q.x - T[k * 4],
+          dz = q.z - T[k * 4 + 2],
+          R = 0.42 + T[k * 4 + 3] * 0.012,
+          d2 = dx * dx + dz * dz;
+        if (d2 > R * R || q.y > T[k * 4 + 1] + T[k * 4 + 3]) continue;
+        const d = Math.sqrt(d2) || 1e-3;
+        q.x += (dx / d) * (R - d);
+        q.z += (dz / d) * (R - d);
+      }
+    }
+    for (const k of resort.bg.get(Math.floor(q.x / 40) * 4096 + Math.floor(q.z / 40)) ?? []) {
+      const c = Math.cos(B[k + 2]),
+        s = Math.sin(B[k + 2]),
+        dx = q.x - B[k],
+        dz = q.z - B[k + 1],
+        u = dx * c + dz * s,
+        w = dz * c - dx * s,
+        eu = B[k + 3] + 0.3 - Math.abs(u),
+        ew = B[k + 4] + 0.3 - Math.abs(w),
+        up = B[k + 5] + 0.3 - q.y;
+      if (eu <= 0 || ew <= 0 || up <= 0) continue;
+      if (up < eu && up < ew) q.y += up;
+      else if (eu < ew) {
+        q.x += c * Math.sign(u) * eu;
+        q.z += s * Math.sign(u) * eu;
+      } else {
+        q.x -= s * Math.sign(w) * ew;
+        q.z += c * Math.sign(w) * ew;
+      }
+    }
   }
   update(play, dt, lens) {
     const { cam, at, rider: r } = play,
@@ -133,6 +194,7 @@ export class Chase {
     if (anew) {
       this.offset.copy(goal);
       this.step = this.fell = 0;
+      this.sides.clear();
       this.thrown = this.throwV = this.rolled = this.rollV = this.seek = 0;
       play.fresh = false;
     } else this.offset.lerp(goal, ease(6, dt));
@@ -156,6 +218,7 @@ export class Chase {
       cam.position.y += 0.75 * clamp((0.5 - this.free) / 0.4, 0, 1);
     }
     cam.position.y += this.thrown;
+    this.clear(cam.position);
     cam.position.y = Math.max(cam.position.y, ground.height(cam.position.x, cam.position.z) + 0.4);
     // In a long flight the eye goes to the snow that is coming.
     const land = r.landing;

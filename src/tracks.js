@@ -12,6 +12,7 @@ import {
   vec2,
   ivec2,
   float,
+  smoothstep,
 } from 'three/tsl';
 // Snow that remembers. A 41 m window of depth at 2 cm, kept on the GPU and wrapped around the player.
 // Boards and boots press into it, and the surface mesh, its normals and its shading all read the same numbers.
@@ -23,6 +24,7 @@ export const N = 4096,
   FAR_BOX = 72;
 const BOX = 352,
   MAX = 24,
+  FADE = 56, // cells over which an old track ends where the window has forgotten the rest
   STEP = 256; // 1 cm cells, a 41 m window that moves in steps of 2.56 m
 const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
   if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
@@ -114,9 +116,12 @@ export class Tracks {
       this.depth.element(i).assign(h);
     })().compute(BOX * BOX);
     this.stripPass = Fn(() => {
-      const c = ivec2(this.strip).add(ivec2(int(instanceIndex).mod(this.wide), int(instanceIndex).div(this.wide)));
-      this.depth.element(at(c)).assign(float(0));
-    })().compute(STEP * N);
+      const o = ivec2(int(instanceIndex).mod(this.wide), int(instanceIndex).div(this.wide)),
+        e = this.depth.element(at(ivec2(this.strip).add(o))),
+        n = this.across.greaterThan(0.5).select(o.x, o.y), // how far across the strip, and from which side the old ground lies
+        into = this.behind.greaterThan(0.5).select(int(FADE - 1).sub(n), n.sub(int(STEP)));
+      e.assign(e.mul(smoothstep(0, FADE, float(into))));
+    })().compute((STEP + FADE) * N);
     // Cells that have just wrapped round to new ground start clean.
     this.wipePass = Fn(() => {
       const m = ivec2(int(instanceIndex.mod(N)), int(instanceIndex.div(N))),
@@ -125,11 +130,22 @@ export class Tracks {
         q = c.sub(ivec2(this.prior));
       If(q.x.lessThan(0).or(q.y.lessThan(0)).or(q.x.greaterThanEqual(N)).or(q.y.greaterThanEqual(N)), () => {
         this.depth.element(at(c)).assign(float(0));
+      }).Else(() => {
+        const e = this.depth.element(at(c)),
+          rim = q.x
+            .min(q.y)
+            .min(int(N - 1).sub(q.x))
+            .min(int(N - 1).sub(q.y));
+        If(rim.lessThan(FADE), () => {
+          e.assign(e.mul(smoothstep(0, FADE, float(rim))));
+        });
       });
     })().compute(N * N);
   }
   strip = uniform(new THREE.Vector2());
   wide = uniform(STEP, 'int');
+  across = uniform(1);
+  behind = uniform(1);
   /** One mark in the snow. dir is a compass heading. */
   add(x, z, heading, hl, hw, depth, kind = 0) {
     if (kind < 0.5) hw = Math.max(hw, 0.24 + depth * 2.6); // loose snow never stands as a wall: the deeper, the wider
@@ -272,13 +288,17 @@ export class Tracks {
     // Moving on clears only the strip of new ground; a jump clears everything.
     if (this.ox !== null && Math.abs(dx) <= STEP && Math.abs(dz) <= STEP) {
       if (dx) {
-        this.strip.value.set(dx > 0 ? ox + N - STEP : ox, oz);
-        this.wide.value = STEP;
+        this.strip.value.set(dx > 0 ? ox + N - STEP - FADE : ox, oz);
+        this.wide.value = STEP + FADE;
+        this.across.value = 1;
+        this.behind.value = dx > 0 ? 1 : 0;
         renderer.compute(this.stripPass);
       }
       if (dz) {
-        this.strip.value.set(ox, dz > 0 ? oz + N - STEP : oz);
+        this.strip.value.set(ox, dz > 0 ? oz + N - STEP - FADE : oz);
         this.wide.value = N;
+        this.across.value = 0;
+        this.behind.value = dz > 0 ? 1 : 0;
         renderer.compute(this.stripPass);
       }
       this.ox = ox;
@@ -298,7 +318,7 @@ export class Tracks {
         z1 = -1e9;
       while (k < this.jobs.length) {
         const j = this.jobs[k],
-          R = j[7] >= 0.5 && j[7] < 3 ? 0.3 : (j[7] < 0.5 ? Math.max(j[5] * 1.42 + 0.03, 0.34) : 0.32) + j[4],
+          R = j[7] >= 0.5 && j[7] < 3 ? 0.3 : (j[7] < 0.5 ? j[5] * 1.7 + 0.34 : 0.32) + j[4],
           a = Math.min(x0, j[0] - R),
           b = Math.min(z0, j[1] - R),
           c = Math.max(x1, j[0] + R),

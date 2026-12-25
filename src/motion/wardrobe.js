@@ -54,7 +54,7 @@ export const patternOf = (o, piece) => {
 const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, thin: 0.5, stiff: 1, weight: 1, snow: 1, thick: 0.003, ...o });
 export const FABRICS = {
   shell: fabric({}),
-  twill: fabric({ weave: 2, grain: 2.25, rough: 0.13, fuzz: 0.2, folds: 1.2, crisp: 0.0014, sheen: 0.35, thin: 0.25, stiff: 0.25 }),
+  twill: fabric({ weave: 2, grain: 2.25, rough: 0.13, fuzz: 0.05, folds: 1, crisp: 0.00095, sheen: 0.25, thin: 0.25, stiff: 0.35 }),
   leather: fabric({ weave: 3, sheen: 0.3, thin: 0, thick: 0.004 }),
   softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, crisp: 0.0006, sheen: 0.3, thin: 0.1, stiff: 2, weight: 1.5, thick: 0.0035 }),
   fleece: fabric({ weave: 3, grain: 2.6, size: 0.6, rough: 0.3, fuzz: 0.5, folds: 0.45, crisp: 0.0003, sheen: 0, sewn: 0.6, thin: 0.15, stiff: 1.6, weight: 1.6, snow: 1.35, thick: 0.005 }),

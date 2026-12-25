@@ -7,11 +7,12 @@ import { sit, holds } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
-import { hang, folded, shade, settle, tucked, crust, damp } from './motion/shell.js';
+import { hang, folded, shade, settle, tucked, crust, damp, cloths, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
-import { dyes, whiteDeck, cut, helmetCamera, closedCuffs } from './motion/outfit.js';
+import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
+import { outfit as wardrobe, dyes, cut, PARTS } from './motion/wardrobe.js';
 import {
   smoothstep,
   positionGeometry,
@@ -27,7 +28,6 @@ import {
   If,
   attribute,
   float,
-  step,
   uniform,
   uniformArray,
   int,
@@ -45,15 +45,16 @@ import {
 const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0);
 
-export const OUTFITS = ['own', 'film'];
-/** thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
-export function geometry(bytes, name = 'own', thin = null) {
+const PART = b => (b === 0 ? 0 : b === 1 || b === 2 ? 4 : b === 3 || b === 5 || b === 13 ? 2 : b === 15 ? 5 : b === 11 || b === 12 || b >= 18 ? 3 : 1); // of PARTS in wardrobe.js, by bone
+/** outfit: from the wardrobe. thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
+export function geometry(bytes, outfit = 'own', thin = null) {
   const g = new THREE.BufferGeometry();
   let [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3),
     index = new Uint16Array(bytes, 12 + count * 48);
   let data = new Float32Array(bytes.slice(12, 12 + count * 48));
-  if (name === 'film') ({ data, index } = helmetCamera(data, index));
+  let camera;
   ({ data, index, at: bodyEnd } = closedCuffs(data, index, bodyEnd));
+  ({ data, camera } = helmetCamera(data));
   g.userData = { gearEnd, bodyEnd };
   count = data.length / 12;
   const buffer = new THREE.InterleavedBuffer(data, 12);
@@ -86,7 +87,7 @@ export function geometry(bytes, name = 'own', thin = null) {
       data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
     }
   const sewn = data.slice(); // as modelled: where each corner belongs on the nets
-  cut(name, data);
+  cut(outfit, data);
   for (let i = 0; i < count; i++) {
     const j = 12 * i;
     indices[i * 4] = data[j + 9];
@@ -116,12 +117,13 @@ export function geometry(bytes, name = 'own', thin = null) {
     ) {
       surface[11 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
       surface[11 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
-      surface[11 * i + 2] = scan[2];
+      surface[11 * i + 2] = 0.5; // woven
     }
-    surface.fill(data[j + 8], i * 11 + 3, i * 11 + 6);
-    // Where snow sticks: the deck, the boots, the shins and a little above the knee. Kept beside the fabric number.
     const part = data[j + 9];
-    if (part === 11 || part === 12 || (part >= 18 && part <= 25)) surface[11 * i + 2] += 4; // gloves, for the outfits
+    // The painted shade on the cuff of the glove had teeth, plain to see on light leather: there it only gets darker towards the sleeve.
+    const cuff = (part === 11 || part === 12) && tile === 0 && data[j + 1] > -0.05 ? 1 - 0.55 * THREE.MathUtils.smoothstep(data[j + 1], -0.03, 0.02) : data[j + 8];
+    surface.fill(cuff, i * 11 + 3, i * 11 + 6);
+    surface[11 * i + 2] += PART(part); // which part of him, for fabric and dye
     // What is sewn to trousers, sleeves or jacket moves with that cloth. Its lining fades into the body, and turns its other side out.
     // Seat and upper trousers lie flat under the jacket, or they would bulge through it when he folds.
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
@@ -139,8 +141,6 @@ export function geometry(bytes, name = 'own', thin = null) {
       const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
       surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
     }
-    surface[11 * i + 2] +=
-      0.4 * (part === 0 ? 0.55 : part <= 2 ? 1 : part === 3 || part === 5 ? clamp(1.0 - data[j + 1] * 2.9, 0, 1) : 0);
   }
   closeSeams(index, surface, 11, 6);
   // The bindings stay on the board when the boots walk away.
@@ -153,16 +153,23 @@ export function geometry(bytes, name = 'own', thin = null) {
   g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 3, 3));
   g.setAttribute('net', new THREE.InterleavedBufferAttribute(cloth, 4, 6));
   g.setAttribute('pleat', new THREE.InterleavedBufferAttribute(cloth, 1, 10));
-  // One long list: every triangle, then the few for riding distance, then those for the shadow. Each in the order gear, body, head.
-  g.userData.runs = [[0, gearEnd, bodyEnd, index.length]];
-  if (thin) {
-    const which = 6 * OUTFITS.indexOf(name), from = 6 * OUTFITS.length + thin.subarray(0, which).reduce((a, n) => a + n, 0), many = thin.subarray(which, which + 6), all = new Uint32Array(index.length + many.reduce((a, n) => a + n, 0));
-    all.set(index);
-    all.set(thin.subarray(from, from + all.length - index.length), index.length);
-    let at = index.length;
-    for (let k = 0; k < 6; k += 3) g.userData.runs.push([at, (at += many[k]), (at += many[k + 1]), (at += many[k + 2])]);
-    index = all;
-  }
+  // One long list: every triangle, then the few for riding distance, then those for the shadow. Each in the order gear, body, head, camera.
+  const runs = (g.userData.runs = []), lists = [];
+  const run = (list, gear, body, head) => {
+    const at = runs.length ? runs.at(-1)[4] : 0;
+    runs.push([at, at + gear, at + body, at + head, at + head + camera.length]);
+    lists.push(list, camera);
+  };
+  run(index, gearEnd, bodyEnd, index.length);
+  // Only the list of triangles differs, never the corners: one lighter model does for every cut.
+  if (thin)
+    for (let k = 0, from = 6; k < 6; k += 3) {
+      const [gear, body, head] = thin.subarray(k, k + 3), many = gear + body + head;
+      run(thin.subarray(from, (from += many)), gear, gear + body, many);
+    }
+  index = new Uint32Array(runs.at(-1)[4]);
+  let at = 0;
+  for (const l of lists) index.set(l, at), (at += l.length);
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
@@ -229,31 +236,26 @@ async function build(figure) {
   mat.normalNode = folded(normalMapped(texture(normalMap)));
   mat.metalnessNode = texture(finish).level(detail(512).min(1)).b.mul(crust.oneMinus());
   // A scratched, snowy deck: matt enough that the sun is a sheen on it, never a mirror flash.
-  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g, deck.select(float(0.55), float(0))).mul(damp.mul(-0.25).add(1)).max(crust.mul(0.9));
-  const tints = (figure.tints = uniformArray(dyes('own')));
+  const slot = attribute('weave', 'vec3').z.add(0.01).floor().toVarying().setInterpolation('flat'), cloth = cloths.element(int(slot).mul(2)), touch = cloths.element(int(slot).mul(2).add(1));
+  const woven = attribute('weave', 'vec3').z.fract();
+  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g.add(cloth.w.mul(woven).mul(2)), deck.select(float(0.55), float(0))).mul(damp.mul(-0.25).add(1)).max(crust.mul(0.9));
+  const tints = (figure.tints = uniformArray(dyes('own').map(c => new THREE.Vector3(...c))));
   figure.prints = { own: print };
   figure.printed = texture(print, printUV);
   mat.colorNode = Fn(() => {
     const dye = texture(map).level(detail(1024)).rgb.toVar();
     const cut = attribute('weave', 'vec3').toVar();
-    const glove = step(3.9, cut.z).toVar();
-    cut.z.subAssign(glove.mul(4));
-    const fine = texture(weave, cut.xy).rgb;
-    const grain = cut.z.lessThan(1.5).select(fine.r, cut.z.lessThan(2.5).select(fine.g, fine.b));
+    const fine = texture(weave, cut.xy.mul(cloth.z)).rgb;
+    const grain = cloth.x.lessThan(1.5).select(fine.r, cloth.x.lessThan(2.5).select(fine.g, fine.b));
     dye.mulAssign(
-      cut.z.greaterThan(0.5).select(
-        grain
-          .sub(0.5)
-          .mul(cut.z.greaterThan(1.5).and(cut.z.lessThan(2.5)).select(2.25, 1.48))
-          .add(1),
-        float(1),
-      ),
+      woven.greaterThan(0.25).select(grain.sub(0.5).mul(cloth.y).add(1).max(0), float(1)),
     );
-    // The outfit: one dye per painted field, its own for boots and gloves.
-    const field = uv().mul(4).floor().clamp(0, 3),
-      boot = step(0.36, cut.z.fract());
-    dye.mulAssign(tints.element(int(field.x.add(field.y.mul(4)).add(boot.mul(16)).add(glove.mul(32)))));
+    // The outfit: one dye per painted field, for each part of him.
+    const field = uv().mul(4).floor().clamp(0, 3);
+    dye.mulAssign(tints.element(int(field.x.add(field.y.mul(4)).add(slot.mul(16)))));
     dye.mulAssign(shade);
+    // A soft pile catches the light along his outline.
+    dye.mulAssign(normalView.dot(positionViewDirection).abs().oneMinus().pow(3).mul(touch.x).mul(woven).mul(4).add(1));
     const dx = printUV.dFdx().toVar(),
       dy = printUV.dFdy().toVar();
     If(deck, () => {
@@ -294,9 +296,8 @@ async function build(figure) {
     });
     return reflection.mul(crust.oneMinus());
   })();
-  figure.cut = name => geometry(bytes, name, new Uint32Array(thin));
-  figure.cuts = { own: figure.cut('own') };
-  const mesh = new THREE.SkinnedMesh(figure.cuts.own, mat);
+  figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin));
+  const mesh = new THREE.SkinnedMesh(figure.cut(figure.wears), mat);
   mesh.name = 'Open Snow';
   mesh.frustumCulled = false;
   mesh.bind(
@@ -323,6 +324,7 @@ export class Figure {
   world = makeBody();
   past = makeBody();
   pastDt = 1 / 60;
+  everyday = new URLSearchParams(globalThis.location?.search).get('wear') ?? 'own'; // what he puts on when no film asks for something else
   goofy = false; // right foot forward, seen from measured heads
   side = 1; // -1: riding switch, tail first
   seat = null; // set to the kind of lift while sitting on one
@@ -363,14 +365,14 @@ export class Figure {
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
         const shade = !!scene.overrideMaterial, far = !this.first && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
-        const [first, gearEnd, bodyEnd, last] = geometry.userData.runs[shade ? 2 : far ? 1 : 0];
+        const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
         if (!scene.overrideMaterial && camera.isPerspectiveCamera)
           for (let i = 0; i < 2; i++) {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
             this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23, 0.33));
           }
-        const start = this.walking && this.worn === 'film' ? gearEnd : first; // in the films nobody shows where the board is
+        const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);
       };
@@ -384,16 +386,22 @@ export class Figure {
     this.first = on;
     if (this.mesh) this.mesh.material = on || this.walking ? this.interior : this.exterior;
   }
-  /** 'own' or 'film': other clothes and another board on the same body. */
-  outfit(name = 'own') {
-    this.wears = name;
-    if (!this.tints || this.worn === name) return;
-    this.worn = name;
-    this.dress.cloth.wear(name);
-    this.dress.snow.start(name === 'film' ? 0.011 : 0.0035);
-    dyes(name).forEach((v, i) => this.tints.array[i].copy(v));
-    this.printed.value = this.prints[name] ??= whiteDeck();
-    this.mesh.geometry = this.cuts[name] ??= this.cut(name);
+  /** Dress him: a name of the wardrobe ('own', 'film', ...) or an outfit of one's own, { jacket: { cut, fabric, main: '#rrggbb' }, trousers: ... }. */
+  outfit(o = 'own') {
+    if (o === 'own') o = this.everyday;
+    this.wears = o;
+    if (!this.tints || this.worn === o) return;
+    const { deck = 'own', snow = 0.0035 } = wardrobe(o);
+    const old = this.worn === undefined ? null : this.mesh.geometry;
+    this.worn = o;
+    this.dress.cloth.wear(o);
+    this.dress.snow.wear(o);
+    this.dress.snow.start(snow);
+    dress(o);
+    dyes(o).forEach((c, i) => this.tints.array[i].set(...c));
+    this.printed.value = this.prints[deck] ??= whiteDeck();
+    // Only what he wears is kept: a wardrobe may be as large as it likes.
+    if (old) (this.mesh.geometry = this.cut(o)), old.dispose();
   }
   /** Eye point in world space, from the posed head. */
   eye(out) {

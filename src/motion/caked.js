@@ -3,6 +3,7 @@
 // It leaves in pieces when he is shaken, wears off in the wind of the ride, and melts slowly into dark damp cloth.
 // Like the cloth it knows no chance and no clock: the same ride leaves the same snow.
 import { SHEET } from './cloth.js';
+import { fabricOf } from './wardrobe.js';
 
 const { sin, cos, sqrt, abs, min, max, exp, PI, floor, hypot, atan2 } = Math;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -108,6 +109,12 @@ export class Caked {
       const k = this.part[i], p = legs[k], y = p ? p.y0 + ((p.y1 - p.y0) * floor((i - p.base) / p.U)) / (p.R - 1) : 0;
       reach[i] = k < 2 ? 1 - 0.88 * smooth(y, 0.3, 0.58) : k >= legs.length && k < legs.length + 3 ? 1 : 0.12;
     }
+  }
+  /** Rough cloth holds more snow than a smooth shell. */
+  wear(o) {
+    const bare = (this.bare ??= this.own.slice()), jacket = fabricOf(o, 'jacket').snow, trousers = fabricOf(o, 'trousers').snow, gloves = fabricOf(o, 'gloves').snow;
+    const much = this.names.map(n => (/^(leg|seat)/.test(n) ? trousers : /^(arm|coat|hood)/.test(n) ? jacket : /^glove/.test(n) ? gloves : 1));
+    for (let i = 0; i < this.n; i++) this.own[i] = bare[i] * much[this.part[i]];
   }
   /** A little from the ride before: boots, shins and deck. */
   start(much = 0.004) {

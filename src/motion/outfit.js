@@ -1,25 +1,6 @@
-// A second set of clothes without a second model. The shell is painted from sixteen flat fields; an outfit is a dye per field, told apart
-// for boots and gloves. 'own' is the everyday one. 'film' is what the rider of the helmet films wears, with a board drawn here.
+// What is added to the model by code: the painted board of the films, the camera on the helmet, closed sleeves. The clothes themselves are in wardrobe.js.
 import * as THREE from 'three/webgpu';
 
-const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-// what each field is painted with (sRGB), from public/rider/dye.png, bottom row first
-const PAINT = [[48, 59, 70], [80, 95, 107], [59, 66, 73], [233, 96, 37], [232, 95, 36], [231, 228, 217], [88, 99, 107], [28, 48, 68], [53, 49, 47], [72, 89, 87], [188, 148, 102], [53, 47, 47], [85, 88, 83], [135, 87, 66], [255, 188, 76], [34, 45, 57]];
-const FILM = {
-  body: { 0: [21, 21, 23], 1: [27, 27, 30], 2: [24, 24, 26], 3: [19, 19, 21], 4: [20, 20, 22], 5: [33, 33, 36], 6: [30, 30, 32], 8: [18, 18, 19], 9: [23, 23, 25], 10: [42, 40, 38], 11: [22, 22, 23], 14: [30, 30, 31], 15: [17, 17, 18] },
-  boot: { 0: [20, 20, 21], 1: [27, 27, 30], 2: [24, 24, 26], 3: [28, 26, 27], 6: [44, 44, 45], 8: [17, 17, 18], 9: [34, 20, 21], 10: [58, 58, 59], 15: [16, 16, 17] },
-  glove: { 0: [44, 31, 23], 8: [19, 17, 16], 9: [226, 164, 26], 10: [226, 164, 26], 15: [24, 20, 18] },
-};
-/** 48 dyes to multiply the paint with: body, boots, gloves. */
-export function dyes(name) {
-  const out = [];
-  for (const part of ['body', 'boot', 'glove'])
-    for (let i = 0; i < 16; i++) {
-      const to = name === 'film' && FILM[part][i];
-      out.push(to ? new THREE.Vector3(...to.map((c, k) => lin(c / 255) / lin(PAINT[i][k] / 255))) : new THREE.Vector3(1, 1, 1));
-    }
-  return out;
-}
 /** The board of the films as it is on the day (r9 at 345 s, r3 at 700 s): grey-white, black patches worn into it with bits of red at their rims, most of them
  *  along the edges, snow stuck over half of it, a small red square by the nose, a thin black rim. */
 export function whiteDeck() {
@@ -97,49 +78,8 @@ export function whiteDeck() {
   return t;
 }
 
-const { smoothstep: smooth } = THREE.MathUtils;
-/** The film rider's clothes are cut wide and long: trousers with a low seat, a jacket over the hips, thick sleeves. Changes the shell where it
- *  hangs on its bones: 12 numbers a corner, place first, bone at 9. Legs run from the ankle (0) to the hip (0.86), arms from the wrist to 0.56. */
-export function loose(data) {
-  for (let j = 0; j < data.length; j += 12) {
-    const bone = data[j + 9], x = data[j], y = data[j + 1], z = data[j + 2];
-    if (bone === 3 || bone === 5) {
-      const wide = 1 + 0.12 * smooth(y, 0.05, 0.13) + 0.1 * smooth(y, 0.2, 0.62); // his shadow shows two legs with light between them
-      data[j] = x * wide;
-      data[j + 2] = z * wide;
-    } else if (bone === 7 || bone === 9) {
-      const wide = 1 + 0.18 * smooth(y, 0.04, 0.16);
-      data[j] = x * wide;
-      data[j + 2] = z * wide;
-    } else if (bone === 13) {
-      const low = smooth(-y, 0, 0.16);
-      data[j] = x * (1 + 0.35 * low);
-      data[j + 1] = y - 0.09 * low;
-      data[j + 2] = z * (1 + 0.1 * low);
-    } else if (bone === 14 || bone === 16 || bone === 17) {
-      const low = 1 - smooth(y, -0.1, 0.22), wide = 1.05 - (bone === 17 ? 0.03 : 0);
-      data[j] = x * wide;
-      data[j + 1] = y - 0.07 * low; // the coat ends at the hips
-      data[j + 2] = z * (wide - 0.04 * low);
-    }
-  }
-}
-/** How each outfit is cut from the one model. The everyday jacket reaches well over the hips; the trousers are wide from the seat down and fall over the boot. */
-export function cut(name, data) {
-  if (name === 'film') return loose(data);
-  for (let j = 0; j < data.length; j += 12) {
-    const bone = data[j + 9], x = data[j], y = data[j + 1], z = data[j + 2];
-    if (bone === 14 || bone === 16) data[j + 1] -= 0.05 * (1 - smooth(y, -0.1, 0.16));
-    else if (bone === 3 || bone === 5) {
-      const l = Math.hypot(x, z) || 1, wide = 1 + ((0.026 * (1 - smooth(y, 0.5, 0.68)) - 0.008 * (1 - smooth(y, 0.045, 0.1))) * smooth(l, 0.03, 0.07)) / l;
-      data[j] = x * wide;
-      data[j + 2] = z * wide;
-      data[j + 1] = y - 0.02 * (1 - smooth(y, 0.04, 0.2));
-    }
-  }
-}
-/** The camera on top of the helmet, with its foot. Added at the end, where the head is. */
-export function helmetCamera(data, index) {
+/** The camera on top of the helmet, with its foot. Added at the very end, so that who wears none leaves it out. */
+export function helmetCamera(data) {
   const old = data.length / 12, corners = [], faces = [];
   for (const [cx, cy, cz, sx, sy, sz] of [[0.02, 0.175, 0, 0.028, 0.016, 0.018], [0.022, 0.213, 0, 0.018, 0.024, 0.036]])
     for (const axis of [0, 1, 2])
@@ -155,12 +95,10 @@ export function helmetCamera(data, index) {
         }
         faces.push(...(side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map(k => at + k));
       }
-  const more = new Float32Array(data.length + corners.length), all = new Uint16Array(index.length + faces.length);
+  const more = new Float32Array(data.length + corners.length);
   more.set(data);
   more.set(corners, data.length);
-  all.set(index);
-  all.set(faces, index.length);
-  return { data: more, index: all };
+  return { data: more, camera: faces };
 }
 /** Closes the sleeves on the inside and fills the wrists. Seen along his own arm one looked through the open cuff at the snow. The lids belong to the forearms and
  *  come before `at` in the index, where the parts end that a rider sees of himself. */

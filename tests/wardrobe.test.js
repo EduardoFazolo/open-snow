@@ -1,0 +1,59 @@
+// The wardrobe: whatever is made up there can be worn. Every garment in every fabric, ridden and fallen in, and no outfit leaves anything behind on the next one.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { THREE, Figure, Rider, hills, orient } from '../tools/rider/headless.mjs';
+import { geometry } from '../src/figure.js';
+import { Cloth } from '../src/motion/cloth.js';
+import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes } from '../src/motion/wardrobe.js';
+
+const f = readFileSync(new URL('../public/rider/shell.bin', import.meta.url)), bytes = f.buffer.slice(f.byteOffset, f.byteOffset + f.length);
+const SMALL = [jacket({ long: -0.02, wide: -0.006, sleeve: -0.004 }), trousers({ wide: 0, hem: 0, long: 0 })], BIG = [jacket({ long: 0.16, wide: 0.03, hem: 0.02, sleeve: 0.02, cuff: 0.006, loose: 1.3 }), trousers({ wide: 0.055, long: 0.04, seat: 0.08, loose: 1.3 })];
+// every named outfit, then each fabric once tight and once huge, tops and bottoms mixed
+const names = Object.keys(FABRICS), mixes = [...Object.keys(OUTFITS), ...names.flatMap((n, i) => [SMALL, BIG].map((cuts, k) => ({ jacket: { cut: cuts[0], fabric: n }, trousers: { cut: [SMALL, BIG][(i + k) % 2][1], fabric: names[(i + 3) % names.length] } })))];
+const label = o => (typeof o === 'string' ? o : `${o.jacket.fabric} ${o.jacket.cut === BIG[0] ? 'big' : 'small'} over ${o.trousers.fabric} ${o.trousers.cut === BIG[1] ? 'big' : 'small'}`);
+
+test('every garment in every fabric rides and falls: never inside him for long, never torn', () => {
+  const bad = [];
+  mixes.forEach((o, run) => {
+    const ground = hills(0.3, 0.3 + 0.05 * run, 1), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), dt = 1 / 60;
+    fig.dress.cloth.wear(o);
+    r.place(0, 0, Math.PI * 0.8, 9 + (run % 5) * 2);
+    let inside = 0, worst = 0, long = 0, far = 0, what = '';
+    for (let i = 0; i < 60 * 7; i++) {
+      const t = i * dt;
+      if (!fig.ragdoll.active) {
+        Object.assign(r.input, { steer: Math.sin(t * 3 + run), jump: t % 1.4 > 0.7 });
+        r.step(1 / 120), r.step(1 / 120);
+        r.crash = 0;
+        if (i === 60 * 3) fig.fall({ vel: r.vel });
+      }
+      fig.update(r, r.pos, orient(r, q), dt, t);
+      const c = fig.dress.cloth.check();
+      inside = c.deep > 0.02 ? inside + dt : 0;
+      if (inside > worst) (worst = inside), (what = c.what.deep);
+      (long = Math.max(long, c.long)), (far = Math.max(far, c.far));
+    }
+    if (process.env.PRINT) console.log(label(o).padEnd(42), worst.toFixed(2), long.toFixed(2), far.toFixed(2), what);
+    if (!(worst <= 0.5 && long <= 3.5 && far <= 0.4)) bad.push(`${label(o)}: inside ${worst.toFixed(2)} s (${what}), stretch ${long.toFixed(2)}, reach ${far.toFixed(2)}`);
+  });
+  assert.equal(bad.join('\n'), '');
+});
+
+test('the shell and the nets are cut alike, every corner a number, every dye there', () => {
+  for (const o of mixes) {
+    const p = geometry(bytes, o).attributes.position, d = dyes(o);
+    let ok = true;
+    for (let i = 0; i < p.count; i++) ok &&= Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i)) && Math.abs(p.getX(i)) < 0.9;
+    assert.ok(ok, label(o));
+    assert.equal(d.length, 16 * PARTS.length);
+    assert.ok(d.flat().every(v => v >= 0 && Number.isFinite(v)), label(o));
+  }
+});
+
+test('changing clothes leaves nothing behind', () => {
+  const a = new Cloth('own'), b = new Cloth('own');
+  for (const o of ['puffy', 'film', mixes.at(-1), 'own']) b.wear(o);
+  for (const k of ['at', 'rest', 'push', 'pull', 'hold', 'free', 'light']) assert.deepEqual(b[k], a[k], k);
+  assert.deepEqual(b.tubes, a.tubes);
+});

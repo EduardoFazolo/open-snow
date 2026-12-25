@@ -1,0 +1,109 @@
+// The wardrobe: garments, fabrics and outfits, all of them numbers. Nothing that draws or moves cloth knows any of these names,
+// so a new jacket, a new fabric or a new mix is a few lines here and costs nothing until it is worn.
+//
+// A cut changes the one sewn model, section by section, at heights along that section (metres): legs from the ankle 0 to the hip 0.86, sleeves from the wrist 0
+// to 0.56, trunk, hood and seat from the hips 0 up. Each line is [height, value], soft in between:
+//   wide, x, z: times wider (all round, along the toes, along the board)   plus: metres wider   drop: metres lower
+const all = v => [[0, v]];
+/** A jacket from a few plain numbers, metres: long (below the usual hem), wide, hem (wider still at the hem), sleeve. loose: how far it may fly. */
+export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, loose = 1 } = {}) => ({
+  loose,
+  trunk: { drop: [[-0.1, long], [0.16, 0]], plus: [[-0.1, wide + hem], [0.12, wide], [0.3, wide], [0.44, 0]] },
+  sleeves: { plus: [[0.02, cuff], [0.09, sleeve], [0.42, sleeve], [0.56, 0]] },
+});
+/** Trousers: wide, hem (at the boot, on top of wide), long (over the boot), seat (how low it hangs). */
+export const trousers = ({ wide = 0.026, hem = -0.008, long = 0.02, seat = 0, loose = 1 } = {}) => ({
+  loose,
+  legs: { plus: [[0.045, wide + hem], [0.1, wide], [0.5, wide], [0.68, 0]], drop: [[0.04, long], [0.2, 0]] },
+  seat: { drop: [[-0.16, seat], [0, 0]], x: [[-0.16, 1 + 3.9 * seat], [0, 1]] },
+});
+// The rider of the helmet films: a jacket over the hips, thick sleeves, trousers with a low seat. His shadow shows two legs with light between them.
+const LOW = [[-0.1, 0.07], [0.22, 0]];
+const filmJacket = { loose: 1.2, sleeves: { wide: [[0.04, 1], [0.16, 1.18]] }, trunk: { x: all(1.05), z: [[-0.1, 1.01], [0.22, 1.05]], drop: LOW }, hood: { x: all(1.02), z: [[-0.1, 0.98], [0.22, 1.02]], drop: LOW } };
+const filmTrousers = { loose: 1.2, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]] }, seat: { x: [[-0.16, 1.35], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.09], [0, 0]] } };
+
+/** How a cloth looks and behaves.
+ *  weave: which of the three scanned cloths (1 fine, 2 twill, 3 leather), grain: how strongly it shows, size: how often it repeats
+ *  rough: added to the roughness, fuzz: soft light along the outline
+ *  folds: how deep they get, quilt: height of filled tubes in metres, tubes: how many to a metre
+ *  stiff: how much it resists bending and crumpling, weight: heavy cloth cares less for the wind, snow: how much sticks */
+const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, stiff: 1, weight: 1, snow: 1, ...o });
+export const FABRICS = {
+  shell: fabric({}),
+  twill: fabric({ weave: 2, grain: 2.25 }),
+  leather: fabric({ weave: 3 }),
+  softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, stiff: 2, weight: 1.5 }),
+  fleece: fabric({ weave: 3, grain: 2.6, size: 0.6, rough: 0.3, fuzz: 0.5, folds: 0.45, stiff: 1.6, weight: 1.6, snow: 1.35 }),
+  denim: fabric({ weave: 2, grain: 3.2, size: 0.7, rough: 0.2, folds: 1.15, stiff: 2.6, weight: 2.2, snow: 1.2 }),
+  down: fabric({ weave: 1, grain: 0.5, rough: -0.12, folds: 0.35, quilt: 0.014, tubes: 13, stiff: 3, weight: 1.3 }),
+};
+
+// Dyes. The model is painted from sixteen flat fields; an outfit has a dye for each field, told apart for each part of him.
+export const PARTS = ['gear', 'jacket', 'trousers', 'gloves', 'boots', 'head'];
+/** Which fields the plain names mean on each part. */
+const FIELDS = {
+  jacket: { main: [3, 4], patch: [0], lining: [9], trim: [11, 2], zip: [14] },
+  trousers: { main: [1], patch: [0, 15], seams: [11] },
+  gloves: { main: [0], palm: [8, 15], cuff: [9, 10] },
+  boots: { main: [1, 9], sole: [2, 8, 15], laces: [10, 6] },
+  head: { helmet: [5], mask: [1], strap: [8, 9] },
+  gear: {},
+};
+const DARK = { 0: [21, 21, 23], 1: [27, 27, 30], 2: [24, 24, 26], 3: [19, 19, 21], 4: [20, 20, 22], 5: [33, 33, 36], 6: [30, 30, 32], 8: [18, 18, 19], 9: [23, 23, 25], 10: [42, 40, 38], 11: [22, 22, 23], 14: [30, 30, 31], 15: [17, 17, 18] };
+/** An outfit: for each part its cut, fabric and colours ({ main: '#rrggbb', ... } or fields: { field: [r, g, b] }); deck: which board; extras; snow: what lies on him at the start, metres. */
+export const OUTFITS = {
+  own: { jacket: { cut: jacket(), fabric: 'shell' }, trousers: { cut: trousers(), fabric: 'twill' }, gloves: { fabric: 'leather' }, snow: 0.0035 },
+  film: {
+    jacket: { cut: filmJacket, fabric: 'shell', fields: DARK },
+    trousers: { cut: filmTrousers, fabric: 'twill', fields: DARK },
+    gloves: { fabric: 'leather', fields: { 0: [44, 31, 23], 8: [19, 17, 16], 9: [226, 164, 26], 10: [226, 164, 26], 15: [24, 20, 18] } },
+    boots: { fields: { 0: [20, 20, 21], 1: [27, 27, 30], 2: [24, 24, 26], 3: [28, 26, 27], 6: [44, 44, 45], 8: [17, 17, 18], 9: [34, 20, 21], 10: [58, 58, 59], 15: [16, 16, 17] } },
+    head: { fields: DARK }, gear: { fields: DARK },
+    deck: 'white', camera: true, alone: true, snow: 0.011,
+  },
+  // Three that have nothing in common, to prove the point.
+  baggy: { jacket: { cut: jacket({ long: 0.13, wide: 0.02, hem: 0.012, sleeve: 0.016, cuff: 0.004, loose: 1.2 }), fabric: 'shell', main: '#5d6b3c', patch: '#2b3120', lining: '#22241f', zip: '#d8d2bd' }, trousers: { cut: trousers({ wide: 0.045, long: 0.035, seat: 0.05, loose: 1.2 }), fabric: 'denim', main: '#c2b59a', patch: '#a2957b' }, gloves: { fabric: 'leather', main: '#8a5a2e' }, head: { helmet: '#23262b', mask: '#5d6b3c' } },
+  slim: { jacket: { cut: jacket({ long: 0.01, wide: -0.004, sleeve: -0.003 }), fabric: 'fleece', main: '#d9d3c4', patch: '#7a5238', lining: '#7a5238', zip: '#7a5238' }, trousers: { cut: trousers({ wide: 0.004, hem: 0.004, long: 0.01 }), fabric: 'softshell', main: '#23262c', patch: '#1a1c21' }, gloves: { fabric: 'fleece', main: '#7a5238' }, head: { helmet: '#7f1d22', mask: '#d9d3c4' } },
+  puffy: { jacket: { cut: jacket({ long: 0.03, wide: 0.014, sleeve: 0.012, cuff: 0.002 }), fabric: 'down', main: '#1f5fa8', patch: '#143c6b', lining: '#101a28', zip: '#f0c419' }, trousers: { cut: trousers({ wide: 0.03, long: 0.025, seat: 0.02 }), fabric: 'shell', main: '#1b1d22', patch: '#101114' }, gloves: { fabric: 'shell', main: '#f0c419' }, head: { helmet: '#f0c419', mask: '#1b1d22' } },
+};
+/** A name from the list above, or an outfit of one's own; what it leaves out is the everyday one's. */
+export const outfit = o => (typeof o === 'string' ? (OUTFITS[o] ?? OUTFITS.own) : (o ?? OUTFITS.own));
+export const garment = (o, part) => ({ ...(OUTFITS.own[part] ?? {}), ...(outfit(o)[part] ?? {}) });
+export const fabricOf = (o, part) => { const f = garment(o, part).fabric; return typeof f === 'object' ? fabric(f) : (FABRICS[f] ?? FABRICS.shell); };
+
+const soft = (x, a, b) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
+const curve = (rows, y, none) => {
+  if (!rows) return none;
+  let v = rows[0][1];
+  for (let i = 1; i < rows.length; i++) v += (rows[i][1] - rows[i - 1][1]) * soft(y, rows[i - 1][0], rows[i][0]);
+  return v;
+};
+const SECTION = { 3: ['trousers', 'legs'], 5: ['trousers', 'legs'], 13: ['trousers', 'seat'], 7: ['jacket', 'sleeves'], 9: ['jacket', 'sleeves'], 14: ['jacket', 'trunk'], 16: ['jacket', 'trunk'], 17: ['jacket', 'hood'] };
+/** Cuts the model: 12 numbers a corner, place first, bone at 9. The nets of the cloth go through here too. */
+export function cut(o, data) {
+  const cuts = { jacket: garment(o, 'jacket').cut, trousers: garment(o, 'trousers').cut };
+  for (let j = 0; j < data.length; j += 12) {
+    const to = SECTION[data[j + 9]], s = to && cuts[to[0]][to[1]];
+    if (!s) continue;
+    const x = data[j], y = data[j + 1], z = data[j + 2], wide = curve(s.wide, y, 1), plus = curve(s.plus, y, 0);
+    let more = 0;
+    if (plus) { const l = Math.hypot(x, z) || 1; more = (plus * soft(l, 0.03, 0.07)) / l; }
+    data[j] = x * (wide * curve(s.x, y, 1) + more);
+    data[j + 1] = y - curve(s.drop, y, 0);
+    data[j + 2] = z * (wide * curve(s.z, y, 1) + more);
+  }
+}
+
+// what each field is painted with (sRGB), from public/rider/dye.png, bottom row first
+const PAINT = [[48, 59, 70], [80, 95, 107], [59, 66, 73], [233, 96, 37], [232, 95, 36], [231, 228, 217], [88, 99, 107], [28, 48, 68], [53, 49, 47], [72, 89, 87], [188, 148, 102], [53, 47, 47], [85, 88, 83], [135, 87, 66], [255, 188, 76], [34, 45, 57]];
+const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), rgb = c => (typeof c === 'string' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c);
+/** Sixteen dyes for each part, to multiply the paint with: [r, g, b] each. */
+export function dyes(o) {
+  const out = [];
+  for (const part of PARTS) {
+    const g = outfit(o)[part] ?? {}, to = { ...g.fields };
+    for (const [name, fields] of Object.entries(FIELDS[part])) if (g[name]) for (const f of fields) to[f] = rgb(g[name]);
+    for (let i = 0; i < 16; i++) out.push(to[i] ? to[i].map((c, k) => lin(c / 255) / lin(PAINT[i][k] / 255)) : [1, 1, 1]);
+  }
+  return out;
+}

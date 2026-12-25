@@ -1,8 +1,9 @@
 // The fine shell of the model hangs on the simulated nets of cloth.js: every corner moves by what the net has moved there, and its light follows.
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, texture, uniformArray, positionLocal, positionPrevious, normalLocal, vec2, OnObjectUpdate, positionGeometry, property, float, vec3, mix, normalViewGeometry, sign, cross, vec4, varying, positionView, faceDirection, step } from 'three/tsl';
+import { Fn, If, attribute, texture, uniformArray, positionLocal, positionPrevious, normalLocal, vec2, OnObjectUpdate, positionGeometry, property, float, vec3, mix, normalViewGeometry, sign, cross, vec4, varying, positionView, faceDirection, step, int } from 'three/tsl';
 import { SHEET } from './cloth.js';
 import { FIELD } from './caked.js';
+import { PARTS, fabricOf } from './wardrobe.js';
 
 const sheet = (data, height = SHEET.height) => {
   const t = new THREE.DataTexture(data, SHEET.width, height, THREE.RGBAFormat, THREE.FloatType);
@@ -50,6 +51,15 @@ function pattern(size = 256) {
 const folds = pattern(), strains = new THREE.DataTexture(new Float32Array(SHEET.width * SHEET.height * 4), SHEET.width, SHEET.height, THREE.RGBAFormat, THREE.FloatType);
 strains.minFilter = strains.magFilter = THREE.LinearFilter;
 strains.needsUpdate = true;
+/** The fabric of each part of him, two lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net. */
+export const cloths = uniformArray(Array.from({ length: 2 * PARTS.length }, () => new THREE.Vector4()));
+export const dress = o => PARTS.forEach((part, k) => {
+  const f = fabricOf(o, part);
+  cloths.array[2 * k].set(f.weave, f.grain, f.size, f.rough);
+  cloths.array[2 * k + 1].set(f.fuzz, f.folds, f.quilt, f.tubes * TALL);
+});
+dress('own');
+const own = cloths.element(int(attribute('weave', 'vec3').z).mul(2).add(1));
 const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
 const where = Fn(() => vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55)))();
 /** How deep each family of folds is here, in metres. */
@@ -58,9 +68,12 @@ const depth = Fn(() => {
   const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.006);
   // the strongest direction wins, or crossing folds would crumple it like foil
   const most = squeeze.x.max(squeeze.y).max(squeeze.z).max(squeeze.w);
-  return squeeze.sqrt().mul(squeeze.div(most).pow(1.4)).mul(0.024).min(0.0135).mul(net.z.abs().smoothstep(0.2, 0.9));
+  return squeeze.sqrt().mul(squeeze.div(most).pow(1.4)).mul(0.024).min(0.0135).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
 })();
 const deep = varying(depth), spot = varying(where);
+/** Filled tubes round the body, as sewn into a down jacket: round between two seams. */
+const tube = at => at.mul(Math.PI).sin().abs().add(0.0004).sqrt();
+const stuffed = own.z.mul(net.z.abs().smoothstep(0.2, 0.9));
 // Snow that sticks. The fields of caked.js say how thick it lies; here it becomes lumps: thin snow keeps only to the high spots, thick snow closes over the cloth.
 const cakes = sheet(new Float32Array(FIELD.width * FIELD.height * 4), FIELD.height);
 const noise = p => { const t = globalThis.game?.terrain; return t?.noiseAt ? t.noiseAt(p) : float(0.5); };
@@ -76,7 +89,8 @@ const big = () => {
 const heap = (much, lump) => much.mul(2.2).sub(lump.sub(0.3).max(0).mul(0.05)).sub(0.0008);
 /** Its height over the cloth: round at the edge, flat and soft on top. */
 const pad = (h, much) => h.max(0).div(-0.004).exp().oneMinus().mul(much.mul(0.75).add(0.0015));
-const caked = varying(vec2(0), 'cakedV');
+// Thickness, damp; then the place on the filled tubes and their height. One input for both: the first person view uses all sixteen a pixel may have.
+const caked = varying(vec4(0), 'cakedV');
 export const crust = property('float', 'crustV'), damp = property('float', 'dampV'), heaped = property('float', 'heapedV');
 /** Called first in the colour of the shell: how much of this pixel is snow, how damp the cloth beside it is. */
 export const settle = () => {
@@ -102,7 +116,8 @@ export const folded = normal =>
   Fn(() => {
     const n = mix(normal, normalViewGeometry, crust).normalize().toVar(), dx = spot.dFdx(), dy = spot.dFdy(), bare = crust.oneMinus();
     const h = at => texture(folds, at).grad(dx, dy).dot(deep);
-    const here = h(spot).toVar(), hx = h(spot.add(dx)).sub(here).mul(bare).add(heaped.dFdx()), hy = h(spot.add(dy)).sub(here).mul(bare).add(heaped.dFdy());
+    const here = h(spot).toVar(), full = tube(caked.z).toVar(), quilt = d => tube(caked.z.add(d)).sub(full).mul(caked.w);
+    const hx = h(spot.add(dx)).sub(here).add(quilt(caked.z.dFdx())).mul(bare).add(heaped.dFdx()), hy = h(spot.add(dy)).sub(here).add(quilt(caked.z.dFdy())).mul(bare).add(heaped.dFdy());
     const px = positionView.dFdx(), py = positionView.dFdy(), r1 = py.cross(n), r2 = n.cross(px), det = px.dot(r1).mul(faceDirection);
     return det.abs().mul(n).sub(sign(det).mul(r1.mul(hx).add(r2.mul(hy)))).normalize();
   })();
@@ -146,13 +161,13 @@ export function hang(figure) {
       const bent = cross(long.add(dv.div(TALL).mul(part)), round.add(du.div(net.w).mul(part))).normalize();
       normalLocal.assign(bent.mul(out));
       // The folds stand out for real, so the outline has them too.
-      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(0.5)));
+      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(0.5))).add(tube(net.y.mul(own.w)).mul(stuffed));
       positionLocal.addAssign(bent.mul(lift));
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });
     // Snow has a body: it stands off the cloth. Nothing lies on the inside of a hem or under the board.
     const much = net.z.lessThan(0).select(vec2(0), smoothAt(cakes, net.xy, FIELDS).xy).toVar();
-    caked.assign(much);
+    caked.assign(vec4(much, net.y.mul(own.w), stuffed));
     If(much.x.greaterThan(0.00004), () => {
       const thick = normalLocal.normalize().mul(pad(heap(much.x, big().h.add(0.185)), much.x)).toVar();
       positionLocal.addAssign(thick);

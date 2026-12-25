@@ -1,4 +1,4 @@
-// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view][,...]   view = near|side|front|back|first. Needs a running vite.
+// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view][,...]   view = near|side|front|back|first. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove>.
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -50,7 +50,7 @@ try {
   for (const [name, shots] of Object.entries(wanted)) {
     const s = SCENES[name], view = shots[0][1];
     await p.evaluate(() => { window.filmTime = undefined; });
-    await p.evaluate(async (s, keys, view, shaky, outfit, D) => {
+    await p.evaluate(async (s, keys, view, shaky, outfit, D, aim) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
       g.ui.show('ride');
       P.figure.outfit(outfit);
@@ -107,6 +107,7 @@ try {
           c.fov = 46;
           c.updateProjectionMatrix();
           c.lookAt(m.x, m.y + 0.75 - 0.55 * window.filmLook, m.z);
+          if (aim) { const h = F.world[aim].p; c.position.copy(h).add(o); c.lookAt(h); }
         }
         if (draw) {
           await new Promise(requestAnimationFrame);
@@ -117,7 +118,7 @@ try {
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 3, view);
       g.terrain.light(g.sky, g.renderer, true);
-    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D);
+    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D, +(process.env.AIM ?? 0));
     for (const [when, how] of shots) {
       await p.evaluate(async ({ when, how, from }) => {
         const n = Math.round((when - (window.filmTime ?? from)) * 60);

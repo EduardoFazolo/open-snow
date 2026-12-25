@@ -1,15 +1,15 @@
 // Bakes the lighter rider for the view from behind: the same corners, fewer triangles. node tools/rider/thin.mjs [error in mm]
-// Run it again after every change of shell.bin, of outfit.js or of the nets in cloth.js. Writes public/rider/thin.bin:
-// for each outfit six counts (gear, body, head for riding, then the same for the shadow), then their corners.
+// Run it again after every change of shell.bin or of the nets in cloth.js, not for a new garment: every cut uses the same corners. Writes public/rider/thin.bin:
+// six counts (gear, body, head for riding, then the same for the shadow), then their corners.
 import { readFileSync, writeFileSync } from 'node:fs';
 import './headless.mjs';
-const { geometry, OUTFITS } = await import('../../src/figure.js');
+const { geometry } = await import('../../src/figure.js');
 const { MeshoptSimplifier: M } = await import('three/addons/libs/meshopt_simplifier.module.js');
 await M.ready;
 const file = readFileSync('public/rider/shell.bin'), bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.length), fine = +(process.argv[2] ?? 3) / 1000;
-const heads = [], all = [];
-for (const name of OUTFITS) {
-  const g = geometry(bytes, name), n = g.attributes.position.count, index = Uint32Array.from(g.index.array), { gearEnd, bodyEnd } = g.userData;
+const heads = [], all = [], name = 'own';
+{
+  const g = geometry(bytes, name), n = g.attributes.position.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], index = Uint32Array.from(g.index.array.subarray(0, headEnd));
   const at = new Float32Array(3 * n), more = new Float32Array(5 * n), lock = new Uint8Array(n), { position: P, normal: N, uv, net } = g.attributes;
   const cloth = net.data.array, size = net.data.stride;
   for (let i = 0; i < n; i++) {

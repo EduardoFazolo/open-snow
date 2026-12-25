@@ -42,7 +42,25 @@ Partial trouble: `figure.knock({ part, impulse, point })` for a push that is no 
 
 `figure.fall({ vel, spin, contact })` starts one from the motion of that instant. `figure.ragdoll` has `active`, `phase` (fall, slide, rest, rise), `center`, `velocity`, `heading`, `slide`, `hurry` (0..1, get up faster) and `steer` (`{ head: { p, q }, hips, board, strength }`, to follow a recorded fall). `figure.onContact` gets `{ point, normal, force, speed, part, material }` for each new hit; it reuses its objects. `figure.save(row, at)` and `figure.show(row, at, dt, time)` write and show the whole body as `Figure.size` numbers.
 
-`figure.outfit('film')` dresses the same model like the rider of the helmet films (black, yellow cuffs, white board drawn in `outfit.js`); `'own'` is the everyday look. Film rides switch by themselves.
+### The wardrobe
+
+`wardrobe.js` holds everything he can wear, as numbers. `figure.outfit(o)` takes a name from `OUTFITS` (`own` everyday, `film` the rider of the helmet films, `baggy`, `slim`, `puffy`) or an outfit made up on the spot; what it leaves out is the everyday one's. Open the game with `?wear=puffy` to see one. Film rides switch by themselves.
+
+```js
+figure.outfit({
+  jacket: { cut: jacket({ long: 0.13, wide: 0.02, sleeve: 0.016 }), fabric: 'shell', main: '#5d6b3c', lining: '#22241f' },
+  trousers: { cut: trousers({ wide: 0.045, seat: 0.05 }), fabric: 'denim', main: '#c2b59a' },
+  gloves: { fabric: 'leather', main: '#8a5a2e' }, head: { helmet: '#23262b' },
+});
+```
+
+- **A cut** changes the one sewn model at heights along each section (metres). The fine model and the coarse nets go through the same `cut`, so a new shape moves by itself. The jacket keeps clear of whatever the trousers are wider and lower (`tubes` in `cloth.js`).
+- **A fabric** is one line in `FABRICS`: weave, shine, soft pile, depth of the folds, filled tubes, stiffness, weight, how much snow sticks. Any fabric goes on any garment.
+- **Colours** are a dye for each painted field on each part (`FIELDS` gives them plain names).
+- **Cost:** a new one is a few lines and no download. Only what he wears is built; the picture reads two small tables, whatever is in them.
+- Something with a shape of its own (a long coat, bibs, another helmet) needs its own model; movement, fabrics and snow then work on it as they are.
+
+`tests/wardrobe.test.js` rides and falls in every outfit and in every fabric, tight and huge. `OUTFIT=puffy node tools/rider/close.mjs ...` takes pictures of one. `outfit.js` keeps what is no cloth: the white board, the camera on the helmet, the closed cuffs.
 
 ### Clothes
 
@@ -60,9 +78,9 @@ The everyday trousers are cut 26 mm wider from the thigh down and 10 % too long,
 
 `shell.js` turns thickness into lumps of five sizes, from 11 cm down to 3 mm, each size turned another way because the shared noise lies in straight rows. Thin snow keeps to a few spots, thick snow closes over the cloth, dust thins out between. The big lumps stand off the cloth for real and change the outline.
 
-`thin.bin` holds the same model with fewer triangles (46 000 instead of 111 000 for the view from more than 2.3 m, `figure.fine`; 33 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets.
+`thin.bin` holds the same model with fewer triangles (46 000 instead of 111 000 for the view from more than 2.3 m, `figure.fine`; 33 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
 
-Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. Each outfit is cut from the same model (`cut` in `outfit.js`), nets included.
+Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
 
 ### Checks
 

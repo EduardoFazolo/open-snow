@@ -1,7 +1,7 @@
 // The clothes as real cloth: a coarse net for each trouser leg, each sleeve and the jacket, simulated in the world on a fixed clock.
 // The fine shell of the model hangs on these nets: each of its corners moves by what the net has moved away from the bare skinned shape there.
 // Nothing here is random and nothing asks for the time of day, so the same ride gives the same cloth.
-import { cut } from './outfit.js';
+import { cut, garment, fabricOf } from './wardrobe.js';
 
 const { sin, cos, sqrt, abs, min, max, exp, PI, sign, floor, hypot } = Math;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -112,22 +112,32 @@ export class Cloth {
   #flat = new Float64Array(PIECES.length * 4); // snow under each piece: height and slope at its middle
   #low = new Uint8Array(PIECES.length);
   fresh = true;
+  light = new Float64Array(PIECES.length).fill(1); // how easily the wind moves each piece
   steps = 0;
 
-  constructor(name = 'own') {
-    this.wear(name);
+  constructor(o = 'own') {
+    this.wear(o);
   }
-  /** Cut the nets for one of the outfits. */
-  wear(name) {
-    if (this.worn === name) return;
-    this.worn = name;
+  /** Cut the nets for an outfit of the wardrobe: its name, or the outfit itself. */
+  wear(o) {
+    if (this.worn === o) return;
+    this.worn = o;
     this.fresh = true;
     const at = new Float64Array(COUNT * 3), who = new Uint8Array(COUNT * 3), share = new Float64Array(COUNT * 3), A = [], B = [], L = [], S = [], C = [];
     this.hold = new Float64Array(COUNT);
     this.free = new Float64Array(COUNT);
     const tall = new Float64Array(COUNT), broad = new Float64Array(COUNT);
     let base = 0;
-    for (const p of PIECES) {
+    // The jacket hangs over the trousers: what they are wider and lower than the everyday ones, it keeps off thighs and seat.
+    const room = (bone, y) => { const [d, e] = [o, 'own'].map(o => { const d = [0.1, y, 0.1, 0, 0, 0, 0, 0, 0, bone, 0, 0]; cut(o, d); return d; }); return [max(0, d[0] - e[0]), max(0, d[2] - e[2]), max(0, e[1] - d[1])]; };
+    this.tubes = PIECES.map(p => p.tubes.map(t => {
+      if (p.name !== 'coat' || (t[0] !== 4 && t[0] !== 6 && t[0] !== 13)) return t;
+      const seat = t[0] === 13, low = room(seat ? 13 : t[0] - 1, seat ? t[1] : 0.55), high = room(seat ? 13 : t[0] - 1, t[2]);
+      return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
+    }));
+    for (const [g, p] of PIECES.entries()) {
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1 } = garment(o, part).cut, { stiff, weight } = fabricOf(o, part), crisp = min(0.8, p.soft * stiff);
+      this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);
       for (let r = 0; r < p.R; r++)
@@ -135,13 +145,13 @@ export class Cloth {
           const i = base + r * p.U + c, y = p.y0 + r * dy, a = -PI + (2 * PI * c) / p.U;
           const rx = table(p.cut, y, 1), rz = table(p.cut, y, 2), k = ((abs(cos(a)) / rx) ** (2 * POWER) + (abs(sin(a)) / rz) ** (2 * POWER)) ** (-1 / (2 * POWER));
           const d = [k * cos(a) + table(p.cut, y, 3), y, k * sin(a), 0, 0, 0, 0, 0, 0, p.bone, 0, 0];
-          cut(name, d);
+          cut(o, d);
           at.set([d[0], d[1], d[2]], 3 * i);
           const s = p.share(y);
           who.set(s.slice(0, 3), 3 * i);
           share.set(s.slice(3), 3 * i);
           this.hold[i] = min(1, p.hold(y));
-          this.free[i] = p.free(y) * (name === 'film' ? 1.2 : 1);
+          this.free[i] = p.free(y) * loose;
         }
       const link = (r, c, r2, c2, slack, stretch, squeeze) => {
         if (r2 >= p.R) return;
@@ -153,12 +163,12 @@ export class Cloth {
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
           const wide = 1 + (p.wide - 1) * (p.bell ? 1 + p.bell * (1 - smooth(r, 0, 4)) : smooth(r, 0, 2));
-          link(r, c, r, c + 1, wide, 0.9, p.soft);
-          link(r, c, r + 1, c, p.long, 0.9, p.soft);
-          link(r, c, r + 1, c + 1, (wide + p.long) / 2, 0.35, p.soft / 3);
-          link(r, c, r + 1, c - 1, (wide + p.long) / 2, 0.35, p.soft / 3);
-          link(r, c, r + 2, c, 0.8, 0, 0.22); // stiff enough not to fold sharply between two rows
-          link(r, c, r, c + 2, 0.72, 0, 0.18);
+          link(r, c, r, c + 1, wide, 0.9, crisp);
+          link(r, c, r + 1, c, p.long, 0.9, crisp);
+          link(r, c, r + 1, c + 1, (wide + p.long) / 2, 0.35, crisp / 3);
+          link(r, c, r + 1, c - 1, (wide + p.long) / 2, 0.35, crisp / 3);
+          link(r, c, r + 2, c, 0.8, 0, min(0.6, 0.22 * stiff)); // stiff enough not to fold sharply between two rows
+          link(r, c, r, c + 2, 0.72, 0, min(0.5, 0.18 * stiff));
         }
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
@@ -324,7 +334,7 @@ export class Cloth {
           // Wind of the ride: pressed on where it blows, sucked off at the sides and behind, and flapping there.
           const rx = wx - vx, ry = wy - vy, rz = wz - vz, V2 = rx * rx + ry * ry + rz * rz;
           if (V2 > 1) {
-            const V = sqrt(V2), dx = rx / V, dy = ry / V, dz = rz / V, face = nx * dx + ny * dy + nz * dz, q = (0.34 * V2) / (1 + V2 / 500);
+            const V = sqrt(V2), dx = rx / V, dy = ry / V, dz = rz / V, face = nx * dx + ny * dy + nz * dz, q = (this.light[g] * 0.34 * V2) / (1 + V2 / 500);
             const lee = smooth(face, -0.45, 0.35), into = max(0, dx * ux + dy * uy + dz * uz); // air that blows in at the open end fills it
             const cp = face < 0 ? -0.55 + 1.55 * face * face : -0.55 + 0.25 * face, way = (x[i] - goal[M]) * dx + (x[i + 1] - goal[M + 1]) * dy + (x[i + 2] - goal[M + 2]) * dz;
             const turn = r * 0.12 + c * 0.088 + g * 0.3;
@@ -371,7 +381,7 @@ export class Cloth {
       (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
       (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
     }
-    if (held) PIECES.forEach((p, g) => { if (held & (1 << g)) for (let e = 0; e < p.own; e++) this.#tube(p, p.tubes[e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]); });
+    if (held) PIECES.forEach((p, g) => { if (held & (1 << g)) for (let e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]); });
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.
     for (let e = 0; e < COUNT * 3; e += 3) {
       let X = x[e] - goal[e], Y = x[e + 1] - goal[e + 1], Z = x[e + 2] - goal[e + 2];
@@ -389,7 +399,7 @@ export class Cloth {
     const { x, old, goal, touch, hold, free } = this, m = this.#m, F = this.#flat;
     for (let g = 0; g < PIECES.length; g++) {
       const p = PIECES[g], from = p.base, to = from + p.U * p.R, low = this.#low[g], o4 = 4 * g, mid3 = mid(p), mx = goal[mid3], mz = goal[mid3 + 2];
-      if (p.other) for (let e = p.own; e < p.tubes.length; e++) this.#aside(p, p.tubes[e], from, from + p.other * p.U);
+      if (p.other) for (let e = p.own; e < p.tubes.length; e++) this.#aside(p, this.tubes[g][e], from, from + p.other * p.U);
       for (let n = from; n < to; n++) {
         if (hold[n] > 0.99) continue;
         const i = 3 * n;
@@ -412,7 +422,7 @@ export class Cloth {
           }
         }
       }
-      for (let e = 0; e < p.own; e++) this.#tube(p, p.tubes[e], from + p.U * p.span[e][0], from + p.U * p.span[e][1]);
+      for (let e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], from + p.U * p.span[e][0], from + p.U * p.span[e][1]);
     }
   }
   /** Out of a limb: t = [bone, from, to, half widths at both ends, middle]. */

@@ -1,0 +1,29 @@
+{
+ "species": {
+  "spruce": {"lift": 0.1, "sag": 0.34, "curl": 0.2, "bare": 0.1, "gap": 0.04, "wide": 0.39, "rise": -0.18, "droop": 0.26, "fold": 0.3, "wood": [0.07, 0.048, 0.032], "twigs": [0.56, 0.42, 0.3, 0.19], "snow": [0.85, 0.42], "boughs": [2.4, 2.3, 1.6, 1.5, 0.95, 0.55], "wander": 0.012, "least": 0.13, "second": 0.85, "twin": "hang", "tip": 0.0022, "evergreen": true, "grows": "needles", "sheds": [36, 58]},
+  "pine": {"lift": 0.05, "sag": 0.2, "curl": 0.42, "bare": 0.3, "gap": 0.066, "wide": 0.27, "rise": 0.3, "droop": -0.18, "fold": -0.25, "wood": [0.09, 0.065, 0.045], "twigs": [0.4, 0.3, 0.22], "snow": [0.8, 0.4], "boughs": [1.9, 1.3, 0.8], "wander": 0.024, "least": 0.2, "second": 1, "twin": "up", "tip": 0.0022, "evergreen": true, "grows": "tufts", "sheds": [36, 58]},
+  "larch": {"lift": 0.06, "sag": 0.24, "curl": 0.2, "bare": 0.12, "gap": 0.04, "wide": 0.3, "rise": -0.12, "droop": 0.3, "fold": 0.1, "wood": [0.1, 0.072, 0.048], "twigs": [0.58, 0.42, 0.28], "snow": [0.6, 0.2], "boughs": [2.4, 2.2, 1.5, 0.8], "wander": 0.024, "least": 0.13, "second": 0.85, "twin": "hang", "tip": 0.0046, "evergreen": false, "grows": "larch", "sheds": [22, 40]},
+  "broad": {"lift": 0.0, "sag": 0.02, "curl": 0.1, "bare": 0.22, "gap": 0.034, "wide": 0.42, "rise": 0.18, "droop": -0.1, "fold": 0, "wood": [0.085, 0.072, 0.06], "twigs": [0.56, 0.4, 0.26], "snow": [0.45, 0.12], "boughs": [2.0, 1.4, 0.8], "wander": 0.024, "least": 0.13, "second": 0, "twin": "hang", "tip": 0.0046, "evergreen": false, "grows": "bare", "sheds": [22, 40]}
+ },
+ "trees": [
+  {"name": "spruce_tall", "species": "spruce", "H": 21, "crown": 2.75, "shape": 0.8, "start": 0.055, "gap": 0.56, "per": 5, "up": 0.45, "down": 0.62, "load": 0.8, "r0": 0.235, "bark": 0, "seed": 1, "dead": 10, "sweep": 0.18},
+  {"name": "spruce_slim", "species": "spruce", "H": 18, "crown": 1.65, "shape": 0.62, "start": 0.045, "gap": 0.44, "per": 5, "up": 0.3, "down": 0.85, "load": 1.0, "r0": 0.19, "bark": 0, "seed": 2, "dead": 4, "sweep": 0.25, "dust": 0.5},
+  {"name": "spruce_mid", "species": "spruce", "H": 11.5, "crown": 2.05, "shape": 0.82, "start": 0.03, "gap": 0.37, "per": 5, "up": 0.5, "down": 0.52, "load": 0.95, "r0": 0.15, "bark": 0, "seed": 3, "sweep": 0.2, "dust": 0.4},
+  {"name": "spruce_green", "species": "spruce", "H": 13, "crown": 2.25, "shape": 0.86, "start": 0.075, "gap": 0.42, "per": 5, "up": 0.55, "down": 0.42, "load": 0.35, "r0": 0.16, "bark": 0, "seed": 4, "dead": 9, "sweep": 0.12, "dust": 0.12},
+  {"name": "spruce_young", "species": "spruce", "H": 5.2, "crown": 1.3, "shape": 0.85, "start": 0.015, "gap": 0.235, "per": 5, "up": 0.6, "down": 0.3, "load": 1.0, "r0": 0.06, "bark": 0, "seed": 5, "dust": 0.5},
+  {"name": "spruce_storm", "species": "spruce", "H": 14, "crown": 1.95, "shape": 0.7, "start": 0.1, "gap": 0.47, "per": 5, "up": 0.35, "down": 0.6, "load": 0.62, "r0": 0.19, "bark": 0, "seed": 6, "dead": 14, "sparse": 0.28, "broken": 0.16, "sweep": 0.35},
+  {"name": "spruce_b", "species": "spruce", "H": 12.5, "crown": 2.45, "shape": 0.74, "start": 0.05, "gap": 0.38, "per": 5, "up": 0.42, "down": 0.66, "load": 0.85, "r0": 0.165, "bark": 0, "seed": 24, "dead": 6, "sparse": 0.1, "sweep": 0.45, "dust": 0.25},
+  {"name": "spruce_open", "species": "spruce", "H": 11, "crown": 3.35, "shape": 0.84, "start": 0.012, "gap": 0.33, "per": 6, "up": 0.55, "down": 0.3, "load": 0.85, "r0": 0.17, "bark": 0, "seed": 22, "sweep": 0.1, "dust": 0.2},
+  {"name": "spruce_stand", "species": "spruce", "H": 22, "crown": 1.75, "shape": 0.62, "start": 0.46, "gap": 0.46, "per": 5, "up": 0.45, "down": 0.55, "load": 0.7, "r0": 0.2, "bark": 0, "seed": 21, "dead": 46, "sweep": 0.3},
+  {"name": "larch_tall", "species": "larch", "H": 20, "crown": 2.85, "shape": 0.66, "start": 0.13, "gap": 0.47, "per": 5, "up": 0.55, "down": 0.32, "load": 0.55, "r0": 0.23, "bark": 1, "seed": 7, "dead": 8, "sweep": 0.4},
+  {"name": "larch_mid", "species": "larch", "H": 12, "crown": 2.1, "shape": 0.7, "start": 0.07, "gap": 0.34, "per": 5, "up": 0.6, "down": 0.22, "load": 0.75, "r0": 0.145, "bark": 1, "seed": 8, "dead": 4, "sweep": 0.45},
+  {"name": "larch_b", "species": "larch", "H": 13, "crown": 2.45, "shape": 0.62, "start": 0.11, "gap": 0.39, "per": 5, "up": 0.48, "down": 0.36, "load": 0.7, "r0": 0.155, "bark": 1, "seed": 28, "dead": 6, "sparse": 0.1, "sweep": 0.6},
+  {"name": "larch_young", "species": "larch", "H": 5.5, "crown": 1.25, "shape": 0.85, "start": 0.04, "gap": 0.27, "per": 4, "up": 0.7, "down": 0.1, "load": 0.8, "r0": 0.055, "bark": 1, "seed": 9, "sweep": 0.15},
+  {"name": "pine_mid", "species": "pine", "H": 9, "crown": 2.05, "shape": 0.5, "start": 0.16, "gap": 0.42, "per": 5, "up": 0.85, "down": 0.05, "load": 0.85, "r0": 0.155, "bark": 1, "seed": 10, "dead": 5, "sparse": 0.12, "sweep": 0.3},
+  {"name": "pine_low", "species": "pine", "H": 4, "crown": 1.35, "shape": 0.45, "start": 0.06, "gap": 0.27, "per": 5, "up": 0.95, "down": 0.0, "load": 1.0, "r0": 0.075, "bark": 1, "seed": 11, "sparse": 0.08, "sweep": 0.35},
+  {"name": "broad_tall", "species": "broad", "H": 17, "crown": 4.2, "shape": 0.5, "start": 0.3, "gap": 0, "per": 3, "up": 0, "down": 0, "load": -3.0, "r0": 0.2, "bark": 2, "seed": 12, "fork": true},
+  {"name": "broad_b", "species": "broad", "H": 14, "crown": 3.7, "shape": 0.5, "start": 0.2, "gap": 0, "per": 3, "up": 0, "down": 0, "load": -3.0, "r0": 0.17, "bark": 2, "seed": 32, "fork": true, "sweep": 0.5},
+  {"name": "broad_mid", "species": "broad", "H": 9.5, "crown": 2.9, "shape": 0.5, "start": 0.28, "gap": 0, "per": 3, "up": 0, "down": 0, "load": -3.0, "r0": 0.11, "bark": 2, "seed": 13, "fork": true},
+  {"name": "broad_bush", "species": "broad", "H": 4, "crown": 1.7, "shape": 0.5, "start": 0.1, "gap": 0, "per": 6, "up": 0, "down": 0, "load": 0.3, "r0": 0.04, "bark": 2, "seed": 14, "fork": true}
+ ]
+}

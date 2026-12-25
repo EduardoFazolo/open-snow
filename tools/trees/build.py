@@ -24,6 +24,7 @@ lib = Path(tempfile.mkdtemp()) / "raster.so"
 subprocess.check_call(["cc", "-O3", "-shared", "-fPIC", "-o", str(lib), str(Path(__file__).parent / "raster.c")])
 C = ctypes.CDLL(str(lib)); F32 = np.ctypeslib.ndpointer(np.float32)
 C.raster.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long, F32, F32, F32]
+RECIPE = json.loads((Path(__file__).parent / "species.json").read_text()); SPECIES = RECIPE["species"]   # every number that makes a spruce a spruce
 AW, AH = 4096, 2048
 NEAR, FAR = 1 / .0007, 1 / .0044       # pixels per metre for twigs and for whole boughs
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
@@ -135,7 +136,7 @@ def put(p, deep):
     form[y:y + h, x:x + w] = np.stack([n[..., 0] * .5 + .5, n[..., 2] * .5 + .5, np.clip(fill(p["h"]) / deep * .5 + .5, 0, 1)], -1)
     return [x / AW, y / AH, (x + w) / AW, (y + h) / AH]
 
-TWIGS = dict(spruce=(.56, .42, .30, .19), pine=(.40, .30, .22), larch=(.58, .42, .28), broad=(.56, .40, .26))
+TWIGS = {k: v["twigs"] for k, v in SPECIES.items()}
 for L, kind, i in sorted(((L, k, i) for k, v in TWIGS.items() for i, L in enumerate(v)), reverse=True): # longest first, so the picture fills up without gaps
     bl, half = twig(kind, L, 100 + i * 7 + len(kind)); half = min(half, float(np.abs(np.r_[bl[0][:, 0], bl[1][:, 0]]).max()) + .004); rect = (-half, half, -.02, max(L, float(bl[1][:, 2].max())) + .006)
     TWIGS[kind] = list(TWIGS[kind]); TWIGS[kind][i] = dict(L=L, half=half, bl=bl, rect=rect, uv=put(picture(bl, rect, NEAR), .05))
@@ -218,20 +219,20 @@ def snow(pic, load, seed, L, line_only, fingers=False, axis=None):
     return level, len(big)
 
 def bough(species, L, seed, loads, dead=False):
-    r = np.random.default_rng(seed); tw = TWIGS["broad" if dead else species]; cards = []; n = 24; t = np.linspace(0, 1, n + 1)
-    lift, sag, curl = dict(spruce=(.10, .34, .20), pine=(.05, .20, .42), larch=(.06, .24, .20), broad=(.0, .02, .10))[species]; k = r.uniform(.8, 1.2); wig = nd.gaussian_filter1d(np.cumsum(r.normal(0, .012 if species == "spruce" else .024, (n + 1, 2)), 0), 1.6, axis=0)
+    S = SPECIES[species]; r = np.random.default_rng(seed); tw = TWIGS["broad" if dead else species]; cards = []; n = 24; t = np.linspace(0, 1, n + 1)
+    lift, sag, curl = S["lift"], S["sag"], S["curl"]; k = r.uniform(.8, 1.2); wig = nd.gaussian_filter1d(np.cumsum(r.normal(0, S["wander"], (n + 1, 2)), 0), 1.6, axis=0)
     A = np.stack([wig[:, 0] * L, L * (lift * t - sag * k * t ** 1.7 + curl * t ** 3.4) + wig[:, 1] * L * .4, L * t * .97], 1); A -= A[0]; D = unit(np.gradient(A, axis=0)); at = lambda f: (V3(*[np.interp(f, t, A[:, i]) for i in range(3)]), unit(V3(*[np.interp(f, t, D[:, i]) for i in range(3)])))
-    side = 1; f = dict(spruce=.10, pine=.30, larch=.12, broad=.22)[species]; gap = dict(spruce=.040, pine=.066, larch=.040, broad=.034)[species] / L * (1 if L > 1 else .85); widest = dict(spruce=.39, pine=.27, larch=.30, broad=.42)[species] * L
+    side = 1; f = S["bare"]; gap = S["gap"] / L * (1 if L > 1 else .85); widest = S["wide"] * L
     while f < .985 and not (dead and f > .8):
-        o, d = at(f); env = (1 - f) ** .62 * min(1, .35 + f * 2.4); l = max(widest * env * r.uniform(.72, 1.18), .13 if species != "pine" else .2); a = side * r.uniform(.72, 1.02) * (1 - .35 * f); x = V3(d[0] * np.cos(a) + d[2] * np.sin(a), d[1], d[2] * np.cos(a) - d[0] * np.sin(a))
-        hang = dict(spruce=(-.18, .26), pine=(.30, -.18), larch=(-.12, .30), broad=(.18, -.1))[species]; x[1] += hang[0] + r.normal(0, .2); q = min(tw, key=lambda q: abs(np.log(q["L"] / l)) + r.random() * .15)
-        cards.append(Card(q, o, x, l / q["L"], hang[1] * r.uniform(.5, 1.5), dict(spruce=.30, pine=-.25, larch=.1, broad=0)[species] * r.uniform(.6, 1.4), r.normal(0, .38), f, .50 + .5 * min(1, f * 1.25 + .1)))
-        if species == "pine" or (species in ("spruce", "larch") and r.random() < .85): # a second twig, turned on edge, so a bough is full from the side too
-            y = x * (1 if species == "pine" else .8) + V3(0, .35 if species == "pine" else -r.uniform(.45, 1.5), 0); cards.append(Card(q, o, y, l / q["L"] * (.78 if species == "pine" else r.uniform(.6, .95)), hang[1], .2, r.choice([-1, 1]) * r.uniform(.7, 1.3), f, .42 + .4 * f))
+        o, d = at(f); env = (1 - f) ** .62 * min(1, .35 + f * 2.4); l = max(widest * env * r.uniform(.72, 1.18), S["least"]); a = side * r.uniform(.72, 1.02) * (1 - .35 * f); x = V3(d[0] * np.cos(a) + d[2] * np.sin(a), d[1], d[2] * np.cos(a) - d[0] * np.sin(a))
+        hang = S["rise"], S["droop"]; x[1] += hang[0] + r.normal(0, .2); q = min(tw, key=lambda q: abs(np.log(q["L"] / l)) + r.random() * .15)
+        cards.append(Card(q, o, x, l / q["L"], hang[1] * r.uniform(.5, 1.5), S["fold"] * r.uniform(.6, 1.4), r.normal(0, .38), f, .50 + .5 * min(1, f * 1.25 + .1)))
+        if S["second"] >= 1 or (S["second"] > 0 and r.random() < S["second"]): # a second twig, turned on edge, so a bough is full from the side too
+            y = x * (1 if S["twin"] == "up" else .8) + V3(0, .35 if S["twin"] == "up" else -r.uniform(.45, 1.5), 0); cards.append(Card(q, o, y, l / q["L"] * (.78 if S["twin"] == "up" else r.uniform(.6, .95)), hang[1], .2, r.choice([-1, 1]) * r.uniform(.7, 1.3), f, .42 + .4 * f))
         if dead: f += gap * r.uniform(1.2, 3.5)
         side = -side; f += gap * r.uniform(.7, 1.3)
     if not dead: o, d = at(.86 if species != "pine" else .8); q = tw[-2]; l = L * .16 + .08; cards.append(Card(q, o, d, l / q["L"], .05, .2, 0, 1, 1))
-    B = [c.blades() for c in cards]; R = np.interp(t, [0, 1], [.0085 * L ** .8 + .003, .0022 if species in ("spruce", "pine") else .0046]); bark = dict(spruce=V3(.07, .048, .032), pine=V3(.09, .065, .045), larch=V3(.10, .072, .048), broad=V3(.085, .072, .06))[species]
+    B = [c.blades() for c in cards]; R = np.interp(t, [0, 1], [.0085 * L ** .8 + .003, S["tip"]]); bark = V3(*S["wood"])
     B.append((A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2, np.tile(bark, (n, 1)))); bl = tuple(np.concatenate([b[i] for b in B]) for i in range(4)); lo = np.minimum(bl[0], bl[1]).min(0); hi = np.maximum(bl[0], bl[1]).max(0)
     rect = (lo[0] - .01, hi[0] + .01, min(lo[2], 0) - .01, hi[2] + .01); pic = picture(bl, rect, FAR, ss=4); deep = max(hi[1], -lo[1]); uv = put(pic, .5); on = pic["cov"] > .1
     # the far stand-in: one sheet laid over the real top of the bough
@@ -245,21 +246,21 @@ def bough(species, L, seed, loads, dead=False):
     lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22 if species != "pine" else 1) for c in cards[::2 if species != "pine" else 1]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.mesh(1, 1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].mesh(1)]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
     if species == "broad" and not dead: # bare twigs painted on one big sheet look like feathers: these keep their real twigs all the way out. (Larches do not: theirs are so fine that they vanish.)
         lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.mesh(1, 1.3) for c in cards[::3]] + [cards[-1].mesh(1)]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
-    if species in ("larch", "broad") or dead: # bare wood carries snow on its branches, not on its finest twigs
+    if not S["evergreen"] or dead: # bare wood carries snow on its branches, not on its finest twigs
         q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .012, np.ones((n, 3)))]
         for c in cards:
             z = np.linspace(0, c.tw["L"] * .8, 9); e = c.at(np.stack([0 * z, 0 * z, z], 1)); q.append((e[:-1], e[1:], np.full((8, 2), .011), np.ones((8, 3))))
         pic = picture(tuple(np.concatenate([b[i] for b in q]) for i in range(4)), rect, FAR, ss=4)
-    fingers = species in ("spruce", "pine") and not dead
+    fingers = S["evergreen"] and not dead
     for j, load in enumerate(loads):
-        s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
+        s = snow(pic, load, seed * 10 + j, L, not S["evergreen"] or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
         for i, target in enumerate((6000, 1800, 480, 170, 70)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}
 def grow(name, *a, **k): BOUGHS[name] = bough(*a, **k); print(name, [(l["leaf"][1] // 3, l["solid"][1] // 3, *[l[s][1] // 3 for s in l if s.startswith("snow")]) for l in BOUGHS[name]["lod"]], flush=True)
-LOADS = dict(spruce=(.85, .42), pine=(.8, .4), larch=(.6, .2), broad=(.45, .12))
-SIZES = dict(spruce=(2.4, 2.3, 1.6, 1.5, .95, .55), pine=(1.9, 1.3, .8), larch=(2.4, 2.2, 1.5, .8), broad=(2.0, 1.4, .8))
+LOADS = {k: v["snow"] for k, v in SPECIES.items()}
+SIZES = {k: v["boughs"] for k, v in SPECIES.items()}
 for L, sp, i in sorted(((L, k, i) for k, v in SIZES.items() for i, L in enumerate(v)), reverse=True): grow(f"{sp}{i}", sp, L, 7 + i * 13 + len(sp), LOADS[sp])
 grow("dead0", "spruce", 1.1, 77, (.12, .05), dead=True)
 print("rows used", cur[1] + cur[2], flush=True); names = list(BOUGHS)
@@ -278,7 +279,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
     ph = r.uniform(0, 6.28, 3); crook = .024 if fork else .010; mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * crook * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
     rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012); depth = lambda y, reach: 1.
     def hold(d, w, roll): # snow slides off what leans, whether the bough climbs or lies on its side: thin bare wood from 22 degrees on, needles from 36
-        lean = np.degrees(np.arccos(np.clip(np.sqrt(max(0, 1 - float(unit(np.asarray(d, float))[1]) ** 2)) * np.cos(roll), 0, 1))); lo, hi = (22, 40) if species in ("broad", "larch") else (36, 58)
+        lean = np.degrees(np.arccos(np.clip(np.sqrt(max(0, 1 - float(unit(np.asarray(d, float))[1]) ** 2)) * np.cos(roll), 0, 1))); lo, hi = SPECIES[species]["sheds"]
         return -3. if w < 0 else w * (1 - (lean - lo) / (hi - lo)) if lo < lean < hi else w if lean <= lo else -3.
     def add(p, d, want, s=None, roll=None, lib=None, w=None, shade=1.):
         roll = r.normal(0, .3) if roll is None else roll
@@ -326,25 +327,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
     KINDS.append(dict(top=float(max([top] + ends) + .25), name=name, species=species, H=H, reach=max(reach, crown * .6), foot=start * H, load=load, bark=bark, r0=r0, shape=shape, green=green, dust=dust, broad=fork, lod=lod, rec=rec)); print(name, len(rec), "boughs, reach", round(reach, 2), [l["solid"][1] // 3 for l in lod], flush=True)
 
 #     name           species   H    crown shape start gap per  up   down load  r0   bark
-tree("spruce_tall",  "spruce", 21,  2.75, .80, .055, .56, 5,  .45, .62, .80, .235, 0, 1, dead=10, sweep=.18)
-tree("spruce_slim",  "spruce", 18,  1.65, .62, .045, .44, 5,  .30, .85, 1.0, .19,  0, 2, dead=4,  sweep=.25, dust=.5)
-tree("spruce_mid",   "spruce", 11.5, 2.05, .82, .03, .37, 5,  .50, .52, .95, .15,  0, 3, sweep=.2, dust=.4)
-tree("spruce_green", "spruce", 13,  2.25, .86, .075, .42, 5,  .55, .42, .35, .16,  0, 4, dead=9, sweep=.12, dust=.12)
-tree("spruce_young", "spruce", 5.2, 1.30, .85, .015, .235, 5, .60, .30, 1.0, .06,  0, 5, dust=.5)
-tree("spruce_storm", "spruce", 14,  1.95, .70, .10, .47, 5,  .35, .60, .62, .19,  0, 6, dead=14, sparse=.28, broken=.16, sweep=.35)
-tree("spruce_b",     "spruce", 12.5, 2.45, .74, .05, .38, 5,  .42, .66, .85, .165, 0, 24, dead=6, sparse=.10, sweep=.45, dust=.25)
-tree("spruce_open",  "spruce", 11,  3.35, .84, .012, .33, 6, .55, .30, .85, .17,  0, 22, sweep=.1, dust=.2)
-tree("spruce_stand", "spruce", 22,  1.75, .62, .46, .46, 5,  .45, .55, .7,  .20,  0, 21, dead=46, sweep=.3)
-tree("larch_tall",   "larch",  20,  2.85, .66, .13, .47, 5,  .55, .32, .55, .23,  1, 7, dead=8, sweep=.4)
-tree("larch_mid",    "larch",  12,  2.10, .70, .07, .34, 5,  .60, .22, .75, .145, 1, 8, dead=4, sweep=.45)
-tree("larch_b",      "larch",  13,  2.45, .62, .11, .39, 5,  .48, .36, .7,  .155, 1, 28, dead=6, sparse=.10, sweep=.6)
-tree("larch_young",  "larch",  5.5, 1.25, .85, .04, .27, 4,  .70, .10, .8,  .055, 1, 9, sweep=.15)
-tree("pine_mid",     "pine",   9,   2.05, .50, .16, .42, 5,  .85, .05, .85, .155, 1, 10, dead=5, sparse=.12, sweep=.3)
-tree("pine_low",     "pine",   4,   1.35, .45, .06, .27, 5,  .95, .0,  1.0, .075, 1, 11, sparse=.08, sweep=.35)
-tree("broad_tall",   "broad",  17,  4.2,  .5,  .30, 0,   3,  0,   0,   -3.,  .20,  2, 12, fork=True)
-tree("broad_b",      "broad",  14,  3.7,  .5,  .20, 0,   3,  0,   0,   -3., .17,  2, 32, fork=True, sweep=.5)
-tree("broad_mid",    "broad",  9.5, 2.9,  .5,  .28, 0,   3,  0,   0,   -3.,  .11,  2, 13, fork=True)
-tree("broad_bush",   "broad",  4,   1.7,  .5,  .10, 0,   6,  0,   0,   .30,  .040, 2, 14, fork=True)
+for t in RECIPE["trees"]: tree(**t)
 
 # ---- write ---------------------------------------------------------------------------------------------------------------------------------
 srgb = lambda a: np.where(a <= .0031308, a * 12.92, 1.055 * np.maximum(a, 1e-9) ** (1 / 2.4) - .055); byte = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)

@@ -51,6 +51,7 @@ export class Rider {
   scrub = 0;
   // What the body feels. One shock warns, the next one throws; calm riding pays it back.
   g = 1; // the load in the legs, 1 = standing still
+  sink = null; // metres the board rides below untouched snow; null where nobody works it out (the films)
   strain = 0; // 0 fresh legs .. 1 nothing left
   stumble = 0; // a bad landing being saved, 1 = nearly down
   stumbleSide = 1;
@@ -173,10 +174,29 @@ export class Rider {
     const up = this.grounded;
     up ? this.#ride(dt) : this.#fly(dt);
     this.#feel(dt, up);
+    this.#settle(dt, up);
     if (this.grounded && !this.crash) this.#scout(dt);
     else if (this.landing) this.danger = ramp(this.landing.g, 8, 14);
   }
 
+  /** Deep snow carries like water: slow he sinks in, speed floats him up, a pressed turn pushes him down and he rises again as he lets go.
+      Trail, body, spray and camera all read this one number. */
+  #settle(dt, up) {
+    if (this.sink === null) this.sink = this.sinking = 0;
+    if (!this.grounded) {
+      this.sinking = 0;
+      this.sink *= 1 - ease(9, dt); // the board leaves its trench
+      return;
+    }
+    const v = this.vel.length(),
+      soft = this.#soft(this.pos.x, this.pos.z),
+      rest = mix(mix(0.13, 0.25, ramp(v, 0.3, 2.5)), 0.12, ramp(v, 3, 15)),
+      want = soft * rest * clamp(0.62 + 0.38 * this.g + 0.3 * this.skid, 0.6, 1.9);
+    if (!up) this.sinking += 0.5 * soft * clamp(this.g - 1, 0, 3); // he drops into it, and it lets him up again
+    const w = mix(14, 8.5, soft);
+    this.sinking += ((want - this.sink) * w * w - this.sinking * 1.25 * w) * dt;
+    this.sink = clamp(this.sink + this.sinking * dt, 0, 0.42);
+  }
   /** Legs, balance and rhythm. */
   #feel(dt, up) {
     const { input } = this,

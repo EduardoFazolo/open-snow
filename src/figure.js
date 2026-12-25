@@ -733,7 +733,7 @@ export class Figure {
     s.shaken *= Math.exp(-2.4 * dt);
     s.puff *= Math.exp(-0.16 * dt);
     s.crouch = (s.crouch ?? 0) * Math.exp(-1.5 * dt);
-    Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)) });
+    Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)), sink: r.sink ?? null });
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;

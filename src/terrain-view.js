@@ -1034,7 +1034,7 @@ export class TerrainView {
             .mul(0.96)
             .add(0.03);
         const spec = pow(nh, sp).mul(sp.add(2)).div(8).mul(fres).mul(max(nl, 0)).min(0.16);
-        const spark = x.x.mul(glintFn({ p, px, n: N, h: Hv, dist })).mul(9);
+        const spark = x.x.mul(glintFn({ p, px, n: N, h: Hv, dist })).mul(busy ? mix(float(2.2), float(9), this.snowDay.film) : 9); // a few fine glints, never confetti
         // Snow throws light forwards. Looking towards the sun the whole surface lights up, most of all where it falls away from you.
         const toward = max(dot(D, L), 0),
           graze = float(1).sub(max(dot(N, V), 0)),

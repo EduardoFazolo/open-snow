@@ -173,7 +173,7 @@ export class Ride {
     const left = air ? smooth(r.air, 0, 0.12) : 0; // leaving the snow the board comes off its edge and out of its groove, not in one blink
     const tilt = -roll * (1 - 0.6 * left) + chatter - 0.1 * throwSide * stumble * sin(time * 9) + 0.02 * stumble * pulse;
     m.soft = lerp(m.soft, s.powder, ease(6, dt));
-    const seat = (1 - left) * (0.012 * cos(tilt) + 0.013 + m.soft * (0.02 + 0.085 * smooth(speed, 1, 6) + 0.05 * e - 0.035 * wind)); // standing still the deck shows
+    const seat = (1 - left) * (0.012 * cos(tilt) + 0.013 + (s.sink == null ? m.soft * (0.02 + 0.085 * smooth(speed, 1, 6) + 0.05 * e - 0.035 * wind) : 0.92 * s.sink)); // standing still the deck shows
     const bend = 0.34 + 1.42 * c, legs = sqrt(max(0.1, SIZE.thigh ** 2 + SIZE.shin ** 2 + 2 * SIZE.thigh * SIZE.shin * cos(bend)));
     const fly = up1 * (1 - reach), draw = fly * clamp(0.79 - legs, 0, 0.5) * 0.85;
     w.board.p.set(0, 0.145 * abs(sin(tilt)) - seat + draw, 0);

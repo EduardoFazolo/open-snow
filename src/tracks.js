@@ -29,7 +29,9 @@ const BOX = 352,
 const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
   if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
   // A board or a body leaves a soft valley with a torn border: no rim, no floor, no straight edge. b.w 0..0.5 also says how far it leaned: that side falls steeper.
-  if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (b.w - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3); let torn = 0.80 + 0.30 * vn(p / 0.46 + 11.0) + 0.24 * (vn(p / 0.13 + 4.0) - 0.5); let W = b.y * torn * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
+  if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (abs(b.w) - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3);
+    if (b.w < 0.0) { return fluff(p, old, r / b.y, v / b.y, b.z, start, lean); }
+    let torn = 0.80 + 0.30 * vn(p / 0.46 + 11.0) + 0.24 * (vn(p / 0.13 + 4.0) - 0.5); let W = b.y * torn * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
   // a: centre xz, direction. b: half length, half width, depth, kind (0 board, 1 left boot, 2 right boot)
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); let rough = select(vn(p / 0.085) * 0.58 + vn(p / 0.034 + 13.0) * 0.42, vn(p / 0.37) * 0.60 + vn(p / 0.10 + 13.0) * 0.40, b.w < 0.5); var out = 0.0; var floorY = b.z;
   if (b.w < 0.5) { let deepCut = b.z > 0.02; let x = select(abs(v), length(vec2<f32>(max(u - b.x, 0.0), v)), deepCut) - b.y; let wideCut = select(step(0.3, b.x), 0.0, deepCut); let torn = wideCut * ((vn(p / 0.31 + 5.0) - 0.5) * 0.30 + (vn(p / 0.09 + 2.0) - 0.5) * 0.10); if (abs(u) > b.x + select(0.05 + wideCut * 0.2, 1.0, deepCut)) { return old; } out = x; floorY *= 1.0 - smoothstep(b.x - 0.01 - 0.13 * wideCut, b.x + 0.05, abs(u) + torn); floorY *= mix(1.0, 0.70 + 0.6 * vn(p / 0.17 + 40.0), wideCut); }
@@ -45,6 +47,25 @@ const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>)
   if (w > 0.0) { h = min(h, -floorY * w + (rough - 0.5) * (0.0015 + b.z * 0.07) * w * w); }
   let r = (out - lean) / (0.045 + b.z * 0.35); if (r > 0.0 && r < 1.0 && old > -0.004) { let glide = b.w < 0.5; let lump = select(smoothstep(0.30, 0.75, vn(p / 0.060 + 9.0)) * 1.7 * (0.5 + vn(p / 0.028 + 3.0)), smoothstep(0.42, 0.80, vn(p / 0.23 + 9.0)) * 1.5 * (0.35 + vn(p / 0.052 + 3.0)), glide); if (glide && abs(u) > b.x) { return h; } h = max(h, b.z * 0.26 * lump * smoothstep(0.32, 0.55, vn(p / 0.13 + 31.0)) * (1.0 - r) * smoothstep(0.0, 0.25, r) * (1.0 - smoothstep(b.x, b.x + 0.12, abs(u)))); }
   return h;
+}
+// Loose snow lands on what is there. Everything blends, or a hair line would run along the edge where one rule takes over from the other.
+fn settle(old: f32, h: f32) -> f32 {
+  if (h >= 0.0) { return select(old + h * smoothstep(-0.05, 0.0, old), max(old, h), old > 0.0); }
+  return min(min(old, 0.0), h) + max(old, 0.0) * smoothstep(-0.05, 0.0, h);
+}
+// Untouched deep snow, ridden: the same soft valley, but its sides crumble. Lumps have slid half way down, a few lie on the snow beside it.
+fn fluff(p: vec2<f32>, old: f32, r: f32, v: f32, deep: f32, start: f32, lean: f32) -> f32 {
+  let big = vn(p / 0.17 + 21.0); let mid = vn(p / 0.075 + 57.0); let tiny = vn(p / 0.034 + 13.0);
+  let torn = 0.74 + 0.38 * vn(p / 0.62 + 11.0) + 0.34 * (big - 0.5) + 0.20 * (mid - 0.5);
+  let x = r / (torn * (1.0 + 0.32 * lean * clamp(v, -1.0, 1.0)));
+  // Down has no pebbles: heaps of loose snow, large ones broken up by smaller ones, close together where they lie at all.
+  let much = smoothstep(0.28, 0.75, vn(p / 0.85 + 33.0)) * smoothstep(0.05, 0.16, deep);
+  let lump = smoothstep(0.25, 0.95, big) * (0.030 + 0.030 * mid) + mid * 0.016 + tiny * 0.006;
+  if (x >= 1.0) { let out = lump * 0.6 * much * (1.0 - smoothstep(1.0, 1.7, x)) * start; return settle(old, out); }
+  let q = 1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+  let side = smoothstep(0.12, 0.45, x);
+  let h = -deep * start * q + lump * much * start * side * mix(1.1, 0.6, x);
+  return settle(old, h);
 }
 fn vn(p: vec2<f32>) -> f32 { let i = floor(p); let f0 = p - i; let f = f0 * f0 * (3.0 - 2.0 * f0); return mix(mix(hs(i), hs(i + vec2<f32>(1.0, 0.0)), f.x), mix(hs(i + vec2<f32>(0.0, 1.0)), hs(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
 fn hs(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
@@ -148,7 +169,8 @@ export class Tracks {
   behind = uniform(1);
   /** One mark in the snow. dir is a compass heading. */
   add(x, z, heading, hl, hw, depth, kind = 0) {
-    if (kind < 0.5) hw = Math.max(hw, 0.24 + depth * 2.6); // loose snow never stands as a wall: the deeper, the wider
+    if (kind < 0) hw = Math.max(hw, 0.24 + depth * 1.75);
+    else if (kind < 0.5) hw = Math.max(hw, 0.24 + depth * 2.6); // loose snow never stands as a wall: the deeper, the wider
     if (this.jobs.length < MAX) this.jobs.push([x, z, Math.sin(heading), -Math.cos(heading), hl, hw, depth, kind]);
   }
   boot(e) {
@@ -184,7 +206,14 @@ export class Tracks {
     const dx = x - from.x,
       dz = z - from.z,
       d = Math.hypot(dx, dz);
-    if (d < 0.1) return;
+    if (d < 0.1) {
+      // Standing still he goes on sinking, straight down.
+      if (r.sink > 0.05 && r.sink > (this.trailD ?? 0) + 0.015) {
+        this.trailD = r.sink;
+        this.add(r.pos.x, r.pos.z, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
+      }
+      return;
+    }
     if (d > 3) {
       this.last = { x, z };
       this.farAt = { x, z };
@@ -204,9 +233,11 @@ export class Tracks {
         plane *
         (1 + 0.16 * wander) *
         (1 - 0.35 * across) *
-        Math.max(rock, 0.1);
+        Math.max(rock, 0.1),
+      live = r.sink != null && powder > 0.35, // deep snow in free riding: the trench is as deep as the board rides
+      cut = live ? L(deep, r.sink * (1 + 0.1 * wander), (powder - 0.35) / 0.65) : deep;
     this.trailW = (this.trailW ?? wide) + (wide - (this.trailW ?? wide)) * k;
-    this.trailD = (this.trailD ?? deep) + (deep - (this.trailD ?? deep)) * k;
+    this.trailD = (this.trailD ?? cut) + (cut - (this.trailD ?? cut)) * k;
     const bend =
       from.way === undefined
         ? 0
@@ -221,7 +252,7 @@ export class Tracks {
       d / 2 + 0.01 + Math.min(bend, 0.3) * this.trailW * 0.8,
       this.trailW,
       this.trailD,
-      0.25 + 0.24 * this.tip,
+      (0.25 + 0.24 * this.tip) * (live ? -1 : 1),
     );
     this.last = { x, z, way };
     {

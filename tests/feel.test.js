@@ -187,3 +187,23 @@ test('danger behind an edge is felt while the brake can still save him', () => {
   calm.input.tuck = 1;
   run(calm, 6, () => void assert.ok(calm.danger < 0.05));
 });
+test('linking turns towards a far edge is no danger, the edge itself is', () => {
+  const lip = 170,
+    r = go(
+      plane(12, 1, d => (d < lip ? 0 : -30)),
+      20,
+    );
+  let far = 0,
+    near = 0;
+  r.input.tuck = 1;
+  run(r, 14, t => {
+    r.input.steer = 0.8 * Math.sin((t * 2 * Math.PI) / 3.4);
+    const left = lip + r.pos.z;
+    if (t > 1.5 && left > 60) far = Math.max(far, r.danger);
+    if (left < 40) near = Math.max(near, r.danger);
+    return left > 0;
+  });
+  assert.ok(-r.pos.z >= lip, 'he never got there');
+  assert.ok(far < 0.4, `warned ${far.toFixed(2)} while turning, far away`);
+  assert.ok(near > 0.4, `only ${near.toFixed(2)} right in front of it`);
+});

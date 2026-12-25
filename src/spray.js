@@ -106,15 +106,20 @@ export class Spray {
         Discard();
       });
       If(kind.greaterThan(1.5), () => {
-        const ragged = terrain
-          .noiseAt(vec3(q.mul(1.2).add(seed.mul(57)), seed.mul(31).add(age.mul(0.6))))
-          .mul(0.44)
-          .add(terrain.noiseAt(vec3(q.mul(3.4).sub(seed.mul(23)), seed.mul(11))).mul(0.32))
-          .add(terrain.noiseAt(vec3(q.mul(9.5).add(seed.mul(71)), seed.mul(5))).mul(0.24)); // fine grain right up to the edge
+        // Every puff is a torn wisp of its own shape and direction, never a disc. Growing old it falls apart into threads.
+        const way = seed.mul(40),
+          cs = way.cos(),
+          sn = way.sin(),
+          w = vec2(q.x.mul(cs).sub(q.y.mul(sn)), q.x.mul(sn).add(q.y.mul(cs)).mul(seed.mul(1.1).add(1.25))),
+          bend = terrain.noiseAt(vec3(w.mul(0.9).add(seed.mul(57)), seed.mul(31).add(age.mul(0.5)))),
+          curl = terrain.noiseAt(vec3(w.mul(2.6).sub(seed.mul(23)).add(bend.mul(0.9)), seed.mul(11).add(age.mul(0.4)))),
+          fine = terrain.noiseAt(vec3(w.mul(8.5).add(seed.mul(71)).add(curl), seed.mul(5))),
+          thread = bend.mul(0.42).add(curl.mul(0.38)).add(fine.mul(0.2)),
+          near = length(w).add(bend.sub(0.5).mul(1.1)).add(curl.sub(0.5).mul(0.55)); // the rim itself is torn
         shape.assign(
-          smoothstep(1.0, 0.0, r.add(ragged.sub(0.5).mul(0.9)))
-            .mul(smoothstep(1.0, 0.35, r))
-            .mul(smoothstep(0.26, 0.82, ragged.add(float(1).sub(r).mul(0.22))))
+          smoothstep(0.95, 0.1, near)
+            .mul(smoothstep(1.0, 0.6, r))
+            .mul(smoothstep(age.mul(0.16).add(0.26), age.mul(0.1).add(0.78), thread.add(float(1).sub(r).mul(0.16))))
             .mul(smoothstep(-0.05, 0.55, rise)),
         );
       }).Else(() => {
@@ -239,12 +244,12 @@ export class Spray {
   /** A body hitting or ploughing the snow: thrown up at that spot, along the way it was going. */
   throwUp(e, vel, soft) {
     const hit = Math.min((e.force / 260) ** 0.6, 1.5) * (e.material === 'powder' || e.material === 'piste' ? 1 : 0.35),
-      n = hit < 0.12 ? 0 : hit * 210 * (0.3 + 0.7 * soft),
+      n = hit < 0.12 ? 0 : hit * 300 * (0.3 + 0.7 * soft),
       floor = Math.max(e.point.y, this.ground?.height(e.point.x, e.point.z) ?? e.point.y); // a body sinks in, the snow comes from the top
     for (let k = 0; k < n; k++) {
       const a = R() * 6.28,
         u = (0.4 + e.speed * 0.3) * (0.3 + R()),
-        kind = R() < 0.42 ? SMOKE : R() < 0.4 ? CHUNK : GRAIN;
+        kind = R() < 0.6 ? SMOKE : R() < 0.4 ? CHUNK : GRAIN;
       this.#spawn(
         kind,
         e.point.x + Math.cos(a) * 0.2 * R(),
@@ -255,7 +260,7 @@ export class Spray {
         vel.z * (0.45 + 0.55 * R()) + Math.sin(a) * u * 0.7 + e.normal.z * u * 0.6,
         kind === SMOKE ? 0.1 + R() * R() * 0.4 : kind === CHUNK ? 0.006 + R() ** 4 * 0.05 : 0.003 + R() * 0.005,
         kind === SMOKE ? 0.6 + R() * 1.3 : 1.3,
-        kind === SMOKE ? 0.12 + 0.3 * R() : 1,
+        kind === SMOKE ? 0.07 + 0.22 * R() * R() : 1, // many thin veils here too
       );
     }
   }
@@ -263,11 +268,11 @@ export class Spray {
   plough(slide, vel, dt, soft) {
     const sp = Math.min(slide.speed, 26) * (0.45 + 0.55 * slide.area),
       floor = Math.max(slide.point.y, this.ground?.height(slide.point.x, slide.point.z) ?? slide.point.y);
-    this.pile = Math.min((this.pile ?? 0) + sp * (0.3 + 0.7 * soft) * 46 * dt, 140);
+    this.pile = Math.min((this.pile ?? 0) + sp * (0.3 + 0.7 * soft) * 66 * dt, 140);
     while (this.pile >= 1) {
       this.pile--;
       const a = R() * 6.28,
-        kind = R() < 0.4 ? SMOKE : R() < 0.35 ? CHUNK : GRAIN,
+        kind = R() < 0.58 ? SMOKE : R() < 0.35 ? CHUNK : GRAIN,
         u = (0.4 + slide.speed * 0.1) * (0.3 + R()),
         t = R() * dt,
         keep = kind === SMOKE ? 0.4 + 0.5 * R() : 0.6 + 0.42 * R();
@@ -281,7 +286,7 @@ export class Spray {
         vel.z * keep + Math.sin(a) * u,
         kind === SMOKE ? 0.1 + R() * R() * 0.42 : kind === CHUNK ? 0.006 + R() ** 4 * 0.05 : 0.003 + R() * 0.005,
         kind === SMOKE ? 0.5 + R() * 1.2 : 1.2,
-        kind === SMOKE ? (0.09 + 0.24 * R()) * (0.4 + 0.6 * soft) : 1,
+        kind === SMOKE ? (0.06 + 0.2 * R() * R()) * (0.4 + 0.6 * soft) : 1,
       );
     }
   }

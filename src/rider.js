@@ -78,6 +78,7 @@ export class Rider {
   #look = 0;
   danger = 0; // 0..1: riding on like this ends in a fall, felt before the edge is reached
   edge0 = 0;
+  weave = 0; // 1 while he links turns: straight ahead is not where he is going
   constructor(ground) {
     this.ground = ground;
   }
@@ -367,11 +368,14 @@ export class Rider {
   /** What lies behind the next edge. A few times a second the way ahead is ridden in thought, straight on, for three seconds.
       Nobody can see over a rounded lip, but a rider knows his mountain. */
   #scout(dt) {
+    const lean = ramp(Math.abs(this.edge), 0.15, 0.45);
+    this.weave = mix(this.weave, lean, ease(lean > this.weave ? 6 : 0.8, dt));
     if ((this.edge0 -= dt) > 0) return;
     this.edge0 = 0.12;
     const { pos, vel, ground } = this;
     const v0 = vel.length();
-    let worst = 0;
+    let worst = 0,
+      near = 0; // the same, but only right in front of him and at the speed he really has
     // at this speed, and at the speed the hill will soon have given him
     if (v0 > 7)
       for (const faster of [1, 1 + 7 / v0]) {
@@ -380,7 +384,8 @@ export class Rider {
           vx = vel.x * faster,
           vy = vel.y * faster,
           vz = vel.z * faster,
-          air = 0;
+          air = 0,
+          left = 0;
         for (let t = 0; t < 7; t += h) {
           if (t > 4.2 && !air) break; // too far to matter, unless he is already in the air by then
           vy -= G * h;
@@ -389,6 +394,7 @@ export class Rider {
           z += vz * h;
           const s = ground.sample(x, z);
           if (y > s.y + 0.15) {
+            if (!air) left = t;
             air += h;
             continue;
           }
@@ -399,17 +405,18 @@ export class Rider {
             vx -= (into * s.gx) / m;
             vy += into / m;
             vz -= (into * s.gz) / m;
-            if (air > 0.35)
-              worst = Math.max(
-                worst,
-                1 + (into * into) / (2 * G * (LEGS + give(into, Math.atan(Math.hypot(s.gx, s.gz)), this.#soft(x, z)))),
-              );
+            if (air > 0.35) {
+              const hit = 1 + (into * into) / (2 * G * (LEGS + give(into, Math.atan(Math.hypot(s.gx, s.gz)), this.#soft(x, z))));
+              if (faster === 1) near = Math.max(near, ramp(hit, 8, 12) * (1 - ramp(left, 0.9, 1.8)));
+              worst = Math.max(worst, hit);
+            }
           }
           air = 0;
         }
       }
     // Turning past a drop is no danger. It has to stay ahead for a moment before it counts, and goes at once when he looks elsewhere.
-    const seen = ramp(worst, 8, 12);
+    // While he links turns only a drop right in front of him counts.
+    const seen = Math.max(ramp(worst, 8, 12) * (1 - this.weave), near);
     this.stays = seen > 0.3 ? (this.stays ?? 0) + 0.12 : Math.max((this.stays ?? 0) - 0.24, 0);
     this.danger = seen * ramp(this.stays, 0.3, 0.75);
   }

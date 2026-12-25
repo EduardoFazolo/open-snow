@@ -1,5 +1,10 @@
 // 200 falls, in four parts that run side by side: how long does the board stay above the hips while he lies on the snow?
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBoards } from '../tools/rider/falls.mjs';
+import { checkBoards, armThroughLeg } from '../tools/rider/falls.mjs';
 test('the board comes down in falls 150 to 199', () => checkBoards(assert, 150, 200));
+
+test('getting up, no arm goes through a leg', () => {
+  const bad = Array.from({ length: 40 }, (_, i) => armThroughLeg(i)).filter(s => s > 0.03);
+  assert.ok(bad.length <= 7, `${bad.length} of 40 falls, ${bad.map(s => s.toFixed(2)).join(' ')} s`); // it was 24 of 40 once
+});

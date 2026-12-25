@@ -53,6 +53,22 @@ export function boardUp(run, tune) {
   }, tune);
   return { run, longest, sum, lying, time: end.time, slope: end.slope };
 }
+/** Seconds in which a forearm or glove goes through a leg while he gets up. */
+export function armThroughLeg(run) {
+  const ends = (w, k, y0, y1) => [y0, y1].map(y => V().set(0, y, 0).applyQuaternion(w[k].q).add(w[k].p)), leg = new THREE.Line3(), p = V(), c = V();
+  let bad = 0;
+  fallOnce(run, (fig, dt) => {
+    if (fig.ragdoll.phase !== 'rise') return;
+    const w = fig.world;
+    for (const arm of [7, 9])
+      for (const [k, y0, y1] of [[4, 0.44, 0.84], [6, 0.44, 0.84], [3, 0.05, 0.42], [5, 0.05, 0.42]]) {
+        const [a, b] = ends(w, arm, -0.08, 0.27);
+        leg.set(...ends(w, k, y0, y1));
+        for (let i = 0; i <= 12; i++) if (leg.closestPointToPoint(p.copy(a).lerp(b, i / 12), true, c).distanceTo(p) < 0.075) { bad += dt; break; }
+      }
+  });
+  return bad;
+}
 /** The test: nobody lies on the snow with a heavy board standing in the air. A somersault at speed throws the legs over once, so a single fall
  *  may take a little longer; what counts is that it stays rare and short. */
 export function checkBoards(assert, from, to) {

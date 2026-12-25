@@ -96,7 +96,7 @@ export class Fall {
     this.roll += (spun - this.roll) * (1 - exp(-9 * dt));
     ARMS[THIGH] = ARMS[THIGH + 2] = ARMS[SHIN] = ARMS[SHIN + 2] = legs;
     b.setMuscle(this.#aim, effort, ARMS);
-    // Heels, elbows and gloves dig in: nobody slides for ever. More when asked to hurry.
+    // Heels, elbows and gloves dig in: nobody slides for ever. More when asked to hurry. Not more at speed: he would trip over his own brake and tumble on (measured: 11 s instead of 7).
     b.grip = 1 + max(lying, drag) * (0.7 * smooth(this.time, 0.8, 2.6) + 1.6 * smooth(this.time, 2.2, 6) + 4 * smooth(this.time, 6, 12) + 1.1 * this.hurry);
 
     // ---- bring the board round below the body while the slide dies down

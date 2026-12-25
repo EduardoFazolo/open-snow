@@ -28,6 +28,10 @@ const spots = {
   far: [-4231, 331, -4236, 270, 40, -5200, 5200, 1500],
   stones: [2303, 1330, 2303, 1300, 2.2, 2320, 1130, 6],
   village: [-5901, 78, -5901, 40, 1.7, -5895, -200, 3],
+  // walls built from the laser points: gliding towards them, so the finer pictures take over on the way
+  peak: [-2958, -1070, -3041, -1036, 2.2, -3097, -1013, 40],
+  step: [2352, -40, 2352, 15, 2.2, 2334, -11, 1],
+  pillars: [3215, 1235, 3170, 1223, 2.2, 3070, 1190, 60],
 };
 for (const [n, s] of Object.entries(spots)) {
   if (only && only !== 'all' && n !== only) continue;

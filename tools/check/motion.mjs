@@ -14,6 +14,9 @@ const S = {
   powder: [2440, 40, 200, 14.6],
   stones: [7960, 2760, 175, 12.5],
   stones2: [3400, 1640, 180, 13],
+  peak: [-2985, -1059, 248, 12.5],
+  step: [2385, -11, 270, 13],
+  pillars: [3200, 1232, 290, 13],
 };
 const b = await puppeteer.launch({
   executablePath: CHROME,

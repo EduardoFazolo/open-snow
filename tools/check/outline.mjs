@@ -38,11 +38,13 @@ for (const n of list ? list.split(',') : Object.keys(S))
     const y = g.ground.height(x, z) + up,
       a = head * D,
       e = pitch * D;
-    for (const [n, v] of [
-      ['blocks', 1],
-      ['laser', 0],
+    for (const [n, v, w] of [
+      ['blocks', 1, 1],
+      ['laser', 0, 1],
+      ['flat', 1, 0], // without the walls from the laser points
     ]) {
       T.blocks.value = v;
+      if (T.walls) T.walls.on.value = w;
       for (let i = 0; i < 6; i++) {
         g.play.at.set(x, y, z);
         g.cam.position.set(x, y, z);

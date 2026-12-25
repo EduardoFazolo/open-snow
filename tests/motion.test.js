@@ -211,6 +211,29 @@ test('off the board, a walk with it under the arm, and on again: no jerk, hands 
   watch.judge(PRINT);
 });
 
+test('on the chair: he takes the safety bar while it moves, lets go overhead, and never jerks', () => {
+  const watch = new Watch(), ground = hills(0), r = new Rider(ground), fig = new Figure(), q = Q().setFromAxisAngle(V().set(0, 1, 0), 0.7), at = V().set(3, 40, -8), dt = 1 / 60;
+  r.place(3, -8, 0, 0);
+  fig.seat = 'chair_lift';
+  const frame = q.clone().multiply(Q().setFromAxisAngle(V().set(0, 1, 0), Math.PI / 2)), bar = { left: V(), right: V(), axis: V().set(0, 0, 1).applyQuaternion(frame), up: 0 };
+  let near = 0, apart = 9;
+  for (let i = 0; i < 60 * 14; i++) {
+    const t = i / 60;
+    // down from overhead, a rest in the lap, up again
+    bar.up = t < 4 ? 1 : t < 6.1 ? 1 - (t - 4) / 2.1 : t < 10 ? 0 : Math.min((t - 10) / 2.1, 1);
+    const a = 0.1 + 2.2 * bar.up; // it turns about a hinge behind his head
+    for (const [k, z] of [['left', -0.2], ['right', 0.2]]) bar[k].set(-0.25 + 0.72 * Math.cos(a - 0.35), 1.12 + 0.72 * Math.sin(a - 0.35), z).applyQuaternion(frame).add(at);
+    fig.bar = bar;
+    fig.update(r, at, q, dt, t);
+    if (t > 0.5) watch.see(fig, dt, `at ${t.toFixed(2)} s`, at);
+    if (t > 10.45 && t < 11.1) for (let k = 0; k < 2; k++) near = Math.max(near, V().set(0, -0.085, 0).applyQuaternion(fig.world[HAND + k].q).add(fig.world[HAND + k].p).distanceTo(k ? bar.right : bar.left));
+    if (t > 8 && t < 10) apart = Math.min(apart, fig.world[HAND].p.distanceTo(bar.left));
+  }
+  if (PRINT) console.log('glove from the tube', near.toFixed(3), 'resting', apart.toFixed(2));
+  assert.ok(near < 0.09, `glove ${near.toFixed(3)} m from the tube`);
+  watch.judge();
+});
+
 test('a fall can be written down as numbers and shown again exactly', () => {
   const ground = hills(0.3, 0.6), r = new Rider(ground), fig = new Figure(), copy = new Figure(), q = Q();
   r.place(0, 0, Math.PI, 11);

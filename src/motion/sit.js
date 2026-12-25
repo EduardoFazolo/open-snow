@@ -1,13 +1,33 @@
 // Sitting on a chairlift: leaning back, board hanging from the boots, looking around at the valley.
-import { Vector3, Quaternion } from 'three';
+import { Vector3, Quaternion, Matrix4, MathUtils } from 'three';
 import { AT, STANCE } from './skeleton.js';
 import { chestAt } from './carrier.js';
 import { look } from './ride.js';
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), chest = new Vector3(), gaze = new Vector3(), half = new Quaternion(), relq = new Quaternion(), t = new Quaternion(), ONE = new Quaternion(), { sin, cos } = Math;
+const v = new Vector3(), f = new Vector3(), over = new Vector3(), x = new Vector3(), y = new Vector3(), z = new Vector3(), m = new Matrix4(), { smoothstep, lerp } = MathUtils;
+/** One hand on the safety bar: it comes from the shoulder, the palm lies over the tube, the fingers go round it, the thumbs are inside. */
+function grip(w, i, bar) {
+  const at = i ? bar.right : bar.left, h = w.hold[i];
+  v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chest);
+  f.subVectors(at, v);
+  f.addScaledVector(bar.axis, -f.dot(bar.axis)).normalize(); // the way the hand reaches
+  over.crossVectors(bar.axis, f).normalize(); // the side of the tube the palm lies on
+  z.copy(over).multiplyScalar(i ? 1 : -1);
+  y.copy(f).negate();
+  h.q.setFromRotationMatrix(m.makeBasis(x.crossVectors(y, z), y, z));
+  h.p.copy(at).addScaledVector(f, -0.085).addScaledVector(over, 0.045);
+  h.firm = bar.hold;
+  w.wrist[i].lerp(h.p, bar.hold);
+  w.elbow[i].lerp(v.set(-0.35, -0.8, (2 * i - 1) * 0.55), bar.hold);
+  w.curl[i] = lerp(w.curl[i], 1.1, bar.hold);
+}
+/** He takes the bar only to move it, and only as long as it is in front of him and within reach. speed: how fast `up` changes, per second. */
+export const holds = (up, speed) => smoothstep(Math.abs(speed), 0.02, 0.12) * (1 - smoothstep(up, 0.58, 0.72));
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
-/** The frame looks along the ride (+X). The seat is 0.66 above it. */
-export function sit(w, time) {
+/** The frame looks along the ride (+X). The seat is 0.66 above it. bar, in the frame: { left, right: middle of each glove on the tube, axis: along it,
+ *  from his left to his right, up: 0 in the lap, 1 folded away overhead, hold: 0..1, how much he has his hands on it }. */
+export function sit(w, time, seat, bar) {
   const sway = 0.03 * sin(time * 0.9) + 0.015 * sin(time * 1.7 + 1), breath = 0.012 * sin(time * 1.7), kick = 0.05 * sin(time * 1.13) + 0.04 * sin(time * 0.61 + 2);
   w.hips.set(-0.02, 0.8, 0);
   w.pelvis.setFromAxisAngle(Z, 0.2);
@@ -30,6 +50,7 @@ export function sit(w, time) {
     w.hand[i].setFromAxisAngle(Y, k * -1.1).multiply(turn(Z, 0.25));
     w.curl[i] = 0.35 + 0.06 * sin(time * 0.7 + i);
     w.hold[i].firm = 0;
+    if (bar?.hold > 0) grip(w, i, bar);
   }
   w.exact = 0;
   w.ease = 0.6;

@@ -515,6 +515,7 @@ export class Play {
     this.#pose(this.q);
     if (film) return this.figure.pose({ board: { p: this.at, q: this.q }, ...film }, dt);
     this.figure.seat = this.ride?.lift.kind ?? null;
+    this.figure.bar = this.resort?.bar ?? null;
     if (this.figure.ragdoll.active) this.figure.reset();
     this.figure.update(this.rider, this.at, this.q, dt, this.time);
   }
@@ -535,6 +536,7 @@ export class Play {
       this.acc = 0;
       this.#lift(dt);
       this.figure.seat = this.ride.lift.kind;
+      this.figure.bar = this.resort.bar ?? null; // the safety bar he takes hold of
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#camera(dt);
       return;

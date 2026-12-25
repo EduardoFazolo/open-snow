@@ -3,7 +3,7 @@ import { BONES, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody,
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
-import { sit } from './motion/sit.js';
+import { sit, holds } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
@@ -418,6 +418,20 @@ export class Figure {
     this.#bindings();
     this.dress.update(b, dt, time, wind, this.curls, this.grip);
   }
+  /** The safety bar of the chair, seen from the body. Set from outside: { left, right, axis, up } in the world, or null. */
+  bar = null;
+  #tube = { left: new THREE.Vector3(), right: new THREE.Vector3(), axis: new THREE.Vector3(), up: 0, hold: 0 };
+  #bar(p, q, dt) {
+    const t = this.#tube, b = this.bar;
+    if (!b) return ((t.hold = 0), (t.up = NaN), null);
+    const speed = dt > 0 && !Number.isNaN(t.up) ? (b.up - t.up) / dt : 0;
+    if (dt > 0) t.hold += (holds(b.up, speed) - t.hold) * (1 - Math.exp(-12 * dt));
+    t.up = b.up;
+    back.copy(q).conjugate();
+    for (const k of ['left', 'right']) t[k].copy(b[k]).sub(p).applyQuaternion(back);
+    t.axis.copy(b.axis).applyQuaternion(back);
+    return t;
+  }
   /** Onto the board without the straps (a lift, a jump in time): it lies under his boots at once, or it would pull his legs along from under his arm. */
   #under() {
     const { board, body } = this.carrier;
@@ -642,7 +656,7 @@ export class Figure {
       face.copy(quat).multiply(QUARTER);
       this.#frame(place, face, dt, r.vel, changed);
       if (atOnce) this.#under();
-      sit(this.wish, time, this.seat);
+      sit(this.wish, time, this.seat, this.#bar(place, face, dt));
       return this.#show(place, face, dt, time, 0.12);
     }
     // A landing in switch turns the numbers round, not the rider: the same body now rides tail first.

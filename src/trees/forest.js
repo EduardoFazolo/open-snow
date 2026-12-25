@@ -32,7 +32,7 @@ const TAU = Math.PI * 2,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
   NEAR_MAX = 512,
-  EDGE = [0, 3, 8, 17, 36, 1e6], // metres at which a bough takes its next, plainer shape
+  EDGE = [0, 2.4, 6.4, 13.6, 29, 1e6], // metres at which a bough takes its next, plainer shape. A quarter further looks the same and costs about 0.5 ms
   CARDS = 200000,
   REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
   reachOf = h => h.mul(400).clamp(2560, REACH),
@@ -49,9 +49,9 @@ const spin = (a, v) => {
   return vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
 };
 // How much sun is left after its way through the tree's own crown, and how open the place is to the sky. p in metres of the model.
-const inside = wgslFn(`fn inside(p: vec3<f32>, l: vec3<f32>, size: vec4<f32>, shape: vec2<f32>) -> vec2<f32> {
+const inside = wgslFn(`fn inside(p: vec3<f32>, l: vec3<f32>, size: vec4<f32>, shape: vec2<f32>, sun: f32) -> vec2<f32> {
   let span = max(size.x - size.w, 0.5); var o = 0.0; let s = size.z * 0.42;
-  for (var i = 0; i < 5; i++) { let q = p + l * s * (f32(i) + 0.6); let f = (q.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.04; o += smoothstep(1.02, 0.62, length(q.xz) / r) * smoothstep(-0.04, 0.03, f); }
+  if (sun > 0.004) { for (var i = 0; i < 5; i++) { let q = p + l * s * (f32(i) + 0.6); let f = (q.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.04; o += smoothstep(1.02, 0.62, length(q.xz) / r) * smoothstep(-0.04, 0.03, f); } }
   let f = (p.y - size.w) / span; let r = size.z * pow(clamp(1.0 - f, 0.0, 1.0), shape.x) + 0.08; let e = clamp(length(p.xz) / r, 0.0, 1.0);
   let k = min(shape.y * 1.6, 1.0); return vec2<f32>(exp(-o * s * shape.y), mix(1.0, mix(0.5, 1.0, e * e) * mix(0.82, 1.0, clamp(f * 1.6 + 0.2, 0.0, 1.0)), k));
 }`);
@@ -412,7 +412,7 @@ export class Forest {
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
-      u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
+      u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: float(1) }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade).mul(this.#stand(fract(I.x).div(0.9), high)), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(slot), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
@@ -564,11 +564,13 @@ export class Forest {
       Discard(keep.not());
       If(keep, () => {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
-          p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
+          p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape, sun: shade }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
         const look4 = this.kind.element(uint(no).mul(4).add(3)).toVar(), plain = look4.xyz,
-          tint = this.#tint(u, look4.w), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
+          tint = this.#tint(u, look4.w), shed = float(0).toVar(),
           // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
-          share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px);
+          share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px).toVar();
+        // clump by clump, where a clump can still be seen
+        If(far.lessThan(0.99).and(snow.greaterThan(0.01)), () => { shed.assign(smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92)); });
         alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
         snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
         c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(0.5, look4.w), gloss: far.mul(-0.85).add(1) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open).mul(this.#stand(three.w, p.y.div(size.x))).mul(mix(float(1), float(0.69), far.mul(snow.oneMinus()))), air, field)); // 0.69: no lift for needles too far to be seen singly

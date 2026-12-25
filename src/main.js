@@ -129,6 +129,7 @@ const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
 const CLOUD = 9, // metres each way that the shadow of flying snow reaches
   cloudScene = new THREE.Scene();
+const newSnow = location.pathname.includes('newsnow') ? new (await import('./grain/game.js')).GameSnow(renderer) : null; // the test copy of the game, see newsnow.html
 const tracks = new Tracks(),
   caster = new THREE.RenderTarget(1024, 1024, {
     depthBuffer: false,
@@ -485,6 +486,10 @@ const aa =
   q.get('aa') === '0'
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
+if (newSnow) {
+  newSnow.join({ terrain, play, cam, sky, view, lit: () => onRider });
+  aa.then = () => newSnow.air();
+}
 pipeline.outputColorTransform = false;
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
@@ -538,6 +543,10 @@ const seen = Fn(() => {
       n.addAssign(k);
     }
   });
+  if (newSnow) {
+    const air1 = newSnow.picture.sample(p).toVar(); // what flies lies over the finished picture
+    return vec4(sum.div(n).mul(air1.a.oneMinus()).add(air1.rgb), 1);
+  }
   return vec4(sum.div(n), 1);
 })();
 const glare = bloom(aa, 0.13, 0.85, 12),
@@ -583,6 +592,7 @@ export function frame() {
   terrain.tick.value = tick.value;
   terrain.time.value = play.time % 3600;
   glare.threshold.value = 12 + (1.1 - 12) * sky.night;
+  newSnow?.step();
   tracks.flush(renderer, play.at.x, play.at.z);
   const moved = ++castWait > (day.held ? 3 : 90) && Math.abs(day.hour - castHour) > (day.held ? 0.03 : 0.004);
   if (moved) castWait = 0;
@@ -609,7 +619,7 @@ export function frame() {
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
-  powder.burst(play.rider, e.impact, e.soft);
+  if (!newSnow) powder.burst(play.rider, e.impact, e.soft);
   play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];
@@ -698,7 +708,8 @@ window.game = {
     for (const e of play.steps) spray.kick(e, play.walker);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
-    powder.update(play.rider, dt, ground, spray.off, sky.key, spray.gust);
+    newSnow?.pass(dt);
+    powder.update(play.rider, dt, ground, spray.off || !!newSnow, sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
     // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.

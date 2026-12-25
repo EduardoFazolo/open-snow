@@ -452,6 +452,7 @@ class TAAUNode extends Node {
     // restore
 
     RendererUtils.restoreRendererState(renderer, _rendererState);
+    this.then?.(); // the picture and its depth are done
   }
 
   /**

@@ -894,7 +894,7 @@ export class TerrainView {
       return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
     this.snowDay.anchor = p => vec2(
-      ground3(p).x.add(wellFn(p).x).add(trackFn({ p, buf: tracks.read, focus: this.rider }).x)
+      ground3(p).x.add(wellFn(p).x).add(tracks.snow ? tracks.snow.dent(p, scans.grain) : trackFn({ p, buf: tracks.read, focus: this.rider }).x)
         .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain))),
       texture(ctl, uvOf(p)).level(0).r,
     );
@@ -910,7 +910,7 @@ export class TerrainView {
         const g2 = g.sub(abs(g).mod(2).mul(m)),
           q = g2.mul(lod).add(at),
           r = q.sub(this.focus);
-        const dent = o => trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x,
+        const dent = o => (tracks.snow ? tracks.snow.dent(q.add(o), scans.grain) : float(0)).add(trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x),
           w = lod.mul(0.26).mul(m.add(1)), // at its rim a ring looks as wide as the next one, or a trail steps sideways there
           groove = lod.lessThan(0.2).select(
             dent(vec2(w, w))
@@ -996,7 +996,9 @@ export class TerrainView {
         const ctlAt = texture(ctl, u).toVar(),
           town = texture(roadTex, u).toVar(),
           well = wellFn(p).toVar(),
+          fresh = tracks.snow ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the new snow (test page)
           cut = trackFn({ p, buf: tracks.read, focus: this.rider })
+            .add(fresh ? fresh.cut.xyz : vec3(0))
             .add(well.xyz)
             .add(farFn({ p, buf: tracks.farRead, focus: this.rider, px }))
             .toVar(),
@@ -1142,6 +1144,7 @@ export class TerrainView {
           )
           .mul(busy ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
           .mul(grooveShade({ p, h0: cut.x, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
+          .mul(fresh ? fresh.shade.x : 1)
           .mul((busy ? this.snowDay.occlusion(caster, x.y) : caster).oneMinus())
           .mul(flying.oneMinus())
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
@@ -1201,6 +1204,7 @@ export class TerrainView {
             .toVar();
         lit.mulAssign(press);
         press.mulAssign(smoothstep(0, 0.09, cut.x.negate()).mul(this.rides).mul(0.2).oneMinus()); // and in the groove he leaves there is less sky
+        if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         const light = this.sunColor
           .mul(lit)
           .mul(diff)

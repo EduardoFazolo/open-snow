@@ -88,6 +88,7 @@ export class Tracks {
   depth = instancedArray(N * N, 'float');
   read = storage(this.depth.value, 'float', N * N).toReadOnly();
   jobs = [];
+  snow = null; // the new snow makes his trail itself (test page only, src/grain/game.js)
   last = null;
   ox = null;
   oz = null;
@@ -218,7 +219,7 @@ export class Tracks {
       // Standing still he goes on sinking, straight down.
       if (r.sink > 0.05 && r.sink > (this.trailD ?? 0) + 0.015) {
         this.trailD = r.sink;
-        this.add(r.pos.x, r.pos.z, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
+        if (!this.snow) this.add(r.pos.x, r.pos.z, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
       }
       return;
     }
@@ -257,7 +258,7 @@ export class Tracks {
             Math.atan2(Math.sin(way - from.way), Math.cos(way - from.way)),
           ); /* in a turn the outer rim needs a little more, or it opens in gaps */
     this.tip = (this.tip ?? 0) + (-Math.sin(r.edge) - (this.tip ?? 0)) * k;
-    this.add(
+    if (!this.snow) this.add(
       (x + from.x) / 2,
       (z + from.z) / 2,
       way,

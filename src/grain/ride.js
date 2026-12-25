@@ -27,8 +27,8 @@ export class RideSnow {
   time = 0;
   frame = 0;
   woken = new Map();
-  constructor(device, format, { most = 262144 } = {}) {
-    Object.assign(this, { device, most, data: new ArrayBuffer(256) });
+  constructor(device, format, { most = 262144, base = null } = {}) {
+    Object.assign(this, { device, most, own: !base }); // base: heights of somebody else's mountain (the game's), one number a texel; without it the snow makes its own
     const buf = (size, usage = U.STORAGE | U.COPY_DST) => device.createBuffer({ size, usage }),
       tex = (size, format, more = {}) => device.createTexture({ size, format, usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING, ...more }),
       cells = NX * NY * NX,
@@ -50,6 +50,7 @@ export class RideSnow {
     this.New = buf(SIDE * SIDE * 4);
     for (const k of ['E', 'F']) this[k] = buf(SIDE * SIDE * 4 + 64, U.STORAGE | U.COPY_DST | U.INDIRECT | U.COPY_SRC);
     this.H = buf(MAP * MAP * 16, U.STORAGE | U.COPY_DST | U.COPY_SRC);
+    this.Base = base ?? buf(MAP * MAP * 4);
     this.A = buf(air * 16);
     this.D = tex([MAP, MAP], 'rgba32float');
     this.Q = tex([MAP, MAP], 'rgba16float', { mipLevelCount: MIPS });
@@ -77,9 +78,9 @@ export class RideSnow {
       calm = (code, ...b) => job(code, this.Sun, 0, ...b), // needs nothing but its maps
       lamp = (code, ...b) => job(code, this.Sun, 16, ...b);
     this.jobs = {
-      fresh: flat(W.fresh, this.H), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D), lean: calm(W.lean, this.F, D, mip[0]), lit: lamp(W.lit, this.F, D, glow[0]), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
+      fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base), lean: calm(W.lean(base ? 'w' : 'x'), this.F, D, mip[0]), lit: lamp(W.lit, this.F, D, glow[0]), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
-      toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H),
+      toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
       fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y),
       blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some),
     };
@@ -96,10 +97,10 @@ export class RideSnow {
       depth = on => ({ format: 'depth32float', depthWriteEnabled: on, depthCompare: on ? 'greater' : 'greater-equal' }),
       over = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } },
       make = (code, layouts, target, more = {}, buffers) => { const module = d.createShaderModule({ code }); return d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: layouts }), vertex: { module, buffers }, fragment: { module, targets: [target] }, ...more }); };
-    Object.assign(this, { one, two, C: d.createBuffer({ size: 208, usage: U.UNIFORM | U.COPY_DST }) });
+    Object.assign(this, { one, two, mainL: main, bitsL: bits, C: d.createBuffer({ size: 240, usage: U.UNIFORM | U.COPY_DST }) });
     const hdr = { format: 'rgba16float' };
     this.pipes = { heaven: make(W.heaven, [main], hdr, { depthStencil: depth(false) }), rim: make(W.rim, [main], hdr, { depthStencil: depth(true) }), board: make(W.board, [main], hdr, { depthStencil: depth(true) }, [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }]),
-      crumbs: make(W.crumbs, [main, bits], { ...hdr, blend: over }, { depthStencil: depth(false), primitive: { topology: 'triangle-strip' } }), cloud: make(W.cloud, [main, one], hdr), last: make(W.last, [main, two], { format }) };
+      crumbs: make(W.crumbs(), [main, bits], { ...hdr, blend: over }, { depthStencil: depth(false), primitive: { topology: 'triangle-strip' } }), cloud: make(W.cloud(W.own), [main, one], hdr), last: make(W.last, [main, two], { format }) };
     this.gMain = airs.map((_, i) => d.createBindGroup({ layout: main, entries: [{ buffer: this.C }, D, Q, this.wrap, airs[i], dim, ...more].map((resource, binding) => ({ binding, resource })) }));
     this.gBits = d.createBindGroup({ layout: bits, entries: [this.P, this.Z].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const full = [], ring = [];
@@ -117,28 +118,35 @@ export class RideSnow {
   }
   long = 1.56;
   rise = 0.07;
+  homeY = 0;
+  rise0 = 0; // height that counts as 0
+  ahead = 9; // metres the maps reach further one way (the box looks down its slope)
+  sunC = [3.3, 3.036, 2.64];
+  skyC = [0.5, 0.62, 0.86];
   /** Put the ring of maps around a place, with untouched snow. */
-  start(x, z) { this.home = [Math.round(x / SPAN) * SPAN, Math.round(z / SPAN) * SPAN]; this.lo = null; this.woken.clear(); this.device.queue.writeBuffer(this.P, 0, new Uint8Array(this.most * 128)); this.clean = true; }
+  start(x, z, y = 0) { this.homeY = this.own ? 0 : Math.round((y - this.rise0) / SPAN) * SPAN; this.home = [Math.round(x / SPAN) * SPAN, Math.round(z / SPAN) * SPAN]; this.lo = null; this.woken.clear(); this.device.queue.writeBuffer(this.P, 0, new Uint8Array(this.most * 128)); this.clean = true; }
   /** One picture. pose(i) gives the board at step i: {at, T, S, N, V, turn} in world metres. */
   run(e, steps, pose, sun, mark) {
     steps = Math.min(steps, SLOTS);
-    const q = this.device.queue, dt = steps / this.hz, poses = Array.from({ length: Math.max(steps, 1) }, (_, i) => pose(i)), now = poses[0], [hx, hz] = this.home, shift = [Math.round((now.at[0] - hx) / SPAN) * SPAN, Math.round((now.at[2] - hz) / SPAN) * SPAN], moved = shift[0] || shift[1];
-    this.home = [hx + shift[0], hz + shift[1]]; this.time += dt; this.frame++;
-    const [ox, oz] = this.home, v = Math.hypot(...now.V), back = Math.min(v * 0.12, 3.6) / Math.max(v, 1e-3), box = MAP / 2, mid = [now.at[0], now.at[2] + 9].map(a => Math.round(a / TEXEL / STEP) * STEP), lo = mid.map(a => a - box), old = this.lo;
+    const q = this.device.queue, dt = steps / this.hz, poses = Array.from({ length: Math.max(steps, 1) }, (_, i) => pose(i)), now = poses[0], [hx, hz] = this.home, shift = [Math.round((now.at[0] - hx) / SPAN) * SPAN, Math.round((now.at[2] - hz) / SPAN) * SPAN], up = this.own ? 0 : Math.abs(now.at[1] - this.rise0 - this.homeY) > SPAN * 0.7 ? Math.round((now.at[1] - this.rise0 - this.homeY) / SPAN) * SPAN : 0, moved = shift[0] || shift[1] || up;
+    this.home = [hx + shift[0], hz + shift[1]]; this.homeY += up; this.time += dt; this.frame++;
+    const [ox, oz] = this.home, oy = this.rise0 + this.homeY, v = Math.hypot(...now.V), back = Math.min(v * 0.12, 3.6) / Math.max(v, 1e-3), box = MAP / 2, mid = [now.at[0], now.at[2] + this.ahead].map(a => Math.round(a / TEXEL / STEP) * STEP), lo = mid.map(a => a - box), old = this.lo;
     this.mid = [mid[0] * TEXEL - ox, mid[1] * TEXEL - oz]; this.lo = lo;
-    const sky = (this.sky = [now.at[0] - now.V[0] * back - ox, now.at[1] + 1.2, now.at[2] - now.V[2] * back - oz]);
+    const sky = (this.sky = [now.at[0] - now.V[0] * back - ox, now.at[1] - now.V[1] * back + 1.2 - oy, now.at[2] - now.V[2] * back - oz]);
     // new ground ahead
     const strips = [];
     if (!old || lo.some((a, i) => Math.abs(a - old[i]) >= MAP)) strips.push([...lo, MAP, MAP]);
     else { const [dx, dz] = lo.map((a, i) => a - old[i]); if (dx) strips.push([dx > 0 ? old[0] + MAP : lo[0], lo[1], Math.abs(dx), MAP]); if (dz) strips.push([lo[0], dz > 0 ? old[1] + MAP : lo[1], MAP, Math.abs(dz)]); }
     const local = r => [r[0] - Math.round(ox / TEXEL), r[1] - Math.round(oz / TEXEL), r[2], r[3]], fresh = new Uint32Array(SIDE * SIDE), whole = strips.some(r => r[2] === MAP && r[3] === MAP);
-    strips.forEach((r, i) => { const a = new ArrayBuffer(32), l = local(r), wrap = v => ((v % SIDE) + SIDE) % SIDE; new Int32Array(a, 0, 4).set(l); new Float32Array(a, 16).set([ox, 0, oz, 0]); q.writeBuffer(this.R, i * 256, a); for (let z = 0; z < l[3] / STEP; z++) for (let x = 0; x < l[2] / STEP; x++) fresh[wrap(l[0] / STEP + x) + SIDE * wrap(l[1] / STEP + z)] = 1; });
+    strips.forEach((r, i) => { const a = new ArrayBuffer(32), l = local(r), wrap = v => ((v % SIDE) + SIDE) % SIDE; new Int32Array(a, 0, 4).set(l); new Float32Array(a, 16).set([ox, 0, oz, this.own ? 1 : 0]); q.writeBuffer(this.R, i * 256, a); for (let z = 0; z < l[3] / STEP; z++) for (let x = 0; x < l[2] / STEP; x++) fresh[wrap(l[0] / STEP + x) + SIDE * wrap(l[1] / STEP + z)] = 1; });
+    this.ground?.(strips, whole); // the game writes its own mountain into Base
+    if (this.old > 0) for (let i = 0; i < 24 && this.old > 0; i++) fresh[--this.old] = 1; // the sun has moved: a few patches a picture get their light anew
     q.writeBuffer(this.New, 0, fresh);
     // which tiles wake up
     const tiles = this.wake(poses, dt).slice(0, 4096);
     if (tiles.length) q.writeBuffer(this.T, 0, new Int32Array(tiles.flatMap(([x, z]) => [x - Math.round(ox / TILE), z - Math.round(oz / TILE)])));
     poses.forEach((p, i) => q.writeBuffer(this.S, i * 256, this.uniform(p, now, dt, steps, tiles.length, sky)));
-    if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], 0, shift[1]]); q.writeBuffer(this.S, 15 * 256, a); }
+    if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, 15 * 256, a); }
     q.writeBuffer(this.Sun, 0, new Float32Array([...sun, 0]));
     for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); q.writeBuffer(this.Z, 0, new Uint32Array([4, 0, 0, 0]));
     const heads = new Uint32Array([0, 64, 1, 0, 0, 16, 1, 0, 0, 4, 1, 0, 0, 1, 1, 0]); e.clearBuffer(this.E); e.clearBuffer(this.F); for (const k of ['E', 'F']) q.writeBuffer(this.Heads ??= this.device.createBuffer({ size: 64, usage: U.COPY_SRC | U.COPY_DST }), 0, heads), e.copyBufferToBuffer(this.Heads, 0, this[k], 0, 64);
@@ -153,7 +161,7 @@ export class RideSnow {
       part('fly'); go('fly', last, this.Y); part('settle'); go('settle', last, this.X);
       part('shed'); go('shed', last, this.X); part('blow'); const i = (this.turn = 1 - (this.turn ?? 1)); go('blow' + i, last, AIR[0] / 4, AIR[1] / 4, AIR[2] / 4); part('dim'); go('dim' + i, last, AIR[0] / 8, AIR[1] / 8, AIR[2] / 8); go('some', 0, AIR[0] / 32, AIR[1] / 32, AIR[2] / 32);
     }
-    part('paint'); if (steps || strips.length) { paint(); if (steps) go('forget', 0, SIDE * SIDE / 64); }
+    part('paint'); if (steps || strips.length || this.old > 0) { paint(); if (steps) go('forget', 0, SIDE * SIDE / 64); }
     part('loose'); go('loose', 0, this.X);
     pass.end();
   }
@@ -170,26 +178,46 @@ export class RideSnow {
   burst = 1.5;
   top = 40; // metres per second; no push throws snow faster than this
   uniform(p, now, dt, steps, tiles, sky) {
-    const a = new ArrayBuffer(256), f = new Float32Array(a), u = new Uint32Array(a), s = 1 / this.hz, [ox, oz] = this.home, put = (i, ...v) => f.set(v, i * 4), at = q => [q[0] - ox, q[1], q[2] - oz];
-    u.set([this.most, this.frame, tiles, 0]);
+    const a = new ArrayBuffer(256), f = new Float32Array(a), u = new Uint32Array(a), s = 1 / this.hz, [ox, oz] = this.home, oy = this.rise0 + this.homeY, put = (i, ...v) => f.set(v, i * 4), at = q => [q[0] - ox, q[1] - oy, q[2] - oz];
+    u.set([this.most, this.frame, tiles]); f[3] = this.deep;
     put(1, this.cell, s, this.grip, this.calm); put(2, ...this.down, this.per); put(3, ...this.stuff); put(4, ...this.more); put(5, ...this.firm);
     put(6, ...at(p.at), p.off ? 0 : 1); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
-    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, steps, this.soft, this.dust); put(13, ox, this.deep, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
+    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, steps, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
     return a;
   }
   /** The picture. view: {eye, right, up, back, w, h, tanY} in world metres. */
   draw(e, view, sun, target, board, mark) {
     const d = this.device, { w, h } = view, [ox, oz] = this.home, key = w + 'x' + h;
     if (this.key !== key) { this.key = key; for (const t of this.targets ?? []) t.destroy(); const T = (size, format) => d.createTexture({ size, format, usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING }); this.targets = [T([w, h], 'rgba16float'), T([w, h], 'depth32float'), T([Math.ceil(w / 2), Math.ceil(h / 2)], 'rgba16float')]; this.views = this.targets.map(t => t.createView()); this.g1 = d.createBindGroup({ layout: this.one, entries: [{ binding: 0, resource: this.views[0] }] }); this.g2 = d.createBindGroup({ layout: this.two, entries: [this.views[0], this.views[2], this.edge].map((resource, binding) => ({ binding, resource })) }); }
-    const at = q => [q[0] - ox, q[1], q[2] - oz], f = new Float32Array(52), put = (i, ...v) => f.set(v, i * 4);
-    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, 0); put(9, ...at(board.at), 1); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise);
-    d.queue.writeBuffer(this.C, 0, f); d.queue.writeBuffer(this.Eye, 0, new Float32Array([...at(view.eye), 0]));
+    this.see(view, sun, board);
     const main = this.gMain[1 - (this.turn ?? 1)], P = this.pipes, r = e.beginRenderPass({ colorAttachments: [{ view: this.views[0], loadOp: 'clear', storeOp: 'store' }], depthStencilAttachment: { view: this.views[1], depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' }, ...(this.probe ? this.probe('ground') : mark ? { timestampWrites: { querySet: mark.querySet, beginningOfPassWriteIndex: mark.beginningOfPassWriteIndex } } : {}) });
     r.setBindGroup(0, main); r.setPipeline(P.board); r.setVertexBuffer(0, this.plank.b); r.draw(this.plank.n); r.setPipeline(P.rim);
     this.mesh.forEach((m, i) => { r.setIndexBuffer(m.b, 'uint32'); i ? r.drawIndexed(m.n, 8, 0, 0, 1) : r.drawIndexed(m.n); });
     r.setPipeline(P.heaven); r.draw(3); r.setPipeline(P.crumbs); r.setBindGroup(1, this.gBits); r.drawIndirect(this.Z, 0); r.end();
     const c = e.beginRenderPass({ colorAttachments: [{ view: this.views[2], loadOp: 'clear', storeOp: 'store' }], ...(this.probe ? this.probe('cloud') : {}) }); c.setBindGroup(0, main); c.setBindGroup(1, this.g1); c.setPipeline(P.cloud); c.draw(3); c.end();
     const l = e.beginRenderPass({ colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store' }], ...(this.probe ? this.probe('last') : mark ? { timestampWrites: { querySet: mark.querySet, endOfPassWriteIndex: mark.endOfPassWriteIndex } } : {}) }); l.setBindGroup(0, main); l.setBindGroup(1, this.g2); l.setPipeline(P.last); l.draw(3); l.end();
+  }
+  /** What the pictures need to know: the camera, the light, the board. pack: how the game packs depth. */
+  see(view, sun, board, pack = [0, 0]) {
+    const { w, h } = view, [ox, oz] = this.home, oy = this.rise0 + this.homeY, at = q => [q[0] - ox, q[1] - oy, q[2] - oz], f = new Float32Array(60), put = (i, ...v) => f.set(v, i * 4);
+    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, 0); put(9, ...at(board.at), 1); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
+    this.device.queue.writeBuffer(this.C, 0, f); this.device.queue.writeBuffer(this.Eye, 0, new Float32Array([...at(view.eye), 0]));
+  }
+  /** Only what flies, for the game: crumbs and cloud on a clear ground, in front of whatever its depth picture holds. Returns the picture. */
+  air2(e, view, sun, board, depth, pack, mark) {
+    const d = this.device, { w, h } = view, key = 'air' + w + 'x' + h, P = this.pipes, look = GPUShaderStage.FRAGMENT;
+    if (!P.over) {
+      const over = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, depths = (this.deepL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: { sampleType: 'depth' } }] })), laid = (this.laidL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: {} }, { binding: 1, visibility: look, sampler: {} }] })),
+        make = (code, layouts, blend, more = {}) => { const module = d.createShaderModule({ code }); return d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: layouts }), vertex: { module }, fragment: { module, targets: [{ format: 'rgba16float', blend }] }, ...more }); };
+      P.over = make(W.over, [this.mainL, laid], over); P.fog = make(W.cloud(W.theirs()), [this.mainL, depths]); P.bits = make(W.crumbs(W.theirs(2)), [this.mainL, this.bitsL, depths], over, { primitive: { topology: 'triangle-strip' } });
+    }
+    if (this.key !== key) { this.key = key; for (const t of this.targets ?? []) t.destroy(); this.targets = [[w, h], [Math.ceil(w / 2), Math.ceil(h / 2)]].map(size => d.createTexture({ size, format: 'rgba16float', usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING })); this.views = this.targets.map(t => t.createView()); this.gOver = d.createBindGroup({ layout: this.laidL, entries: [this.views[1], this.edge].map((resource, binding) => ({ binding, resource })) }); }
+    if (this.depth !== depth) { this.depth = depth; this.gDeep = d.createBindGroup({ layout: this.deepL, entries: [{ binding: 0, resource: depth.createView({ aspect: 'depth-only' }) }] }); }
+    this.see(view, sun, board, pack);
+    const main = this.gMain[1 - (this.turn ?? 1)], pass = (view, stamps) => { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }], ...(stamps ? { timestampWrites: stamps } : {}) }); p.setBindGroup(0, main); return p; };
+    const c = pass(this.views[1], mark?.(0)); c.setBindGroup(1, this.gDeep); c.setPipeline(P.fog); c.draw(3); c.end();
+    const r = pass(this.views[0], mark?.(1)); r.setPipeline(P.bits); r.setBindGroup(1, this.gBits); r.setBindGroup(2, this.gDeep); r.drawIndirect(this.Z, 0); r.setPipeline(P.over); r.setBindGroup(1, this.gOver); r.draw(3); r.end();
+    return this.targets[0];
   }
   thick = 1;
   shutter = 1 / 600;

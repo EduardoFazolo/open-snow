@@ -1,0 +1,100 @@
+import * as THREE from 'three/webgpu';
+import { Fn, wgslFn, instancedArray, instanceIndex, int, ivec2, vec2, uniform, texture, sampler, float } from 'three/tsl';
+import { RideSnow } from './ride.js';
+import { MAP, TEXEL, SPAN } from './ride.wgsl.js';
+import { BOARD } from '../motion/skeleton.js';
+// The new snow in the game (only on the test page, newsnow.html). The mountain gives the ground, the rider's own board does the cutting, the game's ground
+// asks here how deep the snow is cut and how it leans, and what flies is laid over the finished picture.
+const HZ = 720,
+  ZERO = 2400, // metres above the sea that count as 0, so that small numbers stay exact
+  MOST = 24, // steps in one picture
+  clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
+  mix = (a, b, t) => a + (b - a) * t;
+// How the snow here differs from untouched snow (first number), how that leans (second and third), and how broken it is.
+const look = wgslFn(`fn newSnow(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>) -> vec4<f32> {
+  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec4<f32>(0.0); }
+  let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}); return k * vec4<f32>(v.w, v.xyz); }`);
+const shade = wgslFn(`fn newShade(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>) -> vec2<f32> {
+  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec2<f32>(1.0); }
+  let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}).xy; return mix(vec2<f32>(1.0), vec2<f32>(pow(v.x, 1.9), v.y), k); }`);
+const foreign = t => Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); // "nearest": brings no sampler of its own, see terrain-view.js
+export class GameSnow {
+  mid = uniform(new THREE.Vector3()); // middle of the maps, and 1 once they are filled
+  on = false; // he rides, and this snow makes his track
+  left = 0;
+  idle = 99;
+  constructor(renderer) {
+    this.renderer = renderer;
+    const { backend } = renderer, device = backend.device;
+    this.device = device;
+    this.base = instancedArray(MAP * MAP, 'float');
+    backend.createStorageAttribute(this.base.value);
+    const snow = (this.snow = new RideSnow(device, 'rgba16float', { base: backend.get(this.base.value).buffer }));
+    Object.assign(snow, { rise0: ZERO, ahead: 0 });
+    this.shape = texture(foreign(snow.Q));
+    this.light = texture(foreign(snow.Lit));
+    const none = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.picture = texture(new THREE.ExternalTexture(none));
+    this.none = none;
+  }
+  // ---- for the game's ground (src/terrain-view.js)
+  dent(p, by) { return look({ p, t: this.shape, s: sampler(by), dx: vec2(0.05, 0), dy: vec2(0, 0.05), mid: this.mid }).x; }
+  cut(p, dx, dy, by) { return look({ p, t: this.shape, s: sampler(by), dx, dy, mid: this.mid }); }
+  shade(p, dx, dy, by) { return shade({ p, t: this.light, s: sampler(by), dx, dy, mid: this.mid }); }
+  // ----
+  /** Everything it needs from the game. */
+  join(o) {
+    Object.assign(this, o);
+    const corner = (this.corner = uniform(new THREE.Vector2())), wide = (this.wide = uniform(64, 'int')),
+      write = n => Fn(() => { const i = int(instanceIndex), c = ivec2(corner).add(ivec2(i.mod(wide), i.div(wide))).toVar(), p = vec2(c).add(0.5).mul(TEXEL); this.base.element(c.x.bitAnd(MAP - 1).add(c.y.bitAnd(MAP - 1).mul(MAP))).assign(this.terrain.groundAt(p).sub(float(ZERO))); })().compute(n);
+    this.strip = write(64 * MAP); this.whole = write(MAP * MAP);
+    this.snow.ground = strips => {
+      for (const [x, z, w, h] of strips) {
+        if (w === MAP && h === MAP) { corner.value.set(x, z); wide.value = MAP; this.renderer.compute(this.whole); }
+        else for (let k = 0; k < Math.min(w, h) / 64; k++) { corner.value.set(x + (w < h ? 64 * k : 0), z + (w < h ? 0 : 64 * k)); wide.value = w < h ? 64 : MAP; this.renderer.compute(this.strip); }
+      }
+    };
+  }
+  /** Time that has passed since the last picture. */
+  pass(dt) { this.left += dt; }
+  #now() {
+    const { p, q } = this.play.figure.world[BOARD], v = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(q);
+    return { at: p.clone(), q: q.clone(), T: v(0, 0, -1), S: v(1, 0, 0), N: v(0, 1, 0) };
+  }
+  /** Once a picture, before the ground is drawn. */
+  step() {
+    const { play, snow, sky } = this, r = play.rider, steps = Math.min(Math.floor(this.left * HZ), MOST), dt = steps / HZ;
+    this.left = Math.min(this.left - dt, 1 / HZ);
+    this.on = r.sink != null && !play.walking && !play.ride && !play.falling;
+    this.idle = this.on ? 0 : this.idle + dt;
+    if (this.idle > 8 || (!this.on && !this.last)) return void (this.flies = false);
+    const now = this.on ? this.#now() : this.last, from = this.last;
+    if (!from || from.at.distanceTo(now.at) > 4) { snow.start(now.at.x, now.at.z, now.at.y); this.was = now; this.last = now; }
+    const was = this.last;
+    this.last = now;
+    const V = steps ? now.at.clone().sub(was.at).divideScalar(dt) : new THREE.Vector3(), turn = steps ? 2 * new THREE.Vector3().copy(now.q.clone().multiply(was.q.clone().conjugate())).dot(now.N) / dt * Math.sign(now.q.dot(was.q) || 1) : 0;
+    const firm = play.ground.surface(now.at.x, now.at.z, 0), speed = V.length();
+    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm);
+    const kmh = speed * (r.skid > 0.5 ? 1.5 : 1);
+    snow.cell = kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;
+    // the sun moves: old patches get their light anew, a few at a time
+    const sun = sky.key.toArray();
+    if (!this.sun || (snow.old ?? 0) <= 0) { if (this.sun && this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < 0.99985) snow.old = 1024; this.sun = sun; }
+    const v3 = a => [a.x, a.y, a.z], off = !this.on || !r.grounded, base = 0.012, e = this.device.createCommandEncoder();
+    snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off }); }, sun);
+    this.device.queue.submit([e.finish()]);
+    this.mid.value.set(now.at.x, now.at.z, 1);
+    this.flies = true;
+  }
+  /** What flies, once the game knows how deep its picture is. */
+  air() {
+    if (!this.flies || !this.board) { if (this.shown) { this.picture.value = this.blank ??= new THREE.ExternalTexture(this.none); this.shown = null; } return; }
+    const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
+    snow.sunC = [c.r * onHim, c.g * onHim, c.b * onHim]; snow.skyC = [a.r, a.g, a.b].map(v => v * 1.957 * this.glow);
+    const e = this.device.createCommandEncoder(), t = snow.air2(e, { eye: cam.position.toArray(), right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], w: size.x, h: size.y, tanY }, this.sun, this.board, depth, [P[10], P[14]]);
+    this.device.queue.submit([e.finish()]);
+    if (this.shown !== t) { this.shown = t; this.picture.value = new THREE.ExternalTexture(t); }
+  }
+  glow = 1.4;
+}

@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Open Snow, new snow (test copy)</title>
+<script>
+  // The same game as index.html, always. Its address tells src/main.js to use the new snow.
+  fetch('/index.html').then(r => r.text()).then(t => { document.open(); document.write(t.replace('<title>Open Snow', '<title>New snow test, Open Snow')); document.close(); });
+</script>

@@ -48,10 +48,13 @@ const attributes = {
   what: new THREE.BufferAttribute(part('mix', Uint8Array), 4, true),
 };
 const index = new THREE.BufferAttribute(part('idx', Uint16Array), 1);
+let ball = null; // round all shapes: the same for every copy, so it is measured once
 /** All shapes share one store on the graphics chip. */
 export const shapes = () => {
   const g = new THREE.BufferGeometry();
   for (const n in attributes) g.setAttribute(n, attributes[n]);
   g.setIndex(index);
+  if (!ball) g.computeBoundingSphere();
+  g.boundingSphere = ball ??= g.boundingSphere;
   return g;
 };

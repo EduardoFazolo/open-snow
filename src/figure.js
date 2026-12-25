@@ -601,6 +601,7 @@ export class Figure {
         this.sag.set(0, 0, 0);
         this.ride.channels = undefined;
         this.ride.edge = 0;
+        if (f.caught) Object.assign(this.state, { shaken: 0.85, shakenSide: f.p.x * 7 % 1 > 0.5 ? 1 : -1 });
       }
       return;
     }
@@ -625,7 +626,7 @@ export class Figure {
     if (t >= 1) {
       f.active = false;
       f.phase = 'rest';
-      s.shaken = 0.5 * Math.min(1, f.pain) * (1 - f.hurry); // still unsteady
+      if (!f.caught) s.shaken = 0.5 * Math.min(1, f.pain) * (1 - f.hurry); // still unsteady
       f.center.copy(f.p);
       this.frameP.copy(f.p);
       this.frameQ.copy(f.q);

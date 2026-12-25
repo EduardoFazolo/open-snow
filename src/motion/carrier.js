@@ -69,6 +69,7 @@ export function limitJoint(rel, { bend, back, side, twist }) {
   const h = hypot(x, z), w = h < 1e-7 ? 0.5 : sin(h / 2) / h, cx = x * w, cz = z * w, cw = cos(h / 2), y1 = sin(t1 / 2), w1 = cos(t1 / 2);
   return rel.set(cx * w1 - cz * y1, cw * y1, cz * w1 + cx * y1, cw * w1);
 }
+const NECK_STOP = Object.fromEntries(Object.entries(LIMIT.neck).map(([k, v]) => [k, 1.25 * v])); // begins where the limit of the wish ends
 const soft = m => (m < 0.8 ? m : 0.8 + 0.2 * (1 - exp(-(m - 0.8) / 0.2)));
 
 /** One turning joint. rate: how eagerly it follows (rad/s), push: the most it can speed up (rad/s2), top: its highest speed (rad/s). */
@@ -182,6 +183,7 @@ export class Carrier {
   exact = new Move(5, 40, 3); // 1: the knees keep the measured bend of a walk and the legs give a few percent instead; 0: real bones only
   mend = pair(() => ({ swing: new Move(30, 420, 9), bend: new Move(30, 420, 9) })); // what an arm adds so that a hand meets the thing it holds
   fresh = true;
+  sunk = [0, 0]; // how deep a hand still is in the snow out of a fall, m
   #turns = [this.pelvis, this.belly, this.chest, this.head, ...this.arm, ...this.fore, ...this.hand, this.board.q, this.foot[0].q, this.foot[1].q];
   #moves = [this.hips, ...this.knee, this.board.p, this.foot[0].p, this.foot[1].p, ...this.curl, ...this.firm, ...this.bend, this.exact];
   #all = [...this.#turns, ...this.#moves];
@@ -406,6 +408,7 @@ export class Carrier {
     B[BELLY].q.multiplyQuaternions(B[PELVIS].q, this.belly.value);
     B[CHEST].q.multiplyQuaternions(B[BELLY].q, this.chest.value);
     chestAt(H, B[PELVIS].q, this.belly.value, B[CHEST].q, B[CHEST].p, B[BELLY].p);
+    limitJoint(this.head.value, NECK_STOP); // swung hard, a head comes to a soft stop, it does not turn on past what a neck can do
     B[HEAD].q.multiplyQuaternions(B[CHEST].q, this.head.value);
     B[HEAD].p.copy(AT.neck).applyQuaternion(B[CHEST].q).add(B[CHEST].p).sub(a.copy(AT.skull).applyQuaternion(B[HEAD].q));
     for (let i = 0; i < 2; i++) {
@@ -475,6 +478,10 @@ export class Carrier {
         b.set(0, -0.17, 0).applyQuaternion(hand.q).add(wrist);
         deep = max(this.floor(wrist) - wrist.y, this.floor(b) - b.y - 0.04);
       }
+      // Out of a fall a glove may still be pressed deep into it: it comes up out of the snow, not in one jump.
+      if (this.laid) this.sunk[i] = max(deep, 0);
+      deep -= this.sunk[i];
+      this.sunk[i] *= exp(-12 * dt);
       if (deep > 0) {
         // The hand goes straight up to where the snow carries it; the elbow bends for that and the shoulder turns the rest.
         c.copy(wrist).sub(shoulder);

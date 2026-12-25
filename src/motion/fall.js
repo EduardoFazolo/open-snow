@@ -19,7 +19,7 @@ export function urge(down, { steer = 0, tuck = 0, brake = 0, jump = false } = {}
   if (abs(steer) > 0.15 || tuck > 0.15 || brake > 0.15 || jump) return 1;
   return REST * smooth(down, 0.6, 1.8) + (1 - REST) * smooth(down, 3.2, 4.6);
 }
-const REST = 0.6;
+const REST = 0.6, FOLD = 2.5;
 export class Fall {
   active = false;
   phase = 'rest'; // fall, slide, rest, rise
@@ -44,6 +44,12 @@ export class Fall {
   legs = new Vector3(); // from the hips to the board, a moment ago
   flat = 0; // seconds he has been lying on the snow without turning over
   hand = 1; // the one he pushes up from: 0 front, 1 rear
+  hit = false; // he has been down on the snow
+  tossed = false; // and the tumble threw him up again
+  poise = 0; // how long he has been standing over his board, s
+  caught = false; // came over his feet and rides on
+  high = 0; // of the hips over the snow, a picture ago
+  buckle = 0; // tumbling over his feet, knees and hips give way
   flatBack = 1; // 1 lying on his back, 0 on his side
   palms = [new Vector3(), new Vector3()]; // where the hands lay when he began to get up
   way = '';
@@ -67,7 +73,7 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, whip: 0, rush: 0, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, whip: 0, rush: 0, buckle: 0, poise: 0, hit: false, tossed: false, caught: false, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
@@ -94,11 +100,20 @@ export class Fall {
     const s = this.ground.sample(hips.p.x, hips.p.z);
     n.set(-s.gx, 1, -s.gz).normalize();
     const height = (hips.p.y - s.y) * n.y, drag = clamp(b.slide.area * 8, 0, 1), low = height < (speed < 2 ? (this.up === 'kneel' ? 0.7 : 0.42) : 0.55) || (this.over > 0.2 && drag > 0.3);
+    const climbs = dt > 0 ? (height - this.high) / dt : 0; // a bounce lifts him, m/s
+    this.high = height;
     this.touch = low ? this.touch + dt : max(0, this.touch - 2 * dt);
     this.shock *= exp(-dt * 3.2);
     const lying = smooth(this.touch, 0.1, 0.5);
     if (this.phase === 'fall' && this.touch > 0.3) this.phase = 'slide';
     else if (this.phase === 'slide' && this.touch < 0.05 && height > 0.6) this.phase = 'fall';
+
+    // A tumble may carry him over his feet. At speed nobody stands there: knees and hips give way, he pulls together and rolls on.
+    const trunk = v.set(0, 1, 0).applyQuaternion(out[CHEST].q).dot(n);
+    if (height < 0.25 || (trunk < 0.2 && height < 0.5)) ((this.hit = true), (this.tossed = false)); // really down
+    else if (this.hit && height > 0.42) this.tossed = true; // and thrown up again
+    const upright = this.hit ? smooth(trunk, -0.1, 0.3) * smooth(u.subVectors(hips.p, out[BOARD].p).dot(n), 0.12, 0.34) * smooth(speed, 2.5, 4.5) : 0;
+    this.buckle += (upright - this.buckle) * (1 - exp(-(upright > this.buckle ? 30 : 5) * dt));
 
     // ---- what the muscles want
     this.#protect(n, speed, lying, height);
@@ -121,7 +136,7 @@ export class Fall {
     v.subVectors(out[BOARD].p, hips.p);
     if (dt > 0) this.whip += (min(v.distanceTo(this.legs) / dt, 12) - this.whip) * (1 - exp(-14 * dt));
     this.legs.copy(v);
-    ARMS[THIGH] = ARMS[THIGH + 2] = ARMS[SHIN] = ARMS[SHIN + 2] = legs;
+    ARMS[THIGH] = ARMS[THIGH + 2] = ARMS[SHIN] = ARMS[SHIN + 2] = lerp(legs, FOLD, this.buckle);
     b.setMuscle(this.#aim, effort, ARMS);
     // Heels, elbows and gloves dig in: nobody slides for ever. More when asked to hurry. Not more at speed: he would trip over his own brake and tumble on (measured: 11 s instead of 7).
     b.grip = 1 + max(lying, drag) * (0.7 * smooth(this.time, 0.8, 2.6) + 1.6 * smooth(this.time, 2.2, 6) + 4 * smooth(this.time, 6, 12) + 1.1 * this.rush);
@@ -177,6 +192,10 @@ export class Fall {
     b.step(dt);
     this.#read();
 
+    // Thrown onto his feet, the board flat on the snow below him and hardly turning any more: a player who wants on catches it and rides away.
+    if (!f && this.tossed && this.rush > 0.5 && this.#overFeet(out, speed)) this.poise += dt;
+    else this.poise = 0;
+    if (this.poise > 0.05) return (this.caught = true);
     // ---- done? The board lies below and the body has come to rest
     const ready = gather > 0.02 && out[BOARD].q.angleTo(this.goalQ) < 0.8 + 0.3 * this.rush + 0.4 * this.still && this.off < 0.38 + 0.25 * this.still;
     // Nobody gets up out of a somersault. He lies on the snow and slides for a moment: only that counts as the end of the fall.
@@ -185,12 +204,19 @@ export class Fall {
     this.still = lying > 0.9 && this.flat > (lerp(0.55, 0.45, this.rush) + 0.28 * smooth(this.fell, 7, 12) + 0.3 * smooth(this.fell, 13, 20)) * (1 - 0.8 * smooth(this.time, 1.8, 3.8)) && speed < 1.1 + this.rush + 11 * this.on ? this.still + dt : 0;
     if (this.phase === 'slide' && speed < 0.5) this.phase = 'rest';
     const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.5 * hurt, this.rush);
+    // Not in the middle of a bounce, or half on his face: who sits up needs his seat on the snow.
+    if (this.up === 'sit' && this.time < 6 && (height > 0.3 || climbs > 0.7 || v.set(1, 0, 0).applyQuaternion(out[CHEST].q).dot(n) < -0.25)) return false;
     if (!f && this.up !== null && lying > 0.7 && this.time > 4.6 && speed < 4 + 6 * (this.time - 4.6)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
     // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
     if (this.whip > 3 && this.time < 7) return false; // not while the board still whips round him
-    // Nor in the middle of a bounce, or half on his face: who sits up needs his seat on the snow.
-    if (this.up === 'sit' && this.time < 5 && (height > 0.3 || v.set(1, 0, 0).applyQuaternion(out[CHEST].q).dot(n) < -0.25)) return false;
     return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.12 + 0.5 * hurt, smooth(this.rush, 0.4, 0.9)));
+  }
+  #overFeet(out, speed) {
+    const board = out[BOARD], s = this.ground.sample(board.p.x, board.p.z);
+    if (speed > 12 || abs(this.roll) > 6 || this.whip > 4 || this.shock > 0.35 || (board.p.y - s.y) / Math.hypot(s.gx, 1, s.gz) > 0.2) return false;
+    if (abs(this.velocity.dot(n)) > 2 || v.set(0, 1, 0).applyQuaternion(board.q).dot(n) < 0.85 || v.set(0, 1, 0).applyQuaternion(out[CHEST].q).dot(n) < 0.65) return false;
+    const up = u.subVectors(out[PELVIS].p, board.p).dot(n);
+    return up > 0.3 && u.addScaledVector(n, -up).length() < 0.4;
   }
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */
   #side(out) {
@@ -250,6 +276,10 @@ export class Fall {
       const high = smooth(out[BOARD].p.y - out[PELVIS].p.y, -0.05, 0.3), tuck = 1.1 * (high - 0.35) * lying + 0.3 * lying * k * sin(t * 4.1) + (1 - lying) * clamp((this.roll - 4) / 5, -0.8, 0.9) + (1 - lying) * 0.3 * k * sin(t * 5.3 + 1) + 0.35 * this.shock * (1 - lying);
       const thigh = A[THIGH + 2 * i].q.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, lerp(lerp(1.0, lerp(this.up === 'kneel' ? 0.12 : 0.5, 0.95, this.swing * lying) - 0.35 * open, lying), 1.35, this.over) + 0.4 * tuck));
       A[SHIN + 2 * i].q.copy(thigh).multiply(turn(Z, -lerp(lerp(1.15, lerp(this.up === 'kneel' ? 0.3 : 0.75, 1.5, this.swing * lying) - 0.7 * open, lying), 1.6, this.over) - 0.75 * tuck));
+      if (this.buckle > 0.01) {
+        thigh.slerp(relq.setFromAxisAngle(X, -k * 0.22).multiply(turn(Z, 2)), this.buckle);
+        A[SHIN + 2 * i].q.slerp(half.copy(relq).multiply(turn(Z, -2.3)), this.buckle);
+      }
       A[FOOT + i].q.copy(A[SHIN + 2 * i].q);
     }
     A[BOARD].q.copy(A[FOOT].q);
@@ -281,6 +311,7 @@ export class Fall {
   }
   /** The body lies still: choose the exact spot and start to rise. The board goes where it will stand, right below the hips. */
   rise() {
+    if (this.caught) return this.#catch();
     const hips = this.body.out[PELVIS].p, s = this.ground.sample(hips.x, hips.z);
     n.set(-s.gx, 1, -s.gz).normalize();
     this.up = this.#side(this.body.out);
@@ -320,9 +351,40 @@ export class Fall {
     this.first = this.got / this.long; // where in the movement he begins
     this.way = this.up === 'kneel' ? 'over the knees' : this.fast > 0.5 ? 'out of the slide' : this.arc ? 'spin on the seat' : this.hand ? 'rear hand' : 'front hand';
   }
+  /** On his feet already: the frame is the board as it runs. */
+  #catch() {
+    const board = this.body.out[BOARD], s = this.ground.sample(board.p.x, board.p.z);
+    n.set(-s.gx, 1, -s.gz).normalize();
+    this.p.set(board.p.x, s.y, board.p.z);
+    basis(n, front.set(1, 0, 0).applyQuaternion(board.q), this.q);
+    this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, 13);
+    Object.assign(this, { phase: 'rise', up: 'feet', way: 'on his feet', got: 0, first: 0, long: 0.8, fast: 1, arc: 0 });
+    this.body.stop();
+  }
+  /** Knees deep, arms out, the board comes round into the way he slides. Returns 0..1. */
+  #regain(w, dt, stand) {
+    this.got += dt;
+    this.velocity.multiplyScalar(exp(-0.4 * dt));
+    if (this.obstacles?.(this.p.x, this.p.y + 0.6, this.p.z, 0.35, HIT)) this.velocity.setScalar(0);
+    this.p.addScaledVector(this.velocity, dt);
+    const s = this.ground.sample(this.p.x, this.p.z), t = this.got / this.long;
+    this.p.y = s.y;
+    n.set(-s.gx, 1, -s.gz).normalize();
+    this.velocity.addScaledVector(n, -this.velocity.dot(n));
+    v.copy(this.velocity).applyQuaternion(relq.copy(this.q).conjugate());
+    const off = Math.atan2(-v.x * (v.z > 0 ? -1 : 1), abs(v.z)); // nose or tail first, whichever is nearer
+    way.setFromAxisAngle(n, off * (1 - exp(-4 * smooth(v.length(), 1, 4) * dt)));
+    basis(n, front.set(1, 0, 0).applyQuaternion(this.q).applyQuaternion(way), this.q);
+    stand(w);
+    const deep = 1 - smooth(t, 0.1, 1);
+    w.hips.y -= 0.14 * deep;
+    w.ease = lerp(0.75, 1, smooth(t, 0, 0.6));
+    return t;
+  }
   /** Fill the wish of getting up; `stand` fills in the standing pose. Returns 0..1. */
   lift(w, dt, time, stand) {
     this.#feel(dt);
+    if (this.caught) return this.#regain(w, dt, stand);
     this.got += dt * (1 + 0.7 * this.rush) * (1 - 0.4 * min(this.pain, 1) * (1 - this.rush));
     const t = this.got / this.long, tired = min(this.pain, 1);
     this.velocity.multiplyScalar(exp(-lerp(3.2, 0.55, this.fast) * dt));

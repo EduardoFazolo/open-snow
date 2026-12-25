@@ -90,11 +90,46 @@ export function checkBoards(assert, from, to) {
   assert.ok(sum('sum') < 0.02 * sum('lying'), `board up ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time on the snow`);
   assert.ok(all.every(o => o.time < 20), 'someone never gets up');
 }
-/** Falls on real slopes from a slow slip to a crash at full speed. key: the player wants on, as in the game. */
-export async function bySpeed(speeds = [3, 6, 10, 15, 20, 25], each = 16, key = true) {
+let mountain;
+async function realGround() {
+  if (mountain) return mountain;
   const { readFileSync } = await import('node:fs'), { Ground } = await import('../../src/ground.js');
   const dir = new URL('../../data/baked/', import.meta.url), f32 = n => { const b = readFileSync(new URL(n, dir)); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };
-  const ground = new Ground(JSON.parse(readFileSync(new URL('terrain.json', dir))), f32('height_2m.f32'), readFileSync(new URL('control_4m.rgba', dir)));
+  return (mountain = new Ground(JSON.parse(readFileSync(new URL('terrain.json', dir))), f32('height_2m.f32'), readFileSync(new URL('control_4m.rgba', dir))));
+}
+/** A jump with a somersault that does not come round, straight down the hill at 60 km/h, from `count` places a hand apart: a long tumble that often
+ *  comes over his feet. stood: the longest he stands upright on his board in the middle of the fall, s. caught: he rode on from there, with `speed`. */
+export async function tumbles(from, count, each) {
+  const ground = await realGround(), all = [], dt = 1 / 60;
+  for (let k = from; k < from + count; k++) {
+    const x = 2440 + (k % 5) * 0.1 + Math.floor(k / 20) * 0.013, z = 40 + (k >> 2) * 0.1, r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion();
+    ground.normal(x, z, n);
+    r.place(x, z, Math.atan2(n.x, -n.z), 17);
+    let fell = 0, down = false, now = 0, stood = 0, t = 0;
+    r.onFall = e => (fell || ((fell = t), fig.fall({ cause: e.cause, vel: e.vel.clone() })), true);
+    for (; t < 20; t += dt) {
+      Object.assign(r.input, { tuck: 1, steer: 0, brake: 0, jump: t >= 1.2 && t < 1.42, pitch: t >= 1.5 && t < 3 ? 1 : 0, grab: '' });
+      const f = fig.ragdoll;
+      if (!fell) r.step(dt / 2);
+      if (!fell) r.step(dt / 2);
+      else if (((f.hurry = 1), !f.active)) break;
+      fig.update(r, r.pos, orient(r, q), dt, t);
+      if (fell) each?.(fig, dt, k);
+      if (!fell || !f.active) continue;
+      const w = fig.world, s = ground.sample(w[PELVIS].p.x, w[PELVIS].p.z);
+      n.set(-s.gx, 1, -s.gz).normalize();
+      const trunk = a.set(0, 1, 0).applyQuaternion(w[CHEST].q).dot(n), legs = a.subVectors(w[PELVIS].p, w[BOARD].p).dot(n);
+      down ||= trunk < 0.2 || over(fig, PELVIS, ground) < 0.35;
+      now = down && f.phase !== 'rise' && trunk > 0.5 && legs > 0.35 && over(fig, BOARD, ground) < 0.35 ? now + dt : 0;
+      stood = Math.max(stood, now);
+    }
+    if (fell) all.push({ k, stood, time: t - fell, caught: fig.ragdoll.caught, speed: fig.ragdoll.velocity.length() });
+  }
+  return all;
+}
+/** Falls on real slopes from a slow slip to a crash at full speed. key: the player wants on, as in the game. */
+export async function bySpeed(speeds = [3, 6, 10, 15, 20, 25], each = 16, key = true) {
+  const ground = await realGround();
   const places = [[2440, 40], [-4231, 331], [-5200, 420], [2250, -40]], dt = 1 / 60;
   return speeds.map(speed => {
     const falls = [];

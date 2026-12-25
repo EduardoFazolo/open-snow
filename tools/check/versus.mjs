@@ -12,6 +12,7 @@ export const SPOTS = {
   powder: [2440, 40, 200, 14.6],
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
+  thick: [-5045, -1709, 300, 13],
 };
 const b = await puppeteer.launch({
   executablePath: CHROME,

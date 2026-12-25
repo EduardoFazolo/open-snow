@@ -7,7 +7,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });
 const [, , port, pre, list = 'fnoon', query = '', js = ''] = process.argv;
-const S = { fnoon: [-4700, 900, 270, 13], cretes: [-4231, 331, 350, 13.9], wood: [-5045, -1709, 300, 13], powder: [2440, 40, 200, 14.6] };
+const S = {
+  fnoon: [-4700, 900, 270, 13],
+  cretes: [-4231, 331, 350, 13.9],
+  wood: [-5045, -1709, 300, 13],
+  powder: [2440, 40, 200, 14.6],
+};
 const b = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
@@ -91,7 +96,11 @@ for (const n of list.split(',')) {
     writeFileSync(`shots/${pre}_${n}_${q}_still.png`, Buffer.from(o.still, 'base64'));
   });
   const mean = f => r.reduce((a, o) => a + f(o), 0) / r.length;
-  console.log(n.padEnd(7), `fault ${mean(o => o.fault).toFixed(2)}, detail kept ${(mean(o => o.kept) * 100).toFixed(0)} %   |`, r.map(o => `${o.fault.toFixed(1)}/${(o.kept * 100).toFixed(0)}%`).join('  '));
+  console.log(
+    n.padEnd(7),
+    `fault ${mean(o => o.fault).toFixed(2)}, detail kept ${(mean(o => o.kept) * 100).toFixed(0)} %   |`,
+    r.map(o => `${o.fault.toFixed(1)}/${(o.kept * 100).toFixed(0)}%`).join('  '),
+  );
 }
 await b.close();
 process.exit(0);

@@ -44,3 +44,9 @@ Measured skylines against four photographs: docs/SKYLINE.md.
 ## Rock
 `tools/bake_crags.py` keeps the 1 m laser shape of the cliffs in the ski area (120 MB) and how much rock each 4 m shows; `tools/bake_stone.py` does the amount for all mountains and
 turns the geology (docs/ROCK.md) into layers and tone. The paint adds detail of every size down to the pixel but keeps the amount of rock right from every distance.
+
+## Ground is painted only where you see it (24 December, evening)
+`terrain.floor` lays down the ground's depth and marks its pixels, everything solid drawn in front removes the mark (`terrain.mark`, automatic for new things),
+and `terrain.sheet` paints last, only where the mark is left. New solid materials need nothing special; transparent ones are left alone.
+Old and new measured in the same run, same trees: Petites Crêtes 8.5 -> 6.4 ms, under a cliff 7.7 -> 7.1, forest 13.2 -> 11.0, thick forest 13.3 -> 11.5
+(both forest rows from 6 to 7 quiet samples of 14, so less certain). Forest is still over the goal of 10.

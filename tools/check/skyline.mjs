@@ -35,6 +35,7 @@ try {
   await p.goto(`http://localhost:${port}/?test&scale=1`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
   await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+  if (process.env.JS) await p.evaluate(process.env.JS); // for example JS='game.weather.set({ air: 0.4 })'
   await p.evaluate(
     async (c, hour) => {
       const g = game,

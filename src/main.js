@@ -122,7 +122,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Uint8Array(rd),
   );
 const weather = (terrain.weather = new Weather(terrain, sky));
-scene.add(terrain.sheet, weather.mesh);
+scene.add(terrain.floor, terrain.sheet, weather.mesh);
 const CLOUD_SPAN = 17,
   CN = 2048,
   cloudMap = new THREE.StorageTexture(CN, CN);
@@ -376,7 +376,7 @@ function castShadow() {
 const ache = uniform(0);
 const tick = uniform(0),
   pipeline = new THREE.RenderPipeline(renderer),
-  view = pass(scene, cam);
+  view = pass(scene, cam, { stencilBuffer: true });
 // Spray, blown snow and clouds write "no motion of my own" with no weight. three.js does not blend extra outputs unless told to: without this every flake
 // wiped out the motion of the mountain behind it, and the smoothing tore the distance to shreds while riding.
 view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
@@ -506,6 +506,7 @@ export function frame() {
   dome.position.copy(cam.position);
   dome.updateMatrixWorld();
   terrain.camera(cam);
+  terrain.mark(scene);
   pipeline.render();
 }
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });

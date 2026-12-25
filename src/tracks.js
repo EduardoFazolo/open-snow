@@ -89,6 +89,7 @@ export class Tracks {
   read = storage(this.depth.value, 'float', N * N).toReadOnly();
   jobs = [];
   snow = null; // the new snow makes his trail itself (test page only, src/grain/game.js)
+  close = null; // finer snow round somebody who walks (the same page, src/grain/close.js)
   last = null;
   ox = null;
   oz = null;

@@ -137,6 +137,8 @@ const tracks = new Tracks(),
     minFilter: THREE.LinearMipmapLinearFilter,
     generateMipmaps: true,
   });
+if (newSnow && !q.has('oldtrack')) tracks.snow = newSnow; // the ground shows what this snow does, instead of drawing a trail
+if (newSnow) tracks.close = new (await import('./grain/close.js')).CloseSnow(tracks);
 const day = new DayTime(+(q.get('hour') ?? 10.5)),
   sky = new Sky().at(day.hour),
   terrain = new TerrainView(
@@ -594,6 +596,7 @@ export function frame() {
   glare.threshold.value = 12 + (1.1 - 12) * sky.night;
   newSnow?.step();
   tracks.flush(renderer, play.at.x, play.at.z);
+  tracks.close?.flush(renderer, cam.position, play.at.x, play.at.z, play.walking);
   const moved = ++castWait > (day.held ? 3 : 90) && Math.abs(day.hour - castHour) > (day.held ? 0.03 : 0.004);
   if (moved) castWait = 0;
   if (moved) castHour = day.hour;
@@ -667,6 +670,7 @@ window.game = {
   shutter,
   lens,
   view,
+  sharp: sharpness, pipeline, aa,
   ui,
   sound,
   spray,

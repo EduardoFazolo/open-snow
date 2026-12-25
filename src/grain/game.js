@@ -5,20 +5,20 @@ import { MAP, TEXEL, SPAN, AIR, PUFF } from './ride.wgsl.js';
 import { BOARD } from '../motion/skeleton.js';
 // The new snow in the game (only on the test page, newsnow.html). The mountain gives the ground, the rider's own board does the cutting, the game's ground
 // asks here how deep the snow is cut and how it leans, and what flies is laid over the finished picture.
-const HZ = 720,
-  ZERO = 2400, // metres above the sea that count as 0, so that small numbers stay exact
+const   ZERO = 2400, // metres above the sea that count as 0, so that small numbers stay exact
   MOST = 24, // steps in one picture
+  RIM = 20, // metres from him where the coarse far trail begins to take over
   clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
   mix = (a, b, t) => a + (b - a) * t;
 // How the snow here differs from untouched snow (first number), how that leans (second and third), and how broken it is.
 const look = wgslFn(`fn newSnow(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>) -> vec4<f32> {
-  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec4<f32>(0.0); }
+  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(${RIM}.0, ${RIM + 3}.0, e)); if (k <= 0.0) { return vec4<f32>(0.0); }
   let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}); return k * vec4<f32>(v.w, v.xyz); }`);
 const shade = wgslFn(`fn newShade(p: vec2<f32>, t: texture_2d<f32>, s: sampler, dx: vec2<f32>, dy: vec2<f32>, mid: vec3<f32>, dust: texture_2d<f32>, air: vec3<f32>) -> vec2<f32> {
-  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(16.0, 19.0, e)); if (k <= 0.0) { return vec2<f32>(1.0); }
+  let e = max(abs(p.x - mid.x), abs(p.y - mid.y)); let k = mid.z * (1.0 - smoothstep(${RIM}.0, ${RIM + 3}.0, e)); if (k <= 0.0) { return vec2<f32>(1.0); }
   let v = textureSampleGrad(t, s, p / ${SPAN.toFixed(1)}, dx / ${SPAN.toFixed(1)}, dy / ${SPAN.toFixed(1)}).xy; 
   let o = abs(p - air.xy); let cloud = select(0.0, textureSampleLevel(dust, s, p / ${(AIR[0] * PUFF).toFixed(5)}, 0.0).x * air.z, max(o.x, o.y) < ${((AIR[0] * PUFF) / 2 - 0.2).toFixed(2)}); // the shadow of the powder in the air
-  return mix(vec2<f32>(1.0), vec2<f32>(pow(v.x, 1.9) * (0.2 + 0.8 * exp(-cloud * 1.3)), v.y * (0.75 + 0.25 * exp(-cloud))), k); }`);
+  return mix(vec2<f32>(1.0), vec2<f32>(pow(v.x, 1.9) * (0.2 + 0.8 * exp(-cloud * 1.3)) * (0.5 + 0.5 * v.y), pow(v.y, 1.6) * (0.75 + 0.25 * exp(-cloud))), k); }`);
 const foreign = t => Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }); // "nearest": brings no sampler of its own, see terrain-view.js
 export class GameSnow {
   airy = uniform(new THREE.Vector3()); // middle of the dust, and how strong it is
@@ -29,6 +29,8 @@ export class GameSnow {
   top = 16; // metres per second; no push throws snow faster
   much = 18; // dust that flying snow sheds (75 in the box, where the snow is deeper)
   dark = 1; // how much more the shaded side of the cloud darkens than in the box
+  rim = RIM;
+  farther = 1.3; // how much deeper the far trail lies than in the old snow
   on = false; // he rides, and this snow makes his track
   left = 0;
   idle = 99;
@@ -39,7 +41,7 @@ export class GameSnow {
     this.base = instancedArray(MAP * MAP, 'float');
     backend.createStorageAttribute(this.base.value);
     const snow = (this.snow = new RideSnow(device, 'rgba16float', { base: backend.get(this.base.value).buffer }));
-    Object.assign(snow, { rise0: ZERO, ahead: 0, over: 1.8, clear: 0.72 });
+    Object.assign(snow, { rise0: ZERO, ahead: 0, over: 1.8, clear: 0.72, press: 1.1 });
     this.shape = texture(foreign(snow.Q));
     this.light = texture(foreign(snow.Lit));
     this.dust = texture(foreign(snow.Cast));
@@ -77,7 +79,7 @@ export class GameSnow {
   }
   /** Once a picture, before the ground is drawn. */
   step() {
-    const { play, snow, sky } = this, r = play.rider, steps = Math.min(Math.floor(this.left * HZ), MOST), dt = steps / HZ;
+    const { play, snow, sky } = this, r = play.rider, pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? (pace > 24 && pace < 85 ? 480 : 720)), steps = Math.min(Math.floor(this.left * HZ), MOST), dt = steps / HZ; // small cells and very high speed need finer steps
     this.left = Math.min(this.left - dt, 1 / HZ);
     this.on = r.sink != null && !play.walking && !play.ride && !play.falling;
     this.idle = this.on ? 0 : this.idle + dt;

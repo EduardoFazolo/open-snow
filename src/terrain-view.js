@@ -53,6 +53,7 @@ import {
   abs,
   log2,
   fract,
+  sin,
   screenCoordinate,
   select,
 } from 'three/tsl';
@@ -299,8 +300,8 @@ const trackFn = wgslFn(`fn track(p: vec2<f32>, buf: ptr<storage, array<f32>, rea
 fn twgt(t: f32) -> vec4<f32> { return 0.5 * vec4<f32>(-t*t*t + 2.0*t*t - t, 3.0*t*t*t - 5.0*t*t + 2.0, -3.0*t*t*t + 4.0*t*t + t, t*t*t - t*t); }
 fn tslp(t: f32) -> vec4<f32> { return 0.5 * vec4<f32>(-3.0*t*t + 4.0*t - 1.0, 9.0*t*t - 10.0*t, -9.0*t*t + 8.0*t + 1.0, 3.0*t*t - 2.0*t); }`);
 // The long memory: the same trail at 12.5 cm, handed over where the fine window ends.
-const farFn = wgslFn(`fn farTrack(p: vec2<f32>, buf: ptr<storage, array<f32>, read>, focus: vec2<f32>, px: f32) -> vec3<f32> {
-  let e = abs(p - focus); let m = max(e.x, e.y); let on = smoothstep(16.0, 19.0, m) * (1.0 - smoothstep(108.0, 120.0, m)); if (on <= 0.0) { return vec3<f32>(0.0); }
+const farFn = wgslFn(`fn farTrack(p: vec2<f32>, buf: ptr<storage, array<f32>, read>, focus: vec2<f32>, px: f32, near: f32) -> vec3<f32> {
+  let e = abs(p - focus); let m = max(e.x, e.y); let on = smoothstep(near, near + 3.0, m) * (1.0 - smoothstep(108.0, 120.0, m)); if (on <= 0.0) { return vec3<f32>(0.0); }
   let u = p / ${FAR_CELL} - 0.5; let i = vec2<i32>(floor(u));
   // Nearly all snow is untouched. Four looks tell, and only ground near a trail pays for the smooth read.
   let y0 = ((i.y - 1) & ${FAR_N - 1}) * ${FAR_N}; let y1 = ((i.y + 1) & ${FAR_N - 1}) * ${FAR_N}; let y2 = ((i.y + 2) & ${FAR_N - 1}) * ${FAR_N}; let xa = (i.x - 1) & ${FAR_N - 1}; let xb = (i.x + 1) & ${FAR_N - 1}; let xc = (i.x + 2) & ${FAR_N - 1};
@@ -867,6 +868,7 @@ export class TerrainView {
           hang: this.treeSnow,
         });
     this.paint = new SnowPaint();
+    if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the test page
     this.paint.setup((p, px) => {
       const u = uvOf(p),
         e = abs(u.sub(0.5)),
@@ -962,7 +964,7 @@ export class TerrainView {
         });
         return vec3(g2.x.add(shift.x.div(lod)), height.add(shift.y).sub(dot(r, r).div(14800000)), g2.y.add(shift.z.div(lod))); // earth curvature with refraction
       })();
-    const color = (busy, wp, lean) =>
+    const color = (busy, wp, lean, near0) =>
       Fn(() => {
         const p = wp.xz,
           off = p.sub(this.focus),
@@ -997,17 +999,33 @@ export class TerrainView {
           town = texture(roadTex, u).toVar(),
           well = wellFn(p).toVar(),
           fresh = tracks.snow ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the new snow (test page)
+          close = tracks.close, // somebody walks: 3 mm cells round the feet (test page, src/grain/close.js)
+          closer = close ? close.weight(near0).toVar() : float(0),
+          closeLit = vec2(1).toVar(),
+          farAt = q => farFn({ p: q, buf: tracks.farRead, focus: this.rider, px, near: tracks.snow ? tracks.snow.rim : 16 }),
+          farCut = farAt(p).mul(tracks.snow ? tracks.snow.farther : 1).toVar(), // the new snow leaves a deeper groove
+          farShade = float(1).toVar(),
           cut = trackFn({ p, buf: tracks.read, focus: this.rider })
+            .mul(closer.oneMinus())
             .add(fresh ? fresh.cut.xyz : vec3(0))
             .add(well.xyz)
-            .add(farFn({ p, buf: tracks.farRead, focus: this.rider, px }))
+            .add(farCut)
             .toVar(),
+          old = fresh ? cut.x.sub(fresh.cut.x).sub(farCut.x) : cut.x, // the new snow brings its own shadows
           N = vec3(0, 1, 0).toVar(),
           base = vec3(1).toVar(),
           bare = float(0).toVar(),
           roughAt = float(0.7).toVar(),
           x = vec4(0).toVar(),
           L = this.sunDir;
+        // The far groove is shaded too, where its own rim stands before the sun; else it turned pale where the fine snow ends.
+        if (fresh)
+          If(farCut.x.lessThan(-0.01), () => {
+            const way = L.xz.div(length(L.xz).max(1e-4)),
+              rise = L.y.div(length(L.xz).max(1e-4)).sub(dot(g.yz, way)).max(0.05);
+            const over = q => farAt(p.add(way.mul(q))).x.mul(tracks.snow.farther).sub(farCut.x).sub(rise.mul(q));
+            farShade.assign(smoothstep(-0.03, 0.05, max(over(0.14), over(0.26))).oneMinus().mul(0.8).add(0.2));
+          });
         // On a wall one cell of the map is a tall strip: read it broader there, and leave the detail to the rock itself.
         const lift = log2(max(length(dpx).mul(length(dpy)).max(1e-8).sqrt().div(4), float(0.7).div(sn.y.max(0.12))))
             .max(0)
@@ -1079,6 +1097,22 @@ export class TerrainView {
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = isWall.select(nw, normalize(vec3(g.y.negate(), 1, g.z.negate()))).toVar();
         if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V);
+        if (close) {
+          const tilt = vec3(0).toVar(), whole = bare.oneMinus().toVar();
+          If(closer.greaterThan(0), () => {
+            const c = close.cut(near0).toVar(), on = closer.mul(whole);
+            closeLit.assign(mix(vec2(1), close.light(near0, c.x, g.yz, L, fract(sin(dot(screenCoordinate.xy.add(this.tick.mul(5.6)), vec2(12.9898, 78.233))).mul(43758.5453))), on));
+            N.assign(mix(N, flatN, smoothstep(0.003, 0.012, c.x.negate()).mul(0.85).mul(on))); // the sole irons out what lay there
+            tilt.assign(vec3(c.y, 0, c.z).mul(on));
+            cut.addAssign(c.mul(on));
+          });
+          If(dist.lessThan(9), () => {
+            const near1 = smoothstep(9, 2.5, dist).mul(whole), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
+            tilt.addAssign(vec3(grit.x, 0, grit.y).mul(near1));
+            x.z.mulAssign(grit.z.mul(near1).mul(0.05).add(1));
+            N.assign(normalize(N.sub(tilt).add(N.mul(dot(tilt, N)))));
+          });
+        }
         If(this.weather.line.greaterThan(1), () => {
           // below today's snow line the ground lies bare (src/weather.js)
           const gone = this.weather.bare(wp, flatN, px).toVar();
@@ -1143,8 +1177,8 @@ export class TerrainView {
               .oneMinus(),
           )
           .mul(busy ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
-          .mul(grooveShade({ p, h0: cut.x, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
-          .mul(fresh ? fresh.shade.x : 1)
+          .mul(close ? mix(grooveShade({ p, h0: closer.lessThan(1).select(old, 0), slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }), 1, closer).mul(closeLit.x) : grooveShade({ p, h0: old, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
+          .mul(fresh ? fresh.shade.x.mul(farShade) : 1)
           .mul((busy ? this.snowDay.occlusion(caster, x.y) : caster).oneMinus())
           .mul(flying.oneMinus())
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
@@ -1205,6 +1239,7 @@ export class TerrainView {
         lit.mulAssign(press);
         press.mulAssign(smoothstep(0, 0.09, cut.x.negate()).mul(this.rides).mul(0.2).oneMinus()); // and in the groove he leaves there is less sky
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
+        if (close) press.mulAssign(closeLit.y);
         const light = this.sunColor
           .mul(lit)
           .mul(diff)
@@ -1253,6 +1288,10 @@ export class TerrainView {
         const v = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), depth, 1));
         return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 1)).xyz;
       })();
+    const offOf = depth => Fn(() => { // the same counted from the camera, exact to a fraction of a millimetre
+      const v = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), depth, 1));
+      return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 0)).xz;
+    })();
     const flat = () => {
       const m = new THREE.MeshBasicNodeMaterial({ fog: false, stencilWrite: true, stencilRef: 1 });
       m.vertexNode = vec4(positionGeometry.xy, 0.5, 1);
@@ -1262,7 +1301,7 @@ export class TerrainView {
       const m = flat(),
         spot = spotOf(depthAt.load(here).r).toVar();
       Object.assign(m, { depthTest: false, depthWrite: false, stencilFunc: THREE.EqualStencilFunc });
-      m.colorNode = color(busy, spot, seen.load(here).xyz.toVar());
+      m.colorNode = color(busy, spot, seen.load(here).xyz.toVar(), tracks.close ? offOf(depthAt.load(here).r).toVar() : null);
       m.mrtNode = mrt({ velocity: this.velocity(spot) });
       return m;
     };

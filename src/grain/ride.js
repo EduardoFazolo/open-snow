@@ -54,6 +54,7 @@ export class RideSnow {
     this.Base = base ?? buf(MAP * MAP * 4);
     this.A = buf(air * 16);
     this.D = tex([MAP, MAP], 'rgba32float');
+    if (base) { this.Half = tex([MAP, MAP], 'rgba32float'); this.Soft = tex([MAP, MAP], 'r32float'); } // softened heights, see softX
     this.Q = tex([MAP, MAP], 'rgba16float', { mipLevelCount: MIPS });
     this.Lit = tex([MAP, MAP], 'rgba8unorm', { mipLevelCount: MIPS });
     this.Cast = tex([AIR[0] / 2, AIR[2] / 2], 'rgba16float', { usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING | TU.COPY_SRC });
@@ -80,7 +81,7 @@ export class RideSnow {
       calm = (code, ...b) => job(code, this.Sun, 0, ...b), // needs nothing but its maps
       lamp = (code, ...b) => job(code, this.Sun, 16, ...b);
     this.jobs = {
-      fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base), lean: calm(W.lean(base ? 'w' : 'x'), this.F, D, mip[0]), lit: lamp(W.lit, this.F, D, glow[0]), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
+      fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base), ...(base ? { softX: calm(W.softX, this.F, D, this.Half.createView()), softZ: calm(W.softZ, this.F, D, this.Half.createView(), mip[0], this.Soft.createView()) } : { lean: calm(W.lean('x'), this.F, D, mip[0]) }), lit: lamp(W.lit, this.F, base ? this.Soft.createView() : D, glow[0]), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
       toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
       fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y),
@@ -143,17 +144,18 @@ export class RideSnow {
     strips.forEach((r, i) => { const a = new ArrayBuffer(32), l = local(r), wrap = v => ((v % SIDE) + SIDE) % SIDE; new Int32Array(a, 0, 4).set(l); new Float32Array(a, 16).set([ox, 0, oz, this.own ? 1 : 0]); q.writeBuffer(this.R, i * 256, a); for (let z = 0; z < l[3] / STEP; z++) for (let x = 0; x < l[2] / STEP; x++) fresh[wrap(l[0] / STEP + x) + SIDE * wrap(l[1] / STEP + z)] = 1; });
     this.ground?.(strips, whole); // the game writes its own mountain into Base
     if (this.old > 0) for (let i = 0; i < 24 && this.old > 0; i++) fresh[--this.old] = 1; // the sun has moved: a few patches a picture get their light anew
+    const twice = this.once; this.once = fresh.slice(); if (twice) for (let i = 0; i < fresh.length; i++) fresh[i] |= twice[i]; // each patch gets its light every other picture, so what is new stays new for two
     q.writeBuffer(this.New, 0, fresh);
     // which tiles wake up
     const tiles = this.wake(poses, dt).slice(0, 4096);
     if (tiles.length) q.writeBuffer(this.T, 0, new Int32Array(tiles.flatMap(([x, z]) => [x - Math.round(ox / TILE), z - Math.round(oz / TILE)])));
     poses.forEach((p, i) => q.writeBuffer(this.S, i * 256, this.uniform(p, now, dt, steps, tiles.length, sky)));
     if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, (SLOTS - 1) * 256, a); }
-    q.writeBuffer(this.Sun, 0, new Float32Array([...sun, 0]));
+    q.writeBuffer(this.Sun, 0, new Float32Array([...sun, whole ? 2 : this.frame & 1]));
     for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); q.writeBuffer(this.Z, 0, new Uint32Array([4, 0, 0, 0]));
     const heads = new Uint32Array([0, 64, 1, 0, 0, 16, 1, 0, 0, 4, 1, 0, 0, 1, 1, 0]); e.clearBuffer(this.E); e.clearBuffer(this.F); for (const k of ['E', 'F']) q.writeBuffer(this.Heads ??= this.device.createBuffer({ size: 64, usage: U.COPY_SRC | U.COPY_DST }), 0, heads), e.copyBufferToBuffer(this.Heads, 0, this[k], 0, 64);
     const slots = Math.ceil(this.most / 64), last = poses.length - 1, probe = this.probe; let pass = e.beginComputePass(probe ? probe('start') : mark ? { timestampWrites: mark } : {}); const part = name => { if (probe) { pass.end(); pass = e.beginComputePass(probe(name)); } }, go = (name, s, ...n) => { const j = this.jobs[name]; pass.setPipeline(j.p); pass.setBindGroup(0, j.g[s]); n[0] instanceof GPUBuffer ? pass.dispatchWorkgroupsIndirect(n[0], n[1] ?? 0) : pass.dispatchWorkgroups(...n); };
-    const paint = () => { if (!whole) go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); go('lean', 0, this.F); part('lit'); go('lit', 0, this.F); part('halve'); for (let k = 1; k < MIPS; k++) go('halve' + k, 0, this.F, 16 * k); };
+    const paint = () => { if (!whole) go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); if (this.Soft) { go('softX', 0, this.F); go('softZ', 0, this.F); } else go('lean', 0, this.F); part('lit'); go('lit', 0, this.F); part('halve'); for (let k = 1; k < MIPS; k++) go('halve' + k, 0, this.F, 16 * k); };
     part('newground'); if (moved) go('move', SLOTS - 1, slots);
     strips.forEach((r, i) => go('fresh', i, r[2] / 8, r[3] / 8)); if (whole) { go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); }
     if (steps) {
@@ -176,6 +178,7 @@ export class RideSnow {
     return out;
   }
   margin = 0.17;
+  press = 0; // how hard the base packs the snow it runs over (0: not at all, as in the box)
   deep = 0.24; // metres of snow that wake up under the board
   burst = 1.5;
   top = 40; // metres per second; no push throws snow faster than this
@@ -184,7 +187,7 @@ export class RideSnow {
     u.set([this.most, this.frame, tiles]); f[3] = this.deep;
     put(1, this.cell, s, this.grip, this.calm); put(2, ...this.down, this.per); put(3, ...this.stuff); put(4, ...this.more); put(5, ...this.firm);
     put(6, ...at(p.at), p.off ? 0 : 1); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
-    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, steps, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
+    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, this.press, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
     return a;
   }
   /** The picture. view: {eye, right, up, back, w, h, tanY} in world metres. */

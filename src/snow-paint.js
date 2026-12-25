@@ -41,6 +41,7 @@ export class SnowPaint {
   focus = uniform(new THREE.Vector2());
   mid = uniformArray(Array.from({ length: LEVELS }, () => new THREE.Vector4(0, 0, -1, 0))); // centre x, z, half width that is painted
   level = Array.from({ length: LEVELS }, () => ({ x: null, z: null, left: PARTS }));
+  near = 1.05; // how many pixels wide a point of the map may lie under the eye. Everyday snow has nothing finer than these points but its grain, which comes on top anyway: 8 looks the same and saves a millisecond
   constructor() {
     const map = type => {
       const t = new THREE.StorageArrayTexture(N, N, LEVELS);
@@ -133,8 +134,8 @@ export class SnowPaint {
       on = bool(false).toVar(),
       a = vec4(0).toVar(),
       b = vec4(0).toVar();
-    // Never coarser than the pixel itself: then the pixel paints for itself.
-    If(l0.lessThan(LEVELS - 1).and(cell.lessThan(big.mul(1.05))), () => {
+    // Hardly coarser than the pixel itself, or the pixel paints for itself. See `near`.
+    If(l0.lessThan(LEVELS - 1).and(cell.lessThan(big.mul(this.near))), () => {
       If(
         this.mid
           .element(l0)

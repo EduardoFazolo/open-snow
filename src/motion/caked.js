@@ -75,7 +75,6 @@ export class Caked {
     cloth.pieces.forEach((p, k) => {
       for (let i = 0; i < p.U * p.R; i++) (this.spot[p.base + i] = 4 * ((p.row + 1 + floor(i / p.U)) * W + 1 + (i % p.U))), (this.part[p.base + i] = k);
     });
-    this.#takes();
     PARTS.forEach((p, k) => {
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
@@ -93,6 +92,7 @@ export class Caked {
           }
         }
     });
+    this.#takes();
   }
   /** How readily each field takes snow: whole patches stay almost bare, others hold a lot. */
   #takes() {
@@ -102,6 +102,12 @@ export class Caked {
       for (let i = 0; i < p.U * p.R; i++) own[start + i] = min(1.45, (0.12 + 1.25 * hash(floor((i % p.U) / 3) + 9 * floor(i / p.U / 3), 40 + k) ** 1.6) * (0.35 + hash(start + i, 3)));
       start += p.U * p.R;
     });
+    // Riding, the snow reaches boots and shins, thins out above the knee and leaves the rest of him alone.
+    const reach = (this.reach = new Float32Array(this.n)), legs = this.cloth.pieces;
+    for (let i = 0; i < this.n; i++) {
+      const k = this.part[i], p = legs[k], y = p ? p.y0 + ((p.y1 - p.y0) * floor((i - p.base) / p.U)) / (p.R - 1) : 0;
+      reach[i] = k < 2 ? 1 - 0.88 * smooth(y, 0.3, 0.58) : k >= legs.length && k < legs.length + 3 ? 1 : 0.12;
+    }
   }
   /** A little from the ride before: boots, shins and deck. */
   start(much = 0.004) {
@@ -128,7 +134,7 @@ export class Caked {
   }
 
   /** bones: seen from the figure, root: where that is, under: the snow above the ground he rides on, metres; spray: powder thrown up by the ride, metres high. */
-  update(b, root, dt, ground, { sink = 0, spray = 0, vel = null } = {}) {
+  update(b, root, dt, ground, { sink = 0, spray = 0, vel = null, riding = false } = {}) {
     if (!(dt > 0)) return this.#write();
     const { cloth, now, p, v, normal, thick, damp, part, n } = this, N = cloth.count, still = !this.#known || dt > 0.25, tick = ++this.#tick;
     // where everything is now
@@ -170,7 +176,7 @@ export class Caked {
         const vx = (x - p[o]) / dt, vy = (y - p[o + 1]) / dt, vz = (z - p[o + 2]) / dt, V2 = vx * vx + vy * vy + vz * vz;
         const jolt = hypot(vx - v[o], vy - v[o + 1], vz - v[o + 2]);
         (p[o] = x), (p[o + 1] = y), (p[o + 2] = z), (v[o] = vx), (v[o + 1] = vy), (v[o + 2] = vz);
-        const nx = normal[o], ny = normal[o + 1], nz = normal[o + 2], own = this.own[i], V = sqrt(V2);
+        const nx = normal[o], ny = normal[o + 1], nz = normal[o + 2], own = this.own[i] * (riding ? this.reach[i] : 1), V = sqrt(V2);
         if (h > -1e8) {
           const top = h + gx * (x - mx) + gz * (z - mz), deep = top + sink - y;
           // Pressed into the snow it packs on, most where the side looks down into it or into the way he goes.
@@ -190,7 +196,8 @@ export class Caked {
         }
         // Dry snow lets go in pieces when the part under it is jerked away.
         // Getting up he beats it off: thick lumps go first.
-        const shaken = this.shaking > 0 && t > 0.0008 && hash(i, tick) < dt * this.shaking * (0.08 + 42 * t);
+        // What a fall left on jacket and thighs breaks up within a few seconds of riding; thin crusts too, for they look as white as thick ones.
+        const loose = this.shaking * (0.08 + 42 * t) + (riding ? (1 - this.reach[i]) * (0.35 + 170 * t) * min(1, V / 3) : 0), shaken = loose > 0 && t > 0.0008 && hash(i, tick) < dt * loose;
         const hold = (3 + 9 * hash(i, tick >> 7)) * (1 - 0.7 * this.shaking) * (1 + 40 * max(0, 0.005 - t) / 0.005);
         if (shaken || (jolt > hold && jolt < 40 && t > 0.002)) { // faster than any blow: he was put somewhere else
           const off = t * (0.55 + 0.42 * hash(i, tick + 5));

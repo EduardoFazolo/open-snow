@@ -60,6 +60,8 @@ The everyday trousers are cut 26 mm wider from the thigh down and 10 % too long,
 
 `shell.js` turns thickness into lumps of five sizes, from 11 cm down to 3 mm, each size turned another way because the shared noise lies in straight rows. Thin snow keeps to a few spots, thick snow closes over the cloth, dust thins out between. The big lumps stand off the cloth for real and change the outline.
 
+`thin.bin` holds the same model with fewer triangles (46 000 instead of 111 000 for the view from more than 2.3 m, `figure.fine`; 33 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets.
+
 Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. Each outfit is cut from the same model (`cut` in `outfit.js`), nets included.
 
 ### Checks

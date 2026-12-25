@@ -45,7 +45,9 @@ import {
 const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0);
 
-function geometry(bytes, name = 'own') {
+export const OUTFITS = ['own', 'film'];
+/** thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
+export function geometry(bytes, name = 'own', thin = null) {
   const g = new THREE.BufferGeometry();
   let [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3),
     index = new Uint16Array(bytes, 12 + count * 48);
@@ -151,6 +153,16 @@ function geometry(bytes, name = 'own') {
   g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 3, 3));
   g.setAttribute('net', new THREE.InterleavedBufferAttribute(cloth, 4, 6));
   g.setAttribute('pleat', new THREE.InterleavedBufferAttribute(cloth, 1, 10));
+  // One long list: every triangle, then the few for riding distance, then those for the shadow. Each in the order gear, body, head.
+  g.userData.runs = [[0, gearEnd, bodyEnd, index.length]];
+  if (thin) {
+    const which = 6 * OUTFITS.indexOf(name), from = 6 * OUTFITS.length + thin.subarray(0, which).reduce((a, n) => a + n, 0), many = thin.subarray(which, which + 6), all = new Uint32Array(index.length + many.reduce((a, n) => a + n, 0));
+    all.set(index);
+    all.set(thin.subarray(from, from + all.length - index.length), index.length);
+    let at = index.length;
+    for (let k = 0; k < 6; k += 3) g.userData.runs.push([at, (at += many[k]), (at += many[k + 1]), (at += many[k + 2])]);
+    index = all;
+  }
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
@@ -178,11 +190,13 @@ class ShellMaterial extends THREE.MeshStandardNodeMaterial {
 async function build(figure) {
   const { bones } = figure;
   const loader = new THREE.TextureLoader();
-  const [bytes, map, normalMap, finish, mirror, print, weave] = await Promise.all([
-    fetch('/rider/shell.bin').then(res => {
-      if (!res.ok) throw Error(res.statusText);
-      return res.arrayBuffer();
-    }),
+  const [bytes, thin, map, normalMap, finish, mirror, print, weave] = await Promise.all([
+    ...['shell', 'thin'].map(name =>
+      fetch(`/rider/${name}.bin`).then(res => {
+        if (!res.ok) throw Error(res.statusText);
+        return res.arrayBuffer();
+      }),
+    ),
     ...['dye', 'grain', 'finish', 'mirror', 'print', 'weave'].map(name => loader.loadAsync('/rider/' + name + '.png')),
   ]);
   weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
@@ -280,8 +294,8 @@ async function build(figure) {
     });
     return reflection.mul(crust.oneMinus());
   })();
-  figure.cut = name => geometry(bytes, name);
-  figure.cuts = { own: geometry(bytes) };
+  figure.cut = name => geometry(bytes, name, new Uint32Array(thin));
+  figure.cuts = { own: figure.cut('own') };
   const mesh = new THREE.SkinnedMesh(figure.cuts.own, mat);
   mesh.name = 'Open Snow';
   mesh.frustumCulled = false;
@@ -298,6 +312,7 @@ export const boneCount = BONES;
 
 export class Figure {
   root = new THREE.Group();
+  fine = 2.3; // metres: closer than this every triangle of him is drawn
   bones = Array.from({ length: boneCount }, () => new THREE.Bone());
   wish = new Wish();
   carrier = new Carrier();
@@ -347,15 +362,16 @@ export class Figure {
       // The override pass needs the complete head even in goggles. Draw
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
-        const { gearEnd, bodyEnd } = geometry.userData;
+        const shade = !!scene.overrideMaterial, far = !this.first && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
+        const [first, gearEnd, bodyEnd, last] = geometry.userData.runs[shade ? 2 : far ? 1 : 0];
         if (!scene.overrideMaterial && camera.isPerspectiveCamera)
           for (let i = 0; i < 2; i++) {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
             this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23, 0.33));
           }
-        const start = this.walking && this.worn === 'film' ? gearEnd : 0; // in the films nobody shows where the board is
-        const end = (this.first || (this.walking && !this.seen)) && !scene.overrideMaterial ? bodyEnd : geometry.index.count;
+        const start = this.walking && this.worn === 'film' ? gearEnd : first; // in the films nobody shows where the board is
+        const end = (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);
@@ -581,7 +597,7 @@ export class Figure {
   }
   #tumble(dt, time) {
     const f = this.ragdoll;
-    Object.assign(this.dress.powder, { sink: 0, spray: 0.3 * Math.min(1, f.velocity.length() / 6) * (1 - this.ground.surface(f.center.x, f.center.z, 0)), vel: f.velocity });
+    Object.assign(this.dress.powder, { sink: 0, spray: 0.3 * Math.min(1, f.velocity.length() / 6) * (1 - this.ground.surface(f.center.x, f.center.z, 0)), vel: f.velocity, riding: false });
     if (f.phase === 'rise') this.dress.snow.shaking = 1;
     if (f.phase !== 'rise') {
       if (dt <= 0) return;
@@ -691,7 +707,7 @@ export class Figure {
     }
     const speed = r.vel.length(), wind = Math.min(speed / 23, 1), ground = r.ground, air = !r.grounded, s = this.state;
     const soft = 1 - (ground?.surface(pos.x, pos.z, 0) ?? 1);
-    Object.assign(this.dress.powder, { sink: air ? 0 : (r.sink ?? 0), spray: air ? 0 : Math.min(speed / 7, 1) * (0.1 + (0.12 + 0.03 * Math.min(speed, 16)) * soft + 0.12 * r.skid), vel: r.vel });
+    Object.assign(this.dress.powder, { sink: air ? 0 : (r.sink ?? 0), spray: air ? 0 : Math.min(speed / 7, 1) * (0.1 + (0.12 + 0.03 * Math.min(speed, 16)) * soft + 0.12 * r.skid), vel: r.vel, riding: true });
     place.copy(pos);
     if (this.seat) {
       face.copy(quat).multiply(QUARTER);

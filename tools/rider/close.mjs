@@ -45,6 +45,7 @@ try {
   p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 400)));
   await p.goto(`http://localhost:${port}/?test&scale=1`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+  if (process.env.FINE) await p.evaluate(d => { game.play.figure.fine = d; }, +process.env.FINE); // FINE=0.1: the lighter model from close by
   await p.addStyleTag({ content: '#ui{opacity:0!important}' });
   for (const [name, shots] of Object.entries(wanted)) {
     const s = SCENES[name], view = shots[0][1];

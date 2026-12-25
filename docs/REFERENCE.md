@@ -4,7 +4,7 @@ Start with the contrast between a sunlit piste and the rider's shadow. Then give
 
 ## Footage studied
 
-Times are player times, rounded out to the surrounding seconds. V means short sequences of decoded frames inspected in the browser. A means a separate analysis of the audio envelope in four frequency bands. No direct headphone audition was available. No media was retained, traced or used as game content.
+Times are player times, rounded out to the surrounding seconds. V means short sequences of decoded frames inspected in the browser. A means a separate analysis of the audio envelope in four frequency bands. No direct headphone audition was available.
 
 | ID | Video and channel | Time | What to look for |
 |---|---|---|---|

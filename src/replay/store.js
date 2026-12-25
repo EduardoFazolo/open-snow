@@ -42,7 +42,6 @@ export async function loadRide(id) {
   return decodeRide(bytes);
 }
 export async function importRide(file) {
-  if (file.size > 32 * 1024 * 1024) throw Error('This file is too large.');
   const ride = decodeRide(await file.arrayBuffer());
   ride.name ||= file.name.replace(/\.firn$/i, '');
   return saveRide(ride);

@@ -1,6 +1,6 @@
 # Open Snow rider
 
-The rider, clothing, gear, board graphic, visor panorama and riding animation are original. The walk uses statistics derived from six CMU recordings. No raw clips, performer likenesses, brands or external meshes are distributed.
+The walk uses statistics derived from six CMU recordings.
 
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 
@@ -12,7 +12,7 @@ Build tools are Blender 5.2 (GPL), Python (PSF), NumPy (BSD-3-Clause), Pillow (M
 
 [Poly Haven](https://polyhaven.com/license) publishes these photographs and maps under CC0 1.0. Photography by colormass, processing by Rico Cilliers. The bake uses diffuse and OpenGL normals, recoloured for this outfit. Nominal repeats from the source dimensions are [Stretch Poplin](https://polyhaven.com/a/stretch_poplin) at 291 × 281 mm on the shell, [Bi Stretch](https://polyhaven.com/a/bi_stretch) at 265 × 264 mm on the trousers and [Scuba Suede](https://polyhaven.com/a/scuba_suede) at 285 × 279 mm on the glove backs. The panel dimensions approximate a 470 mm sleeve circumference, 1180 mm jacket circumference, 590 mm trouser circumference and 278 mm glove circumference. Taper, small trim pieces and joint compression locally change that scale.
 
-For the bake, keep the six 1k JPEGs outside the repository. Name each pair `<asset>_diff.jpg` and `<asset>_nor_gl.jpg`, using the three linked asset IDs. Pass that folder to `maps.py`. The RGB channels of `weave.png` hold the separate high-frequency diffuse residuals. A single repeating sample restores them at close range, with linear contrast gain of 2.25 on trousers and 1.48 elsewhere on the centred residual. Jacket and sleeve roughness are 0.86 and 0.87. The sleeve narrows across its width by up to 15% between wrist and shoulder. The trousers use 0.96 roughness. A fine diagonal welt crosses the front of the knee panel. A wider sleeve blend and shallower inner folds spread compression around the elbow. The normals are filtered into the garment atlas. Elbow and knee compression is biased to the inside of each bend. A 64 mm occlusion bake limits how much of the neutral pose remains on the moving shell.
+For the bake, put the six 1k JPEGs in a folder. Name each pair `<asset>_diff.jpg` and `<asset>_nor_gl.jpg`, using the three linked asset IDs. Pass that folder to `maps.py`. The RGB channels of `weave.png` hold the separate high-frequency diffuse residuals. A single repeating sample restores them at close range, with linear contrast gain of 2.25 on trousers and 1.48 elsewhere on the centred residual. Jacket and sleeve roughness are 0.86 and 0.87. The sleeve narrows across its width by up to 15% between wrist and shoulder. The trousers use 0.96 roughness. A fine diagonal welt crosses the front of the knee panel. A wider sleeve blend and shallower inner folds spread compression around the elbow. The normals are filtered into the garment atlas. Elbow and knee compression is biased to the inside of each bend. A 64 mm occlusion bake limits how much of the neutral pose remains on the moving shell.
 
 ## Runtime
 
@@ -24,7 +24,7 @@ Two 1024-square atlases store sRGB dye and linear tangent normals. A 512-square 
 
 ## Motion study and joint curves
 
-I inspected successive frames of [Justaride’s softboot turns, 2:20–2:23](https://www.youtube.com/watch?v=9m-UOv-UuX0&t=140s). The rider rises briefly between edges. One hand trails low while the board moves across under the torso. In [Snowboard Addiction’s jump lesson, 0:24–0:31](https://www.youtube.com/watch?v=okIzkg4fplA&t=24s), the hips sink before the lip and the arms open as both legs extend. The following freeze frame is excluded from timing. Both videos were visual references only. No footage or motion data is distributed. The stop, aerial grab and landing curves are design choices.
+I inspected successive frames of [Justaride’s softboot turns, 2:20–2:23](https://www.youtube.com/watch?v=9m-UOv-UuX0&t=140s). The rider rises briefly between edges. One hand trails low while the board moves across under the torso. In [Snowboard Addiction’s jump lesson, 0:24–0:31](https://www.youtube.com/watch?v=okIzkg4fplA&t=24s), the hips sink before the lip and the arms open as both legs extend. The following freeze frame is excluded from timing. The stop, aerial grab and landing curves are design choices.
 
 ### How the body moves (`src/motion/`)
 

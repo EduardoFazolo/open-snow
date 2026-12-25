@@ -20,7 +20,7 @@ export function dyes(name) {
     }
   return out;
 }
-/** White deck, torn black and red flecks, dark rim. Drawn, not copied. */
+/** White deck, torn black and red flecks, dark rim. */
 export function whiteDeck() {
   const w = 512, h = 2560, c = new OffscreenCanvas(w, h), g = c.getContext('2d');
   let s = 20251202;

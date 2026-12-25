@@ -2,9 +2,9 @@
 
 ## Sources and wiring
 
-The lift machinery, trees, architectural details, curtains, lamps, street props, signs and shader patterns are original procedural work. The five scanned finishes below are the only photographic assets added to the village. There are no imported models, logos or branded assets. An earlier pass used the [Les 2 Alpes tourist office winter view](https://www.les2alpes.com/winter/offers/electric-vehicle-charging-point-in-rue-des-vikings-les-deux-alpes-en-winter-5284501/) for visual comparison only.
+The lift machinery, trees, architectural details, curtains, lamps, street props, signs and shader patterns are procedural. The five scanned finishes below are the photographic assets added to the village. An earlier pass used the [Les 2 Alpes tourist office winter view](https://www.les2alpes.com/winter/offers/electric-vehicle-charging-point-in-rue-des-vikings-les-deux-alpes-en-winter-5284501/) for visual comparison.
 
-Building shells, canopy positions, the height field, roads and the simplified Avenue de la Muzelle centreline come from the project's existing IGN data. Lift alignments come from the project's OpenStreetMap bake; pylons, rope heights, sag and roof heights from IGN LiDAR HD, see [LIFTS.md](LIFTS.md). Keep the project's attribution for both survey sources. Furniture locations, shop occupancy, machinery, species and architectural finishes are artistic estimates.
+Building shells, canopy positions, the height field, roads and the simplified Avenue de la Muzelle centreline come from the project's existing IGN data. Lift alignments come from the project's OpenStreetMap bake; pylons, rope heights, sag and roof heights from IGN LiDAR HD, see [LIFTS.md](LIFTS.md). Furniture locations, shop occupancy, machinery, species and architectural finishes are artistic estimates.
 
 The existing Resort constructor and update, ride, collision and shadow interfaces are unchanged. It reads the ten-float building vertices, indices, collision rectangles, lidar crowns, spatial offsets and resort JSON. Supply fresh vertex buffers per constructor because the detail pass edits them in place. Lamps use raw.lamps when supplied or /data/baked/lamps.f32 otherwise. The new street instances load from /resort/street.f32 through Vite's public directory. No main.js edits are needed.
 
@@ -22,7 +22,7 @@ Each Poly Haven asset page identifies its files as [CC0 1.0 Universal](https://p
 | [Rustic Stone Wall](https://polyhaven.com/a/rustic_stone_wall) | Dimitrios Savva | CC0 1.0 | 1.52 m | masonry.webp for damp plinths |
 | [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) | Rob Tuytel | CC0 1.0 | 2.5 m | steel.webp for rails, gutters and flashing |
 
-Save the 1k JPG diffuse and OpenGL normal files outside the checkout as `<asset_id>_diff.jpg` and `<asset_id>_nor_gl.jpg`. Run `python3 tools/resort/scans.py <directory>` with Pillow and NumPy. The bake stores normal slopes in RG and relative linear luminance in B. Building colours come from the footprint seed. The shell shader selects one of four maps with explicit gradients. Hardware uses three maps in world metres. The front door reuses the terrain probe. All five maps use trilinear mipmaps and 8× anisotropy. The five RGBA8 mip chains cost about 26.67 MiB resident, plus 0.33 MiB for the branch mask. No survey rebake or entry point changes are needed.
+Save the 1k JPG diffuse and OpenGL normal files as `<asset_id>_diff.jpg` and `<asset_id>_nor_gl.jpg`. Run `python3 tools/resort/scans.py <directory>` with Pillow and NumPy. The bake stores normal slopes in RG and relative linear luminance in B. Building colours come from the footprint seed. The shell shader selects one of four maps with explicit gradients. Hardware uses three maps in world metres. The front door reuses the terrain probe. All five maps use trilinear mipmaps and 8× anisotropy. The five RGBA8 mip chains cost about 26.67 MiB resident, plus 0.33 MiB for the branch mask. No survey rebake or entry point changes are needed.
 
 ## Village light on terrain
 

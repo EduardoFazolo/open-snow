@@ -1,5 +1,5 @@
 """Which rock stands where, 40 x 40 km, 20 m cells, row 0 = north, the same grid as cover_20m.rgba.
-python3 -I tools/bake_rock.py ~/open-snow-rock/geo data/baked      (sources: tools/fetch_rock.py, meaning and numbers: docs/ROCK.md)
+python3 tools/bake_rock.py ~/open-snow-rock/geo data/baked      (sources: tools/fetch_rock.py, meaning and numbers: docs/ROCK.md)
 rock_20m.rgba         R main rock * 16 + second rock (KINDS below), G share of the main rock, B loose stones or soil on top, A glacier ice.
                       B and A both high: ice under stones. Below loose stones and ice R still says which rock it is.
 rock_layers_20m.rgba  R, G upward normal of the layers, east and south part, (v - 128) / 127; dip = asin(length). B how far to trust it. A of the loose part: 0 scree .. 1 moraine, soil"""

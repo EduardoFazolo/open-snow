@@ -2,7 +2,7 @@
 
 Rebuild, about two minutes each:
 1. `python3 tools/bake_stones.py <raw> data/baked 3` finds the candidates.
-2. `python3 -I tools/fetch_stone_photos.py data/baked/stones.candidates.npy <folder>` gets a 0.2 m photo of each (4866 pictures, 20 to 30 minutes, once).
+2. `python3 tools/fetch_stone_photos.py data/baked/stones.candidates.npy <folder>` gets a 0.2 m photo of each (4866 pictures, 20 to 30 minutes, once).
 3. `python3 tools/bake_stones.py <raw> data/baked 3 all <folder>` writes `stones.bin` with only the sure ones. Again whenever `height_2m.f32`,
    `control_4m.rgba` or `roads_4m.rg8` changes: tops and depths are measured against them.
 4. `node tools/trim_stones.mjs data/baked` always last, also after new shapes: finds how much of each foot goes under the snow so that no splinters lie about.
@@ -39,7 +39,7 @@ A boulder counts only if the laser sees it stand clear of plain ground on all si
 and faces. 278 of 4866 candidates pass. Sixty-three drawn at random from them (seed 4711), judged by eye by one judge: 51 right, 12 rock but perhaps outcrop, 0 wrong.
 About 20 of these were also in the sheet the last limit was set on. The 43 that were not: 35 right, 8 perhaps outcrop, 0 wrong.
 Before (first round): 40 right, 7 wrong, 19 doubtful, 6 too dark, of 72.
-Same sheet: `python3 -I tools/check/stones_photo.py data/baked/stones.bin <out.png> 0 63 4711 <folder>`. Cliff pieces and scree were not counted.
+Same sheet: `python3 tools/check/stones_photo.py data/baked/stones.bin <out.png> 0 63 4711 <folder>`. Cliff pieces and scree were not counted.
 
 ## Cost
 `versus.mjs`, 24 Dec, 2268 x 1473, quiet chip, with minus without stones, ms, during the last changes: rockiest view +0.07, +0.02, +0.11, -0.51; second rockiest +0.33, -0.69;

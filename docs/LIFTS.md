@@ -4,10 +4,10 @@ Source: IGN LiDAR HD, classified points (`.copc.laz`), Licence Ouverte / Etalab 
 Attribution: "IGN, LiDAR HD". Lines, seats, ride times and capacities: OpenStreetMap contributors (ODbL).
 
 ## Rebuild
-1. `python3 -I tools/resort/lidar.py data/baked/resort.json <points folder outside the repo>` fetches only strips along the lifts (about 630 MB kept). The server
+1. `python3 tools/resort/lidar.py data/baked/resort.json <points folder>` fetches only strips along the lifts (about 630 MB kept). The server
    allows about one request a second; the tool joins requests and waits its turn. Needs `laspy[lazrs] numpy requests`.
    The numbering of lifts comes from the map file, so use a `resort.json` whose inner points are still the map's (any version before this one).
-2. `python3 -I tools/resort/pylons.py <that resort.json> <points folder> tools/resort/pylons.json table.md views` finds pylons, rope heights, sag and spacing, and draws a side view
+2. `python3 tools/resort/pylons.py <that resort.json> <points folder> tools/resort/pylons.json table.md views` finds pylons, rope heights, sag and spacing, and draws a side view
    of every lift to check by eye. Takes about 15 s.
 3. `bake_terrain`, `bake_resort`, `bake_roads`, `bake_lanes`, `finish` as before. The bake reads `pylons.json` only; the points are not needed.
 

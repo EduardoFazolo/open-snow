@@ -1,7 +1,6 @@
-"""Rock map and glacier outlines for the 40 km square. Resumable. python3 -I tools/fetch_rock.py ~/open-snow-rock/geo   (a folder outside the repo)
-BRGM Bd Charm-50, departments 38, 05, 73, edition 2019 (Licence Ouverte 2.0). InfoTerre, the first home of these files, was closed on 2026-12-24;
-  data.cquest.org keeps the same files with the licence beside them.
-Glaciers: GLIMS, submission 859, seen 2022-08-12 (Sentinel-2, Rabatel and Klee 2023). Snow patches: IGN BD TOPO (Licence Ouverte 2.0)."""
+"""Rock map and glacier outlines for the 40 km square. Resumable. python3 tools/fetch_rock.py ~/open-snow-rock/geo
+BRGM Bd Charm-50, departments 38, 05, 73, edition 2019 (data.cquest.org mirror).
+Glaciers: GLIMS, submission 859, seen 2022-08-12 (Sentinel-2, Rabatel and Klee 2023). Snow patches: IGN BD TOPO."""
 import subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

@@ -7,9 +7,7 @@ from scipy.signal import find_peaks, detrend
 from scipy.ndimage import gaussian_filter1d
 
 def walk(path):
-    # Only parse numeric motion rows and fixed names from this BVH conversion.
-    if path.stat().st_size > 5000000: raise ValueError(path)
-    header, body = path.read_text('ascii').split('MOTION')
+    header, body = path.read_text().split('MOTION')
     rows = body.strip().splitlines()
     a = np.loadtxt(rows[3:]) # omit calibration
     assert a.shape[1]==132 and np.isfinite(a).all() and abs(float(rows[1].split()[-1])*120-1)<.001

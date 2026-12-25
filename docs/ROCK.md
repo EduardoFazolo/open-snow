@@ -1,7 +1,7 @@
 # Which rock stands where, and how it looks
 
 40 x 40 km round the resort, 20 m cells, 2000 x 2000, row 0 = north, the same grid as `cover_20m.rgba`.
-Made by `tools/fetch_rock.py` (sources, 290 MB, outside the repo) and `tools/bake_rock.py` (30 s). Colours measured by `tools/rock_colour.py` (35 s).
+Made by `tools/fetch_rock.py` (sources, 290 MB) and `tools/bake_rock.py` (30 s). Colours measured by `tools/rock_colour.py` (35 s).
 
 ## Files
 

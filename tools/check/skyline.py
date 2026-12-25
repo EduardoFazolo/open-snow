@@ -1,6 +1,6 @@
 """The mountains of a photograph against the height data. Called by skyline.mjs; also useful alone:
-python3 -I tools/check/skyline.py solve <photo.jpg> <out prefix> '{"east":..,"north":..,"up":2,"look":[east,north],"f35":28,"free":30}'
-python3 -I tools/check/skyline.py lay   <photo.jpg> <out prefix>      after the game picture <out prefix>_game.png exists
+python3 tools/check/skyline.py solve <photo.jpg> <out prefix> '{"east":..,"north":..,"up":2,"look":[east,north],"f35":28,"free":30}'
+python3 tools/check/skyline.py lay   <photo.jpg> <out prefix>      after the game picture <out prefix>_game.png exists
 solve: finds the edge between sky and mountain, then the direction, roll, lens (and place, within `free` metres) whose computed skyline fits it best.
 Same surfaces, same joins and same curvature as the game (src/terrain-view.js). Errors are distances from the curve, not only up and down."""
 import json, math, sys

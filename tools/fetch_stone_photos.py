@@ -1,10 +1,10 @@
-"""The 0.2 m aerial photo of every boulder candidate, 40 x 40 m each. Resumable.   python3 -I tools/fetch_stone_photos.py <candidates.npy> <folder>
-candidates.npy: x, z in world metres. Source: IGN BD ORTHO (Licence Ouverte / Etalab 2.0). Never in git."""
+"""The 0.2 m aerial photo of every boulder candidate, 40 x 40 m each. Resumable.   python3 tools/fetch_stone_photos.py <candidates.npy> <folder>
+candidates.npy: x, z in world metres. Source: IGN BD ORTHO."""
 import subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
-D = Path(sys.argv[2]); D.mkdir(parents=True, exist_ok=True); A = np.load(sys.argv[1], allow_pickle=False)
+D = Path(sys.argv[2]); D.mkdir(parents=True, exist_ok=True); A = np.load(sys.argv[1])
 def get(p):
     x, z = p; f = D/f"{x:.0f}_{z:.0f}.jpg"; e, n = 952000 + x, 6439000 - z
     if f.exists(): return 1

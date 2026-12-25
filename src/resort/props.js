@@ -168,7 +168,7 @@ const canopy = () => {
   ]);
 };
 
-// People: plain figures, no faces. Every pose faces +z.
+// People: simple figures. Every pose faces +z.
 const leg = (a, b, c) => [
   rod(a, b, 0.085, TROUSERS),
   rod(b, c, 0.07, TROUSERS),

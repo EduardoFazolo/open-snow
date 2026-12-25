@@ -21,7 +21,7 @@ Wobble uses the v3 150–3000 Hz measure over 1.5–12 Hz. Irregular movement is
 
 ## Sources and rebuild
 
-Original OpenAI Sound stereo sessions. Matching prompts are source0 (edge), source1 (gloved press) and source2 (flat glide, rejected for distant wind). WAV and DAT pairs stay in ignored raw/. The low cushion comes from the original unprocessed v4 slide_powder WAV. No film or third-party material.
+Original OpenAI Sound stereo sessions. Matching prompts are source0 (edge), source1 (gloved press) and source2 (flat glide, rejected for distant wind). WAV and DAT pairs stay in ignored raw/. The low cushion comes from the original unprocessed v4 slide_powder WAV.
 
 The build selects 870 short pieces of cushion and 2,488 pieces of fine snow from the first two new takes. It shuffles, varies playback speed and overlaps windowed pieces around a circle. Tiny pieces recur in different combinations. No full scrape repeats within a loop. The foreground averages 64 pieces per second on edge and 13 on glide. A quieter dense layer fills the gaps. Gain is fixed per layer, with only a tick trim above 9 dB relative to 1.002 seconds of surrounding power and whole-file loudness adjustment. No phase dispersion.
 

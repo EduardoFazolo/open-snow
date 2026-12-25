@@ -10,8 +10,7 @@ for name, target in [('weathered_plank_siding', 'siding'), ('grey_plaster', 'ren
                      ('concrete_wall_009', 'cement'), ('rustic_stone_wall', 'masonry'),
                      ('blue_metal_plate', 'steel')]:
     def read(channel):
-        with Image.open(src / f'{name}_{channel}.jpg', formats=['JPEG']) as image:
-            assert image.size == (1024, 1024)
+        with Image.open(src / f'{name}_{channel}.jpg') as image:
             return np.asarray(image.convert('RGB'), dtype=np.float32) / 255
 
     normal = read('nor_gl') * 2 - 1

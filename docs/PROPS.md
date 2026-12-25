@@ -1,7 +1,7 @@
 # Things along the runs
 
 `src/resort/props.js` draws marker poles, snow lances, fan guns, signs, flags, barriers, nets, slat fences, terraces and people from plain lists. All models are
-original and built in code: no files, no brands, no faces. Every thing reads its height and slope from the ground when it is placed.
+built in code. Every thing reads its height and slope from the ground when it is placed.
 
 A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special ones:
 

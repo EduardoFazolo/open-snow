@@ -1,5 +1,5 @@
-"""Laser points along every lift, straight from IGN LiDAR HD (Licence Ouverte 2.0). Only the strips along the lines are fetched, not whole tiles.
-usage: lidar.py <resort.json> <cache folder outside the repo> [x,z,half ...extra squares]      needs: laspy[lazrs] numpy requests
+"""Laser points along every lift, straight from IGN LiDAR HD. Only the strips along the lines are fetched, not whole tiles.
+usage: lidar.py <resort.json> <cache folder> [x,z,half ...extra squares]      needs: laspy[lazrs] numpy requests
 Writes one <tile>.npz per square kilometre: x, z (map axes), y (altitude), c (class: 1 none, 2 ground, 3-5 plants, 6 building, 64 lasting structure)."""
 import io, json, math, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor

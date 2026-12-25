@@ -1,5 +1,5 @@
 """A day of skiing pressed into one repeating patch of piste: 6 m across, 12 m along, about 6 mm a pixel.
-Red, green: slope across and along, 0.5 = flat. Blue: height. Modelled on helmet footage of Petites Crêtes (watched only, nothing copied)."""
+Red, green: slope across and along, 0.5 = flat. Blue: height. Modelled on helmet footage of Petites Crêtes."""
 import pathlib, numpy as np
 from PIL import Image
 W, H, LX, LY = 1024, 2048, 6.0, 12.0; R = np.random.default_rng(2026); OUT = pathlib.Path(__file__).resolve().parent.parent / "public/scan/tracks.webp"

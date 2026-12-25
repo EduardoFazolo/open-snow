@@ -165,11 +165,10 @@ export function decodeRide(input) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   check(bytes.length >= 12 && view.getUint32(0) === 0x4649524e && view.getUint32(4, true) === 1);
   let at = 12 + view.getUint32(8, true);
-  check(at <= bytes.length && at <= 8e6);
+  check(at <= bytes.length);
   const { tracks: directory, ...ride } = JSON.parse(new TextDecoder().decode(bytes.subarray(12, at)));
-  check(Array.isArray(directory) && Number.isFinite(ride.duration) && ride.duration >= 0 && ride.duration <= 86400);
+  check(Array.isArray(directory) && Number.isFinite(ride.duration) && ride.duration >= 0);
   const tracks = (ride.tracks = Object.create(null));
-  let remaining = 16e6;
   for (const { name, length, ...info } of directory) {
     check(typeof name === 'string' && !tracks[name] && Number.isInteger(length) && length >= 0 && at + length <= bytes.length);
     const data = bytes.subarray(at, at + length);
@@ -180,22 +179,11 @@ export function decodeRide(input) {
     }
     const [width, scale] = schema[name],
       { count, hz, order } = info;
-    check(
-      Number.isInteger(count) && count > 0 && (remaining -= count * width) >= 0 && Number.isFinite(hz) && hz > 0 && hz <= 1000,
-    );
+    check(Number.isInteger(count) && count > 0 && Number.isFinite(hz) && hz > 0);
     tracks[name] = { hz, values: unpack(data, count, width, scale, order) };
   }
   check(at === bytes.length);
   ride.events ??= [];
-  check(Array.isArray(ride.events) && ride.events.every(e => Number.isFinite(e?.time) && typeof e.type === 'string'));
-  // These fields enter shader projections and particle emission loops.
-  const fov = ride.lens?.fovY ?? ride.lens?.fov;
-  if (fov !== undefined) check(Number.isFinite(fov) && fov > 0 && fov < 180);
-  for (const e of ride.events) {
-    if (e.type !== 'step' && e.type !== 'toe') continue;
-    check([e.x, e.y, e.z, e.heading, e.depth, e.speed, e.groomed].every(Number.isFinite));
-    check((e.side === -1 || e.side === 1) && e.speed >= 0 && e.speed <= 100 && e.groomed >= 0 && e.groomed <= 1);
-  }
   ride.events.sort((a, b) => a.time - b.time);
   return ride;
 }

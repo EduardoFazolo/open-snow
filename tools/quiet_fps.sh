@@ -2,7 +2,7 @@
 # Measures the frame rate only while no other program is using the graphics chip, and checks again afterwards.
 # Gives up after about 28 minutes. Never stops or changes other programs.
 cd "$(dirname "$0")/.."
-others() { python3 -I tools/gpu_who.py | grep -v WindowServer | awk '{s+=$1} END {printf "%d", s}'; }
+others() { python3 tools/gpu_who.py | grep -v WindowServer | awk '{s+=$1} END {printf "%d", s}'; }
 for i in {1..100}; do
   a=$(others); if (( a < 13 )); then sleep 4; a=$(others); fi
   if (( a < 13 )); then

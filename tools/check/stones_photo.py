@@ -1,4 +1,4 @@
-# Baked stones drawn on IGN aerial photos, to judge by eye.   python3 -I tools/check/stones_photo.py data/baked/stones.bin <out.png> <kind> <how many> <seed> [folder of tools/fetch_stone_photos.py]
+# Baked stones drawn on IGN aerial photos, to judge by eye.   python3 tools/check/stones_photo.py data/baked/stones.bin <out.png> <kind> <how many> <seed> [folder of tools/fetch_stone_photos.py]
 # Red: the stone in question. Orange boulders, blue ledges, green scree round it. Each picture is 40 m wide.
 import numpy as np, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor

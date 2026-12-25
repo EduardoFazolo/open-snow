@@ -25,11 +25,11 @@ Wobble uses the v3 150–3000 Hz envelope and 1.5–12 Hz modulation band. The l
 
 ## Sources and edits
 
-21 original OpenAI Sound sessions, with prompts and timing in the named JSON files. Matching WAV and DAT pairs stay in the ignored raw folder. No game, film, or third-party samples. In-house v3 board textures supply additional snow grain, falling spray and edge scrape. The v3 reference spectrum shapes the textures. Each uses two 44 s stretches from different perspectives in the source, one for the centre and one for the stereo difference. Each has a four-second overlap. Both receive spectral and level control before mixing.
+21 original OpenAI Sound sessions, with prompts and timing in the named JSON files. Matching WAV and DAT pairs stay in the ignored raw folder. In-house v3 board textures supply additional snow grain, falling spray and edge scrape. The v3 reference spectrum shapes the textures. Each uses two 44 s stretches from different perspectives in the source, one for the centre and one for the stereo difference. Each has a four-second overlap. Both receive spectral and level control before mixing.
 
 Each landing keeps the low part of its own impact with a different stretch of rolling snow under it. The falls retain the original impact and cloth, with a short slide under the contact. A tree pass keeps a little of the low pressure change, with two different pieces of flight wind supplying most of its sound. The original isolated passes had almost identical sweeps.
 
-The generated rider had whistles and voiced catches. The riding breaths use filtered noise shaped by each original breath's envelope and changing broad resonances. Relief uses the same transfer onto recorded air to avoid lip noise and a stuttering stretched tail. Short hit breaths retain the original exhalation with low tones reduced. These sounds do not establish the identity of a real performer.
+The generated rider had whistles and voiced catches. The riding breaths use filtered noise shaped by each original breath's envelope and changing broad resonances. Relief uses the same transfer onto recorded air to avoid lip noise and a stuttering stretched tail. Short hit breaths retain the original exhalation with low tones reduced.
 
 ## Rebuild
 

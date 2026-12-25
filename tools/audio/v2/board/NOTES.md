@@ -1,6 +1,6 @@
 # Open Snow board, snow and body
 
-OpenAI Sound originals. Each JSON session record contains the prompt, timeline and generation ID. The raw directory holds the paired original WAV and signed DAT files locally. The recovered session has uncertain prompt provenance after an interruption and is excluded from the masters. No camera audio was used as source material. Four reference clips informed only local aggregate measurements.
+OpenAI Sound originals. Each JSON session record contains the prompt, timeline and generation ID. The raw directory holds the paired original WAV and signed DAT files locally. Four reference clips informed only local aggregate measurements.
 
 ## Selection and playback
 

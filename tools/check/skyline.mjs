@@ -10,7 +10,7 @@ import puppeteer from 'puppeteer-core';
 const [, , port, name, photo, spec] = process.argv;
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   out = `shots/sky_${name}`;
-const py = (...a) => execFileSync('python3', ['-I', 'tools/check/skyline.py', ...a], { stdio: 'inherit' });
+const py = (...a) => execFileSync('python3', ['tools/check/skyline.py', ...a], { stdio: 'inherit' });
 mkdirSync('shots', { recursive: true });
 if (port === 'solve') {
   py('solve', photo, out, spec);

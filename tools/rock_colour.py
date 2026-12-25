@@ -1,6 +1,6 @@
 """Colour of each rock, measured on IGN aerial photos: steep, sunlit, no snow, no plants. The numbers in docs/ROCK.md come from here. About 30 s.
-python3 -I tools/bake_rock.py <geo> data/baked <geo>/units.txt   first (writes the helper files), then
-python3 -I tools/rock_colour.py data/baked <raw/ortho> <extra> <geo>/units.solid.npy     extra: o_X_Y.jpg (1 m) + h_X_Y.bil (2 m heights) outside the near map"""
+python3 tools/bake_rock.py <geo> data/baked <geo>/units.txt   first (writes the helper files), then
+python3 tools/rock_colour.py data/baked <raw/ortho> <extra> <geo>/units.solid.npy     extra: o_X_Y.jpg (1 m) + h_X_Y.bil (2 m heights) outside the near map"""
 import glob, os, re, sys
 from multiprocessing import Pool
 import numpy as np

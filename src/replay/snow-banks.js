@@ -53,9 +53,15 @@ export function bankField(g, data, x, z, w, h, lanes) {
         dx = (u & 1) * 2 - 1,
         dz = ((v & 1) * 2 - 1) * g.cw;
       const t = g.control;
-      data[k++] = (9 * t[c * 4] + 3 * (t[(c + dx) * 4] + t[(c + dz) * 4]) + t[(c + dx + dz) * 4]) / 16;
-      data[k++] = pitch * 220;
-      data[k++] = 128 + bend * 36;
+      const at = m => (9 * t[c * 4 + m] + 3 * (t[(c + dx) * 4 + m] + t[(c + dz) * 4 + m]) + t[(c + dx + dz) * 4 + m]) / 16,
+        ridden = at(0),
+        isle = Math.min(1, at(3) / 25);
+      // Round an island of untouched snow the groomer turned sharply, so the crumbs lie in one narrow band (same edge as in src/terrain-view.js).
+      const e = Math.min(1, Math.max(0, (ridden / 255 - 0.4) / 0.26));
+      data[k++] = ridden + (255 * e * e * (3 - 2 * e) - ridden) * isle;
+      // There it lies on flat ground: a low heap of crumbs, without the crack and the lip that loose snow gets on a steep shoulder.
+      data[k++] = pitch * 220 * (1 - isle) + 34 * isle;
+      data[k++] = 128 + bend * 36 * (1 - isle) + 24 * isle;
       // Spare half of the rock mask stores the turn. Interpolate at
       // survey centres, independently of the current strip origin.
       let turn = 0;

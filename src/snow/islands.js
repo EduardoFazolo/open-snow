@@ -12,7 +12,7 @@ export function islands(lifts = []) {
   const out = [];
   for (const { kind, pts } of lifts) {
     if (DRAG.test(kind) || !(pts?.length > 2)) continue;
-    const wide = kind === 'gondola' || kind === 'cable_car' ? 8 : 6;
+    const wide = 9.5; // in the reference film the untouched strip is some 20 m wide
     for (let i = 1; i < pts.length - 1; i++) {
       const [x, , z] = pts[i],
         [px, , pz] = pts[i - 1],

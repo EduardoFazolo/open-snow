@@ -52,3 +52,55 @@ export function whiteDeck() {
   t.anisotropy = 4;
   return t;
 }
+
+const { smoothstep: smooth } = THREE.MathUtils;
+/** The film rider's clothes are cut wide and long: trousers with a low seat, a jacket over the hips, thick sleeves. Changes the shell where it
+ *  hangs on its bones: 12 numbers a corner, place first, bone at 9. Legs run from the ankle (0) to the hip (0.86), arms from the wrist to 0.56. */
+export function loose(data) {
+  for (let j = 0; j < data.length; j += 12) {
+    const bone = data[j + 9], x = data[j], y = data[j + 1], z = data[j + 2];
+    if (bone === 3 || bone === 5) {
+      const wide = 1 + 0.2 * smooth(y, 0.05, 0.13) + 0.2 * smooth(y, 0.2, 0.62), inside = (bone === 3 ? 1 : -1) * z;
+      data[j] = x * wide;
+      data[j + 2] = z * wide + (inside > 0 ? (bone === 3 ? 1 : -1) * 0.075 * smooth(y, 0.22, 0.6) * smooth(inside, 0, 0.05) : 0);
+    } else if (bone === 7 || bone === 9) {
+      const wide = 1 + 0.18 * smooth(y, 0.04, 0.16);
+      data[j] = x * wide;
+      data[j + 2] = z * wide;
+    } else if (bone === 13) {
+      const low = smooth(-y, 0, 0.16);
+      data[j] = x * (1 + 0.35 * low);
+      data[j + 1] = y - 0.09 * low;
+      data[j + 2] = z * (1 + 0.1 * low);
+    } else if (bone === 14 || bone === 16 || bone === 17) {
+      const low = 1 - smooth(y, -0.1, 0.22), wide = 1.07 + 0.1 * low - (bone === 17 ? 0.03 : 0);
+      data[j] = x * (wide + 0.05 * low);
+      data[j + 1] = y - 0.17 * low;
+      data[j + 2] = z * wide;
+    }
+  }
+}
+/** The camera on top of the helmet, with its foot. Added at the end, where the head is. */
+export function helmetCamera(data, index) {
+  const old = data.length / 12, corners = [], faces = [];
+  for (const [cx, cy, cz, sx, sy, sz] of [[0.02, 0.175, 0, 0.028, 0.016, 0.018], [0.022, 0.213, 0, 0.018, 0.024, 0.036]])
+    for (const axis of [0, 1, 2])
+      for (const side of [-1, 1]) {
+        const at = old + corners.length / 12, a = (axis + 1) % 3, b = (axis + 2) % 3, c = [cx, cy, cz], s = [sx, sy, sz];
+        for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          const v = [...c], n = [0, 0, 0];
+          v[axis] += side * s[axis];
+          v[a] += p * s[a];
+          v[b] += q * s[b];
+          n[axis] = side;
+          corners.push(...v, ...n, 0.875 + 0.01 * p, 0.875 + 0.01 * q, 1, 15, 15, 0);
+        }
+        faces.push(...(side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map(k => at + k));
+      }
+  const more = new Float32Array(data.length + corners.length), all = new Uint16Array(index.length + faces.length);
+  more.set(data);
+  more.set(corners, data.length);
+  all.set(index);
+  all.set(faces, index.length);
+  return { data: more, index: all };
+}

@@ -7,7 +7,7 @@ import { sit } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
-import { dyes, whiteDeck } from './motion/outfit.js';
+import { dyes, whiteDeck, loose, helmetCamera } from './motion/outfit.js';
 import {
   smoothstep,
   positionGeometry,
@@ -37,11 +37,14 @@ import {
 const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0);
 
-function geometry(bytes) {
-  const g = new THREE.BufferGeometry(),
-    [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3);
+function geometry(bytes, name = 'own') {
+  const g = new THREE.BufferGeometry();
+  let [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3),
+    index = new Uint16Array(bytes, 12 + count * 48);
   g.userData = { gearEnd, bodyEnd };
-  const data = new Float32Array(bytes, 12, count * 12);
+  let data = new Float32Array(bytes.slice(12, 12 + count * 48));
+  if (name === 'film') ({ data, index } = helmetCamera(data, index));
+  count = data.length / 12;
   const buffer = new THREE.InterleavedBuffer(data, 12);
   for (const [name, size, offset] of [
     ['position', 3, 0],
@@ -71,6 +74,7 @@ function geometry(bytes) {
       data[j + 1] -= 0.062 * low;
       data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
     }
+  if (name === 'film') loose(data);
   for (let i = 0; i < count; i++) {
     const j = 12 * i;
     indices[i * 4] = data[j + 9];
@@ -128,7 +132,7 @@ function geometry(bytes) {
   const cloth = new THREE.InterleavedBuffer(surface, 6);
   g.setAttribute('weave', new THREE.InterleavedBufferAttribute(cloth, 3, 0));
   g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 3, 3));
-  g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes, 12 + count * 48), 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }
 
@@ -259,7 +263,9 @@ async function build(figure) {
     });
     return reflection;
   })();
-  const mesh = new THREE.SkinnedMesh(geometry(bytes), mat);
+  figure.cut = name => geometry(bytes, name);
+  figure.cuts = { own: geometry(bytes) };
+  const mesh = new THREE.SkinnedMesh(figure.cuts.own, mat);
   mesh.name = 'Open Snow';
   mesh.frustumCulled = false;
   mesh.bind(
@@ -332,6 +338,7 @@ export class Figure {
     this.worn = name;
     dyes(name).forEach((v, i) => this.tints.array[i].copy(v));
     this.printed.value = this.prints[name] ??= whiteDeck();
+    this.mesh.geometry = this.cuts[name] ??= this.cut(name);
   }
   /** Eye point in world space, from the posed head. */
   eye(out) {

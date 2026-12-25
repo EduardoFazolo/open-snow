@@ -684,12 +684,13 @@ export class Resort {
   castShadows(renderer, sun, cam, force) {
     const t = this.t,
       turned = !this.sunWas || this.sunWas.distanceToSquared(sun) > 1e-9;
-    if (force || !this.sat || this.sat.distanceTo(cam) > 22) {
+    const close = force || !this.sat || this.sat.distanceTo(cam) > 22;
+    if (close) {
       this.sat = cam.clone();
       this.#sunView(renderer, sun, cam, 190, t.castTex, t.castMat, t.castAt);
       this.sunWas = (this.sunWas ?? new THREE.Vector3()).copy(sun);
     }
-    if (force || !this.sat2 || this.sat2.distanceTo(cam) > 90) {
+    if (force || !this.sat2 || (!close && this.sat2.distanceTo(cam) > 90)) { // never both on one picture while riding: the wide one waits for the next
       this.sat2 = cam.clone();
       this.#sunView(renderer, sun, cam, 960, t.castFar, t.farMat, t.farAt);
     }

@@ -1,6 +1,6 @@
 """The real shape of the cliffs. python3 tools/bake_crags.py <raw> data/baked
 The game's ground is a smooth 2 m winter surface. The laser saw the rock itself at 1 m. This keeps the difference, where there is rock:
-crags.r8       pages of 68 x 68 cells of 1 m (64 and a rim of 2), 5 cm per step, 128 = on the winter surface; 240 pages per row
+crags.r8       pages of 68 x 68 cells of 1 m (64 and a rim of 2), 5 cm per step, 128 = on the winter surface (curve coefficients, like the other height maps); 240 pages per row
 crags.idx      u16 per 64 m square of the ski area: 0 no page, else page number + 1
 rock_4m.r8     how much bare rock a 4 m cell shows, by the rule the game's paint uses
 Snow lies where the rock, looked at closely, is flat enough to hold it, and leaves the points that stick out of it."""
@@ -26,7 +26,7 @@ def bare(g, h): # the same rule as rockFn in src/terrain-view.js, without its no
     gy, gx = np.gradient(nd.gaussian_filter(g, .8)); steep = np.degrees(np.arctan(np.hypot(gx, gy))); out = g - h; hollow = nd.gaussian_filter(g, 3) - g
     return ss(44, 58, steep - 9 * np.clip(hollow, -.8, .8)) + (1 - ss(44, 58, steep)) * ss(-.35, .25, out)
 def block(rc):
-    r, c = rc; w = h = 1024; g = laser(c - M, r - M, w + 2 * M, h + 2 * M); s = surface(c - M, r - M, w + 2 * M, h + 2 * M); g = np.where(np.isnan(g), s - 1, g); b = np.clip(bare(g, s), 0, 1); d = g - s; res = []
+    r, c = rc; w = h = 1024; g = laser(c - M, r - M, w + 2 * M, h + 2 * M); s = surface(c - M, r - M, w + 2 * M, h + 2 * M); g = np.where(np.isnan(g), s - 1, g); b = np.clip(bare(g, s), 0, 1); d = nd.spline_filter((g - s).astype(np.float64), 2, mode="mirror"); res = [] # curve coefficients: read back through the game's curve they give the laser's own heights, edges included
     y0, x0 = r // 4, c // 4; n = min(256, H // 2 - y0), min(256, W // 2 - x0); q = b[M:-M, M:-M].reshape(256, 4, 256, 4).mean((1, 3))[:n[0], :n[1]]; k = ctl[y0:y0 + n[0], x0:x0 + n[1]]
     q = q * (1 - np.minimum(k[..., 0] / 90., 1)) * (1 - ss(20, 60, road[y0:y0 + n[0], x0:x0 + n[1], 0].astype(float))) # never on runs and streets
     for j in range(0, 1024, PAGE):

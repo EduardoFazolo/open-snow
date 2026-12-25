@@ -2,6 +2,7 @@
 // how far the rock stands out. The ground below sinks away where they take over, so nothing is ever drawn from a height map stretched over a cliff.
 import * as THREE from 'three/webgpu';
 import { weights, slopes } from './ground.js';
+import { pause } from './load.js';
 import { Fn, If, attribute, cameraPosition, fwidth, mix, smoothstep, positionGeometry, storage, texture, uniform, varying, varyingProperty, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 
 const SLOTS = 2048, // pictures held on the graphics chip at once
@@ -58,6 +59,7 @@ export class Walls {
   on = uniform(1); // 0: as if there were none, to compare
   #have = new Map(); // squares on the chip: square -> slots
   #come = new Map(); // squares on their way from the file: square -> bytes, or null while waiting
+  #failed = new Map(); // squares that did not come: square -> how often in a row, and when to ask again
   #near = []; // squares worth a look, renewed every few metres
   #feel = new Map(); // what you touch: how far the drawn rock stands above the plain ground, in steps of 2 mm
   #name = (x, z) => Math.floor(x / this.index.square) * 4096 + Math.floor(z / this.index.square);
@@ -272,15 +274,20 @@ export class Walls {
     for (const sq of this.#near) {
       if (this.#have.has(sq)) continue;
       if (!this.#come.has(sq)) {
-        if (off(sq) > 280) continue;
+        if (off(sq) > 280 || performance.now() < this.#failed.get(sq)?.again) continue;
         this.#come.set(sq, null);
         this.read(sq[3], sq[3] + this.#pics + sq[2] * size)
           .then(b => {
+            this.#failed.delete(sq);
             if (!this.#come.has(sq)) return;
             this.#come.set(sq, b);
             this.#feel.set(this.#name(sq[0], sq[1]), new Int16Array(b.slice(S * S, this.#pics)));
           })
-          .catch(() => this.#come.delete(sq)); // asked for again on the next frame
+          .catch(() => {
+            const times = (this.#failed.get(sq)?.times ?? 0) + 1;
+            this.#failed.set(sq, { times, again: performance.now() + pause(times) });
+            this.#come.delete(sq); // asked for again after a pause, longer each time
+          });
       } else if (off(sq) < 180 && this.#come.get(sq) && sent < 2 && this.#load(sq, this.#come.get(sq))) {
         this.#come.delete(sq);
         sent++;

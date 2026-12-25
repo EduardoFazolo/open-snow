@@ -1,0 +1,113 @@
+// Brings the map files in and does not give up: a refused, broken or silent connection is tried again after a growing pause, and a file that was cut goes on from
+// the bytes already here. Each file is written straight into its final place, so there is never a second copy of it. Needs nothing from the game (tests/load.test.js).
+const PAUSE = [500, 1000, 2000, 4000, 5000], // ms after the first failure in a row, the second, ...
+  SILENCE = 20000, // ms without one byte of any file: that connection is dead, even if nobody says so. Files wait in a queue, so one quiet file alone means nothing
+  WORRY = 3, // failures in a row before the player is told
+  ENOUGH = 8; // failures in a row before a file the game can do without is left out (about 20 s)
+
+/** Growing pause after the nth failure in a row, in ms. */
+export const pause = n => PAUSE[Math.min(n, PAUSE.length) - 1];
+
+const page = r => /text\/html/.test(r.headers.get('content-type') ?? ''), // an error page, or a server that answers everything with its front page
+  stamp = r => r.headers.get('etag') ?? r.headers.get('last-modified'); // changes when the file does
+
+/** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
+    tell(true) when a file has failed several times in a row, tell(false) once everything moves again. */
+export function loader({ get = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), tell = () => {}, silence = SILENCE } = {}) {
+  const stuck = new Set();
+  let heard = 0; // when the last bytes of any file came
+  const mark = (url, bad) => {
+    const was = stuck.size > 0;
+    if (bad) stuck.add(url);
+    else stuck.delete(url);
+    if (stuck.size > 0 !== was) tell(!was);
+  };
+  return async function load(url, { optional = false } = {}) {
+    let whole = null, // the file, filled from the front
+      got = 0, // bytes of it that are here
+      most = 0, // and the most there ever were: only going beyond that is progress
+      version = null; // which file they belong to; null: unknown, so never go on from them
+    for (let failed = 0; ; ) {
+      const stop = new AbortController(),
+        begun = performance.now(),
+        watch = setInterval(() => performance.now() - Math.max(heard, begun) > silence * (failed + 1) && stop.abort(), silence / 20);
+      try {
+        const headers = {};
+        if (got && version) {
+          headers.Range = `bytes=${got}-`;
+          if (!version.startsWith('W/') && version.includes('"')) headers['If-Range'] = version; // not allowed with a weak mark: then only the check below counts
+        } else got = 0;
+        const r = await get(url, { headers, signal: stop.signal });
+        if (optional && (r.status === 404 || r.status === 410 || (r.ok && page(r)))) {
+          stop.abort();
+          mark(url, false);
+          return null;
+        }
+        if (r.status === 416) got = 0; // shorter than what is here: another file
+        if (!r.ok || page(r)) throw Error(`${url} ${r.status}`);
+        let parts = null; // only when the server does not say how long the file is
+        if (r.status === 206) {
+          if (r.headers.get('content-range') !== `bytes ${got}-${whole.byteLength - 1}/${whole.byteLength}` || stamp(r) !== version) {
+            got = 0;
+            throw Error(`${url} has changed`);
+          }
+        } else {
+          got = 0; // the first time, a changed file, or a server that cannot send a part
+          const size = r.headers.has('content-encoding') ? null : r.headers.get('content-length'); // packed: the length is not that of the file
+          version = size === null ? null : stamp(r);
+          if (size === null) parts = [];
+          else if (whole?.byteLength !== +size) {
+            whole = null; // let go of the old one first
+            whole = new ArrayBuffer(+size);
+          }
+        }
+        const reader = r.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (parts) parts.push(value);
+          else {
+            if (got + value.length > whole.byteLength) {
+              got = 0;
+              throw Error(`${url} is longer than announced`);
+            }
+            new Uint8Array(whole, got).set(value);
+          }
+          got += value.length;
+          heard = performance.now();
+          if (failed && got > most) {
+            failed = 0;
+            mark(url, false);
+          }
+        }
+        if (parts) return await new Blob(parts).arrayBuffer();
+        if (got < whole.byteLength) throw Error(`${url} was cut`);
+        mark(url, false);
+        return whole;
+      } catch (e) {
+        stop.abort(); // whatever is still coming
+        most = Math.max(most, got);
+        failed++;
+        if (optional && failed >= ENOUGH) {
+          mark(url, false);
+          return null;
+        }
+        if (failed === WORRY) mark(url, true);
+        console.warn(`${e.message}: trying again`);
+      } finally {
+        clearInterval(watch);
+      }
+      await wait(pause(failed));
+    }
+  };
+}
+
+/** Returns read(from, to): a stretch of a file. Anything but exactly these bytes is an error. */
+export const part = (url, get = (...a) => fetch(...a)) => async (from, to) => {
+  const r = await get(url, { headers: { Range: `bytes=${from}-${to - 1}` } });
+  if (!r.ok || page(r)) throw Error(`${url} ${r.status}`);
+  const all = await r.arrayBuffer(),
+    b = r.status === 206 ? all : all.slice(from, to); // a server that cannot send a part sends all
+  if (b.byteLength !== to - from) throw Error(`${url} was cut`);
+  return b;
+};

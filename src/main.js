@@ -53,18 +53,21 @@ import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
+import { loader, part } from './load.js';
 
 const q = new URLSearchParams(location.search),
-  bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer(),
-  part = n => async (from, to) => {
-    const r = await fetch(`/data/baked/${n}`, { headers: { Range: `bytes=${from}-${to - 1}` } });
-    if (!r.ok) throw Error(`${n} ${r.status}`);
-    const b = await r.arrayBuffer();
-    return r.status === 206 ? b : b.slice(from, to); // a server that cannot send a part sends all
-  };
+  note = document.getElementById('load'),
+  calm = note.textContent,
+  load = loader({ tell: stuck => (note.textContent = stuck ? 'The mountain is not coming through. Still trying, please check your connection.' : calm) }),
+  bin = (n, o) => load(`/data/baked/${n}`, o),
+  json = async (n, o) => {
+    const b = await bin(n, o);
+    return b && JSON.parse(new TextDecoder().decode(b));
+  },
+  none = new ArrayBuffer(0);
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
   await Promise.all([
-    fetch('/data/baked/terrain.json').then(r => r.json()),
+    json('terrain.json'),
     bin('height_2m.f32'),
     bin('control_4m.rgba'),
     bin('far_25m.u16'),
@@ -82,17 +85,16 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bin('trees.cells.u32'),
     bin('lanes_8m.f32'),
     bin('roads_4m.rg8'),
-    bin('stones.bin'),
-    bin('stone_shapes.bin'),
-    fetch('/data/baked/resort.json').then(r => r.json()),
+    bin('stones.bin', { optional: true }),
+    bin('stone_shapes.bin', { optional: true }),
+    json('resort.json'),
   ]);
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
-  (await fetch('/data/baked/walls.json')
-    .then(async r => {
-      if (!/json/.test(r.headers.get('content-type'))) return null;
-      const index = await r.json(),
-        files = index.starts.map((_, i) => part(`walls${i}.bin`));
+  (await json('walls.json', { optional: true })
+    .then(index => {
+      if (!index) return null;
+      const files = index.starts.map((_, i) => part(`/data/baked/walls${i}.bin`));
       return [
         index,
         (from, to) => {
@@ -104,7 +106,7 @@ const walls = // ?walls=0: without, to compare
     })
     .catch(() => null));
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
-  stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
+  stoneField = new StoneField(q.get('stones') === '0' ? none : (st ?? none), ss); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
 leaveIslands(ground, resortData); // no groomer gets close to a pylon

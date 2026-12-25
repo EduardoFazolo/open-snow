@@ -47,10 +47,10 @@ const where = Fn(() => vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55))
 /** How deep each family of folds is here, in metres. */
 const depth = Fn(() => {
   const s = smoothAt(strains, net.xy).toVar(), askew = s.z.mul(0.5), mean = s.x.add(s.y).mul(0.5);
-  const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.013);
+  const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.008);
   // the strongest direction wins, or crossing folds would crumple it like foil
   const most = squeeze.x.max(squeeze.y).max(squeeze.z).max(squeeze.w);
-  return squeeze.sqrt().mul(squeeze.div(most).pow(1.4)).mul(0.024).min(0.0135).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
+  return squeeze.sqrt().mul(squeeze.div(most).pow(2.4)).mul(0.031).min(0.017).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
 })();
 const deep = varying(depth), spot = varying(where);
 /** Filled tubes round the body, as sewn into a down jacket: round between two seams. */
@@ -102,7 +102,7 @@ const relief = (at, look, dx, dy, px) => {
   // From further away the fine creases melt together; what is left stands out more, as it does to the eye.
   const far = px.smoothstep(0.0015, 0.006).toVar();
   const fold = texture(folds, at).grad(dx.mul(0.6), dy.mul(0.6)).dot(deep).sub(deep.dot(vec4(MEAN))).mul(far.mul(1.1).add(1)), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
-  const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.3)).mul(look.x).mul(sum.div(0.0135).mul(1.2).add(0.25)).mul(far.mul(1.2).add(1));
+  const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.15)).mul(look.x).mul(sum.div(0.017).mul(0.75).add(0.14)).mul(far.mul(0.5).add(1));
   // The sewing lines. `spot` leads back to the net: ten columns round a sleeve and the hood, twelve to a repeat elsewhere.
   const row = at.y.mul(REPEAT / TALL).toVar(), around = step(30, row).mul(step(row, 56)).max(step(70, row)).mul(-2).add(12);
   const s = texture(sewn.seams, vec2(at.x.mul(around).add(1.5), row).div(SIZE)).level(0).toVar(), d = s.r.mul(FAR).toVar(), along = s.g.greaterThan(0.7).select(at.yx, at).toVar();
@@ -113,7 +113,7 @@ const relief = (at, look, dx, dy, px) => {
   const tape = d.smoothstep(0.0085, px.add(0.0095)).oneMinus().mul(zip).toVar(), teeth = d.smoothstep(0.002, px.add(0.003)).oneMinus().mul(zip).toVar();
   const pull = texture(crumple, vec2(along.x.mul(6), along.y.mul(1.3))).grad(vec2(dx.dot(dx).sqrt().mul(6), 0), vec2(0, dy.dot(dy).sqrt().mul(1.3))).r.sub(0.46).mul(d.div(-0.013).exp()).mul(look.z).mul(0.0014);
   const h = fold.add(worn).add(on.mul(pull.add(groove.mul(seam.mul(0.0009).add(0.0004)).negate()).add(thread.mul(-0.0004)).add(tape.mul(0.0012)).add(teeth.mul(0.0008)).add(s.a.mul(0.0022))));
-  return { h, dark: on.mul(groove.mul(0.4).add(thread.mul(0.22))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
+  return { h, dark: on.mul(groove.mul(0.6).add(thread.mul(0.22))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
 };
 const pixel = (dx, dy) => dx.dot(dx).max(dy.dot(dy)).sqrt().mul(REPEAT);
 /** The light on the folds, on top of the woven normal. */
@@ -137,7 +137,7 @@ export const worked = (dye, look) => {
 /** How much sun comes through from the other side, 0..1. The lining lets it in from outside; from his side it only gets out where nothing of him is in the way: at the hems and in the hood. */
 export const through = Fn(() => {
   const row = spot.y.mul(REPEAT / TALL).toVar(), up = row.lessThan(30).select(row.mod(15), row.sub(56)).toVar();
-  const hem = up.smoothstep(1.5, 3).oneMinus().mul(0.4).mul(step(row, 30).max(step(56, row).mul(step(row, 70)))), hood = step(70, row).mul(0.6);
+  const hem = up.smoothstep(1.5, 3).oneMinus().mul(0.32).mul(step(row, 30).max(step(56, row).mul(step(row, 70)))), hood = step(70, row).mul(0.25);
   return caked.y.negate().smoothstep(0.5, 1).max(hem).max(hood).mul(deep.dot(vec4(1)).smoothstep(0.0002, 0.002)).mul(crust.oneMinus());
 });
 
@@ -175,7 +175,7 @@ export function hang(figure) {
       const bent = cross(long.add(dv.div(TALL).mul(part)), round.add(du.div(net.w).mul(part))).normalize();
       normalLocal.assign(bent.mul(out));
       // The folds stand out for real, so the outline has them too.
-      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).add(tube(net.y.mul(own.w)).mul(stuffed));
+      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).mul(1.7).max(-0.003).add(tube(net.y.mul(own.w)).mul(stuffed));
       positionLocal.addAssign(bent.mul(lift));
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });

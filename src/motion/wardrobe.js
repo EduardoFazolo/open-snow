@@ -19,8 +19,8 @@ export const trousers = ({ wide = 0.026, hem = -0.008, long = 0.02, seat = 0, lo
 });
 // The rider of the helmet films: a jacket over the hips, thick sleeves, trousers with a low seat. His shadow shows two legs with light between them.
 const LOW = [[-0.1, 0.07], [0.22, 0]];
-const filmJacket = { loose: 1.2, sleeves: { wide: [[0.04, 1], [0.16, 1.18]] }, trunk: { x: all(1.05), z: [[-0.1, 1.01], [0.22, 1.05]], drop: LOW }, hood: { x: all(1.02), z: [[-0.1, 0.98], [0.22, 1.02]], drop: LOW } };
-const filmTrousers = { loose: 1.2, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]] }, seat: { x: [[-0.16, 1.35], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.09], [0, 0]] } };
+const filmJacket = { loose: 1.2, sleeves: { wide: [[0.04, 1], [0.16, 1.18]] }, trunk: { back: [[0.08, 0.022], [0.3, 0]], x: all(1.05), z: [[-0.1, 1.01], [0.22, 1.05]], drop: LOW }, hood: { x: all(1.02), z: [[-0.1, 0.98], [0.22, 1.02]], drop: LOW } };
+const filmTrousers = { loose: 1.2, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]] }, seat: { x: [[-0.16, 1.05], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.06], [0, 0]] } };
 
 // The sewing patterns: where a garment is put together. Heights as in the cuts; a turn is once round the section, 0 at the toes side, 0.25 towards the tail, 0.5 at the heels side.
 const ring = (y, kind = 'stitch', from = -0.5, to = 0.5) => ({ kind, at: [[from, y], [0, y], [to, y]] }), line = (turn, y0, y1, kind = 'seam', turn1 = turn) => ({ kind, at: [[turn, y0], [turn1, y1]] });

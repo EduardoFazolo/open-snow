@@ -240,12 +240,12 @@ const cragFn =
 // The same rock as true relief, not only as light and shade: the laser's shape, and blocks down to a hand's width pushed out along the rock's own
 // normal, so edges jut and overhang. It must follow the sizes, offsets and strengths of the paint in surfaceFn, or light and shape disagree.
 const reliefFn =
-  wgslFn(`fn relief(p: vec2<f32>, h: vec3<f32>, r: f32, much: f32, crag: vec4<f32>, lay: vec4<f32>, nt: texture_3d<f32>, ns: sampler) -> vec3<f32> {
+  wgslFn(`fn relief(p: vec2<f32>, h: vec3<f32>, r: f32, much: f32, crag: vec4<f32>, lay: vec4<f32>, blocks: f32, nt: texture_3d<f32>, ns: sampler) -> vec3<f32> {
   let on = smoothstep(0.16, 0.50, much); if (on <= 0.0 || r > 250.0) { return vec3<f32>(0.0); } let up = clamp(crag.x, -1.2, 5.0) * crag.w * on * (1.0 - smoothstep(190.0, 245.0, r)); let w = vec3<f32>(p.x, h.x + up, p.y);
   let nW = normalize(vec3<f32>(-h.y, 1.0, -h.z)); let nR = normalize(vec3<f32>(-h.y - crag.y * crag.w, 1.0, -h.z - crag.z * crag.w)); let lb = (lay.zw * 255.0 - 128.0) / 127.0; let bn = normalize(vec3<f32>(lb.x, sqrt(max(1.0 - dot(lb, lb), 0.03)), lb.y)); let along = normalize(vec3<f32>(bn.z + 1e-3, 0.0, -bn.x)); let dipv = cross(bn, along); let sx = mix(1.4, 3.4, lay.x);
   let qr = vec3<f32>(dot(w, along) / sx, dot(w, bn), dot(w, dipv) / 1.5); var out1 = 0.0; var l = 61.0 * 0.37 * 0.37;
   for (var i = 2; i < 6; i++) { let see = 1.0 - smoothstep(l * 5.0, l * 11.0, r / max(nW.y, 0.15)); /* corners lie further apart on a wall: blocks smaller than that would become saw teeth */ if (see > 0.0) { let t = textureSampleLevel(nt, ns, (qr / l + f32(i) * 3.7) / 24.0, 0.0); let bp = rShift(rJoints(qr / l, i, vec4<f32>(t.x, (t.yzw - 0.5) * 4.05))); let c = floor(bp); var q = fract(vec4<f32>(c.xyzx) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); let b = fract((q.xxyz + q.yzzw) * q.zywx); /* the same numbers as block() in the paint: what sticks out is what is bare */ out1 += ((t.x - 0.5) * 0.24 + (b.w - 0.5) * 0.12 + dot(fract(bp) - 0.5, b.xyz - 0.5) * 0.24) * l * see * select(crag.w, 0.0, i == 2); /* the laser knows everything from a metre up, so nothing that big is made up; and where it gave no shape, nothing is */ } l *= 0.37; }
-  let steep = smoothstep(0.90, 0.60, nR.y); return vec3<f32>(0.0, up, 0.0) + nR * out1 * on * (0.25 + 0.75 * steep);
+  let steep = smoothstep(0.90, 0.60, nR.y); return vec3<f32>(0.0, up, 0.0) + nR * out1 * blocks * on * (0.25 + 0.75 * steep);
 }
 fn rJoints(p: vec3<f32>, i: i32, t: vec4<f32>) -> vec3<f32> { let a = f32(i) * 2.17 + 0.4; let c = cos(a); let s = sin(a); let lean = 0.32 * sin(f32(i) * 1.7 + 1.0); let q = vec3<f32>(c * p.x + s * p.z, p.y + lean * p.x, c * p.z - s * p.x); return q * (vec3<f32>(1.15, 2.05, 1.5) + 0.45 * vec3<f32>(sin(a * 3.1), sin(a * 1.9), sin(a * 2.3))) + t.yzw * 0.16 + t.x * vec3<f32>(0.9, 1.3, 0.7) + f32(i) * 1.9; }
 fn rHash(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -817,6 +817,7 @@ export class TerrainView {
                 much,
                 crag: cragOf(q, float(0.5), much),
                 lay: texture(stoneTex, q.add(20000).div(40000)).level(0),
+                blocks: this.blocks,
                 nt: noise3,
                 ns: sampler(noise3),
               }),
@@ -1141,6 +1142,7 @@ export class TerrainView {
     };
   }
   rings = [];
+  blocks = uniform(1); // 0: only what the laser saw, for tools/check/outline.mjs
   marked = new WeakSet();
   /** Every solid thing in the scene takes away the ground's mark where it is drawn. Called each frame, so things added later join in by themselves. */
   mark(scene) {

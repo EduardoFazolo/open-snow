@@ -13,6 +13,7 @@ export const SPOTS = {
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],
+  village: [-5350, -150, 270, 13],
   rocks: [5350, 5850, 45, 12], // most stones in view on the whole map
   rocks2: [5550, 5750, 315, 13],
 };
@@ -78,7 +79,8 @@ for (const n of list.split(',')) {
       await g.renderer.backend.device.queue.onSubmittedWorkDone();
     }, SPOTS[n]);
   }
-  const D = V.map(() => []),
+  const C = V.map(() => []),
+    D = V.map(() => []),
     busy = [];
   for (let r = 0; r < 14; r++) {
     const t0 = performance.now(),
@@ -86,23 +88,25 @@ for (const n of list.split(',')) {
     for (let k = 0; k < V.length; k++) {
       const i = r % 2 ? V.length - 1 - k : k;
       await V[i][1].bringToFront();
-      D[i].push(
-        await V[i][1].evaluate(async () => {
-          const g = game,
-            A = g.renderer._animation,
-            run = async n => {
-              g.timer.begin();
-              for (let i = 0; i < n; i++) {
-                A.updateFrame();
-                g.terrain.light(g.sky, g.renderer);
-                g.frame();
-              }
-              return (await g.timer.end()).delta / n;
-            };
-          await run(6);
-          return run(12);
-        }),
-      );
+      const [gpu, cpu] = await V[i][1].evaluate(async () => {
+        const g = game,
+          A = g.renderer._animation,
+          run = async n => {
+            const t = performance.now();
+            g.timer.begin();
+            for (let i = 0; i < n; i++) {
+              A.updateFrame();
+              g.terrain.light(g.sky, g.renderer);
+              g.frame();
+            }
+            const cpu = (performance.now() - t) / n;
+            return [(await g.timer.end()).delta / n, cpu];
+          };
+        await run(6);
+        return run(12);
+      });
+      D[i].push(gpu);
+      C[i].push(cpu);
     }
     busy.push(Math.max(0, others() - o0) / (performance.now() - t0));
   }
@@ -118,7 +122,7 @@ for (const n of list.split(',')) {
   V.forEach(([w], i) =>
     console.log(
       '  ' + w.padEnd(34),
-      `${mid(use.map(r => D[i][r])).toFixed(2)} ms, ${(mid(use.map(r => D[i][r] / D[0][r])) * 100).toFixed(0)} % of the first`,
+      `${mid(use.map(r => D[i][r])).toFixed(2)} ms, ${(mid(use.map(r => D[i][r] / D[0][r])) * 100).toFixed(0)} % of the first | processor, drawing only ${mid(use.map(r => C[i][r])).toFixed(1)} ms`,
     ),
   );
 }

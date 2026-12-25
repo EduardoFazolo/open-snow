@@ -82,3 +82,16 @@ per 128 m block they would need half; the worst step would be 7 mm, on the steep
 
 Not measured since: limbs touching stones in a tumble, and the camera's extra ground lookups over rock (processor only).
 Again: `ALONE=1 bash tools/turn.sh node tools/feel/cost.mjs <port> [open|brake|crash|forest]` gives the processor part and any slow frame.
+
+## 24 December, 23:15, main 4c2adc1: 2268 x 1473, graphics ms, and the processor's share for drawing
+| Place | 77 % scale | Full scale | Processor, drawing only | Quiet samples |
+|---|---|---|---|---|
+| Petites Crêtes | 5.6 | 7.2 | 2.9 | 4 of 14 |
+| Under a cliff | 6.2 | 8.4 | 2.3 | 12 of 14 |
+| Glacier (`powder`) | 5.5 | 7.1 | 2.5 | 6 of 14 |
+| Forest | 9.1 | 11.8 | 2.4 | 0 of 14: others used 13 % |
+| Thick forest | 9.2 | 11.6 | 2.9 | 0 of 14: others used 23 % |
+| Village | 9.2 | 10.8 | 2.5 | 0 of 14: others used 20 % |
+
+Processor and graphics chip work at the same time, so the slower of the two sets the pace. Not in it: riding, sound and spray on the processor (see the Feel lane's table).
+Under heavier load the same forest read 12.0 and the village 11.1.

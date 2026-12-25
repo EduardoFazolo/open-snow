@@ -59,3 +59,8 @@ Typical distance between the game's skyline and the photograph's, pixels of a 24
 | Arves | 4.6 | 1.2 |
 
 Open: summits beyond 20 km are still about 10 m too low (point 2 above).
+
+## Near ridges against the raw 1 m laser
+`tools/check/outline.mjs` records the outlines the game draws in the 32 cliff places of `views.mjs`, `tools/check/outline.py` holds them against the laser (or the winter surface where it is higher).
+26 places have a ridge within 540 m against the sky: middle 0.11 m off, worst tenth 1.1 m. The made-up rock blocks move the outline by 0.00 m in the middle and in the worst tenth
+(up to 0.2 m at one place). Not explained yet: the worst tenth in f12b, c40b and h150b reads 15 to 34 m, probably a second ridge behind a gap.

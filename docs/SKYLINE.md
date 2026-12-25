@@ -62,5 +62,22 @@ Open: summits beyond 20 km are still about 10 m too low (point 2 above).
 
 ## Near ridges against the raw 1 m laser
 `tools/check/outline.mjs` records the outlines the game draws in the 32 cliff places of `views.mjs`, `tools/check/outline.py` holds them against the laser (or the winter surface where it is higher).
-26 places have a ridge within 540 m against the sky: middle 0.11 m off, worst tenth 1.1 m. The made-up rock blocks move the outline by 0.00 m in the middle and in the worst tenth
-(up to 0.2 m at one place). Not explained yet: the worst tenth in f12b, c40b and h150b reads 15 to 34 m, probably a second ridge behind a gap.
+Middle 0.10 m off, worst tenth 0.74 m. The made-up rock blocks move the outline by 0.00 m in the middle and in the worst tenth (up to 0.2 m at one place).
+An earlier version read 15 to 34 m at f12b, c40b and h150b: the check itself looked only 52 degrees to each side, and a lens tilted up sees further round. Now 0.2 to 1.3 m there.
+What this check cannot see: whatever IGN's own 1 m ground map (MNT) has lost. It proves only that the game draws that map faithfully.
+
+## The 1 m ground map against the original laser points (24 December, `tools/resort/lidar.py` squares, every class kept)
+Two faults, both measured:
+1. **Our copy of the MNT lies 0.50 m too far north.** Best fit against the points in 15 map squares: 0.00 m east (spread 0.04), 0.50 m south (spread 0.05); gentle ground then
+   agrees to 0.04 to 0.07 m instead of 0.09 to 0.27. A row's height belongs 1.0 m, not 0.5 m, south of the row's north edge. Everything baked from `raw/mnt` carries it.
+   Not corrected yet: until the ground is rebuilt, laser points must be moved 0.5 m north before they are compared with the game's ground.
+2. **On the steepest walls a 1 m map loses real shape**, because it keeps one height per 2 to 3 m2 of rock and cannot hold an overhang. Shift removed:
+
+| Wall (over 55 degrees) | Points per m2 of rock | In class ground | Other classes on the rock | Off the MNT, straight out: middle / worst tenth | Up: middle / worst tenth / largest | Real relief the MNT lacks |
+|---|---|---|---|---|---|---|
+| c40a, up to 75 degrees | 12.7 | 89 % | plants 11 % | 0.17 / 0.73 m | 0.42 / 2.5 / 27 m | 0.32 m |
+| A, x -7250 z -1670 | 11.1 | 73 % | high plants 27 % | 0.08 / 0.22 m | 0.16 / 0.44 / 1.8 m | 0.11 m |
+| B, x -7470 z -310 | 8.7 | 44 % | unclassified 20 %, plants 35 % | 0.08 / 0.22 m | 0.15 / 0.42 / 1.9 m | 0.10 m |
+
+The off-the-MNT columns are ground points only. "Real relief" is the spread, over 30 to 50 cm patches, that two random halves of the ground points both see; their noise is 0.02 to 0.04 m.
+A and B were drawn by a fixed random seed from the squares already fetched.

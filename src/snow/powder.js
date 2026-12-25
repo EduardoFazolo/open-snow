@@ -121,7 +121,13 @@ export class Powder {
       sunSeen = varying(normalize(cameraViewMatrix.mul(vec4(terrain.sunDir, 0)).xyz)),
       ahead = varying(max(dot(normalize(at.sub(cameraPosition)), terrain.sunDir), 0)),
       sun = varying(terrain.sunColor.mul(terrain.sunlit(at.xz)).mul(terrain.castPlain(at)).mul(terrain.passing)),
-      sky = varying(terrain.skyLight(vec3(0, 1, 0)).mul(terrain.passing));
+      // In the shade of a mountain flying snow gathers light from the whole sky, the ground only from the half above it: it stands out a little paler.
+      sky = varying(
+        terrain
+          .skyLight(vec3(0, 1, 0))
+          .mul(terrain.passing)
+          .mul(float(1.42).sub(terrain.sunlit(at.xz).mul(0.42))),
+      );
     m.fragmentNode = null;
     m.colorNode = Fn(() => {
       If(r.greaterThan(1).or(thick.mul(clear).lessThan(0.004)), () => {
@@ -306,14 +312,14 @@ export class Powder {
           along = nose ? 0.7 + 0.2 * R() : -0.75 + 1.5 * R(),
           way = R() < 0.5 + 0.47 * sat(side * 1.6) ? out : -out,
           push = (0.35 + sp * (0.07 + 0.2 * side)) * (0.35 + 0.9 * R()),
-          carry = nose ? 1.08 + 0.4 * R() : t.skid > t.turn ? 0.7 + 0.5 * R() : 0.38 + 0.5 * R(),
+          carry = nose ? 1.1 + (0.4 + 0.25 * soft) * R() : t.skid > t.turn ? 0.7 + 0.5 * R() : 0.38 + 0.5 * R(),
           back = R() * dt,
           tall = R();
         v.copy(r.vel)
           .multiplyScalar(carry)
           .addScaledVector(s, way * push)
           .addScaledVector(f, along * push * 0.35)
-          .addScaledVector(r.normal, up * (0.18 + 0.95 * tall * Math.sqrt(tall)));
+          .addScaledVector(r.normal, up * (0.18 + 0.95 * tall * Math.sqrt(tall)) * (nose ? 1 + 0.3 * soft : 1));
         o.copy(r.pos)
           .addScaledVector(f, along)
           .addScaledVector(s, way * 0.14)
@@ -325,7 +331,7 @@ export class Powder {
           v.x,
           v.y,
           v.z,
-          (0.17 + 0.26 * R() * R() + 0.1 * soft) * (0.8 + 0.5 * side),
+          (0.17 + 0.26 * R() * R() + 0.1 * soft) * (0.8 + 0.5 * side) * (nose ? 0.75 : 1),
           0.7 + 0.9 * R() + 0.9 * soft * R(),
           (0.28 + 0.32 * R()) * (0.55 + 0.45 * sat(side * 1.5)) * (1 - 0.2 * soft),
         );

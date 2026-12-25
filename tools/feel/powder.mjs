@@ -1,9 +1,10 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
 //   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [carve,hard,stop,land,fall,deep] [behind,first] [hour] [clear|misty]
-// Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day).
+// Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
-const [, , port = 5317, pre = 'powder', list = 'carve,hard,stop,land,fall,deep', views = 'behind', hour = 13.9, day = 'clear'] = process.argv;
+const [, , port = 5317, pre = 'powder', list = 'carve,hard,stop,land,fall,deep', views = 'behind', hour = 13.9, day = 'clear'] =
+  process.argv;
 mkdirSync('shots/powder', { recursive: true });
 const turn = (k, p) => t => k * Math.sin((t * 2 * Math.PI) / p);
 // at: x, z, compass, speed. shoot: when the picture is taken (seconds). keys(t): what he does
@@ -88,7 +89,12 @@ try {
       const on = await shot(`${name}.png`);
       await p.evaluate(async () => {
         const g = game,
-          gone = [g.powder?.mesh, g.powder?.shade, g.spray.mesh, ...g.play.figure.root.parent.children.filter(o => o.renderOrder === 4)].filter(Boolean);
+          gone = [
+            g.powder?.mesh,
+            g.powder?.shade,
+            g.spray.mesh,
+            ...g.play.figure.root.parent.children.filter(o => o.renderOrder === 4),
+          ].filter(Boolean);
         for (const o of gone) o.visible = false;
         g.powder && (g.powder.off = true);
         for (let i = 0; i < 14; i++) {
@@ -111,15 +117,18 @@ try {
           };
           const [x, y] = [await px(a), await px(b)];
           let n = 0;
-          for (let i = 0; i < x.length; i += 4) n += Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 9;
+          for (let i = 0; i < x.length; i += 4)
+            n += Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 9;
           return (400 * n) / x.length;
         },
         on,
         off,
       );
-      const low = view === 'behind' && day === 'clear' && part < (S[n].least ?? 0);
+      const low = view === 'behind' && day === 'clear' && +hour === 13.9 && part < (S[n].least ?? 0);
       if (low) bad++;
-      console.log(`${n.padEnd(6)} ${view.padEnd(7)} ${part.toFixed(1).padStart(5)} % of the picture${low ? `  TOO LITTLE, at least ${S[n].least}` : ''}   ${said}`);
+      console.log(
+        `${n.padEnd(6)} ${view.padEnd(7)} ${part.toFixed(1).padStart(5)} % of the picture${low ? `  TOO LITTLE, at least ${S[n].least}` : ''}   ${said}`,
+      );
     }
 } finally {
   await Promise.race([b.close(), new Promise(r => setTimeout(r, 4000))]);

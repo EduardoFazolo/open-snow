@@ -1,11 +1,16 @@
 import * as THREE from 'three/webgpu';
 import { texture, vec2, vec3, step, mix, normalize, varying, normalLocal, positionWorld } from 'three/tsl';
 
+// Unpacked beside the game, not at the moment of the upload; asked for at once, so that they are there for the first picture.
+const pictures = ['siding', 'render', 'cement', 'masonry', 'steel'].map(name => {
+  const map = new THREE.Texture();
+  new THREE.ImageBitmapLoader().load('/resort/' + name + '.webp', image => Object.assign(map, { image, needsUpdate: true }));
+  return [name, map];
+});
+
 export function finishes() {
-  const loader = new THREE.TextureLoader();
   return Object.fromEntries(
-    ['siding', 'render', 'cement', 'masonry', 'steel'].map(name => {
-      const map = loader.load('/resort/' + name + '.webp');
+    pictures.map(([name, map]) => {
       Object.assign(map, {
         wrapS: THREE.RepeatWrapping,
         wrapT: THREE.RepeatWrapping,

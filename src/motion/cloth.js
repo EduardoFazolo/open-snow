@@ -406,7 +406,7 @@ export class Cloth {
       (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
       (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
     }
-    if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1], 0.02);
+    if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1], g < 2 ? 0.04 : 0.02); // the legs quicker: there the binding pushes back
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.
     for (const g of team) for (let e = 3 * PIECES[g].base, to = e + 3 * PIECES[g].U * PIECES[g].R; e < to; e += 3) {
       let X = x[e] - goal[e], Y = x[e + 1] - goal[e + 1], Z = x[e + 2] - goal[e + 2];

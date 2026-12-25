@@ -26,6 +26,9 @@ Tried with a silver fir and a winter birch as twigs. What still needs code: big 
 neighbours take the sky from a tree in a stand, needles too far to be seen singly do not shine, and the woods painted on the ground whiten only with the day's snow on the trees.
 Known gap: the survey names one tree for about 120 m2 of closed forest, our crowns cover far less, so from 100 m to 2 km snow still shows between them. Wider crowns cost 2 to 3 %.
 
+**What costs time.** The number of triangles, not the work per dot. `node tools/check/count.mjs <port>` counts them by part and level of detail. In open forest most
+needle triangles stand 29 to 54 m away. Tried without gain: throwing holes away before working them out, drawing the nearest first, cheaper light on needles.
+
 **Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
 `tools/trees/species.py` makes the species map.
 

@@ -150,6 +150,9 @@ class Card:
         q = p * s.k; L = s.tw["L"] * s.k; g = q[:, 2:3] / L; w = s.twist * np.clip(g, 0, 1.2); cx, sx = np.cos(w), np.sin(w); X, Y = s.x * cx + s.y * sx, s.y * cx - s.x * sx
         return s.o + s.d * q[:, 2:3] + X * q[:, 0:1] + Y * (q[:, 1:2] - s.fold * np.abs(q[:, 0:1])) + s.y * (s.wave * L * (np.sin(g * 5 + s.ph) - np.sin(s.ph)) * np.clip(g * 2, 0, 1)) + V3(0, -1, 0) * (s.sag * q[:, 2:3] ** 2 / L)
     def blades(s): a, b, w, c = s.tw["bl"]; return s.at(a), s.at(b), w * s.k, c   # no shade painted in: the light works it out, and twice is too dark
+    def flat(s, big=1):
+        """Two triangles instead of four: from 29 m on the fold along the middle is no more than two dots high. The sheet lies at the mean height of the fold."""
+        k, f = s.k, s.fold; s.k, s.fold = k * big, f / 2; P, N, tx, uv, M, _ = s.mesh(1); s.k, s.fold = k, f; e = [0, 2, 3, 5]; return P[e], N[[1, 1, 4, 4]], tx[e], uv[e], M[e], np.array([[0, 2, 1], [1, 2, 3]])
     def mesh(s, nu, big=1):
         if big != 1: k = s.k; s.k = k * big; m = s.mesh(nu); s.k = k; return m
         x0, x1, z0, z1 = s.tw["rect"]; U = np.linspace(z0, z1, nu + 1); G = np.array([[x, 0, z] for z in U for x in (x0, 0, x1)]); P = s.at(G); e = 1e-3; tx = s.at(G + [e, 0, 0]) - P; tx[1::3] = s.x * e; tz = s.at(G + [0, 0, e]) - P; u0, v0, u1, v1 = s.tw["uv"]
@@ -222,9 +225,9 @@ def bough(species, L, seed, loads, dead=False):
         P = np.stack([xx.ravel(), y, zz.ravel()], 1); g = P.reshape(nz + 1, nx + 1, 3); du, dv = np.gradient(g, axis=1), np.gradient(g, axis=0); N = np.cross(dv, du).reshape(-1, 3); UV = np.stack([uv[0] + (uv[2] - uv[0]) * c[1] / (ww - 1), uv[1] + (uv[3] - uv[1]) * c[0] / (hh - 1)], 1); q = np.array([j * (nx + 1) + i for j in range(nz) for i in range(nx)])
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.arange(0, n + 1, 8); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
-    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22 if species != "pine" else 1) for c in cards[::2 if species != "pine" else 1]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.mesh(1, 1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].mesh(1)]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
+    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22 if species != "pine" else 1) for c in cards[::2 if species != "pine" else 1]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.flat(1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].flat()]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
     if species == "broad" and not dead: # bare twigs painted on one big sheet look like feathers: these keep their real twigs all the way out. (Larches do not: theirs are so fine that they vanish.)
-        lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.mesh(1, 1.3) for c in cards[::3]] + [cards[-1].mesh(1)]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
+        lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.flat(1.3) for c in cards[::3]] + [cards[-1].flat()]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
     if not S["evergreen"] or dead: # bare wood carries snow on its branches, not on its finest twigs
         q = [(A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2 + .012, np.ones((n, 3)))]
         for c in cards:

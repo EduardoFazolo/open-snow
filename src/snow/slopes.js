@@ -11,9 +11,9 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
   for (var i = 0; i < 2; i++) { let see = 1.0 - smoothstep(0.12, 0.40, px / size); if (see <= 0.0 || pillow <= 0.0) { break; }
     let t = nz(nt, ns, w / size + f32(i) * 5.0 + 1.0); let u = t.x * 2.0 - 1.0; s += t.yw * (u / sqrt(u * u + 0.03)) * see * pillow * (0.24 - 0.06 * f32(i)); size *= 0.41; }
   // Dents: where something fell, or a lump melted in.
-  if (px < 0.35) { let c = floor(p / 2.3); let r1 = hash(c + 3.0); let many = 0.10 + 0.40 * smoothstep(0.45, 0.65, where2);
-    if (r1 < many) { let r2 = hash(c + 41.0); let r3 = hash(c + 87.0); let r = 0.16 + 0.30 * r2 * r2; let bend = nz(nt, ns, w / 0.55).yw * 0.10;
-      let d = (p - (c + 0.35 + 0.30 * vec2<f32>(r3, fract(r3 * 17.0))) * 2.3) / r + bend; s += d * exp(-dot(d, d)) * (0.30 + 0.35 * r3) * (1.0 - smoothstep(0.10, 0.35, px)); } }
+  if (px < 0.35) { let c = floor(p / 2.3); let r1 = hash(c + 3.0); let many = 0.03 + 0.17 * smoothstep(0.50, 0.68, where2);
+    if (r1 < many) { let r2 = hash(c + 41.0); let r3 = hash(c + 87.0); let r = 0.16 + 0.30 * r2 * r2; let bend = nz(nt, ns, w / 0.75).yw * 0.42; // never round, or it looks like a crater
+      let d = (p - (c + 0.35 + 0.30 * vec2<f32>(r3, fract(r3 * 17.0))) * 2.3) / r + bend; s += d * exp(-dot(d, d)) * (0.12 + 0.16 * r3) * (1.0 - smoothstep(0.10, 0.35, px)); } }
   // Lines down the slope. The way down is rounded to one of sixteen fixed directions and two neighbours blend: turning coordinates kilometres from the
   // origin by a value that varies would tear the snow into blocks.
   let steep = smoothstep(0.24, 0.50, tilt) * (1.0 - smoothstep(1.4, 1.9, tilt));
@@ -27,6 +27,6 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
       s += ac * steep * part * (a.y * wide * 0.24 * (1.0 - smoothstep(0.25, 0.9, px)) - b.y * thin * 0.22 * (1.0 - smoothstep(0.06, 0.22, px)));
       loose += part * (wide + 0.35 * thin); }
     loose *= steep; if (loose > 0.01) { let big = scan(crumbT, ss, p / 3.1, dpx / 3.1, dpy / 3.1); let small = scan(crumbT, ss, p / 1.13 + 0.37, dpx / 1.13, dpy / 1.13);
-      s += (big.xy * 0.15 + small.xy * 0.075) * loose; hollow = mix(1.0, clamp(big.z, 0.75, 1.05), loose * 0.35); } }
+      s += (big.xy * 0.12 + small.xy * 0.045) * loose; hollow = mix(1.0, clamp(big.z, 0.75, 1.05), loose * 0.15); } }
   return vec3<f32>(s.x * open, mix(1.0, hollow, open), s.y * open);
 }`;

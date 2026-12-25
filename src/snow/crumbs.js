@@ -3,9 +3,9 @@ import { wgslFn } from 'three/tsl';
 
 // Loose crumbs between the tracks of a ridden run: thick where many people turned, thin elsewhere. Scanned snow at two sizes, slope only, no colour.
 export const crumbs =
-  wgslFn(`fn looseCrumbs(n:vec3f, slope:vec3f, p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32, day:vec4f, bare:f32, wide:texture_2d<f32>, crumb:texture_2d<f32>, ss:sampler)->vec3f{
+  wgslFn(`fn looseCrumbs(n:vec3f, slope:vec3f, p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32, day:vec4f, bare:f32, sun:vec3f, wide:texture_2d<f32>, crumb:texture_2d<f32>, ss:sampler)->vec3f{
   let r=length(p-eye);
-  let amt=smoothstep(0.10,0.45,groomed)*(1.0-bare)*(1.0-day.w)*smoothstep(0.08,0.55,day.x)*(1.0-smoothstep(120.0,230.0,r));
+  let amt=smoothstep(0.10,0.45,groomed)*(1.0-bare)*(1.0-day.w)*smoothstep(0.08,0.55,day.x)*(1.0-smoothstep(120.0,230.0,r))*mix(0.40,1.0,smoothstep(0.08,0.42,dot(slope,sun))); // the lower the sun, the more every crumb shows by itself
   if(amt<=0.01){return n;}
   let pm=clamp(sqrt(max(length(dpx)*length(dpy),1e-8)),0.0001,0.0045*r+0.003);
   let a=textureSampleLevel(crumb,ss,p/17.0,4.5).z; let b=textureSampleLevel(crumb,ss,vec2f(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8)/6.1,4.0).z;
@@ -25,5 +25,5 @@ export const crumbs =
 export const glow =
   wgslFn(`fn snowGlow(n:vec3f, slope:vec3f, sun:vec3f, bare:f32)->vec3f{
   let less=max(dot(slope,sun)-dot(n,sun),0.0);
-  return normalize(mix(n,slope,(1.0-bare)*0.50*smoothstep(0.02,0.45,less)));
+  return normalize(mix(n,slope,(1.0-bare)*mix(0.66,0.50,smoothstep(0.10,0.45,dot(slope,sun)))*smoothstep(0.02,0.40,less)));
 }`);

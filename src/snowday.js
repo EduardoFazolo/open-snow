@@ -140,6 +140,7 @@ export class SnowDay {
       groomed: surface.y,
       day: this.amount,
       bare,
+      sun: this.terrain.sunDir,
       wide: this.far,
       crumb,
       ss,

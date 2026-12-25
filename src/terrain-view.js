@@ -627,12 +627,13 @@ export class TerrainView {
     });
     // Haze thins with altitude, so valleys sit in blue air while summits stay crisp. Cold mist pools on the valley floors: bright
     // where the sun reaches it, blue where a mountain stands in the way. Towards the sun all of it glows.
-    this.haze = Fn(([color, wp]) => {
-      const v = wp.sub(cameraPosition),
+    // eye: where it is seen from. Compute steps have no camera and must name it (the forest works out its air once per tree).
+    const haze = Fn(([color, wp, eye]) => {
+      const v = wp.sub(eye),
         d = length(v),
         dir = v.div(max(d, 0.01)),
         dy = v.y,
-        a = cameraPosition.y;
+        a = eye.y;
       // (1 - e^-x) / x tends to 1 at eye level. Its series is used there, or the haze vanishes in a line across every slope.
       const mean = x => {
         const flat = abs(x).lessThan(4e-3);
@@ -682,6 +683,7 @@ export class TerrainView {
         );
       return color.mul(t).mul(away).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
     });
+    this.haze = (color, wp, eye = cameraPosition) => haze(color, wp, eye);
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.
     this.cloudShade = (p, dist) =>
       texture(this.cloudTex, p.div(38000).add(0.5).add(this.sunDir.xz.mul(0.04)))

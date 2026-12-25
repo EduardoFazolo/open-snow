@@ -169,6 +169,7 @@ export class Forest {
     this.cardList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
     this.castList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
     this.counts = new THREE.StorageBufferAttribute(new Uint32Array(BINS + 3), 1);
+    this.breath = new THREE.StorageBufferAttribute(new Float32Array((NEAR_MAX + CARDS) * 8), 4); // per drawn tree: what the air adds, sun on its place | what the air lets through, lamp light
   }
   /** 1 where a tree crosses the screen fast. The smoothing then has no past to lean on, so twigs get one steady edge instead of a new grain every frame. */
   #rush(d) {
@@ -189,7 +190,14 @@ export class Forest {
       near = storage(this.nearList, 'uint', NEAR_MAX),
       cards = storage(this.cardList, 'uint', CARDS),
       casts = storage(this.castList, 'uint', CARDS),
-      list = storage(this.list, 'uint', LIST);
+      list = storage(this.list, 'uint', LIST),
+      breath = storage(this.breath, 'vec4', (NEAR_MAX + CARDS) * 2);
+    // The air between the eye and a tree, and whether its place lies in the sun: once per tree. Within a tree they hardly differ.
+    const breathe = (slot, T) => {
+      const wp = T.xyz.add(vec3(0, T.w.mul(0.5), 0)).toVar(), add = this.t.haze(vec3(0), wp, this.eye).toVar();
+      breath.element(slot.mul(2)).assign(vec4(add, this.t.sunlit(T.xz)));
+      breath.element(slot.mul(2).add(1)).assign(vec4(this.t.haze(vec3(1), wp, this.eye).sub(add), this.t.lampAt(T.xz)));
+    };
     const seen = (c, r) => {
       const k = float(1).toVar();
       for (let i = 0; i < 4; i++) {
@@ -209,14 +217,14 @@ export class Forest {
       const from = this.#switch(info.element(me).z, T.w).toVar();
       If(d.lessThan(from.add(BAND)), () => {
         const slot = atomicAdd(counts.element(uint(NEAR)), uint(1)).toVar();
-        If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); });
+        If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); breathe(slot, T); });
       });
       If(d.greaterThan(from), () => {
         if (this.t.heightTex) If(d.greaterThan(120), () => {
           If(behindFn({ eye: this.eye, top: T.xyz.add(vec3(0, T.w.mul(1.06), 0)), tex: texture(this.t.heightTex), area: this.t.area }).greaterThan(0.5), () => { Return(); });
         });
         const slot = atomicAdd(counts.element(uint(CARD)), uint(1)).toVar();
-        If(slot.lessThan(CARDS), () => { cards.element(slot).assign(me); });
+        If(slot.lessThan(CARDS), () => { cards.element(slot).assign(me); breathe(slot.add(NEAR_MAX), T); });
       });
     })().computeKernel([64]);
     // Each bough of each close tree picks its own detail. Two neighbours overlap for a short stretch and melt into each other.
@@ -254,7 +262,7 @@ export class Forest {
           const f = uint(15).toVar();
           if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(0.86).div(0.14).mul(15))); });
           if (l < LODS - 1) If(m.greaterThan(hi * 0.86), () => { f.assign(uint(m.div(hi).sub(0.86).div(0.14).mul(15)).add(16)); });
-          const e = who.bitOr(b.shiftLeft(uint(19))).bitOr(f.shiftLeft(uint(27))).toVar();
+          const e = slot.bitOr(b.shiftLeft(uint(9))).bitOr(f.shiftLeft(uint(17))).toVar(); // which near tree, which bough, how far melted
           const put = (bin, start, cap) => {
             const i = atomicAdd(counts.element(bin), uint(1)).toVar();
             If(i.lessThan(cap), () => { list.element(start.add(i)).assign(e); });
@@ -352,10 +360,10 @@ export class Forest {
     });
     return { cover: float(1), albedo: mix(skin, white, s), n, snow: s, thin: what.y.oneMinus().mul(snow), wood: snow.oneMinus() };
   }
-  /** Air between the eye and a tree, worked out at its corners: what it lets through and what it adds. */
-  #air(wp) {
-    const add = this.t.haze(vec3(0), wp), spare = varying(vec2(this.t.lampAt(wp.xz), this.t.sunlit(wp.xz)));
-    return { add: varying(add), pass: varying(this.t.haze(vec3(1), wp).sub(add)), lamp: vec3(0.7, 0.41, 0.19).mul(spare.x), field: spare.y };
+  /** What the air does to a drawn tree, as worked out when it was chosen. */
+  #air(slot) {
+    const A = storage(this.breath, 'vec4', (NEAR_MAX + CARDS) * 2).toReadOnly(), a = varying(A.element(slot.mul(2))), b = varying(A.element(slot.mul(2).add(1)));
+    return { add: a.xyz, field: a.w, pass: b.xyz, lamp: vec3(0.7, 0.41, 0.19).mul(b.w) };
   }
   /** Light on needles, bark and snow. sun: how much of it arrives, sky: how open the place is. */
   #light(s, wp, sun, sky, air, field) { // field: how much of the open snow round the tree lies in the sun
@@ -380,7 +388,7 @@ export class Forest {
     return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {
-    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
+    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), f = e.shiftRight(uint(17)), who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot),
       T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
       K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
     const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
@@ -401,7 +409,7 @@ export class Forest {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
-      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(slot), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
@@ -546,7 +554,7 @@ export class Forest {
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(instanceIndex.add(NEAR_MAX)), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());

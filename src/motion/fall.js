@@ -45,7 +45,7 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
@@ -111,14 +111,18 @@ export class Fall {
     if (f) for (const [k, seg] of [['head', HEAD], ['hips', PELVIS], ['board', BOARD]]) b.guide(seg, f[k]?.p ?? null, f[k]?.q ?? null, f[k] ? (f.strength ?? 0.6) : 0);
     // Upside down on the shoulders is no place to stay: less brake there.
     b.grip *= 1 - 0.55 * this.over;
+    // Swinging the board round, he pivots on his back or his side with it. Held fast by the brake he could only prop it up.
+    b.grip = lerp(b.grip, min(b.grip, 1), 0.85 * this.swing * min(2 * gather, 1));
     // Both feet are tied to one long board. When the trunk brakes on the snow, legs and board push from behind and the board can stand up
     // on its tip like a strut, for seconds. Nobody lets it: the legs press the end that is up back down, against the weight of the hips.
     this.lies = min(low || drag > 0.25 ? this.lies + dt : max(0, this.lies - 3 * dt), 1);
     const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
+    let most = 0; // how high the higher end is, and for how long already
     if (press > 0.01)
       for (let k = -1; k <= 1; k += 2) {
         v.set(0, 0, 0.6 * k).applyQuaternion(out[BOARD].q).add(out[BOARD].p);
-        const g = this.ground.sample(v.x, v.z), up = (v.y - g.y) / Math.hypot(g.gx, 1, g.gz) - max(height, 0) - 0.08, force = 330 * press * smooth(up, 0, 0.45);
+        const g = this.ground.sample(v.x, v.z), up = (v.y - g.y) / Math.hypot(g.gx, 1, g.gz) - max(height, 0) - 0.08, force = 330 * press * (1 + 1.2 * this.propped) * smooth(up, 0, 0.45);
+        most = max(most, up);
         if (force < 1) continue;
         // Standing straight up on its other tip it cannot be pressed down, only tipped over: away from the hips.
         const steep = smooth(abs(edgeOn.set(0, 0, k).applyQuaternion(out[BOARD].q).dot(n)), 0.6, 0.95);
@@ -128,6 +132,7 @@ export class Fall {
         b.push(BOARD, v, u);
         b.push(PELVIS, hips.p, u.multiplyScalar(-1));
       }
+    this.propped = clamp(this.propped + (most > 0.3 ? dt : -3 * dt) * 1.6, 0, 1);
     b.step(dt);
     this.#read();
 

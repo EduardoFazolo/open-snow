@@ -1,5 +1,6 @@
 // The body never glitches: thousands of random changes at random moments, watched joint by joint.
 import test from 'node:test';
+import { OUT, IN, edge } from '../src/motion/strap.js';
 import assert from 'node:assert/strict';
 import { THREE, Figure, Rider, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { BOARD, FOOT, SHIN, THIGH, FORE, ARM, HAND, PELVIS, CHEST, HEAD, BELLY, AT, SIZE, SEGMENTS } from '../src/motion/skeleton.js';
@@ -181,6 +182,32 @@ test('real rides: random keys, jumps, stops, walking and lifts, at any frame rat
     }
   }
   if (PRINT) console.log(changes, 'changes');
+  watch.judge(PRINT);
+});
+
+test('off the board, a walk with it under the arm, and on again: no jerk, hands at the straps, boots stand still', () => {
+  const watch = new Watch(), strapAt = V(), near = [9, 9, 9, 9];
+  for (let run = 0; run < 24; run++) {
+    const rnd = random(run * 6113 + 3), ground = hills(0.02 + 0.3 * rnd(), 0.4 * rnd(), 1), r = new Rider(ground), w = new Walker(ground), fig = new Figure(), q = Q(), rate = [30, 60, 100, 120][run % 4], dt = 1 / rate, best = [9, 9, 9, 9];
+    r.place(0, 0, Math.PI * 2 * rnd(), 2 * rnd());
+    let time = 0;
+    const ride = () => { r.input.brake = 1; for (let k = 0; k < 120 / rate; k++) r.step(1 / 120); r.crash = 0; fig.update(r, r.pos, orient(r, q), dt, time); };
+    const go = (what, long, each) => { for (let t = 0; t < long; t += dt) { time += dt; each(t); watch.see(fig, dt, `run ${run} ${rate} fps ${what} at ${t.toFixed(2)} s`, fig.root.position); } };
+    const hands = first => { for (let i = 0; i < 2; i++) { strapAt.set(0.05, 0.2, i ? 0.288 : -0.288).applyQuaternion(fig.world[0].q).add(fig.world[0].p); for (const h of [HAND, HAND + 1]) best[first + i] = Math.min(best[first + i], fig.world[h].p.distanceTo(strapAt)); } };
+    watch.cut();
+    go('riding', 0.7, ride);
+    go('off', OUT, t => { fig.buckled = { out: true, t }; ride(); hands(0); });
+    w.place(r.pos.x, r.pos.z, r.heading + 2 * rnd() - 1);
+    watch.cut();
+    go('walking', 3, t => { w.input.y = t > 0.8 ? 1 : 0; for (let k = 0; k < 120 / rate; k++) w.step(1 / 120); w.events.length = 0; fig.updateWalk(w, dt, time); if (t > 1.2) watch.note('hand off the board', edge(fig.world[0].p, fig.world[0].q, strapAt).distanceTo(fig.world[HAND + 1].p), 0.09, `run ${run}`); });
+    r.place(w.pos.x, w.pos.z, w.yaw - 1.45, 0);
+    watch.cut();
+    const s = { out: false, t: 0 };
+    go('on', IN, t => { s.t = t; fig.buckled = s; fig.update(r, r.pos, orient(r, q), dt, time); if (t > 0.9) hands(2); });
+    fig.buckled = null;
+    go('riding again', 0.7, ride);
+    best.forEach((d, i) => watch.note(['front strap opened', 'rear strap opened', 'front strap closed', 'rear strap closed'][i], d, 0.17, `run ${run}`));
+  }
   watch.judge(PRINT);
 });
 

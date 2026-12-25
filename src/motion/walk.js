@@ -5,18 +5,22 @@ import { AT } from './skeleton.js';
 import { clamp, chestAt } from './carrier.js';
 import { look } from './ride.js';
 import { gait, spring } from '../body.js';
+import { CARRY, edge } from './strap.js';
 
 const { smoothstep: smooth, lerp } = MathUtils;
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), RAD = Math.PI / 180, ZERO = new Vector3();
 const pool = Array.from({ length: 24 }, () => new Quaternion());
 let used = 0;
 const turn = (axis, angle) => pool[(used = (used + 1) % 24)].setFromAxisAngle(axis, angle);
-const arm3 = new Vector3(), local = (p, q, x, y, z, out) => out.copy(p).add(arm3.set(x, y, z).applyQuaternion(q)); // out may be p itself
+const landing2 = new Vector3(), arm3 = new Vector3(), local = (p, q, x, y, z, out) => out.copy(p).add(arm3.set(x, y, z).applyQuaternion(q)); // out may be p itself
 const half = new Quaternion(), relq = new Quaternion(), ONE = new Quaternion(), chestP = new Vector3(), facing = new Quaternion(), arm = new Quaternion(), foot = new Vector3(), shoe = new Quaternion(), landing = new Quaternion(), target = new Vector3(), normal = new Vector3(), rest = new Vector3(), hip = new Vector3(), ankle = new Vector3(), shoulder = new Vector3(), joint = new Vector3(), forward = new Vector3(), gaze = new Vector3();
 
 export class Walk {
   /** Start walking from feet that stand somewhere already (world places), or from the walker's own. */
-  start(w) {
+  start(w, took = 9) {
+    this.took = took; // seconds since he reached for the board
+    this.from = null;
+    this.turned = undefined;
     this.channels = undefined;
     this.off = [new Vector3(), new Vector3()];
     this.speed = 0;
@@ -30,8 +34,13 @@ export class Walk {
     });
   }
   /** Fill the wish. The frame is the walker's place, axes of the world. */
-  wish(o, w, dt, time, feet) {
-    const yaw = Math.PI / 2 - w.yaw;
+  wish(o, w, dt, time, feet, board) {
+    // Fresh off the board he still looks over its side, and turns into the way he goes while he picks it up.
+    let yaw = Math.PI / 2 - w.yaw;
+    if (this.took < 1.3 && board) {
+      this.turned ??= Math.atan2(Math.sin(board.yaw - yaw), Math.cos(board.yaw - yaw));
+      yaw += this.turned * (1 - smooth(this.took, 0.35, 1.25));
+    }
     facing.setFromAxisAngle(Y, yaw);
     const moving = Math.min(w.speed / 1.35, 1.5), run = smooth(w.speed, 1.9, 3);
     const active = smooth(w.speed, 0.08, 0.35);
@@ -137,9 +146,27 @@ export class Walk {
       o.curl[i] = 0.24 + 0.14 * s * swing;
       o.hold[i].firm = 0;
     }
-    // The board is not carried yet: it waits under the feet, out of sight.
-    o.board.p.set(0, 0, 0);
-    o.board.q.copy(facing);
+    // The board goes under the right arm. He bends to it, takes it by the edge and brings it up.
+    this.took += dt;
+    const up = smooth(this.took, 0.15, 0.85), bow = 1 - smooth(this.took, 0.25, 0.9);
+    if (!this.from) this.from = { p: board.p.clone(), q: board.q.clone() };
+    const step = 0.012 * rhythm * Math.sin(2 * Math.PI * w.phase - 0.9);
+    o.board.p.copy(CARRY.p).add(arm3.set(0, -w.sink + step + 0.02 * rhythm * rise, 0)).applyQuaternion(facing);
+    o.board.q.copy(facing).multiply(turn(Y, 0.03 * swing)).multiply(CARRY.q);
+    if (up < 1) {
+      o.board.p.lerpVectors(this.from.p, landing2.copy(o.board.p), up);
+      o.board.q.copy(landing.copy(this.from.q).slerp(o.board.q, up));
+    }
+    if (bow > 0.001) {
+      o.hips.y -= 0.3 * bow;
+      o.hips.addScaledVector(forward.copy(X).applyQuaternion(facing), -0.12 * bow);
+      o.pelvis.slerp(landing.copy(facing).multiply(turn(Z, -0.7)), bow);
+      o.chest.slerp(landing.copy(facing).multiply(turn(Z, -1.3)), bow);
+      for (let i = 0; i < 2; i++) o.bend[i] = lerp(o.bend[i], 1.55, bow);
+    }
+    edge(o.board.p, o.board.q, o.wrist[1]);
+    o.elbow[1].set(-0.75, -0.1, 0.6).applyQuaternion(facing);
+    o.curl[1] = 0.95;
     o.exact = 1;
     o.ease = 1;
     this.side = w.side;

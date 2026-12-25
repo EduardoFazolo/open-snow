@@ -3,6 +3,7 @@ import { Walker } from './walker.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
 import { obstacles } from './motion/obstacles.js';
+import { OUT, IN } from './motion/strap.js';
 import { Chase } from './chase.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
@@ -11,6 +12,8 @@ const V = () => new THREE.Vector3(),
   ease = (r, dt) => 1 - Math.exp(-r * dt),
   DT = 1 / 120,
   clamp = THREE.MathUtils.clamp;
+const DOWN = new THREE.Matrix4();
+const SIDEWAYS = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // from a head, which looks along +X, to a camera
 export class Play {
   keys = new Set();
   acc = 0;
@@ -152,6 +155,12 @@ export class Play {
   jolt = 0;
   joltV = 0;
   eyes = V();
+  peers = 0;
+  peer = 0; // how much he looks at his boots
+  boot = V();
+  tumble = 0; // how much of the first-person view is his head in a fall
+  headed = new THREE.Quaternion();
+  #turned = new THREE.Quaternion();
   gaze = V();
   bank = 0;
   pov = 0;
@@ -180,9 +189,73 @@ export class Play {
     }
     return hit;
   }
-  /** Step out of the bindings, or back in. */
+  strapping = null; // { out, t } while he bends over the bindings (src/motion/strap.js)
+  #flight = null; // the view on its way from one place to another
+  /** Off the board or onto it as a person does it: bend down, open or close the straps, carry the board. */
+  strap() {
+    const r = this.rider;
+    if (this.ride || this.falling || this.strapping) return;
+    if (!this.walking) {
+      if (r.vel.length() <= 4 && r.grounded) this.strapping = { out: true, t: 0 };
+      return;
+    }
+    // Nobody straps in pointing down the hill: the board goes across it, and he keeps facing the way he stands.
+    const w = this.walker,
+      n = this.ground.normal(w.pos.x, w.pos.z, V()),
+      fall = Math.atan2(n.x, -n.z),
+      heading = Math.hypot(n.x, n.z) > 0.12 ? fall + (Math.cos(w.yaw - fall) < 0 ? 1.45 : -1.45) : w.yaw - 1.2,
+      look = w.yaw;
+    this.#fly(0.9);
+    this.walking = false;
+    this.start(w.pos.x, w.pos.z, heading, 0);
+    this.figure.root.visible = true;
+    this.stats.age = 0;
+    this.strapping = { out: false, t: 0 };
+    this.yaw = Math.atan2(Math.sin(heading - look), Math.cos(heading - look)); // the view stays where the player looked
+    this.idle = 0;
+  }
+  #fly(long) {
+    this.#flight = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), t: 0, long };
+  }
+  #land(dt) {
+    const f = this.#flight,
+      c = this.cam;
+    if (f && (f.t += dt / f.long) >= 1) this.#flight = null;
+    this.figure.seen = false;
+    if (!this.#flight) return;
+    if (this.first && this.figure.ahead) this.figure.ahead.value = 1; // passing through his own shoulder shows nothing
+    const k = f.t * f.t * (3 - 2 * f.t);
+    c.position.lerpVectors(f.p, c.position, k);
+    c.quaternion.copy(f.q.clone().slerp(c.quaternion, k));
+    this.figure.seen = c.position.distanceTo(this.figure.eye(V())) > 0.42; // his head is there until the view arrives in it
+  }
+  /** Bent over the bindings. Returns true while the board has to wait for him. */
+  #strap(dt) {
+    const s = this.strapping,
+      r = this.rider;
+    if (!s) return ((this.figure.buckled = null), false);
+    // Whoever is in a hurry holds a key.
+    if (s.out ? r.vel.length() < 1.2 : true) s.t += dt * (r.input.tuck || r.input.steer || r.input.jump ? 1.5 : 1);
+    Object.assign(r.input, { steer: 0, tuck: 0, brake: 1, jump: false, pitch: 0 });
+    this.figure.buckled = s;
+    // Through his own eyes: at the boot he works on, then at the other one, and up again when it is done.
+    this.peers = s.t > 0.12 && s.t < (s.out ? OUT : IN - 0.4) ? 1 : 0;
+    this.boot.lerpVectors(this.figure.world[1].p, this.figure.world[2].p, THREE.MathUtils.smoothstep(s.t, s.out ? 0.62 : 1.3, s.out ? 0.95 : 1.6));
+    if (s.t < (s.out ? OUT : IN)) return !s.out;
+    this.strapping = null;
+    if (s.out) {
+      this.#fly(0.8);
+      this.toggleWalk();
+    } else {
+      this.figure.buckled = null;
+      r.forward(r.vel).multiplyScalar(1.5);
+    }
+    return false;
+  }
+  /** Step out of the bindings, or back in, at once. */
   toggleWalk() {
     if (this.ride) return;
+    this.strapping = null;
     const r = this.rider,
       w = this.walker;
     if (!this.walking) {
@@ -345,6 +418,7 @@ export class Play {
     this.idle = 0;
   }
   start(x, z, heading, v = 3) {
+    this.strapping = null;
     this.tracks.lift();
     if (this.walking) {
       this.walker.place(x, z, heading);
@@ -433,6 +507,7 @@ export class Play {
     this.steps.length = 0;
     if (this.walking) {
       this.#walk(dt);
+      this.#land(dt);
       return;
     }
     if (this.ride) {
@@ -453,6 +528,14 @@ export class Play {
       this.#camera(dt);
       return;
     }
+    if (this.#strap(dt)) {
+      this.acc = 0;
+      this.figure.update(r, this.at, this.q, dt, this.time);
+      this.#camera(dt);
+      this.#land(dt);
+      return;
+    }
+    if (this.walking) return void (this.#walk(dt), this.#land(dt));
     this.#tremble(dt);
     this.#boughs(dt);
     while (this.acc >= DT && !this.falling) {
@@ -478,6 +561,7 @@ export class Play {
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
     this.#camera(dt);
+    this.#land(dt);
   }
   /** Riding or tumbling through boughs: they give, hold him back a little, and let go of their snow. */
   #boughs(dt) {
@@ -580,6 +664,21 @@ export class Play {
       this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5),
       'YXZ',
     );
+    // Falling, the horizon goes round with his head, most of the way and never in jerks. It levels out while he gets up.
+    const body = this.figure.ragdoll,
+      goes = this.falling && body.phase !== 'rise' ? 0.66 : 0;
+    this.tumble += (goes - this.tumble) * ease(goes ? 6 : 2.2, dt);
+    if (this.tumble > 0.005) {
+      this.#turned.copy(this.figure.world[15].q).multiply(SIDEWAYS);
+      this.headed.slerp(this.#turned, ease(8, dt));
+      cam.quaternion.slerp(this.headed, this.tumble);
+    } else this.headed.copy(cam.quaternion);
+    this.peer += ((this.strapping ? this.peers : 0) - this.peer) * ease(5, dt);
+    if (this.peer > 0.005) {
+      // the top of the picture is the way he faces, however steeply he looks down
+      cam.quaternion.slerp(this.#turned.setFromRotationMatrix(DOWN.lookAt(cam.position, this.boot, this.gaze)), this.peer);
+      if (this.peer > 0.3 && this.figure.ahead) this.figure.ahead.value = 0;
+    }
     this.dir.copy(this.gaze);
     if (Math.abs(cam.fov - LENS) > 0.05) {
       cam.fov += (LENS - cam.fov) * ease(6, dt);

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { BONES, SHIN, THIGH, BELLY, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
+import { BONES, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
@@ -7,6 +7,7 @@ import { sit } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
+import { strap } from './motion/strap.js';
 import { dyes, whiteDeck, loose, helmetCamera } from './motion/outfit.js';
 import {
   smoothstep,
@@ -126,6 +127,8 @@ function geometry(bytes, name = 'own') {
     surface[6 * i + 2] +=
       0.4 * (part === 0 ? 0.55 : part <= 2 ? 1 : part === 3 || part === 5 ? clamp(1.0 - data[j + 1] * 2.9, 0, 1) : 0);
   }
+  // The bindings stay on the board when the boots walk away.
+  for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
   g.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   // Share one slot to leave room for the shadow and velocity pass inputs.
@@ -317,8 +320,8 @@ export class Figure {
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
         const { gearEnd, bodyEnd } = geometry.userData;
-        const start = this.walking ? gearEnd : 0;
-        const end = (this.first || this.walking) && !scene.overrideMaterial ? bodyEnd : geometry.index.count;
+        const start = this.walking && this.worn === 'film' ? gearEnd : 0; // in the films nobody shows where the board is
+        const end = (this.first || (this.walking && !this.seen)) && !scene.overrideMaterial ? bodyEnd : geometry.index.count;
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);
@@ -405,7 +408,22 @@ export class Figure {
       this.grip[i] = clamp(c.firm[i].value.x, 0, 1);
       this.curls[i] = c.curl[i].value.x + 0.5 * this.grip[i];
     }
+    this.#bindings();
     this.dress.update(b, dt, time, wind, this.curls, this.grip);
+  }
+  /** Onto the board without the straps (a lift, a jump in time): it lies under his boots at once, or it would pull his legs along from under his arm. */
+  #under() {
+    const { board, body } = this.carrier;
+    for (const o of [board.p.value, board.p.goal, board.p.speed, board.p.lead, board.q.speed, board.q.lead, body[BOARD].p]) o.set(0, 0, 0);
+    for (const o of [board.q.value, board.q.goal, body[BOARD].q]) o.identity();
+  }
+  #bindings() {
+    const B = this.bones[BOARD];
+    for (let i = 0; i < 2; i++) {
+      const o = this.bones[BIND + i];
+      o.position.copy(AT.binding[i]).applyQuaternion(B.quaternion).add(B.position);
+      o.quaternion.copy(B.quaternion).multiply(spin.setFromAxisAngle(Y, STANCE[i]));
+    }
   }
   /** Lose it. From here the ragdoll has the body, with the motion of this very moment, until it stands again.
    *  { cause, vel, spin, contact }: all optional, in the world. */
@@ -503,6 +521,7 @@ export class Figure {
       this.bones[k].quaternion.copy(w[k].q);
       this.bones[k].scale.y = 1;
     }
+    this.#bindings();
     this.dress.update(this.bones, dt, time, 0.2, this.curls, this.grip);
     this.shown = true;
   }
@@ -527,6 +546,7 @@ export class Figure {
         this.curls[i] += ((f.phase === 'fall' ? -0.15 : 0.35) - this.curls[i]) * (1 - Math.exp(-8 * dt));
         this.grip[i] *= Math.exp(-10 * dt);
       }
+      this.#bindings();
       this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip);
       this.frameP.copy(f.center);
       if (done) {
@@ -575,9 +595,14 @@ export class Figure {
       this.walking = true;
       if (this.mesh) this.mesh.material = this.interior;
     }
-    if (first || !this.walk.plants || this.frameP.distanceToSquared(w.pos) > 1) this.walk.start(w);
+    if (first || !this.walk.plants || this.frameP.distanceToSquared(w.pos) > 1) this.walk.start(w, first && this.buckled ? 0 : 9);
+    this.buckled = null;
     this.#frame(w.pos, STILL, dt, w.vel, first);
-    this.walk.wish(this.wish, w, dt, time, this.carrier.foot);
+    hand.p.copy(this.carrier.board.p.value);
+    hand.q.copy(this.carrier.board.q.value);
+    axis.set(1, 0, 0).applyQuaternion(this.carrier.pelvis.value);
+    hand.yaw = Math.atan2(-axis.z, axis.x);
+    this.walk.wish(this.wish, w, dt, time, this.carrier.foot, hand);
     this.#show(w.pos, STILL, dt, time, 0.13 * Math.min(w.speed / 1.35, 1.5));
   }
 
@@ -593,7 +618,7 @@ export class Figure {
       this.sagV = null;
     }
     if (this.ragdoll.active) return this.#tumble(dt, time);
-    const changed = this.walking || this.seat !== this.sat;
+    const changed = this.walking || this.seat !== this.sat, atOnce = this.walking && !this.buckled;
     this.sat = this.seat;
     if (this.walking) {
       this.walking = false;
@@ -609,6 +634,7 @@ export class Figure {
     if (this.seat) {
       face.copy(quat).multiply(QUARTER);
       this.#frame(place, face, dt, r.vel, changed);
+      if (atOnce) this.#under();
       sit(this.wish, time, this.seat);
       return this.#show(place, face, dt, time, 0.12);
     }
@@ -632,6 +658,7 @@ export class Figure {
       place.addScaledVector(n, 0.82);
     }
     this.#frame(place, face, dt, r.vel, changed);
+    if (atOnce) this.#under();
     n.copy(Y).applyQuaternion(face);
 
     // The heavy body keeps moving while the snow pushes the board up or stops its fall; the legs are the spring in between.
@@ -666,6 +693,14 @@ export class Figure {
     // From a chair or from walking onto the board: he takes a moment to find his stance.
     this.settling = changed ? 1 : (this.settling ?? 0) * Math.exp(-2.5 * dt);
     this.wish.ease *= 1 - 0.45 * this.settling;
+    // Straps: set by the game while he gets on or off the board, { out, t }.
+    if (this.buckled) {
+      hand.p.copy(this.carrier.board.p.value);
+      hand.q.copy(this.carrier.board.q.value);
+      stand.turn.copy(face);
+      stand.ground = ground;
+      strap(this.wish, this.buckled, time, hand, stand);
+    }
     this.#show(place, face, dt, time, wind);
   }
   #sag(r, p, dt, air) {
@@ -692,6 +727,13 @@ export class Figure {
     }
   }
 }
+const hand = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
+const stand = (at, out) => {
+  out.copy(at).applyQuaternion(face).add(place);
+  if (stand.ground) out.y = stand.ground.height(out.x, out.z);
+  return out;
+};
+stand.turn = new THREE.Quaternion();
 const STILL = new THREE.Quaternion(), AROUND = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI), QUARTER = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
 const REST = { vel: new THREE.Vector3(), input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, edge: 0, slip: 0, skid: 0, charge: 0, load: 1, spinRate: 0, flipRate: 0, flip: 0, air: 0, grounded: true };
 const LENS = [0.154, 0.071, 0.076];

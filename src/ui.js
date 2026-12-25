@@ -52,7 +52,7 @@ export class UI {
       }
       if (e.code === 'KeyH') el.classList.toggle('off');
       if (e.code === 'KeyV' && this.mode === 'ride') this.play.toggleView();
-      if (e.code === 'KeyX' && this.mode === 'ride') this.play.toggleWalk();
+      if (e.code === 'KeyX' && this.mode === 'ride') this.play.strap();
       if (e.code === 'KeyF' && this.mode === 'ride') this.play.toggleLift();
       if (e.code === 'Enter' && this.mode === 'title') $('go').click();
     });

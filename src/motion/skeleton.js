@@ -16,7 +16,8 @@ export const BOARD = 0,
   BELLY = 28;
 /** The segments with weight, in the order of a chain from the hips out. The other bones are cloth and fingers. */
 export const SEGMENTS = [13, 28, 14, 15, 8, 10, 7, 9, 11, 12, 4, 6, 3, 5, 1, 2, 0];
-export const BONES = 29;
+export const BIND = 29; // + side: the bindings, screwed to the board
+export const BONES = 31;
 
 const v = (x, y, z) => Object.freeze(new Vector3(x, y, z));
 // Origins of the segments: pelvis, belly and chest all at the middle of the hips when upright; shin at the ankle, thigh 0.42 below the
@@ -52,7 +53,7 @@ export const LIMIT = {
   hip: { bend: 2.2, back: 0.35, side: 1.0, twist: 0.8 },
 };
 
-/** A bare body: 29 segments in some space. */
+/** A bare body: all segments in some space. */
 export const makeBody = () => Array.from({ length: BONES }, () => ({ p: new Vector3(), q: new Quaternion() }));
 export function copyBody(from, to) {
   for (let i = 0; i < BONES; i++) {

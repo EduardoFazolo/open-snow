@@ -85,10 +85,17 @@ export function geometry(bytes, outfit = 'own', thin = null) {
       if (data[j + 1] < -0.1) data[j] = data[j + 2] = 0; // its open end is closed
       const low = Math.min(1, (0.02 - data[j + 1]) / 0.13),
         r = Math.hypot(data[j], data[j + 2]) || 1,
-        wide = 1 + 0.26 * low * Math.min(1, r / 0.1);
+        wide = 1 + 0.06 * low * Math.min(1, r / 0.1);
       data[j] = data[j] * wide - 0.006 * low;
       data[j + 1] -= 0.062 * low;
-      data[j + 2] *= Math.min(wide, 0.19 / Math.max(Math.abs(data[j + 2]), 0.01));
+      data[j + 2] *= Math.min(wide, 0.165 / Math.max(Math.abs(data[j + 2]), 0.01));
+    }
+  // Round, and always inside the body the jacket lies on (the tubes of the coat in cloth.js): its square corners looked out through the back of the jacket.
+  for (let j = 0; j < data.length; j += 12)
+    if (data[j + 9] === 13) {
+      const up = THREE.MathUtils.clamp((data[j + 1] + 0.1) / 0.12, 0, 1), x = data[j] + 0.005, out = Math.hypot(x / (0.116 + 0.008 * up), data[j + 2] / (0.172 + 0.01 * up)), fit = Math.min(1, 0.92 / Math.max(out, 0.01));
+      data[j] = x * fit - 0.005;
+      data[j + 2] *= fit;
     }
   const sewn = data.slice(); // as modelled: where each corner belongs on the nets
   cut(outfit, data);

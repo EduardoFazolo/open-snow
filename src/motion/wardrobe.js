@@ -3,12 +3,12 @@
 //
 // A cut changes the one sewn model, section by section, at heights along that section (metres): legs from the ankle 0 to the hip 0.86, sleeves from the wrist 0
 // to 0.56, trunk, hood and seat from the hips 0 up. Each line is [height, value], soft in between:
-//   wide, x, z: times wider (all round, along the toes, along the board)   plus: metres wider   drop: metres lower
+//   wide, x, z: times wider (all round, along the toes, along the board)   plus: metres wider   drop: metres lower   back: metres taken in behind
 const all = v => [[0, v]];
-/** A jacket from a few plain numbers, metres: long (below the usual hem), wide, hem (wider still at the hem), sleeve. loose: how far it may fly. */
-export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, loose = 1 } = {}) => ({
+/** A jacket from a few plain numbers, metres: long (below the usual hem), wide, hem (wider still at the hem), sleeve. back: how much closer it is cut over the seat. loose: how far it may fly. */
+export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, back = 0.025, loose = 1 } = {}) => ({
   loose,
-  trunk: { drop: [[-0.1, long], [0.16, 0]], plus: [[-0.1, wide + hem], [0.12, wide], [0.3, wide], [0.44, 0]] },
+  trunk: { back: [[0.08, back], [0.3, 0]], drop: [[-0.1, long], [0.16, 0]], plus: [[-0.1, wide + hem], [0.12, wide], [0.3, wide], [0.44, 0]] },
   sleeves: { plus: [[0.02, cuff], [0.09, sleeve], [0.42, sleeve], [0.56, 0]] },
 });
 /** Trousers: wide, hem (at the boot, on top of wide), long (over the boot), seat (how low it hangs). */
@@ -111,7 +111,7 @@ export function cut(o, data) {
     const x = data[j], y = data[j + 1], z = data[j + 2], wide = curve(s.wide, y, 1), plus = curve(s.plus, y, 0);
     let more = 0;
     if (plus) { const l = Math.hypot(x, z) || 1; more = (plus * soft(l, 0.03, 0.07)) / l; }
-    data[j] = x * (wide * curve(s.x, y, 1) + more);
+    data[j] = x * (wide * curve(s.x, y, 1) + more) + curve(s.back, y, 0) * soft(-x, 0.02, 0.14);
     data[j + 1] = y - curve(s.drop, y, 0);
     data[j + 2] = z * (wide * curve(s.z, y, 1) + more);
   }

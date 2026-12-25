@@ -99,8 +99,10 @@ const REPEAT = 0.55, FAR = sewn.FAR; // metres to one of `spot`
 const highV = property('float', 'highV');
 const relief = (at, look, dx, dy, px) => {
   const sum = deep.dot(vec4(1)).toVar(), on = sum.smoothstep(0.0002, 0.002).toVar();
-  const fold = texture(folds, at).grad(dx, dy).dot(deep), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
-  const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.3)).mul(look.x).mul(sum.div(0.0135).mul(1.2).add(0.25));
+  // From further away the fine creases melt together; what is left stands out more, as it does to the eye.
+  const far = px.smoothstep(0.0015, 0.006).toVar();
+  const fold = texture(folds, at).grad(dx.mul(0.6), dy.mul(0.6)).dot(deep).sub(deep.dot(vec4(MEAN))).mul(far.mul(1.1).add(1)), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
+  const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.3)).mul(look.x).mul(sum.div(0.0135).mul(1.2).add(0.25)).mul(far.mul(1.2).add(1));
   // The sewing lines. `spot` leads back to the net: ten columns round a sleeve and the hood, twelve to a repeat elsewhere.
   const row = at.y.mul(REPEAT / TALL).toVar(), around = step(30, row).mul(step(row, 56)).max(step(70, row)).mul(-2).add(12);
   const s = texture(sewn.seams, vec2(at.x.mul(around).add(1.5), row).div(SIZE)).level(0).toVar(), d = s.r.mul(FAR).toVar(), along = s.g.greaterThan(0.7).select(at.yx, at).toVar();
@@ -128,7 +130,7 @@ export const folded = (normal, look) =>
 export const worked = (dye, look) => {
   const dx = spot.dFdx().toVar(), dy = spot.dFdy().toVar(), r = relief(spot, look, dx, dy, pixel(dx, dy).toVar());
   highV.assign(r.h);
-  const low = r.fold.sub(deep.dot(vec4(MEAN))).mul(62).add(r.worn.mul(110)).clamp(-0.55, 0.14).add(1);
+  const low = r.fold.mul(62).add(r.worn.mul(110)).clamp(-0.55, 0.14).add(1);
   dye.mulAssign(low.mul(r.dark.oneMinus()).mul(r.zip.oneMinus()));
 };
 

@@ -27,6 +27,8 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 `node tools/replay/places.mjs tools/replay/props/<film>.json --write` turns pixels from several frames into map places and stores them in the ride. The head of the script
 explains the list. `move` shifts the solved path once, `marks` are surveyed pylons and roof corners that show how well the camera fits.
 
+After the ground has changed (`height_2m.f32`), `node tools/replay/settle.mjs r9 r3 [--ground <folder>]` puts the paths of the films back on it: board and eye keep their height over the snow, lift, ramp and jumps stay. It may run any number of times. The ride remembers the ground it lies on (`source.ground`).
+
 `drift` { second: [x, z] } puts the solved path right where it wanders, with straight lines in between. It is stored in the ride and never added twice.
 
 Film r9 (`public/films/r9.firn`, solved for the whole film): around 806 to 841 s its path still stands 0.2, 6.6 m from the surveyed place, because its Crêtes marks use the old

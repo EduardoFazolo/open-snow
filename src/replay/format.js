@@ -23,6 +23,8 @@ export const schema = {
   hour: [1, 1000000, 'clock'],
   headPosition: [3, 2000, 'cubic'],
   headOrientation: [4, 32767, 'slerp'],
+  snow: [1, 2000, 'cubic'], // height of the snow under `position` and `headPosition` on the ground the path was last put on: tools/replay/settle.mjs
+  headSnow: [1, 2000, 'cubic'],
   exposure: [1, 10000],
   stops: [1, 1000], // the filming camera's own exposure, in stops round the day's usual
   shutter: [1, 1000000], // seconds the shutter stayed open

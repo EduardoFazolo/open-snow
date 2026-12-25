@@ -1,19 +1,19 @@
 {
   "files": {
     "buildings.i.u32": {
-      "bytes": 4773096,
-      "sha256": "9a09ec82edab222faae53d5636e341f7dd71580b21c8dd5fe3251b55f8ad8188",
-      "asset": "buildings.i.u32.9a09ec82edab.zst"
+      "bytes": 4793952,
+      "sha256": "ca5184114ce30cca9a953dfc22b6b688af951a0998c3749835c0f478153af960",
+      "asset": "buildings.i.u32.ca5184114ce3.zst"
     },
     "buildings.v.f32": {
-      "bytes": 31880080,
-      "sha256": "90940e40be526d395536ad0efea937616b5e23def3d98803674be4f8961b49a3",
-      "asset": "buildings.v.f32.90940e40be52.zst"
+      "bytes": 32020000,
+      "sha256": "6e6715579ae7dad637fa105bd4f184cb298aef31920976f547e20493b451ae89",
+      "asset": "buildings.v.f32.6e6715579ae7.zst"
     },
     "control_4m.rgba": {
       "bytes": 72000000,
-      "sha256": "c193df8cb86391c6b54294ddce29c96e02cb27f35685d00fd9cd8adf7ab93199",
-      "asset": "control_4m.rgba.c193df8cb863.zst"
+      "sha256": "5237f16ae0a622455fd735b23422d5cadaed3473686f7447e65e51ad5781c9b8",
+      "asset": "control_4m.rgba.5237f16ae0a6.zst"
     },
     "cover_20m.rgba": {
       "bytes": 16000000,
@@ -32,13 +32,13 @@
     },
     "height_2m.f32": {
       "bytes": 288000000,
-      "sha256": "1ba9bdc602f6cdafbea52949344bbcc946c6226828020051ecb8bde82a0f5628",
-      "asset": "height_2m.f32.1ba9bdc602f6.zst"
+      "sha256": "dba57fe8c0bdc7ee556f8d2869cd56f00348feee11a82413e8544c8439ff4866",
+      "asset": "height_2m.f32.dba57fe8c0bd.zst"
     },
     "lanes_8m.f32": {
       "bytes": 36000000,
-      "sha256": "0fde95f570701a8f013ca2e92a34104336f49f195a0128b42439a06413513693",
-      "asset": "lanes_8m.f32.0fde95f57070.zst"
+      "sha256": "f2c036a48ddacd4a9cf58079af4ab0f7fca43ce1090d08b87e553df916dfb322",
+      "asset": "lanes_8m.f32.f2c036a48dda.zst"
     },
     "peak_10m.u16": {
       "bytes": 32000000,
@@ -51,19 +51,19 @@
       "asset": "roads_4m.rg8.5a25fa964866.zst"
     },
     "trees.f32": {
-      "bytes": 7631200,
-      "sha256": "9025964eac7f73c8e0db72f1a109860b8c1c51e4d2331efda0ddf449da628e93",
-      "asset": "trees.f32.9025964eac7f.zst"
+      "bytes": 7631248,
+      "sha256": "1184b62f0cf3903d3fa047d7f44c4e507cf2ffc78184ed873eb153d7daf7e3af",
+      "asset": "trees.f32.1184b62f0cf3.zst"
     },
     "crags.r8": {
-      "bytes": 119854080,
-      "sha256": "4dba1da019d2a18cef1113af0b2848351fe9d8232c8c258bea676c5a1415ba62",
-      "asset": "crags.r8.4dba1da019d2.zst"
+      "bytes": 120963840,
+      "sha256": "27525be95a82ec1f411a99920b8121cb1690847b867d5bca8252080823159b87",
+      "asset": "crags.r8.27525be95a82.zst"
     },
     "rock_10m.r8": {
       "bytes": 16000000,
-      "sha256": "8a37bffd4e1e90dae8bac01bddf22da2db893833331d7c8867d5777124ca822e",
-      "asset": "rock_10m.r8.8a37bffd4e1e.zst"
+      "sha256": "31111d5b506b84ef754e62c0d4efc8f17dbcd094d0e54e8a022bfbc1cb60ee76",
+      "asset": "rock_10m.r8.31111d5b506b.zst"
     },
     "rock_20m.rgba": {
       "bytes": 16000000,
@@ -72,8 +72,8 @@
     },
     "rock_4m.r8": {
       "bytes": 18000000,
-      "sha256": "5cb88d8949baf640d8ff5c3cb56a5b35c75f023480a30d8837fe62f1d19e44e0",
-      "asset": "rock_4m.r8.5cb88d8949ba.zst"
+      "sha256": "6c4730676f976857fd0822db6fbedc676cd4a1faad6889fac2de39b49e14b400",
+      "asset": "rock_4m.r8.6c4730676f97.zst"
     },
     "rock_layers_20m.rgba": {
       "bytes": 16000000,
@@ -87,8 +87,8 @@
     },
     "tiles.bin": {
       "bytes": 4718520,
-      "sha256": "a0abf0bfac4ea79bb63cebf85e751795929881a58e8d1029fb7a3cb3f86ddda2",
-      "asset": "tiles.bin.a0abf0bfac4e.zst"
+      "sha256": "7d648b491ca11fbbd3c6ee5a7915f7624cb46d7c11795d2a628db872df78090d",
+      "asset": "tiles.bin.7d648b491ca1.zst"
     },
     "stone_shapes.bin": {
       "bytes": 13382080,
@@ -96,9 +96,9 @@
       "asset": "stone_shapes.bin.8ab0e5ab2f8d.zst"
     },
     "stones.bin": {
-      "bytes": 3023035,
-      "sha256": "a771a8c1166e5595fa3c456b38477563564e8f093bcb9917ccdec49d9e377642",
-      "asset": "stones.bin.a771a8c1166e.zst"
+      "bytes": 3171938,
+      "sha256": "daf0524a46f460db32c9fcb2b38a1628625471615b25f133f4b546d6bc1fbdfe",
+      "asset": "stones.bin.daf0524a46f4.zst"
     }
   }
 }

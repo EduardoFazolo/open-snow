@@ -68,9 +68,10 @@ What this check cannot see: whatever IGN's own 1 m ground map (MNT) has lost. It
 
 ## The 1 m ground map against the original laser points (24 December, `tools/resort/lidar.py` squares, every class kept)
 Two faults, both measured:
-1. **Our copy of the MNT lies 0.50 m too far north.** Best fit against the points in 15 map squares: 0.00 m east (spread 0.04), 0.50 m south (spread 0.05); gentle ground then
-   agrees to 0.04 to 0.07 m instead of 0.09 to 0.27. A row's height belongs 1.0 m, not 0.5 m, south of the row's north edge. Everything baked from `raw/mnt` carries it.
-   Not corrected yet: until the ground is rebuilt, laser points must be moved 0.5 m north before they are compared with the game's ground.
+1. **Our copy of the MNT lay 0.50 m too far north. Corrected on 25 December**: fetched again in the survey's own 0.5 m cells, and everything baked from it rebuilt once.
+   `tools/check/ground_shift.py` in the 70 map squares that have points and enough gentle open land: before, the map had to move 0.49 m south (5 to 95 %: 0.44 to 0.54); now 0.01 m
+   (-0.04 to 0.02), east 0.00. Height left over on gentle ground 0.15 m before, 0.04 m now. `tools/check/stands.py`: the worst lift station stood 2.3 m under the bare laser ground, now 0.4 m;
+   houses stand as before. The largest changes of height, up to 42 m, are all on faces about 100 m high that moved half a metre.
 2. **On the steepest walls a 1 m map loses real shape**, because it keeps one height per 2 to 3 m2 of rock and cannot hold an overhang. Shift removed:
 
 | Wall (over 55 degrees) | Points per m2 of rock | In class ground | Other classes on the rock | Off the MNT, straight out: middle / worst tenth | Up: middle / worst tenth / largest | Real relief the MNT lacks |
@@ -90,7 +91,8 @@ The IGN picture server is exact in the survey's own 0.5 m cells. Asked for large
 |---|---|---|---|---|
 | ground (mnt) | 0.5 m | 0.00 to +0.02 | -0.01 to 0.00 | laser points, 4 places |
 | the same, averaged to 1 m by us | 1 m | 0.00 to +0.02 | -0.01 to +0.01 | laser points, 3 places |
-| **ground (mnt), what we have** | 1 m | 0.00 | **+0.50** | laser points, 15 map squares |
+| ground (mnt), what we had until 25 December | 1 m | 0.00 | **+0.50** | laser points, 15 map squares |
+| **ground (mnt), what we have now** | 0.5 m, averaged to 1 m by us | 0.00 | -0.01 | laser points, 70 map squares |
 | ground, trial | 2 m | +0.02 | +1.52 | laser points, 1 place |
 | ground, trial | 5 m | -0.24 | -0.73 | laser points, 1 place |
 | ground (peaks), what we have | 5 m | 0.00 | -0.5 | the 1 m ground, 8 x 8 km, its own shift taken off |

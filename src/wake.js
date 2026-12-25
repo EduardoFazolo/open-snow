@@ -134,10 +134,9 @@ export class Wake {
       work = Math.min(r.load, 2),
       turn = sat(lean * lean * work * 0.95 + r.skid * 1.1),
       dir = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
-      on = !off && r.grounded && v > 1.2 && !r.crash;
+      on = !off && r.sink == null && r.grounded && v > 1.2 && !r.crash; // free riding has src/snow/powder.js; this veil lay over the groove and the board's tail
     if (on) {
-      const fluff = r.sink == null ? 0 : 1,
-        force = sat((v - 1.0) / 6.5) * (0.42 + 0.58 * soft),
+      const force = sat((v - 1.0) / 6.5) * (0.42 + 0.58 * soft),
         rib = () => ({
           x: r.pos.x - f.x * 0.5 * back,
           y: r.pos.y,
@@ -150,10 +149,10 @@ export class Wake {
           uz: up.z,
           age: 0,
           run: this.run,
-          much: force * (0.72 + 0.55 * turn) * (1 - 0.5 * fluff), // free riding: only a thin veil, the cloud is src/snow/powder.js
-          push: dir * turn * (0.35 + v * 0.075) * (0.5 + 0.5 * soft) * (1 + 0.5 * fluff),
+          much: force * (0.72 + 0.55 * turn),
+          push: dir * turn * (0.35 + v * 0.075) * (0.5 + 0.5 * soft),
           lift: (0.1 + 0.03 * v * turn) * (0.55 + 0.45 * soft),
-          wide: 0.2 + 0.1 * soft + 0.22 * fluff + 0.45 * Math.abs(Math.sin(Math.atan2(f.x, -f.z) - Math.atan2(r.vel.x, -r.vel.z))),
+          wide: 0.2 + 0.1 * soft + 0.45 * Math.abs(Math.sin(Math.atan2(f.x, -f.z) - Math.atan2(r.vel.x, -r.vel.z))),
           seed: Math.random(),
           gap: !this.live,
         });

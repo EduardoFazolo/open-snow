@@ -11,6 +11,7 @@ const [, , list, ...who] = process.argv;
 export const SPOTS = {
   cretes: [-4231, 331, 350, 13.9],
   powder: [2440, 40, 200, 14.6],
+  turn: [2440, 40, 200, 14.6, 342], // the middle of a hard turn in deep snow, the same thrown snow in every version. '5210!window.bare=/./' draws it without any, /spray|shade/ without those
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],
@@ -88,18 +89,27 @@ for (const w of who) {
 for (const n of list.split(',')) {
   for (const [, p] of V) {
     await p.bringToFront();
-    await p.evaluate(async ([x, z, h, hour]) => {
+    await p.evaluate(async ([x, z, h, hour, turning]) => {
       const g = game;
       g.ui.show('ride');
       g.play.manual = true;
       g.setHour(hour);
       g.terrain.light(g.sky, g.renderer, true);
       g.play.start(x, z, (h * Math.PI) / 180, 9);
-      for (let i = 0; i < 90; i++) {
-        await new Promise(requestAnimationFrame);
+      const dice = Math.random;
+      let seed = 7;
+      if (turning) Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      g.powder?.clear();
+      for (let i = 0; i < (turning ?? 90); i++) {
+        if (turning) Object.assign(g.play.rider.input, { tuck: 1, brake: 0, steer: Math.max(-1, Math.min(1, 1.3 * Math.sin(i / 32))) });
+        if (i > (turning ?? 90) - 91) await new Promise(requestAnimationFrame);
         g.sim(1 / 60);
-        g.frame();
+        if (i > (turning ?? 90) - 91) g.frame();
       }
+      Math.random = dice;
+      if (window.bare)
+        for (const [n, m] of Object.entries({ powder: g.powder.mesh, shade: g.powder.shade, glass: g.powder.glass, spray: g.spray.mesh }))
+          if (m && window.bare.test(n)) m.visible = false;
       await g.renderer.backend.device.queue.onSubmittedWorkDone();
     }, SPOTS[n]);
   }

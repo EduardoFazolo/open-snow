@@ -396,6 +396,7 @@ const sunCam = new THREE.OrthographicCamera(-2.5, 2.5, 2.5, -2.5, 0.1, 40),
   bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
 shadowScene.background = new THREE.Color(0);
 shadowScene.overrideMaterial = ink;
+const nose = new THREE.Vector3();
 function castShadow() {
   const p = play.at;
   sunCam.position.copy(p).addScaledVector(sky.key, 20);
@@ -415,7 +416,7 @@ function castShadow() {
     renderer.autoClear = false;
     renderer.render(cloudScene, cloudCam);
     renderer.autoClear = true;
-  }
+  } else terrain.cloudMat.value.makeScale(0, 0, 0).setPosition(9, 9, 9); // nothing in the air: the snow need not look
   renderer.setRenderTarget(null);
   scene.add(play.figure.root);
   sunLight.position.copy(p).addScaledVector(sky.key, 50);
@@ -430,6 +431,12 @@ function castShadow() {
       break;
     }
   terrain.riderReach.value = reach;
+  const r = play.rider;
+  terrain.rides.value = r.sink != null ? 1 : 0;
+  if (r.sink != null && r.grounded && !play.falling && !play.walking && !play.ride) {
+    r.nose(nose).setY(0).normalize();
+    terrain.board.value.set(r.pos.x, r.pos.z, nose.x, nose.z);
+  } else terrain.board.value.set(0, 0, 0, 0);
 }
 
 // How hard the last blow was, 0..1: the picture pales and closes in a little, and opens again as the legs come back.

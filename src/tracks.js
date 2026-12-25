@@ -235,8 +235,8 @@ export class Tracks {
         Math.max(rock, 0.1),
       live = r.sink != null, // free riding: one clean trench, in deep snow as deep as the board rides, on a hard run the same shape but shallow
       loose = Math.min(Math.max((powder - 0.35) / 0.65, 0), 1),
-      cut = live ? L(deep * 0.85, r.sink * (1 + 0.05 * wander), loose) : deep,
-      broad = live ? 0.19 + 1.25 * cut + 0.05 * lean + yaw * 0.6 : wide;
+      cut = live ? (0.92 * r.sink + 0.036) * (1 + 0.05 * wander) * Math.max(rock, 0.1) : deep, // exactly as deep as the board's base hangs (seat in src/motion/ride.js)
+      broad = live ? L(0.13, 0.19, loose) + 1.25 * cut + L(-0.03, 0.05, loose) * lean + yaw * 0.6 : wide; // on a run no wider than the board
     this.trailW = (this.trailW ?? broad) + (broad - (this.trailW ?? broad)) * k;
     this.trailD = (this.trailD ?? cut) + (cut - (this.trailD ?? cut)) * k;
     const bend =

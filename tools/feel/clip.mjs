@@ -25,7 +25,7 @@ const b = await puppeteer.launch({
   headless: true,
   protocolTimeout: 600000,
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'],
-  defaultViewport: { width: 1280, height: 720 },
+  defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 2 }, // as sharp as on a real screen: at half of that thrown snow is only fog
 });
 let bad = 0;
 try {
@@ -47,8 +47,9 @@ try {
     const g = game,
       P = g.play,
       r = P.rider,
-      c = new OffscreenCanvas(1280, 720),
+      c = new OffscreenCanvas(1920, 1080),
       k = c.getContext('2d');
+    k.imageSmoothingQuality = 'high';
     g.ui.show('ride');
     if (R.first) P.toggleView();
     document.getElementById('tip').style.display = 'none';
@@ -108,7 +109,7 @@ try {
       if (i % (60 / (R.fps ?? 30))) continue;
       await new Promise(requestAnimationFrame);
       g.frame();
-      k.drawImage(g.renderer.domElement, 0, 0, 1280, 720);
+      k.drawImage(g.renderer.domElement, 0, 0, 1920, 1080);
       const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
       let t = '';
       for (let j = 0; j < u.length; j += 32768) t += String.fromCharCode(...u.subarray(j, j + 32768));

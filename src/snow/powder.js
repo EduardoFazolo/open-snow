@@ -4,6 +4,7 @@ import {
   If,
   Discard,
   mrt,
+  output,
   instancedDynamicBufferAttribute,
   positionGeometry,
   cameraViewMatrix,
@@ -64,13 +65,14 @@ export function thrown(r, soft, bare = 0) {
     turn,
     skid,
     much: Math.min(1.4, Math.max(turn, skid * 1.25, glide)) * (0.62 + 0.55 * soft) * snow,
-    high: (0.12 + sp * Math.max(0.07 * turn, 0.125 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
+    high: (0.12 + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
   };
 }
 export class Powder {
   p = new Float32Array(N * 4); // place, width
   q = new Float32Array(N * 4); // thickness, age 0..1, own number, light that reaches it 0..1
   w = new Float32Array(N * 4); // way it flies, height above the snow
+  seen = [0, 1, 2].map(() => new Float32Array(N * 4)); // the living ones of these three, in a row: what the graphics chip gets
   size = new Float32Array(N);
   life = new Float32Array(N);
   span = new Float32Array(N);
@@ -89,11 +91,12 @@ export class Powder {
   body = uniform(new THREE.Vector3()); // his chest, and how he and the camera move
   ride = uniform(new THREE.Vector3());
   window = uniform(new THREE.Vector2()); // how far the view of him is kept open, 0..1: haze, crumbs
+  gap = uniform(0); // seconds since the last picture
   hit = 9; // seconds since the last burst
   slope = uniform(new THREE.Vector3(0, 1, 0)); // how the snow under him leans
   constructor(terrain) {
     this.terrain = terrain;
-    this.A = [this.p, this.q, this.w].map(x => new THREE.InstancedBufferAttribute(x, 4));
+    this.A = this.seen.map(x => new THREE.InstancedBufferAttribute(x, 4));
     const [P, Q, W] = this.A.map(x => instancedDynamicBufferAttribute(x));
     const at = P.xyz,
       wide = P.w,
@@ -121,18 +124,27 @@ export class Powder {
               .mul(smoothstep(1, 4.5, near))
               .mul(2),
           ), // close to the eye it would be a ray, not snow
-        float(1.3).add(smoothstep(0.5, 7, len).mul(1.9)),
+        float(1.3).add(smoothstep(0.5, 7, len).mul(1.15)), // longer ones stand round a fall like spikes
         sheet,
       ),
       off = dir.mul(g.x.mul(long)).add(vec2(dir.y.negate(), dir.x).mul(g.y)).toVar(),
       flat = seen => cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(at, 1)).add(vec4(off.mul(wide).mul(seen), 0, 0)));
     const geo = new THREE.CircleGeometry(0.5 / Math.cos(Math.PI / 8), 8), // eight corners: a square would draw a quarter more for nothing
       m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
-    m.mrtNode = mrt({ velocity: vec4(0) });
     const x = varying(positionGeometry.xy.mul(2)),
       r = length(x),
       way = varying(dir),
-      afar = varying(smoothstep(2.2, 5, near)),
+      dot1 = near.mul(1.43).div(screenSize.y), // one dot of the picture, in metres at this distance
+      byFar = varying(
+        vec3(
+          smoothstep(2.2, 5, near),
+          smoothstep(0.011, 0.006, dot1), // grains smaller than a dot would only be hard squares
+          smoothstep(2.6, 0.8, near).mul(0.4).add(dot1.mul(9).min(0.14)), // right before the eye it is out of focus
+        ),
+      ), // one for three: only 16 may travel from the corners to the dots
+      afar = byFar.x,
+      grains = byFar.y,
+      blur = byFar.z,
       reach = varying(
         vec2(long, 1)
           .mul(wide)
@@ -188,6 +200,10 @@ export class Powder {
       );
     m.vertexNode = flat(step(0.012, shown.mul(Q.x))); // what cannot be seen costs nothing
     m.fragmentNode = null;
+    // Crumbs carry their own motion and no speed blur: smeared along the way of the ground behind them they turned into woven cloth.
+    // Haze has no motion of its own and leaves what is behind it alone.
+    const moved = varying(terrain.velocity(at, at.sub(W.xyz.mul(this.gap))).xy);
+    m.mrtNode = mrt({ velocity: vec4(moved, 0, step(0.2, output.a).mul(step(0.5, streaks))) });
     m.colorNode = Fn(() => {
       const out = vec4(0).toVar(),
         most = thick
@@ -198,54 +214,68 @@ export class Powder {
       // Big soft puffs lie many deep: whatever cannot be seen must stop before it looks anything up.
       If(streaks.greaterThan(0.5).and(most.greaterThan(0.006)), () => {
         // Threads along the flight, broken into clumps, all in true size: crumbs of one to four centimetres near and far. The front is
-        // ragged; with age only the densest grains are left. Dust hangs only round the clumps: drawn out between them it looks like glass on the sky.
+        // ragged; with age only the densest grains are left. Nothing hangs between them: faint dust in every layer adds up to panes of glass on the sky.
         const m = x.mul(reach).add(vec2(seed.mul(57), seed.mul(23))),
           thread = terrain.noiseAt(vec3(m.x.mul(2.6), m.y.mul(17), seed.mul(31))).toVar(),
-          // The noise lies on a straight grid, and near the eye that grid shows as rows of dots: so both fine looks are turned and bent.
-          u1 = m.mul(vec2(15, 36)).add(thread.mul(1.7)),
-          heap = terrain
-            .lumpAt(vec3(u1.x.mul(0.81).sub(u1.y.mul(0.59)), u1.x.mul(0.59).add(u1.y.mul(0.81)), seed.mul(71)))
-            .toVar(),
-          clump = heap.x,
-          u2 = m.mul(vec2(52, 92)).add(heap.yz.mul(0.8)),
-          grain = terrain
-            .noiseAt(vec3(u2.x.mul(0.42).sub(u2.y.mul(0.91)), u2.x.mul(0.91).add(u2.y.mul(0.42)), seed.mul(17)))
-            .toVar(),
-          tip = vec2(heap.y.mul(0.81).add(heap.z.mul(0.59)), heap.z.mul(0.81).sub(heap.y.mul(0.59))).negate(),
-          side = normalize(vec3(way.mul(tip.x).add(vec2(way.y.negate(), way.x).mul(tip.y)), 0.55)),
-          lit = smoothstep(-0.55, 0.9, dot(side, sunSeen)), // every clump has a bright and a cool side
-          front = smoothstep(1, 0.2, length(x).add(thread.sub(0.5).mul(1.1)).add(clump.sub(0.5).mul(0.4))).toVar(),
-          worn = age.mul(0.2), // the clumps fall apart into grains
-          d = thread
-            .mul(0.26)
-            .add(clump.mul(float(0.4).sub(worn)))
-            .add(grain.mul(worn.add(0.34)))
-            .add(front.sub(1).mul(0.3)),
-          t = age.mul(0.14).add(0.455).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)), // it thins out by losing crumbs: a see-through layer would be glass
-          a = smoothstep(t, t.add(0.085).add(worn.mul(0.5)), d)
-            .add(
-              front
-                .mul(front)
-                .mul(smoothstep(0.4, 0.75, clump))
-                .mul(0.09),
-            )
-            .min(1)
-            .mul(smoothstep(0, 0.3, most))
-            .mul(smoothstep(1, 0.8, r)),
-          glow = pow(ahead, 4).mul(0.7);
-        out.assign(
-          vec4(
-            sun
-              .mul(
-                open
-                  .mul(0.55)
-                  .add(0.45)
-                  .mul(lit.mul(1.05).add(grain.mul(0.4)).add(seed.mul(0.2)).add(0.12))
-                  .add(glow),
-              )
-              .add(sky.mul(clump.mul(0.3).add(open.mul(0.16)).add(0.74))),
-            a,
-          ),
+          edge = length(x).add(thread.sub(0.5).mul(1.1)).toVar(),
+          worn = age.mul(0.2).toVar(), // the clumps fall apart into grains
+          rest = worn.add(0.34).toVar(),
+          // it thins out by losing crumbs: a see-through layer would be glass
+          t = age.mul(0.14).add(0.455).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)),
+          d1 = thread.mul(0.26).sub(t).sub(0.3).toVar();
+        // Most of a sheet is gaps: where even a bright clump could not fill one, the finer looks are not taken. That is half the cost.
+        If(
+          d1
+            .add(smoothstep(1, 0.2, edge.sub(0.14)).mul(0.3))
+            .add(0.63)
+            .greaterThan(0),
+          () => {
+            // The noise lies on a straight grid, and near the eye that grid shows as rows of dots: so both fine looks are turned and bent.
+            const u1 = m.mul(vec2(15, 36)).add(thread.mul(1.7)),
+              heap = terrain
+                .lumpAt(vec3(u1.x.mul(0.81).sub(u1.y.mul(0.59)), u1.x.mul(0.59).add(u1.y.mul(0.81)), seed.mul(71)))
+                .toVar(),
+              clump = heap.x,
+              front = smoothstep(1, 0.2, edge.add(clump.sub(0.5).mul(0.4))),
+              d0 = d1
+                .add(clump.mul(float(0.4).sub(worn)))
+                .add(front.mul(0.3))
+                .toVar();
+            If(d0.add(rest.mul(mix(0.5, 0.9, grains))).greaterThan(0), () => {
+              const u2 = m.mul(vec2(52, 92)).add(heap.yz.mul(0.8)),
+                grain = float(0.5).toVar();
+              If(grains.greaterThan(0), () => {
+                grain.assign(
+                  mix(
+                    0.5,
+                    terrain.noiseAt(vec3(u2.x.mul(0.42).sub(u2.y.mul(0.91)), u2.x.mul(0.91).add(u2.y.mul(0.42)), seed.mul(17))),
+                    grains,
+                  ),
+                );
+              });
+              const a = smoothstep(0, float(0.085).add(worn.mul(0.5)).add(blur), d0.add(grain.mul(rest)))
+                  .mul(smoothstep(0, 0.3, most))
+                  .mul(smoothstep(1, 0.8, r)),
+                tip = vec2(heap.y.mul(0.81).add(heap.z.mul(0.59)), heap.z.mul(0.81).sub(heap.y.mul(0.59))).negate(),
+                side = normalize(vec3(way.mul(tip.x).add(vec2(way.y.negate(), way.x).mul(tip.y)), 0.55)),
+                lit = smoothstep(-0.55, 0.9, dot(side, sunSeen)), // every clump has a bright and a cool side
+                glow = pow(ahead, 4).mul(0.7);
+              out.assign(
+                vec4(
+                  sun
+                    .mul(
+                      open
+                        .mul(0.55)
+                        .add(0.45)
+                        .mul(lit.mul(1.05).add(grain.mul(0.4)).add(seed.mul(0.2)).add(0.12))
+                        .add(glow),
+                    )
+                    .add(sky.mul(clump.mul(0.3).add(open.mul(0.1)).add(lit.mul(0.14)).add(0.66))),
+                  a,
+                ),
+              );
+            });
+          },
         );
       });
       If(streaks.lessThan(0.5).and(most.greaterThan(0.006)), () => {
@@ -294,6 +324,7 @@ export class Powder {
     this.mesh = new THREE.InstancedMesh(geo, m, N);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+    this.mesh.onAfterRender = () => (this.gap.value = 0);
     this.mesh.count = 0;
     // Snow on the glass, over the whole picture, only for the moment after a hit.
     const g2 = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, fog: false }),
@@ -568,6 +599,7 @@ export class Powder {
   update(r, dt, ground, off, sun, gust) {
     this.ground = ground;
     this.ride.value.copy(r.vel);
+    this.gap.value += dt;
     this.down -= dt;
     this.hit += dt;
     if (this.eye)
@@ -586,7 +618,7 @@ export class Powder {
       const soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),
         t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
         sp = r.vel.length();
-      this.debt = Math.min(this.debt + t.much ** 0.8 * (185 + 32 * sp) * (0.8 + 0.5 * soft) * (1 + 1.3 * t.skid) * dt, 60);
+      this.debt = Math.min(this.debt + t.much ** 0.8 * (165 + 28 * sp) * (0.8 + 0.5 * soft) * (1 + 2.4 * t.skid) * dt, 60);
       r.nose(f);
       s.crossVectors(f, r.normal);
       const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
@@ -612,7 +644,7 @@ export class Powder {
           .addScaledVector(s, way * 0.14)
           .addScaledVector(r.vel, -back);
         if (sheet) {
-          this.#sheet(o.x, o.y + 0.03, o.z, v, side, soft);
+          this.#sheet(o.x, o.y + 0.03, o.z, v, side + 0.9 * t.skid, soft); // a hard stop throws whole slabs
           continue;
         }
         if (nose && R() < 0.65) continue; // ahead of him streaks fly, haze only hangs behind
@@ -624,7 +656,7 @@ export class Powder {
           v.y,
           v.z,
           (0.17 + 0.26 * R() * R() + 0.1 * soft) * (0.8 + 0.5 * side) * (nose ? 0.75 : 1),
-          0.7 + 0.9 * R() + 0.9 * soft * R(),
+          0.6 + 0.65 * R() + 0.6 * Math.max(soft, t.skid) * R(),
           (0.28 + 0.32 * R()) * (0.55 + 0.45 * sat(side * 1.5)) * (1 - 0.2 * soft),
         );
       }
@@ -656,7 +688,7 @@ export class Powder {
         this.w[k + 2] *= slow;
         this.w[k + 1] -= 9 * dt;
         for (let j = 0; j < 3; j++) this.p[k + j] += this.w[k + j] * dt;
-        const wide = this.size[i] * (1 + 2.6 * old),
+        const wide = this.size[i] * (1 + 1.8 * old),
           up = this.p[k + 1] - ground.height(this.p[k], this.p[k + 2]);
         if (up < -0.05) this.life[i] = 0;
         this.p[k + 3] = wide;
@@ -686,10 +718,10 @@ export class Powder {
       }
       this.p[k + 3] = wide;
       this.w[k + 3] = this.p[k + 1] - y;
-      const thick = this.thick[i] * ramp(old, 0, 0.32) * (1 - age) ** 1.15;
+      const thick = Math.max(this.thick[i] * ramp(old, 0, 0.32) * (1.04 - age) ** 1.15 - 0.025, 0); // the last, thinnest and widest part is not worth its price
       this.q[k] = thick;
       this.q[k + 1] = age;
-      if (thick < 0.014 && age > 0.3) {
+      if (thick <= 0 && age > 0.3) {
         this.p[k + 3] = 0;
         continue;
       }
@@ -702,8 +734,10 @@ export class Powder {
       }
     }
     // What lies behind other puffs, seen from the sun, stands in their shade.
+    const [P, Q, W] = this.seen;
+    let n = 0;
     for (let i = 0, k = 0; i < last; i++, k += 4) {
-      if (!this.p[k + 3]) continue;
+      if (!this.p[k + 3] || !this.q[k]) continue;
       const c = this.#field(k, ax, bx);
       let open = 1;
       if (c >= 0 && this.dens[c] > 0) {
@@ -713,10 +747,15 @@ export class Powder {
       }
       const was = this.q[k + 1] * this.span[i] < 0.05 ? open : this.q[k + 3];
       this.q[k + 3] = was + (open - was) * Math.min(1, 9 * dt); // no jumps in the light
+      for (let j = 0; j < 4; j++, n++) {
+        P[n] = this.p[k + j];
+        Q[n] = this.q[k + j];
+        W[n] = this.w[k + j];
+      }
     }
-    this.mesh.count = this.shade.count = last;
-    this.mesh.visible = this.shade.visible = last > 0;
-    if (last) for (const x of this.A) x.needsUpdate = true;
+    this.mesh.count = this.shade.count = n / 4;
+    this.mesh.visible = this.shade.visible = n > 0; // nothing in the air costs nothing
+    if (n) for (const x of this.A) x.needsUpdate = true;
   }
   #field(k, ax, bx) {
     const p = this.p,

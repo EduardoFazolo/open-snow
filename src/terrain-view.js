@@ -389,6 +389,8 @@ export class TerrainView {
   riderEye = uniform(new THREE.Vector3());
   cloudMat = uniform(new THREE.Matrix4()); // the snow he throws, seen from the sun (src/snow/powder.js)
   riderReach = uniform(200);
+  rides = uniform(0); // 1 while the player rides, 0 in the films
+  board = uniform(new THREE.Vector4()); // where his board touches the snow: middle, and which way it points (0 0 while he flies): no sky gets under it
   tick = uniform(0);
   time = uniform(0);
   wind = uniform(1);
@@ -1088,6 +1090,15 @@ export class TerrainView {
           .clamp(-0.3, 0.3)
           .mul(mix(vec3(1), vec3(2.1, 1.35, 0.8), this.dawn.mul(this.snowDay.life)))
           .add(1);
+        const under = p.sub(this.board.xy).toVar(),
+          alongB = dot(under, this.board.zw),
+          press = exp(length(vec2(max(abs(alongB).sub(0.6), 0), max(abs(dot(under, vec2(this.board.w.negate(), this.board.z))).sub(0.07), 0))).mul(-15))
+            .mul(length(this.board.zw))
+            .mul(0.5)
+            .oneMinus()
+            .toVar();
+        lit.mulAssign(press);
+        press.mulAssign(smoothstep(0, 0.09, cut.x.negate()).mul(this.rides).mul(0.2).oneMinus()); // and in the groove he leaves there is less sky
         const light = this.sunColor
           .mul(lit)
           .mul(diff)
@@ -1096,6 +1107,7 @@ export class TerrainView {
               // Snow throws most of the sky's light back up, so a wall above snow is never black.
               .mul(bare.mul(up.oneMinus()).mul(0.7).div(up.max(0.25)).add(1))
               .mul(relief)
+              .mul(press)
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(-0.62).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce);

@@ -191,7 +191,10 @@ export class Rider {
     const v = this.vel.length(),
       soft = this.#soft(this.pos.x, this.pos.z),
       rest = mix(mix(0.13, 0.25, ramp(v, 0.3, 2.5)), 0.12, ramp(v, 3, 15)),
-      want = soft * rest * clamp(0.62 + 0.38 * this.g + 0.3 * this.skid, 0.6, 1.9);
+      // On a groomed run the edge cuts a few centimetres in: board, body and groove agree, or he hovers over his own trail.
+      firm = this.ground.surface(this.pos.x, this.pos.z, 0) * (1 - ramp(this.ground.surface(this.pos.x, this.pos.z, 1), 0.3, 0.7)),
+      cuts = firm * mix(0.008, 0.016 + 0.022 * Math.abs(Math.sin(this.edge)), ramp(v, 0.5, 4)),
+      want = (soft * rest + cuts) * clamp(0.62 + 0.38 * this.g + 0.3 * this.skid, 0.6, 1.9);
     if (!up) this.sinking += 0.5 * soft * clamp(this.g - 1, 0, 3); // he drops into it, and it lets him up again
     const w = mix(14, 8.5, soft);
     this.sinking += ((want - this.sink) * w * w - this.sinking * 1.25 * w) * dt;

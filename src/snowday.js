@@ -334,7 +334,7 @@ const overlay =
     if (groomed<=0.02) {return off;}
   }
   let trail=smoothstep(0.004,0.035,abs(cut.x));
-  let strength=smoothstep(0.025,0.24,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(360.0,610.0,length(e)))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
+  let strength=smoothstep(0.025,0.24,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(360.0,610.0,length(e)))*(1.0-bare)*(1.0-mix(0.5,0.92,calm)*trail); // our own fresh track softens the old ones, it does not iron them flat
   // Beyond the last rolling window, individual grooves are subpixel.
   // Keep the changes of albedo across metres of packed and loose snow.
   // Two rotated scales of the same scanned snow break up repeated patches.

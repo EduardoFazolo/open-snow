@@ -441,6 +441,7 @@ export class Spray {
       if (fine && age > 0.3 && this.b[p] < 0.0025) this.a[p + 3] = 0; // too thin to see, and as dear to draw as a thick one
     }
     this.mesh.count = Math.max(last, 1);
+    this.mesh.visible = last > 0;
     this.pa.needsUpdate = this.pb.needsUpdate = this.pv.needsUpdate = true;
   }
 }

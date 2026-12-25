@@ -67,7 +67,7 @@ export const patternOf = (o, piece) => {
  *  thick: how far its hems, cuffs and collar stand out where it is turned in and sewn, metres */
 const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, thin: 0.5, stiff: 1, weight: 1, snow: 1, thick: 0.003, ...o });
 export const FABRICS = {
-  shell: fabric({}),
+  shell: fabric({ rough: 0.06, crisp: 0.0011, sheen: 0.3 }),
   twill: fabric({ weave: 2, grain: 2.25, rough: 0.13, fuzz: 0.05, folds: 1, crisp: 0.00095, sheen: 0.25, thin: 0.25, stiff: 0.35 }),
   leather: fabric({ weave: 3, sheen: 0.3, thin: 0, thick: 0.004 }),
   softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, crisp: 0.0006, sheen: 0.3, thin: 0.1, stiff: 2, weight: 1.5, thick: 0.0035 }),
@@ -119,9 +119,15 @@ const curve = (rows, y, none) => {
 const SECTION = { 3: ['trousers', 'legs'], 5: ['trousers', 'legs'], 13: ['trousers', 'seat'], 7: ['jacket', 'sleeves'], 9: ['jacket', 'sleeves'], 14: ['jacket', 'trunk'], 16: ['jacket', 'trunk'], 17: ['jacket', 'hood'] };
 /** Cuts the model: 12 numbers a corner, place first, bone at 9. The nets of the cloth go through here too. */
 export function cut(o, data) {
-  const cuts = { jacket: garment(o, 'jacket').cut, trousers: garment(o, 'trousers').cut };
+  const cuts = { jacket: garment(o, 'jacket').cut, trousers: garment(o, 'trousers').cut }, { slim = 0.0035 } = garment(o, 'gloves');
   for (let j = 0; j < data.length; j += 12) {
-    const to = SECTION[data[j + 9]], s = to && cuts[to[0]][to[1]];
+    const bone = data[j + 9];
+    // Fingers were modelled as thick as sausages: slim is how far their skin goes in, metres, nothing where they meet the hand. The thumb belongs to the hand.
+    if (bone >= 11 && bone <= 25 && (bone < 13 || bone > 17)) {
+      const thin = slim * (bone > 17 ? soft(-data[j + 1], 0.108, 0.128) : 0.8 * soft(data[j], 0.052, 0.066)) + (bone < 13 && data[j + 6] < 0.25 && data[j + 7] < 0.25 ? 0.01 * soft(-data[j + 1], 0.086, 0.11) : 0); // the back of the hand ended in the air above the knuckles
+      for (let k = 0; k < 3; k++) data[j + k] -= thin * data[j + 3 + k];
+    }
+    const to = SECTION[bone], s = to && cuts[to[0]][to[1]];
     if (!s) continue;
     const x = data[j], y = data[j + 1], z = data[j + 2], wide = curve(s.wide, y, 1), plus = curve(s.plus, y, 0);
     let more = 0;

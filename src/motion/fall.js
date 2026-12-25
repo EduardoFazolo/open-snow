@@ -265,6 +265,7 @@ export class Fall {
     // After a hard crash the first push fails: the elbow gives way, he drops back, and tries again.
     const fail = smooth(this.pain, 0.35, 0.8) * (1 - this.hurry), slump = fail * (smooth(t, 0.3, 0.37) * (1 - smooth(t, 0.38, 0.44)) - 0.8 * smooth(t, 0.38, 0.44) * (1 - smooth(t, 0.46, 0.54)));
     hipsAt.y += 0.09 * slump;
+    if (!sit) hipsAt.y -= 0.05 * smooth(t, 0.4, 0.54) * (1 - smooth(t, 0.56, 0.68));
     w.hips.lerpVectors(hipsAt, keep, up);
     if (sit) w.hips.x += 0.2 * sin(PI * up);
     const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
@@ -272,7 +273,8 @@ export class Fall {
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.
     // Nobody sits up straight from the back: over the rear side, on that hand, and the shoulder stays with it until the hips are up.
-    const over = sit ? 0.55 * sin(PI * smooth(t, 0, 0.42)) + 0.34 * swing : 0;
+    // Then he sinks onto that arm, the elbow bends under the weight, and straightens to throw the hips over the feet.
+    const load = smooth(t, 0.4, 0.56) * (1 - smooth(t, 0.58, 0.72)), over = sit ? 0.55 * sin(PI * smooth(t, 0, 0.42)) + 0.34 * swing + 0.3 * load : 0;
     q.setFromAxisAngle(Y, sit ? -0.75 * smooth(t, 0.05, 0.3) * k : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + over - 0.16 * min(slump, 0) * (sit ? 1 : 0.6))).multiply(turn(Z, 0.22 * slump));
     w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, 0.58, 0.97));
     // Shake the head clear, then look at the way ahead.
@@ -287,12 +289,12 @@ export class Fall {
     relq.copy(w.pelvis).conjugate().multiply(w.chest);
     chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chestP);
     for (let i = 0; i < 2; i++) {
-      const s = 2 * i - 1, early = sit && !i, push = 1 - smooth(t, early ? 0.26 : 0.62, early ? 0.42 : 0.8), touch = push * smooth(t, 0.04, 0.2);
+      const s = 2 * i - 1, early = sit && !i, push = 1 - smooth(t, early ? 0.26 : 0.68, early ? 0.42 : 0.84), touch = push * smooth(t, 0.04, 0.2);
       if (sit) place.set(-0.6, 0, s * 0.38);
       else place.set(0.92, 0, s * 0.25);
       place.y = this.#over(place) + 0.075;
       // The free hand reaches forward over the knees for balance.
-      v.set(0.46, -0.2 + 0.08 * up, s * 0.26).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));
+      v.set(0.46 + 0.1 * load, -0.2 + 0.08 * up + 0.12 * load, s * 0.26).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));
       v.lerp(w.wrist[i], smooth(t, 0.7, 1));
       w.wrist[i].copy(v).lerp(place, push);
       w.elbow[i].lerp(u.set(sit ? -0.5 : -0.35, 0.15, s * 0.9), push).normalize();

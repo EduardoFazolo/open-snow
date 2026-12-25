@@ -201,8 +201,8 @@ export class Player {
     const recorded = !!value(tracks, 'first', t);
     p.first = this.view ?? (head || recorded);
     p.figure.headless(p.first);
-    // A helmet camera sees own board, boots and gloves when looking down at them. In falls the pose is not exact enough to show them yet.
-    const busy = head && ['sit', 'strap'].includes(p.rider.stance);
+    // A helmet camera sees own board, boots and gloves when looking down at them, and in a fall the gloves in the snow.
+    const busy = head && ['sit', 'strap', 'fall', 'lie', 'rise'].includes(p.rider.stance);
     if (p.figure.ahead) p.figure.ahead.value = +(p.first && !p.walking && !busy);
     let fov = 71;
     if (p.first && head) {

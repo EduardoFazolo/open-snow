@@ -33,6 +33,7 @@ import {
   max,
   normalView,
   positionViewDirection,
+  positionView,
 } from 'three/tsl';
 
 const X = new THREE.Vector3(1, 0, 0),
@@ -193,7 +194,8 @@ async function build(figure) {
     return max(a.dot(a), b.dot(b)).max(1e-8).log2().mul(0.5).clamp(0, 2);
   };
   mat.metalnessNode = texture(finish).level(detail(512).min(1)).b;
-  mat.roughnessNode = texture(finish).level(detail(512).min(1.5)).g;
+  // A scratched, snowy deck: matt enough that the sun is a sheen on it, never a mirror flash.
+  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g, deck.select(float(0.55), float(0)));
   const this_snow = (figure.snowed = uniform(0));
   const tints = (figure.tints = uniformArray(dyes('own')));
   figure.prints = { own: print };
@@ -313,7 +315,8 @@ export class Figure {
       this.interior.side = THREE.FrontSide;
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
-      this.interior.opacityNode = this.ahead.lessThan(0.5).select(float(1), float(0));
+      // Collar and hood sit right at the lens: seen from there they are only black spikes.
+      this.interior.opacityNode = this.ahead.lessThan(0.5).and(positionView.length().greaterThan(0.3)).select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
       this.outfit(this.wears);

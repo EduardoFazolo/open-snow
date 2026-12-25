@@ -14,9 +14,10 @@ const STATES = {
   ride: { hips: [-0.06, 0.88], bend: 0.24, wide: -0.6, board: 0, up: 0, hang: [0.17, -0.46, 0.06] },
   sit: { hips: [-0.52, 0.13], bend: 0.12, lean: [-0.45, 1.0], board: 0.35, up: 0.045, hands: [-0.12, 0.42, 0.26] },
   strap: { hips: [-0.52, 0.13], bend: 1.2, wide: 0.8, ahead: 0.34, board: 0.25, up: 0.04, hands: [-0.02, 0.22, 0.24], work: true },
-  kneel: { hips: [0.46, 0.46], bend: 1.15, lean: [0.1, 1.5], board: -1.15, up: 0.115, hands: [0.95, 0.06, 0.25], snow: true },
-  rise: { hips: [-0.3, 0.34], bend: 0.95, lean: [0.05, 1.45], board: 0.15, up: 0.02, hands: [0.25, 0.3, 0.3] },
-  lie: { hips: [-0.74, 0.12], bend: -1.35, lean: [-1.45, 0.5], board: 0.6, up: 0.06, hands: [-1.05, 0.12, 0.42] },
+  // Down in the snow, as the films show it: folded forward over straight arms, the head in front of the hands, hips and legs behind.
+  kneel: { hips: [0.46, 0.46], bend: 1.2, lean: [0.35, 1.6], face: 0.12, board: -1.15, up: 0.115, hands: [0.86, 0.06, 0.25], snow: true },
+  rise: { hips: [0.44, 0.47], bend: 1.1, lean: [0.35, 1.55], face: 0.12, board: -1.1, up: 0.115, hands: [0.86, 0.06, 0.26], snow: true },
+  lie: { hips: [0.68, 0.17], bend: 1.1, lean: [0.35, 1.6], face: 0.12, board: -1.35, up: 0.115, hands: [1.02, 0.06, 0.27], snow: true },
 };
 STATES.fall = STATES.kneel;
 
@@ -44,7 +45,7 @@ export function stance(w, state, time, head) {
     const step = time - free.t, k = step < 0 || step > 0.3 ? 1 : 1 - Math.exp(-7 * step);
     v.set(1, 0, 0).applyQuaternion(head.q);
     v.addScaledVector(u.set(0, 1, 0).applyQuaternion(head.q), -v.y);
-    const yaw = Math.atan2(-v.z, v.x), far = s === STATES.sit ? 0 : yaw - clamp(yaw, -0.75, 0.95); // a board he sits behind stays where it lies
+    const yaw = Math.atan2(-v.z, v.x), far = s === STATES.sit ? 0 : yaw - clamp(yaw, -(s.face ?? 0.75), s.face ?? 0.95); // a board he sits behind stays where it lies
     free.turn += Math.atan2(sin(far - free.turn), cos(far - free.turn)) * k;
     round = free.turn;
     w.board.p.applyAxisAngle(Y, round);
@@ -89,8 +90,10 @@ export function stance(w, state, time, head) {
       w.wrist[i].z += moved.z;
       // Too far to reach: then the arm hangs in front of him, elbow bent.
       v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chest);
+      // Bearing weight, a hand stands under its own shoulder.
+      if (s.snow && head) w.wrist[i].set(v.x, s.hands[1], v.z).add(u.set(-0.03, 0, k * 0.05).applyAxisAngle(Y, round));
       const far = v.distanceTo(w.wrist[i]);
-      if (far > 0.54) w.wrist[i].lerp(v.add(u.set(0.24, -0.4, k * 0.02).applyAxisAngle(Y, round)), clamp((far - 0.54) / 0.12, 0, 1));
+      if (far > 0.66 && !(s.snow && head)) w.wrist[i].lerp(v.add(u.set(0.24, -0.4, k * 0.02).applyAxisAngle(Y, round)), clamp((far - 0.66) / 0.14, 0, 1));
     }
     // Closing a binding: both hands at one boot, then at the other, small quick pulls.
     if (s.work) {

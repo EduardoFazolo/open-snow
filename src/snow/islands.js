@@ -22,7 +22,7 @@ export function islands(lifts = []) {
         uz = (nz - pz) / d;
       out.push([x - ux * 7, z - uz * 7, x + ux * 7, z + uz * 7, wide]);
       // the last pylons before a station stand close together, with nothing but fenced snow between them
-      if (i > 1 && Math.hypot(x - px, z - pz) < 46) out.push([px, pz, x, z, wide]);
+      if (i > 1 && Math.hypot(x - px, z - pz) < 46) out.push([px, pz, x, z, wide + 1]);
     }
   }
   return out;
@@ -45,6 +45,9 @@ export function leaveIslands({ control, cw, ch, west, north, step }, { lifts, pi
   for (let o = 3; o < control.length; o += 4) control[o] = 0;
   let cut = 0;
   for (const [ax, az, bx, bz, r] of islands(lifts)) {
+    const long = Math.hypot(bx - ax, bz - az) || 1,
+      ux = (bx - ax) / long,
+      uz = (bz - az) / long;
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - 4 - west) / cell)),
       i1 = Math.min(cw - 1, Math.ceil((Math.max(ax, bx) + r + 4 - west) / cell)),
       j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - 4 - north) / cell)),
@@ -57,7 +60,13 @@ export function leaveIslands({ control, cw, ch, west, north, step }, { lifts, pi
           keep = Math.min(1, Math.max(0, (gap(x, z, ax, az, bx, bz) - r + 2) / 4));
         if (!control[o] || keep >= 1) continue;
         let run = 1e9;
-        for (const s of near.get(key(x, z)) ?? []) run = Math.min(run, gap(x, z, ...s));
+        for (const s of near.get(key(x, z)) ?? []) {
+          // A run beside the lift goes round its pylons; only one that crosses under the rope, or lies right on its line, leads through.
+          const a = (s[0] - ax) * uz - (s[1] - az) * ux,
+            b = (s[2] - ax) * uz - (s[3] - az) * ux;
+          if (a * b > 0 && Math.min(Math.abs(a), Math.abs(b)) > 5) continue;
+          run = Math.min(run, gap(x, z, ...s));
+        }
         const through = Math.min(1, Math.max(0, (9 - run) / 4)); // skiers pass here
         control[o] *= Math.max(keep, through);
         control[o + 3] = Math.max(control[o + 3], 255 * (1 - Math.max(keep, through)));

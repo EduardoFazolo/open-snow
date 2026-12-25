@@ -4,6 +4,7 @@
 //   props.show(null)                back to the everyday resort, whose poles and guns follow a few simple rules (see everyday)
 //   props.at(seconds)               the clock the people move by
 import * as THREE from 'three/webgpu';
+import LASTING from '../replay/lasting.json' with { type: 'json' };
 import {
   floor,
   min,
@@ -774,6 +775,10 @@ export class Props {
   }
   /** Take on a list of things. */
   show(list) {
+    // Free riding has what both films show standing there all winter; a gun or lance placed by rule makes room for a real one. Films bring their own list.
+    const real = list ? [] : LASTING.filter(o => o.type === 'gun' || o.type === 'lance'),
+      crowded = o => (o.type === 'gun' || o.type === 'lance') && real.some(q => Math.hypot(q.x - o.x, q.z - o.z) < 40);
+    list ??= { things: LASTING };
     const { resort, ground } = this,
       box = list?.clear,
       hidden = (x, z) => box && x > box[0] && x < box[2] && z > box[1] && z < box[3];
@@ -800,7 +805,7 @@ export class Props {
     this.bending.plant(this.spot.array, n);
     this.leaning = new Set();
     const things = this.rule.things
-      .filter(o => !hidden(o.x, o.z))
+      .filter(o => !hidden(o.x, o.z) && !crowded(o))
       .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));
     things.forEach((o, i) => this.#stand(o, i));
     this.edges = [...new Set(things.flatMap(o => o.during ?? []))];
@@ -1386,15 +1391,18 @@ export class Props {
       since += Math.hypot(x - ax, z - az);
       const post = since >= gap || i === at.length - 1;
       if (post) since = 0;
+      const lean = posts ? 0 : (dice(x * 3.7 + z) - 0.5) * 0.34; // thin rods pushed in by hand never stand straight
       const add = (w, h, d, up, c) =>
-        parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(0, up, 0).rotateY(turn).translate(x, y, z), c));
+        parts.push(paint(new THREE.BoxGeometry(w, h, d).translate(0, up, 0).rotateZ(lean).rotateY(turn).translate(x, y, z), c));
       if (post)
         slats
           ? add(0.14, high + 0.9, 0.14, high / 2 - 0.25, [0.1, 0.07, 0.045])
-          : add(posts ? 0.13 : 0.05, (posts || high) + 0.6, posts ? 0.13 : 0.05, (posts || high) / 2 - 0.3, [0.05, 0.042, 0.04]);
+          : add(posts ? 0.13 : 0.028, (posts || high) + 0.6, posts ? 0.13 : 0.028, (posts || high) / 2 - 0.3, posts ? [0.05, 0.042, 0.04] : [0.3, 0.05, 0.045]); // thin rods of a low net are red
       const v = net.length / 3,
         run = i ? far.at(-2) + Math.hypot(x - ax, z - az) : 0;
-      net.push(x, y + (slats ? 0.12 : 0.04), z, x, y + high, z);
+      // between thin rods the net hangs through
+      const top = high - (posts || slats || post || !i ? 0 : 0.16 + 0.1 * dice(x + z));
+      net.push(x, y + (slats ? 0.12 : 0.04), z, x, y + top, z);
       far.push(run, 0, run, high);
       if (i) index.push(v - 2, v, v - 1, v - 1, v, v + 1);
     });
@@ -1440,8 +1448,9 @@ export class Props {
         m.opacityNode = cover(n, wide.x.div(0.24), 0.56);
       } else {
         m.colorNode = t.shade(vec3(...rgb), vec3(0, 0.8, 0.6), positionWorld, vec3(0));
-        const a = cover(q.x.mul(10), wide.x.mul(10), 0.14),
-          b = cover(q.y.mul(14), wide.y.mul(14), 0.14);
+        const open = posts ? 1 : 0.75, // a low net has thinner threads and wider holes
+          a = cover(q.x.mul(10 * open), wide.x.mul(10 * open), posts ? 0.14 : 0.06),
+          b = cover(q.y.mul(14 * open), wide.y.mul(14 * open), posts ? 0.14 : 0.06);
         // seen at a slant the threads close up
         m.opacityNode = a
           .add(b)
@@ -1462,6 +1471,7 @@ export class Props {
     if (this.dirty || Math.hypot(cam.x - this.last.x, cam.z - this.last.y) > 40) {
       this.last.set(cam.x, cam.z);
       for (const c of Object.values(this.crowds)) c.pick(cam);
+      if (this.dirty) this.resort.sat = this.resort.sat0 = this.resort.sat2 = null; // the shadow pictures were drawn before these things stood here
       this.dirty = false;
       this.#shadows(true);
     }

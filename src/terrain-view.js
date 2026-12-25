@@ -905,8 +905,8 @@ export class TerrainView {
           }).Else(paintHere);
         }
         // Ridden snow has its own rolling maps and follows the live trail and sun.
-        if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain));
         const flatN = normalize(vec3(g.y.negate(), 1, g.z.negate())).toVar();
+        if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN);
         If(this.weather.line.greaterThan(1), () => {
           // below today's snow line the ground lies bare (src/weather.js)
           const gone = this.weather.bare(wp, flatN, px).toVar();

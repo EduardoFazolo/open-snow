@@ -17,8 +17,8 @@ function generator(seed) {
 
 // Unit tangent along the groomed lane, downhill. Ignore jumps in the baked
 // coordinates at junctions, where the slope gives the more reliable heading.
-function heading(g, lanes, x, z, last) {
-  const { gx, gz } = g.sample(x, z);
+function heading(g, lanes, x, z, last, gx, gz) {
+  const flat = gx * gx + gz * gz < 0.0016;
   let dx = -gx,
     dz = -gz;
   const w = g.w >> 2,
@@ -29,7 +29,9 @@ function heading(g, lanes, x, z, last) {
     nz = lanes[k + 2 * w] - lanes[k - 2 * w];
   const len = Math.sqrt(nx * nx + nz * nz);
   if (len > 10 && len < 22 && Math.abs(lanes[k]) < 60) {
-    const sign = nz * dx - nx * dz > 0 ? 1 : -1;
+    // Do not reverse on every shallow ripple of a station approach.
+    const along = flat && last !== undefined ? nz * Math.cos(last) - nx * Math.sin(last) : nz * dx - nx * dz;
+    const sign = along > 0 ? 1 : -1;
     const steer = (0.15 + Math.min(0.15, Math.abs(gx) + Math.abs(gz))) / len;
     dx += (nz * sign - nx * lanes[k] * 0.008) * steer;
     dz += (-nx * sign - nz * lanes[k] * 0.008) * steer;
@@ -39,7 +41,7 @@ function heading(g, lanes, x, z, last) {
   dz += 0.28 * (g.surface(x, z + 5, 0) - g.surface(x, z - 5, 0));
   if (last === undefined) return Math.atan2(dz, dx);
   const turn = Math.atan2(dz, dx) - last;
-  return last + Math.max(-0.32, Math.min(0.32, Math.sin(turn) * 0.45));
+  return last + Math.max(-0.23, Math.min(0.23, Math.sin(turn) * 0.45));
 }
 
 function riders(g, lanes, i, j) {
@@ -50,19 +52,19 @@ function riders(g, lanes, i, j) {
       z = (j + random()) * CELL;
     if (g.surface(x, z, 0) < 0.65) continue;
     const age = (r + random()) / COUNT;
-    const ski = random() < 0.64,
+    const ski = random() < 0.59,
       pair = ski ? 0.125 + 0.085 * random() : 0;
     // Most edges barely touch. A minority of riders sideslip, with the
     // amount of skid and pressure changing independently on every turn.
-    const skidder = random() < 0.27,
+    const skidder = random() < 0.33,
       traverse = random() < 0.19,
-      stop = random() < 0.19;
+      stop = random() < 0.14;
     const steps = 19 + Math.floor(random() * (RANGE / STEP - 18));
-    const freq = (6.283 * STEP) / ((ski ? 17 : 24) + 42 * random());
-    const swing = traverse ? 0.22 : 0.16 + 0.92 * random();
-    const bias = (random() - 0.5) * (traverse ? 2.55 : 0.65);
+    const freq = (6.283 * STEP) / ((ski ? 24 : 28) + 51 * random());
+    const swing = traverse ? 0.23 : 0.21 + 0.71 * random();
+    const bias = (random() - 0.5) * (traverse ? 2.32 : 0.91);
     const seed = random() * 64,
-      weight = 0.105 + 1.13 * random() ** 2.65,
+      weight = 0.086 + 1.18 * random() ** 3.1,
       tool = ski ? 0.039 : 0.026 + 0.053 * random(),
       brakeSide = bias > 0 ? 1 : -1;
     let turn = -Infinity,
@@ -77,12 +79,14 @@ function riders(g, lanes, i, j) {
       outside;
     const path = new Float32Array(steps * STRIDE);
     let n = 0;
+    let fall;
+    let { gx, gz, y } = g.sample(x, z);
     for (let s = 0; s <= steps; s++) {
-      if ((s & 1) === 0) way = heading(g, lanes, x, z, way);
+      if ((s & 1) === 0) way = heading(g, lanes, x, z, way, gx, gz);
       const cycle = Math.floor(phase / Math.PI);
       if (cycle !== turn) {
         turn = cycle;
-        slide = skidder ? 0.145 + 0.76 * random() ** 1.55 : 0.065 * random() ** 4;
+        slide = skidder ? 0.1 + 0.76 * random() ** 1.7 : 0.065 * random() ** 4;
         grip = 0.35 + 0.98 * random();
         pace = 0.72 + 0.55 * random();
       }
@@ -90,7 +94,18 @@ function riders(g, lanes, i, j) {
       const lean = Math.sin(phase);
       const edge = lean * (1 - brake) - brakeSide * brake;
       const skid = Math.min(0.93, slide * lean ** 2 + brake * 0.83);
-      const a = way + bias + swing * Math.cos(phase) * (1 - brake) + brake * brakeSide;
+      // A skid turns the board across the hill, not the centre of mass.
+      // Keep both the segment and its end tangent pointing downhill. On
+      // the flats carry the last fall line until the slope returns.
+      if (gx * gx + gz * gz > 0.0016) fall = Math.atan2(-gz, -gx);
+      const down = fall ?? way;
+      const desired = way + bias + swing * Math.cos(phase) * (1 - brake) + 0.68 * brake * brakeSide;
+      const relative = desired - down;
+      let a = down + Math.max(-1.25, Math.min(1.25, Math.atan2(Math.sin(relative), Math.cos(relative))));
+      if (s) {
+        const change = Math.atan2(Math.sin(a - angle), Math.cos(a - angle));
+        a = angle + Math.max(-0.34, Math.min(0.34, change));
+      }
       const w = tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
       const load = weight * (0.26 + grip * Math.abs(lean)) + skid * 0.49 + brake ** 2;
       const p = Math.min(1.6, load) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
@@ -98,7 +113,10 @@ function riders(g, lanes, i, j) {
         const mid = (a + angle) / 2,
           u = x + STEP * Math.cos(mid),
           v = z + STEP * Math.sin(mid);
-        if (g.surface(u, v, 0) < 0.29) break;
+        if (g.surface(u, v, 0) < 0.29 || (u - x) * gx + (v - z) * gz > 0.008) break;
+        const next = g.sample(u, v);
+        if (next.y > y) break;
+        ({ gx, gz, y } = next);
         path[n++] = x;
         path[n++] = z;
         path[n++] = angle;
@@ -125,7 +143,15 @@ function riders(g, lanes, i, j) {
       outside = edge;
       phase += freq * pace;
     }
-    if (n) strokes.push(path.subarray(0, n));
+    if (!n) continue;
+    // No square end where someone left the groomed snow. Feather the
+    // last four metres and preserve shared endpoint pressure.
+    if (n < path.length) {
+      path[n - STRIDE + 9] = 0;
+      path[n - STRIDE + 8] *= 0.45;
+      if (n >= 2 * STRIDE) path[n - 2 * STRIDE + 9] = path[n - STRIDE + 8];
+    }
+    strokes.push(path.subarray(0, n));
   }
   return strokes;
 }

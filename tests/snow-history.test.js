@@ -24,7 +24,7 @@ test('the same tracks cross strip boundaries after a seek, in time order and wit
     w: 512,
     west: -512,
     north: -512,
-    sample: () => ({ gx: 0, gz: 0.24 }),
+    sample: (x, z) => ({ gx: 0, gz: 0.24, y: 0.24 * z }),
     surface: (x, z) => (Math.abs(x) < 35 && Math.abs(z) < 128 ? 1 : 0),
   };
   const lanes = new Float32Array(128 * 128 * 2);
@@ -52,6 +52,11 @@ test('the same tracks cross strip boundaries after a seek, in time order and wit
       const load = data[i + 9];
       const step = data[i + 15];
       assert.ok(width > 0 && width <= 2.1);
+      // A braking board goes across the slope. Its path must keep
+      // descending, with no abrupt reversals or square cut-offs.
+      assert.ok(data[i + 5] < data[i + 1]);
+      assert.ok(Math.abs(data[i + 6] - data[i + 2]) < 0.341);
+      if (i + STRIDE === data.length && step > 0) assert.equal(load, 0);
       if (load < 0.2) light++;
       if (load > 0.9) hard++;
       if (width >= 0.5 && load > 0.5) sweeps++;
@@ -98,4 +103,32 @@ test('overlapping updates can wait one frame inside the unused border, but a see
   assert.deepEqual(go(1.6), [2]);
   assert.deepEqual(go(-1000), [0, 1, 2]);
   assert.deepEqual(go(-1000), []);
+});
+
+test('a brake or a change of fall line cannot pull a track back up a hollow', () => {
+  const height = (x, z) => 0.009 * x * x + 0.12 * z + 1.3 * Math.sin(0.22 * z);
+  const sample = {};
+  const g = {
+    w: 512,
+    west: -512,
+    north: -512,
+    sample(x, z) {
+      // Ground.sample reuses one object.
+      sample.y = height(x, z);
+      sample.gx = 0.018 * x;
+      sample.gz = 0.12 + 0.286 * Math.cos(0.22 * z);
+      return sample;
+    },
+    surface: (x, z) => (Math.abs(x) < 25 && Math.abs(z) < 25 ? 1 : 0),
+  };
+  const paths = new SnowPaths(g, new Float32Array(128 * 128 * 2));
+  const day = paths.collect(-25, -25, 50, 50, 1);
+  assert.ok(day.length > 100);
+  for (const { data } of day) {
+    for (let i = 0; i < data.length; i += STRIDE) {
+      assert.ok(height(data[i + 4], data[i + 5]) <= height(data[i], data[i + 1]) + 1e-5);
+      assert.ok(Math.abs(data[i + 6] - data[i + 2]) < 0.341);
+    }
+    if (data.at(-1) > 0) assert.equal(data.at(-STRIDE + 9), 0);
+  }
 });

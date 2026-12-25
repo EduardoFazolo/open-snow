@@ -21,6 +21,7 @@ const run = [-4231, 331, 350],
   swing = `t=>({tuck:1,steer:t<0.4?0:Math.sin((t-0.4)*2*Math.PI/3.4)})`;
 const S = {
   gentle: { at: [...run, 6], shoot: 2.6, keys: `t=>({tuck:0.4,steer:0.42*Math.sin(t*1.7)})` },
+  spot: { at: [...run, 9], shoot: 4.16, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.5*Math.sin((t*2*Math.PI)/3.4)))})` }, // the ordinary carve of tools/check/views.mjs cretes
   carve: { at: [...run, 8.5], shoot: 2.6, keys: `t=>({tuck:0.6,steer:0.75*Math.sin(t*1.85)})` },
   hard: { at: [...run, 15], shoot: 2.55, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.6*Math.sin(t*1.85)))})`, least: 3 },
   stop: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:t<1?1:0,brake:t<1?0:1,steer:t<0.7?0:0.5})`, least: 8 },

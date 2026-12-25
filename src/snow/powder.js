@@ -110,6 +110,7 @@ export class Powder {
   near = uniform(0); // 0..1: in a fall, seen by himself, the snow right before his eyes is gone again a moment after the hit
   bank = uniform(0); // 0..1: how squarely the snow under him faces the sun
   tall = uniform(0.8); // how dark the foot of a sheet is: a low ribbon in a gentle turn shades nothing, and would vanish on the snow
+  ribbon = uniform(0); // 0..1: he carves, and what flies is one narrow ribbon
   gap = uniform(0); // seconds since the last picture
   hit = 9; // seconds since the last burst
   slope = uniform(new THREE.Vector3(0, 1, 0)); // how the snow under him leans
@@ -158,7 +159,7 @@ export class Powder {
         vec3(
           smoothstep(2.2, 5, near),
           smoothstep(0.009, 0.004, dot1), // grains smaller than a dot would only be hard squares
-          smoothstep(3, 0.9, near).mul(0.5).add(dot1.mul(9).min(0.14)), // right before the eye it is out of focus
+          smoothstep(3.4, 1.1, near).mul(0.5).add(dot1.mul(9).min(0.14)), // right before the eye it is out of focus
         ),
       ), // one for three: only 16 may travel from the corners to the dots
       afar = byFar.x,
@@ -173,7 +174,8 @@ export class Powder {
               .mul(0.42)
               .add(0.58)
               .add(smoothstep(3.6, 1.2, near).mul(0.7)),
-          ),
+          )
+          .mul(vec2(smoothstep(3.4, 1.4, near).mul(0.6).add(1), 1)), // right before the eye long threads would be hair
       ), // half its length and width in metres; from afar only the bigger clumps can be told apart
       dist = length(at.sub(cameraPosition)),
       chest = at.sub(this.body).mul(vec3(1, 0.62, 1)),
@@ -201,12 +203,15 @@ export class Powder {
         .toVar(),
       clear = varying(shown),
       // How far this corner stands above the slope. Without it the flat puffs cut into the snow in hard straight lines.
-      rise = varying(
+      rises = varying(
         W.w
           .mul(this.slope.y)
           .div(max(wide, 0.02))
-          .add(dot(off, cameraViewMatrix.mul(vec4(this.slope, 0)).xy)),
+          .add(dot(off, cameraViewMatrix.mul(vec4(this.slope, 0)).xy))
+          .mul(vec2(1, max(wide, 0.02))),
       ),
+      rise = rises.x, // in its own widths
+      tall = rises.y, // in metres
       sunSeen = varying(normalize(cameraViewMatrix.mul(vec4(terrain.sunDir, 0)).xyz)),
       ahead = varying(max(dot(normalize(at.sub(cameraPosition)), terrain.sunDir), 0)),
       sun = varying(terrain.sunColor.mul(terrain.sunlit(at.xz)).mul(terrain.castPlain(at)).mul(terrain.passing)),
@@ -294,10 +299,14 @@ export class Powder {
                     .mul(smoothstep(1, 0.8, r)),
                   a = max(crumbs, body.mul(clump.mul(0.5).add(grain.mul(0.7)).add(0.1)).min(0.8)),
                   tip = vec2(heap.y.mul(0.81).add(heap.z.mul(0.59)), heap.z.mul(0.81).sub(heap.y.mul(0.59))).negate(),
-                  own = tip.mul(0.75).add(x.mul(0.6)).add(thread.sub(0.5).mul(0.7)),
+                  own = tip
+                    .mul(float(0.78).sub(blur.mul(1.2)))
+                    .add(x.mul(0.6))
+                    .add(thread.sub(0.5).mul(0.7)),
                   side = normalize(vec3(way.mul(own.x).add(vec2(way.y.negate(), way.x).mul(own.y)), 0.45)),
-                  deep = smoothstep(1.1, 0, rise)
-                    .mul(smoothstep(0.6, 0.15, age))
+                  // Low down little sun gets through: by its own size in a wall of snow, by true height in the ribbon of a carve.
+                  deep = max(smoothstep(1.1, 0, rise), smoothstep(0.42, 0.06, tall).mul(this.ribbon))
+                    .mul(mix(smoothstep(0.6, 0.15, age), smoothstep(1, 0.7, age), this.ribbon))
                     .mul(this.tall), // the foot of the sheet stands in the shade of all the rest
                   lit = smoothstep(-0.35, 0.85, dot(side, sunSeen)), // every clump, and the whole sheet, has a bright and a cool side
                   // On a bank that faces the sun nothing is brighter than the ground. There the plume is a shaded body, and only the small
@@ -311,17 +320,23 @@ export class Powder {
                         open
                           .mul(0.55)
                           .add(0.45)
-                          .mul(lit.mul(1.2).add(grain.mul(0.25)).add(seed.mul(0.1)).add(crumbs.mul(0.35)))
+                          .mul(
+                            lit
+                              .mul(1.2)
+                              .add(grain.mul(float(0.25).sub(blur.mul(0.4))))
+                              .add(seed.mul(0.1))
+                              .add(crumbs.mul(0.35)),
+                          )
                           .mul(deep.oneMinus())
                           .mul(mix(float(1), rim.mul(1.05).add(0.2), this.bank))
                           .add(glow),
                       )
                       .add(
-                        sky.mul(
+                        sky.mul(mix(vec3(1), vec3(0.84, 0.97, 1.12), deep)).mul(
                           clump
                             .mul(0.22)
                             .add(open.mul(0.14))
-                            .add(lit.mul(0.16))
+                            .add(lit.mul(dim.mul(0.26).add(0.16)))
                             .add(crumbs.mul(dim.mul(0.2).add(0.26)))
                             .add(0.36)
                             // without sun only this tells it from the ground: the foot of the plume sees little sky, its crumbs see all of it
@@ -500,7 +515,7 @@ export class Powder {
       smoothstep(1, 0.1, r)
         .mul(thick)
         .mul(smoothstep(0, 0.12, age))
-        .mul(0.48)
+        .mul(0.62)
         .mul(float(1).sub(streaks.mul(0.1))),
       0,
       1,
@@ -525,7 +540,7 @@ export class Powder {
     this.thick[i] = thick;
   }
   /** The first third of a second: a torn handful of streaks and clumps that falls back in an arc. */
-  #sheet(x, y, z, v, side, soft) {
+  #sheet(x, y, z, v, side, soft, more = 0) {
     this.#puff(
       x,
       y,
@@ -534,7 +549,7 @@ export class Powder {
       v.y,
       v.z,
       (0.16 + 0.2 * R()) * (0.95 + 0.3 * side + 0.25 * soft),
-      0.3 + 0.4 * R(),
+      0.3 + more + 0.4 * R(),
       0.62 + 0.38 * R(),
       1,
     );
@@ -582,8 +597,9 @@ export class Powder {
       t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
       side = Math.max(t.turn, t.skid),
       out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1);
-    const deep = ramp(soft, 0.5, 0.95) * sat(side * 1.5);
-    this.fore = Math.min(this.fore + t.much * Math.min(sp, 16) * 27 * (1 + 0.7 * deep) * dt, 30);
+    const deep = ramp(soft, 0.5, 0.95) * sat(side * 1.5),
+      cut = t.turn * (1 - sat(1.6 * t.skid)) * (1 - deep);
+    this.fore = Math.min(this.fore + t.much * Math.min(sp, 16) * 27 * (1 + 0.7 * deep + 0.45 * cut) * dt, 30);
     f.copy(r.vel).normalize();
     s.crossVectors(f, r.normal);
     while (this.fore >= 1) {
@@ -599,7 +615,9 @@ export class Powder {
         .addScaledVector(s, way * (0.5 + sp * 0.13 * side) * (0.4 + R()))
         .addScaledVector(
           r.normal,
-          (1 + 2.1 * Math.sqrt(Math.max(t.high, 0.05))) * (0.32 + 0.7 * tall) * (1 + deep * (0.35 + 0.75 * tall * tall)),
+          (1 + 2.1 * Math.sqrt(Math.max(t.high, 0.05))) *
+            (0.32 + 0.7 * tall) *
+            (1 + (deep + 0.7 * cut) * (0.35 + 0.75 * tall * tall)),
         );
       // Deep snow comes up to his chest, and some of it hangs in the air until he has gone through it.
       if (R() < 0.2 * deep) {
@@ -769,21 +787,32 @@ export class Powder {
       const soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),
         t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
         sp = r.vel.length();
-      this.debt = Math.min(this.debt + t.much ** 0.8 * (165 + 28 * sp) * (0.8 + 0.5 * soft) * (1 + 3.6 * t.skid) * dt, 60);
+      // The ordinary carve: a narrow ribbon that stands knee high behind the tail. Thrown wide and thin it was a pale smear on the snow.
+      const cut = t.turn * (1 - sat(1.6 * t.skid));
+      this.debt = Math.min(
+        this.debt +
+          t.much ** 0.8 * (165 + 28 * sp) * (0.8 + 0.5 * soft) * (1 + 3.6 * t.skid + 1.5 * cut * ramp(t.much, 1.05, 0.7)) * dt,
+        60,
+      );
       r.nose(f);
       s.crossVectors(f, r.normal);
       const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
         side = Math.max(t.turn, t.skid),
-        up = 2.7 * Math.sqrt(Math.max(t.high, 0.05)) * 1.15;
-      this.tall.value += (0.8 * ramp(t.high, 0.3, 0.9) - this.tall.value) * Math.min(1, 5 * dt);
+        up = 2.7 * Math.sqrt(Math.max(t.high, 0.05)) * (1.15 + 0.35 * cut);
+      this.ribbon.value += (cut * (this.eye ? 0.25 : 1) - this.ribbon.value) * Math.min(1, 5 * dt);
+      this.tall.value += ((this.eye ? 0.4 : 0.8 + 0.15 * cut) * ramp(t.high, 0.3, 0.9) - this.tall.value) * Math.min(1, 5 * dt);
       while (this.debt >= 1) {
         this.debt--;
-        const sheet = R() < 0.88,
+        const sheet = R() < 0.88 + 0.06 * cut, // haze is wide: in a carve it only greys the ribbon, and most of the cost is haze
           nose = R() < 0.08 + 0.1 * side + 0.2 * soft, // the nose pushes some of it ahead: that is what he sees himself
-          along = nose ? 0.35 + 0.55 * R() : -0.75 + 1.5 * R(),
+          along = nose ? 0.35 + 0.55 * R() : -0.75 - 0.5 * cut + (1.5 - 0.6 * cut) * R(), // behind the tail: over the board it would only make it grey
           way = R() < 0.5 + 0.47 * sat(side * 1.6) ? out : -out,
-          push = (0.35 + sp * (0.07 + 0.2 * side)) * (0.35 + 0.9 * R()),
-          carry = nose ? 1.1 + (0.4 + 0.25 * soft) * R() : t.skid > t.turn ? 0.7 + 0.5 * R() : 0.38 + 0.5 * R(),
+          push = (0.35 + sp * (0.07 + 0.2 * side)) * (0.35 + 0.9 * R()) * (R() < 0.2 ? 1 : 1 - 0.68 * cut), // most stays together, a little is flung wide
+          carry = nose
+            ? 1.1 + (0.4 + 0.25 * soft) * R()
+            : t.skid > t.turn
+              ? 0.7 + 0.5 * R()
+              : 0.38 - 0.1 * cut + (0.5 - 0.1 * cut) * R(),
           back = R() * dt,
           tall = R();
         v.copy(r.vel)
@@ -796,7 +825,7 @@ export class Powder {
           .addScaledVector(s, way * 0.14)
           .addScaledVector(r.vel, -back);
         if (sheet) {
-          this.#sheet(o.x, o.y + 0.03, o.z, v, side + 1.4 * t.skid, soft); // a hard stop throws whole slabs
+          this.#sheet(o.x, o.y + 0.03, o.z, v, side + 1.4 * t.skid + 0.8 * cut, soft, 0.2 * cut); // a hard stop throws whole slabs
           continue;
         }
         if (nose && R() < 0.65) continue; // ahead of him streaks fly, haze only hangs behind

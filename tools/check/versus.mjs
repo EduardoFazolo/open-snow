@@ -13,6 +13,7 @@ export const SPOTS = {
   powder: [2440, 40, 200, 14.6],
   turn: [2440, 40, 200, 14.6, 342], // the middle of a hard turn in deep snow, the same thrown snow in every version. '5210!window.bare=/./' draws it without any, /spray|shade/ without those
   stop: [-4231, 331, 350, 13.9, 105, t => (t < 1 ? { tuck: 1, brake: 0, steer: 0 } : { tuck: 0, brake: 1, steer: 0.5 })], // the middle of a hard stop on a run, seeded as well
+  carve: [-4231, 331, 350, 13.9, 250, t => ({ tuck: 1, brake: 0, steer: Math.max(-1, Math.min(1, 1.5 * Math.sin((t * 2 * Math.PI) / 3.4))) })], // the middle of an ordinary carve on a run, seeded as well
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],

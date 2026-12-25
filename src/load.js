@@ -11,6 +11,24 @@ export const pause = n => PAUSE[Math.min(n, PAUSE.length) - 1];
 const page = r => /text\/html/.test(r.headers.get('content-type') ?? ''), // an error page, or a server that answers everything with its front page
   stamp = r => r.headers.get('etag') ?? r.headers.get('last-modified'); // changes when the file does
 
+/** Reads a body piece by piece, always into the same quarter of a megabyte: loose pieces would pile up in memory until the browser cleans up.
+    A piece is only good until the next one is asked for. */
+function pieces(body) {
+  let reader,
+    cup = new ArrayBuffer(1 << 18);
+  try {
+    reader = body.getReader({ mode: 'byob' });
+  } catch {
+    reader = body.getReader(); // a browser that cannot
+    return () => reader.read();
+  }
+  return async () => {
+    const piece = await reader.read(new Uint8Array(cup));
+    cup = piece.value?.buffer;
+    return piece;
+  };
+}
+
 /** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
     tell(true) when a file has failed several times in a row, tell(false) once everything moves again. */
 export function loader({ get = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), tell = () => {}, silence = SILENCE } = {}) {
@@ -61,11 +79,11 @@ export function loader({ get = (...a) => fetch(...a), wait = ms => new Promise(r
             whole = new ArrayBuffer(+size);
           }
         }
-        const reader = r.body.getReader();
+        const next = pieces(r.body);
         for (;;) {
-          const { done, value } = await reader.read();
+          const { done, value } = await next();
           if (done) break;
-          if (parts) parts.push(value);
+          if (parts) parts.push(value.slice());
           else {
             if (got + value.length > whole.byteLength) {
               got = 0;

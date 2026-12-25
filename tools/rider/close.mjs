@@ -1,4 +1,4 @@
-// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view][,...]   view = near|side|front|back|first. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him.
+// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view][,...]   view = near|side|front|back|first. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -50,7 +50,7 @@ try {
   for (const [name, shots] of Object.entries(wanted)) {
     const s = SCENES[name], view = shots[0][1];
     await p.evaluate(() => { window.filmTime = undefined; });
-    await p.evaluate(async (s, keys, view, shaky, outfit, D, aim, bare) => {
+    await p.evaluate(async (s, keys, view, shaky, outfit, D, aim, bare, head) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
       g.ui.show('ride');
       P.figure.outfit(outfit);
@@ -67,6 +67,7 @@ try {
       let t = 0, done = false;
       window.tickFilm = async (dt, draw, view) => {
         if (P.first !== (view === 'first')) P.toggleView();
+        if (head) ((P.pitch = head[0]), (P.yaw = head[1]), (P.idle = 0));
         Object.assign(P.rider.input, { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, K(t));
         if (s.fall && !done && t >= s.fall.t) {
           done = true;
@@ -119,7 +120,7 @@ try {
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 3, view);
       g.terrain.light(g.sky, g.renderer, true);
-    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D, process.env.AIM ? [+process.env.AIM, +(process.env.UP ?? 0)] : null, !!process.env.BARE);
+    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D, process.env.AIM ? [+process.env.AIM, +(process.env.UP ?? 0)] : null, !!process.env.BARE, process.env.PITCH ? [+process.env.PITCH, +(process.env.YAW ?? 0)] : null);
     for (const [when, how] of shots) {
       await p.evaluate(async ({ when, how, from }) => {
         const n = Math.round((when - (window.filmTime ?? from)) * 60);

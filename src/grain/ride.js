@@ -41,6 +41,7 @@ export class RideSnow {
     this.S = buf(SLOTS * 256, U.UNIFORM | U.COPY_DST);
     this.R = buf(SLOTS * 256, U.UNIFORM | U.COPY_DST);
     this.Sun = buf(16, U.UNIFORM | U.COPY_DST);
+    this.Bd = buf(64, U.UNIFORM | U.COPY_DST); // the board of this picture, for what is seen
     for (const k of ['L', 'Y', 'X', 'Z']) this[k] = buf(most * (k === 'Z' ? 8 : 4) + 16, U.STORAGE | U.COPY_DST | U.COPY_SRC | U.INDIRECT);
     this.B = buf(this.blocks * 4 + 16, U.STORAGE | U.COPY_DST | U.INDIRECT);
     this.M = buf(this.blocks * 4);
@@ -81,7 +82,7 @@ export class RideSnow {
       calm = (code, ...b) => job(code, this.Sun, 0, ...b), // needs nothing but its maps
       lamp = (code, ...b) => job(code, this.Sun, 16, ...b);
     this.jobs = {
-      fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base), ...(base ? { softX: calm(W.softX, this.F, D, this.Half.createView()), softZ: calm(W.softZ, this.F, D, this.Half.createView(), mip[0], this.Soft.createView()) } : { lean: calm(W.lean('x'), this.F, D, mip[0]) }), lit: lamp(W.lit, this.F, base ? this.Soft.createView() : D, glow[0]), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
+      fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base, this.Bd), ...(base ? { softX: calm(W.softX, this.F, D, this.Half.createView()), softZ: calm(W.softZ, this.F, D, this.Half.createView(), mip[0], this.Soft.createView(), this.Bd) } : { lean: calm(W.lean('x'), this.F, D, mip[0]) }), lit: lamp(W.lit, this.F, base ? this.Soft.createView() : D, glow[0], this.Bd), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
       toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
       fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y),
@@ -151,6 +152,7 @@ export class RideSnow {
     if (tiles.length) q.writeBuffer(this.T, 0, new Int32Array(tiles.flatMap(([x, z]) => [x - Math.round(ox / TILE), z - Math.round(oz / TILE)])));
     poses.forEach((p, i) => q.writeBuffer(this.S, i * 256, this.uniform(p, now, dt, steps, tiles.length, sky)));
     if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, (SLOTS - 1) * 256, a); }
+    { const b = poses.at(-1), k = this.cover === false || b.off ? 0 : 1; q.writeBuffer(this.Bd, 0, new Float32Array([b.at[0] - ox, b.at[1] - this.rise0, b.at[2] - oz, k, ...b.T, this.long / 2, ...b.S, 0.13, ...b.N, this.rise])); }
     q.writeBuffer(this.Sun, 0, new Float32Array([...sun, whole ? 2 : this.frame & 1]));
     for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); q.writeBuffer(this.Z, 0, new Uint32Array([4, 0, 0, 0]));
     const heads = new Uint32Array([0, 64, 1, 0, 0, 16, 1, 0, 0, 4, 1, 0, 0, 1, 1, 0]); e.clearBuffer(this.E); e.clearBuffer(this.F); for (const k of ['E', 'F']) q.writeBuffer(this.Heads ??= this.device.createBuffer({ size: 64, usage: U.COPY_SRC | U.COPY_DST }), 0, heads), e.copyBufferToBuffer(this.Heads, 0, this[k], 0, 64);
@@ -188,7 +190,7 @@ export class RideSnow {
     const a = new ArrayBuffer(256), f = new Float32Array(a), u = new Uint32Array(a), s = 1 / this.hz, [ox, oz] = this.home, oy = this.rise0 + this.homeY, put = (i, ...v) => f.set(v, i * 4), at = q => [q[0] - ox, q[1] - oy, q[2] - oz];
     u.set([this.most, this.frame, tiles]); f[3] = this.deep;
     put(1, this.cell, s, this.grip, this.calm); put(2, ...this.down, this.per); put(3, ...this.stuff); put(4, ...this.more); put(5, ...this.firm);
-    put(6, ...at(p.at), p.off ? 0 : 1); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
+    put(6, ...at(p.at), p.off ? 0 : 2 + Math.max(-0.9, Math.min(0.9, p.lean ?? 0))); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
     const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, this.press, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, this.kick, 1, this.fling, this.burst);
     return a;
   }

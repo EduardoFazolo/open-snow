@@ -4,7 +4,7 @@
 export const NX = 128, NY = 64, MAP = 2048, TEXEL = 0.025, SPAN = MAP * TEXEL, TILE = 0.1, PATCH = 64, SIDE = MAP / PATCH;
 export const common = /* wgsl */ `
 struct Sim { n: vec4<u32>, g: vec4<f32>, down: vec4<f32>, stuff: vec4<f32>, more: vec4<f32>, firm: vec4<f32>, bAt: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, bN: vec4<f32>, bV: vec4<f32>, win: vec4<f32>, misc: vec4<f32>, home: vec4<f32>, sky: vec4<f32>, zen: vec4<f32> };
-// zen: x how hard a landing throws, y away from the ground, z how much a sideways slide throws ahead + how much of a push bursts upwards. home.y: height of this piece of the ring. n.w: how deep snow wakes up. sky: middle of the dust and of the piece of map that changes. n: slots, frame, tiles, 0. g: cell, dt, grip, calm. down: gravity, grains per cell. bAt: middle of the board, 1 if it is there. bT: along + half length. bS: across + half width. bN: up out of the deck + tip rise. bV: speed + turning. win: middle of the grid + time. misc: dt of the picture, how hard the base packs, depth of the soft snow, dust. home: where this piece of the ring lies in the world
+// zen: x how hard a landing throws, y away from the ground, z how much a sideways slide throws ahead + how much of a push bursts upwards. home.y: height of this piece of the ring. n.w: how deep snow wakes up. sky: middle of the dust and of the piece of map that changes. n: slots, frame, tiles, 0. g: cell, dt, grip, calm. down: gravity, grains per cell. bAt: middle of the board, 0 if it is not there, else 2 + how far it is tipped (positive: its base faces the way of bS). bT: along + half length. bS: across + half width. bN: up out of the deck + tip rise. bV: speed + turning. win: middle of the grid + time. misc: dt of the picture, how hard the base packs, depth of the soft snow, dust. home: where this piece of the ring lies in the world
 struct Grain { x: vec3<f32>, size: f32, d: vec3<f32>, packed: f32, a: vec3<f32>, moved: f32, b: vec3<f32>, broken: f32, c: vec3<f32>, lie: f32, s: vec3<f32>, press: f32, t: vec3<f32>, rest: f32, dense: f32, born: f32, age: f32, air: f32 };
 const FIX = 1048576.0; const N = vec3<i32>(${NX}, ${NY}, ${NX}); const MAP = ${MAP}; const TX = ${TEXEL}; const SPAN = ${SPAN.toFixed(1)};
 fn at(c: vec3<i32>) -> i32 { let q = c & (N - 1); return q.x + N.x * (q.z + N.z * q.y); }
@@ -13,7 +13,14 @@ fn tex(c: vec2<i32>) -> i32 { let q = c & vec2<i32>(MAP - 1); return q.x + MAP *
 fn weights(f: vec3<f32>) -> array<vec3<f32>, 3> { let q = f - 0.5; return array<vec3<f32>, 3>(0.5 * (0.5 - q) * (0.5 - q), 0.75 - q * q, 0.5 * (0.5 + q) * (0.5 + q)); }
 fn rnd(n: u32) -> f32 { var v = n * 747796405u + 2891336453u; v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u; return f32((v >> 22u) ^ v) / 4294967295.0; }
 fn tip(u: f32, half: f32) -> f32 { let o = max(abs(u) - half * 0.72, 0.0) / (half * 0.28); return o * o; }
+fn climb(u: f32, half: f32) -> f32 { return 2.0 * max(abs(u) - half * 0.72, 0.0) / (half * half * 0.0784) * sign(u); } // how steeply the ends rise, for a rise of 1
 `;
+// How high snow may stand here: under the board no higher than its base, beside it a soft slope up from the edge. more: metres the outline is widened by. All four vectors as in Sim.
+const under = /* wgsl */ `
+fn limit(p: vec2<f32>, more: f32, bAt: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, bN: vec4<f32>) -> f32 { let o = p - bAt.xz; if (bAt.w < 0.5 || dot(o, o) > 1.4) { return 1e9; }
+  let ny = max(bN.y, 0.25); var e = vec3<f32>(o.x, -(bN.x * o.x + bN.z * o.y) / ny, o.y); let lift = bN.w * tip(clamp(dot(e, bT.xyz), -bT.w, bT.w), bT.w); e.y += lift / ny;
+  let u = clamp(dot(e, bT.xyz), -bT.w, bT.w); let end = max(abs(u) - bT.w + 0.15, 0.0) / 0.15; let wide = (0.124 + 0.024 * u * u / (bT.w * bT.w)) * sqrt(max(1.0 - end * end, 0.0)); let v = clamp(dot(e, bS.xyz), -wide, wide);
+  let c = bT.xyz * u + bS.xyz * v + bN.xyz * bN.w * tip(u, bT.w); return bAt.y + c.y + 1.2 * max(length(o - c.xz) - more, 0.0); }`;
 // The untouched mountain: big soft forms, drifts, wind pillows, dents. Nothing small.
 export const land = /* wgsl */ `
 fn lh(p: vec2<f32>) -> f32 { var v = (bitcast<u32>(i32(p.x)) * 73856093u) ^ (bitcast<u32>(i32(p.y)) * 19349663u); v = (v ^ (v >> 15u)) * 2246822519u; v = (v ^ (v >> 13u)) * 3266489917u; return f32((v ^ (v >> 16u)) >> 8u) / 16777216.0; }
@@ -82,7 +89,7 @@ fn burst(push: f32, n: vec3<f32>, rate: f32) -> vec3<f32> { let top = S.home.w *
   let raw = vec4<f32>(f32(G[4 * i]), f32(G[4 * i + 1]), f32(G[4 * i + 2]), f32(G[4 * i + 3])) / FIX; G[4 * i] = 0; G[4 * i + 1] = 0; G[4 * i + 2] = 0; G[4 * i + 3] = 0; if (raw.w < 1e-4) { V[i] = vec4<f32>(0.0); return; }
   let cell = S.g.x; let rate = S.g.y / cell; var d = raw.xyz / raw.w + S.down.xyz * S.g.y * rate; let x = real(q) * cell;
   if (S.bAt.w > 0.5) { let e = x - S.bAt.xyz; let u = dot(e, S.bT.xyz); let v = dot(e, S.bS.xyz); let w = dot(e, S.bN.xyz) - S.bN.w * tip(u, S.bT.w); let thick = max(0.75 * cell, 0.02); let pen = vec3<f32>(S.bT.w - abs(u), S.bS.w + 0.3 * cell - abs(v), thick - abs(w));
-    if (all(pen > vec3<f32>(0.0))) { var n = S.bN.xyz * select(-1.0, 1.0, w > 0.0); if (pen.y < pen.z) { n = S.bS.xyz * sign(v); } if (pen.x < min(pen.y, pen.z)) { n = S.bT.xyz * sign(u); }
+    if (all(pen > vec3<f32>(0.0))) { var n = normalize(S.bN.xyz - S.bT.xyz * S.bN.w * climb(u, S.bT.w)) * select(-1.0, 1.0, w > 0.6 * thick); // a lifted nose that slides ahead presses the snow down if (pen.y < pen.z) { n = S.bS.xyz * sign(v); } if (pen.x < min(pen.y, pen.z)) { n = S.bT.xyz * sign(u); }
       let own = (S.bV.xyz + S.bV.w * cross(S.bN.xyz, e)) * rate; let rel = d - own; let into = dot(rel, n); if (into < 0.0) { let slip = rel - n * into; let s = length(slip); d = own + slip * max(1.0 + S.g.z * into / max(s, 1e-6), 0.0) + burst(max(-into - 0.6 * rate, 0.0) * S.zen.w, n, rate); } } }
   // powder does not swallow a hard push: it bursts up and away (zen.w)
   let c = vec2<i32>(floor(x.xz / TX)); let h = floorAt(c); if (x.y < h - 0.3 * cell) { d = vec3<f32>(0.0); } else if (x.y < h + 0.5 * cell) { let k = i32(max(cell / TX, 1.0)); let n = normalize(vec3<f32>(floorAt(c - vec2<i32>(k, 0)) - floorAt(c + vec2<i32>(k, 0)), 2.0 * f32(k) * TX, floorAt(c - vec2<i32>(0, k)) - floorAt(c + vec2<i32>(0, k)))); let into = min(dot(d, n), 0.0); let slip = d - n * into; d = slip * max(1.0 + 0.5 * into / max(length(slip), 1e-6), 0.0); }
@@ -117,7 +124,7 @@ ${ahead}
   for (var i = 0; i < 2; i++) { p.d += S.down.xyz * dt; p.d /= 1.0 + drag * length(p.d) * dt; p.x += p.d * dt; let h = seenAt(p.x.xz); if (p.x.y < h) { p.x.y = h; p.d = vec3<f32>(p.d.x, 0.0, p.d.z) * 0.35; p.dense = 1.0; } else if (p.x.y > h + p.size) { p.dense = 0.0; } }
   p.air += S.misc.x; p.moved += 1.0; p.broken = max(p.broken, 0.6); P[who] = p; }`;
 // Who has come to rest becomes ground again. Who only lies there for the moment is counted into the ground the eye sees.
-export const settle = common + spline + /* wgsl */ `
+export const settle = common + spline + under + /* wgsl */ `
 @group(0) @binding(0) var<uniform> S: Sim; @group(0) @binding(1) var<storage, read_write> P: array<Grain>; @group(0) @binding(2) ${map('atomic')}; @group(0) @binding(3) var D: texture_2d<f32>; @group(0) @binding(4) var<storage, read> X: array<u32>; @group(0) @binding(5) var<storage, read_write> U: array<atomic<u32>>;
 ${look}
 ${ahead}
@@ -126,7 +133,13 @@ fn mark(p: vec2<f32>, r: f32) { let a = vec2<i32>(floor((p - r) / (TX * ${PATCH}
   let want = (1.0 - smoothstep(0.5, 1.8, above)) * max(smoothstep(0.1, 0.35, p.dense), 1.0 - smoothstep(0.3, 1.0, slow)); p.lie += clamp(want - p.lie, -dt / 0.05, dt / 0.08); if (p.moved == 0.0) { p.lie = 1.0; } p.rest = select(0.0, p.rest + dt, slow < 0.35); let e = p.x - S.bAt.xyz; let u = clamp(dot(e, S.bT.xyz), -S.bT.w, S.bT.w); let gap = length(e - S.bT.xyz * u);
   // The base packs what it runs over, for every metre it slides along: that is what leaves a groove and not a heap.
   if (S.misc.y > 0.0 && S.bAt.w > 0.5 && p.air == 0.0) { let T = normalize(S.bT.xz + vec2<f32>(1e-5, 0.0)); let along = dot(e.xz, T); let bent = 0.5 * along * along * S.bV.w / max(length(S.bV.xz), 2.0); let aside = abs(e.x * T.y - e.z * T.x) - abs(bent); let half = S.bS.w * length(S.bS.xz);
-    p.born *= exp(-S.misc.y * (1.0 - smoothstep(half - 0.05, half + 0.13, aside)) * (1.0 - smoothstep(0.8, 1.1, abs(along) / S.bT.w)) * abs(dot(S.bV.xz, T)) * dt / (2.0 * S.bT.w)); }
+    p.born *= exp(-S.misc.y * (1.0 - smoothstep(half - 0.05, half + 0.13, aside)) * (1.0 - smoothstep(0.8, 1.1, abs(along) / S.bT.w)) * abs(dot(S.bV.xz, T)) * dt / (2.0 * S.bT.w));
+    // Whatever would still stand above the base is squeezed to its height now, not some pictures later: the groove begins under the nose.
+    let most = limit(p.x.xz, 0.02, S.bAt, S.bT, S.bS, S.bN); let ground = textureLoad(D, vec2<i32>(floor(p.x.xz / TX)) & vec2<i32>(MAP - 1), 0); let foot = ground.y - S.home.y - bitcast<f32>(S.n.w); let high = ground.x - S.home.y; let squeezed = high > most; if (squeezed) { p.born *= clamp((most - foot) / max(high - foot, 1e-3), 0.1, 1.0); }
+    // A tipped board throws part of it out from under its base, to the outside of the turn: the ribbon along the edge, small when slow.
+    let tipped = S.bAt.w - 2.0; let pace = length(S.bV.xyz); if (abs(e.x * S.bS.x + e.y * S.bS.y + e.z * S.bS.z) < S.bS.w + 0.05 && abs(dot(e, S.bT.xyz)) < S.bT.w && above > -1.5 && rnd(who * 13u + S.n.y * 31u) < 1.0 - exp(-S.zen.y * 1.1 * smoothstep(0.05, 0.5, abs(tipped)) * smoothstep(1.0, 4.0, pace) * pace * dt)) {
+      let r = vec3<f32>(rnd(who * 3u + S.n.y), rnd(who * 5u + S.n.y), rnd(who * 7u + S.n.y)); p.air = 1e-4; p.x.y = max(p.x.y, most) + 0.01; p.dense = 0.0; p.lie = 0.0; p.moved += 0.1;
+      p.d = S.bV.xyz * (0.35 + 0.4 * r.z) + S.bS.xyz * sign(tipped) * pace * abs(tipped) * (0.15 + 0.6 * r.x) + vec3<f32>(0.0, 0.35 + 0.24 * pace * r.y * r.y, 0.0); } }
   if (p.air == 0.0 && p.dense < 0.12 && above > 1.5 && gap > 0.25 + 1.5 * S.g.x) { p.air = 1e-4;
     // What leaves the board: a landing throws it out to both sides, a board that slides sideways throws it ahead, up into the air.
     let r = vec3<f32>(rnd(who + S.n.y * 7u), rnd(who * 3u + 5u), rnd(who * 5u + 11u)); let out = dot(e, S.bS.xyz); let slide = dot(S.bV.xyz, S.bS.xyz); let lead = step(0.0, out * slide) * S.zen.z * abs(slide);
@@ -150,9 +163,12 @@ const patch = /* wgsl */ `
 @group(0) @binding(0) var<uniform> sun: vec4<f32>; @group(0) @binding(1) var<storage, read> E: array<u32>;
 fn spot2(g: vec3<u32>, l: vec3<u32>, across: u32) -> vec2<i32> { let t = E[g.x + 16u]; return vec2<i32>(vec2<u32>(t % ${SIDE}u, t / ${SIDE}u) * across * 8u + vec2<u32>(g.y % across, g.y / across) * 8u + l.xy); }`;
 // The ground the eye sees: height, and how it leans.
-export const shape = common + patch + /* wgsl */ `
-@group(0) @binding(2) ${map('w')}; @group(0) @binding(3) var D: texture_storage_2d<rgba32float, write>; @group(0) @binding(4) var<storage, read> B: array<f32>;
-@compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); let i = 4 * tex(q); let rest = f32(H[i]) / FIX; let on = f32(H[i + 1]) / FIX; let rough = f32(H[i + 2] + H[i + 3]) / FIX; H[i + 1] = 0; H[i + 3] = 0; let b = B[tex(q)]; textureStore(D, q, vec4<f32>(b + rest + on, b, rough, rest + on)); }`;
+const place = under + /* wgsl */ `
+struct Plank { at: vec4<f32>, T: vec4<f32>, S: vec4<f32>, N: vec4<f32> };
+fn most(q: vec2<i32>, more: f32) -> f32 { let p = (vec2<f32>(q) + 0.5) * TX; return limit(p - SPAN * round((p - Bd.at.xz) / SPAN), more, Bd.at, Bd.T, Bd.S, Bd.N); }`; // the board as it is drawn in this very picture
+export const shape = common + patch + place + /* wgsl */ `
+@group(0) @binding(2) ${map('w')}; @group(0) @binding(3) var D: texture_storage_2d<rgba32float, write>; @group(0) @binding(4) var<storage, read> B: array<f32>; @group(0) @binding(5) var<uniform> Bd: Plank;
+@compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); let i = 4 * tex(q); let rest = f32(H[i]) / FIX; let on = f32(H[i + 1]) / FIX; let rough = f32(H[i + 2] + H[i + 3]) / FIX; H[i + 1] = 0; H[i + 3] = 0; let b = B[tex(q)]; let w = min(rest + on, most(q, 0.045) - b); textureStore(D, q, vec4<f32>(b + w, b, rough, w)); }`;
 export const lean = part => common + patch + /* wgsl */ `
 @group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var O: texture_storage_2d<rgba16float, write>;
 fn h(c: vec2<i32>) -> f32 { return textureLoad(D, c & vec2<i32>(MAP - 1), 0).${part}; }
@@ -167,16 +183,16 @@ const SOFT = 1.8, // texels
 export const softX = common + patch + bells + /* wgsl */ `
 @group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var O: texture_storage_2d<rgba32float, write>;
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); var s = vec4<f32>(0.0); for (var i = 0; i < 9; i++) { let v = textureLoad(D, (q + vec2<i32>(i - 4, 0)) & vec2<i32>(MAP - 1), 0); s += vec4<f32>(v.w * G[i], v.w * GD[i], v.z * G[i], 0.0); } textureStore(O, q, s); }`;
-export const softZ = common + patch + bells + /* wgsl */ `
-@group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var I: texture_2d<f32>; @group(0) @binding(4) var O: texture_storage_2d<rgba16float, write>; @group(0) @binding(5) var T: texture_storage_2d<r32float, write>;
+export const softZ = common + patch + bells + place + /* wgsl */ `
+@group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var I: texture_2d<f32>; @group(0) @binding(4) var O: texture_storage_2d<rgba16float, write>; @group(0) @binding(5) var T: texture_storage_2d<r32float, write>; @group(0) @binding(6) var<uniform> Bd: Plank;
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); var s = vec4<f32>(0.0); for (var i = 0; i < 9; i++) { let v = textureLoad(I, (q + vec2<i32>(0, i - 4)) & vec2<i32>(MAP - 1), 0); s += vec4<f32>(v.y * G[i], v.x * GD[i], v.z * G[i], v.x * G[i]); }
-  textureStore(O, q, vec4<f32>(s.xy, clamp(s.z / 0.05, 0.0, 1.0), s.w)); textureStore(T, q, vec4<f32>(textureLoad(D, q, 0).y + s.w, 0.0, 0.0, 0.0)); }`;
+  let b = textureLoad(D, q, 0).y; s.w = min(s.w, most(q, 0.02) - b); textureStore(O, q, vec4<f32>(s.xy, clamp(s.z / 0.05, 0.0, 1.0), s.w)); textureStore(T, q, vec4<f32>(b + s.w, 0.0, 0.0, 0.0)); }`;
 // Sun that gets through the snow (first number) and open sky (second), once for every spot of snow, not for every point of every picture.
-export const lit = common + patch + /* wgsl */ `
-@group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var O: texture_storage_2d<rgba8unorm, write>;
+export const lit = common + patch + place + /* wgsl */ `
+@group(0) @binding(2) var D: texture_2d<f32>; @group(0) @binding(3) var O: texture_storage_2d<rgba8unorm, write>; @group(0) @binding(4) var<uniform> Bd: Plank;
 fn h(c: vec2<i32>) -> f32 { return textureLoad(D, c & vec2<i32>(MAP - 1), 0).x; }
 fn high(q: vec2<f32>) -> f32 { let c = vec2<i32>(floor(q)); let f = q - floor(q); return mix(mix(h(c), h(c + vec2<i32>(1, 0)), f.x), mix(h(c + vec2<i32>(0, 1)), h(c + 1), f.x), f.y); }
-@compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); if (sun.w < 1.5 && ((q.x / ${PATCH} + q.y / ${PATCH}) & 1) != i32(sun.w)) { return; } let at = vec2<f32>(q); let y = h(q); let lean = vec2<f32>(h(q + vec2<i32>(1, 0)) - h(q - vec2<i32>(1, 0)), h(q + vec2<i32>(0, 1)) - h(q - vec2<i32>(0, 1))) / (2.0 * TX); let n = normalize(vec3<f32>(-lean.x, 1.0, -lean.y)); let y0 = y + n.y * 0.012; let start = at + n.xz * 0.012 / TX;
+@compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, 8u); let far = abs((vec2<f32>(q) + 0.5) * TX - Bd.at.xz); let ring = min(far, abs(SPAN - far)); if (sun.w < 1.5 && (Bd.at.w < 0.5 || max(ring.x, ring.y) > 1.3) && ((q.x / ${PATCH} + q.y / ${PATCH}) & 1) != i32(sun.w)) { return; } let at = vec2<f32>(q); let y = h(q); let lean = vec2<f32>(h(q + vec2<i32>(1, 0)) - h(q - vec2<i32>(1, 0)), h(q + vec2<i32>(0, 1)) - h(q - vec2<i32>(0, 1))) / (2.0 * TX); let n = normalize(vec3<f32>(-lean.x, 1.0, -lean.y)); let y0 = y + n.y * 0.012; let start = at + n.xz * 0.012 / TX;
   var thick = 0.0; var s = 0.02; for (var i = 0; i < 22; i++) { let d = 0.018 + s * 0.16; let m = s + 0.5 * d; thick += smoothstep(-0.005, 0.03 + 0.05 * m, high(start + sun.xz * m / TX) - y0 - sun.y * m) * d * 22.0; s += d; if (thick > 4.0 || s > 2.8) { break; } }
   var o = 0.0; for (var i = 0; i < 4; i++) { let a = 1.571 * f32(i) + 0.6; let r = vec2<f32>(cos(a), sin(a)); o += clamp((high(at + r * 0.12 / TX) - y) / 0.12, 0.0, 1.5) + clamp((high(at + r * 0.35 / TX) - y) / 0.35, 0.0, 1.5); }
   textureStore(O, q, vec4<f32>(exp(-thick), clamp(1.0 - o * 0.17, 0.0, 1.0), 0.0, 1.0)); }`;

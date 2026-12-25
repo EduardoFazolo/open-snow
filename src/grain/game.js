@@ -108,7 +108,7 @@ export class GameSnow {
     if (asleep && !(snow.old > 0)) return;
     if (asleep) steps = 0;
     const v3 = a => [a.x, a.y, a.z], off = !this.on || !r.grounded, base = 0.012, e = this.device.createCommandEncoder();
-    snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off }); }, sun);
+    snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off, lean: r.normal.dot(S) }); }, sun);
     this.device.queue.submit([e.finish()]);
     this.mid.value.set(now.at.x, now.at.z, 1);
     this.airy.value.set(snow.sky[0] + snow.home[0], snow.sky[2] + snow.home[1], snow.thick);

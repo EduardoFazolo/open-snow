@@ -618,7 +618,7 @@ export class Powder {
       const soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),
         t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
         sp = r.vel.length();
-      this.debt = Math.min(this.debt + t.much ** 0.8 * (165 + 28 * sp) * (0.8 + 0.5 * soft) * (1 + 2.4 * t.skid) * dt, 60);
+      this.debt = Math.min(this.debt + t.much ** 0.8 * (165 + 28 * sp) * (0.8 + 0.5 * soft) * (1 + 3.6 * t.skid) * dt, 60);
       r.nose(f);
       s.crossVectors(f, r.normal);
       const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
@@ -644,7 +644,7 @@ export class Powder {
           .addScaledVector(s, way * 0.14)
           .addScaledVector(r.vel, -back);
         if (sheet) {
-          this.#sheet(o.x, o.y + 0.03, o.z, v, side + 0.9 * t.skid, soft); // a hard stop throws whole slabs
+          this.#sheet(o.x, o.y + 0.03, o.z, v, side + 1.4 * t.skid, soft); // a hard stop throws whole slabs
           continue;
         }
         if (nose && R() < 0.65) continue; // ahead of him streaks fly, haze only hangs behind

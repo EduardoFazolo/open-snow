@@ -131,7 +131,7 @@ export class Play {
     const v = e.vel.length();
     this.slow = Math.max(this.slow, 0.1 + 0.22 * clamp(v / 22, 0, 1));
     this.figure.fall({ cause: e.cause, vel: e.vel }); // his true speed is enough: the body meets the snow or the trunk by itself
-    this.falling = this.figure.ragdoll.active;
+    this.falling = this.slipped = this.figure.ragdoll.active;
     this.down = 0;
     // The body reports its own blows against the snow. Walls and trunks are ours.
     if (e.contact && (!this.falling || e.cause === 'tree' || e.cause === 'wall' || e.cause === 'rock')) this.contact(e.contact);
@@ -142,10 +142,13 @@ export class Play {
     return this.falling;
   }
   /** While the body tumbles, the rider is wherever it is, until it stands on the board again. */
-  #follow() {
+  #follow(dt) {
     const b = this.figure.ragdoll,
-      r = this.rider;
+      r = this.rider,
+      was = V().copy(this.at).addScaledVector(b.velocity, dt);
     this.at.copy(b.center);
+    if (this.slipped) this.chase.hop.add(was).sub(this.at);
+    this.slipped = false;
     if (b.active) {
       if (b.phase !== 'rise') b.plough(this.tracks); // the furrow he leaves
       r.pos.copy(b.center);
@@ -164,6 +167,7 @@ export class Play {
     this.q.copy(this.curQ);
     this.prev.copy(r.pos);
     this.at.copy(r.pos);
+    this.chase.hop.add(was).sub(this.at);
     this.tracks.lift();
   }
   ride = null;
@@ -551,7 +555,7 @@ export class Play {
         clamp(((this.down += dt) - 0.6) / 0.8, 0, 1),
       ); // a fall that goes on is no fun: soon he wants up by himself. On real slopes about 5 s (tools/feel/falls.mjs)
       this.figure.update(r, this.at, this.q, dt, this.time);
-      this.#follow();
+      this.#follow(dt);
       this.#boughs(dt);
       this.#camera(dt);
       return;

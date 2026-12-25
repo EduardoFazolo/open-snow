@@ -22,6 +22,8 @@ const UP = new THREE.Vector3(0, 1, 0),
   ];
 export class Chase {
   offset = V();
+  at = V();
+  hop = V(); // what is left of the last change of the point it looks at
   free = 1; // how much of the way back is open
   step = 0; // metres stepped aside for a trunk
   swing = 0; // radians the camera has gone round him because a wall stands behind
@@ -156,7 +158,11 @@ export class Chase {
     }
   }
   update(play, dt, lens) {
-    const { cam, at, rider: r } = play,
+    // While he tumbles he is where his hips are, on the board where the board is. The view passes from one to the other, it does not jump.
+    if (play.fresh) this.hop.setScalar(0);
+    this.hop.multiplyScalar(Math.exp(-5 * dt));
+    const { cam, rider: r } = play,
+      at = this.at.copy(play.at).add(this.hop),
       { ground } = this,
       speed = r.vel.length(),
       riding = !play.ride,

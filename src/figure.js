@@ -385,6 +385,7 @@ export class Figure {
       spin.setFromAxisAngle(axis.copy(this.frameW).normalize(), this.frameW.length() * dt).multiply(this.frameQ);
       const off = between(spin, q, axis).length();
       if (changed || off > 0.12 + 1.2 * dt || guess.distanceTo(p) > 0.25) {
+        this.crooked = changed ? 0 : off; // he came down askew: straightening takes a moment
         c.rebase(p, q, changed ? axis.subVectors(this.frameV, vel).clampLength(0, 2.5) : null); // a chair takes most of his speed with it
         this.frameW.set(0, 0, 0);
       } else between(this.frameQ, q, this.frameW).divideScalar(dt);
@@ -587,7 +588,7 @@ export class Figure {
     s.up.copy(Y).applyQuaternion(back);
     s.calm.identity();
     s.q.copy(f.q);
-    Object.assign(s, { side: 1, speed: 0, air: false, height: 0, give: 0, push: 0, powder: 0.15 * (1 - this.ground.surface(f.p.x, f.p.z, 0)) });
+    Object.assign(s, { side: 1, speed: f.fast * f.velocity.length(), air: false, height: 0, give: 0, push: 0, powder: 0.15 * (1 - this.ground.surface(f.p.x, f.p.z, 0)) });
     Object.assign(REST, { normal: n, ground: this.ground, pos: f.p });
     const t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
     this.frameV.copy(f.velocity);
@@ -712,7 +713,8 @@ export class Figure {
     s.hips = this.carrier.hips.value.y;
     this.ride.wish(this.wish, r, s, dt, time);
     // From a chair or from walking onto the board: he takes a moment to find his stance.
-    this.settling = changed ? 1 : (this.settling ?? 0) * Math.exp(-2.5 * dt);
+    this.settling = changed ? 1 : Math.max((this.settling ?? 0) * Math.exp(-2.5 * dt), clamp(((this.crooked ?? 0) - 0.3) * 1.6, 0, 0.8));
+    this.crooked = 0;
     this.wish.ease *= 1 - 0.45 * this.settling;
     // Straps: set by the game while he gets on or off the board, { out, t }.
     if (this.buckled) {

@@ -78,7 +78,44 @@ export function checkBoards(assert, from, to) {
   assert.ok(sum('sum') < 0.02 * sum('lying'), `board up ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time on the snow`);
   assert.ok(all.every(o => o.time < 20), 'someone never gets up');
 }
+/** Falls on real slopes from a slow slip to a crash at full speed. key: the player wants on, as in the game. */
+export async function bySpeed(speeds = [3, 6, 10, 15, 20, 25], each = 16, key = true) {
+  const { readFileSync } = await import('node:fs'), { Ground } = await import('../../src/ground.js');
+  const dir = new URL('../../data/baked/', import.meta.url), f32 = n => { const b = readFileSync(new URL(n, dir)); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };
+  const ground = new Ground(JSON.parse(readFileSync(new URL('terrain.json', dir))), f32('height_2m.f32'), readFileSync(new URL('control_4m.rgba', dir)));
+  const places = [[2440, 40], [-4231, 331], [-5200, 420], [2250, -40]], dt = 1 / 60;
+  return speeds.map(speed => {
+    const falls = [];
+    for (let i = 0; i < each; i++) {
+      const [x, z] = places[i % 4], r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), rnd = random(i * 7919 + 3);
+      const px = x + 30 * rnd() - 15, pz = z + 30 * rnd() - 15;
+      ground.normal(px, pz, n);
+      r.place(px, pz, Math.atan2(n.x, -n.z) + 1.4 * rnd() - 0.7, speed);
+      for (let k = 0; k < 12; k++) (r.step(dt / 2), r.step(dt / 2), (r.crash = 0), fig.update(r, r.pos, orient(r, q), dt, k * dt));
+      fig.fall({ vel: r.vel, spin: V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.3 * speed) });
+      let t = 0, way = '';
+      for (; fig.ragdoll.active && t < 25; t += dt) {
+        const f = fig.ragdoll;
+        f.hurry = key ? Math.min(Math.max((t - 0.6) / 0.8, 0), 1) : 0;
+        fig.update(r, r.pos, orient(r, q), dt, 1 + t);
+        if (f.phase === 'rise') way = f.way ?? (f.up === 'sit' ? (f.arc ? 'spin' : 'heel') : 'toe');
+      }
+      falls.push({ t, pain: fig.ragdoll.pain, way });
+    }
+    return { speed, falls };
+  });
+}
 if (process.argv[1]?.endsWith('falls.mjs')) {
+  if (process.argv.includes('--speed'))
+    for (const key of [true, false]) {
+      console.log(key ? 'key held' : 'no key');
+      for (const { speed, falls } of await bySpeed(undefined, 16, key)) {
+        const t = falls.map(f => f.t).sort((a, b) => a - b), p = falls.map(f => f.pain).sort((a, b) => a - b), ways = {};
+        for (const f of falls) ways[f.way] = (ways[f.way] ?? 0) + 1;
+        console.log(`  ${(speed * 3.6).toFixed().padStart(3)} km/h: down ${t[8].toFixed(1)} s (${t[1].toFixed(1)} to ${t[14].toFixed(1)}), pain ${p[8].toFixed(2)}, up by`, JSON.stringify(ways));
+      }
+    }
+  if (process.argv.includes('--speed')) process.exit(0);
   const all = Array.from({ length: +(process.argv[2] ?? 200) }, (_, i) => boardUp(i)), by = k => all.map(o => o[k]).sort((x, y) => x - y), at = (l, p) => l[Math.floor((l.length - 1) * p)].toFixed(2);
   const L = by('longest'), sum = k => all.reduce((s, o) => s + o[k], 0);
   console.log(`board up while lying: ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time; longest stretch middle ${at(L, 0.5)} s, 9 in 10 under ${at(L, 0.9)}, worst ${at(L, 1)}; over 0.5 s in ${L.filter(x => x > 0.5).length} of ${L.length}`);

@@ -88,7 +88,7 @@ def groom(ground, off, runs, west, north, step=2, slope=None):
             # side by side became terraces with a bank of 2.4 m between them, where the reference film (0.5 s) and the bare survey both show one even slope.
             # A middle clearly flatter than the hillside is a track somebody cut: that one stays level.
             far = np.abs(U) <= 20; T = (g[:, far] * U[far]).sum(1) / (U[far] ** 2).sum(); rough = np.sqrt(((g[:, far] - g[:, far].mean(1)[:, None] - T[:, None] * U[far]) ** 2).mean(1))
-            even = nd.gaussian_filter1d(np.clip((.80 - rough) / .45, 0, 1) * np.clip((.34 - np.abs(T)) / .10, 0, 1) * np.clip((.13 - np.abs(T - t)) / .08, 0, 1), 9, mode="nearest"); tc = tc * (1 - even) + nd.gaussian_filter1d(T, 9, mode="nearest") * even
+            even = nd.gaussian_filter1d(np.clip((.80 - rough) / .45, 0, 1) * np.clip((.34 - np.abs(T)) / .10, 0, 1) * np.clip((.13 - np.abs(T - t)) / .08, 0, 1), 9, mode="nearest"); tc = tc * (1 - even) + nd.gaussian_filter1d(T, 9, mode="nearest") * even; lim = np.abs(t) + .008; tc = np.clip(tc, -lim, lim)  # but never more than half a degree steeper across than the ground under the run itself: a real shelf 3 to 7 degrees flatter than its hillside was lost at 458 places
             # A track cut into the hillside is ridden nearly level: on 126 s of them the reference film tilts 4 % sideways where the survey's middle has 7. Only its own width is levelled.
             shelf = nd.gaussian_filter1d(np.clip((np.abs(T) - .10) / .08, 0, 1) * np.clip((.75 * np.abs(T) - np.abs(t)) / .06, 0, 1), 6, mode="nearest"); tc = tc * (1 - .6 * shelf)
         P = (C + (.35 if road else 1.1))[:, None] + tc[:, None] * U

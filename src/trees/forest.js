@@ -20,7 +20,6 @@ const behindFn = wgslFn(`fn behind(eye: vec3<f32>, top: vec3<f32>, tex: texture_
   }
   return 0.0;
 }`);
-const last = s => kinds.reduce((m, k, i) => (k.species === s ? i + 0.5 : m), 0), SPRUCES = last('spruce'), LARCHES = last('larch'), PINES = last('pine'); // kinds are listed species by species
 const TAU = Math.PI * 2,
   NB = boughs.length,
   NK = kinds.length,
@@ -41,6 +40,7 @@ const TAU = Math.PI * 2,
   SIDES = 12,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
+  PILES = Math.ceil((NK * RISES.length * TH) / 8192), PILE = Math.ceil(NK / PILES), // kinds lie on the sheet in piles side by side: no picture may be higher than 8192 dots
   FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
@@ -97,11 +97,11 @@ export class Forest {
     this.trees = new THREE.StorageBufferAttribute(T, 4);
     this.info = new THREE.StorageBufferAttribute(info, 4);
     this.recs = new THREE.StorageBufferAttribute(records, 4);
-    const evergreen = k => (k.species === 'spruce' ? 0.62 : k.species === 'pine' ? 0.42 : k.species === 'larch' ? 0.11 : 0.06);
     this.kind = uniformArray(kinds.flatMap(k => [
       new THREE.Vector4(k.H, k.first, k.reach, k.foot),
-      new THREE.Vector4(k.shape, evergreen(k), k.dust, k.bark),
+      new THREE.Vector4(k.shape, k.dense, k.dust, k.bark),
       new THREE.Vector4(k.reach * 1.32, k.top * 0.53, k.count, k.top * 0.5),
+      new THREE.Vector4(...k.far, k.tone),
     ]));
     this.long = uniformArray(boughs.map(b => b.L));
     this.#draws();
@@ -226,7 +226,7 @@ export class Forest {
       const slot = instanceIndex.div(256).toVar(), b = instanceIndex.mod(256).toVar();
       If(slot.greaterThanEqual(atomicLoad(counts.element(uint(NEAR))).min(NEAR_MAX)), () => { Return(); });
       const who = near.element(slot).toVar(), T = trees.element(who).toVar(), I = info.element(who).toVar(),
-        k = uint(I.x).toVar(), K = this.kind.element(k.mul(3)).toVar(), K2 = this.kind.element(k.mul(3).add(2)), trunk = b.equal(uint(255)).toVar();
+        k = uint(I.x).toVar(), K = this.kind.element(k.mul(4)).toVar(), K2 = this.kind.element(k.mul(4).add(2)), trunk = b.equal(uint(255)).toVar();
       If(trunk.not().and(b.greaterThanEqual(uint(K2.z))), () => { Return(); });
       const s = T.w.div(K.x).toVar(), m = float(0).toVar(), lib = uint(0).toVar(), snowy = float(0).toVar();
       If(trunk, () => {
@@ -295,7 +295,7 @@ export class Forest {
     return vec3(p.x.add(cos(a).mul(side)), p.y, p.z.add(sin(a).mul(side))).add(vec3(cos(a), 0, sin(a)).mul(w).mul(this.span));
   }
   #shape(k, b, whose = null) {
-    const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(3)),
+    const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(4)),
       at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
     const n = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz;
     const at0 = attribute('position', 'vec4').xyz.mul(unit);
@@ -372,17 +372,17 @@ export class Forest {
     return real;
   }
   /** Every tree has its own green. */
-  #tint(u, larch) { // larch: 0 evergreen, 1 larch, 2 broad-leaved
+  #tint(u, tone) { // 0 greens, 1 autumn browns, 2 bare wood
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
     const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
       // one larch in fifteen still holds its golden needles, the others go from brown to rust
       gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
-    return larch.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), larch.greaterThan(0.5).select(gold, green));
+    return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {
     const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
       T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
-      K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
+      K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
     const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
     // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
     const moved = Fn(([time]) => {
@@ -401,7 +401,7 @@ export class Forest {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
-      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2).add(step(K1.y, 0.085)))), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
@@ -432,7 +432,7 @@ export class Forest {
         rt.textures[0].colorSpace = THREE.SRGBColorSpace; rt.textures[1].colorSpace = THREE.NoColorSpace;
         return rt;
       };
-    this.film = name(new THREE.RenderTarget(SIDES * TW, NK * RISES.length * TH, { ...opts, generateMipmaps: true, depthBuffer: false }));
+    this.film = name(new THREE.RenderTarget(PILES * SIDES * TW, PILE * RISES.length * TH, { ...opts, generateMipmaps: true, depthBuffer: false }));
     this.rough = name(new THREE.RenderTarget(SIDES * TW * 2, RISES.length * TH * 2, { ...opts, minFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true, samples: 4 }));
     for (const x of this.film.textures) x.anisotropy = 2;
     const views = SIDES * RISES.length, entries = [], args = [], runs = kinds.map(() => ({ leaf: [], solid: [] }));
@@ -454,7 +454,7 @@ export class Forest {
     });
     const list = storage(new THREE.StorageBufferAttribute(new Uint32Array(entries), 1), 'uint', entries.length).toReadOnly(), ind = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1), rises = uniformArray(RISES);
     const mat = isLeaf => {
-      const e = list.element(instanceIndex), b = e.bitAnd(uint(255)), v = e.shiftRight(uint(8)).bitAnd(uint(255)), k = e.shiftRight(uint(16)), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), g = this.#shape(k, b),
+      const e = list.element(instanceIndex), b = e.bitAnd(uint(255)), v = e.shiftRight(uint(8)).bitAnd(uint(255)), k = e.shiftRight(uint(16)), K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), K2 = this.kind.element(k.mul(4).add(2)), g = this.#shape(k, b),
         col = float(v.mod(uint(SIDES))), row = v.div(uint(SIDES)), a = col.mul(TAU / SIDES), el = rises.element(row), tw = vec3(sin(a).mul(cos(el)), sin(el), cos(a).mul(cos(el))), rt = vec3(cos(a), 0, sin(a).negate()), up = vec3(sin(a).mul(sin(el)).negate(), cos(el), cos(a).mul(sin(el)).negate()),
         c = g.p.sub(vec3(0, K2.w, 0)), x = dot(c, rt).div(K2.x).clamp(-0.99, 0.99), y = dot(c, up).div(K2.y).clamp(-0.995, 0.995), z = dot(c, tw).div(K2.x), what = attribute('what', 'vec4');
       const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide });
@@ -483,8 +483,8 @@ export class Forest {
       return stage;
     });
     this.shelf = uniform(0);
-    const cm = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending, transparent: true }), rows = NK * RISES.length, uvq = positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5);
-    cm.vertexNode = vec4(positionGeometry.x, float(1).sub(this.shelf.add(uvq.y).mul(RISES.length).div(rows).mul(2)), 0.5, 1);
+    const cm = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, blending: THREE.NoBlending, transparent: true }), rows = PILE * RISES.length, pile = floor(this.shelf.div(PILE)), uvq = positionGeometry.xy.mul(vec2(0.5, -0.5)).add(0.5);
+    cm.vertexNode = vec4(pile.add(uvq.x).div(PILES).mul(2).sub(1), float(1).sub(this.shelf.sub(pile.mul(PILE)).add(uvq.y).mul(RISES.length).div(rows).mul(2)), 0.5, 1);
     cm.colorNode = texture(this.rough.textures[0], varying(uvq));
     cm.mrtNode = mrt({ second: texture(this.rough.textures[1], varying(uvq)) });
     const copy = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), cm);
@@ -516,19 +516,19 @@ export class Forest {
   }
   #card(geo, cast) {
     const t = this.t, who = storage(cast ? this.castList : this.cardList, 'uint', CARDS).toReadOnly().element(instanceIndex), T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who),
-      k = uint(I.x), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), s = T.w.div(K.x);
+      k = uint(I.x), K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), K2 = this.kind.element(k.mul(4).add(2)), s = T.w.div(K.x);
     const mid = T.xyz.add(vec3(0, K2.w.mul(s), 0)), see = cast ? t.sunDir : normalize(this.eye.sub(mid)), az = atan(see.x, see.z), el = asin(see.y.clamp(-1, 1)).clamp(-0.12, 1.0),
       right = vec3(cos(az), 0, sin(az).negate()), up = vec3(sin(az).mul(sin(el)).negate(), cos(el), cos(az).mul(sin(el)).negate()), to = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el))),
-      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(PINES).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
+      f = positionGeometry.y.mul(-0.5).add(0.5), slim = this.kind.element(k.mul(4).add(3)).w.lessThan(1.5).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
       half = K2.xy, wp = mid.add(right.mul(g.x.mul(half.x).mul(I.y)).add(up.mul(g.y.mul(half.y))).mul(s));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), at = varying(g), angle = varying(fract(az.div(TAU).sub(I.z).add(2)).mul(SIDES)), one = varying(vec4(el, I.x, I.z, I.y)), rise = one.x, id = one.y, u = one.z, wide = one.w, two = varying(vec4(half, s, this.#load(I, T))), H = two.xy, S = two.z, load = two.w,
-      film = this.film.textures[0], film2 = this.film.textures[1], rows = NK * RISES.length, d = length(T.xyz.sub(this.eye));
+      film = this.film.textures[0], film2 = this.film.textures[1], rows = PILE * RISES.length, no = floor(id.add(0.5)), pile = floor(no.div(PILE).add(1e-3)), shelf = no.sub(pile.mul(PILE)), d = length(T.xyz.sub(this.eye));
     m.positionNode = wp;
     // One of the nearest pictures, chosen pixel by pixel. Its depth moves every point to where it belongs from here, so the pictures agree.
     const look = (pick, pick2, low = at.y) => {
       const c0 = floor(angle), c = c0.add(step(pick, smoothstep(0.3, 0.7, angle.sub(c0)))), r = step(pick2, smoothstep(0.25, 0.75, rise.sub(RISES[0]).div(RISES[1] - RISES[0]))), da = angle.sub(c).mul(TAU / SIDES), de = rise.sub(mix(float(RISES[0]), float(RISES[1]), r)),
-        cell = q => vec2(c.mod(SIDES).add(0.5).add(q.x.clamp(-0.985, 0.985).mul(0.5)).div(SIDES), floor(id.add(0.5)).mul(RISES.length).add(r).add(0.5).sub(q.y.clamp(-0.99, 0.99).mul(0.5)).div(rows)),
-        dx = at.dFdx(), dy = at.dFdy(), gx = vec2(dx.x.div(2 * SIDES), dx.y.div(-2 * rows)), gy = vec2(dy.x.div(2 * SIDES), dy.y.div(-2 * rows)),
+        cell = q => vec2(c.mod(SIDES).add(0.5).add(q.x.clamp(-0.985, 0.985).mul(0.5)).div(SIDES).add(pile).div(PILES), shelf.mul(RISES.length).add(r).add(0.5).sub(q.y.clamp(-0.99, 0.99).mul(0.5)).div(rows)),
+        dx = at.dFdx(), dy = at.dFdy(), gx = vec2(dx.x.div(2 * SIDES * PILES), dx.y.div(-2 * rows)), gy = vec2(dy.x.div(2 * SIDES * PILES), dy.y.div(-2 * rows)),
         px = max(length(dx.mul(vec2(TW / 2, TH / 2))), length(dy.mul(vec2(TW / 2, TH / 2)))).toVar(), q = vec2(at.x, low).toVar();
       If(px.lessThan(1.7), () => {
         const a0 = texture(film, cell(q)).grad(gx, gy).a.toVar(), z = texture(film2, cell(q)).grad(gx, gy).z.div(max(a0, 0.05)).mul(2).sub(1).mul(step(0.1, a0)).toVar();
@@ -553,13 +553,13 @@ export class Forest {
       If(keep, () => {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
-        const plain = id.lessThan(SPRUCES).select(vec3(0.03, 0.045, 0.022), id.lessThan(LARCHES).select(vec3(0.17, 0.095, 0.045), id.lessThan(PINES).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))),
-          tint = this.#tint(u, step(shape.y, 0.2).add(step(shape.y, 0.085))), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
+        const look4 = this.kind.element(uint(no).mul(4).add(3)).toVar(), plain = look4.xyz,
+          tint = this.#tint(u, look4.w), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
           // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
           share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px);
         alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
         snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
-        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open), air, field));
+        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(0.5, look4.w) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open), air, field));
       });
       return c;
     })();
@@ -613,7 +613,7 @@ export class Forest {
       const o = k * 4, kd = kinds[I[o]], s = T[o + 3] / kd.H;
       this.normal(T[o], T[o + 2], N);
       this.wa.array.set([T[o], T[o + 2], kd.r0 * s * 1.35, Math.min(kd.reach * s * I[o + 1], 7)], n * 4);
-      this.wb.array.set([Math.min(0.24 + 0.022 * T[o + 3], 0.62), kd.species === 'spruce' || kd.species === 'pine' ? 1 : 0, N.x, N.z], n * 4);
+      this.wb.array.set([Math.min(0.24 + 0.022 * T[o + 3], 0.62), kd.evergreen ? 1 : 0, N.x, N.z], n * 4);
       n++;
     });
     this.wellGeo.instanceCount = n;
@@ -743,7 +743,7 @@ export class Forest {
     if (now > (this.slide ?? 0) || now < (this.slide ?? 0) - 60) {
       this.slide = now + 2.5 + Math.random() * 6;
       const e = this.eye.value, near = [];
-      this.around(e.x, e.z, 42, k => { if (I[k * 4 + 3] > 0.55 && kinds[I[k * 4]].species !== 'broad') near.push(k); });
+      this.around(e.x, e.z, 42, k => { if (I[k * 4 + 3] > 0.55 && kinds[I[k * 4]].tone < 2) near.push(k); });
       if (near.length) {
         const k = near[Math.floor(Math.random() * near.length)], o = k * 4, T = this.T, kd = kinds[I[o]], n = this.normal(T[o], T[o + 2], (this.up ??= new THREE.Vector3())), at = 0.25 + Math.random() * 0.6;
         this.fall.drop(T[o], T[o + 1], T[o + 2], T[o + 3], ((kd.reach * T[o + 3]) / kd.H) * I[o + 1], 0.05 + Math.random() * 0.07, [n.x / n.y, n.z / n.y], at, at + 0.06);

@@ -325,5 +325,5 @@ at = []; blob = b""
 for a in pack: at.append([len(blob), a.size]); blob += a.tobytes(); blob += b"\0" * (-len(blob) % 4)
 (OUT / "forest.bin").write_bytes(blob); o = 0; kinds = []
 for k in KINDS: n = len(k["rec"]); kinds.append({**{a: b for a, b in k.items() if a != "rec"}, "first": o, "count": n}); o += n
-(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, vertices=len(P), size=far), separators=(",", ":")))
+(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, species={n: dict(evergreen=s["evergreen"], **s["look"]) for n, s in SPECIES.items()}, vertices=len(P), size=far), separators=(",", ":")))
 print("vertices", len(P), "triangles", len(I) // 3, "MB", round(len(blob) / 1e6, 1))

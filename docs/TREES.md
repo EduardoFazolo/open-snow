@@ -19,7 +19,7 @@ call `choose(renderer, camera)` before every picture. `trees.html` is the smalle
 is in `src/resort/forest.js`, `species.js` and `trees.js`. After a change that must not change the picture, `tools/check/programs.mjs` compares what the graphics chip is given.
 
 **A new species is a recipe, not code.** Everything about a species sits in `tools/trees/species.json`: how its boughs lift, sag and curl, and under `twig` how its
-twigs branch, level by level (gaps, reach, angles), with needles, buds and cones. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
+twigs branch, level by level (gaps, reach, angles), with needles, buds and cones, and under `look` its colour from afar and how much sun its crown takes. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
 Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.
 
 **Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).

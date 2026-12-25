@@ -35,7 +35,8 @@ const part = (n, A) => {
   const [o, c] = plan.parts[n];
   return new A(bin, o, c);
 };
-export const kinds = plan.kinds,
+// evergreen; dense: how much sun a metre of crown takes; far: colour of needles and twigs seen from afar; tone: how single trees differ (0 greens, 1 autumn browns, 2 bare wood)
+export const kinds = plan.kinds.map(k => ({ ...plan.species[k.species], ...k })),
   boughs = plan.boughs,
   records = part('rec', Float32Array),
   size = plan.size;

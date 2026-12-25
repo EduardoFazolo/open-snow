@@ -8,7 +8,7 @@ import { plainAir } from './air.js';
 import { kinds } from './library.js';
 // The forest on its own: an empty scene with a flat floor. One of every kind in rows, a small wood behind. Nothing of the game is loaded, which is the test
 // that src/trees/ stands alone. ?kind=spruce_tall shows one tree, ?wood=0 leaves the wood out.
-const ask = new URLSearchParams(location.search), renderer = new THREE.WebGPURenderer({ reversedDepthBuffer: true, antialias: false, requiredLimits: { maxTextureDimension2D: 16384 } }); // the forest needs reversed depth and one tall sheet of pictures
+const ask = new URLSearchParams(location.search), renderer = new THREE.WebGPURenderer({ reversedDepthBuffer: true, antialias: false }); // the forest needs reversed depth
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
 await renderer.init();

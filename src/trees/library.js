@@ -58,3 +58,17 @@ export const shapes = () => {
   g.boundingSphere = ball ??= g.boundingSphere;
   return g;
 };
+
+/** Where the wood of every bough runs: KNOTS points along its length (x, y at z), measured on the corners of its bark. */
+export const KNOTS = 12;
+export const spines = boughs.flatMap(b => {
+  const P = attributes.position.array, X = attributes.what.array, I = index.array, u = size / 32767, [first, count, corner = 0] = b.lod[0].solid, sum = Array.from({ length: KNOTS }, () => [0, 0, 0]);
+  for (let i = first; i < first + count; i++) {
+    const v = (I[i] + corner) * 4;
+    if (X[v] === 1) continue; // snow
+    const at = Math.min(Math.max(((P[v + 2] * u) / b.L) * (KNOTS - 1), 0), KNOTS - 1), j = Math.min(Math.floor(at), KNOTS - 2), w = at - j;
+    for (const [q, m] of [[j, 1 - w], [j + 1, w]]) { sum[q][0] += P[v] * u * m; sum[q][1] += P[v + 1] * u * m; sum[q][2] += m; }
+  }
+  let last = [0, 0];
+  return sum.map(([x, y, n]) => { if (n > 0.05) last = [x / n, y / n]; return new THREE.Vector4(...last, 0, 0); });
+});

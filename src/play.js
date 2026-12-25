@@ -346,6 +346,7 @@ export class Play {
     r.vel.copy(w.vel);
     r.edge = r.skid = 0;
     this.at.copy(w.pos);
+    this.resort.forest?.pass?.(this.at, r.vel.x, r.vel.z);
     c.position.copy(w.eye);
     {
       const lean = clamp((-w.pitch - 0.35) / 0.8, 0, 1) * 0.13;
@@ -599,6 +600,7 @@ export class Play {
       v = r.vel.length(),
       forest = this.resort.forest;
     if (v < 1.5 || !forest?.touch || this.ground.surface(r.pos.x, r.pos.z, 2) < 0.01) return;
+    forest.pass(this.at, r.vel.x, r.vel.z);
     const t = forest.touch(this.at, 0.25);
     if (!t) return;
     const deep = clamp(t.depth, 0, 1.2),

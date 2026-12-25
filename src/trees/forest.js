@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
+  Fn, If, Loop, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
   positionWorld, cameraPosition, texture, vec2, vec3, vec4, float, uint, sin, cos, atan, asin, mix, smoothstep, step, normalize,
   dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat4, output, bool,
 } from 'three/tsl';
 import { Fall } from './fall.js';
-import { kinds, boughs, records, size as unit, shapes, leaf, form, barks } from './library.js';
+import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS } from './library.js';
 // A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
@@ -42,6 +42,7 @@ const TAU = Math.PI * 2,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
   PILES = Math.ceil((NK * RISES.length * TH) / 8192), PILE = Math.ceil(NK / PILES), // kinds lie on the sheet in piles side by side: no picture may be higher than 8192 dots
+  SPOTS = 31, // so many brushed trees are remembered at once (a bough names its own in five bits, 0 is none)
   FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
@@ -78,6 +79,10 @@ export class Forest {
   swing = uniform(0); // how far the view turned in this frame, in picture dots
   glide = uniform(0); // and how far something one metre away slid past
   shakes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
+  // Where somebody went past close by. spots: the point of his way nearest to the tree, x y z, and how fast he was. passed: which tree, when, how hard, which way.
+  spots = uniformArray(Array.from({ length: SPOTS }, () => new THREE.Vector4()));
+  passed = uniformArray(Array.from({ length: SPOTS }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
+  brushed = uniform(0);
   shedding = [];
   wait = 0;
   constructor({ trees: T, info, cells, normal }, air, group) {
@@ -105,6 +110,7 @@ export class Forest {
       new THREE.Vector4(...k.far, k.tone),
     ]));
     this.long = uniformArray(boughs.map(b => b.L));
+    this.spine = uniformArray(spines);
     this.#draws();
     this.#pick();
     this.#film();
@@ -237,7 +243,7 @@ export class Forest {
       const who = near.element(slot).toVar(), T = trees.element(who).toVar(), I = info.element(who).toVar(),
         k = uint(I.x).toVar(), K = this.kind.element(k.mul(4)).toVar(), K2 = this.kind.element(k.mul(4).add(2)), trunk = b.equal(uint(255)).toVar();
       If(trunk.not().and(b.greaterThanEqual(uint(K2.z))), () => { Return(); });
-      const s = T.w.div(K.x).toVar(), m = float(0).toVar(), lib = uint(0).toVar(), snowy = float(0).toVar();
+      const s = T.w.div(K.x).toVar(), m = float(0).toVar(), lib = uint(0).toVar(), snowy = float(0).toVar(), gone = uint(0).toVar(), spot = uint(0).toVar();
       If(trunk, () => {
         lib.assign(k.add(NB));
         const v = this.eye.sub(T.xyz);
@@ -255,6 +261,20 @@ export class Forest {
         // The camera pushing through a bough must never look out from inside its snow: the snow round the lens is left out.
         const from = spin(a, A.xyz.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), way = p.sub(from).mul(2), t = dot(this.eye.sub(from), way).div(max(dot(way, way), 1e-4)).clamp(0, 1);
         If(length(this.eye.sub(from.add(way.mul(t)))).lessThan(min(L.mul(s).mul(0.36), 0.75).add(0.08)), () => { snowy.assign(0); });
+        If(this.brushed.greaterThan(0.5), () => {
+          const last = float(-1e5).toVar(), loose = float(0).toVar(), at = from.add(way.mul(0.75)).toVar();
+          Loop(SPOTS, ({ i }) => {
+            const P = this.passed.element(i);
+            If(abs(float(who).sub(P.x)).lessThan(0.5), () => {
+              const B = this.#brush(at, this.spots.element(i), P), hard = B.near.mul(P.z).toVar(), age = this.t.time.sub(P.y).sub(B.late);
+              If(hard.greaterThan(0.02).and(P.y.greaterThan(last)), () => { last.assign(P.y); spot.assign(uint(i).add(1)); });
+              // the harder he brushes it, the likelier it lets go
+              If(this.#own(M.y, I.z.add(0.71)).lessThan(hard.mul(2.2)), () => { loose.assign(max(loose, age.div(0.24).clamp(0, 1))); });
+            });
+          });
+          gone.assign(uint(loose.mul(31)));
+          If(gone.greaterThanEqual(uint(31)), () => { snowy.assign(0); });
+        });
       });
       m.divAssign(this.lod.mul(this.zoom));
       for (let l = 0; l < LODS; l++) {
@@ -263,7 +283,7 @@ export class Forest {
           const f = uint(15).toVar();
           if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(0.86).div(0.14).mul(15))); });
           if (l < LODS - 1) If(m.greaterThan(hi * 0.86), () => { f.assign(uint(m.div(hi).sub(0.86).div(0.14).mul(15)).add(16)); });
-          const e = slot.bitOr(b.shiftLeft(uint(9))).bitOr(f.shiftLeft(uint(17))).toVar(); // which near tree, which bough, how far melted
+          const e = slot.bitOr(b.shiftLeft(uint(9))).bitOr(f.shiftLeft(uint(17))).bitOr(gone.shiftLeft(uint(22))).bitOr(spot.shiftLeft(uint(27))).toVar(); // which near tree, which bough, how far melted, how far its snow has fallen, who brushed it
           const put = (bin, start, cap) => {
             const i = atomicAdd(counts.element(bin), uint(1)).toVar();
             If(i.lessThan(cap), () => { list.element(start.add(i)).assign(e); });
@@ -303,11 +323,46 @@ export class Forest {
     const a = u.mul(171), w = high.mul(high).mul(fract(u.mul(53.7)).pow(2).mul(0.075)), side = p.x.mul(cos(a)).add(p.z.mul(sin(a))).mul(0.2);
     return vec3(p.x.add(cos(a).mul(side)), p.y, p.z.add(sin(a).mul(side))).add(vec3(cos(a), 0, sin(a)).mul(w).mul(this.span));
   }
-  #shape(k, b, whose = null) {
+  /** Somebody passes a bough whose middle is at q: how near he comes (0 to 1), how much later than the tree itself he reaches it, and which way it is pushed. */
+  #brush(q, S, P) {
+    const way = vec2(cos(P.w), sin(P.w)), d = q.xz.sub(S.xz), along = dot(d, way), off = d.sub(way.mul(along)), side = length(off);
+    return {
+      near: smoothstep(1.5, 0.45, side).mul(smoothstep(1.9, 0.9, abs(q.y.sub(S.y)))).mul(smoothstep(3.2, 2, abs(along))),
+      late: along.div(max(S.w, 1)),
+      push: way.mul(0.8).add(off.div(max(side, 0.05)).mul(0.5)),
+    };
+  }
+  /** Of a few cushions of snow every bough makes its own: thick or thin, wide or high, with lumps and bare gaps where the wind or its own weight took it.
+      p: a corner of the cushion in metres of the bough, z along it. gone: how far it has fallen off, 0 to 1. */
+  #cushion(p, n, lib, size, seed, tone, gone) {
+    const o = i => fract(sin(seed.mul(61.3).add(i * 17.31)).mul(9341.77)).toVar(),
+      a = o(1), b = o(2), c = o(3), d = o(4), e = o(5), bare = step(0.5, tone), L = this.long.element(lib),
+      at = p.z.div(L).clamp(0, 1).mul(KNOTS - 1), i = floor(at).min(KNOTS - 2), S = j => this.spine.element(lib.mul(KNOTS).add(uint(i)).add(uint(j))), mid = mix(S(0), S(1), at.sub(i)).toVar(),
+      much = mix(mix(float(0.42), float(1.12), a), mix(float(0.7), float(1.15), a), bare),
+      // one bough in four is whole, others are broken once or twice
+      full = z => {
+        const lumps = sin(z.mul(b.mul(5).add(8)).add(c.mul(40))).mul(0.2).add(sin(z.mul(c.mul(8).add(17)).add(d.mul(40))).mul(0.13)).add(sin(z.mul(4.1).add(e.mul(40))).mul(0.16)),
+          gap = smoothstep(mix(float(0.5), float(1.7), d), mix(float(0.5), float(1.7), d).add(0.42), sin(z.mul(e.mul(3).add(4.5)).add(a.mul(60))).add(sin(z.mul(b.mul(4).add(9.5)).add(e.mul(60))).mul(0.5)));
+        return much.mul(lumps.mul(0.8).add(1)).mul(gap.oneMinus()).add(0.03);
+      },
+      z = p.z.mul(size), f0 = full(z).toVar(), slope = full(z.add(0.02)).sub(f0).div(0.02).div(f0).mul(size).clamp(-14, 14),
+      kx = f0.mul(mix(float(0.8), float(1.15), c)), ky = f0.mul(mix(float(0.7), float(1.1), e)),
+      // crumbs along the hem: no edge of snow is smooth
+      hem = sin(p.z.mul(83).add(p.x.mul(57)).add(c.mul(9))).mul(sin(p.x.mul(91).sub(p.z.mul(39)).add(p.y.mul(70)))).mul(0.014).add(sin(p.z.mul(37).add(p.x.mul(31)).add(e.mul(9))).mul(0.012)).mul(smoothstep(0.55, 0.1, attribute('what', 'vec4').y)).mul(bare.oneMinus()),
+      off = p.xy.sub(mid.xy).add(n.xy.mul(hem)), left = gone.mul(gone).oneMinus(),
+      lean = b.sub(0.5).mul(0.35).mul(bare.oneMinus());
+    return {
+      p: vec3(mid.x.add(off.x.mul(kx).add(off.y.mul(ky).mul(lean)).mul(left)), mid.y.add(off.y.mul(ky).mul(left)), p.z),
+      n: normalize(vec3(n.x.div(kx), n.y.div(ky).sub(n.x.div(kx).mul(lean)), n.z.sub(off.x.mul(n.x).add(off.y.mul(n.y)).mul(slope)))),
+    };
+  }
+  #shape(k, b, whose = null, isLeaf = false, gone = float(0)) {
     const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(4)),
       at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
-    const n = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz;
-    const at0 = attribute('position', 'vec4').xyz.mul(unit);
+    const n0 = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz, w = attribute('what', 'vec4').x;
+    const p0 = attribute('position', 'vec4').xyz.mul(unit), white = trunk.not().and(w.greaterThan(0.0025)).and(w.lessThan(0.006)),
+      c = isLeaf ? null : this.#cushion(p0, n0, uint(M.x), big, M.y.add(whose ?? 0.5), this.kind.element(k.mul(4).add(3)).w, gone),
+      at0 = c ? white.select(c.p, p0) : p0, n = c ? white.select(c.n, n0) : n0;
     return {
       p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(big)))),
       n: trunk.select(n, turn(Q, n)),
@@ -315,6 +370,7 @@ export class Forest {
       phase: trunk.select(float(0), M.y),
       shade: trunk.select(float(1), M.z),
       swing: trunk.select(float(0), A.w),
+      mid: A.xyz.add(turn(Q, vec3(0, 0, this.long.element(uint(M.x)).mul(big).mul(0.75)))),
     };
   }
   /** What the surface is at this pixel: its colour, its direction, and how it holds snow. Same for models and for their pictures. */
@@ -354,7 +410,7 @@ export class Forest {
       If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
       n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
     });
-    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y.mul(bare.mul(5).add(1))).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
+    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y.mul(bare.mul(5).add(1))).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).mul(smoothstep(0.003, 0.009, max(length(qx), length(qy)))).toVar(); // close up they were blots of paint
     If(rim.greaterThan(0.02), () => { // only at thin edges (on a bare branch all snow is thin: there only the very rim), and only where a dot on the screen is finer than a needle tuft
       const through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim);
       s.mulAssign(through.oneMinus());
@@ -395,9 +451,9 @@ export class Forest {
     return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {
-    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), f = e.shiftRight(uint(17)), who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot),
+    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), f = e.shiftRight(uint(17)).bitAnd(uint(31)), gone = float(e.shiftRight(uint(22)).bitAnd(uint(31))).div(31), spot = e.shiftRight(uint(27)), who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot),
       T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
-      K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z), what = attribute('what', 'vec4');
+      K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z, isLeaf, gone), what = attribute('what', 'vec4');
     const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
     // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
     const moved = Fn(([time]) => {
@@ -410,11 +466,19 @@ export class Forest {
           o.y.addAssign(tip.mul(sin(age.mul(g.phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)));
         }
       });
+      // Somebody goes past: the bough is taken along a little, springs back, and nods lighter once its snow is off.
+      If(spot.greaterThan(uint(0)), () => {
+        const P = this.passed.element(spot.sub(uint(1))), S = this.spots.element(spot.sub(uint(1))), B = this.#brush(spin(a, g.mid.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), S, P),
+          age = max(time.sub(P.y).sub(B.late), 0), ring = smoothstep(0, 0.13, age).mul(exp(age.mul(-2.4))).mul(tip).mul(B.near).mul(P.z).div(s),
+          beat = cos(max(age.sub(0.1), 0).mul(g.phase.mul(2.5).add(7.5)));
+        o.addAssign(vec3(B.push.x, 0, B.push.y).mul(ring.mul(beat).mul(0.42)));
+        o.y.addAssign(ring.mul(sin(age.mul(g.phase.mul(3).add(10)))).mul(0.2));
+      });
       return o;
     });
-    const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
+    const sway = moved(t.time), isSnow = isLeaf ? float(0) : step(0.0025, what.x).mul(step(what.x, 0.006)), p = spin(a, flat).add(sway).sub(vec3(0, gone.mul(gone).mul(isSnow).mul(0.9).div(s), 0)), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8).mul(gone.mul(-0.75).add(1)), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: float(1) }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade).mul(this.#stand(fract(I.x).div(0.9), high)), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(slot), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
@@ -469,7 +533,7 @@ export class Forest {
     });
     const list = storage(new THREE.StorageBufferAttribute(new Uint32Array(entries), 1), 'uint', entries.length).toReadOnly(), ind = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1), rises = uniformArray(RISES);
     const mat = isLeaf => {
-      const e = list.element(instanceIndex), b = e.bitAnd(uint(255)), v = e.shiftRight(uint(8)).bitAnd(uint(255)), k = e.shiftRight(uint(16)), K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), K2 = this.kind.element(k.mul(4).add(2)), g = this.#shape(k, b),
+      const e = list.element(instanceIndex), b = e.bitAnd(uint(255)), v = e.shiftRight(uint(8)).bitAnd(uint(255)), k = e.shiftRight(uint(16)), K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), K2 = this.kind.element(k.mul(4).add(2)), g = this.#shape(k, b, null, isLeaf),
         col = float(v.mod(uint(SIDES))), row = v.div(uint(SIDES)), a = col.mul(TAU / SIDES), el = rises.element(row), tw = vec3(sin(a).mul(cos(el)), sin(el), cos(a).mul(cos(el))), rt = vec3(cos(a), 0, sin(a).negate()), up = vec3(sin(a).mul(sin(el)).negate(), cos(el), cos(a).mul(sin(el)).negate()),
         c = g.p.sub(vec3(0, K2.w, 0)), x = dot(c, rt).div(K2.x).clamp(-0.99, 0.99), y = dot(c, up).div(K2.y).clamp(-0.995, 0.995), z = dot(c, tw).div(K2.x), what = attribute('what', 'vec4');
       const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide });
@@ -707,6 +771,7 @@ export class Forest {
     renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.finish])); // one pass: the chip need not stop and start between them
     if (this.breath.array.length) this.breath.array = new Float32Array(0); // written and read by the chip alone: it has its own copy now, ours is let go
     this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
+    this.brushed.value = this.passed.array.some(v => v.x >= 0) ? 1 : 0;
     this.was = this.t.time.value;
   }
   /** Every tree within reach of a point, on the processor: for sound, for touch, and for judging how thick the forest is. */
@@ -731,6 +796,33 @@ export class Forest {
       this.fall.drop(T[o], T[o + 1], T[o + 2], T[o + 3], k.reach * s * I[o + 1], f * Math.min(load + 0.25, 1), [n.x / n.y, n.z / n.y], k.foot / k.H, f > 0.3 ? 1 : 0.45);
       this.shedding.push({ o, from: I[o + 3], to: I[o + 3] * (1 - f * 0.85), at: now });
     }
+  }
+  /** Somebody goes past at p (his feet) with speed vx, vz, metres a second: call it every frame. Boughs within an arm's length of his way are taken along and
+      let go of their snow just as he reaches them. The tree itself need not be touched. */
+  pass(p, vx, vz) {
+    const v = Math.hypot(vx, vz), now = this.t.time.value;
+    if (v < 1) return;
+    const wx = vx / v, wz = vz / v, look = v * 0.25 + 0.4, S = this.passed.array;
+    this.around(p.x + wx * look * 0.5, p.z + wz * look * 0.5, 5.5 + look * 0.5, (k, T) => {
+      const o = k * 4, kd = kinds[this.I[o] | 0], s = T[o + 3] / kd.H, dx = T[o] - p.x, dz = T[o + 2] - p.z, along = dx * wx + dz * wz, off = dx * wz - dz * wx;
+      if (along < -0.3 || along > look) return;
+      const low = T[o + 1] + kd.foot * s, y = Math.max(p.y + 0.7, low), crown = kd.reach * s * this.I[o + 1] * Math.max(1 - (y - low) / ((kd.H - kd.foot) * s), 0) ** kd.shape, gap = Math.abs(off) - crown * 1.15; // single boughs reach past the crown
+      if (low > p.y + 2.4 || gap > 0.6 || S.some(q => q.x === k && now - q.y < 1.6 && now - q.y > -1)) return;
+      // the oldest, or the one furthest behind him, makes room
+      let to = 0, worst = -1;
+      for (let i = 0; i < SPOTS; i++) {
+        const age = now - S[i].y, bad = age < 0 || age > 300 ? 1e9 : age < 2 ? 0 : Math.hypot(this.spots.array[i].x - p.x, this.spots.array[i].z - p.z);
+        if (bad > worst) (worst = bad), (to = i);
+      }
+      const hard = Math.min(Math.max(v / 11, 0.15), 1) * Math.min(Math.max(1 - gap / 0.8, 0.3), 1), wait = Math.max(along - 0.9, 0) / v, /* shoulder and air reach the boughs before his feet do */ load = Math.max(this.I[o + 3] * this.t.weather.trees.value, 0);
+      this.spots.array[to].set(p.x + wx * along, p.y + 1.1, p.z + wz * along, v);
+      S[to].set(k, now + wait, hard, Math.atan2(wz, wx));
+      if (load < 0.12 || !kd.evergreen) return;
+      const h = T[o + 3], a = Math.max((p.y + 0.3 - T[o + 1]) / h, kd.foot / kd.H, 0.02), b = Math.max((p.y + 2.5 - T[o + 1]) / h, a + 0.04), f = (a + b) / 2, n = this.normal(T[o], T[o + 2], (this.up ??= new THREE.Vector3()));
+      const out = Math.min(Math.max(Math.abs(off), 0.4), crown); // the snow comes from where he brushed it
+      this.fall.drop(T[o], T[o + 1], T[o + 2], h, out / (0.8 * ((1 - f) ** 0.75 + 0.06)), (0.25 + 0.5 * hard) * Math.min(load + 0.35, 1), [n.x / n.y, n.z / n.y], a, b,
+        { wait, way: Math.atan2(off * wx, -off * wz), spread: Math.min(2.2 / out, 3), pull: [vx * 0.35, vz * 0.35] });
+    });
   }
   /** What a body at p (radius r) touches: { index, trunk, depth, nx, nz } of the nearest trunk hit, or of the boughs it is brushing. */
   touch(p, r = 0.25) {

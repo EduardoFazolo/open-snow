@@ -68,6 +68,8 @@ export function thrown(r, soft, bare = 0) {
     high: (0.12 + 0.04 * (1 - skid) + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
   };
 }
+/** How much snow still flies before his eyes, 1..0, some seconds after a hit. Set by the share of the picture it covers: tools/feel/cover.mjs */
+export const flown = t => Math.exp(-t / 0.7) * Math.min(Math.max((1.5 - t) / 0.4, 0), 1);
 export class Powder {
   p = new Float32Array(N * 4); // place, width
   q = new Float32Array(N * 4); // thickness, age 0..1, own number, light that reaches it 0..1
@@ -87,7 +89,21 @@ export class Powder {
   down = 0; // he lies in the snow, and where
   lies = V();
   eye = null; // the camera, in first person
-  lens = { age: 9, white: 9, hard: 0, a: uniform(9), b: uniform(0), seed: uniform(0) }; // snow on his goggles: how long ago, how much
+  // Snow on his goggles: how long ago, how much. rim: what sticks at the edge of the view. past: how long ago the last hit was, and flies: how much of
+  // its snow still passes before his eyes, way: which way.
+  lens = {
+    age: 9,
+    white: 9,
+    hard: 0,
+    a: uniform(9),
+    b: uniform(0),
+    rim: uniform(0),
+    past: uniform(9),
+    flies: uniform(0),
+    way: uniform(new THREE.Vector2(1, 0)),
+    seed: uniform(0),
+  };
+  struck = 0; // how hard the last hit was
   body = uniform(new THREE.Vector3()); // his chest, and how he and the camera move
   ride = uniform(new THREE.Vector3());
   window = uniform(new THREE.Vector2()); // how far the view of him is kept open, 0..1: haze, crumbs
@@ -378,20 +394,77 @@ export class Powder {
     g2.colorNode = Fn(() => {
       const u = screenCoordinate.xy.div(screenSize.y),
         k = vec2(u.x.mul(0.94).sub(u.y.mul(0.34)), u.x.mul(0.34).add(u.y.mul(0.94))), // the noise lies on a straight grid
-        slide = l.a.mul(l.a).mul(0.35), // what is left runs down
-        bend = terrain.lumpAt(vec3(k.mul(3.1).add(l.seed.mul(3)), l.seed.add(4))).toVar(),
-        big = terrain.lumpAt(vec3(k.mul(6).add(bend.yz.mul(1.1)).sub(vec2(0, slide)), l.seed)).toVar(),
-        k2 = vec2(k.x.mul(0.61).sub(k.y.mul(0.79)), k.x.mul(0.79).add(k.y.mul(0.61))),
-        small = terrain.lumpAt(vec3(k2.mul(27).add(big.yz.mul(1.6)), l.seed.add(9))).toVar(),
-        dust = terrain.lumpAt(vec3(k.mul(88).add(small.yz.mul(1.2)), l.seed.add(2))).toVar(),
         gone = l.a.sub(l.b.mul(0.05)).max(0).div(l.b.mul(0.17).add(0.1)).toVar(), // 0 while it is white, 1 when it is clear
-        d = big.x.mul(0.42).add(small.x.mul(0.26)).add(dust.x.mul(0.32)),
-        t = mix(mix(float(0.6), float(0.02), l.b), float(0.78), smoothstep(0, 1, gone.pow(0.55))),
-        a = smoothstep(t, t.add(0.2), d),
-        thin = smoothstep(t, t.add(0.34), d), // thick in the middle, only crumbs at the rim
-        tip = big.yz.mul(0.3).add(small.yz.mul(0.5)).add(dust.yz.mul(0.35)),
-        lit = mix(float(0.62), smoothstep(-0.9, 0.9, dot(tip, vec2(0.45, 0.75))), smoothstep(0, 0.25, gone).mul(0.9)),
-        at0 = cameraPosition;
+        // What sticks at the edge of the view melts off slowly. Never over the middle.
+        brink = smoothstep(0.62, 1.25, length(screenCoordinate.xy.div(screenSize).mul(2).sub(1)))
+          .mul(l.rim)
+          .toVar(),
+        lit = float(0.62).toVar(),
+        cover = float(0).toVar();
+      If(gone.lessThan(1).or(brink.greaterThan(0.1)), () => {
+        const slide = l.a.mul(l.a).mul(0.35).min(0.06), // what is left runs down
+          bend = terrain.lumpAt(vec3(k.mul(3.1).add(l.seed.mul(3)), l.seed.add(4))).toVar(),
+          big = terrain.lumpAt(vec3(k.mul(6).add(bend.yz.mul(1.1)).sub(vec2(0, slide)), l.seed)).toVar(),
+          k2 = vec2(k.x.mul(0.61).sub(k.y.mul(0.79)), k.x.mul(0.79).add(k.y.mul(0.61))),
+          small = terrain.lumpAt(vec3(k2.mul(27).add(big.yz.mul(1.6)), l.seed.add(9))).toVar(),
+          dust = terrain.lumpAt(vec3(k.mul(88).add(small.yz.mul(1.2)), l.seed.add(2))).toVar(),
+          d = big.x.mul(0.42).add(small.x.mul(0.26)).add(dust.x.mul(0.32)),
+          t = mix(mix(float(0.6), float(0.02), l.b), float(0.78), smoothstep(0, 1, gone.pow(0.55))),
+          thin = smoothstep(t, t.add(0.34), d), // thick in the middle, only crumbs at the rim
+          tip = big.yz.mul(0.3).add(small.yz.mul(0.5)).add(dust.yz.mul(0.35)),
+          t2 = mix(float(0.95), float(0.4), brink);
+        lit.assign(mix(float(0.62), smoothstep(-0.9, 0.9, dot(tip, vec2(0.45, 0.75))), smoothstep(0, 0.25, gone).mul(0.9)));
+        cover.assign(
+          max(
+            smoothstep(t, t.add(0.2), d)
+              .mul(thin.mul(0.45).add(0.55))
+              .mul(smoothstep(1, 0.75, gone)),
+            smoothstep(t2, t2.add(0.2), d)
+              .mul(smoothstep(0.05, 0.3, brink))
+              .mul(0.8),
+          ),
+        );
+      });
+      // After every hit fine snow and a few soft clumps go on flying past his eyes. In a tumble the ground is so near that nothing
+      // standing in the world would have room there, so they live here, right before the eye, drawn out along their way.
+      If(l.flies.greaterThan(0.01), () => {
+        const run = l.past.mul(float(1).sub(l.past.mul(0.12))),
+          e = u.sub(vec2(screenSize.x.div(screenSize.y).mul(0.5), 0.5)).mul(float(1).sub(run.mul(0.35))), // it comes towards him, too
+          q = vec2(dot(e, l.way), dot(e, vec2(l.way.y.negate(), l.way.x))),
+          soft = terrain.lumpAt(vec3(q.x.mul(2.6).sub(run.mul(2.2)), q.y.mul(4.2), l.seed.add(run.mul(0.5)).add(30))).toVar(),
+          mid = terrain
+            .lumpAt(vec3(q.x.mul(17).sub(run.mul(19)).add(soft.y.mul(1.5)), q.y.mul(36).add(soft.z.mul(1.5)), l.seed.add(50)))
+            .toVar(),
+          fine = terrain.noiseAt(
+            vec3(q.x.mul(100).sub(run.mul(130)).add(mid.y.mul(2)), q.y.mul(210).add(mid.z.mul(2)), l.seed.add(70)),
+          ),
+          t = float(0.8).sub(l.flies.mul(0.5)).toVar(),
+          full = smoothstep(0.3, 0.75, l.flies).toVar(), // the haze goes first; left hanging it would be a smear on a lens or a cloud
+          haze = smoothstep(t.sub(0.06), t.add(0.3), soft.x.mul(0.75).add(mid.x.mul(0.25)))
+            .mul(0.6)
+            .mul(full),
+          grain = smoothstep(
+            t.sub(mix(0.055, 0, full)),
+            t.add(mix(0.33, 0.28, full)), // so near the eye they are out of focus: a hard edge makes paper of them
+            soft.x
+              .mul(mix(0.2, 0.4, full))
+              .add(mid.x.mul(mix(0.2, 0.27, full)))
+              .add(fine.mul(mix(0.6, 0.33, full))),
+          ).mul(0.95),
+          c = max(haze, grain).toVar();
+        lit.assign(
+          mix(
+            lit,
+            smoothstep(-0.8, 0.8, dot(soft.yz.add(mid.yz.mul(0.7)), vec2(0.45, 0.75))),
+            smoothstep(cover, cover.add(0.05), c),
+          ),
+        );
+        cover.assign(max(cover, c));
+      });
+      If(cover.lessThan(0.006), () => {
+        Discard();
+      });
+      const at0 = cameraPosition;
       return vec4(
         terrain.sunColor
           .mul(terrain.sunlit(at0.xz))
@@ -403,7 +476,7 @@ export class Powder {
               .mul(terrain.passing)
               .mul(0.95),
           ),
-        a.mul(thin.mul(0.45).add(0.55)).mul(smoothstep(1, 0.75, gone)),
+        cover,
       );
     })();
     this.glass = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), g2);
@@ -550,11 +623,22 @@ export class Powder {
   #splash(hit) {
     const l = this.lens;
     const white = hit > 0.35 && l.white > 2.5; // one white, then he sees again, however fast the hits follow
-    if (!this.eye || hit < 0.14 || (!white && l.age < 0.9)) return;
+    if (!this.eye || hit < 0.14) return;
+    if (hit > 0.3) {
+      this.struck = Math.min(0.55 + 0.5 * hit, 1);
+      if (l.past.value > 0.12) {
+        const h = R() * 6.283;
+        l.way.value.set(Math.cos(h), Math.sin(h));
+      }
+      l.past.value = 0;
+      if (l.rim.value < 0.3) l.seed.value = R() * 20;
+      l.rim.value = Math.max(l.rim.value, Math.min(0.5 + 0.5 * hit, 1));
+    }
+    if (!white && l.age < 0.9) return;
     l.age = 0;
     if (white) l.white = 0;
     l.b.value = l.hard = white ? 1 : Math.min(0.42, 0.2 + 0.5 * hit);
-    l.seed.value = R() * 20;
+    if (l.rim.value < 0.3 || white) l.seed.value = R() * 20;
   }
   /** A body hits the snow. */
   throwUp(e, vel, soft) {
@@ -637,7 +721,7 @@ export class Powder {
   }
   clear() {
     this.life.fill(0);
-    this.debt = this.pile = this.fore = 0;
+    this.debt = this.pile = this.fore = this.lens.rim.value = this.lens.flies.value = this.struck = 0;
     this.lens.age = 9;
   }
   update(r, dt, ground, off, sun, gust) {
@@ -658,7 +742,11 @@ export class Powder {
     this.lens.white += dt;
     this.lens.a.value = this.lens.age;
     this.near.value = this.eye && this.down > 0 ? ramp(this.lens.white, 0.08, 0.3) : 0;
-    this.glass.visible = !!this.eye && this.lens.age < 0.12 + 0.24 * this.lens.hard;
+    this.lens.rim.value = Math.max(this.lens.rim.value - dt / 2, 0);
+    this.lens.past.value += dt;
+    this.lens.flies.value = this.struck * flown(this.lens.past.value);
+    this.glass.visible =
+      !!this.eye && (this.lens.age < 0.12 + 0.24 * this.lens.hard || this.lens.rim.value > 0.1 || this.lens.flies.value > 0.01);
     this.slope.value.lerp(r.normal, Math.min(1, 6 * dt)).normalize();
     this.bank.value = ramp((this.facing = this.slope.value.dot(sun)), 0.2, 0.5);
     const live = !off && r.sink != null && r.grounded && !r.crash;

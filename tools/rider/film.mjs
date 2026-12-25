@@ -15,6 +15,8 @@ const SCENES = {
   turns40: { at: [760, -60, 339, 11], from: 1.6, long: 8, hold: 11, keys: t => ({ steer: turns(t, 1.7), tuck: 1 }) },
   turns60: { at: [760, -60, 339, 16.7], from: 1.6, long: 8, hold: 16.7, keys: t => ({ steer: turns(t, 1.8), tuck: 1 }) },
   turnsdeep: { at: [2080, 120, 357, 11], from: 1.6, long: 8, hold: 11, keys: t => ({ steer: turns(t, 1.8), tuck: 1 }) },
+  // The first hard heel turn on the bank of the ride `turns` in tools/feel/rides.mjs, and the way out of it.
+  bank: { at: [-4231, 331, 350, 10], from: 2.6, long: 6, hour: 11.2, keys: t => ({ tuck: 1, steer: t < 1 ? 0 : Math.sin(((t - 1) * 2 * Math.PI) / 3.4) }) },
   gentle: { at: [2440, 40, 200, 7], from: 1, long: 5, keys: t => ({ steer: 0.55 * Math.sin((t * 2 * Math.PI) / 3.6) }) },
   stop: { at: [2440, 40, 200, 12], from: 1, long: 3.2, keys: t => ({ tuck: +(t < 1.2), brake: +(t > 1.2) }) },
   jump: { at: [-4231, 331, 350, 14], from: 1.2, long: 4.8, keys: t => ({ tuck: 1, jump: t > 1.3 && t < 1.95 }) },

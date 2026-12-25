@@ -25,7 +25,8 @@ const TAU = Math.PI * 2,
   NEAR_MAX = 512,
   EDGE = [0, 3, 8, 17, 36, 1e6], // metres at which a bough takes its next, plainer shape
   CARDS = 200000,
-  REACH = 2560,
+  REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
+  reachOf = h => h.mul(400).clamp(2560, REACH),
   BAND = 12,
   SIDES = 12,
   RISES = [0.03, 0.62],
@@ -242,7 +243,7 @@ export class Forest {
       If(me.greaterThanEqual(uint(n)), () => { Return(); });
       const T = trees.element(me).toVar(),
         d = length(T.xyz.sub(this.eye)).toVar();
-      If(d.greaterThan(REACH), () => { Return(); });
+      If(d.greaterThan(reachOf(T.w)), () => { Return(); });
       If(seen(T.xyz.add(vec3(0, T.w.mul(0.5), 0)), T.w.mul(0.62).add(0.5)).not(), () => { Return(); });
       const from = this.#switch(info.element(me).z, T.w).toVar();
       If(d.lessThan(from.add(BAND)), () => {
@@ -581,7 +582,7 @@ export class Forest {
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());

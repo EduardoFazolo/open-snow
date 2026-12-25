@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { bankField } from '../src/replay/snow-banks.js';
+import { bankField, turnAt } from '../src/replay/snow-banks.js';
 import assert from 'node:assert/strict';
 import { SnowHistory, snowMap, strips, closeSpan, midSpan, wideSpan } from '../src/replay/snow-history.js';
 import { SnowPaths, STRIDE } from '../src/replay/snow-paths.js';
@@ -158,7 +158,7 @@ test('survey samples stay in world space across strip boundaries and negative co
       assert.deepEqual(a.slice(q, q + 4), b.slice(k, k + 4));
     }
   const center = 4 * (130 * 260 + 130);
-  assert.deepEqual([...a.slice(center, center + 4)], [132, 55, 128, 255]);
+  assert.deepEqual([...a.slice(center, center + 4)], [132, 55, 128, 128]);
   assert.equal(a[3], 0);
   g.data[16 * 32 + 16] -= 0.5;
   bankField(g, a, -256, -256, 512, 512);
@@ -187,4 +187,36 @@ test('only soft sloping shoulders collect the extra traverses, seeded independen
     if (i) assert.ok(row[14] > paths[i - 1][14]);
     for (let j = 0; j < row.length; j += STRIDE) assert.ok(row[j + 4] < row[j]);
   }
+});
+
+test('a tight turn deposits snow on the inside, independent of lane direction and far from coordinate jumps', () => {
+  const lane = new Float32Array(18),
+    k = 8;
+  function bend(radius, side, direction) {
+    for (let i = 0; i < 9; i++) {
+      const x = (i % 3) - 1,
+        z = Math.floor(i / 3) - 1;
+      lane[2 * i] = (side + x * 8 - z * z * radius) * direction;
+      lane[2 * i + 1] = z * 8 * direction;
+    }
+    return turnAt(lane, k, 6);
+  }
+  assert.equal(bend(0, 0, 1), 0);
+  assert.equal(bend(2, 0, 1), 1);
+  assert.equal(bend(2, 0, -1), 1);
+  assert.equal(bend(2, -12, 1), 0);
+  assert.equal(bend(2, 2, 1), 1);
+  lane[k + 3] = 100;
+  assert.equal(turnAt(lane, k, 6), 0);
+});
+
+test('extra traffic starts after light use and does not change earlier passes', () => {
+  const ground = { w: 512, west: -512, north: -512, surface: () => 1, sample: (x, z) => ({ gx: 0, gz: 0.18, y: z * 0.18 }) };
+  const paths = new SnowPaths(ground, new Float32Array(128 * 128 * 2));
+  const day = paths.source(-1, -1);
+  const extra = day.filter(p => p.data[13] >= 64);
+  assert.ok(extra.length > 30);
+  assert.equal(day.filter(p => p.data[13] < 64).length, 114);
+  assert.ok(extra.every(p => p.age >= 0.25 && p.age < 0.94));
+  assert.ok(day.filter(p => p.age < 0.12).every(p => p.data[13] < 64));
 });

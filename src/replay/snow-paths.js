@@ -3,6 +3,7 @@
 const CELL = 24,
   STEP = 2,
   COUNT = 114,
+  TRAFFIC = 54,
   RANGE = 72;
 export const STRIDE = 16;
 
@@ -50,7 +51,9 @@ function riders(g, lanes, i, j, side = false) {
   // Most traverses leave the bank quickly. Those high on the
   // steeper face leave older marks above reach of the next blade.
   const count = side ? 14 : COUNT;
-  for (let r = 0; r < count; r++) {
+  // Draw the additional traffic after the original random sequence.
+  // These are independent downhill curves only on a busy day.
+  for (let r = 0; r < count + (side ? 0 : TRAFFIC); r++) {
     let x = (i + random()) * CELL,
       z = (j + random()) * CELL;
     const groomed = g.surface(x, z, 0);
@@ -59,20 +62,23 @@ function riders(g, lanes, i, j, side = false) {
       const { gx, gz } = g.sample(x, z);
       if (gx * gx + gz * gz < (r < 10 ? 0.07 : 0.62)) continue;
     } else if (groomed < 0.65) continue;
-    const age = (r + random()) / count;
-    const ski = random() < (side ? 0.32 : 0.67),
+    const extra = r >= count;
+    const age = extra ? 0.25 + (0.68 * (r - count + random())) / TRAFFIC : (r + random()) / count;
+    const ski = random() < (side ? 0.32 : extra ? 0.36 : 0.67),
       pair = ski ? 0.125 + 0.085 * random() : 0;
     // Most edges barely touch. A minority of riders sideslip, with the
     // amount of skid and pressure changing independently on every turn.
-    const skidder = random() < 0.25,
-      traverse = random() < 0.23,
+    const skidder = random() < (extra ? 0.14 : 0.25),
+      traverse = random() < (extra ? 0.38 : 0.23),
       stop = random() < 0.12;
     const steps = 19 + Math.floor(random() * (RANGE / STEP - 18));
     const freq = (6.283 * STEP) / ((ski ? 24 : 28) + 51 * random());
     const swing = traverse ? 0.3 : 0.16 + 0.73 * random() ** 1.5;
     const bias = (random() - 0.5) * (traverse ? 2.32 : 0.74);
-    const seed = side ? -1 - random() * 64 : random() * 64,
-      weight = 0.17 + 1.08 * random() ** 3.3,
+    // The brush uses the seed range to distinguish bank traverses
+    // (negative), normal traffic [0,64), and shallow scuffs [64,128).
+    const seed = side ? -1 - random() * 64 : (extra ? 64 : 0) + random() * 64,
+      weight = extra ? 0.21 + 0.57 * random() ** 2 : 0.17 + 1.08 * random() ** 3.3,
       tool = ski ? 0.039 : 0.026 + 0.053 * random(),
       brakeSide = bias > 0 ? 1 : -1;
     let turn = -Infinity,

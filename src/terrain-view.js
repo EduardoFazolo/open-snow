@@ -400,6 +400,7 @@ export class TerrainView {
   skyLean = uniform(0);
   snowDay = new SnowDay(this);
   pure = uniform(0); // set by the weather
+  back = uniform(0); // film days: how strongly the air between us and far mountains glows towards the sun
   cloudToday = uniform(1);
   constructor(
     cam,
@@ -663,7 +664,9 @@ export class TerrainView {
       const bank = this.ambient
         .mul(0.92)
         .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))));
-      return color.mul(t).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus()));
+      // Measured in the reference film: 14 to 20 degrees from the sun dark faces 8 km away look 40 to 50 levels of 255 brighter, and blue; at 34 degrees hardly.
+      const lit = this.sunColor.mul(vec3(0.5, 0.79, 1)).mul(this.back).mul(mu.pow(16)).mul(exp(d.div(-9000)).oneMinus());
+      return color.mul(t).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
     });
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.
     this.cloudShade = (p, dist) =>

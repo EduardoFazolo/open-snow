@@ -48,6 +48,7 @@ export const misty = {
   air: 1, // haze, 1 is the everyday amount
   mist: 1, // cold mist in the valleys
   pure: 0, // 1: only air molecules scatter light, no dust and no made-up glow: deep sky, and haze as thin and blue as physics allows
+  back: 0, // films: how strongly the air glows in front of far mountains that stand towards the sun
   high: 1, // thin high cloud and its shadows
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
   white: 1, // exposure: how bright sunlit snow lands on the picture
@@ -129,6 +130,7 @@ export class Weather {
     this.sky.pure = w.pure;
     this.high.value = t.cloudToday.value = w.high;
     t.pure.value = w.pure;
+    t.back.value = w.back;
     this.colour.value = w.colour;
     this.rim.value = w.rim;
     this.sky.white = w.white;

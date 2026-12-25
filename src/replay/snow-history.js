@@ -86,7 +86,8 @@ struct V {
   // rounded toe, with the pile continuing around the front of the board.
   let hard=smoothstep(0.23,0.79,0.49*slow.z+0.32*broken.z+0.19*crust.w);
   let tear=(broken.y-0.5)*0.019+(broken.z-0.5)*(0.026+0.24*skid);
-  let edge=w*(0.74+0.42*slow.z)+tear*(0.45+outer);
+  let worn=smoothstep(0.20,0.84,strip.tracked)*(1.0-smoothstep(0.86,1.0,v.path.z/strip.tracked));
+  let edge=w*(0.74+0.42*slow.z+0.48*worn*(broken.w-0.5))+tear*(0.45+outer);
   let toe=w+0.34-v.end+0.15*d+0.13*(broken.w-0.5);
   let outside=length(vec2f(d,max(0.0,toe)))-edge;
   let stop=smoothstep(-0.15,0.5,toe);
@@ -141,9 +142,24 @@ struct V {
     let cover=min(1.0,pressureCut+0.47*heave);
     return vec4f(0.36*cover-0.31*pressureCut+heave*0.18,cover*0.5+0.16*heave,0.0,cover);
   }
-  let coverage=clamp(scrape+pile*lip*0.46+pieces*2.25,0.0,1.0);
+  if(v.path.y>=64.0){
+    // The shallow extra traffic scuffs the top of older deposits
+    // without planing them away. Only the loaded edge still reads.
+    let press=fade*fringe*(0.14+0.86*grip)*(0.44+0.56*bite);
+    let trace=press*(0.25*base+0.57*blade);
+    let crumbs=press*bank*(0.004*lip+0.023*chips.x)*strip.lumps;
+    let cover=0.7*trace;
+    return vec4f(0.36*cover-0.067*trace+crumbs*10.0,0.50*cover+crumbs*14.0,0.0,cover);
+  }
+
+  // A clean edge survives only briefly. The crust preserves
+  // some of each older groove, softened by subsequent traffic.
+  let stroke=mix(1.0,0.28+0.38*broken.w+0.18*grip,worn);
+  let coverage=clamp((scrape+pile*lip*0.46+pieces*2.25)*stroke,0.0,1.0);
   // Store loose material separately. Smooth bottoms keep their albedo.
-  return vec4f(0.36*coverage+(depth+raised)*10.0,0.5*coverage+min(0.48,raised*13.0),0.0,coverage);
+  let throwHeight=raised*mix(1.0,0.43,worn);
+  let h=depth*mix(1.0,0.55,worn)+throwHeight;
+  return vec4f(0.36*coverage+h*10.0,0.5*coverage+min(0.48,throwHeight*13.0),0.0,coverage);
 }`;
 
 // Reduce just the new strips into a mip chain of gradient, height and
@@ -260,8 +276,16 @@ export class SnowHistory {
       minFilter: 'linear',
       mipmapFilter: 'linear',
     });
-    this.banks = new Banks(device, ground);
-    this.base = bind(this.groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView());
+    this.banks = new Banks(device, ground, lanes.image.data);
+    this.base = bind(
+      this.groom,
+      unif,
+      view(lanes).createView(),
+      brush,
+      tile,
+      this.banks.texture.createView(),
+      this.banks.blocks.createView(),
+    );
     this.coat = bind(this.ribbon, unif, null, brush, tile);
     const code = device.createShaderModule({ code: finish });
     this.reduce = ['gradient', 'down'].map(entryPoint =>

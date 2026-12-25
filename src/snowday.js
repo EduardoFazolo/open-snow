@@ -252,7 +252,7 @@ const overlay =
     let footprint=abs(dpx.x*dpy.y-dpx.y*dpy.x);
     let stretch=(dot(dpx,dpx)+dot(dpy,dpy))/max(footprint,1e-8);
     let graze=smoothstep(5.0,17.0,stretch);
-    drift=history(p,r,pm*1.4,bed,middle,distant,crumb,day.y,ss);
+    drift=history(p,r,pm*(1.09+0.78*smoothstep(0.007,0.020,pm)),bed,middle,distant,crumb,day.y,ss);
     // Oblique sightlines merge narrow parallel cuts on the exposed face.
     let pitch=smoothstep(0.016,0.052,1.0-slope.y);
     drift=vec3f(drift.xy*(1.0-(0.24+0.30*pitch)*graze),drift.z);
@@ -294,13 +294,13 @@ const overlay =
   let bent=normalize(worn-tilt+worn*dot(worn,tilt));
   let facing=dot(bent,sun);
   let lee=1.0-smoothstep(-0.36,0.32,facing);
-  let scatter=(close+(1.0-close)*(0.35+0.30*broad)*bank*day.y)*strength*lee;
+  let scatter=(close+(1.0-close)*((0.35+0.30*broad)*bank+0.27*(1.0-bank))*day.y*smoothstep(0.21,0.8,day.x))*strength*lee;
   let through=thin*close*strength*max(0.0,dot(worn,sun));
   let crest=smoothstep(0.35,0.76,facing);
   let sunward=0.36*close+0.25*(1.0-close)*(1.0-smoothstep(4.0,13.0,r));
   let light=1.0+0.95*scatter+strength*(sunward*crest+flash*close*smoothstep(0.12,0.71,facing));
-  let looseTone=0.68+0.40*broad+(drift.z-0.95)*(0.62-0.31*broad);
-  let tone=mix(drift.z,looseTone,bank);
+  let looseTone=0.65+0.43*broad+(drift.z-0.95)*(0.62-0.31*broad);
+  let tone=mix(drift.z,looseTone,bank)+0.062*(1.0-bank)*day.y*smoothstep(0.21,0.8,day.x);
   return vec4f(normalize(mix(bent,worn,0.48*scatter)+sun*through*0.58),mix(1.0,tone,strength)*light);
 }
 fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
@@ -313,22 +313,25 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
     let chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));
     let loose=lumps*smoothstep(0.51,0.690,h.w);
+    // Small loose facets catch light even on a shallow, packed bed.
+    // Remove this extra contrast once the footprint spans the fragment.
+    let freshChip=smoothstep(0.503,0.555,h.w)*lumps*(1.0-smoothstep(0.008,0.019,pm));
     let avg=textureSampleLevel(bed,ss,p/${closeSpan}.0,min(4.0,level+1.35));
     // Preserve the light on broken edges when filtering starts to
     // average the sun-facing side with its own shadow.
     let splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));
-    grad+=((h.xy-0.502)*(1.17+0.77*level)+(chips.xy-0.502)*(0.30+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.36+loose*0.79)*lumps)*(1.0-mid);
+    grad+=((h.xy-0.502)*(1.17+0.51*level)+(chips.xy-0.502)*(0.30+0.6*freshChip+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.36+loose*0.79)*lumps)*(1.0-mid);
     let lift=clamp(4.0*(h.z-0.1),-0.36,0.21);
     let relief=clamp(4.0*(h.z-avg.z),-0.38,0.38);
-    tone+=(max(lift-0.078,0.0)*2.68+max(0.0,relief-0.034)*1.2+(chips.z-0.5)*loose*2.48
-          +(h.w-avg.w)*(0.58+2.15*level)+relief*smoothstep(0.003,0.014,pm)*2.75)*(1.0-mid);
+    tone+=(freshChip*(0.10+3.4*(splinters.z-0.5)+2.3*(chips.z-0.5))+max(lift-0.078,0.0)*2.68+max(0.0,relief-0.034)*1.2+(chips.z-0.5)*loose*2.48
+          +(h.w-avg.w)*(0.58+1.72*level)+relief*smoothstep(0.003,0.014,pm)*2.75)*(1.0-mid);
   }
   if (mid>0.0 && far<1.0) {
     let level=clamp(log2(pm*12.0),0.0,4.0);
     let h=textureSampleLevel(middle,ss,p/${midSpan}.0,level);
     let avg=textureSampleLevel(middle,ss,p/${midSpan}.0,min(level+2.0,4.0)).w;
-    grad+=(h.xy-0.502)*mid*(1.0-far)*(2.39+0.87*level);
-    tone+=((h.w-avg)*(5.34+3.55*level)+(avg-0.502)*1.3)*mid*(1.0-far);
+    grad+=(h.xy-0.502)*mid*(1.0-far)*(2.10+0.60*level);
+    tone+=((h.w-avg)*(5.0+2.85*level)+(avg-0.502)*1.3)*mid*(1.0-far);
   }
   if (far>0.0) {
     let level=clamp(log2(pm*3.6),0.0,4.0);

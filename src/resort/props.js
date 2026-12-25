@@ -16,6 +16,9 @@ import {
   max,
   mix,
   normalLocal,
+  cos,
+  sin,
+  vec2,
 } from 'three/tsl';
 import {
   normalize,
@@ -36,6 +39,7 @@ import { texture } from 'three/tsl';
 import { block, join, paint } from './details.js';
 import { lettering } from './lettering.js';
 import { rod } from './lifts.js';
+import { Bending, TALL } from './bend.js';
 
 const snow = [0.86, 0.88, 0.91],
   black = [0.02, 0.024, 0.028],
@@ -688,10 +692,32 @@ export class Props {
       { t } = this;
     this.spot = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     this.paint = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    this.lean = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // x z now, x z in the last picture
+    this.bending = new Bending();
     const P = instancedBufferAttribute(this.spot),
+      B = instancedDynamicBufferAttribute(this.lean),
       K = varying(instancedBufferAttribute(this.paint)),
       y = varying(positionGeometry.y),
       wide = max(length(P.xyz.sub(cameraPosition)).mul(0.0009).div(0.028), 1).min(3);
+    // Leaning, it is an arc: half the lean already at the foot, all of it at the tip.
+    const stand = b => {
+      const tip = max(length(b), 0.002),
+        d = normalize(b.add(vec2(1e-5, 0))), // upright it still needs a direction
+        k = tip.mul(0.5 / TALL),
+        up = max(positionGeometry.y, 0),
+        foot = tip.mul(0.5),
+        a = foot.add(k.mul(up)),
+        x = positionGeometry.x.mul(wide),
+        z = positionGeometry.z.mul(wide),
+        along = x.mul(d.x).add(z.mul(d.y)),
+        aside = z.mul(d.x).sub(x.mul(d.y)),
+        out = cos(foot).sub(cos(a)).div(k).add(along.mul(cos(a)));
+      return vec3(
+        d.x.mul(out).sub(d.y.mul(aside)),
+        sin(a).sub(sin(foot)).div(k).sub(along.mul(sin(a))).add(min(positionGeometry.y, 0)),
+        d.y.mul(out).add(d.x.mul(aside)),
+      ).add(P.xyz);
+    };
     const m = this.basic(
       t,
       t.shade(
@@ -700,8 +726,9 @@ export class Props {
         positionWorld,
         vec3(0),
       ),
-      vec3(positionGeometry.x.mul(wide), positionGeometry.y, positionGeometry.z.mul(wide)).add(P.xyz),
+      stand(B.xy),
     );
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(stand(B.zw))) });
     this.poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.028, 0.028, 2.1, 8).translate(0, 0.85, 0), m, n);
     this.poles.frustumCulled = false;
     this.resort.group.add(this.poles);
@@ -768,7 +795,10 @@ export class Props {
       this.paint.setXYZW(n++, ...rgb, tip ? 1 : -1);
     }
     this.poles.count = n;
-    this.spot.needsUpdate = this.paint.needsUpdate = true;
+    this.spot.needsUpdate = this.paint.needsUpdate = this.lean.needsUpdate = true;
+    this.lean.array.fill(0);
+    this.bending.plant(this.spot.array, n);
+    this.leaning = new Set();
     const things = this.rule.things
       .filter(o => !hidden(o.x, o.z))
       .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));
@@ -1436,8 +1466,26 @@ export class Props {
       this.#shadows(true);
     }
   }
+  /** The poles that lean right now, where they are and where the last picture had them. */
+  #lean() {
+    const { live } = this.bending,
+      A = this.lean.array;
+    if (!live.size && !this.leaning.size) return;
+    for (const n of live.keys()) this.leaning.add(n);
+    for (const n of this.leaning) {
+      const o = n * 4,
+        b = live.get(n);
+      A[o + 2] = A[o];
+      A[o + 3] = A[o + 1];
+      A[o] = b?.x ?? 0;
+      A[o + 1] = b?.z ?? 0;
+      if (!b && !A[o + 2] && !A[o + 3]) this.leaning.delete(n);
+    }
+    this.lean.needsUpdate = true;
+  }
   /** Once per picture, right before it is drawn. */
   frame() {
+    this.#lean();
     const moved = this.time !== this.drawn;
     if (!moved && this.still) return;
     for (const c of Object.values(this.crowds)) {

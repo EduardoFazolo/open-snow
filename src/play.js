@@ -83,6 +83,7 @@ export class Play {
   tapped = new Set();
   falling = false; // the body, not the board, decides where he goes
   slow = 0; // seconds of stretched time left after a hard hit
+  flicked = null; // (pole, 0..1) for the sound
   heard = null; // ({ point, normal, force, speed, part, material }) for sound and snow
   hum = [0, 0];
   buzz = 0;
@@ -615,6 +616,16 @@ export class Play {
     e.speed = v * 0.5;
     e.force = (30 + 170 * deep) * clamp(v / 14, 0.2, 1.2);
     this.contact(e);
+  }
+  /** He rides into a marker pole: it gives. A small tug at the legs, no more. */
+  flick(e) {
+    if (e.speed < 1.5) return;
+    const k = clamp(e.speed / 16, 0.1, 1),
+      r = this.rider;
+    if (!this.falling && !this.walking) r.vel.multiplyScalar(1 - 0.015 * k);
+    this.chase.knock(0.12 * k, 0.5 * (e.nx * Math.cos(r.heading) + e.nz * Math.sin(r.heading)));
+    this.rumble(0.12 * k, 0.4 * k, 60);
+    this.flicked?.(e, k);
   }
   /** Stuck against a trunk or a wall: he shuffles the board round until it slides past. */
   #slipPast(dt) {

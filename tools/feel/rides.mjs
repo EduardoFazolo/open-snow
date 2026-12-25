@@ -100,6 +100,8 @@ export const RIDES = {
       [4, 7, { brake: 1, steer: 0.5 }],
     ],
   },
+  // straight through a marker pole
+  pole: { at: [-4233.4, 322.55, 279, 11], s: 4, hour: 13.9, keys: [[0, 4, {}]] },
   hut: { at: [-3966, 831, 298, 0], s: 7, hour: 12, keys: [[1, 7, { tuck: 1 }]] },
   first: {
     at: [2440, 40, null, 12],

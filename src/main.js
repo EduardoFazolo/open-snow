@@ -636,6 +636,7 @@ play.heard = e => {
   (play.rider.sink == null ? spray : powder).throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
   sound.contact(e);
 };
+play.flicked = (e, k) => sound.pole(e, k);
 ui.onMute = b => sound.audio.setMuted(b);
 play.onSkip = s => {
   day.hour = (day.hour + s / 3600) % 24;
@@ -679,7 +680,11 @@ window.game = {
       dt = play.pace(dt);
       sound.before();
       if (ui.mode === 'title') idle(dt);
-      else play.update(dt);
+      else {
+        play.update(dt);
+        const pole = resort.props.bending.push(play.at, dt);
+        if (pole) play.flick(pole);
+      }
     }
     sound.update(real);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);

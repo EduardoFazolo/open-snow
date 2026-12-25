@@ -604,6 +604,12 @@ export class GameAudio {
       this.shot('jacket', 'jacket', { level: 0.8, force: 0.7, wet: 0 });
       return;
     }
+    if (e.type === 'pole') {
+      // thin plastic against a padded leg: short, dull, soft, and the cloth it slides along
+      this.shot('body_hit', 'body_wood', { ...at, level: 0.24 + 0.24 * e.force, force: 0.2, rate: 2.1 + 0.3 * random(), thin: 260, cut: 4800, rise: 0.006, wet: 0.12 });
+      this.shot('jacket', 'jacket', { level: 0.32 + 0.32 * e.force, force: 0.6, rate: 1.25, wait: 0.008, wet: 0 });
+      return;
+    }
     if (e.type === 'hit') {
       const brush = e.material === 'branch',
         k = sat((e.force ?? 200) / 420) ** 0.6,

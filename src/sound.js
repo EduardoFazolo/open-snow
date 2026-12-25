@@ -73,6 +73,11 @@ export class Sound {
       z: e.point.z - o.z,
     });
   }
+  /** A marker pole flicked aside: a small dull knock against the leg. */
+  pole(e, k) {
+    const o = this.play.cam.position;
+    this.s.events.push({ type: 'pole', force: k, x: e.x - o.x, y: e.y - o.y, z: e.z - o.z });
+  }
   before() {
     this.charge = this.play.rider.charge;
   }

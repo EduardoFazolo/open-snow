@@ -9,7 +9,7 @@ def get(p):
     x, z = p; f = D/f"{x:.0f}_{z:.0f}.jpg"; e, n = 952000 + x, 6439000 - z
     if f.exists(): return 1
     u = f"https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:2154&LAYERS=HR.ORTHOIMAGERY.ORTHOPHOTOS&BBOX={e-20:.2f},{n-20:.2f},{e+20:.2f},{n+20:.2f}&WIDTH=200&HEIGHT=200&FORMAT=image/jpeg"
-    r = subprocess.run(["curl", "-sS", "--fail", "-m", "25", "--retry", "3", "-A", "l2a-freeride-game/0.1", u], capture_output=True)
+    r = subprocess.run(["curl", "-sS", "--fail", "-m", "25", "--retry", "3", "-A", "Mozilla/5.0", u], capture_output=True)
     if r.returncode or r.stdout[:2] != b"\xff\xd8": return 0
     t = f.with_suffix(".part"); t.write_bytes(r.stdout); t.rename(f); return 1
 with ThreadPoolExecutor(6) as ex: R = list(ex.map(get, A))

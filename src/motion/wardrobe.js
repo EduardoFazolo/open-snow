@@ -13,7 +13,7 @@ export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, b
 });
 /** Trousers: wide, knee (how much closer round knee and calf), hem (over the boot, on top of wide), long (how far down the boot), seat (how low it hangs),
  *  spare: how much more cloth than leg, so that it bags at the knee (0.05: a twentieth), stack: as much again low down, where it gathers on the boot. */
-export const trousers = ({ wide = 0.026, hem = 0.013, knee = 0.014, long = 0.028, seat = 0, spare = 0.05, stack = 0.4, loose = 1 } = {}) => ({
+export const trousers = ({ wide = 0.026, hem = 0.002, knee = 0.006, long = 0.028, seat = 0, spare = 0.05, stack = 0.4, loose = 1 } = {}) => ({
   loose, spare, stack,
   legs: { plus: [[0.045, wide + hem], [0.13, wide + hem / 2], [0.3, wide - knee], [0.44, wide - knee], [0.6, wide], [0.68, 0]], drop: [[0.04, long], [0.2, 0]] },
   seat: { drop: [[-0.16, seat], [0, 0]], x: [[-0.16, 1 + 3.9 * seat], [0, 1]] },
@@ -21,7 +21,7 @@ export const trousers = ({ wide = 0.026, hem = 0.013, knee = 0.014, long = 0.028
 // The rider of the helmet films: a jacket over the hips, thick sleeves, trousers with a low seat. His shadow shows two legs with light between them.
 const LOW = [[-0.1, 0.07], [0.22, 0]];
 const filmJacket = { loose: 1.2, sleeves: { wide: [[0.04, 1], [0.16, 1.18]] }, trunk: { back: [[0.08, 0.022], [0.3, 0]], x: all(1.05), z: [[-0.1, 1.01], [0.22, 1.05]], drop: LOW }, hood: { x: all(1.02), z: [[-0.1, 0.98], [0.22, 1.02]], drop: LOW } };
-const filmTrousers = { loose: 1.2, spare: 0.05, stack: 0.4, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]], plus: [[0.045, 0.024], [0.14, 0.012], [0.3, -0.004], [0.44, -0.004], [0.6, 0]], drop: [[0.04, 0.02], [0.2, 0]] }, seat: { x: [[-0.16, 1.05], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.06], [0, 0]] } };
+const filmTrousers = { loose: 1.2, spare: 0.05, stack: 0.4, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]], plus: [[0.045, 0.01], [0.14, 0.006], [0.3, 0], [0.6, 0]], drop: [[0.04, 0.02], [0.2, 0]] }, seat: { x: [[-0.16, 1.05], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.06], [0, 0]] } };
 
 // The sewing patterns: where a garment is put together. Heights as in the cuts; a turn is once round the section, 0 at the toes side, 0.25 towards the tail, 0.5 at the heels side.
 const ring = (y, kind = 'stitch', from = -0.5, to = 0.5) => ({ kind, at: [[from, y], [0, y], [to, y]] }), line = (turn, y0, y1, kind = 'seam', turn1 = turn) => ({ kind, at: [[turn, y0], [turn1, y1]] });
@@ -101,7 +101,7 @@ export const OUTFITS = {
     deck: 'white', camera: true, alone: true, snow: 0.011,
   },
   // Three that have nothing in common, to prove the point.
-  baggy: { jacket: { cut: jacket({ long: 0.13, wide: 0.02, hem: 0.012, sleeve: 0.016, cuff: 0.004, loose: 1.2 }), fabric: 'shell', main: '#5d6b3c', patch: '#2b3120', lining: '#22241f', zip: '#d8d2bd' }, trousers: { cut: trousers({ wide: 0.045, long: 0.035, seat: 0.05, loose: 1.2 }), fabric: 'denim', main: '#c2b59a', patch: '#a2957b' }, gloves: { fabric: 'leather', main: '#8a5a2e' }, head: { helmet: '#23262b', mask: '#5d6b3c' } },
+  baggy: { jacket: { cut: jacket({ long: 0.13, wide: 0.02, hem: 0.012, sleeve: 0.016, cuff: 0.004, loose: 1.2 }), fabric: 'shell', main: '#5d6b3c', patch: '#2b3120', lining: '#22241f', zip: '#d8d2bd' }, trousers: { cut: trousers({ wide: 0.045, long: 0.035, seat: 0.05, stack: 0.2, loose: 1.2 }), fabric: 'denim', main: '#c2b59a', patch: '#a2957b' }, gloves: { fabric: 'leather', main: '#8a5a2e' }, head: { helmet: '#23262b', mask: '#5d6b3c' } },
   slim: { jacket: { cut: jacket({ long: 0.01, wide: -0.004, sleeve: -0.003 }), fabric: 'fleece', main: '#d9d3c4', patch: '#7a5238', lining: '#7a5238', zip: '#7a5238' }, trousers: { cut: trousers({ wide: 0.004, hem: 0.004, long: 0.01 }), fabric: 'softshell', main: '#23262c', patch: '#1a1c21' }, gloves: { fabric: 'fleece', main: '#7a5238' }, head: { helmet: '#7f1d22', mask: '#d9d3c4' } },
   puffy: { jacket: { cut: jacket({ long: 0.03, wide: 0.014, sleeve: 0.012, cuff: 0.002 }), fabric: 'down', main: '#1f5fa8', patch: '#143c6b', lining: '#101a28', zip: '#f0c419' }, trousers: { cut: trousers({ wide: 0.03, long: 0.025, seat: 0.02 }), fabric: 'shell', main: '#1b1d22', patch: '#101114' }, gloves: { fabric: 'shell', main: '#f0c419' }, head: { helmet: '#f0c419', mask: '#1b1d22' } },
 };

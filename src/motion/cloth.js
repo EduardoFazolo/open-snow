@@ -34,9 +34,9 @@ const between = (a, b, y0, y1) => y => { const t = smooth(y, y0, y1); return [a,
 /** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. press: how firmly the wind lays it on the side it blows on. */
 export const PIECES = [
   ...[3, 5].map((b, i) => ({
-    name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 3, wide: 1.08, long: 1.1,
+    name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 4, wide: 1.08, long: 1.1,
     press: 1.4, hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
-    tubes: [[b, -0.04, 0.1, 0.09, 0.084, 0.084, 0.08, 0], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0]],
+    tubes: [[b, -0.04, 0.1, 0.09, 0.084, 0.084, 0.08, 0], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0], [29 + i, 0.1, 0.3, 0.108, 0.086, 0.104, 0.074, -0.048]], // the last: the back of the binding and the tongue of the boot
   })),
   ...[7, 9].map((b, i) => ({
     name: 'arm' + i, U: 10, R: 11, y0: 0, y1: 0.64, cut: SLEEVE, bone: b, share: between(b, b + 1, 0.14, 0.4), own: 2, other: 8, from: 14, side: i ? 1 : -1, wide: 1.05, long: 1.03,
@@ -154,7 +154,7 @@ export class Cloth {
       return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
     }));
     for (const [g, p] of PIECES.entries()) {
-      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0, stack = 0 } = garment(o, part).cut, long = r => p.long + spare + (g < 2 ? stack * (1 - smooth(r, 1, 4)) : 0), { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, p.own === 3 ? 1.6 : 0) : stiff); // its open end is sewn double
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0, stack = 0 } = garment(o, part).cut, long = r => p.long + spare + (g < 2 ? stack * (1 - smooth(r, 1, 4)) : 0), { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, g < 2 ? 1.6 : 0) : stiff); // its open end is sewn double
       this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);

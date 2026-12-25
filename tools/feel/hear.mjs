@@ -1,4 +1,5 @@
 // The sound of a ride that was written down with STATES=ride.json by clip.mjs, made again with the present engine and mix. No graphics, no waiting.
+//   TWEAK='a.mix.layers.silk = -20' tries something on the engine (a) without changing the game
 //   HUSH=sound,sound leaves these out
 //   VOICES=voices.json writes down who sounds when, and how loud
 //   node tools/feel/hear.mjs <port> ride.json out.wav [sound,sound: only these]     FROM=20 TO=60: only these seconds
@@ -24,10 +25,11 @@ await p.evaluateOnNewDocument(() => {
 });
 await p.goto(`http://localhost:${port}/lab.html`);
 await p.evaluate(
-  (t, solo, hush) => ((window.S = JSON.parse(t)), (window.solo = solo), (window.hush = hush)),
+  (t, solo, hush, tweak) => ((window.S = JSON.parse(t)), (window.solo = solo), (window.hush = hush), (window.tweak = tweak)),
   JSON.stringify(JSON.parse(readFileSync(from, 'utf8')).slice((process.env.FROM ?? 0) * 60, (process.env.TO ?? 1e6) * 60)),
   solo ?? '',
   process.env.HUSH?.split(',') ?? [],
+  process.env.TWEAK ?? '',
 );
 const pcm = await p.evaluate(async () => {
   const { GameAudio } = await import('/src/sound/engine.js'),
@@ -63,6 +65,7 @@ const pcm = await p.evaluate(async () => {
     await settle();
   }
   // Who sounds, when and how loud: single events with their gain, steady voices four times a second.
+  if (window.tweak) new Function('a', window.tweak)(a);
   const log = (window.voices = { shots: [], steady: [] }),
     shot = a.shot.bind(a);
   a.shot = (layer, family, o) => {

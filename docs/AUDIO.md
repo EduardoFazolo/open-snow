@@ -23,7 +23,16 @@
   sting, falling snow, rattle. The first blow dulls the hearing for a second, later bounces hardly do.
 - The heart is made in the engine, not recorded. It is heard with nearly empty legs, and in the air when the landing ahead is too big.
 
+- Easy riding on a groomed run (under about 13 m/s) has its own voice: `public/audio/v5/board`, `carve_calm` and `glide_calm`, single grains of snow that were
+  never smoothed. The wide, noise-like layers fade out there, and the mountain's own wind steps back as soon as he glides. It used to be 13 dB louder than the board.
+- Turns swell out of near silence and sink back into it. A brighter or more constant mix was heard as fizz and lost every blind test.
+- Neon's numbers for one and the same file drift by about two points from one session to the next. Trust its ranking inside one session, and hide the present mix
+  among the new ones as a control.
+
 ## Checks
+
+`STATES=ride.json node tools/feel/clip.mjs ...` writes down what a ride tells the sound engine. `node tools/feel/hear.mjs <port> ride.json out.wav` makes the sound of
+it again in seconds, without graphics: one voice alone, some left out (`HUSH`), a try-out (`TWEAK`), or a list of who sounds when and how loud (`VOICES`).
 
 `python3 tools/feel/listen.py clip.mp4 8.5 10.9` prints the level by band before, at and after a moment.
 

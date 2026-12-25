@@ -1,0 +1,15 @@
+{
+  "textures": {
+    "carve_calm": {
+      "file": "carve_calm.opus",
+      "seconds": 44.0,
+      "lufs": -23.0
+    },
+    "glide_calm": {
+      "file": "glide_calm.opus",
+      "seconds": 44.0,
+      "lufs": -23.0
+    }
+  },
+  "takes": {}
+}

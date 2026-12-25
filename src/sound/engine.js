@@ -239,6 +239,17 @@ export class GameAudio {
     this.bedThin.Q.value = 0.5;
     this.bedTone.connect(this.bedThin);
     this.bedThin.connect(this.bedPan);
+    // Single grains: their low cushion is thinned out, so that one hears crystals and not a cloth.
+    this.grainTone = c.createBiquadFilter();
+    this.grainTone.type = 'lowshelf';
+    this.grainTone.frequency.value = 620;
+    this.grainTone.gain.value = -6;
+    const grainTop = (this.grainTop = c.createBiquadFilter());
+    grainTop.type = 'highshelf';
+    grainTop.frequency.value = 4200;
+    grainTop.gain.value = -5;
+    this.grainTone.connect(grainTop);
+    grainTop.connect(this.bedPan);
     this.silkTone = c.createBiquadFilter();
     this.silkTone.type = 'highpass';
     this.silkTone.frequency.value = 2400;
@@ -257,7 +268,7 @@ export class GameAudio {
           place === 'bed'
             ? this.bedTone
             : place === 'near'
-              ? this.bedPan
+              ? this.grainTone
               : place === 'silk'
                 ? this.silkTone
                 : place === 'gust'
@@ -713,7 +724,7 @@ export class GameAudio {
     const how = sat(v / 23),
       slow = 1 - sat((v - 4) / 9), // 1 at an easy pace
       easy = slow * g * (this.bank.textures.carve_calm ? 1 : 0), // gliding along a groomed run: single grains of snow, not noise
-      wash = 1 - 0.8 * easy,
+      wash = (1 - 0.8 * easy) * db(-10 * easy), // the wide, noise-like layers belong to speed
       own = (this.own = mixIn(this.own ?? 0, whim[1] * 5, 1 - Math.exp(-dt * 1.5))); // -1..1, this turn's own colour
     // Between two turns the board floats and nearly falls silent; in the middle of one it is pressed into the snow and roars.
     const float =
@@ -845,6 +856,7 @@ export class GameAudio {
     this.#texture(
       'silk',
       (1 - easy) *
+        db(-9 * easy) *
         this.contact *
         down *
         near *
@@ -1017,7 +1029,7 @@ export class GameAudio {
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
         this.still ?? 1,
-        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.7 * ramp(0.6, 3.2, v),
+        s.mode === 'walk' || s.lifted ? 1 : 1 - ramp(0.6, 3.2, v) * (0.91 - 0.41 * sat((v - 4) / 9)),
         1 - Math.exp(-dt * 0.7),
       )),
       wind = (1 - 0.45 * fast) * still;
@@ -1053,7 +1065,7 @@ export class GameAudio {
     // Life around you. Each kind keeps its own slow, uneven clock, and only runs where it belongs.
     for (const k in LIFE) {
       const [every, range, tall, when] = LIFE[k],
-        w = sat(when(c)) * (inside ? 0 : 1);
+        w = sat(when(c)) * (inside ? 0 : 1) * (k === 'gust' ? 0.25 + 0.75 * this.still : 1);
       let left = (this.clocks[k] ??= (0.25 + random()) * every[0]);
       left -= dt * (0.15 + w) * (w > 0.05 ? 1 : 0);
       if (left <= 0) {

@@ -89,7 +89,7 @@
     "flight": -9,
     "sting": -6,
     "silk": -1,
-    "carve_calm": -9,
-    "glide_calm": -19
+    "carve_calm": 1,
+    "glide_calm": -22
   }
 }

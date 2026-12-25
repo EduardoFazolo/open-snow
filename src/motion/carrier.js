@@ -469,12 +469,22 @@ export class Carrier {
         wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
         hand.q.multiplyQuaternions(low.q, this.hand[i].value);
       }
-      // The snow carries a hand: the deeper it goes in, the more the whole arm is lifted out.
-      const deep = this.floor ? this.floor(wrist) - wrist.y : 0;
-      if (deep > 0.06) {
-        b.subVectors(wrist, shoulder).normalize();
-        c.copy(wrist).setY(wrist.y + deep - 0.06 - 0.07 * (1 - exp((0.06 - deep) / 0.07))).sub(shoulder).normalize();
-        q.setFromUnitVectors(b, c);
+      // The snow carries a hand: it presses in a little, wrist or fingers, and then stays on top.
+      let deep = 0;
+      if (this.floor) {
+        b.set(0, -0.17, 0).applyQuaternion(hand.q).add(wrist);
+        deep = max(this.floor(wrist) - wrist.y, this.floor(b) - b.y - 0.04);
+      }
+      if (deep > 0) {
+        // The hand goes straight up to where the snow carries it; the elbow bends for that and the shoulder turns the rest.
+        c.copy(wrist).sub(shoulder);
+        const long = c.length();
+        c.y += deep - 0.03 * (1 - exp(-deep / 0.03));
+        q.setFromAxisAngle(a.set(0, 0, 1).applyQuaternion(up.q), clamp(flex(max(c.length(), 0.17)) - flex(long), -1.6, 1.6));
+        low.q.premultiply(q);
+        hand.q.premultiply(q);
+        b.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint).sub(shoulder).normalize();
+        q.setFromUnitVectors(b, c.normalize());
         up.q.premultiply(q);
         low.q.premultiply(q);
         hand.q.premultiply(q);

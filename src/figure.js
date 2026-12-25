@@ -8,7 +8,7 @@ import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
-import { dyes, whiteDeck, loose, helmetCamera } from './motion/outfit.js';
+import { dyes, whiteDeck, loose, helmetCamera, closedCuffs } from './motion/outfit.js';
 import {
   smoothstep,
   positionGeometry,
@@ -34,6 +34,8 @@ import {
   normalView,
   positionViewDirection,
   positionView,
+  screenCoordinate,
+  frameId,
 } from 'three/tsl';
 
 const X = new THREE.Vector3(1, 0, 0),
@@ -43,9 +45,10 @@ function geometry(bytes, name = 'own') {
   const g = new THREE.BufferGeometry();
   let [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3),
     index = new Uint16Array(bytes, 12 + count * 48);
-  g.userData = { gearEnd, bodyEnd };
   let data = new Float32Array(bytes.slice(12, 12 + count * 48));
   if (name === 'film') ({ data, index } = helmetCamera(data, index));
+  ({ data, index, at: bodyEnd } = closedCuffs(data, index, bodyEnd));
+  g.userData = { gearEnd, bodyEnd };
   count = data.length / 12;
   const buffer = new THREE.InterleavedBuffer(data, 12);
   for (const [name, size, offset] of [
@@ -315,11 +318,21 @@ export class Figure {
       this.interior.side = THREE.FrontSide;
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
+      this.close = uniform(new THREE.Vector2()); // 0..1 for each hand: how much of it is gone
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
       // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
       const bone = varying(float(attribute('skinIndex', 'uvec4').x)),
         arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5)));
-      this.interior.opacityNode = this.ahead.lessThan(0.5).or(this.ahead.greaterThan(1.5).and(arm)).and(positionView.length().greaterThan(arm.select(float(0.2), float(0.3)))).select(float(1), float(0));
+      // A hand that comes too close to the lens goes as a whole, thinning out, not torn to shreds where it crosses a line.
+      const second = bone.equal(9).or(bone.equal(10)).or(bone.equal(12)).or(bone.greaterThan(21.5)),
+        thin = this.close.y.mul(second.select(float(1), float(0))).add(this.close.x.mul(second.select(float(0), float(1)))),
+        // a new grain every frame: the smoothing over time turns it into a soft fade
+        grain = screenCoordinate.xy.add(float(frameId.mod(64)).mul(5.588238)).dot(vec2(0.06711056, 0.00583715)).fract().mul(52.9829189).fract();
+      this.interior.opacityNode = this.ahead
+        .lessThan(0.5)
+        .or(this.ahead.greaterThan(1.5).and(arm))
+        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(0.2))), positionView.length().greaterThan(0.3)))
+        .select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
       this.outfit(this.wears);
@@ -327,6 +340,12 @@ export class Figure {
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
         const { gearEnd, bodyEnd } = geometry.userData;
+        if (!scene.overrideMaterial && camera.isPerspectiveCamera)
+          for (let i = 0; i < 2; i++) {
+            const o = this.world[11 + i];
+            axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
+            this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23, 0.33));
+          }
         const start = this.walking && this.worn === 'film' ? gearEnd : 0; // in the films nobody shows where the board is
         const end = (this.first || (this.walking && !this.seen)) && !scene.overrideMaterial ? bodyEnd : geometry.index.count;
         geometry.setDrawRange(start, end - start);
@@ -424,9 +443,10 @@ export class Figure {
   #tube = { left: new THREE.Vector3(), right: new THREE.Vector3(), axis: new THREE.Vector3(), up: 0, hold: 0 };
   #bar(p, q, dt) {
     const t = this.#tube, b = this.bar;
-    if (!b) return ((t.hold = 0), (t.up = NaN), null);
+    if (!b) return ((t.hold = t.after = 0), (t.up = NaN), null);
     const speed = dt > 0 && !Number.isNaN(t.up) ? (b.up - t.up) / dt : 0;
     if (dt > 0) t.hold += (holds(b.up, speed) - t.hold) * (1 - Math.exp(-12 * dt));
+    t.after = Math.max(t.hold, (t.after ?? 0) * Math.exp(-2 * dt));
     t.up = b.up;
     back.copy(q).conjugate();
     for (const k of ['left', 'right']) t[k].copy(b[k]).sub(p).applyQuaternion(back);

@@ -214,7 +214,7 @@ test('off the board, a walk with it under the arm, and on again: no jerk, hands 
   watch.judge(PRINT);
 });
 
-test('on the chair: he takes the safety bar while it moves, lets go overhead, and never jerks', () => {
+test('on the chair: he takes the safety bar while it moves, lets go at chest height, and never jerks', () => {
   const watch = new Watch(), ground = hills(0), r = new Rider(ground), fig = new Figure(), q = Q().setFromAxisAngle(V().set(0, 1, 0), 0.7), at = V().set(3, 40, -8), dt = 1 / 60;
   r.place(3, -8, 0, 0);
   fig.seat = 'chair_lift';
@@ -229,7 +229,7 @@ test('on the chair: he takes the safety bar while it moves, lets go overhead, an
     fig.bar = bar;
     fig.update(r, at, q, dt, t);
     if (t > 0.5) watch.see(fig, dt, `at ${t.toFixed(2)} s`, at);
-    if (t > 10.45 && t < 11.1) for (let k = 0; k < 2; k++) near = Math.max(near, V().set(0, -0.085, 0).applyQuaternion(fig.world[HAND + k].q).add(fig.world[HAND + k].p).distanceTo(k ? bar.right : bar.left));
+    if (t > 10.45 && t < 10.75) for (let k = 0; k < 2; k++) near = Math.max(near, V().set(0, -0.085, 0).applyQuaternion(fig.world[HAND + k].q).add(fig.world[HAND + k].p).distanceTo(k ? bar.right : bar.left));
     if (t > 8 && t < 10) apart = Math.min(apart, fig.world[HAND].p.distanceTo(bar.left));
   }
   if (PRINT) console.log('glove from the tube', near.toFixed(3), 'resting', apart.toFixed(2));

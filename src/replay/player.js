@@ -115,8 +115,8 @@ export class Snow {
   }
 }
 
-// The gloves on the lift's bar still have open cuffs and tear close to the lens (src/figure.js). True once they are whole.
-const GLOVES = false;
+// On the chair his gloves hold the bar.
+const GLOVES = true;
 
 export class Player {
   speed = 1;

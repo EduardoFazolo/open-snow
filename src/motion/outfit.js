@@ -60,9 +60,9 @@ export function loose(data) {
   for (let j = 0; j < data.length; j += 12) {
     const bone = data[j + 9], x = data[j], y = data[j + 1], z = data[j + 2];
     if (bone === 3 || bone === 5) {
-      const wide = 1 + 0.2 * smooth(y, 0.05, 0.13) + 0.2 * smooth(y, 0.2, 0.62), inside = (bone === 3 ? 1 : -1) * z;
+      const wide = 1 + 0.12 * smooth(y, 0.05, 0.13) + 0.1 * smooth(y, 0.2, 0.62); // his shadow shows two legs with light between them
       data[j] = x * wide;
-      data[j + 2] = z * wide + (inside > 0 ? (bone === 3 ? 1 : -1) * 0.075 * smooth(y, 0.22, 0.6) * smooth(inside, 0, 0.05) : 0);
+      data[j + 2] = z * wide;
     } else if (bone === 7 || bone === 9) {
       const wide = 1 + 0.18 * smooth(y, 0.04, 0.16);
       data[j] = x * wide;
@@ -73,10 +73,10 @@ export function loose(data) {
       data[j + 1] = y - 0.09 * low;
       data[j + 2] = z * (1 + 0.1 * low);
     } else if (bone === 14 || bone === 16 || bone === 17) {
-      const low = 1 - smooth(y, -0.1, 0.22), wide = 1.07 + 0.1 * low - (bone === 17 ? 0.03 : 0);
-      data[j] = x * (wide + 0.05 * low);
-      data[j + 1] = y - 0.29 * low; // the coat closes over the thighs
-      data[j + 2] = z * wide;
+      const low = 1 - smooth(y, -0.1, 0.22), wide = 1.05 - (bone === 17 ? 0.03 : 0);
+      data[j] = x * wide;
+      data[j + 1] = y - 0.07 * low; // the coat ends at the hips
+      data[j + 2] = z * (wide - 0.04 * low);
     }
   }
 }
@@ -103,4 +103,37 @@ export function helmetCamera(data, index) {
   all.set(index);
   all.set(faces, index.length);
   return { data: more, index: all };
+}
+/** Closes the sleeves on the inside and fills the wrists. Seen along his own arm one looked through the open cuff at the snow. The lids belong to the forearms and
+ *  come before `at` in the index, where the parts end that a rider sees of himself. */
+export function closedCuffs(data, index, at) {
+  const old = data.length / 12, corners = [], faces = [], N = 12, R = 0.056;
+  for (const bone of [7, 9]) {
+    const first = old + corners.length / 12;
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * 2 * Math.PI, r = i === N ? 0 : R; // the last one is the middle, a little deeper
+      corners.push(Math.cos(a) * r, i === N ? 0.03 : 0.012, Math.sin(a) * r, 0, -1, 0, 0.125 + 0.05 * Math.cos(a) * (r / R), 0.125 + 0.05 * Math.sin(a) * (r / R), 0.12, bone, bone, 0);
+    }
+    for (let i = 0; i < N; i++) faces.push(first + N, first + i, first + ((i + 1) % N));
+    // Glove and sleeve both end at the joint, so a bent wrist opened a wedge between them. A round wrist about the joint fills it at any bend.
+    const ball = old + corners.length / 12, B = 0.047, rows = 6;
+    for (let k = 0; k <= rows; k++) {
+      const up = -0.27 + (k / rows) * (0.27 + Math.PI / 2), y = Math.sin(up), c = Math.cos(up);
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * 2 * Math.PI, x = Math.cos(a) * c, z = Math.sin(a) * c;
+        corners.push(B * x, B * y, B * z, x, y, z, 0.03 + (0.19 * i) / N, 0.03 + (0.12 * k) / rows, 0.3, bone === 7 ? 11 : 12, bone === 7 ? 11 : 12, 0);
+        if (k && i) {
+          const q = ball + k * (N + 1) + i, p = q - N - 1;
+          faces.push(p - 1, q, p, p - 1, q - 1, q);
+        }
+      }
+    }
+  }
+  const more = new Float32Array(data.length + corners.length), total = index.length + faces.length, all = more.length / 12 > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+  more.set(data);
+  more.set(corners, data.length);
+  all.set(index.subarray(0, at));
+  all.set(faces, at);
+  all.set(index.subarray(at), at + faces.length);
+  return { data: more, index: all, at: at + faces.length };
 }

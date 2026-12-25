@@ -22,8 +22,8 @@ function grip(w, i, bar) {
   w.elbow[i].lerp(v.set(-0.35, -0.8, (2 * i - 1) * 0.55), bar.hold);
   w.curl[i] = lerp(w.curl[i], 1.1, bar.hold);
 }
-/** He takes the bar only to move it, and only as long as it is in front of him and within reach. speed: how fast `up` changes, per second. */
-export const holds = (up, speed) => smoothstep(Math.abs(speed), 0.02, 0.12) * (1 - smoothstep(up, 0.58, 0.72));
+/** He takes the bar only to move it, and lets go at chest height: it swings on by itself, and no hand comes near his face. speed: how fast `up` changes, per second. */
+export const holds = (up, speed) => smoothstep(Math.abs(speed), 0.02, 0.12) * (1 - smoothstep(up, 0.36, 0.46));
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
 /** The frame looks along the ride (+X). The seat is 0.66 above it. bar, in the frame: { left, right: middle of each glove on the tube, axis: along it,
  *  from his left to his right, up: 0 in the lap, 1 folded away overhead, hold: 0..1, how much he has his hands on it }. */
@@ -50,6 +50,12 @@ export function sit(w, time, seat, bar) {
     w.hand[i].setFromAxisAngle(Y, k * -1.1).multiply(turn(Z, 0.25));
     w.curl[i] = 0.35 + 0.06 * sin(time * 0.7 + i);
     w.hold[i].firm = 0;
+    // Having let go, the hands come down outside, past the shoulders, not through his view.
+    if (bar?.after > 0.01) {
+      const out = bar.after * (1 - bar.hold);
+      w.wrist[i].add(v.set(-0.3 * out, 0.12 * out, k * 0.36 * out));
+      w.elbow[i].lerp(v.set(-0.5, -0.4, k * 0.9), out);
+    }
     if (bar?.hold > 0) grip(w, i, bar);
   }
   w.exact = 0;

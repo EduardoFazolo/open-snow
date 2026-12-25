@@ -3,7 +3,8 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { texture, uniform, wgslFn } from 'three/tsl';
+import { mix, texture, uniform, wgslFn } from 'three/tsl';
+import { crumbs, glow } from './snow/crumbs.js';
 
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
 // Films without a recorded surface get a simple estimate from opening time.
@@ -86,6 +87,7 @@ function clods() {
 export class SnowDay {
   state = { ...calm };
   detail = uniform(new THREE.Vector3());
+  life = uniform(0); // relief on the slopes beside the runs (src/snow/slopes.js); the films keep theirs as it was measured
   film = uniform(0); // 1 while a film plays: its snow was measured, everyday snow follows the light
   closeArgs() {
     return { detail: this.detail, chunks: this.chunks };
@@ -128,7 +130,21 @@ export class SnowDay {
       crumb,
       ss,
     }).toVar();
-    normal.assign(changed.xyz);
+    const loose = crumbs({
+      n: changed.xyz,
+      slope,
+      p,
+      dpx,
+      dpy,
+      eye: this.terrain.focus,
+      groomed: surface.y,
+      day: this.amount,
+      bare,
+      wide: this.far,
+      crumb,
+      ss,
+    });
+    normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), changed.xyz, this.film));
     surface.z.mulAssign(changed.w);
     this.tone = changed.w;
   }
@@ -136,7 +152,10 @@ export class SnowDay {
   pale(surface, lit) {
     const keep = this.film.max(lit).mul(0.7).add(0.3);
     if (!this.tone) return surface.z;
-    return surface.z.mul(this.tone.sub(1).mul(keep).add(1)).div(this.tone.max(0.2));
+    // Dark grooves come from the light alone; what is painted into them only stays in the films.
+    const paint = this.tone.sub(1).mul(keep),
+      everyday = paint.max(0).add(paint.min(0).mul(0.45));
+    return surface.z.mul(mix(everyday, paint, this.film).add(1)).div(this.tone.max(0.2));
   }
   // In shallow grooves some of the light comes from the bright snow
   // across the cut. The open sky alone makes these hollows too blue.
@@ -194,6 +213,7 @@ export class SnowDay {
       for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
     }
     this.film.value = this.player?.ride.film ? 1 : 0;
+    this.life.value = this.clock && !this.player ? 1 : 0;
     this.history.follow(p, this.state);
     const eye = this.cam.position;
     const clearance = eye.y - this.ground.height(eye.x, eye.z);

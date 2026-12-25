@@ -3,7 +3,7 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { mix, texture, uniform, wgslFn } from 'three/tsl';
+import { mix, smoothstep, texture, uniform, wgslFn } from 'three/tsl';
 import { crumbs, glow } from './snow/crumbs.js';
 
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
@@ -162,8 +162,9 @@ export class SnowDay {
   }
   // In shallow grooves some of the light comes from the bright snow
   // across the cut. The open sky alone makes these hollows too blue.
-  bounce(light, n, slope, groomed, sun, dist, bare) {
-    return snowBounce({ light, n, slope, groomed, sun, dist, bare, amount: this.amount });
+  /** sunHere: how much of the sun gets past the mountains to this spot. Sunlit snow throws warm light on its neighbours, but only where there is sun at all. */
+  bounce(light, n, slope, groomed, sun, dist, bare, sunHere) {
+    return snowBounce({ here: mix(smoothstep(0.02, 0.4, sunHere), 1, this.film), light, n, slope, groomed, sun, dist, bare, amount: this.amount });
   }
   // Light scattered back from loose snow softens the rider’s shadow.
   occlusion(caster, groomed) {
@@ -405,7 +406,9 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
   if (mid<1.0) {
     let level=clamp(max(log2(pm*65.0),0.85*calm),0.0,4.0); // free riding: soft tracks, nothing in them finer than a hand
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
-    let chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));
+    // Everyday snow shows its splinters only on and beside clods. Everywhere else two reads less.
+    var chips=vec4f(0.502,0.502,0.5,0.5); var splinters=chips; let torn=calm<0.5||h.w>0.503;
+    if(torn){chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));}
     let loose=lumps*smoothstep(0.51,0.690,h.w);
     // Small loose facets catch light even on a shallow, packed bed.
     // Remove this extra contrast once the footprint spans the fragment.
@@ -413,7 +416,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
     let avg=textureSampleLevel(bed,ss,p/${closeSpan}.0,min(4.0,level+1.35));
     // Preserve the light on broken edges when filtering starts to
     // average the sun-facing side with its own shadow.
-    let splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));
+    if(torn){splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));}
     grad+=((h.xy-0.502)*(1.17+0.51*level)*(1.0-0.2*calm*smoothstep(0.503,0.55,h.w))+(chips.xy-0.502)*(0.13+0.34*freshChip+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.18+loose*0.67)*lumps)*(1.0-mid);
     let lift=clamp(4.0*(h.z-0.1),-0.36,0.21);
     let relief=clamp(4.0*(h.z-avg.z),-0.38,0.38);
@@ -440,11 +443,11 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
 `);
 
 const snowBounce =
-  wgslFn(`fn snowBounce(light:vec3f,n:vec3f,slope:vec3f,groomed:f32,sun:vec3f,dist:f32,bare:f32,amount:vec4f)->vec3f{
+  wgslFn(`fn snowBounce(here:f32,light:vec3f,n:vec3f,slope:vec3f,groomed:f32,sun:vec3f,dist:f32,bare:f32,amount:vec4f)->vec3f{
   let shade=1.0-smoothstep(-0.04,0.42,dot(n,sun));
   let bright=smoothstep(-0.04,0.16,dot(slope,sun));
   let snow=(1.0-bare)*(1.0-smoothstep(75.0,200.0,dist));
-  let weight=snow*shade*bright*(0.59+0.41*smoothstep(0.08,0.66,groomed))*amount.x*(1.0-amount.w);
+  let weight=here*snow*shade*bright*(0.59+0.41*smoothstep(0.08,0.66,groomed))*amount.x*(1.0-amount.w);
   return mix(light,vec3f(1.13,1.01,0.87)*dot(light,vec3f(0.22,0.7,0.08)),weight*0.91);
 }`);
 

@@ -254,7 +254,11 @@ dome.material.colorNode = Fn(() => {
       .mul(0.5)
       .add(pow(max(s, 0), 180).mul(1.6))
       .add(0.34);
-  const lit = sky.uSunColor.mul(glow).add(terrain.ambient.mul(0.75)),
+  // White cloud, neutral grey underneath: droplets throw every colour alike. Orange sunlight alone, laid thinly over blue, came out mauve (reference film
+  // 166 188 202 of 255, ours 86 113 153). Near sunrise and sunset it keeps its colour.
+  const own = sky.uSunColor.mul(glow).add(terrain.ambient.mul(0.75)).toVar(),
+    white = vec3(1, 1.01, 1).mul(dot(own, vec3(0.3, 0.55, 0.15))).mul(smoothstep(0.55, 1, body).mul(-0.5).add(2.1)), // the thickest parts are greyer underneath
+    lit = mix(own, white, smoothstep(0.04, 0.2, sky.uSun.y)),
     clear = base
       .add(
         vec3(0.85, 0.92, 1)
@@ -289,16 +293,18 @@ dome.material.colorNode = Fn(() => {
   );
   // Air and thin cloud throw most light forwards: round the sun the whole sky lights up, wide and soft, and warmer the lower it stands.
   const near = max(s, 0),
+    log = near.max(1e-6).log2().toVar(), // one logarithm for all these powers
+    raised = k => log.mul(k).exp2(),
     halo = sky.uSunColor
-      .mul(near.pow(7).mul(0.035).add(near.pow(34).mul(0.12)).add(near.pow(220).mul(0.8)).add(near.pow(1800).mul(4)))
+      .mul(raised(7).mul(0.035).add(raised(34).mul(0.12)).add(raised(220).mul(0.8)).add(raised(1800).mul(4)))
       .mul(weather.glow)
       .mul(veiled.mul(film.b.mul(0.5).add(0.25)).oneMinus());
   // Free riding: a camera never shows the sun as a neat small dot. In the reference film the sky is pure white out to 4.5 degrees from it, 234 of 255 at 9 and 210 at 19.
   const burnt = sky.uSunColor
     .mul(vec3(1.16, 1, 0.6))
-    .mul(near.pow(420).mul(8).add(near.pow(60).mul(0.45)).add(near.pow(14).mul(0.07)))
+    .mul(raised(420).mul(8).add(raised(60).mul(0.45)).add(raised(14).mul(0.07)))
     .mul(terrain.snowDay.life);
-  return weather.heaven(d, base, cloudMap, usual.mul(near.pow(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo)).add(burnt);
+  return weather.heaven(d, base, cloudMap, usual.mul(raised(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo)).add(burnt);
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
 dome.frustumCulled = false;

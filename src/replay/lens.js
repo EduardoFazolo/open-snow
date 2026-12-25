@@ -42,6 +42,21 @@ export const lens = {
     }
   },
 };
+/** Where on the screen something in this direction shows (camera space, -z ahead), 0..1 from the top left. Only through a film's lens. */
+export function onScreen(x, y, z, out) {
+  const l = lens.now,
+    goal = Math.atan2(Math.hypot(x, y), -z),
+    side = Math.max(Math.hypot(x, y), 1e-6);
+  let low = 0,
+    high = 1.6;
+  for (let i = 0; i < 18; i++) {
+    const r = (low + high) / 2;
+    if (angle(l, r) < goal) low = r;
+    else high = r;
+  }
+  out.x = 0.5 + ((low * x * l.F) / side + l.cx - 640) / (720 * shape.value);
+  out.y = 0.5 + ((-low * y * l.F) / side + l.cy - 360) / 720;
+}
 /** Where in the flat picture this pixel of the screen looks. */
 export const through = Fn(() => {
   const p = screenUV.toVar();

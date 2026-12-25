@@ -638,10 +638,20 @@ export class TerrainView {
     // Haze thins with altitude, so valleys sit in blue air while summits stay crisp. Cold mist pools on the valley floors: bright
     // where the sun reaches it, blue where a mountain stands in the way. Towards the sun all of it glows.
     // eye: where it is seen from. Compute steps have no camera and must name it (the forest works out its air once per tree).
+    // Nearer than 20 m all of it together is less than a thousandth, and high up there is no mist: neither is worked out there.
     const haze = Fn(([color, wp, eye]) => {
-      const v = wp.sub(eye),
-        d = length(v),
-        dir = v.div(max(d, 0.01)),
+      const v = wp.sub(eye).toVar(),
+        d = length(v).toVar(),
+        out = vec3(color).toVar();
+      If(d.greaterThan(20), () => {
+        out.assign(air(out, wp, eye, v, d));
+      }).Else(() => {
+        out.mulAssign(this.passing); // a cloud's shadow reaches the nearest snow too
+      });
+      return out;
+    });
+    const air = (color, wp, eye, v, d) => {
+      const dir = v.div(max(d, 0.01)),
         dy = v.y,
         a = eye.y;
       // (1 - e^-x) / x tends to 1 at eye level. Its series is used there, or the haze vanishes in a line across every slope.
@@ -684,8 +694,8 @@ export class TerrainView {
             .mul(exp(a1.sub(1290).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
             .mul(smoothstep(0.3, 0.66, lie).mul(1.35).add(0.25)),
-        );
-      const mu = max(dot(dir, this.sunDir), 0),
+        ).toVar();
+      const mu = max(dot(dir, this.sunDir), 0).toVar(),
         glow = mu.pow(6).mul(0.2).add(mu.pow(40).mul(0.45)).mul(this.gold),
         far = smoothstep(300, 2500, d);
       const inscatter = this.skyAt(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z)))
@@ -694,10 +704,17 @@ export class TerrainView {
         .add(this.sunColor.mul(vec3(1.18, 0.86, 0.78)).mul(glow));
       // Light goes round so often inside a cloud that it comes out nearly white, in shade too. Blue like the sky it reads as a lake.
       const pale = mix(this.ambient, vec3(0.88, 1, 1.15).mul(dot(this.ambient, vec3(0.25, 0.5, 0.25))).mul(2.3), this.snowDay.life.mul(this.sea.min(1)));
-      const bank = pale
-        .mul(0.92)
-        .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
-        .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(small.mul(0.45)).add(1));
+      const bank = vec3(0).toVar();
+      If(m.lessThan(0.998), () => {
+        bank.assign(
+          pale
+            .mul(0.92)
+            .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
+            .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(small.mul(0.45)).add(1)),
+        );
+      }).Else(() => {
+        m.assign(1);
+      });
       // Measured in the reference film: 14 to 20 degrees from the sun dark faces 8 km away look 40 to 50 levels of 255 brighter, and blue; at 34 degrees hardly.
       const lit = this.sunColor.mul(vec3(0.5, 0.79, 1)).mul(this.back).mul(mu.pow(16)).mul(exp(d.div(-9000)).oneMinus());
       // Under a cloud the camera balances for shade, so sunlit land further off looks warm (reference film, 490 and 790 s).
@@ -706,7 +723,7 @@ export class TerrainView {
           mix(vec3(1), this.beyond, smoothstep(10500, 17000, d)),
         );
       return color.mul(t).mul(away).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
-    });
+    };
     this.haze = (color, wp, eye = cameraPosition) => haze(color, wp, eye);
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.
     this.cloudShade = (p, dist) =>
@@ -1044,7 +1061,8 @@ export class TerrainView {
             );
           },
         );
-        const lit = this.sunlit(p)
+        const sunHere = this.sunlit(p).toVar(),
+          lit = sunHere
           .mul(this.cast(wp))
           .mul(
             smoothstep(0.06, 0.34, ctlAt.b)
@@ -1117,7 +1135,7 @@ export class TerrainView {
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(-0.62).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce);
-        const incident = busy ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare) : light;
+        const incident = busy ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light;
         return this.haze(
           base
             .mul(incident.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))

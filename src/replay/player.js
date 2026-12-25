@@ -5,6 +5,7 @@ import { Rider } from '../rider.js';
 import { Walker } from '../walker.js';
 import { sample, schema, stances } from './format.js';
 import { blend } from './recorder.js';
+import { onScreen } from './lens.js';
 
 const scratch = new Float64Array(4);
 const from = new Vector3(),
@@ -398,19 +399,27 @@ export class Player {
     const { weather, sky, cam, ground, lens } = this.game,
       [first, later = first] = [this.ride.weather?.[0]?.lens ?? 0].flat(), // the camera settles in its first seconds, and the veil with it
       much = first + (later - first) * Math.min(1, this.time / 5);
-    if (!much) return;
-    let goal = 0;
+    let goal = 0,
+      seen = 0;
     if (lens.now) {
       const s = sky.sun,
         e = cam.matrixWorld.elements,
         { x, y, z } = cam.position,
         ahead = -(e[8] * s.x + e[9] * s.y + e[10] * s.z), // 1: straight at the sun
         h = Math.max(Math.hypot(s.x, s.z), 0.01);
-      goal = much * Math.min(1, Math.max(0, (ahead - 0.5) / 0.3));
-      for (let t = 12; goal && t < 5000; t *= 1.2) if (ground.height(x + (s.x / h) * t, z + (s.z / h) * t) > y + (s.y / h) * t) goal = 0;
+      seen = Math.min(1, Math.max(0, (ahead - 0.5) / 0.3));
+      for (let t = 12; seen && t < 5000; t *= 1.2) if (ground.height(x + (s.x / h) * t, z + (s.z / h) * t) > y + (s.y / h) * t) seen = 0;
+      goal = much * seen;
+      if (seen) {
+        onScreen(e[0] * s.x + e[1] * s.y + e[2] * s.z, e[4] * s.x + e[5] * s.y + e[6] * s.z, -ahead, weather.flare.value);
+        weather.flare.value.w = cam.aspect;
+      }
     }
-    const v = weather.veil;
-    v.value += (goal - v.value) * (this.cut || this.paused ? 1 : 1 - Math.exp(-4 * Math.min(this.dt || 1 / 60, 0.1)));
+    const v = weather.veil,
+      soon = this.cut || this.paused ? 1 : 1 - Math.exp(-4 * Math.min(this.dt || 1 / 60, 0.1)),
+      clear = Math.min(1, Math.max(0, (sky.veil - 0.4) / 0.4)); // under thick cloud the sun is no lamp
+    v.value += (goal - v.value) * soon;
+    weather.flare.value.z += (seen * clear - weather.flare.value.z) * soon;
   }
   grade(balance) {
     const { tracks } = this.ride;

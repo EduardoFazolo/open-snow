@@ -23,6 +23,7 @@ import {
   positionWorld,
   pow,
   screenCoordinate,
+  screenUV,
   sin,
   smoothstep,
   sqrt,
@@ -141,6 +142,7 @@ export class Weather {
     this.tone = uniform(new THREE.Vector4(1, 0, 1, 0)); // gain, contrast, colour, on
     this.tint = uniform(new THREE.Color(1, 1, 1));
     this.veil = uniform(0);
+    this.flare = uniform(new THREE.Vector4(0.5, 0.5, 0, 16 / 9)); // the sun on the screen, how much of it reaches the lens, shape of the picture
     this.blue = uniform(0);
     this.dark = uniform(0);
     this.glow = uniform(0);
@@ -197,6 +199,7 @@ export class Weather {
     this.fleece.value = w.fleece;
     this.fair.value = w.fair;
     this.veil.value = 0;
+    this.flare.value.z = 0;
     const g = w.grade;
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
     this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
@@ -304,14 +307,22 @@ export class Weather {
   }
   heaven(d, base, tex, old) {
     const { on, map, sky, terrain, lum, sheet, glow, fleece, fair } = this;
+    // Patterns today's sky does not show are not worked out at all: each costs two to four reads of the noise.
+    const whenNeeded = (on, make) => {
+      const v = float(0).toVar();
+      If(on, () => {
+        v.assign(make());
+      });
+      return v;
+    };
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
-        const el = asin(d.y.clamp(-1, 1)).max(0),
+        const el = asin(d.y.clamp(-1, 1)).max(0).toVar(),
           here = texture(map, vec2(atan(d.x, d.z.negate()).div(2 * Math.PI), sqrt(el.div(Math.PI / 2))))
             .level(0)
             .toVar(),
-          q = d.xz.div(d.y.max(0).add(mix(0.1, 0.055, fair))),
+          q = d.xz.div(d.y.max(0).add(mix(0.1, 0.055, fair))).toVar(),
           // where groups of cloud stand, and where their edges are crisp or drawn out
           group = Fn(() => {
             const o = vec2(0).toVar();
@@ -323,25 +334,27 @@ export class Weather {
           })().toVar(),
           a = texture(tex, q.div(17).add(0.5)).level(0).toVar(),
           b = texture(tex, q.div(6.1).add(0.31)).level(0).toVar(),
-          fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5),
+          fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5).toVar(),
           // low down the deck is seen edge on: long level bands instead of fans. Laid round a circle: a compass angle jumps in the south and leaves a seam
           ring = normalize(d.xz.add(vec2(1e-5, 0))).toVar(),
-          band = terrain
+          band = whenNeeded(d.y.lessThan(0.35), () => terrain
             .noiseAt(vec3(ring.x.mul(2.1), el.mul(34), ring.y.mul(2.1).add(3)))
             .mul(0.6)
             .add(terrain.noiseAt(vec3(ring.x.mul(6.3), el.mul(88), ring.y.mul(6.3).add(9))).mul(0.4))
             .sub(0.5)
-            .mul(1.5),
+            .mul(1.5)),
           // a closed layer has only broad soft bellies
-          belly = terrain
+          belly = whenNeeded(sheet.greaterThan(0), () => terrain
             .noiseAt(vec3(q.x.mul(1.3), q.y.mul(1.3), 5))
             .mul(0.62)
             .add(terrain.noiseAt(vec3(q.x.mul(3.7), q.y.mul(3.7), 11)).mul(0.38))
             .sub(0.5)
-            .mul(0.42),
+            .mul(0.42)),
           // tufts: three sizes, pushed about by the veil's own pattern so no grid shows
           w = q.add(vec2(a.a, b.a).sub(0.5).mul(0.07)).toVar(),
-          tuft = terrain
+          // seen against the light the tufts stand out; away from the sun the same cloud is a soft veil
+          torn = fleece.mul(sheet.oneMinus()).mul(smoothstep(-0.1, 0.8, dot(d, sky.uSun)).mul(0.8).add(0.2)).toVar(),
+          tuft = whenNeeded(torn.greaterThan(0).and(d.y.greaterThan(0.09)), () => terrain
             .noiseAt(vec3(w.x.mul(7), w.y.mul(7), 21))
             .mul(0.3)
             .add(terrain.noiseAt(vec3(w.x.mul(2.3), w.y.mul(2.3), 15)).mul(0.3))
@@ -349,24 +362,24 @@ export class Weather {
             .add(terrain.noiseAt(vec3(w.x.mul(45), w.y.mul(39), 33)).mul(0.16))
             .sub(0.5)
             .mul(2.5)
-            .add(fan.mul(0.3)),
-          // seen against the light the tufts stand out; away from the sun the same cloud is a soft veil
-          torn = fleece.mul(sheet.oneMinus()).mul(smoothstep(-0.1, 0.8, dot(d, sky.uSun)).mul(0.8).add(0.2)).toVar(),
+            .add(fan.mul(0.3))),
           high = mix(fan, tuft, torn),
           // a closed layer is woolly where light comes through it and smooth where it is thick and dark
-          field = smoothstep(0.4, 0.62, terrain.noiseAt(vec3(q.x.mul(1.7).add(4), q.y.mul(1.7), 41)).mul(0.7).add(terrain.noiseAt(vec3(q.x.mul(4.1), q.y.mul(4.1), 47)).mul(0.3))),
+          wool = whenNeeded(sheet.greaterThan(0), () => {
+            const field = smoothstep(0.4, 0.62, terrain.noiseAt(vec3(q.x.mul(1.7).add(4), q.y.mul(1.7), 41)).mul(0.7).add(terrain.noiseAt(vec3(q.x.mul(4.1), q.y.mul(4.1), 47)).mul(0.3))),
           puffs = terrain
             .noiseAt(vec3(w.x.mul(5.2), w.y.mul(5.2), 51))
             .mul(0.4)
             .add(terrain.noiseAt(vec3(w.x.mul(12), w.y.mul(12), 57)).mul(0.32))
             .add(terrain.noiseAt(vec3(w.x.mul(27), w.y.mul(27), 63)).mul(0.17))
-            .add(terrain.noiseAt(vec3(w.x.mul(61), w.y.mul(61), 69)).mul(0.11)),
-          wool = smoothstep(0.31, 0.7, puffs)
+            .add(terrain.noiseAt(vec3(w.x.mul(61), w.y.mul(61), 69)).mul(0.11));
+            return smoothstep(0.31, 0.7, puffs)
             .sub(0.5)
             .mul(fleece)
             .mul(field.mul(0.85).add(0.15))
             .mul(smoothstep(0.1, 0.42, here.g).mul(0.22).add(0.04).add(pow(dot(d, sky.uSun).max(0), 9).mul(0.3)))
-            .mul(smoothstep(0.04, 0.24, d.y)),
+            .mul(smoothstep(0.04, 0.24, d.y));
+          }),
           // flat dark shreds hang under it, seen in front of the bright side
           shred = fleece.mul(smoothstep(0.05, 0.4, band)).mul(smoothstep(0.34, 0.16, d.y)).mul(smoothstep(0.12, 0.4, here.g).mul(0.2).add(0.04)),
           p = mix(
@@ -483,6 +496,15 @@ export class Weather {
         o.assign(mix(vec3(l), v, tone.z).clamp(0, 1));
         // Measured in the reference film at its first second: open sky away from the sun 34 79 119 of 255, without this veil 2 39 82.
         o.addAssign(o.oneMinus().mul(vec3(0.125, 0.165, 0.195)).mul(this.veil));
+        // Round the sun the lens itself lights up, also over dark things in front of it: the film's darkest spots are 208 of 255 at a twentieth of
+        // the picture's height from the sun, 92 at a tenth, 69 at a sixth and 26 at a quarter. Without this 149, 70, 33 and 18.
+        const away = screenUV.sub(this.flare.xy).mul(vec2(this.flare.w, 1)).length();
+        o.addAssign(
+          o
+            .oneMinus()
+            .mul(vec3(1, 0.98, 0.94).mul(exp(away.div(0.052).pow(2).negate()).mul(0.7)).add(vec3(0.19, 0.24, 0.27).mul(exp(away.div(0.19).pow(2).negate()))))
+            .mul(this.flare.z),
+        );
       });
       return o;
     })();

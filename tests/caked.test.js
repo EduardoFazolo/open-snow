@@ -69,3 +69,19 @@ test('thrown snow lands on the side it comes from', () => {
   s.snow.thick.forEach((t, i) => (s.snow.normal[3 * i] > 0 ? (front += t) : (back += t)));
   assert.ok(front > 0 && back === 0);
 });
+
+test('the same snow stays on him at 60 and at 100 pictures a second', () => {
+  const [a, b] = [60, 100].map(fps => {
+    const r = new Rider(hills(0.3, 0.5, 1)), fig = new Figure(), q = new THREE.Quaternion(), { snow, cloth } = fig.dress;
+    r.place(0, 0, 2.5, 12);
+    for (let i = 0; i < fps * 3; i++) {
+      r.input.steer = Math.sin((i / fps) * 3);
+      r.step(1 / fps);
+      r.crash = 0;
+      fig.update(r, r.pos, orient(r, q), 1 / fps, i / fps);
+      if (i === 10) snow.thick.fill(0.008);
+    }
+    return snow.thick.subarray(0, cloth.count).reduce((s, v) => s + v, 0);
+  });
+  assert.ok(Math.abs(a / b - 1) < 0.15, `${a} and ${b}`);
+});

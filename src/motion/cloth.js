@@ -55,12 +55,16 @@ export const PIECES = [
     tubes: [[14, 0.2, 0.5, 0.15, 0.19, 0.118, 0.19, 0], [15, -0.18, 0.1, 0.12, 0.11, 0.15, 0.127, -0.01]],
   },
 ];
+/** The numbers here were found with steps of 1/120 s. In a step twice as long the same number holds four times weaker; springs that work on each other several times a step lose only half. */
+const longer = (k, more) => (k > 0.99 ? 1 : min(0.98, 1 - (1 - k) ** more));
 /** How far it is round a piece at this height, metres. */
 export const girth = (p, y) => 2 * PI * sqrt((table(p.cut, y, 1) ** 2 + table(p.cut, y, 2) ** 2) / 2);
 const POWER = 1.15; // the cross sections are a little square
 
 for (const p of PIECES) p.span = p.tubes.map(t => { const row = y => ((y - p.y0) / (p.y1 - p.y0)) * (p.R - 1); return [max(0, floor(row(t[1] - 0.09))), min(p.R, Math.ceil(row(t[2] + 0.09)) + 1)]; });
-const BONES = 31, STEP = 1 / 120, ROUNDS = 4, LEAP = 0.05;
+const BONES = 31, ROUNDS = 4, LEAP = 0.1;
+// The clock ticks 120 times a second and each tick moves half of what he wears: every piece 60 times a second, and every picture costs the same.
+const TICK = 1 / 120, STEP = 2 * TICK, TEAMS = [[0, 1, 2], [3, 4, 5]];
 /** The picture that carries the nets to the shell: one block of rows for each piece, with a rim so that a smooth curve can be read through it. */
 export const SHEET = { width: 27, height: PIECES.reduce((n, p) => n + p.R + 2, 0) };
 let row = 0;
@@ -108,6 +112,7 @@ export class Cloth {
   pieces = PIECES;
   x = new Float64Array(COUNT * 3); // where the nodes are, world
   old = new Float64Array(COUNT * 3);
+  seen = new Float64Array(COUNT * 3); // where they are at the moment of the picture
   goal = new Float64Array(COUNT * 3); // where the bare skinned shape has them
   was = new Float64Array(COUNT * 3);
   touch = new Float32Array(COUNT); // 0..1 rubbing on body or snow
@@ -119,6 +124,7 @@ export class Cloth {
   #to = new Float64Array(BONES * 7);
   #m = new Float64Array(BONES * 12);
   #left = 0;
+  #turn = 0; // the team that moves next
   #time = 0;
   #flat = new Float64Array(PIECES.length * 4); // snow under each piece: height and slope at its middle
   #low = new Uint8Array(PIECES.length);
@@ -162,14 +168,14 @@ export class Cloth {
           who.set(s.slice(0, 3), 3 * i);
           share.set(s.slice(3), 3 * i);
           const keeps = p.hold(y, s1 * k * cos(a) + table(p.cut, y, 3));
-          this.hold[i] = keeps < 0.05 ? keeps * min(1, firm(r)) : min(1, keeps); // limp cloth falls onto him, it does not stand round him
+          this.hold[i] = longer(keeps < 0.05 ? keeps * min(1, firm(r)) : min(1, keeps), 4); // limp cloth falls onto him, it does not stand round him
           this.free[i] = p.free(y) * loose;
         }
       const link = (r, c, r2, c2, slack, stretch, squeeze) => {
         if (r2 >= p.R) return;
         const i = base + r * p.U + (c % p.U), j = base + r2 * p.U + ((c2 + p.U) % p.U);
         if (this.hold[i] > 0.99 && this.hold[j] > 0.99) return;
-        A.push(3 * i), B.push(3 * j), S.push(stretch), C.push(squeeze);
+        A.push(3 * i), B.push(3 * j), S.push(stretch), C.push(longer(squeeze, 2));
         L.push(hypot(at[3 * i] - at[3 * j], at[3 * i + 1] - at[3 * j + 1], at[3 * i + 2] - at[3 * j + 2]) * slack);
       };
       for (let r = 0; r < p.R; r++)
@@ -191,15 +197,18 @@ export class Cloth {
       base += p.U * p.R;
     }
     // Neighbours in the list never share a node: the processor can then work on several at once. First the cloth itself, then its slant, then its stiffness.
+    const team = A.map(i => TEAMS.findIndex(t => t.includes(PIECE[i / 3])));
     const kind = S.map(v => (v > 0.5 ? 0 : v > 0 ? 1 : 2)), colour = A.map((i, e) => {
       const p = PIECES.findLast(p => 3 * p.base <= i), n = i / 3 - p.base, r = floor(n / p.U), c = n % p.U, gap = (B[e] - i) / 3;
       const across = gap < p.U - 2 || gap < 0;
       return 4 * kind[e] + (across ? (kind[e] === 2 ? (c >> 1) & 1 : c & 1) : 2 + (kind[e] === 2 ? (r >> 1) & 1 : r & 1));
     });
-    const order = A.map((_, e) => e).sort((x, y) => colour[x] - colour[y] || x - y);
+    const order = A.map((_, e) => e).sort((x, y) => team[x] - team[y] || colour[x] - colour[y] || x - y);
     for (const list of [A, B, L, S, C]) list.splice(0, list.length, ...order.map(e => list[e]));
-    this.main = kind.filter(k => k === 0).length;
-    this.slant = kind.filter(k => k <= 1).length;
+    this.runs = TEAMS.map((_, t) => {
+      const of = k => kind.filter((v, e) => team[e] === t && v <= k).length, first = team.filter(v => v < t).length;
+      return [first, first + of(0), first + of(1), first + of(2)]; // where its links begin, and where cloth, slant and stiffness end
+    });
     Object.assign(this, { tall, broad, at, who, share, a: Int32Array.from(A), b: Int32Array.from(B), rest: Float64Array.from(L), pull: Float64Array.from(S), push: Float64Array.from(C) });
     this.wa = Float64Array.from(A, (i, e) => (this.hold[i / 3] > 0.99 ? 0 : this.hold[B[e] / 3] > 0.99 ? 1 : 0.5));
     this.wb = Float64Array.from(B, (j, e) => (this.hold[j / 3] > 0.99 ? 0 : this.hold[A[e] / 3] > 0.99 ? 1 : 0.5));
@@ -227,9 +236,9 @@ export class Cloth {
     }
   }
   /** The bare skinned shape at this moment. */
-  #shape(out) {
+  #shape(out, team) {
     const { at, who, share } = this, m = this.#m, scale = this.scale;
-    for (let i = 0; i < COUNT * 3; i += 3) {
+    for (const g of team) for (let i = 3 * PIECES[g].base, end = i + 3 * PIECES[g].U * PIECES[g].R; i < end; i += 3) {
       let X = 0, Y = 0, Z = 0;
       const x = at[i], z = at[i + 2];
       for (let k = i; k < i + 3; k++) {
@@ -265,22 +274,22 @@ export class Cloth {
     }
     if (jump || hypot(t[91] - f[91], t[92] - f[92], t[93] - f[93]) > 1 + 60 * dt) {
       if (dt > 0 || this.fresh) this.#settle(ground, air);
-      return this.#write(1, q);
+      return this.#write(1, q, true);
     }
     this.#left += dt;
-    let n = floor(this.#left / STEP + 1e-6);
-    if (n > 9) (n = 9), (this.#left = 9 * STEP); // a very slow frame: the cloth misses a little time, never its body
+    let n = floor(this.#left / TICK + 1e-6);
+    if (n > 9) (n = 9), (this.#left = 9 * TICK); // a very slow frame: the cloth misses a little time, never its body
     const first = 1 - this.#left / dt;
     this.#snow(ground);
-    for (let i = 1; i <= n; i++) this.#step(clamp(first + (i * STEP) / dt, 0, 1), ground, air);
-    this.#left = max(0, this.#left - n * STEP);
+    for (let i = 1; i <= n; i++) this.#step(clamp(first + (i * TICK) / dt, 0, 1), this.#turn ^= 1, air);
+    this.#left = max(0, this.#left - n * TICK);
     this.#write(this.#left / STEP, q);
   }
   /** Somewhere new: put the cloth on the body and let it hang for a moment, unseen. */
   #settle(ground, air) {
     this.#from.set(this.#to);
     this.#bones(1);
-    this.#shape(this.goal);
+    TEAMS.forEach(t => this.#shape(this.goal, t));
     this.was.set(this.goal);
     this.x.set(this.goal);
     this.old.set(this.goal);
@@ -290,7 +299,8 @@ export class Cloth {
     this.#left = this.#time = 0;
     this.fresh = false;
     this.#snow(ground);
-    for (let i = 0; i < 24; i++) this.#step(1, ground, air);
+    for (let i = 0; i < 48; i++) this.#step(1, i & 1, air);
+    this.#turn = 1;
     this.#offWas.set(this.#off);
   }
   /** The snow under each piece as a tilted plane, asked for only when it is near. */
@@ -309,16 +319,18 @@ export class Cloth {
     });
   }
 
-  #step(k, ground, air) {
-    const { x, old, goal, was, touch, hold, free, a, b, rest, pull, push, wa, wb } = this, N = this.normals, off = this.#off, h = STEP;
+  #step(k, turn, air) {
+    const { x, old, goal, was, touch, hold, free, a, b, rest, pull, push, wa, wb } = this, N = this.normals, off = this.#off, h = STEP, team = TEAMS[turn], [first, main, slant, end] = this.runs[turn];
     this.steps++;
-    this.#time += h;
-    was.set(goal);
+    this.#time += TICK;
+    for (const g of team) {
+      const from = 3 * PIECES[g].base, to = from + 3 * PIECES[g].U * PIECES[g].R;
+      for (let e = from; e < to; e++) (was[e] = goal[e]), (this.#offWas[e] = off[e]);
+    }
     this.#bones(k);
-    this.#shape(goal);
-    this.#offWas.set(off);
+    this.#shape(goal, team);
     const time = this.#time, wx = air?.x ?? 0, wy = air?.y ?? 0, wz = air?.z ?? 0, m = this.#m;
-    for (let g = 0; g < PIECES.length; g++) {
+    for (const g of team) {
       const p = PIECES[g], U = p.U, R = p.R, base = p.base, M = mid(p), up = 12 * p.bone, ux = m[up + 3], uy = m[up + 4], uz = m[up + 5];
       const sx = (goal[M] - was[M]) / h, sy = (goal[M + 1] - was[M + 1]) / h, sz = (goal[M + 2] - was[M + 2]) / h;
       // The beat of the flapping follows the speed of the whole piece, as one phase that never jumps.
@@ -356,7 +368,7 @@ export class Cloth {
             vy += ny * out + dy * drag;
             vz += nz * out + dz * drag;
           }
-          touch[n] *= 0.6;
+          touch[n] *= 0.36;
           for (let e = 0; e < 3; e++) old[i + e] = x[i + e];
           x[i] += vx * h;
           x[i + 1] += vy * h;
@@ -369,8 +381,8 @@ export class Cloth {
       }
     }
     for (let round = 0; round < ROUNDS; round++) {
-      const links = round === ROUNDS - 2 ? a.length : round & 1 ? this.main : this.slant;
-      for (let e = 0; e < links; e++) {
+      const links = round === ROUNDS - 2 ? end : round & 1 ? main : slant;
+      for (let e = first; e < links; e++) {
         const i = a[e], j = b[e], dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz + 1e-18, l = rest[e], k = d2 > l * l ? pull[e] : push[e];
         if (k === 0) continue;
         const w = (1 - l / sqrt(d2)) * k, u = w * wa[e], v = w * wb[e];
@@ -381,21 +393,21 @@ export class Cloth {
         x[j + 1] -= dy * v;
         x[j + 2] -= dz * v;
       }
-      if (round >= ROUNDS - 2) this.#collide(round === ROUNDS - 1);
+      if (round >= ROUNDS - 2) this.#collide(round === ROUNDS - 1, team);
     }
     // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it.
     let held = 0;
-    for (let k = 0; k < 2 * this.main; k++) {
-      const e = k < this.main ? k : k - this.main, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
+    for (let k = first; k < 2 * main - first; k++) {
+      const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
       if (d2 <= l * l) continue;
       held |= 1 << PIECE[i / 3];
       const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
       (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
       (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
     }
-    if (held) PIECES.forEach((p, g) => { if (held & (1 << g)) for (let e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]); });
+    if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]);
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.
-    for (let e = 0; e < COUNT * 3; e += 3) {
+    for (const g of team) for (let e = 3 * PIECES[g].base, to = e + 3 * PIECES[g].U * PIECES[g].R; e < to; e += 3) {
       let X = x[e] - goal[e], Y = x[e + 1] - goal[e + 1], Z = x[e + 2] - goal[e + 2];
       const dx = X - off[e], dy = Y - off[e + 1], dz = Z - off[e + 2], d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > LEAP * LEAP) {
@@ -407,9 +419,9 @@ export class Cloth {
     }
   }
 
-  #collide(last) {
+  #collide(last, team) {
     const { x, old, goal, touch, hold, free } = this, m = this.#m, F = this.#flat;
-    for (let g = 0; g < PIECES.length; g++) {
+    for (const g of team) {
       const p = PIECES[g], from = p.base, to = from + p.U * p.R, low = this.#low[g], o4 = 4 * g, mid3 = mid(p), mx = goal[mid3], mz = goal[mid3 + 2];
       if (p.other) for (let e = p.own; e < p.tubes.length; e++) this.#aside(p, this.tubes[g][e], from, from + p.other * p.U);
       for (let n = from; n < to; n++) {
@@ -428,8 +440,8 @@ export class Cloth {
             touch[n] = 1;
             if (last) {
               // the snow holds on to it
-              old[i] += (x[i] - old[i]) * 0.35;
-              old[i + 2] += (x[i + 2] - old[i + 2]) * 0.35;
+              old[i] += (x[i] - old[i]) * 0.58;
+              old[i + 2] += (x[i + 2] - old[i + 2]) * 0.58;
             }
           }
         }
@@ -488,7 +500,7 @@ export class Cloth {
       if (a < 1) continue; // along the limb: no way out there
       const b = lx * ex + lz * ez, go = min(0.2, (sqrt(b * b - a * c) - b) / a);
       // softly and without a kick, or the hem would chatter on the thigh
-      const a1 = min(0.03, go * 0.45), a2 = a1 * 0.93;
+      const a1 = min(0.06, go * 0.7), a2 = a1 * 0.93;
       (x[i] += dx * a1), (x[i + 1] += dy * a1), (x[i + 2] += dz * a1);
       (old[i] += dx * a2), (old[i + 1] += dy * a2), (old[i + 2] += dz * a2);
       touch[n] = 1;
@@ -496,14 +508,15 @@ export class Cloth {
   }
 
   /** Hand the nets to the picture, between the last two steps. */
-  #write(k, q) {
-    const off = this.#off, wasOff = this.#offWas, out = this.sheet, strain = this.strain, W = SHEET.width, x = -q.x, y = -q.y, z = -q.z, w = q.w, X = this.x, { tall, broad } = this, sq = this.#squeeze;
-    for (const p of PIECES) {
-      const { U, R, base } = p;
+  #write(age, q, placed = false) {
+    const off = this.#off, wasOff = this.#offWas, out = this.sheet, strain = this.strain, W = SHEET.width, x = -q.x, y = -q.y, z = -q.z, w = q.w, X = this.x, { tall, broad, goal, was, seen } = this, sq = this.#squeeze;
+    for (const [g, p] of PIECES.entries()) {
+      const { U, R, base } = p, k = min(1, TEAMS[this.#turn].includes(g) ? age : age + 0.5), go = placed ? 0 : k; // the other team moved one tick earlier
       for (let r = 0; r < R; r++)
         for (let c = 0; c < U; c++) {
           const n = base + r * U + c, i = 3 * n, o = 4 * ((p.row + 1 + r) * W + 1 + c);
           const vx = wasOff[i] + (off[i] - wasOff[i]) * k, vy = wasOff[i + 1] + (off[i + 1] - wasOff[i + 1]) * k, vz = wasOff[i + 2] + (off[i + 2] - wasOff[i + 2]) * k;
+          (seen[i] = goal[i] + (goal[i] - was[i]) * go + vx), (seen[i + 1] = goal[i + 1] + (goal[i + 1] - was[i + 1]) * go + vy), (seen[i + 2] = goal[i + 2] + (goal[i + 2] - was[i + 2]) * go + vz);
           const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
           out[o] = vx + w * tx + y * tz - z * ty;
           out[o + 1] = vy + w * ty + z * tx - x * tz;
@@ -531,7 +544,8 @@ export class Cloth {
 
   /** For the tests: the deepest a node is inside the body, the longest stretched link, the furthest from the body. */
   check() {
-    const { x, a, b, rest, pull } = this;
+    const { seen: x, a, b, rest, pull } = this;
+    this.#bones(1); // as the picture shows him
     let deep = 0, long = 0, far = 0;
     const what = {};
     const m = this.#m;
@@ -552,7 +566,7 @@ export class Cloth {
         (long = l), (what.long = `${p.name} row ${floor((n - p.base) / p.U)} ${(b[e] - a[e]) / 3 === p.U ? 'along' : 'around'}`);
       }
     }
-    for (let e = 0; e < COUNT * 3; e += 3) far = max(far, hypot(x[e] - this.goal[e], x[e + 1] - this.goal[e + 1], x[e + 2] - this.goal[e + 2]));
+    for (let e = 0; e < COUNT * 3; e += 3) far = max(far, hypot(this.#off[e], this.#off[e + 1], this.#off[e + 2]));
     return { deep, long, far, what };
   }
 }

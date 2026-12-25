@@ -157,7 +157,7 @@ export class Caked {
         normal[g] = m0 * nx + m3 * ny + m6 * nz, normal[g + 1] = m1 * nx + m4 * ny + m7 * nz, normal[g + 2] = m2 * nx + m5 * ny + m8 * nz;
       }
     }
-    now.set(cloth.x, 0);
+    now.set(cloth.seen, 0);
     normal.set(cloth.normals, 0);
     if (still) {
       p.set(now), v.fill(0), (this.#known = true);

@@ -57,7 +57,7 @@ export class UI {
       if (e.code === 'Enter' && this.mode === 'title') $('go').click();
     });
     this.#index();
-    this.#map();
+    this.drawing = this.#map();
     this.show('title');
   }
   show(m) {
@@ -70,6 +70,7 @@ export class UI {
     this.play.paused = m === 'map';
     if (m === 'map') {
       document.exitPointerLock?.();
+      this.#sketch();
       this.#draw();
     }
   }
@@ -103,7 +104,15 @@ export class UI {
         }
     return hit;
   }
-  #map() {
+  /** Goes on drawing the map: a little at a time while the computer has nothing else to do, or all that is left when somebody opens it. */
+  #sketch(idle) {
+    while (this.drawing) {
+      if (this.drawing.next().done) this.drawing = null;
+      else if (idle && idle.timeRemaining() < 1.5) return requestIdleCallback(i => this.#sketch(i));
+    }
+  }
+  /** Draws the map, resting after every row of the shaded ground. Lines and names (7 ms) stay in one piece: cut up, the canvas smooths a few edges differently. */
+  *#map() {
     const g = this.ground,
       S = (this.S = 6),
       W = (this.W = g.w / S),
@@ -116,7 +125,7 @@ export class UI {
     t.height = H;
     const x = t.getContext('2d'),
       im = x.createImageData(W, H);
-    for (let j = 1; j < H - 1; j++)
+    for (let j = 1; j < H - 1; j++, yield)
       for (let i = 1; i < W - 1; i++) {
         const u = i * S,
           v0 = j * S,
@@ -280,6 +289,10 @@ export class UI {
     }
   }
   update(dt) {
+    if (this.drawing && !this.begun) {
+      this.begun = true;
+      globalThis.requestIdleCallback?.(i => this.#sketch(i));
+    }
     this.#legs();
     const r = this.play.rider,
       s = this.play.stats;

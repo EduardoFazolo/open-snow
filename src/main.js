@@ -620,10 +620,10 @@ const resize = () => {
   cam.updateProjectionMatrix();
 };
 addEventListener('resize', resize);
-// On foot he looks closely at the snow and the board's snow rests, so there is time to smooth at every point of the screen.
-const onFoot = () => {
-  const s = play.walking ? 2 : 1.5;
-  if (!newSnow || size.smooth === s) return;
+// On foot he looks closely at the snow: when there is time to spare (see pace), smooth at every point of the screen.
+const onFoot = fine => {
+  const s = newSnow && play.walking && fine ? 2 : 1.5;
+  if (size.smooth === s) return;
   size.smooth = s;
   resize();
 };
@@ -762,7 +762,7 @@ window.game = {
       }
     }
     sound.update(real);
-    if (!size.held) onFoot();
+    if (size.smooth > 1.5 && !play.walking && !size.held) onFoot(false);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
@@ -908,7 +908,8 @@ if (!q.has('test')) {
     quick = 0,
     wait = 3,
     best = 20,
-    top = steps.length - 1;
+    top = steps.length - 1,
+    tired = false;
   const pace = ms => {
     if (level < 0 || document.hidden || ms > 250 || ms < 2) return;
     best = Math.min(best * 1.0004, Math.max(ms, 6));
@@ -916,7 +917,12 @@ if (!q.has('test')) {
     const goal = Math.max(12.5, best * 1.2);
     slow = ms > goal ? slow + 1 : Math.max(slow - 0.25, 0);
     quick = ms < goal ? quick + 1 : Math.max(quick - 6, 0);
-    if (slow > 30 && level > 0) {
+    if (slow > 30 && size.smooth > 1.5) {
+      onFoot(false);
+      tired = true; // tried once, too much for this computer now
+      slow = quick = 0;
+      wait = 1.5;
+    } else if (slow > 30 && level > 0) {
       top = Math.max(level - 1, 0);
       level--;
       sharp(steps[level]);
@@ -927,6 +933,10 @@ if (!q.has('test')) {
       sharp(steps[level]);
       slow = quick = 0;
       wait = 4;
+    } else if (quick > 600 && level >= steps.length - 2 && newSnow && play.walking && size.smooth < 2 && !tired) {
+      onFoot(true);
+      slow = quick = 0;
+      wait = 1;
     }
   };
   let last = performance.now();

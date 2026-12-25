@@ -161,7 +161,7 @@ export function geometry(bytes, outfit = 'own', thin = null) {
       const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
       surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
       // Hand and fingers, not the strap and the ball in the wrist: the palm is the side painted in its own field.
-      if (part === 11 || part === 12 || (part >= 18 && part <= 25)) if (y < 0.02 && tile !== 10 && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
+      if (part === 11 || part === 12 || (part >= 18 && part <= 25)) if (y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
     }
   }
   closeSeams(index, surface, 11, 6);

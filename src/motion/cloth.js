@@ -396,19 +396,17 @@ export class Cloth {
       }
       if (round >= ROUNDS - 2) this.#collide(round === ROUNDS - 1, team);
     }
-    // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it. Then out of the body again, and once more, for what that threw out alone.
-    for (let again = 0, held = 1; again < 2 && held; again++) {
-      held = 0;
-      for (let k = first; k < 2 * main - first; k++) {
-        const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 <= l * l) continue;
-        held |= 1 << PIECE[i / 3];
-        const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
-        (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
-        (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
-      }
-      if (held && !again) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]);
+    // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it. What that draws into the body comes out again bit by bit, or one point alone would make a spike.
+    let held = 0;
+    for (let k = first; k < 2 * main - first; k++) {
+      const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 <= l * l) continue;
+      held |= 1 << PIECE[i / 3];
+      const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
+      (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
+      (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
     }
+    if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1], 0.02);
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.
     for (const g of team) for (let e = 3 * PIECES[g].base, to = e + 3 * PIECES[g].U * PIECES[g].R; e < to; e += 3) {
       let X = x[e] - goal[e], Y = x[e + 1] - goal[e + 1], Z = x[e + 2] - goal[e + 2];
@@ -452,8 +450,8 @@ export class Cloth {
       for (let e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], from + p.U * p.span[e][0], from + p.U * p.span[e][1]);
     }
   }
-  /** Out of a limb: t = [bone, from, to, half widths at both ends, middle]. */
-  #tube(p, t, from, to) {
+  /** Out of a limb: t = [bone, from, to, half widths at both ends, middle]. most: how far at once. */
+  #tube(p, t, from, to, most = 1) {
     const { x, old, touch, hold, at } = this, m = this.#m;
     const o = 12 * t[0], y0 = t[1], y1 = t[2], a0 = t[3], b0 = t[4], a1 = t[5], b1 = t[6], cx = t[7], s = this.scale[t[0]];
     const m0 = m[o], m1 = m[o + 1], m2 = m[o + 2], m3 = m[o + 3], m4 = m[o + 4], m5 = m[o + 5], m6 = m[o + 6], m7 = m[o + 7], m8 = m[o + 8], px = m[o + 9], py = m[o + 10], pz = m[o + 11];
@@ -473,6 +471,8 @@ export class Cloth {
         const grow = 1 / sqrt(e2) - 1;
         (ox = lx * grow), (oz = lz * grow);
       }
+      const far = ox * ox + oz * oz;
+      if (far > most * most) (ox *= most / sqrt(far)), (oz *= most / sqrt(far));
       const ux = m0 * ox + m6 * oz, uy = m1 * ox + m7 * oz, uz = m2 * ox + m8 * oz;
       (x[i] += ux), (x[i + 1] += uy), (x[i + 2] += uz);
       (old[i] += ux * 0.6), (old[i + 1] += uy * 0.6), (old[i + 2] += uz * 0.6); // cloth does not bounce

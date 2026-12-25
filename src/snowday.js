@@ -1,6 +1,7 @@
 import { pellets, crystals } from './replay/snow-pellets.js';
 import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-close.js';
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
+import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
 import { texture, uniform, wgslFn } from 'three/tsl';
 
@@ -85,6 +86,7 @@ function clods() {
 export class SnowDay {
   state = { ...calm };
   detail = uniform(new THREE.Vector3());
+  film = uniform(0); // 1 while a film plays: its snow was measured, everyday snow follows the light
   closeArgs() {
     return { detail: this.detail, chunks: this.chunks };
   }
@@ -97,6 +99,7 @@ export class SnowDay {
   /** Two looks of the ground: everyday and ridden. make(ridden) builds one, put(look) wears it. The ridden one is built only once, on the
       first ridden day, and the everyday one is never touched. */
   looks(make, put) {
+    Object.assign(this, { make, put }); // tools/feel/snowcost.mjs builds its own
     const plain = make(false);
     let ridden;
     this.switchSurface = busy => put(busy ? (ridden ??= make(true)) : plain);
@@ -127,6 +130,13 @@ export class SnowDay {
     }).toVar();
     normal.assign(changed.xyz);
     surface.z.mulAssign(changed.w);
+    this.tone = changed.w;
+  }
+  /** Where the sun does not reach, loose and packed snow are nearly the same white: the light shows the relief, the snow itself is not painted. */
+  pale(surface, lit) {
+    const keep = this.film.max(lit).mul(0.7).add(0.3);
+    if (!this.tone) return surface.z;
+    return surface.z.mul(this.tone.sub(1).mul(keep).add(1)).div(this.tone.max(0.2));
   }
   // In shallow grooves some of the light comes from the bright snow
   // across the cut. The open sky alone makes these hollows too blue.
@@ -151,7 +161,23 @@ export class SnowDay {
       focus: this.terrain.focus,
     });
   }
+  /** Free riding: the snow of this hour. New tracks may only appear when nobody sees it happen, after a jump in place or in time. */
+  live(p) {
+    const hour = this.clock.hour,
+      last = (this.shown ??= { hour: 99, x: 1e9, z: 1e9 }),
+      cut = Math.hypot(p.x - last.x, p.z - last.z) > 80,
+      off = Math.abs(hour - last.hour);
+    last.x = p.x;
+    last.z = p.z;
+    this.calm = this.lastHour === hour || Math.abs(this.lastHour - hour) < 0.001 ? (this.calm ?? 0) + 1 : 0;
+    this.lastHour = hour;
+    if (!(off > 0.5 && this.calm > 12) && !(cut && off > 0.02) && last.hour !== 99) return;
+    last.hour = hour;
+    this.set(everyday(hour));
+  }
   follow(p) {
+    if (this.clock && !this.player) this.live(p);
+    if (!this.busy) return;
     this.history ??= new SnowHistory(
       this.renderer,
       this.ground,
@@ -162,13 +188,16 @@ export class SnowDay {
       this.far.value,
       this.lifts,
     );
-    if (this.history.paths.setFences(this.player?.ride.props?.things)) {
+    const fences = this.history.paths.setFences(this.player?.ride.props?.things),
+      crowd = this.history.paths.crowd(this.player?.ride.film ? null : this.traffic, this.state.tracked);
+    if (fences || crowd) {
       for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
     }
+    this.film.value = this.player?.ride.film ? 1 : 0;
     this.history.follow(p, this.state);
     const eye = this.cam.position;
     const clearance = eye.y - this.ground.height(eye.x, eye.z);
-    const weight = 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08);
+    const weight = this.player ? 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08) : 0; // the last centimetres are for the films: he lies in them
     refine(this.terrain, weight > 0);
     if (this.pieces && !weight) this.pieces.mesh.removeFromParent();
     const detail = this.detail.value.set(snap(eye.x), snap(eye.z), weight);

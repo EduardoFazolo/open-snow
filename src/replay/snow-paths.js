@@ -127,7 +127,7 @@ function alongside(fences, x, z, reach, a, gx, gz, lean) {
   return a === undefined ? false : steer;
 }
 
-function riders(g, lanes, i, j, kind = 'piste', cable, fences = []) {
+function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
   const lift = cable ? Math.min(1, (16 - cable.d2) / 10) : 0;
   const powder = kind === 'powder',
     side = kind === 'bank';
@@ -140,6 +140,14 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = []) {
   // Draw the additional traffic after the original random sequence.
   // These are independent downhill curves only on a busy day.
   for (let r = 0; r < count + (powder ? extraStarts : side ? 0 : TRAFFIC); r++) {
+    // In free riding nobody asks for the riders still to come today, so they are not worked out.
+    if (!powder && until < 1) {
+      if (r < count ? r / count >= until : 0.25 + (0.68 * (r - count)) / TRAFFIC >= until) {
+        if (r >= count) break;
+        r = count - 1;
+        continue;
+      }
+    }
     let x = (i + random()) * CELL,
       z = (j + random()) * CELL;
     const groomed = g.surface(x, z, 0);
@@ -356,19 +364,31 @@ export class SnowPaths {
     this.upcoming = [];
     return true;
   }
+  // Free riding: only the riders of this hour, fewer of them on quiet runs. Films keep the whole day (until = 1, no traffic).
+  crowd(traffic, until) {
+    if (this.traffic === traffic && (!traffic || this.until === until)) return false;
+    this.traffic = traffic;
+    this.until = until;
+    this.cells.clear();
+    this.upcoming = [];
+    return true;
+  }
   source(i, j) {
     const key = j * 65536 + i;
     let cell = this.cells.get(key);
     if (!cell) {
+      const use = this.traffic?.at(i, j) ?? 1,
+        until = this.traffic ? this.until * use : 1;
       // Seed traverses separately so a shoulder never changes the
       // sequence of riders already established on the piste.
-      const paths = riders(this.ground, this.lanes, i, j);
-      paths.push(...riders(this.ground, this.lanes, i, j, 'bank'));
+      const paths = riders(this.ground, this.lanes, i, j, 'piste', undefined, undefined, until);
+      paths.push(...riders(this.ground, this.lanes, i, j, 'bank', undefined, undefined, until));
       const fences = this.fences?.filter(f =>
         f.pts.some(([x, z]) => Math.max(Math.abs((i + 0.5) * CELL - x), Math.abs((j + 0.5) * CELL - z)) < RANGE + 2 * CELL),
       );
       paths.push(...riders(this.ground, this.lanes, i, j, 'powder', this.access.get(key), fences));
       cell = paths
+        .filter(data => until === 1 || data[14] < until)
         .sort((a, b) => a[14] - b[14])
         .map(data => {
           let left = Infinity,

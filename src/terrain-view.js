@@ -1015,6 +1015,7 @@ export class TerrainView {
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
           .mul(this.cloudShade(p, dist))
           .toVar();
+        if (busy) x.z.assign(this.snowDay.pale(x, lit));
         // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.
         const nl = dot(N, L),
           wrap = vec3(0.075, 0.065, 0.06).mul(float(1).sub(bare)),
@@ -1235,7 +1236,7 @@ export class TerrainView {
     this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s);
   }
   follow(p) {
-    if (this.snowDay.busy) this.snowDay.follow(p);
+    this.snowDay.follow(p);
     this.focus.value.set(p.x, p.z);
     this.rings.forEach(m => {
       const s = m.userData.step * 2;

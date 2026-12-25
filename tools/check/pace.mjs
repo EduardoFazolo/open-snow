@@ -1,4 +1,4 @@
-// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port]
+// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place]
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -10,13 +10,13 @@ const b = await puppeteer.launch({
   defaultViewport: { width: 1512, height: 982, deviceScaleFactor: 2 },
 });
 const V = {};
-for (const [n, port] of [
-  ['old', +(process.argv[2] ?? 5173)],
-  ['new', +(process.argv[3] ?? 5199)],
+for (const [n, port, query = ''] of [
+  ['old', +(process.argv[2] ?? 5173), process.argv[4]],
+  ['new', +(process.argv[3] ?? 5199), process.argv[5]],
 ]) {
   const p = (V[n] = await b.newPage());
   p.on('pageerror', e => console.log(n, 'ERR', String(e).slice(0, 200)));
-  await p.goto(`http://localhost:${port}/?test&scale=0.77`);
+  await p.goto(`http://localhost:${port}/?test&scale=0.77${query}`);
   await p.waitForFunction('window.game?.ready', { timeout: 40000 });
   await p.evaluate(() => {
     game.ui.show('ride');
@@ -29,6 +29,7 @@ for (const [n, at] of Object.entries({
   forest: [-4700, 900, 270, 13],
   thick: [-5045, -1709, 300, 13],
 })) {
+  if (process.argv[6] && !process.argv[6].split(',').includes(n)) continue;
   const o = { old: [], new: [] };
   for (const v in V) {
     await V[v].bringToFront();

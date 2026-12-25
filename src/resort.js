@@ -1,4 +1,5 @@
 import { stairWells } from './resort/stairs.js';
+import { Traffic } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
@@ -120,6 +121,7 @@ export class Resort {
     this.ground = ground;
     this.data = raw.resort;
     terrain.snowDay.lifts = this.data.lifts;
+    terrain.snowDay.traffic = new Traffic(this.data);
     this.trees = raw.trees;
     this.cells = raw.cells;
     this.boxes = raw.boxes;

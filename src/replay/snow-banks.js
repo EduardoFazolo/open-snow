@@ -1,3 +1,4 @@
+import { pieces } from '../snow/lumps.js';
 // Sample the survey at its native 2 m spacing, once per incoming strip.
 // The outer map spans 512 m. Leave two samples on each side for the
 // gradient gutter and interpolation across strip boundaries.
@@ -73,45 +74,6 @@ export function bankField(g, data, x, z, w, h, lanes) {
     }
   }
   return { width, height };
-}
-
-// A pile of rounded fragments. The highest exposed cap wins where
-// two pieces overlap. Sizes are in metres on a 12 m square.
-function pieces(n) {
-  const h = new Uint8Array(n * n);
-  let seed = 743641;
-  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  function drop(x, y, r) {
-    const a = random() * 6.283,
-      c = Math.cos(a) / r,
-      s = Math.sin(a) / r;
-    const aspect = 1 + 0.48 * random(),
-      peak = r * (0.51 + 0.48 * random()) * (12 / n) * (255 / 0.3);
-    const cut = random() * 0.61 + 0.42;
-    for (let j = Math.ceil(y - r); j <= y + r; j++) {
-      for (let i = Math.ceil(x - r); i <= x + r; i++) {
-        const u = (i - x) * c + (j - y) * s,
-          v = ((i - x) * s - (j - y) * c) * aspect;
-        const d = 1 - u * u - v * v;
-        if (d <= 0) continue;
-        const k = (i & (n - 1)) + (j & (n - 1)) * n;
-        const cap = Math.min(Math.sqrt(d), cut + 0.21 * u, 1.8 + 1.46 * v);
-        h[k] = Math.max(h[k], peak * cap);
-      }
-    }
-  }
-  for (let j = 0; j < 312; j++) {
-    const x = random() * n,
-      y = random() * n;
-    const r = ((0.098 + 0.202 * random() ** 2.3) * n) / 12;
-    drop(x, y, r);
-    for (let i = 0; i < 11; i++) {
-      const a = random() * 6.283,
-        d = r * (0.75 + 2.25 * random());
-      drop(x + d * Math.cos(a), y + d * Math.sin(a), r * (0.14 + 0.51 * random() ** 2));
-    }
-  }
-  return h;
 }
 
 function blockMap(device) {

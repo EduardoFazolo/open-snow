@@ -141,6 +141,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Uint8Array(rd),
   );
 rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
+if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
 const CLOUD_SPAN = 17,
@@ -624,7 +625,15 @@ window.game = {
     spray.update(play.rider, dt, ground);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
-    shutter.value = Math.min(1 / 170 / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
+    // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.
+    const open =
+      1 /
+      (170 +
+        280 *
+          (weather.day === 'clear'
+            ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 0.42)))
+            : 0));
+    shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
     resort.seat = play.ride ? { at: play.at, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
     resort.update(dt, cam.position);
     {

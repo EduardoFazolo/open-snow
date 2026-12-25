@@ -305,9 +305,11 @@ export class Fall {
     hipsAt.y += 0.09 * slump;
     if (!sit) hipsAt.y -= 0.05 * smooth(t, 0.4, 0.54) * (1 - smooth(t, 0.56, 0.68));
     // First forward, low, until the weight is over the feet; only then up.
-    const over2 = smooth(t, 0.48, 0.7), stand2 = smooth(t, 0.6, 0.92);
+    const over2 = smooth(t, 0.42, 0.64), stand2 = smooth(t, 0.6, 0.93);
     w.hips.set(lerp(hipsAt.x, keep.x, over2), lerp(hipsAt.y + (sit ? 0.1 : 0) * over2, keep.y, stand2), lerp(hipsAt.z, keep.z, over2));
-    if (sit) w.hips.x += 0.06 * sin(PI * over2);
+    // The weight has to come over the feet before the legs can lift it. Facing down a slope the hill does a part of that.
+    v.set(0, 1, 0).applyQuaternion(relq.copy(this.q).conjugate());
+    if (sit) w.hips.x += (0.1 - 0.16 * clamp(v.x / v.y, 0, 0.6)) * smooth(t, 0.42, 0.62) * (1 - smooth(t, 0.8, 0.98)) + 0.05 * sin(PI * over2);
     const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) + 0.42 * over2 : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);

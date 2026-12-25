@@ -156,21 +156,36 @@ fn bank(p:vec2f)->vec2f {
   let cut=field.x+0.11*(loads.w-0.5)+0.046*(drift.z-0.5)+0.009*(broken.y-0.5);
   let slide=slope*smoothstep(0.43,0.78,loads.z)*smoothstep(0.32,0.324,cut)*(1.0-smoothstep(0.36,0.51,cut));
   // Free riding: only a narrow band along the very edge, in separate heaps, and clean snow between them. The films keep the bank their lens drew.
-  let few=strip.calm*smoothstep(0.47,0.58,broken.w+0.35*(drift.w-0.5));
-  let band=mix(1.0,few*(1.0-smoothstep(0.05,0.13,crown)),strip.calm);
-  let rubble=(plough*(0.08+1.20*smoothstep(0.25,0.76,spill))+rim*0.55)*band;
+  let few=strip.calm*smoothstep(0.40,0.54,broken.w+0.35*(drift.w-0.5));
+  // Measured in metres, not in shares of the edge: that is a hand wide round a pylon and many metres on a gentle shoulder.
+  var band=1.0;
+  if(strip.calm>0.0){
+    let rise=vec2f(textureSampleLevel(survey,tile,at+vec2f(1.0/${side}.0,0.0),0.0).x,textureSampleLevel(survey,tile,at+vec2f(0.0,1.0/${side}.0),0.0).x)-field.x;
+    let inside=crown*2.0/max(length(rise),0.03);
+    // At the foot of a bank everything that slid down gathers, a few metres wide.
+    let wide=mix(1.7,4.5,foot);
+    band=mix(1.0,few*(1.0-smoothstep(0.2*wide,wide,inside+0.7*wide*(broken.y-0.5))),strip.calm);
+  }
+  let rubble=(plough*(0.08+1.20*smoothstep(0.25,0.76,spill))+rim*0.55)*mix(1.0,smoothstep(0.0,0.5,band),strip.calm);
+  // Thin places hold fewer lumps, not flatter ones: only what is tallest still stands out of the snow there.
+  let sunk=strip.calm*mix(0.36,0.17,band);
   let fines=textureSampleLevel(clods,tile,p/5.83,max(0.0,log2(strip.pixel*176.0)));
   let chips=textureSampleLevel(clods,tile,q/2.76,max(0.0,log2(strip.pixel*371.0)));
   // Lobes collect at the foot of the slope, with the larger
   // clumps rising above a layer of debris. Warp only at metre scale.
-  var heap=0.0;
+  var heap=0.0; var skirt=1.0;
   if(rubble>0.001){
     let big=textureSampleLevel(blocks,tile,(q+0.36*drift.zw)/12.0,log2(strip.pixel*43.0)).x;
     let small=textureSampleLevel(blocks,tile,(p-0.18*drift.wz)/5.21,log2(strip.pixel*98.0)).x;
-    heap=max(0.41*big,0.169*small)+0.036*small;
+    // Free riding: a pile, as in the film. The big ones melt into the slope at their foot, small ones and grit lie only round them.
+    let out=big-sunk;
+    let tall=mix(max(0.0,out),0.5*(out+sqrt(out*out+0.006)),strip.calm);
+    skirt=mix(1.0,smoothstep(0.35*sunk,1.1*sunk+0.01,big),strip.calm);
+    heap=max(0.41*tall,0.169*max(0.0,small-0.7*sunk)*skirt)+0.036*small*mix(1.0,0.5*skirt,strip.calm);
   }
-  let coarse=heap+0.033*fines.x+0.014*chips.x;
-  let height=rubble*(0.043*(1.0-0.8*strip.calm)+coarse*(1.0+0.3*strip.calm))+rim*(0.235+0.094*broken.z);
+  // Free riding: grit only lies on and round the lumps, never as an even layer.
+  let coarse=heap+(0.033*fines.x+0.014*chips.x)*skirt;
+  let height=rubble*(0.043*(1.0-0.3*strip.calm)+coarse*(1.0+0.25*strip.calm))+rim*(0.235+0.094*broken.z);
   // Shallow fragments abandoned by earlier passes. At a tight
   // bend, braking riders shovel a deeper bed across the run.
   let busy=smoothstep(0.22,0.83,strip.tracked)*smoothstep(0.54,0.85,field.x);

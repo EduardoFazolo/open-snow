@@ -60,6 +60,7 @@ export const misty = {
   rim: 0.62, // light left in the corners of the picture
   glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
   fleece: 0, // 1: the high cloud is broken into small soft tufts instead of drawn-out veils; a closed layer turns woolly where it is bright
+  fair: 0, // 1: broken cloud gathers in a few big groups with wide open sky between, soft on one side and crisp on the other, small and flat low down
   dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
   lens: 0, // films: light of the sun scattered in the camera's own lens while the sun is in the picture. Dark parts never get black then
   sheet: 0, // 1: one closed, soft grey layer without fans or streaks, the sun only a pale patch behind it
@@ -93,8 +94,8 @@ export const days = {
   bright: {
     ...misty,
     ...soft,
-    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 1, white: 1.14, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
-    ...{ glow: 1.4, fleece: 0.8, warmth: [1.05, 0.985, 0.93], clouds: broken, grade: { gain: 1, contrast: -0.12, colour: 1.1 } },
+    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 0.8, white: 1.14, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
+    ...{ glow: 1.4, fleece: 0.8, fair: 1, warmth: [1.05, 0.985, 0.93], clouds: broken, grade: { gain: 1, contrast: -0.12, colour: 1 } },
   },
 };
 /** The day the game starts with. This is the only place that says so. */
@@ -144,6 +145,7 @@ export class Weather {
     this.dark = uniform(0);
     this.glow = uniform(0);
     this.fleece = uniform(0);
+    this.fair = uniform(0);
     this.lum = uniform(1);
     this.high = uniform(1);
     this.colour = uniform(0.8);
@@ -193,6 +195,7 @@ export class Weather {
     this.dark.value = w.dark;
     this.glow.value = w.glow;
     this.fleece.value = w.fleece;
+    this.fair.value = w.fair;
     this.veil.value = 0;
     const g = w.grade;
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
@@ -300,7 +303,7 @@ export class Weather {
       .mul(mix(vec3(1), vec3(0.72, 0.75, 0.52), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
   }
   heaven(d, base, tex, old) {
-    const { on, map, sky, terrain, lum, sheet, glow, fleece } = this;
+    const { on, map, sky, terrain, lum, sheet, glow, fleece, fair } = this;
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
@@ -308,7 +311,16 @@ export class Weather {
           here = texture(map, vec2(atan(d.x, d.z.negate()).div(2 * Math.PI), sqrt(el.div(Math.PI / 2))))
             .level(0)
             .toVar(),
-          q = d.xz.div(d.y.max(0).add(0.1)),
+          q = d.xz.div(d.y.max(0).add(mix(0.1, 0.055, fair))),
+          // where groups of cloud stand, and where their edges are crisp or drawn out
+          group = Fn(() => {
+            const o = vec2(0).toVar();
+            If(fair.greaterThan(0), () => {
+              const far = terrain.noiseAt(vec3(q.x.mul(0.62), q.y.mul(0.62), 75)).mul(0.62).add(terrain.noiseAt(vec3(q.x.mul(1.7), q.y.mul(1.7), 81)).mul(0.38));
+              o.assign(vec2(far.sub(0.55).mul(3).clamp(-0.55, 0.4), smoothstep(0.36, 0.64, terrain.noiseAt(vec3(q.x.mul(1.1), q.y.mul(1.1), 87)))).mul(fair));
+            });
+            return o;
+          })().toVar(),
           a = texture(tex, q.div(17).add(0.5)).level(0).toVar(),
           b = texture(tex, q.div(6.1).add(0.31)).level(0).toVar(),
           fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5),
@@ -365,14 +377,14 @@ export class Weather {
             .add(0.5)
             .clamp(0, 1)
             .toVar(),
-          c = here.r,
+          c = here.r.add(group.x).clamp(0, 1).toVar(),
           open = c.mul(c.oneMinus()).mul(4),
           veil = c
             .pow(0.62)
             .add(p.sub(0.5).mul(1.15).mul(open.mul(0.85).add(0.15)))
             .clamp(0, 1),
           // tufts leave true gaps: where a fifth of the sky is cloud, four fifths are clear
-          gaps = smoothstep(c.oneMinus().sub(0.34), c.oneMinus().add(0.44), p),
+          gaps = smoothstep(c.oneMinus().sub(mix(0.34, group.y.mul(0.45).add(0.17), fair)), c.oneMinus().add(mix(0.44, group.y.mul(0.65).add(0.2), fair)), p),
           much = mix(veil, gaps, torn.mul(0.9).mul(smoothstep(0.1, 0.3, d.y))),
           thick = mix(much, smoothstep(0, 1, much), 0.5).mul(mix(0.97, 1, sheet)), // a closed layer lets no blue through
           s = max(dot(d, sky.uSun), 0),

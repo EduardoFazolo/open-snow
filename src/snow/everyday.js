@@ -7,12 +7,12 @@ const ease = (x, a, b) => {
 };
 /** The four numbers of the ground (see SnowDay) at an hour of the day. */
 export function everyday(hour) {
-  const day = 0.1 + 0.26 * ease(hour, 8.6, 11.5) + 0.24 * ease(hour, 11, 15.8), // a few clear tracks, never a weave
+  const day = 0.1 + 0.3 * ease(hour, 8.6, 11.5) + 0.27 * ease(hour, 11, 15.8), // clear tracks with clean snow between, never a weave (blind round 94: a dense one looks scratched)
     night = ease(hour, 19.5, 20.5); // the groomers are out again
   const tracked = hour < 5 ? 0.1 : day + (0.1 - day) * night;
   return { tracked, lumps: 0.3 + 0.55 * tracked, scraped: 0.4 * tracked, fresh: 0 };
 }
-const LOVED = { novice: 0.9, easy: 1, intermediate: 0.7, advanced: 0.45, expert: 0.25, freeride: 0.2 };
+const LOVED = { novice: 0.85, easy: 0.92, intermediate: 0.8, advanced: 0.5, expert: 0.25, freeride: 0.2 };
 /** How much of the day's traffic each 24 m square of the resort sees, 0..1. */
 export class Traffic {
   cells = new Map();
@@ -37,7 +37,7 @@ export class Traffic {
       // Where two runs come together, both crowds do.
       for (const key of own) {
         const was = this.cells.get(key) ?? 0;
-        this.cells.set(key, Math.max(was, much) + 0.35 * Math.min(was, much));
+        this.cells.set(key, Math.max(was, much) + 0.2 * Math.min(was, much));
       }
     }
     // Everybody passes the stations.

@@ -293,7 +293,12 @@ dome.material.colorNode = Fn(() => {
       .mul(near.pow(7).mul(0.035).add(near.pow(34).mul(0.12)).add(near.pow(220).mul(0.8)).add(near.pow(1800).mul(4)))
       .mul(weather.glow)
       .mul(veiled.mul(film.b.mul(0.5).add(0.25)).oneMinus());
-  return weather.heaven(d, base, cloudMap, usual.mul(near.pow(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo));
+  // Free riding: a camera never shows the sun as a neat small dot. In the reference film the sky is pure white out to 4.5 degrees from it, 234 of 255 at 9 and 210 at 19.
+  const burnt = sky.uSunColor
+    .mul(vec3(1.16, 1, 0.6))
+    .mul(near.pow(420).mul(8).add(near.pow(60).mul(0.45)).add(near.pow(14).mul(0.07)))
+    .mul(terrain.snowDay.life);
+  return weather.heaven(d, base, cloudMap, usual.mul(near.pow(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo)).add(burnt);
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
 dome.frustumCulled = false;

@@ -169,8 +169,10 @@ const surfaceFn =
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
+  // Free riding: swells of 1 to 8 m gather in some places and leave others smooth. The same size everywhere looks like choppy water on a far slope.
+  let patches = 1.0 - alive * (1.0 - 0.10 - 0.95 * smoothstep(0.46, 0.62, nz(nt, ns, w / 97.0 + 33.0).x));
   for (var i = 0; i < 6; i++) { let see = 1.0 - smoothstep(0.25, 0.7, px / l); if (see <= 0.0) { break; } let windy = i < 4; let base = select(w, wind, windy); let t = nz(nt, ns, turnM * base / l + f32(i) * 2.3); let g0 = transpose(turnM) * t.yzw; let v = vec3<f32>(g0.x * 0.82 - g0.z * 0.57, g0.y, g0.x * 0.57 + g0.z * 0.82);
-    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(1.0, 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; }
+    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(select(1.0, patches, i > 0), 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; }
   // Wind-cut relief: long narrow crests. Two fixed wind directions blend over the slope. The axis itself must never vary:
   // turning coordinates kilometres from the origin by a stepped noise value breaks the snow into blocks.
   let blown = smoothstep(0.50, 0.74, nz(nt, ns, w / 71.0 + 2.0).x) * (1.0 - groomed) * 0.34 * (1.0 - life); let veer = smoothstep(0.38, 0.62, broad * 0.6 + a1 * 0.4); let bow = (nz(nt, ns, w / 5.7 + 3.0).x - 0.5) * 1.6; var sl = 2.7;
@@ -665,17 +667,19 @@ export class TerrainView {
         b1 = max(wp.y, low),
         lie = this.noiseAt(vec3(wp.x.div(1500).add(this.time.div(260)), wp.y.div(420).sub(this.time.div(900)), wp.z.div(1500))),
         swell = float(0).toVar(), // how the top of the cloud sea heaves where this look goes through it
-        crest = float(0).toVar(); // and which sides of it face the sun
+        crest = float(0).toVar(), // and which sides of it face the sun
+        small = float(0).toVar(); // free riding: lumps of 100 to 200 m on top, which also tear its edge
       If(this.sea.greaterThan(0).and(a.greaterThan(1350)).and(wp.y.lessThan(1560)), () => {
         const q = eye.xz.add(v.xz.mul(a.sub(1300).div(a.sub(wp.y).max(a.sub(1300))))).add(this.time.mul(1.6)).toVar(),
           at = o => this.noiseAt(vec3(q.x.add(o.x).div(1700), 0.31, q.y.add(o.y).div(1700))).mul(0.62).add(this.noiseAt(vec3(q.x.add(o.x).div(560), 0.77, q.y.add(o.y).div(560))).mul(0.38)),
           here = at(vec2(0)).toVar();
+        small.assign(this.noiseAt(vec3(q.x.div(210), 0.53, q.y.div(210))).sub(0.5).mul(this.snowDay.life));
         swell.assign(here.sub(0.5).mul(2));
         crest.assign(here.sub(at(this.sunDir.xz.mul(230))).mul(this.sea));
       });
       const m = exp(
           d
-            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(1560, 1300, wp.y)).add(1)))
+            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(1560, 1300, wp.y.add(small.mul(260)))).add(1)))
             .mul(-9e-4)
             .mul(exp(a1.sub(1290).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
@@ -688,10 +692,12 @@ export class TerrainView {
         .mul(0.85)
         .mul(mix(vec3(1), vec3(1.1, 0.9, 0.93), mu.pow(3).mul(this.gold)))
         .add(this.sunColor.mul(vec3(1.18, 0.86, 0.78)).mul(glow));
-      const bank = this.ambient
+      // Light goes round so often inside a cloud that it comes out nearly white, in shade too. Blue like the sky it reads as a lake.
+      const pale = mix(this.ambient, vec3(0.88, 1, 1.15).mul(dot(this.ambient, vec3(0.25, 0.5, 0.25))).mul(2.3), this.snowDay.life.mul(this.sea.min(1)));
+      const bank = pale
         .mul(0.92)
         .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
-        .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(1));
+        .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(small.mul(0.45)).add(1));
       // Measured in the reference film: 14 to 20 degrees from the sun dark faces 8 km away look 40 to 50 levels of 255 brighter, and blue; at 34 degrees hardly.
       const lit = this.sunColor.mul(vec3(0.5, 0.79, 1)).mul(this.back).mul(mu.pow(16)).mul(exp(d.div(-9000)).oneMinus());
       // Under a cloud the camera balances for shade, so sunlit land further off looks warm (reference film, 490 and 790 s).
@@ -1084,11 +1090,11 @@ export class TerrainView {
             .mul(float(1).sub(up).add(0.12))
             .mul(lit.mul(0.8).add(0.2));
         const relief = dot(N.sub(flatN), this.skyDir)
-          .mul(this.snowDay.life.mul(this.dawn.mul(0.9).add(0.6)).add(0.55))
+          .mul(this.snowDay.life.mul(this.dawn.mul(0.9).add(0.6).add(smoothstep(0.3, 0, lit).mul(0.5))).add(0.55)) // most in full shade; where a little warm sun gets in, a darker sky turns the snow brown
           .mul(float(1).sub(lit.mul(0.75)))
           .mul(float(1).sub(bare))
           .clamp(-0.3, 0.3)
-          .mul(mix(vec3(1), vec3(2.1, 1.35, 0.8), this.dawn.mul(this.snowDay.life)))
+          .mul(mix(vec3(1), mix(vec3(1.4, 1, 0.6), vec3(2.1, 1.35, 0.8), this.dawn), this.snowDay.life)) // hollows in shade get bluer, never beige
           .add(1);
         const under = p.sub(this.board.xy).toVar(),
           alongB = dot(under, this.board.zw),

@@ -380,7 +380,7 @@ const overlay =
   // Keep isolated facets from dominating a whole footprint as
   // the shaded and sunny sides of each block start to merge.
   let broad=smoothstep(0.007,0.017,pm);
-  let tilt=vec3f(drift.x,0.0,drift.y)*strength*(1.0-(0.09+0.39*broad)*bank)*(1.0-0.12*calm);
+  let tilt=vec3f(drift.x,0.0,drift.y)*strength*(1.0-(0.09+0.39*broad)*bank)*(1.0+mix(-0.12,0.08,bank)*calm); // everyday: shallow, or they look like dark ruts
   // Ridden snow covers the morning corduroy in the underlying ground.
   // Preserve the fresh trail and the surveyed pitch beneath those ribs.
   let worn=mix(n,slope,0.86*strength*mix(day.x,0.12,calm)*(1.0-trail)*(1.0-reach)); // everyday runs have lost their ribs already, and keep their soft rolls
@@ -403,7 +403,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
   var grad=vec2f(0.0);
   var tone=0.0;
   if (mid<1.0) {
-    let level=clamp(max(log2(pm*65.0),1.0*calm),0.0,4.0); // free riding: soft tracks, nothing in them finer than a hand
+    let level=clamp(max(log2(pm*65.0),0.85*calm),0.0,4.0); // free riding: soft tracks, nothing in them finer than a hand
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
     let chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));
     let loose=lumps*smoothstep(0.51,0.690,h.w);
@@ -414,7 +414,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
     // Preserve the light on broken edges when filtering starts to
     // average the sun-facing side with its own shadow.
     let splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));
-    grad+=((h.xy-0.502)*(1.17+0.51*level)+(chips.xy-0.502)*(0.13+0.34*freshChip+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.18+loose*0.67)*lumps)*(1.0-mid);
+    grad+=((h.xy-0.502)*(1.17+0.51*level)*(1.0-0.2*calm*smoothstep(0.503,0.55,h.w))+(chips.xy-0.502)*(0.13+0.34*freshChip+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.18+loose*0.67)*lumps)*(1.0-mid);
     let lift=clamp(4.0*(h.z-0.1),-0.36,0.21);
     let relief=clamp(4.0*(h.z-avg.z),-0.38,0.38);
     tone+=(freshChip*(0.07+1.9*(splinters.z-0.5)+1.35*(chips.z-0.5))+max(lift-0.078,0.0)*2.68+max(0.0,relief-0.034)*1.2+(chips.z-0.5)*loose*2.48

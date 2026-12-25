@@ -30,7 +30,7 @@ const TAU = Math.PI * 2,
   SIDES = 12,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
-  FULL = 0.42; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
+  FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
 const spin = (a, v) => {
@@ -352,29 +352,30 @@ export class Forest {
   }
   /** Air between the eye and a tree, worked out at its corners: what it lets through and what it adds. */
   #air(wp) {
-    const add = this.t.haze(vec3(0), wp);
-    return { add: varying(add), pass: varying(this.t.haze(vec3(1), wp).sub(add)), lamp: vec3(0.7, 0.41, 0.19).mul(varying(this.t.lampAt(wp.xz))) };
+    const add = this.t.haze(vec3(0), wp), spare = varying(vec2(this.t.lampAt(wp.xz), this.t.sunlit(wp.xz)));
+    return { add: varying(add), pass: varying(this.t.haze(vec3(1), wp).sub(add)), lamp: vec3(0.7, 0.41, 0.19).mul(spare.x), field: spare.y };
   }
   /** Light on needles, bark and snow. sun: how much of it arrives, sky: how open the place is. */
-  #light(s, wp, sun, sky, air) {
+  #light(s, wp, sun, sky, air, field) { // field: how much of the open snow round the tree lies in the sun
     const t = this.t, L = t.sunDir, D = normalize(wp.sub(cameraPosition)), nl = dot(s.n, L), toward = max(dot(D, L), 0),
       wrap = mix(float(0.22), float(0.3), s.snow), diff = max(nl.add(wrap).div(wrap.add(1)), 0),
       // light that comes through: a glow at the thin rims of snow, a green shine through needles against the sun
       through = mix(toward.pow(5).mul(0.55).add(max(nl.negate(), 0).mul(0.16)), toward.pow(4).mul(0.5).add(max(nl.negate(), 0).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), s.snow).mul(s.wood.mul(s.snow.oneMinus()).oneMinus()),
       h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(s.snow.oneMinus()),
       sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.5).add(0.62).mul(s.snow.mul(-0.55).add(1))));
-    return s.albedo
-      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky)).add(t.sunColor.mul(mix(0.08, 0.2, sun)).mul(s.n.y.mul(-0.5).add(0.6)).mul(sky.mul(0.8).add(0.2))).add(air.lamp))
+    const real = s.albedo
+      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky).mul(s.snow.max(s.wood).mul(-0.45).add(1.45))).add(t.sunColor.mul(t.sunDir.y.max(0)).mul(field).mul(0.42).mul(s.n.y.mul(-0.5).add(0.62)).mul(sky.mul(0.7).add(0.3))).add(air.lamp))
       .add(t.sunColor.mul(sun).mul(shine)).add(sk.mul(rim).mul(sky))
       .mul(air.pass).add(air.add);
+    return real;
   }
   /** Every tree has its own green. */
-  #tint(u, larch = null) {
+  #tint(u, larch) { // larch: 0 evergreen, 1 larch, 2 broad-leaved
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
     const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
       // one larch in fifteen still holds its golden needles, the others go from brown to rust
       gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
-    return larch ? mix(green, gold, larch) : green;
+    return larch.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), larch.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {
     const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
@@ -398,17 +399,17 @@ export class Forest {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
-      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2))), open = two.x, sun = two.y, cut = two.z, bareTree = two.w, air = this.#air(wp), slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2).add(step(K1.y, 0.085)))), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
         grain = grainOf(t.tick.mul(5.588)).toVar(), lvl = floor(cut.add(0.5)), out = lvl.greaterThan(15.5), w = out.select(lvl.sub(16), lvl).div(15),
-        keep = x.cover.greaterThanEqual(isLeaf ? mix(fract(grain.mul(5.31).add(0.37)).mul(0.86).add(0.08), float(0.36), rush) : 0.5).and(grain.greaterThanEqual(fade)).and(out.select(grain.greaterThanEqual(w), grain.lessThanEqual(w))).toVar(),
+        keep = x.cover.greaterThanEqual(isLeaf ? mix(fract(grain.mul(5.31).add(0.37)).mul(mix(float(0.86), float(0.34), crisp)).add(mix(float(0.08), float(0.2), crisp)), float(0.36), rush) : 0.5).and(grain.greaterThanEqual(fade)).and(out.select(grain.greaterThanEqual(w), grain.lessThanEqual(w))).toVar(),
         c = vec4(0, 0, 0, 1).toVar();
       if (melts) Discard(keep.not());
       If(melts ? keep : bool(true), () => {
-        x.albedo = x.albedo.mul(mix(this.#tint(u, bareTree), vec3(1), max(x.snow, isLeaf ? 0 : 0.7)));
-        c.rgb.assign(this.#light(x, positionWorld, sun, open, air));
+        x.albedo = x.albedo.mul(mix(this.#tint(u, sort), vec3(1), max(x.snow, isLeaf ? 0 : 0.7)));
+        c.rgb.assign(this.#light(x, positionWorld, sun, open, air, field));
       });
       return c;
     })();
@@ -542,7 +543,7 @@ export class Forest {
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const from = this.#switch(I.z), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());
@@ -550,12 +551,12 @@ export class Forest {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
         const plain = id.lessThan(SPRUCES).select(vec3(0.03, 0.045, 0.022), id.lessThan(LARCHES).select(vec3(0.17, 0.095, 0.045), id.lessThan(PINES).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))),
-          tint = this.#tint(u, step(shape.y, 0.2)), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
+          tint = this.#tint(u, step(shape.y, 0.2).add(step(shape.y, 0.085))), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
           // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
           share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px);
         alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
         snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
-        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)), own.y.mul(open), air));
+        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open), air, field));
       });
       return c;
     })();

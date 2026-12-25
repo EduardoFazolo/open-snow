@@ -84,14 +84,15 @@ def twig(kind, L, seed):
         wood(B, ax, .0036, .0016, bark, r); needles(B, ax, r, 1500, .0155, .92, .0013, dark, light)
         z, s = .018, 1
         while z < L - .02:
-            f = z / L; l = wide * (1 - f) ** .7 * min(1, .45 + f * 5) * r.uniform(.72, 1.12); a = s * r.uniform(.78, 1.02)
-            q = line(at(z), (np.sin(a), r.normal(-.05, .1), np.cos(a)), max(2, int(l / .012)), .012, r, .05, V3(-np.sign(a) * .02, 0, .035))
+            if r.random() < .16: s = -s; z += r.uniform(.010, .022); continue   # shoots that never grew leave gaps
+            f = z / L; l = wide * (1 - f) ** .7 * min(1, .45 + f * 5) * r.uniform(.50, 1.28); a = s * r.uniform(.62, 1.08)
+            q = line(at(z), (np.sin(a), r.normal(-.03, .30), np.cos(a)), max(2, int(l / .012)), .012, r, .05, V3(-np.sign(a) * .02, 0, .035))
             wood(B, q, .0024, .0012, bark, r); needles(B, q, r, 1500, .0145, .95, .0013, dark, light)
             if l > .06:
-                for t in np.arange(.022, l - .015, .02):
+                for t in np.arange(.022, l - .015, .026):
                     e = s * r.choice([-1, 1]); i = min(int(t / .012), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.uniform(.7, .95) * e; d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1], d[2] * np.cos(b) - d[0] * np.sin(b))
                     w = line(q[i], d, max(2, int((l - t) * .55 / .01)), .01, r, .05); wood(B, w, .0018, .001, bark, r); needles(B, w, r, 1500, .0135, .95, .0012, dark, light)
-            s = -s; z += r.uniform(.009, .016)
+            s = -s; z += r.uniform(.011, .021)
         half = wide + .02
     elif kind == "pine":
         bark = V3(.11, .075, .045); dark, light = V3(.026, .046, .018), V3(.068, .098, .034); half = .15
@@ -156,17 +157,19 @@ def tube(P, R, sides, part=2, scale=1., ao=1., tile=.8, lobes=None, close=False)
     P = np.asarray(P, float); n = len(P); d = unit(np.gradient(P, axis=0)); ref = V3(1, 0, 0) if abs(d[:, 0]).mean() < .7 else V3(0, 0, 1); x = unit(np.cross(d, ref)); y = np.cross(d, x); a = np.arange(sides + 1) / sides * 2 * np.pi
     e = x[:, None] * np.cos(a)[None, :, None] + y[:, None] * np.sin(a)[None, :, None]; rr = np.asarray(R)[:, None] * (np.ones((n, sides + 1)) if lobes is None else lobes(a)); V = P[:, None] + e * rr[..., None]
     s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); round_ = max(1, round(2 * np.pi * float(np.max(R)) / tile)); uv = np.stack(np.broadcast_arrays(a[None] / (2 * np.pi) * round_, s[:, None] / tile), -1)
-    q = np.arange((n - 1) * (sides + 1)).reshape(n - 1, -1)[:, :-1].ravel(); I = np.stack([q, q + sides + 1, q + 1, q + 1, q + sides + 1, q + sides + 2], 1); t = np.repeat(d[:, None], sides + 1, 1); f = np.linspace(0, 1, n)[:, None] * np.ones(sides + 1); m = np.stack([np.full(f.shape, part), np.full(f.shape, scale), f, np.broadcast_to(np.asarray(ao).reshape(-1, 1), f.shape)], -1)
+    q = np.arange((n - 1) * (sides + 1)).reshape(n - 1, -1)[:, :-1].ravel(); I = np.stack([q, q + 1, q + sides + 1, q + 1, q + sides + 2, q + sides + 1], 1); t = np.repeat(d[:, None], sides + 1, 1); f = np.linspace(0, 1, n)[:, None] * np.ones(sides + 1); m = np.stack([np.full(f.shape, part), np.full(f.shape, scale), f, np.broadcast_to(np.asarray(ao).reshape(-1, 1), f.shape)], -1)
     return V.reshape(-1, 3), e.reshape(-1, 3), t.reshape(-1, 3), uv.reshape(-1, 2), m.reshape(-1, 4), I
 
 
 # ---- boughs --------------------------------------------------------------------------------------------------------------------------------
 class Card:
     """A twig picture bent into place: starts at o, runs along d, sags with its own weight, its two halves folded down like a roof."""
-    def __init__(s, tw, o, d, k, sag, fold, roll, t, ao): s.tw, s.o, s.d, s.k, s.sag, s.fold, s.t, s.ao = tw, np.asarray(o), unit(np.asarray(d, float)), k, sag, fold, t, ao; x = unit(np.cross(V3(0, 1, 0), s.d)); y = np.cross(s.d, x); s.x = x * np.cos(roll) + y * np.sin(roll); s.y = np.cross(s.d, s.x)
+    def __init__(s, tw, o, d, k, sag, fold, roll, t, ao): s.tw, s.o, s.d, s.k, s.sag, s.fold, s.t, s.ao = tw, np.asarray(o), unit(np.asarray(d, float)), k, sag, fold, t, ao; x = unit(np.cross(V3(0, 1, 0), s.d)); y = np.cross(s.d, x); s.x = x * np.cos(roll) + y * np.sin(roll); s.y = np.cross(s.d, s.x); h = np.random.default_rng(int(abs(np.dot(s.o, [7919, 104729, 1299709]) * 1e3)) + int(1e4 * abs(roll) + 1)); s.twist, s.wave, s.ph = h.normal(0, .55), h.uniform(.02, .06), h.uniform(0, 6.28)
     def at(s, p):
-        q = p * s.k; L = s.tw["L"] * s.k; return s.o + s.d * q[:, 2:3] + s.x * q[:, 0:1] + s.y * (q[:, 1:2] - s.fold * np.abs(q[:, 0:1])) + V3(0, -1, 0) * (s.sag * q[:, 2:3] ** 2 / L)
-    def blades(s): a, b, w, c = s.tw["bl"]; return s.at(a), s.at(b), w * s.k, c * (.55 + .45 * s.ao)
+        # no twig is a flat fan: it winds about its own axis and ripples along it
+        q = p * s.k; L = s.tw["L"] * s.k; g = q[:, 2:3] / L; w = s.twist * np.clip(g, 0, 1.2); cx, sx = np.cos(w), np.sin(w); X, Y = s.x * cx + s.y * sx, s.y * cx - s.x * sx
+        return s.o + s.d * q[:, 2:3] + X * q[:, 0:1] + Y * (q[:, 1:2] - s.fold * np.abs(q[:, 0:1])) + s.y * (s.wave * L * (np.sin(g * 5 + s.ph) - np.sin(s.ph)) * np.clip(g * 2, 0, 1)) + V3(0, -1, 0) * (s.sag * q[:, 2:3] ** 2 / L)
+    def blades(s): a, b, w, c = s.tw["bl"]; return s.at(a), s.at(b), w * s.k, c   # no shade painted in: the light works it out, and twice is too dark
     def mesh(s, nu, big=1):
         if big != 1: k = s.k; s.k = k * big; m = s.mesh(nu); s.k = k; return m
         x0, x1, z0, z1 = s.tw["rect"]; U = np.linspace(z0, z1, nu + 1); G = np.array([[x, 0, z] for z in U for x in (x0, 0, x1)]); P = s.at(G); e = 1e-3; tx = s.at(G + [e, 0, 0]) - P; tx[1::3] = s.x * e; tz = s.at(G + [0, 0, e]) - P; u0, v0, u1, v1 = s.tw["uv"]
@@ -302,7 +305,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         for _ in range(dead): y = r.uniform(.05, 1) * start * H + .35; a = r.uniform(0, 6.28); e = r.uniform(-.5, .05); add(mid(y), V3(np.cos(a), e, np.sin(a)), r.uniform(.4, 1.1), lib="dead0", w=.3, shade=.7)
     rec = rec[:255]; lod = []
     for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 3), (4, 4, 2)):
-        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .28) * .42; ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
+        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .30) * (.85 if fork else .55); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
         lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .035 * np.sin(a * 3 + y[:, None] * 2.1)
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
         parts += [tube(q[::1 if sides > 10 else 2 if sides > 5 else 3], w[::1 if sides > 10 else 2 if sides > 5 else 3], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest]
@@ -318,16 +321,19 @@ tree("spruce_mid",   "spruce", 11.5, 2.05, .82, .03, .37, 5,  .50, .52, .95, .15
 tree("spruce_green", "spruce", 13,  2.25, .86, .075, .42, 5,  .55, .42, .35, .16,  0, 4, dead=9, sweep=.12, dust=.12)
 tree("spruce_young", "spruce", 5.2, 1.30, .85, .015, .235, 5, .60, .30, 1.0, .06,  0, 5, dust=.5)
 tree("spruce_storm", "spruce", 14,  1.95, .70, .10, .47, 5,  .35, .60, .62, .19,  0, 6, dead=14, sparse=.28, broken=.16, sweep=.35)
+tree("spruce_b",     "spruce", 12.5, 2.45, .74, .05, .38, 5,  .42, .66, .85, .165, 0, 24, dead=6, sparse=.10, sweep=.45, dust=.25)
 tree("spruce_open",  "spruce", 11,  3.35, .84, .012, .33, 6, .55, .30, .85, .17,  0, 22, sweep=.1, dust=.2)
 tree("spruce_stand", "spruce", 22,  1.75, .62, .46, .46, 5,  .45, .55, .7,  .20,  0, 21, dead=46, sweep=.3)
 tree("larch_tall",   "larch",  20,  2.85, .66, .13, .47, 5,  .55, .32, .55, .23,  1, 7, dead=8, sweep=.4)
 tree("larch_mid",    "larch",  12,  2.10, .70, .07, .34, 5,  .60, .22, .75, .145, 1, 8, dead=4, sweep=.45)
+tree("larch_b",      "larch",  13,  2.45, .62, .11, .39, 5,  .48, .36, .7,  .155, 1, 28, dead=6, sparse=.10, sweep=.6)
 tree("larch_young",  "larch",  5.5, 1.25, .85, .04, .27, 4,  .70, .10, .8,  .055, 1, 9, sweep=.15)
 tree("pine_mid",     "pine",   9,   2.05, .50, .16, .42, 5,  .85, .05, .85, .155, 1, 10, dead=5, sparse=.12, sweep=.3)
 tree("pine_low",     "pine",   4,   1.35, .45, .06, .27, 5,  .95, .0,  1.0, .075, 1, 11, sparse=.08, sweep=.35)
-tree("broad_tall",   "broad",  17,  4.2,  .5,  .30, 0,   3,  0,   0,   .3,  .20,  2, 12, fork=True)
-tree("broad_mid",    "broad",  9.5, 2.9,  .5,  .28, 0,   3,  0,   0,   .4,  .11,  2, 13, fork=True)
-tree("broad_bush",   "broad",  4,   1.7,  .5,  .10, 0,   6,  0,   0,   .7,  .040, 2, 14, fork=True)
+tree("broad_tall",   "broad",  17,  4.2,  .5,  .30, 0,   3,  0,   0,   .08,  .20,  2, 12, fork=True)
+tree("broad_b",      "broad",  14,  3.7,  .5,  .20, 0,   3,  0,   0,   .10, .17,  2, 32, fork=True, sweep=.5)
+tree("broad_mid",    "broad",  9.5, 2.9,  .5,  .28, 0,   3,  0,   0,   .10,  .11,  2, 13, fork=True)
+tree("broad_bush",   "broad",  4,   1.7,  .5,  .10, 0,   6,  0,   0,   .30,  .040, 2, 14, fork=True)
 
 # ---- write ---------------------------------------------------------------------------------------------------------------------------------
 srgb = lambda a: np.where(a <= .0031308, a * 12.92, 1.055 * np.maximum(a, 1e-9) ** (1 / 2.4) - .055); byte = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)

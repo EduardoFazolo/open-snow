@@ -360,7 +360,8 @@ export class Forest {
       s.mulAssign(through.oneMinus());
       skin.assign(bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)));
     });
-    return { cover: float(1), albedo: mix(skin, white, s), n, snow: s, thin: what.y.oneMinus().mul(snow), wood: snow.oneMinus() };
+    // light that reaches the underside of a cushion has come through snow: it is blue
+    return { cover: float(1), albedo: mix(skin, white.mul(mix(vec3(1), vec3(0.66, 0.8, 1), smoothstep(0.25, -0.6, n0.y).mul(snow))), s), n, snow: s, thin: what.y.oneMinus().mul(snow), wood: snow.oneMinus() };
   }
   /** In a closed stand the neighbours take the sky from all but the tops. closed: 0 alone to 1, high: 0 foot to 1 top. */
   #stand(closed, high) {

@@ -23,7 +23,8 @@ twigs branch, level by level (gaps, reach, angles), with needles, buds and cones
 Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.
 
 **Close up.** A species may have a second twig recipe, `close`, for the nearest two or three levels of detail: finer twigs and more of them (`times`), hanging (`hang`).
-Larch and stone pine have one. The old bark with plates and furrows is only on trunks, branches keep fine bark.
+Larch, stone pine and spruce have one. `bundle`: needles leave the twig in bundles, five on a stone pine. Snow on evergreen boughs is one cushion along the branch (`snow()` in `build.py`):
+few large pieces stay round at 15 m, many small ones turn into flakes there. `sheds`: from how many degrees it slides off. The old bark with plates and furrows is only on trunks, branches keep fine bark.
 
 **Closed stands.** The reference film shows them solid and nearly black from 2.8 km (`node tools/check/stands.mjs <port> <prefix>` takes that view). Three rules make it so:
 neighbours take the sky from a tree in a stand, needles too far to be seen singly do not shine, and the woods painted on the ground whiten only with the day's snow on the trees.

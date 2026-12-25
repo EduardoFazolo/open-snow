@@ -671,8 +671,8 @@ export class GameAudio {
       const glove = e.part === 'glove',
         k = sat(e.force ?? 0.5);
       this.shot(glove ? 'glove_snow' : 'jacket', glove ? 'glove_snow' : 'jacket', {
-        level: glove ? 0.05 + 0.15 * k : 0.12 + 0.2 * k,
-        cut: 5200,
+        level: glove ? 0.12 + 0.36 * k : 0.26 + 0.44 * k,
+        cut: 7000,
         force: k,
         rate: 0.92 + 0.16 * random(),
         wet: 0,
@@ -729,7 +729,8 @@ export class GameAudio {
       skid = (this.scrape = mixIn(
         this.scrape ?? 0,
         sat(s.skid ?? 0) * (0.5 + 0.5 * sat((s.brake ?? 1) * 1.5)),
-        1 - Math.exp(-dt * ((s.skid ?? 0) > (this.scrape ?? 0) ? 2.6 + 7 * sat((s.brake ?? 0) * 1.2) : 6)),
+        // a film brings the scrape as it was, moment by moment
+        1 - Math.exp(-dt * (s.film ? 18 : (s.skid ?? 0) > (this.scrape ?? 0) ? 2.6 + 7 * sat((s.brake ?? 0) * 1.2) : 6)),
       )),
       load = min(max(s.load ?? 1, 0.2), 2.4),
       down = s.crash ? 0.25 : 1,
@@ -813,7 +814,7 @@ export class GameAudio {
       );
       this.#texture(
         'bed_skid',
-        w * c * skid * (1 - 0.5 * slow * (1 - sat(s.brake ?? 1))) * (0.32 + 0.48 * g),
+        (s.film ? 2.4 : 1) * w * c * skid * (1 - 0.5 * slow * (1 - sat(s.brake ?? 1))) * (0.32 + 0.48 * g),
         0,
         now,
         0.03,
@@ -868,7 +869,14 @@ export class GameAudio {
     );
     this.#texture(
       'glide_calm',
-      easy * this.contact * down * near * sat(v / 2) * (1 - 0.7 * (this.calm ?? 0)) * db(3 * (s.patch ?? 0)),
+      (s.film ? 0.35 : 1) *
+        easy *
+        this.contact *
+        down *
+        near *
+        sat(v / 2) *
+        (1 - 0.7 * (this.calm ?? 0)) *
+        db(3 * (s.patch ?? 0)),
       0,
       now,
       0.4,
@@ -894,7 +902,14 @@ export class GameAudio {
     );
     this.#texture(
       'slide_scrape',
-      this.contact * near * skid * (0.25 + 0.75 * sat(s.brake ?? 1)) * g * sat(v / 1.5) * (1 - sat((v - 3) / 4)),
+      (s.film ? 0.16 : 1) * // chopped snow at an easy pace is dry crumbs, not the low roar of a full brake
+        this.contact *
+        near *
+        skid *
+        (0.25 + 0.75 * sat(s.brake ?? 1)) *
+        g *
+        sat(v / 1.5) *
+        (1 - sat((v - 3) / 4)),
       0,
       now,
       0.06,
@@ -1084,7 +1099,7 @@ export class GameAudio {
       s.slopes && s.slopes !== this.slopes ? (this.slopes = s.slopes) : null,
     );
     // Life around you. Each kind keeps its own slow, uneven clock, and only runs where it belongs.
-    this.filmTone.gain.setTargetAtTime(s.film ? -8 : 0, now, 0.1);
+    this.filmTone.gain.setTargetAtTime(s.film ? -7 : 0, now, 0.1);
     // A replayed film brings its own happenings: nothing is invented there.
     for (const k in s.film ? {} : LIFE) {
       const [every, range, tall, when] = LIFE[k],

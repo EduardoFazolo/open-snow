@@ -165,6 +165,7 @@ export class Player {
   seek(time) {
     this.time = Math.min(this.ride.duration, Math.max(0, time));
     this.game.resort.props.at(this.time);
+    if (this.ride.weather?.length > 1) this.game.weather.pass(this.ride.weather, this.time + (this.ride.source?.from_ ?? 0));
     this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
     this.snow.seek(this.time);
     this.hands = new Handprints();
@@ -208,7 +209,8 @@ export class Player {
     p.first = this.view ?? (head || recorded);
     p.figure.headless(p.first);
     // A helmet camera sees own board, boots and gloves when looking down at them, and his gloves in the snow when he goes down or pushes himself up. Lying, the shoulder is at the lens: nothing.
-    const busy = head && ['sit', 'strap'].includes(p.rider.stance), down = head && ['fall', 'rise'].includes(p.rider.stance);
+    const busy = head && ['sit', 'strap'].includes(p.rider.stance),
+      down = head && ['fall', 'rise'].includes(p.rider.stance);
     if (p.figure.ahead) p.figure.ahead.value = p.first && !p.walking && !busy ? (down ? 2 : 1) : 0;
     let fov = 71;
     if (p.first && head) {
@@ -341,6 +343,7 @@ export class Player {
     const elapsed = jump || this.paused ? 0 : Math.min(dt * this.speed, this.ride.duration - this.time);
     this.time += elapsed;
     this.game.resort.props.at(this.time);
+    if (this.ride.weather?.length > 1) this.game.weather.pass(this.ride.weather, this.time + (this.ride.source?.from_ ?? 0));
     this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
     if (!jump) this.snow.advance(this.time, false);
     if (this.ride.duration - this.time < 1e-9) {
@@ -391,7 +394,8 @@ export class Player {
       renderer.toneMappingExposure = sky.exposure * 2 ** sample(tracks, 'stops', this.time);
     }
     if (tracks.shutter && this.game.lens.now && !this.cut && !this.paused)
-      this.game.shutter.value = Math.min(sample(tracks, 'shutter', this.time) / Math.max(this.dt || 1 / 60, 1 / 240), 1.2) * this.speed;
+      this.game.shutter.value =
+        Math.min(sample(tracks, 'shutter', this.time) / Math.max(this.dt || 1 / 60, 1 / 240), 1.2) * this.speed;
     if (tracks.exposure) this.game.renderer.toneMappingExposure = sample(tracks, 'exposure', this.time);
     if (tracks.whiteBalance) balance.fromArray(sample(tracks, 'whiteBalance', this.time, scratch));
   }

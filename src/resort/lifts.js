@@ -51,27 +51,29 @@ const sink = g => {
   return g;
 };
 export function chair(seats) {
-  const w = chairWidth(seats),
+  const steel = [0.1, 0.108, 0.112], // dark grey frame and a lighter truss, film r9 at 133 and 343 s
+    truss = [0.17, 0.175, 0.17],
+    w = chairWidth(seats),
     k = w / 2,
     q = seats > 2 ? k * 0.8 : 0.42;
   // grip and the bent arm it hangs on, then the pale beam that spreads the load to both sides
   const parts = [
     block(0.17, 0.2, 0.62, 0, -0.03, 0, iron),
-    rod([0, 0, 0], [0, -0.3, 0.3], 0.06, metal),
-    rod([0, -0.3, 0.3], [0, -1.18, 0.36], 0.06, metal),
-    rod([0, -1.18, 0.36], [0, -1.6, 0.13], 0.06, metal),
-    rod([-q, -1.95, 0.1], [q, -1.95, 0.1], 0.062, pale),
-    block(Math.min(0.5, q), 0.12, 0.09, 0, -1.63, 0.1, pale),
+    rod([0, 0, 0], [0, -0.3, 0.3], 0.06, steel),
+    rod([0, -0.3, 0.3], [0, -1.18, 0.36], 0.06, steel),
+    rod([0, -1.18, 0.36], [0, -1.6, 0.13], 0.06, steel),
+    rod([-q, -1.95, 0.1], [q, -1.95, 0.1], 0.062, truss),
+    block(Math.min(0.5, q), 0.12, 0.09, 0, -1.63, 0.1, truss),
   ];
   for (const s of [-1, 1])
     parts.push(
-      rod([s * 0.1, -1.6, 0.1], [s * q, -1.93, 0.1], 0.066, pale),
-      rod([s * q * 0.4, -1.72, 0.1], [s * q * 0.4, -1.95, 0.1], 0.04, pale),
-      rod([s * q, -1.95, 0.1], [s * (k - 0.14), -2, 0.11], 0.042, metal),
-      rod([s * (k - 0.14), -2, 0.11], [s * (k - 0.03), -2.1, 0.12], 0.042, metal),
-      rod([s * (k - 0.03), -2.1, 0.12], [s * k, -2.26, 0.13], 0.042, metal),
-      rod([s * k, -2.26, 0.13], [s * k, -3.04, 0.1], 0.042, metal),
-      rod([s * k, -3.04, 0.1], [s * k, -3.07, -0.45], 0.042, metal),
+      rod([s * 0.1, -1.6, 0.1], [s * q, -1.93, 0.1], 0.066, truss),
+      rod([s * q * 0.4, -1.72, 0.1], [s * q * 0.4, -1.95, 0.1], 0.04, truss),
+      rod([s * q, -1.95, 0.1], [s * (k - 0.14), -2, 0.11], 0.042, steel),
+      rod([s * (k - 0.14), -2, 0.11], [s * (k - 0.03), -2.1, 0.12], 0.042, steel),
+      rod([s * (k - 0.03), -2.1, 0.12], [s * k, -2.26, 0.13], 0.042, steel),
+      rod([s * k, -2.26, 0.13], [s * k, -3.04, 0.1], 0.042, steel),
+      rod([s * k, -3.04, 0.1], [s * k, -3.07, -0.45], 0.042, steel),
       rod([s * k, -2.72, 0.1], [s * k, -2.7, -0.32], 0.032, iron),
     );
   parts.push(
@@ -81,7 +83,7 @@ export function chair(seats) {
     block(w - 0.08, 0.24, 0.03, 0, -2.56, 0.162, [0.34, 0.345, 0.34]),
     block(w - 0.08, 0.23, 0.03, 0, -2.83, 0.166, [0.29, 0.295, 0.29]),
     block(w - 0.1, 0.075, 0.5, 0, -3.09, -0.17, iron),
-    block(w - 0.08, 0.13, 0.05, 0, -2.99, 0.17, pale),
+    block(w - 0.08, 0.13, 0.05, 0, -2.99, 0.17, truss),
     // the bar is up on an empty chair, foot rests folded behind it
     rod([-k + 0.05, -2.22, -0.28], [k - 0.05, -2.22, -0.28], 0.03, iron),
   );
@@ -235,14 +237,20 @@ export function hardware(resort, basic, ends) {
     for (const z of [-L * 0.4, L * 0.4]) parts.push(rod([-0.9, y - 0.05, z], [-1.9, y - 0.05, 0], 0.03, galv));
     return parts;
   };
-  const wide = batch(resort, join(deck(5.4, train(10, 0.23, 0.5))), mat, 560, 260);
+  const wide = batch(resort, join(train(10, 0.23, 0.5)), mat, 560, 260);
+  // Gratings and thin rails throw no shadow of their own: half the light falls through, and 50 m on the sun's width has washed the rest away.
+  const airy = geo => {
+    const put = batch(resort, geo, mat, 560, 260);
+    resort.group.children.at(-1).userData.noCast = true;
+    return put;
+  };
+  const decks = airy(join(deck(5.4, [])));
   const plain = batch(resort, join(train(6, 0.17, 0.37)), mat, 490, 420);
   // Frame on top, for lifting the rope off its wheels. As wide as the lift: x is in half spacings.
   const frame = batch(
     resort,
     join([
       block(1.86, 0.26, 0.26, 0, 2.02, 0, worn),
-      block(1.86, 0.05, 0.36, 0, 2.17, 0, snow),
       ...[-1, 1].flatMap(k => [
         block(0.05, 2.9, 0.22, k * 0.5, 0.56, 0, worn),
         block(0.03, 0.46, 0.46, k * 0.93, 1.98, 0, iron),
@@ -250,16 +258,23 @@ export function hardware(resort, basic, ends) {
         // brackets under the crossarm, and plates where they meet the mast
         rod([k * 0.62, -1.15, 0], [k * 0.1, -2.35, 0], 0.085, galv),
         block(0.05, 0.5, 0.62, k * 0.13, -1.25, 0, galv),
-        // the walk from the ladder to the wheels, with a rail
+      ]),
+    ]),
+    mat,
+    900,
+    260,
+  );
+  const walk = airy(
+    join([
+      block(1.86, 0.05, 0.36, 0, 2.17, 0, snow),
+      // the walk from the ladder to the wheels, with a rail
+      ...[-1, 1].flatMap(k => [
         block(0.86, 0.05, 0.5, k * 0.5, -0.72, 0.52, galv),
         block(0.86, 0.035, 0.035, k * 0.5, 0.38, 0.76, galv),
         block(0.86, 0.03, 0.03, k * 0.5, -0.16, 0.76, galv),
         ...[0.2, 0.55, 0.9].map(x => block(0.014, 1.1, 0.04, k * x, -0.17, 0.76, galv)),
       ]),
     ]),
-    mat,
-    900,
-    260,
   );
   // Weld rings where the tubes of the mast meet.
   const seam = batch(
@@ -352,10 +367,13 @@ export function hardware(resort, basic, ends) {
     for (const k of [-1, 1])
       (modern ? wide : plain)(
         c.x + s.x * gauge * k, c.y, c.z + s.z * gauge * k, s.x * k, s.z * k, 1, heavy ? 1 : 0.68, heavy ? 1 : 0.58, 0, null, pitch * k); // prettier-ignore
+    if (modern)
+      for (const k of [-1, 1])
+        decks(c.x + s.x * gauge * k, c.y, c.z + s.z * gauge * k, s.x * k, s.z * k, 1, 1, 1, 0, null, pitch * k);
     if (!heavy) continue;
     const lean = [(c.x - p[0]) / h, (c.z - p[2]) / h],
       out = modern ? 0.6 : 0.54; // on the uphill side
-    if (modern) frame(c.x, c.y, c.z, s.x, s.z, gauge);
+    if (modern) for (const put of [frame, walk]) put(c.x, c.y, c.z, s.x, s.z, gauge);
     if (modern) {
       for (let y = 3.2; y < h - 2.5; y += 5.6)
         seam(p[0] + lean[0] * y, p[1] + y, p[2] + lean[1] * y, s.x, s.z, 1 - y * 0.004, 1, 1 - y * 0.004, 0, lean);

@@ -98,8 +98,12 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Crêtes top station: outline from the aerial photo, rope height from the laser, posts, ramp and signs from film r9 at 330 to 349 s. The ramp is ground (`ramp` in `tools/finish.py`).
 - Gondolas with 20 seats and more run on two carrying ropes and one hauling rope a side over lattice towers (`src/resort/towers.js`). Only one tower is measured: Jandri I at -4215.5, 117.75
   (feet from the aerial photo, head 51 m up from the film; its shadow at 660 s falls within 5 m of the film's). The other towers get 34 m or what the slope asks for: a guess.
-- Ropes thinner than a pixel are drawn one pixel wide and fainter, so they do not break up. Slats and nets are drawn by how much of a pixel they cover.
-- The long hall at -4222, -314 has one slanted roof from the laser raster (`great` in `tools/resort/looks.json`): 2197 to 2204 m over 55 m.
+- Ropes thinner than a pixel are drawn one pixel wide, dark, and with a steady share of that pixel (about half up to 220 m, a seventh at 1300 m). Making them fainter by their true
+  thickness lost them, and a blind test saw chairs floating. Far chairs keep at least 0.6 of their thin bars up to 300 m.
+- Gratings and thin rails on the pylons throw no shadow (`airy` in `src/resort/lifts.js`): as solid shadows they drew separate dark fingers across the slope. Slats and nets are drawn by how much of a pixel they cover.
+- `src/resort/plaza.js` holds two places built by hand: the terminal at -4222, -305 with the chalet in front, and the gondola hall with its garage behind the restaurant at -4391, -411.
+  Plans come from the survey, heights and colours from film r9 at 829, 836 and 841 s. The survey's own shells there are listed under `gone` in `tools/resort/looks.json` and sink into
+  the ground at load; they are not deleted, because other lists count on their order. The terminal's slanted roof still comes from the laser (`great`, 2197 to 2204 m over 55 m).
 - Far chairs and cabins (over 150 m, the big gondola over 420 m) are a few bars, each kept a pixel thick and faded by its true thickness (`bars` in `src/resort/lifts.js`). In the
   shadow picture they keep their true size: there the camera is the sun, and thickening by distance once threw stripes tens of metres long.
 - Roof terraces with railings come from `rail` in `tools/resort/looks.json`.

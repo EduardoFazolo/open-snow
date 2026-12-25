@@ -39,7 +39,7 @@ import { streetFurniture } from './resort/street.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
-import { barrels, greatRoofs, roofRails } from './resort/greatroof.js';
+import { greatRoofs, roofRails } from './resort/greatroof.js';
 import { AHEAD, EYE, OwnChair, RAISE } from './resort/seat.js';
 import { CarrierShadows } from './resort/swing.js';
 import { bars, loadingAreas, bigCabin, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
@@ -125,6 +125,9 @@ export class Resort {
     this.t = terrain;
     this.batches = [];
     this.maps = finishes();
+    // shells of the survey that are built by hand go under the ground: every other list counts on their number
+    const gone = new Set((this.data.gone ?? []).map(Math.fround));
+    if (gone.size) for (let a = 0; a < raw.bv.length; a += 10) if (gone.has(raw.bv[a + 9])) raw.bv[a + 1] -= 900;
     this.#buildings(raw.bv, raw.bi);
     this.#lifts();
     this.#boxGrid();
@@ -132,7 +135,6 @@ export class Resort {
     summit(this, basic);
     greatRoofs(this, basic);
     roofRails(this, basic);
-    barrels(this, basic);
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
@@ -332,14 +334,17 @@ export class Resort {
     const rm = basic(
       t,
       t.shade(
-        mix(vec3(0.175), vec3(0.42, 0.45, 0.5), smoothstep(90, 1100, length(positionWorld.sub(cameraPosition)))),
+        mix(vec3(0.1), vec3(0.05, 0.054, 0.06), smoothstep(40, 160, length(positionWorld.sub(cameraPosition)))),
         vec3(0, 1, 0),
         positionWorld,
         vec3(0),
       ),
       positionGeometry.add(normalize(cross(normalGeometry, positionGeometry.sub(cameraPosition))).mul(drawn)),
     );
-    rm.opacityNode = varying(looks.div(drawn));
+    // However far, a cable takes a steady share of the light of the pixels it crosses: thin, dark and never broken. Only very far away it fades.
+    rm.opacityNode = varying(
+      mix(looks.div(drawn).min(1), mix(0.52, 0.14, smoothstep(220, 1300, away)), smoothstep(60, 160, away)),
+    );
     rm.transparent = true;
     rm.depthWrite = false;
     rm.side = THREE.DoubleSide;
@@ -400,18 +405,18 @@ export class Resort {
     // Carriers: one yaw and position each, moved along the rope every frame.
     this.cars = {};
     // Seen from far: the same few bars in quiet tones. Black against white made them look cut out of paper.
-    const frame = [0.13, 0.137, 0.14],
-      shell = [0.075, 0.084, 0.092];
+    const frame = [0.045, 0.049, 0.052],
+      shell = [0.022, 0.026, 0.03];
     const distantChair = n => {
       const w = chairWidth(n);
       return bars([
         [0.12, 1.75, 0.12, 0, -0.88, 0.2, frame],
-        [w * 0.8, 0.14, 0.12, 0, -2.4, 0.1, [0.24, 0.247, 0.24]],
+        [w * 0.8, 0.14, 0.12, 0, -2.4, 0.1, [0.07, 0.074, 0.075]],
         [w * 0.35, 0.12, 0.1, 0, -2.2, 0.1, frame],
         ...[-1, 1].map(k => [0.09, 0.95, 0.09, (k * w) / 2, -3.2, 0.1, frame]),
         [w, 0.06, 0.06, 0, -2.88, -0.28, frame],
         [w, 0.5, 0.12, 0, -3.36, 0.08, shell],
-        [w, 0.44, 0.04, 0, -3.36, 0.17, [0.2, 0.205, 0.2]],
+        [w - 0.2, 0.26, 0.04, 0, -3.26, 0.17, [0.2, 0.205, 0.2]],
         [w, 0.16, 0.56, 0, -3.66, -0.18, shell],
       ]);
     };
@@ -473,7 +478,7 @@ export class Resort {
       const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(body).add(p.xyz)), cars[k].length);
       mesh.frustumCulled = false;
       if (cover) {
-        mesh.material.opacityNode = varying(cover);
+        mesh.material.opacityNode = varying(max(cover, smoothstep(650, 300, length(p.xyz.sub(cameraPosition))).mul(0.6))); // thin bars stay to be seen: a seat without its arm seems to float
         mesh.material.transparent = true;
         mesh.material.depthWrite = false;
         mesh.renderOrder = 2.1;
@@ -777,7 +782,7 @@ export class Resort {
           if (mine) continue;
           // just got off: the empty chair creeps on over his shoulders and must not cut through the picture
           if (off && !k && own.line === l && Math.hypot(q.x - cam.x, q.z - cam.z) < 3.4) continue;
-          const bucket = d < (big ? 420 : 150) ** 2 ? near : far;
+          const bucket = d < (big ? 420 : 110) ** 2 ? near : far;
           if (bucket.mesh.count >= room) continue;
           const a = bucket.a.array,
             o = bucket.mesh.count++ * 8,

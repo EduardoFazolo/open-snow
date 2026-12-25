@@ -129,41 +129,30 @@ const barrier = () =>
 /** A round shelter under a cap of snow. */
 const dome = () =>
   join([
-    tube(1.02, 0.98, 2, 0, 0.9, 0, [0.03, 0.026, 0.024], 14),
-    tube(1.22, 1.2, 0.12, 0, 1.92, 0, wood, 14),
-    paint(new THREE.SphereGeometry(1.24, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.05, 1).translate(0, 1.96, 0), snow),
+    tube(1.12, 1.08, 2.4, 0, 1, 0, [0.014, 0.015, 0.016], 14),
+    tube(1.3, 1.28, 0.1, 0, 2.2, 0, black, 14),
+    paint(new THREE.ConeGeometry(1.34, 1.15, 14).translate(0, 2.8, 0), snow),
   ]);
 const table = () =>
   join([
     block(1.8, 0.07, 0.8, 0, 0.76, 0, wood),
     ...[-1, 1].flatMap(k => [block(1.8, 0.06, 0.3, 0, 0.45, k * 0.72, wood), block(0.09, 0.8, 1.3, k * 0.7, 0.36, 0, wood)]),
   ]);
-/** Eight-sided summer house of the restaurant: glass all round, a low green tent roof, a little lantern on top. */
+/** Eight-sided summer house of the restaurant, 11 m wide in film r9: dark glass all round under a low, dull green tent roof with a pale edge. */
 const pavilion = () => {
-  const green = [0.004, 0.052, 0.036],
-    glass = [0.018, 0.024, 0.027],
+  const green = [0.013, 0.07, 0.053],
+    shade = [0.012, 0.014, 0.014],
     ring = (r0, r1, y0, y1, c) =>
       paint(new THREE.CylinderGeometry(r1, r0, y1 - y0, 8, 1, true).rotateY(Math.PI / 8).translate(0, (y0 + y1) / 2, 0), c);
   return join([
-    ring(6.5, 6.5, -0.5, 2.6, glass),
-    ring(6.62, 6.62, -0.5, 0.75, [0.085, 0.045, 0.022]),
-    ring(7.4, 7.2, 2.5, 2.85, [0.02, 0.03, 0.03]),
-    ring(7.3, 0.7, 2.85, 5.1, green),
-    ring(0.7, 0.7, 5.05, 5.6, glass),
-    ring(0.95, 0.1, 5.6, 5.95, green),
-    tube(0.04, 0.04, 1, 0, 6.3, 0, black, 5),
-    ...Array.from({ length: 16 }, (_, i) => {
-      const a = (i / 16) * Math.PI * 2;
-      return tube(0.05, 0.05, 3.1, Math.sin(a) * (i % 2 ? 6.1 : 6.55), 1.05, Math.cos(a) * (i % 2 ? 6.1 : 6.55), black, 4);
-    }),
+    ring(4.7, 4.7, -0.5, 2.3, shade), // glass all round, dark under the roof
+    ring(4.8, 4.8, -0.5, 0.7, [0.06, 0.032, 0.016]),
+    ring(5.7, 5.7, 2.2, 2.42, [0.3, 0.32, 0.31]),
+    ring(5.72, 0.35, 2.42, 4.5, green),
+    ring(0.35, 0.05, 4.5, 4.8, green),
     ...Array.from({ length: 8 }, (_, i) => {
       const a = (i / 8) * Math.PI * 2;
-      return rod(
-        [Math.sin(a) * 7.25, 2.88, Math.cos(a) * 7.25],
-        [Math.sin(a) * 0.7, 5.12, Math.cos(a) * 0.7],
-        0.05,
-        [0.003, 0.035, 0.024],
-      );
+      return tube(0.06, 0.06, 2.8, Math.sin(a) * 5.3, 1, Math.cos(a) * 5.3, [0.2, 0.2, 0.19], 4);
     }),
   ]);
 };
@@ -181,9 +170,9 @@ const deckchair = () =>
 const umbrella = () =>
   join([
     tube(0.03, 0.03, 2.9, 0, 1.2, 0, steel, 6),
-    paint(new THREE.ConeGeometry(1.75, 0.62, 8, 1, true).translate(0, 2.55, 0), [0.004, 0.075, 0.047]),
-    paint(new THREE.CylinderGeometry(1.75, 1.72, 0.2, 8, 1, true).translate(0, 2.16, 0), [0.003, 0.055, 0.035]),
-    paint(new THREE.ConeGeometry(0.75, 0.25, 8).translate(0, 2.8, 0), snow),
+    paint(new THREE.ConeGeometry(1.75, 0.62, 8, 1, true).translate(0, 2.55, 0), [0.012, 0.04, 0.032]),
+    paint(new THREE.CylinderGeometry(1.75, 1.72, 0.2, 8, 1, true).translate(0, 2.16, 0), [0.01, 0.03, 0.025]),
+    paint(new THREE.ConeGeometry(1.15, 0.4, 8).translate(0, 2.72, 0), snow),
   ]);
 /** The big awning over a terrace: a low tent roof on five posts. */
 const canopy = () => {
@@ -740,7 +729,7 @@ export class Props {
         const a = ((c + 0.5) * L) / cols,
           b = 1.4 + ((r + 0.5) * (deep - 1.4)) / rows;
         out.push({ type: 'table', ...at(a, b), turn: face + 90 });
-        if (o.umbrellas && dice(seed + r * 17 + c * 23) < 0.22)
+        if (o.umbrellas && dice(seed + r * 17 + c * 23) < 0.13)
           out.push({ type: 'umbrella', ...at(a, b), turn: dice(r + c * 3) * 360 });
         for (const [da, side] of [
           [-0.55, -1],

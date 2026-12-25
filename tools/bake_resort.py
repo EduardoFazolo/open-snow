@@ -52,7 +52,7 @@ def steps(P, deep=0):
             if gain > best[0]: best = (gain, (u * c, np.array([-u[1], u[0]])))
     if best[0] < .45: return [P]
     o, n = best[1]; parts = [g for g in split(P, LineString([o - n * 3e4, o + n * 3e4])).geoms if g.area > 12]; return [w for g in parts for w in steps(g, deep + 1)] if len(parts) > 1 and min(g.area for g in parts) > 30 else [P]
-seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; barrels = [w["barrel"] for w in seen_looks if "barrel" in w]; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # how a building looks where neither rule nor survey can know
+seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; by_hand = [p for w in seen_looks for p in w.get("gone", [])]; gone = []  # shells built by hand in src/resort/plaza.js; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # how a building looks where neither rule nor survey can know
 def under(P):
     """The lowest point of a great roof over this footprint, if most of it lies under one: nothing below may stick out through it."""
     for G in great:
@@ -105,6 +105,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
                     p, q, w = (int(k) for k in t[i:i + 3]); cr = (c[q][0] - c[p][0]) * (c[w][1] - c[p][1]) - (c[q][1] - c[p][1]) * (c[w][0] - c[p][0]); I.extend([b + p, b + w, b + q] if cr > 0 else [b + p, b + q, b + w])
             box = P.minimum_rotated_rectangle; q = np.array(box.exterior.coords); e1 = q[1] - q[0]; e2 = q[2] - q[1]; mid = q[:4].mean(0)
             look = next((w["style"] for w in seen_looks if np.hypot(mid[0] - w["x"], mid[1] - w["z"]) < w.get("reach", 1.5)), 7 if floor > 1950 and (pr.get("nature") or "").startswith("Industriel") else None)
+            if any(np.hypot(mid[0] - x, mid[1] - z) < 1 for x, z in by_hand): gone.append(float(np.float32(s)))
             if look is not None: looks.append([round(float(mid[0]), 1), round(float(mid[1]), 1), look, float(np.float32(s))])
             info.append([*mid, float(np.arctan2(e1[1], e1[0])), float(np.hypot(*e1) / 2), float(np.hypot(*e2) / 2), top])
 np.array(whole, "<f4").tofile(OUT/"houses.f32"); np.array(V, "<f4").tofile(OUT/"buildings.v.f32"); np.array(I, "<u4").tofile(OUT/"buildings.i.u32"); np.array(info, "<f4").tofile(OUT/"buildings.box.f32")
@@ -150,7 +151,7 @@ for e in osm:
     if e["type"] == "way" and "piste:type" in t: pistes.append(dict(name=t.get("name") or t.get("piste:name") or "", kind=t["piste:type"], level=t.get("piste:difficulty", ""), area=t.get("area") == "yes", pts=lines.get(str(e["id"])) or line(e)))
     if e["type"] == "node" and t.get("natural") in ("peak", "saddle") and t.get("name"):
         x, y = to.transform(e["lon"], e["lat"]); peaks.append(dict(name=t["name"], ele=t.get("ele"), x=round(x - OX, 1), z=round(OY - y, 1)))
-(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails, barrels=barrels), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
+(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails, gone=gone), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
 
 # Trees: one per crown top in the lidar canopy, kept off pistes, roofs and out of buildings.
 def tile(xy):

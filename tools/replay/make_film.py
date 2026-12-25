@@ -45,7 +45,7 @@ rate = np.gradient(G(way, 12), t); on = (st == 1) & ~lift; edge = np.where(on, n
 # When the board really scraped, and how hard: from the loudness of the film's own sound (bands.py, numbers only). Louder at 1 to 9 kHz than usual at this speed = the edge is working.
 hits = []; bp = film.WORK / f'{key}_bands.npy'
 if bp.exists():
-    B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 2.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); extra = hi - np.polyval(fit, np.log(np.maximum(sb, .5))); lo, up = np.percentile(extra[k_], [35, 97]); bite = np.interp(t + .25, tb, G(np.clip((extra - lo) / (up - lo), 0, 1), 2.)); skid = (.1 + .5 * bite) * on * np.clip(sp / 2, 0, 1)  # .25 s ahead: the engine swells softly
+    B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 1.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); top = np.percentile(hi[k_], 90); bite = np.interp(t + .06, tb, 10**((G(hi, 1.) - top) / 20)) / np.sqrt(np.clip(sp / 3, .25, 2)); near = np.clip(G(((st == 1) | (st == 5)).astype(float), 6) * 2, 0, 1); skid = np.clip(.45 * bite, 0, 1) * near * (~lift)  # as loud as the film, moment by moment, right into the fall
     # Falls as the camera felt them: every blow in its acceleration record. The first is the body, the small ones after it are hands and knees getting up.
     tg, blow = f.m['t'], np.linalg.norm(f.m['a'], axis=1)
     for a_, b_, s_ in M['stances']:

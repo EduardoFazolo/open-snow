@@ -2,6 +2,7 @@
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
 import { hull, vault } from './lifts.js';
+import { plaza } from './plaza.js';
 import {
   Fn,
   cameraPosition,
@@ -100,6 +101,18 @@ const prism = (pts, depth, z, rgb, style) =>
       0,
       z,
     ),
+    rgb,
+    style,
+  );
+/** A flat body over a ground plan [[x, z], ...] in map metres, from one altitude to another. */
+const slab = (plan, y0, y1, rgb, style) =>
+  dress(
+    new THREE.ExtrudeGeometry(new THREE.Shape(plan.map(([x, z]) => new THREE.Vector2(x, -z))), {
+      depth: y1 - y0,
+      bevelEnabled: false,
+    })
+      .rotateX(-Math.PI / 2)
+      .translate(0, y0, 0),
     rgb,
     style,
   );
@@ -698,6 +711,7 @@ export function summit(resort, basic) {
     all.push(place([box(0.09, 1.7, 0.02, 0, y + 0.7, 0, blue)], x, z, 1, 0.4));
   }
 
+  all.push(...plaza({ box, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H));
   const geo = mergeGeometries(all),
     look = attribute('look', 'vec4'),
     face = attribute('face', 'vec2'),

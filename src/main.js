@@ -35,7 +35,7 @@ import {
 } from 'three/tsl';
 import { leaveIslands } from './snow/islands.js';
 import { taau } from './taau.js';
-import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
@@ -582,7 +582,7 @@ const seen = Fn(() => {
   }
   return vec4(sum.div(n), 1);
 })();
-const glare = bloom(aa, 0.13, 0.85, 12),
+const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
   film = renderOutput(
     vec4(
@@ -730,7 +730,7 @@ window.game = {
   shutter,
   lens,
   view,
-  sharp: sharpness, size, resize, pipeline, aa,
+  sharp: sharpness, size, resize, pipeline, aa, glare,
   ui,
   sound,
   spray,

@@ -31,6 +31,9 @@ export class Fall {
   wasQ = new Quaternion();
   roll = 0;
   arc = 0;
+  first = 0;
+  on = 0;
+  fast = 0;
   pivot = new Vector3();
 
   begin(ground, world, past, dt, { vel, spin, contact, impulse } = {}) {
@@ -100,7 +103,10 @@ export class Fall {
     b.grip = 1 + max(lying, drag) * (0.7 * smooth(this.time, 0.8, 2.6) + 1.6 * smooth(this.time, 2.2, 6) + 4 * smooth(this.time, 6, 12) + 1.1 * this.hurry);
 
     // ---- bring the board round below the body while the slide dies down
-    const f = this.steer, gather = f ? 0 : lying * (1 - smooth(speed, 1.6, 5.5 + 2 * this.hurry));
+    // Nobody has to wait until he lies still. Once the hard blows are over, a rider who wants on swings the board below him in the slide,
+    // sets the edge and comes up out of it with the speed he has left. `on`: how much he does that.
+    this.on = f0(this.steer) * smooth(this.hurry, 0.4, 0.9) * smooth(this.time, 0.6, 1.0) * (1 - smooth(this.shock, 0.12, 0.35)) * (1 - smooth(abs(this.roll), 5, 9));
+    const f = this.steer, gather = f ? 0 : lying * (1 - smooth(speed, 1.6 + 9 * this.on, 5.5 + 2 * this.hurry + 9 * this.on));
     if (gather > 0.02) {
       // He may still roll over: then the plan changes with him, or he would lie on his back with the arms of a man on his knees.
       const side = this.#side(out);
@@ -146,11 +152,12 @@ export class Fall {
 
     // ---- done? The board lies below and the body has come to rest
     const ready = gather > 0.02 && out[BOARD].q.angleTo(this.goalQ) < 0.8 + 0.3 * this.hurry + 0.4 * this.still && this.off < 0.38 + 0.25 * this.still;
-    this.still = lying > 0.9 && speed < 1.1 + this.hurry ? this.still + dt : 0;
+    this.still = lying > 0.9 && speed < 1.1 + this.hurry + 11 * this.on ? this.still + dt : 0;
     if (this.phase === 'slide' && speed < 0.5) this.phase = 'rest';
     const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.05, this.hurry);
     if (!f && this.time > 10 && speed < 2.5 + 0.6 * (this.time - 10)) return true; // whatever the snow does, nobody lies there for ever
-    return !f && this.up !== null && this.still > wait && (ready || this.still > 4);
+    // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
+    return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.4, smooth(this.hurry, 0.4, 0.9)));
   }
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */
   #side(out) {
@@ -254,7 +261,7 @@ export class Fall {
     v.set(0, 1, 0).applyQuaternion(this.body.out[CHEST].q).applyQuaternion(relq.copy(this.q).conjugate());
     this.from = clamp(Math.atan2(v.x, v.y), -1.3, -0.25);
     if (this.up === 'sit') this.got = 0.2 * this.long * smooth(this.from, -1.2, -0.3);
-    // The board may still lie on the wrong side when he has waited long enough: then it goes round his hips in an arc, never past them.
+    // The board may still lie on the wrong side when he has waited long enough: then he turns on his seat with it, never pulls it past his hips.
     v.subVectors(hips, this.p).applyQuaternion(relq.copy(this.q).conjugate());
     u.subVectors(this.body.out[BOARD].p, this.p).applyQuaternion(relq);
     this.pivot.copy(v).setY(0);
@@ -264,15 +271,28 @@ export class Fall {
     this.long += 0.5 * abs(this.arc);
     this.body.stop();
     // What is left of the slide dies away while getting up.
-    this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, 2.5);
+    this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, max(2.5, 13 * this.on));
+    this.fast = smooth(this.velocity.length(), 2.2, 5);
+    this.long *= 1 - 0.3 * this.fast; // the slide itself lifts him over the edge
+    this.got *= 1 - 0.3 * this.fast;
+    this.first = this.got / this.long; // where in the movement he begins
   }
   /** Fill the wish of getting up; `stand` fills in the standing pose. Returns 0..1. */
   lift(w, dt, time, stand) {
     this.got += dt * (1 + 0.7 * this.hurry) * (1 - 0.4 * min(this.pain, 1) * (1 - this.hurry));
     const t = this.got / this.long, tired = min(this.pain, 1);
-    this.velocity.multiplyScalar(exp(-3.2 * dt));
+    this.velocity.multiplyScalar(exp(-lerp(3.2, 0.55, this.fast) * dt));
+    if (this.fast && this.obstacles?.(this.p.x, this.p.y + 0.6, this.p.z, 0.35, HIT)) this.velocity.setScalar(0);
     this.p.addScaledVector(this.velocity, dt);
     this.p.y = this.ground.height(this.p.x, this.p.z);
+    if (this.fast && dt > 0) {
+      // On the move the hill turns under him.
+      const s = this.ground.sample(this.p.x, this.p.z), was = wasQ.copy(this.q);
+      n.set(-s.gx, 1, -s.gz).normalize();
+      this.#stand(this.p, n);
+      this.q.copy(was.slerp(this.q, 1 - exp(-7 * dt)));
+      this.velocity.addScaledVector(n, -this.velocity.dot(n));
+    }
     stand(w);
     const sit = this.up === 'sit', a = smooth(t, 0, 0.32), swing = smooth(t, 0.3, 0.52), up = smooth(t, 0.52, 0.9), k = 1 - up;
     keep.copy(w.hips);
@@ -305,13 +325,6 @@ export class Fall {
     // ---- board on its uphill edge
     w.board.q.slerp(q.setFromAxisAngle(Z, sit ? 0.32 : -1.3 + 0.1 * swing), k * (sit ? 1 : 1 - 0.4 * smooth(t, 0.46, 0.6)));
     w.board.p.y += k * (sit ? 0.045 : 0.115);
-    if (this.arc && t < 0.34) {
-      const round = this.arc * (1 - smooth(t, 0.02, 0.34)), y = w.board.p.y;
-      v.copy(w.board.p).sub(this.pivot).setY(0);
-      v.setLength(max(v.length(), 0.62)).applyAxisAngle(Y, round).add(this.pivot);
-      w.board.p.set(v.x, y + 0.05 * smooth(abs(round), 0, 0.5), v.z);
-      w.board.q.premultiply(q.setFromAxisAngle(Y, round));
-    }
     // ---- hands on the snow, really on it, until the weight stands on the board: the rear hand beside the hip, or both under the shoulders
     relq.copy(w.pelvis).conjugate().multiply(w.chest);
     chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chestP);
@@ -338,6 +351,15 @@ export class Fall {
       w.hold[i].q.copy(sit ? PALM_BACK : PALM_FRONT);
     }
     w.hips.y = max(w.hips.y, 0.12 + this.#over(w.hips));
+    // The board lay on the wrong side: he spins on his seat, all of him, until it points down the hill.
+    const spun = max(0.34, this.first + 0.24);
+    if (this.arc && t < spun) {
+      const round = this.arc * (1 - smooth(t, this.first + 0.01, spun));
+      q.setFromAxisAngle(Y, round);
+      for (const p of [w.hips, w.board.p, ...w.wrist, w.hold[0].p, w.hold[1].p]) p.sub(this.pivot).applyQuaternion(q).add(this.pivot);
+      for (const o of [w.pelvis, w.chest, w.head, w.board.q, w.hold[0].q, w.hold[1].q]) o.premultiply(q);
+      for (const d of [...w.knee, ...w.elbow]) d.applyQuaternion(q);
+    }
     w.ease = lerp((sit ? 0.36 : 0.62) - 0.08 * tired, 0.9, max(smooth(t, 0.55, 1), this.hurry * 0.5)) * lerp(sit ? 0.7 : 0.9, 1, a);
     return t;
   }
@@ -353,5 +375,6 @@ const PALM_BACK = new Quaternion().setFromAxisAngle(Z, 0.9), PALM_FRONT = new Qu
 // Which furrow a segment belongs to: trunk, head, either arm, legs and board.
 const GROUPS = [{ size: 0.3, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.26, weight: 0.8 }];
 const GROUP = { [PELVIS]: 0, [BELLY]: 0, [CHEST]: 0, [HEAD]: 1, [HAND]: 2, [FORE]: 2, [ARM]: 2, [HAND + 1]: 3, [FORE + 2]: 3, [ARM + 2]: 3, [BOARD]: 4, [FOOT]: 4, [FOOT + 1]: 4, [SHIN]: 4, [SHIN + 2]: 4, [THIGH]: 0, [THIGH + 2]: 0 };
+const f0 = steer => (steer ? 0 : 1), HIT = {}, wasQ = new Quaternion();
 const way = new Quaternion(), relq2 = new Vector3();
 const ARMS = new Float64Array(29).fill(1), keep = new Vector3(), hipsAt = new Vector3(), v2 = new Vector3();

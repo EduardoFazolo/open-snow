@@ -98,7 +98,8 @@ test('falls: from any movement into the snow and up again, without a cut', () =>
           fig.fall({ vel: kick ? r.vel.clone().add(kick) : r.vel, spin: rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined });
         }
       }
-      if (time > when + 12 || process.env.HURRY) f.hurry = 1;
+      // every second rider holds a key: he comes up out of the slide
+      if (time > when + 12 || process.env.HURRY || (run % 2 && began && time > began + 0.6)) f.hurry = 1;
       fig.update(r, r.pos, orient(r, q), dt, time);
       if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
       const what = `run ${run} ${rate} fps at ${time.toFixed(2)} s, ${f.phase}, ${(time - began).toFixed(2)} after the slip`;

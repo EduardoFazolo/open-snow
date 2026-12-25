@@ -173,6 +173,10 @@ export class Carrier {
   curl = pair(() => new Move(16, 120, 10));
   firm = pair(() => new Move(13, 60, 4.5));
   bend = pair(() => new Move(40, 700, 14)); // the bend a walking knee wants
+  lay = [0, 1, 2, 3].map(() => new Quaternion());
+  twist = [0, 0, 0, 0];
+  laid = false;
+  room = 0.3; // how far the hips stay above the board, along its own up
   reach = [1, 1]; // small stretch of each leg that comes out of it
   exact = new Move(5, 40, 3); // 1: the knees keep the measured bend of a walk and the legs give a few percent instead; 0: real bones only
   mend = pair(() => ({ swing: new Move(30, 420, 9), bend: new Move(30, 420, 9) })); // what an arm adds so that a hand meets the thing it holds
@@ -212,6 +216,13 @@ export class Carrier {
       o.lead.set(0, 0, 0);
     }
     this.exact.value.set(1, 0, 0); // the legs start exactly as they lie
+    b.set(0, 1, 0).applyQuaternion(now[BOARD].q);
+    // How thighs and shins are twisted about their own length, which the falling body does as it likes. It fades out, see compose.
+    qi.copy(quat).conjugate();
+    for (let i = 0; i < 4; i++) this.lay[i].multiplyQuaternions(qi, now[SHIN + i].q);
+    this.twist.fill(0);
+    this.laid = true;
+    this.room = free ? 0.3 : clamp(a.subVectors(now[PELVIS].p, now[BOARD].p).dot(b) - 0.09, -0.4, 0.3);
     if (drift) (a.copy(drift).applyQuaternion(qi.copy(quat).conjugate()), this.hips.speed.sub(a), this.board.p.speed.sub(a));
   }
   #read(w) {
@@ -353,7 +364,9 @@ export class Carrier {
     // Strapped in, the hips stay on their side of the board: they go round it, never through it.
     if (!this.foot[0].free && !this.foot[1].free) {
       b.set(0, 1, 0).applyQuaternion(B[BOARD].q);
-      const deep = ramp(0.3 - a.subVectors(H, B[BOARD].p).dot(b), 0.08);
+      // Taken over from a fall he may lie closer than that: then the room grows from what it is.
+      const deep = ramp(this.room - a.subVectors(H, B[BOARD].p).dot(b), 0.08);
+      this.room = min(0.3, this.room + 0.5 * dt);
       if (deep > 0) {
         H.addScaledVector(b, deep);
         this.hips.value.copy(H);
@@ -397,6 +410,15 @@ export class Carrier {
       shin.p.copy(ankle[i]);
       basis(b.subVectors(hip, joint), pole, thigh.q);
       thigh.p.copy(joint).addScaledVector(ay, -SIZE.shin * reach);
+      for (const [k, o] of [[2 * i, shin], [2 * i + 1, thigh]]) {
+        if (this.laid) {
+          q.copy(o.q).conjugate().multiply(this.lay[k]);
+          this.twist[k] = 2 * atan2(q.y, q.w);
+          if (abs(this.twist[k]) > Math.PI) this.twist[k] -= 2 * Math.PI * Math.sign(this.twist[k]);
+        }
+        if (abs(this.twist[k]) > 1e-4) o.q.multiply(q.setFromAxisAngle(b.set(0, 1, 0), this.twist[k]));
+        this.twist[k] *= exp(-5 * dt);
+      }
       const up = B[ARM + 2 * i], low = B[FORE + 2 * i], hand = B[HAND + i];
       shoulder.copy(AT.shoulder[i]).applyQuaternion(B[CHEST].q).add(B[CHEST].p);
       up.q.multiplyQuaternions(B[CHEST].q, this.arm[i].value);
@@ -443,6 +465,7 @@ export class Carrier {
       low.p.copy(wrist);
       hand.p.copy(wrist);
     }
+    this.laid = false;
   }
 }
 const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], boots = [0, 0], hipAt = new Vector3(), AXLE = new Vector3(0, 0, 1), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();

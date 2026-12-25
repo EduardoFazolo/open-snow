@@ -6,5 +6,5 @@ test('the board comes down in falls 150 to 199', () => checkBoards(assert, 150, 
 
 test('getting up, no arm goes through a leg', () => {
   const bad = Array.from({ length: 40 }, (_, i) => armThroughLeg(i)).filter(s => s > 0.03);
-  assert.ok(bad.length <= 7, `${bad.length} of 40 falls, ${bad.map(s => s.toFixed(2)).join(' ')} s`); // it was 24 of 40 once
+  assert.ok(bad.length <= 7, `${bad.length} of 40 falls, ${bad.map(s => s.toFixed(2)).join(' ')} s`); // measured before the hand went over the knee: 35 of 60
 });

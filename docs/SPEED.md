@@ -64,3 +64,21 @@ Stones (`src/stones.js`), with against without, all samples quiet: rockiest plac
 `bash tools/turn.sh node tools/check/memory.mjs <port>` tells what the game holds in main memory. Raw maps went from 975 to 787 MB on 24 December: maps only the graphics
 chip reads are let go after loading (`handOver` in `src/terrain-view.js`). Largest left: the 2 m heights, 288 MB here and again on the chip. As 16 bits with one base height
 per 128 m block they would need half; the worst step would be 7 mm, on the steepest cliffs. With one base for the whole map the step is 5 cm: too coarse for snow.
+
+## Feel lane: spray, wake, riding, sound (measured by the Feel lane, 24 December)
+1512 x 982, doubled pixels, scale 0.77, each thing shown and hidden in turn, middle of 9 pairs. The Mac was busy (load 9 to 24): rough numbers.
+
+| Graphics, ms | Open snow | Full brake | Landing |
+|---|---|---|---|
+| Spray (puffs alive) | 0.5 (2,785) | 1.2 (5,394) | 0.3 (6,078) |
+| Wake | 0.4 | 0.4 | 0.2 |
+
+| Processor per frame, ms | Middle | Worst |
+|---|---|---|
+| Ride and body | 0.2 to 0.3 | 2.9, in a crash |
+| Spray | 0.2 to 0.4 | 2.0 |
+| Sound | 0.1 | 4.4, once in 240 frames; since moved to loading |
+| Camera | under 0.1 | 0.2 |
+
+Not measured since: limbs touching stones in a tumble, and the camera's extra ground lookups over rock (processor only).
+Again: `ALONE=1 bash tools/turn.sh node tools/feel/cost.mjs <port> [open|brake|crash|forest]` gives the processor part and any slow frame.

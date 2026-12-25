@@ -39,9 +39,9 @@ fn drifts(w: vec3<f32>, px: f32, nt: texture_3d<f32>, ns: sampler) -> vec2<f32> 
   for (var j = 0; j < 2; j++) { let part = select(1.0 - veer, veer, j == 1); if (part <= 0.0) { continue; }
     let ax = select(vec2<f32>(0.921, 0.390), vec2<f32>(0.540, 0.842), j == 1); let cr = vec2<f32>(-ax.y, ax.x); let v = dot(w.xz, ax); let u = dot(w.xz, cr);
     for (var i = 0; i < 3; i++) { let l = array<f32, 3>(1.7, 0.68, 0.27)[i]; let see = 1.0 - smoothstep(0.16, 0.50, px / l); if (see <= 0.0) { break; }
-      let id = f32(i) * 5.3 + f32(j) * 9.1; let b = nz(nt, ns, vec3<f32>(u / (l * 3.4), id + 2.0, v / (l * 7.0))); let q = vec3<f32>(u / l + (b.x - 0.5) * 3.2, id, v / (l * 4.2));
+      let id = f32(i) * 5.3 + f32(j) * 9.1; let b = nz(nt, ns, vec3<f32>(u / (l * 3.4), id + 2.0, v / (l * 5.0))); let q = vec3<f32>(u / l + (b.x - 0.5) * 3.2, id, v / (l * 2.9));
       let lean = nz(nt, ns, q); let t = nz(nt, ns, q + vec3<f32>((lean.x - 0.5) * 1.7, 0.0, 0.0)); // pushed along by its own height: that makes one side steep
       let rise = t.y * (1.0 + 1.7 * lean.y); let some = smoothstep(0.34, 0.62, nz(nt, ns, w / (l * 9.0) + id).x);
-      s += (cr * rise * (1.0 + 0.9 * b.y) + ax * t.w / 4.2) * array<f32, 3>(0.42, 0.52, 0.26)[i] * see * part * much * mix(0.35, 1.0, some); } }
+      s += (cr * rise * (1.0 + 0.9 * b.y) + ax * t.w / 2.9) * array<f32, 3>(0.42, 0.52, 0.26)[i] * see * part * much * mix(0.35, 1.0, some); } }
   return s;
 }`;

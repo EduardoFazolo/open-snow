@@ -285,7 +285,13 @@ dome.material.colorNode = Fn(() => {
         ),
       ),
   );
-  return weather.heaven(d, base, cloudMap, usual);
+  // Air and thin cloud throw most light forwards: round the sun the whole sky lights up, wide and soft, and warmer the lower it stands.
+  const near = max(s, 0),
+    halo = sky.uSunColor
+      .mul(near.pow(7).mul(0.035).add(near.pow(34).mul(0.12)).add(near.pow(220).mul(0.8)).add(near.pow(1800).mul(4)))
+      .mul(weather.glow)
+      .mul(veiled.mul(film.b.mul(0.5).add(0.25)).oneMinus());
+  return weather.heaven(d, base, cloudMap, usual.mul(near.pow(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo));
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
 dome.frustumCulled = false;

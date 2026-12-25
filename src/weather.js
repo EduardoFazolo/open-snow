@@ -49,6 +49,7 @@ export const misty = {
   snowSide: 450, // how much higher the line lies on a slope facing south
   air: 1, // haze, 1 is the everyday amount
   mist: 1, // cold mist in the valleys
+  sea: 0, // cloud lying in the valleys like a sea, with a bright billowing top near 1300 m
   pure: 0, // 1: only air molecules scatter light, no dust and no made-up glow: deep sky, and haze as thin and blue as physics allows
   back: 0, // films: how strongly the air glows in front of far mountains that stand towards the sun
   high: 1, // thin high cloud and its shadows
@@ -74,10 +75,10 @@ export const misty = {
 /** The days a player can choose from. Misty is the look it began with. */
 // Snowy slopes light each other: shade on snow is two or three times darker than snow in the sun (reference film: 126 against 187 of 255), not six
 // times, and sunlit snow stays well below white, or no drift can show in it.
-const soft = { fill: 2.4, glow: 1.6, grade: { gain: 1, contrast: -0.35, colour: 1 } };
+const soft = { fill: 2.4, glow: 1, sea: 1, back: 0.1, grade: { gain: 1, contrast: -0.35, colour: 1 } };
 export const days = {
   misty: { ...misty, ...soft, white: 1.18 },
-  clear: { ...misty, ...soft, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.12, rim: 0.85, blue: 1 },
+  clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.12, rim: 0.85, blue: 1 },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
@@ -167,6 +168,7 @@ export class Weather {
     this.#clouds(w.clouds);
     t.airToday = w.air;
     t.mistToday = w.mist;
+    t.sea.value = w.sea;
     this.blue.value = w.blue;
     this.sheet.value = w.sheet;
     this.dark.value = w.dark;

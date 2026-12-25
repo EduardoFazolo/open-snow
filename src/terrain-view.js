@@ -403,6 +403,7 @@ export class TerrainView {
   mist = uniform(1);
   gold = uniform(1);
   glowBack = uniform(0);
+  sea = uniform(0); // cloud lying in the valleys, see src/weather.js
   skyDir = uniform(new THREE.Vector3(0, 1, 0));
   skyLean = uniform(0);
   snowDay = new SnowDay(this);
@@ -659,9 +660,18 @@ export class TerrainView {
         a1 = max(a, low),
         b1 = max(wp.y, low),
         lie = this.noiseAt(vec3(wp.x.div(1500).add(this.time.div(260)), wp.y.div(420).sub(this.time.div(900)), wp.z.div(1500))),
-        m = exp(
+        swell = float(0).toVar(), // how the top of the cloud sea heaves where this look goes through it
+        crest = float(0).toVar(); // and which sides of it face the sun
+      If(this.sea.greaterThan(0).and(a.greaterThan(1350)).and(wp.y.lessThan(1560)), () => {
+        const q = eye.xz.add(v.xz.mul(a.sub(1300).div(a.sub(wp.y).max(a.sub(1300))))).add(this.time.mul(1.6)).toVar(),
+          at = o => this.noiseAt(vec3(q.x.add(o.x).div(1700), 0.31, q.y.add(o.y).div(1700))).mul(0.62).add(this.noiseAt(vec3(q.x.add(o.x).div(560), 0.77, q.y.add(o.y).div(560))).mul(0.38)),
+          here = at(vec2(0)).toVar();
+        swell.assign(here.sub(0.5).mul(2));
+        crest.assign(here.sub(at(this.sunDir.xz.mul(230))).mul(this.sea));
+      });
+      const m = exp(
           d
-            .mul(this.mist)
+            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(1560, 1300, wp.y)).add(1)))
             .mul(-9e-4)
             .mul(exp(a1.sub(1290).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
@@ -676,7 +686,8 @@ export class TerrainView {
         .add(this.sunColor.mul(vec3(1.18, 0.86, 0.78)).mul(glow));
       const bank = this.ambient
         .mul(0.92)
-        .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))));
+        .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
+        .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(1));
       // Measured in the reference film: 14 to 20 degrees from the sun dark faces 8 km away look 40 to 50 levels of 255 brighter, and blue; at 34 degrees hardly.
       const lit = this.sunColor.mul(vec3(0.5, 0.79, 1)).mul(this.back).mul(mu.pow(16)).mul(exp(d.div(-9000)).oneMinus());
       // Under a cloud the camera balances for shade, so sunlit land further off looks warm (reference film, 490 and 790 s).
@@ -1050,7 +1061,7 @@ export class TerrainView {
             .mul(0.96)
             .add(0.03);
         const spec = pow(nh, sp).mul(sp.add(2)).div(8).mul(fres).mul(max(nl, 0)).min(0.16);
-        const spark = x.x.mul(glintFn({ p, px, n: N, h: Hv, dist })).mul(busy ? mix(float(2.2), float(9), this.snowDay.film) : 9); // a few fine glints, never confetti
+        const spark = x.x.mul(glintFn({ p, px: px.mul(this.snowDay.life.mul(-0.4).add(1)), n: N, h: Hv, dist })).mul(busy ? mix(float(1.5), float(9), this.snowDay.film) : 9); // a few fine glints, never confetti
         // Snow throws light forwards. Looking towards the sun the whole surface lights up, most of all where it falls away from you.
         const toward = max(dot(D, L), 0),
           graze = float(1).sub(max(dot(N, V), 0)),
@@ -1284,7 +1295,7 @@ export class TerrainView {
     }
     renderer.compute(sky.pass);
     this.glowBack.value = 0.022 * Math.min(1, Math.max(0, (sky.elevation - 1) / 14));
-    this.lamps.value = 0.16 * Math.min(1, Math.max(0, (3 - sky.elevation) / 9));
+    this.lamps.value = 0.16 * Math.min(1, Math.max(0, (3.5 - sky.elevation) / 2.5)); // lit all night at one strength; it is the sky that grows dark round them
     this.gold.value = Math.max(0, 1 - Math.max(0, sky.elevation - 4) / 34) * Math.min(1, Math.max(0, (sky.elevation + 3) / 5));
     this.mist.value = (0.55 + 0.45 * this.gold.value) * (this.mistToday ?? 1);
     this.air.value = (1 + 0.08 * this.gold.value) * (this.airToday ?? 1);

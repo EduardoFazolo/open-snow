@@ -188,7 +188,7 @@ export class Spray {
     s.crossVectors(f, r.normal);
     const hit = Math.min(impact / 9, 1.3),
       depth = 0.22 + 0.78 * soft,
-      fluff = r.sink == null ? 0 : soft, // free riding: he drops into a cloud, not into a shower of dots
+      free = r.sink != null, // free riding: the cloud is src/snow/powder.js, here only what falls
       sheet = (kind, n, wide, size, span, veil) => {
         for (let k = 0; k < n; k++) {
           const at = R() * 1.7 - 0.85,
@@ -219,15 +219,15 @@ export class Spray {
     // a haze that hangs, crumbs that fall, grains that glitter
     sheet(
       SMOKE,
-      hit * 90 * depth * (1 + 0.5 * fluff),
+      free ? 0 : hit * 90 * depth,
       0.3,
-      () => 0.09 + R() * R() * (0.34 + 0.4 * fluff),
-      () => 0.45 + R() * 1.3 * depth + fluff * R() * 1.2,
+      () => 0.09 + R() * R() * 0.34,
+      () => 0.45 + R() * 1.3 * depth,
       () => (0.05 + 0.2 * R()) * (0.5 + 0.5 * depth),
     );
     sheet(
       CHUNK,
-      hit * 70 * depth * (1 - 0.8 * fluff),
+      hit * 70 * depth * (free ? 0.4 : 1),
       0.36,
       () => 0.005 + R() ** 5 * 0.04,
       () => 1.4,
@@ -235,7 +235,7 @@ export class Spray {
     );
     sheet(
       GRAIN,
-      hit * 190 * depth * (1 - 0.9 * fluff),
+      hit * 190 * depth * (free ? 0.15 : 1),
       0.44,
       () => 0.003 + R() * 0.005,
       () => 1.2,
@@ -305,10 +305,10 @@ export class Spray {
     r.nose(f);
     s.crossVectors(f, r.normal);
     const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
-      // Free riding in deep snow (r.sink is only known there): a cloud with a few glints in it, never a shower of dots.
-      fluff = r.sink == null ? 0 : Math.min(r.sink / 0.12, 1) * soft,
-      few = 1 - 0.86 * fluff,
-      rates = [cut * 26 * few, cut * 120 * few ** 3 * (1 + fluff), cut * (14 + 26 * soft) * (0.2 + 1.5 * Math.max(r.skid, soft * lean * lean * 0.5))];
+      // In free riding the powder itself is src/snow/powder.js. Here only crumbs that fall and a few grains that glint.
+      free = r.sink != null,
+      rates0 = free ? 0.45 * (1 - 0.7 * soft) : 1,
+      rates = [cut * 26 * rates0, cut * 120 * rates0 * (free ? 0.3 : 1), (free ? 0 : cut) * (14 + 26 * soft) * (0.2 + 1.5 * Math.max(r.skid, soft * lean * lean * 0.5))];
     for (let kind = 0; kind < 3; kind++) {
       this.debt[kind] = Math.min(this.debt[kind] + rates[kind] * dt, 70);
       while (this.debt[kind] >= 1) {
@@ -332,25 +332,23 @@ export class Spray {
           v.x,
           v.y,
           v.z,
-          kind === CHUNK ? 0.004 + R() ** 7 * 0.03 * few : kind === GRAIN ? 0.0026 + R() * 0.005 : 0.035 + R() ** 2 * 0.11,
+          kind === CHUNK ? 0.004 + R() ** 7 * 0.03 : kind === GRAIN ? 0.0026 + R() * 0.005 : 0.035 + R() ** 2 * 0.11,
           kind === SMOKE ? 0.3 + R() ** 2 * 1.2 : 0.55 + R() * 0.7,
-          kind === SMOKE ? (0.16 + 0.44 * R() * R()) * (1 - 0.45 * fluff) : 1 - 0.45 * fluff, // many thin veils, never a few solid puffs
+          kind === SMOKE ? 0.16 + 0.44 * R() * R() : free ? 0.6 : 1, // many thin veils, never a few solid puffs
         );
       }
     }
     // The cloud: soft banks of powder that roll off the edge, hang in the light and settle behind you.
     {
-      // In deep snow the nose opens the snow all the time, also straight ahead: it folds over to both sides and hangs.
-      const open = fluff * Math.min(sp / 9, 1),
-        hard = Math.max(0, Math.max(lean * lean * work * 0.8, r.skid) - 0.38 * (1 - 0.6 * open)) + 0.3 * open,
+      const hard = free ? 0 : Math.max(0, Math.max(lean * lean * work * 0.8, r.skid) - 0.38),
         heavy = (0.45 + 0.55 * soft) * hard * 1.25;
-      this.cloud = Math.min((this.cloud ?? 0) + Math.min(sp, 24) * heavy * (9.5 + 5 * fluff) * dt, 14);
+      this.cloud = Math.min((this.cloud ?? 0) + Math.min(sp, 24) * heavy * 9.5 * dt, 14);
       const turny = Math.max(lean, r.skid);
       while (this.cloud >= 1) {
         this.cloud--;
         const side1 = R() < 0.5 + 0.45 * turny ? out : -out,
           back = 0.35 + R() * 0.5,
-          push = (0.5 + sp * (0.05 + (0.17 + 0.1 * fluff) * turny)) * (0.4 + R() * 0.8),
+          push = (0.5 + sp * (0.05 + 0.17 * turny)) * (0.4 + R() * 0.8),
           up = (0.3 + sp * (0.024 + 0.06 * turny)) * (0.35 + R() * 0.9),
           t = R() * dt,
           big = 0.34 + R() * 0.42 + 0.34 * turny * soft;
@@ -367,8 +365,8 @@ export class Spray {
           v.y,
           v.z,
           big,
-          0.8 + R() * 0.9 + soft * 0.4 + fluff * (0.3 + 1.3 * R() * R()),
-          0.055 + 0.055 * soft + 0.05 * turny + 0.2 * fluff * turny * R(),
+          0.8 + R() * 0.9 + soft * 0.4,
+          0.055 + 0.055 * soft + 0.05 * turny,
         );
       }
     }
@@ -440,6 +438,7 @@ export class Spray {
       this.a[p + 3] = fine ? this.size[i] * (0.8 + 3.4 * Math.sqrt(age)) : this.size[i];
       this.vel[o + 3] = this.a[p + 1] - y;
       this.b[p] = fine ? this.veil[i] * Math.min(age * 26, 1) * Math.max(1 - age, 0) ** 1.7 : Math.min(this.life[i] * 6, 1) * this.veil[i];
+      if (fine && age > 0.3 && this.b[p] < 0.0025) this.a[p + 3] = 0; // too thin to see, and as dear to draw as a thick one
     }
     this.mesh.count = Math.max(last, 1);
     this.pa.needsUpdate = this.pb.needsUpdate = this.pv.needsUpdate = true;

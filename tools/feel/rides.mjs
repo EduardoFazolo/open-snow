@@ -67,6 +67,28 @@ export const RIDES = {
       [1.5, 3, { pitch: 1 }],
     ],
   },
+  // the four ways to throw snow on a hard run
+  spray: {
+    at: [-4231, 331, 350, 13],
+    s: 11,
+    hour: 13.9,
+    keys: [
+      [0, 7.6, { tuck: 1 }],
+      [0.4, 7.6, { steer: swing(3.4) }],
+      [7.6, 10.2, { brake: 1, steer: 0.5 }],
+    ],
+  },
+  sprayfirst: {
+    at: [-4231, 331, 350, 13],
+    s: 7,
+    hour: 13.9,
+    first: true,
+    keys: [
+      [0, 4, { tuck: 1 }],
+      [0.4, 4, { steer: swing(3.4) }],
+      [4, 7, { brake: 1, steer: 0.5 }],
+    ],
+  },
   hut: { at: [-3966, 831, 298, 0], s: 7, hour: 12, keys: [[1, 7, { tuck: 1 }]] },
   first: {
     at: [2440, 40, null, 12],

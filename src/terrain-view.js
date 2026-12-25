@@ -386,6 +386,7 @@ export class TerrainView {
   prevViewProj = uniform(new THREE.Matrix4());
   shadowMat = uniform(new THREE.Matrix4());
   riderEye = uniform(new THREE.Vector3());
+  cloudMat = uniform(new THREE.Matrix4()); // the snow he throws, seen from the sun (src/snow/powder.js)
   riderReach = uniform(200);
   tick = uniform(0);
   time = uniform(0);
@@ -986,7 +987,17 @@ export class TerrainView {
           blur = log2(soft.mul(1024 * 0.42).max(1)),
           o = soft.mul(0.27),
           shAt = (x, y) => texture(casterTex, vec2(sh.x.add(o.mul(x)), sh.y.oneMinus().add(o.mul(y)))).level(blur).r,
-          caster = float(0).toVar();
+          caster = float(0).toVar(),
+          thrown = this.cloudMat.mul(vec4(wp, 1)).xy.toVar(),
+          flying = float(0).toVar();
+        If(max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5))).lessThan(0.5).and(dist.lessThan(60)), () => {
+          flying.assign(
+            texture(casterTex, vec2(thrown.x, thrown.y.oneMinus()))
+              .level(3)
+              .g.mul(smoothstep(0.5, 0.4, max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5)))))
+              .mul(0.66),
+          );
+        });
         If(
           max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))
             .lessThan(0.5)
@@ -1018,6 +1029,7 @@ export class TerrainView {
           .mul(busy ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
           .mul(grooveShade({ p, h0: cut.x, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
           .mul((busy ? this.snowDay.occlusion(caster, x.y) : caster).oneMinus())
+          .mul(flying.oneMinus())
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
           .mul(this.cloudShade(p, dist))
           .toVar();

@@ -49,6 +49,7 @@ import { UI } from './ui.js';
 import { Resort } from './resort.js';
 import { Spray, Air } from './spray.js';
 import { Wake } from './wake.js';
+import { Powder } from './snow/powder.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 
@@ -110,6 +111,8 @@ const shutter = uniform(0.5),
   balance = uniform(new THREE.Color(1, 1, 1));
 const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
+const CLOUD = 9, // metres each way that the shadow of flying snow reaches
+  cloudScene = new THREE.Scene();
 const tracks = new Tracks(),
   caster = new THREE.RenderTarget(1024, 1024, {
     depthBuffer: false,
@@ -307,9 +310,11 @@ if (stones.casters) {
 const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   spray = new Spray(terrain),
   air = new Air(terrain, spray.camVel),
-  wake = new Wake(terrain);
+  wake = new Wake(terrain),
+  powder = new Powder(terrain);
 play.stones = stones; // what the board and the shins can hit
-scene.add(play.figure.root, wake.mesh, spray.mesh, air.mesh);
+scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, air.mesh);
+cloudScene.add(powder.shade);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
@@ -372,7 +377,8 @@ relight(true);
 scene.add(sunLight, sunLight.target, fill);
 // The rider's silhouette seen from the sun, dropped onto the snow as a shadow.
 const sunCam = new THREE.OrthographicCamera(-2.5, 2.5, 2.5, -2.5, 0.1, 40),
-  ink = new THREE.MeshBasicNodeMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false }),
+  cloudCam = new THREE.OrthographicCamera(-CLOUD, CLOUD, CLOUD, -CLOUD, 0.1, 80),
+  ink = new THREE.MeshBasicNodeMaterial({ color: 0xff0000, side: THREE.DoubleSide, fog: false }),
   shadowScene = new THREE.Scene(),
   bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
 shadowScene.background = new THREE.Color(0);
@@ -387,6 +393,16 @@ function castShadow() {
   shadowScene.add(play.figure.root);
   renderer.setRenderTarget(caster);
   renderer.render(shadowScene, sunCam);
+  // Flying powder shades the snow too: a wider look from the sun, kept in the green of the same picture (src/snow/powder.js).
+  if (powder.shade.visible) {
+    cloudCam.position.copy(p).addScaledVector(sky.key, 40);
+    cloudCam.lookAt(p);
+    cloudCam.updateMatrixWorld();
+    terrain.cloudMat.value.copy(bias).multiply(cloudCam.projectionMatrix).multiply(cloudCam.matrixWorldInverse);
+    renderer.autoClear = false;
+    renderer.render(cloudScene, cloudCam);
+    renderer.autoClear = true;
+  }
   renderer.setRenderTarget(null);
   scene.add(play.figure.root);
   sunLight.position.copy(p).addScaledVector(sky.key, 50);
@@ -544,6 +560,7 @@ export function frame() {
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
+  powder.burst(play.rider, e.impact, e.soft);
   play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];
@@ -567,7 +584,7 @@ ui.onWeather = () => {
 pickDay(q.get('day') ?? localStorage.getItem('open-snow-day') ?? EVERYDAY);
 const sound = new Sound({ play, ground, resort, day, spray });
 play.heard = e => {
-  spray.throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
+  (play.rider.sink == null ? spray : powder).throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
   sound.contact(e);
 };
 ui.onMute = b => sound.audio.setMuted(b);
@@ -592,6 +609,7 @@ window.game = {
   ui,
   sound,
   spray,
+  powder,
   THREE,
   renderer,
   cam,
@@ -619,10 +637,11 @@ window.game = {
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
-      spray.plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
+      (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
     for (const e of play.steps) spray.kick(e, play.walker);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
+    powder.update(play.rider, dt, ground, spray.off, sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
     // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.

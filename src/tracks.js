@@ -30,7 +30,7 @@ const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>)
   if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
   // A board or a body leaves a soft valley with a torn border: no rim, no floor, no straight edge. b.w 0..0.5 also says how far it leaned: that side falls steeper.
   if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (abs(b.w) - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3);
-    if (b.w < 0.0) { return fluff(p, old, r / b.y, v / b.y, b.z, start, lean); }
+    if (b.w < 0.0) { return fluff(p, old, r / b.y, v / b.y, b.z, start * (1.0 - smoothstep(1.2, 1.55, r)), lean); }
     let torn = 0.80 + 0.30 * vn(p / 0.46 + 11.0) + 0.24 * (vn(p / 0.13 + 4.0) - 0.5); let W = b.y * torn * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
   // a: centre xz, direction. b: half length, half width, depth, kind (0 board, 1 left boot, 2 right boot)
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); let rough = select(vn(p / 0.085) * 0.58 + vn(p / 0.034 + 13.0) * 0.42, vn(p / 0.37) * 0.60 + vn(p / 0.10 + 13.0) * 0.40, b.w < 0.5); var out = 0.0; var floorY = b.z;
@@ -61,7 +61,7 @@ fn fluff(p: vec2<f32>, old: f32, r: f32, v: f32, deep: f32, start: f32, lean: f3
   // Down has no pebbles: heaps of loose snow, large ones broken up by smaller ones, close together where they lie at all.
   let much = smoothstep(0.28, 0.75, vn(p / 0.85 + 33.0)) * smoothstep(0.05, 0.16, deep);
   let lump = smoothstep(0.25, 0.95, big) * (0.030 + 0.030 * mid) + mid * 0.016 + tiny * 0.006;
-  if (x >= 1.0) { let out = lump * 0.6 * much * (1.0 - smoothstep(1.0, 1.7, x)) * start; return settle(old, out); }
+  if (x >= 1.0) { let out = lump * 0.6 * much * (1.0 - smoothstep(1.0, 1.5, x)) * start; return settle(old, out); }
   let q = 1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
   let side = smoothstep(0.12, 0.45, x);
   let h = -deep * start * q + lump * much * start * side * mix(1.1, 0.6, x);
@@ -349,7 +349,7 @@ export class Tracks {
         z1 = -1e9;
       while (k < this.jobs.length) {
         const j = this.jobs[k],
-          R = j[7] >= 0.5 && j[7] < 3 ? 0.3 : (j[7] < 0.5 ? j[5] * 1.7 + 0.34 : 0.32) + j[4],
+          R = j[7] >= 0.5 && j[7] < 3 ? 0.3 : (j[7] < 0 ? Math.min(j[5] * 2.3 + 0.1, 1.56) : j[7] < 0.5 ? j[5] * 1.7 + 0.34 : 0.32) + j[4],
           a = Math.min(x0, j[0] - R),
           b = Math.min(z0, j[1] - R),
           c = Math.max(x1, j[0] + R),

@@ -106,6 +106,8 @@ class TAAUNode extends Node {
    * @param {TextureNode} velocityNode - A node that represents the scene's velocity.
    * @param {Camera} camera - The camera the scene is rendered with.
    */
+  grow = 1;
+
   constructor(beautyNode, depthNode, velocityNode, camera) {
     super('vec4');
 
@@ -390,8 +392,9 @@ class TAAUNode extends Node {
     // the output dimensions are derived from the renderer's drawing buffer
 
     const drawingBufferSize = renderer.getDrawingBufferSize(_size);
-    const outputWidth = drawingBufferSize.width;
-    const outputHeight = drawingBufferSize.height;
+    // grow: a lens that enlarges the middle of the picture afterwards needs more pixels than the screen has (src/replay/lens.js)
+    const outputWidth = Math.round(drawingBufferSize.width * this.grow);
+    const outputHeight = Math.round(drawingBufferSize.height * this.grow);
 
     //
 

@@ -1,5 +1,6 @@
 """Lift, station and ride become one film. python3 join.py key name att.npz lift.npz ride.npz t_off t_on station-flow.npz[,more] out.npz [bent a-b,...]
 Between leaving the chair (t_off) and the first solved second of the ride only the measured motion is known: it is laid between the two solved ends, and the gap it leaves is printed.
+t_on: the second in which the rider stands on the snow after leaving the chair, a few seconds after t_off (NOT the start of the solved ride: the eye would sink slowly through the station).
 bent: times when the rider leans over the board; there the eye is nearer to the snow and the motion scales with it. Also writes <key>flow_all.npz, the motion for the whole film."""
 import sys
 import numpy as np
@@ -25,4 +26,6 @@ x[m, :2] = a + at(t[m]) - at(u0) + gap * share[:, None]
 ya = relief.ground(*a) + x[lk][-1, 2]; stand = 1.6; h = np.full(n, stand)
 for p, q in BENT: h[(t > p) & (t < q)] = stand - .95
 h = gaussian_filter1d(h, 1.); g = relief.ground(x[:, 0], x[:, 1]); s = np.clip((t - u0) / max(t_on - u0, 1), 0, 1); s = s * s * (3 - 2 * s); x[m, 2] = (ya * (1 - s) + (g + h) * s)[m] - g[m]
+# In the station the chair runs level, seat just over the ramp, while the hill below falls away: the last six seconds glide from the rope down to that height.
+g = relief.ground(x[:, 0], x[:, 1]); deck = np.mean(g[(t >= t_on - 1) & (t <= t_on + 1)]); k = (t > t_off - 8) & (t < t_on); y = g + x[:, 2]; y0 = y[t <= t_off - 8][-1]; s = np.clip((t - (t_off - 8)) / 6, 0, 1); s = s * s * (3 - 2 * s); x[k, 2] = (y0 * (1 - s) + (deck + 1.5) * s)[k] - g[k]
 np.savez(out, t=t, x=x); print('seconds', n, 'saved', out)

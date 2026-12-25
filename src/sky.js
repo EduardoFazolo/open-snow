@@ -67,6 +67,7 @@ export class Sky {
   uMoon = uniform(V());
   pure = 0; // 1: air without dust and without the added glow (src/weather.js)
   uPure = uniform(0);
+  white = 1; // the day's own exposure
   veil = 1; // share of the sun that today's weather lets through
   fill = 1; // and of the sky's light
   grey = 0; // share of the sky covered by cloud
@@ -151,7 +152,7 @@ export class Sky {
     }
     // Eyes adapt: exposure follows the light that actually reaches the snow, but night stays night.
     const L = this.keyColor.g * Math.max(this.key.y, 0.06) + this.ambient.g;
-    this.exposure = Math.min(0.53 * Math.pow(L, -0.62), 6.8);
+    this.exposure = Math.min(0.53 * Math.pow(L, -0.62), 6.8) * (1 + (this.white - 1) * (1 - this.night));
     this.uSun.value.copy(this.sun);
     this.uMoon.value.copy(this.moon);
     this.uLift.value = lift;

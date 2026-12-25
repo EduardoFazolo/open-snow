@@ -195,7 +195,7 @@ dome.material.colorNode = Fn(() => {
     s = dot(d, sky.uSun);
   const m = dot(d, sky.uMoon),
     up = d.y.max(0),
-    base = terrain.skyAt(d);
+    base = weather.deep(terrain.skyAt(d));
   // Stars on a fixed celestial grid, a soft moon, and thin high cloud that catches the last light.
   const cell = floor(d.mul(260)),
     r = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))).mul(43758.5453)),
@@ -390,6 +390,12 @@ const aa =
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
 pipeline.outputColorTransform = false;
+// Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
+let onLens = () => {};
+lens.changed = () => {
+  aa.grow = lens.now ? 1.5 : 1;
+  onLens();
+};
 const motion = view.getTextureNode('velocity');
 // A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
 const seen = Fn(() => {
@@ -445,7 +451,7 @@ const glare = bloom(aa, 0.13, 0.85, 12),
       seen.rgb
         .add(glare.getTextureNode().sample(through()).rgb)
         .mul(balance)
-        .mul(mix(float(1), float(0.62).sub(ache.mul(0.3)), smoothstep(float(0.3).sub(ache.mul(0.16)), 0.8, corner))),
+        .mul(mix(float(1), weather.rim.sub(ache.mul(0.3)), smoothstep(float(0.3).sub(ache.mul(0.16)), 0.8, corner))),
       1,
     ),
   );
@@ -700,7 +706,7 @@ if (!q.has('test')) {
   const steps = [0.7, 0.77, 0.85, 1],
     // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
     sharp = s => sharpness(s * (lens.now ? 1.4 : 1));
-  lens.changed = () => level >= 0 && sharp(steps[level]);
+  onLens = () => level >= 0 && sharp(steps[level]);
   let level = q.has('scale') ? -1 : 2,
     /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
     quick = 0,

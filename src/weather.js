@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, abs, atan, asin, cameraPosition, clamp, cos, dot, exp, float, fract, instancedBufferAttribute, length, max, min, mix, mrt, normalize,
-  positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cameraViewMatrix, wgslFn,
+  positionGeometry, positionWorld, pow, screenCoordinate, sin, smoothstep, sqrt, texture, uniform, varying, vec2, vec3, vec4, Loop, cross, wgslFn,
 } from 'three/tsl';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
 // are, how much sun comes through, and banks of cloud in the valleys. Films bring their own, measured from the picture.
@@ -17,6 +17,8 @@ export const misty = {
   pure: 0, // 1: only air molecules scatter light, no dust and no made-up glow: deep sky, and haze as thin and blue as physics allows
   high: 1, // thin high cloud and its shadows
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
+  white: 1, // exposure: how bright sunlit snow lands on the picture
+  rim: 0.62, // light left in the corners of the picture
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
@@ -28,7 +30,7 @@ export const misty = {
 /** The days a player can choose from. Misty is the look it began with. */
 export const days = {
   misty,
-  clear: { ...misty, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92 },
+  clear: { ...misty, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.35, rim: 0.85, blue: 1 },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
@@ -60,6 +62,7 @@ export class Weather {
     this.lum = uniform(1);
     this.high = uniform(1);
     this.colour = uniform(0.8);
+    this.rim = uniform(0.62);
     this.map = new THREE.DataTexture(new Float32Array(NA * NE * 4).fill(1), NA, NE, THREE.RGBAFormat, THREE.FloatType);
     Object.assign(this.map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
     this.map.needsUpdate = true;
@@ -87,6 +90,8 @@ export class Weather {
     this.high.value = t.cloudToday.value = w.high;
     t.pure.value = w.pure;
     this.colour.value = w.colour;
+    this.rim.value = w.rim;
+    this.sky.white = w.white;
     // Cloud lights the shade whiter and stronger than open sky does. Its share of the sky, higher parts counting more:
     this.sky.grey = 0;
     if (w.clouds) {
@@ -129,9 +134,12 @@ export class Weather {
     this.place(w.puffs);
   }
   /** Sky with today's clouds. d: direction, base: open sky, tex: the cloud patterns, old: the everyday sky. */
+  /** Cameras draw open sky bluer than the air alone makes it. */
+  deep(base) {
+    return base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue));
+  }
   heaven(d, base, tex, old) {
-    const { on, map, sky, terrain, blue, lum } = this;
-    base = base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), blue));
+    const { on, map, sky, terrain, lum } = this;
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
@@ -212,11 +220,15 @@ export class Weather {
       A = instancedBufferAttribute(this.pa),
       B = instancedBufferAttribute(this.pb),
       m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }),
-      right = vec3(cameraViewMatrix.element(0).x, cameraViewMatrix.element(1).x, cameraViewMatrix.element(2).x),
-      top = vec3(cameraViewMatrix.element(0).y, cameraViewMatrix.element(1).y, cameraViewMatrix.element(2).y),
-      R = max(A.w, B.x);
-    // drawn on a plane through the middle, so a slope in front hides it and a slope behind does not
-    m.positionNode = A.xyz.add(right.mul(positionGeometry.x).add(top.mul(positionGeometry.y)).mul(R.mul(1.05)));
+      // Each cloud is drawn on a card through its middle that faces the eye, wide enough for its outline seen from here. A card lying flat
+      // to the picture instead cuts straight edges into clouds near the rim. A slope in front hides it, a slope behind does not.
+      away = A.xyz.sub(cameraPosition),
+      D0 = normalize(away),
+      right = normalize(cross(D0, vec3(0, 1, 0))),
+      top = cross(right, D0),
+      R = max(A.w, B.x),
+      wide = R.div(sqrt(float(1).sub(R.div(length(away)).pow(2)).max(0.05))).mul(1.03);
+    m.positionNode = A.xyz.add(right.mul(positionGeometry.x).add(top.mul(positionGeometry.y)).mul(wide));
     const mid = varying(A.xyz),
       size = varying(vec3(A.w, B.x, A.w)),
       dense = varying(B.y),

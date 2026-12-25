@@ -118,7 +118,7 @@ export class SnowDay {
   }
   // Light scattered back from loose snow softens the rider’s shadow.
   occlusion(caster, groomed) {
-    return caster.mul(groomed.mul(this.amount.y).mul(this.amount.w.oneMinus()).mul(0.28).oneMinus());
+    return caster.mul(groomed.mul(this.amount.y).mul(this.amount.w.oneMinus()).mul(0.1).oneMinus());
   }
   shadow(p, slope, px, groomed, sun, ss) {
     return snowShadow({ p, slope, px, groomed, sun, amount: this.amount, bed: this.near, ss, focus: this.terrain.focus });
@@ -187,7 +187,7 @@ const overlay =
   // Filter across the pixel diagonal. Sampling only its side lets bright
   // clumps jump between pixels as the camera rolls.
   let drift=history(p,r,pm*1.4,bed,middle,distant,crumb,day.y,ss);
-  let tilt=vec3f(drift.x,0.0,drift.y)*strength;
+  let tilt=vec3f(drift.x,0.0,drift.y)*strength*0.76; // less than before the far picture was sharp: soft pictures needed more
   return vec4f(normalize(n-tilt+n*dot(n,tilt)),mix(1.0,drift.z,strength));
 }
 fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{

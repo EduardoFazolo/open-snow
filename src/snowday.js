@@ -148,9 +148,13 @@ export class SnowDay {
       crumb,
       ss,
     });
-    normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), changed.xyz, this.film));
+    this.glow(normal, slope, bare, loose, changed.xyz);
     surface.z.mulAssign(changed.w);
     this.tone = changed.w;
+  }
+  /** Snow lets light through, so what turns away from the sun is never as dark as its slope says. */
+  glow(normal, slope, bare, loose = normal, still = normal) {
+    normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film));
   }
   /** Where the sun does not reach, loose and packed snow are nearly the same white: the light shows the relief, the snow itself is not painted. */
   pale(surface, lit) {

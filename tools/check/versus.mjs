@@ -2,7 +2,8 @@
 //   ALONE=1 bash tools/turn.sh node tools/check/versus.mjs cretes,powder,forest 5173 5210 '5210&cut=noise' ...
 // Frames are drawn back to back: a chip that waits between frames slows its clock down and every number lies.
 // Every sample also records how much of the chip other programs took meanwhile. Only quiet samples count for the milliseconds;
-// the percentages compare neighbours in time and stand up to a busy machine much better.
+// the percentages compare neighbours in time and stand up to a busy machine much better. The order runs forwards, then backwards, and starts
+// with another version each time, because the place in the row counts. Two such rounds make one pair, the pair gives one ratio, and +- is the standard error over all pairs. Check it now and then with live against itself.
 import puppeteer from 'puppeteer-core';
 import { execFileSync } from 'node:child_process';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -51,7 +52,28 @@ const others = () => {
   }
   return sum;
 };
-const V = [];
+const V = [],
+  ROUNDS = 24;
+const sample = async i => {
+  await V[i][1].bringToFront();
+  return V[i][1].evaluate(async () => {
+    const g = game,
+      A = g.renderer._animation,
+      run = async n => {
+        const t = performance.now();
+        g.timer.begin();
+        for (let i = 0; i < n; i++) {
+          A.updateFrame();
+          g.terrain.light(g.sky, g.renderer);
+          g.frame();
+        }
+        const cpu = (performance.now() - t) / n;
+        return [(await g.timer.end()).delta / n, cpu];
+      };
+    await run(6);
+    return run(12);
+  });
+};
 for (const w of who) {
   const [addr, js] = w.split('!'), // 5210!game.terrain.x=1 runs a line in the page first
     [port, ...q] = addr.split('&'),
@@ -84,29 +106,14 @@ for (const n of list.split(',')) {
   const C = V.map(() => []),
     D = V.map(() => []),
     busy = [];
-  for (let r = 0; r < 14; r++) {
+  let last = -1;
+  for (let r = 0; r < ROUNDS; r++) {
     const t0 = performance.now(),
       o0 = others();
     for (let k = 0; k < V.length; k++) {
-      const i = r % 2 ? V.length - 1 - k : k;
-      await V[i][1].bringToFront();
-      const [gpu, cpu] = await V[i][1].evaluate(async () => {
-        const g = game,
-          A = g.renderer._animation,
-          run = async n => {
-            const t = performance.now();
-            g.timer.begin();
-            for (let i = 0; i < n; i++) {
-              A.updateFrame();
-              g.terrain.light(g.sky, g.renderer);
-              g.frame();
-            }
-            const cpu = (performance.now() - t) / n;
-            return [(await g.timer.end()).delta / n, cpu];
-          };
-        await run(6);
-        return run(12);
-      });
+      const i = ((r % 2 ? V.length - 1 - k : k) + (r >> 1)) % V.length; // every pair starts with another one: the place in the row alone is worth up to 7 %
+      if (i === last) await sample((i + 1) % V.length); // never the same one twice in a row: the second time it starts warm and looks 7 % faster
+      const [gpu, cpu] = await sample((last = i));
       D[i].push(gpu);
       C[i].push(cpu);
     }
@@ -117,14 +124,22 @@ for (const n of list.split(',')) {
       .filter(([v]) => v < 0.08)
       .map(([, i]) => i),
     use = quiet.length >= 4 ? quiet : busy.map((_, i) => i),
-    mid = d => d.sort((a, b) => a - b)[d.length >> 1];
+    mid = d => (d.sort((a, b) => a - b), (d[(d.length - 1) >> 1] + d[d.length >> 1]) / 2),
+    calm = new Set(use),
+    both = busy.map((_, i) => i).filter(i => !(i % 2) && calm.has(i) && calm.has(i + 1)),
+    pairs = both.length >= 4 ? both : busy.map((_, i) => i).filter(i => !(i % 2)),
+    against = i => {
+      const l = pairs.map(r => (Math.log(D[i][r] / D[0][r]) + Math.log(D[i][r + 1] / D[0][r + 1])) / 2).sort((a, b) => a - b), cut = Math.floor(l.length / 5), k = l.slice(cut, l.length - cut), // the wildest fifth at either end does not count
+        m = k.reduce((a, b) => a + b, 0) / k.length, off = Math.sqrt(k.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(k.length - 1, 1) / k.length);
+      return `${(Math.exp(m) * 100).toFixed(1)} % of the first (+- ${(off * 100).toFixed(1)}, ${pairs.length} pairs)`;
+    };
   console.log(
     `${n}: others used ${(mid(busy.slice()) * 100).toFixed(0)} % of the chip, ${quiet.length} of ${busy.length} samples quiet${quiet.length < 4 ? ' - TOO BUSY, trust only the percentages' : ''}`,
   );
   V.forEach(([w], i) =>
     console.log(
       '  ' + w.padEnd(34),
-      `${mid(use.map(r => D[i][r])).toFixed(2)} ms, ${(mid(use.map(r => D[i][r] / D[0][r])) * 100).toFixed(0)} % of the first | processor, drawing only ${mid(use.map(r => C[i][r])).toFixed(1)} ms`,
+      `${mid(use.map(r => D[i][r])).toFixed(2)} ms, ${against(i)} | processor, drawing only ${mid(use.map(r => C[i][r])).toFixed(1)} ms`,
     ),
   );
 }

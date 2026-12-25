@@ -103,15 +103,15 @@ def twig(kind, L, seed):
             a = s * r.uniform(.6, .9); l = r.uniform(.07, .13); q = line(at(z), (np.sin(a), .25, np.cos(a)), max(3, int(l / .012)), .012, r, .05, V3(-np.sign(a) * .05, .05, .06)); wood(B, q, .005, .0035, bark, r); ends.append(q[1:]); s = -s; z += r.uniform(.035, .07)
         for q in ends: needles(B, q, r, 1900, .058, .72, .0014, dark, light, lift=.7, brown=.035); B.add(q[-1], q[-1] + unit(q[-1] - q[-2]) * .012, .006, .002, V3(.16, .08, .04))
     else:
-        larch = kind == "larch"; bark = V3(.200, .118, .058) if larch else V3(.105, .083, .066); half = .17 * L / .5 + .03
+        larch = kind == "larch"; bark = V3(.200, .118, .058) if larch else V3(.120, .078, .050); half = .17 * L / .5 + .03
         wood(B, ax, .0042, .0016, bark, r)
         def knobs(q, l0):
             n = max(1, int(l0 / (.013 if larch else .03))); i = r.integers(0, len(q) - 1, n); p = q[i] + (q[i + 1] - q[i]) * r.random((n, 1)); d = unit(q[i + 1] - q[i]); e = unit(np.cross(d, [0, 1, 0])) * r.choice([-1, 1], (n, 1)) + r.normal(0, .5, (n, 3)) + d * (.1 if larch else .9)
             B.add(p, p + unit(e) * (.0042 if larch else .006), .0036 if larch else .0026, .0028 if larch else .001, bark * (.55 if larch else .8))
-            if larch: needles(B, q, r, 420, .013, 1.0, .0014, V3(.150, .078, .026), V3(.300, .160, .048), lift=.6, brown=.12)
+            if larch: needles(B, q, r, 210, .012, 1.0, .0015, V3(.120, .062, .022), V3(.260, .138, .042), lift=.6, brown=.12) # most have fallen by December
         knobs(ax, L); z, s = .03, 1
         while z < L - .02:
-            f = z / L; l = half * r.uniform(.45, 1.05) * (1 - f) ** .45; a = s * r.uniform(.55, 1.05); q = line(at(z), (np.sin(a), r.normal(-.12 if larch else .08, .16), np.cos(a)), max(3, int(l / .014)), .014, r, .10, V3(0, -.02 if larch else .03, .03)); wood(B, q, .0028, .0012, bark * 1.1, r); knobs(q, l)
+            f = z / L; l = half * r.uniform(.45, 1.05) * (1 - f) ** .45; a = s * r.uniform(.55, 1.05); q = line(at(z), (np.sin(a), r.normal(-.12 if larch else .08, .16), np.cos(a)), max(3, int(l / .014)), .014, r, .10, V3(0, -.02 if larch else .03, .03)); wood(B, q, .0034, .0015, bark * .8, r); knobs(q, l)
             if l > .06:
                 for t in np.arange(.03, l, .034 if larch else .028):
                     i = min(int(t / .014), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.choice([-1, 1]) * r.uniform(.5, 1.); d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1] + r.normal(0, .15), d[2] * np.cos(b) - d[0] * np.sin(b)); w = line(q[i], d, max(2, int((l - t) * .7 / .012)), .012, r, .1); wood(B, w, .0018, .0009, bark * 1.2, r); knobs(w, (l - t) * .7)
@@ -273,13 +273,16 @@ KINDS = []
 def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, bark, seed, dead=0, sparse=0., broken=0., sweep=.0, fork=False, green=1., dust=.3):
     """up, down: how steeply boughs rise at the top and hang at the foot, in radians."""
     r = np.random.default_rng(seed); rec = []; lib_ = sorted(n for n in names if n.startswith(species)); Ls = np.array([BOUGHS[n]["L"] for n in lib_]); tubes = []
-    ph = r.uniform(0, 6.28, 3); mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * .010 * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
+    ph = r.uniform(0, 6.28, 3); crook = .024 if fork else .010; mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * crook * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
     rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012); depth = lambda y, reach: 1.
+    def hold(d, w): # snow slides off what stands steep: thin bare wood keeps it up to about 30 degrees, needles up to about 55
+        up = abs(float(unit(np.asarray(d, float))[1])); lo, hi = (.35, .62) if species in ("broad", "larch") else (.60, .88)
+        return w * (1 - (up - lo) / (hi - lo)) if lo < up < hi else w if up <= lo else -3.
     def add(p, d, want, s=None, roll=None, lib=None, w=None, shade=1.):
-        i = int(np.argmin(np.abs(np.log(Ls / want)) + r.random(len(Ls)) * .22)) if lib is None else None; name_ = lib_[i] if lib is None else lib; k = want / BOUGHS[name_]["L"]; rec.append([*p, float(np.clip(k, .45, 1.6)), *frame(d, r.normal(0, .3) if roll is None else roll), names.index(name_), r.random(), shade, load if w is None else w])
+        i = int(np.argmin(np.abs(np.log(Ls / want)) + r.random(len(Ls)) * .22)) if lib is None else None; name_ = lib_[i] if lib is None else lib; k = want / BOUGHS[name_]["L"]; rec.append([*p, float(np.clip(k, .45, 1.6)), *frame(d, r.normal(0, .3) if roll is None else roll), names.index(name_), r.random(), shade, hold(d, load if w is None else w)])
     if fork: # broad-leaved trees: limbs that divide again and again, boughs only at the ends
         def limb(p, d, l, w, lv): # one arm carries on where its parent ends, just as thick; the others leave from its side
-            q = line(p, d, 6, l / 6, r, .10, V3(0, .05, 0)); tubes.append((q, np.linspace(w, w * .66, 7), lv)); on = unit(q[6] - q[4])
+            q = line(p, d, 6, l / 6, r, .10, V3(0, .05, 0)); tubes.append((q, np.linspace(w, w * .66, 7) * np.r_[1.32, 1.08, np.ones(5)] * np.exp(r.normal(0, .045, 7)), lv)); on = unit(q[6] - q[4])
             if lv >= 4 or w < .010:
                 for f in (.25, .5, .75, 1): i = int(6 * f); a = r.uniform(0, 6.28); e = unit(q[min(i, 6)] - q[max(i - 1, 0)]) + V3(np.cos(a), .15, np.sin(a)) * (.9 if f < 1 else .15); add(q[min(i, 6)], e, crown * r.uniform(.38, .62))
                 return
@@ -303,10 +306,14 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
             for j in range(4): a = r.uniform(0, 6.28); add(mid(top - .12 * j - .1), V3(np.cos(a), 1.1 - .2 * j, np.sin(a)), .30 + .06 * j)
             add(mid(top - .35), V3(.02, 1, .02), .5, lib=f"{species}{len(Ls) - 1}", w=load * .5)
         for _ in range(dead): y = r.uniform(.05, 1) * start * H + .35; a = r.uniform(0, 6.28); e = r.uniform(-.5, .05); add(mid(y), V3(np.cos(a), e, np.sin(a)), r.uniform(.4, 1.1), lib="dead0", w=.3, shade=.7)
+    bare_to = (H * start if not fork else H * start * .9) + (.12 * H if not fork else 0)
+    for _ in range(int(np.clip(bare_to * 3.2, 0, 26))):
+        y = r.uniform(.25, max(bare_to, .3)); a = r.uniform(0, 6.28); w = r.uniform(.010, .024) * min(1.3, r0 / .15); l = r.uniform(.05, .32) * min(1, H / 10); o = mid(y) + V3(np.cos(a), 0, np.sin(a)) * rad(y) * .7; d = unit(V3(np.cos(a), r.uniform(-.25, .5), np.sin(a)))
+        tubes.append((line(o, d, 4, (l + rad(y) * .4) / 4, r, .14), np.array([1.7, 1.15, .95, .8, .55]) * w, 3))
     rec = rec[:255]; lod = []
     for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 3), (4, 4, 2)):
         y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .30) * (.85 if fork else .55); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
-        lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .035 * np.sin(a * 3 + y[:, None] * 2.1)
+        lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .045 * np.sin(a * 3 + y[:, None] * 2.1) + .035 * np.sin(a * 5 - y[:, None] * 3.7 + ph[0]) + .03 * np.sin(a * 2 + y[:, None] * 6.3 + ph[1])
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
         parts += [tube(q[::1 if sides > 10 else 2 if sides > 5 else 3], w[::1 if sides > 10 else 2 if sides > 5 else 3], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest]
         lod.append(dict(solid=join(parts)))

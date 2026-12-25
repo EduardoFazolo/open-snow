@@ -20,7 +20,7 @@ const ride = { x: 0, z: 0, v: 14, want: 14, phase: 0, way: 0, yaw: 0, lean: 0, y
     this.x += Math.sin(this.way) * this.v * dt; this.z -= Math.cos(this.way) * this.v * dt;
   },
   pose() {
-    const { x, z, yaw, lean, v } = this, T0 = [Math.sin(yaw), 0, -Math.cos(yaw)], R0 = [Math.cos(yaw), 0, Math.sin(yaw)], h = (u, s) => ground(x + T0[0] * u + R0[0] * s, z + T0[2] * u + R0[2] * s), up = (h(0.7, 0) - h(-0.7, 0)) / 1.4, side = (h(0, 0.4) - h(0, -0.4)) / 0.8, y = (h(0.6, 0) + h(-0.6, 0) + h(0, 0)) / 3;
+    const { x, z, yaw, lean, v } = this, T0 = [Math.sin(yaw), 0, -Math.cos(yaw)], R0 = [Math.cos(yaw), 0, Math.sin(yaw)], h = (u, s) => ground(x + T0[0] * u + R0[0] * s, z + T0[2] * u + R0[2] * s), far = 0.6 + v * 0.035, way = this.way, m = i => ground(x + (Math.sin(way) * far * i) / 4, z - (Math.cos(way) * far * i) / 4), dips = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(m), up = (h(0.7 + v * 0.015, 0) - h(-0.7 - v * 0.015, 0)) / (1.4 + v * 0.03), side = (h(0, 0.4) - h(0, -0.4)) / 0.8, y = dips.reduce((a, b, i) => a + b * (5 - Math.abs(i - 4)), 0) / 25;
     const nose = this.nose ?? (this.stop ? 0.02 : mix(0.13, 0.06, sm(4, 35, v))), T = norm([T0[0], up + nose, T0[2]]), flat = norm([R0[0], side, R0[2]]), n = norm(cross(flat, T)), c = Math.cos(lean), s = Math.sin(lean), N = n.map((q, i) => q * c + flat[i] * s), S = norm(cross(T, N)), deep = this.dip ?? mix(0.075, 0.03, sm(4, 33, v)) * (this.stop ? mix(1, 1.25, sm(0, 0.5, this.stop)) : 1);
     const at = [x, y - deep, z], old = this.last, V = [Math.sin(this.way) * v, 0, -Math.cos(this.way) * v]; V[1] = old && this.t > old.t ? clamp((at[1] - old.y) / (this.t - old.t), -6, 6) : 0; this.last = { y: at[1], t: this.t }; return { at, T, S, N, V, turn: -(this.turn ?? 0) };
   } };

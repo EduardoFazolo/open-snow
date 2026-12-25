@@ -153,12 +153,13 @@ export class RideSnow {
   margin = 0.17;
   deep = 0.24; // metres of snow that wake up under the board
   burst = 1.5;
+  top = 40; // metres per second; no push throws snow faster than this
   uniform(p, now, dt, steps, tiles, sky) {
     const a = new ArrayBuffer(256), f = new Float32Array(a), u = new Uint32Array(a), s = 1 / this.hz, [ox, oz] = this.home, put = (i, ...v) => f.set(v, i * 4), at = q => [q[0] - ox, q[1], q[2] - oz];
     u.set([this.most, this.frame, tiles, 0]);
     put(1, this.cell, s, this.grip, this.calm); put(2, ...this.down, this.per); put(3, ...this.stuff); put(4, ...this.more); put(5, ...this.firm);
     put(6, ...at(p.at), p.off ? 0 : 1); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
-    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, steps, this.soft, this.dust); put(13, ox, this.deep, oz, 0); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
+    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, steps, this.soft, this.dust); put(13, ox, this.deep, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
     return a;
   }
   /** The picture. view: {eye, right, up, back, w, h, tanY} in world metres. */

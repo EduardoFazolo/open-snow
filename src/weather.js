@@ -20,6 +20,7 @@ export const misty = {
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
+  trees: 0.62, // snow on the trees: 0 bare, 1 the morning after a storm. 0.62 is the reference film: a fifth of a spruce is white
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
@@ -49,6 +50,7 @@ export class Weather {
     this.terrain = terrain;
     this.sky = sky;
     this.line = uniform(0);
+    this.trees = uniform(misty.trees);
     this.soft = uniform(260);
     this.side = uniform(450);
     this.on = uniform(0);
@@ -76,6 +78,7 @@ export class Weather {
     const w = (this.now = { ...misty, ...day }),
       t = this.terrain;
     this.line.value = w.snowLine;
+    this.trees.value = w.trees;
     this.soft.value = w.snowSoft;
     this.side.value = w.snowSide;
     this.sky.veil = w.sun;

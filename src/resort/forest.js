@@ -10,6 +10,7 @@ import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, kindAt
 // Every tree of the real forest, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
+const last = s => kinds.reduce((m, k, i) => (k.species === s ? i + 0.5 : m), 0), SPRUCES = last('spruce'), LARCHES = last('larch'), PINES = last('pine'); // kinds are listed species by species
 const TAU = Math.PI * 2,
   NB = boughs.length,
   NK = kinds.length,
@@ -28,7 +29,7 @@ const TAU = Math.PI * 2,
   SIDES = 12,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
-  FULL = 0.62; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
+  FULL = 0.42; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
 const spin = (a, v) => {
@@ -77,12 +78,12 @@ export class Forest {
         v = (u * 57.31) % 1,
         w = (u * 913.7) % 1,
         room = trim[i * 3 + 2],
-        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, h > 12 ? this.#crowd(i) : 0),
+        k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, this.#crowd(i)),
         high = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
       info[o] = k;
       info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
       info[o + 2] = u;
-      info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].species === 'larch' || kinds[k].broad ? 0.62 : 1); // bare twigs hold little
+      info[o + 3] = (0.3 + 0.36 * high + (w - 0.5) * 0.55) * (kinds[k].species === 'larch' || kinds[k].broad ? 0.75 : 1); // bare twigs hold little
     }
     // Trees lie sorted by place, so 64 in a row stand close together. One ball round each block lets the processor skip whole blocks out of view.
     const B = (this.balls = new Float32Array(Math.ceil(n / 64) * 4));
@@ -131,7 +132,7 @@ export class Forest {
   /** Below the snow line of the day (src/weather.js) trees stand green. */
   #load(I, T) {
     const line = this.t.weather.line;
-    return I.w.mul(line.greaterThan(1).select(smoothstep(line.sub(90), line.add(160), T.y), 1));
+    return I.w.mul(line.greaterThan(1).select(smoothstep(line.sub(90), line.add(160), T.y), 1)).mul(this.t.weather.trees);
   }
   /** One long list of draws, each reading its own stretch of the list of chosen boughs. */
   #draws() {
@@ -362,9 +363,12 @@ export class Forest {
       .mul(air.pass).add(air.add);
   }
   /** Every tree has its own green. */
-  #tint(u) {
+  #tint(u, larch = null) {
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
-    return mix(vec3(0.72, 0.88, 0.92), vec3(1.22, 1.1, 0.78), a.mul(a)).mul(b.mul(0.5).add(0.72));
+    const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.5, 1.22, 0.7), a).mul(b.mul(0.5).add(0.8)),
+      // one larch in fifteen still holds its golden needles, the others go from brown to rust
+      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.9, 1.2, 0.45), step(0.93, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
+    return larch ? mix(green, gold, larch) : green;
   }
   #model(geo, isLeaf, melts = isLeaf) {
     const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), who = e.bitAnd(uint(0x7ffff)), b = e.shiftRight(uint(19)).bitAnd(uint(255)), f = e.shiftRight(uint(27)),
@@ -397,7 +401,7 @@ export class Forest {
         c = vec4(0, 0, 0, 1).toVar();
       if (melts) Discard(keep.not());
       If(melts ? keep : bool(true), () => {
-        x.albedo = x.albedo.mul(mix(this.#tint(u), vec3(1), max(x.snow, isLeaf ? bareTree.mul(0.7) : 0.7)));
+        x.albedo = x.albedo.mul(mix(this.#tint(u, bareTree), vec3(1), max(x.snow, isLeaf ? 0 : 0.7)));
         c.rgb.assign(this.#light(x, positionWorld, sun, open, air));
       });
       return c;
@@ -505,7 +509,7 @@ export class Forest {
       k = uint(I.x), K = this.kind.element(k.mul(3)), K1 = this.kind.element(k.mul(3).add(1)), K2 = this.kind.element(k.mul(3).add(2)), s = T.w.div(K.x);
     const mid = T.xyz.add(vec3(0, K2.w.mul(s), 0)), see = cast ? t.sunDir : normalize(this.eye.sub(mid)), az = atan(see.x, see.z), el = asin(see.y.clamp(-1, 1)).clamp(-0.12, 1.0),
       right = vec3(cos(az), 0, sin(az).negate()), up = vec3(sin(az).mul(sin(el)).negate(), cos(el), cos(az).mul(sin(el)).negate()), to = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el))),
-      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(11.5).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
+      f = positionGeometry.y.mul(-0.5).add(0.5), slim = I.x.lessThan(PINES).select(pow(f, K1.x).mul(0.8).add(max(sin(el), 0).mul(0.3)).add(0.2).min(1), 1), g = vec2(positionGeometry.x.mul(slim), cast ? positionGeometry.y.lessThan(-0.9).select(float(-1.7), positionGeometry.y) : positionGeometry.y),
       half = K2.xy, wp = mid.add(right.mul(g.x.mul(half.x).mul(I.y)).add(up.mul(g.y.mul(half.y))).mul(s));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), at = varying(g), angle = varying(fract(az.div(TAU).sub(I.z).add(2)).mul(SIDES)), one = varying(vec4(el, I.x, I.z, I.y)), rise = one.x, id = one.y, u = one.z, wide = one.w, two = varying(vec4(half, s, this.#load(I, T))), H = two.xy, S = two.z, load = two.w,
       film = this.film.textures[0], film2 = this.film.textures[1], rows = NK * RISES.length, d = length(T.xyz.sub(this.eye));
@@ -539,10 +543,13 @@ export class Forest {
       If(keep, () => {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
-        const shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92);
-        alb.assign(mix(alb, id.lessThan(6.5).select(vec3(0.03, 0.045, 0.022), id.lessThan(9.5).select(vec3(0.1, 0.075, 0.05), id.lessThan(11.5).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))), shed));
-        snow.mulAssign(shed.oneMinus());
-        c.rgb.assign(this.#light({ albedo: alb.mul(mix(this.#tint(u), vec3(1), max(snow, step(shape.y, 0.2).mul(0.7)))), n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)), own.y.mul(open), air));
+        const plain = id.lessThan(SPRUCES).select(vec3(0.03, 0.045, 0.022), id.lessThan(LARCHES).select(vec3(0.17, 0.095, 0.045), id.lessThan(PINES).select(vec3(0.045, 0.062, 0.027), vec3(0.09, 0.08, 0.07)))),
+          tint = this.#tint(u, step(shape.y, 0.2)), shed = smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(FULL)).sub(0.02)).mul(snow).mul(0.92),
+          // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
+          share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(FULL).min(1)), far = smoothstep(1.2, 2.6, x.px);
+        alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
+        snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
+        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(shape.y, 0.2) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)), own.y.mul(open), air));
       });
       return c;
     })();
@@ -678,10 +685,10 @@ export class Forest {
     if (i >= 0 && now - this.shakes.array[i].y < 0.35) return; // still ringing from the last knock
     if (i < 0) i = this.ring = ((this.ring ?? 0) + 1) % 4;
     this.shakes.array[i].set(index, now, f * Math.min(1, 9 / T[o + 3] + 0.25), way);
-    const load = Math.max(I[o + 3], 0);
+    const load = Math.max(I[o + 3] * this.t.weather.trees.value, 0);
     if (load > 0.12) {
       this.fall.drop(T[o], T[o + 1], T[o + 2], T[o + 3], k.reach * s * I[o + 1], f * Math.min(load + 0.25, 1), [n.x / n.y, n.z / n.y], k.foot / k.H, f > 0.3 ? 1 : 0.45);
-      this.shedding.push({ o, from: load, to: load * (1 - f * 0.85), at: now });
+      this.shedding.push({ o, from: I[o + 3], to: I[o + 3] * (1 - f * 0.85), at: now });
     }
   }
   /** What a body at p (radius r) touches: { index, trunk, depth, nx, nz } of the nearest trunk hit, or of the boughs it is brushing. */

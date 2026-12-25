@@ -94,6 +94,8 @@ export function kindAt(x, z, y, h, u, v, crowd = 0) {
   if (k === 1) return no[h > 15.5 ? 'larch_tall' : h > 7.5 ? 'larch_mid' : 'larch_young'];
   if (k === 2) return no[h > 5.8 ? 'pine_mid' : 'pine_low'];
   if (k === 3) return no[h > 12.5 ? 'broad_tall' : h > 6 ? 'broad_mid' : 'broad_bush'];
+  if (h < 5) return no.spruce_young;
+  if (h < 17 && crowd < 0.5 && v > 0.12) return no.spruce_open; // alone in the light it keeps its boughs down to the snow and grows broad
   if (h < 7.4) return no.spruce_young;
   if (v < 0.09) return no.spruce_storm;
   const high = Math.min(Math.max((y - 1350) / 450, 0), 1); // the higher, the narrower and the more loaded

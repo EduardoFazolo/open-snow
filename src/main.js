@@ -321,7 +321,7 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   wake = new Wake(terrain),
   powder = new Powder(terrain);
 play.stones = stones; // what the board and the shins can hit
-scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, air.mesh);
+scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
 cloudScene.add(powder.shade);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
@@ -649,7 +649,7 @@ window.game = {
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
-    powder.eye = play.first && play.falling ? cam : null;
+    powder.eye = play.first ? cam : null;
     if (play.falling) powder.lie(play.figure.ragdoll.center);
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));

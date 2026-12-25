@@ -689,7 +689,7 @@ export class Forest {
       this.wait = 12;
       let k = 0;
       this.around(cam.position.x, cam.position.z, 62, () => { k++; });
-      this.want = Math.min(1, Math.max(0.6, Math.sqrt(110 / Math.max(k, 1))));
+      this.want = Math.min(1, Math.max(0.6, Math.sqrt(78 / Math.max(k, 1))));
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
     const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;

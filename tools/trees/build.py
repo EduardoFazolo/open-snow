@@ -76,51 +76,30 @@ def wood(B, P, w0, w1, col, r):
     n = len(P) - 1; f = np.arange(n + 1) / n; w = w0 + (w1 - w0) * f; B.add(P[:-1], P[1:], w[:-1], w[1:], col * np.exp(r.normal(0, .12, (n, 1))))
 
 def twig(kind, L, seed):
-    """One side twig with everything on it. It lies along z, starts at 0, is L long. Returns blades and its half width."""
-    r = np.random.default_rng(seed); B = Blades(); ax = line((0, 0, 0), (0, 0, 1), int(L / .015), .015, r, .035); N = len(ax) - 1
-    at = lambda z: ax[min(int(z / .015), N)]
-    dirat = lambda z: unit(ax[min(int(z / .015) + 1, N)] - ax[max(min(int(z / .015), N - 1), 0)])
-    if kind == "spruce":
-        bark = V3(.085, .050, .028); dark, light = V3(.017, .031, .0135), V3(.047, .072, .025); wide = .24 * L + .025
-        wood(B, ax, .0036, .0016, bark, r); needles(B, ax, r, 1500, .0155, .92, .0013, dark, light)
-        z, s = .018, 1
-        while z < L - .02:
-            if r.random() < .16: s = -s; z += r.uniform(.010, .022); continue   # shoots that never grew leave gaps
-            f = z / L; l = wide * (1 - f) ** .7 * min(1, .45 + f * 5) * r.uniform(.50, 1.28); a = s * r.uniform(.62, 1.08)
-            q = line(at(z), (np.sin(a), r.normal(-.03, .30), np.cos(a)), max(2, int(l / .012)), .012, r, .05, V3(-np.sign(a) * .02, 0, .035))
-            wood(B, q, .0024, .0012, bark, r); needles(B, q, r, 1500, .0145, .95, .0013, dark, light)
-            if l > .06:
-                for t in np.arange(.022, l - .015, .026):
-                    e = s * r.choice([-1, 1]); i = min(int(t / .012), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.uniform(.7, .95) * e; d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1], d[2] * np.cos(b) - d[0] * np.sin(b))
-                    w = line(q[i], d, max(2, int((l - t) * .55 / .01)), .01, r, .05); wood(B, w, .0018, .001, bark, r); needles(B, w, r, 1500, .0135, .95, .0012, dark, light)
-            s = -s; z += r.uniform(.011, .021)
-        half = wide + .02
-    elif kind == "pine":
-        bark = V3(.11, .075, .045); dark, light = V3(.026, .046, .018), V3(.068, .098, .034); half = .15
-        wood(B, ax, .007, .0045, bark, r)
-        z, s = L * .16, 1
-        ends = [ax[int(N * .62):]]
-        while z < L * .84:
-            a = s * r.uniform(.45, 1.15); l = r.uniform(.05, .15); q = line(at(z), (np.sin(a), r.uniform(-.1, .6), np.cos(a)), max(3, int(l / .012)), .012, r, .05, V3(-np.sign(a) * .05, .05, .06)); wood(B, q, .005, .0035, bark, r); ends.append(q[-min(len(q), 6):]); s = -s; z += r.uniform(.03, .06)
-        for q in ends: needles(B, q, r, 1050, .052, .92, .0015, dark, light, lift=.8, brown=.035); B.add(q[-1], q[-1] + unit(q[-1] - q[-2]) * .012, .006, .002, V3(.16, .08, .04))
-    else:
-        larch = kind == "larch"; bark = V3(.200, .118, .058) if larch else V3(.120, .078, .050); half = .17 * L / .5 + .03
-        wood(B, ax, .0062, .0026, bark, r)
-        def knobs(q, l0):
-            n = max(1, int(l0 / (.013 if larch else .03))); i = r.integers(0, len(q) - 1, n); p = q[i] + (q[i + 1] - q[i]) * r.random((n, 1)); d = unit(q[i + 1] - q[i]); e = unit(np.cross(d, [0, 1, 0])) * r.choice([-1, 1], (n, 1)) + r.normal(0, .5, (n, 3)) + d * (.1 if larch else .9)
-            B.add(p, p + unit(e) * (.0042 if larch else .006), .0036 if larch else .0026, .0028 if larch else .001, bark * (.55 if larch else .8))
-            if larch: needles(B, q, r, 210, .012, 1.0, .0015, V3(.120, .062, .022), V3(.260, .138, .042), lift=.6, brown=.12) # most have fallen by December
-        knobs(ax, L); z, s = .03, 1
-        while z < L - .02:
-            f = z / L; l = half * r.uniform(.45, 1.05) * (1 - f) ** .45; a = s * r.uniform(.55, 1.05); q = line(at(z), (np.sin(a), r.normal(-.12 if larch else .08, .16), np.cos(a)), max(3, int(l / .014)), .014, r, .10, V3(0, -.02 if larch else .03, .03)); wood(B, q, .0044, .0021, bark * .8, r); knobs(q, l)
-            if l > .06:
-                for t in np.arange(.03, l, .034 if larch else .028):
-                    i = min(int(t / .014), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.choice([-1, 1]) * r.uniform(.5, 1.); d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1] + r.normal(0, .15), d[2] * np.cos(b) - d[0] * np.sin(b)); w = line(q[i], d, max(2, int((l - t) * .7 / .012)), .012, r, .1); wood(B, w, .0026, .0014, bark * .95, r); knobs(w, (l - t) * .7)
-            s = -s; z += r.uniform(.018, .034) if larch else r.uniform(.017, .034)
-        if larch:                                                                              # last year's cones stay on: little brown eggs
-            for _ in range(int(L * 9)):
-                p = at(r.uniform(.1, .95) * L) + r.normal(0, .02, 3) * [1.6, .3, 1]; u = unit(r.normal(0, 1, 3) * [1, .3, 1])
-                for t in range(6): c = p + u * (t - 2.5) * .0036; w = .0125 * np.sqrt(max(.1, 1 - ((t - 2.2) / 3.4) ** 2)); B.add(c + V3(0, .001 * (t % 2), 0), c + u * .0048, w, w * .8, V3(.095, .058, .033) * (1.2 if t % 2 else .75))
+    """One side twig with everything on it, grown from its recipe: an axis, side shoots on it, shoots on those, and leaves, buds and cones where the
+    recipe wants them. It lies along z, starts at 0, is L long. Returns blades and its half width."""
+    R = SPECIES[kind]["twig"]; r = np.random.default_rng(seed); B = Blades(); half = R["half"][0] * L + R["half"][1]; levels = R["levels"]; bark = V3(*R["bark"]); leaf_ = R.get("leaf"); buds = R.get("buds"); ends = []
+    def shoot(P, k):
+        l = levels[k]; step = l["step"]; total = (len(P) - 1) * step; wood(B, P, *l["thick"], bark * l.get("tone", 1), r); Q = P[min(int(len(P) * l.get("bare", 0)), len(P) - 2):]
+        if leaf_ and l.get("leaves", 0): needles(B, Q, r, l["leaves"], leaf_["length"], leaf_["tilt"], leaf_["width"], V3(*leaf_["dark"]), V3(*leaf_["light"]), lift=leaf_["lift"], brown=leaf_["brown"])
+        if buds: # little knobs along the wood, where next year's leaves sleep
+            n = max(1, int(total / buds["gap"])); i = r.integers(0, len(P) - 1, n); p = P[i] + (P[i + 1] - P[i]) * r.random((n, 1)); d = unit(P[i + 1] - P[i]); e = unit(np.cross(d, [0, 1, 0])) * r.choice([-1, 1], (n, 1)) + r.normal(0, .5, (n, 3)) + d * buds["forward"]
+            B.add(p, p + unit(e) * buds["size"][0], buds["size"][1], buds["size"][2], bark * buds["tone"])
+        if k: ends.append(P[len(P) // 2])
+        if k + 1 == len(levels): return
+        n = levels[k + 1]; z, side = n["from"] + n.get("from_share", 0) * total, 1
+        while z < total * (1 - n.get("tip_free", 0)) - .015:
+            gap = r.uniform(*n["gap"])
+            if r.random() >= n.get("missing", 0): # shoots that never grew leave gaps
+                f = z / total; i = min(int(z / step), len(P) - 2); d = unit(P[i + 1] - P[i]); room = half * (1 - f) ** n["taper"] * min(1, n["foot"] + f * 5) if k == 0 else total - z; l1 = room * r.uniform(*n["reach"])
+                if l1 > n["least"]:
+                    a = side * r.uniform(*n["angle"]); c, w = np.cos(a), np.sin(a); d = V3(d[0] * c + d[2] * w, d[1] + r.normal(*n["rise"]), d[2] * c - d[0] * w); x, y, g = n["pull"]
+                    shoot(line(P[i], d, max(2, int(l1 / n["step"])), n["step"], r, n["wander"], V3(-side * x, y, g)), k + 1)
+            side = -side if k == 0 else r.choice([-1, 1]); z += gap
+    shoot(line((0, 0, 0), (0, 0, 1), int(L / levels[0]["step"]), levels[0]["step"], r, .035), 0)
+    for _ in range(int(L * R.get("cones", 0))): # last year's cones stay on: little brown eggs
+        p = ends[r.integers(len(ends))] + V3(0, .006, 0); u = unit(r.normal(0, 1, 3) * [1, .3, 1]) # each sits on a shoot
+        for t in range(6): c = p + u * (t - 2.5) * .0036; w = .0125 * np.sqrt(max(.1, 1 - ((t - 2.2) / 3.4) ** 2)); B.add(c + V3(0, .001 * (t % 2), 0), c + u * .0048, w, w * .8, V3(.095, .058, .033) * (1.2 if t % 2 else .75))
     return B.done(), half
 
 

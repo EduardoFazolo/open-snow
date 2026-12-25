@@ -12,6 +12,10 @@
 Beyond 60 to 86 m a tree is one picture out of 24, taken at start-up from the very same model, with surface direction and depth kept.
 Snow is a real volume settled on each bough, heavy or light. Every tree has its own load; higher up they carry more.
 
+**A new species is a recipe, not code.** Everything about a species sits in `tools/trees/species.json`: how its boughs lift, sag and curl, and under `twig` how its
+twigs branch, level by level (gaps, reach, angles), with needles, buds and cones. `trees` lists the single trees: height, crown, trunk, load of snow. Then rebuild.
+Tried with a silver fir and a winter birch as twigs. What still needs code: big single leaves such as a palm or a summer maple.
+
 **Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
 `tools/trees/species.py` makes the species map.
 

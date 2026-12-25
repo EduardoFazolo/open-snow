@@ -26,7 +26,7 @@ test('the same tracks cross strip boundaries after a seek, in time order and wit
     west: -512,
     north: -512,
     sample: (x, z) => ({ gx: 0, gz: 0.24, y: 0.24 * z }),
-    surface: (x, z) => (Math.abs(x) < 35 && Math.abs(z) < 128 ? 1 : 0),
+    surface: (x, z, k) => (k !== 3 && Math.abs(x) < 35 && Math.abs(z) < 128 ? 1 : 0),
   };
   const lanes = new Float32Array(128 * 128 * 2);
   for (let i = 0; i < lanes.length; i += 2) lanes[i] = ((i / 2) % 128) * 8 - 508;
@@ -120,7 +120,7 @@ test('a brake or a change of fall line cannot pull a track back up a hollow', ()
       sample.gz = 0.12 + 0.286 * Math.cos(0.22 * z);
       return sample;
     },
-    surface: (x, z) => (Math.abs(x) < 25 && Math.abs(z) < 25 ? 1 : 0),
+    surface: (x, z, k) => (k !== 3 && Math.abs(x) < 25 && Math.abs(z) < 25 ? 1 : 0),
   };
   const paths = new SnowPaths(g, new Float32Array(128 * 128 * 2));
   const day = paths.collect(-25, -25, 50, 50, 1);
@@ -171,7 +171,7 @@ test('only soft sloping shoulders collect the extra traverses, seeded independen
       w: 512,
       west: -512,
       north: -512,
-      surface: (x, z, k) => (k === 1 ? rock : 0.4),
+      surface: (x, z, k) => (k === 1 ? rock : k === 3 ? 0 : 0.4),
       sample: (x, z) => ({ gx: grade, gz: 0, y: grade * x }),
     };
     const paths = new SnowPaths(g, new Float32Array(128 * 128 * 2));
@@ -211,7 +211,7 @@ test('a tight turn deposits snow on the inside, independent of lane direction an
 });
 
 test('extra traffic starts after light use and does not change earlier passes', () => {
-  const ground = { w: 512, west: -512, north: -512, surface: () => 1, sample: (x, z) => ({ gx: 0, gz: 0.18, y: z * 0.18 }) };
+  const ground = { w: 512, west: -512, north: -512, surface: (x, z, k) => (k === 3 ? 0 : 1), sample: (x, z) => ({ gx: 0, gz: 0.18, y: z * 0.18 }) };
   const paths = new SnowPaths(ground, new Float32Array(128 * 128 * 2));
   const day = paths.source(-1, -1);
   const extra = day.filter(p => p.data[13] >= 64);
@@ -236,7 +236,7 @@ test('powder turns need open sloping snow and access from a lift or a nearby run
       w: 512,
       west: -512,
       north: -512,
-      surface: (x, z, k) => (k === 1 ? rock : k === 2 ? wood : z > 12 ? lip : 0),
+      surface: (x, z, k) => (k === 1 ? rock : k === 2 ? wood : k === 3 ? 0 : z > 12 ? lip : 0),
       sample: (x, z) => ({ gx: 0, gz: slope, y: z * slope }),
     };
     const paths = new SnowPaths(ground, new Float32Array(128 * 128 * 2).fill(lane), lifts);

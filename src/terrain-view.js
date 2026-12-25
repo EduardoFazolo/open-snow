@@ -124,8 +124,8 @@ ${spline}`);
 
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, life: f32, used: f32) -> mat4x4<f32> {
-  let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, alive: f32, used: f32) -> mat4x4<f32> {
+  let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; let groomed = c.r * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
   // Rock. much: how much of it the laser shows here, crag: its real shape at 1 m, lay: how it is layered. Snow and rock meet in detail of every
@@ -780,7 +780,7 @@ export class TerrainView {
           rockT: scans.rock,
           trackT: scans.tracks,
           ss: sampler(scans.grain),
-          life: this.snowDay.life,
+          alive: this.snowDay.life,
           used: this.snowDay.used,
         });
     this.paint = new SnowPaint();

@@ -93,8 +93,10 @@ function liftAccess(lifts) {
   return cells;
 }
 
+// Fenced ground round a pylon (src/snow/islands.js): nobody skis there.
+const fenced = (g, x, z) => g.surface(x, z, 3) > 0.4;
 function openSnow(g, x, z) {
-  return g.surface(x, z, 1) < 0.28 && g.surface(x, z, 2) < 0.12;
+  return g.surface(x, z, 1) < 0.28 && g.surface(x, z, 2) < 0.12 && !fenced(g, x, z);
 }
 
 // Steer downhill traverses along the windbreak as they approach it.
@@ -190,7 +192,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
       if (grade > 0.75 || (grade > 0.29 && g.surface(x, z, 0) < 0.16 && r > 3)) continue;
       if (!sheltered && grade < 0.3 && groomed < 0.65 && r > 13) continue;
     } else if (side) {
-      if (groomed < 0.018 || groomed >= 0.65 || g.surface(x, z, 1) > 0.6) continue;
+      if (groomed < 0.018 || groomed >= 0.65 || g.surface(x, z, 1) > 0.6 || fenced(g, x, z)) continue;
       const { gx, gz } = g.sample(x, z);
       if (gx * gx + gz * gz < (r < 10 ? 0.07 : 0.62)) continue;
     } else if (groomed < 0.65) continue;
@@ -294,6 +296,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
             : side
               ? nextGroomed < 0.01 || nextGroomed > 0.84 || g.surface(u, v, 1) > 0.6
               : nextGroomed < 0.29) ||
+          fenced(g, u, v) ||
           (u - x) * gx + (v - z) * gz > 0.008
         )
           break;

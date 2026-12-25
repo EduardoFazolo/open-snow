@@ -33,6 +33,7 @@ import {
   screenCoordinate,
   uniform,
 } from 'three/tsl';
+import { leaveIslands } from './snow/islands.js';
 import { taau } from './taau.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { DayTime } from './daytime.js';
@@ -94,6 +95,7 @@ const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
   stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
+leaveIslands(ground, resortData); // no groomer gets close to a pylon
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
   textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));

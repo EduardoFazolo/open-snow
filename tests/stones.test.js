@@ -213,3 +213,97 @@ test('asking costs next to nothing and allocates nothing', () => {
   assert.ok(each < 0.02, `${each} ms per question`);
   assert.ok(process.memoryUsage().heapUsed - m < 4e6, 'allocates');
 });
+
+// The plain way to settle them, written for reading and not for speed. What the game does must not differ from it in one bit.
+const plain = {
+  settle(ground, cover) {
+    const { at, form } = this;
+    for (let i = 0; i < this.n; i++) {
+      const q = i * 4,
+        s = ground.sample(at[q], at[q + 2]),
+        y = s.y,
+        gx = s.gx,
+        gz = s.gz;
+      // Turn it by quarters until its width points downhill, then shear it: the top follows the ground, the sides stay upright.
+      let turn = at[q + 3] % 256;
+      const a = (turn / 128) * Math.PI,
+        down = [Math.sin(a) * gx - Math.cos(a) * gz, Math.cos(a) * gx + Math.sin(a) * gz],
+        fall = [down[0], down[1], -down[0], -down[1]],
+        k = fall.indexOf(Math.max(...fall));
+      turn = (turn + k * 64) % 256;
+      if (k % 2) [form[q], form[q + 1]] = [form[q + 1], form[q]];
+      const steep = Math.max(fall[k], 0),
+        kind = (form[q + 3] >> 8) & 3,
+        // A piece of a cliff is part of the wall and leans as it does. A loose stone lies flatter than its slope.
+        lean = Math.min(Math.round(steep * [0.45, 0.95, 0.75][kind] * 16), 24);
+      form[q + 3] = (form[q + 3] % 262144) + 262144 * lean;
+      const S = this.shapes,
+        kinds = S.n / 2,
+        seed = (form[q + 3] >> 10) & 255,
+        loose = kind !== 1;
+      let size = Math.sqrt(form[q] * form[q + 1]),
+        out = at[q + 1] - y,
+        tall = false;
+      // A boulder stands as high as the laser says, whatever that is. Only scattered scree, which nobody measured, is kept low.
+      if (kind === 2) at[q + 1] = y + (out = Math.min(out, (0.6 - 0.32 * Math.min(steep, 1)) * size));
+      const pick = high => {
+        const s = Math.floor(seed / S.n) * S.n + (seed % kinds) + (high ? kinds : 0);
+        return s > 255 ? s - S.n : s;
+      };
+      if (loose) {
+        // Down to its foot a shape has no underside. The foot must be under the snow all round, also where the ground falls away below. Or it floats.
+        const co = Math.cos((turn / 128) * Math.PI),
+          si = Math.sin((turn / 128) * Math.PI);
+        const deepest = () => {
+          let need = out;
+          for (let e = 0; e < 8; e++) {
+            const u = 0.47 * form[q] * Math.cos(e * 0.7854),
+              v = 0.47 * form[q + 1] * Math.sin(e * 0.7854);
+            need = Math.max(need, y + out - (lean / 16) * v - ground.height(at[q] + u * co - v * si, at[q + 2] + v * co + u * si));
+          }
+          return need;
+        };
+        let need = deepest();
+        const foot = high => S.box[(pick(high) % S.n) * 8 + 6];
+        tall = need / foot(false) > 0.72 * size;
+        if (tall) {
+          // The laser gave its width half way up. Below that a high stone is broader.
+          form[q] *= 1.1;
+          form[q + 1] *= 1.1;
+          size *= 1.1;
+          need = deepest();
+        }
+        form[q + 2] = Math.max((need + 0.05) / foot(tall), 0.5 * size);
+      } else tall = form[q + 2] > 0.85 * size;
+      form[q + 3] += (pick(tall) - seed) * 1024;
+      if (this.trim[i] === 255) at[q + 1] -= 60; // so little of it would show that only splinters would lie on the snow
+      let open = 255;
+      if (cover) {
+        const x = Math.min(Math.max((at[q] + 20000) / 20 - 0.5, 0), 1998),
+          z = Math.min(Math.max((at[q + 2] + 20000) / 20 - 0.5, 0), 1998),
+          c = Math.floor(x),
+          r = Math.floor(z),
+          g = (j, k) => cover[((r + j) * 2000 + c + k) * 4 + 1],
+          u = x - c,
+          v = z - r;
+        open = Math.round((g(0, 0) * (1 - u) + g(0, 1) * u) * (1 - v) + (g(1, 0) * (1 - u) + g(1, 1) * u) * v);
+      }
+      at[q + 3] = turn + 256 * open + 65536 * Math.min(this.trim[i], 100);
+    }
+  },
+};
+test('settling the stones the quick way leaves the very same numbers as the plain way', () => {
+  const cover = new Uint8Array(2000 * 2000 * 4).map((_, i) => (i * 7919) >> 5),
+    hill = {
+      sample: (x, z) => ({ y: 1500 + 40 * Math.sin(x / 37) + 30 * Math.cos(z / 23), gx: (40 / 37) * Math.cos(x / 37), gz: (-30 / 23) * Math.sin(z / 23) }),
+      height: (x, z) => hill.sample(x, z).y,
+    },
+    flat = { sample: () => ({ y: 1500, gx: 0, gz: 0 }), height: () => 1500 };
+  for (const [on, sky] of [[ground, null], [hill, cover], [flat, cover]]) {
+    const a = new StoneField(read('stones.bin'), shapes),
+      b = new StoneField(read('stones.bin'), shapes);
+    a.settle(on, sky);
+    plain.settle.call(b, on, sky);
+    for (const k of ['at', 'form']) assert.equal(Buffer.compare(Buffer.from(a[k].buffer), Buffer.from(b[k].buffer)), 0, k);
+  }
+});

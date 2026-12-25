@@ -3,7 +3,9 @@ const CELL = 32,
   NX = 563,
   WEST = -9000,
   NORTH = -8000,
-  WIDEST = 9; // no stone reaches further than this from its middle
+  WIDEST = 9, // no stone reaches further than this from its middle
+  FLAT = [0.45, 0.95, 0.75], // how much of its slope a stone of each kind takes on
+  ROUND = Array.from({ length: 8 }, (_, e) => [Math.cos(e * 0.7854), Math.sin(e * 0.7854)]).flat(); // eight places along its foot
 
 /** Octahedral map: every direction folded onto a square, up in its middle. */
 export function unfold(x, y, z, out) {
@@ -137,65 +139,68 @@ export class StoneField {
   /** Once the ground is final: every stone leans with the slope it lies on, sits deep in the snow, and stands in as much sky as the ground
       round it. cover: the game's cover map, 20 m a cell, green = open sky. */
   settle(ground, cover) {
-    const { at, form } = this;
+    const { at, form, shapes: S } = this,
+      kinds = S.n / 2,
+      foot = shape => S.box[(shape % S.n) * 8 + 6];
     for (let i = 0; i < this.n; i++) {
       const q = i * 4,
-        s = ground.sample(at[q], at[q + 2]),
-        y = s.y,
-        gx = s.gx,
-        gz = s.gz;
+        { y, gx, gz } = ground.sample(at[q], at[q + 2]);
       // Turn it by quarters until its width points downhill, then shear it: the top follows the ground, the sides stay upright.
       let turn = at[q + 3] % 256;
       const a = (turn / 128) * Math.PI,
-        down = [Math.sin(a) * gx - Math.cos(a) * gz, Math.cos(a) * gx + Math.sin(a) * gz],
-        fall = [down[0], down[1], -down[0], -down[1]],
-        k = fall.indexOf(Math.max(...fall));
+        d0 = Math.sin(a) * gx - Math.cos(a) * gz,
+        d1 = Math.cos(a) * gx + Math.sin(a) * gz,
+        fall = Math.max(d0, d1, -d0, -d1),
+        k = d0 === fall ? 0 : d1 === fall ? 1 : -d0 === fall ? 2 : 3;
       turn = (turn + k * 64) % 256;
-      if (k % 2) [form[q], form[q + 1]] = [form[q + 1], form[q]];
-      const steep = Math.max(fall[k], 0),
+      if (k % 2) {
+        const l = form[q];
+        form[q] = form[q + 1];
+        form[q + 1] = l;
+      }
+      const steep = Math.max(fall, 0),
         kind = (form[q + 3] >> 8) & 3,
         // A piece of a cliff is part of the wall and leans as it does. A loose stone lies flatter than its slope.
-        lean = Math.min(Math.round(steep * [0.45, 0.95, 0.75][kind] * 16), 24);
+        lean = Math.min(Math.round(steep * FLAT[kind] * 16), 24);
       form[q + 3] = (form[q + 3] % 262144) + 262144 * lean;
-      const S = this.shapes,
-        kinds = S.n / 2,
-        seed = (form[q + 3] >> 10) & 255,
-        loose = kind !== 1;
+      const seed = (form[q + 3] >> 10) & 255,
+        loose = kind !== 1,
+        first = Math.floor(seed / S.n) * S.n + (seed % kinds),
+        low = first > 255 ? first - S.n : first, // the shape for a stone that lies, and for one that stands
+        high = first + kinds > 255 ? first + kinds - S.n : first + kinds;
       let size = Math.sqrt(form[q] * form[q + 1]),
         out = at[q + 1] - y,
         tall = false;
       // A boulder stands as high as the laser says, whatever that is. Only scattered scree, which nobody measured, is kept low.
       if (kind === 2) at[q + 1] = y + (out = Math.min(out, (0.6 - 0.32 * Math.min(steep, 1)) * size));
-      const pick = high => {
-        const s = Math.floor(seed / S.n) * S.n + (seed % kinds) + (high ? kinds : 0);
-        return s > 255 ? s - S.n : s;
-      };
       if (loose) {
         // Down to its foot a shape has no underside. The foot must be under the snow all round, also where the ground falls away below. Or it floats.
         const co = Math.cos((turn / 128) * Math.PI),
-          si = Math.sin((turn / 128) * Math.PI);
-        const deepest = () => {
+          si = Math.sin((turn / 128) * Math.PI),
+          x = at[q],
+          z = at[q + 2],
+          top = y + out;
+        const deepest = (l, b) => {
           let need = out;
-          for (let e = 0; e < 8; e++) {
-            const u = 0.47 * form[q] * Math.cos(e * 0.7854),
-              v = 0.47 * form[q + 1] * Math.sin(e * 0.7854);
-            need = Math.max(need, y + out - (lean / 16) * v - ground.height(at[q] + u * co - v * si, at[q + 2] + v * co + u * si));
+          for (let e = 0; e < 16; e += 2) {
+            const u = 0.47 * l * ROUND[e],
+              v = 0.47 * b * ROUND[e + 1];
+            need = Math.max(need, top - (lean / 16) * v - ground.height(x + u * co - v * si, z + v * co + u * si));
           }
           return need;
         };
-        let need = deepest();
-        const foot = high => S.box[(pick(high) % S.n) * 8 + 6];
-        tall = need / foot(false) > 0.72 * size;
+        let need = deepest(form[q], form[q + 1]);
+        tall = need / foot(low) > 0.72 * size;
         if (tall) {
           // The laser gave its width half way up. Below that a high stone is broader.
           form[q] *= 1.1;
           form[q + 1] *= 1.1;
           size *= 1.1;
-          need = deepest();
+          need = deepest(form[q], form[q + 1]);
         }
-        form[q + 2] = Math.max((need + 0.05) / foot(tall), 0.5 * size);
+        form[q + 2] = Math.max((need + 0.05) / foot(tall ? high : low), 0.5 * size);
       } else tall = form[q + 2] > 0.85 * size;
-      form[q + 3] += (pick(tall) - seed) * 1024;
+      form[q + 3] += ((tall ? high : low) - seed) * 1024;
       if (this.trim[i] === 255) at[q + 1] -= 60; // so little of it would show that only splinters would lie on the snow
       let open = 255;
       if (cover) {
@@ -203,10 +208,10 @@ export class StoneField {
           z = Math.min(Math.max((at[q + 2] + 20000) / 20 - 0.5, 0), 1998),
           c = Math.floor(x),
           r = Math.floor(z),
-          g = (j, k) => cover[((r + j) * 2000 + c + k) * 4 + 1],
+          o = (r * 2000 + c) * 4 + 1,
           u = x - c,
           v = z - r;
-        open = Math.round((g(0, 0) * (1 - u) + g(0, 1) * u) * (1 - v) + (g(1, 0) * (1 - u) + g(1, 1) * u) * v);
+        open = Math.round((cover[o] * (1 - u) + cover[o + 4] * u) * (1 - v) + (cover[o + 8000] * (1 - u) + cover[o + 8004] * u) * v);
       }
       at[q + 3] = turn + 256 * open + 65536 * Math.min(this.trim[i], 100);
     }

@@ -40,6 +40,8 @@ export class Fall {
   roll = 0;
   arc = 0;
   first = 0;
+  whip = 0;
+  legs = new Vector3(); // from the hips to the board, a moment ago
   flat = 0; // seconds he has been lying on the snow without turning over
   hand = 1; // the one he pushes up from: 0 front, 1 rear
   way = '';
@@ -63,7 +65,7 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, rush: 0, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, whip: 0, rush: 0, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
@@ -113,6 +115,10 @@ export class Fall {
     const spun = dt > 0 ? min(out[CHEST].q.angleTo(this.wasQ) / dt, 14) : 0;
     this.wasQ.copy(out[CHEST].q);
     this.roll += (spun - this.roll) * (1 - exp(-9 * dt));
+    // and how fast the board whips round him, m/s
+    v.subVectors(out[BOARD].p, hips.p);
+    if (dt > 0) this.whip += (min(v.distanceTo(this.legs) / dt, 12) - this.whip) * (1 - exp(-14 * dt));
+    this.legs.copy(v);
     ARMS[THIGH] = ARMS[THIGH + 2] = ARMS[SHIN] = ARMS[SHIN + 2] = legs;
     b.setMuscle(this.#aim, effort, ARMS);
     // Heels, elbows and gloves dig in: nobody slides for ever. More when asked to hurry. Not more at speed: he would trip over his own brake and tumble on (measured: 11 s instead of 7).
@@ -179,6 +185,7 @@ export class Fall {
     const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.5 * hurt, this.rush);
     if (!f && this.up !== null && lying > 0.7 && this.time > 4.6 && speed < 4 + 6 * (this.time - 4.6)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever
     // In a hurry he does not wait for the board to lie right either: he spins on his seat and brings it round while he comes up (see rise).
+    if (this.whip > 3 && this.time < 7) return false; // not while the board still whips round him
     return !f && this.up !== null && this.still > wait && (ready || this.still > lerp(4, 0.12 + 0.5 * hurt, smooth(this.rush, 0.4, 0.9)));
   }
   /** Face up: sit and stand on the heel side, facing down the hill. Face down: up over the knees, facing the hill. */

@@ -213,8 +213,9 @@ export class Forest {
     return smoothstep(1.2, 4.5, this.swing.add(this.glide.div(max(d, 1))));
   }
   /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
-  #switch(u) {
-    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(50));
+  #switch(u, h) {
+    // The picture is 256 dots high. It takes over as soon as the tree is no taller than that on the screen: small trees early, tall ones late.
+    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42)));
   }
   #pick() {
     const { n } = this,
@@ -243,7 +244,7 @@ export class Forest {
         d = length(T.xyz.sub(this.eye)).toVar();
       If(d.greaterThan(REACH), () => { Return(); });
       If(seen(T.xyz.add(vec3(0, T.w.mul(0.5), 0)), T.w.mul(0.62).add(0.5)).not(), () => { Return(); });
-      const from = this.#switch(info.element(me).z).toVar();
+      const from = this.#switch(info.element(me).z, T.w).toVar();
       If(d.lessThan(from.add(BAND)), () => {
         const slot = atomicAdd(counts.element(uint(NEAR)), uint(1)).toVar();
         If(slot.lessThan(NEAR_MAX), () => { near.element(slot).assign(me); });
@@ -431,7 +432,7 @@ export class Forest {
     });
     const sway = moved(t.time), p = spin(a, flat).add(sway), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
       two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2).add(step(K1.y, 0.085)))), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(wp), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
@@ -577,7 +578,7 @@ export class Forest {
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const from = this.#switch(I.z, T.w), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());
@@ -703,7 +704,7 @@ export class Forest {
     // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
     const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
     let close = 0;
-    this.around(x, z, scale * 62 + BAND + 1, i => {
+    this.around(x, z, scale * 54 + BAND + 1, i => {
       close++;
       const o = i * 4, h = T[o + 3], low = T[o + 1];
       for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;

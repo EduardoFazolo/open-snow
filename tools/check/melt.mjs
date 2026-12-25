@@ -1,4 +1,4 @@
-// Is a tree the same when it is a model and when it is a picture? Same spot, same light, drawn both ways. node melt.mjs <port> <prefix> kind:metres,...
+// Is a tree the same when it is a model and when it is a picture? Same spot, same light, drawn both ways. node melt.mjs <port> <prefix> kind:metres,...   Use the hand-over distance: 3.3 times the height, 30 to 42 m.
 import puppeteer from 'puppeteer-core';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [, , port, pre, list] = process.argv;
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1600, height: 1000 } });
@@ -25,7 +25,8 @@ for (const n of list.split(',')) {
     g.cam.position.set(cx, G.height(cx, cz) + 2, cz); g.cam.fov = 71; g.cam.updateProjectionMatrix(); g.cam.lookAt(x, T[best * 4 + 1] + h / 2, z); g.cam.updateMatrixWorld(); P.at.copy(g.cam.position);
     g.terrain.light(g.sky, g.renderer, true); g.resort.update(0, g.cam.position); g.resort.castShadows(g.renderer, g.sky.key, g.cam.position, true);
     const c = new OffscreenCanvas(1600, 1000), X = c.getContext('2d', { willReadFrequently: true }), H = Math.min((h / d / Math.tan((71 * Math.PI) / 360)) * 500, 960), W = (H * kd.reach * 1.5) / kd.H, out = [], stat = [];
-    for (const want of [1.8, 0.05]) {
+    // Just far enough stretched that this tree is still a model: the detail shown is then what the game itself shows at the hand-over.
+    for (const want of [Math.max((d + 2) / Math.min(Math.max(h * 3.3, 30), 42), 0.6), 0.05]) {
       F.wait = 1e9; F.want = F.lod.value = want;
       for (let i = 0; i < 40; i++) { F.lod.value = want; await new Promise(requestAnimationFrame); g.frame(); }
       X.drawImage(g.renderer.domElement, 0, 0, 1600, 1000); const D = X.getImageData(800 - W / 2, 500 - H / 2, W, H).data; let m = [0, 0, 0], dark = 0, bright = 0, q = 0;

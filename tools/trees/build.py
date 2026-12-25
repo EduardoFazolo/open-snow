@@ -242,7 +242,7 @@ def bough(species, L, seed, loads, dead=False):
         P = np.stack([xx.ravel(), y, zz.ravel()], 1); g = P.reshape(nz + 1, nx + 1, 3); du, dv = np.gradient(g, axis=1), np.gradient(g, axis=0); N = np.cross(dv, du).reshape(-1, 3); UV = np.stack([uv[0] + (uv[2] - uv[0]) * c[1] / (ww - 1), uv[1] + (uv[3] - uv[1]) * c[0] / (hh - 1)], 1); q = np.array([j * (nx + 1) + i for j in range(nz) for i in range(nx)])
         f = np.clip(P[:, 2] / L, 0, 1); return P, N, du.reshape(-1, 3), UV, np.stack([0 * f, 0 * f + 1, f, .5 + .5 * np.minimum(1, f * 1.25 + .1)], 1), np.stack([q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2], 1)
     ao = lambda m: .62 + .38 * np.linspace(0, 1, m); i0, i1, i2 = np.arange(0, n + 1), np.arange(0, n + 1, 6), np.arange(0, n + 1, 8); st = lambda i, s: join([tube(A[i], R[i], s, scale=.3, ao=ao(len(i)), tile=.35)])
-    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22) for c in cards[::2]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([sheet(2, 3)]), solid=[0, 0])]
+    lod = [dict(leaf=join([c.mesh(5) for c in cards]), solid=st(i0, 9)), dict(leaf=join([c.mesh(4) for c in cards]), solid=st(i0, 6)), dict(leaf=join([c.mesh(2) for c in cards]), solid=st(i1, 4)), dict(leaf=join([c.mesh(1, 1.22) for c in cards[::2]] + [cards[-1].mesh(1)]), solid=st(i1, 3)), dict(leaf=join([c.mesh(1, 1.65 if species == "spruce" else 1.2) for c in cards[::6 if species == "spruce" else 2]] + [cards[-1].mesh(1)]), solid=st(np.array([0, n // 2, n]), 3))] # never one painted sheet per bough: at 40 m it looks like cut paper
     if species == "broad" and not dead: # bare twigs painted on one big sheet look like feathers: these keep their real twigs all the way out. (Larches do not: theirs are so fine that they vanish.)
         lod[3]["leaf"] = join([c.mesh(1) for c in cards]); lod[4]["leaf"] = join([c.mesh(1, 1.3) for c in cards[::3]] + [cards[-1].mesh(1)]); lod[4]["solid"] = st(np.array([0, n // 2, n]), 3)
     if species in ("larch", "broad") or dead: # bare wood carries snow on its branches, not on its finest twigs
@@ -253,7 +253,7 @@ def bough(species, L, seed, loads, dead=False):
     fingers = species in ("spruce", "pine") and not dead
     for j, load in enumerate(loads):
         s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
-        for i, target in enumerate((18000, 2400, 480, 190, 48)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
+        for i, target in enumerate((18000, 2400, 480, 170, 70)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}
@@ -314,11 +314,12 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         y = r.uniform(.25, max(bare_to, .3)); a = r.uniform(0, 6.28); w = r.uniform(.010, .024) * min(1.3, r0 / .15); l = r.uniform(.05, .32) * min(1, H / 10); o = mid(y) + V3(np.cos(a), 0, np.sin(a)) * rad(y) * .7; d = unit(V3(np.cos(a), r.uniform(-.25, .5), np.sin(a)))
         tubes.append((line(o, d, 4, (l + rad(y) * .4) / 4, r, .14), np.array([1.7, 1.15, .95, .8, .55]) * w, 3))
     rec = rec[:255]; lod = []
-    for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 3), (4, 4, 2)):
+    for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 9), (4, 4, 9)): # every limb at every level: boughs grow on the finest ones
         y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .30) * (.85 if fork else .55); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
         lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .045 * np.sin(a * 3 + y[:, None] * 2.1) + .035 * np.sin(a * 5 - y[:, None] * 3.7 + ph[0]) + .03 * np.sin(a * 2 + y[:, None] * 6.3 + ph[1])
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
-        parts += [tube(q[::1 if sides > 10 else 2 if sides > 5 else 3], w[::1 if sides > 10 else 2 if sides > 5 else 3], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest]
+        thin = lambda n: np.unique(np.linspace(0, n - 1, max(2, int(np.ceil((n - 1) / (1 if sides > 10 else 2 if sides > 5 else 6))) + 1)).round().astype(int)) # fewer points further off, both ends always
+        parts += [tube(q[thin(len(q))], w[thin(len(q))], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest and (sides > 5 or len(q) > 5)] # old stubs are too small to see from there
         lod.append(dict(solid=join(parts)))
     rec = np.array(rec, np.float32); reach = float(np.quantile(np.hypot(rec[:, 0], rec[:, 2]) + rec[:, 3] * .8 * np.array([BOUGHS[names[int(i)]]["L"] for i in rec[:, 8]]), .9))
     ends = [q[1] + q[3] * BOUGHS[names[int(q[8])]]['L'] * 2 * (q[5] * q[6] - q[7] * q[4]) for q in rec]

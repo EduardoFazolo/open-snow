@@ -175,7 +175,7 @@ export class Fall {
     const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
     // Face down with the knees bent he carries it over his legs, flat, deck to the snow. Pressed straight down it only leans on his shins: he stretches the legs out behind him.
     const under = -v.set(0, 1, 0).applyQuaternion(out[BOARD].q).dot(n), above = ((out[BOARD].p.y - this.ground.sample(out[BOARD].p.x, out[BOARD].p.z).y) * n.y) - max(height, 0);
-    this.carried = clamp(this.carried + (low && under > 0.35 && above > 0.18 ? dt : -4 * dt), 0, 0.6);
+    this.carried = clamp(this.carried + (low && under > 0.08 && above > 0.18 ? dt : -4 * dt), 0, 0.6);
     const stretch = f ? 0 : smooth(this.carried, 0.12, 0.4) * smooth(above, 0.1, 0.3);
     if (stretch > 0.01) {
       topple.subVectors(hips.p, out[HEAD].p).addScaledVector(n, -topple.dot(n)); // away from the head, along the snow
@@ -216,6 +216,7 @@ export class Fall {
     this.still = lying > 0.9 && this.flat > (lerp(0.55, 0.45, this.rush) + 0.28 * smooth(this.fell, 7, 12) + 0.3 * smooth(this.fell, 13, 20)) * (1 - 0.8 * smooth(this.time, 1.8, 3.8)) && speed < 1.1 + this.rush + 11 * this.on ? this.still + dt : 0;
     if (this.phase === 'slide' && speed < 0.5) this.phase = 'rest';
     const wait = lerp(0.2 + min(this.pain, 1) * 1.3, 0.04 + 0.5 * hurt, this.rush);
+    if (climbs < -1.5 && this.time < 6) return false; // still dropping: the gloves would stop on the snow, the shoulders not, and the elbows fold in one blow
     // Not in the middle of a bounce, or half on his face: who sits up needs his seat on the snow.
     if (this.up === 'sit' && this.time < 6 && (height > 0.3 || climbs > 0.7 || v.set(1, 0, 0).applyQuaternion(out[CHEST].q).dot(n) < -0.25)) return false;
     if (!f && this.up !== null && lying > 0.7 && this.time > 4.6 && speed < 4 + 6 * (this.time - 4.6)) return ((this.on = max(this.on, smooth(speed, 1, 2.5))), true); // with the speed he has // whatever the snow does, nobody lies there for ever

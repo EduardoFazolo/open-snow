@@ -20,7 +20,7 @@ try {
   });
   await p.goto(`http://localhost:${port}/?test&day=clear`);
   await p.waitForFunction('window.game?.ready', { timeout: 90000 });
-  for (const old of [true, false, true, false]) {
+  for (const old of process.argv[3] === 'new' ? [false, false] : [true, false, true, false]) {
     const r = await p.evaluate(async old => {
       const g = game,
         P = g.play,
@@ -42,7 +42,10 @@ try {
           g.frame();
         }
       }
-      const seen = P.figure.root.parent.children.filter(o => o === g.spray.mesh || (!old && o === g.powder.mesh) || o.renderOrder === 4),
+      const veil = P.figure.root.parent.children.find(o => o.renderOrder === 4);
+      const seen = P.figure.root.parent.children.filter(
+          o => o === g.spray.mesh || (!old && o === g.powder.mesh) || o.renderOrder === 4,
+        ),
         t = [[], []];
       for (let i = 0; i < 90; i++) {
         const on = i & 1;
@@ -54,8 +57,22 @@ try {
         await done();
         t[on].push(performance.now() - a);
       }
+      const w = [[], []];
+      for (const o of seen) o.visible = true;
+      for (let i = 0; i < 60; i++) {
+        veil.visible = !!(i & 1);
+        await raf();
+        await done();
+        const a = performance.now();
+        g.frame();
+        await done();
+        w[i & 1].push(performance.now() - a);
+      }
+      let cpu = performance.now();
+      for (let i = 0; i < 200; i++) g.powder.update(R, 0, g.ground, true, g.sky.key, 0.3);
+      cpu = (performance.now() - cpu) / 200;
       const low = a => a.sort((x, y) => x - y)[Math.floor(a.length / 4)];
-      return `without ${low(t[0]).toFixed(2)} ms, with ${low(t[1]).toFixed(2)} ms: the thrown snow costs ${(low(t[1]) - low(t[0])).toFixed(2)} ms`;
+      return `without ${low(t[0]).toFixed(2)} ms, with ${low(t[1]).toFixed(2)} ms: the thrown snow costs ${(low(t[1]) - low(t[0])).toFixed(2)} ms, of it the veil ${(low(w[1]) - low(w[0])).toFixed(2)}; moving it ${cpu.toFixed(2)} ms`;
     }, old);
     console.log(old ? 'old' : 'new', r);
   }

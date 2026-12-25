@@ -13,7 +13,6 @@ import {
   vec2,
   vec3,
   vec4,
-  uv,
   float,
   varying,
   smoothstep,
@@ -102,11 +101,11 @@ export class Powder {
         ),
       off = dir.mul(g.x.mul(long)).add(vec2(dir.y.negate(), dir.x).mul(g.y)).toVar(),
       flat = () => cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(at, 1)).add(vec4(off.mul(wide), 0, 0)));
-    const geo = new THREE.PlaneGeometry(1, 1),
+    const geo = new THREE.CircleGeometry(0.5 / Math.cos(Math.PI / 8), 8), // eight corners: a square would draw a quarter more for nothing
       m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
     m.vertexNode = flat();
     m.mrtNode = mrt({ velocity: vec4(0) });
-    const x = uv().sub(0.5).mul(2),
+    const x = varying(positionGeometry.xy.mul(2)),
       r = length(x),
       way = varying(dir),
       dist = length(at.sub(cameraPosition)),
@@ -130,47 +129,55 @@ export class Powder {
       );
     m.fragmentNode = null;
     m.colorNode = Fn(() => {
-      If(r.greaterThan(1).or(thick.mul(clear).lessThan(0.004)), () => {
-        Discard();
-      });
-      // One look into the noise gives the ragged edge, a second the fine grain; how the first one slopes gives the heaps their light and dark sides.
-      const c = seed.mul(40).cos(),
-        n = seed.mul(40).sin(),
-        k = vec2(x.x.mul(c).sub(x.y.mul(n)), x.x.mul(n).add(x.y.mul(c))),
-        at1 = vec3(k.mul(1.15).add(seed.mul(57)), seed.mul(31).add(age.mul(0.7))),
-        big = terrain.noiseAt(at1).toVar(),
-        tilt = terrain.slopeAt(at1).toVar(),
-        fine = terrain.noiseAt(vec3(k.mul(4.6).add(seed.mul(23)).add(big.mul(0.9)), seed.mul(11).add(age))).toVar(),
-        dust = terrain.noiseAt(vec3(k.mul(15).add(fine.mul(1.4)).add(seed.mul(91)), seed.mul(7))).toVar(),
-        // It ends in dust, never in an outline: the thinner it gets, the more only its finest threads are left.
-        torn = float(1)
-          .sub(length(x.add(tilt.mul(0.3))))
-          .add(big.sub(0.5).mul(1.15))
-          .add(fine.sub(0.5).mul(0.75))
-          .add(dust.sub(0.5).mul(0.5)),
-        body = pow(smoothstep(0.02, 0.95, torn), 1.35).mul(smoothstep(1, 0.55, r)),
-        alpha = body
-          .mul(thick)
+      const out = vec4(0).toVar(),
+        most = thick
           .mul(clear)
           .mul(smoothstep(0, 0.42, rise))
+          .mul(smoothstep(1, 0.55, r))
           .toVar();
-      If(alpha.lessThan(0.006), () => {
+      // Big soft puffs lie many deep: whatever cannot be seen must stop before it looks anything up.
+      If(most.greaterThan(0.006), () => {
+        // One look into the noise gives the ragged edge, a second the fine grain; how the first one slopes gives the heaps their light and dark sides.
+        const c = seed.mul(40).cos(),
+          n = seed.mul(40).sin(),
+          k = vec2(x.x.mul(c).sub(x.y.mul(n)), x.x.mul(n).add(x.y.mul(c))),
+          at1 = vec3(k.mul(1.15).add(seed.mul(57)), seed.mul(31).add(age.mul(0.7))),
+          lump = terrain.lumpAt(at1).toVar(),
+          big = lump.x,
+          tilt = lump.yz,
+          rough = float(1)
+            .sub(length(x.add(tilt.mul(0.3))))
+            .add(big.sub(0.5).mul(1.15))
+            .toVar();
+        If(rough.greaterThan(-0.45), () => {
+          const fine = terrain.noiseAt(vec3(k.mul(4.6).add(seed.mul(23)).add(big.mul(0.9)), seed.mul(11).add(age))).toVar(),
+            dust = float(0.5).toVar();
+          If(most.greaterThan(0.05), () => {
+            dust.assign(terrain.noiseAt(vec3(k.mul(15).add(fine.mul(1.4)).add(seed.mul(91)), seed.mul(7))));
+          });
+          // It ends in dust, never in an outline: the thinner it gets, the more only its finest threads are left.
+          const torn = rough.add(fine.sub(0.5).mul(0.75)).add(dust.sub(0.5).mul(0.5)),
+            body = pow(smoothstep(0.02, 0.95, torn), 1.35).toVar(),
+            lean = vec2(tilt.x.mul(c).add(tilt.y.mul(n)), tilt.y.mul(c).sub(tilt.x.mul(n))),
+            own = x.mul(0.8).sub(lean.mul(0.5)).add(fine.sub(0.5).mul(0.5)),
+            face = normalize(vec3(way.mul(own.x).add(vec2(way.y.negate(), way.x).mul(own.y)), 0.62)),
+            lit = smoothstep(-0.7, 0.95, dot(face, sunSeen)),
+            // Thin snow lets the sun through: a bright rim when you look towards it.
+            through = pow(ahead, 4)
+              .mul(float(1).sub(body.mul(0.75)))
+              .mul(1.1),
+            key = lit
+              .mul(0.98)
+              .add(0.1)
+              .mul(open)
+              .add(through.mul(open.mul(0.6).add(0.4)));
+          out.assign(vec4(sun.mul(key).add(sky.mul(open.mul(0.3).add(0.72)).mul(face.y.mul(0.16).add(1))), body.mul(most)));
+        });
+      });
+      If(out.a.lessThan(0.006), () => {
         Discard();
       });
-      const lean = vec2(tilt.x.mul(c).add(tilt.y.mul(n)), tilt.y.mul(c).sub(tilt.x.mul(n))),
-        own = x.mul(0.8).sub(lean.mul(0.5)).add(fine.sub(0.5).mul(0.5)),
-        face = normalize(vec3(way.mul(own.x).add(vec2(way.y.negate(), way.x).mul(own.y)), 0.62)),
-        lit = smoothstep(-0.7, 0.95, dot(face, sunSeen)),
-        // Thin snow lets the sun through: a bright rim when you look towards it.
-        through = pow(ahead, 4)
-          .mul(float(1).sub(body.mul(0.75)))
-          .mul(1.1),
-        key = lit
-          .mul(0.98)
-          .add(0.1)
-          .mul(open)
-          .add(through.mul(open.mul(0.6).add(0.4)));
-      return vec4(sun.mul(key).add(sky.mul(open.mul(0.3).add(0.72)).mul(face.y.mul(0.16).add(1))), alpha);
+      return out;
     })();
     this.mesh = new THREE.InstancedMesh(geo, m, N);
     this.mesh.frustumCulled = false;
@@ -373,7 +380,7 @@ export class Powder {
       const thick = this.thick[i] * Math.min(old * 14, 1) * (1 - age) ** 1.15;
       this.q[k] = thick;
       this.q[k + 1] = age;
-      if (thick < 0.008 && age > 0.3) {
+      if (thick < 0.014 && age > 0.3) {
         this.p[k + 3] = 0;
         continue;
       }

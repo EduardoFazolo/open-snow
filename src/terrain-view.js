@@ -601,6 +601,7 @@ export class TerrainView {
     this.groundAt = p => ground3(p).x;
     if (this.walls) this.walls.slope = p => ground3(p).yz;
     this.noiseAt = p => noise3.sample(p.div(24)).level(0).r;
+    this.lumpAt = p => noise3.sample(p.div(24)).level(0).mul(vec4(1, 4.05, 4.05, 4.05)).sub(vec4(0, 2.025, 2.025, 2.025)); // both in one look: the noise, and its slope
     this.slopeAt = p => noise3.sample(p.div(24)).level(0).yzw.sub(0.5).mul(4.05); // which way the same noise rises
     this.sunlit = Fn(([p]) => {
       const u = uvOf(p),

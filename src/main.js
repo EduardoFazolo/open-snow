@@ -475,7 +475,7 @@ pipeline.outputNode = Fn(() => {
   {
     const cold = smoothstep(0.02, 0.3, c.b.sub(c.r)),
       keep = mix(float(1.03), weather.colour, cold);
-    c.assign(mix(vec3(l), c, keep.mul(ache.mul(0.62).oneMinus())).clamp(0, 1));
+    c.assign(mix(vec3(l), c, keep.mul(ache.mul(0.4).oneMinus())).clamp(0, 1));
   } // shade on snow is a quiet blue-grey, never a loud blue
   const g = mix(c, c.mul(c).mul(c.mul(-2).add(3)), 0.36).toVar(),
     h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453));
@@ -613,7 +613,7 @@ window.game = {
     {
       const r = play.rider,
         x = Math.min(Math.max((r.strain - 0.55) / 0.4, 0), 1) * (play.walking || play.ride ? 0 : 1),
-        goal = Math.max(x * x * (3 - 2 * x), 0.6 * r.stumble);
+        goal = Math.max(0.3 * x * x * (3 - 2 * x), 0.85 * r.stumble); // pale at the blow, then only a trace while the legs are empty
       ache.value += (goal - ache.value) * (1 - Math.exp(-dt * (goal > ache.value ? 14 : 1.6)));
     }
     if (!replay.player) ui.update(dt);

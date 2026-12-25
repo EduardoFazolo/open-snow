@@ -9,6 +9,7 @@ import {
   cameraViewMatrix,
   cameraProjectionMatrix,
   cameraPosition,
+  step,
   uniform,
   vec2,
   vec3,
@@ -49,7 +50,7 @@ const G = 20,
 export function thrown(r, soft, bare = 0) {
   const sp = r.vel.length(),
     lean = Math.abs(Math.sin(r.edge)),
-    turn = ramp(lean * lean * Math.min(Math.max(r.g, 1), 2.2), 0.03, 0.8) * ramp(sp, 2, 8.5),
+    turn = ramp(lean * Math.sqrt(Math.min(Math.max(r.g, 1), 2.2)), 0.06, 0.95) * ramp(sp, 1.5, 7),
     skid = ramp(r.skid, 0.12, 0.85) * ramp(sp, 1.2, 8),
     glide = 0.34 * soft * ramp(sp, 1.5, 9),
     snow = 1 - Math.min(1, bare * 2.6);
@@ -74,6 +75,8 @@ export class Powder {
   debt = 0;
   pile = 0;
   gust = 0.3;
+  body = uniform(new THREE.Vector3()); // his chest, and how he and the camera move
+  ride = uniform(new THREE.Vector3());
   slope = uniform(new THREE.Vector3(0, 1, 0)); // how the snow under him leans
   constructor(terrain) {
     this.terrain = terrain;
@@ -81,24 +84,33 @@ export class Powder {
     const [P, Q, W] = this.A.map(x => instancedDynamicBufferAttribute(x));
     const at = P.xyz,
       wide = P.w,
-      seed = varying(Q.z),
+      seed = varying(Q.z.fract()),
+      streaks = varying(step(1, Q.z)),
       age = varying(Q.y),
       thick = varying(Q.x),
       open = varying(Q.w);
     /* A puff faces whoever looks, and while it is young it is drawn out along its flight: a sheet of snow, not a row of balls. */
-    const fly = cameraViewMatrix.mul(vec4(W.xyz, 0)).xy,
+    /* Two kinds in one draw. Own number 0..1: haze. 1..2: a sheet of streaks, the snow as it leaves the edge, drawn along the way it
+       moves through the picture. */
+    const sheet = step(1, Q.z),
+      fly = cameraViewMatrix.mul(vec4(W.xyz.sub(this.ride.mul(sheet)), 0)).xy,
       len = length(fly),
       turned = seedless(Q.z), // a puff that hangs still lies any way round
       dir = normalize(mix(turned, fly.div(max(len, 1e-4)), smoothstep(0.05, 0.6, len))),
       g = positionGeometry.xy,
-      long = float(1.12)
-        .add(Q.z.mul(0.5))
-        .add(
-          smoothstep(1, 6, len)
-            .mul(smoothstep(0.45, 0, Q.y))
-            .mul(smoothstep(1, 4.5, length(at.sub(cameraPosition)))) // close to the eye it would be a ray, not snow
-            .mul(2),
-        ),
+      near = length(at.sub(cameraPosition)),
+      long = mix(
+        float(1.12)
+          .add(Q.z.mul(0.5))
+          .add(
+            smoothstep(1, 6, len)
+              .mul(smoothstep(0.45, 0, Q.y))
+              .mul(smoothstep(1, 4.5, near))
+              .mul(2),
+          ), // close to the eye it would be a ray, not snow
+        float(1.3).add(smoothstep(0.5, 7, len).mul(1.9)),
+        sheet,
+      ),
       off = dir.mul(g.x.mul(long)).add(vec2(dir.y.negate(), dir.x).mul(g.y)).toVar(),
       flat = () => cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(at, 1)).add(vec4(off.mul(wide), 0, 0)));
     const geo = new THREE.CircleGeometry(0.5 / Math.cos(Math.PI / 8), 8), // eight corners: a square would draw a quarter more for nothing
@@ -108,8 +120,29 @@ export class Powder {
     const x = varying(positionGeometry.xy.mul(2)),
       r = length(x),
       way = varying(dir),
+      afar = varying(smoothstep(2.2, 5, near)),
+      reach = varying(
+        vec2(long, 1)
+          .mul(wide)
+          .mul(0.5)
+          .mul(
+            smoothstep(7, 3.4, near)
+              .mul(0.62)
+              .add(0.38)
+              .add(smoothstep(3.4, 1.2, near).mul(0.55)),
+          ),
+      ), // half its length and width in metres; from afar only the bigger clumps can be told apart
       dist = length(at.sub(cameraPosition)),
-      clear = varying(smoothstep(0.35, 1.3, dist).mul(smoothstep(0.55, 1.9, dist.div(max(wide, 0.1))))), // a wide puff in front of the eye would only be a grey pane
+      chest = at.sub(this.body).mul(vec3(1, 0.62, 1)),
+      clear = varying(
+        mix(
+          smoothstep(0.5, 1.8, dist)
+            .mul(smoothstep(0.8, 2.4, dist.div(max(wide, 0.1)))) // a wide puff in front of the eye would only be a grey pane
+            .mul(smoothstep(0.3, 0.95, length(chest))), // and none is cut in two by his jacket
+          smoothstep(0.4, 1.7, dist),
+          streaks,
+        ),
+      ),
       // How far this corner stands above the slope. Without it the flat puffs cut into the snow in hard straight lines.
       rise = varying(
         W.w
@@ -132,11 +165,34 @@ export class Powder {
       const out = vec4(0).toVar(),
         most = thick
           .mul(clear)
-          .mul(smoothstep(0, 0.42, rise))
-          .mul(smoothstep(1, 0.55, r))
+          .mul(smoothstep(0, mix(float(0.42), float(0.12), streaks), rise))
+          .mul(mix(smoothstep(1, 0.55, r), float(1), streaks))
           .toVar();
       // Big soft puffs lie many deep: whatever cannot be seen must stop before it looks anything up.
-      If(most.greaterThan(0.006), () => {
+      If(streaks.greaterThan(0.5).and(most.greaterThan(0.006)), () => {
+        // Threads along the flight, broken into clumps, all in true size: crumbs of one to four centimetres near and far. The front is
+        // ragged; with age only the densest grains are left. A little dust hangs between them.
+        const m = x.mul(reach).add(vec2(seed.mul(57), seed.mul(23))),
+          thread = terrain.noiseAt(vec3(m.x.mul(2.6), m.y.mul(17), seed.mul(31))).toVar(),
+          clump = terrain.noiseAt(vec3(m.x.mul(15), m.y.mul(38), seed.mul(71))).toVar(),
+          grain = terrain.noiseAt(vec3(m.x.mul(44), m.y.mul(104), seed.mul(17))).toVar(),
+          front = smoothstep(1, 0.2, length(x).add(thread.sub(0.5).mul(1.1)).add(clump.sub(0.5).mul(0.4))).toVar(),
+          d = thread.mul(0.38).add(clump.mul(0.34)).add(grain.mul(0.28)).add(front.sub(1).mul(0.3)),
+          t = age.mul(0.14).add(0.475).sub(afar.mul(0.065)),
+          a = smoothstep(t, t.add(0.13), d)
+            .add(front.mul(front).mul(thread).mul(afar.mul(0.1).add(0.14)))
+            .min(1)
+            .mul(most)
+            .mul(smoothstep(1, 0.8, r)),
+          glow = pow(ahead, 4).mul(0.7);
+        out.assign(
+          vec4(
+            sun.mul(open.mul(clump.mul(0.9).add(grain.mul(0.5)).add(0.36)).add(glow)).add(sky.mul(clump.mul(0.4).add(0.84))),
+            a,
+          ),
+        );
+      });
+      If(streaks.lessThan(0.5).and(most.greaterThan(0.006)), () => {
         // One look into the noise gives the ragged edge, a second the fine grain; how the first one slopes gives the heaps their light and dark sides.
         const c = seed.mul(40).cos(),
           n = seed.mul(40).sin(),
@@ -171,7 +227,7 @@ export class Powder {
               .add(0.1)
               .mul(open)
               .add(through.mul(open.mul(0.6).add(0.4)));
-          out.assign(vec4(sun.mul(key).add(sky.mul(open.mul(0.3).add(0.72)).mul(face.y.mul(0.16).add(1))), body.mul(most)));
+          out.assign(vec4(sun.mul(key).add(sky.mul(open.mul(0.2).add(0.83)).mul(face.y.mul(0.16).add(1))), body.mul(most)));
         });
       });
       If(out.a.lessThan(0.006), () => {
@@ -194,7 +250,8 @@ export class Powder {
       smoothstep(1, 0.1, r)
         .mul(thick)
         .mul(smoothstep(0, 0.12, age))
-        .mul(0.48),
+        .mul(0.48)
+        .mul(float(1).sub(streaks.mul(0.6))),
       0,
       1,
     );
@@ -203,7 +260,7 @@ export class Powder {
     this.shade.count = 0;
   }
   /** One puff: where, which way, how wide, how long, how thick. */
-  #puff(x, y, z, vx, vy, vz, size, span, thick) {
+  #puff(x, y, z, vx, vy, vz, size, span, thick, sheet = 0) {
     const i = (this.next = (this.next + 1) % N),
       k = i * 4;
     this.p[k] = x;
@@ -212,10 +269,25 @@ export class Powder {
     this.w[k] = vx;
     this.w[k + 1] = vy;
     this.w[k + 2] = vz;
-    this.q[k + 2] = R();
+    this.q[k + 2] = R() * 0.999 + sheet;
     this.size[i] = size;
     this.life[i] = this.span[i] = span;
     this.thick[i] = thick;
+  }
+  /** The first third of a second: a torn handful of streaks and clumps that falls back in an arc. */
+  #sheet(x, y, z, v, side, soft) {
+    this.#puff(
+      x,
+      y,
+      z,
+      v.x,
+      v.y,
+      v.z,
+      (0.16 + 0.2 * R()) * (0.75 + 0.5 * side + 0.25 * soft),
+      0.3 + 0.4 * R(),
+      0.62 + 0.38 * R(),
+      1,
+    );
   }
   /** A landing presses the snow out from under the board, to all sides. */
   burst(r, impact, soft) {
@@ -237,6 +309,10 @@ export class Powder {
       o.copy(r.pos)
         .addScaledVector(f, cx * 0.7)
         .addScaledVector(s, cz * 0.22);
+      if (i % 5 < 2) {
+        this.#sheet(o.x, o.y + 0.04, o.z, v, 1, soft);
+        continue;
+      }
       this.#puff(
         o.x,
         o.y + 0.05,
@@ -301,13 +377,15 @@ export class Powder {
   }
   update(r, dt, ground, off, sun, gust) {
     this.ground = ground;
+    this.ride.value.copy(r.vel);
+    this.body.value.copy(r.pos).addScaledVector(UP, 1.05);
     this.slope.value.lerp(r.normal, Math.min(1, 6 * dt)).normalize();
     const live = !off && r.sink != null && r.grounded && !r.crash;
     if (live) {
       const soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),
         t = thrown(r, soft, ground.surface(r.pos.x, r.pos.z, 1)),
         sp = r.vel.length();
-      this.debt = Math.min(this.debt + t.much * (130 + 24 * sp) * (0.8 + 0.5 * soft) * dt, 30);
+      this.debt = Math.min(this.debt + t.much ** 0.8 * (185 + 32 * sp) * (0.8 + 0.5 * soft) * dt, 44);
       r.nose(f);
       s.crossVectors(f, r.normal);
       const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
@@ -315,7 +393,8 @@ export class Powder {
         up = 2.7 * Math.sqrt(Math.max(t.high, 0.05)) * 1.15;
       while (this.debt >= 1) {
         this.debt--;
-        const nose = R() < 0.08 + 0.1 * side + 0.2 * soft, // the nose pushes some of it ahead: that is what he sees himself
+        const sheet = R() < 0.56,
+          nose = R() < 0.08 + 0.1 * side + 0.2 * soft, // the nose pushes some of it ahead: that is what he sees himself
           along = nose ? 0.7 + 0.2 * R() : -0.75 + 1.5 * R(),
           way = R() < 0.5 + 0.47 * sat(side * 1.6) ? out : -out,
           push = (0.35 + sp * (0.07 + 0.2 * side)) * (0.35 + 0.9 * R()),
@@ -331,6 +410,11 @@ export class Powder {
           .addScaledVector(f, along)
           .addScaledVector(s, way * 0.14)
           .addScaledVector(r.vel, -back);
+        if (sheet) {
+          this.#sheet(o.x, o.y + 0.03, o.z, v, side, soft);
+          continue;
+        }
+        if (nose && R() < 0.65) continue; // ahead of him streaks fly, haze only hangs behind
         this.#puff(
           o.x,
           o.y + 0.04,
@@ -363,13 +447,30 @@ export class Powder {
       this.life[i] -= dt;
       const age = Math.min(1 - this.life[i] / this.span[i], 1),
         old = this.span[i] * age;
+      if (this.q[k + 2] >= 1) {
+        // Heavy: hardly any brake, a true arc, and the snow takes it back.
+        const slow = 1 - 0.7 * dt;
+        this.w[k] *= slow;
+        this.w[k + 2] *= slow;
+        this.w[k + 1] -= 9 * dt;
+        for (let j = 0; j < 3; j++) this.p[k + j] += this.w[k + j] * dt;
+        const wide = this.size[i] * (1 + 2.6 * old),
+          up = this.p[k + 1] - ground.height(this.p[k], this.p[k + 2]);
+        if (up < -0.05) this.life[i] = 0;
+        this.p[k + 3] = wide;
+        this.w[k + 3] = up;
+        this.q[k] = this.thick[i] * Math.min(old * 40, 1) * Math.min((1 - age) * 3, 1);
+        this.q[k + 1] = age;
+        last = i + 1;
+        continue;
+      }
       this.w[k] = wx + (this.w[k] - wx) * still;
       this.w[k + 1] = -0.55 + (this.w[k + 1] + 0.55) * still - 2.6 * dt * Math.exp(-1.6 * old);
       this.w[k + 2] = wz + (this.w[k + 2] - wz) * still;
       this.p[k] += this.w[k] * dt;
       this.p[k + 1] += this.w[k + 1] * dt;
       this.p[k + 2] += this.w[k + 2] * dt;
-      const wide = this.size[i] * (1 + 3.6 * (1 - Math.exp(-1.9 * old))) + 0.12 * old,
+      const wide = this.size[i] * (1 + 2.7 * (1 - Math.exp(-1.9 * old))) + 0.12 * old,
         y = ground.height(this.p[k], this.p[k + 2]);
       if (this.p[k + 1] < y + 0.1 * wide) {
         this.p[k + 1] = y + 0.1 * wide;
@@ -377,7 +478,7 @@ export class Powder {
       }
       this.p[k + 3] = wide;
       this.w[k + 3] = this.p[k + 1] - y;
-      const thick = this.thick[i] * Math.min(old * 14, 1) * (1 - age) ** 1.15;
+      const thick = this.thick[i] * ramp(old, 0, 0.32) * (1 - age) ** 1.15;
       this.q[k] = thick;
       this.q[k + 1] = age;
       if (thick < 0.014 && age > 0.3) {

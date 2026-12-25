@@ -27,7 +27,8 @@ const b = await puppeteer.launch({
 let bad = 0;
 try {
   const p = await b.newPage();
-  p.on('pageerror', e => console.log('ERR', String(e).slice(0, 500)));
+  const broken = new Promise((_, no) => p.on('pageerror', e => no(new Error('the page broke: ' + String(e).slice(0, 500)))));
+  broken.catch(() => {});
   p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 1200)));
   await p.evaluateOnNewDocument(() => {
     window.WebSocket = class {
@@ -37,7 +38,7 @@ try {
     };
   });
   await p.goto(`http://localhost:${port}/?test&scale=0.85&day=${day}`);
-  await p.waitForFunction('window.game?.ready', { timeout: 90000 });
+  await Promise.race([p.waitForFunction('window.game?.ready', { timeout: 90000 }), broken]);
   await p.addStyleTag({ content: '#ui{opacity:0!important}' });
   const shot = async path => {
     const d = await p.screenshot({ encoding: 'base64' });

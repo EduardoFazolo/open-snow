@@ -58,7 +58,7 @@ for f in json.loads((RAW/"vector"/"troncon_de_route.json").read_text()):  # stre
 sys.path.insert(0, str(Path(__file__).parent)); import snow
 gy, gx = np.gradient(ground, S); slope = np.degrees(np.arctan(np.hypot(gx, gy))); off = snow.lay(ground, slope)
 field = nd.gaussian_filter(np.asarray(mask, np.float32) / 255, 2.0); off = off * (1 - field) + (nd.gaussian_filter(ground, 2.0) + 1.1) * field  # open areas
-height, deck, lines = snow.groom(ground, off, runs, X0 - ORIGIN[0], -(Y1 - ORIGIN[1]), slope=nd.gaussian_filter(slope, .7)); deck = snow.skied(deck, slope, canopy); height = height.astype(np.float32); groomed = np.maximum(field, deck).astype(np.float32)
+height, deck, lines = snow.groom(ground, off, runs, X0 - ORIGIN[0], -(Y1 - ORIGIN[1]), slope=nd.gaussian_filter(slope, .7)); bad = snow.faults(ground, height, lines, X0 - ORIGIN[0], -(Y1 - ORIGIN[1])); print("groomer faults in hectares, all must be 0:", bad); assert max(bad.values()) < .05, bad; deck = snow.skied(deck, slope, canopy); height = height.astype(np.float32); groomed = np.maximum(field, deck).astype(np.float32)
 (OUT/"run_lines.json").write_text(json.dumps({k: v for k, v in lines.items() if not k.startswith("road")}))
 
 rgb = photo.astype(np.float32) / 255

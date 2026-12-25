@@ -5,10 +5,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
 new, out = map(Path, sys.argv[1:3]); W, H = 9000, 8000
+# Only what lies there all winter belongs in the map, never a bank of snow seen on one film's day.
 a = np.fromfile(new/"height_2m.f32", "<f4").reshape(H, W).astype(np.float64); X, Z = np.arange(W)*2-9000+1, np.arange(H)*2-8000+1
-def bank(x, z, sx, sz, h, turn=0.0):
-    i, j = np.nonzero(abs(X-x) < 14)[0], np.nonzero(abs(Z-z) < 14)[0]; u, v = X[i][None]-x, Z[j][:, None]-z; p, q = u*np.cos(turn)+v*np.sin(turn), -u*np.sin(turn)+v*np.cos(turn); a[np.ix_(j, i)] += h*np.exp(-((p/sx)**2+(q/sz)**2))
-bank(-3965.6, 825.6, 4.0, 2.5, 1.05, -.35); bank(-3969.6, 823, 2.6, 2.0, .45, -.45); bank(-3981, 818, 1.8, 6, .35, .38)
 def ramp(x, z, dx, dz, x0, x1, z0, z1, top, soft=1.6):
     """A flat heap of snow at one altitude, in local metres (z along dx dz), easing down over `soft` metres at the sides and three times that at the far end."""
     i, j = np.nonzero(abs(X-x) < 40)[0], np.nonzero(abs(Z-z) < 40)[0]; L = np.hypot(dx, dz); dx, dz = dx/L, dz/L; u, v = X[i][None]-x, Z[j][:, None]-z; p, q = u*dz-v*dx, u*dx+v*dz
@@ -17,7 +15,6 @@ ramp(-3969.5, 795.7, 51, 106, .9, 5.4, 5.1, 8.9, 2410.1)  # where riders of the 
 # The game reads this grid through a cubic B-spline, which rounds everything off. Storing spline coefficients makes the surface pass through the real heights.
 s = nd.spline_filter(a, 3, output=np.float64, mode="mirror"); s = np.clip(s, a - 2.5, a + 2.5); print("sharpening, 1st to 99th percentile", np.percentile(s[::7, ::7] - a[::7, ::7], [1, 99]).round(2), "m"); s.astype("<f4").tofile(out/"height_2m.f32")
 co = np.fromfile(new/"control_4m.rgba", np.uint8).reshape(H//2, W//2, 4)
-for x, z in ((-3966, 824), (-3962, 824), (-3970, 824), (-3966, 820), (-3962, 820), (-3982, 812), (-3982, 816)): co[int((z+8000)//4), int((x+9000)//4), 0] = 0  # nobody grooms the banks
 co.tofile(out/"control_4m.rgba")
 own = [(-3991.4, 841.1), (-4001.6, 850.4), (-3972.8, 815.5), (-3970, 795.9), (-3956.3, 792.5)]  # surveyed shells that src/resort/summit.js builds by hand
 V = np.fromfile(new/"buildings.v.f32", "<f4").reshape(-1, 10); I = np.fromfile(new/"buildings.i.u32", "<u4").reshape(-1, 3); near = (V[:, 0] > -4030) & (V[:, 0] < -3930) & (V[:, 2] > 770) & (V[:, 2] < 880); drop = np.zeros(len(V), bool); gone = 0

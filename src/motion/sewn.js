@@ -92,7 +92,10 @@ export const crumple = () => finish(new THREE.DataTexture(Uint8Array.from(drawn(
 const FINE = 16, W = SHEET.width * FINE, H = SHEET.height * FINE;
 export const FAR = 0.04; // metres
 export const KINDS = { seam: 0.5, stitch: 0.25, zip: 1 };
+const SURE = 1 + 1e-9; // more than any rounding
 const bytes = new Uint8Array(W * H * 4);
+const [best, up, kind, on] = Array.from({ length: 4 }, () => new Float64Array(W)); // of one row: how far the next line is, which way it runs, what it is, what lies doubled
+const dot = (o, best, up, kind, on) => { (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on); };
 export const seams = new THREE.DataTexture(bytes, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
 seams.minFilter = seams.magFilter = THREE.LinearFilter;
 /** Draws the patterns of what he wears. A line: { kind, at: [[turn, height], ...] }, turn 0 in front, 0.25 to his left, ±0.5 behind. A patch: { turn, y, wide, high, slant }. */
@@ -104,26 +107,38 @@ export function sew(outfit) {
       const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [q.turn + (a * q.wide) / 2 / girth(p, q.y), q.y + (b * q.high) / 2 + (a * (q.slant ?? 0)) / 2]);
       c.forEach((a, i) => parts.push([...a, ...c[(i + 1) % 4], KINDS.stitch]));
     }
-    for (let j = p.row * FINE; j < (p.row + p.R + 2) * FINE; j++) {
-      const y = p.y0 + ((j + 0.5) / FINE - p.row - 1.5) * dy, g = girth(p, y), close = parts.filter(l => y > min(l[1], l[3]) - FAR && y < max(l[1], l[3]) + FAR);
-      for (let i = 0; i < W; i++) {
-        const turn = ((((i + 0.5) / FINE - 1.5) / p.U - 0.5 + (p.front === -1 ? 0.5 : 0)) % 1 + 1) % 1, o = 4 * (j * W + i);
-        let best = FAR, up = 0, kind = 0, on = 0;
-        for (const [t0, y0, t1, y1, k] of close) {
-          let dt = t0 - turn;
-          dt -= Math.round(dt);
-          const ax = dt * g, ay = y0 - y, bx = (t1 - t0) * g, by = y1 - y0, l2 = bx * bx + by * by, s = min(1, max(0, -(ax * bx + ay * by) / (l2 || 1))), d = hypot(ax + bx * s, ay + by * s);
-          if (d < best) (best = d), (up = abs(by) / sqrt(l2 || 1)), (kind = k);
+    // Half a million dots, but each line reaches only a few columns of them: those are found once, and a row then asks only the lines at its height.
+    const rows = Array.from({ length: (p.R + 2) * FINE }, (_, j) => p.y0 + ((j + 0.5) / FINE - 1.5) * dy), least = min(...rows.map(y => girth(p, y)));
+    const turns = Array.from({ length: W }, (_, i) => ((((i + 0.5) / FINE - 1.5) / p.U - 0.5 + (p.front === -1 ? 0.5 : 0)) % 1 + 1) % 1);
+    const past = turn => turns.map(t => ((t = turn - t), t - Math.round(t))), those = (dt, test) => [...dt.keys()].filter(i => test(dt[i]));
+    const sewn = parts.map(([t0, y0, t1, y1, kind]) => {
+      const dt = past(t0), wide = t1 - t0, reach = (FAR / least) * SURE;
+      return { dt, wide, y0, by: y1 - y0, low: min(y0, y1) - FAR, high: max(y0, y1) + FAR, kind, columns: those(dt, d => d < reach - min(wide, 0) && d > -reach - max(wide, 0)) };
+    });
+    const flaps = patches.map(q => {
+      const across = turns.map(t => ((t -= q.turn), (t - Math.round(t)) * girth(p, q.y)));
+      return { ...q, slant: q.slant ?? 0, across, columns: those(across, a => abs(a) < q.wide / 2 + 0.004) };
+    });
+    rows.forEach((y, row) => {
+      const g = girth(p, y);
+      best.fill(FAR), up.fill(0), kind.fill(0), on.fill(0);
+      for (const l of sewn) {
+        if (!(y > l.low && y < l.high)) continue;
+        const { dt, columns, by } = l, ay = l.y0 - y, bx = l.wide * g, l2 = bx * bx + by * by || 1, steep = abs(by) / sqrt(l2);
+        for (const i of columns) {
+          const ax = dt[i] * g, s = min(1, max(0, -(ax * bx + ay * by) / l2)), dx = ax + bx * s, dy = ay + by * s;
+          if (dx * dx + dy * dy > best[i] * best[i] * SURE) continue; // surely further: spares the slow hypot
+          const d = hypot(dx, dy);
+          if (d < best[i]) (best[i] = d), (up[i] = steep), (kind[i] = l.kind);
         }
-        for (const q of patches) {
-          let dt = turn - q.turn;
-          dt -= Math.round(dt);
-          const a = dt * girth(p, q.y), b = y - q.y - (a / q.wide) * (q.slant ?? 0), d = min(q.wide / 2 - abs(a), q.high / 2 - abs(b));
-          on = max(on, min(1, max(0, 0.5 + d / 0.006)));
-        }
-        (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on);
       }
-    }
+      for (const q of flaps)
+        for (const i of q.columns) {
+          const a = q.across[i], b = y - q.y - (a / q.wide) * q.slant, d = min(q.wide / 2 - abs(a), q.high / 2 - abs(b));
+          on[i] = max(on[i], min(1, max(0, 0.5 + d / 0.006)));
+        }
+      for (let i = 0; i < W; i++) dot(4 * ((p.row * FINE + row) * W + i), best[i], up[i], kind[i], on[i]);
+    });
   }
   for (const [side, column] of Object.entries(SIDES)) gloveSheet(glovesOf(outfit)[side], column);
   seams.needsUpdate = true;
@@ -139,16 +154,21 @@ export function onGlove(x, y, palm, out) {
 }
 function gloveSheet({ lines, patches }, column) {
   const box = q => [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => [q.x + (a * q.wide) / 2, q.y + (b * q.high) / 2]);
-  const parts = [...lines, ...patches.map(q => ({ kind: 'stitch', at: box(q) }))].flatMap(l => l.at.slice(1).map((b, i) => [...l.at[i], ...b].map(v => v * LARGE).concat(KINDS[l.kind ?? 'seam'])));
+  const parts = [...lines, ...patches.map(q => ({ kind: 'stitch', at: box(q) }))].flatMap(l => l.at.slice(1).map((b, i) => {
+    const [x0, y0, x1, y1] = [...l.at[i], ...b].map(v => v * LARGE), bx = x1 - x0, by = y1 - y0, l2 = bx * bx + by * by || 1;
+    return { x0, y0, bx, by, l2, up: abs(by) / sqrt(l2), kind: KINDS[l.kind ?? 'seam'] };
+  }));
   for (let j = (WRIST - 9) * FINE; j < (WRIST + 2) * FINE; j++)
     for (let i = floor((column - WIDE) * FINE); i < min(W, (column + WIDE) * FINE); i++) {
-      const x = ((i + 0.5) / FINE - column) * COLUMN, y = ((j + 0.5) / FINE - WRIST) * ROW, o = 4 * (j * W + i);
+      const x = ((i + 0.5) / FINE - column) * COLUMN, y = ((j + 0.5) / FINE - WRIST) * ROW;
       let best = FAR, up = 0, kind = 0, on = 0;
-      for (const [x0, y0, x1, y1, k] of parts) {
-        const bx = x1 - x0, by = y1 - y0, l2 = bx * bx + by * by || 1, s = min(1, max(0, ((x - x0) * bx + (y - y0) * by) / l2)), d = hypot(x0 + bx * s - x, y0 + by * s - y);
-        if (d < best) (best = d), (up = abs(by) / sqrt(l2)), (kind = k);
+      for (const l of parts) {
+        const s = min(1, max(0, ((x - l.x0) * l.bx + (y - l.y0) * l.by) / l.l2)), dx = l.x0 + l.bx * s - x, dy = l.y0 + l.by * s - y;
+        if (dx * dx + dy * dy > best * best * SURE) continue;
+        const d = hypot(dx, dy);
+        if (d < best) (best = d), (up = l.up), (kind = l.kind);
       }
       for (const q of patches) on = max(on, min(1, max(0, 0.5 + min((q.wide * LARGE) / 2 - abs(x - q.x * LARGE), (q.high * LARGE) / 2 - abs(y - q.y * LARGE)) / 0.006)));
-      (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on);
+      dot(4 * (j * W + i), best, up, kind, on);
     }
 }

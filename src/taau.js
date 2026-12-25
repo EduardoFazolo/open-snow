@@ -1,5 +1,5 @@
 // Adapted from three.js r188 examples/jsm/tsl/display/TAAUNode.js (MIT, three.js authors).
-// Changed: the thin-feature lock is partial, so history that no longer matches fades within a few frames.
+// Changed: the thin-feature lock is partial, so history that no longer matches fades within a few frames; what travels with the camera keeps its history.
 import {
   HalfFloatType,
   Vector2,
@@ -522,7 +522,15 @@ class TAAUNode extends Node {
 
       const isValidUV = historyUV.greaterThanEqual(0).all().and(historyUV.lessThanEqual(1).all());
       const isEdge = farthestDepth.sub(closestDepth).greaterThan(this.edgeDepthDiff);
-      const isDisocclusion = closestDepth.sub(previousDepth).greaterThan(this.depthThreshold);
+      // The depth before is worked out for a world that stands still. The rider keeps pace with the camera instead: at 20 m/s that made him a third of a metre
+      // wrong in every frame, and he never had any history: hard steps all along his outline. So a point is also the same one when it kept its distance to
+      // the camera. A limb may come or go by 4 % of the distance in a frame, 16 cm at 4 m.
+      const rawBefore = this._reprojection.previousDepthNode.sample(historyUV).r;
+      const depthKept = builder.renderer.reversedDepthBuffer ? rawBefore.oneMinus() : rawBefore;
+      const isDisocclusion = closestDepth
+        .sub(previousDepth)
+        .greaterThan(this.depthThreshold)
+        .and(closestDepth.sub(depthKept).greaterThan(closestDepth.oneMinus().mul(0.04).max(this.depthThreshold)));
       const still = uvNode.sub(historyUV).mul(inputSizeF).length().lessThan(0.35);
       const hasValidHistory = isValidUV.and(isEdge.and(still).or(isDisocclusion.not()));
 

@@ -1,6 +1,7 @@
 """Bend a film's cloud numbers until the game's sky looks like the film's, direction by direction. python3 fit_sky.py key name solve.npz port id rounds t,t,...
 Each round draws the game at those seconds, compares every 15 degrees of compass and 10 heights with the film (how blue, how bright), and corrects cover and light there.
 With a last number `at` it bends the sky of that second (see Weather.pass) instead of the main one.
+A day marked `closed` keeps its cover as it is: only the light is fitted.
 Fitted on these seconds only: judge it on others."""
 import sys, json, subprocess, numpy as np, cv2, film
 from pathlib import Path
@@ -20,5 +21,5 @@ for r in range(int(rounds) + 1):
     e = np.abs(A[ok]**(1 / 2.2) - F[ok]**(1 / 2.2)).mean() * 255; print('round', r, 'sky off by', e.round(1), 'of 255 over', int(ok.sum()), 'directions', flush=True)
     if best is None or e < best[0]: best = (e, c)
     if r == int(rounds): break
-    d = np.where(ok, blue(A) - blue(F), 0); q = np.where(ok, lum(F) / np.maximum(lum(A), 1e-3), 1); cover = np.clip(cover + .75 * d, 0, 1); light = np.clip(light * np.clip(q, .5, 2)**(1.1 * np.clip(cover * 1.6, 0, 1)), .01, 1.4)
+    d = np.where(ok, blue(A) - blue(F), 0); q = np.where(ok, lum(F) / np.maximum(lum(A), 1e-3), 1); cover = cover if one.get('closed', day[0].get('closed')) else np.clip(cover + .75 * d, 0, 1); light = np.clip(light * np.clip(q, .5, 2)**(1.1 * np.clip(cover * 1.6, 0, 1)), .01, 1.4)
 one['clouds'] = best[1]; day += [] if any(d is one for d in day) else [one]; W.write_text(json.dumps(day)); print('kept', best[0].round(1))

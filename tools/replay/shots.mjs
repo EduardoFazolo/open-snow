@@ -21,7 +21,7 @@ for (const t of list.split(',').map(Number)) {
     await g.renderer.backend.device.queue.onSubmittedWorkDone();
   }, t - t0);
   for (const [n, day] of Object.entries(days)) {
-    if (day) await p.evaluate(async day => { const g = game, raf = () => new Promise(requestAnimationFrame), was = g.replay.player.ride.weather[0]; g.weather.set({ ...was, ...day, grade: { ...was.grade, ...day.grade } }); g.setHour(g.day.hour); g.terrain.light(g.sky, g.renderer, true); for (let i = 0; i < 24; i++) { await raf(); g.shutter.value = 0; g.frame(); } await g.renderer.backend.device.queue.onSubmittedWorkDone(); }, day);
+    if (day) await p.evaluate(async day => { const g = game, raf = () => new Promise(requestAnimationFrame), was = g.replay.player.ride.weather[0]; const now = { ...was, ...day, grade: { ...was.grade, ...day.grade } }, q = g.replay.player; g.weather.set(now); g.weather.daylight(now, q.time + (q.ride.source?.from_ ?? 0)); g.setHour(g.day.hour); g.terrain.light(g.sky, g.renderer, true); for (let i = 0; i < 24; i++) { await raf(); g.shutter.value = 0; g.frame(); } await g.renderer.backend.device.queue.onSubmittedWorkDone(); }, day);
     await p.screenshot({ path: `shots/replay/game/${pre}${n && '-' + n}_${t}.png` });
   }
 }

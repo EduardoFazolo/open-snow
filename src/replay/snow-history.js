@@ -67,8 +67,12 @@ struct V {
 @group(0) @binding(3) var tile: sampler;
 @fragment fn cut(v:V)->@location(0) vec4f {
   let x=v.profile.x;
-  let w=v.profile.y;
-  let skid=smoothstep(0.08,0.46,w);
+  // The sweep of a braking board controls how much it scrapes.
+  // Only the edge bites into a packed run, even in a wide skid.
+  let sweep=v.profile.y;
+  let skid=smoothstep(0.08,0.46,sweep);
+  let groove=smoothstep(0.86,0.96,fract(v.path.y));
+  let w=select(min(0.093,sweep*(0.29+0.26*fract(v.path.y*7.0)+0.32*groove)),sweep,v.path.y<0.0);
   // The feet close into one scrape when both edges break loose.
   let d=x-sign(x)*v.path.x*(1.0-smoothstep(0.07,0.21,w));
   let outer=clamp(0.5+sign(d)*v.profile.w,0.0,1.0);
@@ -77,6 +81,21 @@ struct V {
   let lod=log2(strip.pixel*112.0);
   let broken=textureSampleLevel(clods,tile,uv*0.159,lod-0.47);
   let slow=textureSampleLevel(clods,tile,uv*vec2f(0.13,0.051),max(0.0,lod-1.0));
+  if (v.path.y<=-80.0) {
+    // A deep, continuous trough and a soft roll along either side.
+    // Store depth beyond the red channel's range in the otherwise
+    // unused lower half of green. The same profile survives crossings.
+    let halfWidth=w*(0.81+0.44*slow.z);
+    let gap=abs(x-sign(x)*v.path.x)-halfWidth+0.036*(broken.z-0.5)+0.022*(broken.y-0.5);
+    let aa=0.044+1.34*strip.pixel;
+    let core=1.0-smoothstep(-0.82*halfWidth-aa,0.055+aa,gap);
+    let lip=1.0-smoothstep(0.0,0.217+aa,abs(gap-0.081));
+    let weight=v.profile.z*((0.17+0.83*v.path.z)*(0.38+0.84*slow.w));
+    let trough=core*weight;
+    let roll=lip*weight*(0.17+0.54*broken.w+1.29*broken.x)*strip.lumps;
+    let cover=min(1.0,trough+roll);
+    return vec4f(0.36*cover-0.31*trough+0.42*roll,0.5*cover-0.39*trough+0.10*roll,0.0,cover);
+  }
   // Riders break the same soft deposits, while hard crust resists them.
   // Use world coordinates for that layer, independent of ribbon orientation.
   let world=strip.origin+(v.clip.xy-1.0)*strip.pixel;
@@ -85,7 +104,7 @@ struct V {
   // Vary the bite along the blade. The last stroke of a stop has a
   // rounded toe, with the pile continuing around the front of the board.
   let hard=smoothstep(0.23,0.79,0.49*slow.z+0.32*broken.z+0.19*crust.w);
-  let tear=(broken.y-0.5)*0.019+(broken.z-0.5)*(0.026+0.24*skid);
+  let tear=(broken.y-0.5)*0.019+(broken.z-0.5)*(0.015+0.036*skid);
   let worn=smoothstep(0.20,0.84,strip.tracked)*(1.0-smoothstep(0.86,1.0,v.path.z/strip.tracked));
   let edge=w*(0.74+0.42*slow.z+0.48*worn*(broken.w-0.5))+tear*(0.45+outer);
   let toe=w+0.34-v.end+0.15*d+0.13*(broken.w-0.5);
@@ -94,7 +113,7 @@ struct V {
   let fade=smoothstep(0.0,0.19,v.end);
   // A skid crushes part of the old bed over a broad transition. Snow
   // islands survive even inside it. A carving edge still leaves a cut.
-  let aa=strip.pixel*0.68+0.006+skid*(0.035+0.19*hard);
+  let aa=strip.pixel*0.68+0.004+skid*(0.016+0.022*hard);
   let base=1.0-smoothstep(-aa,aa,outside);
   let blade=1.0-smoothstep(0.0,aa+0.014,abs(outside+0.008));
   let bite=mix(0.085,1.0,max(outer,stop));
@@ -108,10 +127,10 @@ struct V {
   let cut=max(pressure*(0.10+0.90*grip),0.40*slicing);
   let remnants=smoothstep(0.28,0.72,0.43*crust.y+0.34*broken.z+0.23*broken.y);
   let scrape=base*min(0.95-skid*(0.18+0.41*hard+0.26*remnants),cut*(0.86+strip.scraped*0.73));
-  let depth=-(0.002+0.009*cut)*scrape-0.006*blade*bite*max(cut*grip,slicing*0.45);
+  let depth=-(0.002+0.009*cut)*scrape-0.009*blade*bite*max(cut*grip,slicing*0.45);
   // Spread loose fragments down the lower bank instead of tracing the
   // edges. Large fragments collect together, fines travel further.
-  let width=(0.043+0.21*skid)*(0.40+1.15*broken.w);
+  let width=(0.032+0.043*skid)*(0.40+1.15*broken.w);
   let lip=1.0-smoothstep(0.0,width+aa,abs(outside-width*0.41));
   let bank=(1.0-smoothstep(0.0,width+0.036+0.095*skid+aa,abs(outside-width*0.48)))*(1.0-base*0.56);
   let drift=smoothstep(0.23,0.79,crust.w*0.62+crust.z*0.38);
@@ -126,7 +145,7 @@ struct V {
   // A sliding board crushes most of the surface but skips over
   // harder fragments. Keep these inside wide sweeps, away from the lip.
   let islands=strip.lumps*skid*scrape*remnants*(broken.x+0.45*chips.x);
-  let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.063*pieces+0.025*islands;
+  let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.052*pieces+0.025*islands;
   if(v.path.y<0.0){
     // Tracks crossing the uncompressed face bite deeper. Some
     // traverses are boot steps with alternating weight on each foot.
@@ -142,23 +161,27 @@ struct V {
     let cover=min(1.0,pressureCut+0.47*heave);
     return vec4f(0.36*cover-0.31*pressureCut+heave*0.18,cover*0.5+0.16*heave,0.0,cover);
   }
+  // As the rider unloads, let the old surface show through again.
+  // Only a small fraction of blades stay buried all the way round.
+  let touch=mix(0.08,1.0,smoothstep(0.23,0.60,0.71*slow.w+0.29*broken.w+0.16*groove));
+  let biteDepth=0.36+0.26*slow.z+0.26*groove;
   if(v.path.y>=64.0){
     // The shallow extra traffic scuffs the top of older deposits
     // without planing them away. Only the loaded edge still reads.
     let press=fade*fringe*(0.14+0.86*grip)*(0.44+0.56*bite);
-    let trace=press*(0.25*base+0.57*blade);
-    let crumbs=press*bank*(0.004*lip+0.023*chips.x)*strip.lumps;
+    let trace=touch*fade*fringe*(0.32+0.68*grip)*(0.36*base+0.54*blade);
+    let crumbs=touch*press*bank*(0.002*lip+0.008*chips.x)*strip.lumps;
     let cover=0.7*trace;
-    return vec4f(0.36*cover-0.067*trace+crumbs*10.0,0.50*cover+crumbs*14.0,0.0,cover);
+    return vec4f(0.36*cover-0.096*biteDepth*trace+crumbs*10.0,0.50*cover+crumbs*14.0,0.0,cover);
   }
 
   // A clean edge survives only briefly. The crust preserves
   // some of each older groove, softened by subsequent traffic.
-  let stroke=mix(1.0,0.28+0.38*broken.w+0.18*grip,worn);
+  let stroke=touch*mix(1.0,0.28+0.38*broken.w+0.18*grip,worn);
   let coverage=clamp((scrape+pile*lip*0.46+pieces*2.25)*stroke,0.0,1.0);
   // Store loose material separately. Smooth bottoms keep their albedo.
-  let throwHeight=raised*mix(1.0,0.43,worn);
-  let h=depth*mix(1.0,0.55,worn)+throwHeight;
+  let throwHeight=raised*mix(0.76,0.32,worn)*touch;
+  let h=depth*touch*biteDepth*mix(1.0,0.71,worn)+throwHeight;
   return vec4f(0.36*coverage+h*10.0,0.5*coverage+min(0.48,throwHeight*13.0),0.0,coverage);
 }`;
 
@@ -173,7 +196,7 @@ const finish =
 // alpha hold the loose and compacted parts of the bank in metres.
 fn heightAt(i:vec2i)->f32 {
   let a=textureLoad(src,i,0);
-  return (a.x-0.36)*0.1+a.z*0.095+a.w*0.31;
+  return (a.x-0.36)*0.1-0.21*max(0.0,0.498-a.y)+a.z*0.095+a.w*0.31;
 }
 @compute @workgroup_size(8,8) fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1;
@@ -217,8 +240,8 @@ export function strips(level, x, z) {
 }
 
 export class SnowHistory {
-  constructor(renderer, ground, lanes, bed, near, middle, far) {
-    this.paths = new SnowPaths(ground, lanes.image.data);
+  constructor(renderer, ground, lanes, bed, near, middle, far, lifts) {
+    this.paths = new SnowPaths(ground, lanes.image.data, lifts);
     const backend = renderer.backend,
       device = (this.device = backend.device);
     const view = t => {

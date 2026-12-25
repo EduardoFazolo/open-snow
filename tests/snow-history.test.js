@@ -220,3 +220,95 @@ test('extra traffic starts after light use and does not change earlier passes', 
   assert.ok(extra.every(p => p.age >= 0.25 && p.age < 0.94));
   assert.ok(day.filter(p => p.age < 0.12).every(p => p.data[13] < 64));
 });
+
+test('powder turns need open sloping snow and access from a lift or a nearby run', () => {
+  const cable = [
+    {
+      kind: 'chair_lift',
+      pts: [
+        [-12, 2500, -120],
+        [-12, 2620, 120],
+      ],
+    },
+  ];
+  function lines({ slope = 0.46, rock = 0, wood = 0, lifts = cable, lane = 999, lip = 0.4 } = {}) {
+    const ground = {
+      w: 512,
+      west: -512,
+      north: -512,
+      surface: (x, z, k) => (k === 1 ? rock : k === 2 ? wood : z > 12 ? lip : 0),
+      sample: (x, z) => ({ gx: 0, gz: slope, y: z * slope }),
+    };
+    const paths = new SnowPaths(ground, new Float32Array(128 * 128 * 2).fill(lane), lifts);
+    return paths
+      .source(-1, 0)
+      .map(p => p.data)
+      .filter(a => a[13] <= -80);
+  }
+  assert.deepEqual(lines({ slope: 0.04 }), []);
+  assert.deepEqual(lines({ rock: 0.8 }), []);
+  assert.deepEqual(lines({ wood: 0.6 }), []);
+  assert.deepEqual(lines({ lifts: [] }), []);
+  assert.ok(lines({ lifts: [], lane: 21 }).length > 0);
+  const busy = lines();
+  assert.deepEqual(busy, lines());
+  assert.ok(busy.length > lines({ lip: 0 }).length);
+  assert.ok(busy.length > 20 && busy.length > lines({ slope: 0.21 }).length);
+  assert.ok(busy.some(a => a[12] > 0) && busy.some(a => a[12] === 0));
+  for (const path of busy) {
+    assert.ok(path[13] <= -80 && path[14] > 0.2);
+    for (let i = 0; i < path.length; i += STRIDE) assert.ok(path[i + 5] < path[i + 1]);
+  }
+  const packed = lines({ lane: 12, lip: 1 });
+  let shallow = 0,
+    deep = 0;
+  for (const path of packed) {
+    for (let i = 0; i < path.length; i += STRIDE) {
+      if (path[i + 5] > 12) {
+        assert.ok(path[i + 9] < 0.34);
+        shallow++;
+      } else if (path[i + 9] > 0.6) deep++;
+    }
+  }
+  assert.ok(shallow && deep);
+});
+
+test('a net along an accessible shoulder gathers traverses without changing the middle of a run', () => {
+  const ground = {
+    w: 512,
+    west: -512,
+    north: -512,
+    surface: (x, z, k) => (k === 0 ? 1 : 0),
+    sample: (x, z) => ({ gx: 0, gz: 0.21, y: z * 0.21 }),
+  };
+  const paths = new SnowPaths(ground, new Float32Array(128 * 128 * 2).fill(14), [
+    {
+      kind: 'chair_lift',
+      pts: [
+        [12, 2500, -60],
+        [12, 2520, 60],
+      ],
+    },
+  ]);
+  const net = [
+    {
+      type: 'net',
+      pts: [
+        [0, -64],
+        [0, 64],
+      ],
+    },
+  ];
+  const near = () => paths.source(0, 0);
+  const groomed = lines => lines.filter(p => p.data[13] >= 0);
+  const powder = lines => lines.filter(p => p.data[13] <= -80);
+  const before = near();
+  assert.ok(paths.setFences(net));
+  const after = near();
+  assert.deepEqual(groomed(before), groomed(after));
+  assert.ok(powder(after).length > 2 * powder(before).length);
+  assert.ok(!paths.setFences(net));
+  assert.equal(near(), after);
+  assert.ok(paths.setFences(undefined));
+  assert.deepEqual(near(), before);
+});

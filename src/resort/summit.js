@@ -16,6 +16,7 @@ import {
   vec3,
   float,
   sin,
+  exp,
   smoothstep,
   mix,
   step,
@@ -39,7 +40,6 @@ const PLAIN = 0,
   RIBS = 5,
   GLASS = 6,
   STONE = 7,
-  SNOWED = 8, // boards with snow stuck to them
   GRAVEL = 9,
   SLABS = 10, // thin flat stones, as on the porch column
   LOGS = 11, // rounded larch boards, silvered by the weather
@@ -220,62 +220,79 @@ export function summit(resort, basic) {
     H = (x, z) => ground.height(x, z),
     discs = [], // round signs at the Crêtes station, in its own axes
     all = [];
+  let board; // the ramp's red edge: corners, places on it, triangles
 
   {
     // The low red-brown hut beside the signpost. Its gable and white window face the plaza, two cream doors open on a grating beside the run.
-    // Heights measured in the film at 418, 422 and 432 s: doorstep 2406.75, eave 2409.6, ridge 2411.25 m.
-    const g = H(-3971, 820.4),
-      fl = 2406.75,
+    // The survey's outline is the ROOF, 7.46 m wide. With that as the scale, film r3 (70 to 100 s) and film r9 (418 to 432 s) give the same hut to a few pixels.
+    const fl = 2407.4, // doorstep
+      foot = 2408.3, // red boards of the gable end here, below them a dark band and white concrete
+      hx = 2.81,
+      f = 4.2,
       p = gableHut({
-        w: 7.3,
-        l: 9,
-        base: fl - 0.1,
-        eave: 2409.6,
-        ridge: 2411.25,
-        over: 0.85,
+        w: hx * 2,
+        l: f * 2,
+        base: fl - 0.05,
+        eave: 2409.99,
+        ridge: 2411.06,
+        over: 0.92,
         wall: red,
         style: UPRIGHT,
         trim: brown,
-      }),
-      f = 4.5;
+      });
     p.push(
-      box(7.2, 5, 8.9, 0, fl - 2.55, 0, white, CONCRETE),
-      box(7.36, 0.42, 9.06, 0, fl + 0.02, 0, [0.06, 0.065, 0.07]),
-      ...windowAt(1.9, 1.15, 0.55, 2408.45, f + 0.03, cream, 3),
+      box(hx * 2 - 0.1, 5, f * 2 - 0.1, 0, fl - 2.55, 0, white, CONCRETE),
+      box(hx * 2 - 0.5, foot - 0.55 - fl + 1.2, 0.06, 0.3, (foot - 0.55 + fl - 1.2) / 2, f + 0.02, white, CONCRETE),
+      box(hx * 2 - 0.5, 0.55, 0.08, 0.3, foot - 0.27, f + 0.02, [0.06, 0.065, 0.07]),
+      ...windowAt(1.52, 1.16, 0.72, 2408.89, f + 0.03, cream, 3),
     );
-    const vent = [-1.15, f + 0.42];
+    const vent = [-0.95, f + 0.36];
     p.push(
-      bar([vent[0], 2409.75, f], [vent[0], 2409.75, vent[1]], 0.1, white, 12),
-      bar([vent[0], 2409.7, vent[1]], [vent[0], 2411.45, vent[1]], 0.1, white, 12),
-      bar([vent[0], 2411.4, vent[1]], [vent[0] - 0.4, 2411.62, vent[1]], 0.115, [0.2, 0.17, 0.13], 12),
+      bar([vent[0], 2410.34, f - 0.05], [vent[0], 2410.34, vent[1] + 0.55], 0.085, white, 12),
+      bar([vent[0], 2410.3, vent[1] + 0.55], [vent[0], 2411.4, vent[1] + 0.55], 0.085, white, 12),
+      bar([vent[0], 2411.36, vent[1] + 0.55], [vent[0] - 0.3, 2411.52, vent[1] + 0.55], 0.1, [0.2, 0.17, 0.13], 12),
     );
     // built facing +z, turned to face the run: x counts along the wall towards the plaza
-    const y = fl + 0.05,
-      out = 5.05,
+    const y = fl - 0.02,
+      wall = hx + 0.02,
+      out = wall + 1.25,
       grate = [0.1, 0.11, 0.115],
       rails = [];
-    for (const x of [-2.1, -0.55, 1.1]) rails.push(bar([x, y - 0.7, out], [x, y + 1.02, out], 0.028, grey));
-    for (const h of [0.42, 0.74, 1.02])
+    for (const x of [-1.9, -0.75, 0.6]) rails.push(bar([x, y - 0.6, out], [x, y + 0.98, out], 0.026, grey));
+    for (const h of [0.3, 0.7, 0.98])
       rails.push(
-        bar([-2.1, y + h, out], [1.1, y + h, out], 0.024, grey),
-        bar([-2.1, y + h, 3.7], [-2.1, y + h, out], 0.024, grey),
+        bar([-1.9, y + h, out], [0.75, y + h, out], 0.022, grey),
+        bar([-1.9, y + h, wall], [-1.9, y + h, out], 0.022, grey),
       );
     p.push(
       ...sideways([
-        box(0.95, 2.05, 0.07, 1.05, fl + 1.1, 3.68, cream),
-        box(0.95, 2.05, 0.07, 2.75, fl + 1.1, 3.68, cream),
-        box(0.5, 0.75, 0.03, 1.1, fl + 1.55, 3.73, black, GLASS),
-        ...windowAt(0.9, 1.05, -1.35, fl + 1.35, 3.67, cream, 2),
-        box(6.2, 0.07, 1.4, 0.95, y, 4.35, grate, LEVEL),
-        ...[0, 1, 2].map(i => box(0.42, 0.06, 1.35, 4.25 + i * 0.42, y - 0.18 - i * 0.18, 4.35, grate, LEVEL)),
+        box(1.2, 2.07, 0.07, 1.35, fl + 1.03, wall, cream),
+        box(1.1, 2.07, 0.07, 3.05, fl + 1.03, wall, cream),
+        box(0.5, 0.75, 0.03, 1.45, fl + 1.5, wall + 0.05, black, GLASS),
+        ...windowAt(1.3, 1.15, -1.85, 2408.88, wall - 0.01, cream, 2),
+        box(6, 0.07, 1.25, 1.1, y, wall + 0.62, grate, LEVEL),
+        ...[0, 1].map(i => box(0.42, 0.06, 1.2, 4.3 + i * 0.42, y - 0.18 - i * 0.18, wall + 0.62, grate, LEVEL)),
         ...rails,
-        ...[-1.8, 0.6, 3].map(x => bar([x, y - 0.05, out - 0.1], [x, y - 1.5, 3.7], 0.045, steel)),
-        bar([-4.35, 2409.45, 4.45], [-4.35, fl - 1.4, 3.75], 0.045, grey),
+        ...[-1.6, 0.4, 2.6].map(x => bar([x, y - 0.05, out - 0.1], [x, y - 1.4, wall], 0.045, steel)),
+        bar([-4.15, 2409.6, wall + 0.75], [-4.15, fl - 1.4, wall + 0.05], 0.045, grey),
       ]),
     );
-    all.push(place(p, -3972.8, 815.4, 3.4, 8.4));
-    const tarp = new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.35, 0.62, 0.55);
-    all.push(place([dress(tarp, [0.33, 0.012, 0.03])], -3970.1, 820.9, 3.4, 8.4, g + 0.1));
+    // Before the gable: a heap under a red sheet, and old concrete blocks (r3, 85 and 90 s). How much of them shows depends on the snow.
+    const tarp = new THREE.SphereGeometry(1, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2)
+      .scale(1.25, 0.75, 0.5)
+      .translate(-0.45, fl + 0.25, f + 0.75);
+    p.push(dress(tarp, [0.33, 0.012, 0.03]));
+    for (const [x, z, w, turn, top] of [
+      [-2.4, f + 0.6, 1.7, 0.05, 0.6],
+      [-2.9, f + 1.7, 1.3, -0.25, 0.15],
+      [-1.5, f + 1.8, 1.3, 0.12, 0.2],
+      [-0.1, f + 1.7, 1.5, 0.04, 0.25],
+      [1.2, f + 1.5, 1.9, 0.1, 0.02],
+    ])
+      p.push(
+        dress(new THREE.BoxGeometry(w, 0.55, 0.6).rotateY(turn).translate(x, fl + top - 0.27, z), [0.3, 0.29, 0.26], CONCRETE),
+      );
+    all.push(place(p, -3972.75, 815.45, 0.3986, 0.9171));
   }
   {
     // White control hut of the Diable gondola: barrel roof, raised floor, balcony round the front and the plaza side.
@@ -369,7 +386,7 @@ export function summit(resort, basic) {
       w = 5.35,
       p = [];
     const scaled = pts => pts.map(([x, y]) => [x * w, rope + y]);
-    p.push(prism(scaled(hull), 25, -12.5, [0.9, 0.905, 0.895], HOOD));
+    p.push(prism(scaled(hull), 25, -12.5, [0.74, 0.735, 0.715], HOOD));
     p.push(prism(scaled(vault), 22.8, -11.4, [0.03, 0.036, 0.045], RIBS));
     for (const z of [-12.5, 11.4])
       p.push(prism(scaled(vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05])), 1, z, [0.6, 0.61, 0.6]));
@@ -452,29 +469,64 @@ export function summit(resort, basic) {
       face(new THREE.CylinderGeometry(0.39, 0.39, 0.03, 32).rotateX(1.571), [0.5, 0.52, 0.52], 0.02);
       discs.push({ x, y, z, tilt, kind: tilt ? 0 : 1 });
     }
-    // joints between the panels of the underside, and the dark slots the hangers run in
-    for (let z = -10; z <= 10; z += 2.5) p.push(box(5, 0.012, 0.03, 0, rope - 1.004, z, [0.3, 0.31, 0.31]));
-    for (const x of [-1.2, 1.2]) p.push(box(0.03, 0.012, 25, x, rope - 1.004, 0, [0.3, 0.31, 0.31]));
+    // The underside is a shallow keel (film r9, 341 and 343 s): a ridge along the middle, panels that rise from it to the slots the hangers run in, and
+    // both ends rounded up. Thin joints run up the panels, along the ridge and along the crease.
+    const across = [0, 1.3, 2.5, 3.42],
+      low = [-1.32, -1.21, -1.02, -0.55],
+      flat = [-1.01, -1.01, -1.01, -0.5],
+      ends = [-12.45, -12, -11.2, -10],
+      along = [...ends, ...[-7.5, -5, -2.5, 0, 2.5, 5, 7.5], ...ends.map(z => -z).reverse()],
+      under = (i, z) => {
+        const u = Math.min((12.5 - Math.abs(z)) / 2.5, 1),
+          k = Math.sqrt(1 - (1 - u) ** 2);
+        return rope + flat[i] + (low[i] - flat[i]) * k;
+      },
+      seam = (a, b) => p.push(bar(a, b, 0.005, [0.34, 0.34, 0.33], 4));
+    for (const k of [-1, 1]) {
+      const v = [];
+      for (let j = 1; j < along.length; j++)
+        for (let i = 1; i < across.length; i++) {
+          const q = [
+            [i - 1, j - 1],
+            [i, j - 1],
+            [i, j],
+            [i - 1, j],
+          ].map(([m, n]) => [k * across[m], under(m, along[n]), along[n]]);
+          for (const m of k > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) v.push(...q[m]);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      p.push(dress(g, [0.74, 0.735, 0.715], HOOD));
+      for (const z of along.slice(3, -3))
+        for (let i = 1; i < across.length; i++) seam([k * across[i - 1], under(i - 1, z), z], [k * across[i], under(i, z), z]);
+      for (const i of k > 0 ? [0, 2] : [2])
+        for (let j = 1; j < along.length; j++)
+          seam([k * across[i], under(i, along[j - 1]), along[j - 1]], [k * across[i], under(i, along[j]), along[j]]);
+      // the outer panels, beyond the slot
+      for (const z of along.slice(3, -3)) seam([k * 3.85, rope - 0.25, z], [k * 5.22, rope + 0.53, z]);
+    }
     for (const k of [-1, 1]) p.push(box(0.34, 0.5, 24.8, k * 3.6, rope - 0.42, 0, [0.02, 0.022, 0.024]));
     for (const k of [-1, 1]) p.push(box(0.16, 0.24, 24, k * 3.6, rope - 0.62, 0, steel)); // rails the chairs run on
     all.push(place(p, -3969.95, 795.92, 51, 106));
     // The unloading ramp is snow (tools/finish.py heaps it up) behind a red wooden edge.
     const at = (x, z) => [-3969.5 + x * 0.9011 + (z + INNER) * 0.4336, 795.7 - x * 0.4336 + (z + INNER) * 0.9011],
       edge = [];
-    // One curved red board along the front, leaning outwards.
     const sheet = (nu, nv, f, rgb, style) => {
       const q = new THREE.PlaneGeometry(1, 1, nu, nv),
         v = q.attributes.position;
       for (let i = 0; i < v.count; i++) v.setXYZ(i, ...f(v.getX(i) + 0.5, 0.5 - v.getY(i)));
       edge.push(dress(q, rgb, style));
     };
-    sheet(
-      24,
-      3,
-      (u, v) => [0.25 + u * 5.2, deck + 0.02 - v * 0.6, -0.35 * Math.sin(u * Math.PI) - v * 0.55],
-      [0.17, 0.024, 0.024],
-      SNOWED,
-    );
+    // One curved red board along the front, leaning outwards; at its far end it dives into the snow. Drawn further down, see "worn band".
+    const plane = new THREE.PlaneGeometry(1, 1, 40, 6),
+      corners = plane.attributes.position;
+    for (let i = 0; i < corners.count; i++) {
+      const [u, v] = [corners.getX(i) + 0.5, 0.5 - corners.getY(i)],
+        under = THREE.MathUtils.smoothstep(u, 0.6, 0.86),
+        [x, z] = at(0.25 + u * 5.2, -0.35 * Math.sin(u * Math.PI) - v * 0.55 + under * 0.45);
+      corners.setXYZ(i, x, deck + 0.02 - v * 0.6 - under * 0.35, z);
+    }
+    board = [[...corners.array], [...plane.attributes.uv.array], [...plane.index.array]];
     // Bare ground beside the ramp: a sheet that dives under the snow at its ragged rim.
     sheet(
       34,
@@ -489,7 +541,7 @@ export function summit(resort, basic) {
           lump = 0.02 * Math.sin(x * 9.1 + z * 4.3) + 0.02 * Math.sin(z * 11.7 - x * 3.1);
         return [x, H(...at(x, z)) + 0.05 - 0.13 * Math.max(r - 0.55, 0) ** 1.5 * 3 + lump * Math.max(1 - r, 0), z];
       },
-      [0.105, 0.084, 0.062],
+      [0.1, 0.088, 0.074],
       GRAVEL,
     );
     edge.push(
@@ -589,8 +641,8 @@ export function summit(resort, basic) {
   }
 
   // Signposts in thick red pads, chevron barrier, blue net, poles left standing in the snow.
-  const post = (x, z, tall, capped = true) => {
-    const g = H(x, z) - 0.25,
+  const post = (x, z, tall, foot = H(x, z) - 0.25, capped = true) => {
+    const g = foot,
       p = [
         bar([0, g, 0], [0, g + tall, 0], 0.075, [0.42, 0.21, 0.07], 12),
         dress(new THREE.CylinderGeometry(0.27, 0.29, 2.05, 24).translate(0, g + 1.05, 0), pad),
@@ -602,8 +654,9 @@ export function summit(resort, basic) {
     all.push(place(p, x, z, 0, 1));
     return g;
   };
-  const sign = [-3968.3, 828.3],
-    signY = post(...sign, 4.35);
+  // By the red hut: 3.95 m tall, as solved from r3 and r9.
+  const sign = [-3971.75, 824.1],
+    signY = post(...sign, 3.95, H(...sign) - 0.05);
   post(-3999, 827, 3.4);
   post(-4003, 790, 3.2);
   post(-4260, 181, 3.2);
@@ -635,13 +688,13 @@ export function summit(resort, basic) {
   for (const barrier of [
     run(
       [
-        // six stakes, each seen in the film at 418, 425, 428 and 432 s
-        [-3977.9, 823.9],
-        [-3978.7, 823.7],
-        [-3979.2, 822.9],
-        [-3979.8, 821.7],
-        [-3980.2, 820.6],
-        [-3981, 819.6],
+        // six stakes; film r9 (418, 425, 432 s) and film r3 (100 s) put each on the same spot within 0.3 m
+        [-3975.1, 825.1],
+        [-3976.8, 824.1],
+        [-3978.1, 822.7],
+        [-3979.4, 821.3],
+        [-3980.5, 819.5],
+        [-3981.7, 818],
       ],
       9,
     ),
@@ -656,9 +709,20 @@ export function summit(resort, basic) {
   ])
     barrier.forEach(([x, z], i) => {
       const y = H(x, z);
-      all.push(place([bar([0, y - 0.3, 0], [0, y + 1.08, 0], 0.022, [0.33, 0.012, 0.03])], x, z, 0, 1));
+      all.push(
+        place(
+          [
+            bar([0, y - 0.3, 0], [0, y + 1, 0], 0.014, [0.33, 0.012, 0.03]),
+            bar([0, y + 0.96, 0], [0, y + 1.04, 0], 0.024, black),
+          ],
+          x,
+          z,
+          0,
+          1,
+        ),
+      );
       if (i) s += Math.hypot(x - barrier[i - 1][0], z - barrier[i - 1][1]);
-      bp.push(x, y + 0.2, z, x, y + 0.7, z);
+      bp.push(x, y + 0.4, z, x, y + 0.76, z);
       bv.push(s, 0, s, 1);
       if (i) {
         const v = bp.length / 3 - 2;
@@ -667,10 +731,10 @@ export function summit(resort, basic) {
     });
   const net = run(
       [
-        [-3968.2, 826.6],
-        [-3964.6, 824],
-        [-3961.8, 818.4],
-        [-3961.4, 811],
+        [-3971.9, 823.4],
+        [-3970.6, 822.2],
+        [-3967.7, 817.9],
+        [-3966.6, 811],
       ],
       2.6,
     ),
@@ -689,25 +753,8 @@ export function summit(resort, basic) {
       ni.push(v - 2, v, v - 1, v - 1, v, v + 1);
     }
   });
-  for (const [x, z, a, b] of [
-    [-3965.75, 827.5, 0.05, 0.03],
-    [-3965.62, 827.42, -0.04, 0.06],
-    [-3965.55, 827.6, 0.08, -0.03],
-    [-3964.95, 827.1, 0.16, 0.05],
-  ]) {
-    const y = H(x, z);
-    all.push(
-      place(
-        [bar([0, y - 0.2, 0], [a, y + 1.02, b], 0.008, grey), bar([a, y + 1.0, b], [a * 1.12, y + 1.17, b * 1.1], 0.018, black)],
-        x,
-        z,
-        0,
-        1,
-      ),
-    );
-  }
   {
-    const [x, z] = [-3967.2, 826.9],
+    const [x, z] = [-3971.95, 823.45],
       y = H(x, z);
     all.push(place([box(0.09, 1.7, 0.02, 0, y + 0.7, 0, blue)], x, z, 1, 0.4));
   }
@@ -786,9 +833,7 @@ export function summit(resort, basic) {
     const patch = mx_noise_float(vec3(wp.x.mul(1.9), wp.y.mul(3.2), wp.z.mul(1.9)))
         .add(mx_noise_float(wp.mul(7)).mul(0.55))
         .add(mx_noise_float(wp.mul(23)).mul(0.3)),
-      stuck = smoothstep(-0.3, 0.3, patch)
-        .mul(is(SNOWED))
-        .add(smoothstep(0.42, 0.6, patch).mul(is(GRAVEL))),
+      stuck = smoothstep(0.42, 0.6, patch).mul(is(GRAVEL)),
       stones = mx_noise_float(wp.mul(31))
         .mul(0.55)
         .add(mx_noise_float(wp.mul(11)).mul(0.45))
@@ -821,6 +866,8 @@ export function summit(resort, basic) {
         .negate()
         .max(0)
         .mul(is(HOOD))
+        // panels that lean towards the sunlit side get more of it
+        .mul(n0.xz.dot(t.sunDir.xz).mul(2.6).add(0.95).clamp(0.45, 1.4))
         // walls beside the ramp see half snow, half hood
         .add(
           abs(n0.y)
@@ -886,7 +933,29 @@ export function summit(resort, basic) {
         .mul(step(0.2, q.y))
         .mul(step(q.y, 0.8)),
       edge = step(0.93, q.y).add(step(q.y, 0.07)).min(1);
-    ribbon(bp, bv, bi, { rgb: mix(vec3(0.8, 0.13, 0.075), vec3(0.02), max(k, edge)) });
+    ribbon(bp, bv, bi, { rgb: mix(vec3(0.95, 0.2, 0.12), vec3(0.02), max(k, edge)) });
+  }
+  {
+    // The worn band of the unloading ramp (film r9, 343 s): red planks, clean at the post. Towards the hut the snow closes over them from above and below.
+    // Where snow lies the board is simply not there, so what shows is the ramp's own snow.
+    const u = uv().x,
+      v = uv().y.oneMinus(),
+      wp = positionWorld,
+      snowed = smoothstep(0.16, 0.42, u)
+        .mul(abs(v.sub(0.55)).pow(1.2).mul(2.1).add(0.12))
+        .add(exp(u.sub(0.52).div(0.07).pow(2).negate()).mul(0.3))
+        .add(smoothstep(0.72, 0.95, u).mul(0.8))
+        .add(0.05),
+      scuffed = mx_noise_float(wp.mul(5))
+        .mul(0.3)
+        .add(mx_noise_float(wp.mul(14)).mul(0.3))
+        .add(mx_noise_float(wp.mul(41)).mul(0.22)),
+      gap = smoothstep(0.46, 0.485, abs(fract(u.div(0.045)).sub(0.5)));
+    ribbon(
+      ...board,
+      { rgb: mix(vec3(0.19, 0.042, 0.036), vec3(0.05, 0.01, 0.01), gap), a: snowed.add(scuffed).oneMinus() },
+      true,
+    );
   }
   {
     const q = uv(),
@@ -1001,17 +1070,16 @@ export function summit(resort, basic) {
   tex.anisotropy = 8;
   const P = [],
     U = [],
-    I = [],
-    aim = [-Math.sin(1.35), Math.cos(1.35)]; // boards face the plaza
+    I = [];
+  // Which way each board points, from its two ends in films r3 (100 s) and r9 (418 s): the green one almost straight away from the plaza.
   [
-    [0, -1, 0.5],
-    [1, 1, 0.12],
-    [2, 1, 0.1],
-  ].forEach(([row, dir, turn], i) => {
-    const a = Math.atan2(29, 17) + turn - 0.35,
-      rx = Math.cos(a) * 1,
+    [0, -1, -0.07],
+    [1, 1, 0.7],
+    [2, 1, 0.78],
+  ].forEach(([row, dir, a], i) => {
+    const rx = Math.cos(a),
       rz = -Math.sin(a),
-      y = signY + 4.0 - i * 0.36,
+      y = signY + 3.6 - i * 0.31,
       L = 1.45,
       h = 0.15,
       off = dir > 0 ? 0.5 : -0.5,

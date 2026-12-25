@@ -119,6 +119,7 @@ export class Resort {
   constructor(terrain, ground, raw) {
     this.ground = ground;
     this.data = raw.resort;
+    terrain.snowDay.lifts = this.data.lifts;
     this.trees = raw.trees;
     this.cells = raw.cells;
     this.boxes = raw.boxes;

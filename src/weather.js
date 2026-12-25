@@ -209,9 +209,19 @@ export class Weather {
       }),
     );
   }
+  /** Thicker or thinner cloud over the whole valley: `daylight` lists [second, how bright], round the day's own 1. */
+  daylight(day, time) {
+    const list = day?.daylight;
+    if (!list || this.from !== day) return;
+    const k = list.findIndex(d => d[0] > time),
+      b = list.at(k),
+      a = list[k < 0 ? list.length - 1 : Math.max(k - 1, 0)];
+    this.sky.white = this.now.white * (a[1] + (a === b ? 0 : ((b[1] - a[1]) * (time - a[0])) / (b[0] - a[0])));
+  }
   /** The sky moves on: `days` is a film's list, first its day, then the same sky at other times as { at: seconds, clouds }. */
   pass(days, time) {
     this.#drift(days, time);
+    this.daylight(days[0], time);
     const list = days.filter(d => d.clouds && d.at !== undefined).sort((a, b) => a.at - b.at);
     if (list.length < 2 || this.from !== days[0]) return; // somebody tries another day
     let k = list.findIndex(d => d.at > time);
@@ -251,11 +261,12 @@ export class Weather {
           a = texture(tex, q.div(17).add(0.5)).level(0).toVar(),
           b = texture(tex, q.div(6.1).add(0.31)).level(0).toVar(),
           fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5),
-          // low down the deck is seen edge on: long level bands instead of fans
+          // low down the deck is seen edge on: long level bands instead of fans. Laid round a circle: a compass angle jumps in the south and leaves a seam
+          ring = normalize(d.xz.add(vec2(1e-5, 0))).toVar(),
           band = terrain
-            .noiseAt(vec3(atan(d.x, d.z.negate()).mul(2.1), el.mul(34), 3))
+            .noiseAt(vec3(ring.x.mul(2.1), el.mul(34), ring.y.mul(2.1).add(3)))
             .mul(0.6)
-            .add(terrain.noiseAt(vec3(atan(d.x, d.z.negate()).mul(6.3), el.mul(88), 9)).mul(0.4))
+            .add(terrain.noiseAt(vec3(ring.x.mul(6.3), el.mul(88), ring.y.mul(6.3).add(9))).mul(0.4))
             .sub(0.5)
             .mul(1.5),
           // a closed layer has only broad soft bellies
@@ -292,10 +303,14 @@ export class Weather {
           // tufts leave true gaps: where a fifth of the sky is cloud, four fifths are clear
           gaps = smoothstep(c.oneMinus().sub(0.34), c.oneMinus().add(0.44), p),
           much = mix(veil, gaps, torn.mul(0.9).mul(smoothstep(0.1, 0.3, d.y))),
-          thick = mix(much, smoothstep(0, 1, much), 0.5).mul(0.97),
+          thick = mix(much, smoothstep(0, 1, much), 0.5).mul(mix(0.97, 1, sheet)), // a closed layer lets no blue through
           s = max(dot(d, sky.uSun), 0),
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
-          tone = mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
+          tone = mix(
+            mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
+            vec3(0.952, 1.0, 1.12), // one even grey, whatever its brightness
+            sheet,
+          ),
           // cloud droplets throw light forwards; low down it has come through more air and lost its blue
           round = pow(s, 12).toVar(),
           warm = mix(vec3(1), mix(vec3(1.2, 1, 0.7), vec3(1.03, 1, 0.98), smoothstep(0.15, 0.6, d.y)), round.mul(glow).mul(1.4).clamp(0, 1)),
@@ -472,6 +487,7 @@ export class Weather {
           N = 11,
           dt = t1.sub(t0).div(N),
           jit = fract(fract(dot(screenCoordinate.xy.add(t.tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)),
+          lit = pow(max(dot(D, t.sunDir), 0), 6).mul(2.2).add(1).toVar(), // droplets throw light forwards: against the sun a cloud glows
           left = float(1).toVar(),
           sum = vec3(0).toVar();
         Loop(N, ({ i }) => {
@@ -481,7 +497,7 @@ export class Weather {
             const over = rough(p.add(t.sunDir.mul(size.y.mul(0.42)))).mul(2),
               sun = exp(over.mul(-1.25)).mul(0.62).add(0.06),
               low = p.y.sub(mid.y).div(size.y).mul(0.25).add(0.75),
-              light = t.sunColor.mul(sun.mul(0.72)).add(t.ambient.mul(low).mul(0.95)),
+              light = t.sunColor.mul(sun.mul(0.72).mul(lit)).add(t.ambient.mul(low).mul(0.95)),
               gone = exp(k.mul(dt).mul(dense).div(size.y).mul(-3.2));
             sum.addAssign(light.mul(left).mul(gone.oneMinus()));
             left.mulAssign(gone);

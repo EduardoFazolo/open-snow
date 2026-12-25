@@ -14,7 +14,7 @@ import { Ground } from '../../src/ground.js';
 import { StoneField } from '../../src/stone-field.js';
 
 // Seconds of a film spent on something built, whose height does not follow the ground.
-const STILL = { r9: [[340, 351.5]] }; // the flat top of the unloading ramp, 2410.1 m in tools/finish.py
+export const STILL = { r9: [[340, 351.5]] }; // the flat top of the unloading ramp, 2410.1 m in tools/finish.py
 const LIFT = stances.indexOf('lift'),
   EASE = 1.5, // seconds from a fixed stretch on to the snow
   AIR = 0.15, // metres of board over snow that make a jump
@@ -50,6 +50,21 @@ export function remember(ride, ground) {
     ride.tracks[snow] = { hz, values: Float64Array.from({ length: v.length / 3 }, (_, i) => under(ground, v, i * 3)) };
   }
   ride.source = { ...ride.source, ground: ground.name };
+}
+
+/** Read the tilt of the snow under the board again, wherever the board lies on it. */
+export function tilt({ tracks: T }, ground) {
+  if (!T.normal) return;
+  const { hz, values: at } = T.position,
+    m = (T.normal.values = Float64Array.from(T.normal.values)),
+    up = new Vector3();
+  for (let i = 0; i < m.length / 3; i++) {
+    const t = i / T.normal.hz,
+      j = Math.min(at.length / 3 - 1, Math.round(t * hz)) * 3,
+      stance = T.stance?.values[Math.min(Math.round(t * T.stance.hz), T.stance.values.length - 1)];
+    if (stance !== LIFT && at[j + 1] - ground.height(at[j], at[j + 2]) < AIR)
+      ground.normal(at[j], at[j + 2], up).toArray(m, i * 3);
+  }
 }
 
 /** Move the path with the snow. `still`: [[from, to], ...] seconds that keep their height. Returns the largest move in metres. */
@@ -102,16 +117,7 @@ export function settle(ride, ground, still = []) {
     track.values = v;
     T[snow] = { hz: track.hz, values: now };
   }
-  if (most && T.normal) {
-    const at = T.position.values; // where he is now
-    const m = (T.normal.values = Float64Array.from(T.normal.values)),
-      up = new Vector3();
-    for (let i = 0; i < m.length / 3; i++) {
-      const j = Math.min(n - 1, Math.round((i / T.normal.hz) * hz));
-      if (stance(j) !== LIFT && at[j * 3 + 1] - T.snow.values[j] < AIR)
-        ground.normal(at[j * 3], at[j * 3 + 2], up).toArray(m, i * 3);
-    }
-  }
+  if (most) tilt(ride, ground);
   ride.source.ground = ground.name;
   return most;
 }

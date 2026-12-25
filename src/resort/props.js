@@ -103,6 +103,30 @@ const disc = () =>
     paint(new THREE.CylinderGeometry(0.29, 0.29, 0.035, 18).rotateX(Math.PI / 2).translate(0, 2.25, 0.03), JACKET),
     paint(new THREE.CylinderGeometry(0.33, 0.33, 0.02, 18).rotateX(Math.PI / 2).translate(0, 2.25, 0.01), snow),
   ]);
+/** A timber post in a thick red pad, 3.9 m tall, as at the edges and forks of the runs here (measured in films r3 and r9). */
+const padded = arms =>
+  join([
+    tube(0.27, 0.29, 2.35, 0, 0.87, 0, [0.3, 0.014, 0.014], 14),
+    tube(0.075, 0.075, 4.2, 0, 1.8, 0, [0.3, 0.15, 0.06], 8),
+    ...arms.flatMap(([y, k]) => [
+      block(1.35, 0.26, 0.03, k * 0.32, y, 0.09, JACKET),
+      paint(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 4).rotateX(Math.PI / 2).translate(k * 1.0, y, 0.09), JACKET),
+    ]),
+  ]);
+/** A bare dark post at the edge of a run; `trestle` has a second leg and a green number plate, as at the corners of the nets. */
+const stake = () => tube(0.06, 0.075, 3, 0, 1.1, 0, [0.085, 0.07, 0.055], 7);
+const trestle = () =>
+  join([
+    tube(0.07, 0.085, 3.4, 0, 1.3, 0, [0.12, 0.085, 0.055], 7),
+    rod([0, 2.9, 0], [1.25, -0.4, 0.1], 0.07, [0.12, 0.085, 0.055]),
+    paint(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 16).rotateX(Math.PI / 2).translate(0, 3.0, 0.09), JACKET),
+  ]);
+/** A ski pole stuck in the snow. */
+const stick = () =>
+  join([
+    rod([0, -0.2, 0], [0.06, 1.02, 0.03], 0.008, steel),
+    rod([0.06, 1, 0.03], [0.068, 1.17, 0.034], 0.018, [0.02, 0.02, 0.022]),
+  ]);
 /** A tall banner on a pole with a padded foot. */
 const flag = () =>
   join([
@@ -300,6 +324,11 @@ export const kinds = {
   lance: [lance, 0.55, 2, 1100],
   sign: [sign, 0.34, 2.2, 1300],
   disc: [disc, 0.12, 2.3, 650],
+  post: [() => padded([]), 0.5, 3.4, 1300],
+  signpost: [() => padded([[3.45, -1]]), 0.5, 3.4, 1300],
+  stake: [() => join([stake()]), 0.14, 2.5, 900],
+  trestle: [trestle, 0.2, 2.8, 900],
+  stick: [stick, 0.1, 1.2, 300],
   flag: [flag, 0.7, 4.4, 1500],
   feather: [feather, 0.5, 3.2, 1500],
   rack: [rack, 1.2, 1.3, 900],
@@ -336,6 +365,8 @@ const trousers = [
 const colours = {
   sign: teal,
   disc: [0.02, 0.12, 0.42],
+  signpost: [0.012, 0.3, 0.05],
+  trestle: [0.012, 0.3, 0.05],
   flag: [0.8, 0.42, 0.01],
   feather: [0.36, 0.015, 0.015],
   deckchair: [0.62, 0.42, 0.55],
@@ -572,7 +603,7 @@ export class Props {
   }
   /** The thin marker poles: thousands of them, so they stay one draw and are widened a little far away. */
   #markers() {
-    const n = this.rule.poles.length,
+    const n = this.rule.poles.length + 64, // spare room for the poles a film brings along
       { t } = this;
     this.spot = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     this.paint = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
@@ -649,6 +680,12 @@ export class Props {
       this.spot.setXYZW(n, x, y, z, 1);
       this.paint.setXYZW(n++, r, g, b, s);
     }
+    // thin poles of a film's own list stand in the same draw as the everyday ones
+    for (const { x, z, rgb = [0.05, 0.32, 0.1], tip = 1 } of (list?.things ?? []).filter(o => o.type === 'pole')) {
+      if (n >= this.spot.count) break;
+      this.spot.setXYZW(n, x, ground.height(x, z), z, 1);
+      this.paint.setXYZW(n++, ...rgb, tip ? 1 : -1);
+    }
     this.poles.count = n;
     this.spot.needsUpdate = this.paint.needsUpdate = true;
     const things = this.rule.things
@@ -667,6 +704,11 @@ export class Props {
     }
     if (o.type === 'tracks') {
       this.#tracks(o, seed);
+      return [];
+    }
+    if (o.type === 'pole') return []; // see show()
+    if (o.type === 'band') {
+      this.#band(o);
       return [];
     }
     if (o.type === 'banner') {
@@ -806,8 +848,22 @@ export class Props {
       wide: kind[1],
       high: kind[2],
       phase: dice(seed + 3) * 6.28,
-      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy', 'umbrella', 'pavilion'].includes(name),
-      thin: person || ['sign', 'lance', 'disc', 'flag'].includes(name),
+      level: [
+        'sign',
+        'disc',
+        'flag',
+        'feather',
+        'lance',
+        'post',
+        'signpost',
+        'stake',
+        'trestle',
+        'dome',
+        'canopy',
+        'umbrella',
+        'pavilion',
+      ].includes(name),
+      thin: person || ['sign', 'lance', 'disc', 'flag', 'post', 'signpost', 'stake', 'trestle'].includes(name),
     };
     if (live) along(o.way, this.time, it);
     this.#ground(it);
@@ -1012,6 +1068,71 @@ export class Props {
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
     const poles = new THREE.Mesh(
       join([a, b].map(p => tube(0.014, 0.014, 1.5, p[0], y(p) + 0.1, p[1], [0.4, 0.05, 0.03], 6))),
+      this.basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
+    );
+    for (const o of [new THREE.Mesh(cloth, m), poles]) {
+      o.frustumCulled = false;
+      o.userData.noCast = true;
+      this.strips.push(o);
+      this.resort.group.add(o);
+    }
+  }
+  /** A long cloth on thin red stakes along the edge of a run: pts from stake to stake. With `text` a green one that says so, else orange with black arrows. */
+  #band({ pts, text, high = text ? 0.62 : 0.52, up = 0.4, flip }) {
+    const { t, ground } = this,
+      tile = text ? 3.4 : 0.8, // metres until the picture repeats
+      map = texture(
+        lettering(text ? [text] : [], tile / high, text ? '#1fa04a' : '#ef5a33', text ? '#f2f5f0' : '#1c1512', (x, w, h) => {
+          x.fillStyle = text ? '#c8d51e' : '#1c1512';
+          x.fillRect(0, 0, w, h * 0.07);
+          x.fillRect(0, h * 0.93, w, h * 0.07);
+          if (text) return;
+          x.beginPath();
+          [
+            [0.62, 0.2],
+            [0.36, 0.5],
+            [0.62, 0.8],
+            [0.7, 0.8],
+            [0.52, 0.5],
+            [0.7, 0.2],
+          ].forEach(([u, v]) => x.lineTo((flip ? 1 - u : u) * w, v * h));
+          x.fill();
+        }),
+      );
+    map.value.wrapS = THREE.RepeatWrapping;
+    const P = [],
+      U = [],
+      N = [],
+      I = [];
+    let s = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]],
+        L = Math.hypot(b[0] - a[0], b[1] - a[1]),
+        n = Math.max(1, Math.round(L / 1.2));
+      for (let k = 0; k <= n; k++) {
+        const x = a[0] + ((b[0] - a[0]) * k) / n,
+          z = a[1] + ((b[1] - a[1]) * k) / n,
+          sag = 0.05 * Math.sin((k / n) * Math.PI),
+          y = ground.height(x, z) + up - sag,
+          v = P.length / 3;
+        P.push(x, y, z, x, y + high, z);
+        U.push((s + (L * k) / n) / tile, 0, (s + (L * k) / n) / tile, 1);
+        for (let e = 0; e < 2; e++) N.push(-(b[1] - a[1]) / L, 0, (b[0] - a[0]) / L);
+        if (k) I.push(v - 2, v, v - 1, v - 1, v, v + 1);
+      }
+      s += L;
+    }
+    const cloth = new THREE.BufferGeometry(),
+      m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }),
+      side = varying(attribute('aside', 'vec3'));
+    cloth.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    cloth.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    cloth.setAttribute('aside', new THREE.Float32BufferAttribute(N, 3));
+    cloth.setIndex(I);
+    m.colorNode = t.shade(map.rgb, side.mul(side.dot(cameraPosition.sub(positionWorld)).sign()), positionWorld, vec3(0));
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    const poles = new THREE.Mesh(
+      join(pts.map(p => tube(0.018, 0.018, 1.5, p[0], ground.height(...p) + 0.5, p[1], [0.4, 0.05, 0.03], 6))),
       this.basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
     );
     for (const o of [new THREE.Mesh(cloth, m), poles]) {

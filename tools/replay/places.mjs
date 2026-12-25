@@ -18,27 +18,25 @@
 import fs from 'node:fs';
 import { Quaternion, Vector3 } from 'three';
 import { decodeRide, encodeRide } from '../../src/replay/format.js';
-import { Ground } from '../../src/ground.js';
+import { STILL, readGround, remember, settle, tilt } from './settle.mjs';
 const file = process.argv[2],
   list = JSON.parse(fs.readFileSync(file)),
   firn = `public/films/${list.ride}.firn`;
-const read = n => {
-  const b = fs.readFileSync('data/baked/' + n);
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
-};
-const ground = new Ground(JSON.parse(fs.readFileSync('data/baked/terrain.json')), new Float32Array(read('height_2m.f32')));
+const ground = readGround();
 const { lifts } = JSON.parse(fs.readFileSync('data/baked/resort.json'));
 const ride = decodeRide(new Uint8Array(fs.readFileSync(firn))),
   T = ride.tracks,
   L = ride.lens,
   from = ride.source.from_;
 
+if (T.snow) settle(ride, ground, STILL[list.ride]); // the path lies on the ground of today before anything is measured from it
+
 // 1. The path, moved once.
+let corrected = false;
 const was = ride.source.moved ?? [0, 0],
   dx = list.move[0] - was[0],
   dz = list.move[1] - was[1];
 if (dx || dz) {
-  const n = new Vector3();
   for (const k of ['position', 'headPosition']) {
     const v = (T[k].values = Float64Array.from(T[k].values));
     for (let i = 0; i < v.length; i += 3) {
@@ -46,10 +44,10 @@ if (dx || dz) {
       v[i] += dx;
       v[i + 2] += dz;
       v[i + 1] = ground.height(v[i], v[i + 2]) + up;
-      if (k === 'position' && T.normal) T.normal.values.set?.(ground.normal(v[i], v[i + 2], n).toArray(), i);
     }
   }
   ride.source.moved = list.move;
+  corrected = true;
 }
 
 // The solved path also drifts: `drift` { second: [x, z] } says how far it stood off at certain seconds (straight lines in between). Added once, like `move`.
@@ -80,6 +78,11 @@ if (JSON.stringify(list.drift) !== JSON.stringify(ride.source.drift)) {
     }
   }
   ride.source.drift = list.drift;
+  corrected = true;
+}
+if (corrected) {
+  tilt(ride, ground);
+  if (T.snow) remember(ride, ground);
 }
 
 // 2. The lens, both ways.

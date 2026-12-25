@@ -16,13 +16,16 @@ test('every thing has a model and a place inside its area', () => {
     for (const o of things) {
       const name = o.type === 'person' ? 'person-' + (o.pose === 'ride' && o.skis ? 'ski' : (o.pose ?? 'stand')) : o.type;
       assert.ok(
-        kinds[name] || ['net', 'slats', 'terrace', 'crowd', 'deckchairs', 'banner', 'boards', 'barriers', 'tracks'].includes(name),
+        kinds[name] ||
+          ['net', 'slats', 'terrace', 'crowd', 'deckchairs', 'banner', 'boards', 'barriers', 'tracks', 'pole', 'band'].includes(
+            name,
+          ),
         name,
       );
       for (const [x, z] of o.pts ?? o.way?.map(w => w.slice(1)) ?? [[o.x, o.z]]) {
         assert.ok(Number.isFinite(x) && Number.isFinite(z));
         // what is strung along the lift goes on up the mountain, past the area where everything was placed by hand
-        const far = ['banner', 'boards', 'net', 'tracks', 'barriers'].includes(name) ? 500 : 0;
+        const far = ['banner', 'boards', 'net', 'tracks', 'barriers', 'stick'].includes(name) ? 550 : 0;
         assert.ok(x > clear[0] - 60 && x < clear[2] + far && z > clear[1] - 60 && z < clear[3] + far, `${name} ${x} ${z}`);
       }
     }

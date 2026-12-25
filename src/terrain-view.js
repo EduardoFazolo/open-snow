@@ -1045,9 +1045,10 @@ export class TerrainView {
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(-0.62).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce);
+        const incident = busy ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare) : light;
         return this.haze(
           base
-            .mul(light.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))
+            .mul(incident.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))
             .mul(x.z)
             .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
             .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base)))),

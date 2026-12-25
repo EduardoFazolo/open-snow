@@ -12,6 +12,11 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 | `barriers` | rows of avalanche barriers on a steep slope: `x`, `z`, `rows`, `n` |
 | `tracks` | single old tracks under a lift: `pts` the middle of the band, `wide`, `n`. Not on a run, there the snow has its own |
 | `banner` | small orange cloth that asks people to slow down: `pts` its two poles, `up` when it stands in a heap of snow |
+| `post`, `signpost` | timber post in a red pad, 3.9 m; with one green arrow board, `rgb` changes the board |
+| `stake`, `trestle` | bare dark post; two legs with a green number plate |
+| `pole` | thin marker pole; `rgb`, `tip` 0 for one without orange top |
+| `band` | orange cloth with black arrows, or green with `text`: `pts`, `high`, `up` over the snow, `flip` |
+| `stick` | one ski pole stuck in the snow |
 | `rack` | skis leaning on a frame |
 | `deckchairs`, `pavilion` | a row of chairs along `pts`; a round pavilion |
 | `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |

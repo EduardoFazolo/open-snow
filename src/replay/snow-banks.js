@@ -100,10 +100,10 @@ function pieces(n) {
       }
     }
   }
-  for (let j = 0; j < 520; j++) {
+  for (let j = 0; j < 312; j++) {
     const x = random() * n,
       y = random() * n;
-    const r = ((0.065 + 0.235 * random() ** 2.3) * n) / 12;
+    const r = ((0.098 + 0.202 * random() ** 2.3) * n) / 12;
     drop(x, y, r);
     for (let i = 0; i < 11; i++) {
       const a = random() * 6.283,
@@ -196,18 +196,18 @@ fn bank(p:vec2f)->vec2f {
   if(rubble>0.001){
     let big=textureSampleLevel(blocks,tile,(q+0.36*drift.zw)/12.0,log2(strip.pixel*43.0)).x;
     let small=textureSampleLevel(blocks,tile,(p-0.18*drift.wz)/5.21,log2(strip.pixel*98.0)).x;
-    heap=max(0.295*big,0.145*small)+0.036*small;
+    heap=max(0.41*big,0.169*small)+0.036*small;
   }
-  let coarse=heap+0.059*fines.x+0.026*chips.x;
+  let coarse=heap+0.033*fines.x+0.014*chips.x;
   let height=rubble*(0.043+coarse)+rim*(0.235+0.094*broken.z);
   // Shallow fragments abandoned by earlier passes. At a tight
   // bend, braking riders shovel a deeper bed across the run.
   let busy=smoothstep(0.22,0.83,strip.tracked)*smoothstep(0.54,0.85,field.x);
   let turn=smoothstep(0.51,0.93,field.w);
   let crumbs=textureSampleLevel(clods,tile,p/1.89,max(0.0,log2(strip.pixel*538.0)));
-  let dust=0.018*crumbs.x+0.006*chips.x+0.005*fines.x;
+  let dust=0.007*crumbs.x+0.003*chips.x+0.002*fines.x;
   let catchment=busy*turn*(0.13+1.06*spill);
   let churn=dust*busy*(0.07+1.11*broken.w)+catchment*(0.031*fines.x+0.035*chips.x+0.017*broken.x);
-  let loose=rubble*(0.078+coarse*1.37)+0.15*rim+busy*0.009+churn*3.7;
+  let loose=rubble*(0.078+coarse*1.37)+0.15*rim+busy*0.003+churn*3.3;
   return amount*vec2f(height-0.033*slide+churn,min(0.48,loose));
 }`;

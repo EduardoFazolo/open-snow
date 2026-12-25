@@ -809,7 +809,7 @@ export class TerrainView {
           .mul(lit)
           .mul(max(dot(n, this.sunDir), 0))
           .add(this.skyLight(n))
-          .add(this.sunColor.mul(mix(0.05, 0.16, lit)).mul(up.oneMinus().add(0.1)));
+          .add(this.sunColor.mul(mix(mix(0.09, 0.05, this.snowDay.film), 0.16, lit)).mul(up.oneMinus().add(0.1))); // sunlit snow in front of a shaded wall lights it
       return this.haze(
         albedo.mul(light.add(vec3(1.0, 0.58, 0.27).mul(this.lampAt(wp.xz)).mul(n.y.mul(-0.25).add(0.75)))).add(extra),
         wp,

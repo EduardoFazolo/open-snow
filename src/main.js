@@ -392,7 +392,7 @@ function probe() {
   eye.lit.forEach((v, n) => {
     s += (v * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
   });
-  eye.goal = 1 + (1 - s) * 0.42 * (1 - sky.night);
+  eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
 function relight(all) {
   sky.at(day.hour);
@@ -702,7 +702,7 @@ window.game = {
       (170 +
         280 *
           (weather.day !== 'misty'
-            ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 0.42)))
+            ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 1.1)))
             : 0));
     shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
     resort.seat = play.ride ? { at: play.at, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;

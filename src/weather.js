@@ -57,6 +57,7 @@ export const misty = {
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
   beyond: [1, 1, 1], // light left on the land more than 14 km away, when clouds stand over it
   warmth: [1, 1, 1], // colour of sunlight on snow
+  skylight: [1, 1, 1], // colour of the light from the sky, on top of what the air makes: the film's shade is a clean blue, never violet
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
   glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
@@ -77,7 +78,9 @@ export const misty = {
 };
 // Snowy slopes light each other: shade on snow is two or three times darker than snow in the sun (reference film: 126 against 187 of 255), not six
 // times, and sunlit snow stays well below white, or no drift can show in it.
-const soft = { fill: 2.4, glow: 1, sea: 1, back: 0.1, grade: { gain: 1, contrast: -0.35, colour: 1 } };
+// Sunlight and shade beside the rider's own shadow at 13 moments of the reference film (450 to 1030 s), all alike: lit snow neutral white (blue over red 1.01), shade 102 116 128,
+// sun and sky together 2.55 times the sky alone. The misty day keeps its soft air and stays a little below that.
+const soft = { fill: 1.9, glow: 1, sea: 1, back: 0.1, warmth: [1.08, 1.01, 0.89], skylight: [1.05, 1.05, 0.88], grade: { gain: 1, contrast: -0.18, colour: 1 } };
 // Bright broken cloud, after the reference film: torn white clouds with open blue between them, more of them low down than overhead. How much of the
 // sky they cover comes from that film; where they stand is spread evenly round the compass, so the sun may stand anywhere (`glow` lights them round it).
 const torn = [0.42, 0.48, 0.52, 0.52, 0.5, 0.46, 0.42, 0.38, 0.32, 0.27],
@@ -90,13 +93,13 @@ const broken = {
 };
 /** The days a player can choose from. Misty is the look it began with. */
 export const days = {
-  misty: { ...misty, ...soft, white: 1.18 },
-  clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.12, rim: 0.85, blue: 1 },
+  misty: { ...misty, ...soft, white: 1.18, fill: 2.1 },
+  clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.06, rim: 0.85, blue: 1, fill: 1.9, skylight: [1.12, 1.03, 0.8], grade: { gain: 1, contrast: -0.14, colour: 1 } },
   bright: {
     ...misty,
     ...soft,
-    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 0.8, white: 1.14, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
-    ...{ glow: 1.4, fleece: 0.8, fair: 1, warmth: [1.05, 0.985, 0.93], clouds: broken, grade: { gain: 1, contrast: -0.12, colour: 1 } },
+    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 0.8, white: 1.07, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
+    ...{ glow: 1.4, fleece: 0.8, fair: 1, fill: 2.2, skylight: [1.12, 1.03, 0.8], clouds: broken, grade: { gain: 1, contrast: -0.08, colour: 1 } },
   },
 };
 /** The day the game starts with. This is the only place that says so. */
@@ -182,6 +185,7 @@ export class Weather {
     this.sky.passing = 1;
     t.beyond.value.setRGB(...w.beyond);
     this.sky.warmth = w.warmth;
+    this.sky.skylight = w.skylight;
     this.high.value = t.cloudToday.value = w.high;
     t.pure.value = w.pure;
     t.back.value = w.back;

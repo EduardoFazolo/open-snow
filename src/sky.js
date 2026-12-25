@@ -71,6 +71,7 @@ export class Sky {
   veil = 1; // share of the sun that today's weather lets through
   fill = 1; // and of the sky's light
   passing = 1; // light left in the shade of a passing cloud; the camera does not open up for it
+  skylight = [1, 1, 1]; // the day's own colour of the light from the sky
   warmth = [1, 1, 1]; // the day's own colour of sunlight on snow, on top of what the camera balances out
   snowSun = C();
   grey = 0; // share of the sky covered by cloud
@@ -153,6 +154,8 @@ export class Sky {
         y = (a.r * 0.3 + a.g * 0.55 + a.b * 0.15) * (1 + 0.9 * this.grey),
         k = 0.85 * this.grey;
       a.setRGB(a.r + (y - a.r) * k, a.g + (y - a.g) * k, a.b + (y * 1.04 - a.b) * k).multiplyScalar(this.fill);
+      const [u, v, w] = this.skylight.map(c => 1 + (c - 1) * (1 - this.night));
+      a.setRGB(a.r * u, a.g * v, a.b * w);
     }
     // Eyes adapt: exposure follows the light that actually reaches the snow, but night stays night.
     const L = this.keyColor.g * Math.max(this.key.y, 0.06) + this.ambient.g;

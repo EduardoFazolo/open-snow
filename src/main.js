@@ -54,6 +54,7 @@ import { Powder } from './snow/powder.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { loader, part } from './load.js';
+import { warm } from './warm.js';
 
 const q = new URLSearchParams(location.search),
   note = document.getElementById('load'),
@@ -896,6 +897,13 @@ window.game = {
 }
 const replay = attachReplay(game, wake);
 await play.figure.load?.();
+if (q.get('warm') !== '0') // ?warm=0: without, to compare
+  await warm(
+    game,
+    () => idle(0),
+    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
+    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
+  );
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';
 if (q.has('test')) ui.show('ride');

@@ -14,6 +14,8 @@ export const SPOTS = {
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],
   village: [-5350, -150, 270, 13],
+  c40a: [-3041, -1036, 248, 12.5], // steep rock from the laser points, near and wide
+  c150a: [3170, 1223, 290, 13],
   rocks: [5350, 5850, 45, 12], // most stones in view on the whole map
   rocks2: [5550, 5750, 315, 13],
 };

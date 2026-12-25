@@ -78,6 +78,11 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bin('stone_shapes.bin'),
     fetch('/data/baked/resort.json').then(r => r.json()),
   ]);
+const walls =
+  q.get('walls') !== '0' &&
+  (await fetch('/data/baked/walls.json')
+    .then(async r => (/json/.test(r.headers.get('content-type')) ? [await r.json(), await bin('walls.bin')] : null))
+    .catch(() => null)); // ?walls=0: without, to compare
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
   stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
@@ -121,6 +126,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
       stone: new Uint8Array(stone),
       crags: new Uint8Array(crags),
       cragIdx: new Uint8Array(cragIdx),
+      walls,
     },
     sky,
     tracks,

@@ -79,7 +79,7 @@ struct V {
   // Vary the bite along the blade. The last stroke of a stop has a
   // rounded toe, with the pile continuing around the front of the board.
   let hard=smoothstep(0.23,0.79,0.49*slow.z+0.32*broken.z+0.19*crust.w);
-  let tear=(broken.y-0.5)*0.037+(broken.z-0.5)*(0.04+0.24*skid);
+  let tear=(broken.y-0.5)*0.019+(broken.z-0.5)*(0.026+0.24*skid);
   let edge=w*(0.74+0.42*slow.z)+tear*(0.45+outer);
   let toe=w+0.34-v.end+0.15*d+0.13*(broken.w-0.5);
   let outside=length(vec2f(d,max(0.0,toe)))-edge;
@@ -95,15 +95,18 @@ struct V {
   let load=v.profile.z*(0.46+0.72*v.path.z/strip.tracked)*balance*fade;
   let pressure=min(1.0,load*(0.15+1.15*slow.w+0.58*broken.w));
   let grip=smoothstep(0.32,0.73,slow.z*0.39+broken.w*0.43+crust.z*0.18+pressure*0.135);
-  let cut=pressure*(0.10+0.90*grip);
+  // A lightly loaded ski still slices the crust. A sliding board
+  // flattens earlier marks over a much wider area.
+  let slicing=(1.0-skid)*smoothstep(0.0,0.24,load)*(0.42+0.58*grip);
+  let cut=max(pressure*(0.10+0.90*grip),0.40*slicing);
   let remnants=smoothstep(0.28,0.72,0.43*crust.y+0.34*broken.z+0.23*broken.y);
   let scrape=base*min(0.95-skid*(0.18+0.41*hard+0.26*remnants),cut*(0.86+strip.scraped*0.73));
-  let depth=-(0.002+0.009*cut)*scrape-0.006*blade*bite*cut*grip;
+  let depth=-(0.002+0.009*cut)*scrape-0.006*blade*bite*max(cut*grip,slicing*0.45);
   // Spread loose fragments down the lower bank instead of tracing the
   // edges. Large fragments collect together, fines travel further.
-  let width=(0.065+0.28*skid)*(0.40+1.15*broken.w);
+  let width=(0.043+0.21*skid)*(0.40+1.15*broken.w);
   let lip=1.0-smoothstep(0.0,width+aa,abs(outside-width*0.41));
-  let bank=(1.0-smoothstep(0.0,width+0.125+aa,abs(outside-width*0.48)))*(1.0-base*0.56);
+  let bank=(1.0-smoothstep(0.0,width+0.036+0.095*skid+aa,abs(outside-width*0.48)))*(1.0-base*0.56);
   let drift=smoothstep(0.23,0.79,crust.w*0.62+crust.z*0.38);
   // Fall to zero before the edge of the strip, including on a wide skid.
   let room=v.path.x+w*1.32+0.24-abs(x);
@@ -111,13 +114,13 @@ struct V {
   // Brake chatter throws snow in bursts along the edge, also across
   // previous riders' cuts. Hard spots stay partly exposed.
   let scatter=0.35+1.2*smoothstep(0.21,0.79,0.53*crust.y+0.47*broken.w);
-  let pile=scatter*fringe*(bite+stop*0.68)*strip.lumps*min(1.0,load*1.38)*(0.18+0.88*slow.z+0.51*hard);
+  let pile=scatter*fringe*(bite+stop*0.68)*strip.lumps*min(1.0,load*1.12)*(0.18+0.88*slow.z+0.51*hard);
   let pieces=(broken.x*(0.2+1.28*drift)+chips.x*(0.30+0.83*broken.w))*bank*pile;
   // A sliding board crushes most of the surface but skips over
   // harder fragments. Keep these inside wide sweeps, away from the lip.
   let islands=strip.lumps*skid*scrape*remnants*(broken.x+0.45*chips.x);
-  let raised=(0.006+skid*0.023)*lip*pile*(0.15+0.9*broken.z)+0.048*pieces+0.055*islands;
-  let coverage=clamp(scrape+pile*lip*0.43+pieces*2.3,0.0,1.0);
+  let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.054*pieces+0.025*islands;
+  let coverage=clamp(scrape+pile*lip*0.46+pieces*2.25,0.0,1.0);
   // Store loose material separately. Smooth bottoms keep their albedo.
   return vec4f(0.36*coverage+(depth+raised)*10.0,0.5*coverage+min(0.48,raised*13.0),0.0,coverage);
 }`;

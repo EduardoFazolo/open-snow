@@ -1,3 +1,4 @@
+import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-close.js';
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import * as THREE from 'three/webgpu';
 import { texture, uniform, wgslFn } from 'three/tsl';
@@ -82,6 +83,10 @@ function clods() {
 
 export class SnowDay {
   state = { ...calm };
+  detail = uniform(new THREE.Vector3());
+  closeArgs() {
+    return { detail: this.detail, chunks: this.chunks };
+  }
   amount = uniform(new THREE.Vector4(0, 0, 0, 0));
   bed = texture(new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1));
   constructor(terrain) {
@@ -104,6 +109,8 @@ export class SnowDay {
       dpy,
       cut,
       bare,
+      ...this.closeArgs(),
+      sun: this.terrain.sunDir,
       n: normal,
       slope,
       groomed: surface.y,
@@ -123,7 +130,18 @@ export class SnowDay {
     return caster.mul(groomed.mul(this.amount.y).mul(this.amount.w.oneMinus()).mul(0.19).oneMinus());
   }
   shadow(p, slope, px, groomed, sun, ss) {
-    return snowShadow({ p, slope, px, groomed, sun, amount: this.amount, bed: this.near, ss, focus: this.terrain.focus });
+    return snowShadow({
+      ...this.closeArgs(),
+      p,
+      slope,
+      px,
+      groomed,
+      sun,
+      amount: this.amount,
+      bed: this.near,
+      ss,
+      focus: this.terrain.focus,
+    });
   }
   follow(p) {
     this.history ??= new SnowHistory(
@@ -136,6 +154,15 @@ export class SnowDay {
       this.far.value,
     );
     this.history.follow(p, this.state);
+    const eye = this.cam.position;
+    const clearance = eye.y - this.ground.height(eye.x, eye.z);
+    const weight = 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08);
+    refine(this.terrain, weight > 0);
+    const detail = this.detail.value.set(snap(eye.x), snap(eye.z), weight);
+    if (weight > 0) {
+      this.close ??= new CloseSnow(this.renderer, this.near.value, this.bed.value, this.chunks.value);
+      this.close.draw(detail, this.state, this.player?.ride.tracks, this.player?.time);
+    }
   }
   set(values) {
     const next = { ...this.state };
@@ -148,8 +175,10 @@ export class SnowDay {
     this.amount.value.fromArray(parts);
     const busy = next.fresh < 1 && next.tracked > 0;
     this.busy = busy;
+    if (!busy) refine(this.terrain, false);
     if (busy && !this.near) {
       this.bed.value = clods();
+      this.chunks = texture(closeMap());
       this.near = texture(snowMap());
       this.middle = texture(snowMap());
       this.far = texture(snowMap());
@@ -160,24 +189,27 @@ export class SnowDay {
     this.switchSurface?.(busy);
   }
   height(p, radius, ctl, u, ss) {
-    return raised({ p, radius, ss, ctl: texture(ctl), uv: u, amount: this.amount, bed: this.near });
+    return raised({ ...this.closeArgs(), p, radius, ss, ctl: texture(ctl), uv: u, amount: this.amount, bed: this.near });
   }
 }
 
-// The near grid is 1.56 cm at its finest. Filter the displacement towards
+// The 1.56 cm grid halves its spacing near a low eye. Filter the displacement towards
 // the rim, so the same point has the same height on both sides of each join.
 const raised =
-  wgslFn(`fn raised(p: vec2<f32>, ctl: texture_2d<f32>, uv: vec2<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, radius: f32) -> f32 {
+  wgslFn(`fn raised(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, ctl: texture_2d<f32>, uv: vec2<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, radius: f32) -> f32 {
   if(radius>10.0){return 0.0;}
   let mask=textureSampleLevel(ctl,ss,uv,0.0).r;
   let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,clamp(log2(radius*0.78),0.0,3.5)).z;
-  return (h-0.36)*0.061*(1.0-amount.w)*smoothstep(0.26,0.95,mask)*(1.0-smoothstep(4.0,10.0,radius));
+  ${patch}
+  var lift=0.0;
+  if(close>0.0){lift=close*(textureSampleLevel(chunks,ss,local,0.0).z-0.25)*0.125;}
+  return ((h-0.36)*0.061+lift)*(1.0-amount.w)*smoothstep(0.26,0.95,mask)*(1.0-smoothstep(4.0,10.0,radius));
 }`);
 
 // Both the cached terrain and its direct fallback feed the same live layer.
 // Its near/far mix depends on the eye and therefore cannot be cached in paint.
 const overlay =
-  wgslFn(`fn snowOverlay(p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
+  wgslFn(`fn snowOverlay(sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
   let e=abs(p-center);
   let r=max(e.x,e.y);
   if(groomed<=0.26 || r>=610.0 || bare>=0.99){return vec4f(n,1.0);}
@@ -198,7 +230,9 @@ const overlay =
     let stretch=(dot(dpx,dpx)+dot(dpy,dpy))/max(footprint,1e-8);
     let graze=smoothstep(5.0,17.0,stretch);
     drift=history(p,r,pm*1.4,bed,middle,distant,crumb,day.y,ss);
-    drift=vec3f(drift.xy*(1.0-0.24*graze),drift.z);
+    // Oblique sightlines merge narrow parallel cuts on the exposed face.
+    let pitch=smoothstep(0.016,0.052,1.0-slope.y);
+    drift=vec3f(drift.xy*(1.0-(0.24+0.30*pitch)*graze),drift.z);
   }
   if(reach>0.0){
     let q=vec2f(p.x*0.8+p.y*0.6,p.y*0.8-p.x*0.6);
@@ -207,11 +241,26 @@ const overlay =
     let loose=vec3f(0.5*(a.xy+vec2f(b.x*0.8-b.y*0.6,b.y*0.8+b.x*0.6)),0.91*(a.z+b.z));
     drift=mix(drift,vec3f(0.0,0.0,1.0)+loose*day.y,reach);
   }
+  ${patch}
+  var thin=0.0;
+  if(close>0.0){
+    let chip=textureSampleLevel(chunks,ss,local,0.0);
+    // Small facets cling to the disturbed surface, down to a millimetre.
+    let fine=textureSampleLevel(crumb,ss,p/0.27,log2(pm*3300.0));
+    thin=chip.w*day.y;
+    let grit=(fine.xy-0.502)*thin*1.86;
+    drift=vec3f(drift.xy*(1.0-0.24*close)+((chip.xy-0.502)*3.0+grit)*close,drift.z);
+  }
   let tilt=vec3f(drift.x,0.0,drift.y)*strength;
   // Ridden snow covers the morning corduroy in the underlying ground.
   // Preserve the fresh trail and the surveyed pitch beneath those ribs.
   let worn=mix(n,slope,0.86*strength*day.x*(1.0-trail)*(1.0-reach));
-  return vec4f(normalize(worn-tilt+worn*dot(worn,tilt)),mix(1.0,drift.z,strength));
+  // Light scattered through small fragments fills the lee side.
+  let bent=normalize(worn-tilt+worn*dot(worn,tilt));
+  let facing=dot(bent,sun);
+  let scatter=close*strength*(1.0-smoothstep(-0.36,0.32,facing));
+  let through=thin*close*strength*max(0.0,dot(worn,sun));
+  return vec4f(normalize(mix(bent,worn,0.32*scatter)+sun*through*0.58),mix(1.0,drift.z,strength)*(1.0+0.28*scatter));
 }
 fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
   let mid=smoothstep(6.5,15.5,r);
@@ -252,7 +301,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
 
 // Short shadows from the live sun, allowing for the pitch under the snow.
 const snowShadow =
-  wgslFn(`fn snowShadow(p: vec2<f32>, slope: vec2<f32>, px: f32, groomed: f32, sun: vec3<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, focus:vec2<f32>) -> f32 {
+  wgslFn(`fn snowShadow(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, slope: vec2<f32>, px: f32, groomed: f32, sun: vec3<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, focus:vec2<f32>) -> f32 {
   let e=abs(p-focus); let r=max(e.x,e.y);
   if (r>=15.0 || px>0.12 || groomed<=0.26) {return 1.0;}
   let flat=max(0.001,length(sun.xz));
@@ -261,11 +310,19 @@ const snowShadow =
   let amp=smoothstep(0.26,0.95,groomed)*(1.0-amount.w);
   let level=clamp(log2(px*51.0),0.0,3.0);
   let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level).z;
+  ${patch}
+  var lift=0.0;
+  if(close>0.0){lift=textureSampleLevel(chunks,ss,local,0.0).z;}
   var diff=0.0;
   for(var i=0;i<5;i++){
-    let d=0.012*exp2(f32(i)*0.91);
+    let d=mix(0.012*exp2(f32(i)*0.91),0.011*(1.0+f32(i)),close);
     let next=textureSampleLevel(bed,ss,(p+d*dir)/${closeSpan}.0,max(level,f32(i)*0.35)).z;
-    diff=max(diff,(next-h)*0.1*amp-rise*d);
+    var delta=(next-h)*0.1;
+    if(close>0.0){
+      let high=textureSampleLevel(chunks,ss,local+dir*d/${span},0.0).z;
+      delta+=(high-lift)*0.125*close;
+    }
+    diff=max(diff,delta*amp-rise*d);
   }
-  return 1.0-0.41*smoothstep(0.0008,0.009,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
+  return 1.0-(0.41+0.03*close)*smoothstep(0.0008,0.009+0.008*close,diff)*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
 }`);

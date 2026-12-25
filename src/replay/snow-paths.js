@@ -33,8 +33,8 @@ function heading(g, lanes, x, z, last, gx, gz) {
     const along = flat && last !== undefined ? nz * Math.cos(last) - nx * Math.sin(last) : nz * dx - nx * dz;
     const sign = along > 0 ? 1 : -1;
     const steer = (0.15 + Math.min(0.15, Math.abs(gx) + Math.abs(gz))) / len;
-    dx += (nz * sign - nx * lanes[k] * 0.008) * steer;
-    dz += (-nx * sign - nz * lanes[k] * 0.008) * steer;
+    dx += (nz * sign - nx * lanes[k] * 0.002) * steer;
+    dz += (-nx * sign - nz * lanes[k] * 0.002) * steer;
   }
   // On narrow runs aim back in when a shoulder comes into view.
   dx += 0.28 * (g.surface(x + 5, z, 0) - g.surface(x - 5, z, 0));
@@ -52,19 +52,19 @@ function riders(g, lanes, i, j) {
       z = (j + random()) * CELL;
     if (g.surface(x, z, 0) < 0.65) continue;
     const age = (r + random()) / COUNT;
-    const ski = random() < 0.59,
+    const ski = random() < 0.67,
       pair = ski ? 0.125 + 0.085 * random() : 0;
     // Most edges barely touch. A minority of riders sideslip, with the
     // amount of skid and pressure changing independently on every turn.
-    const skidder = random() < 0.33,
-      traverse = random() < 0.19,
-      stop = random() < 0.14;
+    const skidder = random() < 0.25,
+      traverse = random() < 0.23,
+      stop = random() < 0.12;
     const steps = 19 + Math.floor(random() * (RANGE / STEP - 18));
     const freq = (6.283 * STEP) / ((ski ? 24 : 28) + 51 * random());
-    const swing = traverse ? 0.23 : 0.21 + 0.71 * random();
-    const bias = (random() - 0.5) * (traverse ? 2.32 : 0.91);
+    const swing = traverse ? 0.3 : 0.16 + 0.73 * random() ** 1.5;
+    const bias = (random() - 0.5) * (traverse ? 2.32 : 0.74);
     const seed = random() * 64,
-      weight = 0.086 + 1.18 * random() ** 3.1,
+      weight = 0.17 + 1.08 * random() ** 3.3,
       tool = ski ? 0.039 : 0.026 + 0.053 * random(),
       brakeSide = bias > 0 ? 1 : -1;
     let turn = -Infinity,
@@ -86,7 +86,7 @@ function riders(g, lanes, i, j) {
       const cycle = Math.floor(phase / Math.PI);
       if (cycle !== turn) {
         turn = cycle;
-        slide = skidder ? 0.1 + 0.76 * random() ** 1.7 : 0.065 * random() ** 4;
+        slide = skidder ? 0.1 + 0.76 * random() ** 1.7 : 0.036 * random() ** 5;
         grip = 0.35 + 0.98 * random();
         pace = 0.72 + 0.55 * random();
       }
@@ -99,14 +99,20 @@ function riders(g, lanes, i, j) {
       // the flats carry the last fall line until the slope returns.
       if (gx * gx + gz * gz > 0.0016) fall = Math.atan2(-gz, -gx);
       const down = fall ?? way;
-      const desired = way + bias + swing * Math.cos(phase) * (1 - brake) + 0.68 * brake * brakeSide;
+      // Across a steep face riders set their edges and finish the turn.
+      // Their traverses fan out, even where the groomer took a straight line.
+      const steep = Math.max(0, Math.min(1, (gx * gx + gz * gz - 0.038) * 14));
+      const desired =
+        way + bias * (1 + 0.54 * steep) + (swing + 0.43 * steep) * Math.cos(phase) * (1 - brake) + 0.68 * brake * brakeSide;
       const relative = desired - down;
       let a = down + Math.max(-1.25, Math.min(1.25, Math.atan2(Math.sin(relative), Math.cos(relative))));
       if (s) {
         const change = Math.atan2(Math.sin(a - angle), Math.cos(a - angle));
         a = angle + Math.max(-0.34, Math.min(0.34, change));
       }
-      const w = tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
+      const sideways = Math.abs(Math.sin(a - down));
+      const rub = steep * sideways * sideways * 0.235 * Math.abs(lean);
+      const w = rub + tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
       const load = weight * (0.26 + grip * Math.abs(lean)) + skid * 0.49 + brake ** 2;
       const p = Math.min(1.6, load) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
       if (s) {
@@ -141,7 +147,7 @@ function riders(g, lanes, i, j) {
       width = w;
       pressure = p;
       outside = edge;
-      phase += freq * pace;
+      phase += freq * pace * (1 + steep * 0.43);
     }
     if (!n) continue;
     // No square end where someone left the groomed snow. Feather the

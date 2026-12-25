@@ -19,6 +19,8 @@ x, z = path; g = relief.ground(x, z)
 y = PchipInterpolator(T, relief.ground(X[:, 0], X[:, 1]) + X[:, 2])(t); stand = g + at(2, t)  # hanging: a smooth height of its own; standing: height over the snow
 st = np.zeros(n + 1, int)
 for a, b, s in M['stances']: st[(t >= a) & (t < b)] = STANCES.index(s)
+if M.get('eye'):  # heights measured with a ruler in the picture
+    own = at(2, t); k_ = [(q, h if h is not None else float(np.interp(q, t, own))) for q, h in M['eye']]; j_ = (t >= k_[0][0]) & (t <= k_[-1][0]); own[j_] = PchipInterpolator(*zip(*k_))(t[j_]); stand = g + own
 lift = st == STANCES.index('lift'); u = np.clip(G(lift.astype(float), 20), 0, 1); eye = np.stack([x, y * u + stand * (1 - u), z], 1)
 W = worlds(at(3, t), at(4, t), at(5, t)); q = (W * f.picture(t * film.FPS) * R.from_rotvec([np.pi, 0, 0])).as_quat(); q *= np.where(np.cumprod(np.r_[1, np.sign((q[1:] * q[:-1]).sum(1))]) < 0, -1, 1)[:, None]
 vx, vz = G(np.gradient(x, t), 20), G(np.gradient(z, t), 20); sp = np.hypot(vx, vz); moving = sp > .8; way = np.arctan2(vx, -vz); way = np.interp(t, t[moving], np.unwrap(way[moving]))
@@ -38,9 +40,17 @@ rate = np.gradient(G(way, 12), t); on = (st == 1) & ~lift; edge = np.where(on, n
 # When the board really scraped, and how hard: from the loudness of the film's own sound (bands.py, numbers only). Louder at 1 to 9 kHz than usual at this speed = the edge is working.
 hits = []; bp = film.WORK / f'{key}_bands.npy'
 if bp.exists():
-    B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 2.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); extra = hi - np.polyval(fit, np.log(np.maximum(sb, .5))); lo, up = np.percentile(extra[k_], [35, 97]); bite = np.interp(t + .1, tb, G(np.clip((extra - lo) / (up - lo), 0, 1), 2.)); skid = (.1 + .5 * bite) * on * np.clip(sp / 2, 0, 1)  # .1 s ahead: the engine answers softly
+    B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 2.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); extra = hi - np.polyval(fit, np.log(np.maximum(sb, .5))); lo, up = np.percentile(extra[k_], [35, 97]); bite = np.interp(t + .25, tb, G(np.clip((extra - lo) / (up - lo), 0, 1), 2.)); skid = (.1 + .5 * bite) * on * np.clip(sp / 2, 0, 1)  # .25 s ahead: the engine swells softly
+    # Falls as the camera felt them: every blow in its acceleration record. The first is the body, the small ones after it are hands and knees getting up.
+    tg, blow = f.m['t'], np.linalg.norm(f.m['a'], axis=1)
     for a_, b_, s_ in M['stances']:
-        if s_ == 'fall': j_ = (tb > a_ - 2) & (tb < b_ + 1); when = tb[j_][B[j_].mean(1).argmax()]; hits.append(dict(time=round(float(when - t0), 3), type='crash', speed=round(float(max(np.interp(when - .3, t, sp), 3)), 2)))
+        if s_ != 'fall': continue
+        end = next((q for p, q, r_ in M['stances'] if r_ == 'rise' and p >= a_), b_); last = -9
+        for i_ in np.nonzero((tg > a_ - .6) & (tg < end))[0]:
+            if blow[i_] > 1.65 and tg[i_] - last > .3 and blow[i_] == blow[max(i_ - 9, 0):i_ + 10].max():
+                big = blow[i_] > 4; last = tg[i_]; hits.append(dict(time=round(float(last - t0), 3), type='hit', part='hip' if big else 'hand', material='piste', force=round(float(min(55 * blow[i_], 420) if big else min(45 * (blow[i_] - .9), 46)), 1), speed=round(float(np.interp(last - .2, t, sp)), 2)))
+    print('blows', [(round(h['time'] + t0, 2), h['part'], h['force']) for h in hits])
+sp = np.where(np.isin(st, [2, 3, 6]), 0, sp)  # sitting, strapping in, lying: the board is still, whatever the head does
 feet = np.stack([x, np.where(lift, eye[:, 1] - .85, g), z], 1); d = .5; gx = (relief.ground(x + d, z) - relief.ground(x - d, z)) / (2 * d); gz = (relief.ground(x, z + d) - relief.ground(x, z - d)) / (2 * d); nn = np.stack([-gx, np.ones_like(gx), -gz], 1); nn[lift] = [0, 1, 0]; nn /= np.linalg.norm(nn, axis=1)[:, None]
 crash = np.zeros(n + 1)
 for a, b, s in M['stances']:

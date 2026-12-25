@@ -144,6 +144,7 @@ export class Player {
     this.dir = p.dir.clone();
     this.q = p.q.clone();
     this.snowDay = game.terrain.snowDay.state;
+    game.terrain.snowDay.player = this;
     if (ride.snowDay) game.terrain.snowDay.set(ride.snowDay);
     else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0)));
     p.figure.outfit(ride.film ? 'film' : 'own');
@@ -365,6 +366,7 @@ export class Player {
         const e = events[i];
         if (e.type === 'land') p.rider.onLand?.(e);
         if (e.type === 'crash') p.rider.onCrash?.(e.speed);
+        if (e.type === 'hit') this.game.sound.contact({ ...e, point: p.at }); // a blow the film's camera felt
       }
     }
     if (jump) this.game.setHour(day.hour);
@@ -402,6 +404,7 @@ export class Player {
     cam.quaternion.copy(this.camera.quaternion);
     cam.fov = this.camera.fov;
     cam.updateProjectionMatrix();
+    this.game.terrain.snowDay.player = null;
     this.game.terrain.snowDay.set(this.snowDay);
     sky.date = this.date;
     this.game.setHour(this.hour);

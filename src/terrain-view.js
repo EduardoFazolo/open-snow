@@ -446,7 +446,7 @@ export class TerrainView {
     };
     const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, meta.height >> 2, THREE.RGFormat, THREE.FloatType);
     laneTex.needsUpdate = true;
-    Object.assign(this.snowDay, { ground, lanes: laneTex });
+    Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
     const W = meta.width,
       H = meta.height,
       cw = W >> 1,

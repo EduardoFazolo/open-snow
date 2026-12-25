@@ -4,6 +4,7 @@ import { Fn, If, attribute, texture, uniformArray, positionLocal, positionPrevio
 import { SHEET } from './cloth.js';
 import { FIELD } from './caked.js';
 import { PARTS, fabricOf } from './wardrobe.js';
+import * as sewn from './sewn.js';
 
 const sheet = (data, height = SHEET.height) => {
   const t = new THREE.DataTexture(data, SHEET.width, height, THREE.RGBAFormat, THREE.FloatType);
@@ -24,48 +25,29 @@ const smoothAt = (map, at, size = SIZE) => {
 
 // Folds. Four families of them lie ready in every cloth: rings, long pleats and the two diagonals. Which ones are seen, and how deep, is up to how the net is
 // squeezed there, so they come in the bent elbow and go when the arm is straight. They belong to the cloth and never swim over it.
-const PERIODS = [[0, 9], [7, 0], [5, 5], [5, -5]];
-function pattern(size = 256) {
-  let s = 77;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32), T = 2 * Math.PI;
-  const waves = Array.from({ length: 12 }, () => Array.from({ length: 5 }, () => [Math.floor(rnd() * 7) - 3, Math.floor(rnd() * 7) - 3, rnd() * T]).filter(w => w[0] || w[1]));
-  const noise = (k, u, v) => waves[k].reduce((a, [x, y, p]) => a + Math.sin(T * (x * u + y * v) + p), 0) / Math.sqrt(waves[k].length);
-  const data = new Uint8Array(size * size * 4);
-  const ridge = p => Math.sqrt(Math.sin(p) ** 2 + 0.03) / 1.015;
-  for (let y = 0, o = 0; y < size; y++)
-    for (let x = 0; x < size; x++)
-      for (let k = 0; k < 4; k++, o++) {
-        const u = x / size, v = y / size, [a, b] = PERIODS[k], phase = Math.PI * (a * u + b * v) + 1.1 * noise(k, u, v), reach = 0.62 + 0.38 * Math.tanh(1.6 * noise(k + 4, u, v));
-        const fine = ridge(2 * Math.PI * (a * u + b * v) + 1.9 * noise(k + 8, u, v) + 1);
-        data[o] = 255 * Math.min(1, reach * (0.88 * ridge(phase) + 0.12 * fine));
-      }
-  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 4;
-  t.needsUpdate = true;
-  return t;
-}
-const folds = pattern(), strains = new THREE.DataTexture(new Float32Array(SHEET.width * SHEET.height * 4), SHEET.width, SHEET.height, THREE.RGBAFormat, THREE.FloatType);
+const folds = sewn.folds(), crumple = sewn.crumple(), strains = new THREE.DataTexture(new Float32Array(SHEET.width * SHEET.height * 4), SHEET.width, SHEET.height, THREE.RGBAFormat, THREE.FloatType);
 strains.minFilter = strains.magFilter = THREE.LinearFilter;
 strains.needsUpdate = true;
-/** The fabric of each part of him, two lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net. */
-export const cloths = uniformArray(Array.from({ length: 2 * PARTS.length }, () => new THREE.Vector4()));
-export const dress = o => PARTS.forEach((part, k) => {
-  const f = fabricOf(o, part);
-  cloths.array[2 * k].set(f.weave, f.grain, f.size, f.rough);
-  cloths.array[2 * k + 1].set(f.fuzz, f.folds, f.quilt, f.tubes * TALL);
-});
+/** The fabric of each part of him, three lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net; crispness, sheen, pull of the seams. */
+const cloths = uniformArray(Array.from({ length: 3 * PARTS.length }, () => new THREE.Vector4()));
+export const fabricAt = (slot, line) => cloths.element(int(slot).mul(3).add(line));
+export const dress = o => {
+  PARTS.forEach((part, k) => {
+    const f = fabricOf(o, part);
+    cloths.array[3 * k].set(f.weave, f.grain, f.size, f.rough);
+    cloths.array[3 * k + 1].set(f.fuzz, f.folds, f.quilt, f.tubes * TALL);
+    cloths.array[3 * k + 2].set(f.crisp, f.sheen, f.sewn, 0);
+  });
+  sewn.sew(o);
+};
 dress('own');
-const own = cloths.element(int(attribute('weave', 'vec3').z).mul(2).add(1));
+const own = fabricAt(attribute('weave', 'vec3').z, 1);
 const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
 const where = Fn(() => vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55)))();
 /** How deep each family of folds is here, in metres. */
 const depth = Fn(() => {
   const s = smoothAt(strains, net.xy).toVar(), askew = s.z.mul(0.5), mean = s.x.add(s.y).mul(0.5);
-  const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.006);
+  const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.013);
   // the strongest direction wins, or crossing folds would crumple it like foil
   const most = squeeze.x.max(squeeze.y).max(squeeze.z).max(squeeze.w);
   return squeeze.sqrt().mul(squeeze.div(most).pow(1.4)).mul(0.024).min(0.0135).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
@@ -111,21 +93,44 @@ export const tucked = Fn(() => {
   const leg = net.y.mod(15).sub(1.5).div(12).smoothstep(0.55, 0.68).mul(step(net.y, 30)), seat = step(FIELD.height - 5, net.y);
   return leg.max(seat).mul(0.035);
 })();
+// What the cloth does between the points of the net: folds, crumple, and all that comes from the sewing. One height for the light, the colour and the shade.
+const MEAN = 0.26; // of the pictures of folds
+const REPEAT = 0.55, FAR = sewn.FAR; // metres to one of `spot`
+const highV = property('float', 'highV');
+const relief = (at, look, dx, dy, px) => {
+  const sum = deep.dot(vec4(1)).toVar(), on = sum.smoothstep(0.0002, 0.002).toVar();
+  const fold = texture(folds, at).grad(dx, dy).dot(deep), c = texture(crumple, at.mul(2)).grad(dx.mul(2), dy.mul(2)).toVar();
+  const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.3)).mul(look.x).mul(sum.div(0.0135).mul(1.2).add(0.25));
+  // The sewing lines. `spot` leads back to the net: ten columns round a sleeve and the hood, twelve to a repeat elsewhere.
+  const row = at.y.mul(REPEAT / TALL).toVar(), around = step(30, row).mul(step(row, 56)).max(step(70, row)).mul(-2).add(12);
+  const s = texture(sewn.seams, vec2(at.x.mul(around).add(1.5), row).div(SIZE)).level(0).toVar(), d = s.r.mul(FAR).toVar(), along = s.g.greaterThan(0.7).select(at.yx, at).toVar();
+  // A line thinner than a pixel becomes as wide as one and as much fainter, or it would crawl.
+  const mark = (off, wide) => { const w = px.mul(0.7).max(wide).toVar(); return d.sub(off).abs().sub(0.0004).max(0).div(w).pow(2).negate().exp().mul(float(wide).div(w)); };
+  const seam = s.b.sub(0.5).abs().lessThan(0.12).select(float(1), float(0)), zip = step(0.75, s.b), dash = mix(along.x.mul(REPEAT / 0.0036).fract().sub(0.5).abs().smoothstep(0.12, 0.22).oneMinus(), 0.6, px.smoothstep(0.0006, 0.0014));
+  const groove = mark(0, 0.0015).mul(zip.oneMinus()).toVar(), thread = mark(0.005, 0.0006).mul(seam).add(mark(0, 0.0006).mul(seam.oneMinus()).mul(zip.oneMinus())).mul(dash).toVar();
+  const tape = d.smoothstep(0.0085, px.add(0.0095)).oneMinus().mul(zip).toVar(), teeth = d.smoothstep(0.002, px.add(0.003)).oneMinus().mul(zip).toVar();
+  const pull = texture(crumple, vec2(along.x.mul(6), along.y.mul(1.3))).grad(vec2(dx.dot(dx).sqrt().mul(6), 0), vec2(0, dy.dot(dy).sqrt().mul(1.3))).r.sub(0.46).mul(d.div(-0.013).exp()).mul(look.z).mul(0.0014);
+  const h = fold.add(worn).add(on.mul(pull.add(groove.mul(seam.mul(0.0009).add(0.0004)).negate()).add(thread.mul(-0.0004)).add(tape.mul(0.0012)).add(teeth.mul(0.0008)).add(s.a.mul(0.0022))));
+  return { h, dark: on.mul(groove.mul(0.4).add(thread.mul(0.22))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
+};
+const pixel = (dx, dy) => dx.dot(dx).max(dy.dot(dy)).sqrt().mul(REPEAT);
 /** The light on the folds, on top of the woven normal. */
-export const folded = normal =>
+export const folded = (normal, look) =>
   Fn(() => {
-    const n = mix(normal, normalViewGeometry, crust).normalize().toVar(), dx = spot.dFdx(), dy = spot.dFdy(), bare = crust.oneMinus();
-    const h = at => texture(folds, at).grad(dx, dy).dot(deep);
-    const here = h(spot).toVar(), full = tube(caked.z).toVar(), quilt = d => tube(caked.z.add(d)).sub(full).mul(caked.w);
-    const hx = h(spot.add(dx)).sub(here).add(quilt(caked.z.dFdx())).mul(bare).add(heaped.dFdx()), hy = h(spot.add(dy)).sub(here).add(quilt(caked.z.dFdy())).mul(bare).add(heaped.dFdy());
-    const px = positionView.dFdx(), py = positionView.dFdy(), r1 = py.cross(n), r2 = n.cross(px), det = px.dot(r1).mul(faceDirection);
+    const n = mix(normal, normalViewGeometry, crust).normalize().toVar(), dx = spot.dFdx().toVar(), dy = spot.dFdy().toVar(), px = pixel(dx, dy).toVar(), bare = crust.oneMinus();
+    const h = at => relief(at, look, dx, dy, px).h;
+    const full = tube(caked.z).toVar(), quilt = d => tube(caked.z.add(d)).sub(full).mul(caked.w);
+    const hx = h(spot.add(dx)).sub(highV).add(quilt(caked.z.dFdx())).mul(bare).add(heaped.dFdx()), hy = h(spot.add(dy)).sub(highV).add(quilt(caked.z.dFdy())).mul(bare).add(heaped.dFdy());
+    const vx = positionView.dFdx(), vy = positionView.dFdy(), r1 = vy.cross(n), r2 = n.cross(vx), det = vx.dot(r1).mul(faceDirection);
     return det.abs().mul(n).sub(sign(det).mul(r1.mul(hx).add(r2.mul(hy)))).normalize();
   })();
-/** Less light down in the folds. */
-export const shade = Fn(() => {
-  const h = texture(folds, spot).dot(deep), top = deep.dot(vec4(0.62));
-  return h.sub(top).mul(55).clamp(-0.45, 0.06).add(1);
-})();
+/** The dye where it is sewn and folded: less light down in the folds, dark lines, a dark zip. Called in the colour, before the light. */
+export const worked = (dye, look) => {
+  const dx = spot.dFdx().toVar(), dy = spot.dFdy().toVar(), r = relief(spot, look, dx, dy, pixel(dx, dy).toVar());
+  highV.assign(r.h);
+  const low = r.fold.sub(deep.dot(vec4(MEAN))).mul(62).add(r.worn.mul(110)).clamp(-0.55, 0.14).add(1);
+  dye.mulAssign(low.mul(r.dark.oneMinus()).mul(r.zip.oneMinus()));
+};
 
 export function hang(figure) {
   const cloth = figure.dress.cloth, now = sheet(cloth.sheet.slice()), was = sheet(cloth.sheet.slice());
@@ -161,7 +166,7 @@ export function hang(figure) {
       const bent = cross(long.add(dv.div(TALL).mul(part)), round.add(du.div(net.w).mul(part))).normalize();
       normalLocal.assign(bent.mul(out));
       // The folds stand out for real, so the outline has them too.
-      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(0.5))).add(tube(net.y.mul(own.w)).mul(stuffed));
+      const lift = texture(folds, where).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).add(tube(net.y.mul(own.w)).mul(stuffed));
       positionLocal.addAssign(bent.mul(lift));
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });

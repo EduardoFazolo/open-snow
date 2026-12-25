@@ -32,7 +32,7 @@ const COAT = [[-0.103, 0.143, 0.197, -0.005], [-0.08, 0.161, 0.218, -0.009], [-0
 const BAG = [[0.255, 0.022, 0.075, -0.205], [0.32, 0.045, 0.142, -0.194], [0.38, 0.066, 0.174, -0.168], [0.44, 0.087, 0.17, -0.157], [0.5, 0.1, 0.174, -0.127], [0.55, 0.082, 0.166, -0.106]];
 const between = (a, b, y0, y1) => y => { const t = smooth(y, y0, y1); return [a, b, 0, 1 - t, t, 0]; };
 /** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. */
-const PIECES = [
+export const PIECES = [
   ...[3, 5].map((b, i) => ({
     name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 3, wide: 1.08, long: 1.1,
     hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
@@ -55,6 +55,8 @@ const PIECES = [
     tubes: [[14, 0.2, 0.5, 0.15, 0.19, 0.118, 0.19, 0], [15, -0.18, 0.1, 0.12, 0.11, 0.15, 0.127, -0.01]],
   },
 ];
+/** How far it is round a piece at this height, metres. */
+export const girth = (p, y) => 2 * PI * sqrt((table(p.cut, y, 1) ** 2 + table(p.cut, y, 2) ** 2) / 2);
 const POWER = 1.15; // the cross sections are a little square
 
 for (const p of PIECES) p.span = p.tubes.map(t => { const row = y => ((y - p.y0) / (p.y1 - p.y0)) * (p.R - 1); return [max(0, floor(row(t[1] - 0.09))), min(p.R, Math.ceil(row(t[2] + 0.09)) + 1)]; });

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { THREE, Figure, Rider, hills, orient } from '../tools/rider/headless.mjs';
 import { geometry } from '../src/figure.js';
 import { Cloth } from '../src/motion/cloth.js';
-import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes } from '../src/motion/wardrobe.js';
+import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes, patternOf } from '../src/motion/wardrobe.js';
+import { sew, seams } from '../src/motion/sewn.js';
 
 const f = readFileSync(new URL('../public/rider/shell.bin', import.meta.url)), bytes = f.buffer.slice(f.byteOffset, f.byteOffset + f.length);
 const SMALL = [jacket({ long: -0.02, wide: -0.006, sleeve: -0.004 }), trousers({ wide: 0, hem: 0, long: 0 })], BIG = [jacket({ long: 0.16, wide: 0.03, hem: 0.02, sleeve: 0.02, cuff: 0.006, loose: 1.3 }), trousers({ wide: 0.055, long: 0.04, seat: 0.08, loose: 1.3 })];
@@ -56,4 +57,17 @@ test('changing clothes leaves nothing behind', () => {
   for (const o of ['puffy', 'film', mixes.at(-1), 'own']) b.wear(o);
   for (const k of ['at', 'rest', 'push', 'pull', 'hold', 'free', 'light']) assert.deepEqual(b[k], a[k], k);
   assert.deepEqual(b.tubes, a.tubes);
+});
+
+test('the seams follow what he wears: both sides alike, and a pattern of one\'s own takes the place of the usual one', () => {
+  const count = () => { let n = 0; for (let i = 0; i < seams.image.data.length; i += 4) n += seams.image.data[i] < 26; return n; }; // points within 4 mm of a line
+  sew('own');
+  const usual = count();
+  assert.ok(usual > 5000, `${usual} points on a seam`);
+  sew({ jacket: { pattern: {} }, trousers: { pattern: {} } });
+  assert.equal(count(), 0);
+  sew({ jacket: { pattern: { coat: { lines: [{ kind: 'zip', at: [[0, 0], [0, 0.4]] }], patches: [] } } } });
+  assert.ok(count() > 0 && count() < usual);
+  const [left, right] = ['leg0', 'leg1'].map(p => patternOf('own', p));
+  left.lines.forEach((l, i) => l.at.forEach(([t, y], k) => assert.deepEqual([-t + 0, y], [right.lines[i].at[k][0] + 0, right.lines[i].at[k][1]])));
 });

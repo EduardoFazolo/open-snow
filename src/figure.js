@@ -7,7 +7,7 @@ import { sit, holds } from './motion/sit.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
-import { hang, folded, shade, settle, tucked, crust, damp, cloths, dress } from './motion/shell.js';
+import { hang, folded, worked, settle, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
@@ -40,6 +40,9 @@ import {
   screenCoordinate,
   frameId,
   normalMap as normalMapped,
+  specularColor,
+  specularColorBlended,
+  specularF90,
 } from 'three/tsl';
 
 const X = new THREE.Vector3(1, 0, 0),
@@ -118,6 +121,11 @@ export function geometry(bytes, outfit = 'own', thin = null) {
       surface[11 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
       surface[11 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
       surface[11 * i + 2] = 0.5; // woven
+    } else if ((PART(bone) === 1 || PART(bone) === 2) && tile !== 14 && tile !== 2) {
+      // Hood, collar, patches and linings were never laid out for a weave: straight through, a little askew, in the same measure.
+      surface[11 * i] = (data[j + 2] + 0.7 * data[j]) / 0.28;
+      surface[11 * i + 1] = data[j + 1] / 0.28;
+      surface[11 * i + 2] = 0.5;
     }
     const part = data[j + 9];
     // The painted shade on the cuff of the glove had teeth, plain to see on light leather: there it only gets darker towards the sleeve.
@@ -180,6 +188,11 @@ class ShellMaterial extends THREE.MeshStandardNodeMaterial {
   setupModelViewProjection() {
     return cameraProjectionMatrix.mul(vec4(positionView.mul(tucked.div(positionView.length().max(0.05)).add(1)), 1)); // same spot of the picture, a little deeper
   }
+  setupSpecular() {
+    super.setupSpecular();
+    // Cloth is a mat of threads: it throws back less than a smooth skin, most of all along its edge. As a smooth skin it lay under a pale film of sky.
+    specularColor.mulAssign(this.gloss), specularColorBlended.mulAssign(this.gloss), specularF90.assign(this.gloss);
+  }
   setupLightingModel(builder) {
     const model = super.setupLightingModel(builder);
     const terrain = globalThis.game?.terrain;
@@ -233,15 +246,16 @@ async function build(figure) {
     return max(a.dot(a), b.dot(b)).max(1e-8).log2().mul(0.5).clamp(0, 2);
   };
   mat.positionNode = hang(figure);
-  mat.normalNode = folded(normalMapped(texture(normalMap)));
   mat.metalnessNode = texture(finish).level(detail(512).min(1)).b.mul(crust.oneMinus());
   // A scratched, snowy deck: matt enough that the sun is a sheen on it, never a mirror flash.
-  const slot = attribute('weave', 'vec3').z.add(0.01).floor().toVarying().setInterpolation('flat'), cloth = cloths.element(int(slot).mul(2)), touch = cloths.element(int(slot).mul(2).add(1));
+  const slot = attribute('weave', 'vec3').z.add(0.01).floor().toVarying().setInterpolation('flat'), cloth = fabricAt(slot, 0), touch = fabricAt(slot, 1), look = fabricAt(slot, 2);
+  mat.normalNode = folded(normalMapped(texture(normalMap)), look);
   const woven = attribute('weave', 'vec3').z.fract();
-  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g.add(cloth.w.mul(woven).mul(2)), deck.select(float(0.55), float(0))).mul(damp.mul(-0.25).add(1)).max(crust.mul(0.9));
+  mat.roughnessNode = max(texture(finish).level(detail(512).min(1.5)).g.add(cloth.w.sub(look.y.mul(0.4)).mul(woven).mul(2)), deck.select(float(0.55), float(0))).mul(damp.mul(-0.25).add(1)).max(crust.mul(0.9));
   const tints = (figure.tints = uniformArray(dyes('own').map(c => new THREE.Vector3(...c))));
   figure.prints = { own: print };
   figure.printed = texture(print, printUV);
+  mat.gloss = mix(1, look.y.mul(0.45).add(0.1), woven.greaterThan(0.25).select(float(1), float(0)).mul(crust.oneMinus()));
   mat.colorNode = Fn(() => {
     const dye = texture(map).level(detail(1024)).rgb.toVar();
     const cut = attribute('weave', 'vec3').toVar();
@@ -253,7 +267,9 @@ async function build(figure) {
     // The outfit: one dye per painted field, for each part of him.
     const field = uv().mul(4).floor().clamp(0, 3);
     dye.mulAssign(tints.element(int(field.x.add(field.y.mul(4)).add(slot.mul(16)))));
-    dye.mulAssign(shade);
+    // Dyed cloth is deeper than paint; what is dark already stays as it is.
+    If(woven.greaterThan(0.25), () => dye.mulAssign(mix(vec3(1), dye.pow(0.18).mul(0.95), dye.dot(vec3(0.3, 0.6, 0.1)).smoothstep(0.03, 0.2))));
+    worked(dye, look);
     // A soft pile catches the light along his outline.
     dye.mulAssign(normalView.dot(positionViewDirection).abs().oneMinus().pow(3).mul(touch.x).mul(woven).mul(4).add(1));
     const dx = printUV.dFdx().toVar(),
@@ -339,6 +355,7 @@ export class Figure {
       this.mesh = mesh;
       this.exterior = mesh.material;
       this.interior = mesh.material.clone();
+      this.interior.gloss = this.exterior.gloss;
 
       this.interior.side = THREE.FrontSide;
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.

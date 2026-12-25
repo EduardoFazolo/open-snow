@@ -3,6 +3,8 @@
 import { THREE, Figure, Rider, hills, orient } from './headless.mjs';
 import { urge } from '../../src/motion/fall.js';
 import { BOARD, PELVIS, CHEST, HEAD, HAND } from '../../src/motion/skeleton.js';
+/** Only bones are judged here, and nothing of what he wears moves them: his clothes and the snow on them stand still, which saves four fifths of the time. The clothes in a fall are judged in motion.test.js. */
+const body = () => { const fig = new Figure(); fig.dress.cloth.update = fig.dress.snow.update = () => {}; return fig; };
 
 const V = () => new THREE.Vector3(), n = V(), a = V();
 export function random(seed) {
@@ -11,7 +13,7 @@ export function random(seed) {
 }
 /** One fall of a rider at some speed on some hill. each(fig, dt, time since the slip) is called for every picture. */
 export function fallOnce(run, each, tune) {
-  const rnd = random(run * 104729 + 5), slope = 0.1 + 0.4 * rnd(), ground = hills(slope, rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), dt = 1 / 60;
+  const rnd = random(run * 104729 + 5), slope = 0.1 + 0.4 * rnd(), ground = hills(slope, rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), fig = body(), q = new THREE.Quaternion(), dt = 1 / 60;
   r.place(0, 0, 2 * Math.PI * rnd(), 2 + 20 * rnd());
   const when = 0.6 + 2.5 * rnd(), kick = rnd() < 0.3 ? V().set(0, -4 - 8 * rnd(), 0) : null, spin = rnd() < 0.3 ? V().set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(12) : undefined;
   let time = 0, began = 0;
@@ -102,7 +104,7 @@ async function realGround() {
 export async function tumbles(from, count, each) {
   const ground = await realGround(), all = [], dt = 1 / 60;
   for (let k = from; k < from + count; k++) {
-    const x = 2440 + (k % 5) * 0.1 + Math.floor(k / 20) * 0.013, z = 40 + (k >> 2) * 0.1, r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion();
+    const x = 2440 + (k % 5) * 0.1 + Math.floor(k / 20) * 0.013, z = 40 + (k >> 2) * 0.1, r = new Rider(ground), fig = body(), q = new THREE.Quaternion();
     ground.normal(x, z, n);
     r.place(x, z, Math.atan2(n.x, -n.z), 17);
     let fell = 0, down = false, now = 0, stood = 0, t = 0;
@@ -134,7 +136,7 @@ export async function bySpeed(speeds = [3, 6, 10, 15, 20, 25], each = 16, key = 
   return speeds.map(speed => {
     const falls = [];
     for (let i = 0; i < each; i++) {
-      const [x, z] = places[i % 4], r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), rnd = random(i * 7919 + 3);
+      const [x, z] = places[i % 4], r = new Rider(ground), fig = body(), q = new THREE.Quaternion(), rnd = random(i * 7919 + 3);
       const px = x + 30 * rnd() - 15, pz = z + 30 * rnd() - 15;
       ground.normal(px, pz, n);
       r.place(px, pz, Math.atan2(n.x, -n.z) + 1.4 * rnd() - 0.7, speed);

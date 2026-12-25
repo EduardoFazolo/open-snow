@@ -397,6 +397,15 @@ const handOver = t => {
 };
 
 const FAR = 900; // metres before the camera, from where the ground is painted by its lighter program (see `color`)
+// Unpacked beside the game, not by it: an <img> is unpacked at the moment it goes to the graphics chip, and everything waits.
+// Asked for right here, while the map is still loading, so that they are there for the first picture.
+const pictures = Object.fromEntries(
+  ['grain', 'crumb', 'rock', 'tracks'].map(n => {
+    const t = new THREE.Texture();
+    new THREE.ImageBitmapLoader().load(`/scan/${n}.webp`, image => Object.assign(t, { image, needsUpdate: true }));
+    return [n, t];
+  }),
+);
 export class TerrainView {
   group = new THREE.Group();
   shapes = new THREE.Scene(); // the ground's bare form; what you see of it is `sheet`
@@ -456,8 +465,8 @@ export class TerrainView {
     }
     const spill = villageSpill(),
       scans = {};
-    for (const n of ['grain', 'crumb', 'rock', 'tracks']) {
-      const t = new THREE.TextureLoader().load(`/scan/${n}.webp`);
+    for (const n in pictures) {
+      const t = pictures[n];
       Object.assign(t, {
         wrapS: THREE.RepeatWrapping,
         wrapT: THREE.RepeatWrapping,

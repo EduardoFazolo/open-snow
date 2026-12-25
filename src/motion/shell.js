@@ -31,6 +31,7 @@ strains.needsUpdate = true;
 /** The fabric of each part of him, three lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net; crispness, sheen, pull of the seams, light through it. */
 const cloths = uniformArray(Array.from({ length: 3 * PARTS.length }, () => new THREE.Vector4()));
 export const fabricAt = (slot, line) => cloths.element(int(slot).mul(3).add(line));
+/** Nothing is sewn before Figure.outfit() calls this, and it does so before he is drawn for the first time. */
 export const dress = o => {
   PARTS.forEach((part, k) => {
     const f = fabricOf(o, part);
@@ -40,7 +41,6 @@ export const dress = o => {
   });
   sewn.sew(o);
 };
-dress('own');
 const own = fabricAt(attribute('weave', 'vec3').z, 1);
 const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
 // A glove hangs on no net: it brings its place on the sheet of seams and the depth of its folds along, see onGlove in sewn.js.

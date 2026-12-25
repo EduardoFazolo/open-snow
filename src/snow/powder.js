@@ -56,7 +56,7 @@ export function thrown(r, soft, bare = 0) {
     // every carve lifts a low steady ribbon off the edge, a hard one a fan
     turn = Math.max(
       ramp(lean * Math.sqrt(Math.min(Math.max(r.g, 1), 2.2)), 0.06, 0.95) * ramp(sp, 1.5, 7),
-      0.45 * ramp(lean, 0.05, 0.3) * ramp(sp, 1.5, 6),
+      0.8 * ramp(lean, 0.05, 0.3) * ramp(sp, 1.5, 6),
     ),
     skid = ramp(r.skid, 0.12, 0.85) * ramp(sp, 1.2, 8),
     glide = 0.34 * soft * ramp(sp, 1.5, 9),
@@ -65,7 +65,7 @@ export function thrown(r, soft, bare = 0) {
     turn,
     skid,
     much: Math.min(1.4, Math.max(turn, skid * 1.25, glide)) * (0.62 + 0.55 * soft) * snow,
-    high: (0.12 + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
+    high: (0.16 + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
   };
 }
 export class Powder {
@@ -91,6 +91,7 @@ export class Powder {
   body = uniform(new THREE.Vector3()); // his chest, and how he and the camera move
   ride = uniform(new THREE.Vector3());
   window = uniform(new THREE.Vector2()); // how far the view of him is kept open, 0..1: haze, crumbs
+  near = uniform(0); // 0..1: in a fall, seen by himself, the snow right before his eyes is gone again a moment after the hit
   gap = uniform(0); // seconds since the last picture
   hit = 9; // seconds since the last burst
   slope = uniform(new THREE.Vector3(0, 1, 0)); // how the snow under him leans
@@ -138,15 +139,15 @@ export class Powder {
       byFar = varying(
         vec3(
           smoothstep(2.2, 5, near),
-          smoothstep(0.011, 0.006, dot1), // grains smaller than a dot would only be hard squares
-          smoothstep(2.6, 0.8, near).mul(0.4).add(dot1.mul(9).min(0.14)), // right before the eye it is out of focus
+          smoothstep(0.009, 0.004, dot1), // grains smaller than a dot would only be hard squares
+          smoothstep(3, 0.9, near).mul(0.5).add(dot1.mul(9).min(0.14)), // right before the eye it is out of focus
         ),
       ), // one for three: only 16 may travel from the corners to the dots
       afar = byFar.x,
       grains = byFar.y,
       blur = byFar.z,
       reach = varying(
-        vec2(long, 1)
+        vec2(long.div(smoothstep(7, 1.5, near).mul(len).mul(0.16).add(1)), 1) // its own motion draws every crumb out, the more the nearer
           .mul(wide)
           .mul(0.5)
           .mul(
@@ -175,7 +176,7 @@ export class Powder {
         smoothstep(0.5, 1.8, dist)
           .mul(smoothstep(0.8, 2.4, dist.div(max(wide, 0.1)))) // a wide puff in front of the eye would only be a grey pane
           .mul(smoothstep(0.35, 1.3, length(chest))), // and none is cut in two by his jacket
-        smoothstep(0.55, 2, dist),
+        smoothstep(this.near.mul(1.3).add(0.55), this.near.mul(2.2).add(2), dist),
         sheet,
       )
         .mul(window.oneMinus())
@@ -221,17 +222,24 @@ export class Powder {
           worn = age.mul(0.2).toVar(), // the clumps fall apart into grains
           rest = worn.add(0.34).toVar(),
           // it thins out by losing crumbs: a see-through layer would be glass
-          t = age.mul(0.14).add(0.455).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)),
-          d1 = thread.mul(0.26).sub(t).sub(0.3).toVar();
+          t = age.mul(0.11).add(0.42).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)),
+          d1 = thread.mul(0.26).sub(t).sub(0.3).toVar(),
+          // What has just left the edge is still one body of fine snow, thick at the bottom. The crumbs ride on it, and it frays into them.
+          body = smoothstep(0.62, 0.04, age)
+            .mul(smoothstep(1.5, 0.1, rise))
+            .mul(smoothstep(1, 0.1, r.add(thread.sub(0.5).mul(0.9))))
+            .mul(most)
+            .toVar();
         // Most of a sheet is gaps: where even a bright clump could not fill one, the finer looks are not taken. That is half the cost.
         If(
           d1
             .add(smoothstep(1, 0.2, edge.sub(0.14)).mul(0.3))
             .add(0.63)
-            .greaterThan(0),
+            .greaterThan(0)
+            .or(body.greaterThan(0.1)),
           () => {
             // The noise lies on a straight grid, and near the eye that grid shows as rows of dots: so both fine looks are turned and bent.
-            const u1 = m.mul(vec2(15, 36)).add(thread.mul(1.7)),
+            const u1 = m.mul(vec2(21, 44)).add(thread.mul(1.7)),
               heap = terrain
                 .lumpAt(vec3(u1.x.mul(0.81).sub(u1.y.mul(0.59)), u1.x.mul(0.59).add(u1.y.mul(0.81)), seed.mul(71)))
                 .toVar(),
@@ -241,40 +249,52 @@ export class Powder {
                 .add(clump.mul(float(0.4).sub(worn)))
                 .add(front.mul(0.3))
                 .toVar();
-            If(d0.add(rest.mul(mix(0.5, 0.9, grains))).greaterThan(0), () => {
-              const u2 = m.mul(vec2(52, 92)).add(heap.yz.mul(0.8)),
-                grain = float(0.5).toVar();
-              If(grains.greaterThan(0), () => {
-                grain.assign(
-                  mix(
-                    0.5,
-                    terrain.noiseAt(vec3(u2.x.mul(0.42).sub(u2.y.mul(0.91)), u2.x.mul(0.91).add(u2.y.mul(0.42)), seed.mul(17))),
-                    grains,
+            If(
+              d0
+                .add(rest.mul(mix(0.5, 0.9, grains)))
+                .greaterThan(0)
+                .or(body.greaterThan(0.1)),
+              () => {
+                const u2 = m.mul(vec2(70, 120)).add(heap.yz.mul(0.8)),
+                  grain = float(0.5).toVar();
+                If(grains.greaterThan(0), () => {
+                  grain.assign(
+                    mix(
+                      0.5,
+                      terrain.noiseAt(vec3(u2.x.mul(0.42).sub(u2.y.mul(0.91)), u2.x.mul(0.91).add(u2.y.mul(0.42)), seed.mul(17))),
+                      grains,
+                    ),
+                  );
+                });
+                const crumbs = smoothstep(0, float(0.11).add(worn.mul(0.4)).add(blur), d0.add(grain.mul(rest)))
+                    .mul(smoothstep(0, 0.3, most))
+                    .mul(smoothstep(1, 0.8, r)),
+                  a = max(crumbs, body.mul(clump.mul(0.5).add(grain.mul(0.7)).add(0.1)).min(0.8)),
+                  tip = vec2(heap.y.mul(0.81).add(heap.z.mul(0.59)), heap.z.mul(0.81).sub(heap.y.mul(0.59))).negate(),
+                  own = tip.mul(0.75).add(x.mul(0.6)).add(thread.sub(0.5).mul(0.7)),
+                  side = normalize(vec3(way.mul(own.x).add(vec2(way.y.negate(), way.x).mul(own.y)), 0.45)),
+                  deep = smoothstep(1.1, 0, rise)
+                    .mul(smoothstep(0.6, 0.15, age))
+                    .mul(0.8), // the foot of the sheet stands in the shade of all the rest
+                  lit = smoothstep(-0.35, 0.85, dot(side, sunSeen)), // every clump, and the whole sheet, has a bright and a cool side
+                  glow = pow(ahead, 4).mul(0.7);
+                out.assign(
+                  vec4(
+                    sun
+                      .mul(
+                        open
+                          .mul(0.55)
+                          .add(0.45)
+                          .mul(lit.mul(1.2).add(grain.mul(0.25)).add(seed.mul(0.1)).add(crumbs.mul(0.35)))
+                          .mul(deep.oneMinus())
+                          .add(glow),
+                      )
+                      .add(sky.mul(clump.mul(0.22).add(open.mul(0.14)).add(lit.mul(0.12)).add(0.58).sub(deep.mul(0.1)))),
+                    a,
                   ),
                 );
-              });
-              const a = smoothstep(0, float(0.085).add(worn.mul(0.5)).add(blur), d0.add(grain.mul(rest)))
-                  .mul(smoothstep(0, 0.3, most))
-                  .mul(smoothstep(1, 0.8, r)),
-                tip = vec2(heap.y.mul(0.81).add(heap.z.mul(0.59)), heap.z.mul(0.81).sub(heap.y.mul(0.59))).negate(),
-                side = normalize(vec3(way.mul(tip.x).add(vec2(way.y.negate(), way.x).mul(tip.y)), 0.55)),
-                lit = smoothstep(-0.55, 0.9, dot(side, sunSeen)), // every clump has a bright and a cool side
-                glow = pow(ahead, 4).mul(0.7);
-              out.assign(
-                vec4(
-                  sun
-                    .mul(
-                      open
-                        .mul(0.55)
-                        .add(0.45)
-                        .mul(lit.mul(1.05).add(grain.mul(0.4)).add(seed.mul(0.2)).add(0.12))
-                        .add(glow),
-                    )
-                    .add(sky.mul(clump.mul(0.3).add(open.mul(0.1)).add(lit.mul(0.14)).add(0.66))),
-                  a,
-                ),
-              );
-            });
+              },
+            );
           },
         );
       });
@@ -340,11 +360,11 @@ export class Powder {
         k2 = vec2(k.x.mul(0.61).sub(k.y.mul(0.79)), k.x.mul(0.79).add(k.y.mul(0.61))),
         small = terrain.lumpAt(vec3(k2.mul(27).add(big.yz.mul(1.6)), l.seed.add(9))).toVar(),
         dust = terrain.lumpAt(vec3(k.mul(88).add(small.yz.mul(1.2)), l.seed.add(2))).toVar(),
-        gone = l.a.sub(l.b.mul(0.12)).max(0).div(l.b.mul(0.45).add(0.1)).toVar(), // 0 while it is white, 1 when it is clear
-        d = big.x.mul(0.5).add(small.x.mul(0.28)).add(dust.x.mul(0.22)),
+        gone = l.a.sub(l.b.mul(0.05)).max(0).div(l.b.mul(0.17).add(0.1)).toVar(), // 0 while it is white, 1 when it is clear
+        d = big.x.mul(0.42).add(small.x.mul(0.26)).add(dust.x.mul(0.32)),
         t = mix(mix(float(0.6), float(0.02), l.b), float(0.78), smoothstep(0, 1, gone.pow(0.55))),
-        a = smoothstep(t, t.add(0.1), d),
-        thin = smoothstep(t, t.add(0.22), d), // thick in the middle, only crumbs at the rim
+        a = smoothstep(t, t.add(0.2), d),
+        thin = smoothstep(t, t.add(0.34), d), // thick in the middle, only crumbs at the rim
         tip = big.yz.mul(0.3).add(small.yz.mul(0.5)).add(dust.yz.mul(0.35)),
         lit = mix(float(0.62), smoothstep(-0.9, 0.9, dot(tip, vec2(0.45, 0.75))), smoothstep(0, 0.25, gone).mul(0.9)),
         at0 = cameraPosition;
@@ -410,7 +430,7 @@ export class Powder {
       v.x,
       v.y,
       v.z,
-      (0.16 + 0.2 * R()) * (0.75 + 0.5 * side + 0.25 * soft),
+      (0.16 + 0.2 * R()) * (0.95 + 0.3 * side + 0.25 * soft),
       0.3 + 0.4 * R(),
       0.62 + 0.38 * R(),
       1,
@@ -479,6 +499,7 @@ export class Powder {
   }
   /** Snow in his face: he falls in the middle of his own cloud, so part of it has to pass before his eyes. */
   #face(n, vel, speed, soft) {
+    n *= 1 - 0.75 * this.near.value;
     if (!this.eye || n < R()) return;
     this.eye.getWorldDirection(f);
     s.crossVectors(f, UP).normalize();
@@ -497,19 +518,18 @@ export class Powder {
       v.x += (R() - 0.5) * (1 + 0.25 * speed);
       v.z += (R() - 0.5) * (1 + 0.25 * speed);
       v.y += (0.4 + 0.12 * speed) * (0.3 + R());
-      if (sheet)
-        this.#sheet(o.x, o.y, o.z, v, 2.6 + R(), soft); // wide ones, that run into each other
+      if (sheet) this.#sheet(o.x, o.y, o.z, v, 1.6 + R(), soft);
       else this.#puff(o.x, o.y, o.z, v.x, v.y, v.z, 0.45 + 0.4 * R(), 0.5 + 0.7 * R(), 0.3 + 0.25 * R());
     }
   }
   /** Snow on the glass: a hard hit is white for a moment, then it clears in clumps. A light one leaves only the clumps. */
   #splash(hit) {
     const l = this.lens;
-    const white = hit > 0.35 && l.white > 1; // not white all the time in a long tumble
-    if (!this.eye || hit < 0.14 || (!white && l.age < 0.4)) return;
+    const white = hit > 0.35 && l.white > 2.5; // one white, then he sees again, however fast the hits follow
+    if (!this.eye || hit < 0.14 || (!white && l.age < 0.9)) return;
     l.age = 0;
     if (white) l.white = 0;
-    l.b.value = l.hard = white ? 1 : Math.min(0.62, 0.3 + 0.8 * hit);
+    l.b.value = l.hard = white ? 1 : Math.min(0.42, 0.2 + 0.5 * hit);
     l.seed.value = R() * 20;
   }
   /** A body hits the snow. */
@@ -607,11 +627,12 @@ export class Powder {
     else if (this.down > 0) this.body.value.copy(this.lies).addScaledVector(UP, 0.15);
     else this.body.value.copy(r.pos).addScaledVector(UP, 1.05);
     const open = this.eye ? 0 : this.down > 0 ? 0.88 * ramp(this.hit, 0.12, 0.4) : 1;
-    this.window.value.set(open, this.down > 0 ? open : 0.4 * open);
+    this.window.value.set(open, this.down > 0 ? open : 0.8 * open);
     this.lens.age += dt;
     this.lens.white += dt;
     this.lens.a.value = this.lens.age;
-    this.glass.visible = !!this.eye && this.lens.age < 0.12 + 0.6 * this.lens.hard;
+    this.near.value = this.eye && this.down > 0 ? ramp(this.lens.white, 0.08, 0.3) : 0;
+    this.glass.visible = !!this.eye && this.lens.age < 0.12 + 0.24 * this.lens.hard;
     this.slope.value.lerp(r.normal, Math.min(1, 6 * dt)).normalize();
     const live = !off && r.sink != null && r.grounded && !r.crash;
     if (live) {
@@ -626,7 +647,7 @@ export class Powder {
         up = 2.7 * Math.sqrt(Math.max(t.high, 0.05)) * 1.15;
       while (this.debt >= 1) {
         this.debt--;
-        const sheet = R() < 0.8 + 0.08 * t.skid,
+        const sheet = R() < 0.88,
           nose = R() < 0.08 + 0.1 * side + 0.2 * soft, // the nose pushes some of it ahead: that is what he sees himself
           along = nose ? 0.35 + 0.55 * R() : -0.75 + 1.5 * R(),
           way = R() < 0.5 + 0.47 * sat(side * 1.6) ? out : -out,
@@ -656,7 +677,7 @@ export class Powder {
           v.y,
           v.z,
           (0.17 + 0.26 * R() * R() + 0.1 * soft) * (0.8 + 0.5 * side) * (nose ? 0.75 : 1),
-          0.6 + 0.65 * R() + 0.6 * Math.max(soft, t.skid) * R(),
+          0.6 + 0.65 * R() + 0.35 * Math.max(soft, t.skid) * R(),
           (0.28 + 0.32 * R()) * (0.55 + 0.45 * sat(side * 1.5)) * (1 - 0.2 * soft),
         );
       }

@@ -1,4 +1,5 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
+//   DPR=2 takes them as sharp as the player sees them.
 //   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,land,hit,fall,slide,deep] [behind,first] [hour] [clear|misty]
 // Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from 'puppeteer-core';
@@ -25,7 +26,7 @@ const b = await puppeteer.launch({
   headless: true,
   protocolTimeout: 120000,
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'],
-  defaultViewport: { width: 1600, height: 900 },
+  defaultViewport: { width: 1600, height: 900, deviceScaleFactor: +(process.env.DPR ?? 1) },
 });
 let bad = 0;
 try {

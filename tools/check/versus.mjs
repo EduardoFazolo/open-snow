@@ -12,6 +12,7 @@ export const SPOTS = {
   cretes: [-4231, 331, 350, 13.9],
   powder: [2440, 40, 200, 14.6],
   turn: [2440, 40, 200, 14.6, 342], // the middle of a hard turn in deep snow, the same thrown snow in every version. '5210!window.bare=/./' draws it without any, /spray|shade/ without those
+  stop: [-4231, 331, 350, 13.9, 105, t => (t < 1 ? { tuck: 1, brake: 0, steer: 0 } : { tuck: 0, brake: 1, steer: 0.5 })], // the middle of a hard stop on a run, seeded as well
   forest: [-4700, 900, 270, 13],
   cliff: [6000, 1500, 75, 14.5],
   thick: [-5045, -1709, 300, 13],
@@ -89,19 +90,21 @@ for (const w of who) {
 for (const n of list.split(',')) {
   for (const [, p] of V) {
     await p.bringToFront();
-    await p.evaluate(async ([x, z, h, hour, turning]) => {
+    await p.evaluate(async ([x, z, h, hour, turning, keys]) => {
       const g = game;
       g.ui.show('ride');
       g.play.manual = true;
       g.setHour(hour);
       g.terrain.light(g.sky, g.renderer, true);
-      g.play.start(x, z, (h * Math.PI) / 180, 9);
+      keys &&= (0, eval)(keys);
+      g.play.start(x, z, (h * Math.PI) / 180, keys ? 15 : 9);
       const dice = Math.random;
       let seed = 7;
       if (turning) Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       g.powder?.clear();
       for (let i = 0; i < (turning ?? 90); i++) {
-        if (turning) Object.assign(g.play.rider.input, { tuck: 1, brake: 0, steer: Math.max(-1, Math.min(1, 1.3 * Math.sin(i / 32))) });
+        if (keys) Object.assign(g.play.rider.input, keys(i / 60));
+        else if (turning) Object.assign(g.play.rider.input, { tuck: 1, brake: 0, steer: Math.max(-1, Math.min(1, 1.3 * Math.sin(i / 32))) });
         if (i > (turning ?? 90) - 91) await new Promise(requestAnimationFrame);
         g.sim(1 / 60);
         if (i > (turning ?? 90) - 91) g.frame();
@@ -111,7 +114,7 @@ for (const n of list.split(',')) {
         for (const [n, m] of Object.entries({ powder: g.powder.mesh, shade: g.powder.shade, glass: g.powder.glass, spray: g.spray.mesh }))
           if (m && window.bare.test(n)) m.visible = false;
       await g.renderer.backend.device.queue.onSubmittedWorkDone();
-    }, SPOTS[n]);
+    }, SPOTS[n].map(String).map((v, i) => (i < 5 ? +v : v)));
   }
   const C = V.map(() => []),
     D = V.map(() => []),

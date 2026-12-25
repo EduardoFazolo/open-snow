@@ -61,13 +61,14 @@ function clods() {
   ]) {
     const w = n / cell;
     const grid = Float32Array.from({ length: w * w }, () => rand() * 255);
-    const value = (x, y) => grid[(y % w) * w + (x % w)];
+    const value = (x, y) => grid[(y % w) * w + (x % w)],
+      soft = t => t * t * t * (t * (6 * t - 15) + 10); // joined by straight lines, a lip of snow 5 m wide breaks into flat squares with hard creases
     for (let j = 0; j < n; j++) {
       const y = Math.floor(j / cell),
-        v = j / cell - y;
+        v = soft(j / cell - y);
       for (let i = 0; i < n; i++) {
         const x = Math.floor(i / cell),
-          u = i / cell - x;
+          u = soft(i / cell - x);
         data[4 * (j * n + i) + channel] =
           (1 - v) * ((1 - u) * value(x, y) + u * value(x + 1, y)) + v * ((1 - u) * value(x, y + 1) + u * value(x + 1, y + 1));
       }

@@ -109,14 +109,28 @@ test("Petites Crêtes has its hairpin: the track turns back south for about 100 
   t.diagnostic(`turns back for ${best.toFixed()} m`);
   assert.ok(best > 80 && best < 150);
 });
+/* How level the runs are across. The first limits here (narrowest tenth 8 m, under 12 % narrower than 8 m) came from a groomer that cut every run into a
+   terrace, with banks nobody can find in the laser or in the films. Since the groomer follows the ground the limits are those of real slopes:
+                                                        old terraces   following the ground   bare laser
+     Petites Crêtes, level width at the narrowest tenth      12 m              7 m                5 m
+     green and blue runs, places under 8 m of level width     4 %             17 %               23 %
+     Petites Crêtes, usual tilt over the middle 8 m           2.8°             2.1°               3.3°
+     green and blue runs, tilt at the worst tenth             4.8°             8.4°              11.6°
+   So that a tilted hillside still fails, the tilt itself is limited too, and the test after these two compares every run with the bare ground. */
+const tiltAt = (x, z, dx, dz, l) =>
+  (Math.atan(Math.abs(g.height(x - (dz / l) * 4, z + (dx / l) * 4) - g.height(x + (dz / l) * 4, z - (dx / l) * 4)) / 8) * 180) /
+  Math.PI;
+const part = (a, q) => a.sort((x, y) => x - y)[Math.floor(a.length * q)];
 test('Petites Crêtes is wide and level enough to ride, not a tilted hillside', t => {
-  const w = [];
+  const w = [],
+    tilts = [];
   for (let i = 1; i < crest.length - 1; i++) {
     const [x, z] = crest[i],
       dx = crest[i + 1][0] - crest[i - 1][0],
       dz = crest[i + 1][1] - crest[i - 1][1],
       l = Math.hypot(dx, dz) || 1,
       h = u => g.height(x - (dz / l) * u, z + (dx / l) * u);
+    tilts.push(tiltAt(x, z, dx, dz, l));
     let n = 0,
       best = 0;
     for (let u = -20; u <= 20; u++) {
@@ -127,11 +141,15 @@ test('Petites Crêtes is wide and level enough to ride, not a tilted hillside', 
   }
   w.sort((a, b) => a - b);
   const at = q => w[Math.floor(w.length * q)];
-  t.diagnostic(`level width along Petites Crêtes: narrowest tenth ${at(0.1)} m, typical ${at(0.5)} m`);
-  assert.ok(at(0.1) >= 8 && at(0.5) >= 14, w.join(' '));
+  t.diagnostic(
+    `level width along Petites Crêtes: narrowest tenth ${at(0.1)} m, typical ${at(0.5)} m, usual tilt ${part(tilts, 0.5).toFixed(1)} degrees`,
+  );
+  assert.ok(at(0.1) >= 6 && at(0.5) >= 14, w.join(' '));
+  assert.ok(part(tilts, 0.5) < 4);
 });
 test('so are the other green and blue runs, with no hand help', t => {
-  const w = [];
+  const w = [],
+    tilts = [];
   for (const p of R.pistes) {
     if (p.kind !== 'downhill' || p.area || !['novice', 'easy'].includes(p.level) || p.pts.length < 6) continue;
     for (let i = 2; i < p.pts.length - 2; i += 3) {
@@ -140,6 +158,7 @@ test('so are the other green and blue runs, with no hand help', t => {
         dz = p.pts[i + 2][1] - p.pts[i - 2][1],
         l = Math.hypot(dx, dz) || 1,
         h = u => g.height(x - (dz / l) * u, z + (dx / l) * u);
+      tilts.push(tiltAt(x, z, dx, dz, l));
       let n = 0,
         best = 0;
       for (let u = -20; u <= 20; u++) {
@@ -153,7 +172,69 @@ test('so are the other green and blue runs, with no hand help', t => {
   const narrow = w.filter(v => v < 8).length / w.length,
     mid = w[w.length >> 1];
   t.diagnostic(
-    `green and blue runs, ${w.length} places: typical level width ${mid} m, under 8 m at ${(narrow * 100).toFixed()} %`,
+    `green and blue runs, ${w.length} places: typical level width ${mid} m, under 8 m at ${(narrow * 100).toFixed()} %, tilt at the worst tenth ${part(tilts, 0.9).toFixed(1)} degrees`,
   );
-  assert.ok(mid >= 18 && narrow < 0.12);
+  assert.ok(mid >= 18 && narrow < 0.2);
+  assert.ok(part(tilts, 0.9) < 10);
+});
+/* The rule itself: a groomed run may not tilt more across than the bare ground at the same place. Middle 10 m, 16 m of way, a place every 20 m of every groomed run.
+     more than bare by        old terraces      following the ground
+     over 1.5 degrees         169 (2.7 %)       458 (7.4 %)
+     over 3 degrees            40 (0.6 %)        38 (0.6 %)
+   THIS IS A CATCH, NOT THE GOAL. The goal is 1 % over 1.5 degrees; the limits below may only ever go down. Cause: on ground groom() in tools/snow.py calls even it
+   takes the tilt of the 40 m wide hillside, also where the middle is a real, flatter shelf. Worst: Belle Étoile (-3952, 133) 8.9 degrees where the laser has 0.5, and
+   (-3943, 151), (-3935, 169); (-5468, -1321); Muretouse (1809, 486); on Petites Crêtes (-4310, 115).
+   Measured on the heights as they are in the file, like tools/check/across.py; through the game's smoother reading it is 7.75 % and 0.69 %.
+   tests/bare_across.json holds the bare tilts: tools/check/across.py --save writes it, again after every change of the run lines. */
+test('groomed runs do not tilt sideways more than the bare ground', t => {
+  const bare = JSON.parse(fs.readFileSync(new URL('./bare_across.json', import.meta.url))),
+    more = [],
+    H = f32('height_2m.f32'),
+    plain = (x, z) => {
+      const u = (x + 9000) / 2 - 0.5,
+        v = (z + 8000) / 2 - 0.5,
+        c = Math.floor(u),
+        r = Math.floor(v),
+        a = u - c,
+        b = v - r,
+        o = r * 9000 + c;
+      return (H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + 9000] * (1 - a) + H[o + 9001] * a) * b;
+    };
+  let last;
+  for (const p of R.pistes) {
+    if (p.kind !== 'downhill' || p.area || p.level === 'freeride') continue;
+    const s = [0];
+    for (let i = 1; i < p.pts.length; i++)
+      s.push(s[i - 1] + Math.hypot(p.pts[i][0] - p.pts[i - 1][0], p.pts[i][1] - p.pts[i - 1][1]));
+    const on = m => {
+      let i = 1;
+      while (i < s.length - 1 && s[i] < m) i++;
+      const f = Math.min(1, Math.max(0, (m - s[i - 1]) / (s[i] - s[i - 1] || 1)));
+      return [0, 1].map(k => p.pts[i - 1][k] + (p.pts[i][k] - p.pts[i - 1][k]) * f);
+    };
+    for (let m = 10; m < s.at(-1) - 10; m += 20) {
+      const way = [-8, -4, 0, 4, 8].map(d => on(m + d)),
+        dx = way[4][0] - way[0][0],
+        dz = way[4][1] - way[0][1],
+        l = Math.hypot(dx, dz) || 1;
+      let tilt = 0;
+      for (const [x, z] of way) {
+        let a = 0;
+        for (let u = -5; u <= 5; u++) a += plain(x - (dz / l) * u, z + (dx / l) * u) * u;
+        tilt += (Math.atan(a / 110) * 180) / Math.PI / 5;
+      }
+      last = way[2];
+      more.push([Math.abs(tilt) - Math.abs(bare.tilt[more.length]) / 10, p.name, ...way[2].map(Math.round)]);
+    }
+  }
+  assert.ok(
+    more.length === bare.places && Math.hypot(last[0] - bare.last[0], last[1] - bare.last[1]) < 0.2,
+    'the run lines changed: run tools/check/across.py --save',
+  );
+  more.sort((a, b) => b[0] - a[0]);
+  const over = d => more.filter(m => m[0] > d).length / more.length;
+  t.diagnostic(
+    `more tilted than bare ground by over 1.5 degrees: ${(over(1.5) * 100).toFixed(2)} %, over 3: ${(over(3) * 100).toFixed(2)} %`,
+  );
+  assert.ok(over(1.5) <= 0.075 && over(3) <= 0.007, JSON.stringify(more.slice(0, 20)));
 });

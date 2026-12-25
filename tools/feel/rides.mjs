@@ -88,4 +88,9 @@ export const RIDES = {
       [0, 14, { steer: swing(2.8, 0.75) }],
     ],
   },
+  // Ordinary riding: along a real run in easy linked turns, two and a half minutes each. turns: seconds per pair, push: how much of the time W is held.
+  calm1: { follow: 'Petites Crêtes', skip: 0, s: 150, hour: 10.4, fps: 6, turns: 6.5, push: 0 },
+  calm2: { follow: 'Muzelle', skip: 100, s: 150, hour: 15.6, fps: 6, turns: 5, push: 0.35 },
+  calm3: { follow: 'Vallée Blanche', skip: 0, s: 150, hour: 12.5, fps: 6, turns: 6, push: 0.2 },
+  calm4: { follow: 'Vallée Blanche', skip: 1100, s: 150, hour: 16.4, fps: 6, turns: 7, push: 0 },
 };

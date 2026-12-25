@@ -12,7 +12,7 @@ const [, , port = 5317, name = 'turns', out = `shots/${name}.mp4`, mute] = proce
   dir = mkdtempSync(join(tmpdir(), 'open-snow-clip-'));
 const plain = {
   ...ride,
-  keys: ride.keys.map(([a, b, k]) => [
+  keys: (ride.keys ?? []).map(([a, b, k]) => [
     a,
     b,
     { ...k, steer: undefined },
@@ -50,6 +50,16 @@ try {
     A.update = (dt, s) =>
       heard.push(JSON.stringify({ ...s, dt, slopes: s.slopes, fwd: { ...s.fwd }, up: { ...s.up }, board: { ...s.board } }));
     window.heard = heard;
+    let way = null;
+    if (R.follow) {
+      const len = q => q.reduce((n, e, i) => (i ? n + Math.hypot(e[0] - q[i - 1][0], e[1] - q[i - 1][1]) : 0), 0);
+      way = g.resort.data.pistes
+        .filter(e => e.name === R.follow && e.kind === 'downhill')
+        .sort((a, b) => len(b.pts) - len(a.pts))[0]
+        .pts.slice();
+      for (let d = 0; d < R.skip && way.length > 9; way.shift()) d += Math.hypot(way[1][0] - way[0][0], way[1][1] - way[0][1]);
+      R.at = [...way[0], (Math.atan2(way[2][0] - way[0][0], -(way[2][1] - way[0][1])) * 180) / Math.PI, 3];
+    }
     const [x, z, a, v] = R.at,
       nn = g.ground.normal(x, z, r.vel.clone()),
       down = Math.atan2(nn.x, -nn.z);
@@ -74,8 +84,19 @@ try {
           for (const q in inp) if (inp[q] !== undefined) r.input[q] = q === 'jump' ? !!inp[q] : inp[q];
           if (st !== undefined && st !== null) r.input.steer = Array.isArray(st) ? st[i] : st;
         }
+      if (way) {
+        // a relaxed rider: aims a little down the run, swings about it, checks his speed by himself
+        while (way.length > 2 && Math.hypot(way[0][0] - r.pos.x, way[0][1] - r.pos.z) < 24) way.shift();
+        const mood = 0.6 + 0.4 * Math.sin(T * 0.11 + 1),
+          e =
+            Math.atan2(way[0][0] - r.pos.x, -(way[0][1] - r.pos.z)) +
+            0.62 * mood * Math.sin((T * 6.283) / R.turns + 0.6 * Math.sin(T * 0.23)) -
+            r.heading;
+        r.input.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(e), Math.cos(e)) * 1.5));
+        r.input.tuck = r.vel.length() < 2 || Math.sin(T * 0.19 + 2) > 1 - 2 * R.push ? 1 : 0;
+      }
       g.sim(1 / 60);
-      if (i % 2) continue;
+      if (i % (60 / (R.fps ?? 30))) continue;
       await new Promise(requestAnimationFrame);
       g.frame();
       k.drawImage(g.renderer.domElement, 0, 0, 1280, 720);
@@ -83,7 +104,7 @@ try {
       let t = '';
       for (let j = 0; j < u.length; j += 32768) t += String.fromCharCode(...u.subarray(j, j + 32768));
       await keep(btoa(t));
-      if (i % 30 === 0)
+      if (i % (R.follow ? 600 : 30) === 0)
         log.push([
           T,
           `${(r.vel.length() * 3.6).toFixed()} km/h, ${(r.g ?? r.load).toFixed(1)} g, legs ${((1 - (r.strain ?? 0)) * 100).toFixed()} %`,
@@ -152,7 +173,7 @@ execFileSync('ffmpeg', [
   'error',
   '-y',
   '-framerate',
-  '30',
+  String(ride.fps ?? 30),
   '-i',
   join(dir, '%05d.jpg'),
   ...(mute ? [] : ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', join(dir, 's.pcm')]),

@@ -44,6 +44,8 @@ export class Fall {
   legs = new Vector3(); // from the hips to the board, a moment ago
   flat = 0; // seconds he has been lying on the snow without turning over
   hand = 1; // the one he pushes up from: 0 front, 1 rear
+  flatBack = 1; // 1 lying on his back, 0 on his side
+  palms = [new Vector3(), new Vector3()]; // where the hands lay when he began to get up
   way = '';
   on = 0;
   fast = 0;
@@ -306,6 +308,9 @@ export class Fall {
     this.long += (0.5 - 0.25 * this.rush * (1 - hurt)) * abs(this.arc);
     // He leans on the arm that is lower already. So he comes up over the rear hand or the front one.
     this.hand = this.body.out[HAND].p.y - this.ground.height(this.body.out[HAND].p.x, this.body.out[HAND].p.z) + 0.06 < this.body.out[HAND + 1].p.y - this.ground.height(this.body.out[HAND + 1].p.x, this.body.out[HAND + 1].p.z) ? 0 : 1;
+    // On his back he can swing his legs up to help; on his side he cannot, there the hands push him up from where they lie.
+    this.flatBack = smooth(u.set(1, 0, 0).applyQuaternion(this.body.out[CHEST].q).dot(n), 0.4, 0.85);
+    for (let i = 0; i < 2; i++) this.palms[i].copy(this.body.out[HAND + i].p).sub(this.p).applyQuaternion(relq.copy(this.q).conjugate());
     this.body.stop();
     // What is left of the slide dies away while getting up.
     this.velocity.addScaledVector(n, -this.velocity.dot(n)).clampLength(0, max(2.5, 13 * smooth(this.on, 0, 0.15)));
@@ -369,7 +374,7 @@ export class Fall {
     w.board.q.slerp(q.setFromAxisAngle(Z, sit ? 0.32 : -1.3 + 0.1 * swing), k * (sit ? 1 : 1 - 0.4 * smooth(t, 0.46, 0.6)));
     w.board.p.y += k * (sit ? 0.045 : 0.115);
     // Where the force comes from: lying on his back he swings his legs up, and as board and boots come down they pull the chest up.
-    const swung = (t - this.first) / 0.3, rock = sit && this.from < -0.6 && swung < 1 ? sin(PI * smooth(swung, 0, 1)) * (1 - 0.5 * this.fast) : 0;
+    const swung = (t - this.first) / 0.3, rock = sit && this.from < -0.6 && swung < 1 ? sin(PI * smooth(swung, 0, 1)) * (1 - 0.5 * this.fast) * this.flatBack : 0;
     // The sole turns to the sky with them: a flat board that rises would lift the hips off the snow.
     w.board.p.y += 0.28 * rock;
     w.board.p.x -= 0.08 * rock;
@@ -382,6 +387,7 @@ export class Fall {
       // The hand he leans on comes along with the hips, always a little behind them.
       if (sit) place.set(w.hips.x - lerp(0.1, 0.24, smooth(t, 0.5, 0.75)), 0, s * lerp(0.4, 0.34, over2));
       else place.set(0.92, 0, s * 0.25);
+      if (sit) place.lerp(this.palms[i], (1 - smooth(t - this.first, 0, 0.24)) * (1 - smooth(this.palms[i].x - this.pivot.x, -0.15, 0.05))); // a hand across the legs comes back at once
       place.y = this.#over(place) + (sit ? 0.045 : 0.05); // pressed into it, not laid on top
       // The free hand reaches forward over the knees for balance.
       v.set(0.46 + 0.1 * load, -0.24 + 0.1 * up + 0.12 * load + 0.1 * s * over2 * (1 - stand2), s * (0.24 + 0.14 * over2 * (1 - stand2))).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(u.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP));

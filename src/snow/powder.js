@@ -65,7 +65,7 @@ export function thrown(r, soft, bare = 0) {
     turn,
     skid,
     much: Math.min(1.4, Math.max(turn, skid * 1.25, glide)) * (0.62 + 0.55 * soft) * snow,
-    high: (0.16 + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
+    high: (0.12 + 0.04 * (1 - skid) + sp * Math.max(0.07 * turn, 0.17 * skid) + 0.2 * glide) * (1 + 0.35 * soft),
   };
 }
 export class Powder {
@@ -92,6 +92,7 @@ export class Powder {
   ride = uniform(new THREE.Vector3());
   window = uniform(new THREE.Vector2()); // how far the view of him is kept open, 0..1: haze, crumbs
   near = uniform(0); // 0..1: in a fall, seen by himself, the snow right before his eyes is gone again a moment after the hit
+  tall = uniform(0.8); // how dark the foot of a sheet is: a low ribbon in a gentle turn shades nothing, and would vanish on the snow
   gap = uniform(0); // seconds since the last picture
   hit = 9; // seconds since the last burst
   slope = uniform(new THREE.Vector3(0, 1, 0)); // how the snow under him leans
@@ -222,7 +223,7 @@ export class Powder {
           worn = age.mul(0.2).toVar(), // the clumps fall apart into grains
           rest = worn.add(0.34).toVar(),
           // it thins out by losing crumbs: a see-through layer would be glass
-          t = age.mul(0.11).add(0.42).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)),
+          t = age.mul(0.1).add(0.4).sub(afar.mul(0.06)).add(most.oneMinus().mul(0.2)),
           d1 = thread.mul(0.26).sub(t).sub(0.3).toVar(),
           // What has just left the edge is still one body of fine snow, thick at the bottom. The crumbs ride on it, and it frays into them.
           body = smoothstep(0.62, 0.04, age)
@@ -275,7 +276,7 @@ export class Powder {
                   side = normalize(vec3(way.mul(own.x).add(vec2(way.y.negate(), way.x).mul(own.y)), 0.45)),
                   deep = smoothstep(1.1, 0, rise)
                     .mul(smoothstep(0.6, 0.15, age))
-                    .mul(0.8), // the foot of the sheet stands in the shade of all the rest
+                    .mul(this.tall), // the foot of the sheet stands in the shade of all the rest
                   lit = smoothstep(-0.35, 0.85, dot(side, sunSeen)), // every clump, and the whole sheet, has a bright and a cool side
                   glow = pow(ahead, 4).mul(0.7);
                 out.assign(
@@ -645,6 +646,7 @@ export class Powder {
       const out = Math.abs(r.slip) > 0.3 ? Math.sign(r.vel.dot(s)) || 1 : -Math.sign(r.edge || 1),
         side = Math.max(t.turn, t.skid),
         up = 2.7 * Math.sqrt(Math.max(t.high, 0.05)) * 1.15;
+      this.tall.value += (0.8 * ramp(t.high, 0.3, 0.9) - this.tall.value) * Math.min(1, 5 * dt);
       while (this.debt >= 1) {
         this.debt--;
         const sheet = R() < 0.88,

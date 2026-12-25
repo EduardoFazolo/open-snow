@@ -31,7 +31,6 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
   mesh.frustumCulled = false;
   mesh.count = 0;
   resort.group.add(mesh);
-  const matrix = new THREE.Matrix4();
   const spots = (mesh.userData.spots = []); // where its parts stand, so that a list wholly out of sight need not be drawn
   resort.batches.push(p => {
     let count = 0;
@@ -76,15 +75,14 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
     const i = Math.floor(x / size),
       j = Math.floor(z / size),
       key = i * 4096 + j;
-    if (!tiles.has(key)) tiles.set(key, { x: i * size + size / 2, z: j * size + size / 2, data: [], lights: [] });
+    let tile = tiles.get(key);
+    if (!tile) tiles.set(key, (tile = { x: i * size + size / 2, z: j * size + size / 2, data: [], lights: [] }));
     if (lit) {
-      if (Array.isArray(light)) tiles.get(key).lights.push(...light);
-      else tiles.get(key).lights.push(light, light);
+      if (Array.isArray(light)) tile.lights.push(light[0], light[1]);
+      else tile.lights.push(light, light);
     }
-    const a = tiles.get(key).data;
-    matrix
-      .set(c * w, lean ? lean[0] * h : 0, -s * d, x, 0, h, pitch * d, y, s * w, lean ? lean[1] * h : 0, c * d, z, 0, 0, 0, 1)
-      .toArray(a, a.length);
+    // a matrix, column by column
+    tile.data.push(c * w, 0, s * w, 0, lean ? lean[0] * h : 0, h, lean ? lean[1] * h : 0, 0, -s * d, pitch * d, c * d, 0, x, y, z, 1);
   };
 }
 
@@ -396,6 +394,7 @@ export function details(resort, v, basic, cores) {
     350,
   );
   const info = new Float32Array((v.length / 10) * 4);
+  const note = (o, bay, shop, high, plan) => ((info[o] = bay), (info[o + 1] = shop), (info[o + 2] = high), (info[o + 3] = plan)); // four numbers for one corner of a wall
   // bake_resort emits a wall quad, then pairs of six-face slabs per storey.
   let path,
     hut,
@@ -421,7 +420,7 @@ export function details(resort, v, basic, cores) {
         dz = v[a + 2] - z;
       v[a + 6] = dx * c + dz * s;
       v[a + 7] = dx * s - dz * c;
-      info.set([L, c, s, 0], (a / 10) * 4);
+      note((a / 10) * 4, L, c, s, 0);
     }
     if (kind !== 0 || v[a + 6] !== 0 || v[a + 7] >= 0) continue;
     const x = v[a],
@@ -437,7 +436,7 @@ export function details(resort, v, basic, cores) {
     const layout = family + wing * 8;
     const lit = (j, f) => occupied(seed, j + wing, f);
     const shop = +(L > 5 && H > 4 && street(x + c * L * 0.5, z + s * L * 0.5, -s));
-    for (let j = 0; j < 4; j++) info.set([bay, shop, H, layout], (a / 10) * 4 + j * 4);
+    for (let j = 0; j < 4; j++) note((a / 10) * 4 + j * 4, bay, shop, H, layout);
     const put = (fn, u, h, d, w = 1, b = 1, k = 1, light = 0) =>
       fn(x + c * u - s * d, y + h, z + s * u + c * d, c, s, w, b, k, light);
     if (shells.has(seed) && (H < 12 || y > 2300)) {
@@ -478,7 +477,10 @@ export function details(resort, v, basic, cores) {
       const u = (Math.floor(count / 2) + 0.5) * bay;
       const px = x + c * u,
         pz = z + s * u;
-      for (const [a, , b] of starts) {
+      for (let q = 0; q < starts.length; q++) {
+        const a = starts[q][0],
+          b = starts[q][2];
+        if (Math.abs(px - a) > 19 || Math.abs(pz - b) > 19) continue;
         const d = Math.hypot(px - a, pz - b);
         if (d < (hut?.d ?? 19) && (b - pz) * c - (a - px) * s > 0) hut = { d, px, pz, c, s };
       }
@@ -524,14 +526,14 @@ export function details(resort, v, basic, cores) {
           dz = v[j + 2] - z;
         v[j + 6] = dx * c + dz * s;
         v[j + 7] = h;
-        info.set([bay, dz * c - dx * s, H, layout], (j / 10) * 4);
+        note((j / 10) * 4, bay, dz * c - dx * s, H, layout);
       }
       // Preserve the baked rail as the continuous handrail at every distance.
       for (let j = b + 240; j < b + 480; j += 10) {
         v[j + 1] = Math.max(y + h + 0.9, v[j + 1]);
         v[j + 6] = (v[j] - x) * c + (v[j + 2] - z) * s;
         v[j + 7] = h;
-        info.set([bay, 1.2, H, layout], (j / 10) * 4);
+        note((j / 10) * 4, bay, 1.2, H, layout);
         if (v[j + 8] === 1) v[j + 8] = 6;
       }
       const rail = [timberRail, glazing, concrete, steelRail, timberRail, glazing, timberRail, steelRail][family];

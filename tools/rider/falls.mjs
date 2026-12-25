@@ -53,12 +53,13 @@ export function boardUp(run, tune) {
   }, tune);
   return { run, longest, sum, lying, time: end.time, slope: end.slope };
 }
-/** The test: nobody lies on the snow with a heavy board standing in the air. */
+/** The test: nobody lies on the snow with a heavy board standing in the air. A somersault at speed throws the legs over once, so a single fall
+ *  may take a little longer; what counts is that it stays rare and short. */
 export function checkBoards(assert, from, to) {
   const all = Array.from({ length: to - from }, (_, i) => boardUp(from + i)), long = all.filter(o => o.longest > 0.4), worst = all.reduce((a, b) => (b.longest > a.longest ? b : a)), sum = k => all.reduce((s, o) => s + o[k], 0);
-  assert.ok(worst.longest < 0.7, `fall ${worst.run}: board up for ${worst.longest.toFixed(2)} s`);
-  assert.ok(long.length <= 0.06 * all.length, `${long.length} of ${all.length} falls with the board up for over 0.4 s`);
-  assert.ok(sum('sum') < 0.025 * sum('lying'), `board up ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time on the snow`);
+  assert.ok(worst.longest < 0.9, `fall ${worst.run}: board up for ${worst.longest.toFixed(2)} s`);
+  assert.ok(long.length <= 0.04 * all.length, `${long.length} of ${all.length} falls with the board up for over 0.4 s`);
+  assert.ok(sum('sum') < 0.02 * sum('lying'), `board up ${((100 * sum('sum')) / sum('lying')).toFixed(1)}% of the time on the snow`);
   assert.ok(all.every(o => o.time < 20), 'someone never gets up');
 }
 if (process.argv[1]?.endsWith('falls.mjs')) {

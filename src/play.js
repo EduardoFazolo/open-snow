@@ -675,8 +675,10 @@ export class Play {
     } else this.headed.copy(cam.quaternion);
     this.peer += ((this.strapping ? this.peers : 0) - this.peer) * ease(5, dt);
     if (this.peer > 0.005) {
-      // the top of the picture is the way he faces, however steeply he looks down
-      cam.quaternion.slerp(this.#turned.setFromRotationMatrix(DOWN.lookAt(cam.position, this.boot, this.gaze)), this.peer);
+      // the top of the picture is where his toes point, as for anyone who looks at their own feet
+      const toes = V().set(1, 0, 0).applyQuaternion(this.figure.world[13].q).setY(0);
+      cam.position.addScaledVector(toes, 0.13 * this.peer); // bent over, the eyes are well in front of the collar
+      cam.quaternion.slerp(this.#turned.setFromRotationMatrix(DOWN.lookAt(cam.position, this.boot, toes)), this.peer);
       if (this.peer > 0.3 && this.figure.ahead) this.figure.ahead.value = 0;
     }
     this.dir.copy(this.gaze);

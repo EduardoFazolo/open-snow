@@ -248,7 +248,8 @@ async function build(figure) {
       const skyAt = figure.skyAt ?? globalThis.game?.terrain?.skyAt;
       const sky = skyAt ? skyAt(d) : mix(vec3(0.86, 0.9, 1), vec3(0.14, 0.35, 0.7), d.y.max(0));
       const fresnel = normalView.dot(positionViewDirection).abs().oneMinus().pow(5);
-      reflection.assign(sky.mul(steel.select(float(0.13), fresnel.mul(0.79).add(0.054))));
+      // Edge and deck are small and turn fast: the sun itself in them would be a hard white spot under the tail.
+      reflection.assign(sky.min(1.1).mul(steel.select(float(0.13), fresnel.mul(0.79).add(0.054))));
       If(glass, () => {
         const coord = vec2(
           atan(d.z, d.x)
@@ -378,7 +379,7 @@ export class Figure {
       spin.setFromAxisAngle(axis.copy(this.frameW).normalize(), this.frameW.length() * dt).multiply(this.frameQ);
       const off = between(spin, q, axis).length();
       if (changed || off > 0.12 + 1.2 * dt || guess.distanceTo(p) > 0.25) {
-        c.rebase(p, q, changed ? axis.subVectors(this.frameV, vel) : null);
+        c.rebase(p, q, changed ? axis.subVectors(this.frameV, vel).clampLength(0, 2.5) : null); // a chair takes most of his speed with it
         this.frameW.set(0, 0, 0);
       } else between(this.frameQ, q, this.frameW).divideScalar(dt);
       this.frameV.copy(vel);

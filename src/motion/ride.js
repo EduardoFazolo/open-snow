@@ -205,11 +205,15 @@ export class Ride {
     for (let i = 0; i < 2; i++) {
       const k = i * 2 - 1, own = sin(time * 2.7 + k * 1.7) * (0.009 + 0.01 * wind) + 0.008 * sin(time * 5.3 + k * 1.1) * chill, hang = mine[i ? 'arm1' : 'arm0'].x * loose, other = mine[i ? 'arm0' : 'arm1'].x * loose, free = 1 - grab * (i === kind.hand ? 1 : 0);
       const wind2 = stumble * sin(time * 11 + i * 2.4);
-      const out = 0.19 + 0.09 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.07 * c + 0.05 * pressure + 0.17 * wave + 0.05 * brake + (i ? 0.02 : 0.05) - 0.1 * abs(spinning) + own + 0.8 * hang - 0.06 * rest * loose + (grab > 0 && i !== kind.hand ? 0.12 * grab : 0);
+      const out = 0.07 + 0.07 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.06 * c + 0.15 * pressure * (0.5 + 0.5 * min(felt, 1.6)) + 0.17 * wave + 0.12 * brake + (i ? 0.0 : 0.04) - 0.1 * abs(spinning) + own + hang + 0.05 * abs(alive.b) * chill - 0.03 * rest * loose + (grab > 0 && i !== kind.hand ? 0.12 * grab : 0);
       const ahead = 0.15 + 0.05 * calm - 0.4 * late + k * 0.3 * lateSpin + 0.035 * alive[i ? 'b' : 'a'] * chill + 0.05 * c + (i ? 0.04 * toe - 0.07 * heel : 0.1 * heel + 0.03) + 0.07 * brake + 0.03 * k * transfer + spinning * k * 0.18 - 0.16 * r.charge + 0.2 * wind2 + own + 0.9 * other * k + 0.4 * hang;
-      const lift = -0.42 + 0.055 * calm + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) + 0.12 * reach * (air ? 1 : 0) + 0.07 * c + 0.05 * pressure + 0.2 * wave + 0.28 * pop + 0.12 * wind2 + 0.35 * max(-s.give, 0) + 0.05 * k * transfer + own + 0.8 * hang - 0.06 * rest * loose + 0.03 * k * edge + (grab > 0 && i !== kind.hand ? 0.34 * grab : 0) - 0.05 * puff;
-      w.wrist[i].copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP).add(v.set(ahead, lift, k * out).applyQuaternion(back));
-      w.elbow[i].copy(elbow.set(-0.8, -0.45, k * 0.62)).applyQuaternion(back);
+      const lift = -0.46 + 0.055 * calm + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) + 0.12 * reach * (air ? 1 : 0) + 0.07 * c + 0.05 * pressure + 0.2 * wave + 0.28 * pop + 0.12 * wind2 + 0.35 * max(-s.give, 0) + 0.05 * k * transfer + own + 0.8 * hang - 0.06 * rest * loose + 0.03 * k * edge + (grab > 0 && i !== kind.hand ? 0.34 * grab : 0) - 0.05 * puff;
+      w.wrist[i].copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
+      v.set(ahead, lift, k * out);
+      const long = v.length(); // an elbow never folds up all the way
+      if (long < 0.36) v.multiplyScalar(lerp(0.3, 0.36, max(long, 0.1) / 0.36) / max(long, 0.1));
+      w.wrist[i].add(v.applyQuaternion(back));
+      w.elbow[i].copy(elbow.set(-0.75, -0.75, k * (0.42 + 0.2 * pressure))).applyQuaternion(back);
       w.hand[i].setFromAxisAngle(Y, k * -0.25 + own * 3).multiply(turn(Z, -0.14 + 0.1 * wave)).multiply(turn(X, k * (0.08 + 0.16 * wave)));
       w.curl[i] = 0.16 + 0.2 * pressure + 0.12 * brake - 0.12 * wave + 0.05 * sin(time * 1.3 + i);
       w.hold[i].firm = free < 1 ? 1 - free : 0;

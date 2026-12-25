@@ -158,11 +158,11 @@ const surfaceFn =
     let E = mix(far1 * 0.30 + F - gap * 0.35, far1 * 0.12 + F * 0.42 + real * 0.62 - gap * 0.10, own) + crack * 0.22 - up * mix(0.60, 0.42, own); let soft1 = 0.018 + 0.30 * sqrt(miss) * 1.05; bare = smoothstep(-soft1, soft1, E) * smoothstep(0.02, 0.06, C0);
     // Snow has thickness: within a hand or two of the rock it curls down to it, so the edge catches light and shade.
     let bank = exp(-max(-E, 0.0) / 0.07) * (1.0 - smoothstep(0.10, 0.6, pm)) * smoothstep(0.02, 0.08, C0); let lean1 = rg - n0 * dot(rg, n0);
-    nS = normalize(mix(n0, nR, 0.7 * own * smoothstep(0.03, 0.25, C0)) + lean1 / max(length(lean1), 0.25) * bank * 0.55);
+    nS = normalize(mix(n0, nR, 0.7 * own * smoothstep(0.03, 0.25, C0)) + lean1 / max(length(lean1), 0.25) * bank * 0.5 * smoothstep(0.55, 0.90, nR.y)); // only where snow lies; on a wall it would turn every rim blue
     // Warm grey-brown, measured on the aerial photos; it varies by a factor of two, with rust and dark lichen, and is dark in every crack.
     let patchy = nz(nt, ns, w / 19.0 + 6.0).x; let streak = nz(nt, ns, vec3<f32>(w.x, w.y * 0.16, w.z) / 3.7 + 9.0).x;
-    stone = vec3<f32>(0.172, 0.152, 0.123) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.40, 1.65); stone = mix(stone, vec3<f32>(0.170, 0.106, 0.066), 0.50 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.072, 0.069, 0.063), 0.55 * smoothstep(0.52, 0.78, streak * 0.6 + a1 * 0.4)); stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.45 * gap);
-    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.8, -0.7, 0.0); }
+    stone = vec3<f32>(0.172, 0.152, 0.123) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.40, 1.65); stone = mix(stone, vec3<f32>(0.170, 0.106, 0.066), 0.50 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.072, 0.069, 0.063), 0.55 * smoothstep(0.52, 0.78, streak * 0.6 + a1 * 0.4)); stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.18 * gap); /* a crack is a change of shape and light first, hardly a drawn line */
+    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * 2.6); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);

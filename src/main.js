@@ -39,7 +39,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
-import { Weather, days, EVERYDAY } from './weather.js';
+import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
@@ -586,7 +586,7 @@ play.rider.onLand = e => {
 const pickDay = name => {
   weather.choose(name);
   relight(true);
-  ui.$('weather').textContent = weather.day === 'clear' ? 'Clear day' : 'Misty day';
+  ui.$('weather').textContent = dayNames[weather.day];
 };
 ui.onWeather = () => {
   const names = Object.keys(days);
@@ -664,7 +664,7 @@ window.game = {
       1 /
       (170 +
         280 *
-          (weather.day === 'clear'
+          (weather.day !== 'misty'
             ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 0.42)))
             : 0));
     shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);

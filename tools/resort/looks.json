@@ -48,5 +48,12 @@
       [-4369.8, -414.6]
     ],
     "why": "built by hand in src/resort/plaza.js: restaurant, terminal front, chalet, gondola hall, garage, Thuit Crêtes station"
+  },
+  {
+    "gone": [
+      [-4616.0, -488.3],
+      [-4606.4, -494.4]
+    ],
+    "why": "built by hand in src/resort/summit.js: bottom station of Crêtes and its hut (until the next bake src/resort.js hides them by the same middles)"
   }
 ]

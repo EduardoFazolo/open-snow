@@ -1,4 +1,5 @@
 import { ownStation } from './summit.js';
+import { HALF, RAIL, canopy } from './terminal.js';
 import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
 import { attribute, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
@@ -50,7 +51,8 @@ const sink = g => {
   for (let i = 0; i < p.count; i++) if (p.getY(i) < -1) p.setY(i, p.getY(i) - DEEP);
   return g;
 };
-export function chair(seats) {
+/** cushions: colour of the padding, dark on most lifts. */
+export function chair(seats, cushions = pad) {
   const steel = [0.1, 0.108, 0.112], // dark grey frame and a lighter truss, film r9 at 133 and 343 s
     truss = [0.17, 0.175, 0.17],
     w = chairWidth(seats),
@@ -77,12 +79,12 @@ export function chair(seats) {
       rod([s * k, -2.72, 0.1], [s * k, -2.7, -0.32], 0.032, iron),
     );
   parts.push(
-    block(w - 0.06, 0.12, 0.54, 0, -3, -0.2, pad),
-    block(w - 0.06, 0.52, 0.09, 0, -2.69, 0.1, pad),
+    block(w - 0.06, 0.12, 0.54, 0, -3, -0.2, cushions),
+    block(w - 0.06, 0.52, 0.09, 0, -2.69, 0.1, cushions),
     // aluminium shell behind the back rest, with its dark joint
     block(w - 0.08, 0.24, 0.03, 0, -2.56, 0.162, [0.34, 0.345, 0.34]),
     block(w - 0.08, 0.23, 0.03, 0, -2.83, 0.166, [0.29, 0.295, 0.29]),
-    block(w - 0.1, 0.075, 0.5, 0, -3.09, -0.17, iron),
+    block(w - 0.1, 0.075, 0.5, 0, -3.09, -0.17, cushions === pad ? iron : cushions),
     block(w - 0.08, 0.13, 0.05, 0, -2.99, 0.17, truss),
     // the bar is up on an empty chair, foot rests folded behind it
     rod([-k + 0.05, -2.22, -0.28], [k - 0.05, -2.22, -0.28], 0.03, iron),
@@ -122,6 +124,72 @@ export function cabinGeo() {
   }
   return join(parts);
 }
+/** Where the words stand on the black cabin's long sides, and its panes: metres under the rope, half the length of the words. */
+export const words = { lo: -3.3, hi: -2.95, half: 0.82, panes: [-2.8, -1.78] };
+/** Cabin of the lifts that carry chairs and cabins on one rope: a black rounded box on a bent arm, 2.4 m long (film r9 at 1033 to 1038 s: five frames). */
+export function blackCabin() {
+  const shell = [0.013, 0.0145, 0.017],
+    pane = [0.04, 0.046, 0.055],
+    end = [0.075, 0.09, 0.105],
+    N = 28,
+    rings = [
+      [-3.6, 0.8, 0.98],
+      [-3.42, 0.96, 1.09],
+      [-2.8, 1.05, 1.2],
+      [-2.3, 1.03, 1.17],
+      [-1.78, 0.95, 1.05],
+      [-1.56, 0.82, 0.9],
+      [-1.47, 0.6, 0.68],
+    ],
+    at = ([y, w, l], i) => {
+      const a = (i / N) * Math.PI * 2,
+        c = Math.cos(a),
+        s = Math.sin(a);
+      return [Math.sign(c) * Math.abs(c) ** 0.42 * w, y, Math.sign(s) * Math.abs(s) ** 0.42 * l];
+    },
+    skin = (list, rgb) => {
+      const v = [],
+        f = [];
+      for (let j = 1; j < list.length; j++)
+        for (let i = 0; i < N; i++) {
+          const q = [at(list[j - 1], i), at(list[j - 1], i + 1), at(list[j], i + 1), at(list[j], i)],
+            // the panes in both ends are lighter than the smoked ones along the sides
+            side = Math.abs(q[0][0] + q[1][0]) / 2 > list[j][1] * 0.86;
+          for (const m of [0, 2, 1, 0, 3, 2]) (v.push(...q[m]), f.push(...(j === 3 || j === 4 ? (side ? pane : end) : rgb)));
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      g.setAttribute('finish', new THREE.Float32BufferAttribute(f, 3));
+      g.computeVertexNormals();
+      return g;
+    },
+    lid = (ring, y, rgb) => {
+      const g = new THREE.Shape(Array.from({ length: N }, (_, i) => new THREE.Vector2(at(ring, i)[0], at(ring, i)[2])));
+      return paint(new THREE.ShapeGeometry(g).rotateX(-Math.PI / 2).translate(0, y, 0), rgb);
+    },
+    parts = [
+      skin(rings, shell),
+      lid(rings.at(-1), -1.47, shell),
+      paint(new THREE.BoxGeometry(1.25, 0.09, 1.45, 4, 1, 4).translate(0, -1.44, 0), snow),
+      block(1.6, 0.1, 1.9, 0, -3.6, 0, iron),
+      block(0.17, 0.2, 0.7, 0, -0.03, 0, iron),
+      rod([0, 0, 0], [0, -0.28, 0.12], 0.05, metal),
+      rod([0, -0.28, 0.12], [0, -0.62, 0.36], 0.05, metal),
+      rod([0, -0.62, 0.36], [0, -1.02, 0.38], 0.05, metal),
+      rod([0, -1.02, 0.38], [0, -1.3, 0.16], 0.05, metal),
+      block(0.5, 0.07, 0.9, 0, -1.35, 0, metal),
+    ];
+  for (const k of [-1, 1]) {
+    parts.push(block(0.09, 0.09, 2.4, k * 0.9, -3.62, 0, [0.09, 0.095, 0.1]));
+    // corner posts between the side panes and the ends
+    for (const z of [-1, 1])
+      parts.push(
+        rod([k * 1, -2.8, z * 0.98], [k * 0.9, -1.78, z * 0.86], 0.045, shell),
+        rod([k * 1.05, -2.8, 0], [k * 0.96, -1.78, 0], 0.02, shell),
+      );
+  }
+  return join(parts.map(g => (g.index ? g.toNonIndexed() : g)).map(g => (g.deleteAttribute('uv'), g)));
+}
 /** Cabin of the three-rope gondola: a carriage on the ropes, a long arm and a dark glass box for thirty. */
 export function bigCabin() {
   const body = [0.035, 0.04, 0.045],
@@ -139,52 +207,15 @@ export function bigCabin() {
     for (const z of [-1.95, -0.65, 0.65, 1.95]) parts.push(block(0.07, 2.4, 0.09, x, -4.98, z, iron));
   return join(parts);
 }
-/** Cross-section of a station roof, middle at x = 0: a white hull that rises to both sides over the chairs, and a dark glass vault on it.
-    Heights count from the rope. Nothing of it reaches lower than a metre under the rope, so everybody can walk and ride through below. */
-export const hull = [
-  [-0.47, -1],
-  [0.47, -1],
-  [0.98, 0.55],
-  [1, 1.35],
-  [-1, 1.35],
-  [-0.98, 0.55],
-];
-export const vault = Array.from({ length: 15 }, (_, i) => {
-  const a = Math.PI * (1 - i / 14);
-  return [Math.cos(a) * 0.98, 1.35 + Math.sin(a) ** 0.8 * 2.05];
-});
-/** Open station of a lift with detachable grips. One unit across is half its width; it is scaled to the lift. */
+/** Open station of a lift with detachable grips: the section of terminal.js, 19 m long, stretched sideways to the lift's own width. */
 function openStation() {
-  const slice = (pts, depth, z, rgb) =>
-    paint(
-      new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), { depth, bevelEnabled: false })
-        .toNonIndexed()
-        .translate(0, 0, z),
-      rgb,
-    );
-  const white = [0.52, 0.535, 0.53],
-    cap = vault.filter((_, i) => i > 2 && i < 12),
-    parts = [
-      slice(hull, 19, -9.5, white),
-      slice(vault, 18, -9, [0.03, 0.038, 0.048]),
-      slice(
-        vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05]),
-        0.8,
-        -9.7,
-        white,
-      ),
-      slice(
-        vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05]),
-        0.8,
-        8.9,
-        white,
-      ),
-      slice([...cap.map(([x, y]) => [x, y + 0.03]), ...cap.map(([x, y]) => [x, y + 0.24]).reverse()], 17.4, -8.7, snow),
-      // all of it stands on two posts in the middle, between the chairs that come and go
-      block(0.17, 9, 0.95, 0, -5.4, -6.6, [0.2, 0.21, 0.215]),
-      block(0.17, 9, 2.3, 0, -5.4, 4.4, [0.2, 0.225, 0.225]),
-    ];
-  for (const k of [-1, 1]) parts.push(block(0.035, 0.24, 18.6, k * 0.69, -0.42, 0, iron)); // rails the chairs run on
+  const parts = [];
+  canopy((geo, rgb) => parts.push(paint(geo, rgb)), -9.5, 9.5);
+  // all of it stands on two posts in the middle, between the chairs that come and go
+  parts.push(
+    paint(new THREE.CylinderGeometry(0.43, 0.43, 8.4, 16).translate(0, -5.8, -4.5), [0.12, 0.13, 0.135]),
+    block(0.95, 8.4, 2.3, 0, -5.8, 4.4, [0.2, 0.225, 0.225]),
+  );
   return join(parts.map(g => (g.index ? g.toNonIndexed() : g)));
 }
 export function hardware(resort, basic, ends) {
@@ -381,7 +412,8 @@ export function hardware(resort, basic, ends) {
     }
     for (let i = 0; i < h - 1.2; i++)
       ladder(p[0] + lean[0] * i + s.z * out, p[1] + i, p[2] + lean[1] * i - s.x * out, s.x, s.z, 1, 1, 1, 0, lean);
-    if ([-9, 0, 9].some(d => resort.ground.surface(p[0] + s.x * d, p[2] + s.z * d, 0) > 0.35))
+    // the snow round a pylon is left ungroomed (src/snow/islands.js): look past it, 14 m to either side
+    if ([-14, -9, 0, 9, 14].some(d => resort.ground.surface(p[0] + s.x * d, p[2] + s.z * d, 0) > 0.35))
       mattress(...p, s.x, s.z, 1, 1, 1, 0, lean);
   }
   if (steelwork.length) {
@@ -410,7 +442,7 @@ export function hardware(resort, basic, ends) {
     if (ownStation(p)) return;
     // Where the survey knows a building round the wheel, that building is the station: a second roof would stick out of it.
     if (!heavy || resort.housed.has(p[0] + ' ' + p[2])) return;
-    if (modern) station(p[0], center.y, p[2], s.x, s.z, gauge + 1.75);
+    if (modern) station(p[0], center.y, p[2], s.x, s.z, (gauge + HALF - RAIL) / HALF);
   });
   terminal.frustumCulled = false;
   resort.group.add(terminal);

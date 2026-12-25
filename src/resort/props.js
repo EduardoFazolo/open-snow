@@ -81,14 +81,22 @@ function gun() {
     ball(0.4, 0.1, 0.34, 0.05, 2.06, -0.24, snow),
   ]);
 }
-/** A snow lance: a thin mast that leans over the run, padded where people ride past. */
+/** A snow lance: a low pad with snow on it and a 5 m pole that leans over the run (film r9 at 12 to 28 s). */
 const lance = () =>
   join([
-    tube(0.42, 0.42, 2.4, 0, 0.75, 0, JACKET, 12),
-    tube(0.3, 0.42, 0.08, 0, 1.98, 0, snow, 12),
+    tube(0.42, 0.42, 1.6, 0, 0.25, 0, JACKET, 12),
+    paint(new THREE.SphereGeometry(0.42, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 1.04, 0), snow),
+    rod([0, 0.9, 0], [0, 4.7, 0.72], 0.05, steel),
+    rod([0, 4.7, 0.72], [0, 4.85, 1.05], 0.075, steel),
+  ]);
+/** The tall kind, with two pads one on the other: beside the run at its lower end (film r9 at 1040 to 1047 s). */
+const mast = () =>
+  join([
+    tube(0.45, 0.45, 2, 0, 0.5, 0, JACKET, 12),
+    tube(0.36, 0.36, 1.3, 0, 2.2, 0.06, JACKET, 12),
+    tube(0.24, 0.36, 0.08, 0, 2.88, 0.08, snow, 12),
     rod([0, 1.7, 0], [0, 9.4, 1.35], 0.055, steel),
     rod([0, 9.4, 1.35], [0, 9.55, 1.9], 0.09, steel),
-    block(0.3, 0.5, 0.22, 0.2, 2.5, 0.1, steel),
   ]);
 const sign = () =>
   join([
@@ -113,6 +121,29 @@ const padded = arms =>
       paint(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 4).rotateX(Math.PI / 2).translate(k * 1.0, y, 0.09), JACKET),
     ]),
   ]);
+/** An upright board on a post in a thick red pad: names of runs and closures. */
+const panel = () =>
+  join([
+    tube(0.27, 0.29, 2.35, 0, 0.87, 0, [0.3, 0.014, 0.014], 14),
+    tube(0.06, 0.06, 4.3, 0, 1.75, 0, [0.3, 0.15, 0.06], 8),
+    block(0.86, 1.25, 0.05, 0, 3.2, 0.09, JACKET),
+    block(0.6, 0.16, 0.012, 0, 3.55, 0.12, snow),
+    block(0.62, 0.05, 0.012, 0, 3.2, 0.12, snow),
+    block(0.62, 0.05, 0.012, 0, 3.05, 0.12, snow),
+  ]);
+/** A small square blue board on a steel post in a low red pad: 'lift the bar', a little way out of a chairlift station (film r9 at 0 to 2 s). */
+const notice = () =>
+  join([
+    tube(0.27, 0.29, 2.05, 0, 0.62, 0, [0.3, 0.014, 0.014], 14),
+    tube(0.035, 0.035, 3.7, 0, 1.4, 0, [0.3, 0.31, 0.32], 8),
+    block(0.62, 0.62, 0.04, 0, 2.85, 0.07, [0.012, 0.09, 0.3]),
+    block(0.05, 0.34, 0.012, -0.1, 2.88, 0.097, snow),
+    block(0.26, 0.05, 0.012, 0.02, 2.74, 0.097, snow),
+    block(0.05, 0.16, 0.012, 0.13, 2.67, 0.097, snow),
+  ]);
+/** A slim marker post with a coloured top. */
+const marker = () =>
+  join([tube(0.045, 0.045, 1.8, 0, 0.5, 0, [0.3, 0.3, 0.29], 7), tube(0.055, 0.055, 0.62, 0, 1.65, 0, JACKET, 7)]);
 /** A bare dark post at the edge of a run; `trestle` has a second leg and a green number plate, as at the corners of the nets. */
 const stake = () => tube(0.06, 0.075, 3, 0, 1.1, 0, [0.085, 0.07, 0.055], 7);
 const trestle = () =>
@@ -169,19 +200,32 @@ const barrier = () =>
 /** Skis and boards leaning on a timber frame. */
 const rack = () =>
   join([
-    block(2.4, 0.08, 0.08, 0, 1.15, 0, wood),
-    ...[-1.15, 1.15].map(x => block(0.08, 1.3, 0.08, x, 0.55, 0, wood)),
+    ...[0.75, 1.58].map(y => block(2.7, 0.11, 0.08, 0, y, 0, wood)),
+    ...[-1.25, 1.25].flatMap(x => [
+      block(0.15, 1.85, 0.15, x, 0.85, 0, wood),
+      block(0.14, 0.1, 1.3, x, 0.03, 0, wood),
+      rod([x, 0.62, 0], [x, 0.06, 0.55], 0.05, wood),
+      rod([x, 0.62, 0], [x, 0.06, -0.55], 0.05, wood),
+    ]),
+    // boards and pairs of skis leaning on both sides
     ...[
-      [0.03, 0.03, 0.035],
-      [0.5, 0.34, 0.02],
-      [0.4, 0.4, 0.4],
-      [0.02, 0.06, 0.2],
-      [0.35, 0.03, 0.02],
-      [0.04, 0.05, 0.05],
-      [0.5, 0.5, 0.48],
-    ].map((c, i) =>
-      paint(new THREE.BoxGeometry(i % 3 ? 0.09 : 0.27, 1.65, 0.03).rotateX(-0.2).translate(-0.95 + i * 0.31, 0.78, 0.16), c),
-    ),
+      [0, 1, [0.03, 0.03, 0.035]],
+      [1, 0, [0.42, 0.42, 0.42]],
+      [2, 0, [0.03, 0.09, 0.32]],
+      [3, 1, [0.34, 0.35, 0.35]],
+      [4, 0, [0.03, 0.03, 0.03]],
+      [5, 0, [0.3, 0.03, 0.025]],
+      [6, 1, [0.05, 0.13, 0.13]],
+      [7, 0, [0.4, 0.42, 0.44]],
+    ].flatMap(([i, wide, rgb]) => {
+      const lean = i % 2 ? 0.2 : -0.2,
+        put = g => g.rotateX(lean).translate(-1.05 + i * 0.3, 0.8, -lean * 0.8),
+        blade = (w, x) => paint(put(new THREE.CapsuleGeometry(w / 2, 1.62 - w, 2, 8).scale(1, 1, 0.18).translate(x, 0, 0)), rgb),
+        clamp = (w, y, x) => paint(put(new THREE.BoxGeometry(w, 0.2, 0.12).translate(x, y, lean > 0 ? 0.05 : -0.05)), black);
+      return wide
+        ? [blade(0.26, 0), clamp(0.2, 0.22, 0), clamp(0.2, -0.26, 0)]
+        : [blade(0.085, -0.055), blade(0.085, 0.055), clamp(0.17, -0.08, 0)];
+    }),
   ]);
 /** A round shelter under a cap of snow. */
 const dome = () =>
@@ -264,13 +308,13 @@ const trunk = (y, z, lean = 0) => [
   paint(new THREE.CapsuleGeometry(0.17, 0.34, 3, 9).scale(1.12, 1, 0.8).rotateX(lean).translate(0, y, z), JACKET),
   ball(0.17, 0.12, 0.14, 0, y - 0.3, z - lean * 0.24, TROUSERS),
 ];
-const head = (y, z) => [
+const head = (y, z, hat = HELMET) => [
   ball(0.105, 0.13, 0.115, 0, y, z, skin),
-  ball(0.135, 0.13, 0.145, 0, y + 0.045, z - 0.018, HELMET),
+  ball(0.135, 0.13, 0.145, 0, y + 0.045, z - 0.018, hat),
   block(0.2, 0.075, 0.05, 0, y + 0.015, z + 0.115, black),
 ];
 const ski = (x, turn = 0) =>
-  paint(new THREE.BoxGeometry(0.085, 0.03, 1.66).rotateY(turn).translate(x, 0.035, 0.1), [0.3, 0.05, 0.04]);
+  paint(new THREE.BoxGeometry(0.085, 0.03, 1.66).rotateY(turn).translate(x, 0.035, 0.1), [0.16, 0.15, 0.14]);
 const poses = {
   stand: () =>
     join([
@@ -280,6 +324,21 @@ const poses = {
       ...arm([-0.22, 1.4, 0], [-0.31, 1.13, 0.03], [-0.25, 0.92, 0.17]),
       ...arm([0.22, 1.4, 0], [0.31, 1.13, 0.02], [0.27, 0.92, 0.14]),
       ...head(1.64, 0.02),
+    ]),
+  // upright on skis, a small pack on the back
+  wait: () =>
+    join([
+      ...leg([-0.1, 0.88, -0.02], [-0.12, 0.48, 0.07], [-0.14, 0.1, 0]),
+      ...leg([0.1, 0.88, -0.02], [0.12, 0.48, 0.07], [0.14, 0.1, 0]),
+      ...trunk(1.2, 0.02, 0.1),
+      ...arm([-0.22, 1.42, 0.03], [-0.31, 1.15, 0.05], [-0.3, 1.02, 0.3]),
+      ...arm([0.22, 1.42, 0.03], [0.31, 1.15, 0.05], [0.3, 1.02, 0.3]),
+      ...head(1.65, 0.07, black),
+      paint(new THREE.CapsuleGeometry(0.12, 0.2, 2, 8).scale(1.1, 1, 0.7).rotateX(0.1).translate(0, 1.27, -0.2), black),
+      ski(-0.15),
+      ski(0.15),
+      rod([-0.3, 1.06, 0.32], [-0.38, 0.03, 0.42], 0.012, steel),
+      rod([0.3, 1.06, 0.32], [0.38, 0.03, 0.42], 0.012, steel),
     ]),
   // on the snow, with the board flat beside
   sit: () =>
@@ -335,7 +394,11 @@ const poses = {
 // [builder, width and height of the shadow it throws, farthest distance it is drawn from]
 export const kinds = {
   gun: [gun, 1.0, 3, 1500],
-  lance: [lance, 0.55, 2, 1100],
+  lance: [lance, 0.7, 1.4, 1100],
+  mast: [mast, 0.6, 3, 1100],
+  panel: [panel, 0.6, 3.6, 1300],
+  notice: [notice, 0.5, 3.3, 900],
+  marker: [marker, 0.12, 1.9, 700],
   sign: [sign, 0.34, 2.2, 1300],
   disc: [disc, 0.12, 2.3, 650],
   post: [() => padded([]), 0.5, 3.4, 1300],
@@ -346,7 +409,7 @@ export const kinds = {
   cap: [cap, 0, 0, 400],
   flag: [flag, 0.7, 4.4, 1500],
   feather: [feather, 0.5, 3.2, 1500],
-  rack: [rack, 1.2, 1.3, 900],
+  rack: [rack, 1.2, 1.7, 900],
   barrier: [barrier, 2.3, 0.6, 1100],
   dome: [dome, 2, 3, 1500],
   table: [table, 1.4, 0.7, 600],
@@ -386,6 +449,9 @@ const colours = {
   feather: [0.36, 0.015, 0.015],
   deckchair: [0.62, 0.42, 0.55],
   lance: padding,
+  mast: [0.3, 0.018, 0.018],
+  panel: blue,
+  marker: blue,
 };
 const dice = seed => {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -858,7 +924,7 @@ export class Props {
       size: 0.93 + dice(seed + 2) * 0.13,
       person,
       rgb: o.rgb ?? (person ? jackets[Math.floor(dice(seed) * jackets.length)] : (colours[name] ?? snow)),
-      legs: trousers[Math.floor(dice(seed + 1) * trousers.length)],
+      legs: o.legs ?? trousers[Math.floor(dice(seed + 1) * trousers.length)],
       way: o.way,
       during: o.during,
       wide: kind[1],
@@ -870,6 +936,10 @@ export class Props {
         'flag',
         'feather',
         'lance',
+        'mast',
+        'panel',
+        'notice',
+        'marker',
         'post',
         'signpost',
         'stake',
@@ -880,7 +950,11 @@ export class Props {
         'umbrella',
         'pavilion',
       ].includes(name),
-      thin: person || ['sign', 'lance', 'disc', 'flag', 'post', 'signpost', 'stake', 'trestle'].includes(name),
+      thin:
+        person ||
+        ['sign', 'lance', 'mast', 'panel', 'notice', 'marker', 'disc', 'flag', 'post', 'signpost', 'stake', 'trestle'].includes(
+          name,
+        ),
     };
     if (live) along(o.way, this.time, it);
     this.#ground(it);
@@ -1094,27 +1168,34 @@ export class Props {
       this.resort.group.add(o);
     }
   }
-  /** A long cloth on thin red stakes along the edge of a run: pts from stake to stake. With `text` a green one that says so, else orange with black arrows. */
-  #band({ pts, text, high = text ? 0.62 : 0.52, up = 0.4, flip }) {
+  /** A long cloth on thin red stakes along the edge of a run: pts from stake to stake. With `text` one that says so, green or as `back` tells, else orange with black arrows. */
+  #band({ pts, text, back, high = text ? 0.62 : 0.52, up = 0.4, flip }) {
     const { t, ground } = this,
       tile = text ? 3.4 : 0.8, // metres until the picture repeats
       map = texture(
-        lettering(text ? [text] : [], tile / high, text ? '#1fa04a' : '#ef5a33', text ? '#f2f5f0' : '#1c1512', (x, w, h) => {
-          x.fillStyle = text ? '#c8d51e' : '#1c1512';
-          x.fillRect(0, 0, w, h * 0.07);
-          x.fillRect(0, h * 0.93, w, h * 0.07);
-          if (text) return;
-          x.beginPath();
-          [
-            [0.62, 0.2],
-            [0.36, 0.5],
-            [0.62, 0.8],
-            [0.7, 0.8],
-            [0.52, 0.5],
-            [0.7, 0.2],
-          ].forEach(([u, v]) => x.lineTo((flip ? 1 - u : u) * w, v * h));
-          x.fill();
-        }),
+        lettering(
+          text ? [text] : [],
+          tile / high,
+          text ? (back ?? '#1fa04a') : '#ef5a33',
+          text ? '#f2f5f0' : '#1c1512',
+          (x, w, h) => {
+            if (back) return;
+            x.fillStyle = text ? '#c8d51e' : '#1c1512';
+            x.fillRect(0, 0, w, h * 0.07);
+            x.fillRect(0, h * 0.93, w, h * 0.07);
+            if (text) return;
+            x.beginPath();
+            [
+              [0.62, 0.2],
+              [0.36, 0.5],
+              [0.62, 0.8],
+              [0.7, 0.8],
+              [0.52, 0.5],
+              [0.7, 0.2],
+            ].forEach(([u, v]) => x.lineTo((flip ? 1 - u : u) * w, v * h));
+            x.fill();
+          },
+        ),
       );
     map.value.wrapS = THREE.RepeatWrapping;
     const P = [],

@@ -34,7 +34,7 @@ import {
   abs,
 } from 'three/tsl';
 import { driftNormal, trail } from './resort/roof.js';
-import { ownStation, summit } from './resort/summit.js';
+import { ownStation, railsPast, replaced, summit, wheels } from './resort/summit.js';
 import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
 import { rig } from './resort/rope.js';
@@ -43,7 +43,19 @@ import { Props } from './resort/props.js';
 import { greatRoofs, roofRails } from './resort/greatroof.js';
 import { AHEAD, EYE, OwnChair, RAISE } from './resort/seat.js';
 import { CarrierShadows } from './resort/swing.js';
-import { bars, loadingAreas, bigCabin, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
+import {
+  bars,
+  blackCabin,
+  words,
+  loadingAreas,
+  bigCabin,
+  hardware,
+  streetLights,
+  chair,
+  chairWidth,
+  cabinGeo,
+} from './resort/lifts.js';
+import { lettering } from './resort/lettering.js';
 import { finishes } from './resort/finishes.js';
 import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
@@ -58,6 +70,22 @@ const basic = (t, color, pos) => {
   m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
   return m;
 };
+
+/** On a lift with chairs and cabins every so many is a cabin. */
+const MIX = 5;
+/** Numbers of the surveyed shells whose middle lies within a metre of these places. */
+function shellsAt(v, places) {
+  const found = new Map();
+  for (let a = 0; a < v.length; a += 10)
+    if (places.some(([x, z]) => Math.abs(v[a] - x) < 40 && Math.abs(v[a + 2] - z) < 40)) {
+      const m = found.get(v[a + 9]) ?? [0, 0, 0];
+      found.set(v[a + 9], m);
+      m[0] += v[a];
+      m[1] += v[a + 2];
+      m[2]++;
+    }
+  return [...found].filter(([, m]) => places.some(([x, z]) => Math.hypot(m[0] / m[2] - x, m[1] / m[2] - z) < 1)).map(([s]) => s);
+}
 
 /** Open station at the top of Crêtes, measured in the film from 339 to 346 s: chairs brake over 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m. */
 const OPEN = [0.75, 1.3];
@@ -130,6 +158,7 @@ export class Resort {
     this.maps = finishes();
     // shells of the survey that are built by hand go under the ground: every other list counts on their number
     const gone = new Set((this.data.gone ?? []).map(Math.fround));
+    for (const s of shellsAt(raw.bv, replaced)) gone.add(s);
     if (gone.size) for (let a = 0; a < raw.bv.length; a += 10) if (gone.has(raw.bv[a + 9])) raw.bv[a + 1] -= 900;
     this.#buildings(raw.bv, raw.bi);
     this.#lifts();
@@ -248,8 +277,12 @@ export class Resort {
       idx = [],
       masts = [],
       ends = [],
-      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [], big: [] };
+      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [], big: [], black: [], belle: [], red: [] };
     this.lines = [];
+    for (const { lift, end, at } of wheels) {
+      const l = this.data.lifts.find(l => l.name === lift);
+      if (l?.heads) [l.pts[end], l.heads[end]] = [[at[0], l.pts[end][1], at[2]], at];
+    }
     for (const l of this.data.lifts) {
       const lineRig = rig(l, this.ground);
       l.ride = lineRig.ride;
@@ -296,7 +329,9 @@ export class Resort {
           l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
       const ends_ = lineRig.ends,
         own = ends_.some(e => ownStation(e.p)),
-        on = [0, 1].map(i => (ownStation(ends_[i].p) ? 13 : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5)),
+        on = [0, 1].map(i =>
+          ownStation(ends_[i].p) ? railsPast(ends_[i].p) : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5,
+        ),
         rails = lineRig.up.map(i => (ends_[0].modern ? round(paths[i], ends_, i ? -1 : 1, on) : paths[i])),
         len = rails[0].len;
       const line = {
@@ -310,11 +345,16 @@ export class Resort {
         ...timetable(len, speed, ends_[0].modern, own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined),
       };
       line.n = Math.max(1, Math.floor((line.T * speed) / gap));
+      // One rope, two kinds: every fifth is a cabin, chairs with red cushions between them (counted in film r9 at 1016 to 1040 s).
+      if (l.kind === 'mixed_lift') {
+        line.mix = [l.name === 'Belle Étoile' ? 'belle' : 'black', 'red'];
+        line.n = MIX * Math.max(1, Math.round(line.n / MIX));
+      }
       line.every = line.T / line.n;
       line.creep = [own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined];
       line.home = { speed, T: line.T, when: line.when, pace: line.pace, every: line.every };
       line.phase = [0, 0];
-      for (let i = 0; i < line.n * 2 + 14; i++) cars[line.list].push(0); // a film may space them closer
+      for (let i = 0; i < line.n * 2 + 14; i++) for (const k of line.mix ?? [line.list]) cars[k].push(0); // a film may space them closer
       this.lines.push(line);
     }
     const t = this.t,
@@ -417,7 +457,8 @@ export class Resort {
     // Seen from far: the same few bars in quiet tones. Black against white made them look cut out of paper.
     const frame = [0.045, 0.049, 0.052],
       shell = [0.022, 0.026, 0.03];
-    const distantChair = n => {
+    const cushions = [0.17, 0.014, 0.012];
+    const distantChair = (n, seat = shell) => {
       const w = chairWidth(n);
       return bars([
         [0.12, 1.75, 0.12, 0, -0.88, 0.2, frame],
@@ -425,9 +466,9 @@ export class Resort {
         [w * 0.35, 0.12, 0.1, 0, -2.2, 0.1, frame],
         ...[-1, 1].map(k => [0.09, 0.95, 0.09, (k * w) / 2, -3.2, 0.1, frame]),
         [w, 0.06, 0.06, 0, -2.88, -0.28, frame],
-        [w, 0.5, 0.12, 0, -3.36, 0.08, shell],
+        [w, 0.5, 0.12, 0, -3.36, 0.08, seat],
         [w - 0.2, 0.26, 0.04, 0, -3.26, 0.17, [0.2, 0.205, 0.2]],
-        [w, 0.16, 0.56, 0, -3.66, -0.18, shell],
+        [w, 0.16, 0.56, 0, -3.66, -0.18, seat],
       ]);
     };
     const distantBig = bars([
@@ -438,7 +479,36 @@ export class Resort {
       [0.14, 1.62, 0.14, 0, -0.81, 0, frame],
       [2, 2.06, 2.25, 0, -2.61, 0, [0.09, 0.1, 0.116]],
     ]);
+    const distantBlack = bars([
+      [0.12, 1.4, 0.12, 0, -0.7, 0.2, frame],
+      [1.9, 1.95, 2.2, 0, -2.6, 0, [0.02, 0.022, 0.026]],
+      [1.2, 0.09, 1.4, 0, -1.5, 0, [0.6, 0.62, 0.65]],
+    ]);
+    const alps = (x, w, h) => {
+      // the resort's own mark: a white disc with the number between the two words
+      x.font = `bold ${h * 0.5}px sans-serif`;
+      x.textAlign = 'right';
+      x.fillText('les', w * 0.36, h * 0.56);
+      x.textAlign = 'left';
+      x.fillText('alpes', w * 0.58, h * 0.56);
+      x.beginPath();
+      x.arc(w * 0.47, h * 0.5, h * 0.42, 0, 7);
+      x.fill();
+      x.fillStyle = '#0c0d10';
+      x.textAlign = 'center';
+      x.font = `bold ${h * 0.8}px sans-serif`;
+      x.fillText('2', w * 0.47, h * 0.55);
+    };
+    const wide = (2 * words.half) / (words.hi - words.lo),
+      mark = cars.black.length + cars.belle.length ? texture(lettering([], wide, '#000', '#fff', alps)) : null,
+      name = cars.belle.length ? texture(lettering(['BELLE ÉTOILE'], wide, '#000', '#fff')) : null;
     for (const [k, geo, close] of [
+      ['red', chair(6, cushions), true],
+      ['red', distantChair(6, cushions), false],
+      ...['black', 'belle'].flatMap(k => [
+        [k, blackCabin(), true],
+        [k, distantBlack, false],
+      ]),
       ...[2, 4, 6, 8].flatMap(n => [
         ['chair' + n, chair(n), true],
         ['chair' + n, distantChair(n), false],
@@ -473,18 +543,35 @@ export class Resort {
           .sub(max(share.x, max(share.y, share.z)))
           .sub(min(share.x, min(share.y, share.z)));
       }
-      const glass = step(-3.1, varying(positionGeometry.y)).mul(step(varying(positionGeometry.y), -2.05)),
-        color = t.shade(
-          attribute('finish', 'vec3'),
-          n,
-          positionWorld,
-          k !== 'cabin'
-            ? vec3(0)
-            : t
-                .skyAt(normalize(vec3(n.x, 0.25, n.z)))
-                .mul(glass)
-                .mul(0.18),
-        );
+      const dark = k === 'black' || k === 'belle',
+        [lo, hi] = dark ? words.panes : [-3.1, -2.05],
+        here = varying(positionGeometry),
+        glass = step(lo, here.y).mul(step(here.y, hi));
+      let coat = attribute('finish', 'vec3');
+      if (dark && close) {
+        // words on the two long sides, white on black
+        const side = varying(normalGeometry).x,
+          at = vec2(
+            here.z.mul(side.sign()).negate().div(words.half).mul(0.5).add(0.5),
+            here.y.sub(words.lo).div(words.hi - words.lo),
+          ),
+          inside = step(0.75, abs(side))
+            .mul(step(abs(at.x.sub(0.5)), 0.5))
+            .mul(step(abs(at.y.sub(0.5)), 0.5)),
+          ink = k === 'belle' ? mix(mark.sample(at).r, name.sample(at).r, step(0, side)) : mark.sample(at).r;
+        coat = mix(coat, vec3(0.55), ink.mul(inside));
+      }
+      const color = t.shade(
+        coat,
+        n,
+        positionWorld,
+        k !== 'cabin' && !dark
+          ? vec3(0)
+          : t
+              .skyAt(normalize(vec3(n.x, 0.25, n.z)))
+              .mul(glass)
+              .mul(dark ? 0.1 : 0.18),
+      );
       const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(body).add(p.xyz)), cars[k].length);
       mesh.frustumCulled = false;
       if (cover) {
@@ -776,20 +863,23 @@ export class Resort {
     if (own && !off && own.line.list.startsWith('chair')) this.#hold(own);
     else this.own?.hide();
     for (const l of this.lines) {
-      const near = this.cars[l.list + 'Near'],
-        far = this.cars[l.list + 'Far'],
-        len = l.paths[0].len,
+      const len = l.paths[0].len,
         clock = l.day ? ran(l.day.stops, this.film ?? 0) : this.time,
         still = l.day && this.film != null && ran(l.day.stops, this.film) === ran(l.day.stops, this.film - 0.05),
-        big = l.list === 'big',
-        cabin = l.list === 'cabin',
-        kind = big ? 2 : cabin ? 1 : 0,
-        wide = big ? 2.7 : cabin ? 2.1 : chairWidth(l.seats),
-        room = near.a.array.length / 8;
+        big = l.list === 'big';
       for (let k = 0; k < 2; k++) {
         const lag = k || !l.day || !l.lag ? 0 : l.lag * Math.min(Math.max(1 - (this.film - (l.day.leave ?? 1e9)) / 240, 0), 1),
           first = (((clock + l.phase[k] + lag) % l.every) + l.every) % l.every;
         for (let at = first; at < l.T; at += l.every) {
+          // every car keeps its number all the way round, and with it what it is
+          const number = Math.round((clock + l.phase[k] + lag - at) / l.every),
+            list = l.mix ? l.mix[number % MIX ? 1 : 0] : l.list,
+            near = this.cars[list + 'Near'],
+            far = this.cars[list + 'Far'],
+            room = near.a.array.length / 8,
+            cabin = list === 'cabin' || (l.mix && list !== 'red'),
+            kind = big ? 2 : cabin ? 1 : 0,
+            wide = big ? 2.7 : cabin ? 2.1 : chairWidth(l.seats);
           const s = placeAt(l, at, len);
           // the rider's own chair stands in for the one that would hang there
           const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.tubes.visible;

@@ -8,6 +8,14 @@ import { block } from './details.js';
 export const measured = {
   'Jandri I': [{ near: [-4218.8, 119.1], foot: [-4215.5, 117.75], top: [-4225, 2343.3, 114.6] }],
 };
+/** Round pylons built after the laser flew: x, z on the map, metres from the ground to the rope. Belle Étoile from film r9, 1009 and 1010 s for the one on the
+    slope, seven moments from 1022 to 1033 s for the one below the station of Crêtes; both stand where the map says, to a few pixels. */
+export const tall = {
+  'Belle Étoile': [
+    [-4656.7, -510.4, 21.8],
+    [-4540.4, -462, 24],
+  ],
+};
 export const SADDLE = 14; // metres of saddle to either side
 const steel = [0.23, 0.242, 0.245],
   dark = [0.12, 0.13, 0.135];

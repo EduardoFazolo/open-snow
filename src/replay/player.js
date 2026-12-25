@@ -393,6 +393,25 @@ export class Player {
     if (jump) this.game.setHour(day.hour);
     return elapsed;
   }
+  /** The sun in the picture, and not behind a slope, fills the lens with a thin veil of light. */
+  veil() {
+    const { weather, sky, cam, ground, lens } = this.game,
+      [first, later = first] = [this.ride.weather?.[0]?.lens ?? 0].flat(), // the camera settles in its first seconds, and the veil with it
+      much = first + (later - first) * Math.min(1, this.time / 5);
+    if (!much) return;
+    let goal = 0;
+    if (lens.now) {
+      const s = sky.sun,
+        e = cam.matrixWorld.elements,
+        { x, y, z } = cam.position,
+        ahead = -(e[8] * s.x + e[9] * s.y + e[10] * s.z), // 1: straight at the sun
+        h = Math.max(Math.hypot(s.x, s.z), 0.01);
+      goal = much * Math.min(1, Math.max(0, (ahead - 0.5) / 0.3));
+      for (let t = 12; goal && t < 5000; t *= 1.2) if (ground.height(x + (s.x / h) * t, z + (s.z / h) * t) > y + (s.y / h) * t) goal = 0;
+    }
+    const v = weather.veil;
+    v.value += (goal - v.value) * (this.cut || this.paused ? 1 : 1 - Math.exp(-4 * Math.min(this.dt || 1 / 60, 0.1)));
+  }
   grade(balance) {
     const { tracks } = this.ride;
     // A seek is a cut. Its apparent velocity must not blur the still frame.
@@ -406,6 +425,7 @@ export class Player {
     if (tracks.shutter && this.game.lens.now && !this.cut && !this.paused)
       this.game.shutter.value =
         Math.min(sample(tracks, 'shutter', this.time) / Math.max(this.dt || 1 / 60, 1 / 240), 1.2) * this.speed;
+    this.veil();
     if (tracks.exposure) this.game.renderer.toneMappingExposure = sample(tracks, 'exposure', this.time);
     if (tracks.whiteBalance) balance.fromArray(sample(tracks, 'whiteBalance', this.time, scratch));
   }

@@ -35,7 +35,8 @@ explains the list. `move` shifts the solved path once, `marks` are surveyed pylo
 
 After the ground has changed (`height_2m.f32`), `node tools/replay/settle.mjs r9 r3 [--ground <folder>]` puts the paths of the films back on it: board and eye keep their height over the snow, lift, ramp and jumps stay. It may run any number of times. The ride remembers the ground it lies on (`source.ground`).
 
-`drift` { second: [x, z] } puts the solved path right where it wanders, with straight lines in between. It is stored in the ride and never added twice.
+`drift` { second: [x, z] } puts the solved path right where it wanders, with straight lines in between. It is stored in the ride and never added twice. `turns_<ride>.json` does the same for the
+direction of the camera (docs/REPLAY_R9.md, "Direction from the far ridges").
 
 Film r9 (`public/films/r9.firn`, solved for the whole film): around 806 to 841 s its path still stands 0.2, 6.6 m from the surveyed place, because its Crêtes marks use the old
 OpenStreetMap pylon feet (see below). `sight` corrects the sight lines by that much; the ride's own path is left alone. Surveyed marks at four moments then fall within 3 pixels
@@ -46,6 +47,9 @@ Above 1950 m buildings are timber huts, and those the survey calls industrial ar
 Ridges run the way the laser saw the roof fall.
 
 Check: `ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port>` (cost on and off, a moving person, everyday resort after a film).
+
+`lance` is the short snow lance on its pad, `mast` the tall one with two pads, `panel` an upright board on a pad, `marker` a slim post with a coloured top, `notice` a small square blue board on a steel post in a low red pad. A person may `wait` (upright on skis,
+with a pack) and carry `legs`, the colour of the trousers.
 
 People more than 120 m away are drawn up to 22 % taller, wider and darker: at true size snow swallows them, while the film shows them clearly.
 The two crowds beside the restaurant in film r9 stand where the film shows people; how many and how they group is a guess.

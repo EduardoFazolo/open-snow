@@ -8,8 +8,8 @@ const pale = [0.62, 0.6, 0.54],
   black = [0.012, 0.014, 0.017],
   snow = [0.86, 0.88, 0.91],
   blue = [0.011, 0.045, 0.085],
-  wood = [0.1, 0.049, 0.023],
-  dark = [0.05, 0.028, 0.016];
+  wood = [0.155, 0.097, 0.058],
+  dark = [0.065, 0.038, 0.023];
 /** kit: the building blocks and finishes of summit.js. H: height of the snow. Gives back finished pieces, and boards with lettering:
     { text, at: [x, y, z] middle, to: [x, z] the way the text runs, w, h, back, ink }. */
 export function plaza(kit, H) {
@@ -107,8 +107,8 @@ export function plaza(kit, H) {
 
 const U = [0.8958, 0.4444], // along the front of the restaurant, from its low end up the slope
   OUT = [-0.4444, 0.8958], // towards the run
-  timber = [0.115, 0.054, 0.025],
-  rail = [0.085, 0.041, 0.019];
+  timber = [0.15, 0.094, 0.056],
+  rail = [0.14, 0.084, 0.048];
 /** The restaurant in its own axes: x along the front, y altitude, z towards the run; the origin is the outer corner of the deck. */
 function restaurant({ box, bar, dress, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H, out, signs) {
   const world = (x, z) => [-4401.4 + U[0] * x + OUT[0] * z, -350.9 + U[1] * x + OUT[1] * z],
@@ -265,40 +265,135 @@ function restaurant({ box, bar, dress, prism, slab, place, windowAt, gableHut, C
       );
       for (let x = a; x <= b + 0.01; x += L / Math.round(L / 1.9)) p.push(box(0.16, 1.25, 0.16, x, y + 0.6, -5, dark));
     }
-    // two young spruces
-    for (const [x, z, h] of [
-      [43.2, -7.6, 3.6],
-      [46.8, -6.6, 3.1],
+    // Two young spruces in long planters, one on either side of the gate: tips from film r3 (706, 712 and 718 s).
+    const frame = [0.25, 0.122, 0.05],
+      slat = [0.05, 0.026, 0.017],
+      dice = k => Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1;
+    for (const [x, z, h, m] of [
+      [47.2, -3.75, 3.9, -3.95],
+      [47.5, -9.7, 3.4, -9.75],
     ]) {
       const y = H(...world(x, z));
-      for (let k = 0; k < 6; k++) {
-        const r = 1.15 * (1 - k / 6.6),
-          at = y + 0.5 + (k * h) / 6.6;
+      p.push(
+        box(1.5, 1.35, 2.9, x - 0.2, y + 0.35, m, frame, LEVEL),
+        box(1.62, 0.09, 3.02, x - 0.2, y + 1.05, m, frame),
+        box(1.36, 0.06, 2.76, x - 0.2, y + 1.08, m, snow, SNOW),
+        round(0.07, 0.015, h, x, y + 1 + h / 2, z, [0.045, 0.032, 0.022]),
+      );
+      // boughs in rings, each with twigs to both sides; the upper ones point up
+      for (let k = 0; k < 11; k++)
+        for (let i = 0; i < 7; i++) {
+          const n = k * 7 + i + x * 10,
+            f = k / 11,
+            long = (1.3 * (1 - f) + 0.16) * (0.65 + 0.6 * dice(n)),
+            turn = ((i + dice(n + 0.3) * 0.8 + k * 0.4) / 7) * Math.PI * 2,
+            up = 0.12 + 0.75 * f + 0.3 * dice(n + 0.7),
+            from = y + 1.15 + f * h * 0.94;
+          for (const [off, size, at] of [
+            [0, 1, 0],
+            [0.75, 0.55, 0.3],
+            [-0.75, 0.55, 0.42],
+          ]) {
+            const l = long * size,
+              green = 0.7 + 0.6 * dice(n + off);
+            p.push(
+              dress(
+                new THREE.ConeGeometry(0.075 + 0.05 * size, l, 4, 1, true)
+                  .rotateZ(-Math.PI / 2)
+                  .translate(l / 2, 0, 0)
+                  .rotateY(off)
+                  .translate(long * at, 0, 0)
+                  .rotateZ(up)
+                  .rotateY(turn)
+                  .translate(x, from, z),
+                [0.062 * green, 0.074 * green, 0.032 * green],
+              ),
+            );
+          }
+        }
+    }
+    put(p);
+  }
+  {
+    // Gate of the terrace, and the timber panels that run out from it beside the ski racks: film r3 at 706, 712 and 718 s. The gable's top and both its eaves
+    // meet within 0.15 m from all three.
+    const p = [],
+      frame = [0.25, 0.122, 0.05],
+      slat = [0.085, 0.046, 0.032],
+      old = [0.1, 0.078, 0.064],
+      x = 46.9,
+      z = -6.74,
+      L = 2.3,
+      W = 2.6,
+      g = H(...world(x, z)),
+      ridge = g + 4.75,
+      eave = g + 3.05,
+      at = (w, d) => ridge + d - (w / W) * (ridge - eave);
+    // open on both sides, its ridge along x, so that the gable looks out over the snow; each side stands on one stout pillar with curved braces
+    for (const k of [-1, 1]) {
+      const sheet = (a, b, lo, hi, from, long, rgb, style) =>
         p.push(
-          round(r, r * 0.25, h / 4.2, x, at + 0.3, z, [0.012, 0.024, 0.015], undefined, 9),
-          round(r * 0.72, 0.05, h / 9, x, at + 0.52, z, snow, SNOW, 9),
+          prism(
+            [
+              [k * a, at(a, lo)],
+              [k * b, at(b, lo)],
+              [k * b, at(b, hi)],
+              [k * a, at(a, hi)],
+            ],
+            long,
+            from,
+            rgb,
+            style,
+          )
+            .rotateY(Math.PI / 2)
+            .translate(x, 0, z),
         );
+      sheet(0, W, 0, 0.1, -L / 2, L, old, LEVEL);
+      // the wind left only patches of snow on it
+      if (k > 0)
+        for (const [a, b, from, long] of [
+          [0.25, 1.1, -1.1, 1.5],
+          [0.9, 1.75, -1.1, 1.15],
+          [1.6, 2.5, -1, 1.7],
+        ])
+          sheet(a, b, 0.1, 0.13, from, long, snow, SNOW);
+      for (const i of [-1, 1]) sheet(0, W + 0.04, -0.17, 0.03, i * (L / 2 + 0.03) - 0.03, 0.06, old);
+      const post = z + k * 1.45;
+      p.push(
+        box(0.3, 3.4, 0.3, x, g + 1, post, frame, UPRIGHT),
+        box(0.42, 0.16, 0.42, x, g + 1.35, post, frame),
+        box(0.18, 0.2, 2.3, x, eave - 0.1, z + k * 1.25, frame),
+        bar([x, g + 1.9, post], [x, eave - 0.1, post + k * 0.85], 0.075, frame, 4),
+        bar([x, eave - 0.3, post], [x, eave + 0.55, post - k * 0.4], 0.12, frame, 4),
+        bar([x, eave + 0.55, post - k * 0.4], [x, ridge - 0.25, z], 0.12, frame, 4),
+        bar([x - 0.95, eave + 0.1, post], [x, g + 2, post], 0.075, frame, 4),
+        bar([x + 0.95, eave + 0.1, post], [x, g + 2, post], 0.075, frame, 4),
+      );
+    }
+    const panels = [
+      [49.05, -2.2],
+      [48.95, -0.1],
+      [48.8, 1.95],
+      [48.4, 4],
+      [47.8, 6],
+    ];
+    for (let i = 1; i < panels.length; i++) {
+      const [a, b] = [panels[i - 1], panels[i]],
+        y = [a, b].map(q => H(...world(...q)) - 0.02),
+        on = (u, h) => [a[0] + (b[0] - a[0]) * u, y[0] + (y[1] - y[0]) * u + h, a[1] + (b[1] - a[1]) * u],
+        turn = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      for (const u of [0.03, 0.97]) {
+        const [X, Y, Z] = on(u, 0.45);
+        p.push(box(0.11, 1.2, 0.11, X, Y, Z, frame));
+      }
+      for (const h of [0.2, 0.97]) p.push(bar(on(0.03, h), on(0.97, h), 0.06, frame, 4));
+      for (let k = 0; k < 11; k++) {
+        const [X, Y, Z] = on(0.1 + k * 0.08, 0.58);
+        p.push(dress(new THREE.BoxGeometry(0.035, 0.74, 0.145).rotateY(turn).translate(X, Y, Z), slat));
       }
     }
     put(p);
   }
-  // hut among the trees
-  put(
-    gableHut({
-      w: 2.3,
-      l: 2.6,
-      base: 2183.6,
-      eave: 2186.5,
-      ridge: 2187.9,
-      over: 0.35,
-      wall: rail,
-      style: UPRIGHT,
-      trim: dark,
-      drift: 0.34,
-    }),
-    45,
-    -9.6,
-  );
   {
     // Gondola hall behind: a black glazed box, 28 by 7 m, with white frames at both ends, held clear of the ground
     const lo = 2192.7,

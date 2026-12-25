@@ -113,7 +113,7 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - `src/resort/seat.js` draws the chair somebody sits in: side tubes, arms, back rest, safety bar with clamps and foot rests, measured in film r9 at 125 to 342 s. It replaces the
   ordinary chair that would hang there. The bar comes down three seconds after sitting and goes up before the station; a film can say when (`bar`).
 - `resort.bar` is null, or `{ left, right, axis, up }`: two points in the world for the hands, the direction of the tube, and 0 (on the lap) to 1 (folded away over the head).
-- Everybody rides the strand that climbs. On Crêtes that is the left rope (`climbsLeft` in `src/resort/rope.js`, seen in the film); the other lifts climb on the right, which is a guess.
+- Everybody rides the strand that climbs. On Crêtes and Belle Étoile that is the left rope (`climbsLeft` in `src/resort/rope.js`, seen in the films); the other lifts climb on the right, which is a guess.
 - `src/resort/swing.js` lays the shadow of every near chair and cabin on the snow and moves it along. The wide shadow picture is redrawn too seldom for that, so carriers are left out there.
 
 ## A lift as it ran on a certain day
@@ -123,3 +123,11 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - The lift stood still from about 806 s on, at least until 868 s. When it started again is not known; the ride takes 1056 s.
 - Open station at the top: chairs brake over about 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m (`OPEN` in `src/resort.js`), from the size of the chair ahead at 339 to 346 s.
 - Work platforms hang on the inside of the wheels. On the outside, where they were, the arms of the chairs would hit them.
+
+## Seen in the films
+- `src/resort/terminal.js` is the one station roof of lifts with detachable grips (section from the laser at Crêtes, ends and ceiling from film r9 at 337 to 343 s). The hand-built stations
+  of Crêtes and every everyday open station use it, stretched to the lift's own width.
+- Diable, Vallée Blanche and Belle Étoile carry cabins and chairs on one rope: every fifth is a black cabin, chairs with red cushions between them (counted at 1016 to 1040 s in r9 on Belle
+  Étoile only; the other two are taken to be the same). Which side of a cabin carries "BELLE ÉTOILE" is a guess.
+- Belle Étoile was built after the laser flew. Its two upper pylons are 21.8 and 24 m tall, not the usual 14 (`tall` in `src/resort/towers.js`). With that, 27 of 28 cars read from the film
+  between 1020 and 1040 s fall within 13 pixels (1280 wide), before it was 20 to 120. The lower pylons are still guessed. That day it ran at 4.0 m/s, a car every 10.6 s.

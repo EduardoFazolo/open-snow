@@ -1,7 +1,7 @@
 // Top of the Crêtes chairlift, 2400 m. Built by hand from a helmet film
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
-import { hull, vault } from './lifts.js';
+import { canopy } from './terminal.js';
 import { plaza } from './plaza.js';
 import { lettering } from './lettering.js';
 import {
@@ -45,7 +45,7 @@ const PLAIN = 0,
   LOGS = 11, // rounded larch boards, silvered by the weather
   PLATE = 12, // chequered steel
   HOOD = 13; // white sheet that the snow below lights up
-const red = [0.085, 0.027, 0.016],
+const red = [0.07, 0.028, 0.019],
   brown = [0.31, 0.145, 0.055],
   cream = [0.63, 0.6, 0.5],
   white = [0.64, 0.62, 0.55],
@@ -53,7 +53,7 @@ const red = [0.085, 0.027, 0.016],
   steel = [0.16, 0.17, 0.18],
   black = [0.025, 0.028, 0.032],
   snow = [0.86, 0.88, 0.91],
-  larch = [0.25, 0.175, 0.112],
+  larch = [0.4, 0.275, 0.165],
   concrete = [0.3, 0.3, 0.28],
   pad = [0.33, 0.012, 0.016],
   orange = [0.86, 0.1, 0.045],
@@ -202,6 +202,70 @@ function gableHut({ w, l, base, eave, ridge, over, wall, style, trim, roof = [0.
   for (let i = -1; i <= 1; i++) p.push(box(0.16, 0.2, L - 0.2, i * (w / 2 - 0.1), i ? eave - 0.02 : ridge - 0.16, 0, trim));
   return p;
 }
+
+/** A station roof of terminal.js in the finishes used here, at the height of its rope. */
+const crest = (rope, a, b) => {
+  const p = [],
+    kind = { hood: HOOD, ribs: RIBS, glass: GLASS, snow: SNOW };
+  canopy(
+    (geo, rgb, finish) => p.push(dress(geo.translate(0, rope, 0), rgb, kind[finish])),
+    a,
+    b,
+    (from, to) => p.push(bar([from[0], from[1] + rope, from[2]], [to[0], to[1] + rope, to[2]], 0.005, [0.34, 0.34, 0.33], 4)),
+  );
+  // where the chairs turn: the pale housing of the big wheel under the keel, and an orange warning board
+  p.push(
+    dress(new THREE.CylinderGeometry(3.2, 3.2, 0.75, 40).translate(0, rope - 1.3, b - 4.6), [0.6, 0.605, 0.595], HOOD),
+    box(0.9, 0.8, 0.05, -4.35, rope - 0.45, b + 0.05, orange),
+  );
+  return p;
+};
+/** Broad concrete post whose front leans towards the chairs that arrive (-z), a chequer plate on it, over a low plinth. z: its front foot. */
+const leaning = (x, z, base, deck, top) =>
+  [
+    [
+      [
+        [-1.2, base],
+        [1.3, base],
+        [1.3, deck + 0.08],
+        [-1.2, deck + 0.08],
+      ],
+      1.9,
+      0,
+      [0.27, 0.32, 0.33],
+    ],
+    [
+      [
+        [1.15, base],
+        [4, base],
+        [4, top],
+        [2.35, top],
+      ],
+      1.9,
+      0,
+      [0.2, 0.235, 0.24],
+    ],
+    [
+      [
+        [1.05, deck + 0.08],
+        [1.13, deck + 0.08],
+        [2.33, top],
+        [2.25, top],
+      ],
+      1.94,
+      -0.02,
+      [0.42, 0.4, 0.36],
+      PLATE,
+    ],
+  ].map(([pts, wide, off, rgb, style]) =>
+    prism(
+      pts.map(([u, v]) => [u + z, v]),
+      wide,
+      x + off,
+      rgb,
+      style,
+    ).applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2)),
+  );
 
 /** Natural stone: cells of uneven size with straight-ish joints. x: number of the stone 0..1, y: distance to the joint, zw: spare. */
 const rubble = wgslFn(`fn rubble(p: vec2<f32>) -> vec4<f32> {
@@ -378,135 +442,54 @@ export function summit(resort, basic) {
     all.push(place(p, -3998.4, 852.3, 30, 10.6));
   }
   {
-    // Crêtes chairlift terminal, open all round: a pale hull a metre under the rope on two posts in the middle, chairs passing on both sides.
-    // Hull outline from the aerial photo, posts and ramp from the film (330 to 349 s), rope height from the laser.
+    // Top station of the Crêtes chairlift, open all round, chairs passing on both sides. Its cross-section: terminal.js. Posts and ramp from the film
+    // (330 to 349 s), rope height and length from the laser.
     const g = H(-3969.6, 795.7),
       rope = 2414.09,
       deck = 2410.1,
-      w = 5.35,
-      p = [];
-    const scaled = pts => pts.map(([x, y]) => [x * w, rope + y]);
-    p.push(prism(scaled(hull), 25, -12.5, [0.74, 0.735, 0.715], HOOD));
-    p.push(prism(scaled(vault), 22.8, -11.4, [0.03, 0.036, 0.045], RIBS));
-    for (const z of [-12.5, 11.4])
-      p.push(prism(scaled(vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05])), 1, z, [0.6, 0.61, 0.6]));
-    const cap = vault.filter((_, i) => i > 2 && i < 12);
+      p = [...crest(rope, -11.7, 12.5)];
+    // The post at the drop: a steel tube with a ribbed foot on a concrete block, from three frames (336, 337, 338 s) to about 0.1 m.
+    const [px, pz] = [-0.63, -6.54],
+      foot = 2407.95,
+      tube = [0.075, 0.082, 0.088],
+      round = (r, y0, y1, rgb, n = 20) =>
+        p.push(dress(new THREE.CylinderGeometry(r, r, y1 - y0, n).translate(px, (y0 + y1) / 2, pz), rgb));
+    round(0.43, foot, rope - 1.05, tube);
+    round(0.62, foot, foot + 0.07, tube);
+    round(0.58, foot + 0.8, foot + 0.88, tube);
+    for (let i = 0; i < 10; i++)
+      p.push(
+        dress(
+          new THREE.BoxGeometry(0.2, 0.82, 0.035)
+            .translate(0.51, foot + 0.42, 0)
+            .rotateY((i / 10) * Math.PI * 2)
+            .translate(px, 0, pz),
+          tube,
+        ),
+      );
     p.push(
-      prism(
-        scaled([...cap.map(([x, y]) => [x, y + 0.03]), ...cap.map(([x, y]) => [x, y + 0.24]).reverse()]),
-        22.6,
-        -11.3,
-        snow,
-        SNOW,
-      ),
-      box(3.4, 1.3, 0.08, 0, rope + 2.1, 12.54, black, GLASS),
-      box(0.9, 0.8, 0.06, -2.9, rope + 2, 12.55, orange),
-      box(5.6, 1.5, 0.08, 0.3, rope + 1.9, -12.54, black, GLASS),
-      // the post at the drop, on its concrete block
-      box(0.95, 6, 1.1, 0, rope - 3.9, -10.8, [0.075, 0.082, 0.088]),
-      box(2.1, 4, 2.1, 0, g - 2.45, -10.8, concrete, CONCRETE),
-      box(6.4, 0.1, 0.5, 0, rope - 1.03, -10.8, [0.075, 0.082, 0.088]),
+      box(1.85, 4, 1.95, -0.5, foot - 2, -6.7, concrete, CONCRETE),
+      box(1.88, 0.03, 1.98, -0.5, foot - 0.85, -6.7, [0.16, 0.16, 0.15]),
+      box(7.4, 0.06, 0.8, px, rope - 1.12, pz, [0.02, 0.022, 0.024]),
     );
-    // ladder to the hull, a little aslant, with a sign on it
-    for (const x of [0.8, 1.25]) p.push(bar([x, g - 2.6, -12], [x, rope - 1, -11.1], 0.035, grey));
-    for (let i = 0; i < 17; i++) p.push(box(0.45, 0.04, 0.05, 1.02, g - 2.3 + i * 0.35, -11.95 + (i * 0.32 * 0.8) / 5.7, grey));
+    // its ladder, a little aslant
+    const rung = (k, side) => [0.32 - 0.3 * k + side * 0.13, foot + 0.1 + k * 4.8, -5.55 - 0.45 * k + side * 0.36];
+    for (const side of [0, 1]) p.push(bar(rung(0, side), rung(1, side), 0.03, grey));
+    for (let i = 1; i < 15; i++) p.push(bar(rung(i / 15, 0), rung(i / 15, 1), 0.018, grey, 4));
     // Film r9 ran 4 m behind along the rope here (found on the surveyed hut): what was read from it stands that much further in.
     // the broad post beside the ramp: grey steel, its front a slanting chequer plate over a low plinth
-    p.push(
-      ...[
-        [
-          [
-            [-1.2, g - 1],
-            [1.3, g - 1],
-            [1.3, deck + 0.08],
-            [-1.2, deck + 0.08],
-          ],
-          1.9,
-          -0.15,
-          [0.27, 0.32, 0.33],
-        ],
-        [
-          [
-            [1.15, g - 1],
-            [4, g - 1],
-            [4, rope - 0.9],
-            [2.35, rope - 0.9],
-          ],
-          1.9,
-          -0.15,
-          [0.2, 0.235, 0.24],
-        ],
-        [
-          [
-            [1.05, deck + 0.08],
-            [1.13, deck + 0.08],
-            [2.33, rope - 0.9],
-            [2.25, rope - 0.9],
-          ],
-          1.94,
-          -0.17,
-          [0.42, 0.4, 0.36],
-          PLATE,
-        ],
-      ].map(([pts, wide, x, rgb, style]) =>
-        prism(
-          pts.map(([u, v]) => [u + INNER, v]),
-          wide,
-          x,
-          rgb,
-          style,
-        ).applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2)),
-      ),
-    );
-    for (const [x, y, z, tilt] of [
-      [-0.36, deck + 2.1, 1.74 + INNER, 0.42],
-      [0.9, g + 1.1, -11.75, 0],
-      [-0.9, rope - 1.45, -11.45, 0],
+    p.push(...leaning(-0.15, INNER, g - 1, deck, rope - 0.9));
+    for (const [x, y, z, tilt, r] of [
+      [-0.36, deck + 2.1, 1.74 + INNER, 0.42, 0.39],
+      [0.24, 2410.85, -5.95, 0, 0.29],
+      [0.42, 2412.6, -6.15, 0, 0.29],
     ]) {
       // faces the chairs that arrive (-z)
       const face = (geo, rgb, off) =>
         p.push(dress(geo.translate(0, 0, off).rotateY(Math.PI).rotateX(tilt).translate(x, y, z), rgb));
-      face(new THREE.CylinderGeometry(0.39, 0.39, 0.03, 32).rotateX(1.571), [0.5, 0.52, 0.52], 0.02);
-      discs.push({ x, y, z, tilt, kind: tilt ? 0 : 1 });
+      face(new THREE.CylinderGeometry(r, r, 0.03, 32).rotateX(1.571), [0.5, 0.52, 0.52], 0.02);
+      discs.push({ x, y, z, tilt, r, kind: tilt ? 0 : 1 });
     }
-    // The underside is a shallow keel (film r9, 341 and 343 s): a ridge along the middle, panels that rise from it to the slots the hangers run in, and
-    // both ends rounded up. Thin joints run up the panels, along the ridge and along the crease.
-    const across = [0, 1.3, 2.5, 3.42],
-      low = [-1.32, -1.21, -1.02, -0.55],
-      flat = [-1.01, -1.01, -1.01, -0.5],
-      ends = [-12.45, -12, -11.2, -10],
-      along = [...ends, ...[-7.5, -5, -2.5, 0, 2.5, 5, 7.5], ...ends.map(z => -z).reverse()],
-      under = (i, z) => {
-        const u = Math.min((12.5 - Math.abs(z)) / 2.5, 1),
-          k = Math.sqrt(1 - (1 - u) ** 2);
-        return rope + flat[i] + (low[i] - flat[i]) * k;
-      },
-      seam = (a, b) => p.push(bar(a, b, 0.005, [0.34, 0.34, 0.33], 4));
-    for (const k of [-1, 1]) {
-      const v = [];
-      for (let j = 1; j < along.length; j++)
-        for (let i = 1; i < across.length; i++) {
-          const q = [
-            [i - 1, j - 1],
-            [i, j - 1],
-            [i, j],
-            [i - 1, j],
-          ].map(([m, n]) => [k * across[m], under(m, along[n]), along[n]]);
-          for (const m of k > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) v.push(...q[m]);
-        }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-      p.push(dress(g, [0.74, 0.735, 0.715], HOOD));
-      for (const z of along.slice(3, -3))
-        for (let i = 1; i < across.length; i++) seam([k * across[i - 1], under(i - 1, z), z], [k * across[i], under(i, z), z]);
-      for (const i of k > 0 ? [0, 2] : [2])
-        for (let j = 1; j < along.length; j++)
-          seam([k * across[i], under(i, along[j - 1]), along[j - 1]], [k * across[i], under(i, along[j]), along[j]]);
-      // the outer panels, beyond the slot
-      for (const z of along.slice(3, -3)) seam([k * 3.85, rope - 0.25, z], [k * 5.22, rope + 0.53, z]);
-    }
-    for (const k of [-1, 1]) p.push(box(0.34, 0.5, 24.8, k * 3.6, rope - 0.42, 0, [0.02, 0.022, 0.024]));
-    for (const k of [-1, 1]) p.push(box(0.16, 0.24, 24, k * 3.6, rope - 0.62, 0, steel)); // rails the chairs run on
     all.push(place(p, -3969.95, 795.92, 51, 106));
     // The unloading ramp is snow (tools/finish.py heaps it up) behind a red wooden edge.
     const at = (x, z) => [-3969.5 + x * 0.9011 + (z + INNER) * 0.4336, 795.7 - x * 0.4336 + (z + INNER) * 0.9011],
@@ -549,6 +532,49 @@ export function summit(resort, basic) {
       box(2.6, 0.07, 3.4, 6, deck - 0.05, 1.7, [0.07, 0.065, 0.06], LEVEL),
     );
     all.push(place(edge, ...at(0, 0), 51, 106));
+  }
+  {
+    // Bottom station of the same lift: same make, 34.7 m long. Middle, direction, length and heights from the laser, its two posts from film r9 (1030 to 1040 s).
+    const { x, z, rope } = BOTTOM,
+      p = [
+        ...crest(rope, -17.35, 17.35),
+        dress(new THREE.CylinderGeometry(0.45, 0.45, 8, 20).translate(0, rope - 5.4, -12.7), [0.075, 0.082, 0.088]),
+        ...leaning(-0.95, -1.4, 2145, 2148.5, rope - 1.4),
+        // planks for the people who get on
+        box(6, 0.14, 2.6, -1.5, 2148.75, 1.2, [0.42, 0.3, 0.13], LEVEL),
+      ];
+    for (const k of [0, 0.42]) p.push(bar([1.1, 2146.4, -12.3 + k], [0.55, rope - 1.5, -12.6 + k], 0.03, grey));
+    for (let i = 0; i < 14; i++) p.push(box(0.03, 0.03, 0.42, 1.06 - i * 0.038, 2146.8 + i * 0.31, -12.11 - i * 0.02, grey));
+    all.push(place(p, x, z, ...BOTTOM.to));
+  }
+  {
+    // The operators' hut beside it: corners of the roof from the laser, walls from the film at 1040 and 1042 s. The ridge runs across the lift; two windows look
+    // up the line, two dark doors with stone between them towards the run.
+    const eave = 2150.1,
+      sill = 2148.75,
+      stone = [0.2, 0.2, 0.19],
+      door = [0.05, 0.033, 0.022],
+      wood = [0.17, 0.115, 0.07],
+      p = gableHut({
+        w: 6.9,
+        l: 7.7,
+        base: eave - 0.06,
+        eave,
+        ridge: 2151.42,
+        over: 0.6,
+        wall: wood,
+        style: LEVEL,
+        trim: [0.1, 0.065, 0.04],
+        drift: 0.36,
+      });
+    p.push(
+      box(6.9, eave - sill, 7.7, 0, (eave + sill) / 2, 0, wood, LEVEL),
+      box(7.1, sill - 2145, 7.9, 0, (sill + 2145) / 2, 0, stone, STONE),
+      ...sideways([-2.16, 1.39].flatMap(u => windowAt(1.15, 0.95, u, 2149.35, 3.48, door, 1))),
+      ...[-1.55, 1.55].map(u => box(1.05, 2.1, 0.08, u, 2148.75, 3.97, door, UPRIGHT)),
+      box(1.1, eave - 2145, 0.35, 0, (eave + 2145) / 2, 3.95, stone, STONE),
+    );
+    all.push(place(p, -4606.4, -494.4, 0.8863, -0.4627));
   }
   {
     // Lift operators' cabin beside the ramp, from the film at 339 to 343 s: silvered larch over natural stone, and at the corner towards the chairs that arrive
@@ -656,22 +682,10 @@ export function summit(resort, basic) {
   };
   // By the red hut: 3.95 m tall, as solved from r3 and r9.
   const sign = [-3971.75, 824.1],
-    signY = post(...sign, 3.95, H(...sign) - 0.05);
-  post(-3999, 827, 3.4);
-  post(-4003, 790, 3.2);
+    signY = post(...sign, 3.95, H(...sign) - 0.05, false); // bare in film r3; film r9 brings its own cap of snow
+  // above the first slope, 4.8 m over the snow: seen from three places in r9 (421, 431, 440 s)
+  post(-4005.3, 822.9, 5.05);
   post(-4260, 181, 3.2);
-  {
-    const g = H(-4268.5, 203);
-    all.push(
-      place(
-        [dress(new THREE.CylinderGeometry(0.75, 0.8, 1.9, 24).translate(0, g + 0.7, 0), [0.012, 0.085, 0.045])],
-        -4268.5,
-        203,
-        0,
-        1,
-      ),
-    );
-  }
   const run = (pts, gap) => {
     const o = [];
     for (let i = 1; i < pts.length; i++) {
@@ -799,7 +813,7 @@ export function summit(resort, basic) {
       joint = smoothstep(0.01, 0.055, wall.y),
       hue = fract(wall.x.mul(7.31)),
       // slate grey, a few pale ones, now and then a rusty brown
-      stone = mix(mix(vec3(0.15, 0.152, 0.142), vec3(0.34, 0.335, 0.305), wall.x), vec3(0.27, 0.215, 0.14), step(0.76, hue)),
+      stone = mix(mix(vec3(0.17, 0.165, 0.15), vec3(0.35, 0.335, 0.295), wall.x), vec3(0.26, 0.215, 0.155), step(0.9, hue)),
       worn = mix(vec3(0.085, 0.08, 0.072), stone.mul(mx_noise_float(wp.mul(9)).mul(0.22).add(1)), joint),
       row = face.y.div(0.165),
       logs = sin(fract(row).mul(3.14159))
@@ -958,10 +972,22 @@ export function summit(resort, basic) {
     );
   }
   {
+    // a thread narrower than a pixel is drawn a pixel wide and lets so much more through
     const q = uv(),
       w = max(q.x.fwidth(), q.y.fwidth()).mul(0.55).max(0.0022),
       line = v => smoothstep(w.mul(1.4), w.mul(0.6), abs(fract(v.div(0.14)).sub(0.5)).mul(0.14));
-    ribbon(np, nv, ni, { rgb: vec3(0.03, 0.15, 0.33), a: max(line(q.x), line(q.y)).mul(smoothstep(0.03, 0.012, w)) }, true);
+    ribbon(
+      np,
+      nv,
+      ni,
+      {
+        rgb: vec3(0.03, 0.15, 0.33),
+        a: max(line(q.x), line(q.y))
+          .mul(smoothstep(0.03, 0.012, w))
+          .mul(w.reciprocal().mul(0.0022).sqrt()),
+      },
+      true,
+    );
   }
 
   {
@@ -1022,7 +1048,7 @@ export function summit(resort, basic) {
       U = [],
       I = [],
       own = new THREE.Matrix4().makeRotationY(Math.atan2(51, 106)).setPosition(-3969.95, 0, 795.92);
-    for (const { x: dx, y, z, tilt, kind } of discs) {
+    for (const { x: dx, y, z, tilt, kind, r: size } of discs) {
       const m = new THREE.Matrix4()
           .makeTranslation(dx, y, z)
           .multiply(new THREE.Matrix4().makeRotationX(tilt))
@@ -1030,10 +1056,10 @@ export function summit(resort, basic) {
         base = P.length / 3;
       for (let i = 0; i <= 32; i++) {
         const a = (i / 32) * Math.PI * 2,
-          r = i === 32 ? 0 : 0.385,
+          r = i === 32 ? 0 : size - 0.005,
           v = new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.045).applyMatrix4(m).applyMatrix4(own);
         P.push(v.x, v.y, v.z);
-        U.push((kind + 0.5 + (Math.cos(a) * r) / 0.78) / 2, 0.5 + (Math.sin(a) * r) / 0.78);
+        U.push((kind + 0.5 + (Math.cos(a) * r) / (2 * size)) / 2, 0.5 + (Math.sin(a) * r) / (2 * size));
         if (i < 32) I.push(base + 32, base + i, base + ((i + 1) % 32));
       }
     }
@@ -1104,5 +1130,19 @@ export function summit(resort, basic) {
   });
   ribbon(P, U, I, { rgb: texture(tex).rgb });
 }
+/** The two ends of the Crêtes chairlift. Middle of the roof, the way it looks along the rope (from the arriving end on), height of the rope. */
+const BOTTOM = { x: -4615.46, z: -488.02, to: [-0.4627, -0.8863], rope: 2152.09 };
 /** Lift ends drawn here, so the general lift code leaves them alone. */
-export const ownStation = p => Math.hypot(p[0] + 3972, p[2] - 791) < 25 || Math.hypot(p[0] + 3996, p[2] - 851) < 25;
+export const ownStation = p =>
+  Math.hypot(p[0] + 3972, p[2] - 791) < 25 ||
+  Math.hypot(p[0] + 3996, p[2] - 851) < 25 ||
+  Math.hypot(p[0] + 4616, p[2] + 490) < 12;
+/** Metres of rail past the wheel there. */
+export const railsPast = p => (p[2] < 0 ? 8 : 13);
+/** Where the wheel really hangs under a roof whose laser section is known; the survey line ends 0.3 m beside it and half a metre too high. */
+export const wheels = [{ lift: 'Crêtes', end: 0, at: [BOTTOM.x + 5 * BOTTOM.to[0], BOTTOM.rope, BOTTOM.z + 5 * BOTTOM.to[1]] }];
+/** Middles of surveyed shells that are built by hand here and not yet in the bake's own list (tools/resort/looks.json has them for the next one). */
+export const replaced = [
+  [-4616, -488.3],
+  [-4606.4, -494.4],
+];

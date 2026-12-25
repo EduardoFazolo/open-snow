@@ -80,6 +80,33 @@ if (JSON.stringify(list.drift) !== JSON.stringify(ride.source.drift)) {
   ride.source.drift = list.drift;
   corrected = true;
 }
+// The camera's direction, read from the far ridges (ridge.py): tools/replay/turns_<ride>.json { second: [x, y, z] degrees in the world }. Swapped like `drift`.
+const turns = `tools/replay/turns_${list.ride}.json`;
+if (fs.existsSync(turns)) {
+  const now = JSON.parse(fs.readFileSync(turns));
+  if (JSON.stringify(now) !== JSON.stringify(ride.source.turns)) {
+    const turn = (table, t) => {
+      const k = Math.floor(t),
+        a = table?.[k] ?? [0, 0, 0],
+        b = table?.[k + 1] ?? a,
+        v = new Vector3(...a).lerp(new Vector3(...b), t - k).multiplyScalar(Math.PI / 180),
+        angle = v.length();
+      return new Quaternion().setFromAxisAngle(angle ? v.divideScalar(angle) : v.set(0, 1, 0), angle);
+    };
+    const h = (T.headOrientation.values = Float64Array.from(T.headOrientation.values));
+    for (let i = 0; i < h.length; i += 4) {
+      const t = from + i / 4 / T.headOrientation.hz;
+      new Quaternion()
+        .fromArray(h, i)
+        .premultiply(turn(ride.source.turns, t).invert())
+        .premultiply(turn(now, t))
+        .normalize()
+        .toArray(h, i);
+    }
+    ride.source.turns = now;
+    corrected = true;
+  }
+}
 if (corrected) {
   tilt(ride, ground);
   if (T.snow) remember(ride, ground);

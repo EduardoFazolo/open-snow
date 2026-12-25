@@ -7,7 +7,7 @@ const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const PAINT = [[48, 59, 70], [80, 95, 107], [59, 66, 73], [233, 96, 37], [232, 95, 36], [231, 228, 217], [88, 99, 107], [28, 48, 68], [53, 49, 47], [72, 89, 87], [188, 148, 102], [53, 47, 47], [85, 88, 83], [135, 87, 66], [255, 188, 76], [34, 45, 57]];
 const FILM = {
   body: { 0: [21, 21, 23], 1: [27, 27, 30], 2: [24, 24, 26], 3: [19, 19, 21], 4: [20, 20, 22], 5: [33, 33, 36], 6: [30, 30, 32], 8: [18, 18, 19], 9: [23, 23, 25], 10: [42, 40, 38], 11: [22, 22, 23], 14: [30, 30, 31], 15: [17, 17, 18] },
-  boot: { 0: [20, 20, 21], 1: [27, 27, 30], 2: [24, 24, 26], 3: [150, 20, 24], 6: [44, 44, 45], 8: [17, 17, 18], 9: [104, 17, 20], 10: [70, 70, 70], 15: [16, 16, 17] },
+  boot: { 0: [20, 20, 21], 1: [27, 27, 30], 2: [24, 24, 26], 3: [28, 26, 27], 6: [44, 44, 45], 8: [17, 17, 18], 9: [34, 20, 21], 10: [58, 58, 59], 15: [16, 16, 17] },
   glove: { 0: [44, 31, 23], 8: [19, 17, 16], 9: [226, 164, 26], 10: [226, 164, 26], 15: [24, 20, 18] },
 };
 /** 48 dyes to multiply the paint with: body, boots, gloves. */
@@ -20,29 +20,73 @@ export function dyes(name) {
     }
   return out;
 }
-/** White deck, torn black and red flecks, dark rim. */
+/** The board of the films as it is on the day (r9 at 345 s, r3 at 700 s): grey-white, black patches worn into it with bits of red at their rims, most of them
+ *  along the edges, snow stuck over half of it, a small red square by the nose, a thin black rim. */
 export function whiteDeck() {
   const w = 512, h = 2560, c = new OffscreenCanvas(w, h), g = c.getContext('2d');
   let s = 20251202;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32);
-  g.fillStyle = '#e9eaec';
-  g.fillRect(0, 0, w, h);
-  // Flecks gather in loose drifts and thin out between them.
-  for (let k = 0; k < 26; k++) {
-    const x = rnd() * w, y = rnd() * h, lean = rnd() * 6.3, red = rnd() < 0.42, size = 30 + rnd() * 110;
-    for (let i = 0; i < 90; i++) {
-      const far = rnd() ** 1.7 * size, a = rnd() * 6.3, px = x + Math.cos(a) * far + Math.cos(lean) * far * 0.8, py = y + Math.sin(a) * far + Math.sin(lean) * far * 1.5, r = 1 + rnd() ** 4 * 15 * (1 - far / size);
-      g.fillStyle = red ? `rgba(${150 + rnd() * 40},${12 + rnd() * 16},${18 + rnd() * 14},${0.75 + rnd() * 0.25})` : `rgba(${14 + rnd() * 18},${14 + rnd() * 16},${18 + rnd() * 16},${0.7 + rnd() * 0.3})`;
-      g.beginPath();
-      for (let j = 0; j < 9; j++) {
-        const t = (j / 9) * 6.283, q = r * (0.45 + rnd() * 0.9);
-        g.lineTo(px + Math.cos(t) * q, py + Math.sin(t) * q * 1.3);
-      }
-      g.fill();
+  // a torn shape: corners at uneven distances, with a few splinters round it
+  const torn = (x, y, r, color, long = 1.3) => {
+    g.fillStyle = color;
+    const n = 26, lean = rnd() * 6.3, one = rnd() * 6.3, two = rnd() * 6.3;
+    g.beginPath();
+    for (let j = 0; j < n; j++) {
+      const a = (j / n) * 6.283, q = r * (0.72 + 0.26 * Math.sin(2 * a + one) + 0.2 * Math.sin(3 * a + two) + (rnd() - 0.5) * 0.3), px = Math.cos(a) * q * long, py = Math.sin(a) * q;
+      g.lineTo(x + Math.cos(lean) * px - Math.sin(lean) * py, y + Math.sin(lean) * px + Math.cos(lean) * py);
     }
+    g.fill();
+    for (let j = 0; j < 5; j++) {
+      const a = rnd() * 6.3, d = r * (1 + rnd() * 0.7), q = r * (0.05 + rnd() * 0.12);
+      g.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, q * 1.6, q);
+    }
+  };
+  const black = () => `rgb(${20 + rnd() * 12},${20 + rnd() * 11},${23 + rnd() * 12})`, red = () => `rgb(${128 + rnd() * 34},${14 + rnd() * 14},${20 + rnd() * 14})`;
+  g.fillStyle = '#a9acb0';
+  g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 90; k++) {
+    g.globalAlpha = 0.16;
+    torn(rnd() * w, rnd() * h, 30 + rnd() * 90, rnd() < 0.5 ? '#9ea2a8' : '#c2c4c7', 2);
+  }
+  g.globalAlpha = 1;
+  for (let k = 0; k < 46; k++) {
+    const edge = rnd() < 0.62, x = edge ? (rnd() < 0.5 ? rnd() * 90 : w - rnd() * 90) : 90 + rnd() * (w - 180), y = rnd() * h, r = 16 + rnd() ** 1.6 * 62;
+    if (rnd() < 0.55) torn(x + (rnd() - 0.5) * r * 1.8, y + (rnd() - 0.5) * r * 1.8, r * (0.45 + rnd() * 0.5), red());
+    torn(x, y, r, black(), 1.2 + rnd() * 0.8);
+  }
+  for (const [y, k] of [[250, 1], [h - 250, -1]]) {
+    for (let i = 0; i < 9; i++) torn(rnd() * w, y - k * (120 + rnd() * 110), 26 + rnd() * 34, i % 3 ? black() : red(), 1.6);
+    g.fillStyle = '#17181b';
+    g.fillRect(w * 0.62 - 44, y - 44, 88, 88);
+    g.fillStyle = '#a3161f';
+    g.fillRect(w * 0.62 - 35, y - 35, 70, 70);
+    g.strokeStyle = '#e4e4e4';
+    g.lineWidth = 9;
+    g.beginPath();
+    g.arc(w * 0.62 - 9, y - 9, 15, 0.8, 5.4);
+    g.arc(w * 0.62 + 9, y + 9, 15, 3.9, 8.5);
+    g.stroke();
+  }
+  // red hatching between the bindings
+  g.strokeStyle = '#8f1a20';
+  g.lineWidth = 7;
+  for (let i = 0; i < 9; i++) {
+    g.beginPath();
+    g.moveTo(w - 100, h * 0.43 + i * 15);
+    g.lineTo(w - 24, h * 0.43 + i * 15 + 34);
+    g.stroke();
+  }
+  // snow pressed onto the deck: soft lumps, thin at their rims
+  for (let k = 0; k < 210; k++) {
+    const x = rnd() * w, y = rnd() * h, r = 24 + rnd() ** 2 * 80, soft = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    soft.addColorStop(0, `rgba(204,208,213,${0.45 + rnd() * 0.45})`);
+    soft.addColorStop(0.7, 'rgba(200,204,210,.3)');
+    soft.addColorStop(1, 'rgba(200,204,210,0)');
+    g.fillStyle = soft;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
   }
   g.strokeStyle = '#17181b';
-  g.lineWidth = 14;
+  g.lineWidth = 16;
   g.strokeRect(0, 0, w, h);
   const t = new THREE.CanvasTexture(c);
   t.flipY = false;

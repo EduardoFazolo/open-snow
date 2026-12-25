@@ -61,6 +61,7 @@ export const misty = {
   glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
   fleece: 0, // 1: the high cloud is broken into small soft tufts instead of drawn-out veils; a closed layer turns woolly where it is bright
   dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
+  lens: 0, // films: light of the sun scattered in the camera's own lens while the sun is in the picture. Dark parts never get black then
   sheet: 0, // 1: one closed, soft grey layer without fans or streaks, the sun only a pale patch behind it
   ridden: 1, // films: how cut up the runs are, against a usual afternoon
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
@@ -72,16 +73,33 @@ export const misty = {
   puffs: [], // { x, y, z, w, h, thick }
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
-/** The days a player can choose from. Misty is the look it began with. */
 // Snowy slopes light each other: shade on snow is two or three times darker than snow in the sun (reference film: 126 against 187 of 255), not six
 // times, and sunlit snow stays well below white, or no drift can show in it.
 const soft = { fill: 2.4, glow: 1, sea: 1, back: 0.1, grade: { gain: 1, contrast: -0.35, colour: 1 } };
+// Bright broken cloud, after the reference film: torn white clouds with open blue between them, more of them low down than overhead. How much of the
+// sky they cover comes from that film; where they stand is spread evenly round the compass, so the sun may stand anywhere (`glow` lights them round it).
+const torn = [0.42, 0.48, 0.52, 0.52, 0.5, 0.46, 0.42, 0.38, 0.32, 0.27],
+  sky24 = f => Array.from({ length: 24 }, (_, i) => f((i / 24) * 2 * Math.PI));
+const broken = {
+  heights: [3, 5, 7.5, 10, 13, 17, 22, 28, 40, 60],
+  cover: torn.map((c, j) => sky24(a => Math.min(1, Math.max(0, c + 0.2 * Math.sin(2 * a + 0.5 * j) + 0.16 * Math.sin(5 * a + 1.3 * j))))),
+  light: torn.map((_, j) => sky24(a => 0.58 - 0.014 * j + 0.05 * Math.sin(3 * a + j))),
+  gain: 1.7,
+};
+/** The days a player can choose from. Misty is the look it began with. */
 export const days = {
   misty: { ...misty, ...soft, white: 1.18 },
   clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.12, rim: 0.85, blue: 1 },
+  bright: {
+    ...misty,
+    ...soft,
+    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 1, white: 1.14, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
+    ...{ glow: 1.4, fleece: 0.8, warmth: [1.05, 0.985, 0.93], clouds: broken, grade: { gain: 1, contrast: -0.12, colour: 1.1 } },
+  },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
+export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds' };
 // How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
 const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0); let mid = peakTap(p, peak);
@@ -121,6 +139,7 @@ export class Weather {
     this.sheet = uniform(0);
     this.tone = uniform(new THREE.Vector4(1, 0, 1, 0)); // gain, contrast, colour, on
     this.tint = uniform(new THREE.Color(1, 1, 1));
+    this.veil = uniform(0);
     this.blue = uniform(0);
     this.dark = uniform(0);
     this.glow = uniform(0);
@@ -174,6 +193,7 @@ export class Weather {
     this.dark.value = w.dark;
     this.glow.value = w.glow;
     this.fleece.value = w.fleece;
+    this.veil.value = 0;
     const g = w.grade;
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
     this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
@@ -277,7 +297,7 @@ export class Weather {
   deep(base, d) {
     return base
       .mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue))
-      .mul(mix(vec3(1), vec3(0.42, 0.67, 0.59), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
+      .mul(mix(vec3(1), vec3(0.72, 0.75, 0.52), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
   }
   heaven(d, base, tex, old) {
     const { on, map, sky, terrain, lum, sheet, glow, fleece } = this;
@@ -449,6 +469,8 @@ export class Weather {
         v.assign(mix(v, s, tone.y));
         l.assign(dot(v, vec3(0.2126, 0.7152, 0.0722)));
         o.assign(mix(vec3(l), v, tone.z).clamp(0, 1));
+        // Measured in the reference film at its first second: open sky away from the sun 34 79 119 of 255, without this veil 2 39 82.
+        o.addAssign(o.oneMinus().mul(vec3(0.125, 0.165, 0.195)).mul(this.veil));
       });
       return o;
     })();

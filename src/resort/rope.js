@@ -1,5 +1,5 @@
 import { Vector3 } from 'three/webgpu';
-import { SADDLE, measured } from './towers.js';
+import { SADDLE, measured, tall } from './towers.js';
 
 /** sag: part of the span length, or the measured dip of every span in metres. */
 function path(at, sag) {
@@ -23,7 +23,7 @@ function path(at, sag) {
 }
 
 /** Lifts whose chairs climb on the left rope, seen from the bottom. Checked in films; all others are taken to climb on the right. */
-const climbsLeft = new Set(['Crêtes']);
+const climbsLeft = new Set(['Crêtes', 'Belle Étoile']);
 export function rig(l, ground) {
   if (['funicular', 'magic_carpet'].includes(l.kind))
     return {
@@ -87,6 +87,8 @@ function guessed(l, ground, heavy, gauge, big) {
   for (let i = 1; i < l.pts.length; i++) span(l.pts[i - 1], l.pts[i], i === 1 ? end : mast, i === l.pts.length - 1 ? end : mast);
   points.push({ p: l.pts.at(-1), h: end, heavy, gauge });
   for (const m of points) {
+    const known = tall[l.name]?.find(([x, z]) => Math.hypot(m.p[0] - x, m.p[2] - z) < 1);
+    if (known) ((m.h = known[2]), (m.fixed = true));
     m.center = new Vector3(...m.p);
     m.center.y += m.h;
   }

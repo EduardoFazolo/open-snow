@@ -132,6 +132,8 @@ function pull(o, gap, h, ease) {
   const need = gap.length() * (1 - exp(-2 * w * h)), can = push * h;
   if (need > 1e-12) o.speed.addScaledVector(gap.normalize(), min(need, can));
 }
+const KNEE_SWING = 24, e2 = new Vector3(), cross2 = new Vector3(); // rad/s
+const JOIN = 0.35, ramp01 = x => (x < 1 ? x * x * (3 - 2 * x) : 1);
 const pair = f => [f(), f()];
 
 /** What a movement fills in: the wish. Places are in the frame it rides in, arms and hands as places and directions a person would think of. */
@@ -179,6 +181,8 @@ export class Carrier {
   laid = false;
   floor = null; // (place in the frame) => height of the snow there, while he gets up
   room = 0.3; // how far the hips stay above the board, along its own up
+  pole = pair(() => new Vector3(1, 0, 0)); // where each knee points, seen from the hips
+  unsure = true; // no telling yet where they pointed before
   reach = [1, 1]; // small stretch of each leg that comes out of it
   exact = new Move(5, 40, 3); // 1: the knees keep the measured bend of a walk and the legs give a few percent instead; 0: real bones only
   mend = pair(() => ({ swing: new Move(30, 420, 9), bend: new Move(30, 420, 9) })); // what an arm adds so that a hand meets the thing it holds
@@ -187,6 +191,8 @@ export class Carrier {
   #turns = [this.pelvis, this.belly, this.chest, this.head, ...this.arm, ...this.fore, ...this.hand, this.board.q, this.foot[0].q, this.foot[1].q];
   #moves = [this.hips, ...this.knee, this.board.p, this.foot[0].p, this.foot[1].p, ...this.curl, ...this.firm, ...this.bend, this.exact];
   #all = [...this.#turns, ...this.#moves];
+  #joints = [this.hips, this.pelvis, this.belly, this.chest, this.head, ...this.arm, ...this.fore, ...this.hand, ...this.knee].map(o => ({ o, gap: new Vector3(), drift: new Vector3() }));
+  #joined = 1; // seconds since another movement took over
 
   /** The frame jumped or another movement brings its own: keep the body where it is and only change how it is written down. */
   rebase(p, quat, drift) {
@@ -206,6 +212,7 @@ export class Carrier {
     this.p.copy(p);
     this.q.copy(quat);
     this.fresh = false;
+    this.unsure = true;
     for (const f of this.foot) f.free = free;
     this.#read(before);
     for (const o of this.#all) o.was.copy(o.value);
@@ -293,15 +300,39 @@ export class Carrier {
     this.q.copy(quat);
     for (const o of this.#all) o.was.copy(o.goal);
     this.#aim(w);
+    if (this.#joined < JOIN && !this.fresh) this.#blend(dt);
     if (this.fresh) {
       for (const o of this.#all) (o.value.copy(o.goal), o.speed.set(0, 0, 0), o.lead.set(0, 0, 0));
       this.fresh = false;
+      this.unsure = true;
     } else if (dt > 1e-5) {
       const n = Math.ceil(dt / STEP - 1e-6), h = dt / n;
       for (const o of this.#all) o.aim(dt, false);
       for (let k = 1; k <= n; k++) for (const o of this.#all) o.step(h, k / n, w.ease);
     }
     this.compose(dt);
+  }
+  /** The next wish comes from another movement: begin it from the pose he is in, running out the speed he has, and find its own shape within a third of a second. */
+  join() {
+    this.#joined = -1;
+  }
+  #blend(dt) {
+    const first = this.#joined < 0, t = (this.#joined = max(this.#joined, 0) + dt), rest = 1 - ramp01(t / JOIN), run = 0.08 * (1 - exp(-t / 0.08));
+    for (const { o, gap, drift } of this.#joints) {
+      const turns = o instanceof Turn;
+      if (first) {
+        if (turns) between(o.goal, o.value, gap);
+        else gap.subVectors(o.value, o.goal);
+        drift.copy(o.speed);
+        o.lead.copy(o.speed);
+      }
+      a.copy(gap).addScaledVector(drift, run).multiplyScalar(rest);
+      if (turns) turnBy(o.goal, a);
+      else o.goal.add(a);
+      if (first) {
+        o.was.copy(o.value); // what he does now is no speed of the new wish
+      }
+    }
   }
   #aim(w) {
     const { body } = this;
@@ -356,6 +387,22 @@ export class Carrier {
       this.knee[i].goal.set(clamp(swivel(w.pelvis, a.sub(hipAt.copy(AT.hip[i]).applyQuaternion(w.pelvis).add(w.hips)), w.knee[i]), -1.1, 1.1), 0, 0);
     }
     this.wish = w;
+  }
+  /** With the foot straight above the hip there is no knowing where a knee points, and it would flip over: it never swings round faster than a leg can. */
+  #steady(i, pole, leg, dt) {
+    const was = this.pole[i];
+    e2.copy(leg).normalize();
+    pole.addScaledVector(e2, -pole.dot(e2)).normalize();
+    if (dt > 0 && !this.unsure) {
+      d.copy(was).applyQuaternion(this.body[PELVIS].q);
+      d.addScaledVector(e2, -d.dot(e2));
+      if (d.lengthSq() > 1e-6) {
+        const turn = atan2(e2.dot(cross2.crossVectors(d.normalize(), pole)), d.dot(pole)), most = KNEE_SWING * dt;
+        if (abs(turn) > most) pole.copy(d).applyAxisAngle(e2, most * Math.sign(turn));
+      }
+    }
+    was.copy(pole).applyQuaternion(qi.copy(this.body[PELVIS].q).conjugate());
+    if (i) this.unsure = false;
   }
   /** From joints to segments, with the feet, and hands that hold on, exactly where they belong. */
   compose(dt = 0) {
@@ -413,6 +460,7 @@ export class Carrier {
     B[HEAD].p.copy(AT.neck).applyQuaternion(B[CHEST].q).add(B[CHEST].p).sub(a.copy(AT.skull).applyQuaternion(B[HEAD].q));
     for (let i = 0; i < 2; i++) {
       const hip = hipAt.copy(AT.hip[i]).applyQuaternion(B[PELVIS].q).add(H), pole = kneePole(B[PELVIS].q, b.subVectors(ankle[i], hip), this.knee[i].value.x, c);
+      this.#steady(i, pole, b, dt);
       const span = sqrt(SIZE.thigh ** 2 + SIZE.shin ** 2 + 2 * SIZE.thigh * SIZE.shin * cos(this.bend[i].value.x));
       const reach = (this.reach[i] = lerp(1, give2(hip.distanceTo(ankle[i]) / span), exact));
       middle(hip, ankle[i], pole, SIZE.thigh * reach, SIZE.shin * reach, joint);

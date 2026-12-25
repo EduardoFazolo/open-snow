@@ -73,7 +73,7 @@ export class Fall {
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
-    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, flat: 0, whip: 0, rush: 0, buckle: 0, poise: 0, hit: false, tossed: false, caught: false, up: null });
+    Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, carried: 0, flat: 0, whip: 0, rush: 0, buckle: 0, poise: 0, hit: false, tossed: false, caught: false, up: null });
     this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
@@ -173,6 +173,18 @@ export class Fall {
     // on its tip like a strut, for seconds. Nobody lets it: the legs press the end that is up back down, against the weight of the hips.
     this.lies = min(low || drag > 0.25 ? this.lies + dt : max(0, this.lies - 3 * dt), 1);
     const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
+    // Face down with the knees bent he carries it over his legs, flat, deck to the snow. Pressed straight down it only leans on his shins: he stretches the legs out behind him.
+    const under = -v.set(0, 1, 0).applyQuaternion(out[BOARD].q).dot(n), above = ((out[BOARD].p.y - this.ground.sample(out[BOARD].p.x, out[BOARD].p.z).y) * n.y) - max(height, 0);
+    this.carried = clamp(this.carried + (low && under > 0.35 && above > 0.18 ? dt : -4 * dt), 0, 0.6);
+    const stretch = f ? 0 : smooth(this.carried, 0.12, 0.4) * smooth(above, 0.1, 0.3);
+    if (stretch > 0.01) {
+      topple.subVectors(hips.p, out[HEAD].p).addScaledVector(n, -topple.dot(n)); // away from the head, along the snow
+      if (topple.lengthSq() > 0.001) {
+        u.copy(topple.normalize()).multiplyScalar(520 * stretch * dt);
+        b.push(BOARD, out[BOARD].p, u);
+        b.push(PELVIS, hips.p, u.multiplyScalar(-1));
+      }
+    }
     let most = 0; // how high the higher end is, and for how long already
     if (press > 0.01)
       for (let k = -1; k <= 1; k += 2) {

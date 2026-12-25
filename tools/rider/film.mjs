@@ -10,9 +10,14 @@ mkdirSync(out, { recursive: true });
 // place: x z heading speed; from: seconds before filming; keys(t): what is pressed
 const SCENES = {
   carve: { at: [-4231, 331, 350, 12], from: 1.5, long: 5, keys: t => ({ steer: Math.sin((t * 2 * Math.PI) / 3.2) > 0 ? 1 : -1, tuck: 1 }) },
+  // Turn after turn on an even slope, keys as a player presses them, at a held speed (m/s): 25, 40 and 60 km/h on a run, 40 in deep snow.
+  turns25: { at: [760, -60, 339, 7], from: 1.6, long: 8, hold: 7, keys: t => ({ steer: turns(t, 1.7), tuck: 1 }) },
+  turns40: { at: [760, -60, 339, 11], from: 1.6, long: 8, hold: 11, keys: t => ({ steer: turns(t, 1.7), tuck: 1 }) },
+  turns60: { at: [760, -60, 339, 16.7], from: 1.6, long: 8, hold: 16.7, keys: t => ({ steer: turns(t, 1.8), tuck: 1 }) },
+  turnsdeep: { at: [2080, 120, 357, 11], from: 1.6, long: 8, hold: 11, keys: t => ({ steer: turns(t, 1.8), tuck: 1 }) },
   gentle: { at: [2440, 40, 200, 7], from: 1, long: 5, keys: t => ({ steer: 0.55 * Math.sin((t * 2 * Math.PI) / 3.6) }) },
   stop: { at: [2440, 40, 200, 12], from: 1, long: 3.2, keys: t => ({ tuck: +(t < 1.2), brake: +(t > 1.2) }) },
-  jump: { at: [-4231, 331, 350, 14], from: 1.2, long: 3.2, keys: t => ({ tuck: 1, jump: t > 1.3 && t < 1.95 }) },
+  jump: { at: [-4231, 331, 350, 14], from: 1.2, long: 4.8, keys: t => ({ tuck: 1, jump: t > 1.3 && t < 1.95 }) },
   spin: { at: [-4231, 331, 350, 17], from: 1.2, long: 4, keys: t => ({ tuck: 1, jump: t > 1.2 && t < 1.85, steer: t > 1.6 && t < 2.8 ? 1 : 0 }) },
   fall: { at: [-4231, 331, 350, 13], from: 1.5, long: 8, keys: t => ({ tuck: 1, steer: t < 1.9 ? Math.sin(t * 2) : 0 }), fall: { t: 1.9, cause: 'edge' } },
   hard: { at: [2440, 40, 200, 19], from: 1, long: 8, keys: () => ({ tuck: 1 }), fall: { t: 1.4, cause: 'landing', vel: [0, -7, 0] } },
@@ -49,6 +54,8 @@ try {
       P.walking && P.toggleWalk();
       if (P.first !== (view === 'first')) P.toggleView();
       P.start(x, z, (h * Math.PI) / 180, v);
+      window.turns = (t, half) => ((t % half) < 0.12 ? 0 : (t / half) % 2 < 1 ? 1 : -1);
+      window.filmLook = null;
       const K = (0, eval)('(' + keys + ')'), S = shaky && (0, eval)('(' + shaky + ')');
       P.rider.stumble = 0;
       let t = 0, done = false;
@@ -75,6 +82,7 @@ try {
           window.filmAt = null;
         }
         g.sim(dt);
+        if (s.hold && P.rider.grounded) P.rider.vel.multiplyScalar(1 + (s.hold / Math.max(P.rider.vel.length(), 1) - 1) * Math.min(1, 3 * dt));
         t += dt;
         const c = g.cam, F = P.figure, at = F.ragdoll?.active ? F.ragdoll.center : P.at;
         if (P.walking && view !== 'game' && view !== 'first') ((F.mesh.material = F.exterior), (F.seen = true));
@@ -84,12 +92,15 @@ try {
           const f = d.clone().setY(0).normalize(), side = new g.THREE.Vector3(-f.z, 0, f.x);
           const o = view === 'side' ? side.multiplyScalar(3.6).addScaledVector(f, 0.2) : view === 'front' ? f.multiplyScalar(3.6).addScaledVector(side, 1.4) : f.multiplyScalar(-2.9).addScaledVector(side, 1.7);
           const m = (window.filmAt ??= at.clone());
-          m.lerp(at, 0.5);
+          // During a fall he is looked for at his hips, riding at his feet: the aim moves over in a third of a second.
+          const down = +!!F.ragdoll?.active, was = window.filmLook ?? down;
+          window.filmLook = was + Math.max(-3 * dt, Math.min(3 * dt, down - was));
+          m.lerp(at, window.filmLook === down ? 0.5 : 0.12);
           c.position.copy(m).add(o);
           c.position.y = Math.max(m.y + 1.25, g.ground.height(c.position.x, c.position.z) + 0.6);
           c.fov = 46;
           c.updateProjectionMatrix();
-          c.lookAt(m.x, m.y + (F.ragdoll?.active ? 0.2 : 0.75), m.z);
+          c.lookAt(m.x, m.y + 0.75 - 0.55 * window.filmLook, m.z);
         }
         if (draw) {
           await new Promise(requestAnimationFrame);

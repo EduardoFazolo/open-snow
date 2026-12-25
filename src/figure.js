@@ -665,7 +665,12 @@ export class Figure {
       this.side = 1;
       this.sagV = null;
     }
-    if (this.ragdoll.active) return this.#tumble(dt, time);
+    if (this.ragdoll.active) {
+      this.fell = true;
+      return this.#tumble(dt, time);
+    }
+    if (this.fell) this.carrier.join(); // up again, riding begins the way he stands
+    this.fell = false;
     const changed = this.walking || this.seat !== this.sat, atOnce = this.walking && !this.buckled;
     this.sat = this.seat;
     if (this.walking) {
@@ -711,7 +716,8 @@ export class Figure {
 
     // The heavy body keeps moving while the snow pushes the board up or stops its fall; the legs are the spring in between.
     this.#sag(r, place, dt, air);
-    s.give = clamp(this.sag.dot(n), -0.42, 0.13);
+    const sunk = this.sag.dot(n);
+    s.give = sunk < 0 ? -0.46 * Math.tanh(-sunk / 0.46) : Math.min(sunk, 0.13);
     // The trunk stays calm while the board follows every ripple.
     if (!this.calmN || n.dot(this.calmN) < 0.5) this.calmN = n.clone();
     this.calmN.lerp(n, 1 - Math.exp(-(air ? 14 : 5) * dt)).normalize();
@@ -759,7 +765,7 @@ export class Figure {
       this.sag.set(0, 0, 0);
       (this.sagP ??= new THREE.Vector3()).copy(p);
     }
-    const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n, w = 7.5;
+    const n = Math.max(1, Math.ceil(dt * 90)), h = dt / n;
     axis.subVectors(p, this.sagP).divideScalar(n);
     this.sagP.copy(p);
     // The push of the legs becomes the speed of the jump: seen from the rider the hips stop rising in that moment.
@@ -767,16 +773,28 @@ export class Figure {
       this.sagV.copy(r.vel);
       for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y = Math.min(o.y, 0.2 + 0.4 * o.y);
     }
+    // Touchdown: the board stops, the hips fall on as fast as they came. For a second the legs are a softer spring: down, and once a little up again.
+    if (this.flew && !air) {
+      const hit = clamp(axis2.subVectors(r.vel, this.sagV).dot(n3.copy(Y).applyQuaternion(face)), 0, 9);
+      this.landed = THREE.MathUtils.smoothstep(hit, 0.8, 2.6);
+      this.since = 0;
+      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y -= 0.85 * Math.min(hit, 5.5);
+    }
+    this.since = (this.since ?? 9) + dt;
+    const soft = air ? 0 : (this.landed ?? 0) * (1 - THREE.MathUtils.smoothstep(this.since, 0.6, 1.2)), w = 7.5 - 1.3 * soft, damp = 2 * w * (1 - 0.42 * soft);
+    this.state.since = this.since;
+    this.state.soft = soft;
     this.flew = air;
     if (axis.length() * n > 3) return void (this.sagV = null);
     for (let k = 0; k < n; k++) {
-      push.subVectors(this.sagV, r.vel).multiplyScalar(-2 * w).addScaledVector(this.sag, -w * w);
+      push.subVectors(this.sagV, r.vel).multiplyScalar(-damp).addScaledVector(this.sag, -w * w);
       if (air) push.y -= 9.81;
       this.sagV.addScaledVector(push, h);
       this.sag.addScaledVector(this.sagV, h).sub(axis);
     }
   }
 }
+const axis2 = new THREE.Vector3(), n3 = new THREE.Vector3();
 const hand = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
 const stand = (at, out) => {
   out.copy(at).applyQuaternion(face).add(place);

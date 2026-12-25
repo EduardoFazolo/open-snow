@@ -29,10 +29,8 @@ const BOX = 352,
 const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
   if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
   // A board or a body leaves a soft valley with a torn border: no rim, no floor, no straight edge. b.w 0..0.5 also says how far it leaned: that side falls steeper.
-  if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (fract(abs(b.w)) - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3);
-    if (b.w < 0.0) { let go = start * (1.0 - smoothstep(1.2, 1.55, r)); let firm = floor(abs(b.w)) / 8.0; // on a groomed run a thin cut, in deep snow a trench
-      if (firm > 0.99) { return cutIn(p, old, r, v, b.y, b.z, go, lean); }
-      let t = trench(p, old, r, v, u - b.x, b.y, b.z, go, lean); if (firm < 0.01) { return t; } return mix(t, cutIn(p, old, r, v, b.y, b.z, go, lean), firm); }
+  if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run - 0.15) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (fract(abs(b.w)) - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3);
+    if (b.w < 0.0) { return groove(p, old, v, u - b.x, b.y, b.z, smoothstep(-b.x - run, -b.x, u), lean, floor(abs(b.w)) / 64.0); }
     let torn = 0.80 + 0.30 * vn(p / 0.46 + 11.0) + 0.24 * (vn(p / 0.13 + 4.0) - 0.5); let W = b.y * torn * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
   // a: centre xz, direction. b: half length, half width, depth, kind (0 board, 1 left boot, 2 right boot)
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); let rough = select(vn(p / 0.085) * 0.58 + vn(p / 0.034 + 13.0) * 0.42, vn(p / 0.37) * 0.60 + vn(p / 0.10 + 13.0) * 0.40, b.w < 0.5); var out = 0.0; var floorY = b.z;
@@ -54,33 +52,29 @@ const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>)
 // what lies there grind the shoulder into a sharp step, and that step is a drawn line in the light. "out" 0..1: how far outside the crest.
 // An older, deeper trail that is crossed stays open.
 fn settle(old: f32, h: f32, start: f32, out: f32) -> f32 {
-  let keep = max(smoothstep(0.0, 1.0, out), smoothstep(0.03, 0.10, min(h, 0.0) - old));
+  let keep = max(smoothstep(0.0, 1.0, out), smoothstep(0.06, 0.14, min(h, 0.0) - old));
   return mix(old, mix(h, old, keep), start);
 }
-// The board's own trench in free riding: one clean form that light and shade can draw. A level floor as wide as the board, walls that swing up
-// into round shoulders, and in a turn the outer shoulder is pushed up softly. No lumps, no crumbs: only its width breathes a little.
-fn trench(p: vec2<f32>, old: f32, r: f32, v: f32, ahead: f32, wide: f32, deep: f32, start: f32, lean: f32) -> f32 {
-  let side = lean * clamp(v / wide, -1.0, 1.0);
-  let W = wide * (0.95 + 0.10 * vn(p / 1.3 + 11.0)) * (1.0 + 0.16 * side);
-  // One curve from the floor to the crest: any flat ring between wall and shoulder would catch the light as a drawn line.
-  let crest = deep * (0.07 + 0.34 * max(side, 0.0)) * smoothstep(0.12, 0.0, ahead); let top = W + 0.35 * (0.20 + 0.9 * deep);
-  if (r < top) { let x = smoothstep(0.30 * W, top, r); let q = x * x * (3.0 - 2.0 * x) * 0.5 + x * 0.5; return settle(old, (deep + crest) * q - deep, start, 0.0); }
-  let y = (r - top) / (0.15 + 0.75 * deep);
-  if (y >= 1.0) { return old; }
-  return settle(old, crest * (1.0 - smoothstep(0.0, 1.0, y)), start, y);
-}
-// On a groomed run: flat it is only a shallow scrape as wide as the board. On its edge the board cuts like a knife: a thin groove, steep on the
-// inner side, running out on the outer side, where the crumbs it throws lie along it.
-fn cutIn(p: vec2<f32>, old: f32, r: f32, v: f32, wide: f32, deep: f32, start: f32, lean: f32) -> f32 {
-  let s = select(-r, r, v * lean >= 0.0); let edge = smoothstep(0.08, 0.5, abs(lean));
-  let broad = mix(2.0 * wide, 0.085, edge) + (wide - 0.13) * 1.2 * edge; // slipping sideways it scrapes a band
-  let end = broad - wide; let bank = 0.04 + 0.17 * edge * (0.5 + vn(p / 0.35 + 8.0));
-  if (s < -wide - 0.03 || s > end + bank) { return old; }
-  let slip = smoothstep(0.14, 0.32, wide); let wall = smoothstep(-wide - 0.03, -wide + 0.008 + 0.12 * slip, s); let q = clamp((s + wide) / broad, 0.0, 1.0);
-  let scrape = 0.8 * wall * (1.0 - smoothstep(end - 0.05 - 0.12 * slip, end + 0.01, s)); let knife = wall * (1.0 - q) * (1.0 - 0.35 * q);
-  let y = clamp((s - end) / bank, 0.0, 1.0); let lump = vn(p / 0.055 + 5.0) * 0.65 + vn(p / 0.024 + 17.0) * 0.35;
-  let crumbs = deep * edge * (1.0 - slip) * smoothstep(0.42, 0.72, lump - 0.16 * y) * 0.55 * smoothstep(-0.03, 0.03, s - end) * (1.0 - y);
-  return settle(old, crumbs - deep * mix(scrape, knife, edge), start, smoothstep(0.35, 1.0, y));
+// The board's own track in free riding: always ONE valley, one curve from the floor over the wall to a round shoulder. In deep snow a level floor
+// and wide walls, the outer shoulder pushed up in a turn. On a groomed run flat a shallow scrape, on its edge a narrow cut under that edge with loose
+// crumbs along its outer side. "firm" 0..1 moves the numbers of the one shape. Never mix two finished shapes: their lines lie beside each other
+// like a tyre print. Nothing here may be finer than about 4 cm, or the 1 cm cells show as teeth.
+fn groove(p: vec2<f32>, old: f32, v: f32, ahead: f32, wide: f32, deep: f32, start: f32, lean: f32, firm: f32) -> f32 {
+  let nose = 0.12 + 0.6 * deep; if (ahead > nose) { return old; } let go = start * (1.0 - smoothstep(0.0, nose, ahead));
+  let s = select(-v, v, lean >= 0.0); let tilt = abs(lean); let edge = smoothstep(0.08, 0.5, tilt); let slip = smoothstep(0.14, 0.32, wide); // slipping sideways it scrapes a band
+  let W = wide * (0.95 + 0.10 * vn(p / 1.3 + 11.0)); let slope = 0.7 * W + 0.35 * (0.20 + 0.9 * deep);
+  let mid = firm * edge * (1.0 - 0.8 * slip) * -(wide - 0.03);
+  let floor0 = mix(0.3 * W, mix(wide - 0.05, mix(0.010, 0.55 * wide, slip), edge), firm);
+  let inner = mix(slope - 0.16 * tilt * W, 0.035 + mix(0.5, 0.6, edge) * deep + 0.08 * slip * edge, firm);
+  let outer = mix(slope + 0.16 * tilt * W, 0.035 + mix(0.5, 0.8, edge) * deep + 0.12 * slip * edge, firm);
+  let away = s - mid; let far = max(abs(away) - floor0, 0.0); let wall = select(inner, outer, away > 0.0); let side = tilt * clamp(away / wide, 0.0, 1.0);
+  let crest = deep * mix(0.07 + 0.34 * side, 0.10 * side, firm);
+  if (far < wall) { let x = smoothstep(0.0, wall, far); let q = x * x * (3.0 - 2.0 * x) * 0.5 + x * 0.5; return settle(old, (deep + crest) * q - deep, go, 0.0); }
+  let y = (far - wall) / (0.15 + 0.75 * deep); if (y >= 1.0) { return old; }
+  let loose = select(0.0, firm * edge * (1.0 - slip), away > 0.0); let turned = vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y);
+  let lump = vn(p / 0.058 + 5.0) * vn(turned / 0.047 + 17.0) * (0.5 + 1.1 * vn(p / 0.24 + 2.0)); // round, each on its own, now more, now none
+  let crumbs = 0.030 * loose * smoothstep(0.16, 0.95, lump) * smoothstep(0.0, 0.3, y) * (1.0 - y);
+  return settle(old, crest * (1.0 - smoothstep(0.0, 1.0, y)) + crumbs, go, smoothstep(0.35, 1.0, y));
 }
 fn vn(p: vec2<f32>) -> f32 { let i = floor(p); let f0 = p - i; let f = f0 * f0 * (3.0 - 2.0 * f0); return mix(mix(hs(i), hs(i + vec2<f32>(1.0, 0.0)), f.x), mix(hs(i + vec2<f32>(0.0, 1.0)), hs(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
 fn hs(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
@@ -250,10 +244,11 @@ export class Tracks {
         Math.max(rock, 0.1),
       live = r.sink != null, // free riding: one clean trench, in deep snow as deep as the board rides, on a hard run the same shape but shallow
       loose = Math.min(Math.max((powder - 0.35) / 0.65, 0), 1),
-      firm = live ? Math.round(8 * Math.min(Math.max((g * rock - 0.45) / 0.4, 0), 1)) : 0,
-      cut = live ? (0.92 * r.sink + 0.036 - 0.001 * firm) * (1 + 0.05 * wander) * Math.max(rock, 0.1) : deep, // exactly as deep as the board's base hangs (seat in src/motion/ride.js)
-      broad = live ? L(0.13, 0.19, loose) + (1 - firm / 8) * (1.25 * cut + L(-0.03, 0.05, loose) * lean) + yaw * 0.6 : wide; // on a run no wider than the board
+      firm = live ? Math.min(Math.max((g * rock - 0.35) / 0.4, 0), 1) : 0, // 0 deep snow, 1 a groomed run
+      cut = live ? (0.92 * r.sink + 0.036 - 0.008 * firm) * (1 + 0.05 * wander) * Math.max(rock, 0.1) : deep, // exactly as deep as the board's base hangs (seat in src/motion/ride.js)
+      broad = live ? L(0.13, 0.19, loose) + (1 - firm) * (1.25 * cut + L(-0.03, 0.05, loose) * lean) + yaw * 0.6 : wide; // on a run no wider than the board
     this.trailW = (this.trailW ?? broad) + (broad - (this.trailW ?? broad)) * k;
+    this.firm = (this.firm ?? firm) + (firm - (this.firm ?? firm)) * k;
     this.trailD = (this.trailD ?? cut) + (cut - (this.trailD ?? cut)) * k;
     const bend =
       from.way === undefined
@@ -269,7 +264,7 @@ export class Tracks {
       d / 2 + 0.01 + Math.min(bend, 0.3) * this.trailW * 0.8,
       this.trailW,
       this.trailD,
-      live ? -firm - 0.25 - 0.24 * this.tip : 0.25 + 0.24 * this.tip,
+      live ? -Math.round(this.firm * 64) - 0.25 - 0.24 * this.tip : 0.25 + 0.24 * this.tip,
     );
     this.last = { x, z, way };
     {
@@ -369,7 +364,7 @@ export class Tracks {
           R =
             j[7] >= 0.5 && j[7] < 3
               ? 0.3
-              : (j[7] < 0 ? Math.min(j[5] * 2.3 + 0.1, 1.56) : j[7] < 0.5 ? j[5] * 1.7 + 0.34 : 0.32) + j[4],
+              : (j[7] < 0 ? Math.min(Math.max(j[5] * 2.3 + 0.1, j[5] + 0.32), 1.56) : j[7] < 0.5 ? Math.max(j[5] * 1.7 + 0.34, j[5] + 0.46) : 0.32) + j[4],
           a = Math.min(x0, j[0] - R),
           b = Math.min(z0, j[1] - R),
           c = Math.max(x1, j[0] + R),

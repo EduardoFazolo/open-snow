@@ -838,14 +838,14 @@ export class TerrainView {
           q = g2.mul(lod).add(at),
           r = q.sub(this.focus);
         const dent = o => trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x,
-          w = lod.mul(0.26),
+          w = lod.mul(0.26).mul(m.add(1)), // at its rim a ring looks as wide as the next one, or a trail steps sideways there
           groove = lod.lessThan(0.2).select(
             dent(vec2(w, w))
               .add(dent(vec2(w.negate(), w)))
               .add(dent(vec2(w, w.negate())))
               .add(dent(vec2(w.negate(), w.negate())))
               .mul(0.25)
-              .mul(m.oneMinus()),
+              .mul(lod.greaterThan(0.1).select(m.oneMinus(), 1)), // only the last ring lets the trail go
             0,
           );
         const h = ground3(q).toVar();

@@ -7,13 +7,14 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
   let p = w.xz; var s = vec2<f32>(0.0); var hollow = 1.0; let tilt = length(g);
   let where1 = nz(nt, ns, w / 61.0 + 4.0).x; let where2 = nz(nt, ns, w / 29.0 + 11.0).x;
   // Pillows: round on top, soft in the crease. Whole stretches stay smooth.
+  let blown = drifts(w, px, nt, ns); s += blown;
   let pillow = smoothstep(0.40, 0.62, where1); var size = 8.5;
   for (var i = 0; i < 2; i++) { let see = 1.0 - smoothstep(0.12, 0.40, px / size); if (see <= 0.0 || pillow <= 0.0) { break; }
     let t = nz(nt, ns, w / size + f32(i) * 5.0 + 1.0); let u = t.x * 2.0 - 1.0; s += t.yw * (u / sqrt(u * u + 0.03)) * see * pillow * (0.24 - 0.06 * f32(i)); size *= 0.41; }
   // Dents: where something fell, or a lump melted in.
-  if (px < 0.35) { let c = floor(p / 2.3); let r1 = hash(c + 3.0); let many = 0.03 + 0.17 * smoothstep(0.50, 0.68, where2);
+  if (px < 0.35) { let c = floor(p / 2.3); let r1 = hash(c + 3.0); let many = 0.02 + 0.40 * smoothstep(0.54, 0.70, where2);
     if (r1 < many) { let r2 = hash(c + 41.0); let r3 = hash(c + 87.0); let r = 0.16 + 0.30 * r2 * r2; let bend = nz(nt, ns, w / 0.75).yw * 0.42; // never round, or it looks like a crater
-      let d = (p - (c + 0.35 + 0.30 * vec2<f32>(r3, fract(r3 * 17.0))) * 2.3) / r + bend; s += d * exp(-dot(d, d)) * (0.12 + 0.16 * r3) * (1.0 - smoothstep(0.10, 0.35, px)); } }
+      let d = (p - (c + 0.35 + 0.30 * vec2<f32>(r3, fract(r3 * 17.0))) * 2.3) / r + bend; s += d * exp(-dot(d, d)) * (0.28 + 0.30 * r3) * (1.0 - smoothstep(0.10, 0.35, px)); } }
   // Lines down the slope. The way down is rounded to one of sixteen fixed directions and two neighbours blend: turning coordinates kilometres from the
   // origin by a value that varies would tear the snow into blocks.
   let steep = smoothstep(0.24, 0.50, tilt) * (1.0 - smoothstep(1.4, 1.9, tilt));
@@ -24,9 +25,23 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
       let drift = (nz(nt, ns, vec3<f32>(v / 6.0, u / 14.0, id)).x - 0.5) * 1.3;
       let a = nz(nt, ns, vec3<f32>((u + drift) / 1.25, v / 13.0, id + 3.0)); let b = nz(nt, ns, vec3<f32>((u + drift * 0.7) / 0.34, v / 8.0, id + 9.0));
       let wide = smoothstep(0.55, 0.72, a.x) * some; let thin = smoothstep(0.62, 0.74, b.x) * some;
-      s += ac * steep * part * (a.y * wide * 0.24 * (1.0 - smoothstep(0.25, 0.9, px)) - b.y * thin * 0.22 * (1.0 - smoothstep(0.06, 0.22, px)));
+      s += ac * steep * part * (a.y * wide * 0.18 * (1.0 - smoothstep(0.25, 0.9, px)) - b.y * thin * 0.09 * (1.0 - smoothstep(0.06, 0.22, px)));
       loose += part * (wide + 0.35 * thin); }
     loose *= steep; if (loose > 0.01) { let big = scan(crumbT, ss, p / 3.1, dpx / 3.1, dpy / 3.1); let small = scan(crumbT, ss, p / 1.13 + 0.37, dpx / 1.13, dpy / 1.13);
-      s += (big.xy * 0.12 + small.xy * 0.045) * loose; hollow = mix(1.0, clamp(big.z, 0.75, 1.05), loose * 0.15); } }
+      s += (big.xy * 0.030 + small.xy * 0.006) * loose; hollow = mix(1.0, clamp(big.z, 0.75, 1.05), loose * 0.15); } }
   return vec3<f32>(s.x * open, mix(1.0, hollow, open), s.y * open);
+}
+// Long low drifts the wind has laid: round on top, a gentle side towards the wind and a steeper one behind, running for many metres, joining and
+// ending. Two fixed winds blend over the mountain (an axis that varied would tear the snow into blocks). Some stretches stay smooth.
+fn drifts(w: vec3<f32>, px: f32, nt: texture_3d<f32>, ns: sampler) -> vec2<f32> {
+  if (px > 1.6) { return vec2<f32>(0.0); }
+  let veer = smoothstep(0.42, 0.58, nz(nt, ns, w / 83.0 + 6.0).x); let much = 0.40 + 0.60 * smoothstep(0.36, 0.60, nz(nt, ns, w / 37.0 + 15.0).x); var s = vec2<f32>(0.0);
+  for (var j = 0; j < 2; j++) { let part = select(1.0 - veer, veer, j == 1); if (part <= 0.0) { continue; }
+    let ax = select(vec2<f32>(0.921, 0.390), vec2<f32>(0.540, 0.842), j == 1); let cr = vec2<f32>(-ax.y, ax.x); let v = dot(w.xz, ax); let u = dot(w.xz, cr);
+    for (var i = 0; i < 3; i++) { let l = array<f32, 3>(1.7, 0.68, 0.27)[i]; let see = 1.0 - smoothstep(0.16, 0.50, px / l); if (see <= 0.0) { break; }
+      let id = f32(i) * 5.3 + f32(j) * 9.1; let b = nz(nt, ns, vec3<f32>(u / (l * 3.4), id + 2.0, v / (l * 7.0))); let q = vec3<f32>(u / l + (b.x - 0.5) * 3.2, id, v / (l * 4.2));
+      let lean = nz(nt, ns, q); let t = nz(nt, ns, q + vec3<f32>((lean.x - 0.5) * 1.7, 0.0, 0.0)); // pushed along by its own height: that makes one side steep
+      let rise = t.y * (1.0 + 1.7 * lean.y); let some = smoothstep(0.34, 0.62, nz(nt, ns, w / (l * 9.0) + id).x);
+      s += (cr * rise * (1.0 + 0.9 * b.y) + ax * t.w / 4.2) * array<f32, 3>(0.42, 0.52, 0.26)[i] * see * part * much * mix(0.35, 1.0, some); } }
+  return s;
 }`;

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { days, EVERYDAY, misty } from '../src/weather.js';
 
-test('the approved misty look keeps its numbers and stays what the game starts with', () => {
+test('the misty day films build on keeps its numbers, and free riding starts with it under softer light', () => {
   assert.equal(EVERYDAY, 'misty');
-  assert.equal(days.misty, misty);
+  const { white, fill: sky, glow, grade: look, ...same } = days.misty;
+  assert.deepEqual({ ...misty, ...same }, misty);
+  assert.ok(white < 1.35 && sky > 1 && glow > 0 && look.contrast < 0); // sunlit snow stays below white, shade on snow is never black
   const { air, mist, pure, high, colour, blue, sun, fill, clouds, grade, snowLine } = misty;
   assert.deepEqual([air, mist, pure, high, colour, blue, sun, fill, clouds, grade, snowLine], [1, 1, 0, 1, 0.8, 0, 1, 1, null, null, 0]);
 });

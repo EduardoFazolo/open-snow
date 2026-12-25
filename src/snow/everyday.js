@@ -7,7 +7,7 @@ const ease = (x, a, b) => {
 };
 /** The four numbers of the ground (see SnowDay) at an hour of the day. */
 export function everyday(hour) {
-  const day = 0.1 + 0.36 * ease(hour, 8.6, 11.5) + 0.3 * ease(hour, 11, 15.8),
+  const day = 0.1 + 0.26 * ease(hour, 8.6, 11.5) + 0.24 * ease(hour, 11, 15.8), // a few clear tracks, never a weave
     night = ease(hour, 19.5, 20.5); // the groomers are out again
   const tracked = hour < 5 ? 0.1 : day + (0.1 - day) * night;
   return { tracked, lumps: 0.3 + 0.55 * tracked, scraped: 0.4 * tracked, fresh: 0 };

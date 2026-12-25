@@ -124,7 +124,7 @@ ${spline}`);
 
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, life: f32) -> mat4x4<f32> {
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, trackT: texture_2d<f32>, ss: sampler, life: f32, used: f32) -> mat4x4<f32> {
   let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; let groomed = c.r * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
@@ -170,15 +170,16 @@ const surfaceFn =
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * 2.6); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
   for (var i = 0; i < 6; i++) { let see = 1.0 - smoothstep(0.25, 0.7, px / l); if (see <= 0.0) { break; } let windy = i < 4; let base = select(w, wind, windy); let t = nz(nt, ns, turnM * base / l + f32(i) * 2.3); let g0 = transpose(turnM) * t.yzw; let v = vec3<f32>(g0.x * 0.82 - g0.z * 0.57, g0.y, g0.x * 0.57 + g0.z * 0.82);
-    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1); turnM = spin3 * turnM; l *= 0.36; }
+    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(1.0, 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; }
   // Wind-cut relief: long narrow crests. Two fixed wind directions blend over the slope. The axis itself must never vary:
   // turning coordinates kilometres from the origin by a stepped noise value breaks the snow into blocks.
-  let blown = smoothstep(0.50, 0.74, nz(nt, ns, w / 71.0 + 2.0).x) * (1.0 - groomed) * 0.34; let veer = smoothstep(0.38, 0.62, broad * 0.6 + a1 * 0.4); let bow = (nz(nt, ns, w / 5.7 + 3.0).x - 0.5) * 1.6; var sl = 2.7;
+  let blown = smoothstep(0.50, 0.74, nz(nt, ns, w / 71.0 + 2.0).x) * (1.0 - groomed) * 0.34 * (1.0 - life); let veer = smoothstep(0.38, 0.62, broad * 0.6 + a1 * 0.4); let bow = (nz(nt, ns, w / 5.7 + 3.0).x - 0.5) * 1.6; var sl = 2.7;
   if (blown > 0.0 && px < 0.97) { for (var i = 0; i < 3; i++) { let see = 1.0 - smoothstep(0.10, 0.36, px / sl); if (see <= 0.0) { break; }
     for (var j = 0; j < 2; j++) { let ax = select(vec2<f32>(0.921, 0.390), vec2<f32>(0.267, 0.964), j == 1); let cr = vec2<f32>(-ax.y, ax.x); let part = select(1.0 - veer, veer, j == 1); if (part <= 0.0) { continue; }
       let t = nz(nt, ns, vec3<f32>((dot(p, cr) + bow * sl * 0.3) / (sl * 0.55), w.y / 9.0, dot(p, ax) / (sl * 2.4)) + f32(i) * 4.1 + f32(j) * 7.7); let flank = clamp((t.x - 0.5) * 7.0, -1.0, 1.0); let crest = 1.0 - abs(t.x * 2.0 - 1.0); let dcr = cr * t.y; let dax = ax * t.w * 0.35; let amt = blown * part * see * (0.25 + 0.75 * crest) * (0.30 - 0.05 * f32(i));
       sg += vec3<f32>(dcr.x + dax.x, 0.0, dcr.y + dax.y) * -flank * amt; } sl *= 0.37; } }
   var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss); sg += vec3<f32>(s9.x, 0.0, s9.z); sunk = s9.y; }
+  if (life > 0.0 && groomed > 0.1) { let roll = drifts(w, px, nt, ns) * life * 0.15 * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
   // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
   let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
   if (onRun > 0.05 && px < 2.2) {
@@ -187,7 +188,7 @@ const surfaceFn =
     var pull = 0.0;
     for (var j = 0; j < 3; j++) { let fj = f32(j); let cellL = 61.0 + fj * 13.0; let run0 = floor(lane.y / cellL); let r1 = hash(vec2<f32>(run0, fj * 7.0 + 1.0)); let r2 = hash(vec2<f32>(run0, fj * 7.0 + 2.0)); let w0 = 6.2831853 / (17.0 + 26.0 * r1); let amp = 1.2 + 4.5 * r2; let ph = r1 * 40.0 + fj; let at = (r2 - 0.5) * 15.0 + amp * sin(lane.y * w0 + ph); let bend = amp * w0 * cos(lane.y * w0 + ph); let far = sqrt(1.0 + bend * bend); if (abs(lane.x - at) > 0.45 + 1.4 * far) { continue; } let t3 = nz(nt, ns, vec3<f32>(lane.y / 8.0, fj * 3.3 + r1 * 9.0, 2.0)); let gone = smoothstep(0.29, 0.44, t3.x); let u = (lane.x - at - (t3.y * 0.05 + (t3.x - 0.5) * 0.7)) / sqrt(1.0 + bend * bend);
       let ends = smoothstep(0.0, 6.0, lane.y - run0 * cellL) * smoothstep(0.0, 6.0, (run0 + 1.0) * cellL - lane.y); let hard = abs(sin(lane.y * w0 + ph)); let scrape = step(0.80, hash(vec2<f32>(run0, fj + 31.0))); var wide = mix(0.11, 0.030, hard) + 0.20 * scrape; wide *= 0.6 + 0.9 * t3.x; let see = ends * gone * (1.0 - smoothstep(wide * 0.8, wide * 3.5, px)); let q1 = u / wide; pull += q1 * exp(-q1 * q1) * see * mix(0.02, 0.09, hard) * (1.0 - 0.6 * scrape); press += exp(-q1 * q1) * see * 0.5; }
-    pull += (rib + seam * (1.0 - wear * 0.6)) * (1.0 - smoothstep(0.03, 0.22, press));
+    pull += (rib + seam * (1.0 - wear * 0.6)) * (1.0 - life * smoothstep(0.14, 0.36, used)) * (1.0 - smoothstep(0.03, 0.22, press));
     sg += vec3<f32>(side.x, 0.0, side.y) * pull * onRun; sg *= 1.0 + 0.35 * wear * onRun * (1.0 - smoothstep(0.02, 0.2, px));
   }
   let broken = smoothstep(0.002, 0.012, abs(cut.x)) * smoothstep(0.75, 1.25, length(cut.yz));
@@ -199,12 +200,12 @@ const surfaceFn =
     for (var i = 0; i < 3; i++) { let th = 1.0472 * f32(i) + 0.31; let al = vec2<f32>(cos(th), sin(th)); let ac = vec2<f32>(-al.y, al.x); let wt = pow(abs(dot(fall, al)), 7.0) * sure + mix(0.12, 0.035, sure); let k3 = select(vec2<f32>(6.0, 12.0), vec2<f32>(7.1, 14.3), i == 1);
       let t = scan(trackT, ss, vec2<f32>(dot(p, ac), dot(p, al)) / k3 + f32(i) * 0.37, vec2<f32>(dot(dpx, ac), dot(dpx, al)) / k3, vec2<f32>(dot(dpy, ac), dot(dpy, al)) / k3); laid += (ac * t.x + al * t.y) * wt; low += (t.z - 1.0) * wt; sum += wt; }
     laid /= sum; let chop = smoothstep(0.30, 0.62, nz(nt, ns, w / 3.1 + 2.0).x) ; let lump = scan(crumbT, ss, p / 2.9, dpx / 2.9, dpy / 2.9);
-    let rough3 = groomed * fresh * (1.0 - bare) * near1; let crowd = wear * onRun; sg += vec3<f32>(laid.x, 0.0, laid.y) * (0.016 + 0.022 * crowd) * rough3; sg += vec3<f32>(lump.x, 0.0, lump.y) * (0.007 + (0.012 + 0.030 * crowd) * chop) * rough3; ridden = clamp(1.0 + (low / sum) * 0.16 + (lump.z - 1.0) * 0.04 * chop, 0.90, 1.04) * rough3 + 1.0 - rough3; }
+    let rough3 = groomed * fresh * (1.0 - bare) * near1; let crowd = wear * onRun; sg += vec3<f32>(laid.x, 0.0, laid.y) * (0.016 + 0.022 * crowd) * rough3 * (1.0 - 0.7 * life); sg += vec3<f32>(lump.x, 0.0, lump.y) * (0.007 + (0.012 + 0.030 * crowd) * chop) * rough3 * (1.0 - 0.75 * life); ridden = clamp(1.0 + (low / sum) * 0.16 + (lump.z - 1.0) * 0.04 * chop, 0.90, 1.04) * rough3 + 1.0 - rough3; }
   // Real snow, scanned: fine grain on the open surface, crumbs wherever something broke it.
   let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x; var pit = 0.0;
   if (px < 0.8 && dist >= 0.0) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
     let ga = scan(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scan(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
-    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)); }
+    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - 0.8 * life); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - life); }
   var grit = 1.0; if (broken > 0.0) { let cr1 = scan(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
   let rn = normalize(nR - (rg - nR * dot(rg, nR)));
   let sn = normalize(nS - (sg - nS * dot(sg, nS)));
@@ -258,13 +259,13 @@ fn rShift(p: vec3<f32>) -> vec3<f32> { let row = floor(p.y); return vec3<f32>(p.
 
 // What the painted maps cannot hold: your own trail, and grain too fine to store. xyz tilt, w shade.
 const snowNearFn =
-  wgslFn(`fn snowNear(w: vec3<f32>, cut: vec3<f32>, px: f32, dist: f32, groomed: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, ss: sampler) -> vec4<f32> {
+  wgslFn(`fn snowNear(w: vec3<f32>, cut: vec3<f32>, px: f32, dist: f32, groomed: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, ss: sampler, life: f32) -> vec4<f32> {
   if (px >= 0.8) { return vec4<f32>(cut.y * 0.62, 0.0, cut.z * 0.62, 1.0); }
   let p = w.xz; var sg = vec3<f32>(cut.y, 0.0, cut.z) * 0.62; let trail = smoothstep(0.004, 0.035, abs(cut.x)) * (1.0 - smoothstep(0.03, 0.14, px)); let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x;
   if (trail > 0.0) { let q1 = nzN(nt, ns, w / 0.42 + 3.0); let q2 = nzN(nt, ns, w / 0.13 + 8.0); let c1 = scanN(crumbT, ss, p / 0.83, dpx / 0.83, dpy / 0.83); sg += (vec3<f32>(q1.y, 0.0, q1.w) * 0.16 + vec3<f32>(q2.y, 0.0, q2.w) * 0.10 * (1.0 - smoothstep(0.01, 0.05, px)) + vec3<f32>(c1.x, 0.0, c1.y) * 0.055) * trail; }
   let trade = smoothstep(0.35, 0.65, nzN(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986); let seen = 1.0 - smoothstep(0.3, 0.8, px);
   let ga = scanN(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scanN(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
-  let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * seen; sg += vec3<f32>(fine.x, 0.0, fine.y); let pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * seen;
+  let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * seen * (1.0 - 0.8 * life); sg += vec3<f32>(fine.x, 0.0, fine.y); let pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * seen * (1.0 - life);
   var grit = 1.0; let broken = smoothstep(0.002, 0.012, abs(cut.x)) * smoothstep(0.75, 1.25, length(cut.yz));
   if (broken > 0.0) { let cr1 = scanN(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
   return vec4<f32>(sg, (1.0 - 0.07 * pit) * grit);
@@ -697,7 +698,7 @@ export class TerrainView {
     // Sky light is not even: near dawn and dusk it pours in from the bright side, which is what shapes snow in shade.
     this.skyLight = Fn(([n]) => {
       const all = this.fullSky(n);
-      return mix(vec3(dot(all, vec3(0.3, 0.52, 0.18))).mul(vec3(1.02, 1.0, 1.1)), all, 0.42);
+      return mix(vec3(dot(all, vec3(0.3, 0.52, 0.18))).mul(mix(vec3(1.02, 1.0, 1.1), vec3(0.93, 1.0, 1.1), this.snowDay.life)), all, this.snowDay.life.mul(0.18).add(0.42));
     });
     this.fullSky = Fn(([n]) =>
       mix(this.sunColor, vec3(0.58, 0.92, 1.4).mul(dot(this.sunColor, vec3(0.3, 0.5, 0.2))), 0.94)
@@ -769,6 +770,7 @@ export class TerrainView {
           trackT: scans.tracks,
           ss: sampler(scans.grain),
           life: this.snowDay.life,
+          used: this.snowDay.used,
         });
     this.paint = new SnowPaint();
     this.paint.setup((p, px) => {
@@ -954,6 +956,7 @@ export class TerrainView {
                 grainT: scans.grain,
                 crumbT: scans.crumb,
                 ss: sampler(scans.grain),
+                life: this.snowDay.life,
               }).toVar(),
               sg = near.xyz;
             N.assign(normalize(n0.sub(sg.sub(n0.mul(dot(sg, n0))))));
@@ -1056,14 +1059,15 @@ export class TerrainView {
             .mul(graze.pow(3))
             .mul(0.34)
             .add(toward.pow(12).mul(graze.pow(2)).mul(0.3))
-            .mul(float(1).sub(bare));
+            .mul(float(1).sub(bare))
+            .mul(this.snowDay.life.mul(-0.6).add(1)); // everyday snow keeps its hollows even towards a low sun
         const up = N.y.mul(0.5).add(0.5),
           bounce = mix(this.sunColor, vec3(0.58, 0.92, 1.4).mul(dot(this.sunColor, vec3(0.3, 0.5, 0.2))), 0.94)
             .mul(0.1)
             .mul(float(1).sub(up).add(0.12))
             .mul(lit.mul(0.8).add(0.2));
         const relief = dot(N.sub(flatN), this.skyDir)
-          .mul(0.55)
+          .mul(this.snowDay.life.mul(0.6).add(0.55))
           .mul(float(1).sub(lit.mul(0.75)))
           .mul(float(1).sub(bare))
           .clamp(-0.3, 0.3)
@@ -1255,9 +1259,10 @@ export class TerrainView {
     this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s);
   }
   follow(p) {
-    const life = this.snowDay.life.value;
+    const life = this.snowDay.life.value,
+      used = this.snowDay.used.value;
     this.snowDay.follow(p);
-    if (life !== this.snowDay.life.value) for (const l of this.paint.level) l.x = null; // painted once per spot, so paint it again
+    if (life !== this.snowDay.life.value || (life && used !== this.snowDay.used.value)) for (const l of this.paint.level) l.x = null; // painted once per spot, so paint it again
     this.focus.value.set(p.x, p.z);
     this.rings.forEach(m => {
       const s = m.userData.step * 2;

@@ -115,7 +115,8 @@ export class Sky {
     this.keyColor.setRGB(0.62 * m, 0.78 * m, 1.0 * m);
     if (!useMoon) this.keyColor.copy(this.sunColor);
     this.night = ramp(-3, -12, el);
-    const lift = Math.min(1, Math.max(0, (el + 6) / 20)),
+    // With the sun near or under the horizon most light has been scattered more than once and is blue. Without it dawn turns purple.
+    const lift = Math.min(1, Math.max(0, (el + 6) / 20)) * (1 + (1.2 + 2.6 * this.pure) * ramp(5, -2, el) * (1 - this.night)),
       amb = [0, 0, 0];
     let w = 0;
     for (let j = 0; j < 4; j++)

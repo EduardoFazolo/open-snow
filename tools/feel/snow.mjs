@@ -1,11 +1,13 @@
 // Snow in the real game, always from the same seats: riding (from behind and through his own eyes) and standing beside the run.
 //   bash tools/turn.sh node tools/feel/snow.mjs <port> <prefix> <place,place|all> [hour,hour] [clear|misty] ['js run first']
+// place@hour gives one place its own hour. `set` is the fixed set that snow and light are judged on, `fresh` the places nothing was tuned on.
+// tools/feel/contrast.py then says how strong the forms are at each size, beside the reference film.
 // A place may also be written as x:z:heading:speed[:first] or, standing still, x:z:heading:pitch:up:still
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5317, pre = 'snow', list = 'all', hours = '13.9', days = 'clear', js = ''] = process.argv;
 mkdirSync('shots/snow', { recursive: true });
-// run: named run, metres down it, seconds ridden before the picture. at: x, z, heading, speed. see: x, z, heading, pitch, eye height
+// run: named run, metres down it, seconds ridden before the picture. at: x, z, heading, speed. see: x, z, heading, pitch, eye height (over 100: above the sea)
 export const PLACES = {
   start1: { run: 'Petites Crêtes', skip: 60, s: 4, first: true }, // a reference picture was taken here
   start3: { run: 'Petites Crêtes', skip: 60, s: 4 },
@@ -19,6 +21,16 @@ export const PLACES = {
   u1: { run: 'Signal', skip: 200, s: 4 },
   u2: { run: 'La Roux', skip: 700, s: 4, first: true },
   u3: { see: [-1806, 654, 120, -6, 1.7] },
+  village: { see: [-5360, 76, 270, -12, 1.7] }, // the run above the village
+  evening: { see: [-5360, 76, 235, -12, 1.7] }, // the same spot towards the low sun
+  down: { see: [-4231, 331, 330, -14, 1.7] },
+  chair: { see: [-4597.8, -460.5, 153.7, 0, 2151.6] }, // the first second of the reference film: the picture the snow is judged by
+  u4: { see: [2900, 900, 150, -10, 1.7] },
+  u5: { see: [-3300, -700, 60, -10, 1.7] },
+};
+const SETS = {
+  set: 'chair@13.8,village@8.08,evening@15.6,down@10,down@13.9,down@16,deep@13.9,deep@9.2',
+  fresh: 'u3@9.5,u3@14.5,u4@11,u4@15.8,u5@8.8,u5@13',
 };
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -30,7 +42,11 @@ const b = await puppeteer.launch({
 try {
   const p = await b.newPage();
   p.on('pageerror', e => console.log('ERR', String(e).slice(0, 500)));
-  p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 1200)));
+  p.on('console', m => {
+    if (m.type() !== 'error') return;
+    console.log(m.text().slice(0, 1200));
+    if (/parsing WGSL|line \d+:\d+/.test(m.text())) (console.log('STOPPED: a shader does not compile'), b.process().kill(), process.exit(1));
+  });
   await p.evaluateOnNewDocument(() => {
     window.WebSocket = class {
       addEventListener() {}
@@ -41,16 +57,19 @@ try {
   await p.goto(`http://localhost:${port}/?test&scale=0.85&day=${days.split(',')[0]}`);
   await p.waitForFunction('window.game?.ready', { timeout: 90000 });
   await p.addStyleTag({ content: '#ui{opacity:0!important}' });
-  if (js) await p.evaluate(js);
-  for (const day of days.split(','))
-    for (const n of list === 'all' ? Object.keys(PLACES) : list.split(',')) {
+  // several looks in one go: 'first script || second script', pictures get 1, 2 ... behind the prefix
+  for (const [turn, script] of js.split('||').entries()) for (const day of days.split(','))
+    for (const spot of list === 'all' ? Object.keys(PLACES) : (SETS[list] ?? list).split(',')) {
+      const [n, own] = spot.split('@');
       const q = n.includes(':') ? n.split(':') : null;
       const place = q
         ? q[5] === 'still'
           ? { see: q.slice(0, 5).map(Number) }
           : { at: q.slice(0, 4).map(Number), s: 4, first: q[4] === 'first' }
         : PLACES[n];
-      for (const hour of hours.split(',').map(Number)) {
+      await p.evaluate(day => game.weather.choose(day), day);
+      if (script) await p.evaluate(script);
+      for (const hour of (own ?? hours).split(',').map(Number)) {
         const said = await p.evaluate(
           async (s, hour, day) => {
             const g = game,
@@ -59,7 +78,6 @@ try {
               raf = () => new Promise(requestAnimationFrame);
             g.ui.show('ride');
             P.manual = true;
-            if (g.weather.day !== day) g.weather.choose(day);
             g.setHour(hour);
             g.terrain.light(g.sky, g.renderer, true);
             if (!!P.first !== !!s.first) P.toggleView();
@@ -88,7 +106,7 @@ try {
             P.start(x, z, (a * Math.PI) / 180, s.see ? 0 : v);
             P.figure.root.visible = !s.see;
             g.spray.mesh.visible = !s.see;
-            const still = s.see && [x, g.ground.height(x, z) + s.see[4], z],
+            const still = s.see && [x, s.see[4] > 100 ? s.see[4] : g.ground.height(x, z) + s.see[4], z],
               e = s.see && (s.see[3] * Math.PI) / 180,
               h = (a * Math.PI) / 180,
               frames = s.see ? 26 : Math.round(s.s * 60);
@@ -124,7 +142,7 @@ try {
           hour,
           day,
         );
-        const f = `shots/snow/${pre}_${n.replace(/:/g, '_')}_${hour}${day === 'clear' ? '' : '_' + day}.png`;
+        const f = `shots/snow/${pre}${turn || ''}_${n.replace(/:/g, '_')}_${hour}${day === 'clear' ? '' : '_' + day}.png`;
         await p.screenshot({ path: f });
         console.log(f, said);
       }

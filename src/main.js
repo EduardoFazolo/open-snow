@@ -367,7 +367,12 @@ function relight(all) {
       day1 = Math.min(1, Math.max(0, (sky.elevation - 1) / 12)),
       a = 0.22 + 0.6 * day1,
       on = sky.night > 0.5 ? 0 : 1;
-    balance.value.setRGB(...[k.r, k.g, k.b].map(c => (on ? Math.min(Math.max((c / m) ** -a, 0.82), 1.35) : 1)));
+    // Before sunrise there is no sunlight to go by: the camera stays open and a little cool, as snow in the blue hour looks.
+    const up = THREE.MathUtils.smoothstep(sky.elevation, -1, 1.5),
+      blue = [1.06, 1.34, 1.44];
+    balance.value.setRGB(
+      ...[k.r, k.g, k.b].map((c, i) => (on ? blue[i] + (Math.min(Math.max((c / m) ** -a, 0.82), 1.35) - blue[i]) * up : 1)),
+    );
   }
   sunLight.color.copy(sky.snowSun).multiplyScalar(terrain.passing.value);
   fill.color.copy(sky.ambient).multiplyScalar(terrain.passing.value);

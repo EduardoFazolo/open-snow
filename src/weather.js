@@ -58,7 +58,7 @@ export const misty = {
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
   glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
-  fleece: 0, // 1: the high cloud is broken into small soft tufts instead of drawn-out veils
+  fleece: 0, // 1: the high cloud is broken into small soft tufts instead of drawn-out veils; a closed layer turns woolly where it is bright
   dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
   sheet: 0, // 1: one closed, soft grey layer without fans or streaks, the sun only a pale patch behind it
   ridden: 1, // films: how cut up the runs are, against a usual afternoon
@@ -72,9 +72,12 @@ export const misty = {
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
 /** The days a player can choose from. Misty is the look it began with. */
+// Snowy slopes light each other: shade on snow is two or three times darker than snow in the sun (reference film: 126 against 187 of 255), not six
+// times, and sunlit snow stays well below white, or no drift can show in it.
+const soft = { fill: 2.4, glow: 1.6, grade: { gain: 1, contrast: -0.35, colour: 1 } };
 export const days = {
-  misty,
-  clear: { ...misty, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.35, rim: 0.85, blue: 1 },
+  misty: { ...misty, ...soft, white: 1.18 },
+  clear: { ...misty, ...soft, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.12, rim: 0.85, blue: 1 },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
@@ -314,9 +317,29 @@ export class Weather {
             .mul(2.5)
             .add(fan.mul(0.3)),
           // seen against the light the tufts stand out; away from the sun the same cloud is a soft veil
-          torn = fleece.mul(smoothstep(-0.1, 0.8, dot(d, sky.uSun)).mul(0.8).add(0.2)).toVar(),
+          torn = fleece.mul(sheet.oneMinus()).mul(smoothstep(-0.1, 0.8, dot(d, sky.uSun)).mul(0.8).add(0.2)).toVar(),
           high = mix(fan, tuft, torn),
-          p = mix(mix(band, high, smoothstep(0.1, 0.32, d.y)), belly.mul(smoothstep(0.02, 0.3, d.y)), sheet)
+          // a closed layer is woolly where light comes through it and smooth where it is thick and dark
+          field = smoothstep(0.4, 0.62, terrain.noiseAt(vec3(q.x.mul(1.7).add(4), q.y.mul(1.7), 41)).mul(0.7).add(terrain.noiseAt(vec3(q.x.mul(4.1), q.y.mul(4.1), 47)).mul(0.3))),
+          puffs = terrain
+            .noiseAt(vec3(w.x.mul(5.2), w.y.mul(5.2), 51))
+            .mul(0.4)
+            .add(terrain.noiseAt(vec3(w.x.mul(12), w.y.mul(12), 57)).mul(0.32))
+            .add(terrain.noiseAt(vec3(w.x.mul(27), w.y.mul(27), 63)).mul(0.17))
+            .add(terrain.noiseAt(vec3(w.x.mul(61), w.y.mul(61), 69)).mul(0.11)),
+          wool = smoothstep(0.31, 0.7, puffs)
+            .sub(0.5)
+            .mul(fleece)
+            .mul(field.mul(0.85).add(0.15))
+            .mul(smoothstep(0.1, 0.42, here.g).mul(0.22).add(0.04).add(pow(dot(d, sky.uSun).max(0), 9).mul(0.3)))
+            .mul(smoothstep(0.04, 0.24, d.y)),
+          // flat dark shreds hang under it, seen in front of the bright side
+          shred = fleece.mul(smoothstep(0.05, 0.4, band)).mul(smoothstep(0.34, 0.16, d.y)).mul(smoothstep(0.12, 0.4, here.g).mul(0.2).add(0.04)),
+          p = mix(
+            mix(band, high, smoothstep(0.1, 0.32, d.y)),
+            belly.mul(smoothstep(0.02, 0.3, d.y)),
+            sheet,
+          )
             .add(0.5)
             .clamp(0, 1)
             .toVar(),
@@ -334,7 +357,7 @@ export class Weather {
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
           tone = mix(
             mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
-            vec3(0.952, 1.0, 1.12), // one even grey, whatever its brightness
+            vec3(0.96, 1.0, 1.125), // one even grey, whatever its brightness
             sheet,
           ),
           // cloud droplets throw light forwards; low down it has come through more air and lost its blue
@@ -348,9 +371,10 @@ export class Weather {
             .mul(warm)
             .add(sky.uSunColor.mul(pow(s, 420).mul(glow).mul(2)))
             .mul(p.sub(0.5).mul(torn.mul(0.6).add(0.75)).add(1).max(0.2))
+            .mul(wool.sub(shred).mul(sheet).add(1))
             .add(
               sky.uSunColor.mul(
-                mix(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5)), pow(s, 40).mul(0.12).add(pow(s, 2600).mul(1.6).mul(p)), sheet),
+                mix(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5)), pow(s, 40).mul(0.12).add(pow(s, mix(2600, 9000, fleece)).mul(2.2).mul(p)).mul(shred.mul(-2.2).add(1)), sheet),
               ),
             );
         out.assign(mix(base.add(sky.uSunColor.mul(pow(s, 60).mul(0.05).add(pow(s, 700).mul(0.5)))), body, thick));

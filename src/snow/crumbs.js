@@ -9,9 +9,10 @@ export const crumbs =
   if(amt<=0.01){return n;}
   let pm=clamp(sqrt(max(length(dpx)*length(dpy),1e-8)),0.0001,0.0045*r+0.003);
   let a=textureSampleLevel(crumb,ss,p/17.0,4.5).z; let b=textureSampleLevel(crumb,ss,vec2f(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8)/6.1,4.0).z;
+  let band=smoothstep(0.12,0.30,groomed)*(1.0-smoothstep(0.50,0.86,groomed)); // the groomer pushes them to the edge of the run, and there they stay
   let used=textureSampleLevel(wide,ss,p/512.0,0.7);
   let near=smoothstep(0.0,0.05,abs(used.w-0.5)+abs(used.z-0.1)+0.35*length(used.xy-0.502)); // the tracks themselves throw the crumbs, so they lie along them
-  let thick=(0.16+0.84*near)*mix(0.35,1.0,smoothstep(-0.09,0.09,(a-0.5)+0.6*(b-0.5)));
+  let thick=(0.05+0.30*near+0.65*band)*mix(0.35,1.0,smoothstep(-0.09,0.09,(a-0.5)+0.6*(b-0.5)));
   let l1=log2(max(pm*640.0,1.0)); let l2=log2(max(pm*1900.0,1.0));
   let big=textureSampleLevel(crumb,ss,p/1.6,l1).xy-0.502;
   let small=textureSampleLevel(crumb,ss,vec2f(p.x*0.6+p.y*0.8,p.y*0.6-p.x*0.8)/0.54,l2).xy-0.502;
@@ -25,5 +26,5 @@ export const crumbs =
 export const glow =
   wgslFn(`fn snowGlow(n:vec3f, slope:vec3f, sun:vec3f, bare:f32)->vec3f{
   let less=max(dot(slope,sun)-dot(n,sun),0.0);
-  return normalize(mix(n,slope,(1.0-bare)*mix(0.66,0.50,smoothstep(0.10,0.45,dot(slope,sun)))*smoothstep(0.02,0.40,less)));
+  return normalize(mix(n,slope,(1.0-bare)*mix(0.30,0.16,smoothstep(0.10,0.45,dot(slope,sun)))*smoothstep(0.02,0.40,less)));
 }`);

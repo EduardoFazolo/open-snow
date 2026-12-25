@@ -88,7 +88,8 @@ export class SnowDay {
   state = { ...calm };
   detail = uniform(new THREE.Vector3());
   life = uniform(0); // relief on the slopes beside the runs (src/snow/slopes.js); the films keep theirs as it was measured
-  film = uniform(0); // 1 while a film plays: its snow was measured, everyday snow follows the light
+  used = uniform(0); // how many have been down today, 0..1: groomers' ribs are fresh and clean, or gone
+  film = uniform(0); // 1 while a film is seen through its own camera, half a metre to two above the snow: that is how its snow was measured. Everybody else sees soft tracks
   closeArgs() {
     return { detail: this.detail, chunks: this.chunks };
   }
@@ -117,6 +118,7 @@ export class SnowDay {
       bare,
       ...this.closeArgs(),
       eye,
+      calm: this.film.oneMinus(),
       iceMap: this.ice,
       sun: this.terrain.sunDir,
       n: normal,
@@ -197,6 +199,7 @@ export class SnowDay {
   }
   follow(p) {
     if (this.clock && !this.player) this.live(p);
+    this.outside();
     if (!this.busy) return;
     this.history ??= new SnowHistory(
       this.renderer,
@@ -213,8 +216,8 @@ export class SnowDay {
     if (fences || crowd) {
       for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
     }
-    this.film.value = this.player?.ride.film ? 1 : 0;
-    this.life.value = this.clock && !this.player ? 1 : 0;
+    this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
+    this.life.value = (this.clock || this.player) && !this.film.value ? 1 : 0; // only a film seen through its own helmet camera keeps the hard, busy snow that lens drew
     this.history.follow(p, this.state);
     const eye = this.cam.position;
     const clearance = eye.y - this.ground.height(eye.x, eye.z);
@@ -229,6 +232,15 @@ export class SnowDay {
       this.close.draw(detail, this.state, this.player, this.terrain.sunDir.value);
     }
   }
+  /** A film is as cut up as its helmet camera drew it. Seen from outside, from higher up and with softer eyes, the same tracks would be a weave: half of them stay. */
+  outside() {
+    const film = this.player?.ride.film ? this.player : null,
+      out = !!film && !this.player.game.play.first;
+    if (this.seen?.film === film && this.seen.out === out) return;
+    const own = this.seen?.film === film ? this.seen.own : { ...this.state };
+    this.seen = { film, out, own };
+    if (film) this.set(out ? { ...own, tracked: own.tracked * 0.5, lumps: own.lumps * 0.6 } : own);
+  }
   set(values) {
     const next = { ...this.state };
     const parts = Object.keys(calm).map(key => {
@@ -238,6 +250,7 @@ export class SnowDay {
     if (parts.every((v, i) => v === this.amount.value.getComponent(i))) return;
     this.state = next;
     this.amount.value.fromArray(parts);
+    this.used.value = next.tracked;
     const busy = next.fresh < 1 && next.tracked > 0;
     this.busy = busy;
     if (!busy) {
@@ -293,7 +306,7 @@ const raised =
 // Both the cached terrain and its direct fallback feed the same live layer.
 // Its near/far mix depends on the eye and therefore cannot be cached in paint.
 const overlay =
-  wgslFn(`fn snowOverlay(eye:vec3f,iceMap:texture_2d<f32>,sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
+  wgslFn(`fn snowOverlay(calm:f32,eye:vec3f,iceMap:texture_2d<f32>,sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
   let e=abs(p-center);
   let r=max(e.x,e.y);
   if(r>=610.0 || bare>=0.99 || (groomed<0.025 && r>=235.0)){return vec4f(n,1.0);}
@@ -308,10 +321,10 @@ const overlay =
     let m=smoothstep(7.0,15.4,r);
     let f=smoothstep(23.0,54.0,r);
     var a=vec4f(0.0);
-    if(m<1.0){a+=textureSampleLevel(bed,ss,p/${closeSpan}.0,log2(pm*108.0))*(1.0-m);}
-    if(m>0.0&&f<1.0){a+=textureSampleLevel(middle,ss,p/${midSpan}.0,log2(pm*25.0))*m*(1.0-f);}
+    if(m<1.0){a+=textureSampleLevel(bed,ss,p/${closeSpan}.0,max(log2(pm*108.0),3.2*calm))*(1.0-m);}
+    if(m>0.0&&f<1.0){a+=textureSampleLevel(middle,ss,p/${midSpan}.0,max(log2(pm*25.0),1.4*calm))*m*(1.0-f);}
     if(f>0.0){a+=textureSampleLevel(distant,ss,p/${wideSpan}.0,log2(pm*5.0))*f;}
-    let tilt=vec3f(a.x-0.502,0,a.y-0.502)*(1.01+1.6*f);
+    let tilt=vec3f(a.x-0.502,0,a.y-0.502)*(1.01+1.6*f)*(1.0+0.5*calm); // everyday: the wind has filled and rounded them, so only broad furrows are left
     let power=(1.0-day.w)*(1.0-bare)*(1.0-smoothstep(150.0,235.0,r))*smoothstep(0.12,0.32,day.x);
     let trough=clamp(0.5-a.w,0.0,0.5);
     off=vec4f(normalize(n-(tilt-slope*dot(slope,tilt))*power),1.0+power*(0.65*(a.z-0.1)-0.59*trough));
@@ -330,7 +343,7 @@ const overlay =
     let footprint=abs(dpx.x*dpy.y-dpx.y*dpy.x);
     let stretch=(dot(dpx,dpx)+dot(dpy,dpy))/max(footprint,1e-8);
     let graze=smoothstep(5.0,17.0,stretch);
-    drift=history(p,r,pm*(1.09+0.78*smoothstep(0.007,0.020,pm)),bed,middle,distant,crumb,day.y,ss);
+    drift=history(p,r,pm*(1.09+0.78*smoothstep(0.007,0.020,pm)),bed,middle,distant,crumb,day.y*(1.0-0.85*calm),ss,calm);
     // Oblique sightlines merge narrow parallel cuts on the exposed face.
     let pitch=smoothstep(0.016,0.052,1.0-slope.y);
     drift=vec3f(drift.xy*(1.0-(0.24+0.30*pitch)*graze),drift.z);
@@ -364,10 +377,10 @@ const overlay =
   // Keep isolated facets from dominating a whole footprint as
   // the shaded and sunny sides of each block start to merge.
   let broad=smoothstep(0.007,0.017,pm);
-  let tilt=vec3f(drift.x,0.0,drift.y)*strength*(1.0-(0.09+0.39*broad)*bank);
+  let tilt=vec3f(drift.x,0.0,drift.y)*strength*(1.0-(0.09+0.39*broad)*bank)*(1.0-0.12*calm);
   // Ridden snow covers the morning corduroy in the underlying ground.
   // Preserve the fresh trail and the surveyed pitch beneath those ribs.
-  let worn=mix(n,slope,0.86*strength*day.x*(1.0-trail)*(1.0-reach));
+  let worn=mix(n,slope,0.86*strength*mix(day.x,0.12,calm)*(1.0-trail)*(1.0-reach)); // everyday runs have lost their ribs already, and keep their soft rolls
   // Light scattered through small fragments fills the lee side.
   let bent=normalize(worn-tilt+worn*dot(worn,tilt));
   let facing=dot(bent,sun);
@@ -381,13 +394,13 @@ const overlay =
   let tone=mix(drift.z,looseTone,bank)+0.092*(1.0-bank)*day.y*smoothstep(0.21,0.8,day.x);
   return mix(vec4f(normalize(mix(bent,worn,0.48*scatter)+sun*through*0.58),mix(1.0,tone,strength)*light),off,open);
 }
-fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
+fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler,calm:f32) -> vec3<f32>{
   let mid=smoothstep(6.5,15.5,r);
   let far=smoothstep(23.0,54.0,r);
   var grad=vec2f(0.0);
   var tone=0.0;
   if (mid<1.0) {
-    let level=clamp(log2(pm*65.0),0.0,4.0);
+    let level=clamp(max(log2(pm*65.0),1.0*calm),0.0,4.0); // free riding: soft tracks, nothing in them finer than a hand
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
     let chips=textureSampleLevel(crumb,ss,p/0.39,log2(pm*2200.0));
     let loose=lumps*smoothstep(0.51,0.690,h.w);
@@ -405,7 +418,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
           +(h.w-avg.w)*(0.58+1.72*level)+relief*smoothstep(0.003,0.014,pm)*2.75)*(1.0-mid);
   }
   if (mid>0.0 && far<1.0) {
-    let level=clamp(log2(pm*12.0),0.0,4.0);
+    let level=clamp(max(log2(pm*12.0),0.2*calm),0.0,4.0);
     let h=textureSampleLevel(middle,ss,p/${midSpan}.0,level);
     let avg=textureSampleLevel(middle,ss,p/${midSpan}.0,min(level+2.0,4.0)).w;
     grad+=(h.xy-0.502)*mid*(1.0-far)*(2.10+0.60*level);

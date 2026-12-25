@@ -316,7 +316,10 @@ export class Figure {
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
-      this.interior.opacityNode = this.ahead.lessThan(0.5).and(positionView.length().greaterThan(0.3)).select(float(1), float(0));
+      // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
+      const bone = varying(float(attribute('skinIndex', 'uvec4').x)),
+        arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5)));
+      this.interior.opacityNode = this.ahead.lessThan(0.5).or(this.ahead.greaterThan(1.5).and(arm)).and(positionView.length().greaterThan(arm.select(float(0.2), float(0.3)))).select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
       this.outfit(this.wears);

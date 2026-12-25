@@ -1020,9 +1020,9 @@ export class TerrainView {
         If(max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5))).lessThan(0.5).and(dist.lessThan(60)), () => {
           flying.assign(
             texture(casterTex, vec2(thrown.x, thrown.y.oneMinus()))
-              .level(4.4)
+              .level(3.9)
               .g.mul(smoothstep(0.5, 0.4, max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5)))))
-              .mul(0.8),
+              .mul(0.92),
           );
         });
         If(

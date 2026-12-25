@@ -92,6 +92,7 @@ export class Powder {
   ride = uniform(new THREE.Vector3());
   window = uniform(new THREE.Vector2()); // how far the view of him is kept open, 0..1: haze, crumbs
   near = uniform(0); // 0..1: in a fall, seen by himself, the snow right before his eyes is gone again a moment after the hit
+  bank = uniform(0); // 0..1: how squarely the snow under him faces the sun
   tall = uniform(0.8); // how dark the foot of a sheet is: a low ribbon in a gentle turn shades nothing, and would vanish on the snow
   gap = uniform(0); // seconds since the last picture
   hit = 9; // seconds since the last burst
@@ -198,7 +199,7 @@ export class Powder {
         terrain
           .skyLight(vec3(0, 1, 0))
           .mul(terrain.passing)
-          .mul(float(1.42).sub(terrain.sunlit(at.xz).mul(0.42))),
+          .mul(float(1.6).sub(terrain.sunlit(at.xz).mul(0.6))),
       );
     m.vertexNode = flat(step(0.012, shown.mul(Q.x))); // what cannot be seen costs nothing
     m.fragmentNode = null;
@@ -278,6 +279,9 @@ export class Powder {
                     .mul(smoothstep(0.6, 0.15, age))
                     .mul(this.tall), // the foot of the sheet stands in the shade of all the rest
                   lit = smoothstep(-0.35, 0.85, dot(side, sunSeen)), // every clump, and the whole sheet, has a bright and a cool side
+                  // On a bank that faces the sun nothing is brighter than the ground. There the plume is a shaded body, and only the small
+                  // sides of its crumbs that look at the sun shine.
+                  rim = smoothstep(0.35, 0.9, dot(side, sunSeen)).mul(crumbs),
                   glow = pow(ahead, 4).mul(0.7);
                 out.assign(
                   vec4(
@@ -288,9 +292,20 @@ export class Powder {
                           .add(0.45)
                           .mul(lit.mul(1.2).add(grain.mul(0.25)).add(seed.mul(0.1)).add(crumbs.mul(0.35)))
                           .mul(deep.oneMinus())
+                          .mul(mix(float(1), rim.mul(1.05).add(0.2), this.bank))
                           .add(glow),
                       )
-                      .add(sky.mul(clump.mul(0.22).add(open.mul(0.14)).add(lit.mul(0.12)).add(0.58).sub(deep.mul(0.1)))),
+                      .add(
+                        sky.mul(
+                          clump
+                            .mul(0.22)
+                            .add(open.mul(0.14))
+                            .add(lit.mul(0.16))
+                            .add(crumbs.mul(0.26))
+                            .add(0.36)
+                            .sub(deep.mul(0.08)),
+                        ),
+                      ),
                     a,
                   ),
                 );
@@ -334,7 +349,15 @@ export class Powder {
               .add(0.1)
               .mul(open)
               .add(through.mul(open.mul(0.6).add(0.4)));
-          out.assign(vec4(sun.mul(key).add(sky.mul(open.mul(0.2).add(0.83)).mul(face.y.mul(0.16).add(1))), body.mul(most)));
+          out.assign(
+            vec4(
+              sun
+                .mul(key)
+                .mul(this.bank.mul(-0.5).add(1))
+                .add(sky.mul(open.mul(0.2).add(0.83)).mul(face.y.mul(0.16).add(1))),
+              body.mul(most),
+            ),
+          );
         });
       });
       If(out.a.lessThan(0.006), () => {
@@ -399,7 +422,7 @@ export class Powder {
         .mul(thick)
         .mul(smoothstep(0, 0.12, age))
         .mul(0.48)
-        .mul(float(1).sub(streaks.mul(0.6))),
+        .mul(float(1).sub(streaks.mul(0.1))),
       0,
       1,
     );
@@ -626,6 +649,8 @@ export class Powder {
     if (this.eye)
       this.body.value.set(0, -1e4, 0); // his own eyes: no jacket in the way
     else if (this.down > 0) this.body.value.copy(this.lies).addScaledVector(UP, 0.15);
+    else if (this.head)
+      this.body.value.lerpVectors(r.pos, this.head, 0.62); // his chest: on a bank he hangs far out to the side, and straight above the board stands the plume
     else this.body.value.copy(r.pos).addScaledVector(UP, 1.05);
     const open = this.eye ? 0 : this.down > 0 ? 0.88 * ramp(this.hit, 0.12, 0.4) : 1;
     this.window.value.set(open, this.down > 0 ? open : 0.8 * open);
@@ -635,6 +660,7 @@ export class Powder {
     this.near.value = this.eye && this.down > 0 ? ramp(this.lens.white, 0.08, 0.3) : 0;
     this.glass.visible = !!this.eye && this.lens.age < 0.12 + 0.24 * this.lens.hard;
     this.slope.value.lerp(r.normal, Math.min(1, 6 * dt)).normalize();
+    this.bank.value = ramp((this.facing = this.slope.value.dot(sun)), 0.2, 0.5);
     const live = !off && r.sink != null && r.grounded && !r.crash;
     if (live) {
       const soft = 1 - ground.surface(r.pos.x, r.pos.z, 0),

@@ -662,6 +662,7 @@ window.game = {
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
     powder.eye = play.first ? cam : null;
+    powder.head = play.figure.eye((powder.head ??= new THREE.Vector3()));
     if (play.falling) powder.lie(play.figure.ragdoll.center);
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));

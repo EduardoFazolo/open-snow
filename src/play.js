@@ -548,8 +548,8 @@ export class Play {
         Math.abs(r.input.steer),
         r.input.tuck,
         +r.input.jump,
-        0.85 * clamp(((this.down += dt) - 1.4) / 1.6, 0, 1),
-      ); // a fall that goes on is no fun: soon he wants up by himself
+        clamp(((this.down += dt) - 0.6) / 0.8, 0, 1),
+      ); // a fall that goes on is no fun: soon he wants up by himself. On real slopes about 5 s (tools/feel/falls.mjs)
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#follow();
       this.#boughs(dt);

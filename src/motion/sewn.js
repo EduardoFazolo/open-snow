@@ -2,7 +2,7 @@
 // Both are made here once, from numbers. shell.js draws with them.
 import * as THREE from 'three/webgpu';
 import { SHEET, PIECES, girth } from './cloth.js';
-import { patternOf } from './wardrobe.js';
+import { patternOf, glovesOf } from './wardrobe.js';
 
 const { sin, cos, abs, min, max, exp, sqrt, hypot, PI, floor } = Math;
 const random = s => () => ((s = (s * 1664525 + 1013904223) >>> 0), s / 2 ** 32);
@@ -86,5 +86,30 @@ export function sew(outfit) {
       }
     }
   }
+  for (const [side, column] of Object.entries(SIDES)) gloveSheet(glovesOf(outfit)[side], column);
   seams.needsUpdate = true;
+}
+// Gloves hang on no net. They lie flat, back and palm, in the empty columns beside the sleeves, twice as large as they are: everything on a glove is finer.
+const SIDES = { back: 17, palm: 23.5 }, LARGE = 2, WRIST = 40, ROW = 0.0635, COLUMN = 0.055, WIDE = 3.2, REPEAT = 0.55, JOINTS = [-0.094, -0.126, -0.15];
+/** Where a corner of a glove looks for its folds and seams, packed into two numbers for shell.js: across; along + 10 times the depth of its folds in tenths of a millimetre. */
+export function onGlove(x, y, palm, out) {
+  const bend = JOINTS.reduce((m, j) => max(m, exp(-(((y - j) / 0.009) ** 2))), 0), deep = 0.0014 + (palm ? 0.0028 : 0.0022) * bend;
+  out[0] = (SIDES[palm ? 'palm' : 'back'] - 1.5) / 10 + (x * LARGE) / REPEAT;
+  out[1] = ((WRIST * ROW + y * LARGE) / REPEAT) + 10 * Math.round(deep * 1e4);
+  return out;
+}
+function gloveSheet({ lines, patches }, column) {
+  const box = q => [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([a, b]) => [q.x + (a * q.wide) / 2, q.y + (b * q.high) / 2]);
+  const parts = [...lines, ...patches.map(q => ({ kind: 'stitch', at: box(q) }))].flatMap(l => l.at.slice(1).map((b, i) => [...l.at[i], ...b].map(v => v * LARGE).concat(KINDS[l.kind ?? 'seam'])));
+  for (let j = (WRIST - 9) * FINE; j < (WRIST + 2) * FINE; j++)
+    for (let i = floor((column - WIDE) * FINE); i < min(W, (column + WIDE) * FINE); i++) {
+      const x = ((i + 0.5) / FINE - column) * COLUMN, y = ((j + 0.5) / FINE - WRIST) * ROW, o = 4 * (j * W + i);
+      let best = FAR, up = 0, kind = 0, on = 0;
+      for (const [x0, y0, x1, y1, k] of parts) {
+        const bx = x1 - x0, by = y1 - y0, l2 = bx * bx + by * by || 1, s = min(1, max(0, ((x - x0) * bx + (y - y0) * by) / l2)), d = hypot(x0 + bx * s - x, y0 + by * s - y);
+        if (d < best) (best = d), (up = abs(by) / sqrt(l2)), (kind = k);
+      }
+      for (const q of patches) on = max(on, min(1, max(0, 0.5 + min((q.wide * LARGE) / 2 - abs(x - q.x * LARGE), (q.high * LARGE) / 2 - abs(y - q.y * LARGE)) / 0.006)));
+      (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on);
+    }
 }

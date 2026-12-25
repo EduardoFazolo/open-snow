@@ -9,6 +9,7 @@ import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
 import { hang, folded, worked, settle, through, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
+import { onGlove } from './motion/sewn.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
@@ -132,8 +133,8 @@ export function geometry(bytes, outfit = 'own', thin = null) {
       surface[11 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
       surface[11 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
       surface[11 * i + 2] = 0.5; // woven
-    } else if ((PART(bone) === 1 || PART(bone) === 2) && tile !== 14 && tile !== 2) {
-      // Hood, collar, patches and linings were never laid out for a weave: straight through, a little askew, in the same measure.
+    } else if ((PART(bone) === 1 || PART(bone) === 2) && tile !== 14 && tile !== 2 && !(PART(bone) === 1 && tile === 11)) {
+      // Hood, collar, patches and linings were never laid out for a weave: straight through, a little askew, in the same measure. A zip has no weave.
       surface[11 * i] = (data[j + 2] + 0.7 * data[j]) / 0.28;
       surface[11 * i + 1] = data[j + 1] / 0.28;
       surface[11 * i + 2] = 0.5;
@@ -148,7 +149,7 @@ export function geometry(bytes, outfit = 'own', thin = null) {
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
     if (under) for (let k = 0; k < 3; k++) data[j + k] -= under * data[j + 3 + k];
     const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10], far = Math.hypot(x, z);
-    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17);
+    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17 || (part === 14 && y < 0.46)); // the pulls of the zips on his chest go with the jacket
     if (cloth > 0) {
       // Patches and seams lie a little prouder than modelled, or a fold below would show through.
       if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];
@@ -159,6 +160,8 @@ export function geometry(bytes, outfit = 'own', thin = null) {
       if (!lie(part, x, y, z, spot)) onNet(part, x, y, z, spot);
       const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
       surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
+      // Hand and fingers, not the strap and the ball in the wrist: the palm is the side painted in its own field.
+      if (part === 11 || part === 12 || (part >= 18 && part <= 25)) if (y < 0.02 && tile !== 10 && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
     }
   }
   closeSeams(index, surface, 11, 6);
@@ -390,7 +393,7 @@ export class Figure {
       this.interior.opacityNode = this.ahead
         .lessThan(0.5)
         .or(this.ahead.greaterThan(1.5).and(arm))
-        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(0.2))), positionView.length().greaterThan(0.3)))
+        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(0.2))), positionView.length().greaterThan(0.12)))
         .select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);

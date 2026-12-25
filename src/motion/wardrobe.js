@@ -35,6 +35,20 @@ const SHELL_JACKET = {
 };
 /** Trousers: side and inner seam, knee piece, seat seam, a pocket with a flap on the thigh. */
 const CARGO = { leg: { lines: [line(0.25, 0, 0.86), line(-0.25, 0, 0.86), { at: [[-0.25, 0.5], [0, 0.535], [0.25, 0.5]] }, { at: [[-0.25, 0.33], [0, 0.3], [0.25, 0.33]] }, ring(0.075), ring(0.2, 'seam')], patches: [{ turn: 0.25, y: 0.6, wide: 0.13, high: 0.15 }, { turn: 0.25, y: 0.665, wide: 0.14, high: 0.045 }] } };
+/** Gloves, laid flat: x across the hand in metres (thumb side positive), y along it, 0 at the wrist, the fingertips at -0.17. back and palm. */
+const FINGERS = [0.042, 0.0145, -0.0125, -0.04], flat = (kind, ...at) => ({ kind, at });
+const GLOVE = {
+  back: {
+    lines: [flat('seam', [-0.06, -0.091], [0.06, -0.091]), flat('stitch', [-0.05, -0.034], [0, -0.041], [0.05, -0.034]), ...FINGERS.flatMap(x => [flat('stitch', [x - 0.0085, -0.1], [x - 0.0075, -0.17]), flat('stitch', [x + 0.0085, -0.1], [x + 0.0075, -0.17]), flat('seam', [x - 0.013, -0.128], [x + 0.013, -0.128])])],
+    patches: [{ x: 0, y: -0.074, wide: 0.092, high: 0.02 }],
+  },
+  palm: {
+    lines: [flat('seam', [0.018, -0.028], [0.027, -0.06], [0.047, -0.088]), flat('seam', [-0.06, -0.096], [0.06, -0.096]), ...FINGERS.map(x => flat('seam', [x - 0.014, -0.146], [x + 0.014, -0.146]))],
+    patches: [{ x: -0.012, y: -0.066, wide: 0.058, high: 0.036 }],
+  },
+};
+/** What is sewn on the gloves of this outfit. */
+export const glovesOf = o => ({ ...{ back: NOTHING, palm: NOTHING }, ...(garment(o, 'gloves').pattern ?? GLOVE) });
 const NOTHING = { lines: [], patches: [] };
 /** What is sewn on this piece of him: coat, hood, arm0, arm1, leg0, leg1. The outer side of both legs has the pocket. */
 export const patternOf = (o, piece) => {

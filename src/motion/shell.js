@@ -43,14 +43,17 @@ export const dress = o => {
 dress('own');
 const own = fabricAt(attribute('weave', 'vec3').z, 1);
 const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
-const where = Fn(() => vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55)))();
+// A glove hangs on no net: it brings its place on the sheet of seams and the depth of its folds along, see onGlove in sewn.js.
+const glove = pleat.greaterThan(5);
+const where = Fn(() => glove.select(vec2(net.w, pleat.mod(10)), vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55))))();
 /** How deep each family of folds is here, in metres. */
 const depth = Fn(() => {
   const s = smoothAt(strains, net.xy).toVar(), askew = s.z.mul(0.5), mean = s.x.add(s.y).mul(0.5);
   const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.008);
   // the strongest direction wins, or crossing folds would crumple it like foil
   const most = squeeze.x.max(squeeze.y).max(squeeze.z).max(squeeze.w);
-  return squeeze.sqrt().mul(squeeze.div(most).pow(2.4)).mul(0.031).min(0.017).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
+  const cloth = squeeze.sqrt().mul(squeeze.div(most).pow(2.4)).mul(0.031).min(0.017).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
+  return glove.select(vec4(1, 0.2, 0.5, 0.5).mul(pleat.div(10).floor().mul(0.0001)).mul(own.y), cloth);
 })();
 const deep = varying(depth), spot = varying(where);
 /** Filled tubes round the body, as sewn into a down jacket: round between two seams. */

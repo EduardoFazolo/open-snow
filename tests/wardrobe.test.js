@@ -6,7 +6,8 @@ import { THREE, Figure, Rider, hills, orient } from '../tools/rider/headless.mjs
 import { geometry } from '../src/figure.js';
 import { Cloth } from '../src/motion/cloth.js';
 import { OUTFITS, FABRICS, PARTS, jacket, trousers, dyes, patternOf, fabricOf } from '../src/motion/wardrobe.js';
-import { sew, seams } from '../src/motion/sewn.js';
+import { sew, seams, onGlove } from '../src/motion/sewn.js';
+import { SHEET } from '../src/motion/cloth.js';
 import { roll, linedLegs } from '../src/motion/edges.js';
 
 const f = readFileSync(new URL('../public/rider/shell.bin', import.meta.url)), bytes = f.buffer.slice(f.byteOffset, f.byteOffset + f.length);
@@ -66,6 +67,9 @@ test('the seams follow what he wears: both sides alike, and a pattern of one\'s 
   const usual = count();
   assert.ok(usual > 5000, `${usual} points on a seam`);
   sew({ jacket: { pattern: {} }, trousers: { pattern: {} } });
+  const gloves = count();
+  assert.ok(gloves > 500 && gloves < usual / 2, `${gloves} points on the gloves alone`);
+  sew({ jacket: { pattern: {} }, trousers: { pattern: {} }, gloves: { pattern: {} } });
   assert.equal(count(), 0);
   sew({ jacket: { pattern: { coat: { lines: [{ kind: 'zip', at: [[0, 0], [0, 0.4]] }], patches: [] } } } });
   assert.ok(count() > 0 && count() < usual);
@@ -94,4 +98,19 @@ test('every hem and cuff is rolled as thick as its fabric says, and the trousers
       assert.ok(moved > 50 && Math.abs(most - thick) < 0.0005, `${name}, bone ${bone}: ${most} instead of ${thick}, ${moved} corners`);
     }
   }
+});
+
+test('every corner of a hand finds its own side of the glove pattern, clear of the sleeves, and creases most at the joints', () => {
+  const g = geometry(bytes, 'own'), bone = g.attributes.skinIndex, net = g.attributes.net, pleat = g.attributes.pleat, sides = [0, 0];
+  for (let i = 0; i < bone.count; i++) {
+    const b = bone.getX(i), hand = b === 11 || b === 12 || (b >= 18 && b <= 25);
+    if (!hand) { assert.ok(pleat.getX(i) < 5, `bone ${b} is taken for a glove`); continue; }
+    if (pleat.getX(i) < 5) continue; // the strap, and the ball in the wrist
+    const column = net.getW(i) * 10 + 1.5, row = ((pleat.getX(i) % 10) * 0.55) / 0.0635;
+    assert.ok(column > 13.5 && column < SHEET.width && row > 31 && row < 42, `column ${column}, row ${row}`);
+    sides[+(column > 20.3)]++;
+  }
+  assert.ok(sides[0] > 500 && sides[1] > 500, `${sides}`);
+  const deep = y => Math.floor(onGlove(0, y, true, [0, 0])[1] / 10);
+  assert.ok(deep(-0.126) > 2 * deep(-0.06));
 });

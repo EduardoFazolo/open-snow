@@ -72,14 +72,13 @@ export const folds = () => {
     { many: 26, angle, stray, long: [0.22, 0.55], thin: [0.02, 0.04], seed: 11 + k },
     { many: 60, angle, stray: stray * 1.7, long: [0.08, 0.24], thin: [0.008, 0.018], seed: 31 + k },
   ]));
-  const all = new Uint16Array(h.length * (ROUND + 1));
+  const all = new Uint8Array(h.length * (ROUND + 1));
   for (let n = 0; n <= ROUND; n++) {
     const from = n ? rounded(h, size, n) : h, to = n * h.length;
-    for (let i = 0; i < from.length; i++) all[to + i] = THREE.DataUtils.toHalfFloat(min(1, max(0, from[i])));
+    for (let i = 0; i < from.length; i++) all[to + i] = byte(from[i]);
   }
   const t = new THREE.DataArrayTexture(all, size, size, ROUND + 1);
   t.format = THREE.RGBAFormat;
-  t.type = THREE.HalfFloatType;
   t.onUpdate = () => (t.onUpdate = t.image.data = null); // the graphics chip has it now
   return finish(t);
 };

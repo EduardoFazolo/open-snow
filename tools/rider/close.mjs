@@ -107,7 +107,7 @@ try {
           c.fov = 46;
           c.updateProjectionMatrix();
           c.lookAt(m.x, m.y + 0.75 - 0.55 * window.filmLook, m.z);
-          if (aim) { const h = F.world[aim].p; c.position.copy(h).add(o); c.lookAt(h); }
+          if (aim) { const h = F.world[aim].p.clone(); h.y -= 0.12; c.position.copy(h).add(o); c.lookAt(h); }
         }
         if (draw) {
           await new Promise(requestAnimationFrame);

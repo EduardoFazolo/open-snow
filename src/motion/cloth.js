@@ -1,4 +1,4 @@
-// The clothes as real cloth: a coarse net for each trouser leg, each sleeve and the jacket, simulated in the world on a fixed clock.
+// The clothes as real cloth: a coarse net for each trouser leg, each sleeve, the jacket and its hood, simulated in the world on a fixed clock.
 // The fine shell of the model hangs on these nets: each of its corners moves by what the net has moved away from the bare skinned shape there.
 // Nothing here is random and nothing asks for the time of day, so the same ride gives the same cloth.
 import { cut, garment, fabricOf } from './wardrobe.js';
@@ -16,7 +16,7 @@ const table = (rows, y, k) => {
       return rows[i - 1][k] + (rows[i][k] - rows[i - 1][k]) * t;
     }
 };
-export const HEM = 16, BELLY = 28;
+export const HEM = 16, HOOD = 17, BELLY = 28;
 
 /** The jacket was modelled on one stiff trunk. Hem, chest and belly share each corner by its height above the hips. */
 export function trunk(y, chest = smooth(y, -0.075, 0.145)) {
@@ -28,6 +28,8 @@ export function trunk(y, chest = smooth(y, -0.075, 0.145)) {
 const LEG = [[0.045, 0.085, 0.083, 0], [0.105, 0.097, 0.089, 0], [0.22, 0.086, 0.082, 0], [0.36, 0.092, 0.087, 0.004], [0.423, 0.103, 0.089, 0.008], [0.51, 0.095, 0.092, 0], [0.683, 0.101, 0.094, 0], [0.755, 0.091, 0.081, 0], [0.81, 0.071, 0.065, 0], [0.86, 0.05, 0.041, 0]];
 const SLEEVE = [[0, 0.048, 0.046, 0], [0.038, 0.059, 0.053, 0], [0.085, 0.065, 0.056, 0], [0.16, 0.072, 0.061, 0], [0.267, 0.088, 0.072, -0.009], [0.36, 0.079, 0.066, 0], [0.5, 0.082, 0.067, 0], [0.568, 0.083, 0.076, 0], [0.605, 0.074, 0.067, 0], [0.64, 0.04, 0.036, 0]];
 const COAT = [[-0.103, 0.143, 0.197, -0.005], [-0.08, 0.161, 0.218, -0.009], [-0.033, 0.172, 0.223, -0.01], [0.06, 0.169, 0.213, -0.008], [0.18, 0.15, 0.197, 0], [0.325, 0.155, 0.213, 0], [0.438, 0.135, 0.228, -0.004], [0.485, 0.104, 0.211, 0], [0.53, 0.07, 0.12, 0]];
+// The hood lies on his back as a flat bag, open at the top.
+const BAG = [[0.255, 0.022, 0.075, -0.205], [0.32, 0.045, 0.142, -0.194], [0.38, 0.066, 0.174, -0.168], [0.44, 0.087, 0.17, -0.157], [0.5, 0.1, 0.174, -0.127], [0.55, 0.082, 0.166, -0.106]];
 const between = (a, b, y0, y1) => y => { const t = smooth(y, y0, y1); return [a, b, 0, 1 - t, t, 0]; };
 /** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. */
 const PIECES = [
@@ -46,6 +48,12 @@ const PIECES = [
     hold: y => 0.0035 + 0.01 * smooth(y, 0.05, 0.25) + 0.99 * smooth(y, 0.33, 0.46), free: y => 0.2 - 0.08 * smooth(y, -0.1, 0.05) - 0.06 * smooth(y, 0.05, 0.3), soft: 0.16,
     tubes: [[13, -0.26, -0.1, 0.07, 0.12, 0.144, 0.203, -0.012], [13, -0.1, 0.02, 0.144, 0.203, 0.14, 0.196, -0.012], [13, 0.02, 0.12, 0.138, 0.194, 0.114, 0.165, -0.008], [BELLY, 0.04, 0.27, 0.112, 0.16, 0.115, 0.165, 0], [14, 0.22, 0.46, 0.118, 0.172, 0.11, 0.19, 0], [4, 0.44, 0.84, 0.098, 0.096, 0.124, 0.118, 0], [6, 0.44, 0.84, 0.098, 0.096, 0.124, 0.118, 0]],
   },
+  {
+    // sewn on round the neck, loose behind it; its columns meet in front, where nobody sees them
+    name: 'hood', U: 10, R: 6, y0: 0.255, y1: 0.55, cut: BAG, bone: HOOD, share: () => [14, 14, 14, 1, 0, 0], own: 2, front: -1, wide: 1.04, long: 1.05,
+    hold: (y, x) => 0.012 + 0.988 * smooth(x, -0.15, -0.085), free: y => 0.075 - 0.02 * smooth(y, 0.45, 0.55), soft: 0.35,
+    tubes: [[14, 0.2, 0.5, 0.15, 0.19, 0.118, 0.19, 0], [15, -0.18, 0.1, 0.12, 0.11, 0.15, 0.127, -0.01]],
+  },
 ];
 const POWER = 1.15; // the cross sections are a little square
 
@@ -56,15 +64,16 @@ export const SHEET = { width: 27, height: PIECES.reduce((n, p) => n + p.R + 2, 0
 let row = 0;
 for (const p of PIECES) (p.row = row), (row += p.R + 2);
 /** How often the drawn folds repeat around each piece. */
-const TILES = [1, 1, 1, 1, 2];
-const pieceOf = { 3: 0, 5: 1, 7: 2, 9: 3, 14: 4, 16: 4 };
+const TILES = [1, 1, 1, 1, 2, 1];
+const pieceOf = { 3: 0, 5: 1, 7: 2, 9: 3, 14: 4, 16: 4, 17: 5 };
 /** Where a corner of the shell hangs on the nets: column, row, and how wide one column is there. */
 export function place(bone, x, y, z, out) {
-  const p = PIECES[pieceOf[bone]], a = Math.atan2(z, x - table(p.cut, y, 3));
+  const p = PIECES[pieceOf[bone]], s = p.front ?? 1, a = Math.atan2(z * s, (x - table(p.cut, y, 3)) * s);
   out[0] = 1.5 + ((a + PI) / (2 * PI)) * p.U;
   out[1] = p.row + 1.5 + clamp((y - p.y0) / (p.y1 - p.y0), 0, 1) * (p.R - 1);
   out[2] = (2 * PI * hypot(x - table(p.cut, y, 3), z)) / p.U;
   out[3] = TILES[pieceOf[bone]] / p.U; // columns to folds
+  out[4] = x - table(p.cut, y, 3);
   return out;
 }
 
@@ -144,13 +153,13 @@ export class Cloth {
         for (let c = 0; c < p.U; c++) {
           const i = base + r * p.U + c, y = p.y0 + r * dy, a = -PI + (2 * PI * c) / p.U;
           const rx = table(p.cut, y, 1), rz = table(p.cut, y, 2), k = ((abs(cos(a)) / rx) ** (2 * POWER) + (abs(sin(a)) / rz) ** (2 * POWER)) ** (-1 / (2 * POWER));
-          const d = [k * cos(a) + table(p.cut, y, 3), y, k * sin(a), 0, 0, 0, 0, 0, 0, p.bone, 0, 0];
+          const s1 = p.front ?? 1, d = [s1 * k * cos(a) + table(p.cut, y, 3), y, s1 * k * sin(a), 0, 0, 0, 0, 0, 0, p.bone, 0, 0];
           cut(o, d);
           at.set([d[0], d[1], d[2]], 3 * i);
           const s = p.share(y);
           who.set(s.slice(0, 3), 3 * i);
           share.set(s.slice(3), 3 * i);
-          this.hold[i] = min(1, p.hold(y));
+          this.hold[i] = min(1, p.hold(y, s1 * k * cos(a) + table(p.cut, y, 3)));
           this.free[i] = p.free(y) * loose;
         }
       const link = (r, c, r2, c2, slack, stretch, squeeze) => {

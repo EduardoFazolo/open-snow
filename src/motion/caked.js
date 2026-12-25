@@ -22,7 +22,6 @@ const PARTS = [
   ...[1, 2].map(bone => ({ name: 'boot' + bone, bone, U: 14, R: 6, y0: 0.03, y1: 0.3, cut: BOOT, dome: 0.4 })),
   { name: 'head', bone: 15, U: 16, R: 8, y0: -0.18, y1: 0.166, cut: [[-0.18, 0.09, 0.08, -0.01], [-0.1, 0.13, 0.11, -0.01], [0.03, 0.155, 0.127, -0.01], [0.12, 0.1, 0.085, -0.01], [0.166, 0.03, 0.03, -0.01]], dome: 1 },
   ...[11, 12].map(bone => ({ name: 'glove' + bone, bone, U: 10, R: 6, y0: -0.17, y1: 0.015, cut: [[-0.17, 0.05, 0.024, 0], [-0.08, 0.055, 0.032, 0.005], [0.015, 0.05, 0.045, 0]], dome: 0.5 })),
-  { name: 'hood', bone: 17, U: 10, R: 5, y0: 0.26, y1: 0.55, cut: [[0.26, 0.06, 0.09, -0.12], [0.4, 0.1, 0.17, -0.14], [0.55, 0.09, 0.15, -0.12]], dome: 0.6 },
   { name: 'seat', bone: 13, U: 14, R: 3, y0: -0.105, y1: 0.08, cut: [[-0.105, 0.08, 0.14, -0.012], [-0.05, 0.12, 0.17, -0.012], [0.08, 0.115, 0.165, -0.012]], dome: -0.5 },
 ];
 const W = SHEET.width;
@@ -30,7 +29,7 @@ let row = SHEET.height, total = 0;
 for (const p of PARTS) (p.row = row), (row += p.R + 2), (p.base = total), (total += p.U * p.R);
 /** One field after the other in one picture; the first rows are those of the cloth. */
 export const FIELD = { width: W, height: row };
-const partOf = b => (b === 0 ? 0 : b === 1 || b === 2 ? b : b === 15 ? 3 : b === 11 || (b >= 18 && b < 22) ? 4 : b === 12 || (b >= 22 && b < 26) ? 5 : b === 17 ? 6 : b === 13 ? 7 : -1);
+const partOf = b => (b === 0 ? 0 : b === 1 || b === 2 ? b : b === 15 ? 3 : b === 11 || (b >= 18 && b < 22) ? 4 : b === 12 || (b >= 22 && b < 26) ? 5 : b === 13 ? 6 : -1);
 /** Where a corner of a hard part lies in that picture. */
 export function lie(bone, x, y, z, out) {
   const p = PARTS[partOf(bone)];

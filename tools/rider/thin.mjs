@@ -24,7 +24,7 @@ const heads = [], all = [], name = 'own';
   for (let i = 0; i < index.length; i += 3) {
     const t = [index[i], index[i + 1], index[i + 2]];
     if (!across(t)) continue;
-    const c = t.map(col), low = Math.min(...c), high = Math.max(...c), row = cloth[size * t[0] + 7], end = row < 30 ? 13.5 : row < 56 ? 11.5 : 25.5;
+    const c = t.map(col), low = Math.min(...c), high = Math.max(...c), row = cloth[size * t[0] + 7], end = row < 30 ? 13.5 : row < 56 || row > 70 ? 11.5 : 25.5;
     if ((low <= 1.52 && high >= 1.48) || (low <= end + 0.02 && high >= end - 0.02)) for (const k of t) lock[k] = 1;
   }
   const seams = l => { let n = 0; for (let i = 0; i < l.length; i += 3) { const t = [l[i], l[i + 1], l[i + 2]]; if (across(t)) { const c = t.map(col); if (Math.max(...c) - Math.min(...c) > 5) n++; } } return n; };

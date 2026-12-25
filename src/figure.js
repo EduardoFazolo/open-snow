@@ -129,12 +129,12 @@ export function geometry(bytes, outfit = 'own', thin = null) {
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
     if (under) for (let k = 0; k < 3; k++) data[j + k] -= under * data[j + 3 + k];
     const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10], far = Math.hypot(x, z);
-    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : 0;
+    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17);
     if (cloth > 0) {
       // Patches and seams lie a little prouder than modelled, or a fold below would show through.
       if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];
       onNet(part, x, y, z, spot);
-      surface.set([spot[0], spot[1], cloth * (data[j + 3] * x + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 11 + 6);
+      surface.set([spot[0], spot[1], cloth * (data[j + 3] * (part === 17 ? spot[4] : x) + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 11 + 6);
     } else {
       // Everything else only needs to know which field of snow it lies in; the bottom of the board and the linings in none.
       if (!lie(part, x, y, z, spot)) onNet(part, x, y, z, spot);

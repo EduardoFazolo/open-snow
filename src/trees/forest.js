@@ -354,7 +354,7 @@ export class Forest {
       If(px.lessThan(0.0016), () => { bump.addAssign(this.t.slopeAt(q.mul(410).add(2)).mul(smoothstep(0.0016, 0.0005, px)).mul(0.2)); });
       n.assign(normalize(n0.sub(bump.sub(n0.mul(dot(bump, n0))))));
     });
-    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y.mul(bare.mul(4).add(2))).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
+    const s = max(snow, stuck).toVar(), rim = smoothstep(0.42, 0.04, what.y.mul(bare.mul(5).add(1))).mul(snow).mul(smoothstep(0.03, 0.012, max(length(qx), length(qy)))).toVar();
     If(rim.greaterThan(0.02), () => { // only at thin edges (on a bare branch all snow is thin: there only the very rim), and only where a dot on the screen is finer than a needle tuft
       const through = smoothstep(0.62, 0.74, this.t.noiseAt(q.mul(vec3(46, 30, 46))).mul(0.6).add(this.t.noiseAt(q.mul(118).add(4)).mul(0.4)).add(rim.mul(0.24))).mul(rim);
       s.mulAssign(through.oneMinus());

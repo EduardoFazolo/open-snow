@@ -178,17 +178,24 @@ def snow(pic, load, seed, L, line_only, fingers=False, axis=None):
     else: # one long cushion rides on the branch: as wide as the load, round at the edge, hanging over on both sides. A light load breaks into a few cushions with a clean gap between them, never into flakes
         z_ = (np.arange(g.shape[0]) - pad + .5) * cell + pic["rect"][2]; x_ = (np.arange(g.shape[1]) - pad + .5) * cell + pic["rect"][0]; slow = lambda q: (lambda a: a / a.std())(nd.gaussian_filter1d(r.normal(0, 1, len(z_) + 200), q))[100:-100]
         W = (.064 + .120 * load) * min(1.15, (L / 2.2) ** .5) * (.5 + .5 * np.sin(np.pi * np.clip(z_ / L * .85 + .15, 0, 1))) * np.clip((.97 - z_ / L) / .16, .05, 1) ** .5 * np.clip(1 + .17 * slow(12), .65, 1.4); off = x_[None] - (np.interp(z_, axis[:, 2], axis[:, 0]) + .22 * W * slow(13))[:, None]; q = off / W[:, None]
-        s = 1 - q ** 2 + .24 * n1 + .10 * n2 + 1.1 * np.clip(g - .58, -.45, .3) - .25 * steep - (1.5 * np.clip((slow(11) - (.15 if fingers else 1.15)) / .15, 0, 1))[:, None]
+        gap = nd.binary_opening(slow(11) > (.22 if fingers else 1.22), np.ones(12)).astype(float)[:, None] # a gap is a hand wide or it is none
+        s = 1 - q ** 2 + .24 * n1 + .10 * n2 + 1.1 * np.clip(g - .58, -.45, .3) - .25 * steep - 1.5 * gap
+        s = np.maximum(s - 3 * np.maximum(np.abs(q) - 1.2, 0), .8 - .9 * np.abs(q) - 2 * gap) # never a thin neck in the middle: two lumps joined by one look like a bird
         w0, T = 7.5, .040 + .072 * load; H = nd.gaussian_filter(H, 3) - .20 * W[:, None] * np.minimum(q ** 2, 2)
     zz = (np.arange(g.shape[0]) - pad + .5) * cell + pic["rect"][2]; s = s - 2 * np.clip(1 - (zz - .05 - .07 * L) / .06, 0, 1)[:, None]   # next to the trunk the crown keeps the snow off
     inside = (s > 0) & (g > (.10 if line_only else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 260 * min(1, L / 2) ** 1.5)
     if not line_only: # a cushion is longer than it is wide: short stumps look like the head of an animal
         long = np.array([0] + [b[0].stop - b[0].start for b in nd.find_objects(lab)]); inside &= long[lab] > 34 * min(1, L / 2)
+        lab, k = nd.label(inside); new = np.zeros_like(inside); cols = np.arange(g.shape[1]) # its outline changes slowly along the branch and closes round at both ends: a sudden step makes shoulders, and shoulders a head
+        for i, b in enumerate(nd.find_objects(lab)):
+            m = lab[b[0]] == i + 1; n_ = len(m); a_, b_ = m.argmax(1).astype(float), g.shape[1] - 1 - m[:, ::-1].argmax(1).astype(float); smooth = lambda v: nd.gaussian_filter1d(v, 9, mode="nearest"); mid, half = smooth((a_ + b_) / 2), smooth((b_ - a_) / 2)
+            u = np.minimum(np.arange(n_), np.arange(n_)[::-1]) + .5; half = half * np.sqrt(np.clip(1 - (1 - np.clip(u / np.maximum(half * 1.3, 6), 0, 1)) ** 2, 0, 1)); new[b[0]] |= np.abs(cols[None] - mid[:, None]) < half[:, None] * (1 + .10 * n2[b[0]] + .13 * n3[b[0]])
+        inside = new
     if line_only: # a side twig is as thin as a match: snow on it would seem to hang in the air. Only what lies on the branch itself stays
         q = np.round([(axis[:, 2] - pic["rect"][2]) / cell + pad - .5, (axis[:, 0] - pic["rect"][0]) / cell + pad - .5]).astype(int); q = np.clip(q, 0, np.array(g.shape)[:, None] - 1); lab, _ = nd.label(inside); inside &= np.isin(lab, np.setdiff1d(lab[q[0], q[1]], [0]))   # no crumbs hanging in the air
     d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * (np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) if line_only else np.clip(.95 + .16 * n1 + .09 * n2 + .05 * n3, .55, 1.4)) * (1 if not line_only else np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25))
     lo, hi = H[g > .03].min() - .14, H[g > .03].max() + .26; Y = np.arange(lo, hi, cell)[:, None, None]; bottom = H - .008 - .26 * th
-    ys = np.arange(len(Y)); n3d = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 1.5, mode="wrap"); n3d /= n3d.std(); n3e = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 3.2, mode="wrap"); n3e /= n3e.std(); lump = (n3d * .55 + n3e * .7) * cell * (.55 if line_only else .7) # crumbs of 3 cm, lumps of 8
+    ys = np.arange(len(Y)); n3d = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 1.5, mode="wrap"); n3d /= n3d.std(); n3e = nd.gaussian_filter(r.normal(0, 1, (len(Y),) + g.shape), 3.2, mode="wrap"); n3e /= n3e.std(); lump = (n3d * .55 + n3e * .7) * cell * (.55 if line_only else 1.05) # crumbs of 3 cm, lumps of 8
     vol = np.clip((H + th + lump - Y) / cell + .5, 0, 1) * np.clip((Y - bottom + lump) / cell + .5, 0, 1) * inside; vol = nd.gaussian_filter(vol.astype(np.float32), .8)
     vol[0] = vol[-1] = 0; vol[:, 0] = vol[:, -1] = 0; vol[:, :, 0] = vol[:, :, -1] = 0   # closed all round: a lump cut off by the box shows as a sheet of paper
     if line_only and vol.max() > .42: # every piece must lie on the branch, measured in space

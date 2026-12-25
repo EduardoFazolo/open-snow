@@ -35,12 +35,16 @@ export class Walls {
   eye = uniform(new THREE.Vector3());
   slope = null; // the ground's own slope at a spot, set by the terrain
   on = uniform(1); // 0: as if there were none, to compare
-  #have = new Map(); // squares on the chip: name -> slots
+  #have = new Map(); // squares on the chip: square -> slots
+  #come = new Map(); // squares on their way from the file: square -> bytes, or null while waiting
+  #near = []; // squares worth a look, renewed every few metres
+  #from = new THREE.Vector2(1e9, 1e9);
   #free = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
   #mask = new Uint8Array(SPAN * SPAN);
   #boxes = new Float32Array(SLOTS * 3);
-  constructor(index, bytes, focus) {
-    Object.assign(this, { index, bytes, focus });
+  /** read(from, to): a stretch of walls.bin, as a promise. Only what lies round the rider is ever in memory. */
+  constructor(index, read, focus) {
+    Object.assign(this, { index, read, focus });
     this.map = new THREE.DataTexture(this.#mask, SPAN, SPAN, THREE.RedFormat, THREE.UnsignedByteType);
     Object.assign(this.map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
     const { n } = index;
@@ -89,25 +93,25 @@ export class Walls {
   }
   /** How far the ground gives way to a wall here, 0 to 1. */
   over = p => texture(this.map, p.div(SPAN)).level(0).r.mul(this.on);
-  #load(sq) {
-    const [X, Z, count, from] = sq,
+  #load(sq, bytes) {
+    const [X, Z, count] = sq,
       { square: S, n } = this.index,
       size = 32 + n * n * 2;
     if (this.#free.length < count) return false;
     const slots = [];
     for (let k = 0; k < count; k++) {
       const s = this.#free.pop(),
-        o = from + S * S + k * size;
+        o = S * S + k * size;
       slots.push(s);
-      const h = new Float32Array(this.bytes.slice(o, o + 32));
+      const h = new Float32Array(bytes.slice(o, o + 32));
       this.head.array.set([h[0], h[1], h[2], 0, h[3], h[4], h[5], 0], s * 8);
       this.#boxes.set(h.subarray(0, 3), s * 3);
-      this.pics.array.set(new Uint32Array(this.bytes.slice(o + 32, o + size)), (s * n * n) / 2);
+      this.pics.array.set(new Uint32Array(bytes.slice(o + 32, o + size)), (s * n * n) / 2);
       this.pics.addUpdateRange((s * n * n) / 2, (n * n) / 2);
       this.head.addUpdateRange(s * 8, 8);
     }
     this.pics.needsUpdate = this.head.needsUpdate = true;
-    this.#paint(X, Z, new Uint8Array(this.bytes, from, S * S));
+    this.#paint(X, Z, new Uint8Array(bytes, 0, S * S));
     this.#have.set(sq, slots);
     return true;
   }
@@ -128,7 +132,28 @@ export class Walls {
         this.#free.push(...slots);
         this.#have.delete(sq);
       }
-    for (const sq of this.index.squares) if (!this.#have.has(sq) && off(sq) < 180) this.#load(sq);
+    if (Math.hypot(f.x - this.#from.x, f.y - this.#from.y) > 8) {
+      this.#from.set(f.x, f.y);
+      this.#near = this.index.squares.filter(sq => off(sq) < 300).sort((a, b) => off(a) - off(b));
+      for (const sq of this.#come.keys()) if (off(sq) > 320) this.#come.delete(sq);
+    }
+    const size = 32 + this.index.n ** 2 * 2;
+    let sent = 0; // to the chip in this frame: half a megabyte a square, so not all at once
+    for (const sq of this.#near) {
+      if (this.#have.has(sq)) continue;
+      if (!this.#come.has(sq)) {
+        if (off(sq) > 280) continue;
+        this.#come.set(sq, null);
+        this.read(sq[3], sq[3] + S * S + sq[2] * size)
+          .then(b => this.#come.has(sq) && this.#come.set(sq, b))
+          .catch(() => this.#come.delete(sq)); // asked for again on the next frame
+      } else if (off(sq) < 180 && this.#come.get(sq) && sent < 2 && this.#load(sq, this.#come.get(sq))) {
+        this.#come.delete(sq);
+        sent++;
+      }
+    }
+    /** Walls that should stand here and do not yet. */
+    this.waiting = this.#near.reduce((n, sq) => n + (off(sq) < 180 && !this.#have.has(sq)), 0);
     const r = this.index.cube * 0.87,
       fill = LIMIT.map(() => 0),
       B = this.#boxes;

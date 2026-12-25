@@ -53,7 +53,13 @@ import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 
 const q = new URLSearchParams(location.search),
-  bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer();
+  bin = async n => (await fetch(`/data/baked/${n}`)).arrayBuffer(),
+  part = n => async (from, to) => {
+    const r = await fetch(`/data/baked/${n}`, { headers: { Range: `bytes=${from}-${to - 1}` } });
+    if (!r.ok) throw Error(`${n} ${r.status}`);
+    const b = await r.arrayBuffer();
+    return r.status === 206 ? b : b.slice(from, to); // a server that cannot send a part sends all
+  };
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
   await Promise.all([
     fetch('/data/baked/terrain.json').then(r => r.json()),
@@ -78,11 +84,11 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bin('stone_shapes.bin'),
     fetch('/data/baked/resort.json').then(r => r.json()),
   ]);
-const walls =
+const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
   (await fetch('/data/baked/walls.json')
-    .then(async r => (/json/.test(r.headers.get('content-type')) ? [await r.json(), await bin('walls.bin')] : null))
-    .catch(() => null)); // ?walls=0: without, to compare
+    .then(async r => (/json/.test(r.headers.get('content-type')) ? [await r.json(), part('walls.bin')] : null))
+    .catch(() => null));
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
   stoneField = new StoneField(q.get('stones') === '0' ? new ArrayBuffer(0) : st, ss); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground

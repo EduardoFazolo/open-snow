@@ -12,6 +12,8 @@ export const schema = {
   edge: [1, 2000],
   slip: [1, 2000],
   skid: [1, 1000],
+  windBands: [3, 10], // rumble 40–84, hum 84–135, flutter 135–300 Hz, dBFS at 4 Hz
+  edgeBands: [3, 10], // riding only, same bands as snowBands at 10 Hz
   snowBands: [3, 10], // dB at 3–9, 1–3 and 0.3–1 kHz
   load: [1, 500],
   grounded: [1, 1, 'step'],

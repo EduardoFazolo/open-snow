@@ -9,6 +9,7 @@ from scipy.ndimage import gaussian_filter1d as G
 from scipy.spatial.transform import Rotation as R
 import film, relief
 from attitude import worlds, felt
+from film_sound import contacts
 key, name, src, id, title, run, start = sys.argv[1:8]; t0, t1 = float(sys.argv[8]), float(sys.argv[9]); f = film.Film(key, name); here = Path(__file__).resolve(); M = json.loads((here.parent / f'moments_{key}.json').read_text())
 STANCES = ['still', 'ride', 'sit', 'strap', 'rise', 'fall', 'lie', 'walk', 'lift']
 S = np.load(src); T, X = S['t'], S['x']; t1 = min(t1, T[-1]); n = int(round((t1 - t0) * 60)) // 2 * 2; t = t0 + np.arange(n + 1) / 60; at = lambda c, u: PchipInterpolator(T, X[:, c])(u)
@@ -46,24 +47,7 @@ rate = np.gradient(G(way, 12), t); on = (st == 1) & ~lift; edge = np.where(on, n
 hits = []; bp = film.WORK / f'{key}_bands.npy'
 if bp.exists():
     B = np.load(bp); tb = np.arange(len(B)) / 30; hi = G(B[:, 2:].mean(1), 1.); sb = np.interp(tb, t, sp); k_ = np.isin(np.interp(tb, t, st).round(), [1]) & (sb > 1.2); fit = np.polyfit(np.log(sb[k_]), hi[k_], 1); top = np.percentile(hi[k_], 90); bite = np.interp(t + .06, tb, 10**((G(hi, 1.) - top) / 20)) / np.sqrt(np.clip(sp / 3, .25, 2)); near = np.clip(G(((st == 1) | (st == 5)).astype(float), 6) * 2, 0, 1); skid = np.clip(.45 * bite, 0, 1) * near * (~lift)  # as loud as the film, moment by moment, right into the fall
-    # Falls as the camera felt them: every blow in its acceleration record. The first is the body, the small ones after it are hands and knees getting up.
-    tg, blow = f.m['t'], np.linalg.norm(f.m['a'], axis=1)
-    for a_, b_, s_ in M['stances']:
-        if s_ != 'fall': continue
-        end = next((q for p, q, r_ in M['stances'] if r_ == 'rise' and p >= a_), b_); last = -9
-        for i_ in np.nonzero((tg > a_ - .6) & (tg < end))[0]:
-            if blow[i_] > 1.65 and tg[i_] - last > .3 and blow[i_] == blow[max(i_ - 9, 0):i_ + 10].max():
-                big = blow[i_] > 4; last = tg[i_]; hits.append(dict(time=round(float(last - t0), 3), type='hit', part='hip' if big else 'hand', material='piste', force=round(float(min(55 * blow[i_], 420) if big else min(45 * (blow[i_] - .9), 46)), 1), speed=round(float(np.interp(last - .2, t, sp)), 2)))
-    # Sitting, strapping in, getting up: every rustle in the film's own sound, as a moment and a strength (numbers only).
-    qu = G(B[:, 2:].mean(1), 1.5)
-    for a_, b_, s_ in M['stances']:
-        if s_ not in ('sit', 'strap', 'lie', 'rise', 'fall'): continue
-        i0, i1 = int((a_ + (.6 if s_ == 'fall' else 0)) * 30), int(b_ * 30); med = np.median(qu[i0:i1]); last = -9
-        for i_ in range(max(i0, 4), min(i1, len(qu) - 5)):
-            if qu[i_] == qu[i_ - 4:i_ + 5].max() and qu[i_] - qu[max(i_ - 9, 0):i_ + 1].min() > 3 and i_ - last > 5:
-                last = i_; up = float(np.clip((qu[i_] - med + 4) / 14, .05, 1)); hits.append(dict(time=round(i_ / 30 - t0, 3), type='rustle', part='glove' if up > .5 else 'jacket', force=round(up, 2)))
-    hits.sort(key=lambda h: h['time']); print('rustles', sum(h['type'] == 'rustle' for h in hits))
-    print('blows', [(round(h['time'] + t0, 2), h['part'], h['force']) for h in hits if h['type'] == 'hit'])
+    hits = contacts(f, M['stances'], B, lambda u: np.interp(u, t, sp), t0)  # every blow of a fall, every rustle while sitting
 sp = np.where(np.isin(st, [2, 3, 6]), 0, sp)  # sitting, strapping in, lying: the board is still, whatever the head does
 feet = np.stack([x, np.where(lift, eye[:, 1] - .85, g), z], 1); d = .5; gx = (relief.ground(x + d, z) - relief.ground(x - d, z)) / (2 * d); gz = (relief.ground(x, z + d) - relief.ground(x, z - d)) / (2 * d); nn = np.stack([-gx, np.ones_like(gx), -gz], 1); nn[lift] = [0, 1, 0]; nn /= np.linalg.norm(nn, axis=1)[:, None]
 crash = np.zeros(n + 1)
@@ -75,9 +59,8 @@ ride = dict(name=title, run=run, date=day.isoformat(), film=True, duration=n / 6
             tracks=dict(position=tr(30, feet[k]), heading=tr(30, head[k]), normal=tr(30, nn[k]), speed=tr(30, sp[k]), edge=tr(30, edge[k]), skid=tr(30, skid[k]), load=tr(30, load[k]), crash=tr(30, crash[k]), stance=tr(30, st[k]), grounded=tr(1, [1]), headPosition=tr(60, eye), headOrientation=tr(60, q), hour=tr(1, hour + np.arange(int(t1 - t0) + 2) / 3600), day=tr(1, [day.timetuple().tm_yday]),
                         stops=tr(15, np.interp(t[::4], clock, G(ev, 2) - np.median(ev))), shutter=tr(15, np.interp(t[::4], clock, f.m['shutter']))), events=hits, weather=json.loads(sky.read_text()) if sky.exists() else [])
 if bp.exists():
-    # bands.py timestamps the start of an 85 ms window. Its centre is
-    # heard about 40 ms later, also the lead of the audio scheduler.
-    ride['tracks']['snowBands'] = tr(30, np.stack([np.interp(t[k], tb, B[:, j]) for j in (3, 2, 1)], 1))
+    from snow_audio import add_snow
+    add_snow(ride, B, film.FILMS / (name + f.end))
 root = here.parents[2]; out = root / f'public/films/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
 subprocess.run(['node', '--input-type=module', '-e', js], input=json.dumps(ride).encode(), check=True, cwd=root)
 jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (~lift & (st > 0)))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})

@@ -367,9 +367,12 @@ export class Player {
     }
     if (!jump || !this.warmed) this.pose(this.time, jump ? 1 / 30 : elapsed);
     this.cameraAt();
-    sound.s.snowBands = sound.film && tracks.snowBands && stances[value(tracks, 'stance', this.time, 1)] !== 'lift'
+    sound.s.snowStance = stances[value(tracks, 'stance', this.time, 1)];
+    sound.s.snowBands = sound.film && tracks.snowBands && sound.s.snowStance !== 'lift'
       ? sample(tracks, 'snowBands', this.time, sound.s.snowBands)
       : null;
+    for (const key of ['windBands', 'edgeBands'])
+      sound.s[key] = sound.s.snowBands && tracks[key] ? sample(tracks, key, this.time, sound.s[key]) : null;
     day.hour = value(tracks, 'hour', this.time, this.hour);
     if (tracks.day) {
       const dayNumber = sample(tracks, 'day', this.time);
@@ -383,7 +386,7 @@ export class Player {
         const e = events[i];
         if (e.type === 'land') p.rider.onLand?.(e);
         if (e.type === 'crash') p.rider.onCrash?.(e.speed);
-        if (e.type === 'rustle') this.game.sound.s.events.push(e); // gloves and sleeves while he gets up
+        if (e.type === 'rustle' || e.type === 'knock' || e.type === 'chatter' || e.type === 'breath') sound.s.events.push(e);
         if (e.type === 'hit') this.game.sound.contact({ ...e, point: p.at }); // a blow the film's camera felt
       }
     }

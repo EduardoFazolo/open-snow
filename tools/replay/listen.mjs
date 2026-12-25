@@ -12,11 +12,18 @@ const r = await p.evaluate(async (id, from, to) => {
   const ctx = new Proxy(real, { get(o, k) { if (k === 'currentTime') return now; if (k === 'resume') return async () => {}; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } }), a = new GameAudio({ context: ctx });
   let seed = 4242; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; a.setVolume('music', 0); await a.start(); a.diary = []; await a.bank.load(Object.keys(a.bank.takes));
   const film = !!ride.film && ride.events.some(e => e.type === 'rustle');
-  const settle = async () => { for (const e of [...Object.values(a.bank.textures), ...Object.values(a.bank.takes)]) if (e.loading) await e.loading; };
+  const settle = async () => { await a.dry?.ready; for (const e of [...Object.values(a.bank.textures), ...Object.values(a.bank.takes)]) if (e.loading) await e.loading; };
   for (let i = 0; i < (secs + lead) * 60; i++) {
     now = i / 60; const t = Math.max(from - lead + now - ride.source.from_, 0), s = fresh(), g = (k, d = 0) => (T[k] ? sample(T, k, t) : d), st = stances[g('stance', 1)];
     Object.assign(s, { hour: g('hour', 14), altitude: sample(T, 'position', t)[1], groomed: 1, open: 0.6, gust: 0.3, hard: 0.35, trees: 0 }); s.film = film;
+    s.snowStance = st;
+    if (T.headOrientation) {
+      const [x,y,z,w] = sample(T, 'headOrientation', t);
+      s.fwd = {x:-2*(x*z+w*y),y:2*(w*x-y*z),z:2*(x*x+y*y)-1};
+      s.side = {x:Math.cos(g('heading')),z:Math.sin(g('heading'))};
+    }
     s.snowBands = st !== 'lift' && T.snowBands ? sample(T, 'snowBands', t) : null;
+    for (const key of ['windBands', 'edgeBands']) s[key] = T[key] ? sample(T, key, t) : null;
     s.speed = s.wind = st === 'lift' ? 0 : g('speed'); s.edge = g('edge'); s.load = g('load', 1); s.skid = g('skid'); s.crash = g('crash'); s.rough = Math.sin(t * 9.7) * 0.4 + Math.sin(t * 23.1) * 0.3; s.grounded = st !== 'lift';
     for (const e of ride.events) if (e.time > t - 1 / 60 && e.time <= t) s.events.push(e.type === 'hit' ? { ...e, x: 0.1, y: -0.9, z: -0.4 } : e); a.update(1 / 60, s); if (i % 3 === 0) await settle();
   }

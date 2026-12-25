@@ -1,4 +1,4 @@
-import { DrySnow } from './v6/dry.js';
+import { FilmSnow } from './film-snow.js';
 import { Bank, Weave } from './bank.js';
 import { Space } from './space.js';
 import { Score } from './score.js';
@@ -1179,6 +1179,7 @@ export class GameAudio {
       this.shot('breath_hit', 'breath_relief', { level: 0.55, force: random(), wait: 0.3, wet: 0 });
       this.inhale = 2.6;
     }
+    if (this.dry) return; // a film brings its own breaths (film-snow.js)
     const kinds = this.bank.takes.breath_ride?.kind;
     if (kinds) {
       if (!((s.airTime ?? 0) > 0.25)) this.inhale = (this.inhale ?? 1) - dt; // in the air one holds one's breath
@@ -1254,10 +1255,11 @@ export class GameAudio {
         this.blend ??= this.options.blend ?? 1;
         for (const [name, layer] of Object.entries(this.layers))
           if (layer.group === 'board' || name.startsWith('bed_')) this.#texture(name, 0, 0, now, 0.015);
-        this.dry = new DrySnow(this.ctx, this.groups.board);
+        this.dry = new FilmSnow(this.ctx, this.groups.board);
       }
       this.dry.update(now, s);
     } else {
+      this.dry?.close(now);
       this.dry = null;
       this.#board(dt, s, now);
       for (let i = 0; i < events; i++) this.#event(s.events[i], s);

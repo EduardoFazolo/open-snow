@@ -901,8 +901,8 @@ if (q.get('warm') !== '0') // ?warm=0: without, to compare
   await warm(
     game,
     () => idle(0),
-    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
+    [tracks, terrain.paint, resort.forest, stones, newSnow],
+    newSnow ? [] : [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
   );
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';

@@ -233,7 +233,7 @@ export class Sound {
       this.mast = null;
       if ((this.clack -= dt) < 0 && this.masts?.length && hour > 8.4 && hour < 17.2) {
         const m = this.masts[floor(Math.random() * this.masts.length)];
-        this.clack = 2.2 + Math.random() * 5;
+        this.clack = 7 + Math.random() * 14; // now and then, never a beat
         s.events.push({ type: 'clack', x: m.p[0] - o.x, y: m.p[1] + m.h - o.y, z: m.p[2] - o.z });
       }
     }

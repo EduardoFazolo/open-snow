@@ -1,8 +1,9 @@
 // The sound of a ride that was written down with STATES=ride.json by clip.mjs, made again with the present engine and mix. No graphics, no waiting.
-//   DIARY=1 lists the single events
+//   HUSH=sound,sound leaves these out
+//   VOICES=voices.json writes down who sounds when, and how loud
 //   node tools/feel/hear.mjs <port> ride.json out.wav [sound,sound: only these]     FROM=20 TO=60: only these seconds
 import puppeteer from 'puppeteer-core';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 const [, , port = 5317, from, out, solo] = process.argv;
 const b = await puppeteer.launch({
@@ -23,9 +24,10 @@ await p.evaluateOnNewDocument(() => {
 });
 await p.goto(`http://localhost:${port}/lab.html`);
 await p.evaluate(
-  (t, solo) => ((window.S = JSON.parse(t)), (window.solo = solo)),
+  (t, solo, hush) => ((window.S = JSON.parse(t)), (window.solo = solo), (window.hush = hush)),
   JSON.stringify(JSON.parse(readFileSync(from, 'utf8')).slice((process.env.FROM ?? 0) * 60, (process.env.TO ?? 1e6) * 60)),
   solo ?? '',
+  process.env.HUSH?.split(',') ?? [],
 );
 const pcm = await p.evaluate(async () => {
   const { GameAudio } = await import('/src/sound/engine.js'),
@@ -47,6 +49,7 @@ const pcm = await p.evaluate(async () => {
   let seed = 4242;
   Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   a.setVolume('music', 0);
+  for (const k of window.hush) a.mix.layers[k] = -90;
   if (solo) for (const k in a.mix.layers) if (!solo.split(',').includes(k)) a.mix.layers[k] = -90;
   await a.start();
   a.diary = window.diary = [];
@@ -59,7 +62,26 @@ const pcm = await p.evaluate(async () => {
     a.update(1 / 60, { ...S[0], events: [] });
     await settle();
   }
+  // Who sounds, when and how loud: single events with their gain, steady voices four times a second.
+  const log = (window.voices = { shots: [], steady: [] }),
+    shot = a.shot.bind(a);
+  a.shot = (layer, family, o) => {
+    const n = a.peaks[layer]?.n ?? 0,
+      src = shot(layer, family, o);
+    if ((a.peaks[layer]?.n ?? 0) > n)
+      log.shots.push([now - lead + (o?.wait ?? 0), layer, family, 20 * Math.log10(a.peaks[layer].level)]);
+    return src;
+  };
   for (const [i, s] of S.entries()) {
+    if (i % 15 === 0)
+      log.steady.push([
+        now - lead,
+        Object.fromEntries(
+          Object.entries(a.layers)
+            .filter(([, l]) => l.level > 0.0005)
+            .map(([k, l]) => [k, 20 * Math.log10(l.level)]),
+        ),
+      ]);
     a.update(s.dt, s);
     now += s.dt;
     if (i % 4 === 0) await settle();
@@ -77,7 +99,7 @@ const pcm = await p.evaluate(async () => {
   for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768));
   return btoa(t);
 });
-if (process.env.DIARY) console.log(await p.evaluate(() => window.diary.map(d => (d[0] - 2).toFixed(1) + ' ' + d[1]).join(', ')));
+if (process.env.VOICES) writeFileSync(process.env.VOICES, JSON.stringify(await p.evaluate(() => window.voices)));
 await b.close();
 spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', '-', out], {
   input: Buffer.from(pcm, 'base64'),

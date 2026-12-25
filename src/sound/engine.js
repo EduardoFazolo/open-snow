@@ -31,6 +31,8 @@ const TEXTURES = {
   bed_gust: ['air', ['bed_wind'], 'gust'],
   deep_powder: ['board', ['deep_powder']],
   silk: ['board', ['spray_fall'], 'silk'],
+  carve_calm: ['board', ['carve_calm'], 'near'],
+  glide_calm: ['board', ['glide_calm'], 'near'],
   slide_powder: ['board', ['slide_powder']],
   slide_piste: ['board', ['slide_piste']],
   flight: ['air', ['flight']],
@@ -254,17 +256,19 @@ export class GameAudio {
       const to =
           place === 'bed'
             ? this.bedTone
-            : place === 'silk'
-              ? this.silkTone
-              : place === 'gust'
-                ? this.gustPan
-                : group === 'board'
-                  ? this.boardTone
-                  : k === 'rush'
-                    ? this.lean
-                    : place
-                      ? this.stationPan
-                      : this.groups[group],
+            : place === 'near'
+              ? this.bedPan
+              : place === 'silk'
+                ? this.silkTone
+                : place === 'gust'
+                  ? this.gustPan
+                  : group === 'board'
+                    ? this.boardTone
+                    : k === 'rush'
+                      ? this.lean
+                      : place
+                        ? this.stationPan
+                        : this.groups[group],
         out = gain(to);
       this.layers[k] = {
         group,
@@ -658,7 +662,12 @@ export class GameAudio {
       return;
     }
     if (e.type === 'clack') {
-      this.shot('sheave_clack', 'sheave_clack', { ...at, level: 0.4 + 0.6 * random(), wet: 0.25 });
+      // a pylon far off is only just there
+      this.shot('sheave_clack', 'sheave_clack', {
+        ...at,
+        level: (0.5 + 0.5 * random()) / (1 + (hypot(e.x, e.y, e.z) / 11) ** 1.3),
+        wet: 0.25,
+      });
       return;
     }
     if (e.type === 'door') {
@@ -703,11 +712,14 @@ export class GameAudio {
     /* no two turns alike */ this.contact = mixIn(this.contact ?? 0, on ? 1 : 0, 1 - Math.exp(-dt * (on ? 22 : 11)));
     const how = sat(v / 23),
       slow = 1 - sat((v - 4) / 9), // 1 at an easy pace
+      easy = slow * g * (this.bank.textures.carve_calm ? 1 : 0), // gliding along a groomed run: single grains of snow, not noise
+      wash = 1 - 0.8 * easy,
       own = (this.own = mixIn(this.own ?? 0, whim[1] * 5, 1 - Math.exp(-dt * 1.5))); // -1..1, this turn's own colour
     // Between two turns the board floats and nearly falls silent; in the middle of one it is pressed into the snow and roars.
     const float =
         0.62 - 0.3 * slow + (0.38 + 0.3 * slow) * sat(lean * 1.05 * min(load, 1.6) + skid * 0.7 + (1 - sat(v / 4)) * 0.35),
       go =
+        wash *
         this.contact *
         sqrt(sat((v - 0.15) / 13)) *
         down *
@@ -748,6 +760,7 @@ export class GameAudio {
         'bed_powder',
         w *
           c *
+          wash *
           (1 - 0.6 * slow) *
           db(1.6 * own) *
           (0.36 + 0.135 * p) *
@@ -814,8 +827,25 @@ export class GameAudio {
     this.#texture('slide_piste', drag * sqrt(g), 0, now, 0.05, 0.85 + 0.25 * sat((sl?.speed ?? 0) / 18));
     // Cold crystals under the base: a whisper, stronger on hard and wind-packed patches, almost gone in deep powder and in the roar of speed.
     this.#texture(
+      'carve_calm',
+      easy * this.contact * down * near * sat(v / 3) * sat(1.15 * (this.calm ?? 0)) ** 1.2 * db(1.5 * own),
+      0,
+      now,
+      0.2,
+      0.96 + 0.06 * how + 0.03 * own,
+    );
+    this.#texture(
+      'glide_calm',
+      easy * this.contact * down * near * sat(v / 2) * (1 - 0.7 * (this.calm ?? 0)) * db(3 * (s.patch ?? 0)),
+      0,
+      now,
+      0.4,
+      0.95 + 0.08 * how,
+    );
+    this.#texture(
       'silk',
-      this.contact *
+      (1 - easy) *
+        this.contact *
         down *
         near *
         sat(v / 2.5) *
@@ -987,7 +1017,7 @@ export class GameAudio {
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
         this.still ?? 1,
-        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.5 * ramp(0.6, 3.2, v),
+        s.mode === 'walk' || s.lifted ? 1 : 1 - 0.7 * ramp(0.6, 3.2, v),
         1 - Math.exp(-dt * 0.7),
       )),
       wind = (1 - 0.45 * fast) * still;

@@ -36,7 +36,7 @@ export const PIECES = [
   ...[3, 5].map((b, i) => ({
     name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 3, wide: 1.08, long: 1.1,
     hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
-    tubes: [[b, -0.04, 0.1, 0.078, 0.074, 0.078, 0.074, 0.006], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0]],
+    tubes: [[b, -0.04, 0.1, 0.09, 0.084, 0.084, 0.08, 0], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0]],
   })),
   ...[7, 9].map((b, i) => ({
     name: 'arm' + i, U: 10, R: 11, y0: 0, y1: 0.64, cut: SLEEVE, bone: b, share: between(b, b + 1, 0.14, 0.4), own: 2, other: 8, from: 14, side: i ? 1 : -1, wide: 1.05, long: 1.03,
@@ -147,7 +147,7 @@ export class Cloth {
       return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
     }));
     for (const [g, p] of PIECES.entries()) {
-      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1 } = garment(o, part).cut, { stiff, weight } = fabricOf(o, part), crisp = min(0.8, p.soft * stiff);
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0 } = garment(o, part).cut, long = p.long + spare, { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, stiff) : stiff); // its open end is sewn double
       this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);
@@ -161,7 +161,8 @@ export class Cloth {
           const s = p.share(y);
           who.set(s.slice(0, 3), 3 * i);
           share.set(s.slice(3), 3 * i);
-          this.hold[i] = min(1, p.hold(y, s1 * k * cos(a) + table(p.cut, y, 3)));
+          const keeps = p.hold(y, s1 * k * cos(a) + table(p.cut, y, 3));
+          this.hold[i] = keeps < 0.05 ? keeps * min(1, firm(r)) : min(1, keeps); // limp cloth falls onto him, it does not stand round him
           this.free[i] = p.free(y) * loose;
         }
       const link = (r, c, r2, c2, slack, stretch, squeeze) => {
@@ -173,18 +174,18 @@ export class Cloth {
       };
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
-          const wide = 1 + (p.wide - 1) * (p.bell ? 1 + p.bell * (1 - smooth(r, 0, 4)) : smooth(r, 0, 2));
+          const s = firm(r), crisp = min(0.8, p.soft * s), wide = 1 + (p.wide - 1) * (p.bell ? 1 + p.bell * (1 - smooth(r, 0, 4)) : smooth(r, 0, 2));
           link(r, c, r, c + 1, wide, 0.9, crisp);
-          link(r, c, r + 1, c, p.long, 0.9, crisp);
-          link(r, c, r + 1, c + 1, (wide + p.long) / 2, 0.35, crisp / 3);
-          link(r, c, r + 1, c - 1, (wide + p.long) / 2, 0.35, crisp / 3);
-          link(r, c, r + 2, c, 0.8, 0, min(0.6, 0.22 * stiff)); // stiff enough not to fold sharply between two rows
-          link(r, c, r, c + 2, 0.72, 0, min(0.5, 0.18 * stiff));
+          link(r, c, r + 1, c, long, 0.9, crisp);
+          link(r, c, r + 1, c + 1, (wide + long) / 2, 0.35, crisp / 3);
+          link(r, c, r + 1, c - 1, (wide + long) / 2, 0.35, crisp / 3);
+          link(r, c, r + 2, c, 0.8, 0, min(0.6, 0.22 * s)); // stiff enough not to fold sharply between two rows
+          link(r, c, r, c + 2, 0.72, 0, min(0.5, 0.18 * s));
         }
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
           const i = base + r * p.U + c, u = r < p.R - 1 ? i + p.U : i, d = r ? i - p.U : i, l = base + r * p.U + ((c + p.U - 1) % p.U), j = base + r * p.U + ((c + 1) % p.U);
-          tall[i] = 1 / (len(3 * u, 3 * d, at) * p.long);
+          tall[i] = 1 / (len(3 * u, 3 * d, at) * long);
           broad[i] = 1 / ((len(3 * i, 3 * l, at) + len(3 * i, 3 * j, at)) * p.wide);
         }
       base += p.U * p.R;

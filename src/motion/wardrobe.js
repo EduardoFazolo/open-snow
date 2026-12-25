@@ -11,16 +11,16 @@ export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, b
   trunk: { back: [[0.08, back], [0.3, 0]], drop: [[-0.1, long], [0.16, 0]], plus: [[-0.1, wide + hem], [0.12, wide], [0.3, wide], [0.44, 0]] },
   sleeves: { plus: [[0.02, cuff], [0.09, sleeve], [0.42, sleeve], [0.56, 0]] },
 });
-/** Trousers: wide, hem (at the boot, on top of wide), long (over the boot), seat (how low it hangs). */
-export const trousers = ({ wide = 0.026, hem = -0.008, long = 0.02, seat = 0, loose = 1 } = {}) => ({
-  loose,
+/** Trousers: wide, hem (at the boot, on top of wide), long (over the boot), seat (how low it hangs), spare: how much more cloth than leg, so that it bags at the knee and stacks on the boot (0.05: a twentieth). */
+export const trousers = ({ wide = 0.026, hem = -0.008, long = 0.02, seat = 0, spare = 0.05, loose = 1 } = {}) => ({
+  loose, spare,
   legs: { plus: [[0.045, wide + hem], [0.1, wide], [0.5, wide], [0.68, 0]], drop: [[0.04, long], [0.2, 0]] },
   seat: { drop: [[-0.16, seat], [0, 0]], x: [[-0.16, 1 + 3.9 * seat], [0, 1]] },
 });
 // The rider of the helmet films: a jacket over the hips, thick sleeves, trousers with a low seat. His shadow shows two legs with light between them.
 const LOW = [[-0.1, 0.07], [0.22, 0]];
 const filmJacket = { loose: 1.2, sleeves: { wide: [[0.04, 1], [0.16, 1.18]] }, trunk: { back: [[0.08, 0.022], [0.3, 0]], x: all(1.05), z: [[-0.1, 1.01], [0.22, 1.05]], drop: LOW }, hood: { x: all(1.02), z: [[-0.1, 0.98], [0.22, 1.02]], drop: LOW } };
-const filmTrousers = { loose: 1.2, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]] }, seat: { x: [[-0.16, 1.05], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.06], [0, 0]] } };
+const filmTrousers = { loose: 1.2, spare: 0.05, legs: { wide: [[0.05, 1], [0.13, 1.12], [0.2, 1.12], [0.62, 1.22]] }, seat: { x: [[-0.16, 1.05], [0, 1]], z: [[-0.16, 1.1], [0, 1]], drop: [[-0.16, 0.06], [0, 0]] } };
 
 // The sewing patterns: where a garment is put together. Heights as in the cuts; a turn is once round the section, 0 at the toes side, 0.25 towards the tail, 0.5 at the heels side.
 const ring = (y, kind = 'stitch', from = -0.5, to = 0.5) => ({ kind, at: [[from, y], [0, y], [to, y]] }), line = (turn, y0, y1, kind = 'seam', turn1 = turn) => ({ kind, at: [[turn, y0], [turn1, y1]] });
@@ -53,7 +53,7 @@ export const patternOf = (o, piece) => {
 const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, thin: 0.5, stiff: 1, weight: 1, snow: 1, ...o });
 export const FABRICS = {
   shell: fabric({}),
-  twill: fabric({ weave: 2, grain: 2.25, crisp: 0.0014, sheen: 0.35, thin: 0.25 }),
+  twill: fabric({ weave: 2, grain: 2.25, rough: 0.13, fuzz: 0.2, folds: 1.2, crisp: 0.0014, sheen: 0.35, thin: 0.25, stiff: 0.25 }),
   leather: fabric({ weave: 3, sheen: 0.3, thin: 0 }),
   softshell: fabric({ weave: 1, grain: 0.7, size: 1.6, rough: 0.12, folds: 0.6, crisp: 0.0006, sheen: 0.3, thin: 0.1, stiff: 2, weight: 1.5 }),
   fleece: fabric({ weave: 3, grain: 2.6, size: 0.6, rough: 0.3, fuzz: 0.5, folds: 0.45, crisp: 0.0003, sheen: 0, sewn: 0.6, thin: 0.15, stiff: 1.6, weight: 1.6, snow: 1.35 }),

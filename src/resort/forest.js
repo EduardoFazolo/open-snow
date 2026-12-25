@@ -178,12 +178,12 @@ export class Forest {
   /** One long list of draws, each reading its own stretch of the list of chosen boughs. */
   #draws() {
     const args = [], from = [], leafAt = [], near = [], far = [];
-    const add = (to, [first, count], bin, start, cap) => {
+    const add = (to, [first, count, corner = 0], bin, start, cap) => {
       if (!count) return;
       to.push(args.length * 4);
       (to.who ??= []).push(bin < NB * 3 * LODS ? Math.floor(bin / (3 * LODS)) * LODS + (bin % LODS) : bin - NB * 2 * LODS); // which bough or trunk, at which level
       from.push(bin, cap);
-      args.push(count, 0, first, 0, start);
+      args.push(count, 0, first, corner, start);
     };
     this.start = (lib, type, l) => lib < NB ? (lib * 3 + type) * CAPS + CAP.slice(0, l).reduce((a, b) => a + b, 0) : NB * 3 * CAPS + (lib - NB) * TCAPS + TCAP.slice(0, l).reduce((a, b) => a + b, 0);
     for (let l = 0; l < LODS; l++) {
@@ -495,10 +495,10 @@ export class Forest {
       }
       put(`solid ${k.lod[2].solid}`, 255);
       for (const [key, all] of by) {
-        const [part, range] = key.split(' '), [first, count] = range.split(',').map(Number);
+        const [part, range] = key.split(' '), [first, count, corner] = range.split(',').map(Number);
         if (!count) continue;
         runs[ki][part].push(args.length * 4);
-        args.push(count, all.length * views, first, 0, entries.length);
+        args.push(count, all.length * views, first, corner, entries.length);
         for (let v = 0; v < views; v++) for (const b of all) entries.push(b | (v << 8) | (ki << 16));
       }
     });

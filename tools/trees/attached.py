@@ -4,9 +4,9 @@ import json, sys
 import numpy as np
 from scipy.spatial import cKDTree
 D = sys.argv[1]; d = json.load(open(D + "/forest.json")); B = open(D + "/forest.bin", "rb").read(); g = lambda n, t: np.frombuffer(B, t, d["parts"][n][1], d["parts"][n][0])
-P = g("pos", "<i2").reshape(-1, 4)[:, :3] / 32767 * d["size"]; I = g("idx", "<u4"); R = g("rec", "<f4").reshape(-1, 12); bad = 0
+P = g("pos", "<i2").reshape(-1, 4)[:, :3] / 32767 * d["size"]; I = g("idx", "<u2").astype(np.int64); R = g("rec", "<f4").reshape(-1, 12); bad = 0
 def fill(r, step=.03): # points spread over the surface, and which way it faces there
-    t = P[I[r[0]:r[0] + r[1]].reshape(-1, 3)]; face = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); way = []; n = np.clip(np.ceil(np.linalg.norm(t - np.roll(t, 1, 1), axis=2).max(1) / step), 2, 60).astype(int); out = []
+    t = P[(I[r[0]:r[0] + r[1]] + r[2]).reshape(-1, 3)]; face = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); way = []; n = np.clip(np.ceil(np.linalg.norm(t - np.roll(t, 1, 1), axis=2).max(1) / step), 2, 60).astype(int); out = []
     for k in np.unique(n): a, b = np.meshgrid(np.arange(k + 1) / k, np.arange(k + 1) / k); m = a + b <= 1.0001; w = np.stack([1 - a[m] - b[m], a[m], b[m]], 1); out.append(np.einsum("sk,nkd->nsd", w, t[n == k]).reshape(-1, 3)); way.append(np.repeat(face[n == k], len(w), 0))
     return np.concatenate(out), np.concatenate(way)
 # (boughs of conifers are rooted in the core of the trunk, where old stubs begin as well: up to its own thickness is attached)

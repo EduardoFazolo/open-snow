@@ -49,7 +49,7 @@ const attributes = {
   uv: new THREE.BufferAttribute(part('uv', Uint16Array), 2, true), // bark repeats: stored as (uv + 8) / 64
   what: new THREE.BufferAttribute(part('mix', Uint8Array), 4, true),
 };
-const index = new THREE.BufferAttribute(part('idx', Uint32Array), 1);
+const index = new THREE.BufferAttribute(part('idx', Uint16Array), 1);
 /** All shapes share one store on the graphics chip. */
 export const shapes = () => {
   const g = new THREE.BufferGeometry();

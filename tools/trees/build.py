@@ -147,9 +147,9 @@ class Store:
     pos, nrm, tan, uv, mix, idx, n = [], [], [], [], [], [], 0
 def emit(P, N, T, UV, M, I):
     """M: part (0 leaf, 1 snow, 2 bark), depth of snow or bark scale, place along the bough, openness to the sky."""
-    s = Store; a = sum(len(i) for i in s.idx); s.pos.append(P); s.nrm.append(unit(N)); s.tan.append(unit(T)); s.uv.append(UV); s.mix.append(M); s.idx.append(np.asarray(I).ravel() + s.n); s.n += len(P); return [a, np.asarray(I).size]
+    s = Store; a = sum(len(i) for i in s.idx); s.pos.append(P); s.nrm.append(unit(N)); s.tan.append(unit(T)); s.uv.append(UV); s.mix.append(M); s.idx.append(np.asarray(I).ravel()); assert len(P) < 65536; b = s.n; s.n += len(P); return [a, np.asarray(I).size, b] # first index, how many, first corner: every shape counts its own corners from 0
 def join(parts):
-    if not parts: return [0, 0]
+    if not parts: return [0, 0, 0]
     o = 0; q = []
     for p in parts: q.append(p[5] + o); o += len(p[0])
     return emit(*[np.concatenate([np.asarray(p[i], float) for p in parts]) for i in range(5)], np.concatenate(q))
@@ -253,7 +253,7 @@ def bough(species, L, seed, loads, dead=False):
     fingers = species in ("spruce", "pine") and not dead
     for j, load in enumerate(loads):
         s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
-        for i, target in enumerate((18000, 2400, 480, 170, 70)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
+        for i, target in enumerate((6000, 1800, 480, 170, 70)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}
@@ -355,7 +355,7 @@ for d in ("fir", "pine"):
     im = lambda k: np.asarray(Image.open(SCAN / d / f"bark_{k}_2k.jpg").convert("RGB").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
     strip.append(np.dstack([im("diff") * (.45 + .55 * im("ao")), np.clip((lambda h: (h - nd.gaussian_filter(h, 40, mode="wrap")) / h.std() * .2 + .5)(im("disp")[..., 0]), 0, 1)]))
 Image.fromarray(byte(np.concatenate(strip)), "RGBA").save(OUT / "bark.webp", quality=88, alpha_quality=90, method=6, exact=True)
-s = Store; cat = np.concatenate; P = cat(s.pos).astype("<f4"); N, T, UV, M, I = cat(s.nrm), cat(s.tan), cat(s.uv), cat(s.mix), cat(s.idx).astype("<u4")
+s = Store; cat = np.concatenate; P = cat(s.pos).astype("<f4"); N, T, UV, M, I = cat(s.nrm), cat(s.tan), cat(s.uv), cat(s.mix), cat(s.idx).astype("<u2")
 i8 = lambda a: np.clip(np.round(a * 127), -127, 127).astype("i1"); u8 = lambda a: np.clip(np.round(a * 255), 0, 255).astype("u1")
 far = float(np.abs(P).max()) * 1.0001; q16 = np.round(P / far * 32767).astype("<i2"); tight = lambda a: a if a.max() > 65535 else a.astype("<u2")
 pack = [np.c_[q16, np.zeros(len(P), "<i2")], i8(np.c_[N, M[:, 3]]), i8(np.c_[T, M[:, 1]]), np.round(np.clip(np.where(M[:, :1] > .5, (UV + 8) / 64, UV), 0, 1) * 65535).astype("<u2"), np.c_[M[:, 0].astype("u1"), u8(M[:, 1]), u8(M[:, 2]), u8(M[:, 3])], I]; R = cat([k["rec"] for k in KINDS]).astype("<f4"); pack.append(R)

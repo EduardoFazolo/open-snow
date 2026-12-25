@@ -1,39 +1,22 @@
+import * as THREE from 'three/webgpu';
 // The two buildings that stand in the middle of the picture on the way down from Crêtes: the old terminal under its great slanted roof with the chalet in
 // front, and the gondola hall behind the restaurant. Ground plans from the survey, heights and colours from film r9 at 829, 836 and 841 s (its own 4K frames).
+// Restaurant, hall, lift station and huts: solved together from five frames between 915 and 945 s and three surveyed points, most corners within a pixel.
 // The surveyed shells here are taken away by `gone` in tools/resort/looks.json. Altitudes are metres above the sea.
 const pale = [0.62, 0.6, 0.54],
   grey = [0.2, 0.205, 0.19],
   black = [0.012, 0.014, 0.017],
   snow = [0.86, 0.88, 0.91],
   blue = [0.011, 0.045, 0.085],
-  wood = [0.13, 0.058, 0.024],
+  wood = [0.1, 0.049, 0.023],
   dark = [0.05, 0.028, 0.016];
-/** kit: the building blocks and finishes of summit.js. H: height of the snow. Gives back finished pieces. */
-export function plaza({ box, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H) {
-  const out = [];
-  {
-    // Gondola hall: a black glazed box, 25 by 9.5 m, white frames round both open ends, held clear of the ground. Local x runs along it, +z faces the run.
-    const lo = 2190.7,
-      hi = 2194.6,
-      mid = (lo + hi) / 2,
-      p = [box(24.4, hi - lo, 9.1, 0, mid, 0, black), box(24.9, 0.18, 9.7, 0, hi, 0, [0.03, 0.032, 0.035])];
-    for (let i = -7; i <= 7; i++) p.push(box(0.09, hi - lo, 0.1, i * 1.6, mid, 4.58, [0.045, 0.048, 0.052]));
-    p.push(box(24.4, 0.1, 0.1, 0, lo + 1.3, 4.58, [0.045, 0.048, 0.052]));
-    for (const x of [-12.4, 9, 12.4])
-      p.push(
-        box(0.4, hi - lo + 0.3, 0.45, x, mid, 4.65, pale),
-        ...(x === 9
-          ? []
-          : [
-              box(0.4, hi - lo + 0.3, 0.45, x, mid, -4.65, pale),
-              box(0.42, 0.4, 9.6, x, lo, 0, pale),
-              box(0.42, 0.3, 9.6, x, hi, 0, pale),
-            ]),
-      );
-    for (const x of [-3.9, 6.5]) for (const z of [-3, 3]) p.push(box(0.9, 8, 0.9, x, lo - 4, z, grey, CONCRETE));
-    p.push(box(9, 5, 6, -6.5, lo - 2.9, -1.2, grey, CONCRETE));
-    out.push(place(p, -4391.25, -411.25, -0.391, 0.92));
-  }
+/** kit: the building blocks and finishes of summit.js. H: height of the snow. Gives back finished pieces, and boards with lettering:
+    { text, at: [x, y, z] middle, to: [x, z] the way the text runs, w, h, back, ink }. */
+export function plaza(kit, H) {
+  const { box, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL } = kit,
+    out = [],
+    signs = [];
+  restaurant(kit, H, out, signs);
   {
     // the way in under it: a flat snowy roof with a pale edge over dark glass
     const p = [
@@ -118,23 +101,331 @@ export function plaza({ box, prism, slab, place, windowAt, gableHut, CONCRETE, S
     p.push(...windowAt(1.3, 1.1, -1.1, g + 2.6, 4.74, dark, 2), ...windowAt(1.3, 1.1, 1.1, g + 2.6, 4.74, dark, 2));
     out.push(place(p, -4247.6, -240.2, 0.381, 0.925));
   }
+  station(kit, out);
+  return { parts: out, signs };
+}
+
+const U = [0.8958, 0.4444], // along the front of the restaurant, from its low end up the slope
+  OUT = [-0.4444, 0.8958], // towards the run
+  timber = [0.115, 0.054, 0.025],
+  rail = [0.085, 0.041, 0.019];
+/** The restaurant in its own axes: x along the front, y altitude, z towards the run; the origin is the outer corner of the deck. */
+function restaurant({ box, bar, dress, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H, out, signs) {
+  const world = (x, z) => [-4401.4 + U[0] * x + OUT[0] * z, -350.9 + U[1] * x + OUT[1] * z],
+    put = (p, x = 0, z = 0, d = OUT) => out.push(place(p, ...world(x, z), ...d)),
+    round = (r0, r1, h, x, y, z, rgb, style, n = 8) =>
+      dress(new THREE.CylinderGeometry(r1, r0, h, n).rotateY(Math.PI / n).translate(x, y, z), rgb, style);
+  const F = 2187.6; // deck floor
   {
-    // ticket hut lower down, its roof turned to the run
-    const g = H(-4270.5, -247),
-      p = gableHut({
-        w: 3.2,
-        l: 3.8,
-        base: g - 1.5,
-        eave: g + 1.9,
-        ridge: g + 2.9,
-        over: 0.45,
-        wall: [0.1, 0.05, 0.026],
-        style: UPRIGHT,
-        trim: dark,
-        drift: 0.3,
-      });
-    p.push(...windowAt(1.1, 0.8, 0, g + 1.3, 1.92, dark, 1));
-    out.push(place(p, -4270.5, -247, -0.93, -0.37));
+    // low wing with the sun deck on it
+    const p = [
+      box(20.5, 6.6, 11.4, 10.55, F - 3.35, -6.4, timber, LEVEL),
+      box(21.3, 0.22, 12.3, 10.4, F - 0.08, -6.1, dark),
+      box(20.6, 0.06, 11, 10.5, F + 0.07, -6.4, snow, SNOW),
+      box(21, 1.02, 0.07, 10.4, F + 0.56, 0, rail, UPRIGHT),
+      box(21.1, 0.09, 0.16, 10.4, F + 1.1, 0, dark),
+      box(0.07, 1.02, 12, -0.15, F + 0.56, -6, rail, UPRIGHT),
+      box(0.16, 0.09, 12, -0.15, F + 1.1, -6, dark),
+      box(20.6, 0.12, 0.14, 10.3, F + 2.05, -0.25, dark),
+      box(20.6, 0.05, 0.14, 10.3, F + 2.13, -0.25, snow, SNOW),
+      box(0.14, 0.12, 11.8, 0, F + 2.05, -6.1, dark),
+    ];
+    for (let x = 0; x <= 20.6; x += 1.71) p.push(box(0.11, 2.1, 0.11, x, F + 1.05, -0.25, dark));
+    for (let x = 1; x < 20.5; x += 2.4) p.push(box(0.15, 0.55, 0.75, x, F - 0.42, -0.35, dark));
+    put(p);
   }
-  return out;
+  {
+    // five glass huts in front, snow heaped on their roofs
+    const p = [];
+    for (let i = 0; i < 5; i++) {
+      const x = 7.4 + 2.93 * i,
+        z = 1.9 - 0.2 * i;
+      p.push(round(1.22, 1.22, 4, x, 2183.9, z, black), round(1.3, 1.3, 0.12, x, 2185.86, z, [0.03, 0.03, 0.03]));
+      p.push(round(1.42, 1.2, 0.3, x, 2186.02, z, snow, SNOW, 12), round(1.2, 0.12, 0.88, x, 2186.6, z, snow, SNOW, 12));
+      for (const a of [-1.2, -0.39, 0.39, 1.2, 1.97])
+        p.push(
+          bar(
+            [x + Math.sin(a) * 1.22, 2183.4, z + Math.cos(a) * 1.22],
+            [x + Math.sin(a) * 1.22, 2185.8, z + Math.cos(a) * 1.22],
+            Math.abs(a) < 1 ? 0.1 : 0.05,
+            Math.abs(a) < 1 ? [0.7, 0.68, 0.62] : [0.06, 0.06, 0.06],
+            4,
+          ),
+        );
+    }
+    put(p);
+  }
+  {
+    // the chalet behind it: gable to the run
+    const f = -12.6,
+      p = gableHut({
+        w: 15.1,
+        l: 19.4,
+        base: 2181,
+        eave: 2189.5,
+        ridge: 2192.35,
+        over: 0.9,
+        wall: timber,
+        style: LEVEL,
+        trim: dark,
+        drift: 0.42,
+      }).map(g => g.translate(13.9, 0, f - 9.7));
+    p.push(
+      box(9.2, 0.16, 1.3, 17.6, F, f + 0.65, dark),
+      box(11.6, 0.09, 0.1, 16.7, F + 1.25, f + 1.25, rail),
+      box(11.6, 0.07, 0.08, 16.7, F + 0.7, f + 1.25, rail),
+      box(11.6, 0.1, 0.12, 16.7, F + 0.16, f + 1.25, snow, SNOW),
+      box(5.9, 1, 0.09, 14.25, 2190.5, f + 0.06, black),
+      box(5.4, 2.2, 0.08, 18.2, 2186.1, f + 0.05, [0.03, 0.022, 0.016]),
+    );
+    for (let x = 11; x <= 22.5; x += 1.15)
+      p.push(
+        box(0.12, 1.25, 0.12, x, F + 0.62, f + 1.25, rail),
+        bar([x, F - 0.1, f + 1.2], [x, F - 0.85, f + 0.1], 0.07, rail, 4),
+      );
+    for (const [x, w, n] of [
+      [9.2, 1.5, 2],
+      [12.4, 1.3, 2],
+      [15.7, 2, 2],
+      [19, 1.6, 2],
+    ])
+      p.push(...windowAt(w, 1.7, x, F + 1.25, f + 0.05, dark, n));
+    for (const x of [13, 14.25]) p.push(...windowAt(0.55, 0.75, x, 2191.65, f + 0.05, dark, 1));
+    // chimneys with their caps of snow
+    for (const [x, z, y] of [
+      [11.2, -24, 2192.3],
+      [17.5, -27, 2191.6],
+    ])
+      p.push(box(0.8, 1.8, 0.8, x, y, z, [0.2, 0.19, 0.17], CONCRETE), box(1.05, 0.28, 1.05, x, y + 1.02, z, snow, SNOW));
+    put(p);
+    signs.push({
+      text: 'Chalet Belle Étoile',
+      at: [...world(14.25, f + 0.13)].toSpliced(1, 0, 2190.5),
+      to: U,
+      w: 5.6,
+      h: 0.8,
+      back: '#0c0c0c',
+      ink: '#d8d2c0',
+    });
+  }
+  // wing at the back, its gable looks up the slope
+  put(
+    gableHut({
+      w: 7.4,
+      l: 9.5,
+      base: 2182,
+      eave: 2188.85,
+      ridge: 2190.6,
+      over: 0.7,
+      wall: timber,
+      style: LEVEL,
+      trim: dark,
+      drift: 0.42,
+    }),
+    20.3,
+    -28.4,
+    U,
+  );
+  {
+    // bar under a low snowy roof, the glass drum on its post, the dark way in beside it
+    const plan = k => [
+        [20.9, k],
+        [22.8, -0.4 + k],
+        [26.5 + k, -6.3],
+        [25.5, -10.5],
+        [20.9, -10.5],
+      ],
+      p = [
+        slab(plan(-0.6), 2181.5, 2186, [0.075, 0.036, 0.018], LEVEL),
+        slab(plan(0.15), 2186, 2186.18, dark),
+        slab(plan(0.05), 2186.18, 2186.55, snow, SNOW),
+      ];
+    p.push(box(1.9, 0.75, 0.1, 21.9, 2185.1, -0.72, black));
+    p.push(
+      round(1.35, 1.35, 2.5, 26.8, 2187.25, -9.4, black, undefined, 14),
+      round(1.45, 1.45, 0.14, 26.8, 2188.5, -9.4, [0.1, 0.1, 0.1], undefined, 14),
+      round(1.4, 1.1, 0.24, 26.8, 2188.68, -9.4, snow, SNOW, 14),
+      round(1.45, 1.45, 0.12, 26.8, 2186, -9.4, [0.1, 0.1, 0.1], undefined, 14),
+    );
+    p.push(
+      bar([26.1, 2183.8, -8.6], [26.1, 2186, -8.6], 0.09, [0.1, 0.1, 0.1], 6),
+      box(5, 3.4, 8, 26.6, 2185.3, -16, black),
+      box(5.4, 0.22, 8.4, 26.6, 2187.1, -16, snow, SNOW),
+    );
+    // timber fence round the terrace
+    for (const [a, b] of [
+      [27, 38.6],
+      [39.9, 47.6],
+    ]) {
+      const L = b - a,
+        y = H(...world((a + b) / 2, -5));
+      p.push(
+        box(L, 1.1, 0.08, (a + b) / 2, y + 0.55, -5, rail, UPRIGHT),
+        box(L + 0.1, 0.09, 0.2, (a + b) / 2, y + 1.13, -5, dark),
+      );
+      for (let x = a; x <= b + 0.01; x += L / Math.round(L / 1.9)) p.push(box(0.16, 1.25, 0.16, x, y + 0.6, -5, dark));
+    }
+    // two young spruces
+    for (const [x, z, h] of [
+      [43.2, -7.6, 3.6],
+      [46.8, -6.6, 3.1],
+    ]) {
+      const y = H(...world(x, z));
+      for (let k = 0; k < 6; k++) {
+        const r = 1.15 * (1 - k / 6.6),
+          at = y + 0.5 + (k * h) / 6.6;
+        p.push(
+          round(r, r * 0.25, h / 4.2, x, at + 0.3, z, [0.012, 0.024, 0.015], undefined, 9),
+          round(r * 0.72, 0.05, h / 9, x, at + 0.52, z, snow, SNOW, 9),
+        );
+      }
+    }
+    put(p);
+  }
+  // hut among the trees
+  put(
+    gableHut({
+      w: 2.3,
+      l: 2.6,
+      base: 2183.6,
+      eave: 2186.5,
+      ridge: 2187.9,
+      over: 0.35,
+      wall: rail,
+      style: UPRIGHT,
+      trim: dark,
+      drift: 0.34,
+    }),
+    45,
+    -9.6,
+  );
+  {
+    // Gondola hall behind: a black glazed box, 28 by 7 m, with white frames at both ends, held clear of the ground
+    const lo = 2192.7,
+      hi = 2195.9,
+      mid = (lo + hi) / 2,
+      D = 7,
+      ink = [0.045, 0.048, 0.052],
+      p = [
+        box(27.6, hi - lo, D, 0, mid, 0, black),
+        box(28, 0.2, D + 0.4, 0, hi, 0, [0.03, 0.032, 0.035]),
+        box(26, 0.1, D - 0.6, -0.4, hi + 0.14, 0, snow, SNOW),
+      ];
+    for (let x = -13; x < 12.6; x += 1.45)
+      p.push(
+        box(0.08, hi - lo, 0.1, x, mid, D / 2 + 0.03, ink),
+        bar([x, lo, D / 2 + 0.05], [x + 1.45, hi, D / 2 + 0.05], 0.035, ink, 4),
+      );
+    for (const x of [-13.9, 13.9])
+      p.push(
+        box(0.4, 0.42, D + 0.6, x, lo, 0, pale),
+        box(0.4, 0.36, D + 0.6, x, hi, 0, pale),
+        ...[-1, 1].map(k => box(0.4, hi - lo + 0.3, 0.45, x, mid, (k * D) / 2, pale)),
+      );
+    for (const x of [-9, 8]) for (const z of [-2, 2]) p.push(box(0.9, 8, 0.9, x, lo - 4, z, grey, CONCRETE));
+    p.push(box(12, 5, 5, -5, lo - 2.9, -0.8, grey, CONCRETE));
+    put(p, -9.3, -45.4);
+    signs.push({
+      text: 'BELLE ÉTOILE',
+      at: [...world(-17.2, -41.75)].toSpliced(1, 0, 2193.5),
+      to: U,
+      w: 5,
+      h: 0.8,
+      ink: '#e4e2dc',
+    });
+  }
+  {
+    // The snow in front of the wing is piled up a metre over the survey: huts and deck chairs stand on it.
+    const nx = 24,
+      nz = 12,
+      g = new THREE.PlaneGeometry(1, 1, nx, nz),
+      q = g.attributes.position,
+      e = t => {
+        const k = Math.min(Math.max(t, 0), 1);
+        return k * k * (3 - 2 * k);
+      };
+    for (let i = 0; i < q.count; i++) {
+      const x = -1 + 30 * (q.getX(i) + 0.5),
+        z = 10 - 12 * (q.getY(i) + 0.5),
+        [X, Z] = world(x, z),
+        y = H(X, Z),
+        k = e((x + 1) / 5) * e((29 - x) / 9) * e((10 - z) / 6);
+      q.setXYZ(i, x, y - 0.12 + (Math.max(2183.65 - y, 0) + 0.12) * k + 0.05 * Math.sin(x * 1.7) * Math.sin(z * 1.3 + x) * k, z);
+    }
+    put([dress(g, snow, SNOW)]);
+  }
+}
+/** Lower station of the Thuit Crêtes chair, and the two huts by the terminal. */
+function station({ box, prism, place, windowAt, gableHut, UPRIGHT, SNOW }, out) {
+  const cream = [0.66, 0.64, 0.57],
+    p = [
+      prism(
+        [
+          [-6, 2193.5],
+          [3.9, 2193.3],
+          [3.2, 2196.3],
+          [-5.1, 2196.3],
+        ],
+        4.2,
+        -2.1,
+        cream,
+      ),
+      box(8.6, 0.16, 4.2, -0.9, 2196.36, 0, snow, SNOW),
+    ];
+  for (const x of [-4.6, -3.5, -0.8, 0.3, 1.4, 2.5]) p.push(box(0.98, 1.6, 0.1, x, 2195, 2.1, black));
+  p.push(
+    box(0.8, 4.8, 1, -5, 2191.2, 0, [0.12, 0.13, 0.14]),
+    box(0.9, 4.8, 1.2, 2.6, 2191.2, 0, [0.12, 0.13, 0.14]),
+    box(6, 1.1, 2.6, -1.3, 2192.4, 0, [0.07, 0.075, 0.08]),
+  );
+  p.push(box(3.9, 5.4, 4, 5.8, 2190, -0.4, [0.032, 0.022, 0.017], UPRIGHT), box(4.3, 0.36, 4.4, 5.8, 2192.85, -0.4, snow, SNOW));
+  out.push(place(p, -4238.4, -346.4, -0.85, 0.52));
+  // The one behind the restaurant, where the chair from the village ends: a white barrel, two thirds of it glass, on two legs, with its platform.
+  const q = [
+    box(8.8, 2.4, 3.6, 13.2, 2194.4, 0, cream),
+    box(8, 0.5, 2.6, 13.2, 2195.75, 0, cream),
+    box(7.8, 0.12, 2.5, 13.2, 2196.06, 0, snow, SNOW),
+    box(14, 0.3, 4.6, 15.6, 2192.2, 0, [0.3, 0.31, 0.31]),
+    box(13.6, 0.12, 4.4, 15.6, 2192.42, 0, snow, SNOW),
+    box(0.9, 6, 1.1, 10.6, 2189.5, 0, [0.4, 0.4, 0.38]),
+    box(0.9, 6, 1.1, 15.4, 2189.5, 0, [0.12, 0.13, 0.14]),
+  ];
+  for (let x = 11.6; x < 17.4; x += 1.15) q.push(box(1.02, 1.9, 0.1, x, 2194.6, 1.82, black));
+  out.push(place(q, -4370.8, -413.9, 0, 1));
+  // the open end of the terminal: two posts under the tip of its roof, and the dark way in
+  const e = [box(5.2, 6, 9, 5.6, 2192, -5.5, black)];
+  for (const x of [1.6, 3]) e.push(box(0.42, 7.4, 0.42, x, 2192.6, -0.4, [0.4, 0.38, 0.34]));
+  out.push(place(e, -4247.1, -328.3, -0.94, 0.35));
+  const brown = gableHut({
+    w: 6.4,
+    l: 6,
+    base: 2189,
+    eave: 2192.3,
+    ridge: 2193.75,
+    over: 0.85,
+    wall: [0.085, 0.062, 0.044],
+    style: UPRIGHT,
+    trim: dark,
+    drift: 0.34,
+  });
+  brown.push(
+    box(1.7, 2, 0.1, 0.4, 2191.5, 3.04, [0.42, 0.41, 0.38]),
+    box(1.9, 0.6, 0.1, -0.2, 2193, 3.04, [0.6, 0.36, 0.03]),
+    box(0.5, 1, 0.08, -2, 2191.5, 3.04, [0.5, 0.49, 0.45]),
+  );
+  out.push(place(brown, -4258, -304.4, -0.94, 0.35));
+  const small = gableHut({
+    w: 3.8,
+    l: 4.4,
+    base: 2189,
+    eave: 2192,
+    ridge: 2192.95,
+    over: 0.4,
+    wall: [0.01, 0.05, 0.14],
+    style: UPRIGHT,
+    trim: [0.3, 0.32, 0.34],
+    drift: 0.3,
+  });
+  small.push(...windowAt(1.3, 1.1, 0.5, 2191.6, 2.24, [0.5, 0.5, 0.48], 2));
+  out.push(place(small, -4261.2, -310.1, -0.94, 0.35));
 }

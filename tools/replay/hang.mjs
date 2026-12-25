@@ -53,6 +53,7 @@ export function rope(x, z) {
     }
   return y;
 }
+const HANG = 4.25; // metres from the rope down to the board of somebody sitting, as on every chairlift (src/play.js)
 const smooth = (t, p, q) => {
   const u = Math.min(Math.max((t - p) / (q - p), 0), 1);
   return u * u * (3 - 2 * u);
@@ -159,7 +160,7 @@ for (let i = 0; i * 3 < h.length; i++) {
     // the board hangs with the rider; on the snow it lies on it
     P.values[j * 3 + 1] =
       t <= up
-        ? Math.max(P.values[j * 3 + 1] + d, g)
+        ? Math.max(y - (HANG - seat), g)
         : g + ramp * (1 - smooth(Math.hypot(P.values[j * 3] - end.x, P.values[j * 3 + 2] - end.z), 9, 15));
   }
 }

@@ -1,3 +1,4 @@
+import { DrySnow } from './v6/dry.js';
 import { Bank, Weave } from './bank.js';
 import { Space } from './space.js';
 import { Score } from './score.js';
@@ -1065,7 +1066,7 @@ export class GameAudio {
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
         this.still ?? 1,
-        s.film ? 0.28 : s.mode === 'walk' || s.lifted ? 1 : 1 - ramp(0.6, 3.2, v) * (0.91 - 0.41 * sat((v - 4) / 9)),
+        this.dry ? 0.13 : s.film ? 0.28 : s.mode === 'walk' || s.lifted ? 1 : 1 - ramp(0.6, 3.2, v) * (0.91 - 0.41 * sat((v - 4) / 9)),
         1 - Math.exp(-dt * 0.7),
       )),
       wind = (1 - 0.45 * fast) * still;
@@ -1099,7 +1100,7 @@ export class GameAudio {
       s.slopes && s.slopes !== this.slopes ? (this.slopes = s.slopes) : null,
     );
     // Life around you. Each kind keeps its own slow, uneven clock, and only runs where it belongs.
-    this.filmTone.gain.setTargetAtTime(s.film ? -7 : 0, now, 0.1);
+    this.filmTone.gain.setTargetAtTime(s.film && !this.dry ? -7 : 0, now, 0.1);
     // A replayed film brings its own happenings: nothing is invented there.
     for (const k in s.film ? {} : LIFE) {
       const [every, range, tall, when] = LIFE[k],
@@ -1248,8 +1249,19 @@ export class GameAudio {
     dt = min(this.tick, 0.25);
     this.tick = 0;
     this.elapsed += dt;
-    this.#board(dt, s, now);
-    for (let i = 0; i < events; i++) this.#event(s.events[i], s);
+    if (s.film && s.snowBands) {
+      if (!this.dry) {
+        this.blend ??= this.options.blend ?? 1;
+        for (const [name, layer] of Object.entries(this.layers))
+          if (layer.group === 'board' || name.startsWith('bed_')) this.#texture(name, 0, 0, now, 0.015);
+        this.dry = new DrySnow(this.ctx, this.groups.board);
+      }
+      this.dry.update(now, s);
+    } else {
+      this.dry = null;
+      this.#board(dt, s, now);
+      for (let i = 0; i < events; i++) this.#event(s.events[i], s);
+    }
     this.#place(dt, s, now);
     this.#turnHead(s, now);
     // Big moments push the background back for a breath.

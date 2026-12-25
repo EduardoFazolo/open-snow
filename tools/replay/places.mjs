@@ -2,6 +2,7 @@
 //   node tools/replay/places.mjs tools/replay/props/<film>.json [--write]
 // The list holds (pixels are those of a 1280 x 720 picture, times are seconds of the film):
 //   ride    public/films/<ride>.firn
+//   drift   { second: [x, z] } metres to add to the path at certain seconds, found the same way
 //   move    [x, z] metres to add to the solved path, found from `marks`; the ride remembers it, so it is never added twice
 //   sight   [x, z] metres the solved path is still off here, judged by `marks`: used for the sight lines only, the ride's path is left alone
 //   marks   { time: [[lift, support, "foot"|"head", px, py] or ["at", x, y or null, z, px, py]] }: surveyed things, they show how the camera is off
@@ -49,6 +50,36 @@ if (dx || dz) {
     }
   }
   ride.source.moved = list.move;
+}
+
+// The solved path also drifts: `drift` { second: [x, z] } says how far it stood off at certain seconds (straight lines in between). Added once, like `move`.
+const drift = (table, t) => {
+  const k = Object.entries(table ?? { 0: [0, 0] })
+    .map(([s, v]) => [+s, v])
+    .sort((a, b) => a[0] - b[0]);
+  if (t <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++)
+    if (t < k[i][0]) {
+      const f = (t - k[i - 1][0]) / (k[i][0] - k[i - 1][0]);
+      return [0, 1].map(c => k[i - 1][1][c] + (k[i][1][c] - k[i - 1][1][c]) * f);
+    }
+  return k.at(-1)[1];
+};
+if (JSON.stringify(list.drift) !== JSON.stringify(ride.source.drift)) {
+  for (const k of ['position', 'headPosition']) {
+    const v = (T[k].values = Float64Array.from(T[k].values));
+    for (let i = 0; i < v.length; i += 3) {
+      const t = from + i / 3 / T[k].hz,
+        a = drift(ride.source.drift, t),
+        b = drift(list.drift, t);
+      if (a[0] === b[0] && a[1] === b[1]) continue;
+      const up = v[i + 1] - ground.height(v[i], v[i + 2]);
+      v[i] += b[0] - a[0];
+      v[i + 2] += b[1] - a[1];
+      v[i + 1] = ground.height(v[i], v[i + 2]) + up;
+    }
+  }
+  ride.source.drift = list.drift;
 }
 
 // 2. The lens, both ways.

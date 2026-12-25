@@ -32,7 +32,9 @@ import {
   fract,
   mrt,
 } from 'three/tsl';
+import { texture } from 'three/tsl';
 import { block, join, paint } from './details.js';
+import { lettering } from './lettering.js';
 import { rod } from './lifts.js';
 
 const snow = [0.86, 0.88, 0.91],
@@ -121,10 +123,27 @@ const feather = () =>
 /** A low padded barrier. */
 const barrier = () =>
   join([
-    block(2.5, 0.72, 0.3, 0, 0.26, 0, orange),
-    block(0.42, 0.73, 0.31, -0.62, 0.26, 0, [0.09, 0.03, 0.02]),
-    block(0.42, 0.73, 0.31, 0.5, 0.26, 0, [0.09, 0.03, 0.02]),
-    block(2.4, 0.1, 0.3, 0, 0.66, 0, snow),
+    // a cloth between two poles, not a box: 3 cm thick
+    block(2.5, 0.62, 0.03, 0, 0.5, 0, orange),
+    ...[-0.62, 0.5].map(x => block(0.42, 0.63, 0.035, x, 0.5, 0, [0.09, 0.03, 0.02])),
+    ...[-1.27, 1.27].map(x => tube(0.025, 0.025, 1.3, x, 0.55, 0, [0.4, 0.06, 0.03], 5)),
+  ]);
+/** Skis and boards leaning on a timber frame. */
+const rack = () =>
+  join([
+    block(2.4, 0.08, 0.08, 0, 1.15, 0, wood),
+    ...[-1.15, 1.15].map(x => block(0.08, 1.3, 0.08, x, 0.55, 0, wood)),
+    ...[
+      [0.03, 0.03, 0.035],
+      [0.5, 0.34, 0.02],
+      [0.4, 0.4, 0.4],
+      [0.02, 0.06, 0.2],
+      [0.35, 0.03, 0.02],
+      [0.04, 0.05, 0.05],
+      [0.5, 0.5, 0.48],
+    ].map((c, i) =>
+      paint(new THREE.BoxGeometry(i % 3 ? 0.09 : 0.27, 1.65, 0.03).rotateX(-0.2).translate(-0.95 + i * 0.31, 0.78, 0.16), c),
+    ),
   ]);
 /** A round shelter under a cap of snow. */
 const dome = () =>
@@ -138,21 +157,21 @@ const table = () =>
     block(1.8, 0.07, 0.8, 0, 0.76, 0, wood),
     ...[-1, 1].flatMap(k => [block(1.8, 0.06, 0.3, 0, 0.45, k * 0.72, wood), block(0.09, 0.8, 1.3, k * 0.7, 0.36, 0, wood)]),
   ]);
-/** Eight-sided summer house of the restaurant, 11 m wide in film r9: dark glass all round under a low, dull green tent roof with a pale edge. */
+/** Eight-sided summer house of the restaurant, 13 m wide in film r9: dark glass all round under a low, dull green tent roof with a pale edge. */
 const pavilion = () => {
   const green = [0.013, 0.07, 0.053],
     shade = [0.012, 0.014, 0.014],
     ring = (r0, r1, y0, y1, c) =>
       paint(new THREE.CylinderGeometry(r1, r0, y1 - y0, 8, 1, true).rotateY(Math.PI / 8).translate(0, (y0 + y1) / 2, 0), c);
   return join([
-    ring(4.7, 4.7, -0.5, 2.3, shade), // glass all round, dark under the roof
-    ring(4.8, 4.8, -0.5, 0.7, [0.06, 0.032, 0.016]),
-    ring(5.7, 5.7, 2.2, 2.42, [0.3, 0.32, 0.31]),
-    ring(5.72, 0.35, 2.42, 4.5, green),
-    ring(0.35, 0.05, 4.5, 4.8, green),
+    ring(5.3, 5.3, -0.5, 2.3, shade), // glass all round, dark under the roof
+    ring(5.4, 5.4, -0.5, 0.7, [0.06, 0.032, 0.016]),
+    ring(6.4, 6.4, 2.2, 2.42, [0.3, 0.32, 0.31]),
+    ring(6.42, 0.35, 2.42, 4.6, green),
+    ring(0.35, 0.05, 4.6, 4.95, green),
     ...Array.from({ length: 8 }, (_, i) => {
       const a = (i / 8) * Math.PI * 2;
-      return tube(0.06, 0.06, 2.8, Math.sin(a) * 5.3, 1, Math.cos(a) * 5.3, [0.2, 0.2, 0.19], 4);
+      return tube(0.06, 0.06, 2.8, Math.sin(a) * 6, 1, Math.cos(a) * 6, [0.2, 0.2, 0.19], 4);
     }),
   ]);
 };
@@ -283,6 +302,7 @@ export const kinds = {
   disc: [disc, 0.12, 2.3, 650],
   flag: [flag, 0.7, 4.4, 1500],
   feather: [feather, 0.5, 3.2, 1500],
+  rack: [rack, 1.2, 1.3, 900],
   barrier: [barrier, 2.3, 0.6, 1100],
   dome: [dome, 2, 3, 1500],
   table: [table, 1.4, 0.7, 600],
@@ -649,6 +669,10 @@ export class Props {
       this.#tracks(o, seed);
       return [];
     }
+    if (o.type === 'banner') {
+      this.#banner(o);
+      return [];
+    }
     if (o.type === 'barriers') {
       this.#barriers(o);
       return [];
@@ -946,6 +970,56 @@ export class Props {
     o.frustumCulled = false;
     this.strips.push(o);
     this.resort.group.add(o);
+  }
+  /** Orange banner across the edge of a run that asks people to slow down: pts [[x, z], [x, z]] its two poles. */
+  #banner({ pts: [a, b], high = 0.55, up = 0 }) {
+    const { t, ground } = this,
+      L = Math.hypot(b[0] - a[0], b[1] - a[1]),
+      y = p => ground.height(...p) + 0.16 + up, // up: it stands in a heap of snow
+      words = (x, w, h) => {
+        x.fillStyle = '#26190f';
+        x.font = `bold ${h * 0.3}px sans-serif`;
+        for (const [s, u, v] of [
+          ['RALENTIR', 0.2, 0.3],
+          ['SLOW', 0.13, 0.72],
+          ['RALLENTARE', 0.8, 0.3],
+          ['LANGSAM', 0.8, 0.72],
+        ])
+          x.fillText(s, u * w, v * h, w * 0.36);
+        x.beginPath();
+        x.moveTo(w * 0.5, h * 0.2);
+        x.lineTo(w * 0.57, h * 0.78);
+        x.lineTo(w * 0.43, h * 0.78);
+        x.closePath();
+        x.fillStyle = '#e8c81e';
+        x.fill();
+        x.lineWidth = h * 0.05;
+        x.strokeStyle = '#26190f';
+        x.stroke();
+      },
+      map = texture(lettering([], L / high, '#ee7a2b', '#111', words)),
+      cloth = new THREE.BufferGeometry(),
+      m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }),
+      n = vec3(-(b[1] - a[1]) / L, 0, (b[0] - a[0]) / L),
+      toward = n.mul(n.dot(cameraPosition.sub(positionWorld)).sign());
+    cloth.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute([a[0], y(a), a[1], b[0], y(b), b[1], b[0], y(b) + high, b[1], a[0], y(a) + high, a[1]], 3),
+    );
+    cloth.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    cloth.setIndex([0, 1, 2, 0, 2, 3]);
+    m.colorNode = t.shade(map.rgb, toward, positionWorld, vec3(0));
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    const poles = new THREE.Mesh(
+      join([a, b].map(p => tube(0.014, 0.014, 1.5, p[0], y(p) + 0.1, p[1], [0.4, 0.05, 0.03], 6))),
+      this.basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
+    );
+    for (const o of [new THREE.Mesh(cloth, m), poles]) {
+      o.frustumCulled = false;
+      o.userData.noCast = true;
+      this.strips.push(o);
+      this.resort.group.add(o);
+    }
   }
   /** Single old ski and board tracks beside a run: soft grooves that wander down a band of snow between pts, `wide` metres broad. */
   #tracks({ pts, wide = 14, n = 14 }, seed) {

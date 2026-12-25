@@ -74,6 +74,10 @@ clock = np.arange(f.n) / film.FPS; ev = np.log2(f.m['iso'] * f.m['shutter']); sk
 ride = dict(name=title, run=run, date=day.isoformat(), film=True, duration=n / 60, lens={c: L[c] for c in ('F', 'k1', 'k2', 'cx', 'cy')}, source=dict(film=name, from_=t0),
             tracks=dict(position=tr(30, feet[k]), heading=tr(30, head[k]), normal=tr(30, nn[k]), speed=tr(30, sp[k]), edge=tr(30, edge[k]), skid=tr(30, skid[k]), load=tr(30, load[k]), crash=tr(30, crash[k]), stance=tr(30, st[k]), grounded=tr(1, [1]), headPosition=tr(60, eye), headOrientation=tr(60, q), hour=tr(1, hour + np.arange(int(t1 - t0) + 2) / 3600), day=tr(1, [day.timetuple().tm_yday]),
                         stops=tr(15, np.interp(t[::4], clock, G(ev, 2) - np.median(ev))), shutter=tr(15, np.interp(t[::4], clock, f.m['shutter']))), events=hits, weather=json.loads(sky.read_text()) if sky.exists() else [])
+if bp.exists():
+    # bands.py timestamps the start of an 85 ms window. Its centre is
+    # heard about 40 ms later, also the lead of the audio scheduler.
+    ride['tracks']['snowBands'] = tr(30, np.stack([np.interp(t[k], tb, B[:, j]) for j in (3, 2, 1)], 1))
 root = here.parents[2]; out = root / f'public/films/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
 subprocess.run(['node', '--input-type=module', '-e', js], input=json.dumps(ride).encode(), check=True, cwd=root)
 jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (~lift & (st > 0)))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})

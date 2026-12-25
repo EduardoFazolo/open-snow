@@ -11,10 +11,13 @@ const r = await p.evaluate(async (id, from, to) => {
   const ride = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()), T = ride.tracks, rate = 48000, lead = 3, secs = to - from, real = new OfflineAudioContext(2, rate * (secs + lead), rate); let now = 0;
   const ctx = new Proxy(real, { get(o, k) { if (k === 'currentTime') return now; if (k === 'resume') return async () => {}; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } }), a = new GameAudio({ context: ctx });
   let seed = 4242; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; a.setVolume('music', 0); await a.start(); a.diary = []; await a.bank.load(Object.keys(a.bank.takes));
+  const film = !!ride.film && ride.events.some(e => e.type === 'rustle');
   const settle = async () => { for (const e of [...Object.values(a.bank.textures), ...Object.values(a.bank.takes)]) if (e.loading) await e.loading; };
   for (let i = 0; i < (secs + lead) * 60; i++) {
     now = i / 60; const t = Math.max(from - lead + now - ride.source.from_, 0), s = fresh(), g = (k, d = 0) => (T[k] ? sample(T, k, t) : d), st = stances[g('stance', 1)];
-    Object.assign(s, { hour: g('hour', 14), altitude: sample(T, 'position', t)[1], groomed: 1, open: 0.6, gust: 0.3, hard: 0.35, trees: 0 }); s.film = !!ride.film; s.speed = s.wind = st === 'lift' ? 0 : g('speed'); s.edge = g('edge'); s.load = g('load', 1); s.skid = g('skid'); s.crash = g('crash'); s.rough = Math.sin(t * 9.7) * 0.4 + Math.sin(t * 23.1) * 0.3; s.grounded = st !== 'lift';
+    Object.assign(s, { hour: g('hour', 14), altitude: sample(T, 'position', t)[1], groomed: 1, open: 0.6, gust: 0.3, hard: 0.35, trees: 0 }); s.film = film;
+    s.snowBands = st !== 'lift' && T.snowBands ? sample(T, 'snowBands', t) : null;
+    s.speed = s.wind = st === 'lift' ? 0 : g('speed'); s.edge = g('edge'); s.load = g('load', 1); s.skid = g('skid'); s.crash = g('crash'); s.rough = Math.sin(t * 9.7) * 0.4 + Math.sin(t * 23.1) * 0.3; s.grounded = st !== 'lift';
     for (const e of ride.events) if (e.time > t - 1 / 60 && e.time <= t) s.events.push(e.type === 'hit' ? { ...e, x: 0.1, y: -0.9, z: -0.4 } : e); a.update(1 / 60, s); if (i % 3 === 0) await settle();
   }
   const o = await real.startRendering(), l = o.getChannelData(0), q = o.getChannelData(1), n = l.length - lead * rate, x = new Int16Array(n * 2); for (let i = 0; i < n; i++) { x[i * 2] = Math.max(-1, Math.min(1, l[i + lead * rate])) * 32767; x[i * 2 + 1] = Math.max(-1, Math.min(1, q[i + lead * rate])) * 32767; }

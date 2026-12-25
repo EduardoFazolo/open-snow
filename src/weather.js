@@ -29,6 +29,7 @@ import {
   texture,
   uniform,
   varying,
+  Break,
   vec2,
   vec3,
   vec4,
@@ -53,6 +54,8 @@ export const misty = {
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
+  glow: 0, // thin cloud lit from behind: how much brighter and warmer it gets round the sun, out to 25 degrees
+  fleece: 0, // 1: the high cloud is broken into small soft tufts instead of drawn-out veils
   dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
   sheet: 0, // 1: one closed, soft grey layer without fans or streaks, the sun only a pale patch behind it
   ridden: 1, // films: how cut up the runs are, against a usual afternoon
@@ -98,6 +101,8 @@ export class Weather {
     this.tint = uniform(new THREE.Color(1, 1, 1));
     this.blue = uniform(0);
     this.dark = uniform(0);
+    this.glow = uniform(0);
+    this.fleece = uniform(0);
     this.lum = uniform(1);
     this.high = uniform(1);
     this.colour = uniform(0.8);
@@ -117,7 +122,7 @@ export class Weather {
   }
   /** Take on a day. Anything not named stays as on a misty day. */
   set(day) {
-    this.passed = null;
+    this.passed = this.drifted = null;
     this.from = day;
     const w = (this.now = { ...misty, ...day }),
       t = this.terrain;
@@ -140,6 +145,8 @@ export class Weather {
     this.blue.value = w.blue;
     this.sheet.value = w.sheet;
     this.dark.value = w.dark;
+    this.glow.value = w.glow;
+    this.fleece.value = w.fleece;
     const g = w.grade;
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
     this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
@@ -182,8 +189,29 @@ export class Weather {
       this.map.needsUpdate = true;
     }
   }
+  /** Low clouds wander: `drift` holds the same clouds, in the same order, at several seconds. */
+  #drift(days, time) {
+    const list = days[0]?.drift;
+    if (!list || this.from !== days[0]) return;
+    const k = list.findIndex(d => d.at > time),
+      b = list.at(k),
+      a = list[k < 0 ? list.length - 1 : Math.max(k - 1, 0)],
+      f = a === b ? 0 : Math.round(((time - a.at) / (b.at - a.at)) * 400) / 400,
+      now = `${a.at} ${f}`;
+    if (this.drifted === now) return;
+    this.drifted = now;
+    const mix = (p, q, key, d) => (p[key] ?? d) + ((q[key] ?? d) - (p[key] ?? d)) * f;
+    this.place(
+      a.puffs.map((p, i) => {
+        const o = { thick: mix(p, b.puffs[i], 'thick', 1), seed: (i * 0.37) % 1 };
+        for (const key of ['x', 'y', 'z', 'w', 'h']) o[key] = mix(p, b.puffs[i], key, 0);
+        return o;
+      }),
+    );
+  }
   /** The sky moves on: `days` is a film's list, first its day, then the same sky at other times as { at: seconds, clouds }. */
   pass(days, time) {
+    this.#drift(days, time);
     const list = days.filter(d => d.clouds && d.at !== undefined).sort((a, b) => a.at - b.at);
     if (list.length < 2 || this.from !== days[0]) return; // somebody tries another day
     let k = list.findIndex(d => d.at > time);
@@ -208,10 +236,10 @@ export class Weather {
   deep(base, d) {
     return base
       .mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue))
-      .mul(mix(vec3(1), vec3(0.42, 0.62, 0.68), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
+      .mul(mix(vec3(1), vec3(0.42, 0.67, 0.59), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
   }
   heaven(d, base, tex, old) {
-    const { on, map, sky, terrain, lum, sheet } = this;
+    const { on, map, sky, terrain, lum, sheet, glow, fleece } = this;
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
@@ -237,25 +265,48 @@ export class Weather {
             .add(terrain.noiseAt(vec3(q.x.mul(3.7), q.y.mul(3.7), 11)).mul(0.38))
             .sub(0.5)
             .mul(0.42),
-          p = mix(mix(band, fan, smoothstep(0.1, 0.32, d.y)), belly.mul(smoothstep(0.02, 0.3, d.y)), sheet)
+          // tufts: three sizes, pushed about by the veil's own pattern so no grid shows
+          w = q.add(vec2(a.a, b.a).sub(0.5).mul(0.07)).toVar(),
+          tuft = terrain
+            .noiseAt(vec3(w.x.mul(7), w.y.mul(7), 21))
+            .mul(0.3)
+            .add(terrain.noiseAt(vec3(w.x.mul(2.3), w.y.mul(2.3), 15)).mul(0.3))
+            .add(terrain.noiseAt(vec3(w.x.mul(18), w.y.mul(15), 27)).mul(0.24))
+            .add(terrain.noiseAt(vec3(w.x.mul(45), w.y.mul(39), 33)).mul(0.16))
+            .sub(0.5)
+            .mul(2.5)
+            .add(fan.mul(0.3)),
+          // seen against the light the tufts stand out; away from the sun the same cloud is a soft veil
+          torn = fleece.mul(smoothstep(-0.1, 0.8, dot(d, sky.uSun)).mul(0.8).add(0.2)).toVar(),
+          high = mix(fan, tuft, torn),
+          p = mix(mix(band, high, smoothstep(0.1, 0.32, d.y)), belly.mul(smoothstep(0.02, 0.3, d.y)), sheet)
             .add(0.5)
             .clamp(0, 1)
             .toVar(),
           c = here.r,
           open = c.mul(c.oneMinus()).mul(4),
-          much = c
+          veil = c
             .pow(0.62)
             .add(p.sub(0.5).mul(1.15).mul(open.mul(0.85).add(0.15)))
             .clamp(0, 1),
+          // tufts leave true gaps: where a fifth of the sky is cloud, four fifths are clear
+          gaps = smoothstep(c.oneMinus().sub(0.34), c.oneMinus().add(0.44), p),
+          much = mix(veil, gaps, torn.mul(0.9).mul(smoothstep(0.1, 0.3, d.y))),
           thick = mix(much, smoothstep(0, 1, much), 0.5).mul(0.97),
           s = max(dot(d, sky.uSun), 0),
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
           tone = mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
+          // cloud droplets throw light forwards; low down it has come through more air and lost its blue
+          round = pow(s, 12).toVar(),
+          warm = mix(vec3(1), mix(vec3(1.2, 1, 0.7), vec3(1.03, 1, 0.98), smoothstep(0.15, 0.6, d.y)), round.mul(glow).mul(1.4).clamp(0, 1)),
           body = tone
             .mul(grey)
             .mul(here.g.mul(5.2).add(0.12))
             .mul(lum)
-            .mul(p.sub(0.5).mul(0.75).add(1))
+            .mul(round.mul(glow).add(1))
+            .mul(warm)
+            .add(sky.uSunColor.mul(pow(s, 420).mul(glow).mul(2)))
+            .mul(p.sub(0.5).mul(torn.mul(0.6).add(0.75)).add(1).max(0.2))
             .add(
               sky.uSunColor.mul(
                 mix(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5)), pow(s, 40).mul(0.12).add(pow(s, 2600).mul(1.6).mul(p)), sheet),
@@ -311,7 +362,9 @@ export class Weather {
     return Fn(() => {
       const o = c.toVar();
       If(tone.w.greaterThan(0.5), () => {
-        const v = o.mul(tint).mul(tone.x).clamp(0, 1).toVar(),
+        // whatever is too bright for the camera, the sun and its glare, ends in plain white
+        const over = smoothstep(0.93, 1, dot(o, vec3(0.2126, 0.7152, 0.0722))),
+          v = o.mul(tint).mul(mix(tone.x, tone.x.max(1), over)).clamp(0, 1).toVar(),
           l = dot(v, vec3(0.2126, 0.7152, 0.0722)).toVar(),
           s = v.mul(v).mul(v.mul(-2).add(3));
         v.assign(mix(v, s, tone.y));
@@ -383,6 +436,26 @@ export class Weather {
         float(0.72).sub(r).mul(1.5).add(heap.sub(0.62).mul(0.85)).add(fine.sub(0.62).mul(0.42)).add(tiny.sub(0.5).mul(0.24)),
       ).mul(smoothstep(1, 0.8, length(p.sub(mid).div(size))));
     };
+    // The same cloud without its finest curls: enough for the shade it throws on itself, at half the price.
+    const rough = p => {
+      const o = p.add(vec3(seed.mul(9170), 0, seed.mul(3110))),
+        k = size.x,
+        w1 = t.noiseAt(o.div(k.mul(0.55)).add(41)).sub(0.5),
+        w2 = t.noiseAt(o.div(k.mul(0.55)).add(83)).sub(0.5),
+        r = length(
+          p
+            .sub(mid)
+            .div(size)
+            .add(vec3(w1, w2, w1.sub(w2)).mul(0.95)),
+        ),
+        heap = abs(
+          t
+            .noiseAt(o.add(vec3(w1, w2, 0).mul(k.mul(0.35))).div(k.mul(0.17)).add(3))
+            .mul(2)
+            .sub(1),
+        ).oneMinus();
+      return smoothstep(0, 0.75, float(0.72).sub(r).mul(1.5).add(heap.sub(0.62).mul(0.85)));
+    };
     const col = Fn(() => {
       const D = normalize(positionWorld.sub(cameraPosition)),
         o = cameraPosition.sub(mid).div(size),
@@ -396,7 +469,7 @@ export class Weather {
         const s = sqrt(disc),
           t0 = max(b.negate().sub(s).div(a), 0).toVar(),
           t1 = b.negate().add(s).div(a),
-          N = 16,
+          N = 11,
           dt = t1.sub(t0).div(N),
           jit = fract(fract(dot(screenCoordinate.xy.add(t.tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)),
           left = float(1).toVar(),
@@ -405,7 +478,7 @@ export class Weather {
           const p = cameraPosition.add(D.mul(t0.add(dt.mul(float(i).add(jit))))).toVar(),
             k = at(p).toVar();
           If(k.greaterThan(0.01), () => {
-            const over = at(p.add(t.sunDir.mul(size.y.mul(0.28)))).add(at(p.add(t.sunDir.mul(size.y.mul(0.7))))),
+            const over = rough(p.add(t.sunDir.mul(size.y.mul(0.42)))).mul(2),
               sun = exp(over.mul(-1.25)).mul(0.62).add(0.06),
               low = p.y.sub(mid.y).div(size.y).mul(0.25).add(0.75),
               light = t.sunColor.mul(sun.mul(0.72)).add(t.ambient.mul(low).mul(0.95)),
@@ -413,6 +486,7 @@ export class Weather {
             sum.addAssign(light.mul(left).mul(gone.oneMinus()));
             left.mulAssign(gone);
           });
+          If(left.lessThan(0.04), () => Break());
         });
         const hide = left.oneMinus().toVar();
         out.assign(vec4(t.haze(sum.div(max(hide, 1e-3)), mid), hide));
@@ -435,7 +509,7 @@ export class Weather {
     this.pb.array.fill(0);
     list.forEach((p, i) => {
       this.pa.array.set([p.x, p.y, p.z, p.w], i * 4);
-      this.pb.array.set([p.h, p.thick ?? 1, (i * 0.37) % 1, 0], i * 4);
+      this.pb.array.set([p.h, p.thick ?? 1, p.seed ?? (i * 0.37) % 1, 0], i * 4);
     });
     this.pa.needsUpdate = this.pb.needsUpdate = true;
     this.mesh.geometry.instanceCount = list.length;

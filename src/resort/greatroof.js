@@ -45,11 +45,12 @@ export function greatRoofs(resort, basic) {
     const n = g.length,
       up = (p, h) => [p[0], p[1] + h, p[2]],
       mid = [0, 1, 2].map(k => g.reduce((s, p) => s + p[k], 0) / n);
-    const top = Math.max(...g.map(p => p[1]));
+    const top = Math.max(...g.map(p => p[1])),
+      foot = Math.min(...g.map(p => p[1]));
     const inner = g.map(p => {
       const d = Math.hypot(p[0] - mid[0], p[2] - mid[2]),
         // the wall stands back under the edge, and ten metres at the high end where the roof reaches out over the lift
-        k = Math.max(0, 1 - (p[1] > top - 0.6 ? 11 : 2.6) / d);
+        k = Math.max(0, 1 - (p[1] > top - 0.6 ? 11 : p[1] < foot + 0.6 ? 6 : 2.6) / d);
       return [mid[0] + (p[0] - mid[0]) * k, mid[1] + (p[1] - mid[1]) * k, mid[2] + (p[2] - mid[2]) * k];
     });
     for (let i = 0; i < n; i++) {

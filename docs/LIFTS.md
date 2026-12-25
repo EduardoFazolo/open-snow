@@ -101,9 +101,10 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Ropes thinner than a pixel are drawn one pixel wide, dark, and with a steady share of that pixel (about half up to 220 m, a seventh at 1300 m). Making them fainter by their true
   thickness lost them, and a blind test saw chairs floating. Far chairs keep at least 0.6 of their thin bars up to 300 m.
 - Gratings and thin rails on the pylons throw no shadow (`airy` in `src/resort/lifts.js`): as solid shadows they drew separate dark fingers across the slope. Slats and nets are drawn by how much of a pixel they cover.
-- `src/resort/plaza.js` holds two places built by hand: the terminal at -4222, -305 with the chalet in front, and the gondola hall with its garage behind the restaurant at -4391, -411.
-  Plans come from the survey, heights and colours from film r9 at 829, 836 and 841 s. The survey's own shells there are listed under `gone` in `tools/resort/looks.json` and sink into
-  the ground at load; they are not deleted, because other lists count on their order. The terminal's slanted roof still comes from the laser (`great`, 2197 to 2204 m over 55 m).
+- `src/resort/plaza.js` holds what stands in the middle of film r9 and is built by hand: the restaurant with its sun deck, the gondola hall and garage behind it, the terminal, the lower
+  station of Thuit Crêtes, the white station behind the restaurant and three huts. Sizes come from the film (829 to 945 s) and the survey. The survey's own shells there are listed under
+  `gone` in `tools/resort/looks.json` and sink into the ground at load; they are not deleted, because other lists count on their order. The slanted roof comes from the laser (`great`).
+- Six ropes of the big gondola lie side by side: each takes 0.4 of a single rope's darkness (`bundle` in `src/resort.js`), or they add up to a dark band.
 - Far chairs and cabins (over 150 m, the big gondola over 420 m) are a few bars, each kept a pixel thick and faded by its true thickness (`bars` in `src/resort/lifts.js`). In the
   shadow picture they keep their true size: there the camera is the sun, and thickening by distance once threw stripes tens of metres long.
 - Roof terraces with railings come from `rail` in `tools/resort/looks.json`.

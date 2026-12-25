@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { hull, vault } from './lifts.js';
 import { plaza } from './plaza.js';
+import { lettering } from './lettering.js';
 import {
   Fn,
   cameraPosition,
@@ -711,7 +712,8 @@ export function summit(resort, basic) {
     all.push(place([box(0.09, 1.7, 0.02, 0, y + 0.7, 0, blue)], x, z, 1, 0.4));
   }
 
-  all.push(...plaza({ box, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H));
+  const places = plaza({ box, bar, dress, prism, slab, place, windowAt, gableHut, CONCRETE, SNOW, UPRIGHT, LEVEL }, H);
+  all.push(...places.parts);
   const geo = mergeGeometries(all),
     look = attribute('look', 'vec4'),
     face = attribute('face', 'vec2'),
@@ -853,6 +855,30 @@ export function summit(resort, basic) {
     resort.group.add(o);
     return o;
   };
+  for (const { text, at, to, w, h, back, ink } of places.signs) {
+    const c = [-1, 1].map(i => [at[0] + (i * to[0] * w) / 2, at[2] + (i * to[1] * w) / 2]),
+      map = texture(lettering([text], w / h, back, ink));
+    ribbon(
+      [
+        c[0][0],
+        at[1] - h / 2,
+        c[0][1],
+        c[1][0],
+        at[1] - h / 2,
+        c[1][1],
+        c[1][0],
+        at[1] + h / 2,
+        c[1][1],
+        c[0][0],
+        at[1] + h / 2,
+        c[0][1],
+      ],
+      [0, 0, 1, 0, 1, 1, 0, 1],
+      [0, 1, 2, 0, 2, 3],
+      map,
+      !back,
+    );
+  }
   {
     const q = uv(),
       u = fract(q.x.div(0.5)),

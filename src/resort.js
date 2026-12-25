@@ -241,6 +241,7 @@ export class Resort {
   #lifts() {
     const rope = [],
       ropeD = [],
+      ropeK = [],
       idx = [],
       masts = [],
       ends = [],
@@ -277,6 +278,7 @@ export class Resort {
             .clone()
             .sub(points[Math.max(i - 1, 0)])
             .normalize();
+          ropeK.push(big ? 0.4 : 1, big ? 0.4 : 1);
           rope.push(p.x, p.y, p.z, p.x, p.y, p.z);
           ropeD.push(dir.x, dir.y, dir.z, -dir.x, -dir.y, -dir.z);
           if (i) idx.push(b - 2, b, b - 1, b - 1, b, b + 1);
@@ -316,6 +318,7 @@ export class Resort {
       g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(rope, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(ropeD, 3));
+    g.setAttribute('bundle', new THREE.Float32BufferAttribute(ropeK, 1)); // ropes side by side share the darkness, or they add up to a band
     g.setIndex(idx);
     const steel = c => t.shade(c, normalize(varying(normalGeometry)), positionWorld, vec3(0));
     // A rope thinner than a pixel breaks into dots. It is drawn one pixel wide instead and let through as much light as its true width leaves:
@@ -343,7 +346,11 @@ export class Resort {
     );
     // However far, a cable takes a steady share of the light of the pixels it crosses: thin, dark and never broken. Only very far away it fades.
     rm.opacityNode = varying(
-      mix(looks.div(drawn).min(1), mix(0.52, 0.14, smoothstep(220, 1300, away)), smoothstep(60, 160, away)),
+      mix(
+        looks.div(drawn).min(1),
+        mix(0.52, 0.14, smoothstep(220, 1300, away)).mul(attribute('bundle', 'float')),
+        smoothstep(60, 160, away),
+      ),
     );
     rm.transparent = true;
     rm.depthWrite = false;

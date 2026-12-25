@@ -12,6 +12,7 @@ export const schema = {
   edge: [1, 2000],
   slip: [1, 2000],
   skid: [1, 1000],
+  snowBands: [3, 10], // dB at 3–9, 1–3 and 0.3–1 kHz
   load: [1, 500],
   grounded: [1, 1, 'step'],
   speed: [1, 1000],

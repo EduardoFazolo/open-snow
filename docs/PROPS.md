@@ -11,6 +11,8 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 | `boards` | snow fence of seven boards, 2.9 m high, posts every 4.1 m (measured in film r9): `pts` |
 | `barriers` | rows of avalanche barriers on a steep slope: `x`, `z`, `rows`, `n` |
 | `tracks` | single old tracks under a lift: `pts` the middle of the band, `wide`, `n`. Not on a run, there the snow has its own |
+| `banner` | small orange cloth that asks people to slow down: `pts` its two poles, `up` when it stands in a heap of snow |
+| `rack` | skis leaning on a frame |
 | `deckchairs`, `pavilion` | a row of chairs along `pts`; a round pavilion |
 | `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |
 | `crowd` | `x`, `z`, `r`, `n`: people standing about in groups of one to four; `during` [from, to] in film seconds, for these and for `person` |
@@ -24,6 +26,8 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 ## Places from a film
 `node tools/replay/places.mjs tools/replay/props/<film>.json --write` turns pixels from several frames into map places and stores them in the ride. The head of the script
 explains the list. `move` shifts the solved path once, `marks` are surveyed pylons and roof corners that show how well the camera fits.
+
+`drift` { second: [x, z] } puts the solved path right where it wanders, with straight lines in between. It is stored in the ride and never added twice.
 
 Film r9 (`public/films/r9.firn`, solved for the whole film): around 806 to 841 s its path still stands 0.2, 6.6 m from the surveyed place, because its Crêtes marks use the old
 OpenStreetMap pylon feet (see below). `sight` corrects the sight lines by that much; the ride's own path is left alone. Surveyed marks at four moments then fall within 3 pixels

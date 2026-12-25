@@ -23,7 +23,7 @@ const TAU = Math.PI * 2,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
   NEAR_MAX = 512,
-  EDGE = [0, 3.6, 10.5, 27, 50, 1e6], // metres at which a bough takes its next, plainer shape
+  EDGE = [0, 3, 8, 16, 34, 1e6], // metres at which a bough takes its next, plainer shape
   CARDS = 200000,
   REACH = 2560,
   BAND = 12,
@@ -120,6 +120,7 @@ export class Forest {
     for (const m of [...this.group, this.caster]) {
       m.frustumCulled = false;
       m.userData.noCast = m !== this.caster;
+      m.renderOrder = m === this.group[1] ? -0.3 : m === this.group[0] ? -0.2 : m === this.group[2] ? -0.1 : 0; // solid snow and wood first: they hide needles that then cost nothing
       resort.group.add(m);
     }
   }
@@ -186,7 +187,7 @@ export class Forest {
   }
   /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
   #switch(u) {
-    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(14).add(60));
+    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(50));
   }
   #pick() {
     const { n } = this,
@@ -648,8 +649,8 @@ export class Forest {
     if ((this.wait -= 1) <= 0) {
       this.wait = 12;
       let k = 0;
-      this.around(cam.position.x, cam.position.z, 74, () => { k++; });
-      this.want = Math.min(1, Math.max(0.6, Math.sqrt(150 / Math.max(k, 1))));
+      this.around(cam.position.x, cam.position.z, 62, () => { k++; });
+      this.want = Math.min(1, Math.max(0.6, Math.sqrt(110 / Math.max(k, 1))));
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
     const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;
@@ -667,7 +668,7 @@ export class Forest {
     // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
     const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
     let close = 0;
-    this.around(x, z, scale * 74 + BAND + 1, i => {
+    this.around(x, z, scale * 62 + BAND + 1, i => {
       close++;
       const o = i * 4, h = T[o + 3], low = T[o + 1];
       for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;

@@ -247,7 +247,7 @@ def bough(species, L, seed, loads, dead=False):
     fingers = species in ("spruce", "pine") and not dead
     for j, load in enumerate(loads):
         s = snow(pic, load, seed * 10 + j, L, species in ("larch", "broad") or dead, bool(fingers) and load < .6, np.stack([np.interp(np.linspace(0, 1, 400), t, A[:, i]) for i in range(3)], 1)); k = (L / 2.2) ** 1.3
-        for i, target in enumerate((22000, 4500, 620, 130, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
+        for i, target in enumerate((18000, 2400, 480, 120, 36)): lod[i][f"snow{j}"] = join([s[0](max(target * k, 24 if i > 2 else 60))]) if s else [0, 0]
     return dict(species=species, L=L, lod=lod)
 
 BOUGHS = {}

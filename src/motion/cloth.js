@@ -31,11 +31,11 @@ const COAT = [[-0.103, 0.143, 0.197, -0.005], [-0.08, 0.161, 0.218, -0.009], [-0
 // The hood lies on his back as a flat bag, open at the top.
 const BAG = [[0.255, 0.022, 0.075, -0.205], [0.32, 0.045, 0.142, -0.194], [0.38, 0.066, 0.174, -0.168], [0.44, 0.087, 0.17, -0.157], [0.5, 0.1, 0.174, -0.127], [0.55, 0.082, 0.166, -0.106]];
 const between = (a, b, y0, y1) => y => { const t = smooth(y, y0, y1); return [a, b, 0, 1 - t, t, 0]; };
-/** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. */
+/** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. press: how firmly the wind lays it on the side it blows on. */
 export const PIECES = [
   ...[3, 5].map((b, i) => ({
     name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 3, wide: 1.08, long: 1.1,
-    hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
+    press: 1.4, hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
     tubes: [[b, -0.04, 0.1, 0.09, 0.084, 0.084, 0.08, 0], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0]],
   })),
   ...[7, 9].map((b, i) => ({
@@ -113,6 +113,7 @@ export class Cloth {
   x = new Float64Array(COUNT * 3); // where the nodes are, world
   old = new Float64Array(COUNT * 3);
   seen = new Float64Array(COUNT * 3); // where they are at the moment of the picture
+  drawn = new Float32Array(COUNT * 3); // how far off the skinned shape the picture shows them, along the axes of the world
   goal = new Float64Array(COUNT * 3); // where the bare skinned shape has them
   was = new Float64Array(COUNT * 3);
   touch = new Float32Array(COUNT); // 0..1 rubbing on body or snow
@@ -153,7 +154,7 @@ export class Cloth {
       return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
     }));
     for (const [g, p] of PIECES.entries()) {
-      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0 } = garment(o, part).cut, long = p.long + spare, { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, p.own === 3 ? 1.6 : 0) : stiff); // its open end is sewn double
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0, stack = 0 } = garment(o, part).cut, long = r => p.long + spare + (g < 2 ? stack * (1 - smooth(r, 1, 4)) : 0), { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, p.own === 3 ? 1.6 : 0) : stiff); // its open end is sewn double
       this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);
@@ -182,16 +183,16 @@ export class Cloth {
         for (let c = 0; c < p.U; c++) {
           const s = firm(r), crisp = min(0.8, p.soft * s), wide = 1 + (p.wide - 1) * (p.bell ? 1 + p.bell * (1 - smooth(r, 0, 4)) : smooth(r, 0, 2));
           link(r, c, r, c + 1, wide, 0.9, crisp);
-          link(r, c, r + 1, c, long, 0.9, crisp);
-          link(r, c, r + 1, c + 1, (wide + long) / 2, 0.35, crisp / 3);
-          link(r, c, r + 1, c - 1, (wide + long) / 2, 0.35, crisp / 3);
+          link(r, c, r + 1, c, long(r), 0.9, crisp);
+          link(r, c, r + 1, c + 1, (wide + long(r)) / 2, 0.35, crisp / 3);
+          link(r, c, r + 1, c - 1, (wide + long(r)) / 2, 0.35, crisp / 3);
           link(r, c, r + 2, c, 0.8, 0, min(0.6, 0.22 * s)); // stiff enough not to fold sharply between two rows
           link(r, c, r, c + 2, 0.72, 0, min(0.5, 0.18 * s));
         }
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
           const i = base + r * p.U + c, u = r < p.R - 1 ? i + p.U : i, d = r ? i - p.U : i, l = base + r * p.U + ((c + p.U - 1) % p.U), j = base + r * p.U + ((c + 1) % p.U);
-          tall[i] = 1 / (len(3 * u, 3 * d, at) * long);
+          tall[i] = 1 / (len(3 * u, 3 * d, at) * long(r));
           broad[i] = 1 / ((len(3 * i, 3 * l, at) + len(3 * i, 3 * j, at)) * p.wide);
         }
       base += p.U * p.R;
@@ -363,7 +364,7 @@ export class Cloth {
             const cp = face < 0 ? -0.55 + 1.55 * face * face : -0.55 + 0.25 * face, way = (x[i] - goal[M]) * dx + (x[i + 1] - goal[M + 1]) * dy + (x[i + 2] - goal[M + 2]) * dz;
             const turn = r * 0.12 + c * 0.088 + g * 0.3;
             const flap = lee * gust * (0.75 * wave(way * 2.7 + turn - beat) + 0.45 * wave(way * 4.9 - turn * 1.7 - beat * 1.63));
-            const out = q * (0.12 * -cp + 0.22 * into * into + 0.5 * flap) * h, drag = 0.16 * q * (0.35 + 0.65 * abs(face)) * h;
+            const out = q * ((cp > 0 ? p.press ?? 0.12 : 0.12) * -cp + 0.22 * into * into + 0.5 * flap) * h, drag = 0.16 * q * (0.35 + 0.65 * abs(face)) * h;
             vx += nx * out + dx * drag;
             vy += ny * out + dy * drag;
             vz += nz * out + dz * drag;
@@ -395,17 +396,19 @@ export class Cloth {
       }
       if (round >= ROUNDS - 2) this.#collide(round === ROUNDS - 1, team);
     }
-    // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it.
-    let held = 0;
-    for (let k = first; k < 2 * main - first; k++) {
-      const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 <= l * l) continue;
-      held |= 1 << PIECE[i / 3];
-      const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
-      (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
-      (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
+    // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it. Then out of the body again, and once more, for what that threw out alone.
+    for (let again = 0, held = 1; again < 2 && held; again++) {
+      held = 0;
+      for (let k = first; k < 2 * main - first; k++) {
+        const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 <= l * l) continue;
+        held |= 1 << PIECE[i / 3];
+        const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
+        (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
+        (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
+      }
+      if (held && !again) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]);
     }
-    if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1]);
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.
     for (const g of team) for (let e = 3 * PIECES[g].base, to = e + 3 * PIECES[g].U * PIECES[g].R; e < to; e += 3) {
       let X = x[e] - goal[e], Y = x[e + 1] - goal[e + 1], Z = x[e + 2] - goal[e + 2];
@@ -517,6 +520,7 @@ export class Cloth {
           const n = base + r * U + c, i = 3 * n, o = 4 * ((p.row + 1 + r) * W + 1 + c);
           const vx = wasOff[i] + (off[i] - wasOff[i]) * k, vy = wasOff[i + 1] + (off[i + 1] - wasOff[i + 1]) * k, vz = wasOff[i + 2] + (off[i + 2] - wasOff[i + 2]) * k;
           (seen[i] = goal[i] + (goal[i] - was[i]) * go + vx), (seen[i + 1] = goal[i + 1] + (goal[i + 1] - was[i + 1]) * go + vy), (seen[i + 2] = goal[i + 2] + (goal[i + 2] - was[i + 2]) * go + vz);
+          (this.drawn[i] = vx), (this.drawn[i + 1] = vy), (this.drawn[i + 2] = vz);
           const tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx);
           out[o] = vx + w * tx + y * tz - z * ty;
           out[o + 1] = vy + w * ty + z * tx - x * tz;
@@ -544,8 +548,10 @@ export class Cloth {
 
   /** For the tests: the deepest a node is inside the body, the longest stretched link, the furthest from the body. */
   check() {
-    const { seen: x, a, b, rest, pull } = this;
+    const { drawn, a, b, rest, pull } = this, x = new Float64Array(COUNT * 3);
     this.#bones(1); // as the picture shows him
+    TEAMS.forEach(t => this.#shape(x, t));
+    for (let e = 0; e < x.length; e++) x[e] += drawn[e];
     let deep = 0, long = 0, far = 0;
     const what = {};
     const m = this.#m;

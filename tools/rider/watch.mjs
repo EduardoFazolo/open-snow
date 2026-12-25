@@ -57,7 +57,7 @@ export class Watch {
   }
   /** The clothes: never inside him for long, never torn, never a jump. */
   clothes(fig, dt, where) {
-    const c = fig.dress.cloth, { deep, long, far, what } = c.check(), was = (this.sheet ??= new Float64Array(c.x.length));
+    const c = fig.dress.cloth, { deep, long, far, what } = c.check(), was = (this.sheet ??= new Float64Array(c.drawn.length));
     this.inside = deep > 0.02 ? (this.inside ?? 0) + dt : 0;
     this.note('cloth inside, s', this.inside, 0.5, `${where} ${what.deep}`);
     this.note('cloth stretch', long, 3.5, `${where} ${what.long}`);
@@ -65,9 +65,8 @@ export class Watch {
     // seen from the body, but in the directions of the world: his own frame may turn round at once
     let jump = 0;
     for (let k = 0; k < was.length; k++) {
-      const off = c.x[k] - c.goal[k];
-      jump = Math.max(jump, Math.abs(off - was[k]));
-      was[k] = off;
+      jump = Math.max(jump, Math.abs(c.drawn[k] - was[k]));
+      was[k] = c.drawn[k];
     }
     if (this.wore === c) this.note('cloth jump', jump * Math.min(1, 1 / 60 / dt), 0.15, where);
     this.wore = c;

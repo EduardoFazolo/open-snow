@@ -167,6 +167,14 @@ export class GameAudio {
     this.groups = {};
     for (const k in this.mix.groups)
       this.groups[k] = gain(k === 'music' || k === 'body' ? this.active : this.cabin, db(this.mix.groups[k]));
+    // A replay of a real film: the snow as its camera heard it. Neutral in the game itself.
+    this.filmTone = c.createBiquadFilter();
+    this.filmTone.type = 'peaking';
+    this.filmTone.frequency.value = 1700;
+    this.filmTone.Q.value = 0.6;
+    this.filmTone.gain.value = 0;
+    this.groups.board.disconnect();
+    this.groups.board.connect(this.filmTone).connect(this.cabin);
     this.space = new Space(c, gain(this.cabin, 0.9));
     {
       const soft = c.createBiquadFilter(),
@@ -658,6 +666,19 @@ export class GameAudio {
       this.shot('glove_snow', 'glove_snow', { level: 0.9, wait: 0.9, wet: 0 });
       return;
     }
+    if (e.type === 'rustle') {
+      // Gloves in the snow, a sleeve, a knee: someone sorting themselves out on the ground.
+      const glove = e.part === 'glove',
+        k = sat(e.force ?? 0.5);
+      this.shot(glove ? 'glove_snow' : 'jacket', glove ? 'glove_snow' : 'jacket', {
+        level: glove ? 0.05 + 0.15 * k : 0.12 + 0.2 * k,
+        cut: 5200,
+        force: k,
+        rate: 0.92 + 0.16 * random(),
+        wet: 0,
+      });
+      return;
+    }
     if (e.type === 'strap') {
       this.shot('binding', e.on ? 'binding_in' : 'binding_out', { ...b, level: 1 });
       return;
@@ -1029,7 +1050,7 @@ export class GameAudio {
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
         this.still ?? 1,
-        s.mode === 'walk' || s.lifted ? 1 : 1 - ramp(0.6, 3.2, v) * (0.91 - 0.41 * sat((v - 4) / 9)),
+        s.film ? 0.28 : s.mode === 'walk' || s.lifted ? 1 : 1 - ramp(0.6, 3.2, v) * (0.91 - 0.41 * sat((v - 4) / 9)),
         1 - Math.exp(-dt * 0.7),
       )),
       wind = (1 - 0.45 * fast) * still;
@@ -1063,7 +1084,9 @@ export class GameAudio {
       s.slopes && s.slopes !== this.slopes ? (this.slopes = s.slopes) : null,
     );
     // Life around you. Each kind keeps its own slow, uneven clock, and only runs where it belongs.
-    for (const k in LIFE) {
+    this.filmTone.gain.setTargetAtTime(s.film ? -8 : 0, now, 0.1);
+    // A replayed film brings its own happenings: nothing is invented there.
+    for (const k in s.film ? {} : LIFE) {
       const [every, range, tall, when] = LIFE[k],
         w = sat(when(c)) * (inside ? 0 : 1) * (k === 'gust' ? 0.25 + 0.75 * this.still : 1);
       let left = (this.clocks[k] ??= (0.25 + random()) * every[0]);

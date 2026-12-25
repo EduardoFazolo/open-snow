@@ -14,8 +14,11 @@ WORK = Path(os.environ.get('FIRN_WORK', Path(__file__).resolve().parents[2] / 's
 WORKERS = int(os.environ.get('FIRN_WORKERS', 4))
 FPS = 60000 / 1001
 W, H = 1280, 720
+# What differs between films. rate: records (and pictures) a second; everything is put on the 59.94 clock when it is loaded, so an index means the same moment in every film.
+# file: ending of the film to read, lag and dt: frames of 59.94. Anything not named here is as in film 0009.
+FILM = json.loads((Path(__file__).parent / 'films.json').read_text())
 LENS = dict(F=530.6, k1=-.1793, k2=.0425, cx=640 - 4.2, cy=360 - 2.8)
-MOUNT = R.from_matrix([[0, 0, 1.], [1, 0, 0], [0, 1, 0]]) * R.from_rotvec([.0036, .0050, .0036])  # picture axes (right, down, ahead) to body
+AXES = R.from_matrix([[0, 0, 1.], [1, 0, 0], [0, 1, 0]]); MOUNT = AXES * R.from_rotvec([.0036, .0050, .0036])  # picture axes (right, down, ahead) to body
 LAG, DT = 59.45, .42  # frames
 
 
@@ -26,8 +29,14 @@ def rays(p, L=LENS):
     return np.stack([x * s, y * s, np.cos(th)], -1)
 
 
-_r = np.linspace(0, 1.75, 4000); _th = _r * (1 + LENS['k1'] * _r**2 + LENS['k2'] * _r**4)
-_n = int(np.argmax(np.diff(_th) <= 0)) or len(_th); _r, _th = _r[:_n], _th[:_n]
+def lens(**new):
+    """Put another lens in place of the present one, in both directions."""
+    global _r, _th
+    LENS.update(new); _r = np.linspace(0, 1.75, 4000); _th = _r * (1 + LENS['k1'] * _r**2 + LENS['k2'] * _r**4)
+    n = int(np.argmax(np.diff(_th) <= 0)) or len(_th); _r, _th = _r[:n], _th[:n]
+
+
+lens()
 
 
 def pixels(d):
@@ -45,11 +54,16 @@ def world(yaw):
 
 class Film:
     def __init__(self, key, name):
-        self.key, self.name = key, name
-        m = np.load(WORK / f'{key}.npz'); d = np.load(WORK / f'{key}d.npz'); self.m, self.d = m, d
+        global LAG, DT, MOUNT
+        self.key, self.name = key, name; o = FILM.get(key, {}); self.end = next((e for e in (o.get('file', '.LRF'), '.MP4') if (FILMS / (name + e)).exists()), o.get('file', '.LRF')); self.rate = o.get('rate', FPS); self.skip = max(1, round(self.rate / FPS * 2)) if self.end != '.LRF' else 1  # pictures in the file per step of 29.97
+        self.sky = o.get('sky', 'blue')  # blue or cloud: which edge finder of sky.py to trust
+        if 'lens' in o: lens(**o['lens'])
+        LAG, DT = o.get('lag', 59.45 * round(FPS / self.rate)), o.get('dt', .42)  # the delay is 59.45 of the film's own frames
+        if 'mount' in o: MOUNT = AXES * R.from_rotvec(o['mount'])
+        m = np.load(WORK / f'{key}.npz'); d = np.load(WORK / f'{key}d.npz'); self.d = d
         f = lambda q: R.from_quat(np.where(np.linalg.norm(q, axis=1, keepdims=True) < .5, [1, 0, 0, 0], q)[:, [1, 2, 3, 0]])
-        q, felt, shown = f(m['q']), f(d['q4']), f(d['q3']); self.n = len(q); T = np.arange(self.n)
-        self._q, self._a, self._b = (Slerp(T, s) for s in (q, felt, shown)); self.acc = m['a']
+        q, felt, shown = f(m['q']), f(d['q4']), f(d['q3']); up = round(FPS / self.rate); T = np.arange(len(q)) * up; self.n = T[-1] + 1
+        self._q, self._a, self._b = (Slerp(T, s) for s in (q, felt, shown)); self.m = {k: np.stack([np.interp(np.arange(self.n), T, c) for c in np.atleast_2d(np.asarray(m[k], float).T)], -1).reshape((self.n,) + m[k].shape[1:]) if up > 1 else m[k] for k in ('t', 'a', 'wb', 'iso', 'shutter')}; self.acc = self.m['a']
 
     def picture(self, i):
         """Rotation from picture axes to the record's frame for (fractional) 60 fps frame i."""
@@ -65,8 +79,8 @@ class Film:
         if n == 1 and still.exists():  # saved by stills.py: no film needed
             import cv2
             yield 2 * k0, cv2.imread(str(still), 0 if gray else 1); return
-        vf = [] if step == 1 else ['-vf', f'select=not(mod(n\\,{step}))']
-        p = subprocess.Popen(['ffmpeg', '-v', 'error', '-threads', '3', '-ss', f'{(k0 - .5) * 2 / FPS:.6f}', '-i', str(FILMS / f'{self.name}.LRF'), '-map', '0:0', *vf, '-frames:v', str(n),
+        step_ = step * self.skip; vf = ([] if step_ == 1 else [f'select=not(mod(n\\,{step_}))']) + ([] if self.end == '.LRF' else [f'scale={W}:{H}:flags=area']); vf = ['-vf', ','.join(vf)] if vf else []
+        p = subprocess.Popen(['ffmpeg', '-v', 'error', '-threads', '3', '-ss', f'{(k0 - .5) * 2 / FPS:.6f}', '-i', str(FILMS / f'{self.name}{self.end}'), '-map', '0:0', *vf, '-frames:v', str(n),
                               '-fps_mode', 'passthrough', '-pix_fmt', 'gray' if gray else 'bgr24', '-f', 'rawvideo', '-'], stdout=subprocess.PIPE)
         for a in range(n):
             s = p.stdout.read(w * h * c)

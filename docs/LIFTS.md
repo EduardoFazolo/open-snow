@@ -94,7 +94,7 @@ Kept as on the map, with masts of the usual measured height, because the laser c
   metre under the rope on posts in the middle. Where the survey knows a building round the wheel, that building is the station and no second roof or wheel is drawn.
 - Chairs brake to 1 m/s in such stations and run round the back on a level rail (`timetable`, `round` in `src/resort.js`). Braking (1.2 m/s2) and the 5 m of rail are estimates; at the
   top of the Crêtes chair the result leaves the chairs about as far apart as in the film.
-- The seat hangs 3.65 m under the rope, judged from the film against the width of the chair. Whoever rides a lift now sits in one of its chairs.
+- The seat hangs 3.6 m under the rope, the eyes of somebody sitting 2.7 m, the board 4.25 m, judged from the film against the width of the chair (4.1 m for eight seats).
 - Crêtes top station: outline from the aerial photo, rope height from the laser, posts, ramp and signs from film r9 at 330 to 349 s. The ramp is ground (`ramp` in `tools/finish.py`).
 - Gondolas with 20 seats and more run on two carrying ropes and one hauling rope a side over lattice towers (`src/resort/towers.js`). Only one tower is measured: Jandri I at -4215.5, 117.75
   (feet from the aerial photo, head 51 m up from the film; its shadow at 660 s falls within 5 m of the film's). The other towers get 34 m or what the slope asks for: a guess.
@@ -103,3 +103,18 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Far chairs and cabins (over 150 m, the big gondola over 420 m) are a few bars, each kept a pixel thick and faded by its true thickness (`bars` in `src/resort/lifts.js`). In the
   shadow picture they keep their true size: there the camera is the sun, and thickening by distance once threw stripes tens of metres long.
 - Roof terraces with railings come from `rail` in `tools/resort/looks.json`.
+
+## The rider's own chair
+- `src/resort/seat.js` draws the chair somebody sits in: side tubes, arms, back rest, safety bar with clamps and foot rests, measured in film r9 at 125 to 342 s. It replaces the
+  ordinary chair that would hang there. The bar comes down three seconds after sitting and goes up before the station; a film can say when (`bar`).
+- `resort.bar` is null, or `{ left, right, axis, up }`: two points in the world for the hands, the direction of the tube, and 0 (on the lap) to 1 (folded away over the head).
+- Everybody rides the strand that climbs. On Crêtes that is the left rope (`climbsLeft` in `src/resort/rope.js`, seen in the film); the other lifts climb on the right, which is a guess.
+- `src/resort/swing.js` lays the shadow of every near chair and cabin on the snow and moves it along. The wide shadow picture is redrawn too seldom for that, so carriers are left out there.
+
+## A lift as it ran on a certain day
+`resort.clock({ name: { speed, every, up, down, stops, bar, leave } })` and `resort.show(seconds)`; a ride carries this as `ride.lifts`. Crêtes in film r9:
+- 4.194 m/s and one chair every 10.43 s, from fourteen pylons passed on the way up (one straight line, none more than 1.1 m off, odd and even pylons agree to 0.001 m/s) and 34 chairs
+  seen between 35 and 793 s (about 2 m off on average, 7 m for the worst, at 640 s).
+- The lift stood still from about 806 s on, at least until 868 s. When it started again is not known; the ride takes 1056 s.
+- Open station at the top: chairs brake over about 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m (`OPEN` in `src/resort.js`), from the size of the chair ahead at 339 to 346 s.
+- Work platforms hang on the inside of the wheels. On the outside, where they were, the arms of the chairs would hit them.

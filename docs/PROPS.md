@@ -8,8 +8,12 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 | type | extra |
 |---|---|
 | `net`, `slats` | `pts` from post to post, `high`, `posts` (post height, 0 for low stakes), `gap` |
+| `boards` | snow fence of seven boards, 2.9 m high, posts every 4.1 m (measured in film r9): `pts` |
+| `barriers` | rows of avalanche barriers on a steep slope: `x`, `z`, `rows`, `n` |
+| `tracks` | single old tracks under a lift: `pts` the middle of the band, `wide`, `n`. Not on a run, there the snow has its own |
+| `deckchairs`, `pavilion` | a row of chairs along `pts`; a round pavilion |
 | `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |
-| `crowd` | `x`, `z`, `r`, `n`: people standing about in groups of one to four |
+| `crowd` | `x`, `z`, `r`, `n`: people standing about in groups of one to four; `during` [from, to] in film seconds, for these and for `person` |
 | `person` | `pose` stand, sit, bench, ride; `skis`; `way` [[seconds, x, z], ...] for somebody on the move |
 
 - `props.show({ things, clear })` takes a list. Inside `clear` [x0, z0, x1, z1] only that list stands. `props.show(null)` brings back the everyday resort.

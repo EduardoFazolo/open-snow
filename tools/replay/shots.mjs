@@ -6,7 +6,7 @@ const [, , port, id, pre, list, arg = ''] = process.argv;
 const days = arg.endsWith('.json') ? JSON.parse(readFileSync(arg)) : { '': null },
   first = arg.endsWith('.json') ? '' : arg;
 mkdirSync('shots/replay/game', { recursive: true });
-const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });
+const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });
 const p = await b.newPage(), bad = m => { console.log('ERR', String(m).slice(0, 900)); setTimeout(() => process.exit(1), 500); };
 p.on('pageerror', e => bad(e.stack ?? e)); p.on('console', m => m.type() === 'error' && bad(m.text()));
 await p.goto(`http://localhost:${port}/?test&scale=1.4`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });

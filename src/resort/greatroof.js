@@ -18,7 +18,8 @@ export function roofRails(resort, basic) {
         put = (w, h, d, u, up, out, c) => parts.push(block(w, h, d, u, up, out, c).rotateY(turn).translate(a[0], y, a[1]));
       put(L + 1.6, 0.34, 1.5, L / 2, -0.1, 0.25, dark);
       put(L + 1.5, 0.1, 1.3, L / 2, 0.1, 0.2, [0.8, 0.82, 0.85]);
-      for (const h of [0.45, 0.75, 1.08]) put(L, h > 1 ? 0.1 : 0.12, 0.06, L / 2, h, 0.6, wood);
+      for (const h of [0.2, 1.08]) put(L, 0.1, 0.08, L / 2, h, 0.6, wood);
+      for (let u = 0.1; u < L; u += 0.24) put(0.13, 0.86, 0.035, u, 0.64, 0.6, [0.085, 0.046, 0.024]);
       for (let u = 0; u <= L; u += 1.6) put(0.11, 1.15, 0.11, u, 0.58, 0.6, wood);
       for (let u = 1; u < L; u += 2.4) put(0.16, 0.7, 0.9, u, -0.5, 0.35, dark); // brackets under the eave
     }
@@ -28,6 +29,61 @@ export function roofRails(resort, basic) {
       join(parts),
       basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
     );
+  o.frustumCulled = false;
+  resort.group.add(o);
+}
+/** Lift halls under a long barrel of black ribs and glass, open at both ends. { x, z, dx, dz: along the barrel, w, l, eave, high } over the snow. */
+export function barrels(resort, basic) {
+  const parts = [],
+    black = [0.018, 0.02, 0.023],
+    rib = [0.06, 0.064, 0.068];
+  for (const { x, z, dx, dz, w, l, eave, high } of resort.data.barrels ?? []) {
+    const y = resort.ground.height(x, z),
+      turn = Math.atan2(dx, dz),
+      n = 14,
+      arc = i => {
+        const a = Math.PI * (1 - i / n);
+        return [(Math.cos(a) * w) / 2, eave + Math.sin(a) ** 0.75 * (high - eave)];
+      },
+      put = g => parts.push(g.rotateY(turn).translate(x, y, z));
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [arc(i), arc(i + 1)],
+        L = Math.hypot(b[0] - a[0], b[1] - a[1]) + 0.05,
+        lean = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const strip = (h, d, zz, up, c) =>
+        put(
+          block(L, h, d, 0, 0, 0, c)
+            .rotateZ(lean)
+            .translate((a[0] + b[0]) / 2 - Math.sin(lean) * up, (a[1] + b[1]) / 2 + Math.cos(lean) * up, zz),
+        );
+      strip(0.16, l, 0, 0, black);
+      for (let k = 0; k <= Math.round(l / 2.1); k++) strip(0.2, 0.16, -l / 2 + (k * l) / Math.round(l / 2.1), 0.14, rib);
+      if (i > n * 0.36 && i < n * 0.64 - 1) strip(0.26, l - 0.8, 0, 0.3, [0.86, 0.88, 0.91]);
+    }
+    for (const k of [-1, 1]) {
+      put(block(0.3, eave + 1.5, l, (k * w) / 2, eave / 2 - 0.75, 0, black));
+      put(block(0.4, 0.5, l + 0.4, (k * w) / 2, eave, 0, [0.4, 0.41, 0.41]));
+    }
+  }
+  if (!parts.length) return;
+  const t = resort.t,
+    n = normalize(varying(normalGeometry)),
+    c = attribute('finish', 'vec3'),
+    glass = step(c.x, 0.03),
+    m = basic(
+      t,
+      t.shade(
+        c,
+        n,
+        positionWorld,
+        t
+          .skyAt(normalize(vec3(n.x, n.y.abs().add(0.15), n.z)))
+          .mul(glass)
+          .mul(0.05),
+      ),
+    );
+  m.side = THREE.DoubleSide;
+  const o = new THREE.Mesh(join(parts), m);
   o.frustumCulled = false;
   resort.group.add(o);
 }

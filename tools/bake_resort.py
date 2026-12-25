@@ -52,7 +52,7 @@ def steps(P, deep=0):
             if gain > best[0]: best = (gain, (u * c, np.array([-u[1], u[0]])))
     if best[0] < .45: return [P]
     o, n = best[1]; parts = [g for g in split(P, LineString([o - n * 3e4, o + n * 3e4])).geoms if g.area > 12]; return [w for g in parts for w in steps(g, deep + 1)] if len(parts) > 1 and min(g.area for g in parts) > 30 else [P]
-seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # how a building looks where neither rule nor survey can know
+seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; barrels = [w["barrel"] for w in seen_looks if "barrel" in w]; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # how a building looks where neither rule nor survey can know
 def under(P):
     """The lowest point of a great roof over this footprint, if most of it lies under one: nothing below may stick out through it."""
     for G in great:
@@ -150,7 +150,7 @@ for e in osm:
     if e["type"] == "way" and "piste:type" in t: pistes.append(dict(name=t.get("name") or t.get("piste:name") or "", kind=t["piste:type"], level=t.get("piste:difficulty", ""), area=t.get("area") == "yes", pts=lines.get(str(e["id"])) or line(e)))
     if e["type"] == "node" and t.get("natural") in ("peak", "saddle") and t.get("name"):
         x, y = to.transform(e["lon"], e["lat"]); peaks.append(dict(name=t["name"], ele=t.get("ele"), x=round(x - OX, 1), z=round(OY - y, 1)))
-(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
+(OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails, barrels=barrels), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
 
 # Trees: one per crown top in the lidar canopy, kept off pistes, roofs and out of buildings.
 def tile(xy):

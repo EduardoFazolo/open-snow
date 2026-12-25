@@ -7,8 +7,8 @@ import { texture, uniform, wgslFn } from 'three/tsl';
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
 // Films without a recorded surface get a simple estimate from opening time.
 // A clock or weather system can override each part with terrain.snowDay.set().
-export function filmSnow(hour) {
-  const ridden = THREE.MathUtils.smoothstep(hour, 8.5, 14);
+export function filmSnow(hour, much = 1) {
+  const ridden = much * THREE.MathUtils.smoothstep(hour, 8.5, 14);
   return { tracked: ridden, lumps: ridden, scraped: 0.8 * ridden, fresh: 0 };
 }
 
@@ -199,21 +199,34 @@ export class SnowDay {
     this.switchSurface?.(busy);
   }
   height(p, radius, ctl, u, ss) {
-    return raised({ ...this.closeArgs(), p, radius, ss, ctl: texture(ctl), uv: u, amount: this.amount, bed: this.near });
+    return raised({
+      ...this.closeArgs(),
+      p,
+      radius,
+      ss,
+      ctl: texture(ctl),
+      uv: u,
+      amount: this.amount,
+      bed: this.near,
+      middle: this.middle,
+    });
   }
 }
 
 // The 1.56 cm grid halves its spacing near a low eye. Filter the displacement towards
 // the rim, so the same point has the same height on both sides of each join.
 const raised =
-  wgslFn(`fn raised(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, ctl: texture_2d<f32>, uv: vec2<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, radius: f32) -> f32 {
-  if(radius>10.0){return 0.0;}
+  wgslFn(`fn raised(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, ctl: texture_2d<f32>, uv: vec2<f32>, amount: vec4<f32>, bed: texture_2d<f32>,middle:texture_2d<f32>, ss: sampler, radius: f32) -> f32 {
+  if(radius>35.0){return 0.0;}
   let mask=textureSampleLevel(ctl,ss,uv,0.0).r;
-  let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,clamp(log2(radius*0.78),0.0,3.5)).z;
+  if(mask<0.025){return 0.0;}
+  var h=0.1;
+  if(radius<15.0){h=textureSampleLevel(bed,ss,p/${closeSpan}.0,clamp(log2(radius*0.41),0.0,3.5)).z;}
+  if(radius>9.0){h=mix(h,textureSampleLevel(middle,ss,p/${midSpan}.0,clamp(log2(radius*0.11),0.0,3.0)).z,smoothstep(9.0,15.0,radius));}
   ${patch}
   var lift=0.0;
   if(close>0.0){lift=close*(textureSampleLevel(chunks,ss,local,0.0).z-0.60)*0.25;}
-  return ((h-0.36)*0.061+lift)*(1.0-amount.w)*smoothstep(0.26,0.95,mask)*(1.0-smoothstep(4.0,10.0,radius));
+  return ((h-0.1)*mix(0.4,0.244,smoothstep(0.65,0.95,mask)*(1.0-smoothstep(0.17,0.32,h)))+lift)*(1.0-amount.w)*smoothstep(0.025,0.24,mask)*(1.0-smoothstep(18.0,35.0,radius));
 }`);
 
 // Both the cached terrain and its direct fallback feed the same live layer.
@@ -222,12 +235,12 @@ const overlay =
   wgslFn(`fn snowOverlay(eye:vec3f,iceMap:texture_2d<f32>,sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
   let e=abs(p-center);
   let r=max(e.x,e.y);
-  if(groomed<=0.26 || r>=610.0 || bare>=0.99){return vec4f(n,1.0);}
+  if(groomed<=0.025 || r>=610.0 || bare>=0.99){return vec4f(n,1.0);}
   // Limit the influence of a long footprint along the view ray. At
   // grazing angles it can span metres while the groove across it is sharp.
   let pm=clamp(sqrt(max(length(dpx)*length(dpy),1e-8)),0.0001,0.0045*length(e)+0.003);
   let trail=smoothstep(0.004,0.035,abs(cut.x));
-  let strength=smoothstep(0.26,0.95,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(360.0,610.0,length(e)))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
+  let strength=smoothstep(0.025,0.24,groomed)*smoothstep(0.0,0.20,day.x)*(1.0-day.w)*(1.0-smoothstep(360.0,610.0,length(e)))*(1.0-bare)*(1.0-0.5*trail); // our own fresh track softens the old ones, it does not iron them flat
   // Beyond the last rolling window, individual grooves are subpixel.
   // Keep the changes of albedo across metres of packed and loose snow.
   // Two rotated scales of the same scanned snow break up repeated patches.
@@ -267,21 +280,28 @@ const overlay =
     flash=day.y*ice.w*(0.57+9.5*smoothstep(0.84,0.998,dot(mirror,facet)));
     let crust=textureSampleLevel(iceMap,ss,p+vec2f(0.34,0.62)*(chip.z-0.6)*0.25,log2(pm*430.0));
     let grit=((fine.xy-0.502)*(0.44+thin*0.64)+(ice.xy-0.502)*0.78+(crust.xy-0.502)*(0.26+0.68*thin))*day.y;
-    drift=vec3f(drift.xy*(1.0-0.32*close)+((chip.xy-0.502)*3.0+grit)*close,drift.z*(1.0+close*(0.16-occlusion*0.38+day.y*(0.59*(ice.z-0.29)+0.60*(crust.z-0.28))+0.34*thin)));
+    drift=vec3f(drift.xy*(1.0-0.32*close)+((chip.xy-0.502)*3.0+grit)*close,drift.z*(1.0+close*(0.19-occlusion*0.25+day.y*(0.59*(ice.z-0.29)+0.60*(crust.z-0.28))+0.34*thin)));
   }
-  let tilt=vec3f(drift.x,0.0,drift.y)*strength;
+  let bank=1.0-smoothstep(0.49,0.87,groomed);
+  // Keep isolated facets from dominating a whole footprint as
+  // the shaded and sunny sides of each block start to merge.
+  let broad=smoothstep(0.007,0.017,pm);
+  let tilt=vec3f(drift.x,0.0,drift.y)*strength*(1.0-(0.09+0.39*broad)*bank);
   // Ridden snow covers the morning corduroy in the underlying ground.
   // Preserve the fresh trail and the surveyed pitch beneath those ribs.
   let worn=mix(n,slope,0.86*strength*day.x*(1.0-trail)*(1.0-reach));
   // Light scattered through small fragments fills the lee side.
   let bent=normalize(worn-tilt+worn*dot(worn,tilt));
   let facing=dot(bent,sun);
-  let scatter=close*strength*(1.0-smoothstep(-0.36,0.32,facing));
+  let lee=1.0-smoothstep(-0.36,0.32,facing);
+  let scatter=(close+(1.0-close)*(0.35+0.30*broad)*bank*day.y)*strength*lee;
   let through=thin*close*strength*max(0.0,dot(worn,sun));
   let crest=smoothstep(0.35,0.76,facing);
   let sunward=0.36*close+0.25*(1.0-close)*(1.0-smoothstep(4.0,13.0,r));
-  let light=1.0+0.77*scatter+strength*(sunward*crest+flash*close*smoothstep(0.12,0.71,facing));
-  return vec4f(normalize(mix(bent,worn,0.36*scatter)+sun*through*0.58),mix(1.0,drift.z,strength)*light);
+  let light=1.0+0.95*scatter+strength*(sunward*crest+flash*close*smoothstep(0.12,0.71,facing));
+  let looseTone=0.68+0.40*broad+(drift.z-0.95)*(0.62-0.31*broad);
+  let tone=mix(drift.z,looseTone,bank);
+  return vec4f(normalize(mix(bent,worn,0.48*scatter)+sun*through*0.58),mix(1.0,tone,strength)*light);
 }
 fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler) -> vec3<f32>{
   let mid=smoothstep(6.5,15.5,r);
@@ -298,8 +318,10 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
     // average the sun-facing side with its own shadow.
     let splinters=textureSampleLevel(crumb,ss,p/0.96,log2(pm*1080.0));
     grad+=((h.xy-0.502)*(1.17+0.77*level)+(chips.xy-0.502)*(0.30+loose*(0.56+2.78*smoothstep(0.003,0.009,pm)))*lumps+(splinters.xy-0.502)*(0.36+loose*0.79)*lumps)*(1.0-mid);
-    tone+=(max(h.z-0.438,0.0)*2.68+max(0.0,h.z-avg.z-0.034)*1.2+(chips.z-0.5)*loose*2.48
-          +(h.w-avg.w)*(0.58+2.15*level)+(h.z-avg.z)*smoothstep(0.003,0.014,pm)*2.75)*(1.0-mid);
+    let lift=clamp(4.0*(h.z-0.1),-0.36,0.21);
+    let relief=clamp(4.0*(h.z-avg.z),-0.38,0.38);
+    tone+=(max(lift-0.078,0.0)*2.68+max(0.0,relief-0.034)*1.2+(chips.z-0.5)*loose*2.48
+          +(h.w-avg.w)*(0.58+2.15*level)+relief*smoothstep(0.003,0.014,pm)*2.75)*(1.0-mid);
   }
   if (mid>0.0 && far<1.0) {
     let level=clamp(log2(pm*12.0),0.0,4.0);
@@ -324,11 +346,11 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
 const snowShadow =
   wgslFn(`fn snowShadow(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, slope: vec2<f32>, px: f32, groomed: f32, sun: vec3<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, focus:vec2<f32>) -> f32 {
   let e=abs(p-focus); let r=max(e.x,e.y);
-  if (r>=15.0 || px>0.12 || groomed<=0.26) {return 1.0;}
+  if (r>=15.0 || px>0.12 || groomed<=0.025) {return 1.0;}
   let flat=max(0.001,length(sun.xz));
   let dir=sun.xz/flat;
   let rise=sun.y/flat-dot(slope,dir);
-  let amp=smoothstep(0.26,0.95,groomed)*(1.0-amount.w);
+  let amp=smoothstep(0.025,0.24,groomed)*(1.0-amount.w);
   let level=clamp(log2(px*51.0),0.0,3.0);
   let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level).z;
   ${patch}
@@ -341,14 +363,14 @@ const snowShadow =
   }
   var diff=0.0;
   for(var i=0;i<5;i++){
-    let d=mix(0.012*exp2(f32(i)*0.91),0.009*exp2(f32(i)*1.02),close);
+    let d=mix(0.012*exp2(f32(i)*1.19),0.009*exp2(f32(i)*1.02),close);
     let next=textureSampleLevel(bed,ss,(p+d*dir)/${closeSpan}.0,max(level,f32(i)*0.35)).z;
-    var delta=(next-h)*0.1;
+    var delta=(next-h)*0.4;
     if(close>0.0){
       let high=textureSampleLevel(chunks,ss,local+dir*d/${span},0.0).z;
       delta+=(high-lift)*0.25*close;
     }
     diff=max(diff,delta*amp-rise*d);
   }
-  return 1.0-max(contact,(0.33+0.28*close)*smoothstep(0.0008,0.012+0.006*close,diff))*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
+  return 1.0-max(contact,(0.33+0.13*close)*smoothstep(0.0008,0.012+0.014*close,diff))*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
 }`);

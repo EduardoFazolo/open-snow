@@ -135,7 +135,7 @@ fn extra(p:vec2f)->vec2f{
   // A few centimetres of displaced snow, with dips where weight landed.
   let mound=broken*fragments+churn*((clusters.z-0.54)*0.047+(chunks.z-0.5)*0.012-0.003);
   let print=lip*(0.013+0.066*flakes.x+0.025*crumbs.x)-hole*(0.123+0.018*clusters.z);
-  return vec2f(clamp((h.z-0.36)*0.03+marks.lumps*(mound+print), -0.15,0.099),broken);
+  return vec2f(clamp(clamp(4.0*(h.z-0.1),-0.36,0.64)*0.03+marks.lumps*(mound+print), -0.15,0.099),broken);
 }
 // Four independent numbers per 6.25 cm world cell. Jitter the centre,
 // and leave hard patches nearly empty. The same placement drives both

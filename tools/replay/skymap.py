@@ -10,7 +10,7 @@ def one(t):
     im = next(f.frames(t, 1))[1]; x = np.array([np.interp(t, T, X[:, c]) for c in range(6)]); r = (worlds(*[np.array([x[c]]) for c in (3, 4, 5)]) * f.picture(np.array([t * film.FPS])))[0]; d = r.inv().apply(D.reshape(-1, 3)); p = film.pixels(d).reshape(D.shape[:2] + (2,)).astype(np.float32)
     ok = np.isfinite(p).all(-1) & (p[..., 0] > 20) & (p[..., 0] < 1260) & (p[..., 1] > 12) & (p[..., 1] < 708) & (d[:, 2].reshape(p.shape[:2]) > .3); q = np.nan_to_num(p, nan=-9); return cv2.remap(im, q[..., 0], q[..., 1], cv2.INTER_LINEAR), ok
 if __name__ == '__main__':
-    with Pool(5) as p: r = p.map(one, np.arange(float(t0), float(t1), float(st)), chunksize=3)
+    with Pool(film.WORKERS) as p: r = p.map(one, np.arange(float(t0), float(t1), float(st)), chunksize=3)
     a = np.stack([x[0] for x in r]).astype(np.float32); m = np.stack([x[1] for x in r]); a[~m] = np.nan
     import warnings; warnings.simplefilter('ignore'); b = np.nanmedian(a, 0); np.savez_compressed(out.replace('.jpg', '.npz'), sky=np.nan_to_num(b).astype(np.uint8), seen=m.sum(0).astype(np.uint16)); b = np.nan_to_num(b).astype(np.uint8)
     for d in range(0, 360, 30): cv2.putText(b, str(d), (d * K, 14), 0, .5, (0, 255, 255), 1)

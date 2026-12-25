@@ -11,6 +11,7 @@ cuts = np.arange(a, b, 20.); part = lambda t: W / f'{key}fl_{t:.0f}.npz'
 def flow(t):
     if not part(t).exists(): run(sys.executable, 'flow.py', key, name, t, min(t + 20.2, b), part(t))
 with ThreadPoolExecutor(film.WORKERS) as ex: list(ex.map(flow, cuts))
+o = np.concatenate([np.load(part(t))['obs'] for t in cuts]); np.savez_compressed(W / f'{key}tracks.npz', i=o[:, :2].astype(np.int32), p=np.round(o[:, 2:] * 32).clip(0, 65535).astype(np.uint16))  # single points on the snow, pixels times 32
 r = np.concatenate([np.load(part(t))['rows'] for t in cuts]); r = r[np.argsort(r[:, 0], kind='stable')]; r = r[np.r_[True, np.diff(r[:, 0]) > 2]]; v = r[:, 4:7] / .1001 * 1.65; good = (r[:, 7] > .5) & (np.linalg.norm(v, axis=1) < 25); v[~good] = np.nan
 np.savez(W / f'{key}flow.npz', r=r, t=r[:, 0] / film.FPS, v=v, good=good); print('motion over the snow:', len(r), 'steps,', round(good.mean() * 100), '% good')
 run(sys.executable, 'stills.py', key, name, 0, len(np.load(W / f'{key}.npz')['q']) / film.FPS - .5)

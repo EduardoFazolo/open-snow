@@ -39,7 +39,9 @@ import { streetFurniture } from './resort/street.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
-import { greatRoofs, roofRails } from './resort/greatroof.js';
+import { barrels, greatRoofs, roofRails } from './resort/greatroof.js';
+import { AHEAD, EYE, OwnChair, RAISE } from './resort/seat.js';
+import { CarrierShadows } from './resort/swing.js';
 import { bars, loadingAreas, bigCabin, hardware, streetLights, chair, chairWidth, cabinGeo } from './resort/lifts.js';
 import { finishes } from './resort/finishes.js';
 import { facade } from './resort/facade.js';
@@ -56,11 +58,12 @@ const basic = (t, color, pos) => {
   return m;
 };
 
+/** Open station at the top of Crêtes, measured in the film from 339 to 346 s: chairs brake over 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m. */
+const OPEN = [0.75, 1.3];
 /** Where a chair is at which second. Detachable grips let go of the rope: the chair brakes to walking pace in the station and speeds up again on the way out,
     so in there the chairs follow each other a few metres apart. when[i]: seconds at i metres. */
-function timetable(len, speed, detaches, creep) {
-  const slow = detaches ? Math.min(1, speed) : speed,
-    brake = 2.4, // twice the braking, in m/s2
+function timetable(len, speed, detaches, creep, [walk, brake] = [1, 2.4]) {
+  const slow = detaches ? Math.min(walk, speed) : speed, // brake is twice the braking, in m/s2
     n = Math.max(2, Math.ceil(len)),
     when = new Float32Array(n + 1),
     pace = x => Math.min(speed, Math.sqrt(slow * slow + brake * Math.max(Math.min(x, len - x) - creep, 0)));
@@ -87,6 +90,17 @@ function round(path, end, k, on) {
     d = [0];
   for (let i = 1; i < p.length; i++) d.push(d[i - 1] + p[i].distanceTo(p[i - 1]));
   return { p, d, len: d.at(-1) };
+}
+/** Seconds the rope has run by a second of the day. It takes about four seconds to come to rest, and as long to start. */
+function ran(stops = [], t) {
+  let lost = 0;
+  for (const [from, to] of stops) {
+    if (t < from - 2) break;
+    const u = Math.min(t - from + 2, 4),
+      v = Math.min(Math.max(t - to + 2, 0), 4);
+    lost += Math.min(t, to + 2) - (from - 2) - (u - (u * u) / 8) - (v * v) / 8;
+  }
+  return t - lost;
 }
 /** Metres along the line at a second. */
 function placeAt({ when }, t, len) {
@@ -118,6 +132,7 @@ export class Resort {
     summit(this, basic);
     greatRoofs(this, basic);
     roofRails(this, basic);
+    barrels(this, basic);
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
@@ -273,18 +288,26 @@ export class Resort {
         gap =
           l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
       const ends_ = lineRig.ends,
-        on = [0, 1].map(i => (ownStation(ends_[i].p) ? 12 : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5)),
-        rails = ends_[0].modern ? [1, -1].map((k, i) => round(paths[i], ends_, k, on)) : paths,
+        own = ends_.some(e => ownStation(e.p)),
+        on = [0, 1].map(i => (ownStation(ends_[i].p) ? 13 : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5)),
+        rails = lineRig.up.map(i => (ends_[0].modern ? round(paths[i], ends_, i ? -1 : 1, on) : paths[i])),
         len = rails[0].len;
       const line = {
+        name: l.name,
+        seats,
         paths: rails,
+        lead: ends_[0].modern ? rails[0].d[on[0] > 0.5 ? 8 : 7] : 0, // metres of rail before the rope begins
         speed,
         list: big ? 'big' : cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
         n: 1,
-        ...timetable(len, speed, ends_[0].modern, Math.max(...on) + 9),
+        ...timetable(len, speed, ends_[0].modern, own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined),
       };
       line.n = Math.max(1, Math.floor((line.T * speed) / gap));
-      for (let i = 0; i < line.n * 2; i++) cars[line.list].push(0);
+      line.every = line.T / line.n;
+      line.creep = [own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined];
+      line.home = { speed, T: line.T, when: line.when, pace: line.pace, every: line.every };
+      line.phase = [0, 0];
+      for (let i = 0; i < line.n * 2 + 14; i++) cars[line.list].push(0); // a film may space them closer
       this.lines.push(line);
     }
     const t = this.t,
@@ -333,16 +356,16 @@ export class Resort {
         streak = mx_noise_float(w.mul(vec3(9, 0.55, 9)));
       return c
         .mul(blot.mul(0.34).add(streak.mul(0.42).mul(near)).add(0.96))
-        .mul(mix(vec3(1), vec3(1.08, 0.97, 0.84), blot.max(0).mul(1.4).min(1)));
+        .mul(mix(vec3(1), vec3(1.04, 0.985, 0.92), blot.max(0).mul(1.4).min(1)));
     };
     const pole = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(0.4, 0.49, 1, 14).translate(0, 0.5, 0),
-        basic(t, steel(weathered(vec3(0.3, 0.308, 0.3)))),
+        basic(t, steel(weathered(vec3(0.27, 0.29, 0.29)))),
         masts.length,
       ),
       arm = new THREE.InstancedMesh(
         new THREE.BoxGeometry(1, 0.42, 0.5),
-        basic(t, steel(weathered(vec3(0.17, 0.168, 0.158)))),
+        basic(t, steel(weathered(vec3(0.062, 0.066, 0.067)))),
         masts.length,
       ),
       o = new THREE.Object3D(),
@@ -388,6 +411,7 @@ export class Resort {
         ...[-1, 1].map(k => [0.09, 0.95, 0.09, (k * w) / 2, -3.2, 0.1, frame]),
         [w, 0.06, 0.06, 0, -2.88, -0.28, frame],
         [w, 0.5, 0.12, 0, -3.36, 0.08, shell],
+        [w, 0.44, 0.04, 0, -3.36, 0.17, [0.2, 0.205, 0.2]],
         [w, 0.16, 0.56, 0, -3.66, -0.18, shell],
       ]);
     };
@@ -449,14 +473,13 @@ export class Resort {
       const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(body).add(p.xyz)), cars[k].length);
       mesh.frustumCulled = false;
       if (cover) {
-        // In the shadow picture the camera is the sun, kilometres away: there every bar keeps its true size.
-        mesh.material.userData.cast.positionNode = rot(positionGeometry).add(p.xyz);
         mesh.material.opacityNode = varying(cover);
         mesh.material.transparent = true;
         mesh.material.depthWrite = false;
         mesh.renderOrder = 2.1;
       }
       mesh.material.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(rot(body).add(old))) });
+      mesh.userData.noCast = true; // swing.js lays their shadows
       this.group.add(mesh);
       this.cars[k + (close ? 'Near' : 'Far')] = { mesh, a };
     }
@@ -619,7 +642,10 @@ export class Resort {
   frame() {
     this.props.frame();
     // Two pictures in a row without a step in between: nothing moves.
-    if (this.time === this.drawn && this.gone && this.eye) this.#carriers(this.eye, 0);
+    if (this.time === this.drawn) {
+      if (this.gone && this.eye) this.#carriers(this.eye, 0);
+      this.own?.rest();
+    }
     this.drawn = this.time;
   }
   update(dt, cam) {
@@ -630,56 +656,132 @@ export class Resort {
     const since = this.time - (this.drawn ?? this.time);
     this.#carriers(cam, since < 0.3 ? since : 0);
   }
-  /** Somebody rides a lift: seat = { at, first }. The nearest strand's chairs are shifted along so that one of them hangs exactly there. */
+  /** Lifts as they ran on a certain day: { name: { speed, every, up, down, stops: [[from, to]], bar, leave } }, or null for everyday.
+      speed m/s; every: seconds from chair to chair; up, down: metres along the rope from the bottom at which a chair hung at second 0; stops: when the
+      rope stood still; bar: second at which the rider begins to lift the bar; leave: second at which he gets off. show(seconds) moves them. */
+  clock(day) {
+    this.day = day;
+    for (const l of this.lines) {
+      const d = day?.[l.name],
+        len = l.paths[0].len;
+      Object.assign(l, l.home, { day: d, phase: [0, 0], lag: 0 });
+      if (!d) continue;
+      Object.assign(l, timetable(len, d.speed, true, ...l.creep), { speed: d.speed, every: d.every });
+      // both sides pass a spot in the middle of the line at the second the film says
+      const spot = 700,
+        when = x => l.when[Math.round((x / len) * (l.when.length - 1))];
+      l.phase = [when(spot + l.lead) - (spot - d.up) / d.speed, when(len - spot - l.lead) - (d.down - spot) / d.speed];
+    }
+  }
+  show(seconds) {
+    this.film = seconds;
+  }
+  /** The bar in the rider's hands, or null: { left, right, axis, up }. */
+  get bar() {
+    return this.own?.tubes.visible ? this.own.grips : null;
+  }
+  /** Somebody rides a lift: seat = { at, first, eye }. Finds the climbing strand he hangs on and the metre along it. */
   #mine() {
     const at = this.seat?.at;
     if (!at) return null;
     let best = { d: 1.6 ** 2 };
-    for (const line of this.lines)
-      for (const k of [0, 1]) {
-        const { p, d: at_ } = line.paths[k];
-        for (let i = 1; i < p.length; i++) {
-          const a = p[i - 1],
-            dx = p[i].x - a.x,
-            dz = p[i].z - a.z,
-            u = Math.min(Math.max(((at.x - a.x) * dx + (at.z - a.z) * dz) / Math.max(dx * dx + dz * dz, 1e-6), 0), 1),
-            d = (a.x + dx * u - at.x) ** 2 + (a.z + dz * u - at.z) ** 2,
-            s = at_[i - 1] + (at_[i] - at_[i - 1]) * u,
-            y = a.y + (p[i].y - a.y) * u;
-          if (d < best.d && y > at.y && y < at.y + 8) best = { d, line, k, s: k ? line.paths[1].len - s : s };
-        }
+    for (const line of this.lines) {
+      const { p, d: along } = line.paths[0];
+      for (let i = 1; i < p.length; i++) {
+        const a = p[i - 1],
+          dx = p[i].x - a.x,
+          dz = p[i].z - a.z,
+          u = Math.min(Math.max(((at.x - a.x) * dx + (at.z - a.z) * dz) / Math.max(dx * dx + dz * dz, 1e-6), 0), 1),
+          d = (a.x + dx * u - at.x) ** 2 + (a.z + dz * u - at.z) ** 2,
+          y = a.y + (p[i].y - a.y) * u;
+        if (d < best.d && y > at.y && y < at.y + 8) best = { d, line, s: along[i - 1] + (along[i] - along[i - 1]) * u };
       }
-    if (!best.line) return null;
+    }
+    if (!best.line || !best.line.list.startsWith('chair')) return best.line ? best : null;
     const { line, s } = best,
-      gap = line.T / line.n,
+      // on the lift's own clock: which second belongs to this spot
       m = line.when.length - 1,
       x = Math.min(Math.max((s / line.paths[0].len) * m, 0), m - 1e-3),
-      i = Math.floor(x),
-      want = line.when[i] + (line.when[i + 1] - line.when[i]) * (x - i) - this.time;
-    line.phase = ((want % gap) + gap) % gap;
+      i = Math.floor(x);
+    best.at = line.when[i] + (line.when[i + 1] - line.when[i]) * (x - i);
+    if (!line.day) {
+      // the everyday chairs are shifted along so that one of them hangs exactly there
+      const want = best.at - this.time;
+      line.phase = [want, want];
+    } else if (this.film <= (line.day.leave ?? 1e9)) {
+      // On a film's day the climbing side follows the rider's own chair; the second or two that this is off the day's clock is given back slowly afterwards.
+      const off = best.at - ran(line.day.stops, this.film) - line.phase[0];
+      line.lag = ((((off + line.every / 2) % line.every) + line.every) % line.every) - line.every / 2;
+    }
     return best;
+  }
+  /** Draw the chair round the rider. */
+  #hold(own) {
+    const { line, s } = own,
+      day = line.day,
+      q = (this.q2 ??= new THREE.Vector3());
+    if (this.own?.line !== line) {
+      this.own?.hide();
+      this.owns ??= new Map();
+      if (!this.owns.has(line)) this.owns.set(line, Object.assign(new OwnChair(this, basic, chairWidth(line.seats)), { line }));
+      this.own = this.owns.get(line);
+    }
+    const yaw = this.along(line.paths[0], s, q);
+    let raised;
+    if (day?.bar != null) {
+      raised = (this.film - day.bar) / RAISE;
+      // the film knows where the eyes were: the chair is built round them
+      const e = this.seat.eye;
+      if (this.seat.first && e) q.set(e.x + Math.sin(yaw) * AHEAD, e.y + EYE, e.z + Math.cos(yaw) * AHEAD);
+    } else {
+      // comes down once everybody sits, goes up before the station
+      const left = (line.paths[0].len - line.lead - s) / 4.6,
+        sat = (s - line.lead) / 4.6;
+      raised = Math.max(1 - (sat - 3) / RAISE, 1 - (left - 3) / RAISE);
+    }
+    this.own.set(q, yaw, Math.min(Math.max(raised, 0), 1));
   }
   #carriers(cam, since) {
     this.gone = since > 0;
     const q = (this.q ??= new THREE.Vector3());
     for (const key in this.cars) this.cars[key].mesh.count = 0;
-    const own = this.#mine();
+    this.swing ??= new CarrierShadows(this);
+    this.swing.begin();
+    const own = this.#mine(),
+      off = own?.line.day?.leave != null && this.film > own.line.day.leave;
+    if (own && !off && own.line.list.startsWith('chair')) this.#hold(own);
+    else this.own?.hide();
     for (const l of this.lines) {
       const near = this.cars[l.list + 'Near'],
         far = this.cars[l.list + 'Far'],
-        len = l.paths[0].len;
-      for (let i = 0; i < l.n; i++) {
-        const s = placeAt(l, ((i / l.n) * l.T + this.time + (l.phase ?? 0)) % l.T, len);
-        for (let k = 0; k < 2; k++) {
-          const y = this.along(l.paths[k], k ? l.paths[1].len - s : s, q);
-          // From inside, the seat below and the arm above are out of sight: do not draw them into the eye.
-          if (own?.line === l && own.k === k && this.seat.first && Math.abs(s - own.s) < 1) continue;
+        len = l.paths[0].len,
+        clock = l.day ? ran(l.day.stops, this.film ?? 0) : this.time,
+        still = l.day && this.film != null && ran(l.day.stops, this.film) === ran(l.day.stops, this.film - 0.05),
+        big = l.list === 'big',
+        cabin = l.list === 'cabin',
+        kind = big ? 2 : cabin ? 1 : 0,
+        wide = big ? 2.7 : cabin ? 2.1 : chairWidth(l.seats),
+        room = near.a.array.length / 8;
+      for (let k = 0; k < 2; k++) {
+        const lag = k || !l.day || !l.lag ? 0 : l.lag * Math.min(Math.max(1 - (this.film - (l.day.leave ?? 1e9)) / 240, 0), 1),
+          first = (((clock + l.phase[k] + lag) % l.every) + l.every) % l.every;
+        for (let at = first; at < l.T; at += l.every) {
+          const s = placeAt(l, at, len);
+          // the rider's own chair stands in for the one that would hang there
+          const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.tubes.visible;
+          let y = this.along(l.paths[k], k ? len - s : s, q);
+          if (mine) q.setFromMatrixPosition(this.own.matrix);
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
-          const bucket = d < (l.list === 'big' ? 420 : 150) ** 2 ? near : far,
-            a = bucket.a.array,
+          this.swing.add(q, y, wide, big ? 3.9 : cabin ? 2.1 : 0.6, kind, cam);
+          if (mine) continue;
+          // just got off: the empty chair creeps on over his shoulders and must not cut through the picture
+          if (off && !k && own.line === l && Math.hypot(q.x - cam.x, q.z - cam.z) < 3.4) continue;
+          const bucket = d < (big ? 420 : 150) ** 2 ? near : far;
+          if (bucket.mesh.count >= room) continue;
+          const a = bucket.a.array,
             o = bucket.mesh.count++ * 8,
-            back = (k ? 1 : -1) * l.pace(s) * since; // metres along the strand to where it was
+            back = still ? 0 : (k ? 1 : -1) * l.pace(s) * since; // metres along the strand to where it was
           a[o] = q.x;
           a[o + 1] = q.y;
           a[o + 2] = q.z;
@@ -690,6 +792,7 @@ export class Resort {
         }
       }
     }
+    this.swing.end();
     for (const key in this.cars) this.cars[key].a.needsUpdate = true;
   }
 }

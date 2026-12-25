@@ -35,6 +35,6 @@ for i, im in f.frames(t0, int((t1 - t0) * 29.97 / GAP), GAP, gray=True):
                 v = best.x; e = np.linalg.norm(best.fun.reshape(-1, 2), axis=1); inl = e < 2
                 rows.append([i0, i, *v, inl.mean(), np.median(e), use.sum()]); n = np.array([v[0], v[1], -1]); last = np.r_[n / np.linalg.norm(n), v[2:]] if inl.mean() > .35 else last
             else: rows.append([i0, i, 0, 0, 0, 0, 0, 0, 99, use.sum()])
-            k = np.random.default_rng(i).permutation(len(p))[:140]; obs.append(np.c_[np.full(len(k), i0), np.full(len(k), i), p[k], q[k]])
+            k = np.random.default_rng(i).permutation(len(p))[:200]; obs.append(np.c_[np.full(len(k), i0), np.full(len(k), i), p[k], q[k]])
     prev = (i, im)
 np.savez(out, rows=np.array(rows), obs=np.concatenate(obs).astype(np.float32)); r = np.array(rows); print(t0, len(r), 'inliers', np.median(r[:, 7]).round(2), 'err', np.median(r[:, 8]).round(2), 'speed/h', np.median(np.linalg.norm(r[:, 4:7], axis=1) / .1001).round(2), flush=True)

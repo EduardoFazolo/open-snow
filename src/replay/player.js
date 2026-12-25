@@ -147,7 +147,8 @@ export class Player {
     this.snowDay = game.terrain.snowDay.state;
     game.terrain.snowDay.player = this;
     if (ride.snowDay) game.terrain.snowDay.set(ride.snowDay);
-    else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0)));
+    else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0), ride.weather?.[0]?.ridden));
+    game.sound.film = !!ride.film && ride.events.some(e => e.type === 'rustle'); // the film's own happenings are known: no invented gusts or passers-by
     p.figure.outfit(ride.film ? 'film' : 'own');
     this.hour = day.hour;
     this.date = game.sky.date;
@@ -157,12 +158,14 @@ export class Player {
     p.rider.onCrash = this.saved.rider.onCrash;
     if (ride.weather?.[0]) game.weather.set(ride.weather[0]);
     if (ride.props) game.resort.props.show(ride.props); // what really stood along this film
+    if (ride.lifts) game.resort.clock(ride.lifts); // and how its lifts ran
     this.snow = new Snow(this.ride, p, game.renderer);
     this.seek(0);
   }
   seek(time) {
     this.time = Math.min(this.ride.duration, Math.max(0, time));
     this.game.resort.props.at(this.time);
+    this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
     this.snow.seek(this.time);
     this.hands = new Handprints();
     this.seeking = true;
@@ -338,6 +341,7 @@ export class Player {
     const elapsed = jump || this.paused ? 0 : Math.min(dt * this.speed, this.ride.duration - this.time);
     this.time += elapsed;
     this.game.resort.props.at(this.time);
+    this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
     if (!jump) this.snow.advance(this.time, false);
     if (this.ride.duration - this.time < 1e-9) {
       this.time = this.ride.duration;
@@ -369,6 +373,7 @@ export class Player {
         const e = events[i];
         if (e.type === 'land') p.rider.onLand?.(e);
         if (e.type === 'crash') p.rider.onCrash?.(e.speed);
+        if (e.type === 'rustle') this.game.sound.s.events.push(e); // gloves and sleeves while he gets up
         if (e.type === 'hit') this.game.sound.contact({ ...e, point: p.at }); // a blow the film's camera felt
       }
     }
@@ -395,6 +400,8 @@ export class Player {
     this.game.lens.set(null, cam);
     this.game.weather.rest();
     if (this.ride.props) this.game.resort.props.show(null);
+    this.game.sound.film = false;
+    if (this.ride.lifts) this.game.resort.clock(null);
     p.figure.outfit('own');
     this.clear();
     [this.game.spray.blow, this.wake.clock] = this.clocks;

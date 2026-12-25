@@ -379,7 +379,7 @@ export class Play {
     // sit back and watch the valley; Space hurries it along
     const l = this.ride,
       r = this.rider,
-      hang = { chair_lift: 3.6, mixed_lift: 3.7, gondola: 3.5, cable_car: 3.5 }[l.lift.kind] ?? (l.lift.mast > 7 ? 3.5 : 0);
+      hang = { chair_lift: 4.25, mixed_lift: 3.7, gondola: 3.5, cable_car: 3.5 }[l.lift.kind] ?? (l.lift.mast > 7 ? 3.5 : 0);
     const real = { gondola: 5.5, cable_car: 8, chair_lift: 4.6, mixed_lift: 5, funicular: 10 }[l.lift.kind] ?? 3;
     l.v += (real - l.v) * ease(0.9, dt);
     l.s += l.v * dt;

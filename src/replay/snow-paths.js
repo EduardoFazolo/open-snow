@@ -44,15 +44,23 @@ function heading(g, lanes, x, z, last, gx, gz) {
   return last + Math.max(-0.23, Math.min(0.23, Math.sin(turn) * 0.45));
 }
 
-function riders(g, lanes, i, j) {
-  const random = generator(Math.imul(i, 83492791) ^ Math.imul(j, 19349663) ^ 0x74de381);
+function riders(g, lanes, i, j, side = false) {
+  const random = generator(Math.imul(i, 83492791) ^ Math.imul(j, 19349663) ^ (side ? 0x961134b : 0x74de381));
   const strokes = [];
-  for (let r = 0; r < COUNT; r++) {
+  // Most traverses leave the bank quickly. Those high on the
+  // steeper face leave older marks above reach of the next blade.
+  const count = side ? 14 : COUNT;
+  for (let r = 0; r < count; r++) {
     let x = (i + random()) * CELL,
       z = (j + random()) * CELL;
-    if (g.surface(x, z, 0) < 0.65) continue;
-    const age = (r + random()) / COUNT;
-    const ski = random() < 0.67,
+    const groomed = g.surface(x, z, 0);
+    if (side) {
+      if (groomed < 0.018 || groomed >= 0.65 || g.surface(x, z, 1) > 0.6) continue;
+      const { gx, gz } = g.sample(x, z);
+      if (gx * gx + gz * gz < (r < 10 ? 0.07 : 0.62)) continue;
+    } else if (groomed < 0.65) continue;
+    const age = (r + random()) / count;
+    const ski = random() < (side ? 0.32 : 0.67),
       pair = ski ? 0.125 + 0.085 * random() : 0;
     // Most edges barely touch. A minority of riders sideslip, with the
     // amount of skid and pressure changing independently on every turn.
@@ -63,7 +71,7 @@ function riders(g, lanes, i, j) {
     const freq = (6.283 * STEP) / ((ski ? 24 : 28) + 51 * random());
     const swing = traverse ? 0.3 : 0.16 + 0.73 * random() ** 1.5;
     const bias = (random() - 0.5) * (traverse ? 2.32 : 0.74);
-    const seed = random() * 64,
+    const seed = side ? -1 - random() * 64 : random() * 64,
       weight = 0.17 + 1.08 * random() ** 3.3,
       tool = ski ? 0.039 : 0.026 + 0.053 * random(),
       brakeSide = bias > 0 ? 1 : -1;
@@ -102,8 +110,9 @@ function riders(g, lanes, i, j) {
       // Across a steep face riders set their edges and finish the turn.
       // Their traverses fan out, even where the groomer took a straight line.
       const steep = Math.max(0, Math.min(1, (gx * gx + gz * gz - 0.038) * 14));
-      const desired =
-        way + bias * (1 + 0.54 * steep) + (swing + 0.43 * steep) * Math.cos(phase) * (1 - brake) + 0.68 * brake * brakeSide;
+      const desired = side
+        ? down + Math.sign(bias) * (0.9 + 0.45 * Math.cos(phase))
+        : way + bias * (1 + 0.54 * steep) + (swing + 0.43 * steep) * Math.cos(phase) * (1 - brake) + 0.68 * brake * brakeSide;
       const relative = desired - down;
       let a = down + Math.max(-1.25, Math.min(1.25, Math.atan2(Math.sin(relative), Math.cos(relative))));
       if (s) {
@@ -112,14 +121,19 @@ function riders(g, lanes, i, j) {
       }
       const sideways = Math.abs(Math.sin(a - down));
       const rub = steep * sideways * sideways * 0.235 * Math.abs(lean);
-      const w = rub + tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
+      const w = side ? tool + 0.005 + 0.03 * lean ** 2 : rub + tool * (ski ? 1 : 1.5 - Math.abs(lean)) + skid;
       const load = weight * (0.26 + grip * Math.abs(lean)) + skid * 0.49 + brake ** 2;
-      const p = Math.min(1.6, load) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
+      const p = (side ? 1.12 + 0.4 * lean : Math.min(1.6, load)) * Math.min(1, s / 2, stop ? 1 : (steps - s) / 2);
       if (s) {
         const mid = (a + angle) / 2,
           u = x + STEP * Math.cos(mid),
           v = z + STEP * Math.sin(mid);
-        if (g.surface(u, v, 0) < 0.29 || (u - x) * gx + (v - z) * gz > 0.008) break;
+        const nextGroomed = g.surface(u, v, 0);
+        if (
+          (side ? nextGroomed < 0.01 || nextGroomed > 0.84 || g.surface(u, v, 1) > 0.6 : nextGroomed < 0.29) ||
+          (u - x) * gx + (v - z) * gz > 0.008
+        )
+          break;
         const next = g.sample(u, v);
         if (next.y > y) break;
         ({ gx, gz, y } = next);
@@ -172,19 +186,25 @@ export class SnowPaths {
     const key = j * 65536 + i;
     let cell = this.cells.get(key);
     if (!cell) {
-      cell = riders(this.ground, this.lanes, i, j).map(data => {
-        let left = Infinity,
-          top = Infinity,
-          right = -Infinity,
-          bottom = -Infinity;
-        for (let k = 0; k < data.length; k += STRIDE) {
-          left = Math.min(left, data[k]);
-          right = Math.max(right, data[k]);
-          top = Math.min(top, data[k + 1]);
-          bottom = Math.max(bottom, data[k + 1]);
-        }
-        return { left, top, right, bottom, data, age: data[14] };
-      });
+      // Seed traverses separately so a shoulder never changes the
+      // sequence of riders already established on the piste.
+      const paths = riders(this.ground, this.lanes, i, j);
+      paths.push(...riders(this.ground, this.lanes, i, j, true));
+      cell = paths
+        .sort((a, b) => a[14] - b[14])
+        .map(data => {
+          let left = Infinity,
+            top = Infinity,
+            right = -Infinity,
+            bottom = -Infinity;
+          for (let k = 0; k < data.length; k += STRIDE) {
+            left = Math.min(left, data[k]);
+            right = Math.max(right, data[k]);
+            top = Math.min(top, data[k + 1]);
+            bottom = Math.max(bottom, data[k + 1]);
+          }
+          return { left, top, right, bottom, data, age: data[14] };
+        });
       this.cells.set(key, cell);
     }
     return cell;

@@ -60,21 +60,26 @@ export function chair(seats) {
     rod([0, 0, 0], [0, -0.3, 0.3], 0.06, metal),
     rod([0, -0.3, 0.3], [0, -1.18, 0.36], 0.06, metal),
     rod([0, -1.18, 0.36], [0, -1.6, 0.13], 0.06, metal),
-    rod([-q, -1.95, 0.1], [q, -1.95, 0.1], 0.05, pale),
+    rod([-q, -1.95, 0.1], [q, -1.95, 0.1], 0.062, pale),
     block(Math.min(0.5, q), 0.12, 0.09, 0, -1.63, 0.1, pale),
   ];
   for (const s of [-1, 1])
     parts.push(
-      rod([s * 0.16, -1.62, 0.1], [s * q, -1.93, 0.1], 0.052, pale),
+      rod([s * 0.1, -1.6, 0.1], [s * q, -1.93, 0.1], 0.066, pale),
       rod([s * q * 0.4, -1.72, 0.1], [s * q * 0.4, -1.95, 0.1], 0.04, pale),
-      rod([s * q, -1.95, 0.1], [s * k, -2.18, 0.13], 0.042, metal),
-      rod([s * k, -2.18, 0.13], [s * k, -3.04, 0.1], 0.042, metal),
+      rod([s * q, -1.95, 0.1], [s * (k - 0.14), -2, 0.11], 0.042, metal),
+      rod([s * (k - 0.14), -2, 0.11], [s * (k - 0.03), -2.1, 0.12], 0.042, metal),
+      rod([s * (k - 0.03), -2.1, 0.12], [s * k, -2.26, 0.13], 0.042, metal),
+      rod([s * k, -2.26, 0.13], [s * k, -3.04, 0.1], 0.042, metal),
       rod([s * k, -3.04, 0.1], [s * k, -3.07, -0.45], 0.042, metal),
       rod([s * k, -2.72, 0.1], [s * k, -2.7, -0.32], 0.032, iron),
     );
   parts.push(
     block(w - 0.06, 0.12, 0.54, 0, -3, -0.2, pad),
     block(w - 0.06, 0.52, 0.09, 0, -2.69, 0.1, pad),
+    // aluminium shell behind the back rest, with its dark joint
+    block(w - 0.08, 0.24, 0.03, 0, -2.56, 0.162, [0.34, 0.345, 0.34]),
+    block(w - 0.08, 0.23, 0.03, 0, -2.83, 0.166, [0.29, 0.295, 0.29]),
     block(w - 0.1, 0.075, 0.5, 0, -3.09, -0.17, iron),
     block(w - 0.08, 0.13, 0.05, 0, -2.99, 0.17, pale),
     // the bar is up on an empty chair, foot rests folded behind it
@@ -216,18 +221,18 @@ export function hardware(resort, basic, ends) {
     }
     return parts;
   };
-  // Work platform with railings, hung on the outside of the wheels (+x).
+  // Work platform with railings, on the inside of the wheels (-x): on the outside the arms of the chairs go by.
   const deck = (L, parts) => {
     const y = -1.3,
-      out = 0.94;
-    for (const x of [0.36, 0.63, 0.9]) parts.push(block(0.05, 0.07, L, x, y, 0, galv));
-    for (let z = -L / 2 + 0.2; z < L / 2; z += 0.42) parts.push(block(0.58, 0.035, 0.2, 0.63, y + 0.05, z, galv));
+      out = -0.94;
+    for (const x of [-0.36, -0.63, -0.9]) parts.push(block(0.05, 0.07, L, x, y, 0, galv));
+    for (let z = -L / 2 + 0.2; z < L / 2; z += 0.2) parts.push(block(0.58, 0.035, 0.14, -0.63, y + 0.05, z, galv));
     for (let i = 0; i <= 4; i++) parts.push(block(0.045, 1.12, 0.045, out, y + 0.56, (i / 4 - 0.5) * (L - 0.05), galv));
     for (const h of [0.56, 1.1]) parts.push(block(0.04, 0.04, L, out, y + h, 0, galv));
     for (const z of [-L / 2, L / 2])
-      parts.push(block(0.6, 0.04, 0.04, 0.65, y + 1.1, z, galv), block(0.045, 1.12, 0.045, 0.36, y + 0.56, z, galv));
+      parts.push(block(0.6, 0.04, 0.04, -0.65, y + 1.1, z, galv), block(0.045, 1.12, 0.045, -0.36, y + 0.56, z, galv));
     // stays back to the mast head
-    for (const z of [-L * 0.4, L * 0.4]) parts.push(rod([0.4, y - 0.05, z], [-0.7, y - 0.05, 0], 0.045, galv));
+    for (const z of [-L * 0.4, L * 0.4]) parts.push(rod([-0.9, y - 0.05, z], [-1.9, y - 0.05, 0], 0.03, galv));
     return parts;
   };
   const wide = batch(resort, join(deck(5.4, train(10, 0.23, 0.5))), mat, 560, 260);

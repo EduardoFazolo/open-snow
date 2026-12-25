@@ -8,13 +8,18 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter1d as G
 from scipy.spatial.transform import Rotation as R
 import film, relief
-from attitude import worlds
+from attitude import worlds, felt
 key, name, src, id, title, run, start = sys.argv[1:8]; t0, t1 = float(sys.argv[8]), float(sys.argv[9]); f = film.Film(key, name); here = Path(__file__).resolve(); M = json.loads((here.parent / f'moments_{key}.json').read_text())
 STANCES = ['still', 'ride', 'sit', 'strap', 'rise', 'fall', 'lie', 'walk', 'lift']
 S = np.load(src); T, X = S['t'], S['x']; t1 = min(t1, T[-1]); n = int(round((t1 - t0) * 60)) // 2 * 2; t = t0 + np.arange(n + 1) / 60; at = lambda c, u: PchipInterpolator(T, X[:, c])(u)
-p_ = film.WORK / f'{key}flow_all.npz'; F = np.load(p_ if p_.exists() else film.WORK / f'{key}flow.npz'); ft, v = F['t'], np.nan_to_num(F['v']) * (1 if p_.exists() else .97);  # flow_all comes from join.py; a film without a lift needs only flow
-w = worlds(*[np.interp(ft, T, X[:, c]) for c in (3, 4, 5)]).apply(v); tt = np.r_[ft, ft[-1] + .1001]; path = []
-for c, a in ((0, 0), (1, 2)): P = np.r_[0, np.cumsum(w[:, a] * np.diff(tt))]; quick = CubicSpline(tt, G(P, 1.)); slow = CubicSpline(T, G(X[:, c] - quick(T), 1.5)); path.append(quick(t) + slow(t))
+path = []; edge_ = lambda r, s: G(np.pad(r, 12, mode='reflect', reflect_type='odd'), s)[12:-12]
+if np.isfinite(S['acc'] if 'acc' in S else np.nan).all():  # flat light: the quick motion comes from the accelerometer, the places from the solve
+    ta, P3 = felt(f, S['acc'], T, X[:, 3:])
+    for c, a in ((0, 0), (1, 2)): quick = CubicSpline(ta, P3[:, a]); path.append(quick(t) + CubicSpline(T, edge_(X[:, c] - quick(T), 1.5))(t))
+else:
+    p_ = film.WORK / f'{key}flow_all.npz'; F = np.load(p_ if p_.exists() else film.WORK / f'{key}flow.npz'); ft, v = F['t'], np.nan_to_num(F['v']) * (1 if p_.exists() else .97);  # flow_all comes from join.py; a film without a lift needs only flow
+    w = worlds(*[np.interp(ft, T, X[:, c]) for c in (3, 4, 5)]).apply(v); tt = np.r_[ft, ft[-1] + .1001]
+    for c, a in ((0, 0), (1, 2)): P = np.r_[0, np.cumsum(w[:, a] * np.diff(tt))]; quick = CubicSpline(tt, G(P, 1.)); slow = CubicSpline(T, G(X[:, c] - quick(T), 1.5)); path.append(quick(t) + slow(t))
 x, z = path; g = relief.ground(x, z)
 y = PchipInterpolator(T, relief.ground(X[:, 0], X[:, 1]) + X[:, 2])(t); stand = g + at(2, t)  # hanging: a smooth height of its own; standing: height over the snow
 st = np.zeros(n + 1, int)
@@ -49,7 +54,16 @@ if bp.exists():
         for i_ in np.nonzero((tg > a_ - .6) & (tg < end))[0]:
             if blow[i_] > 1.65 and tg[i_] - last > .3 and blow[i_] == blow[max(i_ - 9, 0):i_ + 10].max():
                 big = blow[i_] > 4; last = tg[i_]; hits.append(dict(time=round(float(last - t0), 3), type='hit', part='hip' if big else 'hand', material='piste', force=round(float(min(55 * blow[i_], 420) if big else min(45 * (blow[i_] - .9), 46)), 1), speed=round(float(np.interp(last - .2, t, sp)), 2)))
-    print('blows', [(round(h['time'] + t0, 2), h['part'], h['force']) for h in hits])
+    # Sitting, strapping in, getting up: every rustle in the film's own sound, as a moment and a strength (numbers only).
+    qu = G(B[:, 2:].mean(1), 1.5)
+    for a_, b_, s_ in M['stances']:
+        if s_ not in ('sit', 'strap', 'lie', 'rise', 'fall'): continue
+        i0, i1 = int((a_ + (.6 if s_ == 'fall' else 0)) * 30), int(b_ * 30); med = np.median(qu[i0:i1]); last = -9
+        for i_ in range(max(i0, 4), min(i1, len(qu) - 5)):
+            if qu[i_] == qu[i_ - 4:i_ + 5].max() and qu[i_] - qu[max(i_ - 9, 0):i_ + 1].min() > 3 and i_ - last > 5:
+                last = i_; up = float(np.clip((qu[i_] - med + 4) / 14, .05, 1)); hits.append(dict(time=round(i_ / 30 - t0, 3), type='rustle', part='glove' if up > .5 else 'jacket', force=round(up, 2)))
+    hits.sort(key=lambda h: h['time']); print('rustles', sum(h['type'] == 'rustle' for h in hits))
+    print('blows', [(round(h['time'] + t0, 2), h['part'], h['force']) for h in hits if h['type'] == 'hit'])
 sp = np.where(np.isin(st, [2, 3, 6]), 0, sp)  # sitting, strapping in, lying: the board is still, whatever the head does
 feet = np.stack([x, np.where(lift, eye[:, 1] - .85, g), z], 1); d = .5; gx = (relief.ground(x + d, z) - relief.ground(x - d, z)) / (2 * d); gz = (relief.ground(x, z + d) - relief.ground(x, z - d)) / (2 * d); nn = np.stack([-gx, np.ones_like(gx), -gz], 1); nn[lift] = [0, 1, 0]; nn /= np.linalg.norm(nn, axis=1)[:, None]
 crash = np.zeros(n + 1)
@@ -62,4 +76,4 @@ ride = dict(name=title, run=run, date=day.isoformat(), film=True, duration=n / 6
                         stops=tr(15, np.interp(t[::4], clock, G(ev, 2) - np.median(ev))), shutter=tr(15, np.interp(t[::4], clock, f.m['shutter']))), events=hits, weather=json.loads(sky.read_text()) if sky.exists() else [])
 root = here.parents[2]; out = root / f'public/films/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
 subprocess.run(['node', '--input-type=module', '-e', js], input=json.dumps(ride).encode(), check=True, cwd=root)
-jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (t > 404))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})
+jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (~lift & (st > 0)))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})

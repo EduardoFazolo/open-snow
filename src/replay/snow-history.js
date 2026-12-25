@@ -1,3 +1,4 @@
+import { Banks, banks } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
 
@@ -13,6 +14,7 @@ struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i
 `;
 const paint =
   header +
+  banks +
   /* wgsl */ `
 @group(0) @binding(1) var lanes: texture_2d<f32>;
 @vertex fn quad(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
@@ -32,7 +34,11 @@ const paint =
       h=0.00125*cos(139.63*lane+2.5*ribs.z)*smoothstep(0.22,0.74,ribs.w)*(1.0-0.82*strip.tracked);
     }
   }
-  return vec4f(0.36+h*10.0,0.5,0,1);
+  let pile=bank(strip.origin+(p.xy-1.0)*strip.pixel);
+  // Boots and edges crush the loose top, leaving the compacted
+  // body of the deposit below. Alpha is unchanged by later strokes.
+  let body=max(0.0,pile.x-0.043)*0.88;
+  return vec4f(0.36+(h+min(0.0,pile.x))*10.0,0.5+pile.y,max(0.0,pile.x-body)/0.095,body/0.31);
 }
 struct V {
   @builtin(position) clip: vec4f,
@@ -120,6 +126,21 @@ struct V {
   // harder fragments. Keep these inside wide sweeps, away from the lip.
   let islands=strip.lumps*skid*scrape*remnants*(broken.x+0.45*chips.x);
   let raised=(0.009+skid*0.02)*lip*pile*(0.15+0.9*broken.z)+0.063*pieces+0.025*islands;
+  if(v.path.y<0.0){
+    // Tracks crossing the uncompressed face bite deeper. Some
+    // traverses are boot steps with alternating weight on each foot.
+    let walk=v.path.y < -54.0;
+    let pace=along/0.63+0.23*slow.z;
+    let heel=vec2f(x+0.075*cos(3.14159*floor(pace)),(fract(pace)-0.5)*0.31);
+    let print=length(heel)+0.023*(broken.y-0.5);
+    let sole=1.0-smoothstep(0.038,0.096+aa,print);
+    let c=clamp(load*(0.48+0.62*slow.z),0.0,1.0);
+    let pressureCut=select(base,sole,walk)*c;
+    let rim=select(lip*fringe,1.0-smoothstep(0.0,0.04,abs(print-0.095)),walk);
+    let heave=rim*c*strip.lumps*(0.33+1.28*broken.x);
+    let cover=min(1.0,pressureCut+0.47*heave);
+    return vec4f(0.36*cover-0.31*pressureCut+heave*0.18,cover*0.5+0.16*heave,0.0,cover);
+  }
   let coverage=clamp(scrape+pile*lip*0.46+pieces*2.25,0.0,1.0);
   // Store loose material separately. Smooth bottoms keep their albedo.
   return vec4f(0.36*coverage+(depth+raised)*10.0,0.5*coverage+min(0.48,raised*13.0),0.0,coverage);
@@ -132,12 +153,17 @@ const finish =
   /* wgsl */ `
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm,write>;
-fn heightAt(i:vec2i)->f32 { return textureLoad(src,i,0).x; }
+// Preserve the fine profile in red throughout blending. Blue and
+// alpha hold the loose and compacted parts of the bank in metres.
+fn heightAt(i:vec2i)->f32 {
+  let a=textureLoad(src,i,0);
+  return (a.x-0.36)*0.1+a.z*0.095+a.w*0.31;
+}
 @compute @workgroup_size(8,8) fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1;
   let dh=vec2f(heightAt(i+vec2i(1,0))-heightAt(i-vec2i(1,0)),heightAt(i+vec2i(0,1))-heightAt(i-vec2i(0,1)));
-  let h=textureLoad(src,i,0).xy;
-  textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(0.502+dh*(0.05/strip.pixel),h));
+  let h=vec2f((heightAt(i)+0.04)*2.5,textureLoad(src,i,0).y);
+  textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(0.502+dh*(0.5/strip.pixel),h));
 }
 @compute @workgroup_size(8,8) fn down(@builtin(global_invocation_id) id:vec3u){
   let n=vec2i(textureDimensions(dst));
@@ -224,7 +250,7 @@ export class SnowHistory {
           attributes: [0, 1, 2, 3].map(i => ({ shaderLocation: i, offset: i * 16, format: 'float32x4' })),
         },
       ],
-      { color, alpha: color },
+      { color, alpha: { srcFactor: 'zero', dstFactor: 'one' } },
     );
     const brush = view(bed).createView();
     const tile = device.createSampler({
@@ -234,7 +260,8 @@ export class SnowHistory {
       minFilter: 'linear',
       mipmapFilter: 'linear',
     });
-    this.base = bind(this.groom, unif, view(lanes).createView(), brush, tile);
+    this.banks = new Banks(device, ground);
+    this.base = bind(this.groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView());
     this.coat = bind(this.ribbon, unif, null, brush, tile);
     const code = device.createShaderModule({ code: finish });
     this.reduce = ['gradient', 'down'].map(entryPoint =>
@@ -361,6 +388,7 @@ export class SnowHistory {
       state.tracked,
     ]);
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);
+    this.banks.paint(x * pixel, z * pixel, w * pixel, h * pixel);
     device.queue.writeBuffer(this.settings, 0, cfg);
     if (end) device.queue.writeBuffer(this.vertex, 0, this.data, 0, end);
     const cmd = device.createCommandEncoder();

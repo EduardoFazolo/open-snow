@@ -12,6 +12,7 @@
 //   terraces [{ front: [two ends as in lines], deep, people }]: a crowd at tables
 //   beyond  metres: nothing in the list is nearer than this, so a small crest right in front of the camera cannot catch a sight line
 //   clear   [x0, z0, x1, z1]: here the ride shows only what is in this list, nothing placed by rule
+//   lifts   how the lifts ran that day, see clock() in src/resort.js: speed, seconds from chair to chair, where a chair hung at second 0, stops, the rider's bar
 // Writes the solved places under `things`, and with --write also into the ride as `props`.
 import fs from 'node:fs';
 import { Quaternion, Vector3 } from 'three';
@@ -273,6 +274,7 @@ fs.writeFileSync(
 );
 if (process.argv.includes('--write')) {
   ride.props = { clear: list.clear, things: list.things };
+  if (list.lifts) ride.lifts = list.lifts;
   fs.writeFileSync(firn, new Uint8Array(encodeRide(ride)));
   console.log('wrote', firn, fs.statSync(firn).size, 'bytes,', list.things.length, 'things');
 }

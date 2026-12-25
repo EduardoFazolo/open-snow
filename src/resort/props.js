@@ -82,7 +82,7 @@ function gun() {
 /** A snow lance: a thin mast that leans over the run, padded where people ride past. */
 const lance = () =>
   join([
-    tube(0.42, 0.42, 2.4, 0, 0.75, 0, padding, 12),
+    tube(0.42, 0.42, 2.4, 0, 0.75, 0, JACKET, 12),
     tube(0.3, 0.42, 0.08, 0, 1.98, 0, snow, 12),
     rod([0, 1.7, 0], [0, 9.4, 1.35], 0.055, steel),
     rod([0, 9.4, 1.35], [0, 9.55, 1.9], 0.09, steel),
@@ -137,6 +137,45 @@ const table = () =>
   join([
     block(1.8, 0.07, 0.8, 0, 0.76, 0, wood),
     ...[-1, 1].flatMap(k => [block(1.8, 0.06, 0.3, 0, 0.45, k * 0.72, wood), block(0.09, 0.8, 1.3, k * 0.7, 0.36, 0, wood)]),
+  ]);
+/** Eight-sided summer house of the restaurant: glass all round, a low green tent roof, a little lantern on top. */
+const pavilion = () => {
+  const green = [0.004, 0.052, 0.036],
+    glass = [0.018, 0.024, 0.027],
+    ring = (r0, r1, y0, y1, c) =>
+      paint(new THREE.CylinderGeometry(r1, r0, y1 - y0, 8, 1, true).rotateY(Math.PI / 8).translate(0, (y0 + y1) / 2, 0), c);
+  return join([
+    ring(6.5, 6.5, -0.5, 2.6, glass),
+    ring(6.62, 6.62, -0.5, 0.75, [0.085, 0.045, 0.022]),
+    ring(7.4, 7.2, 2.5, 2.85, [0.02, 0.03, 0.03]),
+    ring(7.3, 0.7, 2.85, 5.1, green),
+    ring(0.7, 0.7, 5.05, 5.6, glass),
+    ring(0.95, 0.1, 5.6, 5.95, green),
+    tube(0.04, 0.04, 1, 0, 6.3, 0, black, 5),
+    ...Array.from({ length: 16 }, (_, i) => {
+      const a = (i / 16) * Math.PI * 2;
+      return tube(0.05, 0.05, 3.1, Math.sin(a) * (i % 2 ? 6.1 : 6.55), 1.05, Math.cos(a) * (i % 2 ? 6.1 : 6.55), black, 4);
+    }),
+    ...Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2;
+      return rod(
+        [Math.sin(a) * 7.25, 2.88, Math.cos(a) * 7.25],
+        [Math.sin(a) * 0.7, 5.12, Math.cos(a) * 0.7],
+        0.05,
+        [0.003, 0.035, 0.024],
+      );
+    }),
+  ]);
+};
+/** Canvas deck chair, sun side forward. */
+const deckchair = () =>
+  join([
+    paint(new THREE.BoxGeometry(0.56, 0.02, 0.95).rotateX(0.95).translate(0, 0.6, -0.2), JACKET),
+    paint(new THREE.BoxGeometry(0.56, 0.02, 0.6).rotateX(0.12).translate(0, 0.3, 0.33), JACKET),
+    ...[-0.3, 0.3].flatMap(x => [
+      rod([x, 0, 0.75], [x, 1.02, -0.5], 0.02, wood),
+      rod([x, 0, -0.55], [x, 0.42, 0.62], 0.02, wood),
+    ]),
   ]);
 /** A big parasol, dark green, with a little snow on it. */
 const umbrella = () =>
@@ -260,6 +299,8 @@ export const kinds = {
   table: [table, 1.4, 0.7, 600],
   canopy: [canopy, 0, 0, 1800],
   umbrella: [umbrella, 0, 0, 1500],
+  pavilion: [pavilion, 0, 0, 2500],
+  deckchair: [deckchair, 0.5, 0.8, 700],
   ...Object.fromEntries(
     Object.entries(poses).map(([k, f]) => ['person-' + k, [f, 0.4, { sit: 0.9, bench: 0, ride: 1.5 }[k] ?? 1.7, 1100]]),
   ),
@@ -283,7 +324,14 @@ const trousers = [
   [0.03, 0.04, 0.07],
   [0.13, 0.13, 0.13],
 ];
-const colours = { sign: teal, disc: [0.02, 0.12, 0.42], flag: [0.8, 0.42, 0.01], feather: [0.36, 0.015, 0.015] };
+const colours = {
+  sign: teal,
+  disc: [0.02, 0.12, 0.42],
+  flag: [0.8, 0.42, 0.01],
+  feather: [0.36, 0.015, 0.015],
+  deckchair: [0.62, 0.42, 0.55],
+  lance: padding,
+};
 const dice = seed => {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return s - Math.floor(s);
@@ -325,7 +373,12 @@ class Crowd {
   }
   /** Choose the ones near enough to matter. */
   pick(cam) {
-    const near = this.list.filter(o => (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2 < this.reach ** 2);
+    const clock = this.props.time,
+      near = this.list.filter(
+        o =>
+          (!o.during || (clock >= o.during[0] && clock < o.during[1])) &&
+          (o.x - cam.x) ** 2 + (o.z - cam.z) ** 2 < this.reach ** 2,
+      );
     if (near.length > this.room)
       near.sort((a, b) => (a.x - cam.x) ** 2 + (a.z - cam.z) ** 2 - (b.x - cam.x) ** 2 - (b.z - cam.z) ** 2).length = this.room;
     this.shown = near;
@@ -463,8 +516,16 @@ export class Props {
         while (left < L) {
           count++;
           for (const s of [-1, 1]) {
-            const x = q[0] + (dx * left) / L - (dz / L) * s * 15,
-              z = q[1] + (dz * left) / L + (dx / L) * s * 15;
+            // Nobody plants a pole in a rock wall: it moves towards the run until the ground holds it, or there is none here.
+            const wide = [15, 12, 9, 7].find(d => {
+              const x = q[0] + (dx * left) / L - (dz / L) * s * d,
+                z = q[1] + (dz * left) / L + (dx / L) * s * d,
+                g = ground.sample(x, z);
+              return Math.hypot(g.gx, g.gz) < 0.84 && ground.surface(x, z, 1) < 0.12;
+            });
+            if (!wide) continue;
+            const x = q[0] + (dx * left) / L - (dz / L) * s * wide,
+              z = q[1] + (dz * left) / L + (dx / L) * s * wide;
             if (ground.surface(x, z, 0) >= 0.75) continue;
             poles.push([x, ground.height(x, z), z, ...col[p.level], s]);
             if (s > 0 && count % 4 === 1)
@@ -585,14 +646,46 @@ export class Props {
       .filter(o => !hidden(o.x, o.z))
       .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));
     things.forEach((o, i) => this.#stand(o, i));
+    this.edges = [...new Set(things.flatMap(o => o.during ?? []))];
     this.dirty = true;
     this.resort.sat = this.resort.sat2 = null; // the shadow pictures are out of date
   }
   /** A terrace is tables, an awning and guests; a net is a strip; the rest is what it is. */
   #unfold(o, seed) {
+    if (o.type === 'boards') {
+      this.#boards(o);
+      return [];
+    }
+    if (o.type === 'tracks') {
+      this.#tracks(o, seed);
+      return [];
+    }
+    if (o.type === 'barriers') {
+      this.#barriers(o);
+      return [];
+    }
     if (o.type === 'net' || o.type === 'slats') {
       this.#strip(o);
       return [];
+    }
+    if (o.type === 'deckchairs') {
+      // a row, a little untidy, in pairs, all looking at the sun
+      const [[ax, az], [bx, bz]] = o.pts,
+        L = Math.hypot(bx - ax, bz - az),
+        n = Math.floor(L / 0.85);
+      return Array.from({ length: n }, (_, i) => i)
+        .filter(i => i % 5 !== 4)
+        .map(i => {
+          const f = (i + 0.5 + (dice(seed + i) - 0.5) * 0.3) / n,
+            out = (dice(seed + i * 3.3) - 0.5) * 0.9;
+          return {
+            type: 'deckchair',
+            x: ax + (bx - ax) * f - ((bz - az) / L) * out,
+            z: az + (bz - az) * f + ((bx - ax) / L) * out,
+            turn: (o.turn ?? 0) + (dice(seed + i * 7.1) - 0.5) * 26,
+            rgb: o.rgb,
+          };
+        });
     }
     if (o.type === 'crowd') {
       // people stand about in twos, threes and fours, turned to each other
@@ -606,7 +699,13 @@ export class Props {
         for (let i = 0; i < n; i++) {
           const b = (i / n) * 6.283 + a,
             w = n > 1 ? 0.75 : 0;
-          out.push({ type: 'person', x: x + Math.sin(b) * w, z: z + Math.cos(b) * w, turn: ((b + Math.PI) * 180) / Math.PI });
+          out.push({
+            type: 'person',
+            during: o.during,
+            x: x + Math.sin(b) * w,
+            z: z + Math.cos(b) * w,
+            turn: ((b + Math.PI) * 180) / Math.PI,
+          });
         }
       }
       return out;
@@ -641,7 +740,7 @@ export class Props {
         const a = ((c + 0.5) * L) / cols,
           b = 1.4 + ((r + 0.5) * (deep - 1.4)) / rows;
         out.push({ type: 'table', ...at(a, b), turn: face + 90 });
-        if (o.shade && dice(seed + r * 17 + c * 23) < 0.4)
+        if (o.umbrellas && dice(seed + r * 17 + c * 23) < 0.22)
           out.push({ type: 'umbrella', ...at(a, b), turn: dice(r + c * 3) * 360 });
         for (const [da, side] of [
           [-0.55, -1],
@@ -690,10 +789,11 @@ export class Props {
       rgb: o.rgb ?? (person ? jackets[Math.floor(dice(seed) * jackets.length)] : (colours[name] ?? snow)),
       legs: trousers[Math.floor(dice(seed + 1) * trousers.length)],
       way: o.way,
+      during: o.during,
       wide: kind[1],
       high: kind[2],
       phase: dice(seed + 3) * 6.28,
-      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy', 'umbrella'].includes(name),
+      level: ['sign', 'disc', 'flag', 'feather', 'lance', 'dome', 'canopy', 'umbrella', 'pavilion'].includes(name),
       thin: person || ['sign', 'lance', 'disc', 'flag'].includes(name),
     };
     if (live) along(o.way, this.time, it);
@@ -705,6 +805,249 @@ export class Props {
     it.y = g.y - 0.03;
     it.gx = g.gx;
     it.gz = g.gz;
+  }
+  /** Snow fence of level boards on squared posts, as beside the lifts here: posts every 4.1 m, 2.9 m high, seven boards with gaps, snow on top. */
+  #boards({ pts, high = 2.9, gap = 4.1, rows = 7 }) {
+    const { ground, t } = this,
+      near = [],
+      wall = [],
+      side = [],
+      index = [],
+      at = [],
+      wood = i => {
+        const k = 0.75 + dice(i) * 0.5;
+        return [0.135 * k, 0.108 * k, 0.08 * k];
+      };
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]],
+        n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / gap));
+      for (let k = i > 1 ? 1 : 0; k <= n; k++) at.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }
+    const low = 0.42,
+      pitch = (high - 0.12 - low) / rows;
+    let run = 0;
+    at.forEach(([x, z], i) => {
+      const y = ground.height(x, z),
+        [ax, az] = at[Math.max(i - 1, 0)],
+        [bx, bz] = at[Math.min(i + 1, at.length - 1)],
+        turn = Math.atan2(-(bz - az), bx - ax);
+      const box = (w, h, d, up, out, c) =>
+        near.push(paint(new THREE.BoxGeometry(w, h, d).translate(0, up, out).rotateY(turn).translate(x, y, z), c));
+      box(0.2, high + 0.9, 0.2, high / 2 - 0.4, 0, [0.075, 0.05, 0.033]);
+      box(0.27, 0.13, 0.27, high + 0.1, 0, snow);
+      if (!i) return void (wall.push(x, y + low, z, x, y + high - 0.12, z), side.push(0, 0, 0, rows));
+      const L = Math.hypot(x - ax, z - az),
+        y0 = ground.height(ax, az),
+        slope = Math.atan2(y - y0, L),
+        way = Math.atan2(-(z - az), x - ax);
+      for (let k = 0; k < rows; k++) {
+        const sag = (dice(i * 7 + k) - 0.5) * 0.035,
+          plank = (h, d, up, c) =>
+            near.push(
+              paint(
+                new THREE.BoxGeometry(Math.hypot(L, y - y0) + 0.1, h, d)
+                  .rotateZ(slope + sag * 0.2)
+                  .translate(0, 0, 0.12)
+                  .rotateY(way)
+                  .translate((x + ax) / 2, (y + y0) / 2 + up, (z + az) / 2),
+                c,
+              ),
+            );
+        plank(0.16, 0.04, low + (k + 0.5) * pitch + sag, wood(i * 13 + k));
+        if (k === rows - 1 || dice(i * 5 + k * 3) < 0.3) plank(0.05, 0.07, low + (k + 0.5) * pitch + 0.1 + sag, snow);
+      }
+      run += L;
+      const v = wall.length / 3;
+      wall.push(x, y + low, z, x, y + high - 0.12, z);
+      side.push(run, 0, run, rows);
+      index.push(v - 2, v, v - 1, v - 1, v, v + 1);
+    });
+    const add = (geo, m, cast) => {
+      const o = new THREE.Mesh(geo, m);
+      o.frustumCulled = false;
+      o.userData.noCast = !cast;
+      if (!cast) o.renderOrder = 2;
+      this.strips.push(o);
+      this.resort.group.add(o);
+    };
+    // Real boards close by. From 45 m on one sheet that covers as much of each pixel as the boards would: thin boards far away blink.
+    const away = length(positionWorld.sub(cameraPosition));
+    if (!this.timber) {
+      this.timber = this.basic(
+        t,
+        t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+      );
+      this.timber.alphaTestNode = float(0.5);
+      this.timber.opacityNode = step(away, 45);
+    }
+    add(join(near), this.timber, true);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(side, 2));
+    g.setIndex(index);
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      q = uv(),
+      wy = q.y.fwidth().max(0.02),
+      wx = q.x.fwidth().div(gap).max(0.01),
+      cover = (x, w, part) => {
+        const sum = v =>
+          floor(v)
+            .mul(part)
+            .add(min(fract(v), part));
+        return sum(x.add(w.mul(0.5)))
+          .sub(sum(x.sub(w.mul(0.5))))
+          .div(w)
+          .clamp(0, 1);
+      },
+      board = cover(q.y.add(0.26), wy, 0.52),
+      post = cover(q.x.div(gap).add(0.035), wx, 0.07);
+    // the side that is seen decides how it is lit
+    const face = positionWorld.dFdx().cross(positionWorld.dFdy()).normalize(),
+      // edge-on neither side counts: the light goes over from one to the other instead of jumping
+      seen = face
+        .dot(normalize(cameraPosition.sub(positionWorld)))
+        .div(0.2)
+        .clamp(-1, 1),
+      toward = normalize(face.mul(seen).add(vec3(0, 0.4, 0).mul(abs(seen).oneMinus())));
+    m.colorNode = t.shade(mix(vec3(0.135, 0.108, 0.08), vec3(0.07, 0.05, 0.035), post), toward, positionWorld, vec3(0));
+    // the more one looks along the fence, the more its boards and posts hide what is behind
+    const facing = abs(face.dot(cameraPosition.sub(positionWorld).normalize())).max(0.16);
+    m.opacityNode = max(board, post).oneMinus().max(0.001).pow(facing.reciprocal().min(5)).oneMinus().mul(step(45, away));
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    add(g, m, false);
+  }
+  /** Rows of steel snow bridges that hold the slope above the valley: rows lie along the contour, one above the other. */
+  #barriers({ x, z, rows = 3, n = 8, step: up = 11 }) {
+    const { ground, t } = this,
+      parts = [],
+      g = ground.sample(x, z),
+      s = Math.hypot(g.gx, g.gz) || 1,
+      rise = [g.gx / s, g.gz / s],
+      way = [-rise[1], rise[0]],
+      turn = Math.atan2(-way[1], way[0]),
+      rust = [0.05, 0.042, 0.036];
+    for (let r = 0; r < rows; r++)
+      for (let i = 0; i < n; i++) {
+        const a = (i - (n - 1) / 2) * 3.7 + dice(r * 3 + 1) * 5,
+          b = (r - (rows - 1) / 2) * up,
+          px = x + way[0] * a + rise[0] * b,
+          pz = z + way[1] * a + rise[1] * b,
+          y = ground.height(px, pz);
+        const bar = (w, h, d, u, v, o) =>
+          parts.push(
+            paint(new THREE.BoxGeometry(w, h, d).translate(u, v, o).rotateX(0.28).rotateY(turn).translate(px, y, pz), rust),
+          );
+        for (let k = 0; k < 6; k++) bar(3.6, 0.24, 0.2, 0, 0.5 + k * 0.56, 0);
+        for (const u of [-1.1, 1.1]) bar(0.12, 3.6, 0.16, u, 1.5, 0.18);
+        parts.push(
+          paint(
+            new THREE.BoxGeometry(3.4, 0.16, 0.3)
+              .translate(0, 3.05, 0.9)
+              .rotateY(turn)
+              .translate(px, y - 0.1, pz),
+            snow,
+          ),
+        );
+      }
+    this.solid ??= this.basic(
+      t,
+      t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+    );
+    const o = new THREE.Mesh(join(parts), this.solid);
+    o.frustumCulled = false;
+    this.strips.push(o);
+    this.resort.group.add(o);
+  }
+  /** Single old ski and board tracks beside a run: soft grooves that wander down a band of snow between pts, `wide` metres broad. */
+  #tracks({ pts, wide = 14, n = 14 }, seed) {
+    const { ground, t } = this,
+      P = [],
+      Q = [],
+      I = [],
+      d = [0];
+    for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const on = s => {
+      let i = 1;
+      while (i < pts.length - 1 && d[i] < s) i++;
+      const f = (s - d[i - 1]) / (d[i] - d[i - 1]);
+      return [0, 1].map(c => pts[i - 1][c] + (pts[i][c] - pts[i - 1][c]) * f);
+    };
+    // the corners of the drawn line are rounded over some twenty metres
+    const place = s => {
+      const near = [-12, -6, 0, 6, 12].map(o => on(s + o)),
+        [x, z] = [0, 1].map(c => near.reduce((a, p) => a + p[c], 0) / 5),
+        [ux, uz] = [near[4][0] - near[0][0], near[4][1] - near[0][1]],
+        L = Math.hypot(ux, uz) || 1;
+      return [x, z, [ux / L, uz / L]];
+    };
+    const total = d.at(-1);
+    for (let k = 0; k < n; k++) {
+      const r = j => dice(seed * 17 + k * 7.7 + j * 3.1),
+        from = r(1) * total * 0.55,
+        to = Math.min(total, from + total * (0.3 + 0.6 * r(2))),
+        home = (r(3) - 0.5) * wide * 0.8,
+        swing = 0.4 + r(4) * wide * 0.16,
+        beat = 9 + r(5) * 24,
+        drift = (r(6) - 0.5) * wide * 0.5,
+        half = 0.09 + r(7) ** 2 * 0.17;
+      let last = null;
+      for (let s = from; s <= to; s += 0.8) {
+        const [x, z, u] = place(s),
+          f = (s - from) / (to - from),
+          off =
+            home +
+            drift * f +
+            swing * Math.sin((s / beat) * 6.283 + r(8) * 6) +
+            0.4 * swing * Math.sin((s / beat) * 2.9 + r(9) * 6);
+        const at = (wide / 2) * Math.tanh((off / wide) * 2), // eases towards the edge of the band instead of turning a corner there
+          cx = x - u[1] * at,
+          cz = z + u[0] * at;
+        if (last) {
+          const L = Math.hypot(cx - last[0], cz - last[1]) || 1,
+            nx = -(cz - last[1]) / L,
+            nz = (cx - last[0]) / L,
+            v = P.length / 3,
+            fade = Math.min(f, 1 - f) < 0.03 ? 0 : 1;
+          for (const e of [-1, 1]) {
+            const px = cx + nx * half * 1.7 * e,
+              pz = cz + nz * half * 1.7 * e;
+            P.push(px, ground.height(px, pz) + 0.07, pz);
+            Q.push(e, fade, nx, nz);
+          }
+          if (last[2]) I.push(v - 2, v, v - 1, v - 1, v, v + 1);
+          last = [cx, cz, true];
+        } else last = [cx, cz, false];
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('groove', new THREE.Float32BufferAttribute(Q, 4));
+    g.setIndex(I);
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      q = varying(attribute('groove', 'vec4')),
+      u = q.x,
+      // a trough with a low soft bank on both sides: only its slope is needed for the light
+      tilt = u
+        .mul(3)
+        .mul(u.mul(u).mul(-5.5).exp())
+        .sub(u.mul(2.2).mul(abs(u).sub(0.72).mul(abs(u).sub(0.72)).mul(-26).exp())),
+      n3 = normalize(vec3(q.z.mul(tilt).mul(-0.75), 1, q.w.mul(tilt).mul(-0.75))),
+      deep = u.mul(u).mul(-5).exp().mul(0.16).oneMinus(); // a trough sees less sky
+    m.colorNode = t.shade(vec3(0.86, 0.885, 0.92).mul(deep), n3, positionWorld, vec3(0));
+    m.opacityNode = smoothstep(1, 0.72, abs(u))
+      .mul(q.y)
+      .mul(0.92)
+      .mul(varying(smoothstep(420, 160, length(positionWorld.sub(cameraPosition)))))
+      // right under the board the snow has its own fine marks
+      .mul(varying(smoothstep(3, 9, length(positionWorld.sub(cameraPosition)))));
+    m.positionNode = positionGeometry.sub(positionGeometry.sub(cameraPosition).mul(0.02));
+    m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
+    const o = new THREE.Mesh(g, m);
+    o.frustumCulled = false;
+    o.userData.noCast = true;
+    o.renderOrder = 1.9;
+    this.strips.push(o);
+    this.resort.group.add(o);
   }
   /** Nets and slat fences follow the ground from post to post. */
   #strip({ type, pts, rgb = [0.02, 0.32, 0.2], high, posts = 4.2, gap }) {
@@ -798,6 +1141,8 @@ export class Props {
     }
   }
   at(time) {
+    // people who were only there for a while
+    for (const e of this.edges ?? []) if (e > Math.min(this.time, time) && e <= Math.max(this.time, time)) this.dirty = true;
     this.time = time;
   }
   /** Once per simulated step: who is near, and where everybody is now. */

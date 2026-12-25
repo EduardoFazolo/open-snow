@@ -80,5 +80,18 @@
   ],
   "y": 2187.6,
   "why": "roof terrace of the restaurant's front wing, with its wooden railing: reference film, 817 to 841 s"
+ },
+ {
+  "barrel": {
+   "x": -4396.4,
+   "z": -402.9,
+   "dx": 0.932,
+   "dz": 0.362,
+   "w": 26.8,
+   "l": 42.4,
+   "eave": 6.2,
+   "high": 10.2
+  },
+  "why": "built after the laser flew. Footprint from the survey; black ribbed barrel and its height, 10 m over the snow, from film r9 at 938 and 944 s"
  }
 ]

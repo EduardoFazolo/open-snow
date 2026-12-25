@@ -23,10 +23,12 @@ import {
   max,
   texture,
   uv,
+  wgslFn,
   mx_noise_float,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+const INNER = 3.9; // metres, see the Crêtes station
 const PLAIN = 0,
   UPRIGHT = 1,
   LEVEL = 2,
@@ -36,7 +38,11 @@ const PLAIN = 0,
   GLASS = 6,
   STONE = 7,
   SNOWED = 8, // boards with snow stuck to them
-  GRAVEL = 9;
+  GRAVEL = 9,
+  SLABS = 10, // thin flat stones, as on the porch column
+  LOGS = 11, // rounded larch boards, silvered by the weather
+  PLATE = 12, // chequered steel
+  HOOD = 13; // white sheet that the snow below lights up
 const red = [0.085, 0.027, 0.016],
   brown = [0.31, 0.145, 0.055],
   cream = [0.63, 0.6, 0.5],
@@ -45,7 +51,7 @@ const red = [0.085, 0.027, 0.016],
   steel = [0.16, 0.17, 0.18],
   black = [0.025, 0.028, 0.032],
   snow = [0.86, 0.88, 0.91],
-  larch = [0.19, 0.115, 0.066],
+  larch = [0.25, 0.175, 0.112],
   concrete = [0.3, 0.3, 0.28],
   pad = [0.33, 0.012, 0.016],
   orange = [0.86, 0.1, 0.045],
@@ -183,10 +189,22 @@ function gableHut({ w, l, base, eave, ridge, over, wall, style, trim, roof = [0.
   return p;
 }
 
+/** Natural stone: cells of uneven size with straight-ish joints. x: number of the stone 0..1, y: distance to the joint, zw: spare. */
+const rubble = wgslFn(`fn rubble(p: vec2<f32>) -> vec4<f32> {
+  let w = p + 0.09 * vec2<f32>(sin(p.y * 2.3 + sin(p.x * 1.1)), sin(p.x * 1.9 + 1.7 * sin(p.y * 0.7)));
+  let c = floor(w); var a = 9.0; var b = 9.0; var id = vec2<f32>(0.0);
+  for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
+    let q = c + vec2<f32>(f32(i), f32(j)); let h = fract(sin(vec2<f32>(dot(q, vec2<f32>(127.1, 311.7)), dot(q, vec2<f32>(269.5, 183.3)))) * 43758.5453);
+    let s = 0.75 + 0.5 * fract(h.x * 17.0); let d = abs(w - q - 0.18 - 0.64 * h); let m = (max(d.x * 0.8, d.y) * 0.93 + 0.07 * (d.x + d.y)) * s;
+    if (m < a) { b = a; a = m; id = q; } else if (m < b) { b = m; }
+  } }
+  return vec4<f32>(fract(sin(dot(id, vec2<f32>(12.9898, 78.233))) * 43758.5453), b - a, 0.0, 0.0);
+}`);
 export function summit(resort, basic) {
   const t = resort.t,
     ground = resort.ground,
     H = (x, z) => ground.height(x, z),
+    discs = [], // round signs at the Crêtes station, in its own axes
     all = [];
 
   {
@@ -337,7 +355,7 @@ export function summit(resort, basic) {
       w = 5.35,
       p = [];
     const scaled = pts => pts.map(([x, y]) => [x * w, rope + y]);
-    p.push(prism(scaled(hull), 25, -12.5, [0.92, 0.93, 0.92], PLAIN));
+    p.push(prism(scaled(hull), 25, -12.5, [0.9, 0.905, 0.895], HOOD));
     p.push(prism(scaled(vault), 22.8, -11.4, [0.03, 0.036, 0.045], RIBS));
     for (const z of [-12.5, 11.4])
       p.push(prism(scaled(vault.map(([x, y]) => [x * 1.03, y * 1.05 - 0.05])), 1, z, [0.6, 0.61, 0.6]));
@@ -361,6 +379,7 @@ export function summit(resort, basic) {
     // ladder to the hull, a little aslant, with a sign on it
     for (const x of [0.8, 1.25]) p.push(bar([x, g - 2.6, -12], [x, rope - 1, -11.1], 0.035, grey));
     for (let i = 0; i < 17; i++) p.push(box(0.45, 0.04, 0.05, 1.02, g - 2.3 + i * 0.35, -11.95 + (i * 0.32 * 0.8) / 5.7, grey));
+    // Film r9 ran 4 m behind along the rope here (found on the surveyed hut): what was read from it stands that much further in.
     // the broad post beside the ramp: grey steel, its front a slanting chequer plate over a low plinth
     p.push(
       ...[
@@ -396,28 +415,28 @@ export function summit(resort, basic) {
           1.94,
           -0.17,
           [0.42, 0.4, 0.36],
+          PLATE,
         ],
-      ].map(([pts, wide, x, rgb]) => prism(pts, wide, x, rgb).applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2))),
+      ].map(([pts, wide, x, rgb, style]) =>
+        prism(
+          pts.map(([u, v]) => [u + INNER, v]),
+          wide,
+          x,
+          rgb,
+          style,
+        ).applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2)),
+      ),
     );
     for (const [x, y, z, tilt] of [
-      [-0.36, deck + 2.1, 1.74, 0.42],
+      [-0.36, deck + 2.1, 1.74 + INNER, 0.42],
       [0.9, g + 1.1, -11.75, 0],
       [-0.9, rope - 1.45, -11.45, 0],
     ]) {
       // faces the chairs that arrive (-z)
       const face = (geo, rgb, off) =>
         p.push(dress(geo.translate(0, 0, off).rotateY(Math.PI).rotateX(tilt).translate(x, y, z), rgb));
-      face(new THREE.CylinderGeometry(0.37, 0.37, 0.03, 28).rotateX(1.571), [0.012, 0.085, 0.24], 0.03);
-      // a small figure standing up from a seat
-      for (const [w, h, a, u, v] of [
-        [0.09, 0.09, 0, 0.09, 0.13],
-        [0.07, 0.26, 0.35, 0.03, -0.03],
-        [0.16, 0.05, 0, 0.03, -0.16],
-        [0.05, 0.13, 0, 0.09, -0.22],
-        [0.04, 0.38, 0, -0.15, -0.02],
-        [0.14, 0.04, 0, -0.09, -0.19],
-      ])
-        face(new THREE.PlaneGeometry(w, h).rotateZ(-a).translate(-u, v, 0), white, 0.05);
+      face(new THREE.CylinderGeometry(0.39, 0.39, 0.03, 32).rotateX(1.571), [0.5, 0.52, 0.52], 0.02);
+      discs.push({ x, y, z, tilt, kind: tilt ? 0 : 1 });
     }
     // joints between the panels of the underside, and the dark slots the hangers run in
     for (let z = -10; z <= 10; z += 2.5) p.push(box(5, 0.012, 0.03, 0, rope - 1.004, z, [0.3, 0.31, 0.31]));
@@ -426,7 +445,7 @@ export function summit(resort, basic) {
     for (const k of [-1, 1]) p.push(box(0.16, 0.24, 24, k * 3.6, rope - 0.62, 0, steel)); // rails the chairs run on
     all.push(place(p, -3969.95, 795.92, 51, 106));
     // The unloading ramp is snow (tools/finish.py heaps it up) behind a red wooden edge.
-    const at = (x, z) => [-3969.5 + x * 0.9011 + z * 0.4336, 795.7 - x * 0.4336 + z * 0.9011],
+    const at = (x, z) => [-3969.5 + x * 0.9011 + (z + INNER) * 0.4336, 795.7 - x * 0.4336 + (z + INNER) * 0.9011],
       edge = [];
     // One curved red board along the front, leaning outwards.
     const sheet = (nu, nv, f, rgb, style) => {
@@ -439,7 +458,7 @@ export function summit(resort, basic) {
       24,
       3,
       (u, v) => [0.25 + u * 5.2, deck + 0.02 - v * 0.6, -0.35 * Math.sin(u * Math.PI) - v * 0.55],
-      [0.2, 0.014, 0.014],
+      [0.17, 0.024, 0.024],
       SNOWED,
     );
     // Bare ground beside the ramp: a sheet that dives under the snow at its ragged rim.
@@ -466,33 +485,74 @@ export function summit(resort, basic) {
     all.push(place(edge, ...at(0, 0), 51, 106));
   }
   {
-    // Lift operators' cabin on the uphill side: larch boards over a stone foot.
+    // Lift operators' cabin beside the ramp, from the film at 339 to 343 s: silvered larch over natural stone, and at the corner towards the chairs that arrive
+    // a porch: the walls step back under the roof, which rests on a post on a column of thin slabs.
     const g = H(-3956.4, 794),
-      p = gableHut({
+      eave = g + 2.75,
+      ridge = g + 4.1,
+      sill = g + 1.12, // the stone ends here
+      [bx, bz] = [2.05, -4.35], // inner corner of the porch
+      hut = gableHut({
         w: 8.4,
         l: 13.4,
-        base: g - 3,
-        eave: g + 2.75,
-        ridge: g + 4.1,
-        over: 0.8,
+        base: eave - 0.06,
+        eave,
+        ridge,
+        over: 0.95,
         wall: larch,
-        style: LEVEL,
-        trim: brown,
-        drift: 0.24,
-      });
+        style: LOGS,
+        trim: [0.13, 0.085, 0.05],
+        drift: 0.34,
+      }),
+      p = [...hut];
+    const walls = (x0, x1, z0, z1) =>
+      p.push(
+        box(x1 - x0, eave - sill, z1 - z0, (x0 + x1) / 2, (eave + sill) / 2, (z0 + z1) / 2, larch, LOGS),
+        box(
+          x1 - x0 + 0.24,
+          sill - g + 3,
+          z1 - z0 + 0.24,
+          (x0 + x1) / 2,
+          (sill + g - 3) / 2,
+          (z0 + z1) / 2,
+          [0.2, 0.2, 0.19],
+          STONE,
+        ),
+      );
+    walls(-4.2, 4.2, bz, 6.7);
+    walls(-4.2, bx, -6.7, bz + 0.01);
+    const board = [0.2, 0.155, 0.105],
+      doorWood = [0.085, 0.052, 0.03];
     p.push(
-      box(8.6, 4.1, 13.6, 0, g - 0.95, 0, [0.27, 0.25, 0.21], STONE),
-      ...windowAt(2.3, 1.2, 1.1, g + 1.85, -6.83, brown, 2, -1),
-      box(0.95, 2.1, 0.08, -1.6, g + 1.05, -6.83, [0.1, 0.055, 0.03], UPRIGHT),
-      // porch at the corner: a stone column, a larch post on it, a plank walk
-      box(0.75, 2.4, 0.75, 4.6, g - 0.1, -7.1, [0.27, 0.25, 0.21], STONE),
-      box(0.42, 1.2, 0.42, 4.6, g + 1.65, -7.1, larch, UPRIGHT),
-      box(3.2, 0.14, 1.5, 3.2, g + 0.02, -7.5, [0.2, 0.17, 0.14], LEVEL),
+      // corner boards
+      ...[
+        [-4.2, -6.7],
+        [bx, -6.7],
+        [4.2, bz],
+        [4.2, 6.7],
+      ].map(([x, z]) => box(0.24, eave - sill, 0.24, x, (eave + sill) / 2, z, board, UPRIGHT)),
+      // ramp side: a wide window and a narrow door at the far end
+      ...windowAt(2.2, 1.15, -0.2, g + 1.95, -6.72, doorWood, 2, -1),
+      box(0.95, 2.15, 0.1, -3.2, g + 1.1, -6.78, doorWood, UPRIGHT),
+      // porch: door in the back, a window beside the corner, the floor, the column and its post, a beam under the eave
+      box(0.95, 2.15, 0.1, 3.3, g + 1.1, bz - 0.06, doorWood, UPRIGHT),
+      ...windowAt(0.75, 1.05, 2.45, g + 1.95, bz - 0.04, doorWood, 1, -1),
+      box(3.3, 0.16, 3.2, 3.6, g + 0.02, -5.7, [0.24, 0.215, 0.185], LEVEL),
+      box(3.6, 0.14, 1.1, 2.6, g - 0.02, -7.5, [0.24, 0.215, 0.185], LEVEL),
+      box(0.72, sill - g + 1.1, 0.72, 4.05, (sill + g - 0.9) / 2, -6.5, [0.2, 0.2, 0.19], SLABS),
+      box(0.36, eave - sill, 0.36, 4.05, (eave + sill) / 2, -6.5, [0.34, 0.28, 0.205], UPRIGHT),
+      box(0.24, 0.3, 13.6, 4.2, eave - 0.12, 0, board, UPRIGHT),
+      box(8.6, 0.3, 0.24, 0, eave - 0.12, -6.7, board, LEVEL),
+    );
+    // rafters, dark gutter with its brackets, a red hose hung over the end
+    for (let i = 0; i < 15; i++) p.push(box(1.1, 0.13, 0.1, 4.75, eave - 0.2, -6.6 + i * 0.94, board));
+    p.push(bar([5.25, eave - 0.32, -7.6], [5.25, eave - 0.32, 7.6], 0.085, [0.05, 0.056, 0.062], 8));
+    for (let i = 0; i < 12; i++) p.push(box(0.2, 0.2, 0.025, 5.25, eave - 0.3, -7 + i * 1.27, [0.09, 0.096, 0.1]));
+    p.push(
       ...sideways([
-        ...windowAt(1.4, 1.1, -3.4, g + 1.75, 4.24, white, 2),
-        ...windowAt(1.4, 1.1, 1.2, g + 1.75, 4.24, white, 2),
-        box(1, 2.1, 0.08, 4.4, g + 1.1, 4.25, brown, UPRIGHT),
-      ]),
+        ...windowAt(1.6, 1.1, 0.4, g + 1.95, 4.24, doorWood, 2),
+        ...windowAt(1.6, 1.1, 4.2, g + 1.95, 4.24, doorWood, 2),
+      ]).map(q => q.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI))),
     );
     all.push(place(p, -3956.4, 792.6, 63, -35));
   }
@@ -670,36 +730,54 @@ export function summit(resort, basic) {
       ribs = smoothstep(0.42, 0.5, abs(fract(face.y.div(1.15)).sub(0.5)))
         .mul(0.45)
         .oneMinus();
-    // rough stones in courses, each its own grey or brown, with dark joints
-    const course = face.y.div(0.23),
-      rowId = floor(course),
-      lie = face.x.div(0.44).add(fract(sin(rowId.mul(37.7)).mul(91.3)).mul(3)),
-      stoneId = fract(sin(floor(lie).mul(12.99).add(rowId.mul(78.2))).mul(4375.5)),
-      joint = smoothstep(0, 0.09, fract(course))
-        .mul(smoothstep(1, 0.91, fract(course)))
-        .mul(smoothstep(0, 0.05, fract(lie)))
-        .mul(smoothstep(1, 0.95, fract(lie))),
-      cell = mix(float(1), mix(float(0.35), stoneId.mul(0.75).add(0.7), joint), smoothstep(0.12, 0.03, px)).mul(
-        mx_noise_float(wp.mul(6)).mul(0.14).add(1),
+    const slab = is(SLABS),
+      masonry = is(STONE).add(slab),
+      wall = rubble({ p: vec2(face.x, face.y).mul(mix(vec2(2.5, 7.2), vec2(2.8, 13), slab)) }).toVar(), // stone's own number, how near its joint is, its lean
+      joint = smoothstep(0.01, 0.055, wall.y),
+      hue = fract(wall.x.mul(7.31)),
+      // slate grey, a few pale ones, now and then a rusty brown
+      stone = mix(mix(vec3(0.15, 0.152, 0.142), vec3(0.34, 0.335, 0.305), wall.x), vec3(0.27, 0.215, 0.14), step(0.76, hue)),
+      worn = mix(vec3(0.085, 0.08, 0.072), stone.mul(mx_noise_float(wp.mul(9)).mul(0.22).add(1)), joint),
+      row = face.y.div(0.165),
+      logs = sin(fract(row).mul(3.14159))
+        .max(0)
+        .pow(0.45)
+        .mul(0.75)
+        .add(0.3)
+        .mul(
+          fract(sin(floor(row).mul(12.7)).mul(43.7))
+            .mul(0.25)
+            .add(0.88),
+        )
+        .mul(
+          mx_noise_float(vec2(face.x.mul(1.6), face.y.mul(38)))
+            .mul(0.22)
+            .mul(near)
+            .add(1),
+        ),
+      // raised five-bar pattern, 4 cm apart
+      lozenge = smoothstep(0.25, 0.75, abs(sin(face.x.add(face.y).mul(78)).mul(sin(face.x.sub(face.y).mul(78))))).mul(
+        smoothstep(0.03, 0.012, px),
       );
     const c = look.xyz
       .mul(mix(float(1), board, wood))
       .mul(mix(float(1), damp, step(st, 3.5)))
       .mul(mix(float(1), rough, is(CONCRETE)))
       .mul(mix(float(1), ribs, is(RIBS)))
-      .mul(mix(float(1), cell, is(STONE)));
+      .mul(mix(float(1), logs, is(LOGS)))
+      .mul(mix(float(1), lozenge.mul(0.55).add(0.82), is(PLATE)));
     // Snow holds on in patches, more of it towards the upper edge; gravel is small stones of many greys with snow between them.
     const patch = mx_noise_float(vec3(wp.x.mul(1.9), wp.y.mul(3.2), wp.z.mul(1.9)))
         .add(mx_noise_float(wp.mul(7)).mul(0.55))
         .add(mx_noise_float(wp.mul(23)).mul(0.3)),
-      stuck = smoothstep(-0.1, 0.14, patch)
+      stuck = smoothstep(-0.3, 0.3, patch)
         .mul(is(SNOWED))
         .add(smoothstep(0.42, 0.6, patch).mul(is(GRAVEL))),
       stones = mx_noise_float(wp.mul(31))
         .mul(0.55)
         .add(mx_noise_float(wp.mul(11)).mul(0.45))
         .add(1),
-      laid = mix(c.mul(mix(float(1), stones, is(GRAVEL))), vec3(...snow), stuck);
+      laid = mix(mix(c.mul(mix(float(1), stones, is(GRAVEL))), worn, masonry), vec3(...snow), stuck);
     const eye = normalize(wp.sub(cameraPosition)),
       bump = is(SNOW),
       n = normalize(
@@ -721,7 +799,21 @@ export function summit(resort, basic) {
           )
           .add(is(RIBS).mul(0.03)),
       );
-    return t.shade(laid, n, wp, shine);
+    // The snow under a white hood throws its light back up. Nothing in the general light knows that.
+    const glow = laid.mul(t.sunColor.mul(0.09).add(t.ambient.mul(0.45))).mul(
+      n0.y
+        .negate()
+        .max(0)
+        .mul(is(HOOD))
+        // walls beside the ramp see half snow, half hood
+        .add(
+          abs(n0.y)
+            .oneMinus()
+            .mul(0.5)
+            .mul(is(LOGS).add(masonry).add(is(PLATE))),
+        ),
+    );
+    return t.shade(laid, n, wp, shine.add(glow));
   })();
   const mesh = new THREE.Mesh(geo, basic(t, color));
   mesh.material.side = THREE.DoubleSide;
@@ -763,6 +855,81 @@ export function summit(resort, basic) {
     ribbon(np, nv, ni, { rgb: vec3(0.03, 0.15, 0.33), a: max(line(q.x), line(q.y)).mul(smoothstep(0.03, 0.012, w)) }, true);
   }
 
+  {
+    // Two round signs: get up and leave to the front; open the bar. Drawn here.
+    const cv = document.createElement('canvas');
+    cv.width = 512;
+    cv.height = 256;
+    const x = cv.getContext('2d');
+    x.lineCap = x.lineJoin = 'round';
+    for (const k of [0, 1]) {
+      x.save();
+      x.translate(k * 256 + 128, 128);
+      x.fillStyle = '#0b4a86';
+      x.beginPath();
+      x.arc(0, 0, 127, 0, 7);
+      x.fill();
+      x.strokeStyle = '#fff';
+      x.lineWidth = 5;
+      x.beginPath();
+      x.arc(0, 0, 116, 0, 7);
+      x.stroke();
+      x.fillStyle = '#fff';
+      const line = (w, ...q) => {
+        x.lineWidth = w;
+        x.beginPath();
+        q.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b)));
+        x.stroke();
+      };
+      // hanger and seat
+      line(8, [-58, -84], [-66, -20], [-70, 36], [-26, 44]);
+      if (k) {
+        x.beginPath();
+        x.arc(-26, -44, 15, 0, 7);
+        x.fill();
+        line(24, [-32, -14], [-34, 24]);
+        line(17, [-30, 26], [12, 30], [16, 74]);
+        line(12, [-26, -10], [10, -2]);
+        line(9, [58, 40], [58, -30]);
+        line(9, [40, -12], [58, -34], [76, -12]);
+      } else {
+        x.beginPath();
+        x.arc(6, -54, 15, 0, 7);
+        x.fill();
+        line(24, [-2, -24], [-14, 14]);
+        line(16, [-14, 18], [14, 40], [6, 78]);
+        line(16, [-16, 18], [-28, 48], [-20, 80]);
+        line(11, [0, -20], [26, 0]);
+        line(9, [44, -8], [88, -8]);
+        line(9, [70, -26], [90, -8], [70, 10]);
+        line(9, [40, 80], [84, 80]);
+      }
+      x.restore();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const P = [],
+      U = [],
+      I = [],
+      own = new THREE.Matrix4().makeRotationY(Math.atan2(51, 106)).setPosition(-3969.95, 0, 795.92);
+    for (const { x: dx, y, z, tilt, kind } of discs) {
+      const m = new THREE.Matrix4()
+          .makeTranslation(dx, y, z)
+          .multiply(new THREE.Matrix4().makeRotationX(tilt))
+          .multiply(new THREE.Matrix4().makeRotationY(Math.PI)),
+        base = P.length / 3;
+      for (let i = 0; i <= 32; i++) {
+        const a = (i / 32) * Math.PI * 2,
+          r = i === 32 ? 0 : 0.385,
+          v = new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, 0.045).applyMatrix4(m).applyMatrix4(own);
+        P.push(v.x, v.y, v.z);
+        U.push((kind + 0.5 + (Math.cos(a) * r) / 0.78) / 2, 0.5 + (Math.sin(a) * r) / 0.78);
+        if (i < 32) I.push(base + 32, base + i, base + ((i + 1) % 32));
+      }
+    }
+    if (P.length) ribbon(P, U, I, { rgb: texture(tex).rgb });
+  }
   // Trail signs, painted like the real ones: arrow-ended boards, white letters.
   const cv = document.createElement('canvas');
   cv.width = 1024;

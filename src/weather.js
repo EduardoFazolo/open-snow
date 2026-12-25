@@ -20,6 +20,8 @@ export const misty = {
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
   dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
+  sheet: 0, // 1: one closed, soft grey layer without fans or streaks, the sun only a pale patch behind it
+  ridden: 1, // films: how cut up the runs are, against a usual afternoon
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
@@ -57,6 +59,7 @@ export class Weather {
     this.soft = uniform(260);
     this.side = uniform(450);
     this.on = uniform(0);
+    this.sheet = uniform(0);
     this.tone = uniform(new THREE.Vector4(1, 0, 1, 0)); // gain, contrast, colour, on
     this.tint = uniform(new THREE.Color(1, 1, 1));
     this.blue = uniform(0);
@@ -112,6 +115,7 @@ export class Weather {
     t.mistToday = w.mist;
     this.on.value = +!!w.clouds;
     this.blue.value = w.blue;
+    this.sheet.value = w.sheet;
     this.dark.value = w.dark;
     this.lum.value = w.clouds?.gain ?? 1;
     if (w.clouds) {
@@ -142,7 +146,7 @@ export class Weather {
     return base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue)).mul(mix(vec3(1), vec3(0.42, 0.62, 0.68), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
   }
   heaven(d, base, tex, old) {
-    const { on, map, sky, terrain, lum } = this;
+    const { on, map, sky, terrain, lum, sheet } = this;
     return Fn(() => {
       const out = old.toVar();
       If(on.greaterThan(0.5), () => {
@@ -154,7 +158,9 @@ export class Weather {
           fan = a.a.mul(0.62).add(b.a.mul(0.38)).sub(0.5).mul(1.5),
           // low down the deck is seen edge on: long level bands instead of fans
           band = terrain.noiseAt(vec3(atan(d.x, d.z.negate()).mul(2.1), el.mul(34), 3)).mul(0.6).add(terrain.noiseAt(vec3(atan(d.x, d.z.negate()).mul(6.3), el.mul(88), 9)).mul(0.4)).sub(0.5).mul(1.5),
-          p = mix(band, fan, smoothstep(0.1, 0.32, d.y)).add(0.5).clamp(0, 1).toVar(),
+          // a closed layer has only broad soft bellies
+          belly = terrain.noiseAt(vec3(q.x.mul(1.3), q.y.mul(1.3), 5)).mul(0.62).add(terrain.noiseAt(vec3(q.x.mul(3.7), q.y.mul(3.7), 11)).mul(0.38)).sub(0.5).mul(0.42),
+          p = mix(mix(band, fan, smoothstep(0.1, 0.32, d.y)), belly.mul(smoothstep(0.02, 0.3, d.y)), sheet).add(0.5).clamp(0, 1).toVar(),
           c = here.r,
           open = c.mul(c.oneMinus()).mul(4),
           much = c.pow(0.62).add(p.sub(0.5).mul(1.15).mul(open.mul(0.85).add(0.15))).clamp(0, 1),
@@ -162,7 +168,7 @@ export class Weather {
           s = max(dot(d, sky.uSun), 0),
           grey = dot(terrain.ambient, vec3(0.3, 0.55, 0.15)),
           tone = mix(vec3(0.98, 1.0, 1.05), vec3(1.06, 1.0, 0.9), smoothstep(0.25, 0.7, here.g)),
-          body = tone.mul(grey).mul(here.g.mul(5.2).add(0.12)).mul(lum).mul(p.sub(0.5).mul(0.75).add(1)).add(sky.uSunColor.mul(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5))));
+          body = tone.mul(grey).mul(here.g.mul(5.2).add(0.12)).mul(lum).mul(p.sub(0.5).mul(0.75).add(1)).add(sky.uSunColor.mul(mix(pow(s, 90).mul(0.5).add(pow(s, 900).mul(5)), pow(s, 40).mul(0.12).add(pow(s, 2600).mul(1.6).mul(p)), sheet)));
         out.assign(mix(base.add(sky.uSunColor.mul(pow(s, 60).mul(0.05).add(pow(s, 700).mul(0.5)))), body, thick));
       });
       return out;

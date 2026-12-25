@@ -22,6 +22,8 @@ function path(at, sag) {
   return { p, d, len: d.at(-1) };
 }
 
+/** Lifts whose chairs climb on the left rope, seen from the bottom. Checked in films; all others are taken to climb on the right. */
+const climbsLeft = new Set(['Crêtes']);
 export function rig(l, ground) {
   if (['funicular', 'magic_carpet'].includes(l.kind))
     return {
@@ -208,5 +210,7 @@ function finish(l, ground, { points, sag }, heavy, gauge, big) {
   const speed = l.minutes ? paths[0].len / l.minutes / 60 : 0,
     fast = heavy && l.kind !== 'cable_car' && (speed ? speed > 3.2 : l.kind !== 'chair_lift' || parseInt(l.seats) >= 6);
   for (const m of points) m.modern = fast;
-  return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[0], gauge, heavy, big };
+  // up[0]: the strand that climbs, up[1]: the one that comes down.
+  const up = climbsLeft.has(l.name) ? [1, 0] : [0, 1];
+  return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[up[0]], up, gauge, heavy, big };
 }

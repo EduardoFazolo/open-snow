@@ -178,6 +178,7 @@ export class Sound {
       effort: w ? play.walker.effort : 0,
       gust: this.spray?.gust ?? 0.3,
       reach: play.first ? 1 : 0.84,
+      film: !!this.film,
     });
     s.lifted = ride ? (['gondola', 'cable_car', 'funicular'].includes(ride.lift.kind) ? 'cabin' : 'chair') : '';
     s.wind = ride ? ride.v : w ? play.walker.speed : speed;

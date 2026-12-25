@@ -587,6 +587,8 @@ export class TerrainView {
     const uvOf = p => p.sub(this.area.xy).div(this.area.zw);
     const ground3 = p =>
       groundFn({ p, near: texture(this.heightTex), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area });
+    /** Height of the snow at a place, for things laid on it. */
+    this.groundAt = p => ground3(p).x;
     this.noiseAt = p => noise3.sample(p.div(24)).level(0).r;
     this.slopeAt = p => noise3.sample(p.div(24)).level(0).yzw.sub(0.5).mul(4.05); // which way the same noise rises
     this.sunlit = Fn(([p]) => {

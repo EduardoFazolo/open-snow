@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bankField } from '../src/replay/snow-banks.js';
 import assert from 'node:assert/strict';
 import { SnowHistory, snowMap, strips, closeSpan, midSpan, wideSpan } from '../src/replay/snow-history.js';
 import { SnowPaths, STRIDE } from '../src/replay/snow-paths.js';
@@ -130,5 +131,60 @@ test('a brake or a change of fall line cannot pull a track back up a hollow', ()
       assert.ok(Math.abs(data[i + 6] - data[i + 2]) < 0.341);
     }
     if (data.at(-1) > 0) assert.equal(data.at(-STRIDE + 9), 0);
+  }
+});
+
+test('survey samples stay in world space across strip boundaries and negative coordinates', () => {
+  const g = {
+    w: 32,
+    h: 32,
+    cw: 16,
+    north: -32,
+    west: -32,
+    control: new Uint8Array(16 * 16 * 4),
+    data: new Float32Array(32 * 32),
+  };
+  for (let i = 0; i < 256; i++) g.control[4 * i] = i;
+  for (let i = 0; i < 1024; i++) g.data[i] = 0.5 * (i % 32);
+  const a = new Uint8ClampedArray(260 * 260 * 4),
+    b = a.slice();
+  const full = bankField(g, a, -256, -256, 512, 512);
+  assert.deepEqual(full, { width: 260, height: 260 });
+  const part = bankField(g, b, -5.125, -3.75, 11, 9);
+  for (let j = 0; j < part.height; j++)
+    for (let i = 0; i < part.width; i++) {
+      const k = 4 * (j * part.width + i),
+        q = 4 * ((126 + j) * 260 + 125 + i);
+      assert.deepEqual(a.slice(q, q + 4), b.slice(k, k + 4));
+    }
+  const center = 4 * (130 * 260 + 130);
+  assert.deepEqual([...a.slice(center, center + 4)], [132, 55, 128, 255]);
+  assert.equal(a[3], 0);
+  g.data[16 * 32 + 16] -= 0.5;
+  bankField(g, a, -256, -256, 512, 512);
+  assert.equal(a[center + 2], 200);
+});
+
+test('only soft sloping shoulders collect the extra traverses, seeded independently of the piste', () => {
+  function marks(grade, rock) {
+    const g = {
+      w: 512,
+      west: -512,
+      north: -512,
+      surface: (x, z, k) => (k === 1 ? rock : 0.4),
+      sample: (x, z) => ({ gx: grade, gz: 0, y: grade * x }),
+    };
+    const paths = new SnowPaths(g, new Float32Array(128 * 128 * 2));
+    return paths.source(-1, 0).map(p => p.data);
+  }
+  assert.deepEqual(marks(0.05, 0), []);
+  assert.deepEqual(marks(0.7, 1), []);
+  const paths = marks(0.7, 0);
+  assert.equal(paths.length, 10);
+  assert.deepEqual(paths, marks(0.7, 0));
+  for (const [i, row] of paths.entries()) {
+    assert.ok(row[13] < 0);
+    if (i) assert.ok(row[14] > paths[i - 1][14]);
+    for (let j = 0; j < row.length; j += STRIDE) assert.ok(row[j + 4] < row[j]);
   }
 });

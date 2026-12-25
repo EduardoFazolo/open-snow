@@ -36,6 +36,7 @@ import {
   Loop,
   cross,
   wgslFn,
+  sampler,
 } from 'three/tsl';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
 // are, how much sun comes through, and banks of cloud in the valleys. Films bring their own, measured from the picture.
@@ -64,6 +65,7 @@ export const misty = {
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
+  thin: 0, // early winter: grass and stones stand out of steep ungroomed ground. 1 is the first days of December
   trees: 0.62, // snow on the trees: 0 bare, 1 the morning after a storm. 0.62 is the reference film: a fifth of a spruce is white
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
@@ -87,6 +89,19 @@ fn peakTap(p: vec2<f32>, t: texture_2d<f32>) -> f32 {
   for (var k = 0; k < 4; k++) { let c = textureLoad(t, i + vec2<i32>(k & 1, k >> 1), 0).xy * 255.0; h[k] = (c.x + c.y * 256.0) * 0.06; }
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }`);
+// Where early snow is thin, tufts of grass and stones stand out of steep ground nobody grooms. One small thing per square of the ground at most, sizes
+// from a fist to an arm's length, longer across the slope than down it. Returns how much of the pixel is bare, and which colour it has.
+const tuftFn = wgslFn(`fn tufts(p: vec2<f32>, down: vec2<f32>, px: f32, thin: f32, nt: texture_3d<f32>, ns: sampler) -> vec2<f32> {
+  var hide = 0.0; var tone = 0.0; let thick = textureSampleLevel(nt, ns, vec3<f32>(p.x / 290.0, 0.37, p.y / 290.0), 0.0).x; let much = thin * (0.3 + 0.7 * smoothstep(0.42, 0.62, thick));
+  if (much > 0.01) { for (var k = 0; k < 3; k++) {
+    let size = array<f32, 3>(0.42, 1.3, 4.6)[k]; let cell = floor(p / size); var q = fract(vec3<f32>(cell.xyx + f32(k) * 17.0) * vec3<f32>(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); let r = fract((q.xxyz.xyzw + q.yzzx) * q.zyxy.xyzw);
+    if (r.w > much * array<f32, 3>(1.0, 0.6, 0.35 * smoothstep(0.75, 0.95, thin))[k]) { continue; }
+    let arm = size * (0.045 + 0.075 * r.z * r.z); var d = (fract(p / size) - 0.3 - 0.4 * r.xy) * size; d = vec2<f32>(dot(d, vec2<f32>(-down.y, down.x)) * (0.45 + 0.4 * r.x), dot(d, down));
+    let ragged = textureSampleLevel(nt, ns, vec3<f32>(p.x / (arm * 17.0), r.x * 9.0, p.y / (arm * 17.0)), 0.0).x - 0.5 + (textureSampleLevel(nt, ns, vec3<f32>(p.x * 0.62, r.y * 7.0, p.y * 0.62), 0.0).x - 0.5) * 0.9; let edge = max(px * 0.7, arm * 0.18); let far = min(1.0, arm / max(px, 1e-4));
+    let on = (1.0 - smoothstep(arm - edge, arm + edge, length(d) + ragged * arm * 1.9)) * min(1.0, far * 1.3); if (on > hide) { hide = on; tone = r.y * 0.6 + 0.8 * textureSampleLevel(nt, ns, vec3<f32>(p.x * 1.4, 0.7, p.y * 1.4), 0.0).x - 0.1; }
+  } }
+  return vec2<f32>(hide, tone);
+}`);
 export class Weather {
   now = { ...misty };
   day = EVERYDAY;
@@ -94,6 +109,7 @@ export class Weather {
     this.terrain = terrain;
     this.sky = sky;
     this.line = uniform(0);
+    this.thin = uniform(0);
     this.trees = uniform(misty.trees);
     this.soft = uniform(260);
     this.side = uniform(450);
@@ -130,6 +146,7 @@ export class Weather {
       t = this.terrain;
     this.line.value = w.snowLine;
     this.trees.value = w.trees;
+    this.thin.value = w.thin;
     this.soft.value = w.snowSoft;
     this.side.value = w.snowSide;
     this.sky.veil = w.sun;
@@ -372,6 +389,18 @@ export class Weather {
       });
       return out;
     })();
+  }
+  /** Grass and stones through thin snow: x how much, y which colour. n: smooth ground normal, groomed 0..1. */
+  tufts(p, n, px, groomed) {
+    const t = this.terrain;
+    return tuftFn({
+      p,
+      down: normalize(n.xz.add(1e-4)),
+      px,
+      thin: this.thin.mul(smoothstep(0.975, 0.9, n.y)).mul(smoothstep(0.7, 0.15, groomed)),
+      nt: t.noise3,
+      ns: sampler(t.noise3),
+    });
   }
   /** Dry winter grass, scrub and stones. */
   soil(wp) {

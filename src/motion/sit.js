@@ -26,7 +26,9 @@ function grip(w, i, bar) {
 export const holds = (up, speed) => smoothstep(Math.abs(speed), 0.02, 0.12) * (1 - smoothstep(up, 0.36, 0.46));
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
 /** The frame looks along the ride (+X). The seat is 0.66 above it. bar, in the frame: { left, right: middle of each glove on the tube, axis: along it,
- *  from his left to his right, up: 0 in the lap, 1 folded away overhead, hold: 0..1, how much he has his hands on it }. */
+ *  from his left to his right, up: 0 in the lap, 1 folded away overhead, hold: 0..1, how much he has his hands on it,
+ *  land: 0..1, legs held out in front and the board lifted for the ramp, hands on the seat beside him,
+ *  rise: 0..1, he leans forward off the seat and draws the board in under him to stand up }. */
 export function sit(w, time, seat, bar) {
   const sway = 0.03 * sin(time * 0.9) + 0.015 * sin(time * 1.7 + 1), breath = 0.012 * sin(time * 1.7), kick = 0.05 * sin(time * 1.13) + 0.04 * sin(time * 0.61 + 2);
   w.hips.set(-0.02, 0.8, 0);
@@ -36,6 +38,21 @@ export function sit(w, time, seat, bar) {
   look(w.head, gaze.set(cos(yaw) * cos(down), sin(down), -sin(yaw) * cos(down)), Y);
   w.board.p.set(0.5 + kick, 0.17 + 0.02 * sin(time * 1.3), 0.02);
   w.board.q.setFromAxisAngle(Y, -0.22 + sway).multiply(turn(Z, 0.2 + kick)).multiply(turn(X, 0.08 + sway));
+  // Before the ramp: board an arm's length under his eyes, 0.7 m ahead, nose turned well to his left (film 0009, 345 and 346 s).
+  const land = smoothstep(bar?.land ?? 0, 0, 1);
+  if (land > 0) {
+    w.board.p.lerp(v.set(0.72, 0.78, 0.07), land);
+    w.board.q.slerp(half.setFromAxisAngle(Y, -0.52).multiply(turn(Z, 0.3)), land);
+  }
+  const rise = smoothstep(bar?.rise ?? 0, 0, 1);
+  if (rise > 0) {
+    // His eyes stay where they are, so leaning forward puts the hips behind them (347 s).
+    w.hips.x -= 0.28 * rise;
+    w.pelvis.slerp(turn(Z, -0.2), rise);
+    w.chest.slerp(turn(Z, -0.55), rise);
+    w.board.p.lerp(v.set(0.2, 0.77, -0.17), rise);
+    w.board.q.slerp(half.setFromAxisAngle(Y, -0.6).multiply(turn(Z, 0.3)), rise);
+  }
   relq.copy(w.pelvis).conjugate().multiply(w.chest);
   chestAt(w.hips, w.pelvis, half.slerpQuaternions(ONE, relq, 0.5), w.chest, chest);
   for (let i = 0; i < 2; i++) {
@@ -55,6 +72,10 @@ export function sit(w, time, seat, bar) {
       const out = bar.after * (1 - bar.hold);
       w.wrist[i].add(v.set(-0.3 * out, 0.12 * out, k * 0.36 * out));
       w.elbow[i].lerp(v.set(-0.5, -0.4, k * 0.9), out);
+    }
+    if (land > 0) {
+      w.wrist[i].lerp(v.set(-0.06, 0.8, k * 0.34), land);
+      w.elbow[i].lerp(v.set(-0.8, 0.1, k * 0.5), land);
     }
     if (bar?.hold > 0) grip(w, i, bar);
   }

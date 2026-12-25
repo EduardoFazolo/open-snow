@@ -509,7 +509,7 @@ export class TerrainView {
       ).toWriteOnly();
     })().compute(2000 * (2000 / BANDS));
 
-    const noise3 = texture3D(noiseTexture());
+    const noise3 = (this.noise3 = texture3D(noiseTexture()));
     // Shadow map around the camera for trees, buildings and lifts: stores distance towards the sun.
     this.castTex = new THREE.RenderTarget(2048, 2048, {
       type: THREE.FloatType,
@@ -963,6 +963,13 @@ export class TerrainView {
           base.assign(mix(base.mul(mix(vec3(1), vec3(0.34, 0.3, 0.25), gone)), this.weather.soil(wp), gone.mul(bare.oneMinus()))); // rock and woods lose their white too
           bare.assign(max(bare, gone));
           x.x.mulAssign(gone.oneMinus());
+        });
+        If(this.weather.thin.greaterThan(0).and(dist.lessThan(400)), () => {
+          const tuft = this.weather.tufts(p, flatN, px, x.y).toVar(),
+            on = tuft.x.mul(bare.oneMinus()).mul(smoothstep(400, 250, dist));
+          base.assign(mix(base, mix(vec3(0.05, 0.04, 0.028), vec3(0.18, 0.13, 0.07), smoothstep(0.2, 0.85, tuft.y)), on));
+          bare.assign(max(bare, on));
+          x.x.mulAssign(on.oneMinus());
         });
         const sh = this.shadowMat.mul(vec4(wp, 1)).xy,
           soft = dot(this.riderEye.sub(wp), L)

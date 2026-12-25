@@ -212,7 +212,7 @@ export class Player {
     p.first = this.view ?? (head || recorded);
     p.figure.headless(p.first);
     // A helmet camera sees own board, boots and gloves when looking down at them, on the chair his gloves on the bar, and his gloves in the snow when he goes down or pushes himself up. Lying, the shoulder is at the lens: nothing.
-    const held = GLOVES && p.rider.stance === 'lift' && this.game.resort.bar?.up < 1, // later he stands up, while the ride still says lift: a sitting body would lie in the snow
+    const held = GLOVES && p.rider.stance === 'lift' && !!this.game.resort.bar, // he sits, board hanging, until the ride says he stands: also with the bar up
       busy = head && (held || ['sit', 'strap'].includes(p.rider.stance)),
       down = head && ['fall', 'rise'].includes(p.rider.stance);
     if (p.figure.ahead) p.figure.ahead.value = p.first && !p.walking && !busy ? (down ? 2 : 1) : 0;

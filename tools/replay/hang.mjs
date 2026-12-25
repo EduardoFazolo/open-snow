@@ -5,10 +5,14 @@
 //   node tools/replay/hang.mjs <film id> "<lift>" <last second on the rope> <second of standing up> <second of the solved ride> [seat] [ramp] [bent a-b,c-d] [--write]
 // seat: metres from the rope down to the eye. ramp: how high the unloading ramp stands over the snow. Between standing up and the solved ride the eye is 1.6 m over
 // ramp or snow, 0.65 m while bent over the board. Heights change, and the half metre he stood beside the rope. Prints how far they were off.
+// The ride's stance follows: lift until he stands up, ride from there. --ground <folder>: the ground the path lies on, data/baked if none is named.
+// It may run again, for instance with another second of standing up; feet.mjs belongs after it.
 import fs from 'node:fs';
-import { decodeRide, encodeRide } from '../../src/replay/format.js';
-import { Ground } from '../../src/ground.js';
+import { decodeRide, encodeRide, stances } from '../../src/replay/format.js';
 import { rig } from '../../src/resort/rope.js';
+import { readGround, remember, tilt } from './settle.mjs';
+const g0 = process.argv.indexOf('--ground'),
+  folder = g0 < 0 ? 'data/baked' : process.argv.splice(g0, 2)[1];
 const write = process.argv.includes('--write'),
   [id, name, a, b, c, seat = 2.7, ramp = 0, bent = ''] = process.argv
     .slice(2)
@@ -26,17 +30,18 @@ const slip = (t, slips) => {
 };
 const [off, up, on] = [a, b, c].map(Number),
   bends = bent ? bent.split(',').map(v => v.split('-').map(Number)) : [];
-const read = n => {
-  const b = fs.readFileSync('data/baked/' + n);
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
-};
-const ground = new Ground(JSON.parse(fs.readFileSync('data/baked/terrain.json')), new Float32Array(read('height_2m.f32')));
-const lift = JSON.parse(fs.readFileSync('data/baked/resort.json')).lifts.find(l => l.name === name && l.heads),
+const ground = readGround(folder);
+const lift = JSON.parse(fs.readFileSync(`${folder}/resort.json`)).lifts.find(l => l.name === name && l.heads),
   { paths, ends, ride: climb } = rig(lift, ground),
   file = `public/films/${id}.firn`,
   ride = decodeRide(new Uint8Array(fs.readFileSync(file))),
   T = ride.tracks,
-  from = ride.source.from_ ?? 0;
+  from = ride.source.from_ ?? 0,
+  again = !!ride.source.slip; // the half metre beside the rope was taken off by the first run
+if (T.snow && ride.source.ground !== ground.name)
+  throw Error(
+    `${id} lies on ground ${ride.source.ground}, not ${ground.name}: run settle.mjs first, or name the folder with --ground`,
+  );
 /** Height of the nearer strand beside a place; past the last support the rail runs level. */
 export function rope(x, z) {
   let best = 1e9,
@@ -138,7 +143,7 @@ for (let i = 0; i * 3 < h.length; i++) {
   if (t >= on) break;
   {
     const [vx, vz] = beside(h[i * 3], h[i * 3 + 2]),
-      k = 1 - smooth(t, off, up);
+      k = again ? 0 : 1 - smooth(t, off, up);
     // along the rope, uphill; what an earlier run already added is taken off first
     const m = slip(t, slips) - slip(t, done),
       [ux, uz] = uphill(h[i * 3], h[i * 3 + 2]);
@@ -160,10 +165,24 @@ for (let i = 0; i * 3 < h.length; i++) {
     // the board hangs with the rider; on the snow it lies on it
     P.values[j * 3 + 1] =
       t <= up
-        ? Math.max(y - (HANG - seat), g)
+        ? y - (HANG - seat) // also where that is under the ramp: he sits on this frame, and by then he holds the board up in front of him
         : g + ramp * (1 - smooth(Math.hypot(P.values[j * 3] - end.x, P.values[j * 3 + 2] - end.z), 9, 15));
   }
 }
+// He sits until he stands up, and rides from there to whatever came next.
+const S = T.stance.values,
+  LIFT = stances.indexOf('lift'),
+  sits = Math.round((up - from) * T.stance.hz);
+for (let i = Math.round((off - from) * T.stance.hz); i < sits; i++) S[i] = LIFT;
+for (let i = sits; S[i] === LIFT; i++) S[i] = stances.indexOf('ride');
+if (T.snow) {
+  tilt(ride, ground);
+  remember(ride, ground);
+}
+const steps = [];
+for (let i = Math.round((up - 2 - from) * H.hz); i < (up + 4 - from) * H.hz; i++)
+  steps.push(Math.hypot(...[0, 1, 2].map(c => h[i * 3 + 3 + c] - h[i * 3 + c])) * H.hz);
+console.log(`eye round the moment of standing up: ${Math.max(...steps).toFixed(2)} m/s at most`);
 const D = was.map(w => Math.abs(w[1])).sort((p, q) => p - q);
 console.log(
   `eye heights moved by ${D[D.length >> 1].toFixed(2)} m in the middle, ${D.at(-1).toFixed(2)} at most; at the station`,

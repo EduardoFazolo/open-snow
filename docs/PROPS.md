@@ -17,6 +17,7 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 | `pole` | thin marker pole; `rgb`, `tip` 0 for one without orange top |
 | `band` | orange cloth with black arrows, or green with `text`: `pts`, `high`, `up` over the snow, `flip` |
 | `stick` | one ski pole stuck in the snow |
+| `cap` | pillow of snow on something built: `top` the altitude it lies on, `size` its length in metres |
 | `rack` | skis leaning on a frame |
 | `deckchairs`, `pavilion` | a row of chairs along `pts`; a round pavilion |
 | `terrace` | `pts` the front edge, `deep`, `people`, `shade` [along, back] where the awning stands. Nothing is put inside a house |

@@ -27,6 +27,7 @@ const zinc = [0.17, 0.185, 0.19],
   dark = [0.09, 0.097, 0.1],
   clamp = [0.2, 0.205, 0.2],
   black = [0.012, 0.013, 0.014],
+  navy = [0.034, 0.05, 0.072], // the padding, from the film at 347 s against the shaded snow beside it
   screw = [0.42, 0.43, 0.42];
 const at = (x, up, ahead) => [x, up - EYE, -ahead - AHEAD];
 
@@ -77,7 +78,7 @@ export class OwnChair {
     m.mrtNode = mrt({ velocity: t.velocity(varying(wp), varying(this.was.mul(vec4(tube(oldA, oldB).p, 1)).xyz)) });
     const geo = new THREE.CylinderGeometry(1, 1, 1, 14, 1, false).translate(0, 0.5, 0);
     this.tubes = new THREE.InstancedMesh(geo, m, n);
-    // the pads: back rest and seat, blue-grey shell behind, black cloth in front
+    // the pads: back rest and seat, blue-grey shell behind, dark blue cloth in front
     const pads = this.#pads(w),
       pm = basic(t, vec3(0));
     pm.colorNode = t.shade(
@@ -151,8 +152,8 @@ export class OwnChair {
     const n = Math.round((2 * w - 0.1) / 0.5);
     for (let i = 0; i < n; i++) {
       const x = -w + 0.3 + i * 0.5;
-      add(0.485, 0.54, 0.06, x, -0.68, -0.4, 0.16, black);
-      add(0.485, 0.09, 0.6, x, -0.95, -0.05, 0.06, black);
+      add(0.485, 0.54, 0.06, x, -0.68, -0.4, 0.16, navy);
+      add(0.485, 0.09, 0.6, x, -0.95, -0.05, 0.06, navy);
     }
     add(2 * w - 0.05, 0.56, 0.035, 0, -0.67, -0.45, 0.16, [0.075, 0.095, 0.108]);
     add(2 * w - 0.02, 0.03, 0.05, 0, -0.39, -0.49, 0.16, [0.26, 0.265, 0.26]);
@@ -241,8 +242,10 @@ export class OwnChair {
     this.tubes.visible = this.pads.visible = false;
     this.fresh = true;
   }
-  /** place: the point on the rope, yaw: as the other carriers turn, raised: 0..1. Called once per step. */
-  set(place, yaw, raised) {
+  /** place: the point on the rope, yaw: as the other carriers turn, raised: 0..1, land: 0..1, how far he holds his legs out to get off, rise: 0..1, how far he has drawn them in again to stand. Called once per step. */
+  set(place, yaw, raised, land = 0, rise = 0) {
+    this.grips.land = land;
+    this.grips.rise = rise;
     if (!this.fresh) this.#keep();
     this.matrix.makeRotationY(yaw).setPosition(place);
     this.raised = raised;

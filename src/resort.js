@@ -689,7 +689,7 @@ export class Resort {
   show(seconds) {
     this.film = seconds;
   }
-  /** The bar in the rider's hands, or null: { left, right, axis, up }. */
+  /** The bar in the rider's hands, or null: { left, right, axis, up, land, rise }. */
   get bar() {
     return this.own?.tubes.visible ? this.own.grips : null;
   }
@@ -740,19 +740,28 @@ export class Resort {
       this.own = this.owns.get(line);
     }
     const yaw = this.along(line.paths[0], s, q);
-    let raised;
+    let raised, land, left; // land: with the bar up he lifts the board for the ramp; left: seconds until he stands
     if (day?.bar != null) {
       raised = (this.film - day.bar) / RAISE;
+      land = this.film - day.bar - RAISE;
+      left = (day.leave ?? 1e9) - this.film;
       // the film knows where the eyes were: the chair is built round them
       const e = this.seat.eye;
       if (this.seat.first && e) q.set(e.x + Math.sin(yaw) * AHEAD, e.y + EYE, e.z + Math.cos(yaw) * AHEAD);
     } else {
       // comes down once everybody sits, goes up before the station
-      const left = (line.paths[0].len - line.lead - s) / 4.6,
-        sat = (s - line.lead) / 4.6;
+      const sat = (s - line.lead) / 4.6;
+      left = (line.paths[0].len - line.lead - s) / 4.6;
       raised = Math.max(1 - (sat - 3) / RAISE, 1 - (left - 3) / RAISE);
+      land = 1.5 - left;
     }
-    this.own.set(q, yaw, Math.min(Math.max(raised, 0), 1));
+    this.own.set(
+      q,
+      yaw,
+      Math.min(Math.max(raised, 0), 1),
+      Math.min(Math.max(land, 0), 1),
+      Math.min(Math.max((1.2 - left) / 0.8, 0), 1),
+    );
   }
   #carriers(cam, since) {
     this.gone = since > 0;
@@ -788,6 +797,14 @@ export class Resort {
           if (d > 3200 ** 2) continue;
           this.swing.add(q, y, wide, big ? 3.9 : cabin ? 2.1 : 0.6, kind, cam);
           if (mine) continue;
+          // Just got off: the chair moves on through the place where his head still is. From inside it is only bars across the picture.
+          if (!kind) {
+            const X = cam.x - q.x,
+              Z = cam.z - q.z,
+              ahead = X * Math.sin(y) + Z * Math.cos(y),
+              side = X * Math.cos(y) - Z * Math.sin(y);
+            if (Math.abs(ahead) < 1.1 && Math.abs(side) < wide + 0.2 && Math.abs(q.y - EYE - cam.y) < 1.3) continue;
+          }
           // just got off: the empty chair creeps on over his shoulders and must not cut through the picture
           if (off && !k && own.line === l && Math.hypot(q.x - cam.x, q.z - cam.z) < 3.4) continue;
           const bucket = d < (big ? 420 : 110) ** 2 ? near : far;

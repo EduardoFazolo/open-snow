@@ -448,6 +448,8 @@ export class Figure {
     if (dt > 0) t.hold += (holds(b.up, speed) - t.hold) * (1 - Math.exp(-12 * dt));
     t.after = Math.max(t.hold, (t.after ?? 0) * Math.exp(-2 * dt));
     t.up = b.up;
+    t.land = b.land ?? 0;
+    t.rise = b.rise ?? 0;
     back.copy(q).conjugate();
     for (const k of ['left', 'right']) t[k].copy(b[k]).sub(p).applyQuaternion(back);
     t.axis.copy(b.axis).applyQuaternion(back);

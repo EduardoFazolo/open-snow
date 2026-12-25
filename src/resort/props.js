@@ -127,6 +127,20 @@ const stick = () =>
     rod([0, -0.2, 0], [0.06, 1.02, 0.03], 0.008, steel),
     rod([0.06, 1, 0.03], [0.068, 1.17, 0.034], 0.018, [0.02, 0.02, 0.022]),
   ]);
+/** A pillow of fresh snow on a flat block, 1 m long; `top` in the list is the altitude it lies on, `size` its length. */
+const cap = () => {
+  const g = new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+    p = g.attributes.position,
+    square = (v, k) => Math.sign(v) * Math.abs(v) ** k;
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)],
+      lump = 1 + 0.1 * Math.sin(x * 2.3 + z * 1.7 + 0.6) + 0.05 * Math.sin(x * 5.1 - z * 3.1);
+    // full to the edges of the block, hanging a little over them
+    p.setXYZ(i, square(x, 0.65) * 0.55, square(y, 0.7) * 0.2 * lump - 0.05, square(z, 0.7) * 0.3);
+  }
+  g.computeVertexNormals();
+  return join([paint(g, snow)]);
+};
 /** A tall banner on a pole with a padded foot. */
 const flag = () =>
   join([
@@ -329,6 +343,7 @@ export const kinds = {
   stake: [() => join([stake()]), 0.14, 2.5, 900],
   trestle: [trestle, 0.2, 2.8, 900],
   stick: [stick, 0.1, 1.2, 300],
+  cap: [cap, 0, 0, 400],
   flag: [flag, 0.7, 4.4, 1500],
   feather: [feather, 0.5, 3.2, 1500],
   rack: [rack, 1.2, 1.3, 900],
@@ -838,7 +853,8 @@ export class Props {
       z: o.z,
       c: Math.cos(turn),
       s: Math.sin(turn),
-      k: person ? 0.93 + dice(seed + 2) * 0.13 : 1,
+      top: o.top,
+      k: person ? 0.93 + dice(seed + 2) * 0.13 : (o.size ?? 1),
       size: 0.93 + dice(seed + 2) * 0.13,
       person,
       rgb: o.rgb ?? (person ? jackets[Math.floor(dice(seed) * jackets.length)] : (colours[name] ?? snow)),
@@ -858,6 +874,7 @@ export class Props {
         'signpost',
         'stake',
         'trestle',
+        'cap',
         'dome',
         'canopy',
         'umbrella',
@@ -871,7 +888,7 @@ export class Props {
   }
   #ground(it) {
     const g = this.ground.sample(it.x, it.z);
-    it.y = g.y - 0.03;
+    it.y = it.top ?? g.y - 0.03;
     it.gx = g.gx;
     it.gz = g.gz;
   }

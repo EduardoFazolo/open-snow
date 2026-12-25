@@ -19,6 +19,7 @@ export const misty = {
   colour: 0.8, // how much colour is left in blue things: 0.8 keeps shade on snow quiet
   white: 1, // exposure: how bright sunlit snow lands on the picture
   rim: 0.62, // light left in the corners of the picture
+  dark: 0, // 1: open sky darkens towards the zenith as the reference camera shows it
   blue: 0, // for film skies with clouds. 1: dry winter air without dust, the open sky stays deep down to the ridges
   sun: 1, // share of the sun that gets through the veil
   fill: 1, // light from the sky
@@ -59,6 +60,7 @@ export class Weather {
     this.tone = uniform(new THREE.Vector4(1, 0, 1, 0)); // gain, contrast, colour, on
     this.tint = uniform(new THREE.Color(1, 1, 1));
     this.blue = uniform(0);
+    this.dark = uniform(0);
     this.lum = uniform(1);
     this.high = uniform(1);
     this.colour = uniform(0.8);
@@ -110,6 +112,7 @@ export class Weather {
     t.mistToday = w.mist;
     this.on.value = +!!w.clouds;
     this.blue.value = w.blue;
+    this.dark.value = w.dark;
     this.lum.value = w.clouds?.gain ?? 1;
     if (w.clouds) {
       const { heights: H, cover, light } = w.clouds,
@@ -135,8 +138,8 @@ export class Weather {
   }
   /** Sky with today's clouds. d: direction, base: open sky, tex: the cloud patterns, old: the everyday sky. */
   /** Cameras draw open sky bluer than the air alone makes it. */
-  deep(base) {
-    return base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue));
+  deep(base, d) {
+    return base.mul(mix(vec3(1), vec3(0.27, 0.62, 0.9), this.blue)).mul(mix(vec3(1), vec3(0.42, 0.62, 0.68), smoothstep(0.06, 0.42, d.y).mul(this.dark)));
   }
   heaven(d, base, tex, old) {
     const { on, map, sky, terrain, lum } = this;

@@ -203,7 +203,7 @@ dome.material.colorNode = Fn(() => {
     s = dot(d, sky.uSun);
   const m = dot(d, sky.uMoon),
     up = d.y.max(0),
-    base = weather.deep(terrain.skyAt(d));
+    base = weather.deep(terrain.skyAt(d), d);
   // Stars on a fixed celestial grid, a soft moon, and thin high cloud that catches the last light.
   const cell = floor(d.mul(260)),
     r = fract(sin(dot(cell, vec3(127.1, 311.7, 74.7))).mul(43758.5453)),

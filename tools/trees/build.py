@@ -104,17 +104,17 @@ def twig(kind, L, seed):
         for q in ends: needles(B, q, r, 1050, .052, .92, .0015, dark, light, lift=.8, brown=.035); B.add(q[-1], q[-1] + unit(q[-1] - q[-2]) * .012, .006, .002, V3(.16, .08, .04))
     else:
         larch = kind == "larch"; bark = V3(.200, .118, .058) if larch else V3(.120, .078, .050); half = .17 * L / .5 + .03
-        wood(B, ax, .0042, .0016, bark, r)
+        wood(B, ax, .0062, .0026, bark, r)
         def knobs(q, l0):
             n = max(1, int(l0 / (.013 if larch else .03))); i = r.integers(0, len(q) - 1, n); p = q[i] + (q[i + 1] - q[i]) * r.random((n, 1)); d = unit(q[i + 1] - q[i]); e = unit(np.cross(d, [0, 1, 0])) * r.choice([-1, 1], (n, 1)) + r.normal(0, .5, (n, 3)) + d * (.1 if larch else .9)
             B.add(p, p + unit(e) * (.0042 if larch else .006), .0036 if larch else .0026, .0028 if larch else .001, bark * (.55 if larch else .8))
             if larch: needles(B, q, r, 210, .012, 1.0, .0015, V3(.120, .062, .022), V3(.260, .138, .042), lift=.6, brown=.12) # most have fallen by December
         knobs(ax, L); z, s = .03, 1
         while z < L - .02:
-            f = z / L; l = half * r.uniform(.45, 1.05) * (1 - f) ** .45; a = s * r.uniform(.55, 1.05); q = line(at(z), (np.sin(a), r.normal(-.12 if larch else .08, .16), np.cos(a)), max(3, int(l / .014)), .014, r, .10, V3(0, -.02 if larch else .03, .03)); wood(B, q, .0034, .0015, bark * .8, r); knobs(q, l)
+            f = z / L; l = half * r.uniform(.45, 1.05) * (1 - f) ** .45; a = s * r.uniform(.55, 1.05); q = line(at(z), (np.sin(a), r.normal(-.12 if larch else .08, .16), np.cos(a)), max(3, int(l / .014)), .014, r, .10, V3(0, -.02 if larch else .03, .03)); wood(B, q, .0044, .0021, bark * .8, r); knobs(q, l)
             if l > .06:
                 for t in np.arange(.03, l, .034 if larch else .028):
-                    i = min(int(t / .014), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.choice([-1, 1]) * r.uniform(.5, 1.); d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1] + r.normal(0, .15), d[2] * np.cos(b) - d[0] * np.sin(b)); w = line(q[i], d, max(2, int((l - t) * .7 / .012)), .012, r, .1); wood(B, w, .0018, .0009, bark * 1.2, r); knobs(w, (l - t) * .7)
+                    i = min(int(t / .014), len(q) - 2); d = unit(q[i + 1] - q[i]); b = r.choice([-1, 1]) * r.uniform(.5, 1.); d = V3(d[0] * np.cos(b) + d[2] * np.sin(b), d[1] + r.normal(0, .15), d[2] * np.cos(b) - d[0] * np.sin(b)); w = line(q[i], d, max(2, int((l - t) * .7 / .012)), .012, r, .1); wood(B, w, .0026, .0014, bark * .95, r); knobs(w, (l - t) * .7)
             s = -s; z += r.uniform(.018, .034) if larch else r.uniform(.017, .034)
         if larch:                                                                              # last year's cones stay on: little brown eggs
             for _ in range(int(L * 9)):
@@ -231,7 +231,7 @@ def bough(species, L, seed, loads, dead=False):
         if dead: f += gap * r.uniform(1.2, 3.5)
         side = -side; f += gap * r.uniform(.7, 1.3)
     if not dead: o, d = at(.86 if species != "pine" else .8); q = tw[-2]; l = L * .16 + .08; cards.append(Card(q, o, d, l / q["L"], .05, .2, 0, 1, 1))
-    B = [c.blades() for c in cards]; R = np.interp(t, [0, 1], [.0085 * L ** .8 + .003, .0022]); bark = dict(spruce=V3(.07, .048, .032), pine=V3(.09, .065, .045), larch=V3(.10, .072, .048), broad=V3(.085, .072, .06))[species]
+    B = [c.blades() for c in cards]; R = np.interp(t, [0, 1], [.0085 * L ** .8 + .003, .0022 if species in ("spruce", "pine") else .0046]); bark = dict(spruce=V3(.07, .048, .032), pine=V3(.09, .065, .045), larch=V3(.10, .072, .048), broad=V3(.085, .072, .06))[species]
     B.append((A[:-1], A[1:], np.stack([R[:-1], R[1:]], 1) * 2, np.tile(bark, (n, 1)))); bl = tuple(np.concatenate([b[i] for b in B]) for i in range(4)); lo = np.minimum(bl[0], bl[1]).min(0); hi = np.maximum(bl[0], bl[1]).max(0)
     rect = (lo[0] - .01, hi[0] + .01, min(lo[2], 0) - .01, hi[2] + .01); pic = picture(bl, rect, FAR, ss=4); deep = max(hi[1], -lo[1]); uv = put(pic, .5); on = pic["cov"] > .1
     # the far stand-in: one sheet laid over the real top of the bough
@@ -279,7 +279,7 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
     rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012); depth = lambda y, reach: 1.
     def hold(d, w, roll): # snow slides off what leans, whether the bough climbs or lies on its side: thin bare wood from 22 degrees on, needles from 36
         lean = np.degrees(np.arccos(np.clip(np.sqrt(max(0, 1 - float(unit(np.asarray(d, float))[1]) ** 2)) * np.cos(roll), 0, 1))); lo, hi = (22, 40) if species in ("broad", "larch") else (36, 58)
-        return w * (1 - (lean - lo) / (hi - lo)) if lo < lean < hi else w if lean <= lo else -3.
+        return -3. if w < 0 else w * (1 - (lean - lo) / (hi - lo)) if lo < lean < hi else w if lean <= lo else -3.
     def add(p, d, want, s=None, roll=None, lib=None, w=None, shade=1.):
         roll = r.normal(0, .3) if roll is None else roll
         i = int(np.argmin(np.abs(np.log(Ls / want)) + r.random(len(Ls)) * .22)) if lib is None else None; name_ = lib_[i] if lib is None else lib; k = want / BOUGHS[name_]["L"]; rec.append([*p, float(np.clip(k, .45, 1.6)), *frame(d, roll), names.index(name_), r.random(), shade, hold(d, load if w is None else w, roll)])
@@ -311,12 +311,12 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         for _ in range(dead): y = r.uniform(.05, 1) * start * H + .35; a = r.uniform(0, 6.28); e = r.uniform(-.5, .05); add(mid(y), V3(np.cos(a), e, np.sin(a)), r.uniform(.4, 1.1), lib="dead0", w=.3, shade=.7)
     bare_to = (H * start if not fork else H * start * .9) + (.12 * H if not fork else 0)
     for _ in range(int(np.clip(bare_to * 3.2, 0, 26))):
-        y = r.uniform(.25, max(bare_to, .3)); a = r.uniform(0, 6.28); w = r.uniform(.010, .024) * min(1.3, r0 / .15); l = r.uniform(.05, .32) * min(1, H / 10); o = mid(y) + V3(np.cos(a), 0, np.sin(a)) * rad(y) * .7; d = unit(V3(np.cos(a), r.uniform(-.25, .5), np.sin(a)))
-        tubes.append((line(o, d, 4, (l + rad(y) * .4) / 4, r, .14), np.array([1.7, 1.15, .95, .8, .55]) * w, 3))
+        y = r.uniform(.25, max(bare_to, .3)); a = r.uniform(0, 6.28); w = r.uniform(.006, .017) * min(1.3, r0 / .15); l = (r.uniform(.03, .10) if r.random() < .6 else r.uniform(.2, .75)) * min(1, H / 10); o = mid(y) + V3(np.cos(a), 0, np.sin(a)) * rad(y) * .7; d = unit(V3(np.cos(a), r.uniform(-.7, .45), np.sin(a)))
+        tubes.append((line(o, d, 4, (l + rad(y) * .4) / 4, r, .26, V3(0, -.05, 0)), np.array([1.9, 1.15, .9, .65, .25]) * w, 3))
     rec = rec[:255]; lod = []
     for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 9), (4, 4, 9)): # every limb at every level: boughs grow on the finest ones
-        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .30) * (.85 if fork else .55); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
-        lobes = lambda a: 1 + f[:, None] * (.75 + .5 * np.sin(a * 5 + ph2) * np.sin(a * 2 + ph[2])) + .045 * np.sin(a * 3 + y[:, None] * 2.1) + .035 * np.sin(a * 5 - y[:, None] * 3.7 + ph[0]) + .03 * np.sin(a * 2 + y[:, None] * 6.3 + ph[1])
+        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .24) * (.75 if fork else .5); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
+        lobes = lambda a: 1 + f[:, None] * (.35 + 1.1 * np.clip(np.sin(a * 2 + ph2) * .6 + np.sin(a * 5 + ph[2]) * .55, 0, 1) ** 1.4) + .045 * np.sin(a * 3 + y[:, None] * 2.1) + .035 * np.sin(a * 5 - y[:, None] * 3.7 + ph[0]) + .03 * np.sin(a * 2 + y[:, None] * 6.3 + ph[1])
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
         thin = lambda n: np.unique(np.linspace(0, n - 1, max(2, int(np.ceil((n - 1) / (1 if sides > 10 else 2 if sides > 5 else 6))) + 1)).round().astype(int)) # fewer points further off, both ends always
         parts += [tube(q[thin(len(q))], w[thin(len(q))], max(3, sides // (lv + 1)), scale=1, ao=.85, tile=.7) for q, w, lv in tubes if lv <= deepest and (sides > 5 or len(q) > 5)] # old stubs are too small to see from there
@@ -341,9 +341,9 @@ tree("larch_b",      "larch",  13,  2.45, .62, .11, .39, 5,  .48, .36, .7,  .155
 tree("larch_young",  "larch",  5.5, 1.25, .85, .04, .27, 4,  .70, .10, .8,  .055, 1, 9, sweep=.15)
 tree("pine_mid",     "pine",   9,   2.05, .50, .16, .42, 5,  .85, .05, .85, .155, 1, 10, dead=5, sparse=.12, sweep=.3)
 tree("pine_low",     "pine",   4,   1.35, .45, .06, .27, 5,  .95, .0,  1.0, .075, 1, 11, sparse=.08, sweep=.35)
-tree("broad_tall",   "broad",  17,  4.2,  .5,  .30, 0,   3,  0,   0,   .08,  .20,  2, 12, fork=True)
-tree("broad_b",      "broad",  14,  3.7,  .5,  .20, 0,   3,  0,   0,   .10, .17,  2, 32, fork=True, sweep=.5)
-tree("broad_mid",    "broad",  9.5, 2.9,  .5,  .28, 0,   3,  0,   0,   .10,  .11,  2, 13, fork=True)
+tree("broad_tall",   "broad",  17,  4.2,  .5,  .30, 0,   3,  0,   0,   -3.,  .20,  2, 12, fork=True)
+tree("broad_b",      "broad",  14,  3.7,  .5,  .20, 0,   3,  0,   0,   -3., .17,  2, 32, fork=True, sweep=.5)
+tree("broad_mid",    "broad",  9.5, 2.9,  .5,  .28, 0,   3,  0,   0,   -3.,  .11,  2, 13, fork=True)
 tree("broad_bush",   "broad",  4,   1.7,  .5,  .10, 0,   6,  0,   0,   .30,  .040, 2, 14, fork=True)
 
 # ---- write ---------------------------------------------------------------------------------------------------------------------------------

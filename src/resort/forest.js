@@ -367,6 +367,8 @@ export class Forest {
       If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
       const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(-2.1)).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
+      const splash = smoothstep(0.05, -0.05, q.y.add(0.4).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
+      stuck.assign(max(stuck, splash.mul(0.96)));
       n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
     }).Else(() => {
       // Snow up close is a heap of crumbs: dents the size of a fist, of a finger, of a grain, each only where a pixel can show it.
@@ -444,7 +446,8 @@ export class Forest {
       if (melts) Discard(keep.not());
       If(melts ? keep : bool(true), () => {
         x.albedo = x.albedo.mul(mix(this.#tint(u, sort), vec3(1), max(x.snow, isLeaf ? 0 : 0.7)));
-        c.rgb.assign(this.#light(x, positionWorld, sun, open, air, field));
+        const foot = isLeaf ? float(1) : smoothstep(-0.42, 0.3, q.y).toVar(); // the rim of the hollow keeps the sun, and half the sky, from the foot of the trunk
+        c.rgb.assign(this.#light(x, positionWorld, isLeaf ? sun : sun.mul(foot.mul(foot)), isLeaf ? open : open.mul(foot.mul(0.6).add(0.4)), air, isLeaf ? field : field.mul(foot)));
       });
       return c;
     })();

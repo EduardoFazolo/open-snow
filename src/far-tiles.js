@@ -25,7 +25,7 @@ export class FarTiles {
   }
   /** The skyline all round as seen from the eye, a few directions per frame: for each direction, how high the ground rises up to every
       distance. A tile below the skyline in front of it is hidden, and in mountains most of them are. */
-  horizon(height, x, y, z, rays = 48) {
+  horizon(height, x, y, z, rays = 30) {
     if (!this.rise) {
       this.rise = new Float32Array(RAYS * RINGS).fill(-9);
       this.turn = 0;

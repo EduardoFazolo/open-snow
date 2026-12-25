@@ -479,11 +479,15 @@ const tick = uniform(0),
 // Spray, blown snow and clouds write "no motion of my own" with no weight. three.js does not blend extra outputs unless told to: without this every flake
 // wiped out the motion of the mountain behind it, and the smoothing tore the distance to shreds while riding.
 view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
+// The last step of the picture is drawn at every point the screen has (2 on this Mac), the smoothing before it at 1.5, the scene itself at a share of that.
+// Otherwise the browser stretches the finished picture, and that is soft.
+const size = { canvas: newSnow ? 2 : 1.5, smooth: 1.5, scene: +(q.get('scale') ?? 0.85), share: 1 };
 const sharpness = s => {
-  view.setResolutionScale(s);
-  terrain.shape.setResolutionScale(s);
+  size.scene = s;
+  view.setResolutionScale(s * size.share);
+  terrain.shape.setResolutionScale(s * size.share);
 };
-sharpness(+(q.get('scale') ?? 0.85));
+sharpness(size.scene);
 const aa =
   q.get('aa') === '0'
     ? view.getTextureNode('output')
@@ -496,9 +500,36 @@ pipeline.outputColorTransform = false;
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
 lens.changed = () => {
-  aa.grow = lens.now ? 1.5 : 1;
+  aa.grow = size.share * (lens.now ? 1.5 : 1);
   onLens();
 };
+// Enlarging without softness: the four points round each one count with a curve that keeps edges steep (Catmull-Rom, in five smooth readings).
+const enlarge = Fn(([p]) => {
+  const n = vec2(aa.size()),
+    at = p.mul(n),
+    m = at.sub(0.5).floor().add(0.5).toVar(),
+    f = at.sub(m).toVar(),
+    w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)),
+    w3 = f.mul(f).mul(f.mul(0.5).sub(0.5)).toVar(),
+    w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)),
+    w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1),
+    w = w1.add(w2).toVar(),
+    a = m.sub(1).div(n).toVar(),
+    b = m.add(w2.div(w)).div(n).toVar(),
+    c = m.add(2).div(n).toVar(),
+    v0 = w0.toVar(),
+    k = [w.x.mul(v0.y), v0.x.mul(w.y), w.x.mul(w.y), w3.x.mul(w.y), w.x.mul(w3.y)].map(x => x.toVar()),
+    mid = aa.sample(b).rgb.toVar(),
+    most = mid.mul(1.6).add(0.02), // a sparkle must not leave a dark ring
+    sum = mid.mul(k[2]);
+  return sum
+    .add(aa.sample(vec2(b.x, a.y)).rgb.min(most).mul(k[0]))
+    .add(aa.sample(vec2(a.x, b.y)).rgb.min(most).mul(k[1]))
+    .add(aa.sample(vec2(c.x, b.y)).rgb.min(most).mul(k[3]))
+    .add(aa.sample(vec2(b.x, c.y)).rgb.min(most).mul(k[4]))
+    .div(k[0].add(k[1]).add(k[2]).add(k[3]).add(k[4]))
+    .max(0);
+});
 const motion = view.getTextureNode('velocity');
 // A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
 const seen = Fn(() => {
@@ -509,7 +540,7 @@ const seen = Fn(() => {
     len = raw.length().mul(own),
     v = raw.mul(min(len, 0.03).div(max(len, 1e-6))).toVar(),
     jit = fract(fract(dot(screenCoordinate.xy.add(tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5),
-    sum = aa.sample(p).rgb.toVar(),
+    sum = (newSnow ? enlarge(p) : aa.sample(p).rgb).toVar(),
     n = float(1).toVar();
   // Bring back the fine edges the smoothing takes away, never beyond what the neighbours allow, so nothing gets a halo.
   // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
@@ -577,17 +608,44 @@ pipeline.outputNode = Fn(() => {
   return vec4(weather.film(g).add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
 })();
 const resize = () => {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  const ratio = Math.min(devicePixelRatio, size.canvas);
+  size.share = Math.min(ratio, size.smooth) / ratio;
+  aa.grow = size.share * (lens.now ? 1.5 : 1);
+  glare.setResolutionScale(0.5 * size.share);
+  if (newSnow) newSnow.share = size.share;
+  renderer.setPixelRatio(ratio);
+  sharpness(size.scene);
   renderer.setSize(innerWidth, innerHeight);
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
 };
 addEventListener('resize', resize);
+// On foot he looks closely at the snow and the board's snow rests, so there is time to smooth at every point of the screen.
+const onFoot = () => {
+  const s = play.walking ? 2 : 1.5;
+  if (!newSnow || size.smooth === s) return;
+  size.smooth = s;
+  resize();
+};
 resize();
 
 let castHour = day.hour,
   castWait = 0;
 const mid = new THREE.Vector3();
+// A list with nothing in it, or nothing in sight, costs the processor as much as a full one. It is skipped once the graphics chip has seen it, so that
+// nothing stutters when it fills.
+const sides = new THREE.Frustum(),
+  wide = new THREE.Matrix4(),
+  ball = new THREE.Sphere();
+function skipUnseen() {
+  sides.setFromProjectionMatrix(wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
+  for (const o of resort.group.children) {
+    if (!o.isInstancedMesh || (o.userData.seen = (o.userData.seen ?? 0) + 1) < 4) continue;
+    const spots = o.userData.spots;
+    if (o.count > 0 && (!spots || spots.some(t => sides.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))))) continue;
+    o.layers.mask = 0;
+  }
+}
 export function frame() {
   if (replay.busy) return;
   tick.value = (tick.value + 1) % 61;
@@ -602,7 +660,9 @@ export function frame() {
   if (moved) castHour = day.hour;
   cam.updateMatrixWorld();
   resort.frame();
+  for (const o of resort.group.children) o.layers.mask = 1;
   resort.castShadows(renderer, sky.key, cam.position, moved);
+  skipUnseen();
   castShadow();
   resort.forest.choose(renderer, cam);
   stones.choose(renderer, cam);
@@ -670,7 +730,7 @@ window.game = {
   shutter,
   lens,
   view,
-  sharp: sharpness, pipeline, aa,
+  sharp: sharpness, size, resize, pipeline, aa,
   ui,
   sound,
   spray,
@@ -702,6 +762,7 @@ window.game = {
       }
     }
     sound.update(real);
+    if (!size.held) onFoot();
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;

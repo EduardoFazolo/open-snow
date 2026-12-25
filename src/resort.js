@@ -132,13 +132,17 @@ function ran(stops = [], t) {
   return t - lost;
 }
 /** Metres along the line at a second. */
-function placeAt({ when }, t, len) {
+function placeAt(line, t, len) {
+  const { when } = line,
+    near = line.near ?? 0; // cars are asked for one after the other: the next is close to the last
   let a = 0,
     b = when.length - 1;
+  if (when[near] <= t && t < when[Math.min(near + 8, b)]) (a = near), (b = Math.min(near + 8, b));
   while (b - a > 1) {
     const m = (a + b) >> 1;
     when[m] <= t ? (a = m) : (b = m);
   }
+  line.near = a;
   return ((a + (t - when[a]) / Math.max(when[b] - when[a], 1e-6)) * len) / (when.length - 1);
 }
 
@@ -590,14 +594,22 @@ export class Resort {
     let a = 0,
       b = path.d.length - 1;
     s = Math.min(Math.max(s, 0), path.len);
-    while (b - a > 1) {
-      const m = (a + b) >> 1;
-      path.d[m] <= s ? (a = m) : (b = m);
+    const near = path.near ?? 0;
+    if (path.d[near] <= s && s < path.d[near + 1]) a = near;
+    else {
+      while (b - a > 1) {
+        const m = (a + b) >> 1;
+        path.d[m] <= s ? (a = m) : (b = m);
+      }
+      path.near = a;
     }
+    b = a + 1;
     const t = (s - path.d[a]) / Math.max(path.d[b] - path.d[a], 1e-6);
     out.lerpVectors(path.p[a], path.p[b], t);
-    (this.way ??= new THREE.Vector3()).subVectors(path.p[b], path.p[a]).normalize();
-    return Math.atan2(-(path.p[b].x - path.p[a].x), -(path.p[b].z - path.p[a].z));
+    path.way ??= path.p.slice(1).map((p, i) => new THREE.Vector3().subVectors(p, path.p[i]).normalize());
+    path.yaw ??= path.p.slice(1).map((p, i) => Math.atan2(-(p.x - path.p[i].x), -(p.z - path.p[i].z)));
+    (this.way ??= new THREE.Vector3()).copy(path.way[a]);
+    return path.yaw[a];
   }
   cellAt(x, z) {
     const g = this.ground,
@@ -861,6 +873,7 @@ export class Resort {
       Math.min(Math.max((1.2 - left) / 0.8, 0), 1),
     );
   }
+  pair = {};
   #carriers(cam, since) {
     this.gone = since > 0;
     const q = (this.q ??= new THREE.Vector3());
@@ -883,8 +896,7 @@ export class Resort {
           // every car keeps its number all the way round, and with it what it is
           const number = Math.round((clock + l.phase[k] + lag - at) / l.every),
             list = l.mix ? l.mix[number % MIX ? 1 : 0] : l.list,
-            near = this.cars[list + 'Near'],
-            far = this.cars[list + 'Far'],
+            { near, far } = (this.pair[list] ??= { near: this.cars[list + 'Near'], far: this.cars[list + 'Far'] }),
             room = near.a.array.length / 8,
             cabin = list === 'cabin' || (l.mix && list !== 'red'),
             kind = big ? 2 : cabin ? 1 : 0,
@@ -896,7 +908,7 @@ export class Resort {
           if (mine) q.setFromMatrixPosition(this.own.matrix);
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
-          this.swing.add(q, y, wide, big ? 3.9 : cabin ? 2.1 : 0.6, kind, cam);
+          this.swing.add(q, y, wide, big ? 3.9 : cabin ? 2.1 : 0.6, kind, cam, (this.lines.indexOf(l) * 2 + k) * 100000 + number);
           if (mine) continue;
           // Just got off: the chair moves on through the place where his head still is. From inside it is only bars across the picture.
           if (!kind) {

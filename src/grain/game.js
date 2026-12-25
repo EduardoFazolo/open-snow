@@ -26,6 +26,9 @@ export class GameSnow {
   thick = 3; // how much a given dust hides
   sunny = 1.8; // how bright the lit side is
   burst = 1.05; // how much of a push goes up (see ride.js)
+  kick = 1.4; // how hard a landing throws the snow out to the sides
+  throwAhead = 1; // how much a sideways slide throws ahead of the board
+  clear = 0.88; // how much thinner the cloud is between the camera and him
   top = 16; // metres per second; no push throws snow faster
   much = 18; // dust that flying snow sheds (75 in the box, where the snow is deeper)
   dark = 1; // how much more the shaded side of the cloud darkens than in the box
@@ -33,6 +36,7 @@ export class GameSnow {
   farther = 1.3; // how much deeper the far trail lies than in the old snow
   on = false; // he rides, and this snow makes his track
   left = 0;
+  share = 1; // of the screen's points that the flying snow is drawn with
   idle = 99;
   constructor(renderer) {
     this.renderer = renderer;
@@ -79,35 +83,41 @@ export class GameSnow {
   }
   /** Once a picture, before the ground is drawn. */
   step() {
-    const { play, snow, sky } = this, r = play.rider, pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? (pace > 24 && pace < 85 ? 480 : 720)), steps = Math.min(Math.floor(this.left * HZ), MOST), dt = steps / HZ; // small cells and very high speed need finer steps
+    const { play, snow, sky } = this, r = play.rider, pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? ((pace > 24 && pace < 85) || !this.on ? 480 : 720)); let steps = Math.min(Math.floor(this.left * HZ), MOST); const dt = steps / HZ; // small cells and very high speed need finer steps
     this.left = Math.min(this.left - dt, 1 / HZ);
     this.on = r.sink != null && !play.walking && !play.ride && !play.falling;
-    this.idle = this.on ? 0 : this.idle + dt;
-    if (this.idle > 8 || (!this.on && !this.last)) return void (this.flies = false);
+    if (!this.on && !this.last) return void (this.flies = false);
     const now = this.on ? this.#now() : this.last, from = this.last;
+    // He is off the board, or stands still: once the last snow has come down there is nothing to work out.
+    const stirs = this.on && (!from || pace > 1 || from.at.distanceTo(now.at) > 0.002 || Math.abs(from.q.dot(now.q)) < 0.99999);
+    this.idle = stirs ? 0 : this.idle + dt;
+    const asleep = this.idle > 5;
     if (!from || from.at.distanceTo(now.at) > 4) { snow.start(now.at.x, now.at.z, now.at.y); this.was = now; this.last = now; }
     const was = this.last;
     this.last = now;
     const V = steps ? now.at.clone().sub(was.at).divideScalar(dt) : new THREE.Vector3(), turn = steps ? 2 * new THREE.Vector3().copy(now.q.clone().multiply(was.q.clone().conjugate())).dot(now.N) / dt * Math.sign(now.q.dot(was.q) || 1) : 0;
     const firm = play.ground.surface(now.at.x, now.at.z, 0), speed = V.length();
-    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm); const hit = this.hit; this.hit *= Math.exp(-dt * 7); snow.dust = this.much * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick; snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top;
+    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm); const hit = this.hit; this.hit *= Math.exp(-dt * 5); snow.dust = this.much * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick * clamp(5 - this.idle, 0, 1); snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top; snow.kick = this.kick * hit; snow.fling = this.throwAhead; snow.margin = 0.17 + 0.22 * Math.min(hit, 1); snow.deep *= 1 + 0.7 * Math.min(hit, 1);
+    snow.inside = play.first ? 1 : 0; snow.clear = play.first ? 0 : this.clear;
     const kmh = speed * (r.skid > 0.5 ? 1.5 : 1);
-    snow.cell = kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;
+    snow.cell = !this.on ? Math.max(snow.cell, 0.05) : kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;
     // the sun moves: old patches get their light anew, a few at a time
     const sun = sky.key.toArray();
     if (!this.sun || (snow.old ?? 0) <= 0) { if (this.sun && this.sun[0] * sun[0] + this.sun[1] * sun[1] + this.sun[2] * sun[2] < 0.99985) snow.old = 1024; this.sun = sun; }
+    this.flies = !asleep;
+    if (asleep && !(snow.old > 0)) return;
+    if (asleep) steps = 0;
     const v3 = a => [a.x, a.y, a.z], off = !this.on || !r.grounded, base = 0.012, e = this.device.createCommandEncoder();
     snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off }); }, sun);
     this.device.queue.submit([e.finish()]);
     this.mid.value.set(now.at.x, now.at.z, 1);
     this.airy.value.set(snow.sky[0] + snow.home[0], snow.sky[2] + snow.home[1], snow.thick);
-    this.flies = true;
   }
   /** What flies, once the game knows how deep its picture is. */
   air() {
     if (!this.flies || !this.board) { if (this.shown) { this.picture.value = this.blank ??= new THREE.ExternalTexture(this.none); this.shown = null; } return; }
     const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(this.share).round(), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
     snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
     const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, this.lit());
     snow.skyC = [a.r, a.g, a.b].map((v, i) => mix(v, grey * [0.98, 1, 1.08][i], 0.65) * 1.957 * sky);

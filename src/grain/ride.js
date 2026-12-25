@@ -181,13 +181,15 @@ export class RideSnow {
   press = 0; // how hard the base packs the snow it runs over (0: not at all, as in the box)
   deep = 0.24; // metres of snow that wake up under the board
   burst = 1.5;
+  kick = 0; // how hard a landing throws the snow out, metres per second
+  fling = 0; // how much of a sideways slide goes into the snow it throws ahead
   top = 40; // metres per second; no push throws snow faster than this
   uniform(p, now, dt, steps, tiles, sky) {
     const a = new ArrayBuffer(256), f = new Float32Array(a), u = new Uint32Array(a), s = 1 / this.hz, [ox, oz] = this.home, oy = this.rise0 + this.homeY, put = (i, ...v) => f.set(v, i * 4), at = q => [q[0] - ox, q[1] - oy, q[2] - oz];
     u.set([this.most, this.frame, tiles]); f[3] = this.deep;
     put(1, this.cell, s, this.grip, this.calm); put(2, ...this.down, this.per); put(3, ...this.stuff); put(4, ...this.more); put(5, ...this.firm);
     put(6, ...at(p.at), p.off ? 0 : 1); put(7, ...p.T, this.long / 2); put(8, ...p.S, 0.13); put(9, ...p.N, this.rise); put(10, ...p.V, p.turn);
-    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, this.press, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, 0, 1, 0, this.burst);
+    const back = Math.min(Math.hypot(...now.V) * 0.03, this.cell * 26) / Math.max(Math.hypot(...now.V), 1e-3); put(11, ...at(now.at.map((v, i) => v - now.V[i] * back)), this.time % 1000); put(12, dt, this.press, this.soft, this.dust); put(13, ox, this.homeY, oz, this.top); put(14, ...sky, this.margin); put(15, this.kick, 1, this.fling, this.burst);
     return a;
   }
   /** The picture. view: {eye, right, up, back, w, h, tanY} in world metres. */
@@ -205,7 +207,7 @@ export class RideSnow {
   /** What the pictures need to know: the camera, the light, the board. pack: how the game packs depth. */
   see(view, sun, board, pack = [0, 0]) {
     const { w, h } = view, [ox, oz] = this.home, oy = this.rise0 + this.homeY, at = q => [q[0] - ox, q[1] - oy, q[2] - oz], f = new Float32Array(60), put = (i, ...v) => f.set(v, i * 4);
-    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, this.dark ?? 0); put(9, ...at(board.at), this.clear ?? 0); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
+    put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, this.inside ?? 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, this.dark ?? 0); put(9, ...at(board.at), this.clear ?? 0); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
     this.device.queue.writeBuffer(this.C, 0, f); this.device.queue.writeBuffer(this.Eye, 0, new Float32Array([...at(view.eye), 0]));
   }
   /** Only what flies, for the game: crumbs and cloud on a clear ground, in front of whatever its depth picture holds. Returns the picture. */

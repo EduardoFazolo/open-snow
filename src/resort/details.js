@@ -32,8 +32,10 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
   mesh.count = 0;
   resort.group.add(mesh);
   const matrix = new THREE.Matrix4();
+  const spots = (mesh.userData.spots = []); // where its parts stand, so that a list wholly out of sight need not be drawn
   resort.batches.push(p => {
     let count = 0;
+    spots.length = 0;
     const radius = Math.ceil((reach + pad) / size);
     const x = Math.floor(p.x / size),
       z = Math.floor(p.z / size);
@@ -44,6 +46,17 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
         if ((tile.x - p.x) ** 2 + (tile.z - p.z) ** 2 > (reach + pad) ** 2) continue;
         const n = Math.min(capacity - count, tile.data.length / 16);
         if (!n) break;
+        if (!tile.span) {
+          let low = 1e9,
+            high = -1e9;
+          for (let k = 13; k < tile.data.length; k += 16) (low = Math.min(low, tile.data[k])), (high = Math.max(high, tile.data[k]));
+          geo.computeBoundingSphere();
+          tile.y = (low + high) / 2;
+          let big = 1;
+          for (let k = 0; k < tile.data.length; k++) if (k % 16 < 12) big = Math.max(big, Math.abs(tile.data[k]));
+          tile.span = pad + (high - low) / 2 + (geo.boundingSphere.radius + geo.boundingSphere.center.length()) * big * 1.75;
+        }
+        spots.push(tile);
         if (!(tile.data instanceof Float32Array)) tile.data = new Float32Array(tile.data);
         mesh.instanceMatrix.array.set(n * 16 === tile.data.length ? tile.data : tile.data.subarray(0, n * 16), count * 16);
         if (lit) {

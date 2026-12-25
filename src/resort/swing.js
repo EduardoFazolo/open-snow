@@ -112,7 +112,7 @@ export class CarrierShadows {
     this.count = 0;
   }
   /** p: on the rope. yaw: which way it looks. wide, deep: its size. kind: which outline. */
-  add(p, yaw, wide, deep, kind, cam) {
+  add(p, yaw, wide, deep, kind, cam, id) {
     const S = this.sun.value;
     if (this.count >= ROOM || S.y < 0.05) return;
     const high = kind === 2 ? 7 : DEEP,
@@ -124,6 +124,19 @@ export class CarrierShadows {
     if ((x0 - S.x * 60 - cam.x) ** 2 + (z0 - S.z * 60 - cam.z) ** 2 > (REACH + 60) ** 2) return;
     let a = 0,
       b = 0;
+    // From picture to picture the shadow hardly moves: look near the last place first, and all the way only now and then.
+    const under = k => y0 - S.y * k < ground.height(x0 - S.x * k, z0 - S.z * k),
+      was = this.found.get(id);
+    if (was && ++was.age < 24 && !under(was.k - 1.5) && under(was.k + 1.5)) {
+      a = was.k - 1.5;
+      b = was.k + 1.5;
+      for (let i = 0; i < 4; i++) {
+        const k = (a + b) / 2;
+        under(k) ? (b = k) : (a = k);
+      }
+      was.k = b;
+      return this.#lay(p, yaw, wide, deep, kind, high, b);
+    }
     for (let k = 3; k < 220; k += 3 + k * 0.04) {
       if (y0 - S.y * k < ground.height(x0 - S.x * k, z0 - S.z * k)) {
         b = k;
@@ -134,9 +147,19 @@ export class CarrierShadows {
     if (!b) return;
     for (let i = 0; i < 6; i++) {
       const k = (a + b) / 2;
-      y0 - S.y * k < ground.height(x0 - S.x * k, z0 - S.z * k) ? (b = k) : (a = k);
+      under(k) ? (b = k) : (a = k);
     }
-    const gx = x0 - S.x * b,
+    if (this.found.size > 2000) this.found.clear();
+    this.found.set(id, { k: b, age: Math.abs(Math.trunc(id)) % 16 });
+    this.#lay(p, yaw, wide, deep, kind, high, b);
+  }
+  found = new Map();
+  #lay(p, yaw, wide, deep, kind, high, b) {
+    const S = this.sun.value,
+      ground = this.ground,
+      x0 = p.x,
+      z0 = p.z,
+      gx = x0 - S.x * b,
       gz = z0 - S.z * b,
       s = ground.sample(gx, gz),
       flat = Math.hypot(S.x, S.z) || 1,

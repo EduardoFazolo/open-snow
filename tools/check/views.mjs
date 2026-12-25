@@ -56,6 +56,7 @@ const S = {
   g500a: ['v', 2182, 2813, 1.8, 353, 31, 12.5],
   g500b: ['v', 6537, 1136, 1.8, 179, 21, 14.0],
   shards: ['v', -8093, -2531, 1.7, 301, -8, 12], // rock patches among trees without a laser shape: black shards stood here once
+  square: ['v', 3171, 1222, 2.2, 292, 6, 13], // a lone bare block with ruler-straight sides stood here once
   night: ['v', -5901, 78, 1.7, 180, 4, 21],
 };
 for (const a of list.split(',')) if (a.includes('=')) S[a.split('=')[0]] = ['v', ...a.split('=')[1].split(':').map(Number)];

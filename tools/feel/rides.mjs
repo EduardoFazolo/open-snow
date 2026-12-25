@@ -96,4 +96,6 @@ export const RIDES = {
   // starts with a lift station right behind his back
   wall: { follow: 'Vallée Blanche', skip: 0, s: 9, hour: 12.5, fps: 30, turns: 6, push: 0.2 },
   ease: { follow: 'Muzelle', skip: 100, s: 80, hour: 15.6, fps: 1, turns: 5, push: 0.35 },
+  // forty calm seconds in full motion, to look at the rider
+  easy: { follow: 'Petites Crêtes', skip: 150, s: 40, hour: 10.4, fps: 15, turns: 6.5, push: 0 },
 };

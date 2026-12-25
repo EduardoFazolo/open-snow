@@ -229,7 +229,7 @@ export class Spray {
       CHUNK,
       hit * 70 * depth * (free ? 0.4 : 1),
       0.36,
-      () => 0.005 + R() ** 5 * 0.04,
+      () => 0.005 + (free ? 0.008 * R() ** 3 : R() ** 5 * 0.04),
       () => 1.4,
       () => 1,
     );
@@ -332,7 +332,7 @@ export class Spray {
           v.x,
           v.y,
           v.z,
-          kind === CHUNK ? 0.004 + R() ** 7 * 0.03 : kind === GRAIN ? 0.0026 + R() * 0.005 : 0.035 + R() ** 2 * 0.11,
+          kind === CHUNK ? 0.004 + (free ? 0.007 * R() ** 3 : R() ** 7 * 0.03) : kind === GRAIN ? 0.0026 + R() * 0.005 : 0.035 + R() ** 2 * 0.11,
           kind === SMOKE ? 0.3 + R() ** 2 * 1.2 : 0.55 + R() * 0.7,
           kind === SMOKE ? 0.16 + 0.44 * R() * R() : free ? 0.6 : 1, // many thin veils, never a few solid puffs
         );

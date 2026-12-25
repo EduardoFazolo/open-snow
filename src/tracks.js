@@ -48,21 +48,24 @@ const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>)
   let r = (out - lean) / (0.045 + b.z * 0.35); if (r > 0.0 && r < 1.0 && old > -0.004) { let glide = b.w < 0.5; let lump = select(smoothstep(0.30, 0.75, vn(p / 0.060 + 9.0)) * 1.7 * (0.5 + vn(p / 0.028 + 3.0)), smoothstep(0.42, 0.80, vn(p / 0.23 + 9.0)) * 1.5 * (0.35 + vn(p / 0.052 + 3.0)), glide); if (glide && abs(u) > b.x) { return h; } h = max(h, b.z * 0.26 * lump * smoothstep(0.32, 0.55, vn(p / 0.13 + 31.0)) * (1.0 - r) * smoothstep(0.0, 0.25, r) * (1.0 - smoothstep(b.x, b.x + 0.12, abs(u)))); }
   return h;
 }
-// Loose snow lands on what is there. Everything blends, or a hair line would run along the edge where one rule takes over from the other.
-fn settle(old: f32, h: f32) -> f32 {
-  if (h >= 0.0) { return select(old + h * smoothstep(-0.05, 0.0, old), max(old, h), old > 0.0); }
-  return min(min(old, 0.0), h) + max(old, 0.0) * smoothstep(-0.05, 0.0, h);
+// A piece of trail takes the place of the piece before it, so laying the same shape twice changes nothing. Pieces that each take a little off
+// what lies there grind the shoulder into a sharp step, and that step is a drawn line in the light. "out" 0..1: how far outside the crest.
+// An older, deeper trail that is crossed stays open.
+fn settle(old: f32, h: f32, start: f32, out: f32) -> f32 {
+  let keep = max(smoothstep(0.0, 1.0, out), smoothstep(0.03, 0.10, min(h, 0.0) - old));
+  return mix(old, mix(h, old, keep), start);
 }
 // The board's own trench in free riding: one clean form that light and shade can draw. A level floor as wide as the board, walls that swing up
 // into round shoulders, and in a turn the outer shoulder is pushed up softly. No lumps, no crumbs: only its width breathes a little.
 fn trench(p: vec2<f32>, old: f32, r: f32, v: f32, ahead: f32, wide: f32, deep: f32, start: f32, lean: f32) -> f32 {
   let side = lean * clamp(v / wide, -1.0, 1.0);
   let W = wide * (0.95 + 0.10 * vn(p / 1.3 + 11.0)) * (1.0 + 0.16 * side);
-  if (r < W) { let x = smoothstep(0.0, 1.0, clamp((r / W - 0.30) / 0.70, 0.0, 1.0)); let q = 1.0 - x * x * (3.0 - 2.0 * x) * 0.5 - x * 0.5; return settle(old, -deep * start * q); }
-  let y = (r - W) / (0.20 + 0.9 * deep);
+  // One curve from the floor to the crest: any flat ring between wall and shoulder would catch the light as a drawn line.
+  let crest = deep * (0.07 + 0.34 * max(side, 0.0)) * smoothstep(0.12, 0.0, ahead); let top = W + 0.35 * (0.20 + 0.9 * deep);
+  if (r < top) { let x = smoothstep(0.30 * W, top, r); let q = x * x * (3.0 - 2.0 * x) * 0.5 + x * 0.5; return settle(old, (deep + crest) * q - deep, start, 0.0); }
+  let y = (r - top) / (0.15 + 0.75 * deep);
   if (y >= 1.0) { return old; }
-  let hill = deep * (0.07 + 0.34 * max(side, 0.0)) * pow(sin(3.14159 * pow(y, 0.7)), 2.0);
-  return settle(old, hill * start * smoothstep(0.12, 0.0, ahead));
+  return settle(old, crest * (1.0 - smoothstep(0.0, 1.0, y)), start, y);
 }
 fn vn(p: vec2<f32>) -> f32 { let i = floor(p); let f0 = p - i; let f = f0 * f0 * (3.0 - 2.0 * f0); return mix(mix(hs(i), hs(i + vec2<f32>(1.0, 0.0)), f.x), mix(hs(i + vec2<f32>(0.0, 1.0)), hs(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
 fn hs(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);

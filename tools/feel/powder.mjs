@@ -1,5 +1,5 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
-//   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [carve,hard,stop,land,fall,deep] [behind,first] [hour] [clear|misty]
+//   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,land,hit,fall,slide,deep] [behind,first] [hour] [clear|misty]
 // Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -10,11 +10,14 @@ const turn = (k, p) => t => k * Math.sin((t * 2 * Math.PI) / p);
 // at: x, z, compass, speed. shoot: when the picture is taken (seconds). keys(t): what he does
 const run = [-4231, 331, 350];
 const S = {
+  gentle: { at: [...run, 6], shoot: 2.6, keys: `t=>({tuck:0.4,steer:0.42*Math.sin(t*1.7)})` },
   carve: { at: [...run, 8.5], shoot: 2.6, keys: `t=>({tuck:0.6,steer:0.75*Math.sin(t*1.85)})` },
   hard: { at: [...run, 15], shoot: 2.55, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.6*Math.sin(t*1.85)))})`, least: 3 },
   stop: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:t<1?1:0,brake:t<1?0:1,steer:t<0.7?0:0.5})`, least: 8 },
   land: { at: [...run, 14], shoot: 0, keys: `t=>({tuck:1,jump:t>0.6&&t<0.95})` },
   fall: { at: [...run, 14], shoot: 2.3, keys: `t=>({tuck:1,fall:t>1.4})` },
+  hit: { at: [...run, 14], shoot: 1.75, keys: `t=>({tuck:1,fall:t>1.4})` },
+  slide: { at: [...run, 14], shoot: 2.9, keys: `t=>({tuck:1,fall:t>1.4})` },
   deep: { at: [2440, 40, 200, 9], shoot: 2.75, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.3*Math.sin(t*1.875)))})` },
 };
 const b = await puppeteer.launch({

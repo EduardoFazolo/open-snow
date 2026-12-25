@@ -67,6 +67,17 @@ export const RIDES = {
       [1.5, 3, { pitch: 1 }],
     ],
   },
+  fallfirst: {
+    first: true,
+    at: [2440, 40, null, 17],
+    s: 12,
+    hour: 14.6,
+    keys: [
+      [0, 12, { tuck: 1 }],
+      [1.2, 1.42, { jump: 1 }],
+      [1.5, 3, { pitch: 1 }],
+    ],
+  },
   // the four ways to throw snow on a hard run
   spray: {
     at: [-4231, 331, 350, 13],

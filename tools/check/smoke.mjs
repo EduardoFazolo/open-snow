@@ -2,6 +2,7 @@
 import puppeteer from 'puppeteer-core';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   port = process.argv[2] ?? 5173,
+  LEAST = 2, // per cent of the picture: a good throw changes 4 (steady within 0.3), no throw 0.1
   bad = [];
 const b = await puppeteer.launch({
   executablePath: CHROME,
@@ -44,41 +45,57 @@ const seen = bad.length
       const n = d.length / 4;
       return { mean: s / n, spread: Math.sqrt(q / n - (s / n) ** 2), speed: P.rider.vel.length() };
     });
-// A hard stop on a run must throw snow that everybody can see: the same moment drawn with and without it.
+// A hard stop on a run must throw snow that everybody can see: three moments of one stop, each drawn standing still with and without it.
+// Always the same throw (fixed dice), and nothing else moves between the two pictures, so the number means only the snow.
 const powder = bad.length
   ? null
   : await p.evaluate(async () => {
       const g = game,
         P = g.play,
-        raf = () => new Promise(requestAnimationFrame),
-        look = () => {
+        dice = Math.random,
+        flying = [g.powder.mesh, g.powder.shade, g.spray.mesh],
+        look = async () => {
+          for (let i = 0; i < 9; i++) {
+            await new Promise(requestAnimationFrame);
+            g.frame();
+          }
           const k = new OffscreenCanvas(96, 54).getContext('2d');
           k.drawImage(g.renderer.domElement, 0, 0, 96, 54);
           return k.getImageData(0, 0, 96, 54).data;
         };
-      P.start(-4231, 331, 6.1, 15);
-      for (let i = 0; i < 105; i++) {
-        Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
-        g.sim(1 / 60);
-        if (i > 80) {
-          await raf();
-          g.frame();
+      let seed = 7,
+        sum = 0;
+      Math.random = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      try {
+        g.powder.clear();
+        P.start(-4231, 331, 6.1, 15);
+        for (let i = 0; i < 106; i++) {
+          Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
+          g.sim(1 / 60);
+          if (i !== 85 && i !== 95 && i !== 105) continue;
+          const on = await look(),
+            was = flying.map(m => m.visible);
+          for (const m of flying) m.visible = false;
+          const off = await look();
+          flying.forEach((m, k) => (m.visible = was[k]));
+          let n = 0;
+          for (let k = 0; k < on.length; k += 4) n += Math.max(...[0, 1, 2].map(c => Math.abs(on[k + c] - off[k + c]))) > 9;
+          sum += (400 * n) / on.length / 3;
         }
+      } finally {
+        Math.random = dice;
       }
-      const on = look();
-      g.powder.mesh.visible = g.powder.shade.visible = g.spray.mesh.visible = false;
-      for (let i = 0; i < 12; i++) {
-        await raf();
-        g.frame();
-      }
-      const off = look();
-      g.spray.mesh.visible = true;
-      let n = 0;
-      for (let i = 0; i < on.length; i += 4) n += Math.max(...[0, 1, 2].map(j => Math.abs(on[i + j] - off[i + j]))) > 9;
-      return +((400 * n) / on.length).toFixed(1);
+      return +sum.toFixed(1);
     });
-if (powder !== null && powder < 6)
-  bad.push(`a hard stop throws no visible snow: it changes ${powder} % of the picture, at least 6 wanted (src/snow/powder.js)`);
+if (powder !== null && powder < LEAST)
+  bad.push(
+    `a hard stop throws no visible snow: it changes ${powder} % of the picture, at least ${LEAST} wanted (src/snow/powder.js)`,
+  );
 // The film replay draws with its own snow, sky and lens: a change anywhere in the ground can break it unseen.
 const film = bad.length
   ? null

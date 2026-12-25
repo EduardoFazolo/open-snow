@@ -54,6 +54,8 @@ export class Forest {
   span = 14; // metres: how far a leaning top may wander is a share of this
   before = uniform(0);
   busy = uniform(0);
+  swing = uniform(0); // how far the view turned in this frame, in picture dots
+  glide = uniform(0); // and how far something one metre away slid past
   shakes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1e6, 0, 0)));
   shedding = [];
   wait = 0;
@@ -171,6 +173,10 @@ export class Forest {
     this.cardList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
     this.castList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
     this.counts = new THREE.StorageBufferAttribute(new Uint32Array(BINS + 3), 1);
+  }
+  /** 1 where a tree crosses the screen fast. The smoothing then has no past to lean on, so twigs get one steady edge instead of a new grain every frame. */
+  #rush(d) {
+    return smoothstep(1.2, 4.5, this.swing.add(this.glide.div(max(d, 1))));
   }
   /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
   #switch(u) {
@@ -382,12 +388,12 @@ export class Forest {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).add(0.12).clamp(0, 0.8), smoothstep(this.#switch(I.z), this.#switch(I.z).add(BAND), d))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy }).toVar(),
-      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2))), open = two.x, sun = two.y, cut = two.z, bareTree = two.w, air = this.#air(wp), slid = varying(sway.sub(moved(this.before)).mul(s));
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), step(K1.y, 0.2))), open = two.x, sun = two.y, cut = two.z, bareTree = two.w, air = this.#air(wp), slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
         grain = grainOf(t.tick.mul(5.588)).toVar(), lvl = floor(cut.add(0.5)), out = lvl.greaterThan(15.5), w = out.select(lvl.sub(16), lvl).div(15),
-        keep = x.cover.greaterThanEqual(isLeaf ? fract(grain.mul(5.31).add(0.37)).mul(0.86).add(0.08) : 0.5).and(grain.greaterThanEqual(fade)).and(out.select(grain.greaterThanEqual(w), grain.lessThanEqual(w))).toVar(),
+        keep = x.cover.greaterThanEqual(isLeaf ? mix(fract(grain.mul(5.31).add(0.37)).mul(0.86).add(0.08), float(0.36), rush) : 0.5).and(grain.greaterThanEqual(fade)).and(out.select(grain.greaterThanEqual(w), grain.lessThanEqual(w))).toVar(),
         c = vec4(0, 0, 0, 1).toVar();
       if (melts) Discard(keep.not());
       If(melts ? keep : bool(true), () => {
@@ -526,9 +532,9 @@ export class Forest {
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z), fade = varying(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d))), shade = varying(this.#sun(wp, T.w)), air = this.#air(wp), R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const from = this.#switch(I.z), three = varying(vec3(smoothstep(from, from.add(BAND), d).mul(smoothstep(REACH, REACH - 380, d)), this.#sun(wp, T.w), this.#rush(d))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(wp), R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
-      const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(grain, fract(grain.mul(7.13))), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
+      const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());
       If(keep, () => {
         const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
@@ -614,6 +620,14 @@ export class Forest {
       this.planes.array[i].set(p.normal.x, p.normal.y, p.normal.z, p.constant);
     }
     this.before.value = this.was ?? this.t.time.value;
+    {
+      const e = cam.matrixWorld.elements, L = (this.last ??= { x: e[8], y: e[9], z: e[10], p: cam.position.clone() }), dots = 450 / Math.tan((cam.fov * Math.PI) / 360),
+        turned = Math.acos(Math.min(1, e[8] * L.x + e[9] * L.y + e[10] * L.z)) * dots, went = cam.position.distanceTo(L.p) * dots, ease = (u, v) => { u.value += (Math.min(v, 400) - u.value) * (v > u.value ? 0.5 : 0.12); };
+      ease(this.swing, turned);
+      ease(this.glide, went);
+      Object.assign(L, { x: e[8], y: e[9], z: e[10] });
+      L.p.copy(cam.position);
+    }
     this.eye.value.copy(cam.position);
     this.sink(renderer, cam.position.x, cam.position.z);
     this.#settle();

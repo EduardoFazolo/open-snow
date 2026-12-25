@@ -171,17 +171,26 @@ export class Weather {
     return Fn(() => {
       const out = float(0).toVar();
       If(line.greaterThan(1), () => {
-        const w = t.noiseAt(wp.div(260)),
-          m = t.noiseAt(wp.div(61).add(5)),
-          f = mix(t.noiseAt(wp.div(13).add(2)), float(0.5), smoothstep(6, 30, px)),
-          h = line.add(n.z.mul(side)).sub(wp.y).div(soft),
-          patch = w.mul(0.4).add(m.mul(0.35)).add(f.mul(0.25)).sub(0.5).mul(1.5).toVar();
-        // Near the line the shape of the ground decides: wind and sun strip the ribs, gullies keep their snow to the very bottom.
-        If(abs(h).lessThan(2.6), () => {
-          const hollow = hollowFn({ p: wp.xz, peak: texture(t.peakTex) });
-          patch.subAssign(hollow.x.mul(15).add(hollow.y.mul(8)).clamp(-1.15, 1.15));
+        // Three things decide, as seen in the films: height and side of the mountain; steepness, for snow slides off steep faces far above the line;
+        // and terraces, where thin level lines of snow stay on brown ground. Gullies keep a little more than ribs.
+        const wide = t.noiseAt(wp.div(310)).sub(0.5),
+          patch = t.noiseAt(wp.div(74).add(5)).sub(0.5),
+          terrace = t.noiseAt(vec3(wp.x.div(64), wp.y.div(4.6), wp.z.div(64))).sub(0.5),
+          crumb = t.noiseAt(wp.div(11).add(2)).sub(0.5),
+          near = smoothstep(26, 7, px), // detail smaller than a pixel turns into a mixed tone instead of false stripes
+          high = line.add(n.z.mul(side)).sub(wp.y).div(soft).toVar(),
+          steep = smoothstep(0.84, 0.66, n.y).mul(smoothstep(4.2, 1.2, high.negate())).toVar(),
+          hollow = vec2(0).toVar();
+        If(high.greaterThan(-4.2).and(high.lessThan(3)), () => {
+          hollow.assign(hollowFn({ p: wp.xz, peak: texture(t.peakTex) }));
         });
-        out.assign(smoothstep(-0.2, 0.2, h.add(patch).add(n.y.oneMinus().mul(1.1)).sub(0.15)));
+        const much = high
+          .add(steep.mul(2.3))
+          .add(wide.mul(1.1))
+          .add(patch.mul(1.0))
+          .sub(hollow.x.mul(5).add(hollow.y.mul(4)).clamp(-0.5, 0.5))
+          .add(terrace.mul(2.3).add(crumb.mul(1.1)).mul(near.mul(0.75).add(0.25)));
+        out.assign(smoothstep(mix(float(-0.75), float(-0.3), near), mix(float(0.75), float(0.3), near), much));
       });
       return out;
     })();
@@ -191,7 +200,7 @@ export class Weather {
     const t = this.terrain,
       a = t.noiseAt(wp.div(180).add(7)),
       b = t.noiseAt(wp.div(24).add(1));
-    return mix(vec3(0.03, 0.024, 0.019), vec3(0.075, 0.061, 0.049), a.mul(0.6).add(b.mul(0.4)));
+    return mix(vec3(0.036, 0.027, 0.019), vec3(0.085, 0.065, 0.047), a.mul(0.6).add(b.mul(0.4)));
   }
   /** The filming camera's way of drawing: gain, contrast round middle grey, colour, tint. Display values in and out. */
   film(c) {

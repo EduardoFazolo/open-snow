@@ -135,9 +135,9 @@ const surfaceFn =
     // against each other, so cracks end where they meet the next layer. Whole blocks are bare or carry snow, which puts the edge of the snow on real ledges.
     let qr = vec3<f32>(dot(w, along) / sx, dot(w, bn), dot(w, dipv) / 1.5); var F = 0.0; var miss = 0.0; var l = 61.0; var am = 1.0; var tone = 1.0; var gap = 0.0;
     for (var i = 0; i < 7; i++) { let see = 1.0 - smoothstep(0.20, 0.50, pm / l); if (see > 0.0) { let t = nz(nt, ns, qr / l + f32(i) * 3.7); var v = t.x - 0.5; var turn = (along * t.y / sx + bn * t.z + dipv * t.w / 1.5) * 0.13;
-        if (i > 0 && i < 6) { var bq = joints(qr / l, i, t); if (pm < l * 0.10) { let chip = nz(nt, ns, qr / (l * 0.21) + 13.0 + f32(i)); bq += chip.yzw * 0.075 * (1.0 - smoothstep(0.05, 0.10, pm / l)); } let b = block(bq);
+        if (i > 0 && i < 6) { var bq = joints(qr / l, i, t); if (pm < l * 0.10) { let chip = nz(nt, ns, qr / (l * 0.21) + 13.0 + f32(i)); bq += chip.yzw * 0.22 * (1.0 - smoothstep(0.05, 0.10, pm / l)); } let b = block(bq);
           // A block is a tilted broken face, not a lid: snow buries its low side, so the edge of the snow runs across it instead of round it.
-          let bf = fract(shifted(bq)) - 0.5; v = v * 0.55 + (b.w - 0.5) * 0.26 + dot(bf, b.xyz) * 0.95; turn += (along * b.x + bn * b.y + dipv * b.z) * 0.62; let wide = clamp(pm / l * 2.2, 0.030, 0.2); let e = blockEdge(bq); gap = max(gap, (1.0 - smoothstep(wide * 0.4, wide * 1.5, e)) * see * (0.030 / wide) * smoothstep(0.35, 0.65, b.w + t.x - 0.5)); }
+          let bf = fract(shifted(bq)) - 0.5; v = v * 0.85 + (b.w - 0.5) * 0.14 + dot(bf, b.xyz) * 0.80; turn += (along * b.x + bn * b.y + dipv * b.z) * 0.62; let wide = clamp(pm / l * 2.2, 0.030, 0.2); let e = blockEdge(bq); gap = max(gap, (1.0 - smoothstep(wide * 0.4, wide * 1.5, e)) * see * (0.030 / wide) * smoothstep(0.35, 0.65, b.w + t.x - 0.5)); }
         F += v * am * see; rg += turn * see; tone += v * see * 0.30; } miss += am * am * (1.0 - see * see); am *= 0.80; l *= 0.37; }
     // Layered rock: treads that hold snow, risers that shed it, each bed a little lighter or darker.
     let warp = nz(nt, ns, w / 27.0 + 4.0); var bl = 13.0; for (var i = 0; i < 2; i++) { let see = (1.0 - smoothstep(0.10, 0.30, pm / bl)) * lay.x; if (see > 0.01) { let sb = dot(w, bn) / bl + warp.x * 1.6 + (nz(nt, ns, w / (bl * 0.55) + 2.0).x - 0.5) * 0.42; let fb = fract(sb); let hb = hash(vec2<f32>(floor(sb), f32(i) + 3.0)); let tread = smoothstep(0.62, 0.80, fb) * smoothstep(1.0, 0.94, fb); F -= tread * see * 0.30 * (0.4 + 1.2 * hb); rg += bn * (0.35 - tread * 1.1) * see * (0.25 + 0.5 * hb); tone *= 1.0 + (hb - 0.5) * 0.34 * see; } bl = 2.1; }
@@ -161,7 +161,7 @@ const surfaceFn =
     // Warm grey-brown, measured on the aerial photos; it varies by a factor of two, with rust and dark lichen, and is dark in every crack.
     let patchy = nz(nt, ns, w / 19.0 + 6.0).x; let streak = nz(nt, ns, vec3<f32>(w.x, w.y * 0.16, w.z) / 3.7 + 9.0).x;
     stone = vec3<f32>(0.172, 0.152, 0.123) * (lay.y * 1.992) * clamp(tone * (0.72 + 0.56 * broad), 0.40, 1.65); stone = mix(stone, vec3<f32>(0.170, 0.106, 0.066), 0.50 * smoothstep(0.54, 0.74, patchy)); stone = mix(stone, vec3<f32>(0.072, 0.069, 0.063), 0.55 * smoothstep(0.52, 0.78, streak * 0.6 + a1 * 0.4)); stone *= clamp(1.0 + crack * 0.95, 0.30, 1.6) * (1.0 - 0.45 * gap);
-    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.8, -1.0, 0.0); }
+    cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.8, -0.7, 0.0); }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * 2.6); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
@@ -243,7 +243,7 @@ const reliefFn =
   let on = smoothstep(0.16, 0.50, much); if (on <= 0.0 || r > 250.0) { return vec3<f32>(0.0); } let up = clamp(crag.x, -1.2, 5.0) * crag.w * on * (1.0 - smoothstep(190.0, 245.0, r)); let w = vec3<f32>(p.x, h.x + up, p.y);
   let nW = normalize(vec3<f32>(-h.y, 1.0, -h.z)); let nR = normalize(vec3<f32>(-h.y - crag.y * crag.w, 1.0, -h.z - crag.z * crag.w)); let lb = (lay.zw * 255.0 - 128.0) / 127.0; let bn = normalize(vec3<f32>(lb.x, sqrt(max(1.0 - dot(lb, lb), 0.03)), lb.y)); let along = normalize(vec3<f32>(bn.z + 1e-3, 0.0, -bn.x)); let dipv = cross(bn, along); let sx = mix(1.4, 3.4, lay.x);
   let qr = vec3<f32>(dot(w, along) / sx, dot(w, bn), dot(w, dipv) / 1.5); var out1 = 0.0; var l = 61.0 * 0.37 * 0.37;
-  for (var i = 2; i < 6; i++) { let see = 1.0 - smoothstep(l * 5.0, l * 11.0, r / max(nW.y, 0.15)); /* corners lie further apart on a wall: blocks smaller than that would become saw teeth */ if (see > 0.0) { let t = textureSampleLevel(nt, ns, (qr / l + f32(i) * 3.7) / 24.0, 0.0); let bp = rShift(rJoints(qr / l, i, vec4<f32>(t.x, (t.yzw - 0.5) * 4.05))); let c = floor(bp); var q = fract(vec4<f32>(c.xyzx) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); let b = fract((q.xxyz + q.yzzw) * q.zywx); /* the same numbers as block() in the paint: what sticks out is what is bare */ out1 += ((t.x - 0.5) * 0.24 + (b.w - 0.5) * 0.12 + dot(fract(bp) - 0.5, b.xyz - 0.5) * 0.44) * l * see; } l *= 0.37; }
+  for (var i = 2; i < 6; i++) { let see = 1.0 - smoothstep(l * 5.0, l * 11.0, r / max(nW.y, 0.15)); /* corners lie further apart on a wall: blocks smaller than that would become saw teeth */ if (see > 0.0) { let t = textureSampleLevel(nt, ns, (qr / l + f32(i) * 3.7) / 24.0, 0.0); let bp = rShift(rJoints(qr / l, i, vec4<f32>(t.x, (t.yzw - 0.5) * 4.05))); let c = floor(bp); var q = fract(vec4<f32>(c.xyzx) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); let b = fract((q.xxyz + q.yzzw) * q.zywx); /* the same numbers as block() in the paint: what sticks out is what is bare */ out1 += ((t.x - 0.5) * 0.24 + (b.w - 0.5) * 0.12 + dot(fract(bp) - 0.5, b.xyz - 0.5) * 0.24) * l * see * select(1.0, 1.0 - crag.w, i == 2); /* the laser knows everything from a metre up: nothing that big is made up where it has looked */ } l *= 0.37; }
   let steep = smoothstep(0.90, 0.60, nR.y); return vec3<f32>(0.0, up, 0.0) + nR * out1 * on * (0.25 + 0.75 * steep);
 }
 fn rJoints(p: vec3<f32>, i: i32, t: vec4<f32>) -> vec3<f32> { let a = f32(i) * 2.17 + 0.4; let c = cos(a); let s = sin(a); let lean = 0.32 * sin(f32(i) * 1.7 + 1.0); let q = vec3<f32>(c * p.x + s * p.z, p.y + lean * p.x, c * p.z - s * p.x); return q * (vec3<f32>(1.15, 2.05, 1.5) + 0.45 * vec3<f32>(sin(a * 3.1), sin(a * 1.9), sin(a * 2.3))) + t.yzw * 0.16 + t.x * vec3<f32>(0.9, 1.3, 0.7) + f32(i) * 1.9; }
@@ -1006,7 +1006,7 @@ export class TerrainView {
               // Snow throws most of the sky's light back up, so a wall above snow is never black.
               .mul(bare.mul(up.oneMinus()).mul(0.7).div(up.max(0.25)).add(1))
               .mul(relief)
-              .mul(open.mul(open).mul(1.08).min(1).mul(well.w.mul(-0.62).add(1))),
+              .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(-0.62).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce);
         return this.haze(

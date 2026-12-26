@@ -3,8 +3,9 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { mix, smoothstep, texture, uniform, wgslFn } from 'three/tsl';
-import { crumbs, glow } from './snow/crumbs.js';
+import { mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
+import { glow } from './snow/glow.js';
+import { chop, lumpMap } from './snow/chop.js';
 
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
 // Films without a recorded surface get a simple estimate from opening time.
@@ -90,6 +91,7 @@ export class SnowDay {
   detail = uniform(new THREE.Vector3());
   life = uniform(0); // relief on the slopes beside the runs (src/snow/slopes.js); the films keep theirs as it was measured
   used = uniform(0); // how many have been down today, 0..1: groomers' ribs are fresh and clean, or gone
+  chopped = uniform(0);
   film = uniform(0); // 1 while a film is seen through its own camera, half a metre to two above the snow: that is how its snow was measured. Everybody else sees soft tracks
   closeArgs() {
     return { detail: this.detail, chunks: this.chunks };
@@ -133,22 +135,9 @@ export class SnowDay {
       crumb,
       ss,
     }).toVar();
-    const loose = crumbs({
-      n: changed.xyz,
-      slope,
-      p,
-      dpx,
-      dpy,
-      eye: this.terrain.focus,
-      groomed: surface.y,
-      day: this.amount,
-      bare,
-      sun: this.terrain.sunDir,
-      wide: this.far,
-      crumb,
-      ss,
-    });
-    this.glow(normal, slope, bare, loose, changed.xyz);
+    const lumps = (this.lumps = chop({ p, dpx, dpy, eye: this.terrain.focus, groomed: surface.y, day: this.amount, bare, cut: cut.x, slope, sun: this.terrain.sunDir, wide: this.far, middle: this.middle, close: this.near, crumb, map: texture(lumpMap), ss, much: this.chopped }).toVar()),
+      up = vec3(lumps.x, 0, lumps.y);
+    this.glow(normal, slope, bare, changed.xyz.sub(up).add(slope.mul(slope.dot(up))).normalize(), changed.xyz);
     surface.z.mulAssign(changed.w);
     this.tone = changed.w;
   }
@@ -231,6 +220,7 @@ export class SnowDay {
     const clearance = eye.y - this.ground.height(eye.x, eye.z);
     const weight = this.player ? 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08) : 0; // the last centimetres are for the films: he lies in them
     refine(this.terrain, weight > 0);
+    this.chopped.value = this.film.value ? 0 : this.life.value;
     if (this.pieces && !weight) this.pieces.mesh.removeFromParent();
     const detail = this.detail.value.set(snap(eye.x), snap(eye.z), weight);
     if (weight > 0) {

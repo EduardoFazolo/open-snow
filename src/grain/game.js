@@ -52,6 +52,7 @@ export class GameSnow {
     this.shape = texture(foreign(snow.Q));
     this.light = texture(foreign(snow.Lit));
     this.dust = texture(foreign(snow.Cast));
+    snow.flying();
     globalThis.newSnow = this;
     const none = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
     this.picture = texture(new THREE.ExternalTexture(none));

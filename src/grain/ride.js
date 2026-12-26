@@ -212,14 +212,17 @@ export class RideSnow {
     put(0, ...view.right, (view.tanY * w) / h); put(1, ...view.up, view.tanY); put(2, ...view.back, h / 2); put(3, ...sun, this.inside ?? 0); put(4, ...at(view.eye), this.thick); put(5, w, h, ...this.mid); put(6, ...this.sky, (this.frame % 64) * 1.7); put(7, ox, 0, oz, this.shutter); put(8, ...this.zen, this.dark ?? 0); put(9, ...at(board.at), this.clear ?? 0); put(10, ...board.T, this.long / 2); put(11, ...board.S, 0.13); put(12, ...board.N, this.rise); put(13, ...this.sunC, pack[0]); put(14, ...this.skyC, pack[1]);
     this.device.queue.writeBuffer(this.C, 0, f); this.device.queue.writeBuffer(this.Eye, 0, new Float32Array([...at(view.eye), 0]));
   }
+  /** The programs for what flies. Made at load by the game: made for the first picture with him in it, they stop it. */
+  flying() {
+    const d = this.device, P = this.pipes, look = GPUShaderStage.FRAGMENT;
+    const over = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, depths = (this.deepL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: { sampleType: 'depth' } }] })), laid = (this.laidL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: {} }, { binding: 1, visibility: look, sampler: {} }] })),
+      make = (code, layouts, blend, more = {}) => { const module = d.createShaderModule({ code }); return d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: layouts }), vertex: { module }, fragment: { module, targets: [{ format: 'rgba16float', blend }] }, ...more }); };
+    P.over = make(W.over, [this.mainL, laid], over); P.fog = make(W.cloud(W.theirs()), [this.mainL, depths]); P.bits = make(W.crumbs(W.theirs(2)), [this.mainL, this.bitsL, depths], over, { primitive: { topology: 'triangle-strip' } });
+  }
   /** Only what flies, for the game: crumbs and cloud on a clear ground, in front of whatever its depth picture holds. Returns the picture. */
   air2(e, view, sun, board, depth, pack, mark) {
-    const d = this.device, { w, h } = view, key = 'air' + w + 'x' + h, P = this.pipes, look = GPUShaderStage.FRAGMENT;
-    if (!P.over) {
-      const over = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, depths = (this.deepL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: { sampleType: 'depth' } }] })), laid = (this.laidL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: {} }, { binding: 1, visibility: look, sampler: {} }] })),
-        make = (code, layouts, blend, more = {}) => { const module = d.createShaderModule({ code }); return d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: layouts }), vertex: { module }, fragment: { module, targets: [{ format: 'rgba16float', blend }] }, ...more }); };
-      P.over = make(W.over, [this.mainL, laid], over); P.fog = make(W.cloud(W.theirs()), [this.mainL, depths]); P.bits = make(W.crumbs(W.theirs(2)), [this.mainL, this.bitsL, depths], over, { primitive: { topology: 'triangle-strip' } });
-    }
+    const d = this.device, { w, h } = view, key = 'air' + w + 'x' + h, P = this.pipes;
+    if (!P.over) this.flying();
     if (this.key !== key) { this.key = key; for (const t of this.targets ?? []) t.destroy(); this.targets = [[w, h], [Math.ceil(w / 2), Math.ceil(h / 2)]].map(size => d.createTexture({ size, format: 'rgba16float', usage: TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING })); this.views = this.targets.map(t => t.createView()); this.gOver = d.createBindGroup({ layout: this.laidL, entries: [this.views[1], this.edge].map((resource, binding) => ({ binding, resource })) }); }
     if (this.depth !== depth) { this.depth = depth; this.gDeep = d.createBindGroup({ layout: this.deepL, entries: [{ binding: 0, resource: depth.createView({ aspect: 'depth-only' }) }] }); }
     this.see(view, sun, board, pack);

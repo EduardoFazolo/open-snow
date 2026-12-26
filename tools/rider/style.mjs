@@ -1,5 +1,5 @@
 // How he carves: sheets of the body alone, filmed low from behind and from the inside of the turn, and the numbers that make a turn look like somebody's. No browser, seconds.
-//   node tools/rider/style.mjs <prefix> [turns,long,easy,fast,land] [chase,inside] [every ms]
+//   node tools/rider/style.mjs <prefix> [turns,quick,long,back,easy,fast,land] [chase,inside] [every ms]
 // Writes shots/style/<prefix>_<case>_<view>.png and prints, for every picture: hips over the snow (cm), bend of the knees, how far the trunk leans (degrees), both hands over the snow (cm), bank.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Figure, Rider, THREE, orient } from './headless.mjs';
@@ -12,6 +12,7 @@ export const CASES = {
   turns: { v: 15, deg: 18, from: 1.6, to: 5.4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 1.3) }) },
   quick: { v: 14, deg: 18, from: 1.2, to: 4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 0.75) }) },
   long: { v: 18, deg: 20, from: 1.2, to: 6, keys: t => ({ tuck: 1, steer: t < 0.6 ? 0 : swing(t - 0.6, 2.3) }) },
+  back: { switched: true, v: 15, deg: 18, from: 1.6, to: 5.4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 1.3) }) },
   easy: { v: 8, deg: 12, from: 1.2, to: 5.2, keys: t => ({ steer: 0.5 * Math.sin(((t - 0.4) * Math.PI) / 1.6) }) },
   fast: { v: 25, deg: 24, from: 1.2, to: 6, keys: t => ({ tuck: 1, steer: t < 0.6 ? 0 : swing(t - 0.6, 2) }) },
   land: { v: 14, deg: 16, jump: 0.7, from: 0.6, to: 3.4, shape: d => -Math.min(Math.max(d - 19, 0) * 0.35, 3), keys: t => ({ tuck: 1, jump: t >= 0.7 && t < 0.95 }) },
@@ -25,6 +26,7 @@ export function ride(c) {
     const t = i / 60;
     Object.assign(r.input, OFF, c.keys(t));
     (r.step(1 / 120), r.step(1 / 120));
+    if (i === 5 && c.switched) ((fig.side = -1), fig.frameQ.multiply(new THREE.Quaternion(0, 1, 0, 0))); // he rides tail first
     fig.update(r, r.pos, orient(r, q), 1 / 60, t);
     rows.push(fig.save(new Array(Figure.size).fill(0)));
     ways.push(r.vel.clone());

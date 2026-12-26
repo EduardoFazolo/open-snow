@@ -943,7 +943,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Flow, even, share } from '../src/people/flow.js';
+import { Work, out } from '../src/people/groomers.js';
 
 const dice = (n = 7) => () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; };
 // Two runs down an even slope of 25 %; the second leads on from the end of the first. Trees stand 12 m beside the middle of the first.
@@ -83,4 +84,30 @@ test('on the real mountain: the whole crowd costs little and stands on groomed s
   assert.ok(f.people.filter(p => p.alive).length > 100);
   assert.ok(ms < 1.5, `${ms} ms`);
   console.log('crowd', f.people.filter(p => p.alive).length, 'close', f.close.length, ms.toFixed(3), 'ms a picture');
+});
+
+test('groomers: only at night, never off the run, never a jump, up and down and over, and they stop for somebody in front of the blade', () => {
+  const height = (x, z) => 2000 - 0.25 * z, f = make(), w = new Work({ flow: f, height, rnd: dice(3), many: 3 }), eye = { x: 0, z: 600 }, hidden = () => true;
+  assert.ok(!out(12) && out(21) && out(3));
+  w.update(1 / 60, eye, null, 12, hidden);
+  assert.equal(w.list.length, 0);
+  const was = new Map(), ways = new Map(), offs = new Map();
+  for (let i = 0; i < 60 * 900; i++) {
+    w.update(1 / 60, eye, null, 21, hidden);
+    for (const m of w.list) {
+      if (!m.alive) continue;
+      const o = was.get(m);
+      if (o) assert.ok(Math.hypot(m.x - o.x, m.z - o.z) < 0.09, 'no jump'), assert.ok(Math.abs(m.yaw - o.yaw) < 0.02, 'no sudden turn');
+      assert.ok(Math.abs(m.y - height(m.x, m.z)) < 0.05 && Math.abs(m.off) < 13);
+      was.set(m, { x: m.x, z: m.z, yaw: m.yaw });
+      ways.set(m, (ways.get(m) ?? new Set()).add(m.way)), offs.set(m, (offs.get(m) ?? new Set()).add(Math.round(m.off / 2)));
+    }
+  }
+  assert.ok(w.working >= 2, 'they are at work');
+  assert.ok([...ways.values()].every(s => s.size === 2) && [...offs.values()].some(s => s.size > 3), 'both ways, lane after lane');
+  const m = w.list.find(m => m.alive && !m.turn), him = { x: m.x + Math.sin(m.yaw) * 14, z: m.z - Math.cos(m.yaw) * 14 };
+  for (let i = 0; i < 240; i++) w.update(1 / 60, eye, him, 21, hidden);
+  assert.ok(m.v < 0.05 && Math.hypot(him.x - m.x, him.z - m.z) > 6, 'it waits');
+  w.update(1 / 60, eye, null, 9, hidden);
+  assert.equal(w.working, 0);
 });

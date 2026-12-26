@@ -101,7 +101,6 @@ const LIFE = {
   chough: [[70, 240], [70, 190], 30, c => c.day * c.calm * (1 - c.village * 0.7)],
   raven: [[120, 340], [70, 190], 25, c => c.day * c.calm * 0.8],
   dog_far: [[60, 190], [70, 180], 0, c => c.village * 0.7],
-  groomer_far: [[70, 180], [160, 320], 0, c => c.night * 0.9],
   avalanche_blast_far: [[240, 700], [400, 700], 60, c => (c.hour > 7.5 && c.hour < 10.5 ? 1 : 0) * ramp(1700, 2300, c.high)],
   shovel: [[22, 70], [14, 60], 0, c => c.village * c.day * 0.8],
   flag_flap: [[40, 120], [18, 40], 7, c => c.village * c.day * ramp(0.45, 0.8, c.gust)],
@@ -109,20 +108,21 @@ const LIFE = {
 };
 
 // What hands do in the snow: close, soft and quiet, thick gloves in cold powder. They are his own steps, cut to a hand's size: shorter, a little higher, without the
-// hiss on top. The recorded glove on snow is nothing but that hiss (all of it over 4000 Hz) and sounded like gravel; it stays only as a breath over a scoop.
+// hiss on top. The recorded glove on snow is nothing but that hiss (all of it over 4000 Hz) and sounded like gravel, but without any of it the hands were lost in the wind:
+// a little of it, dulled, lies over the scoops.
 const HANDS = {
-  scoop: [['step_fresh', { level: 0.75, rate: 1.22, cut: 2100, long: 0.42, rise: 0.09, loose: 0.08 }], ['glove_snow', { level: 0.5, rate: 0.7, cut: 3800, long: 0.3, rise: 0.08, wait: 0.04, loose: 0.08 }]],
-  lay: [['weight_powder', { level: 0.5, rate: 1.5, cut: 1100, long: 0.2 }], ['step_fresh', { level: 0.42, rate: 1.4, cut: 1900, long: 0.24, rise: 0.02, loose: 0.05 }]],
-  pat: [['weight_powder', { level: 0.6, rate: 1.7, cut: 1000, long: 0.13 }], ['step_fresh', { level: 0.3, rate: 1.55, cut: 1700, long: 0.11 }]],
-  dig: [['step_fresh', { level: 0.85, rate: 1.08, cut: 1900, long: 0.36, rise: 0.05, loose: 0.06 }], ['weight_powder', { level: 0.4, rate: 1.4, cut: 900, long: 0.18 }]],
-  grip: [['step_cold_pack', { level: 0.6, rate: 1.3, cut: 2700, long: 0.34, rise: 0.05 }]],
-  crumble: [['step_fresh', { level: 0.14, rate: 1.6, cut: 3000, long: 0.12, rise: 0.02, thin: 300, loose: 0.1 }]],
-  squeeze: [['step_cold_pack', { level: 0.55, rate: 1.35, cut: 2300, long: 0.26, rise: 0.05 }]],
-  set: [['weight_powder', { level: 1, rate: 1.05, cut: 1300, long: 0.4 }], ['step_cold_pack', { level: 0.95, rate: 0.95, cut: 2600, long: 0.6, rise: 0.05, wait: 0.03 }]],
-  rolled: [['step_fresh', { level: 0.2, rate: 1.2, cut: 1900, long: 0.42, rise: 0.14, loose: 0.1 }]],
-  poke: [['step_cold_pack', { level: 0.4, rate: 1.7, cut: 3200, long: 0.12 }]],
-  shuffle: [['step_fresh', { level: 0.6, rate: 0.95, cut: 1800, long: 0.4, rise: 0.08 }]],
-  kneel: [['step_fresh', { level: 1.1, rate: 0.85, cut: 2300, long: 0.6, rise: 0.05, wait: 0.35 }], ['weight_powder', { level: 0.8, rate: 1, cut: 900, long: 0.4, wait: 0.38 }], ['jacket', { level: 0.35, rate: 0.85, cut: 2200, long: 0.7, rise: 0.1, wait: 0.05 }]],
+  scoop: [['glove_snow', { level: 2.1, rate: 0.85, cut: 3300, from: 0.36, long: 0.46, rise: 0.12, loose: 0.08 }], ['step_fresh', { level: 0.9, rate: 1.22, cut: 3000, rise: 0.03, loose: 0.08 }]],
+  lay: [['step_fresh', { level: 0.9, rate: 1.4, cut: 2800, loose: 0.05 }], ['weight_powder', { level: 0.45, rate: 1.5, cut: 1300, long: 0.2 }]],
+  pat: [['step_fresh', { level: 1, rate: 1.5, cut: 2600 }], ['weight_powder', { level: 0.6, rate: 1.7, cut: 1300, long: 0.15 }], ['glove_snow', { level: 1.1, rate: 0.9, cut: 3000, from: 0.5, long: 0.13, rise: 0.02 }]],
+  dig: [['glove_snow', { level: 1.5, rate: 0.75, cut: 2400, from: 0.36, long: 0.42, rise: 0.1, loose: 0.06 }], ['step_fresh', { level: 1.2, rate: 1.08, cut: 2400, rise: 0.02, loose: 0.06 }], ['weight_powder', { level: 0.5, rate: 1.4, cut: 1100, long: 0.2 }]],
+  grip: [['step_cold_pack', { level: 1.1, rate: 1.3, cut: 3600 }], ['glove_snow', { level: 1.5, rate: 0.75, cut: 3000, from: 0.3, long: 0.6, rise: 0.15 }]],
+  crumble: [['glove_snow', { level: 0.9, rate: 1.1, cut: 3400, from: 0.5, long: 0.2, rise: 0.06, loose: 0.1 }]],
+  squeeze: [['step_cold_pack', { level: 1, rate: 1.35, cut: 3300, long: 0.3 }], ['glove_snow', { level: 1.3, rate: 0.85, cut: 3000, from: 0.42, long: 0.3, rise: 0.08 }]],
+  set: [['step_cold_pack', { level: 1.4, rate: 0.95, cut: 3600 }], ['weight_powder', { level: 1, rate: 1.05, cut: 1500, long: 0.4 }]],
+  rolled: [['glove_snow', { level: 0.28, rate: 0.8, cut: 2300, from: 0.34, long: 0.6, rise: 0.22, loose: 0.1 }], ['step_fresh', { level: 0.2, rate: 1.15, cut: 1900, rise: 0.05, loose: 0.1 }]],
+  poke: [['step_cold_pack', { level: 0.8, rate: 1.7, cut: 4000, long: 0.18 }]],
+  shuffle: [['step_fresh', { level: 0.7, rate: 0.95, cut: 2400, rise: 0.03 }]],
+  kneel: [['step_fresh', { level: 1.2, rate: 0.85, cut: 2900, wait: 0.35 }], ['weight_powder', { level: 0.6, rate: 1, cut: 1000, long: 0.4, wait: 0.38 }], ['jacket', { level: 0.25, rate: 0.85, cut: 2400, long: 0.7, rise: 0.1, wait: 0.05 }]],
 };
 
 export class GameAudio {
@@ -422,7 +422,8 @@ export class GameAudio {
       cut = 20000,
       thin = 0,
       rise = 0,
-      long = 0,
+      long = 0, // stop early, seconds
+      from = 0, // begin later in the recording
       near,
       only,
     } = {},
@@ -482,7 +483,7 @@ export class GameAudio {
       v.connect(e);
       e.connect(this.space.far);
     }
-    src.start(t, take.at, take.length);
+    src.start(t, take.at + from, take.length - from);
     src.onended = () => {
       v.disconnect();
       w.disconnect();
@@ -542,7 +543,7 @@ export class GameAudio {
       for (const [family, o] of HANDS[e.what] ?? [])
         this.shot('hands', family, {
           ...at, level: (o.level ?? 1) * (0.45 + 0.75 * f) * (1 + 0.9 * big), force: f, rate: (o.rate ?? 1) * (0.92 + 0.16 * random()) * (1 - 0.34 * big), cut: (o.cut ?? 2600) * (0.8 + 0.4 * random()) * (1 - 0.3 * big),
-          long: o.long, rise: o.rise ?? 0.012, wait: (o.wait ?? 0) + (o.loose ?? 0.03) * random(), thin: o.thin, wet: 0.05,
+          long: o.long, from: o.from, rise: o.rise ?? 0.012, wait: (o.wait ?? 0) + (o.loose ?? 0.03) * random(), thin: o.thin, wet: 0.05,
         });
       return;
     }
@@ -1075,6 +1076,34 @@ export class GameAudio {
     }
   }
 
+  /** The groomer nearest to him: its engine comes from where it really is. One recording runs into the next. */
+  #groomer(q, now) {
+    if (!q && !this.diesel) return;
+    const D = (this.diesel ??= (() => {
+      const pan = this.#panner(this.groups.world), tone = this.ctx.createBiquadFilter(), vol = this.ctx.createGain();
+      tone.type = 'lowpass', tone.Q.value = -2, vol.gain.value = 0;
+      vol.connect(tone).connect(pan);
+      return { pan, tone, vol, next: 0 };
+    })());
+    D.vol.gain.setTargetAtTime(q ? (this.#gain('groomer') * (1 - ramp(600, 900, q.d))) / (1 + (q.d / 40) ** 1.2) : 0, now, 0.25);
+    if (!q) return;
+    if (now > D.next) {
+      const take = this.bank.take('groomer_far', 0.5);
+      if (!take) return;
+      const src = this.ctx.createBufferSource(), env = this.ctx.createGain(), end = now + take.length - 0.05;
+      src.buffer = take.buffer;
+      env.gain.setValueAtTime(0, now), env.gain.linearRampToValueAtTime(1, now + 2.4), env.gain.setValueAtTime(1, end - 2.5), env.gain.linearRampToValueAtTime(0, end);
+      src.connect(env).connect(D.vol);
+      src.start(now, take.at, take.length);
+      src.onended = () => env.disconnect();
+      D.next = end - 2.4;
+    }
+    const soon = D.id === q.id ? 0.04 : 0.001;
+    D.id = q.id;
+    D.pan.positionX.setTargetAtTime(q.x, now, soon), D.pan.positionY.setTargetAtTime(q.y, now, soon), D.pan.positionZ.setTargetAtTime(q.z, now, soon);
+    D.tone.frequency.setTargetAtTime(9000 / (1 + q.d * 0.014), now, 0.1);
+  }
+
   /** Air, weather and the place you are in. */
   #place(dt, s, now) {
     const h = s.hour ?? 12,
@@ -1345,6 +1374,7 @@ export class GameAudio {
     }
     this.#place(dt, s, now);
     this.#passers(s.film ? NOBODY : s, now);
+    this.#groomer(s.film ? null : s.groomer, now);
     this.#turnHead(s, now);
     // Big moments push the background back for a breath.
     this.duck = max(this.duck - dt * 1.3, 0);

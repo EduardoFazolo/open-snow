@@ -143,6 +143,14 @@ export class Sound {
     }
     if (others.length > 1) others.sort((a, b) => a.d - b.d);
     if (others.length > 6) others.length = 6;
+    const night = this.resort.people?.night;
+    let near = null;
+    if (night?.shown)
+      for (const [id, m] of night.work.list.entries()) {
+        const d = m.alive ? hypot(m.x - o.x, m.y - o.y, m.z - o.z) : 1e9;
+        if (d < (near?.d ?? 900)) near = { id, d, x: m.x - o.x, y: m.y + 1.4 - o.y, z: m.z - o.z };
+      }
+    this.s.groomer = near;
   }
   update(dt) {
     const { s, play, resort } = this,

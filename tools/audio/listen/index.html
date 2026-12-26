@@ -17,6 +17,11 @@ select{padding:8px;color:inherit;font:inherit;background:white;border:1px solid 
 button{font:inherit;color:inherit;background:white;border:0;border-radius:6px;cursor:pointer;padding:14px}
 button:hover{background:#d8e7ef}
 button:active,button[aria-pressed=true],button.hit{background:#194768;color:white}
+.heading{margin:0}
+#all{background:#194768;color:white;white-space:nowrap}
+#all:hover{background:#28628b}
+#music button:nth-child(7),#music button:nth-child(8){margin-top:12px}
+@media(max-width:580px){.heading h1{font-size:clamp(23px,7.5vw,42px)}#all{padding:12px}#music button:nth-child(8){margin-top:0}}
 #music{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #music button{text-align:left;display:grid;grid-template-columns:34px auto;align-items:center}
 b{grid-row:span 2;font-size:17px}
@@ -31,7 +36,10 @@ p{font-size:14px;color:#456174}
 </style>
 <main>
 <header><strong>Open Snow</strong> Les 2 Alpes</header>
-<h1>Listening room</h1>
+<div class="line heading">
+  <h1>Listening room</h1>
+  <button id="all">Play all six</button>
+</div>
 <div id="music"></div>
 <div class="line"><output id="position">0:00</output><input type="range" aria-label="Seek" id="seek" value="0" step=".1" disabled><output id="duration">0:00</output></div>
 <div class="line controls"><label>Still <input id="speed" type="range" value="45" aria-label="Ride speed"> Fast</label>
@@ -62,8 +70,34 @@ function load(path) {
 const say = message => $('status').textContent=message
 const clock = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
 let selected, active, offset=0, start=0, request=0
+const fresh = [
+  ['east','01 · Dawn','First Sun'],
+  ['col','02 · Day','Wind at the Col'],
+  ['cirque','03 · Piano','A Snowfield'],
+  ['rush','04 · Fast ride','Open Run'],
+  ['amber','05 · Evening','Last Light on the Ice'],
+  ['stars','06 · Night','Stars over the Village']
+]
+let sequence=false
+function queue(enabled){
+  sequence=enabled
+  $('all').textContent=enabled?'Stop all':'Play all six'
+}
+$('all').onclick=()=>{
+  if(sequence){
+    queue(false)
+    stop()
+    offset=0
+    display()
+    say('Stopped.')
+  }else{
+    queue(true)
+    play(fresh[0][0],0)
+  }
+}
 const tracks = [
-  ['horizon','New · Ride','Above the clouds'],['summit','New · Title','The first ridge'],
+  ...fresh,
+  ['horizon','Favorite · Ride','Above the clouds'],['summit','Favorite · Title','The first ridge'],
   ['/audio/day1','Current game','Day one'],['/audio/day2','Current game','Day two']
 ]
 function mix(){
@@ -89,7 +123,13 @@ async function play(id,at){
   ctx.resume()
   stop()
   const token=request
+  // Keep one decoded score in memory, including while paused.
+  if(selected && selected!==id){
+    for(const stem of ['body','detail','space'])cache.delete(selected+'-'+stem+'.opus')
+  }
   selected=id
+  offset=at
+  display()
   const button=$(id)
   button.firstChild.textContent='…'
   $('seek').disabled=true
@@ -110,18 +150,28 @@ async function play(id,at){
       v.start(start,offset)
       return {v,g}
     })
-    active[0].v.onended=()=>{if(token===request){stop();offset=0;display();say('Finished.')}}
+    active[0].v.onended=()=>{
+      if(token!==request)return
+      const next=fresh[fresh.findIndex(track=>track[0]===id)+1]
+      if(sequence && next)return play(next[0],0)
+      queue(false)
+      stop()
+      offset=0
+      display()
+      say('Finished.')
+    }
     mix()
     button.firstChild.textContent='Ⅱ'
     button.setAttribute('aria-pressed','true')
     say(id==='summit'?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
-  }catch(e){if(token===request){stop();say('Could not play this track. Try again.')}}
+  }catch(e){if(token===request){queue(false);stop();say('Could not play this track. Try again.')}}
 }
 for(const [id,label,title] of tracks){
   const b=document.createElement('button')
   b.id=id
   b.innerHTML='<b aria-hidden="true">▶</b><small>'+label+'</small>'+title
   b.onclick=()=>{
+    if(selected!==id)queue(false)
     if(selected===id && active){
       offset+=Math.max(0,ctx.currentTime-start)
       stop()

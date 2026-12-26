@@ -1,12 +1,11 @@
-// The light that falls out of windows and shops onto the village snow, a value every 1.5 m: first the warm light (rooms, restaurants, lamps), then the white of the shops.
+// The light that falls out of windows and shops onto the village snow, a value every 1.5 m: first the warm light (rooms, restaurants), then the white of the shops. The street lamps are not in it: src/snow/lamps.js.
 import fs from 'node:fs';
 import { spacing, heads, occupied, trade as sells, wingOffset } from '../../src/resort/architecture.js';
 import { shop } from '../../src/resort/shops.js';
 const read = name => new Float32Array(fs.readFileSync('data/baked/' + name + '.f32').buffer);
 const walls = read('buildings.v'),
   known = JSON.parse(fs.readFileSync('data/baked/resort.json')),
-  looks = new Map([...(known.houses ?? []), ...known.looks.map(([, , style, seed]) => [seed, style])]),
-  lamps = read('lamps');
+  looks = new Map([...(known.houses ?? []), ...known.looks.map(([, , style, seed]) => [seed, style])]);
 const W = 1024,
   H = 2048,
   STEP = 1.5,
@@ -60,7 +59,6 @@ for (let i = 0; i < walls.length; i += 10) {
       pool(walls[i] + c * u, walls[i + 2] + s * u, c, s, 1.2 + f * 0.41, 2.8 + f * 1.3, [0.51, 0.19, 0.072][f]);
     }
 }
-for (let i = 0; i < lamps.length; i += 3) pool(lamps[i], lamps[i + 2], 0, 0, 3.25, 3.25, 1.05);
 fs.writeFileSync(
   'public/resort/spill.rg8',
   Uint8Array.from(pixels, x => Math.round(255 * (1 - Math.exp(-x)))),

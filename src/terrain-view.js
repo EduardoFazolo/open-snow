@@ -2,12 +2,13 @@ import { lightNew } from './snowlight/on.js';
 import { LEAK, bluer, snowSun } from './snowlight/rule.js';
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
-import { bringPicture } from './bring.js';
+import { bring, bringPicture } from './bring.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow } from './snow/street.js';
 import { crossed, inside, pavements } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
+import { Lamps, lampGlow, lampSnow } from './snow/lamps.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
@@ -434,6 +435,7 @@ const pictures = Object.fromEntries(
 // Street lamps: a warm white, bright under each lamp and soon dark between two of them (the map reaches from one to the next, and lit evenly the whole village lay in beige).
 const LAMP = () => vec3(1.0, 0.68, 0.42),
   pool = g => g.mul(g).mul(0.4);
+const posts = bring('/data/baked/lamps.f32', { optional: true });
 export class TerrainView {
   group = new THREE.Group();
   shapes = new THREE.Scene(); // the ground's bare form; what you see of it is `sheet`
@@ -468,6 +470,7 @@ export class TerrainView {
   skyDir = uniform(new THREE.Vector3(0, 1, 0));
   skyLean = uniform(0);
   dawn = uniform(0); // the sun just under or over the horizon: snow is warm on its side and deep blue away from it
+  posts = new Lamps();
   snowDay = new SnowDay(this);
   pure = uniform(0); // set by the weather
   back = uniform(0); // film days: how strongly the air between us and far mountains glows towards the sun
@@ -527,6 +530,16 @@ export class TerrainView {
         .mul(smoothstep(0.495, 0.48, max(e.x, e.y)));
     };
     this.lampLight = p => LAMP().mul(this.lampAt(p));
+    const glowAt = p => lampGlow(texture(roadTex, p.sub(this.area.xy).div(this.area.zw)).level(0).g),
+      // The eye sets its white between the warm lamps and the sky: among lamps the light of the sky looks bluer, so what they do not reach is blue and never brown.
+      warm = (s, sky) => {
+        return LAMP().mul(s).mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.5)).mul(s.div(s.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
+      };
+    /** Lamp light on snow at wp (its true height) that faces n: from where each lamp stands (src/snow/lamps.js). Things standing about keep the even light of `lampLight`. Only inside an `Fn`. */
+    this.lampOnSnow = (wp, n, glow = glowAt(wp.xz), far, sky = this.skyLight(n).toVar()) => warm((far ? glow : lampSnow(this.posts, wp, n, glow)).mul(this.lamps).toVar(), sky);
+    /** The same on level snow, for the shadows of people: worked out at every corner, so without the single lamps. */
+    this.lampOnLevel = p => Fn(() => warm(glowAt(p).mul(this.lamps).toVar(), this.skyLight(vec3(0, 1, 0)).toVar()))();
+    posts.then(b => b && this.posts.hang(new Float32Array(b), (x, z) => ground.height(x, z))).catch(e => console.warn('No lamp light on the snow', e));
     const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, lanes.length / 2 / (meta.width >> 2), THREE.RGFormat, THREE.FloatType);
     laneTex.needsUpdate = true;
     Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
@@ -889,13 +902,13 @@ export class TerrainView {
       );
     });
     /** Snow lying on the ground, heaps at the roadside: lit as the ground is, with the windows and lamps of the village, or it looks like another stuff. */
-    this.snowShade = (n, wp, tone = 1) => {
+    this.snowShade = (n, wp, tone = 1) => Fn(() => {
       // The shadow pictures are asked a little nearer the sun: their dots drew steps on a heap's own flank.
       const lit = this.sunlit(wp.xz).mul(this.cast(wp.add(this.sunDir.mul(0.35)))), up = n.y.mul(0.5).add(0.5), wrap = vec3(0.075, 0.065, 0.06);
       const light = this.sunColor.mul(lit).mul(max(dot(n, this.sunDir).add(wrap).div(wrap.add(1)), 0)).add(this.skyLight(n)).add(this.sunColor.mul(lit.mul(0.08).add(0.02)).mul(up.oneMinus().add(0.12)));
       const V = cameraPosition.sub(wp).normalize(), toward = max(dot(V, this.sunDir).negate(), 0), graze = float(1).sub(max(dot(n, V), 0)), glow = toward.pow(3).mul(graze.pow(3)).mul(0.34).add(toward.pow(12).mul(graze.pow(2)).mul(0.3)).mul(this.snowDay.life.mul(0.1).add(1)); // towards the sun it lights up like the ground
-      return this.haze(vec3(0.91, 0.928, 0.95).mul(tone).mul(light.add(this.sunColor.mul(lit).mul(glow)).add(spill(wp.xz, this.lamps)).add(LAMP().mul(this.lampAt(wp.xz)).mul(1.6))), wp);
-    };
+      return this.haze(vec3(0.91, 0.928, 0.95).mul(tone).mul(light.add(this.sunColor.mul(lit).mul(glow)).add(spill(wp.xz, this.lamps)).add(this.lampOnSnow(vec3(wp.x, wp.y.add(dot(wp.xz.sub(this.focus), wp.xz.sub(this.focus)).div(14800000)), wp.z), n))), wp);
+    })();
     // was: where the same point stood one picture ago, for things that move by themselves
     this.velocity = (wp, was = wp) => {
       const a = this.viewProj.mul(vec4(wp, 1)),
@@ -1395,11 +1408,11 @@ export class TerrainView {
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         if (close) press.mulAssign(closeLit.y);
         if (round) press.assign(shaped.select(lean.z.sub(3).mul(0.62).add(0.38), press.mul(round.z.mul(0.55).oneMinus())));
-        const light = this.sunColor
+        const skyHere = (blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N)).toVar(), light = this.sunColor
           .mul(lit)
           .mul(diff)
           .add(
-            (blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N))
+            skyHere
               // Snow throws most of the sky's light back up, so a wall above snow is never black.
               .mul(bare.mul(up.oneMinus()).mul(0.7).div(up.max(0.25)).add(1))
               // Rock in full shade is lit by all the bright snow around it, more than the sky alone gives: dark in photographs, never pure black. Further off the air does that.
@@ -1412,7 +1425,8 @@ export class TerrainView {
           .add(round ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(L.y.max(0)).mul(vec3(0.5, 0.86, 1.42)).mul(shaped.select(float(4).sub(lean.z).mul(0.13).add(up.oneMinus().mul(0.13)), round.z.mul(0.2))).mul(lit.mul(0.7).oneMinus()) : vec3(0)) // what hides the sky from it is itself snow, mostly in the sun
           .add(snowlight);
         const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves
-        const fromTown = spill(p, this.lamps).add(LAMP().mul(pool(town.g)).mul(this.lamps).mul(k).mul(1.6)).toVar(), snowy = float(1).toVar(), black = vec3(0).toVar();
+        const fromTown = spill(p, this.lamps).toVar(), snowy = float(1).toVar(), black = vec3(0).toVar();
+        If(this.lamps.greaterThan(0), () => { fromTown.addAssign(this.lampOnSnow(vec3(p.x, g.x, p.y), N, lampGlow(town.g).mul(k), far, skyHere)); });
         If(road.x.greaterThan(0.003), () => {
           snowy.assign(road.x.oneMinus());
           black.assign(this.asphalt.shade({ wp, up: flatN, white: road.y, wheel: road.z, lit, V, px, extra: fromTown, grain: scans.grain, dpx, dpy, open: press }).mul(road.x));
@@ -1774,6 +1788,10 @@ export class TerrainView {
     this.slice(cam);
     this.prevViewProj.value.copy(this.viewProj.value);
     this.viewProj.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (this.lamps.value > 0) {
+      const m = this.viewProj.value.elements, side = k => { const v = [0, 1, 2, 3].map(i => m[4 * i + 3] + k * m[4 * i]), long = Math.hypot(v[0], v[1], v[2]); return v.map(a => a / long); };
+      this.posts.gather(cam.position.x, cam.position.z, [side(1), side(-1)]);
+    }
     this.#farther(cam);
   }
 }

@@ -2,6 +2,7 @@
 //   bash tools/turn.sh node tools/feel/clip.mjs <port> <ride> <out.mp4> [mute]
 // The same ride on two versions of the game gives a fair before and after.
 // PAGE=oldsnow.html films another page of the game, such as the snow from before.
+// For showing: SIZE=2160x3840 (the film's own points; the game draws at the screen's two points a pixel, nothing left out), FPS=60, LONG=9 (seconds), HOUR=13.5, CRF=15, QUERY='&light=new'.
 // STATES=ride.json also writes down what the game told the sound engine; hear.mjs makes sound of that without drawing anything.
 import puppeteer from '../chrome.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -10,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RIDES } from './rides.mjs';
 const [, , port = 5317, name = 'turns', out = `shots/${name}.mp4`, mute] = process.argv,
-  ride = RIDES[name],
+  [wide, high] = (process.env.SIZE ?? '1920x1080').split('x').map(Number),
+  full = !!process.env.SIZE, // a film to show, not to compare
+  ride = { ...RIDES[name], ...(process.env.FPS && { fps: +process.env.FPS }), ...(process.env.LONG && { s: +process.env.LONG }), ...(process.env.HOUR && { hour: +process.env.HOUR }) },
   dir = mkdtempSync(join(tmpdir(), 'open-snow-clip-'));
 const plain = {
   ...ride,
@@ -26,7 +29,7 @@ const b = await puppeteer.launch({
   headless: true,
   protocolTimeout: 600000,
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'],
-  defaultViewport: { width: 1280, height: 720, deviceScaleFactor: 2 }, // as sharp as on a real screen: at half of that thrown snow is only fog
+  defaultViewport: { width: full ? wide / 2 : 1280, height: full ? high / 2 : 720, deviceScaleFactor: 2 }, // as sharp as on a real screen: at half of that thrown snow is only fog
 });
 let bad = 0;
 try {
@@ -42,13 +45,13 @@ try {
       send() {}
     };
   });
-  await p.goto(`http://localhost:${port}/${process.env.PAGE ?? ''}?test&scale=0.85&hour=${ride.hour}`);
+  await p.goto(`http://localhost:${port}/${process.env.PAGE ?? ''}?test&scale=${full ? 1 : 0.85}&hour=${ride.hour}${process.env.QUERY ?? ''}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
-  const log = await p.evaluate(async R => {
+  const log = await p.evaluate(async (R, wide, high, fine) => {
     const g = game,
       P = g.play,
       r = P.rider,
-      c = new OffscreenCanvas(1920, 1080),
+      c = new OffscreenCanvas(wide, high),
       k = c.getContext('2d');
     k.imageSmoothingQuality = 'high';
     g.ui.show('ride');
@@ -110,8 +113,8 @@ try {
       if (i % (60 / (R.fps ?? 30))) continue;
       await new Promise(requestAnimationFrame);
       g.frame();
-      k.drawImage(g.renderer.domElement, 0, 0, 1920, 1080);
-      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+      k.drawImage(g.renderer.domElement, 0, 0, wide, high);
+      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: fine })).arrayBuffer());
       let t = '';
       for (let j = 0; j < u.length; j += 32768) t += String.fromCharCode(...u.subarray(j, j + 32768));
       await keep(btoa(t));
@@ -122,7 +125,7 @@ try {
         ]);
     }
     return log;
-  }, plain);
+  }, plain, wide, high, full ? 0.97 : 0.9);
   if (process.env.LOG) for (const [t, w] of log) console.log(t.toFixed(1).padStart(5), w);
   else for (const [t, w] of log) if (/land|FALL/.test(w)) console.log(t.toFixed(1).padStart(5), w);
   if (process.env.STATES) writeFileSync(process.env.STATES, '[' + (await p.evaluate(() => heard.join(','))) + ']'); // for hear.mjs
@@ -192,7 +195,7 @@ execFileSync('ffmpeg', [
   '-c:v',
   'libx264',
   '-crf',
-  '19',
+  process.env.CRF ?? '19',
   '-pix_fmt',
   'yuv420p',
   ...(mute ? [] : ['-c:a', 'aac', '-b:a', '256k']),

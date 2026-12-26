@@ -52,8 +52,9 @@ export class Hands {
     this.material = lumpMaterial(terrain);
     this.crumbs = new Crumbs(terrain);
     this.sample = this.#mesh(new Lump().add(0, 0, 0, 0.05)); // for the programs that are made behind the loading screen
-    this.sample.visible = false;
-    this.group.add(this.sample);
+    this.trace = this.#mesh(new Lump().add(0, 0, 0, 0.05)); // the same for its shadow, which has a program of its own
+    for (const o of [this.sample, this.trace]) o.visible = o.frustumCulled = false; // far away, and what is out of sight is not made ready
+    this.group.add(this.trace);
   }
   /** He stands still for this. */
   get busy() { return this.mode === 'dig' || this.mode === 'take' || this.mode === 'lay' || this.mode === 'shape'; }
@@ -266,9 +267,12 @@ export class Hands {
         break;
       }
       case 'lift': {
-        low = t < 0.12 ? 1 : 0; arms = 1;
-        this.grip = smooth(t, 0, 0.16);
+        low = t < 0.1 ? 1 : 0; arms = 1;
+        this.grip = smooth(t, 0, 0.1);
         this.#carry(-0.24, 0.4, clamp(w.pitch, -0.95, 0.12));
+        // both hands bring it up from where it lay, they do not go ahead of it
+        this.center.lerpVectors(this.own(this.spot, a), b.copy(this.center), smooth(t, 0.04, 0.5));
+        this.#cup(this.held, 0);
         if (!this.moved && t > 0.2 && w.pitch < -0.5) w.pitch += (-0.42 - w.pitch) * (1 - Math.exp(-4.5 * dt)); // up again, with an eye on what he has
         if (passed(0.2)) this.#fall(this.held, 7, 0.006);
         if (t > 0.8 || i.mainHit || i.otherHit || i.shapeHit) { this.grip = 1; this.#go('free'); if (i.mainHit || i.otherHit || i.shapeHit) return this.update(0); }

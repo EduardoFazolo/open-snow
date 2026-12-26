@@ -363,7 +363,7 @@ cloudScene.add(powder.shade);
 play.hands.join(terrain, resort.forest); // snow he takes in his hands (src/handsnow/)
 play.hands.hit = (point, normal, speed, size) =>
   spray.throwUp({ point, normal, speed: speed * 0.35, force: 3200 * size * Math.min(speed / 12, 1.4), material: 'powder' }, play.hands.still, 0.7);
-scene.add(play.hands.group, play.hands.crumbs.mesh);
+scene.add(play.hands.group, play.hands.sample, play.hands.crumbs.mesh);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
@@ -916,6 +916,12 @@ await play.figure.load?.();
 if (q.get('warm') !== '0') {
   // ?warm=0: without, to compare
   if (terrain.walls) terrain.walls.ready = true; // rock walls come in one by one, the first right after the start
+  // The shadow of snow in his hands has a tiny program of its own; the rehearsal would mix it up with the one of his body.
+  const { trace } = play.hands,
+    { root } = play.figure;
+  root.visible = !(trace.visible = true);
+  castShadow();
+  root.visible = !(trace.visible = false);
   await warm(
     game,
     () => idle(0),

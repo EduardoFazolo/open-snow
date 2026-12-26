@@ -41,6 +41,7 @@ import { block, join, paint } from './details.js';
 import { lettering } from './lettering.js';
 import { rod } from './lifts.js';
 import { Bending, TALL } from './bend.js';
+import { Fences } from './fence.js';
 
 const snow = [0.86, 0.88, 0.91],
   black = [0.02, 0.024, 0.028],
@@ -695,6 +696,7 @@ export class Props {
     this.paint = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     this.lean = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // x z now, x z in the last picture
     this.bending = new Bending();
+    this.fences = new Fences();
     const P = instancedBufferAttribute(this.spot),
       B = instancedDynamicBufferAttribute(this.lean),
       K = varying(instancedBufferAttribute(this.paint)),
@@ -804,6 +806,11 @@ export class Props {
     this.lean.array.fill(0);
     this.bending.plant(this.spot.array, n);
     this.leaning = new Set();
+    // what stops a rider; in a film he goes where he went
+    this.fences.plant(
+      box ? [] : list.things.filter(o => ['net', 'slats', 'boards'].includes(o.type)).map(o => ({ pts: o.pts, high: o.high ?? (o.type === 'net' ? 1.8 : 2.9), soft: o.type === 'net' })),
+      (x, z) => ground.height(x, z),
+    );
     const things = this.rule.things
       .filter(o => !hidden(o.x, o.z) && !crowded(o))
       .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));

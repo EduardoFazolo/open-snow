@@ -697,6 +697,14 @@ export class Resort {
       if (eu > 0 && ew > 0 && p.y < b[i + 5] - 0.5)
         eu < ew ? bounce(c * Math.sign(u), s * Math.sign(u), eu) : bounce(-s * Math.sign(w), c * Math.sign(w), ew);
     }
+    // a net catches him: it gives, so it hurts less than half as much as a wall, and it drags at him
+    this.props?.fences.hold(p, v, 1 / 120, (nx, nz, depth, soft) => {
+      const before = hit;
+      hit = 0;
+      bounce(nx, nz, depth, soft ? 'net' : 'wall');
+      if (soft && hit) v.multiplyScalar(0.97);
+      hit = Math.max(before, soft ? hit * 0.45 : hit);
+    });
     return hit;
   }
   /** Redraw the sun's view of trees, roofs and pylons when the camera has moved far enough. The picture always lies on the

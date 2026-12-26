@@ -184,7 +184,7 @@ export class Cars {
     const look = clamp(9 + (c.v * c.v) / 2.6, 14, 46), n = floor(look / 1.5), from = c.s + c.half - 0.6, A = this.#ahead, road = c.way[c.i].e, o = this.#o;
     for (let k = 0; k <= n; k++) { this.#at(c, from + 1.5 * k, 0, o); (A[4 * k] = o.x), (A[4 * k + 1] = o.z), (A[4 * k + 2] = o.dx), (A[4 * k + 3] = o.dz); }
     const inWay = [];
-    let meets = false, beside = false;
+    let meets = false, beside = false, lets = false;
     const add = (x, z, need, of) => {
       const ex = x - c.x, ez = z - c.z;
       if (ex * ex + ez * ez > (look + 8) ** 2) return;
@@ -200,14 +200,17 @@ export class Cars {
       }
       if (abs(on) > 2 || (at === 0 && on < -0.8)) return;
       if (car && with_ < -0.4 && abs(w) < 3.4) meets = true;
+      if (of?.asks && !of.must && !c.lets && 1.5 * at + on < (c.v * c.v) / (2 * BRAKE) + 2.9) return; // too late to stop softly for somebody at a crossing
+      if (of?.asks) lets = true;
       // Behind somebody who drives or only waits one stays behind.
-      inWay.push({ w, d: max(1.5 * at + on - (car ? 0.9 : 0.35), 0) * (with_ < -0.4 ? 0.5 : 1) /* it comes towards him: half the way is its own */, need, speed: max(with_, 0), follow: car && !of?.still && !of?.halts && with_ > -0.4 && (of.vx || of.vz ? true : sin(of.yaw) * fx - cos(of.yaw) * fz > 0.5) });
+      inWay.push({ w, d: max(1.5 * at + on - (car ? 0.9 : of?.asks ? 1.5 : 0.35), 0) /* before the setts, not on them */ * (with_ < -0.4 ? 0.5 : 1) /* it comes towards him: half the way is its own */, need, speed: max(with_, 0), follow: car && !of?.still && !of?.halts && with_ > -0.4 && (of.vx || of.vz ? true : sin(of.yaw) * fx - cos(of.yaw) * fz > 0.5) });
     };
     for (const q of others) {
       if (q === c) continue;
       if (q.half) { const r = q.half - 0.85; for (const k of [-1, 0, 1]) add(q.x + sin(q.yaw) * k * r, q.z - cos(q.yaw) * k * r, WIDE, q); }
       else add(q.x, q.z, ROUND, q);
     }
+    c.lets = lets;
     const right = max(0, road.wide / 2 - 0.75 - road.lane, meets && !road.two ? 1.02 - road.lane : 0) /* where two meet on a small road, both have their wheels in the snow at its edge */, left = road.two ? (meets ? 0 : 1.6) : max(0, road.lane + road.wide / 2 - 0.75);
     let best = 1e9, goal = 0, free = 1e9;
     for (let a of SHIFTS) {
@@ -253,6 +256,14 @@ export class Cars {
   /** Is a car coming to this place, so that nobody should step into the road? */
   comes(x, z) {
     return this.list.some(c => { const dx = x - c.x, dz = z - c.z, d = hypot(dx, dz); return d < 5 || (c.v > 0.5 && d < 9 + 3.5 * c.v && dx * c.vx + dz * c.vz > 0.4 * d * c.v); });
+  }
+  /** Do they let somebody go over there? c: a crossing (errands.js). None is on it, and none comes that does not slow down for it. */
+  lets({ x, z, fx, fz, half }) {
+    return !this.list.some(c => {
+      const dx = c.x - x, dz = c.z - z, along = dx * fz - dz * fx, v = c.vx * fz - c.vz * fx, d = abs(along) - c.half;
+      if (abs(dx * fx + dz * fz) > half + 1 || d > 60) return false;
+      return d < 0.6 || (along * v < 0 && abs(v) > 0.6 && d < 3 + 4.5 * abs(v));
+    });
   }
   /** One step. eye: who looks; me: { x, z, vx, vz } of the rider or null; people: everybody on foot; seen(x, z, y): is this place in the picture. */
   update(dt, eye, me, hour, people, seen) {

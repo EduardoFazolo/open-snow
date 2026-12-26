@@ -3,6 +3,7 @@
 // and round every square. From it each point looks towards the street for the first strip that is free of houses, heaps, cars, lamps and trees; there they
 // walk, alone, in twos and threes. Where a pavement runs beside the street (src/snow/ways.js) the way is moved onto it. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
 import { sizeOf } from './build.js';
+import { Errands, crossings } from './errands.js';
 const { sin, cos, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
 const STEP = 1.5, // metres between two points of a way
   PART = 16, // points of a way that are looked at together
@@ -125,10 +126,11 @@ export class Street {
   close = [];
   groups = [];
   /** roads: what roads() made; height(x, z); free(x, z): may somebody stand there. doors: { x, z, dx, dz } with the way out of it; spots: { x, z, r } where people
-   *  stand about, r metres round; gates: [x, z] of the lifts. paved(x, z): as in onto(). metres: of one pair of steps. */
-  constructor({ roads, height, free, paved, doors = [], spots = [], gates = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
+   *  stand about, r metres round; gates: [x, z] of the lifts; panes: { x, z, dx, dz } shop windows (errands.js). paved(x, z): as in onto(). metres: of one pair of steps. */
+  constructor({ roads, height, free, paved, doors = [], spots = [], gates = [], panes = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
     if (paved) onto(roads.lines, paved);
     Object.assign(this, { way: roads.way, lines: roads.lines, height, free, doors, spots, gates, rnd, many, per, metres });
+    this.errands = new Errands({ free, rnd, close: this.close, spot: this.spot.bind(this), across: this.#across.bind(this), nearest: this.#nearest.bind(this), open: this.#open.bind(this), over: this.#over.bind(this), set: this.#set.bind(this), stay: this.#stay.bind(this) }, panes, paved ? crossings(roads.lines, paved, roads.way) : []);
     this.parts = this.lines.flatMap(l => Array.from(l.done, (_, k) => { const i = min(k * PART + PART / 2, l.n - 1); return { l, k, x: l.x[i], z: l.z[i] }; }));
   }
   /** Where one can walk along this part of a way. */
@@ -190,7 +192,7 @@ export class Street {
     for (let t = 0; t < 12 && g.members.some(q => (q.look - look) % 16 === 0 || ((q.look >> 4) - (look >> 4)) % 10 === 0); t++) look = floor(rnd() * 1e6);
     return Object.assign(p, {
       alive: true, foot: true, g, k, look, load, ski: load ? kind < 0.68 : kind < 0.5, size: child ? 0.68 + 0.16 * rnd() : sizeOf(look, rnd()), mirror: rnd() < 0.5 ? -1 : 1, phase: rnd(), stand: floor(rnd() * 12), clock: rnd() * 90,
-      s: g.s, l: g.l, t: 0, lane: 0, dodge: 0, gx: 0, gz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, v: 0, own: 0, yaw: 0, spin: 0, rest: 0, glance: 0, wary: 0, jam: 0, lag: k * 0.12 + 0.25 * rnd(), fresh: true,
+      s: g.s, l: g.l, t: 0, lane: 0, dodge: 0, gx: 0, gz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, v: 0, own: 0, yaw: 0, spin: 0, rest: 0, glance: 0, wary: 0, jam: 0, lag: k * 0.12 + 0.25 * rnd(), fresh: true, aim: null,
     });
   }
   /** Most of them near him, where he sees them, a few all the way down the street. */
@@ -207,7 +209,7 @@ export class Street {
       if (!ok(x, z) || rnd() > this.#dear(x, z) || this.way(x, z) > 0.2 || this.groups.some(g => g.state === 'stand' && hypot(g.x - x, g.z - z) < 3)) return 0;
       const at = Array.from({ length: m }, (_, k) => { const b = a + (2 * PI * (k + 0.3 * rnd())) / m, d = wide * (0.9 + 0.25 * rnd()); return [x + d * cos(b), z + d * sin(b)]; });
       if (!at.every(([x, z]) => this.free(x, z) && this.free(x + 0.3, z) && this.free(x, z + 0.3))) return 0;
-      const g = { state: 'stand', x, z, wait: 50 + 200 * rnd(), members: [], v: 0, pace: 1.2, dir: 1, l: null, s: 0 };
+      const g = { state: 'stand', x, z, wait: 50 + 200 * rnd(), members: [], v: 0, pace: 1.2, dir: 1, l: null, s: 0, lane: 0.45 * rnd() };
       for (const [k, [px, pz]] of at.entries()) {
         const p = this.#person(g, k, hour, load && rnd() < 0.8);
         // Turned to each other, though never quite; alone, away from the wall or to the street.
@@ -312,9 +314,9 @@ export class Street {
   #over(g, l, s, dir) {
     (g.l = l), (g.s = s), (g.dir = dir), (g.state = 'walk');
     for (const p of g.members) {
-      p.l = l, p.s = s - dir * p.lag;
-      const o = this.spot(l, p.s, this.#o), base = o.base === o.base ? o.base : 0;
-      p.t = base + min(this.#lane(g, p, max(o.wide, 0)), max(o.wide, 0));
+      p.l = l, p.s = s - dir * p.lag, p.aim = null;
+      const o = this.spot(l, p.s, this.#o), base = o.base === o.base ? o.base : 0, wide = o.wide >= 0 ? o.wide : 0;
+      p.t = base + min(this.#lane(g, p, wide), wide);
       (p.gx = p.x - (o.x - o.dz * p.t)), (p.gz = p.z - (o.z + o.dx * p.t));
       p.dodge = 0;
     }
@@ -338,6 +340,7 @@ export class Street {
       this.near = this.parts.filter(p => within(p, GONE + 15));
       this.places = this.near.length ? this.spots.filter(p => within(p, REACH)) : [];
       this.exits = this.near.length ? this.doors.filter(p => within(p, REACH)) : [];
+      this.errands.moved(p => within(p, REACH));
       this.todo = this.near.filter(p => !p.l.done[p.k]).sort((a, b) => hypot(b.x - eye.x, b.z - eye.z) - hypot(a.x - eye.x, a.z - eye.z));
     }
     this.close.length = 0;
@@ -356,6 +359,7 @@ export class Street {
     // ---- who is where, for those who meet
     for (const g of this.groups) for (const p of g.members) this.close.push(p);
     if (dt > 0) this.#meet(dt, me);
+    this.errands.begin(me);
     let left = false;
     for (const g of this.groups) {
       const a = g.members[0], d = hypot(a.x - eye.x, a.z - eye.z);
@@ -363,7 +367,7 @@ export class Street {
       if (dt > 0 || a.fresh) this.#go(g, dt, eye, living > this.wanted);
       for (const p of g.members) p.far = hypot(p.x - eye.x, p.z - eye.z);
     }
-    if (left) this.close = this.close.filter(p => p.alive);
+    if (left) { let n = 0; for (const p of this.close) if (p.alive) this.close[n++] = p; this.close.length = n; }
   }
   #go(g, dt, eye, enough) {
     const { rnd } = this;
@@ -372,7 +376,7 @@ export class Street {
       if ((g.wait -= dt) < 0) {
         g.wait = 30 + 60 * rnd();
         const e = this.#nearest(g.x, g.z, 14), dir = rnd() < 0.5 ? -1 : 1;
-        if (e && this.#open(g, e.l, e.s, dir)) this.#over(g, e.l, e.s, dir), (g.lane = 0.45 * rnd()), (g.next = 40), (g.cross = 30);
+        if (e && this.#open(g, e.l, e.s, dir)) this.#over(g, e.l, e.s, dir), (g.next = 40), (g.cross = 30);
       }
       return;
     }
@@ -384,7 +388,7 @@ export class Street {
         const dx = g.door.x + 0.7 * g.door.dx - p.x, dz = g.door.z + 0.7 * g.door.dz - p.z, d = hypot(dx, dz);
         if (d < 0.35) { p.alive = false; continue; }
         left++;
-        p.own = to(p.own, g.pace * 0.9, 1.2 * dt);
+        p.own = to(p.own, min(g.pace * 0.9, p.may ?? 9), 1.2 * dt);
         const v = min(p.own * (1 - 0.35 * min(p.k, 2) * soft(d, 3, 6)), d / max(dt, 1e-3));
         this.#set(p, p.x + (dx / d) * v * dt, p.z + (dz / d) * v * dt, dt, atan2(dx, -dz));
       }
@@ -392,6 +396,7 @@ export class Street {
       if (!left) g.over = true;
       return;
     }
+    if (this.errands.go(g, dt)) return;
     // ---- walking, the way ahead
     const ahead = this.spot(g.l, g.s + g.dir * 2.6, this.#q), end = (g.l.n - 1) * g.l.step, shut = !(ahead.wide >= 0) || (!g.l.closed && (g.dir > 0 ? g.s > end - 4 : g.s < 4)), over = g.members.some(p => hypot(p.gx, p.gz) > 0.3);
     let want = g.pace;
@@ -407,8 +412,9 @@ export class Street {
       }
     } else if (shut) (g.state = 'turn'), (g.wait = 0.3 + rnd());
     else if (!over) {
+      if (this.errands.passes(g, dt)) return;
       if ((g.next -= dt) < 0) (g.next = 50 + 90 * rnd()), rnd() < (g.members.length > 1 ? 0.6 : 0.3) && !g.members.some(p => p.wary > 0.1) && ((g.state = 'pause'), (g.wait = 6 + 22 * rnd()));
-      if ((g.cross -= dt) < 0) (g.cross = 15 + 50 * rnd()), this.#cross(g);
+      if ((g.cross -= dt) < 0) (g.cross = 15 + 50 * rnd()), g.l.firm?.[floor(g.s / g.l.step)] ? (g.over_ = true) /* over a bare road only where the crossing is */ : this.#cross(g);
       // Home, if a door is near and nobody looks closely.
       if (rnd() < dt * (enough ? 0.3 : 0.03)) {
         const a = g.members[0], door = this.exits.find(e => hypot(e.x - a.x, e.z - a.z) < 13 && hypot(e.x - eye.x, e.z - eye.z) > 55);
@@ -434,7 +440,8 @@ export class Street {
     // Aside: his own lane, round whoever comes, and always where it is free.
     const quick = min(0.2 + 0.28 * p.own + 1.3 * p.wary, max(2.1 - p.own, 0.3));
     const mate = p.k && !p.file && g.members[p.k - 1], clear = mate && mate.l === p.l ? mate.t - o.base + 0.6 : 0; // giving way he does not press against who walks beside him
-    p.t = clamp(p.t + clamp((o.base + clamp(max(lane + p.dodge, clear), 0, o.wide) - p.t) * (1 - exp(-(1.6 + 2.5 * p.wary) * dt)), -quick * dt, quick * dt), o.base, o.base + o.wide);
+    const aside = clamp(p.t + clamp((o.base + clamp(max(lane + p.dodge, clear), 0, o.wide) - p.t) * (1 - exp(-(1.6 + 2.5 * p.wary) * dt)), -quick * dt, quick * dt), o.base, o.base + o.wide);
+    p.t = dt > 0 ? to(p.t, aside, 1.5 * dt) : aside; // where the strip shifts all at once, he only follows
     p.dodge *= exp(-(p.wary > 0.1 ? 0.35 : 0.9) * dt), p.wary = max(p.wary - 0.7 * dt, 0);
     // Whoever comes over from elsewhere walks there: ahead a little slower, the rest of his pace across.
     const gap = hypot(p.gx, p.gz), over = soft(gap, 0.1, 2.5), beside = 0.82 * over + 0.12 * +(gap > 0), on = sqrt(1 - 0.67 * over),
@@ -442,9 +449,17 @@ export class Street {
     if (gap > 1e-4) (p.gx -= (p.gx / gap) * side), (p.gz -= (p.gz / gap) * side);
     // On the inside of a bend the way is shorter than its line.
     const bend = p.bend ?? 1;
-    p.s += (dir * pace * on * dt) / bend;
-    if (!p.l.closed) p.s = clamp(p.s, 0, (p.l.n - 1) * p.l.step);
-    const q = this.spot(p.l, p.s, this.#o), x = q.x - q.dz * p.t + p.gx, z = q.z + q.dx * p.t + p.gz, a = this.spot(p.l, p.s + 0.8, this.#q);
+    const from = p.s, end = (p.l.n - 1) * p.l.step, by = (dir * pace * on * dt) / bend, q = this.#o;
+    let x, z;
+    for (const part of [1, 0]) {
+      // Round the outside of a sharp corner a step on the line is a long one for him: then a shorter one, or he would shoot round it.
+      const d = part ? 1 : hypot(x - p.x, z - p.z), most = 1.3 * max(p.own, 0.4) * dt;
+      if (!part && (p.fresh || d <= most)) break;
+      p.s = from + (part ? by : (by * most) / d);
+      if (!p.l.closed) p.s = clamp(p.s, 0, end);
+      this.spot(p.l, p.s, q), (x = q.x - q.dz * p.t + p.gx), (z = q.z + q.dx * p.t + p.gz);
+    }
+    const a = this.spot(p.l, p.s + 0.8, this.#q);
     p.bend = clamp(hypot(a.x - a.dz * p.t - (q.x - q.dz * p.t), a.z + a.dx * p.t - (q.z + q.dx * p.t)) / 0.8, 0.45, 1.8);
     let face = null;
     if (held && g.state === 'pause' && g.members.length > 1) {
@@ -469,15 +484,15 @@ export class Street {
     const goal = face ?? (p.v > 0.15 && !p.fresh ? atan2(p.vx, -p.vz) : p.yaw), by = clamp(turned(goal - p.yaw) * (1 - exp(-5 * dt)), -2.6 * dt, 2.6 * dt);
     p.yaw += by, (p.spin = dt > 0 ? by / dt : 0);
     // Slow means short steps: the walk is mixed with standing, and the legs turn by the steps that are left of it.
-    const open = p.fresh ? 1 - p.rest : clamp(p.v / 0.85, 0, 1) ** 0.6;
+    const steps = p.fresh ? 0 : 0.16 * max(abs(p.spin) - 0.6, 0) * (1 - clamp(p.v / 0.6, 0, 1)), open = p.fresh ? 1 - p.rest : clamp((p.v + steps) / 0.85, 0, 1) ** 0.6; // who turns on the spot lifts his feet too
     p.rest = p.fresh ? p.rest : to(p.rest, 1 - open, 2.6 * dt);
-    p.phase = (p.phase + d / (this.metres * p.size * max(1 - p.rest, 0.3))) % 1;
+    p.phase = (p.phase + (d + steps * dt) / (this.metres * p.size * max(1 - p.rest, 0.3))) % 1;
     p.face = p.yaw;
     p.fresh = false;
   }
   /** Somebody ran into him, from the side (x, z) points away from. */
   shove(p, x, z) {
-    if (!p.l || p.g.state === 'stand') return;
+    if (!p.l || p.g.state === 'stand' || p.aim) return void (p.jam = 2);
     const o = this.spot(p.l, p.s, this.#o);
     p.own *= 0.9, (p.wary = 1), (p.dodge = clamp(p.dodge + (-x * o.dz + z * o.dx) * 0.3, -2, 2));
   }
@@ -486,7 +501,7 @@ export class Street {
     const c = this.close;
     for (const p of c) {
       p.may = undefined;
-      if (!p.l || p.g.state === 'stand' || p.g.state === 'home') continue;
+      if (!p.l || p.g.state === 'stand') continue;
       const gx = sin(p.yaw), gz = -cos(p.yaw), o = this.spot(p.l, p.s, this.#o), ix = -o.dz, iz = o.dx;
       let stop = 9;
       for (const q of c) {
@@ -514,6 +529,18 @@ export class Street {
           const a = -dx * gx - dz * gz;
           if (a > 0 && d < 1.3 && abs(-dx * -gz + -dz * gx) < 0.55) stop = min(stop, max(0, (a - 0.75) * 1.5));
         }
+      }
+      for (const q of this.cars?.() ?? []) {
+        // Round a car, and never into it: where he will be in a moment, seen from the car.
+        const dx = p.x - q.x, dz = p.z - q.z;
+        if (abs(dx) > 5 || abs(dz) > 5) continue;
+        const fx = sin(q.yaw), fz = -cos(q.yaw), out = (x, z) => { const a = x * fx + z * fz, b = z * fx - x * fz, u = abs(a) - q.half, v = abs(b) - 0.92; return u > v ? [u, fx * sign(a), fz * sign(a)] : [v, -fz * sign(b), fx * sign(b)]; };
+        const [now, nx, nz] = out(dx, dz), [soon] = out(dx + 0.7 * (p.vx - q.vx), dz + 0.7 * (p.vz - q.vz));
+        if (now > 1.6 || soon > 0.4 || soon > now) continue;
+        const aside = nx * ix + nz * iz;
+        if (abs(aside) > 0.2) p.dodge = clamp(p.dodge + sign(aside) * 3 * dt, -2.6, 2.6), (p.wary = 1);
+        if (nx * gx + nz * gz < -0.2) stop = min(stop, max(0, (now - 0.3) * 1.3));
+        if (p.jam > 4 && p.g.state === 'walk') (p.g.state = 'turn'), (p.g.wait = 0.5), (p.jam = 0); // it will not move: they turn round
       }
       p.jam = stop < 0.3 ? p.jam + dt : max(p.jam - 0.4 * dt, 0);
       if (stop < 9) p.may = stop;

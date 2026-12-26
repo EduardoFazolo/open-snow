@@ -497,6 +497,7 @@ export function details(resort, v, basic, cores) {
       for (let j = 0; j < count; j++) {
         const u = (j + 0.5) * bay;
         if (j === core) continue;
+        if (shop) (resort.panes ??= []).push({ x: x + c * u, z: z + s * u, dx: -s, dz: c }); // somebody may stand there and look in (src/people/errands.js)
         for (let f = 0; f * 2.75 + heads[family] <= H + 0.06; f++) {
           const low = f || family === HALL ? sills[family] : shop ? 0.16 : 0.83;
           const high = !f && shop ? 2.38 : heads[family];

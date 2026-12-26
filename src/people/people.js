@@ -24,6 +24,8 @@ export class People {
         this.cars = new Cars({ roads: new Roads(village.drive), height: town.height, free: town.free, parked: parked(village.things, town.height, KINDS), rnd: dice });
         this.carLook = new CarLook(terrain, resort.probe);
         this.street.comes = (x, z) => this.cars.comes(x, z);
+        this.street.errands.lets = c => this.cars.lets(c);
+        this.street.cars = () => this.cars.list;
         resort.group.add(...this.carLook.meshes);
       }
     }
@@ -97,7 +99,7 @@ export class People {
     if (!cars) return;
     if (!shown) return carLook.hide();
     if (this.terrain.snowDay.player) this.cam.updateMatrixWorld(), this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, this.cam.reversedDepth), (cars.list.length = 0);
-    cars.update(dt, eye, me, this.terrain.snowDay.player || !this.walkers ? 3 : this.day.hour, this.street.close, this.#seen);
+    cars.update(dt, eye, me, this.terrain.snowDay.player || !this.walkers ? 3 : this.day.hour, this.street.close.concat(this.street.errands.asks), this.#seen);
     const list = cars.around?.length ? cars.list.concat(cars.around) : cars.list;
     this.terrain.asphalt.cars = () => list; // their lamps stand in the wet road
     if (list.length) carLook.show(list, eye, this.sees, since < 0.3 ? since : 0);

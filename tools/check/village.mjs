@@ -1,5 +1,6 @@
 // The people in the village (src/people/street.js), seen by somebody who stands in the street. bash tools/turn.sh node tools/check/village.mjs <port> <prefix> [hours 9,13,17.5,21] [places] [film]
 // Pictures of set streets from eye height at each hour; places: names from below, or name=x:z:heading. film: instead of one picture eight in a row, 0.12 s apart, of the nearest who walk there, on one sheet a place.
+// window or cross instead of film: the clock runs on until some stop at a shop or wait at a crossing, then eight pictures of them, 0.8 s apart (cross: 1.1).
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots', { recursive: true });
@@ -45,21 +46,27 @@ for (const place of list.split(','))
       if (ahead(a + Math.PI) > ahead(a)) a += Math.PI;
       if (film) {
         // Beside the nearest who walk, seven metres off, to judge their steps.
-        const p = S.close.filter(p => p.g.state === 'walk' && p.k === 0 && p.v > 0.8).sort((a, b) => a.far - b.far)[0], c = Math.cos(p.yaw), s = Math.sin(p.yaw), k = [6, -6].find(k => S.free(p.x + 1.2 * s + k * c, p.z - 1.2 * c + k * s)) ?? 6;
+        const C = g.resort.people.cars, eye = { x, y, z }, what = film === 'window' ? 'look' : 'zebra', is = q => q.g.state === what && q.k === 0 && q.far < 140 && (what === 'look' ? q.aim?.there && q.g.members.length > 1 && q.g.wait > 6 : q.g.stage === 1 || q.g.stage === 0);
+        if (film !== 'film') for (let i = 0; i < 9000 && !S.close.some(is); i++) S.update(1 / 30, eye, null, hour, () => false), C.update(1 / 30, eye, null, hour, S.close.concat(S.errands.asks), () => false);
+        const p = film !== 'film' ? S.close.find(is) : S.close.filter(p => p.g.state === 'walk' && p.k === 0 && p.v > 0.8).sort((a, b) => a.far - b.far)[0], c = Math.cos(p.yaw), s = Math.sin(p.yaw), k = film === 'cross' ? 7 : [6, -6].find(k => S.free(p.x + 1.2 * s + k * c, p.z - 1.2 * c + k * s)) ?? 6;
         (x = p.x + 0.8 * s + k * c), (z = p.z - 0.8 * c + k * s), (a = Math.atan2(p.x + 0.4 * s - x, -(p.z - 0.4 * c - z)));
-        y = g.ground.height(x, z) + 1.5;
+        if (film === 'cross') { const { c: q, side } = p.g.end; (x = q.x + q.fx * side * (q.half + 1.5) - q.fz * 8), (z = q.z + q.fz * side * (q.half + 1.5) + q.fx * 8), (a = Math.atan2(q.x - x, -(q.z - z))); }
+        if (film === 'window') { const { pane: q } = p.g, k = [4.5, -4.5].find(k => S.free(q.x + 4 * q.dx - k * q.dz, q.z + 4 * q.dz + k * q.dx)) ?? 4.5; (x = q.x + 4 * q.dx - k * q.dz), (z = q.z + 4 * q.dz + k * q.dx), (a = Math.atan2(p.x - x, -(p.z - z))); }
+        y = g.ground.height(x, z) + 1.6;
       }
       const sheet = film ? Object.assign(document.createElement('canvas'), { width: 1600, height: 1800 }) : null, k = sheet?.getContext('2d');
-      for (let i = 0; i < (film ? 8 + 8 * 7 : 24); i++) {
+      const every = film === 'cross' ? 66 : film === 'window' ? 48 : 7, zoom = film === 'film' ? 2.4 : 1;
+      for (let i = 0; i < (film ? 8 + 8 * every : 24); i++) {
+        if (film && film !== 'film' && i > 8 && (i - 8) % every && (i - 8) % every < every - 6) { look(); g.resort.update(1 / 60, g.cam.position); continue; }
         look();
         g.resort.update(1 / 60, g.cam.position);
         await raf();
         g.frame();
-        if (film && i >= 8 && (i - 8) % 7 === 0) { const n = (i - 8) / 7, c = g.renderer.domElement, w = c.width / 2.4, h = c.height / 2.4; k.drawImage(c, c.width / 2 - w / 2, c.height * 0.52 - h / 2, w, h, (n % 2) * 800, Math.floor(n / 2) * 450, 800, 450); }
+        if (film && i >= 8 && (i - 8) % every === 0) { const n = (i - 8) / every, c = g.renderer.domElement, w = c.width / zoom, h = c.height / zoom; k.drawImage(c, c.width / 2 - w / 2, zoom > 1 ? c.height * 0.52 - h / 2 : 0, w, h, (n % 2) * 800, Math.floor(n / 2) * 450, 800, 450); }
       }
       await g.renderer.backend.device.queue.onSubmittedWorkDone();
       return { all: S.close.length, sheet: sheet?.toDataURL('image/jpeg', 0.9), standing: S.close.filter(p => p.g.state === 'stand').length, loaded: S.close.filter(p => p.load).length, nearest: Math.min(99, ...S.close.map(p => p.far)).toFixed(1) };
-    }, at, hour, !!film);
+    }, at, hour, film);
     const file = `shots/${pre}_${name}_${String(hour).replace('.', '')}`;
     if (out.sheet) (await import('node:fs')).writeFileSync(`${file}_film.jpg`, Buffer.from(out.sheet.split(',')[1], 'base64'));
     else await p.screenshot({ path: `${file}.png` });

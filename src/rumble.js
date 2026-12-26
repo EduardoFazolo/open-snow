@@ -97,4 +97,5 @@ export const TOUCH = {
   grip: [0, 0.2, 50],
   rolled: [0, 0.12, 70],
   crumble: [0, 0.1, 40],
+  drag: [0, 0.12, 60],
 };

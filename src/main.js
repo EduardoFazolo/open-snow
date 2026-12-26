@@ -869,6 +869,7 @@ window.game = {
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
     for (const e of play.steps) spray.kick(e, play.walker);
+    if (!spray.off && dt > 0) for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare) spray.brush(t, play.rider.vel, dt, 1 - ground.surface(t.p.x, t.p.z, 0));
     if (!play.walking && !play.ride && !play.falling && play.rider.grounded) play.hands.rideInto(play.rider.pos, play.rider.vel);
     else play.hands.rode = null;
     play.hands.pass(dt, play.figure.obstacles, play.at);

@@ -134,6 +134,7 @@ const HANDS = {
   squeeze: [['step_cold_pack', { level: 1, rate: 1.35, cut: 3300, long: 0.3 }], ['glove_snow', { level: 1.3, rate: 0.85, cut: 3000, from: 0.42, long: 0.3, rise: 0.08 }]],
   set: [['step_cold_pack', { level: 1.4, rate: 0.95, cut: 3600 }], ['weight_powder', { level: 1, rate: 1.05, cut: 1500, long: 0.4 }]],
   rolled: [['glove_snow', { level: 0.28, rate: 0.8, cut: 2300, from: 0.34, long: 0.6, rise: 0.22, loose: 0.1 }], ['step_fresh', { level: 0.2, rate: 1.15, cut: 1900, rise: 0.05, loose: 0.1 }]],
+  drag: [['glove_snow', { level: 0.7, rate: 0.9, cut: 3000, from: 0.36, long: 0.5, rise: 0.16, loose: 0.05 }], ['step_fresh', { level: 0.22, rate: 1.3, cut: 2200, rise: 0.08, loose: 0.08 }]],
   poke: [['step_cold_pack', { level: 0.8, rate: 1.7, cut: 4000, long: 0.18 }]],
   shuffle: [['step_fresh', { level: 0.7, rate: 0.95, cut: 2400, rise: 0.03 }]],
   kneel: [['step_fresh', { level: 1.2, rate: 0.85, cut: 2900, wait: 0.35 }], ['weight_powder', { level: 0.6, rate: 1, cut: 1000, long: 0.4, wait: 0.38 }], ['jacket', { level: 0.25, rate: 0.85, cut: 2400, long: 0.7, rise: 0.1, wait: 0.05 }]],

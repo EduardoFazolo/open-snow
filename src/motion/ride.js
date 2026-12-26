@@ -1,6 +1,6 @@
 // Riding, braking, popping, flying, grabbing, landing: where a snowboarder would like the body to be. Only wishes; the carrier does the moving.
 // Written for a rider going nose first. Riding switch is the same body seen in a mirror.
-import { Vector3, Quaternion, MathUtils } from 'three';
+import { Vector3, Quaternion, MathUtils, Matrix4 } from 'three';
 import { AT, SIZE, STANCE } from './skeleton.js';
 import { basis, chestAt, clamp } from './carrier.js';
 import { spring, balance } from '../body.js';
@@ -309,7 +309,7 @@ export class Ride {
       if (laid > 0.001) {
         // Laid down on his toes the front hand goes to the snow and the rear arm stretches back over the tail; on his heels both arms reach out over the board.
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
-        w.wrist[i].lerp(u.set(i ? -0.27 : 0.1, i ? 0.15 : -0.5, i ? 0.44 : 0.05).add(v), 0.9 * tl * (1 - 0.6 * off));
+        w.wrist[i].lerp(u.set(i ? -0.43 : 0.1, i ? 0.1 : -0.5, i ? 0.3 : 0.05).add(v), 0.9 * tl * (1 - 0.6 * off));
         w.wrist[i].lerp(u.set(i ? 0.47 : 0.36, i ? -0.03 : 0.05, i ? 0.12 : -0.39).add(v), 0.9 * hl * (1 - 0.6 * off));
         // On its way from one side to the other an arm swings round outside, never folded up in front of the chest.
         const near = w.wrist[i].distanceTo(v), short = max(0, 0.47 - near) * smooth(m.deep, 0.1, 0.6);
@@ -327,16 +327,19 @@ export class Ride {
       w.foot[i].q.setFromAxisAngle(Y, STANCE[i]);
     }
     // A shoulder that comes close to the snow puts its hand on it: in the deepest turns, and to save a bad landing.
+    w.touch[0] = w.touch[1] = 0;
     if (!air && speed > 3)
       for (let i = 0; i < 2; i++) {
         const k = i * 2 - 1;
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
-        const near = max(smooth(0.7 - v.y, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - v.y, 0, 0.14));
+        const x = v.x + 0.08 * sign(bank || 1), z = v.z + 0.1 * k + 0.14, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
+        const high = v.y - snow, near = max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
         if (near < 0.01) continue;
-        v.set(v.x + 0.08 * sign(bank || 1), 0.05 + 0.012 * sin(time * 17 + i), v.z + 0.1 * k + 0.14);
+        v.set(x, snow + 0.066 - 0.035 * m.soft + 0.01 * sin(time * 17 + i), z);
+        w.touch[i] = near;
         w.wrist[i].lerp(v, near);
         w.hold[i].p.copy(v);
-        w.hold[i].q.copy(back).multiply(turn(Z, 0.7));
+        w.hold[i].q.copy(DRAG[i][bank < 0 ? 1 : 0]);
         w.hold[i].firm = near;
         w.curl[i] = lerp(w.curl[i], 0, near);
       }
@@ -354,6 +357,11 @@ export class Ride {
     return w;
   }
 }
+/** A hand laid on the snow, front and rear, in a toe turn and on the heels: palm down, the fingers trail behind and a little outward. */
+const DRAG = [1, -1].map(palm => [1, -1].map(out => {
+  const y = new Vector3(-0.5 * out, 0.36, -0.75).normalize(), z = new Vector3(0, -palm, 0).addScaledVector(y, y.y * palm).normalize(); // y points up the hand to the wrist, z out of the palm
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(y, z), y, z));
+}));
 const flat = new Quaternion();
 const level = yaw => flat.setFromAxisAngle(Y, yaw);
 /** half: belly against pelvis when the back bends evenly */
@@ -373,5 +381,5 @@ export function mirror(w) {
   flipV(w.board.p);
   for (const o of [w.pelvis, w.chest, w.head, w.board.q]) flipQ(o);
   for (let i = 0; i < 2; i++) (flipV(w.wrist[i]), flipV(w.elbow[i]), flipV(w.knee[i]), flipV(w.hold[i].p), flipQ(w.hold[i].q), flipQ(w.hand[i]));
-  for (const l of [w.wrist, w.elbow, w.knee, w.hold, w.hand, w.curl]) swap(l);
+  for (const l of [w.wrist, w.elbow, w.knee, w.hold, w.hand, w.curl, w.touch]) swap(l);
 }

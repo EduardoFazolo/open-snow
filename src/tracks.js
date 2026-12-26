@@ -219,6 +219,10 @@ export class Tracks {
     const k = kind < 0 ? 2 + turned : 1; // the shader reads the turn from the length of the direction
     if (this.jobs.length < MAX) this.jobs.push([x, z, k * Math.sin(heading), -k * Math.cos(heading), hl, hw, depth, kind]);
   }
+  /** The line of a glove dragged through the snow: a body's soft valley, only as narrow as a hand. */
+  line(x, z, heading, hl, hw, depth) {
+    if (this.jobs.length < MAX) this.jobs.push([x, z, Math.sin(heading), -Math.cos(heading), hl, hw, depth, 0.25]);
+  }
   boot(e) {
     this.add(e.x, e.z, e.heading, 0.15, 0.055, e.depth, e.side < 0 ? 1 : 2);
   }

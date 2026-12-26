@@ -738,8 +738,31 @@ export class Play {
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
     if (r.sink != null) this.tracks.plate(this.figure.world[BOARD], this.ground);
+    this.#drag(dt);
     this.#camera(dt);
     this.#land(dt);
+  }
+  /** A hand on the snow in a deep turn leaves its line there, one hears it brush and feels it a little. */
+  #drag(dt) {
+    for (const t of this.figure.touch) {
+      if (t.on < 0.05) {
+        t.from = null;
+        continue;
+      }
+      t.bare = this.ground.surface(t.p.x, t.p.z, 1) > 0.4 || this.ground.ways?.(t.p.x, t.p.z) > 1.5;
+      if (t.bare) continue;
+      const from = (t.from ??= t.p.clone()), dx = t.p.x - from.x, dz = t.p.z - from.z, d = Math.hypot(dx, dz);
+      if (d < 0.1) continue;
+      // Never an even rail: the hand skips and digs in, and on a firm run the fingers only scratch the top.
+      const soft = 1 - this.ground.surface(t.p.x, t.p.z, 0), much = t.on * (0.55 + 0.45 * Math.sin(t.p.x * 2.9 + 1.7 * Math.sin(t.p.z * 1.3)));
+      if (d < 1.6) this.tracks.line((t.p.x + from.x) / 2, (t.p.z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.02, 0.034 + (0.25 + 0.45 * soft) * t.deep, (0.004 + (0.25 + 0.6 * soft) * t.deep) * much);
+      from.copy(t.p);
+      if ((t.quiet = (t.quiet ?? 0) - dt) > 0) continue;
+      t.quiet = 0.13 + 0.07 * Math.random();
+      const force = clamp(0.2 + this.rider.vel.length() / 30, 0, 1) * t.on;
+      this.hands.events.push({ type: 'hand', what: 'drag', force, at: t.p.clone() });
+      this.rumble(TOUCH.drag[0], TOUCH.drag[1] * force, TOUCH.drag[2]);
+    }
   }
   /** Riding or tumbling through boughs: they give, hold him back a little, and let go of their snow. */
   #boughs(dt) {

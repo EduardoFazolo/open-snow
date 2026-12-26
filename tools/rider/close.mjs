@@ -109,7 +109,7 @@ try {
           c.fov = 46;
           c.updateProjectionMatrix();
           c.lookAt(m.x, m.y + 0.75 - 0.55 * window.filmLook, m.z);
-          if (aim) { const [bone, up] = aim, h = F.world[bone].p.clone(); up ? h.add(new g.THREE.Vector3(0, up, 0).applyQuaternion(F.world[bone].q)) : (h.y -= 0.12); c.position.copy(h).add(o); c.lookAt(h); }
+          if (aim) { const [bone, up] = aim, h = F.world[bone].p.clone(); up ? h.add(new g.THREE.Vector3(0, up, 0).applyQuaternion(F.world[bone].q)) : (h.y -= 0.12); c.position.copy(h).add(o); c.position.y = Math.max(c.position.y, g.ground.height(c.position.x, c.position.z) + 0.35); c.lookAt(h); }
         }
         if (draw) {
           await new Promise(requestAnimationFrame);

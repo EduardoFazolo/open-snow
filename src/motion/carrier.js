@@ -152,6 +152,7 @@ export class Wish {
   curl = [0.2, 0.2];
   /** A hand that holds or touches something: a place in the frame, and how firmly (0..1). */
   hold = pair(() => ({ p: new Vector3(), q: new Quaternion(), firm: 0 }));
+  touch = [0, 0]; // riding: how much each hand is meant to lie on the snow, 0..1
   bend = [0.5, 0.5]; // how much the knees bend, for the measured walk only
   exact = 0;
   knees = 0; // 1: he kneels, his weight is on them

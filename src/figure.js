@@ -723,6 +723,31 @@ export class Figure {
     }
   }
   curls = [0, 0];
+  /** Where a glove drags through the snow: how much (0..1), its place there, how deep the fingers are in (m), and the place of the picture before. */
+  touch = [0, 1].map(() => ({ on: 0, deep: 0, p: new THREE.Vector3(), was: new THREE.Vector3(NaN) }));
+  #touches(ground, held) {
+    for (let i = 0; i < 2; i++) {
+      const t = this.touch[i], o = this.world[11 + i], want = held && ground?.height ? this.wish.touch[i] : 0;
+      t.on = 0;
+      if (want < 0.3) {
+        t.was.x = NaN;
+        continue;
+      }
+      t.was.copy(t.p);
+      if (!t.held) t.was.x = NaN;
+      t.p.set(0, -0.11, 0).applyQuaternion(o.q).add(o.p);
+      const floor = ground.height(t.p.x, t.p.z), over = t.p.y - floor;
+      t.deep = clamp(0.055 - over, 0, 0.09); // half a glove is some 4 cm thick
+      t.on = want * (1 - THREE.MathUtils.smoothstep(over, 0.03, 0.075));
+      t.p.y = floor;
+    }
+    for (let i = 0; i < 2; i++) this.touch[i].held = held && this.wish.touch[i] >= 0.3;
+  }
+  /** The ground beside him, seen from the frame he rides in: how high it lies at a place there. */
+  #level = { ground: null, k: 1, at: new THREE.Vector3(), of: (x, z) => {
+    const l = this.#level, p = l.at.set(x, 0, z * l.k).applyQuaternion(face).add(place);
+    return clamp((l.ground.height(p.x, p.z) - p.y) * l.up, -0.4, 0.5);
+  } };
   state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0, puff: 0 };
   sag = new THREE.Vector3();
 
@@ -832,6 +857,8 @@ export class Figure {
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;
+    Object.assign(this.#level, { ground, k: this.side, up: Y.dot(axis.copy(Y).applyQuaternion(face)) });
+    s.snow = ground?.height ? this.#level.of : null;
     this.ride.wish(this.wish, r, s, dt, time);
     // From a chair or from walking onto the board: he takes a moment to find his stance.
     this.settling = changed ? 1 : Math.max((this.settling ?? 0) * Math.exp(-2.5 * dt), clamp(((this.crooked ?? 0) - 0.3) * 1.6, 0, 0.8));
@@ -846,6 +873,7 @@ export class Figure {
       strap(this.wish, this.buckled, time, hand, stand);
     }
     this.#show(place, face, dt, time, wind);
+    this.#touches(ground, !air && !this.buckled);
   }
   #sag(r, p, dt, air) {
     if (!this.sagV) {

@@ -182,6 +182,31 @@ export class Spray {
       );
     }
   }
+  /** A glove dragged through the snow: it peels off crumbs and a little dust that roll out beside it, low, and stay behind. t: Figure.touch, vel: his speed. */
+  brush(t, vel, dt, soft) {
+    const sp = Math.min(vel.length(), 24) * t.on, deep = 0.35 + t.deep * 14;
+    this.comb = Math.min((this.comb ?? 0) + sp * (34 + 40 * soft) * deep * dt, 60);
+    while (this.comb >= 1) {
+      this.comb--;
+      const kind = R() < 0.4 ? SMOKE : R() < 0.5 ? CHUNK : GRAIN,
+        keep = kind === SMOKE ? 0.45 + 0.4 * R() : 0.4 + 0.5 * R(),
+        k = 0.5 + sp * 0.075,
+        a = R() * 6.28,
+        t0 = R() * dt;
+      this.#spawn(
+        kind,
+        t.p.x - vel.x * t0 + (R() - 0.5) * 0.09,
+        t.p.y + 0.015 + 0.03 * R() - vel.y * t0,
+        t.p.z - vel.z * t0 + (R() - 0.5) * 0.09,
+        vel.x * keep + Math.cos(a) * k * R(),
+        vel.y * keep + k * (0.5 + 1.3 * R() * R()),
+        vel.z * keep + Math.sin(a) * k * R(),
+        kind === SMOKE ? 0.05 + R() * R() * 0.18 : kind === CHUNK ? 0.006 + 0.022 * R() ** 3 : 0.003 + R() * 0.005,
+        kind === SMOKE ? 0.3 + R() * 0.7 : 0.4 + R() * 0.5,
+        kind === SMOKE ? 0.2 + 0.5 * R() * R() : 1,
+      );
+    }
+  }
   /** A landing presses the snow out from under the board: a low sheet off both edges, torn, still travelling with the rider. */
   burst(r, impact, soft) {
     r.nose(f);

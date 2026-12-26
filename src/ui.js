@@ -530,6 +530,11 @@ function lines(html) {
     const key = n.nodeType === 1,
       text = n.textContent.trim();
     if (!text) continue;
+    if (text === '+') {
+      rows.at(-1).keys.push(' + '); // two keys together
+      was = 'key';
+      continue;
+    }
     if (key && was === 'words' && rows.at(-1).keys.length) rows.push({ words: [], keys: [] });
     key ? rows.at(-1).keys.push(n) : rows.at(-1).words.push(text);
     was = key ? 'key' : 'words';

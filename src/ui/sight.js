@@ -16,6 +16,7 @@ export const steep = d => mix(0.4, 0.86, soft(log(NEAR), log(FAR), log(d)));
 /** Between two views, w 0..1. Distance shrinks evenly to the eye (each moment by the same share). Whatever moves sideways does so while the view is far away, where
     it is slow to the eye. A long way round leads over the top. */
 export function between(A, B, w, out = {}) {
+  w = clamp(w, 0, 1); // it may round to a hair over 1, and the powers below break on that
   const ratio = log(B.d / A.d),
     k = 1 + min(abs(ratio) * 0.55, 3),
     s = ratio > 0 ? w ** k : 1 - (1 - w) ** k,

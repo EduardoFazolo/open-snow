@@ -6,6 +6,7 @@ const [, , port = 5216, pre = 'ui', query = '&hour=11', list = 'title,up,map,dow
   want = new Set(list.split(',')),
   CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   bad = [];
+if (query && query[0] !== '&') throw new Error(`the third word belongs to the address and starts with &, not "${query}"; the list of screens comes fourth`);
 mkdirSync('shots', { recursive: true });
 const b = await puppeteer.launch({
   executablePath: CHROME,

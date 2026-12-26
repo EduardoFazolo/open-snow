@@ -78,3 +78,8 @@ test('the player stays over the mountain and at a sensible distance', () => {
   const p = s.pick(0, 0);
   assert.ok(p && Math.abs(p.y - ground.height(p.x, p.z)) < 1e-6);
 });
+test('the very end of a way never rounds into a broken view', () => {
+  const A = { x: 0, y: 0, z: 0, d: 2100, a: 0, p: 0.6, fov: 50 },
+    B = { x: 9000, y: 100, z: 50, d: 300, a: 1, p: 0.4, fov: 71 };
+  for (const w of [0, 1, 1 + 2 ** -52, 1 + 2 ** -51]) assert.ok(Object.values(between(A, B, w)).every(Number.isFinite), `at ${w}`);
+});

@@ -7,7 +7,6 @@ import { leaveIslands } from '../src/snow/islands.js';
 import { Traffic, everyday } from '../src/snow/everyday.js';
 import { SnowPaths } from '../src/replay/snow-paths.js';
 import { SnowAhead, walled } from '../src/replay/snow-ahead.js';
-import { work } from '../src/replay/snow-worker.js';
 
 const read = name => fs.readFileSync(new URL('../data/baked/' + name, import.meta.url)),
   floats = name => {
@@ -21,12 +20,14 @@ const read = name => fs.readFileSync(new URL('../data/baked/' + name, import.met
 leaveIslands(ground, resort);
 ground.pack();
 
-// a worker that runs here, and like a real one gets copies and answers later; it stops after so many rows
+// a worker that runs here, and like a real one knows only what it was told, gets copies and answers later; it stops after so many rows
+let workers = 0;
 const here = (rows = Infinity) => {
-  const worker = { terminate() {} };
+  const code = import('../src/replay/snow-worker.js?worker=' + workers++), // a memory of its own
+    worker = { terminate: () => (rows = 0) };
   worker.postMessage = message => {
     const m = structuredClone(message);
-    setTimeout(() => work(m, a => rows-- > 0 && worker.onmessage({ data: structuredClone(a) })));
+    code.then(({ work }) => setTimeout(() => work(m, a => rows-- > 0 && worker.onmessage({ data: structuredClone(a) }))));
   };
   return worker;
 };
@@ -128,6 +129,53 @@ test('what the worker did not finish, or what is no longer true, the game works 
   } finally {
     ground.touch = null;
   }
+});
+
+test('workers with nothing to do go home, and the next ones make the same marks', async () => {
+  const [x, z] = [-4231, 331], // near lifts: only a crew that was told about them gets this right
+    crowd = { traffic, until };
+  let hired = 0,
+    gone = 0;
+  const ahead = new SnowAhead(ground, lanes, resort.lifts, () => {
+    const worker = here(),
+      { terminate } = worker;
+    hired++;
+    worker.terminate = () => (gone++, terminate());
+    return worker;
+  });
+  const run = async (dx = 0) => {
+    const [plain, helped] = [0, 1].map(() => {
+      const p = new SnowPaths(ground, lanes, resort.lifts);
+      p.crowd(traffic, until);
+      return p;
+    });
+    ground.ahead = null;
+    const wanted = jump(plain, x + dx, z, until);
+    ground.ahead = ahead;
+    await ahead.prepare({ x: x + dx, z, ...crowd }, 60000);
+    let own = 0;
+    const strokes = helped.strokes;
+    helped.strokes = (...a) => (own++, strokes.apply(helped, a));
+    same(jump(helped, x + dx, z, until), wanted);
+    assert.equal(own, 0);
+  };
+  const home = async () => {
+    ahead.idle = 20;
+    await ahead.prepare({ x: ground.west + 50, z, ...crowd }); // a place without squares counts as nothing to do, too
+    ahead.idle = 60000;
+    await new Promise(r => setTimeout(r, 60));
+    assert.equal(ahead.squares.size, 0);
+    assert.equal(gone, hired);
+  };
+  await run();
+  await run(400);
+  const crew = hired;
+  assert.ok(crew > 0 && !gone, 'the same crew for the next place');
+  await home();
+  await run();
+  await run(400);
+  assert.equal(hired, 2 * crew);
+  await home();
 });
 
 test('a worker that breaks, never answers or meets the end of the map stops nobody', async () => {

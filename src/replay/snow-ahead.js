@@ -26,6 +26,7 @@ export function walled(touch, i, j) {
 export class SnowAhead {
   squares = new Map();
   asked = 0;
+  idle = 60000; // ms after which the squares nobody asked for are thrown away and the workers go home
   constructor(ground, lanes, lifts, make = () => new Worker(new URL('./snow-worker.js', import.meta.url), { type: 'module' })) {
     Object.assign(this, { ground, lanes, make });
     this.lifts = lifts.map(({ pts, kind }) => ({ pts, kind }));
@@ -39,13 +40,14 @@ export class SnowAhead {
   async #make([x, z, traffic, until, things], most) {
     const id = ++this.asked;
     this.ready?.(); // whoever still waits for another place
-    clearTimeout(this.old);
+    this.#rest();
     this.squares.clear();
     this.things = things;
     try {
       const [i0, i1, j0, j1] = [x - REACH, x + REACH, z - REACH, z + REACH].map(v => Math.floor(v / CELL)),
         piece = cutOut(this.ground, this.lanes, i0, i1, j0, j1);
       if (!piece || this.broken) return;
+      const lifts = this.crew ? undefined : this.lifts; // a crew is told once
       this.crew ??= Array.from({ length: CREW }, () => this.#hire());
       const use = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) use.push(traffic ? until * traffic.at(i, j) : 1);
@@ -53,21 +55,30 @@ export class SnowAhead {
       this.busy = CREW;
       const fences = things && JSON.parse(JSON.stringify(things.filter(t => t.pts)));
       this.crew.forEach((worker, k) =>
-        worker.postMessage({ id, piece, i0, i1, j0, j1, use, things: fences, lifts: this.lifts, first: j0 + k, step: CREW }),
+        worker.postMessage({ id, piece, i0, i1, j0, j1, use, things: fences, lifts, first: j0 + k, step: CREW }),
       );
-      this.lifts = undefined; // it knows them now
       const late = setTimeout(this.ready, most);
       await done;
       clearTimeout(late);
-      if (id !== this.asked) return;
-      this.old = setTimeout(() => {
-        this.squares.clear(); // what nobody asked for by then
-        this.wish = null;
-      }, 60000);
-      this.old.unref?.(); // tests need not wait for it
+      if (id === this.asked) this.#rest();
     } catch (error) {
       this.#fail(error);
     }
+  }
+  #rest() {
+    clearTimeout(this.old);
+    this.old = setTimeout(() => {
+      this.asked++; // nothing more from this crew
+      this.squares.clear();
+      this.wish = null;
+      this.#dismiss();
+    }, this.idle);
+    this.old.unref?.(); // tests need not wait for it
+  }
+  #dismiss() {
+    this.crew?.forEach(worker => worker.terminate());
+    this.crew = null;
+    this.ready?.();
   }
   #hire() {
     const worker = this.make();
@@ -82,8 +93,7 @@ export class SnowAhead {
   #fail(error) {
     console.warn('Earlier riders: no help from the worker', error?.message ?? error);
     this.broken = true;
-    this.crew?.forEach(worker => worker.terminate());
-    this.ready?.();
+    this.#dismiss();
   }
   /** The strokes of one square, if they are here and still what the game itself would work out now. */
   take(key, i, j, until, things) {

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
+import { BOARD } from './motion/skeleton.js';
 import { obstacles } from './motion/obstacles.js';
 import { OUT, IN } from './motion/strap.js';
 import { urge } from './motion/fall.js';
@@ -591,6 +592,7 @@ export class Play {
       if (this.safe.length > 200) this.safe.shift();
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
+    this.tracks.plate(this.figure.world[BOARD], this.ground, r.grounded && r.sink != null);
     this.#camera(dt);
     this.#land(dt);
   }

@@ -906,11 +906,14 @@ export class TerrainView {
         q = s.element(3);
       return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
-    this.snowDay.anchor = p => vec2(
-      ground3(p).x.add(wellFn(p).x).add(tracks.snow ? tracks.snow.dent(p, scans.grain) : trackFn({ p, buf: tracks.read, focus: this.rider }).x)
-        .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain))),
-      texture(ctl, uvOf(p)).level(0).r,
-    );
+    this.snowDay.anchor = p => {
+      const cut = tracks.snow ? tracks.snow.dent(p, scans.grain) : trackFn({ p, buf: tracks.read, focus: this.rider }).x;
+      return vec2(
+        ground3(p).x.add(wellFn(p).x).add(cut)
+          .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain)).mul(smoothstep(-0.025, -0.004, cut))),
+        texture(ctl, uvOf(p)).level(0).r,
+      );
+    };
     this.rockShade = uniform(0.8);
     const lean = varyingProperty('vec2', 'vLean'),
       under = varyingProperty('float', 'vUnder'); // steep ground below a wall's own mesh
@@ -938,7 +941,8 @@ export class TerrainView {
         let height = h.x
           .add(groove)
           .add(lod.lessThan(0.3).select(wellFn(q).x.mul(lod.greaterThan(0.2).select(m.oneMinus(), 1)), 0));
-        if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)));
+        // The board planes away the bumps others left: where it has cut, they must not stand up through its deck.
+        if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)).mul(smoothstep(-0.025, -0.004, groove)));
         lean.assign(h.yz);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),
           shift = vec3(0).toVar();

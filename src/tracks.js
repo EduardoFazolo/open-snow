@@ -25,12 +25,19 @@ export const N = 4096,
 const BOX = 352,
   MAX = 24,
   FADE = 56, // cells over which an old track ends where the window has forgotten the rest
+  REACH = 0.58, // from the middle of the board to where its nose opens the snow
+  HALF = 0.1, // half its width
   STEP = 256; // 1 cm cells, a 41 m window that moves in steps of 2.56 m
 const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
+  // The board's own base, as it lies in the snow in this picture: nothing stays higher than it. b: how it leans along and across, how high its middle is.
+  if (b.w > 8.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let l = min(abs(u), 0.78); let tip = max(l - 0.56, 0.0); let curl = max(l - 0.63, 0.0) / 0.15;
+    let wide = (0.13 + 0.024 * l * l / 0.61) * sqrt(max(1.0 - pow(curl, 2.4), 0.0)); let out = max(abs(v) - wide, 0.0) + max(abs(u) - 0.78, 0.0); let deep = -(b.z + b.x * clamp(u, -0.78, 0.78) + b.y * clamp(v, -wide, wide) + 1.47 * tip * tip); if (deep <= 0.0) { return old; }
+    let x = clamp(out / (0.05 + 0.9 * deep), 0.0, 1.0); return min(old, -deep * (1.0 - x * x * (3.0 - 2.0 * x))); }
+  if (b.w < 0.0) { let turn = length(a.zw) - 2.0; let dir = normalize(a.zw); let e = p - a.xy; let v = dot(e, vec2<f32>(-dir.y, dir.x)); let u = dot(e, dir) - front(v, turn); let run = 0.30 + b.y; if (u < -b.x - run - 0.15) { return old; }
+    return groove(p, old, v, u - b.x, b.y, b.z, smoothstep(-b.x - run, -b.x, u), (fract(abs(b.w)) - 0.25) * 4.0, floor(abs(b.w)) / 64.0); }
   if (b.w > 3.5) { let e = p - a.xy; let along = dot(e, a.zw); let ahead = dot(e, vec2<f32>(-a.w, a.z)) / b.y; let lumps = 0.35 + 1.15 * vn(p / 0.075 + 3.0) * (0.5 + vn(p / 0.031 + 8.0)); let hill = b.z * lumps * smoothstep(1.0, 0.15, abs(ahead)) * smoothstep(b.x, b.x * 0.72, abs(along) + (vn(p / 0.12) - 0.5) * 0.12); return max(old, select(old, hill, hill > 0.002)); }
   // A board or a body leaves a soft valley with a torn border: no rim, no floor, no straight edge. b.w 0..0.5 also says how far it leaned: that side falls steeper.
   if (b.w < 0.5) { let e = p - a.xy; let u = dot(e, a.zw); let v = dot(e, vec2<f32>(-a.w, a.z)); let run = 0.30 + b.y; if (u < -b.x - run - 0.15) { return old; } let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let lean = (fract(abs(b.w)) - 0.25) * 4.0; let start = smoothstep(-b.x - run, -b.x, u + (vn(p / 0.16 + 9.0) - 0.5) * 0.3);
-    if (b.w < 0.0) { return groove(p, old, v, u - b.x, b.y, b.z, smoothstep(-b.x - run, -b.x, u), lean, floor(abs(b.w)) / 64.0); }
     let torn = 0.80 + 0.30 * vn(p / 0.46 + 11.0) + 0.24 * (vn(p / 0.13 + 4.0) - 0.5); let W = b.y * torn * (1.0 + 0.38 * lean * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0))); }
   // a: centre xz, direction. b: half length, half width, depth, kind (0 board, 1 left boot, 2 right boot)
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); let rough = select(vn(p / 0.085) * 0.58 + vn(p / 0.034 + 13.0) * 0.42, vn(p / 0.37) * 0.60 + vn(p / 0.10 + 13.0) * 0.40, b.w < 0.5); var out = 0.0; var floorY = b.z;
@@ -47,6 +54,12 @@ const mark = wgslFn(`fn mark(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>)
   if (w > 0.0) { h = min(h, -floorY * w + (rough - 0.5) * (0.0015 + b.z * 0.07) * w * w); }
   let r = (out - lean) / (0.045 + b.z * 0.35); if (r > 0.0 && r < 1.0 && old > -0.004) { let glide = b.w < 0.5; let lump = select(smoothstep(0.30, 0.75, vn(p / 0.060 + 9.0)) * 1.7 * (0.5 + vn(p / 0.028 + 3.0)), smoothstep(0.42, 0.80, vn(p / 0.23 + 9.0)) * 1.5 * (0.35 + vn(p / 0.052 + 3.0)), glide); if (glide && abs(u) > b.x) { return h; } h = max(h, b.z * 0.26 * lump * smoothstep(0.32, 0.55, vn(p / 0.13 + 31.0)) * (1.0 - r) * smoothstep(0.0, 0.25, r) * (1.0 - smoothstep(b.x, b.x + 0.12, abs(u)))); }
   return h;
+}
+// How far ahead of its middle the board reaches, "v" metres beside his way, when it lies turned by "turn" across that way. So the trail ends
+// along the board's own edge, whichever way it slides.
+fn front(v: f32, turn: f32) -> f32 {
+  let s = sin(turn); let c = max(cos(turn), 0.001);
+  return max(min((${REACH} - v * s) / c, (${HALF} + sign(s) * v * c) / max(abs(s), 0.001)), -${REACH} * c);
 }
 // A piece of trail takes the place of the piece before it, so laying the same shape twice changes nothing. Pieces that each take a little off
 // what lies there grind the shoulder into a sharp step, and that step is a drawn line in the light. "out" 0..1: how far outside the crest.
@@ -82,7 +95,9 @@ fn hs(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(
 const markFar = wgslFn(`fn markFar(p: vec2<f32>, old: f32, a: vec4<f32>, b: vec4<f32>) -> f32 {
   let d = p - a.xy; let u = dot(d, a.zw); let v = dot(d, vec2<f32>(-a.w, a.z)); if (u < -b.x - 0.5) { return old; } let start = smoothstep(-b.x - 0.5, -b.x, u); let r = length(vec2<f32>(max(u - b.x, 0.0), v)); let W = b.y * (1.0 + 0.38 * b.w * clamp(v / b.y, -1.0, 1.0)); let x = clamp(r / W, 0.0, 1.0); return min(old, -b.z * start * (1.0 - x * x * x * (x * (x * 6.0 - 15.0) + 10.0)));
 }`);
-const f = new THREE.Vector3();
+const f = new THREE.Vector3(),
+  at = new THREE.Vector3(),
+  turn = new THREE.Quaternion();
 /** Only the graphics chip reads and writes these maps. After the first pass over one it has its own copy, and ours is let go (as in terrain-view.js). */
 const handOver = map => {
   if (map.value.array.length) map.value.array = new Float32Array(0);
@@ -182,21 +197,53 @@ export class Tracks {
   wide = uniform(STEP, 'int');
   across = uniform(1);
   behind = uniform(1);
-  /** One mark in the snow. dir is a compass heading. */
-  add(x, z, heading, hl, hw, depth, kind = 0) {
+  /** One mark in the snow. heading is a compass heading; turned: how far the board lies across it (only for its own groove, kind < 0). */
+  add(x, z, heading, hl, hw, depth, kind = 0, turned = 0) {
     if (kind >= 0 && kind < 0.5) hw = Math.max(hw, 0.24 + depth * 2.6); // loose snow never stands as a wall: the deeper, the wider
-    if (this.jobs.length < MAX) this.jobs.push([x, z, Math.sin(heading), -Math.cos(heading), hl, hw, depth, kind]);
+    const k = kind < 0 ? 2 + turned : 1; // the shader reads the turn from the length of the direction
+    if (this.jobs.length < MAX) this.jobs.push([x, z, k * Math.sin(heading), -k * Math.cos(heading), hl, hw, depth, kind]);
   }
   boot(e) {
     this.add(e.x, e.z, e.heading, 0.15, 0.055, e.depth, e.side < 0 ? 1 : 2);
   }
   lift() {
-    this.last = null;
+    this.last = this.lay = null;
     this.farAt = null;
   }
   width = 0.05;
-  /** The board's own groove. The nose opens the snow, so the groove follows the nose's path, and every piece starts exactly
-      where the last one ended. Even a groomed run carries a hand's depth of soft snow. */
+  /** The board as it is drawn in this picture (its place and how it is turned) presses its own shape into the snow: also when it slides sideways, or turns
+      on the spot. So snow never lies over it, and its track is always where it is. */
+  plate({ p, q }, ground, on) {
+    const from = this.lay;
+    if (!on || this.snow) return void (this.lay = null);
+    const now = (this.lay = { p: p.clone(), q: q.clone() });
+    if (!from) return;
+    const far = from.p.distanceTo(p),
+      turned = 2 * Math.acos(Math.min(Math.abs(from.q.dot(q)), 1));
+    if (far > 3) return;
+    if (far < 0.002 && turned < 0.002) return void (this.lay = from); // so that slow creeping adds up
+    f.set(0, 0, -1).applyQuaternion(q);
+    at.subVectors(p, from.p);
+    // Sliding sideways the low edge planes the whole way flat behind it. Stamps of a tilted board would leave ribs there instead, like a tyre.
+    const slide = far > 0.004 ? Math.min(Math.abs(at.x * f.z - at.z * f.x) / (Math.hypot(at.x, at.z) || 1) / 0.35, 1) : (from.slide ?? 0) * Math.max(1 - turned * 4, 0);
+    now.slide = slide;
+    const n = Math.min(Math.ceil(Math.max((far * (1 + 2 * slide)) / 0.1, turned / 0.03)), 12);
+    for (let i = 1; i <= n; i++) {
+      f.set(0, 1, 0).applyQuaternion(turn.slerpQuaternions(from.q, now.q, i / n)); // up out of the deck
+      at.lerpVectors(from.p, now.p, i / n).addScaledVector(f, -0.016); // the lower side of the board, and a little air
+      const g = ground.sample(at.x, at.z),
+        sx = -f.x / Math.max(f.y, 0.3) - g.gx,
+        sz = -f.z / Math.max(f.y, 0.3) - g.gz;
+      f.set(0, 0, -1).applyQuaternion(turn);
+      const l = Math.hypot(f.x, f.z) || 1,
+        x = f.x / l,
+        z = f.z / l,
+        side = sz * x - sx * z;
+      if (this.jobs.length < MAX) this.jobs.push([at.x, at.z, x, z, sx * x + sz * z, side * (1 - slide), at.y - g.y - Math.abs(side) * 0.125 * slide, 9]);
+    }
+  }
+  /** The board's own groove: it follows the middle of the board, is as wide as the board lies across the way, and ends along its front edge (front above).
+      Every piece starts exactly where the last one ended. Even a groomed run carries a hand's depth of soft snow. */
   board(r) {
     if (!r.grounded) {
       this.last = this.farAt = null;
@@ -208,9 +255,8 @@ export class Tracks {
       powder = (1 - g) * rock,
       speed = r.vel.length();
     r.nose(f);
-    const dir = r.vel.x * f.x + r.vel.z * f.z < 0 ? -1 : 1,
-      x = r.pos.x + f.x * 0.58 * dir,
-      z = r.pos.z + f.z * 0.58 * dir,
+    const x = r.pos.x,
+      z = r.pos.z,
       from = this.last;
     if (!from) {
       this.last = { x, z };
@@ -224,7 +270,7 @@ export class Tracks {
       // Standing still he goes on sinking, straight down.
       if (r.sink > 0.05 && r.sink > (this.trailD ?? 0) + 0.015) {
         this.trailD = r.sink;
-        if (!this.snow) this.add(r.pos.x, r.pos.z, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
+        if (!this.snow) this.add(x - f.x * REACH, z - f.z * REACH, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
       }
       return;
     }
@@ -237,11 +283,12 @@ export class Tracks {
       across = Math.abs(Math.sin(r.slip)),
       plane = 1 - 0.3 * Math.min(speed / 18, 1),
       way = Math.atan2(dx, -dz),
-      yaw = Math.abs(Math.sin(Math.atan2(f.x, -f.z) - way)),
+      turned = Math.atan(Math.tan(Math.atan2(f.x, -f.z) - way)), // how far the board lies across his way; nose or tail first is the same
+      yaw = Math.abs(Math.sin(turned)),
       k = 1 - Math.exp(-d / 0.9);
     /* never the same twice: depth and width wander slowly along the way */ const far = (this.along = (this.along ?? 0) + d),
       wander = 0.5 * Math.sin(far * 1.9) + 0.32 * Math.sin(far * 0.83 + 2) + 0.18 * Math.sin(far * 4.7 + 5),
-      wide = (L(0.42, 0.66, powder) + 0.1 * lean) * (1 + 0.13 * Math.sin(far * 1.13 + 1) + 0.07 * wander) + yaw * 0.4,
+      wide = (L(0.42, 0.66, powder) + 0.1 * lean) * (1 + 0.13 * Math.sin(far * 1.13 + 1) + 0.07 * wander),
       deep =
         L(0.07 + 0.04 * lean, 0.16 * (0.8 + 0.4 * lean), powder) *
         plane *
@@ -252,7 +299,7 @@ export class Tracks {
       loose = Math.min(Math.max((powder - 0.35) / 0.65, 0), 1),
       firm = live ? Math.min(Math.max((g * rock - 0.35) / 0.4, 0), 1) : 0, // 0 deep snow, 1 a groomed run
       cut = live ? (0.92 * r.sink + 0.036 - 0.008 * firm) * (1 + 0.05 * wander) * Math.max(rock, 0.1) : deep, // exactly as deep as the board's base hangs (seat in src/motion/ride.js)
-      broad = live ? L(0.13, 0.19, loose) + (1 - firm) * (1.25 * cut + L(-0.03, 0.05, loose) * lean) + yaw * 0.6 : wide; // on a run no wider than the board
+      broad = live ? L(0.13, 0.19, loose) + (1 - firm) * (1.25 * cut + L(-0.03, 0.05, loose) * lean) : wide; // on a run no wider than the board
     this.trailW = (this.trailW ?? broad) + (broad - (this.trailW ?? broad)) * k;
     this.firm = (this.firm ?? firm) + (firm - (this.firm ?? firm)) * k;
     this.trailD = (this.trailD ?? cut) + (cut - (this.trailD ?? cut)) * k;
@@ -263,14 +310,17 @@ export class Tracks {
             Math.atan2(Math.sin(way - from.way), Math.cos(way - from.way)),
           ); /* in a turn the outer rim needs a little more, or it opens in gaps */
     this.tip = (this.tip ?? 0) + (-Math.sin(r.edge) - (this.tip ?? 0)) * k;
+    const width = this.trailW + yaw * (live ? 0.6 : 0.4), // at once, not a metre later
+      ahead = live ? 0 : (REACH * Math.cos(turned)) / d; // the soft trail of the films has a round end, laid from the nose
     if (!this.snow) this.add(
-      (x + from.x) / 2,
-      (z + from.z) / 2,
+      (x + from.x) / 2 + dx * ahead,
+      (z + from.z) / 2 + dz * ahead,
       way,
-      d / 2 + 0.01 + Math.min(bend, 0.3) * this.trailW * 0.8,
-      this.trailW,
+      d / 2 + 0.01 + Math.min(bend, 0.3) * width * 0.8,
+      width,
       this.trailD,
       live ? -Math.round(this.firm * 64) - 0.25 - 0.24 * this.tip : 0.25 + 0.24 * this.tip,
+      turned,
     );
     this.last = { x, z, way };
     {
@@ -286,8 +336,8 @@ export class Tracks {
             mx / m,
             mz / m,
             m / 2 + 0.06,
-            Math.max(this.trailW, 0.2),
-            this.trailD * Math.min(this.trailW / 0.2, 1),
+            Math.max(width, 0.2),
+            this.trailD * Math.min(width / 0.2, 1),
             this.tip ?? 0,
           ]);
         this.farAt = { x, z };
@@ -371,10 +421,15 @@ export class Tracks {
         z1 = -1e9;
       while (k < this.jobs.length) {
         const j = this.jobs[k],
+          side = j[7] < 0 ? Math.max(j[5] * 2.3 + 0.1, j[5] + 0.32) : 0,
           R =
-            j[7] >= 0.5 && j[7] < 3
-              ? 0.3
-              : (j[7] < 0 ? Math.min(Math.max(j[5] * 2.3 + 0.1, j[5] + 0.32), 1.56) : j[7] < 0.5 ? Math.max(j[5] * 1.7 + 0.34, j[5] + 0.46) : 0.32) + j[4],
+            j[7] > 8
+              ? 1.2
+              : j[7] >= 0.5 && j[7] < 3
+                ? 0.3 + j[4]
+                : j[7] < 0
+                  ? Math.min(Math.hypot(Math.min(side, 1.5), 0.2 + REACH * Math.cos(Math.hypot(j[2], j[3]) - 2)) + j[4], 1.74)
+                  : (j[7] < 0.5 ? Math.max(j[5] * 1.7 + 0.34, j[5] + 0.46) : 0.32) + j[4],
           a = Math.min(x0, j[0] - R),
           b = Math.min(z0, j[1] - R),
           c = Math.max(x1, j[0] + R),

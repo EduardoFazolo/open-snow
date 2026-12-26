@@ -48,7 +48,7 @@ const camera = (view, ways) => {
   let last = -1;
   const look = V();
   return (cam, _, fig, k) => {
-    look.copy(fig.root.position).addScaledVector(side.set(0, 1, 0), 0.62);
+    look.copy(fig.world[13].p);
     for (; last < k; last++) way.lerp(V().copy(ways[last + 1]).setY(0).normalize(), last < 0 ? 1 : 0.06);
     way.normalize();
     side.set(-way.z, 0, way.x);

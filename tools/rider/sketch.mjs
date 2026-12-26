@@ -29,8 +29,7 @@ export function sheet(fall, view, every) {
     if (k < fall.from || (k - fall.from) % every) continue;
     cam.position.copy(look);
     if (typeof view === 'function') view(cam, look, fig, k); else if (view === 'side') cam.position.addScaledVector(side, 3).addScaledVector(dir, 0.4); else cam.position.addScaledVector(dir, -3).addScaledVector(side, 0.8);
-    cam.position.y = Math.max(look.y + 0.5, hill(cam.position.x, cam.position.z) + 0.45);
-    if (typeof view !== 'function') cam.lookAt(look.x, look.y + 0.18, look.z);
+    if (typeof view !== 'function') cam.position.y = Math.max(look.y + 0.5, hill(cam.position.x, cam.position.z) + 0.45), cam.lookAt(look.x, look.y + 0.18, look.z);
     cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     fig.root.updateMatrixWorld(true);

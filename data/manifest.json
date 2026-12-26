@@ -7,13 +7,13 @@
     },
     "buildings.v.f32": {
       "bytes": 32050720,
-      "sha256": "e411fe24354e0ca41e3f12d2cd0d91c4924dc5e236481d6608f7d23b9adbe937",
-      "asset": "buildings.v.f32.e411fe24354e.zst"
+      "sha256": "d15374aa8b03fdc4303edc6e7a40e098055a52a53de1e0c0307a1488e8068575",
+      "asset": "buildings.v.f32.d15374aa8b03.zst"
     },
     "control_4m.rgba": {
       "bytes": 72000000,
-      "sha256": "002a4c78d14808d617ba997f33c9bb471b0d47618256bbe68d5519daed16d3b8",
-      "asset": "control_4m.rgba.002a4c78d148.zst"
+      "sha256": "c35451e7e9d92bf931db4745154810f47669a4a6f448238dc50f45f2c3244508",
+      "asset": "control_4m.rgba.c35451e7e9d9.zst"
     },
     "cover_20m.rgba": {
       "bytes": 16000000,
@@ -32,8 +32,8 @@
     },
     "height_2m.f32": {
       "bytes": 288000000,
-      "sha256": "dbe3a4cfc336c14d3543d9f216d1d073a33c2ee38244214a333ce7f919de7463",
-      "asset": "height_2m.f32.dbe3a4cfc336.zst"
+      "sha256": "06552bd8088f96ab2e9b6f9aaa26d2a91365ca6780509a8ab61488cf5d714191",
+      "asset": "height_2m.f32.06552bd8088f.zst"
     },
     "lanes_8m.f32": {
       "bytes": 36000000,
@@ -51,19 +51,19 @@
       "asset": "roads_4m.rg8.5a25fa964866.zst"
     },
     "trees.f32": {
-      "bytes": 7633072,
-      "sha256": "e4790f843e32a05b13957b36ffd909cbb7ea7d253324b7f554382b2dab66f1c1",
-      "asset": "trees.f32.e4790f843e32.zst"
+      "bytes": 7633104,
+      "sha256": "7306125c0163e1abfcbb8a7d9b5efd53e21c89328086b6d18453f2a705c7bff3",
+      "asset": "trees.f32.7306125c0163.zst"
     },
     "crags.r8": {
       "bytes": 120963840,
-      "sha256": "718fbe4117a91b5dc6eddd5ba00d0d3a377f7beadb6055fb69d80860e7572e6d",
-      "asset": "crags.r8.718fbe4117a9.zst"
+      "sha256": "d2e1501d3a8536e49879e5dfc326c808210c3185f5d3b4bf774650321d348661",
+      "asset": "crags.r8.d2e1501d3a85.zst"
     },
     "rock_10m.r8": {
       "bytes": 16000000,
-      "sha256": "f8ec62de5675f9d8c23cf780dd0a9746fa41c9fe1adfa5bbd219b97e7136a708",
-      "asset": "rock_10m.r8.f8ec62de5675.zst"
+      "sha256": "5ce0c8f8cadd074b539426496b263d2b8e2fe6430ba746ca27485b9b4eb1708a",
+      "asset": "rock_10m.r8.5ce0c8f8cadd.zst"
     },
     "rock_20m.rgba": {
       "bytes": 16000000,
@@ -72,8 +72,8 @@
     },
     "rock_4m.r8": {
       "bytes": 18000000,
-      "sha256": "ff76972580f5e3eb02e4c8ae06c76f92e95276f48b54ccd43d9f9e0ab0ec1203",
-      "asset": "rock_4m.r8.ff76972580f5.zst"
+      "sha256": "ce9da5646f19b2e09e3d30cc07e6a1c74c5ab6acad8135f4c290fc777fe1a4b7",
+      "asset": "rock_4m.r8.ce9da5646f19.zst"
     },
     "rock_layers_20m.rgba": {
       "bytes": 16000000,
@@ -87,8 +87,8 @@
     },
     "tiles.bin": {
       "bytes": 4718520,
-      "sha256": "252e35cdfb0815c5bc03130c988c9e48b6d8060dca8ca9c88ee93c5cb5a3b69f",
-      "asset": "tiles.bin.252e35cdfb08.zst"
+      "sha256": "6a1985768b8fb9aee04476df9e59bb343ef25b52c9f80543407abe34d99630f2",
+      "asset": "tiles.bin.6a1985768b8f.zst"
     },
     "stone_shapes.bin": {
       "bytes": 13382080,
@@ -96,19 +96,19 @@
       "asset": "stone_shapes.bin.8ab0e5ab2f8d.zst"
     },
     "stones.bin": {
-      "bytes": 3168130,
-      "sha256": "ddcd2e62626818b4ed981508405b837740edde6e1a4781bea6086724ece7bad1",
-      "asset": "stones.bin.ddcd2e626268.zst"
+      "bytes": 3167977,
+      "sha256": "e083d26f57bdb9677683f39b84c31ff13e98b93b3a33bb8c6959cdf3e8a19981",
+      "asset": "stones.bin.e083d26f57bd.zst"
     },
     "walls0.bin": {
-      "bytes": 949761184,
-      "sha256": "fbcf1994b555bf1eb42f001625d3d55d6fd375caf50a535790645d2411f840e3",
-      "asset": "walls0.bin.fbcf1994b555.zst"
+      "bytes": 949779648,
+      "sha256": "9a4fe5aeed9bde14f70cd4d934bde8b57f15ba19a7052063ed0e6386512aec15",
+      "asset": "walls0.bin.9a4fe5aeed9b.zst"
     },
     "walls1.bin": {
       "bytes": 948555136,
-      "sha256": "8796c3c6a608e82ab32d20d940107465f77b4425864417009281c1c97f78ef09",
-      "asset": "walls1.bin.8796c3c6a608.zst"
+      "sha256": "e70dbfb6df597c62d2a11b975c909daa3b001a4306686b9de5d4c391dadd47a6",
+      "asset": "walls1.bin.e70dbfb6df59.zst"
     },
     "walls2.bin": {
       "bytes": 108229888,

@@ -164,6 +164,7 @@ export class Walls {
   bridge = uniform(1); // 0: the coarser meshes are not held against the picture, to compare
   sail = uniform(1); // 0: snow on stretched squares as on any other, to compare
   beside = uniform(1); // 0: steep ground beside a wall keeps its own snow, to compare
+  ready = false; // true: every mesh takes part in the drawing, also while it has nothing to show, so that its program is made (src/warm.js)
   fresh = false; // a wall has come in close by since the last shadow picture
   /** Walls for one shadow picture. half: half its width in metres. */
   cast(renderer, at, half, sun) {
@@ -190,7 +191,7 @@ export class Walls {
   #show(meshes, fill) {
     meshes.forEach(({ mesh, list }, l) => {
       mesh.geometry.instanceCount = fill[l];
-      mesh.visible = fill[l] > 0;
+      mesh.visible = fill[l] > 0 || this.ready;
       list.clearUpdateRanges();
       list.addUpdateRange(0, fill[l]);
       list.needsUpdate = true;

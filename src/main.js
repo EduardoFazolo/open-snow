@@ -908,13 +908,17 @@ window.game = {
 }
 const replay = attachReplay(game, wake);
 await play.figure.load?.();
-if (q.get('warm') !== '0') // ?warm=0: without, to compare
+if (q.get('warm') !== '0') {
+  // ?warm=0: without, to compare
+  if (terrain.walls) terrain.walls.ready = true; // rock walls come in one by one, the first right after the start
   await warm(
     game,
     () => idle(0),
     [tracks, terrain.paint, resort.forest, stones, newSnow],
     [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
   );
+  if (terrain.walls) terrain.walls.ready = false;
+}
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';
 if (q.has('test')) ui.show('ride');

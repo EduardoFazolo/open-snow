@@ -256,7 +256,7 @@ if (measured && what === 'write' && !bad.length) {
     held = now.gpu - now.gpuBefore; // and here by nothing
   if (held > 1e6) bad.push(`the fast ride leaves ${mb(held)} behind on the graphics chip: something is made on the way and never destroyed`);
   if (now.heapAfter > was.heapAfter * was.heapNoise) bad.push(`JavaScript holds ${mb(now.heapAfter)} instead of ${mb(was.heapAfter)}`);
-  // which layers sound differs a little from ride to ride; a recording that is unpacked whole again takes 25 MB
+  // which layers sound differs from ride to ride (76 to 87 MB for the same game, so the number to compare with is the middle, 80); a recording that is unpacked whole again takes 25 MB
   if (was.sounds && now.sounds > was.sounds + 15e6) bad.push(`the sounds take ${mb(now.sounds)} instead of ${mb(was.sounds)}: is a long one unpacked whole?`);
   if (left > was.leak) bad.push(`the fast ride leaves ${mb(left)} behind in JavaScript, ${mb(was.leak)} is allowed: something is kept that should be let go`);
 }

@@ -467,7 +467,8 @@ export function loadingAreas(resort, basic, ends) {
       heavy,
     },
   ] of ends.entries()) {
-    if (i % 2) continue;
+    if (i % 2 || resort.halls.some(h => Math.hypot(...[h.place(h.mid, h.wheel)].flatMap(([a, b]) => [a - x, b - z])) < 0.1))
+      continue; // a hall has a floor
     const w = gauge + (heavy ? 3 : 1.9);
     const point = (u, d) => {
       const a = x + s.x * u - s.z * d,

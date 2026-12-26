@@ -29,7 +29,7 @@ export class Riders {
     if (d2 > FAR * FAR) return;
     let on = this.lines.get(l);
     if (!on) this.lines.set(l, (on = { chairs: new Map(), id: this.lines.size, door: {} }));
-    const top = l.paths[0].len - l.lead, chairs = on.chairs;
+    const roof = l.hall?.[1], top = l.paths[0].len - (roof ? l.tail : l.lead), chairs = on.chairs;
     let chair = chairs.get(number);
     if (!chair) {
       if (chairs.size > 3 * l.n + 20) for (const k of chairs.keys()) if (k < number - 2 * l.n - 5) chairs.delete(k);
@@ -43,7 +43,7 @@ export class Riders {
       p.vx = way.x * pace, p.vy = way.y * pace, p.vz = way.z * pace;
       p.yaw = -yaw, p.far = far;
       if (s < top) this.list.push(p);
-      else if (far < GOODBYE) this.flow.arrive(p.who, p.x, p.y, p.z, p.yaw, Math.max(pace, 0.6), on.door);
+      else if (far < GOODBYE && !roof) /* in a hall (src/resort/halls.js) they go in by the wheel: from there no run begins */ this.flow.arrive(p.who, p.x, p.y, p.z, p.yaw, Math.max(pace, 0.6), on.door);
     }
     if (s >= top) chair.length = 0;
   }

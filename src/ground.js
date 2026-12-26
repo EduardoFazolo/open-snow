@@ -94,6 +94,7 @@ export class Ground {
       o = (j >> 6) * 68 * tw + (i >> 6) * 68;
     return tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
   }
+  floors = null; // the halls of the lifts, whose floors lie over the snow (src/resort/hallwork.js)
   touch = null; // what lies on it and is ridden like it: the rock walls (src/walls.js)
   sample(x, z) {
     // height and slope; returns a shared object
@@ -136,6 +137,7 @@ export class Ground {
     s.gx = (gx * unit) / step;
     s.gz = (gz * unit) / step;
     this.touch?.(x, z, s);
+    this.floors?.(x, z, s);
     return s;
   }
   height(x, z) {
@@ -147,6 +149,7 @@ export class Ground {
   }
   surface(x, z, k) {
     // k: 0 groomed, 1 rock, 2 trees, 3 glacier -> 0..1
+    if (this.floors?.(x, z)) return k ? 0 : 1;
     const i = Math.min(Math.max(Math.floor((x - this.west) / (2 * this.step)), 0), this.cw - 1);
     const j = Math.min(Math.max(Math.floor((z - this.north) / (2 * this.step)), 0), this.ch - 1);
     return this.control[(j * this.cw + i) * 4 + k] / 255;

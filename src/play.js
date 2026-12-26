@@ -478,10 +478,10 @@ export class Play {
       { line, spot, floor } = l.room,
       path = line.paths[0],
       end = l.room.to;
-    l.v = Math.max(line.pace(l.s), 1.6);
+    l.v = Math.max(line.pace(l.s), line.hall.some(Boolean) ? 0.3 : 1.6);
     l.s += l.v * dt;
     if (this.keys.has('Space') && l.v > 1.5) {
-      const left = Math.max(end - 60 - l.s, 0);
+      const left = Math.max(l.room.into - 60 - l.s, 0);
       if (left > 5) {
         l.s += left;
         this.fresh = true;
@@ -489,6 +489,20 @@ export class Play {
       }
     }
     if (l.s >= end) {
+      const { hall } = l.room;
+      if (hall) {
+        // out of the door on to the floor of the hall, the board in his hand, looking the way out
+        const [x, z] = hall.place(...hall.exit.stand),
+          [a, b] = hall.place(hall.exit.u + hall.exit.du * hall.exit.run, hall.exit.v + hall.exit.dv * hall.exit.run),
+          yaw = Math.atan2(a - x, -(b - z));
+        this.ride = null;
+        this.start(x, z, yaw, 0);
+        this.dir.set(Math.sin(yaw), 0, -Math.cos(yaw));
+        this.toggleWalk();
+        this.at.copy(this.walker.pos);
+        this.q.copy(this.curQ);
+        return;
+      }
       // out of the door and on to the snow, where one gets off the lift
       const e = this.resort.exit(l.lift);
       r.pos.set(e.x, 0, e.z);
@@ -641,6 +655,7 @@ export class Play {
     if (this.ride) {
       this.acc = 0;
       this.#lift(dt);
+      if (this.walking) return void (this.#walk(dt), this.#land(dt)); // out on to the floor of a hall
       this.figure.seat = this.ride?.lift.kind ?? null;
       this.figure.cabin = this.ride?.room ?? null;
       this.figure.bar = this.resort.bar ?? null; // the safety bar he takes hold of

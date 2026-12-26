@@ -161,7 +161,7 @@ export class Chase {
   #cabin(play, dt, lens) {
     const { cam } = play,
       { room, s, matrix } = play.ride,
-      far = Math.min(s - room.from, room.to - s),
+      far = Math.min(s - room.out, room.into - s), // a hall is left before the lens goes outside
       k = smooth(far / room.line.speed, 3.5, 10); // seconds from the station
     play.rider.forward(want).applyAxisAngle(UP, play.yaw);
     side.crossVectors(want, UP).normalize();

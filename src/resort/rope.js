@@ -50,7 +50,8 @@ export function rig(l, ground) {
 function surveyed(l, ground, heavy, gauge) {
   const points = l.pts.map(([x, , z], i) => {
     const y = ground.height(x, z),
-      center = new Vector3(...l.heads[i]);
+      hall = l.into?.[i ? (i === l.pts.length - 1 ? 1 : 2) : 0],
+      center = new Vector3(...(hall?.gate ?? l.heads[i]));
     return { p: i && i < l.pts.length - 1 ? [x, y, z] : l.pts[i], h: center.y - y, heavy, gauge, center };
   });
   return { points, sag: l.sag };
@@ -61,7 +62,7 @@ function guessed(l, ground, heavy, gauge, big) {
   const sag = big ? 0.022 : heavy ? 0.018 : 0.01,
     mast = big ? 34 : l.mast, // the one big tower that could be measured stands 51 m; the others are not known
     end = big ? 10 : 4.6,
-    room = big ? 11 : 1.95; // cabins of the big gondola hang deep
+    room = big ? 11 : l.into ? 4.4 : 1.95; // cabins hang deep
   const points = [];
   // Keep every survey node. Some ways only contain the two terminals.
   function span(a, b, ha, hb) {
@@ -86,6 +87,8 @@ function guessed(l, ground, heavy, gauge, big) {
   }
   for (let i = 1; i < l.pts.length; i++) span(l.pts[i - 1], l.pts[i], i === 1 ? end : mast, i === l.pts.length - 1 ? end : mast);
   points.push({ p: l.pts.at(-1), h: end, heavy, gauge });
+  // Ends that hang in a hall (src/resort/halls.js) have their height from there.
+  l.into?.forEach((e, i) => e && Object.assign(points.at(-i), { h: e.rope - points.at(-i).p[1], fixed: true }));
   for (const m of points) {
     const known = tall[l.name]?.find(([x, z]) => Math.hypot(m.p[0] - x, m.p[2] - z) < 1);
     if (known) ((m.h = known[2]), (m.fixed = true));
@@ -101,6 +104,7 @@ function guessed(l, ground, heavy, gauge, big) {
       m.h = m.center.y - m.p[1];
       m.fixed = true;
     }
+  l.into?.forEach((e, i) => e && points.at(-i).center.set(...e.gate));
   across(points);
   // On steep transverse slopes the uphill strand can clip terrain even
   // when the centreline clears. Raise hardware, never move survey nodes.
@@ -154,7 +158,18 @@ function across(points) {
 function finish(l, ground, { points, sag }, heavy, gauge, big) {
   across(points);
   const ends = [points[0], points.at(-1)];
+  // In a hall the rope runs level and straight from the wheel to where the cabin has left the floor.
+  l.into?.forEach((e, i) => {
+    if (!e) return;
+    const m = points.at(-i);
+    m.s.set(e.s[0], 0, e.s[1]);
+    ends[i] = Object.assign({}, m, { center: new Vector3(m.p[0], e.rope, m.p[2]), h: e.rope - m.p[1], gauge: e.gauge });
+  });
   for (const [i, m] of ends.entries()) {
+    if (l.into?.[i]) {
+      points.at(-i).gauge = m.gauge; // the ropes come nearer to each other where the house is narrow
+      continue;
+    }
     let high = m.center.y;
     for (let j = 0; j < 32; j++) {
       const a = (j * Math.PI) / 16;
@@ -169,8 +184,8 @@ function finish(l, ground, { points, sag }, heavy, gauge, big) {
   }
   const inner = big ? points.slice(1, -1) : [];
   for (const m of inner) m.saddles = [];
-  const paths = [1, -1].map(k => {
-    const at = points.map(m => m.center.clone().addScaledVector(m.s, k * gauge));
+  const strands = [1, -1].map(k => {
+    const at = points.map(m => m.center.clone().addScaledVector(m.s, k * m.gauge));
     if (!big) return path(at, sag);
     // Over a lattice tower the ropes lie on a long curved saddle instead of breaking at a point.
     const p = [at[0]],
@@ -199,7 +214,17 @@ function finish(l, ground, { points, sag }, heavy, gauge, big) {
     });
     return path(p, dip);
   });
-  const turns = ends.map(({ center, s }, i) =>
+  const paths = strands.map((q, i) => {
+    if (!l.into) return q;
+    const k = i ? -1 : 1,
+      p = [...q.p],
+      d = [0];
+    if (l.into[0]) p.unshift(ends[0].center.clone().addScaledVector(ends[0].s, k * ends[0].gauge));
+    if (l.into[1]) p.push(ends[1].center.clone().addScaledVector(ends[1].s, k * ends[1].gauge));
+    for (let j = 1; j < p.length; j++) d.push(d[j - 1] + p[j].distanceTo(p[j - 1]));
+    return { p, d, len: d.at(-1) };
+  });
+  const turns = ends.map(({ center, s, gauge }, i) =>
     Array.from({ length: 17 }, (_, j) => {
       const a = (j * Math.PI) / 16;
       return center
@@ -211,7 +236,7 @@ function finish(l, ground, { points, sag }, heavy, gauge, big) {
   // A detachable grip lets the rope run fast and the chairs creep through the station: twice as fast as a fixed one, and with a hall at both ends.
   const speed = l.minutes ? paths[0].len / l.minutes / 60 : 0,
     fast = heavy && l.kind !== 'cable_car' && (speed ? speed > 3.2 : l.kind !== 'chair_lift' || parseInt(l.seats) >= 6);
-  for (const m of points) m.modern = fast;
+  for (const m of [...points, ...ends]) m.modern = fast;
   // up[0]: the strand that climbs, up[1]: the one that comes down.
   const up = climbsLeft.has(l.name) ? [1, 0] : [0, 1];
   return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[up[0]], up, gauge, heavy, big };

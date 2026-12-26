@@ -58,6 +58,8 @@ import { lettering } from './resort/lettering.js';
 import { finishes } from './resort/finishes.js';
 import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
+import { within } from './resort/halls.js';
+import { hallwork, wallBoxes, floors } from './resort/hallwork.js';
 
 const basic = (t, color, pos) => {
   const m = new THREE.MeshBasicNodeMaterial({ fog: false });
@@ -84,6 +86,8 @@ export function whereabouts(o) {
   return (kept.spots = [{ x: center.x, y: center.y, z: center.z, span: radius + 2 }]);
 }
 
+/** Seconds the cabins of a cable car stand in the stations. A guess. */
+const WAIT = 60;
 /** On a lift with chairs and cabins every so many is a cabin. */
 const MIX = 5;
 /** Numbers of the surveyed shells whose middle lies within a metre of these places. */
@@ -104,34 +108,45 @@ function shellsAt(v, places) {
 const OPEN = [0.75, 1.3];
 /** Where a chair is at which second. Detachable grips let go of the rope: the chair brakes to walking pace in the station and speeds up again on the way out,
     so in there the chairs follow each other a few metres apart. when[i]: seconds at i metres. */
-function timetable(len, speed, detaches, creep, [walk, brake] = [1, 2.4]) {
+export function timetable(len, speed, detaches, creep, [walk, brake] = [1, 2.4]) {
   const slow = detaches ? Math.min(walk, speed) : speed, // brake is twice the braking, in m/s2
     n = Math.max(2, Math.ceil(len)),
     when = new Float32Array(n + 1),
-    pace = x => Math.min(speed, Math.sqrt(slow * slow + brake * Math.max(Math.min(x, len - x) - creep, 0)));
+    [a, b] = Array.isArray(creep) ? creep : [creep, creep], // metres of creeping at the bottom and at the top
+    pace = x => Math.min(speed, Math.sqrt(slow * slow + brake * Math.max(Math.min(x - a, len - x - b), 0)));
   for (let i = 1; i <= n; i++) when[i] = when[i - 1] + len / n / pace(((i - 0.5) * len) / n);
   return { when, T: when[n], pace };
 }
 /** The way of the chairs: along the rope, on through the hall on a level rail, and round its back to the middle, where the other side takes over.
     Without it chairs vanish at the wheel. on: metres of rail past the wheel, at the bottom and at the top. */
-function round(path, end, k, on) {
+export function round(path, end, k, on, fine) {
   const extra = (e, top) => {
     const s = e.s.clone().multiplyScalar(k * e.gauge),
       out = new THREE.Vector3(e.s.z, 0, -e.s.x).multiplyScalar(top ? 1 : -1), // away from the line
       c = e.center.clone().addScaledVector(out, on[top]);
-    const arc = Array.from({ length: 8 }, (_, i) => {
-      const a = (i / 7) * (Math.PI / 2);
-      return c
-        .clone()
-        .addScaledVector(s, Math.cos(a))
-        .addScaledVector(out, e.gauge * Math.sin(a));
-    });
+    const n = fine?.[top] ? 14 : 7, // in a hall one stands right beside them
+      arc = Array.from({ length: n + 1 }, (_, i) => {
+        const a = (i / n) * (Math.PI / 2);
+        return c
+          .clone()
+          .addScaledVector(s, Math.cos(a))
+          .addScaledVector(out, e.gauge * Math.sin(a));
+      });
     return on[top] > 0.5 ? arc : arc.slice(1);
   };
-  const p = [...extra(end[0], 0).reverse(), ...path.p, ...extra(end[1], 1)],
+  const before = extra(end[0], 0).reverse(),
+    after = extra(end[1], 1),
+    p = [...before, ...path.p, ...after],
     d = [0];
   for (let i = 1; i < p.length; i++) d.push(d[i - 1] + p[i].distanceTo(p[i - 1]));
-  return { p, d, len: d.at(-1) };
+  return {
+    p,
+    d,
+    len: d.at(-1),
+    lead: d[before.length],
+    tail: d.at(-1) - d[p.length - after.length - 1],
+    soft: !!fine?.some(Boolean),
+  };
 }
 /** Seconds the rope has run by a second of the day. It takes about four seconds to come to rest, and as long to start. */
 function ran(stops = [], t) {
@@ -145,7 +160,7 @@ function ran(stops = [], t) {
   return t - lost;
 }
 /** Metres along the line at a second. */
-function placeAt(line, t, len) {
+export function placeAt(line, t, len) {
   const { when } = line,
     near = line.near ?? 0; // cars are asked for one after the other: the next is close to the last
   let a = 0,
@@ -157,6 +172,74 @@ function placeAt(line, t, len) {
   }
   line.near = a;
   return ((a + (t - when[a]) / Math.max(when[b] - when[a], 1e-6)) * len) / (when.length - 1);
+}
+
+/** Metres up the line of a cable car's climbing cabin: up, wait, down on the same ropes, wait. */
+export function shuttled(line, at, len) {
+  const { T, wait } = line;
+  return at < T ? placeAt(line, at, len) : at < T + wait ? len : at < 2 * T + wait ? len - placeAt(line, at - T - wait, len) : 0;
+}
+
+/** How a lift runs: its way through the stations, its speed, how many hang on it, and when they are where. */
+export function lineOf(l, lineRig, halls = [], housed = new Set()) {
+  // Real speed and spacing where the map knows the ride time and how many people an hour the lift carries.
+  const { paths, big } = lineRig,
+    cabin = ['gondola', 'cable_car', 'mixed_lift'].includes(l.kind),
+    seats = parseInt(l.seats) || (cabin ? 8 : 4),
+    speed = l.minutes ? Math.min(Math.max(paths[0].len / l.minutes / 60, 2), 7) : cabin ? 5.5 : 4.2,
+    gap = l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
+  const ends_ = lineRig.ends,
+    own = ends_.some(e => ownStation(e.p)),
+    hall = [0, 1].map(i => halls.find(h => h.lift === l && h.end === i)),
+    shuttle = l.kind === 'cable_car',
+    on = [0, 1].map(i =>
+      hall[i]
+        ? hall[i].on
+        : ownStation(ends_[i].p)
+          ? railsPast(ends_[i].p)
+          : housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2])
+            ? 0
+            : 5,
+    ),
+    rails = lineRig.up.map(i => (ends_[0].modern ? round(paths[i], ends_, i ? -1 : 1, on, hall.map(Boolean)) : paths[i])),
+    len = rails[0].len,
+    creep = hall.some(Boolean)
+      ? [0, 1].map(i => (hall[i] && ends_[0].modern ? (i ? rails[0].tail : rails[0].lead) + 3 : own ? 9.7 : on[i] + 9))
+      : own
+        ? 9.7
+        : Math.max(...on) + 9;
+  const line = {
+    name: l.name,
+    lift: l,
+    seats,
+    paths: rails,
+    lead: ends_[0].modern ? (hall[0] ? rails[0].lead : rails[0].d[on[0] > 0.5 ? 8 : 7]) : 0, // metres of rail before the rope begins
+    tail: ends_[0].modern ? rails[0].tail : 0,
+    hall,
+    shuttle,
+    speed,
+    list: big ? 'big' : cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
+    n: 1,
+    ...(shuttle
+      ? timetable(len, speed, true, 1, [0.3, 1])
+      : timetable(len, speed, ends_[0].modern, creep, own ? OPEN : undefined)),
+  };
+  line.n = Math.max(1, Math.floor((line.T * speed) / gap));
+  // One rope, two kinds: every fifth is a cabin, chairs with red cushions between them (counted in film r9 at 1016 to 1040 s).
+  if (l.kind === 'mixed_lift') {
+    line.mix = [l.name === 'Belle Étoile' ? 'belle' : 'black', 'red'];
+    line.n = MIX * Math.max(1, Math.round(line.n / MIX));
+  }
+  if (shuttle) {
+    // Two cabins, one on each side: while one climbs the other comes down, then both wait for people.
+    line.n = 1;
+    line.wait = WAIT;
+  }
+  line.every = shuttle ? 2 * (line.T + WAIT) : line.T / line.n;
+  line.creep = shuttle ? [1, [0.3, 1]] : [creep, own ? OPEN : undefined];
+  line.home = { speed, T: line.T, when: line.when, pace: line.pace, every: line.every };
+  line.phase = [0, 0];
+  return line;
 }
 
 export class Resort {
@@ -172,6 +255,8 @@ export class Resort {
     this.boxes = raw.boxes;
     this.t = terrain;
     this.batches = [];
+    this.halls = raw.halls?.halls ?? [];
+    if (this.halls.length) this.boxes = wallBoxes(this.boxes, this.halls);
     this.maps = finishes();
     // shells of the survey that are built by hand go under the ground: every other list counts on their number
     const gone = new Set((this.data.gone ?? []).map(Math.fround));
@@ -184,6 +269,9 @@ export class Resort {
     summit(this, basic);
     greatRoofs(this, basic);
     roofRails(this, basic);
+    hallwork(this, basic);
+    for (const h of this.halls) h.around = h.high = null; // only for building; the outlines of all neighbours hang on them
+    if (this.halls.length) ground.floors = floors(this.halls); // last: everything that is set down by rule stands on the snow
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
@@ -197,7 +285,10 @@ export class Resort {
     const g = new THREE.BufferGeometry(),
       b = new THREE.InterleavedBuffer(v, 10),
       at = (n, o) => new THREE.InterleavedBufferAttribute(b, n, o);
-    g.setAttribute('wall', new THREE.BufferAttribute(info, 4));
+    // Four numbers a corner in 16 bits each, a millimetre fine: half the memory of plain ones.
+    const span = [1, 1, 1, 1];
+    for (let j = 0; j < info.length; j++) span[j & 3] = Math.max(span[j & 3], Math.abs(info[j]));
+    g.setAttribute('wall', new THREE.BufferAttribute(Int16Array.from(info, (x, j) => Math.round((x / span[j & 3]) * 32767)), 4, true));
     g.setAttribute('position', at(3, 0));
     g.setAttribute('normal', at(3, 3));
     g.setAttribute('uv', at(2, 6));
@@ -211,7 +302,7 @@ export class Resort {
           px = max(length(uv.dFdx()), length(uv.dFdy())),
           n0 = normalize(varying(normalGeometry)),
           eye = normalize(positionWorld.sub(cameraPosition)),
-          wall = attribute('wall', 'vec4'),
+          wall = attribute('wall', 'vec4').mul(vec4(...span)),
           ray = vec2(eye.x.mul(n0.z).sub(eye.z.mul(n0.x)), eye.y).div(max(0.26, abs(dot(eye, n0)))),
           surface = facade({
             siding: this.maps.siding,
@@ -290,7 +381,7 @@ export class Resort {
     o.onAfterRender = ({ backend }) => {
       if (![b, g.attributes.wall].every(a => backend.get(a).buffer)) return;
       b.array = new Float32Array(0);
-      g.attributes.wall.array = new Float32Array(0);
+      g.attributes.wall.array = new Int16Array(0); // the kind of number must stay: a later drawing step reads it from here
       o.onAfterRender = () => {};
     };
     this.group.add(o);
@@ -345,41 +436,8 @@ export class Resort {
           if (i) idx.push(b - 2, b, b - 1, b - 1, b, b + 1);
         }
       }
-      const cabin = ['gondola', 'cable_car', 'mixed_lift'].includes(l.kind);
       if (!heavy) continue;
-      // Real speed and spacing where the map knows the ride time and how many people an hour the lift carries.
-      const seats = parseInt(l.seats) || (cabin ? 8 : 4),
-        speed = l.minutes ? Math.min(Math.max(paths[0].len / l.minutes / 60, 2), 7) : cabin ? 5.5 : 4.2,
-        gap =
-          l.kind === 'cable_car' ? 1e9 : l.flow ? Math.min(Math.max((seats * speed * 3600) / l.flow, 10), 400) : cabin ? 70 : 26;
-      const ends_ = lineRig.ends,
-        own = ends_.some(e => ownStation(e.p)),
-        on = [0, 1].map(i =>
-          ownStation(ends_[i].p) ? railsPast(ends_[i].p) : this.housed.has(ends_[i].p[0] + ' ' + ends_[i].p[2]) ? 0 : 5,
-        ),
-        rails = lineRig.up.map(i => (ends_[0].modern ? round(paths[i], ends_, i ? -1 : 1, on) : paths[i])),
-        len = rails[0].len;
-      const line = {
-        name: l.name,
-        lift: l,
-        seats,
-        paths: rails,
-        lead: ends_[0].modern ? rails[0].d[on[0] > 0.5 ? 8 : 7] : 0, // metres of rail before the rope begins
-        speed,
-        list: big ? 'big' : cabin ? 'cabin' : 'chair' + [2, 4, 6, 8].find(n => n >= Math.min(seats, 8)),
-        n: 1,
-        ...timetable(len, speed, ends_[0].modern, own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined),
-      };
-      line.n = Math.max(1, Math.floor((line.T * speed) / gap));
-      // One rope, two kinds: every fifth is a cabin, chairs with red cushions between them (counted in film r9 at 1016 to 1040 s).
-      if (l.kind === 'mixed_lift') {
-        line.mix = [l.name === 'Belle Étoile' ? 'belle' : 'black', 'red'];
-        line.n = MIX * Math.max(1, Math.round(line.n / MIX));
-      }
-      line.every = line.T / line.n;
-      line.creep = [own ? 9.7 : Math.max(...on) + 9, own ? OPEN : undefined];
-      line.home = { speed, T: line.T, when: line.when, pace: line.pace, every: line.every };
-      line.phase = [0, 0];
+      const line = lineOf(l, lineRig, this.halls, this.housed);
       for (let i = 0; i < line.n * 2 + 14; i++) for (const k of line.mix ?? [line.list]) cars[k].push(0); // a film may space them closer
       this.lines.push(line);
     }
@@ -548,7 +606,9 @@ export class Resort {
       // where it hangs now, and where it hung one picture ago
       const a = new THREE.InstancedInterleavedBuffer(new Float32Array(cars[k].length * 8), 8).setUsage(THREE.DynamicDrawUsage),
         p = instancedDynamicBufferAttribute(a, 'vec4', 8, 0),
-        old = instancedDynamicBufferAttribute(a, 'vec4', 8, 4).xyz,
+        before = instancedDynamicBufferAttribute(a, 'vec4', 8, 4),
+        old = before.xyz,
+        shut = varying(before.w), // how deep it is in a hall, away from the sky
         c = cos(p.w),
         s = sin(p.w),
         rot = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))),
@@ -591,7 +651,11 @@ export class Resort {
               .mul(glass)
               .mul(dark ? 0.1 : 0.18),
       );
-      const mesh = new THREE.InstancedMesh(geo, basic(t, color, rot(body).add(p.xyz)), cars[k].length);
+      const mesh = new THREE.InstancedMesh(
+        geo,
+        basic(t, this.halls.length ? color.mul(shut.mul(-0.62).add(1)) : color, rot(body).add(p.xyz)),
+        cars[k].length,
+      );
       mesh.frustumCulled = false;
       if (cover) {
         mesh.material.opacityNode = varying(max(cover, smoothstep(650, 300, length(p.xyz.sub(cameraPosition))).mul(0.6))); // thin bars stay to be seen: a seat without its arm seems to float
@@ -624,7 +688,11 @@ export class Resort {
     path.way ??= path.p.slice(1).map((p, i) => new THREE.Vector3().subVectors(p, path.p[i]).normalize());
     path.yaw ??= path.p.slice(1).map((p, i) => Math.atan2(-(p.x - path.p[i].x), -(p.z - path.p[i].z)));
     (this.way ??= new THREE.Vector3()).copy(path.way[a]);
-    return path.yaw[a];
+    if (!path.soft) return path.yaw[a];
+    // round the back of a hall one stands beside it: it turns evenly, not from piece to piece
+    const turn = (i, j) => ((((path.yaw[j] - path.yaw[i] + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI,
+      k = t < 0.5 ? a - 1 : a + 1;
+    return path.yaw[a] + (k < 0 || k >= path.yaw.length ? -turn(a, 2 * a - k) : turn(a, k)) * Math.abs(t - 0.5);
   }
   cellAt(x, z) {
     const g = this.ground,
@@ -861,8 +929,10 @@ export class Resort {
     const line = this.lines.find(l => l.lift === lift),
       kind = line && !line.day && KINDS[line.list];
     if (!kind) return null;
-    // He gets in where the cabin comes out of the station and out before it goes into the next one: the houses from the survey have no halls inside.
+    // In a hall he gets in and out beside the wheel, if people can stand there. Else where the cabin comes out of the station and before it goes into the next one.
+    const path0 = line.paths[0];
     line.open ??= [0, 1].map(top => {
+      if (line.hall[top]?.exit) return top ? path0.len - line.tail - 1 : line.lead + 1;
       const path = line.paths[0],
         q = new THREE.Vector3();
       let edge = line.lead + 1;
@@ -872,10 +942,21 @@ export class Resort {
       }
       return top ? path.len - edge : edge;
     });
-    return { ...kind, line, from: line.open[0], to: line.open[1] };
+    // from here to there he sees the mountain and not the inside of a hall
+    const free = [0, 1].map(i => (line.hall[i]?.exit ? line.hall[i].far - line.hall[i].wheel : 0));
+    return {
+      ...kind,
+      line,
+      from: line.open[0],
+      to: line.open[1],
+      out: line.open[0] + free[0],
+      into: line.open[1] - free[1],
+      hall: line.hall[1]?.exit ? line.hall[1] : null,
+    };
   }
   /** Is this spot r metres clear of every house? */
   clear(x, z, r) {
+    if (this.halls.some(h => within(h.house.walls, x, z))) return false; // of those only the walls are boxes
     const B = this.boxes;
     for (let i = 0; i < B.length; i += 6) {
       const dx = x - B[i],
@@ -960,6 +1041,13 @@ export class Resort {
     }
     return best;
   }
+  /** 0 under the open sky, 1 deep in a hall. */
+  #roofed(l, k, s, len) {
+    const [a, b] = l.hall,
+      up = k ? len - s : s,
+      in_ = (h, on, d) => (h ? Math.min(Math.max((on + h.front - h.wheel - d) / 7 + 0.35, 0), 1) : 0);
+    return Math.max(in_(a, l.lead, up), in_(b, l.tail, len - up));
+  }
   /** Draw the chair round the rider. */
   #hold(own) {
     const { line, s } = own,
@@ -1021,8 +1109,8 @@ export class Resort {
         big = l.list === 'big';
       for (let k = 0; k < 2; k++) {
         const lag = k || !l.day || !l.lag ? 0 : l.lag * Math.min(Math.max(1 - (this.film - (l.day.leave ?? 1e9)) / 240, 0), 1),
-          first = (((clock + l.phase[k] + lag) % l.every) + l.every) % l.every;
-        for (let at = first; at < l.T; at += l.every) {
+          first = (((clock + l.phase[l.shuttle ? 0 : k] + lag) % l.every) + l.every) % l.every;
+        for (let at = first; at < (l.shuttle ? l.every : l.T); at += l.every) {
           // every car keeps its number all the way round, and with it what it is
           const number = Math.round((clock + l.phase[k] + lag - at) / l.every),
             list = l.mix ? l.mix[number % MIX ? 1 : 0] : l.list,
@@ -1031,10 +1119,11 @@ export class Resort {
             cabin = list === 'cabin' || (l.mix && list !== 'red'),
             kind = big ? 2 : cabin ? 1 : 0,
             wide = big ? 3.64 : cabin ? 2.1 : chairWidth(l.seats);
-          const s = placeAt(l, at, len);
+          const s = l.shuttle ? shuttled(l, at, len) : placeAt(l, at, len),
+            place = k ? (len - s) * (l.paths[0].soft ? l.paths[1].len / len : 1) : s;
           // the rider's own chair stands in for the one that would hang there
           const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.shown;
-          let y = this.along(l.paths[k], k ? len - s : s, q);
+          let y = this.along(l.paths[k], place, q);
           if (mine) q.setFromMatrixPosition(this.own.matrix);
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
@@ -1055,7 +1144,10 @@ export class Resort {
           if (bucket.mesh.count >= room) continue;
           const a = bucket.a.array,
             o = bucket.mesh.count++ * 8,
-            back = still ? 0 : (k ? 1 : -1) * l.pace(s) * since; // metres along the strand to where it was
+            back =
+              still || (l.shuttle && at % (l.T + WAIT) > l.T)
+                ? 0
+                : (k ? 1 : -1) * (l.shuttle && at > l.T ? -1 : 1) * l.pace(s) * since; // metres along the strand to where it was
           a[o] = q.x;
           a[o + 1] = q.y;
           a[o + 2] = q.z;
@@ -1063,6 +1155,7 @@ export class Resort {
           a[o + 4] = q.x + this.way.x * back;
           a[o + 5] = q.y + this.way.y * back;
           a[o + 6] = q.z + this.way.z * back;
+          a[o + 7] = d < 300 ** 2 ? this.#roofed(l, k, s, len) : 0;
         }
       }
     }

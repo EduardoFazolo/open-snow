@@ -124,6 +124,23 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Open station at the top: chairs brake over about 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m (`OPEN` in `src/resort.js`), from the size of the chair ahead at 339 to 346 s.
 - Work platforms hang on the inside of the wheels. On the outside, where they were, the arms of the chairs would hit them.
 
+## Halls of the gondolas and cable cars
+Every end of a gondola or cable car that is a surveyed house is open, with a room inside: 17 halls, one method (`src/resort/halls.js`, numbers only; `src/resort/hallwork.js` draws it). `node tools/check/halls_plan.mjs`
+prints how each one fits, without a browser; `tools/check/halls.mjs` takes the pictures; `?halls=0` shows the closed stations from before.
+- **Method.** The house is found round the end of the rope in the survey's shells. In its outline the room is the widest strip along the rope that holds the wheel, both strands and the cabins with air beside them. The opening is as
+  wide and high as the cabins need, never wider than the wall. Floor: where the cabin's own floor stands at the platform, not under the snow. A rope end the laser never saw hangs as low as the snow allows (higher when it must pass over a
+  house in front: Jandri II below). The wheel moves along the rope, never more than the room needs. A low neighbour under the rope gets a passage cut through it. Outside, walls and roof keep the survey's shape and size.
+- **Order at load** (`src/main.js`): `plan`, `digOut` (the ground under a room is lowered, before it is packed for the graphics chip), `moveIn` (the ends of the rope), then the resort. `ground.floors` lifts whoever stands or rides there on to the floor.
+  In `resort.boxes` the solid block of the house is replaced by its walls, sills and barriers.
+- **Cabins** brake in the room, creep round the wheel with the speed of the detachable grip lifts, and speed up again. Their distance never falls under their length (`tests/halls.test.js`). A cable car has two cabins that go up and down their own strand and stand 60 s in the station.
+- **He** gets in beside the wheel and gets out on to the platform, on foot, looking the way out. Where no way out fits (Vallée Blanche below, La Meije II above, Super Venosc below) he gets in and out before the house, as everywhere until now.
+- **Light** is worked out once per corner: daylight from the opening, falling with distance, and lamps that count for more after dusk. One draw call for all halls, not drawn beyond 900 m, no texture, no shadow of its own.
+- **No hall:** Super Venosc above (the surveyed house is 5.7 m wide, two cabins need 5.9; its roof is also only 3.8 m up), Belle Étoile above (built by hand, stands free), Diable above (open station).
+- **Known** (published): Jandri I and II are the two sections of the Jandri 3S, built by Poma, cabins by Sigma, stations by Sacmi; 1650 to 3200 m in 17 minutes, 1800 people an hour at first. Super Venosc: Poma, ten seats, 2021, 1168 m long.
+  Venosc: Poma, six seats, 1994.
+- **Guessed:** everything inside. No picture of the inside of these stations could be found that one may study: the size of the wheel, the orange rail, beams, lamps, colours, barriers, doors, which wall the door is in, the speed at the platform and the minute the cable car waits.
+  Pictures or a film from inside one of them would settle most of it.
+
 ## Seen in the films
 - `src/resort/terminal.js` is the one station roof of lifts with detachable grips (section from the laser at Crêtes, ends and ceiling from film r9 at 337 to 343 s). The hand-built stations
   of Crêtes and every everyday open station use it, stretched to the lift's own width.

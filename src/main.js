@@ -34,6 +34,7 @@ import {
   uniform,
 } from 'three/tsl';
 import { leaveIslands } from './snow/islands.js';
+import { digOut, moveIn, plan } from './resort/halls.js';
 import { taau } from './taau.js';
 import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
@@ -113,6 +114,10 @@ const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
 leaveIslands(ground, resortData); // no groomer gets close to a pylon
+const { halls, none: hallless } =
+  q.get('halls') === '0' ? { halls: [], none: [] } : plan(resortData.lifts, new Float32Array(bv), ground, resortData.gone); // ?halls=0: closed stations as before, to compare
+digOut(halls, ground);
+moveIn(halls);
 ground.pack(); // from here on two bytes a height
 h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
@@ -343,6 +348,7 @@ const resort = new Resort(terrain, ground, {
   trees: new Float32Array(tr),
   cells: new Uint32Array(tc),
   resort: resortData,
+  halls: { halls, none: hallless },
 });
 scene.add(resort.group);
 const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));
@@ -947,7 +953,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [...(resort.hallMesh ? [resort.hallMesh] : []), resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;

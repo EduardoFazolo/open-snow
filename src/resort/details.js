@@ -1,6 +1,7 @@
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
 import { design, HALL, HIGH, TIMBER, spacing, widths, sills, heads, occupied, wingOffset } from './architecture.js';
+import { inHall } from './halls.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -34,7 +35,11 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
   geo.computeBoundingSphere();
   const round = geo.boundingSphere.radius + geo.boundingSphere.center.length();
   const spots = (mesh.userData.spots = []); // where its parts stand, so that a list wholly out of sight need not be drawn
+  let packed = false;
   resort.batches.push(p => {
+    // Everything stands now: plain numbers take half the room of a list that may still grow.
+    if (!packed) for (const tile of tiles.values()) for (const k of ['data', 'lights']) if (tile[k].length > 40 && Array.isArray(tile[k])) tile[k] = new Float32Array(tile[k]); // prettier-ignore
+    packed = true;
     let count = 0;
     spots.length = 0;
     const radius = Math.ceil((reach + pad) / size);
@@ -78,6 +83,7 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
       key = i * 4096 + j;
     let tile = tiles.get(key);
     if (!tile) tiles.set(key, (tile = { x: i * size + size / 2, z: j * size + size / 2, data: [], lights: [] }));
+    if (packed) for (const k of ['data', 'lights']) if (!Array.isArray(tile[k])) tile[k] = Array.from(tile[k]); // one more after all
     if (lit) {
       if (Array.isArray(light)) tile.lights.push(light[0], light[1]);
       else tile.lights.push(light, light);
@@ -121,13 +127,13 @@ function stationShells(data, v) {
   const points = data.lifts
     .filter(l => l.mast > 7)
     .flatMap(l => [
-      [l.pts[0], l.pts[1]],
-      [l.pts.at(-1), l.pts.at(-2)],
+      [l.pts[0], l.pts[1], !!l.into?.[0]],
+      [l.pts.at(-1), l.pts.at(-2), !!l.into?.[1]],
     ]);
   const shells = new Map(),
     walls = [];
   for (let i = 0; i < v.length; i += 10) if (v[i + 8] === 0 && v[i + 7] < 0 && v[i + 6] === 0) walls.push(i);
-  for (const [[x, y, z], q] of points) {
+  for (const [[x, y, z], q, hall] of points) {
     const inside = new Set();
     for (const i of walls) {
       const a = v[i + 2],
@@ -140,7 +146,7 @@ function stationShells(data, v) {
     }
     for (const id of inside) {
       if (!shells.has(id)) shells.set(id, []);
-      shells.get(id).push([x, z, q[0] - x, q[2] - z]);
+      shells.get(id).push([x, z, q[0] - x, q[2] - z, hall]);
     }
   }
   return shells;
@@ -149,6 +155,8 @@ function stationShells(data, v) {
 export function details(resort, v, basic, cores) {
   const looks = new Map((resort.data.looks ?? []).map(([, , style, seed]) => [seed, style]));
   const shells = stationShells(resort.data, v);
+  const holes = new Map(); // walls that open into a hall (halls.js)
+  for (const h of resort.halls) for (const c of [...h.cuts, ...h.passes]) holes.set(c.a, [...(holes.get(c.a) ?? []), c]);
   resort.housed = new Set([...shells.values()].flat().map(([x, z]) => x + ' ' + z));
   const t = resort.t,
     rgb = attribute('finish', 'vec3');
@@ -440,8 +448,10 @@ export function details(resort, v, basic, cores) {
     for (let j = 0; j < 4; j++) note((a / 10) * 4 + j * 4, bay, shop, H, layout);
     const put = (fn, u, h, d, w = 1, b = 1, k = 1, light = 0) =>
       fn(x + c * u - s * d, y + h, z + s * u + c * d, c, s, w, b, k, light);
-    if (shells.has(seed) && (H < 12 || y > 2300)) {
-      const loading = shells.get(seed).some(([px, pz, dx, dz]) => {
+    const hole = holes.get(a);
+    if (hole || (shells.has(seed) && (H < 12 || y > 2300))) {
+      const loading = (shells.get(seed) ?? []).some(([px, pz, dx, dz, hall]) => {
+        if (hall) return false; // it has its own opening
         const dot = dz * c - dx * s;
         if (dot <= 0.001) return false;
         const k = ((z - pz) * c - (x - px) * s) / dot;
@@ -457,7 +467,9 @@ export function details(resort, v, basic, cores) {
         } else v[j + 7] = H - h;
       }
       const n = Math.ceil(L / 10);
-      for (let j = 0; j < n; j++) put(column, (j * L) / n, -1.2, 0, 1, H + 1.12);
+      for (let j = 0; j < n; j++)
+        if (!hole?.some(o => o.from < (j * L) / n + 0.4 && o.to > (j * L) / n - 0.4))
+          put(column, (j * L) / n, -1.2, 0, 1, H + 1.12);
       let end = a + 40;
       while (v[end + 8] === 4 && v[end + 248] === 3) {
         for (let j = end; j < end + 480; j += 10) {
@@ -468,9 +480,14 @@ export function details(resort, v, basic, cores) {
         end += 480;
       }
       put(edge, L / 2, H - 0.2, 0.1, L);
-      if (L > 5) put(canopy, L / 2, loading ? h : H - 0.4, 0, L + 0.45);
+      // no roof edge of this house or the next one may reach into a hall
+      const indoors = [0.02, 0.25, 0.5, 0.75, 0.98].some(f =>
+        [-0.38, 1.6, 3.6].some(d => resort.halls.some(o => inHall(o, x + c * L * f - s * d, z + s * L * f + c * d))),
+      );
+      if (L > 5 && !hole && !indoors) put(canopy, L / 2, loading ? h : H - 0.4, 0, L + 0.45);
       if (H > 12 && L > 12) put(hall, L * 0.48, H, -1.1, L * 0.79, 1 + 0.66 * Math.abs(s));
       if (H > 12 && L > 8) put(vent, L * 0.68, H, -2, 1.6, 2, 1.6);
+      if (hole) cores.open(a, hole, [bay, shop, H, layout]);
       a = end - 10;
       continue;
     }

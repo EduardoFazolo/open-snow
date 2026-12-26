@@ -99,7 +99,7 @@ fn hung(u: vec3<f32>) -> f32 {
   let heaped = sat(-d / 190.0);
   // layered cloud: a floor and a rolling top
   let top = (0.4 + 0.42 * (cloud * 0.55 + head * 0.45)) * tall; let foot = (0.05 + 0.1 * (1.0 - head)) * tall; let gap = ((1.0 - F.kind.x) * 0.9 - 0.02 - c) * 1500.0;
-  let layered = sat((min(min(top - P0.y, P0.y - foot), -gap) + knob * 260.0 + knob2 * 150.0) / 170.0) * smoothstep(0.0, 40.0, P0.y);
+  let layered = sat((min(min(top - P0.y, P0.y - foot), -gap) + (knob * 260.0 + knob2 * 150.0) * select(1.0, 0.75, F.kind.w > 0.3)) / select(170.0, 230.0, F.kind.w > 0.3)) * smoothstep(0.0, 40.0, P0.y);
   textureStore(out, id, vec4<f32>(mix(heaped, layered, F.kind.y), 0.0, 0.0, 1.0));
 }`;
 /** How far it is to the nearest cloud, on a grid four times as coarse. First pass: is there anything here? Then the word spreads cell by cell. */

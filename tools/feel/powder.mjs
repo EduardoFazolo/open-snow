@@ -65,7 +65,7 @@ try {
   });
   await p.goto(`http://localhost:${port}/?test&scale=0.85&day=${day}`);
   await Promise.race([p.waitForFunction('window.game?.ready', { timeout: 90000 }), broken]);
-  await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+  await p.addStyleTag({ content: '#ui,#load{opacity:0!important;transition:none!important}' });
   const shot = async path => {
     const d = await p.screenshot({ encoding: 'base64' });
     writeFileSync(path, Buffer.from(d, 'base64'));

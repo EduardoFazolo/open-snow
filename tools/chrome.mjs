@@ -13,4 +13,5 @@ const launch = o =>
     // two graphics chips in one machine: take the fast one
     args: [...(o.args ?? []).filter(a => a !== '--use-angle=metal'), '--force_high_performance_gpu'],
   });
-export default platform === 'darwin' ? puppeteer : { ...puppeteer, launch };
+const mac = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export default platform === 'darwin' ? { ...puppeteer, launch: o => puppeteer.launch({ executablePath: env.CHROME ?? mac, ...o }) } : { ...puppeteer, launch };

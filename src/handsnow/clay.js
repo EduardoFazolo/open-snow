@@ -390,12 +390,16 @@ export class Clay {
       return (A + (D - A) * g) * (1 - h) + (E + (G - E) * g) * h;
     };
     const same = v => abs(light[3 * v + 2] + this.under) < 0.0012;
-    // Where the worked snow ends it goes on straight down into the ground: the ground beside it may still sink under a boot, and nobody shall look in between.
+    // Where the worked snow ends it goes on into the ground, always away from the air: the ground beside it may still sink under a boot, and nobody shall look in between.
+    // Never straight down: on a steep slope that leads out into the open below the upper rim of every dent.
     const under = new Map(), below = v => {
       let u = under.get(v);
       if (u === undefined) {
         for (let a = 0; a < 3; a++) (place[3 * count + a] = place[3 * v + a]), (tilt[3 * count + a] = tilt[3 * v + a]), (light[3 * count + a] = light[3 * v + a]);
-        place[3 * count + 1] -= 0.14;
+        const [x, y, z] = [place[3 * v], place[3 * v + 1], place[3 * v + 2]], [p, q, r] = [tilt[3 * v], tilt[3 * v + 1], tilt[3 * v + 2]];
+        let deep = 0;
+        while (deep < 0.14 && this.at(x + x0 - p * (deep + 0.014), y + this.y0 - q * (deep + 0.014), z + z0 - r * (deep + 0.014)) < -0.004) deep += 0.014;
+        place[3 * count] -= p * deep; place[3 * count + 1] -= q * deep; place[3 * count + 2] -= r * deep;
         under.set(v, (u = count++));
       }
       return u;
@@ -433,9 +437,13 @@ export class Clay {
       for (let q = 0; q < 6; q++) open += clamp(this.at(px + ROUND[3 * q], py + ROUND[3 * q + 1], pz + ROUND[3 * q + 2]) / this.far + 0.4, 0, 1);
       light[3 * count] = open / 7.5;
       let sun = nx * L[0] + ny * L[1] + nz * L[2] > -0.1 ? 1 : 0;
-      for (let q = 0, far = 1.7 * c; sun > 0 && q < 7; q++, far *= 1.8) {
-        const d = this.at(wx + nx * 0.8 * c + L[0] * far, wy + this.y0 + ny * 0.8 * c + L[1] * far, wz + nz * 0.8 * c + L[2] * far);
-        sun = min(sun, clamp((d + 0.25 * c + 0.02 * far) / (0.5 * c + 0.05 * far), 0, 1));
+      // Step by step towards the sun, never further than there is room, so nothing in between is missed. Snow lets light through: the edge of a shadow in it is a finger wide.
+      for (let far = 1.5 * c; sun > 0.02 && far < 3; ) {
+        const y = wy + this.y0 + ny * 1.2 * c + L[1] * far;
+        if (y > this.roof) break;
+        const d = this.at(wx + nx * 1.2 * c + L[0] * far, y, wz + nz * 1.2 * c + L[2] * far), w = min(0.007 + 0.035 * far, 0.024);
+        sun = min(sun, clamp(0.5 + d / (2 * w), 0, 1));
+        far += clamp(d * 0.8, 1.5 * c, this.far);
       }
       light[3 * count + 1] = sun;
       light[3 * count + 2] = wy + this.y0 - this.ground(wx, wz);

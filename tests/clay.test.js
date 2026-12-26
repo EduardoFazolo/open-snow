@@ -147,3 +147,23 @@ test('patting takes the lumps out of a heap and leaves the heap', () => {
   assert.ok(rough() < before * 0.5, `${before} -> ${rough()}`);
   assert.ok(c.top(0, 0) > high * 0.6, `${high} -> ${c.top(0, 0)}`);
 });
+
+test('where worked snow goes on into the ground it never comes out into the open, also below the upper rim of a dent on a steep slope', () => {
+  for (const lean of [0, 0.6, 1.2]) {
+    const g = (x, z) => 100 + lean * x, c = new Clay(g, { y: 100 });
+    for (let k = 0; k < 10; k++) { const x = 0.1 * Math.cos(k), z = 0.1 * Math.sin(k); c.add(x, c.top(x, z) ?? g(x, z), z, 0.07, { seed: k }); }
+    for (let k = 0; k < 6; k++) { const x = -0.6 + 0.04 * k; c.take(x, g(x, 0) - 0.02, 0, 0.09); }
+    let quads = 0;
+    for (const b of c.blocks.values()) {
+      const s = c.skin(b, 0, 0), f = s.faces, at = v => [s.place[3 * v], s.place[3 * v + 1] + c.y0, s.place[3 * v + 2]];
+      for (let t = 0; t + 11 < s.count; t++) { // both sides of one piece, as `below` writes them
+        const [v, w, y, , , x] = f.slice(t, t + 6);
+        if ([v, w, y, v, y, x, v, y, w, v, x, y].some((u, k) => f[t + k] !== u)) continue;
+        quads++;
+        for (const [p, q] of [[v, x], [w, y]]) for (let u = 0.15; u < 1; u += 0.1) { const A = at(p), D = at(q); assert.ok(c.at(...A.map((a, i) => a + (D[i] - a) * u)) < 0.003); }
+        t += 11;
+      }
+    }
+    assert.ok(quads > 100);
+  }
+});

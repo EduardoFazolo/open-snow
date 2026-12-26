@@ -1105,9 +1105,11 @@ export class TerrainView {
             const fade = smoothstep(9, 2.5, dist).toVar(), top = smoothstep(0.3, 0.9, nw.y).mul(fade).toVar(), lump = worked.lumps(near3, px).toVar(), m = lump.xyz.toVar(), t = close.grit(near0, dpx, dpy, scans.grain).toVar();
             m.addAssign(vec3(t.x, 0, t.y).mul(top));
             N.assign(normalize(nw.sub(m.sub(nw.mul(dot(m, nw))))));
-            base.assign(vec3(0.915, 0.93, 0.95));
+            // It is the ground's own snow: as white or as grey as what it was taken from, or a heap looks cut out of paper.
+            const same = kept.on.select(1, 0).toVar();
+            base.assign(mix(vec3(0.915, 0.93, 0.95), mix(vec3(0.88, 0.905, 0.94), vec3(0.94, 0.95, 0.96), kept.b.x).mul(kept.b.y), same));
             roughAt.assign(0.7);
-            x.assign(vec4(1, 0, t.z.mul(0.05).mul(top).add(lump.w).add(1), 0));
+            x.assign(vec4(1, 0, t.z.mul(0.05).mul(top).add(lump.w).add(1).mul(mix(1, kept.a.z, same)), 0));
           });
           const orIf = (when, how) => (byHand ? byHand.ElseIf(when, how) : If(when, how));
           orIf(kept.on.and(isWall.not()), () => {
@@ -1139,7 +1141,12 @@ export class TerrainView {
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = isWall.select(nw, normalize(vec3(g.y.negate(), 1, g.z.negate()))).toVar();
         if (busy && far) this.snowDay.glow(N, flatN, bare);
-        else if (busy) If(shaped.not(), () => this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V));
+        else if (busy) {
+          // The hour's snow is a good deal greyer than white: a heap takes that tone too, and keeps its own shape.
+          const own = N.toVar();
+          this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V);
+          if (worked) If(shaped, () => { N.assign(own); });
+        }
         if (close) {
           const tilt = vec3(0).toVar(), whole = bare.oneMinus().mul(shaped.select(0, 1)).toVar();
           If(closer.greaterThan(0), () => {
@@ -1230,7 +1237,7 @@ export class TerrainView {
         const round = worked && !far ? shaped.select(vec4(0), vec4(worked.seen(p), 0)).toVar() : null;
         if (round) {
           If(shaped, () => {
-            lit.assign(sunHere.mul(this.cast(wp)).mul(this.cloudShade(p, dist)).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(lean.w).mul(smoothstep(-0.12, 0.1, dot(nw, L))));
+            lit.assign(sunHere.mul(this.cast(wp)).mul(this.cloudShade(p, dist)).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(lean.w).mul(smoothstep(-0.16, 0.2, dot(nw, L))));
             cut.assign(vec3(0));
           }).Else(() => { lit.mulAssign(round.y.oneMinus()); });
         }
@@ -1305,8 +1312,9 @@ export class TerrainView {
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(bare.mul(0.27).add(-0.62)).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce)
+          .add(round ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(L.y.max(0)).mul(vec3(0.5, 0.86, 1.42)).mul(shaped.select(float(4).sub(lean.z).mul(0.13).add(up.oneMinus().mul(0.13)), round.z.mul(0.2))).mul(lit.mul(0.7).oneMinus()) : vec3(0)) // what hides the sky from it is itself snow, mostly in the sun
           .add(snowlight);
-        const incident = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light;
+        const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves
         return this.haze(
           base
             .mul(incident.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))

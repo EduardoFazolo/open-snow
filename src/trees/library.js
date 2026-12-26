@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { bring } from '../bring.js';
+import { table } from './needles.js';
 // Everything the forest is made of, as grown by tools/trees/build.py: boughs, their snow, trunks and the plan of each kind of tree.
 const at = '/trees/',
   raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
   blob = async n => new Blob([await bring(at + n)], { type: 'image/webp' });
-const [plan, bin, leafB, formB, barkB] = await Promise.all([
+const [plan, shoots, bin, leafB, formB, barkB] = await Promise.all([
   bring(at + 'forest.json').then(b => JSON.parse(new TextDecoder().decode(b))),
+  bring(at + 'shoots.json').then(b => JSON.parse(new TextDecoder().decode(b))),
   bring(at + 'forest.bin'),
   blob('leaf.webp'),
   blob('form.webp'),
@@ -74,3 +76,10 @@ export const spines = boughs.flatMap(b => {
   let last = [0, 0];
   return sum.map(([x, y, n]) => { if (n > 0.05) last = [x / n, y / n]; return new THREE.Vector4(...last, 0, 0); });
 });
+
+/** Real needles for the nearest boughs: the numbers for them, and the colours of each species that has them (dark and light needles, wood). */
+export const thorns = {
+  ...table(shoots, boughs, { P: attributes.position.array, UV: attributes.uv.array, what: attributes.what.array, size }),
+  names: Object.keys(shoots),
+  colours: Object.values(shoots).flatMap(s => [s.leaf.dark, s.leaf.light, s.bark].map(c => new THREE.Vector4(...c, 0))),
+};

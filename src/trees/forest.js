@@ -2,11 +2,12 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
   positionWorld, cameraPosition, texture, vec2, vec3, vec4, float, uint, sin, cos, atan, asin, mix, smoothstep, step, normalize,
-  dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat3, mat4, output, bool,
+  dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, vertexIndex, atomicAdd, atomicStore, atomicLoad, mat3, mat4, output, bool,
 } from 'three/tsl';
 import { Fall } from './fall.js';
 import { Litter } from './litter.js';
-import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS } from './library.js';
+import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS, thorns } from './library.js';
+import { ROWS, PACK, SPAN } from './needles.js';
 // A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
@@ -33,9 +34,17 @@ const TAU = Math.PI * 2,
   BINS = (NB * 3 + NK) * LODS,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
+  // The boughs next to the eye carry real needles (needles.js). CLOSE: such boughs, SHEET: their twigs in view, PACKS and CRUMBS: packs of needles and of snow
+  // to draw, WISH: packs there would be if nobody counted, WISHED: the same in the picture before. When it is too many, real needles
+  // reach less far (the first four numbers of `pages`), so what is a little further keeps its full picture instead of going bare.
+  CLOSE = BINS + 3, SHEET = BINS + 4, PACKS = BINS + 5, CRUMBS = BINS + 6, WISH = BINS + 7, WISHED = BINS + 8, TALLY = BINS + 9,
+  NEEDLES = 3.6, // metres: no bough further off has a twig with real needles
+  CLOSE_MAX = 192, SHEET_MAX = 3072, PACKS_MAX = 4096, CRUMBS_MAX = 1536, MOST = 192, // MOST: twigs a bough may have
+  CLOSE_AT = LIST, PACKS_AT = LIST + CLOSE_MAX, CRUMBS_AT = PACKS_AT + PACKS_MAX, WHOLE = CRUMBS_AT + CRUMBS_MAX,
+  PAGE = 14, // four-number entries a twig in view takes
   NEAR_MAX = 512,
   EDGE = [0, 2.31, 6.18, 13.1, 28, 1e6], // metres at which a bough has taken its next, plainer shape. A quarter further looks the same and costs about 0.5 ms
-  MELT = 0.075, // over this share of that distance both shapes are drawn and melt into each other. Twice as long looks the same, and one bough in four is drawn twice
+  MELT = 0.054, // over this share of that distance both shapes are drawn and melt into each other. Twice as long looks the same, and one bough in four is drawn twice
   CARDS = 200000,
   REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
   reachOf = h => h.mul(400).clamp(2560, REACH),
@@ -105,6 +114,7 @@ export class Forest {
     this.trees = new THREE.StorageBufferAttribute(T, 4);
     this.info = new THREE.StorageBufferAttribute(info, 4);
     this.recs = new THREE.StorageBufferAttribute(records, 4);
+    this.plan = storage(this.recs, 'vec4', records.length / 4).toReadOnly(); // one for all: asked for twice in a shader it would count as two of the eight lists allowed
     this.kind = uniformArray(kinds.flatMap(k => [
       new THREE.Vector4(k.H, k.first, k.reach, k.foot),
       new THREE.Vector4(k.shape, k.dense, k.dust, k.bark),
@@ -113,10 +123,16 @@ export class Forest {
     ]));
     this.long = uniformArray(boughs.map(b => b.L));
     this.spine = uniformArray(spines);
+    this.book = uniformArray(thorns.book.flatMap(b => [new THREE.Vector4(...b.slice(0, 4)), new THREE.Vector4(...b.slice(4), 0, 0)]));
+    this.twig = uniformArray(thorns.twigs.flatMap(t => [new THREE.Vector4(t.at, t.pieces, t.leaves, t.crumbs), new THREE.Vector4(t.z[0], t.z[1], t.half, thorns.names.indexOf(t.name)), new THREE.Vector4(t.reach, 0, 0, 0)]));
+    this.real = uniform(0);
+    this.calm = uniform(1); // less at speed: what is so near then only streaks past, and single needles are not worth their time
+    this.dot = uniform(0.002); // how wide one dot of the picture is, one metre away
     this.#draws();
     this.#pick();
     this.#film();
     this.group = [this.#model(this.leafGeo, true), this.#model(this.solidGeo, false), this.#model(this.farGeo, false, true), this.#card(this.cardGeo, false)];
+    this.group.push(this.#needles(), this.#crumbs());
     if (this.t.wells) {
       this.#wells();
       this.litter = new Litter(this.t);
@@ -129,7 +145,7 @@ export class Forest {
     for (const m of [...this.group, this.caster]) {
       m.frustumCulled = false;
       m.userData.noCast = m !== this.caster;
-      m.renderOrder = m === this.group[1] ? -0.3 : m === this.group[0] ? -0.2 : m === this.group[2] ? -0.1 : 0; // solid snow and wood first: they hide needles that then cost nothing
+      m.renderOrder = m === this.group[1] ? -0.3 : m === this.group[0] ? -0.2 : m === this.group[2] ? -0.1 : m === this.group[4] || m === this.group[5] ? -0.25 : 0; // solid snow and wood first: they hide needles that then cost nothing
       group.add(m);
     }
   }
@@ -137,6 +153,10 @@ export class Forest {
   #load(I, T) {
     const line = this.t.weather.line;
     return I.w.mul(line.greaterThan(1).select(smoothstep(line.sub(90), line.add(160), T.y), 1)).mul(this.t.weather.trees);
+  }
+  /** How much snow lies between the needles of this tree. */
+  #dust(K1, I, T, gone) {
+    return K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8).mul(gone.mul(-0.75).add(1));
   }
   /** One long list of draws, each reading its own stretch of the list of chosen boughs. */
   #draws() {
@@ -166,6 +186,10 @@ export class Forest {
     const cardAt = [], castAt = [];
     add(cardAt, [0, quad.index.count], CARD, 0, CARDS);
     add(castAt, [0, quad.index.count], CAST, 0, CARDS);
+    this.needleAt = args.length * 4;
+    add([], [0, PACK * 3], PACKS, PACKS_AT, PACKS_MAX);
+    this.crumbAt = args.length * 4;
+    add([], [0, PACK * 3], CRUMBS, CRUMBS_AT, CRUMBS_MAX);
     this.args = new THREE.IndirectStorageBufferAttribute(new Uint32Array(args), 1);
     this.from = new THREE.StorageBufferAttribute(new Uint32Array(from), 2);
     this.drawn = from.length / 2;
@@ -177,11 +201,13 @@ export class Forest {
     this.farGeo = shapes().setIndirect(this.args, far);
     this.cardGeo.setIndirect(this.args, cardAt);
     this.castGeo.setIndirect(this.args, castAt);
-    this.list = new THREE.StorageBufferAttribute(new Uint32Array(LIST), 1);
+    this.pages = new THREE.StorageBufferAttribute(new Float32Array(SHEET_MAX * PAGE * 4).fill(1, 0, 1), 4);
+    this.table = new THREE.StorageBufferAttribute(thorns.data, 4);
+    this.list = new THREE.StorageBufferAttribute(new Uint32Array(WHOLE), 1);
     this.nearList = new THREE.StorageBufferAttribute(new Uint32Array(NEAR_MAX), 1);
     this.cardList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
     this.castList = new THREE.StorageBufferAttribute(new Uint32Array(CARDS), 1);
-    this.counts = new THREE.StorageBufferAttribute(new Uint32Array(BINS + 3), 1);
+    this.counts = new THREE.StorageBufferAttribute(new Uint32Array(TALLY), 1);
     this.breath = new THREE.StorageBufferAttribute(new Float32Array((NEAR_MAX + CARDS) * 8), 4); // per drawn tree: what the air adds, sun on its place | what the air lets through, lamp light
   }
   /** 1 where a tree crosses the screen fast. The smoothing then has no past to lean on, so twigs get one steady edge instead of a new grain every frame. */
@@ -198,12 +224,12 @@ export class Forest {
       blocks = storage(this.blocks, 'uint', this.blocks.count).toReadOnly(),
       trees = storage(this.trees, 'vec4', n).toReadOnly(),
       info = storage(this.info, 'vec4', n).toReadOnly(),
-      recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(),
-      counts = storage(this.counts, 'uint', BINS + 3).toAtomic(),
+      recs = this.plan,
+      counts = storage(this.counts, 'uint', TALLY).toAtomic(),
       near = storage(this.nearList, 'uint', NEAR_MAX),
       cards = storage(this.cardList, 'uint', CARDS),
       casts = storage(this.castList, 'uint', CARDS),
-      list = storage(this.list, 'uint', LIST),
+      list = storage(this.list, 'uint', WHOLE),
       breath = storage(this.breath, 'vec4', (NEAR_MAX + CARDS) * 2);
     // The air between the eye and a tree, and whether its place lies in the sun: once per tree. Within a tree they hardly differ.
     const breathe = (slot, T) => {
@@ -219,7 +245,15 @@ export class Forest {
       }
       return k.greaterThan(0.5);
     };
-    this.zero = Fn(() => { atomicStore(counts.element(instanceIndex), uint(0)); })().compute(BINS + 2);
+    const ease = storage(this.pages, 'vec4', SHEET_MAX * PAGE).element(0);
+    this.zero = Fn(() => {
+      If(instanceIndex.equal(uint(WISH)), () => {
+        const wish = atomicLoad(counts.element(uint(WISH))).toVar(), full = float(wish).div(PACKS_MAX), now = ease.x.toVar();
+        atomicStore(counts.element(uint(WISHED)), wish);
+        ease.assign(vec4(now.add(full.greaterThan(0.9).select(now.mul(float(0.85).div(max(full, 0.85)).pow(0.4).sub(1)).max(-0.05), full.lessThan(0.7).select(0.006, 0))).clamp(0.3, 1), 0, 0, 0));
+      });
+      If(instanceIndex.notEqual(uint(CAST)).and(instanceIndex.notEqual(uint(WISHED))), () => { atomicStore(counts.element(instanceIndex), uint(0)); });
+    })().compute(TALLY);
     this.pick = Fn(() => {
       const me = blocks.element(instanceIndex.div(64)).mul(64).add(instanceIndex.mod(64)).toVar();
       If(me.greaterThanEqual(uint(n)), () => { Return(); });
@@ -283,13 +317,18 @@ export class Forest {
         });
       });
       m.divAssign(this.lod.mul(this.zoom));
+      const all = slot.bitOr(b.shiftLeft(uint(9))).bitOr(gone.shiftLeft(uint(22))).bitOr(spot.shiftLeft(uint(27))).toVar(); // which near tree, which bough, how far its snow has fallen, who brushed it
+      If(trunk.not().and(m.lessThan(this.calm.mul(NEEDLES))).and(this.book.element(lib.min(uint(NB - 1)).mul(2)).y.greaterThan(0)), () => {
+        const i = atomicAdd(counts.element(uint(CLOSE)), uint(1)).toVar();
+        If(i.lessThan(uint(CLOSE_MAX)), () => { list.element(uint(CLOSE_AT).add(i)).assign(all); });
+      });
       for (let l = 0; l < LODS; l++) {
         const lo = edge[l], hi = edge[l + 1];
         If(m.greaterThanEqual(lo * (1 - MELT)).and(m.lessThan(hi)), () => {
           const f = uint(15).toVar();
           if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(1 - MELT).div(MELT).mul(15))); });
           if (l < LODS - 1) If(m.greaterThan(hi * (1 - MELT)), () => { f.assign(uint(m.div(hi).sub(1 - MELT).div(MELT).mul(15)).add(16)); });
-          const e = slot.bitOr(b.shiftLeft(uint(9))).bitOr(f.shiftLeft(uint(17))).bitOr(gone.shiftLeft(uint(22))).bitOr(spot.shiftLeft(uint(27))).toVar(); // which near tree, which bough, how far melted, how far its snow has fallen, who brushed it
+          const e = all.bitOr(f.shiftLeft(uint(17))).toVar(); // and how far melted
           const put = (bin, start, cap) => {
             const i = atomicAdd(counts.element(bin), uint(1)).toVar();
             If(i.lessThan(cap), () => { list.element(start.add(i)).assign(e); });
@@ -307,6 +346,7 @@ export class Forest {
         });
       }
     })().computeKernel([64]);
+    this.#sort();
     const args = storage(this.args, 'uint', this.args.count), from = storage(this.from, 'uvec2', this.drawn).toReadOnly();
     this.finish = Fn(() => {
       const f = from.element(instanceIndex);
@@ -363,7 +403,7 @@ export class Forest {
     };
   }
   #shape(k, b, whose = null, isLeaf = false, gone = float(0)) {
-    const recs = storage(this.recs, 'vec4', records.length / 4).toReadOnly(), K = this.kind.element(k.mul(4)),
+    const recs = this.plan, K = this.kind.element(k.mul(4)),
       at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
     const n0 = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz, w = attribute('what', 'vec4').x;
     const p0 = attribute('position', 'vec4').xyz.mul(unit), white = trunk.not().and(w.greaterThan(0.0025)).and(w.lessThan(0.006)),
@@ -468,38 +508,42 @@ export class Forest {
       gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.65, 1.33, 0.78), step(0.95, b)).mul(fract(b.mul(9.1)).mul(0.75).add(0.62));
     return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
-  #model(geo, isLeaf, melts = isLeaf) {
-    const t = this.t, e = storage(this.list, 'uint', LIST).toReadOnly().element(instanceIndex), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), f = e.shiftRight(uint(17)).bitAnd(uint(31)), gone = float(e.shiftRight(uint(22)).bitAnd(uint(31))).div(31), spot = e.shiftRight(uint(27)), who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot),
-      T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
-      K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z, isLeaf, gone), what = attribute('what', 'vec4');
-    const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
-    // Where the wind, or somebody's shoulder, has moved this corner at a given moment.
-    const moved = Fn(([time]) => {
+  /** Where the wind, or somebody's shoulder, has moved a corner at a given moment. */
+  #moved({ T, I, K, s, a, spot, who1, high, tip, phase, mid }) {
+    return Fn(([time]) => {
       const gust = sin(time.mul(0.31).add(T.x.mul(0.021)).add(T.z.mul(0.017))).mul(0.5).add(0.5), bend = high.mul(high).mul(sin(time.mul(1.15).add(I.z.mul(40)))).mul(gust.mul(0.05).add(0.012)),
-        nod = tip.mul(sin(time.mul(g.phase.mul(1.1).add(1.7)).add(g.phase.mul(50)).add(I.z.mul(90)))).mul(gust.mul(0.022).add(0.006)), o = vec3(bend, nod, bend.mul(0.6)).toVar();
+        nod = tip.mul(sin(time.mul(phase.mul(1.1).add(1.7)).add(phase.mul(50)).add(I.z.mul(90)))).mul(gust.mul(0.022).add(0.006)), o = vec3(bend, nod, bend.mul(0.6)).toVar();
       If(this.busy.greaterThan(0.5), () => {
         for (let i = 0; i < 4; i++) {
           const S = this.shakes.element(i), age = max(time.sub(S.y), 0), on = step(abs(who1.sub(S.x)), 0.5).mul(S.z);
           o.addAssign(vec3(cos(S.w), 0, sin(S.w)).mul(pow(high, 1.4)).mul(sin(age.mul(8.5)).mul(exp(age.mul(-1.5)))).mul(on.mul(0.32)));
-          o.y.addAssign(tip.mul(sin(age.mul(g.phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)));
+          o.y.addAssign(tip.mul(sin(age.mul(phase.mul(6).add(13))).mul(exp(age.mul(-2)))).mul(on.mul(0.16)));
         }
       });
       // Somebody goes past: the bough is taken along a little, springs back, and nods lighter once its snow is off.
       If(spot.greaterThan(uint(0)), () => {
-        const P = this.passed.element(spot.sub(uint(1))), S = this.spots.element(spot.sub(uint(1))), B = this.#brush(spin(a, g.mid.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), S, P),
+        const P = this.passed.element(spot.sub(uint(1))), S = this.spots.element(spot.sub(uint(1))), B = this.#brush(spin(a, mid.mul(vec3(I.y, 1, I.y))).mul(s).add(T.xyz), S, P),
           age = max(time.sub(P.y).sub(B.late), 0), ring = smoothstep(0, 0.13, age).mul(exp(age.mul(-2.4))).mul(tip).mul(B.near).mul(P.z).div(s),
-          beat = cos(max(age.sub(0.1), 0).mul(g.phase.mul(2.5).add(7.5)));
+          beat = cos(max(age.sub(0.1), 0).mul(phase.mul(2.5).add(7.5)));
         o.addAssign(vec3(B.push.x, 0, B.push.y).mul(ring.mul(beat).mul(0.42)));
-        o.y.addAssign(ring.mul(sin(age.mul(g.phase.mul(3).add(10)))).mul(0.2));
+        o.y.addAssign(ring.mul(sin(age.mul(phase.mul(3).add(10)))).mul(0.2));
       });
       return o;
     });
+  }
+  #model(geo, isLeaf, melts = isLeaf) {
+    const t = this.t, e = storage(this.list, 'uint', WHOLE).toReadOnly().element(instanceIndex), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), f = e.shiftRight(uint(17)).bitAnd(uint(31)), gone = float(e.shiftRight(uint(22)).bitAnd(uint(31))).div(31), spot = e.shiftRight(uint(27)), who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot),
+      T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who), k = uint(I.x),
+      K = this.kind.element(k.mul(4)), K1 = this.kind.element(k.mul(4).add(1)), s = T.w.div(K.x), a = I.z.mul(TAU), g = this.#shape(k, b, I.z, isLeaf, gone), what = attribute('what', 'vec4');
+    const high = g.p.y.div(K.x).max(0), flat = this.#bend(I.z, high, g.p).mul(vec3(I.y, 1, I.y)), tip = what.z.mul(what.z).mul(g.swing), who1 = float(who);
+    const moved = this.#moved({ T, I, K, s, a, spot, who1, high, tip, phase: g.phase, mid: g.mid });
     const sway = moved(t.time), isSnow = isLeaf ? float(0) : step(0.0025, what.x).mul(step(what.x, 0.006)), p = spin(a, flat).add(sway).sub(vec3(0, gone.mul(gone).mul(isSnow).mul(0.9).div(s), 0)), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
-      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8).mul(gone.mul(-0.75).add(1)), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
+      real = isLeaf ? this.#given({ k, b, I, T, a, s }).toVar() : float(0),
+      N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, this.#dust(K1, I, T, gone), max(smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d), real))),
       u = one.x, bark = one.y, dust = one.z, fade = one.w, air = this.#air(slot), lit = this.#sun(air.sunny, wp, T.w).toVar(), own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: lit }).toVar(), // a corner in the shade does not ask how much sun its own crown leaves it
       two = varying(vec4(own.y.mul(what.w).mul(g.shade).mul(this.#stand(fract(I.x).div(0.9), high)), own.x.mul(lit).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
-    m.positionNode = wp;
+    m.positionNode = isLeaf ? real.greaterThanEqual(1).select(T.xyz, wp) : wp; // a picture that is quite gone is folded into one point: the nearest ones cover most of the screen
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
         grain = grainOf(t.tick.mul(5.588)).toVar(), lvl = floor(cut.add(0.5)), out = lvl.greaterThan(15.5), w = out.select(lvl.sub(16), lvl).div(15),
@@ -516,6 +560,142 @@ export class Forest {
     const v0 = t.viewProj.mul(vec4(positionWorld, 1)), v1 = t.prevViewProj.mul(vec4(positionWorld.sub(slid), 1));
     m.mrtNode = mrt({ velocity: vec4(v0.xy.div(v0.w).sub(v1.xy.div(v1.w)), t.velocity(positionWorld).z, 1) });
     return new THREE.Mesh(geo, m);
+  }
+  /** How far from the eye one twig hangs (its nearer end), and up to where such twigs carry real needles. The same for its needles and for its picture. */
+  #near(table, pages, row, { A, Q, big, s, a, I, from }) {
+    const twig = uint(table.element(row.add(6)).w.add(0.5)).toVar(), W1 = this.twig.element(twig.mul(3).add(1)), p = spin(a, A.xyz.add(turn(Q, table.element(row.add(4)).xyz.mul(big))).mul(vec3(I.y, 1, I.y))).mul(s).add(from),
+      d = max(length(p).sub(W1.y.sub(W1.x).mul(0.3).mul(length(table.element(row.add(5)).xyz)).mul(big).mul(s)), 0.08).toVar();
+    return { twig, d, reach: this.twig.element(twig.mul(3).add(2)).x.mul(this.lod.mul(this.zoom)).mul(pages.element(0).x).mul(this.calm).toVar() };
+  }
+  /** Every twig of the nearest boughs that is in view gets a page: how it lies and bends in the world, seen from the eye, its light, and how many needles it may
+      have. All that is the same for a whole twig is worked out here, so a needle costs next to nothing. */
+  #sort() {
+    const t = this.t, list = storage(this.list, 'uint', WHOLE), counts = storage(this.counts, 'uint', TALLY).toAtomic(), table = storage(this.table, 'vec4', this.table.count).toReadOnly(), pages = storage(this.pages, 'vec4', SHEET_MAX * PAGE);
+    this.sort = Fn(() => {
+      const j = instanceIndex.div(MOST).toVar(), c = instanceIndex.mod(MOST).toVar();
+      If(j.greaterThanEqual(atomicLoad(counts.element(uint(CLOSE))).min(CLOSE_MAX)), () => { Return(); });
+      const e = list.element(uint(CLOSE_AT).add(j)).toVar(), slot = e.bitAnd(uint(511)), b = e.shiftRight(uint(9)).bitAnd(uint(255)), gone = float(e.shiftRight(uint(22)).bitAnd(uint(31))).div(31).toVar(), spot = e.shiftRight(uint(27)).toVar(),
+        who = storage(this.nearList, 'uint', NEAR_MAX).toReadOnly().element(slot).toVar(), T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who).toVar(), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who).toVar(), k = uint(I.x).toVar(),
+        K = this.kind.element(k.mul(4)).toVar(), K1 = this.kind.element(k.mul(4).add(1)).toVar(), recs = this.plan, at = uint(K.y).add(b).mul(3).toVar(), A = recs.element(at).toVar(), Q = recs.element(at.add(1)).toVar(), M = recs.element(at.add(2)).toVar(), B = this.book.element(uint(M.x).mul(2)).toVar();
+      If(float(c).greaterThanEqual(B.y), () => { Return(); });
+      const row = uint(B.x).add(c).mul(SPAN).toVar(), s = T.w.div(K.x).toVar(), a = I.z.mul(TAU).toVar(), big = A.w.mul(this.#own(M.y, I.z).mul(0.55).add(0.7)).toVar(), wide = vec3(I.y, 1, I.y), from = T.xyz.sub(this.eye).toVar(),
+        place = i => A.xyz.add(turn(Q, table.element(row.add(i * 2)).xyz.mul(big))), m = place(2).toVar(), high = m.y.div(K.x).max(0).toVar(), along = table.element(row.add(2)).w, sky = table.element(row.add(4)).w, { twig, d, reach } = this.#near(table, pages, row, { A, Q, big, s, a, I, from });
+      If(d.greaterThanEqual(reach), () => { Return(); });
+      const W0 = this.twig.element(twig.mul(3)).toVar(), W1 = this.twig.element(twig.mul(3).add(1)).toVar();
+      const moved = this.#moved({ T, I, K, s, a, spot, who1: float(who), high, tip: along.mul(along).mul(A.w), phase: M.y, mid: A.xyz.add(turn(Q, vec3(0, 0, this.long.element(uint(M.x)).mul(big).mul(0.75)))) }), sway = moved(t.time).toVar(),
+        lay = p => spin(a, this.#bend(I.z, p.y.div(K.x).max(0), p).mul(wide)).add(sway).toVar(), P = Array.from({ length: ROWS }, (_, i) => lay(i === 2 ? m : place(i))), per = big.mul(s).toVar(),
+        S = Array.from({ length: ROWS }, (_, i) => spin(a, turn(Q, table.element(row.add(i * 2 + 1)).xyz.mul(big)).mul(wide)).mul(s).toVar()), size = length(S[2]).toVar(), centre = P[2].mul(s).add(from).toVar(), r = length(P[4].sub(P[0])).mul(s).mul(0.55).add(size.mul(W1.z)).toVar();
+      const inView = float(1).toVar();
+      for (let i = 0; i < 4; i++) { const p = this.planes.element(i); inView.mulAssign(step(r.negate(), dot(p.xyz, centre.add(this.eye)).add(p.w))); }
+      If(inView.lessThan(0.5), () => { Return(); });
+      // Where a needle is thinner than a dot, fewer and thicker ones cover as much. While a twig melts into its picture, they go one by one.
+      const melt = smoothstep(reach, reach.mul(0.8), d).toVar(), thin = float(0.0013).mul(size).div(this.dot.mul(d).mul(2)).clamp(0.12, 1).toVar(), pieces = W0.y.mul(thin.mul(1.2).clamp(0.2, 1)).max(30).min(W0.y).div(5).ceil().mul(5).toVar(),
+        wish = W0.z.mul(thin).toVar(), much = float(PACKS_MAX * 0.9).div(max(float(atomicLoad(counts.element(uint(WISHED)))), 1)).min(1), shown = max(wish.mul(much).mul(melt), 8).toVar();
+      atomicAdd(counts.element(uint(WISH)), uint(pieces.add(wish).div(PACK).ceil()));
+      const page = atomicAdd(counts.element(uint(SHEET)), uint(1)).add(1).toVar(); // the first one is taken, see `ease`
+      If(page.greaterThanEqual(uint(SHEET_MAX)), () => { Return(); });
+      const o = page.mul(PAGE).toVar(), put = (i, v) => pages.element(o.add(i)).assign(v), dust = this.#dust(K1, I, T, gone).toVar(), crumbs = W0.w.mul(thin.mul(2).min(1)).toVar(), shade = p => {
+        const wp = p.mul(s).add(T.xyz).toVar(), lit = t.castFor(wp.add(t.sunDir.mul(T.w.mul(0.3).add(1.4))), wp, this.eye).toVar(); // no camera in here: castOne would ask for one
+        return inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: lit }).mul(vec2(lit, 1)).toVar();
+      }, near = shade(P[0]), out = shade(P[4]);
+      const free = [table.element(row).w, size, W1.x, W1.y, W0.x];
+      for (let i = 0; i < ROWS; i++) { put(i * 2, vec4(P[i].mul(s).add(from), free[i])); put(i * 2 + 1, vec4(S[i], [pieces, shown, W1.w, I.z, float(slot)][i])); }
+      put(10, vec4(near.x, out.x, near.y.add(out.y).mul(0.5).mul(sky).mul(M.z).mul(this.#stand(fract(I.x).div(0.9), high)), sky.mul(0.5).add(0.5)));
+      put(11, vec4(sway.sub(moved(this.before)).mul(s), melt));
+      put(12, vec4(dust, W0.z, crumbs, M.y.mul(37).add(float(c).mul(0.73)).add(I.z.mul(91))));
+      put(13, vec4(d, per, W0.y, 0));
+      const send = (bin, start, cap, n) => {
+        const i = atomicAdd(counts.element(uint(bin)), n).toVar();
+        Loop({ start: uint(0), end: n, type: 'uint', condition: '<' }, ({ i: q }) => { If(i.add(q).lessThan(uint(cap)), () => { list.element(uint(start).add(i).add(q)).assign(page.bitOr(q.shiftLeft(uint(12)))); }); });
+      };
+      send(PACKS, PACKS_AT, PACKS_MAX, uint(pieces.add(shown).div(PACK).ceil()));
+      If(dust.greaterThan(0.12), () => { send(CRUMBS, CRUMBS_AT, CRUMBS_MAX, uint(crumbs.div(PACK).ceil())); });
+    })().computeKernel([64]);
+  }
+  /** Of a sheet with a twig's picture: how much of it has given way to real needles, 0 to 1. Only the two finest levels of a bough can have any. */
+  #given({ k, b, I, T, a, s }) {
+    const recs = this.plan, table = storage(this.table, 'vec4', this.table.count).toReadOnly(), pages = storage(this.pages, 'vec4', SHEET_MAX * PAGE).toReadOnly();
+    return Fn(() => {
+      const out = float(0).toVar();
+      If(this.real.greaterThan(0.5).and(length(T.xz.sub(this.eye.xz)).lessThan(T.w.mul(0.5).add(NEEDLES * 1.6 + 1))), () => { // trees further away need not ask
+        const at = uint(this.kind.element(k.mul(4)).y).add(b.min(uint(254))).mul(3).toVar(), M = recs.element(at.add(2)).toVar(), B = this.book.element(uint(M.x).mul(2)).toVar(), B1 = this.book.element(uint(M.x).mul(2).add(1)).toVar(), no = float(vertexIndex).sub(B.z).toVar(), per = float(B.w).toVar();
+        If(float(vertexIndex).greaterThanEqual(B1.x), () => { no.assign(float(vertexIndex).sub(B1.x)); per.assign(B1.y); }); // the second level comes after the first in the store
+        If(no.greaterThanEqual(0).and(no.lessThan(B.y.mul(per))), () => {
+          const A = recs.element(at).toVar(), Q = recs.element(at.add(1)).toVar(), big = A.w.mul(this.#own(M.y, I.z).mul(0.55).add(0.7)), { d, reach } = this.#near(table, pages, uint(B.x.add(floor(no.div(per).add(1e-3)))).mul(SPAN).toVar(), { A, Q, big, s, a, I, from: T.xyz.sub(this.eye) });
+          out.assign(smoothstep(reach.mul(0.9), reach.mul(0.72), d));
+        });
+      });
+      return out;
+    })();
+  }
+  /** What a corner of a pack belongs to: its page, the number of its triangle there, which corner it is, and how a place on the twig lies seen from the eye. */
+  #pack() {
+    const e = storage(this.list, 'uint', WHOLE).toReadOnly().element(instanceIndex).toVar(), o = e.bitAnd(uint(4095)).mul(PAGE).toVar(), pages = storage(this.pages, 'vec4', SHEET_MAX * PAGE).toReadOnly(), page = i => pages.element(o.add(i)), table = storage(this.table, 'vec4', this.table.count).toReadOnly(),
+      no = e.shiftRight(uint(12)).mul(PACK).add(vertexIndex.div(uint(3))).toVar(), corner = vertexIndex.mod(uint(3)).toVar(), foot = page(4).w, end = page(6).w, size = page(2).w;
+    const lie = p => {
+      const g = p.z.sub(foot).div(end.sub(foot)).mul(ROWS - 1).toVar(), j = g.floor().clamp(0, ROWS - 2).toVar(), f = g.sub(j), r = uint(j).mul(2).toVar(), M0 = page(r).xyz.toVar(), M1 = page(r.add(2)).xyz.toVar(), X = mix(page(r.add(1)).xyz, page(r.add(3)).xyz, f).toVar(), Z = normalize(M1.sub(M0)).toVar(), Y = normalize(cross(Z, X)).mul(size).toVar();
+      return { at: mix(M0, M1, f).add(X.mul(p.x)).add(Y.mul(p.y.sub(page(0).w.mul(abs(p.x))))).toVar(), way: v => X.mul(v.x).add(Y.mul(v.y)).add(Z.mul(v.z).mul(size)), place: g.div(ROWS - 1).clamp(0, 1) };
+    };
+    return { page, table, no, corner, lie, size, first: uint(page(8).w) };
+  }
+  /** The light on a twig, as worked out once for all of it. */
+  #lamp(page, place) {
+    const L = page(10), air = this.#air(uint(page(9).w)), lit = varying(vec2(mix(L.x, L.y, place).mul(air.sunny).mul(L.w), L.z));
+    return { air, sun: lit.x, open: lit.y };
+  }
+  #fleck(geo, seen, colour, page, depth) {
+    const t = this.t, m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), rel = varying(seen), wp = rel.add(cameraWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz), slid = varying(page(11).xyz); // the eye out of the camera's own matrix: with a vertexNode three.js asks for the inverse projection by itself, and who asks first settles the order of the numbers all programs share (warm.mjs)
+    m.vertexNode = cameraProjectionMatrix.mul(vec4(cameraViewMatrix.mul(vec4(seen, 0)).xyz, 1)); // counted from the eye: five kilometres from the middle of the map a needle would tremble
+    m.colorNode = colour(wp);
+    if (depth) m.depthNode = depth;
+    const v0 = t.viewProj.mul(vec4(wp, 1)), v1 = t.prevViewProj.mul(vec4(wp.sub(slid), 1));
+    m.mrtNode = mrt({ velocity: vec4(v0.xy.div(v0.w).sub(v1.xy.div(v1.w)), t.velocity(wp).z, 1) });
+    return new THREE.Mesh(geo, m);
+  }
+  #packs() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Int8Array(PACK * 3 * 4), 4));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(PACK * 3).map((_, i) => i), 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    return g.setIndirect(this.args, []);
+  }
+  /** Needles are single slim triangles, shoots flat pieces; both turn to the eye and take the light as if they were round. */
+  #needles() {
+    const { page, table, no, corner, lie, size, first } = this.#pack(), pieces = page(1).w, shown = page(3).w, kind = page(5).w, u = page(7).w, colours = uniformArray(thorns.colours);
+    const row = float(no).lessThan(pieces).select(no, no.sub(uint(pieces)).add(uint(page(13).z))).mul(2).toVar(); // far shoots are left out, needles follow after the last
+    const E0 = table.element(first.add(row)).toVar(), E1 = table.element(first.add(row).add(1)).toVar(), there = lie(E0.xyz), wood = E0.w.lessThan(0).toVar(), point = E0.w.lessThan(-2.5), other = E0.w.lessThan(-1.5).and(point.not()), square = wood.and(point.not()), one = float(corner.equal(uint(1))), two = float(corner.equal(uint(2))),
+      left = float(no).sub(pieces).toVar(), grown = wood.select(float(1), shown.sub(left).div(shown.mul(0.25)).clamp(0, 1)).toVar(),
+      far = other.select(one.oneMinus(), two).toVar(), across = square.select(other.select(corner.equal(uint(0)).select(-1, 1), one.mul(2).sub(1)), one.sub(corner.equal(uint(0)).select(1, 0))).toVar(), // V: a shoot ends where the next piece begins, also on a bent twig
+      V = Fn(() => {
+        const v = there.way(E1.xyz).toVar();
+        If(wood, () => v.assign(lie(E0.xyz.add(E1.xyz)).at.sub(there.at)));
+        return v;
+      })().mul(grown).toVar(), d = max(length(there.at), 0.02).toVar(), side = normalize(cross(V.add(vec3(1e-7, 0, 0)), there.at)).toVar(), thick = max(E1.w.mul(size).mul(wood.select(float(0.58), smoothstep(0.25, 1, d).mul(0.45).add(1))), this.dot.mul(d).mul(wood.select(1.1, 1.6))).mul(grown).toVar(),
+      seen = there.at.add(V.mul(far)).add(side.mul(across).mul(thick.mul(0.5))), face = normalize(cross(V, side)).toVar(), toEye = face.mul(dot(face, there.at).lessThan(0).select(1, -1)),
+      N = varying(toEye.mul(0.6).add(side.mul(across).mul(0.85)).add(normalize(V.add(1e-7)).mul(far.mul(0.25)))), look = varying(vec4(E0.w.clamp(0, 2), far, float(wood), u)), base = uint(kind).mul(3), dark = varying(colours.element(base).xyz), light = varying(colours.element(base.add(1)).xyz), bark = varying(colours.element(base.add(2)).xyz), { air, sun, open } = this.#lamp(page, there.place);
+    this.needleGeo = this.#packs();
+    return this.#fleck(this.needleGeo, seen, wp => Fn(() => {
+      const isWood = step(0.5, look.z), needle = look.x.greaterThan(1.5).select(vec3(0.1, 0.062, 0.028), mix(dark, light, look.x.min(1))).mul(this.#tint(look.w, float(0))), plain = mix(needle.mul(mix(float(0.62), float(1.12), look.y)), bark.mul(0.8), isWood).toVar(), grey = dot(plain, vec3(0.3, 0.55, 0.15)); // as in the pictures
+      return vec4(this.#light({ albedo: mix(vec3(grey), plain, isWood.mul(-0.3).add(0.78)).mul(isWood.mul(-0.4).add(1.12)), n: normalize(N), snow: float(0), thin: float(1), wood: isWood.mul(0.55) }, wp, sun, open.mul(mix(look.y.mul(0.3).add(0.85), float(0.8), isWood)), air, air.field), 1);
+    })(), page);
+  }
+  /** Snow on the shoots: soft crumbs side by side, thick where much of it lies, with the needles sticking out between them. */
+  #crumbs() {
+    const t = this.t, { page, table, no, corner, lie, size, first } = this.#pack(), D = page(12), pieces = page(13).z, E = first.add(uint(pieces.add(D.y)).add(no).mul(2)).toVar(), E0 = table.element(E).toVar(), E1 = table.element(E.add(1)).toVar(), there = lie(E0.xyz), way = normalize(there.way(E1.xyz)).toVar(),
+      lump = t.noiseAt(E0.xyz.mul(9).add(D.w)).sub(0.5).mul(1.5).add(t.noiseAt(E0.xyz.mul(37).add(D.w)).sub(0.5).mul(0.7)), much = float(no).greaterThanEqual(D.z).select(0, smoothstep(D.x.oneMinus(), D.x.oneMinus().add(0.45), lump.add(0.5))).mul(smoothstep(0.93, 0.6, abs(way.y))).mul(page(11).w).toVar(),
+      r = max(E1.w.mul(size).mul(much.mul(0.8).add(0.25)), this.dot.mul(length(there.at)).mul(0.9)).mul(step(0.03, much)).mul(smoothstep(0.1, 0.35, length(there.at))).toVar(), to = normalize(there.at).negate().toVar(), flat = way.sub(to.mul(dot(way, to))).add(vec3(1e-4, 0, 0)).toVar(), right = normalize(flat).toVar(), up = cross(to, right).toVar(), stretch = length(flat).mul(0.7).add(1.05), // laid along the shoot: a roll, not a string of pearls
+      turnBy = float(corner).mul(TAU / 3).add(E0.w.mul(TAU)), q = vec2(cos(turnBy), sin(turnBy)).mul(2),
+      seen = there.at.add(vec3(0, r.mul(0.55).add(size.mul(0.002)), 0)).add(right.mul(q.x.mul(stretch)).add(up.mul(q.y)).mul(r)), Q = varying(q), seed = varying(E0.w), R = varying(right), U = varying(up), To = varying(to), { air, sun, open } = this.#lamp(page, there.place);
+    this.crumbGeo = this.#packs();
+    // every crumb is a ball for the depth too, so neighbours run into each other without an edge
+    const round = varying(seen).add(To.mul(varying(r).mul(sqrt(max(dot(Q, Q).oneMinus(), 0))))), spot = cameraProjectionMatrix.mul(vec4(cameraViewMatrix.mul(vec4(round, 0)).xyz, 1));
+    return this.#fleck(this.crumbGeo, seen, wp => Fn(() => {
+      const rag = t.noiseAt(vec3(Q.mul(0.9), seed.mul(90))).sub(0.5).mul(1.1).add(t.noiseAt(vec3(Q.mul(2.7), seed.mul(40))).sub(0.5).mul(0.6)), d = length(Q).add(rag).toVar();
+      Discard(d.greaterThan(1));
+      // the same dents and grains as the snow of the cushions (#surface), and blue light from below
+      const n0 = normalize(R.mul(Q.x).add(U.mul(Q.y)).add(To.mul(sqrt(max(d.mul(d).oneMinus(), 0.03))))).toVar(), grain = wp.sub(vec3(floor(this.eye.x), 0, floor(this.eye.z))), bump = t.slopeAt(grain.mul(131)).mul(0.22).add(t.slopeAt(vec3(Q.mul(1.4), seed.mul(70))).mul(0.2)), n = normalize(n0.mul(0.8).add(vec3(0, 0.25, 0)).sub(bump)).toVar();
+      return vec4(this.#light({ albedo: vec3(0.9, 0.925, 0.96).mul(mix(vec3(1), vec3(0.66, 0.8, 1), smoothstep(0.35, -0.6, n0.y))), n, snow: float(1), thin: smoothstep(0.5, 1, d).mul(0.6), wood: float(0) }, wp, sun, open.mul(smoothstep(-0.9, 0.7, n0.y).mul(0.45).add(0.55)), air, air.field), 1);
+    })(), page, spot.z.div(spot.w));
   }
   /** Shade of the mountain (sunny: once per tree), of other trees and of houses. The test starts outside the crown: the tree's own shade is worked out exactly. */
   #sun(sunny, wp, h) {
@@ -747,6 +927,8 @@ export class Forest {
         turned = cut ? 0 : Math.acos(Math.min(1, e[8] * L.x + e[9] * L.y + e[10] * L.z)) * dots, went = cut ? 0 : cam.position.distanceTo(L.p) * dots, ease = (u, v) => { u.value = cut ? 0 : u.value + (Math.min(v, 400) - u.value) * (v > u.value ? 0.5 : 0.12); };
       ease(this.swing, turned);
       ease(this.glide, went);
+      const fast = Math.min(Math.max((this.glide.value - 80) / 160, 0), 1);
+      this.calm.value = 1 - 0.45 * fast * fast * (3 - 2 * fast); // from some 25 km/h on
       Object.assign(L, { x: e[8], y: e[9], z: e[10] });
       L.p.copy(cam.position);
     }
@@ -776,23 +958,29 @@ export class Forest {
     this.blocks.needsUpdate = true;
     // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
     const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
-    let close = 0;
+    let close = 0, real = false; // real: a tree with needles stands within reach
     this.around(x, z, scale * 54 + 2.5 + BAND + 1, i => {
       close++;
       const o = i * 4, h = T[o + 3], low = T[o + 1];
       for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;
       const k = I[o] | 0, kd = kinds[k], s = h / kd.H, R = (kd.reach * 1.3 + 4.5) * s + 0.5, flat = Math.hypot(T[o] - x, T[o + 2] - z), up = Math.max(y - low - h * 1.1, low - y, 0), tall = Math.max(Math.abs(y - low), Math.abs(y - low - h * 1.1)),
         least = (Math.max(Math.hypot(Math.max(flat - R, 0), up) - 1, 0) * 0.86) / scale, most = (Math.hypot(flat + R, tall) * 1.14) / scale;
+      real ||= kd.evergreen && least < NEEDLES * this.calm.value;
       for (let l = 0; l < LODS; l++) {
         if (most < EDGE[l] * (1 - MELT)) break;
         if (least * 0.8 < EDGE[l + 1]) W[(NB + k) * LODS + l] = 1;
         if (least < EDGE[l + 1]) for (const b of this.uses[k]) W[b * LODS + l] = 1;
       }
     });
+    this.real.value = +real;
+    this.needleGeo.indirectOffset = real ? [this.needleAt] : [];
+    this.crumbGeo.indirectOffset = real ? [this.crumbAt] : [];
+    this.sort.dispatchSize = [real ? (CLOSE_MAX * MOST) / 64 : 1, 1, 1];
+    this.dot.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / renderer.getDrawingBufferSize((this.wide ??= new THREE.Vector2())).y;
     [this.leafGeo, this.solidGeo, this.farGeo].forEach((g, j) => { g.indirectOffset = this.offers[j].filter((_, i) => W[this.offers[j].who[i]]); });
     this.pick.dispatchSize = [seen, 1, 1];
     this.pickBoughs.dispatchSize = [Math.min(close, NEAR_MAX) * 4, 1, 1];
-    renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.finish])); // one pass: the chip need not stop and start between them
+    renderer.compute((this.steps ??= [this.zero, this.pick, this.pickBoughs, this.sort, this.finish])); // one pass: the chip need not stop and start between them
     if (this.breath.array.length) this.breath.array = new Float32Array(0); // written and read by the chip alone: it has its own copy now, ours is let go
     this.busy.value = this.shakes.array.some(v => this.t.time.value - v.y < 6 && this.t.time.value >= v.y) ? 1 : 0;
     this.brushed.value = this.passed.array.some(v => v.x >= 0) ? 1 : 0;

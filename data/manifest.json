@@ -102,18 +102,18 @@
     },
     "walls0.bin": {
       "bytes": 949779648,
-      "sha256": "9a4fe5aeed9bde14f70cd4d934bde8b57f15ba19a7052063ed0e6386512aec15",
-      "asset": "walls0.bin.9a4fe5aeed9b.zst"
+      "sha256": "f97c748681356f3fb497819d32bdb358f1474dd0ed9d668fc03e758e5e3aeda3",
+      "asset": "walls0.bin.f97c74868135.zst"
     },
     "walls1.bin": {
       "bytes": 948555136,
-      "sha256": "e70dbfb6df597c62d2a11b975c909daa3b001a4306686b9de5d4c391dadd47a6",
-      "asset": "walls1.bin.e70dbfb6df59.zst"
+      "sha256": "77c254a26573224cd9f9b85c4cd92fe2254ba248c899a26fcabab6be323c89ea",
+      "asset": "walls1.bin.77c254a26573.zst"
     },
     "walls2.bin": {
       "bytes": 108229888,
-      "sha256": "8017509f7e93890ee3d4237bc079c4efb77a434454bb8c7e5614570945aa1110",
-      "asset": "walls2.bin.8017509f7e93.zst"
+      "sha256": "237e3f2d6724f02242527646295e91cf8cdc74651802486c7e6a0248be9d9dd1",
+      "asset": "walls2.bin.237e3f2d6724.zst"
     }
   }
 }

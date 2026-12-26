@@ -42,6 +42,13 @@ const thereFn = wgslFn(`fn wallThere(g: vec2<f32>, slot: f32, out1: f32, pics: p
   return select(0.0, 1.0, off < 0.9);
 }
 ${helpers.replace('wallAt', 'wallAt3')}`);
+const sameFn = wgslFn(`fn wallSame(g: vec2<f32>, slot: f32, out1: f32, far: f32, pics: ptr<storage, array<u32>, read>) -> f32 {
+  let c = floor(g + 0.5); let f = g - c; let q = vec2<i32>(c); let s = i32(slot + 0.5); var sum = 0.0;
+  let wx = vec3<f32>(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wy = vec3<f32>(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y));
+  for (var r = 0; r < 9; r++) { let a = wallAt4(pics, s, q + vec2<i32>(r % 3 - 1, r / 3 - 1)).x; if (a > 0.5 && abs((a - 4096.0) * 0.003 - out1) < far) { sum += wx[r % 3] * wy[r / 3]; } }
+  return sum;
+}
+${helpers.replace('wallAt', 'wallAt4')}`);
 /** A direction folded into two numbers, and back. */
 export const fold = wgslFn(`fn wallFold(n: vec3<f32>) -> vec2<f32> { let e = n.xz / (abs(n.x) + abs(n.y) + abs(n.z)); let w = (1.0 - abs(e.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0)); return select(w, e, n.y >= 0.0); }`);
 export const unfold = wgslFn(`fn wallUnfold(e: vec2<f32>) -> vec3<f32> { let y = 1.0 - abs(e.x) - abs(e.y); let w = (1.0 - abs(e.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0)); let q = select(w, e, y >= 0.0); return normalize(vec3<f32>(q.x, y, q.y)); }`);
@@ -109,6 +116,8 @@ export class Walls {
         const span = vO.dFdx().cross(vO.dFdy()).toVar(),
           thin = span.dot(vA).abs().div(span.length().max(1e-9)).toVar();
         thin.lessThan(at.w.lessThan(1.001).select(this.tear.x, this.tear.y)).discard();
+        const same = depth ? null : sameFn({ g: vG, slot: vS, out1: vO.dot(vA), far: this.even.x, pics }).toVar();
+        if (same) same.lessThan(this.even.y).discard();
         if (l) If(this.bridge.greaterThan(0).and(at.w.lessThan(1.001)), () => thereFn({ g: vG, slot: vS, out1: vO.dot(vA), pics }).lessThan(0.5).discard());
         // Beyond its cube the next picture carries on. Only the fold of a lip goes further: it runs back to whatever lies behind it.
         o.x.max(o.y).max(o.z).greaterThan(half).and(at.w.lessThan(1.001)).or(at.w.lessThan(0.999)).discard();
@@ -161,6 +170,8 @@ export class Walls {
   }
   back = uniform(0.2); // metres
   tear = uniform(new THREE.Vector2(0.06, 0)); // squares of the sheet that run almost straight away from their picture (sine of the angle) are only stretched between two rocks and are left out (x: rock, y: folded lips). 0.03 leaves white stripes, 0.12 opens holes
+  floor = uniform(new THREE.Vector2(0.6, 0.85)); // slope of sunk ground (rise by run) from which it is painted as rock where a hole in the wall shows it
+  even = uniform(new THREE.Vector2(1, 0.8)); // a pixel stays when at least y of its surroundings in its own picture lie within x metres of it; else it hangs across a gap
   bridge = uniform(1); // 0: the coarser meshes are not held against the picture, to compare
   sail = uniform(1); // 0: snow on stretched squares as on any other, to compare
   beside = uniform(1); // 0: steep ground beside a wall keeps its own snow, to compare

@@ -133,6 +133,24 @@ const groundFn =
 }
 ${spline}`);
 
+// How the rock is layered, held still over a stretch of rock; at an uneven line it jumps to the next. The blocks count from the origin, kilometres away: when the frame followed the map
+// smoothly, the smallest turn pushed them along by hundreds of metres and drew them out into ruler-straight stripes of rock and snow. y, how light the rock is, stays smooth.
+const frame = name => `fn ${name}(lay: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
+  let a = sin(p.x * 0.31 + 1.7 * sin(p.y * 0.17)) + 0.6 * sin(p.y * 0.83 - 1.3 * sin(p.x * 0.47)) + 0.35 * sin(p.x * 2.1 + 2.0 * sin(p.y * 1.7)); let b = sin(p.y * 0.27 + 1.9 * sin(p.x * 0.21)) + 0.6 * sin(p.x * 0.71 - 1.3 * sin(p.y * 0.53)) + 0.35 * sin(p.y * 2.3 + 2.0 * sin(p.x * 1.9));
+  return lay * vec3<f32>(3.0, 8.0, 8.0) + vec3<f32>(a, b, a - b) * 0.08;
+}`;
+const heldFn = wgslFn(`fn held(lay: vec4<f32>, p: vec2<f32>) -> vec4<f32> { let q = floor(heldAt(lay.xzw, p) + 0.5) / vec3<f32>(3.0, 8.0, 8.0); return vec4<f32>(q.x, lay.y, q.yz); }
+${frame('heldAt')}`);
+// Where that frame jumps snow lies over the seam, or one slab ends there along a smooth curve, as if cut out. Steep rock has no snow to hide it, and needs none: rock goes on at both sides.
+const seamFn = wgslFn(`fn heldSeam(p: vec2<f32>, much: f32, up: f32, tex: texture_2d<f32>, nt: texture_3d<f32>, s: sampler) -> f32 {
+  if (much < 0.02 || up < 0.62) { return much; }
+  let v = heldBt(textureSampleLevel(tex, s, (p + 20000.0) / 40000.0, 0.0).xzw, p); let x = p + vec2<f32>(0.5, 0.0); let z = p + vec2<f32>(0.0, 0.5);
+  let vx = (heldBt(textureSampleLevel(tex, s, (x + 20000.0) / 40000.0, 0.0).xzw, x) - v) * 2.0; let vz = (heldBt(textureSampleLevel(tex, s, (z + 20000.0) / 40000.0, 0.0).xzw, z) - v) * 2.0;
+  let f = fract(v + 0.5); let d = min(f, 1.0 - f) / max(sqrt(vx * vx + vz * vz), vec3<f32>(1e-4)); // metres to the next jump
+  let t = textureSampleLevel(nt, s, vec3<f32>(p / 3.7, 0.3), 0.0).x + 0.6 * textureSampleLevel(nt, s, vec3<f32>(p / 1.3, 0.7), 0.0).x + 0.4 * textureSampleLevel(nt, s, vec3<f32>(p / 0.41, 0.1), 0.0).x - 1.0; // torn like any edge of snow on rock
+  return much * mix(1.0, smoothstep(0.75, 1.0, min(d.x, min(d.y, d.z)) + t * 2.6), smoothstep(0.62, 0.76, up));
+}
+${frame('heldBt')}`);
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
   wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32) -> mat4x4<f32> {
@@ -908,6 +926,7 @@ export class TerrainView {
           used: this.snowDay.used,
           hang: this.treeSnow,
         });
+    const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
     if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the snow the board cuts itself (src/grain/)
     this.paint.setup((p, px) => {
@@ -929,8 +948,8 @@ export class TerrainView {
           ctlAt: texture(ctl, u).level(0),
           road: texture(roadTex, u).level(0).r.mul(k),
           pm: px,
-          much: mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k),
-          lay: texture(stoneTex, p.add(20000).div(40000)).level(0),
+          much: seam(p, mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k), vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
+          lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
         }).toVar(),
         n = s.element(0),
         q = s.element(3);
@@ -993,7 +1012,7 @@ export class TerrainView {
                 r: far1,
                 much,
                 crag: cragOf(q, float(0.5), much),
-                lay: texture(stoneTex, q.add(20000).div(40000)).level(0),
+                lay: heldFn({ lay: texture(stoneTex, q.add(20000).div(40000)).level(0), p: q }),
                 blocks: this.blocks,
                 nt: noise3,
                 ns: sampler(noise3),
@@ -1011,6 +1030,8 @@ export class TerrainView {
               const by = [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(o => this.walls.over(q.add(vec2(...o)))).reduce((a, b) => a.max(b));
               under.assign(own.max(by.mul(this.walls.beside)).mul(steep));
             });
+            // Through a hole in a wall the sunk ground shows: where it is steep it is rock too, or it stood there as a white window.
+            under.assign(under.max(smoothstep(0.8, 0.95, own).mul(smoothstep(this.walls.floor.x, this.walls.floor.y, length(h.yz)))));
           }
         });
         return vec3(g2.x.add(shift.x.div(lod)), height.add(shift.y).sub(dot(r, r).div(14800000)), g2.y.add(shift.z.div(lod))); // earth curvature with refraction
@@ -1092,10 +1113,10 @@ export class TerrainView {
             .toVar(),
           foot1 = texture(ctl, u).level(lift.add(3)).g, // broken rock lies scattered below and beside every cliff
           rockNear = max(texture(ctl, u).level(lift).g, smoothstep(0.1, 0.55, foot1).mul(0.085).mul(ctlAt.r.oneMinus()));
-        const lay = texture(stoneTex, wide).level(0).toVar(),
+        const lay = heldFn({ lay: texture(stoneTex, wide).level(0), p: wide.mul(40000).sub(20000) }).toVar(),
           rockWide = texture(rockTex, wide).grad(dpx.div(40000), dpy.div(40000)).r,
           // beyond the surveyed 40 km only the slope can tell
-          much = isWall.select(0.55, mix(smoothstep(36, 52, degrees(acos(sn.y.clamp(0, 1)))), mix(rockWide, rockNear, k), known)).toVar();
+          much = isWall.select(0.55, seam(wide.mul(40000).sub(20000), mix(smoothstep(36, 52, degrees(acos(sn.y.clamp(0, 1)))), mix(rockWide, rockNear, k), known), sn.y)).toVar();
         const paintHere = () => {
           const pm = length(dpx).mul(length(dpy)).max(1e-8).sqrt().toVar();
           If(isWall.not(), () => g.assign(slopeAt(p, g.x, pm)));

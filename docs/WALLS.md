@@ -16,6 +16,10 @@ Only shapes finer than the points (about 20 cm) are made up, by the paint, and t
 spot, so no rock is there. The last round of the bake (`trim`) uses this against planks and poles between two rocks: it tests five spots along every jump of more than
 1.2 m, and one spot in proven empty air, more than 0.5 m from any laser point, is enough to cut it. Tried and dropped: cutting only where the rock below is drawn too. It brought most of the planks back.
 
+**One place, one picture** (last step after every bake, 5 minutes): `python tools/check/wall_own.py data/baked apply`. A picture that sees rock edge-on stretches its 25 cm steps to a metre and more, and came through the picture that faces the same rock squarely as
+planks and white teeth. Such a spot goes, but only where better pictures go on round it to all sides; loosen that and white windows open in good walls. `count 3121` counts steps of more than a metre: 644,467 before, 318,947 after. It only takes away, so run it once, on fresh squares (`apply x0,z0,x1,z1`).
+What it leaves, `wallSame` in `src/walls.js` cuts: a pixel whose surroundings in its own picture mostly lie more than a metre off hangs across a gap. Through a hole the sunk ground shows; where that is steep it is rock too (`floor`).
+
 **After a change of the ground** only the squares that stand on changed ground need baking: `bake_walls.py <new data> <points> --from <folder of the last bake with walls_work>` takes over the rest,
 byte for byte the same (tested on two squares baked afresh). 1,065 of 3,494 squares after the groomer of 25 December.
 

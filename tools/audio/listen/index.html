@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Open Snow · Listening room</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf3f6;color:#163249;font:16px system-ui,sans-serif}
+main{width:min(780px,91%);margin:6vh auto}
+header,.line,label{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header,h2,small,output{font:12px ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase}
+header{padding-bottom:16px;border-bottom:1px solid #aec2ce}
+h1{font:normal clamp(42px,7vw,66px) Georgia,serif;letter-spacing:-.05em;margin:26px 0}
+h2{margin:32px 0 14px}
+button{font:inherit;color:inherit;background:white;border:0;border-radius:6px;cursor:pointer;padding:14px}
+button:hover{background:#d8e7ef}
+button:active,button[aria-pressed=true],button.hit{background:#194768;color:white}
+#music{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#music button{text-align:left;display:grid;grid-template-columns:34px auto;align-items:center}
+b{grid-row:span 2;font-size:17px}
+small{font-size:10px;opacity:.76;margin-bottom:4px}
+.line{margin:18px 0;font-size:14px}
+input{accent-color:#20557b;min-width:0;flex:1;cursor:pointer}
+label{flex:1}
+#buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(129px,1fr));gap:7px;font-size:14px}
+#buttons button:last-child{grid-column:span 2}
+p{font-size:14px;color:#456174}
+@media(max-width:580px){#music{grid-template-columns:1fr}.controls{flex-direction:column;align-items:stretch}main{margin:24px auto}}
+</style>
+<main>
+<header><strong>Open Snow</strong> Les 2 Alpes</header>
+<h1>Listening room</h1>
+<div id="music"></div>
+<div class="line"><output id="position">0:00</output><input type="range" aria-label="Seek" id="seek" value="0" step=".1" disabled><output id="duration">0:00</output></div>
+<div class="line controls"><label>Still <input id="speed" type="range" value="45" aria-label="Ride speed"> Fast</label>
+<label>Music <input id="level" type="range" value="70" aria-label="Music volume"></label></div>
+<h2>Menu &amp; ride</h2>
+<div id="buttons"></div>
+<p id="status" role="status">Try a sound on its own or over the music. Press the playing track to pause.</p>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id)
+const ctx = new AudioContext()
+const cache = new Map()
+function load(path) {
+  if (!cache.has(path)) cache.set(path,fetch(path).then(async r=>{
+    if (!r.ok) throw Error(path)
+    return ctx.decodeAudioData(await r.arrayBuffer())
+  }).catch(e=>{cache.delete(path); throw e}))
+  return cache.get(path)
+}
+const say = message => $('status').textContent=message
+const clock = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
+let selected, active, offset=0, start=0, request=0
+const tracks = [
+  ['day','Daytime ride','Sun on the traverse'],['title','Title screen','Before the lifts'],
+  ['/audio/day1','Current game','Day one'],['/audio/day2','Current game','Day two']
+]
+function mix(){
+  if(!active)return
+  const s=selected==='title'?0.45:$('speed').value/100
+  const gain=$('level').value/100*.61
+  active.forEach(({g},i)=>g.gain.setTargetAtTime(gain*[.8+.2*s,.55+.5*s,.78+.22*s][i],ctx.currentTime,.09))
+}
+$('speed').oninput=$('level').oninput=mix
+function stop(){
+  request++
+  active?.forEach(({v,g})=>{
+    g.gain.setTargetAtTime(0,ctx.currentTime,.012)
+    v.stop(ctx.currentTime+.08)
+  })
+  active=null
+  for(const b of $('music').children){
+    b.setAttribute('aria-pressed','false')
+    b.firstChild.textContent='▶'
+  }
+}
+async function play(id,at){
+  ctx.resume()
+  stop()
+  const token=request
+  selected=id
+  const button=$(id)
+  button.firstChild.textContent='…'
+  $('seek').disabled=true
+  try{
+    const parts=await Promise.all(['body','detail','space'].map(k=>load(id+'-'+k+'.opus')))
+    if(token!==request)return
+    const length=parts[0].duration
+    $('seek').max=length
+    $('seek').disabled=false
+    $('duration').textContent=clock(length)
+    offset=at>=length?0:at
+    start=ctx.currentTime+.025
+    active=parts.map(buffer=>{
+      const v=ctx.createBufferSource(),g=ctx.createGain()
+      g.gain.value=0
+      v.buffer=buffer
+      v.connect(g).connect(ctx.destination)
+      v.start(start,offset)
+      return {v,g}
+    })
+    active[0].v.onended=()=>{if(token===request){stop();offset=0;display();say('Finished.')}}
+    mix()
+    button.firstChild.textContent='Ⅱ'
+    button.setAttribute('aria-pressed','true')
+    say(id==='title'?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
+  }catch(e){if(token===request){stop();say('Could not play this track. Try again.')}}
+}
+for(const [id,label,title] of tracks){
+  const b=document.createElement('button')
+  b.id=id
+  b.innerHTML='<b aria-hidden="true">▶</b><small>'+label+'</small>'+title
+  b.onclick=()=>{
+    if(selected===id && active){
+      offset+=Math.max(0,ctx.currentTime-start)
+      stop()
+      say('Paused. Press the same track to continue.')
+    }else play(id,id===selected?offset:0)
+  }
+  $('music').append(b)
+}
+function display(){
+  const t=offset+(active?Math.max(0,ctx.currentTime-start):0)
+  $('seek').value=t
+  $('position').textContent=clock(t)
+}
+setInterval(()=>{if(active && !$('seek').matches(':active'))display()},150)
+$('seek').onchange=()=>{
+  offset=+$('seek').value
+  if(active)play(selected,offset)
+  else display()
+}
+const sounds={move:'Hover',choose:'Choose',back:'Back',open:'Open map',close:'Close map',place:'Pick a spot',drop:'Drop in',pause:'Pause',resume:'Resume',weather:'Weather',time:'Time of day',land:'Clean landing',save:'Save ride'}
+for(const [key,label] of Object.entries(sounds)){
+  const b=document.createElement('button')
+  b.textContent=label
+  const file=key+'.wav'
+  load(file).catch(()=>{})
+  b.onclick=async()=>{
+    ctx.resume()
+    try{
+      const v=ctx.createBufferSource()
+      v.buffer=await load(file)
+      v.playbackRate.value=.983+Math.random()*.034
+      v.connect(ctx.destination)
+      v.start()
+      b.classList.add('hit')
+      v.onended=()=>b.classList.remove('hit')
+    }catch{say('Could not play '+label)}
+  }
+  if(key==='move')b.onpointerenter=e=>{if(e.pointerType==='mouse'&&ctx.state==='running')b.click()}
+  $('buttons').append(b)
+}
+</script>
+</html>

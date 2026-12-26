@@ -118,7 +118,7 @@ const { halls, none: hallless } =
   q.get('halls') === '0' ? { halls: [], none: [] } : plan(resortData.lifts, new Float32Array(bv), ground, resortData.gone); // ?halls=0: closed stations as before, to compare
 digOut(halls, ground);
 moveIn(halls);
-ground.pack(); // from here on two bytes a height
+ground.pack().around(new Uint16Array(peak)); // from here on two bytes a height
 h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
@@ -384,17 +384,11 @@ const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
 const camWas = new THREE.Vector3();
 const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1) };
-const reach = (x, y, z) => {
-  const k = sky.key,
-    h = Math.hypot(k.x, k.z) || 1e-4;
-  for (let t = 8; t < 7000; t *= 1.16) if (ground.height(x + (k.x / h) * t, z + (k.z / h) * t) > y + (k.y / h) * t) return 0;
-  return 1;
-};
 let onRider = 1;
 function shadeRider(dt) {
   const p = play.at;
   shadeRider.n = ((shadeRider.n ?? 0) + 1) % 3;
-  if (!shadeRider.n) shadeRider.lit = reach(p.x, p.y + 1, p.z);
+  if (!shadeRider.n) shadeRider.lit = +ground.sunny(p.x, p.y + 1, p.z, sky.key);
   onRider += ((shadeRider.lit ?? 1) - onRider) * (1 - Math.exp(-dt * 9));
   sunLight.intensity = 3.1 * onRider * clouds.through(dt);
 }
@@ -405,15 +399,7 @@ function probe() {
     r = [6, 45, 170][Math.floor(i / 3)],
     x = cam.position.x + Math.sin(a) * r,
     z = cam.position.z - Math.cos(a) * r,
-    y = ground.height(x, z) + 1,
-    k = sky.key,
-    h = Math.hypot(k.x, k.z) || 1e-4;
-  let open = 1;
-  for (let t = 12; t < 7000; t *= 1.16)
-    if (ground.height(x + (k.x / h) * t, z + (k.z / h) * t) > y + (k.y / h) * t) {
-      open = 0;
-      break;
-    }
+    open = ground.sunny(x, ground.height(x, z) + 1, z, sky.key, 12);
   eye.lit[i] = open * (0.5 + 0.5 * clouds.here);
   let s = 0;
   eye.lit.forEach((v, n) => {

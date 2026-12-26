@@ -143,6 +143,46 @@ export class Ground {
   height(x, z) {
     return this.sample(x, z).y;
   }
+  beyond = null; // the land outside this map, a number every 80 m, 40 km each way: only for `sunny`
+  /** peak: the wide map, 4000 by 4000, a height every 10 m. Half a megabyte is kept of it: between the middle and the top of each piece. */
+  around(peak) {
+    const n = 500,
+      out = new Uint16Array(n * n);
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        let sum = 0,
+          top = 0;
+        for (let b = 0; b < 8; b++)
+          for (let a = 0, o = (j * 8 + b) * 4000 + i * 8; a < 8; a++) {
+            const v = peak[o + a];
+            sum += v;
+            if (v > top) top = v;
+          }
+        out[j * n + i] = (sum / 64 + top) / 2;
+      }
+    this.beyond = out;
+    return this;
+  }
+  /** Does the sun reach this point, or does a mountain stand in the way? Also mountains beyond the edge of this map: near its southern end they are the ones that do. */
+  sunny(x, y, z, sun, from = 8) {
+    const flat = Math.hypot(sun.x, sun.z) || 1e-4,
+      dx = sun.x / flat,
+      dz = sun.z / flat,
+      rise = sun.y / flat,
+      east = this.west + this.w * this.step - 8,
+      south = this.north + this.h * this.step - 8;
+    for (let t = from; t < 12000; t *= 1.07) {
+      const h = y + rise * t,
+        px = x + dx * t,
+        pz = z + dz * t;
+      if (h > 4100) break; // above every summit
+      if (px > this.west + 8 && pz > this.north + 8 && px < east && pz < south) {
+        if (this.height(px, pz) > h) return false;
+      } else if (!this.beyond || Math.max(Math.abs(px), Math.abs(pz)) >= 20000) break;
+      else if (this.beyond[Math.floor((pz + 20000) / 80) * 500 + Math.floor((px + 20000) / 80)] * 0.06 + 600 > h + t * t / 14.8e6) return false;
+    }
+    return true;
+  }
   normal(x, z, out) {
     const s = this.sample(x, z);
     return out.set(-s.gx, 1, -s.gz).normalize();

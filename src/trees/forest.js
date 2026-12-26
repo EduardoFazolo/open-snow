@@ -5,6 +5,7 @@ import {
   dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat4, output, bool,
 } from 'three/tsl';
 import { Fall } from './fall.js';
+import { Litter } from './litter.js';
 import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS } from './library.js';
 // A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
@@ -115,7 +116,11 @@ export class Forest {
     this.#pick();
     this.#film();
     this.group = [this.#model(this.leafGeo, true), this.#model(this.solidGeo, false), this.#model(this.farGeo, false, true), this.#card(this.cardGeo, false)];
-    if (this.t.wells) this.#wells();
+    if (this.t.wells) {
+      this.#wells();
+      this.litter = new Litter(this.t);
+      group.add(...this.litter.meshes);
+    }
     this.fall = new Fall(this.t);
     group.add(this.fall.mesh);
     this.caster = this.#card(this.castGeo, true);
@@ -398,7 +403,7 @@ export class Forest {
       If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
       const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(old.select(float(-0.7), float(-2.1)))).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
-      const splash = smoothstep(0.05, -0.05, q.y.add(0.4).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
+      const splash = smoothstep(0.1, -0.1, q.y.add(0.62).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
       stuck.assign(max(stuck, splash.mul(0.96)));
       n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
     }).Else(() => {
@@ -447,7 +452,7 @@ export class Forest {
     const a = fract(u.mul(31.7)), b = fract(u.mul(77.1));
     const green = mix(vec3(0.88, 0.92, 0.82), vec3(1.28, 1.1, 0.72), a).mul(b.mul(0.5).add(0.8)),
       // one larch in twenty still holds its golden needles (as bright and yellow as the one in the reference film), the others go from brown to rust
-      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.65, 1.33, 0.78), step(0.95, b)).mul(fract(b.mul(9.1)).mul(0.3).add(0.88));
+      gold = mix(mix(vec3(0.86, 0.9, 0.95), vec3(1.25, 0.98, 0.72), a), vec3(1.65, 1.33, 0.78), step(0.95, b)).mul(fract(b.mul(9.1)).mul(0.75).add(0.62));
     return tone.greaterThan(1.5).select(vec3(b.mul(0.35).add(0.82)), tone.greaterThan(0.5).select(gold, green));
   }
   #model(geo, isLeaf, melts = isLeaf) {
@@ -667,7 +672,7 @@ export class Forest {
         w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).add(1),
         lip = exp(r.sub(w.mul(2.1)).div(w.mul(0.8)).pow(2).negate()).mul(0.045).mul(rag.mul(2).add(1)),
         pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(under).mul(green.mul(0.75).add(0.25)),
-        down = hole.mul(b.x).mul(0.5).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(rag2.add(0.5).mul(0.02).mul(under));
+        down = hole.mul(b.x).mul(green.mul(0.15).add(0.65)).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(rag2.add(0.5).mul(0.02).mul(under));
       return vec4(down, up, 0, // colours are cut off below 0, so down and up are kept apart
         hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
     })();
@@ -698,6 +703,11 @@ export class Forest {
       n++;
     });
     this.wellGeo.instanceCount = n;
+    this.litter.set(add => this.around(x, z, 17, (k, T) => {
+      const o = k * 4, kd = kinds[I[o] | 0], s = T[o + 3] / kd.H;
+      this.normal(T[o], T[o + 2], N);
+      add({ x: T[o], y: T[o + 1], z: T[o + 2], reach: Math.min(kd.reach * s * I[o + 1], 4), nx: N.x / N.y, nz: N.z / N.y, r: kd.r0 * s * 1.35, chance: I[o + 2], species: kd.species, snow: I[o + 3], evergreen: kd.evergreen });
+    }));
     this.wa.needsUpdate = this.wb.needsUpdate = true;
     const a = renderer.getClearAlpha(), c = renderer.getClearColor(new THREE.Color()), cam = (this.flat ??= new THREE.OrthographicCamera());
     renderer.setClearColor(0, 0);
@@ -720,7 +730,8 @@ export class Forest {
     this.before.value = this.was ?? this.t.time.value;
     {
       const e = cam.matrixWorld.elements, L = (this.last ??= { x: e[8], y: e[9], z: e[10], p: cam.position.clone() }), dots = 450 / Math.tan((cam.fov * Math.PI) / 360),
-        turned = Math.acos(Math.min(1, e[8] * L.x + e[9] * L.y + e[10] * L.z)) * dots, went = cam.position.distanceTo(L.p) * dots, ease = (u, v) => { u.value += (Math.min(v, 400) - u.value) * (v > u.value ? 0.5 : 0.12); };
+        cut = cam.position.distanceTo(L.p) > 25, // nobody moves so far in one picture: the camera was put somewhere else
+        turned = cut ? 0 : Math.acos(Math.min(1, e[8] * L.x + e[9] * L.y + e[10] * L.z)) * dots, went = cut ? 0 : cam.position.distanceTo(L.p) * dots, ease = (u, v) => { u.value = cut ? 0 : u.value + (Math.min(v, 400) - u.value) * (v > u.value ? 0.5 : 0.12); };
       ease(this.swing, turned);
       ease(this.glide, went);
       Object.assign(L, { x: e[8], y: e[9], z: e[10] });

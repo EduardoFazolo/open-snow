@@ -174,9 +174,11 @@ def snow(pic, load, seed, L, line_only, fingers=False, axis=None):
     at_ = np.mgrid[0:h, 0:w]; zoom = lambda a: nd.map_coordinates(fine(a, 2), [(at_[0] + .5) * per - .5, (at_[1] + .5) * per - .5], order=1); cov, hgt = np.pad(zoom(pic["cov"]), pad), np.pad(zoom(pic["h"] * pic["cov"]), pad)
     soft = 1.2 if line_only else 2.2; g = nd.gaussian_filter(cov, soft); H = nd.gaussian_filter(hgt, soft) / np.maximum(g, 1e-3); far = nd.distance_transform_edt(g < .03, return_distances=False, return_indices=True); H = H[tuple(far)]; H = nd.gaussian_filter(H, 1.5)
     n1, n2, n3 = noise(g.shape, 7, r), noise(g.shape, 4.5, r), noise(g.shape, 1.8, r); gy, gx = np.gradient(H); steep = np.clip((np.hypot(gx, gy) / cell - .7) / .9, 0, 1)
-    if line_only: s = np.clip(g * 2.4, 0, 1) - (.86 - .36 * load) + .20 * n1 + .06 * n2 - .7 * steep; w0, T = 2.6, .010 + .022 * load
+    z_ = (np.arange(g.shape[0]) - pad + .5) * cell + pic["rect"][2]; x_ = (np.arange(g.shape[1]) - pad + .5) * cell + pic["rect"][0]; slow = lambda q: (lambda a: a / a.std())(nd.gaussian_filter1d(r.normal(0, 1, len(z_) + 200), q))[100:-100]
+    if line_only: # bare wood holds a thin roll of snow on the branch itself, in stretches
+        W = (.024 + .030 * load) * np.clip((.97 - z_ / L) / .2, .05, 1) ** .5 * np.clip(1 + .2 * slow(8), .6, 1.5); q = (x_[None] - np.interp(z_, axis[:, 2], axis[:, 0])[:, None]) / W[:, None]
+        s = 1 - q ** 2 + .12 * n2 - 1.5 * nd.binary_opening(slow(10) > .1 + .9 * load, np.ones(7)).astype(float)[:, None]; w0, T = 2.8, .016 + .030 * load; H = np.repeat(np.interp(z_, axis[:, 2], axis[:, 1])[:, None], g.shape[1], 1) + .006 - .25 * W[:, None] * np.minimum(q ** 2, 2)
     else: # one long cushion rides on the branch: as wide as the load, round at the edge, hanging over on both sides. A light load breaks into a few cushions with a clean gap between them, never into flakes
-        z_ = (np.arange(g.shape[0]) - pad + .5) * cell + pic["rect"][2]; x_ = (np.arange(g.shape[1]) - pad + .5) * cell + pic["rect"][0]; slow = lambda q: (lambda a: a / a.std())(nd.gaussian_filter1d(r.normal(0, 1, len(z_) + 200), q))[100:-100]
         W = (.064 + .120 * load) * min(1.15, (L / 2.2) ** .5) * (.5 + .5 * np.sin(np.pi * np.clip(z_ / L * .85 + .15, 0, 1))) * np.clip((.97 - z_ / L) / .16, .05, 1) ** .5 * np.clip(1 + .17 * slow(12), .65, 1.4); off = x_[None] - (np.interp(z_, axis[:, 2], axis[:, 0]) + .22 * W * slow(13))[:, None]; q = off / W[:, None]
         gap = nd.binary_opening(slow(11) > (.22 if fingers else 1.22), np.ones(12)).astype(float)[:, None] # a gap is a hand wide or it is none
         s = 1 - q ** 2 + .24 * n1 + .10 * n2 + 1.1 * np.clip(g - .58, -.45, .3) - .25 * steep - 1.5 * gap
@@ -186,11 +188,11 @@ def snow(pic, load, seed, L, line_only, fingers=False, axis=None):
     inside = (s > 0) & (g > (.10 if line_only else .30)); lab, k = nd.label(inside); size = np.bincount(lab.ravel()); inside &= size[lab] > (10 if line_only else 260 * min(1, L / 2) ** 1.5)
     if not line_only: # a cushion is longer than it is wide: short stumps look like the head of an animal
         long = np.array([0] + [b[0].stop - b[0].start for b in nd.find_objects(lab)]); inside &= long[lab] > 34 * min(1, L / 2)
-        lab, k = nd.label(inside); new = np.zeros_like(inside); cols = np.arange(g.shape[1]) # its outline changes slowly along the branch and closes round at both ends: a sudden step makes shoulders, and shoulders a head
-        for i, b in enumerate(nd.find_objects(lab)):
-            m = lab[b[0]] == i + 1; n_ = len(m); a_, b_ = m.argmax(1).astype(float), g.shape[1] - 1 - m[:, ::-1].argmax(1).astype(float); smooth = lambda v: nd.gaussian_filter1d(v, 9, mode="nearest"); mid, half = smooth((a_ + b_) / 2), smooth((b_ - a_) / 2)
-            u = np.minimum(np.arange(n_), np.arange(n_)[::-1]) + .5; half = half * np.sqrt(np.clip(1 - (1 - np.clip(u / np.maximum(half * 1.3, 6), 0, 1)) ** 2, 0, 1)); new[b[0]] |= np.abs(cols[None] - mid[:, None]) < half[:, None] * (1 + .10 * n2[b[0]] + .13 * n3[b[0]])
-        inside = new
+    lab, k = nd.label(inside); new = np.zeros_like(inside); cols = np.arange(g.shape[1]) # its outline changes slowly along the branch and closes round at both ends: a sudden step makes shoulders, and shoulders a head
+    for i, b in enumerate(nd.find_objects(lab)):
+        m = lab[b[0]] == i + 1; n_ = len(m); a_, b_ = m.argmax(1).astype(float), g.shape[1] - 1 - m[:, ::-1].argmax(1).astype(float); smooth = lambda v: nd.gaussian_filter1d(v, 9, mode="nearest"); mid, half = smooth((a_ + b_) / 2), smooth((b_ - a_) / 2)
+        u = np.minimum(np.arange(n_), np.arange(n_)[::-1]) + .5; half = half * np.sqrt(np.clip(1 - (1 - np.clip(u / np.maximum(half * 1.3, 6), 0, 1)) ** 2, 0, 1)); new[b[0]] |= np.abs(cols[None] - mid[:, None]) < half[:, None] * (1 + .10 * n2[b[0]] + .13 * n3[b[0]])
+    inside = new
     if line_only: # a side twig is as thin as a match: snow on it would seem to hang in the air. Only what lies on the branch itself stays
         q = np.round([(axis[:, 2] - pic["rect"][2]) / cell + pad - .5, (axis[:, 0] - pic["rect"][0]) / cell + pad - .5]).astype(int); q = np.clip(q, 0, np.array(g.shape)[:, None] - 1); lab, _ = nd.label(inside); inside &= np.isin(lab, np.setdiff1d(lab[q[0], q[1]], [0]))   # no crumbs hanging in the air
     d = nd.gaussian_filter(nd.distance_transform_edt(inside), .8) * inside; th = T * np.sqrt(np.clip(1 - (1 - np.clip(d / w0, 0, 1)) ** 2, 0, 1)) * (np.clip(.90 + .24 * n1 + .18 * n2 + .12 * n3, .35, 1.7) if line_only else np.clip(.95 + .16 * n1 + .09 * n2 + .05 * n3, .55, 1.4)) * (1 if not line_only else np.clip(nd.gaussian_filter(inside.astype(float), 5) * 1.5, .35, 1.25))
@@ -283,8 +285,8 @@ KINDS = []
 def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, bark, seed, dead=0, sparse=0., broken=0., sweep=.0, fork=False, green=1., dust=.3):
     """up, down: how steeply boughs rise at the top and hang at the foot, in radians."""
     r = np.random.default_rng(seed); rec = []; lib_ = sorted(n for n in names if n.startswith(species)); Ls = np.array([BOUGHS[n]["L"] for n in lib_]); tubes = []
-    ph = r.uniform(0, 6.28, 3); crook = .024 if fork else .010; mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * crook * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
-    rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012); depth = lambda y, reach: 1.
+    ph = r.uniform(0, 6.28, 3); crook = .024 if fork else .013; mid = lambda y: V3(np.sin(y / H * 5 + ph[0]) * crook * H * min(1, y / H * 3) + sweep * (1 - np.exp(-y / 1.1)), y, np.sin(y / H * 4 + ph[1]) * .008 * H * min(1, y / H * 3)); top = H * (1 - broken)
+    bulge = r.uniform(0, 6.28, 3); rad = lambda y: r0 * (np.clip(1 - y / H, 0, 1) ** .85 * .93 + .012) * (1 + .035 * np.sin(y * 2.3 + bulge[0]) + .03 * np.sin(y * 5.1 + bulge[1]) + .02 * np.sin(y * 9.7 + bulge[2])); depth = lambda y, reach: 1.
     def hold(d, w, roll): # snow slides off what leans, whether the bough climbs or lies on its side: thin bare wood from 22 degrees on, needles from 36
         lean = np.degrees(np.arccos(np.clip(np.sqrt(max(0, 1 - float(unit(np.asarray(d, float))[1]) ** 2)) * np.cos(roll), 0, 1))); lo, hi = SPECIES[species]["sheds"]
         return -3. if w < 0 else w * (1 - (lean - lo) / (hi - lo)) if lo < lean < hi else w if lean <= lo else -3.
@@ -323,7 +325,8 @@ def tree(name, species, H, crown, shape, start, gap, per, up, down, load, r0, ba
         tubes.append((line(o, d, 4, (l + rad(y) * .4) / 4, r, .26, V3(0, -.05, 0)), np.array([1.9, 1.15, .9, .65, .25]) * w, 3))
     rec = rec[:255]; lod = []
     for sides, rows, deepest in ((32, 48, 9), (22, 34, 9), (11, 16, 9), (6, 8, 9), (4, 4, 9)): # every limb at every level: boughs grow on the finest ones
-        y = np.concatenate([[-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y, 0) / .24) * (.75 if fork else .5); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
+        # the roots spread inside the melted hollow, below the level of the snow around
+        y = np.concatenate([[-3., -.7, -.35, -.12] if sides > 5 else [-3.], np.geomspace(.03, 1, rows) ** 1.2 * top]); f = np.exp(-np.maximum(y + .3, 0) / (.24 + .7 * r0)) * (1.35 if fork else 1.15); ph2 = r.uniform(0, 6.28); P = np.array([mid(max(v, 0)) * [1, 0, 1] + V3(0, v, 0) for v in y])
         lobes = lambda a: 1 + f[:, None] * (.35 + 1.1 * np.clip(np.sin(a * 2 + ph2) * .6 + np.sin(a * 5 + ph[2]) * .55, 0, 1) ** 1.4) + .045 * np.sin(a * 3 + y[:, None] * 2.1) + .035 * np.sin(a * 5 - y[:, None] * 3.7 + ph[0]) + .03 * np.sin(a * 2 + y[:, None] * 6.3 + ph[1])
         parts = [tube(P, np.maximum(rad(np.maximum(y, 0)), .006), sides, scale=1, ao=np.clip(.55 + .45 * np.exp(-y / (start * H + .01)), .45, 1), tile=.9, lobes=lobes)]
         thin = lambda n: np.unique(np.linspace(0, n - 1, max(2, int(np.ceil((n - 1) / (1 if sides > 10 else 2 if sides > 5 else 6))) + 1)).round().astype(int)) # fewer points further off, both ends always
@@ -370,5 +373,5 @@ at = []; blob = b""
 for a in pack: at.append([len(blob), a.size]); blob += a.tobytes(); blob += b"\0" * (-len(blob) % 4)
 (OUT / "forest.bin").write_bytes(blob); o = 0; kinds = []
 for k in KINDS: n = len(k["rec"]); kinds.append({**{a: b for a, b in k.items() if a != "rec"}, "first": o, "count": n}); o += n
-(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, species={n: dict(evergreen=s["evergreen"], **s["look"]) for n, s in SPECIES.items() if ":" not in n}, vertices=len(P), size=far), separators=(",", ":")))
+(OUT / "forest.json").write_text(json.dumps(dict(parts=dict(zip(("pos", "nrm", "tan", "uv", "mix", "idx", "rec"), at)), boughs=[dict(name=n, **BOUGHS[n]) for n in names], kinds=kinds, twigs={n: [dict(uv=[round(v, 5) for v in q["uv"]], w=round(q["half"], 4), L=q["L"]) for q in TWIGS[n]] for n in SPECIES if ":" not in n}, species={n: dict(evergreen=s["evergreen"], **s["look"]) for n, s in SPECIES.items() if ":" not in n}, vertices=len(P), size=far), separators=(",", ":")))
 print("vertices", len(P), "triangles", len(I) // 3, "MB", round(len(blob) / 1e6, 1))

@@ -40,7 +40,8 @@ const part = (n, A) => {
 export const kinds = plan.kinds.map(k => ({ ...plan.species[k.species], ...k })),
   boughs = plan.boughs,
   records = part('rec', Float32Array),
-  size = plan.size;
+  size = plan.size,
+  twigs = plan.twigs; // per species: where each twig lies in the picture, half its width and its length
 const attributes = {
   position: new THREE.BufferAttribute(part('pos', Int16Array), 4, true), // times `size`, metres
   normal: new THREE.BufferAttribute(part('nrm', Int8Array), 4, true),

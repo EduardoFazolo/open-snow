@@ -1,0 +1,313 @@
+// Snow on the ground that hands can work like clay: heaped up, pulled, pressed, patted, smoothed, dug. It knows nothing of this game or of graphics.
+// The ground itself is the clay. Space is cut into blocks of 16 cells; a block is only kept once a hand has changed something in it, everywhere else the
+// untouched ground answers. So it has no edge and no size, and costs nothing where nobody was. Numbers are distances to the surface, below 0 is snow.
+// Every touch changes them once and for all: nothing in it can swing, spring back or lag behind the hand.
+
+const { min, max, abs, floor, round, hypot, sqrt } = Math;
+export const B = 16; // cells to a block, each way
+const BB = B * B, BBB = BB * B, FAR = 3.5, BIG = 96;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const bump = t => (t >= 1 ? 0 : (1 - t * t) ** 2);
+// How broken snow is: one cube of 64 cells of unevenness that repeats, made once; reading it costs nothing.
+let cube;
+function crumbs() {
+  if (cube) return cube;
+  cube = new Float32Array(64 ** 3);
+  const hash = (i, j, k, s) => { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1274126177) ^ Math.imul(s, 974634777); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1; };
+  for (const [per, much, s] of [[8, 0.62, 1], [20, 0.34, 2], [32, 0.2, 3]]) {
+    const at = new Int32Array(64), to = new Int32Array(64), f = new Float32Array(64), g = new Float32Array(per ** 3);
+    for (let i = 0; i < 64; i++) { const u = (i * per) / 64, w = u - floor(u); at[i] = floor(u); to[i] = (at[i] + 1) % per; f[i] = w * w * (3 - 2 * w); }
+    for (let k = 0; k < per; k++) for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) g[i + per * (j + per * k)] = hash(i, j, k, s);
+    for (let k = 0, o = 0; k < 64; k++) for (let j = 0; j < 64; j++) {
+      const a = per * (at[j] + per * at[k]), b = per * (to[j] + per * at[k]), c = per * (at[j] + per * to[k]), d = per * (to[j] + per * to[k]);
+      for (let i = 0; i < 64; i++, o++) {
+        const p = at[i], q = to[i], t = f[i], A = g[a + p] + (g[a + q] - g[a + p]) * t, D = g[b + p] + (g[b + q] - g[b + p]) * t, E = g[c + p] + (g[c + q] - g[c + p]) * t, G = g[d + p] + (g[d + q] - g[d + p]) * t;
+        cube[o] += much * ((A + (D - A) * f[j]) * (1 - f[k]) + (E + (G - E) * f[j]) * f[k]);
+      }
+    }
+  }
+  return cube;
+}
+const ROUND = [0, 1, 2, 3, 4, 5].flatMap(q => { const a = (q * Math.PI) / 3, r = q % 2 ? 0.13 : 0.07; return [Math.cos(a) * r, r * 0.6, Math.sin(a) * r]; });
+const key = (i, j, k) => ((i + 1048576) * 2097152 + (k + 1048576)) * 1024 + (j + 512);
+let S = new Float32Array(BIG ** 3), T = new Float32Array(BIG ** 3); // the box being worked on, and how it was before
+const H = new Float32Array(BIG * BIG);
+const V = 6000, place = new Float32Array(3 * V), tilt = new Float32Array(3 * V), light = new Float32Array(2 * V), faces = new Uint32Array(6 * V);
+
+export class Clay {
+  blocks = new Map();
+  near = new Array(32768).fill(null); // the same blocks, found without searching
+  dirty = new Set(); // blocks whose surface must be made again
+  dim = new Set(); // blocks whose light must be looked at again
+  sun = [0, 1, 0]; // the way to the sun
+  /** ground(x, z): height of the untouched snow. y: any height near it, only to keep the numbers small. under: how far below the ground the clay begins. */
+  constructor(ground, { cell = 0.008, under = 0.003, y = 0 } = {}) {
+    Object.assign(this, { ground, cell, under, y0: y, far: FAR * cell });
+  }
+  #none(x, y, z) { return clamp((y - this.ground(x, z) + this.under) * 0.94, -this.far, this.far); }
+  #block(i, j, k, make) {
+    const slot = (i & 31) | ((j & 31) << 5) | ((k & 31) << 10);
+    let b = this.near[slot];
+    if (b !== null && (b.i !== i || b.j !== j || b.k !== k)) b = this.blocks.get(key(i, j, k)) ?? null; // two blocks 32 apart share a place in the quick list
+    if (b === null && make) {
+      const c = this.cell, f = new Float32Array(BBB);
+      b = { id: key(i, j, k), i, j, k, f };
+      for (let K = 0; K < B; K++) for (let I = 0; I < B; I++) {
+        const h = this.ground((i * B + I) * c, (k * B + K) * c) - this.under - this.y0;
+        for (let J = 0; J < B; J++) f[I + B * J + BB * K] = clamp(((j * B + J) * c - h) * 0.94, -this.far, this.far);
+      }
+      this.blocks.set(b.id, b);
+      this.near[slot] = b;
+    }
+    return b;
+  }
+  /** Distance to the surface at a place; below 0 inside. */
+  at(x, y, z) {
+    const c = this.cell, u = x / c, v = (y - this.y0) / c, w = z / c, I = floor(u), J = floor(v), K = floor(w), f = u - I, g = v - J, h = w - K;
+    const a = I & 15, d = J & 15, e = K & 15, b = this.#block(I >> 4, J >> 4, K >> 4);
+    if (a < 15 && d < 15 && e < 15) {
+      if (b === null) return this.#none(x, y, z);
+      const F = b.f, o = a + B * d + BB * e;
+      const p = F[o] + (F[o + 1] - F[o]) * f, q = F[o + B] + (F[o + B + 1] - F[o + B]) * f, r = F[o + BB] + (F[o + BB + 1] - F[o + BB]) * f, s = F[o + BB + B] + (F[o + BB + B + 1] - F[o + BB + B]) * f;
+      return (p + (q - p) * g) * (1 - h) + (r + (s - r) * g) * h;
+    }
+    const p = this.#one(I, J, K), q = this.#one(I + 1, J, K), r = this.#one(I, J + 1, K), s = this.#one(I + 1, J + 1, K), p1 = this.#one(I, J, K + 1), q1 = this.#one(I + 1, J, K + 1), r1 = this.#one(I, J + 1, K + 1), s1 = this.#one(I + 1, J + 1, K + 1);
+    const l = p + (q - p) * f, m = r + (s - r) * f, l1 = p1 + (q1 - p1) * f, m1 = r1 + (s1 - r1) * f;
+    return (l + (m - l) * g) * (1 - h) + (l1 + (m1 - l1) * g) * h;
+  }
+  #one(I, J, K) {
+    const b = this.#block(I >> 4, J >> 4, K >> 4), c = this.cell;
+    return b !== null ? b.f[(I & 15) + B * (J & 15) + BB * (K & 15)] : this.#none(I * c, J * c + this.y0, K * c);
+  }
+  /** The way out of the snow. */
+  normal(x, y, z, out = [0, 0, 0], e = this.cell * 1.5) {
+    const a = this.at(x + e, y, z) - this.at(x - e, y, z), b = this.at(x, y + e, z) - this.at(x, y - e, z), c = this.at(x, y, z + e) - this.at(x, y, z - e), l = hypot(a, b, c) || 1;
+    out[0] = a / l; out[1] = b / l; out[2] = c / l;
+    return out;
+  }
+  /** Where a look meets the snow, in metres, or -1. */
+  ray(x, y, z, dx, dy, dz, far = 3) {
+    for (let t = 0, was = 0; t < far; ) {
+      const d = this.at(x + dx * t, y + dy * t, z + dz * t);
+      if (d < 0) {
+        let a = was, b = t;
+        for (let i = 0; i < 7; i++) { const m = (a + b) / 2; this.at(x + dx * m, y + dy * m, z + dz * m) < 0 ? (b = m) : (a = m); }
+        return b;
+      }
+      was = t;
+      t += clamp(d * 0.7, this.cell * 0.4, this.far);
+    }
+    return -1;
+  }
+  /** Copies a box of cells out of the blocks, one cell more on every side than asked for. */
+  #open(x, y, z, r, more = 1) {
+    const c = this.cell, lo = v => floor((v - r) / c) - more, n = min(Math.ceil((2 * r) / c) + 2 + 2 * more, BIG), i0 = lo(x), j0 = lo(y - this.y0), k0 = lo(z);
+    return this.#copy(i0, j0, k0, n);
+  }
+  #copy(i0, j0, k0, n) {
+    const box = { i0, j0, k0, n }, c = this.cell, bi = floor(i0 / B), bj = floor(j0 / B), bk = floor(k0 / B), ei = floor((i0 + n - 1) / B), ej = floor((j0 + n - 1) / B), ek = floor((k0 + n - 1) / B);
+    let known = false;
+    for (let k = bk; k <= ek; k++) for (let j = bj; j <= ej; j++) for (let i = bi; i <= ei; i++) {
+      const b = this.#block(i, j, k), a0 = max(i0, i * B), a1 = min(i0 + n, (i + 1) * B), b0 = max(j0, j * B), b1 = min(j0 + n, (j + 1) * B), c0 = max(k0, k * B), c1 = min(k0 + n, (k + 1) * B);
+      if (!b && !known) {
+        for (let K = 0; K < n; K++) for (let I = 0; I < n; I++) H[I + n * K] = this.ground((i0 + I) * c, (k0 + K) * c) - this.under - this.y0;
+        known = true;
+      }
+      for (let K = c0; K < c1; K++) for (let J = b0; J < b1; J++) {
+        const o = n * (J - j0) + n * n * (K - k0) - i0;
+        if (b) { const s = B * (J - j * B) + BB * (K - k * B) - i * B; for (let I = a0; I < a1; I++) S[o + I] = b.f[s + I]; }
+        else { const y = J * c, h = n * (K - k0) - i0; for (let I = a0; I < a1; I++) S[o + I] = clamp((y - H[h + I]) * 0.94, -this.far, this.far); }
+      }
+    }
+    return box;
+  }
+  /** Puts the box back. Blocks appear where something is not as it was. */
+  #close({ i0, j0, k0, n }) {
+    const bi = floor(i0 / B), bj = floor(j0 / B), bk = floor(k0 / B), ei = floor((i0 + n - 1) / B), ej = floor((j0 + n - 1) / B), ek = floor((k0 + n - 1) / B);
+    for (let k = bk; k <= ek; k++) for (let j = bj; j <= ej; j++) for (let i = bi; i <= ei; i++) {
+      const a0 = max(i0, i * B), a1 = min(i0 + n, (i + 1) * B), b0 = max(j0, j * B), b1 = min(j0 + n, (j + 1) * B), c0 = max(k0, k * B), c1 = min(k0 + n, (k + 1) * B);
+      let l0 = B, l1 = -1, m0 = B, m1 = -1, q0 = B, q1 = -1;
+      for (let K = c0; K < c1; K++) for (let J = b0; J < b1; J++) {
+        const o = n * (J - j0) + n * n * (K - k0) - i0;
+        for (let I = a0; I < a1; I++) if (abs(S[o + I] - T[o + I]) > 1e-5) {
+          const u = I - i * B, v = J - j * B, w = K - k * B;
+          if (u < l0) l0 = u; if (u > l1) l1 = u;
+          if (v < m0) m0 = v; if (v > m1) m1 = v;
+          if (w < q0) q0 = w; if (w > q1) q1 = w;
+        }
+      }
+      if (l1 < 0) continue;
+      const b = this.#block(i, j, k, true);
+      for (let K = c0; K < c1; K++) for (let J = b0; J < b1; J++) {
+        const o = n * (J - j0) + n * n * (K - k0) - i0, s = B * (J - j * B) + BB * (K - k * B) - i * B;
+        for (let I = a0; I < a1; I++) b.f[s + I] = S[o + I];
+      }
+      // neighbours share the seam: their surface reads a little beyond their own cells
+      for (let q = q0 < 3 ? -1 : 0; q <= (q1 > B - 4 ? 1 : 0); q++) for (let p = m0 < 3 ? -1 : 0; p <= (m1 > B - 4 ? 1 : 0); p++) for (let m = l0 < 3 ? -1 : 0; m <= (l1 > B - 4 ? 1 : 0); m++) { const o = this.#block(i + m, j + p, k + q); if (o) this.dirty.add(o); }
+    }
+    this.touched = true;
+  }
+  /** One piece of work: how(distance now, X, Y, Z, o) gives the new distance. */
+  #work(x, y, z, r, how) {
+    const box = this.#open(x, y, z, r), { i0, j0, k0, n } = box, c = this.cell, most = this.far;
+    T.set(S.subarray(0, n * n * n));
+    for (let K = 1; K < n - 1; K++) for (let J = 1; J < n - 1; J++) for (let I = 1; I < n - 1; I++) {
+      const o = I + n * J + n * n * K, v = how(T[o], (i0 + I) * c - x, (j0 + J) * c + this.y0 - y, (k0 + K) * c - z, o, n, ((i0 + I) & 63) | (((j0 + J) & 63) << 6) | (((k0 + K) & 63) << 12));
+      S[o] = v < -most ? -most : v > most ? most : v;
+    }
+    this.#close(box);
+  }
+  /** More snow: a handful, broken and uneven, that joins with what lies there. */
+  add(x, y, z, r, { seed = 0, lumpy = 1, flat = 1, join = 0.5 } = {}) {
+    const k = join * r, most = this.far, R = crumbs(), s = (seed * 40503) & 262143;
+    this.#work(x, y, z, r * 1.3 + k * 0.3, (a, X, Y, Z, o, n, g) => {
+      const l = sqrt(X * X + (Y * Y) / (flat * flat) + Z * Z);
+      if (l > 1.3 * r + most) return a;
+      const d = l - r + lumpy * 0.2 * r * R[(g + s) & 262143], h = a < most * 0.99 ? max(k - abs(a - d), 0) / k : 0;
+      return min(a, d) - h * h * k * 0.25;
+    });
+  }
+  /** Taken away: torn out, not cut out. */
+  take(x, y, z, r, { seed = 0, torn = 1, flat = 1 } = {}) {
+    const R = crumbs(), s = (seed * 40503) & 262143;
+    this.#work(x, y, z, r * 1.3, (a, X, Y, Z, o, n, g) => max(a, r - sqrt(X * X + (Y * Y) / (flat * flat) + Z * Z) + torn * 0.22 * r * R[(g + s) & 262143]));
+  }
+  /** The snow round a hand goes along with it and stays there: pushed in, pulled out, stretched. */
+  drag(x, y, z, dx, dy, dz, r) {
+    const len = hypot(dx, dy, dz), steps = Math.ceil(len / (r * 0.3)), c = this.cell;
+    if (len < 1e-6) return;
+    dx /= steps; dy /= steps; dz /= steps;
+    for (let s = 0; s < steps; s++) {
+      const px = x + dx * (s + 0.5), py = y + dy * (s + 0.5), pz = z + dz * (s + 0.5), box = this.#open(px, py, pz, r, 2), { i0, j0, k0, n } = box, nn = n * n;
+      T.set(S.subarray(0, nn * n));
+      for (let K = 1; K < n - 1; K++) for (let J = 1; J < n - 1; J++) for (let I = 1; I < n - 1; I++) {
+        const w = bump(hypot((i0 + I) * c - px, (j0 + J) * c + this.y0 - py, (k0 + K) * c - pz) / r);
+        if (w <= 0) continue;
+        const u = clamp(I - (dx * w) / c, 0, n - 1.001), v = clamp(J - (dy * w) / c, 0, n - 1.001), q = clamp(K - (dz * w) / c, 0, n - 1.001), i = u | 0, j = v | 0, k = q | 0, f = u - i, g = v - j, h = q - k, o = i + n * j + nn * k;
+        const A = T[o] + (T[o + 1] - T[o]) * f, D = T[o + n] + (T[o + n + 1] - T[o + n]) * f, E = T[o + nn] + (T[o + nn + 1] - T[o + nn]) * f, G = T[o + nn + n] + (T[o + nn + n + 1] - T[o + nn + n]) * f;
+        S[I + n * J + nn * K] = (A + (D - A) * g) * (1 - h) + (E + (G - E) * g) * h;
+      }
+      this.#close(box);
+    }
+  }
+  /** A hand strokes over it: what sticks out goes flat. much 0..1; in: metres it is pressed in at the same time. */
+  rub(x, y, z, r, much = 0.5, into = 0) {
+    this.#work(x, y, z, r, (a, X, Y, Z, o, n) => {
+      const w = bump(sqrt(X * X + Y * Y + Z * Z) / r);
+      if (w <= 0 || abs(a) >= 0.999 * this.far) return a;
+      return a + w * (much * ((T[o - 1] + T[o + 1] + T[o - n] + T[o + n] + T[o - n * n] + T[o + n * n]) / 6 - a) + into);
+    });
+  }
+  /** Snow pushed along the ground: a layer goes from under the hands to before them. d: the way, metres; deep: how thick a layer goes along. */
+  push(x, y, z, dx, dy, dz, r, deep = 0.3) {
+    const l = hypot(dx, dy, dz);
+    if (l < 1e-5) return;
+    const ux = dx / l, uy = dy / l, uz = dz / l, much = min(l * deep, 0.02);
+    this.#work(x + ux * r * 0.5, y + uy * r * 0.5, z + uz * r * 0.5, r * 1.7, (a, X, Y, Z) => {
+      const g = X * ux + Y * uy + Z * uz + r * 0.5, s2 = max(X * X + Y * Y + Z * Z - (g - r * 0.5) ** 2, 0);
+      const back = bump(sqrt(g * g + s2) / r), front = bump(sqrt((g - r) ** 2 + s2) / r);
+      return a + much * (back - 1.35 * front); // broken snow takes more room than it did
+    });
+  }
+  /** Bits that hang in the air come down: returned as [{ x, y, z, r }]. Looks at a box round a place. */
+  loose(x, y, z, r) {
+    const box = this.#open(x, y, z, min(r, (BIG / 2 - 4) * this.cell)), { i0, j0, k0, n } = box, nn = n * n, all = nn * n, who = new Uint8Array(all), stack = [], c = this.cell, out = [];
+    T.set(S.subarray(0, all));
+    const flood = (from, mark) => {
+      stack.push(from); who[from] = mark;
+      const p = { n: 0, x: 0, y: 0, z: 0, cells: [] };
+      while (stack.length) {
+        const o = stack.pop(), I = o % n, J = ((o / n) | 0) % n, K = (o / nn) | 0;
+        if (mark === 2) p.n++, (p.x += I), (p.y += J), (p.z += K), p.cells.push(o);
+        if (I && S[o - 1] < 0 && !who[o - 1]) (who[o - 1] = mark), stack.push(o - 1);
+        if (I < n - 1 && S[o + 1] < 0 && !who[o + 1]) (who[o + 1] = mark), stack.push(o + 1);
+        if (J && S[o - n] < 0 && !who[o - n]) (who[o - n] = mark), stack.push(o - n);
+        if (J < n - 1 && S[o + n] < 0 && !who[o + n]) (who[o + n] = mark), stack.push(o + n);
+        if (K && S[o - nn] < 0 && !who[o - nn]) (who[o - nn] = mark), stack.push(o - nn);
+        if (K < n - 1 && S[o + nn] < 0 && !who[o + nn]) (who[o + nn] = mark), stack.push(o + nn);
+      }
+      return p;
+    };
+    // what reaches the sides of the box hangs on something out there
+    for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) for (const o of [p + n * q, p + n * q + nn * (n - 1), p + nn * q, p + n * (n - 1) + nn * q, n * p + nn * q, n - 1 + n * p + nn * q]) if (S[o] < 0 && !who[o]) flood(o, 1);
+    for (let o = 0; o < all; o++) {
+      if (S[o] >= 0 || who[o]) continue;
+      const p = flood(o, 2);
+      for (const q of p.cells) for (const s of [0, 1, -1, n, -n, nn, -nn, 2, -2, 2 * n, -2 * n, 2 * nn, -2 * nn]) if (q + s >= 0 && q + s < all && who[q + s] !== 1) S[q + s] = this.far;
+      out.push({ x: (i0 + p.x / p.n) * c, y: (j0 + p.y / p.n) * c + this.y0, z: (k0 + p.z / p.n) * c, r: ((p.n * c ** 3 * 3) / (4 * Math.PI)) ** (1 / 3) });
+    }
+    if (out.length) this.#close(box);
+    return out;
+  }
+  /** Litres of snow above the untouched ground, less what was dug out. For tests. */
+  volume() {
+    let v = 0;
+    const c = this.cell;
+    for (const b of this.blocks.values()) for (let K = 0; K < B; K++) for (let J = 0; J < B; J++) for (let I = 0; I < B; I++)
+      v += clamp(0.5 - b.f[I + B * J + BB * K] / c, 0, 1) - clamp(0.5 - this.#none((b.i * B + I) * c, (b.j * B + J) * c + this.y0, (b.k * B + K) * c) / c, 0, 1);
+    return v * c ** 3 * 1000;
+  }
+  /** Surface of one block, places counted from (x0, y0, z0). Arrays are shared. light: how open a corner lies, and how much sun reaches it. */
+  skin(b, x0, z0) {
+    const c = this.cell, m = 4, n = B + 2 * m + 1, i0 = b.i * B - m, j0 = b.j * B - m, k0 = b.k * B - m, nn = n * n, who = (this.who ??= new Int32Array(n ** 3));
+    this.#copy(i0, j0, k0, n);
+    const F = S, L = this.sun, read = (u, v, w) => {
+      u = clamp(u, 0, n - 1.001); v = clamp(v, 0, n - 1.001); w = clamp(w, 0, n - 1.001);
+      const i = u | 0, j = v | 0, k = w | 0, f = u - i, g = v - j, h = w - k, o = i + n * j + nn * k;
+      const A = F[o] + (F[o + 1] - F[o]) * f, D = F[o + n] + (F[o + n + 1] - F[o + n]) * f, E = F[o + nn] + (F[o + nn + 1] - F[o + nn]) * f, G = F[o + nn + n] + (F[o + nn + n + 1] - F[o + nn + n]) * f;
+      return (A + (D - A) * g) * (1 - h) + (E + (G - E) * g) * h;
+    };
+    let count = 0, t = 0, some = 0;
+    for (let K = m - 1; K <= m + B; K++) for (let J = m - 1; J <= m + B; J++) for (let I = m - 1, o = I + n * J + nn * K; I <= m + B; I++, o++) some |= F[o] < 0 ? 1 : 2;
+    if (some !== 3) return { corners: 0, place, tilt, light, count: 0, faces };
+    for (let K = m - 1; K < m + B; K++) for (let J = m - 1; J < m + B; J++) for (let I = m - 1; I < m + B; I++) {
+      const o = I + n * J + nn * K, v0 = F[o], v1 = F[o + 1], v2 = F[o + n], v3 = F[o + n + 1], v4 = F[o + nn], v5 = F[o + nn + 1], v6 = F[o + nn + n], v7 = F[o + nn + n + 1], s0 = v0 < 0;
+      who[o] = -1;
+      if ((v1 < 0 === s0 && v2 < 0 === s0 && v3 < 0 === s0 && v4 < 0 === s0 && v5 < 0 === s0 && v6 < 0 === s0 && v7 < 0 === s0) || count >= V) continue;
+      let x = 0, y = 0, z = 0, e = 0;
+      if (v0 < 0 !== v1 < 0) (x += v0 / (v0 - v1)), e++;
+      if (v2 < 0 !== v3 < 0) (x += v2 / (v2 - v3)), y++, e++;
+      if (v4 < 0 !== v5 < 0) (x += v4 / (v4 - v5)), z++, e++;
+      if (v6 < 0 !== v7 < 0) (x += v6 / (v6 - v7)), y++, z++, e++;
+      if (v0 < 0 !== v2 < 0) (y += v0 / (v0 - v2)), e++;
+      if (v1 < 0 !== v3 < 0) (y += v1 / (v1 - v3)), x++, e++;
+      if (v4 < 0 !== v6 < 0) (y += v4 / (v4 - v6)), z++, e++;
+      if (v5 < 0 !== v7 < 0) (y += v5 / (v5 - v7)), x++, z++, e++;
+      if (v0 < 0 !== v4 < 0) (z += v0 / (v0 - v4)), e++;
+      if (v1 < 0 !== v5 < 0) (z += v1 / (v1 - v5)), x++, e++;
+      if (v2 < 0 !== v6 < 0) (z += v2 / (v2 - v6)), y++, e++;
+      if (v3 < 0 !== v7 < 0) (z += v3 / (v3 - v7)), x++, y++, e++;
+      const X = I + x / e, Y = J + y / e, Z = K + z / e, k = 3 * count, g = 1.1;
+      const wx = (i0 + X) * c, wy = (j0 + Y) * c, wz = (k0 + Z) * c;
+      place[k] = wx - x0; place[k + 1] = wy; place[k + 2] = wz - z0;
+      let nx = read(X + g, Y, Z) - read(X - g, Y, Z), ny = read(X, Y + g, Z) - read(X, Y - g, Z), nz = read(X, Y, Z + g) - read(X, Y, Z - g);
+      const l = hypot(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      tilt[k] = nx; tilt[k + 1] = ny; tilt[k + 2] = nz;
+      // How much sky it sees: a finger's width out, then round about, a hand's width away and a little higher.
+      let open = 1.5 * clamp(read(X + nx * 2.6, Y + ny * 2.6, Z + nz * 2.6) / (2.4 * c), 0, 1);
+      const px = wx + nx * 0.025, py = wy + this.y0 + ny * 0.025, pz = wz + nz * 0.025;
+      for (let q = 0; q < 6; q++) open += clamp(this.at(px + ROUND[3 * q], py + ROUND[3 * q + 1], pz + ROUND[3 * q + 2]) / this.far + 0.4, 0, 1);
+      light[2 * count] = open / 7.5;
+      let sun = nx * L[0] + ny * L[1] + nz * L[2] > -0.1 ? 1 : 0;
+      for (let q = 0, far = 1.7 * c; sun > 0 && q < 7; q++, far *= 1.8) {
+        const d = this.at(wx + nx * 0.8 * c + L[0] * far, wy + this.y0 + ny * 0.8 * c + L[1] * far, wz + nz * 0.8 * c + L[2] * far);
+        sun = min(sun, clamp((d + 0.25 * c + 0.02 * far) / (0.5 * c + 0.05 * far), 0, 1));
+      }
+      light[2 * count + 1] = sun;
+      who[o] = count++;
+    }
+    for (let K = m; K < m + B; K++) for (let J = m; J < m + B; J++) for (let I = m; I < m + B; I++) {
+      const o = I + n * J + nn * K, s = F[o] < 0;
+      for (let d = 0; d < 3; d++) {
+        const one = d === 0 ? 1 : d === 1 ? n : nn, p = d === 0 ? n : d === 1 ? nn : 1, q = d === 0 ? nn : d === 1 ? 1 : n;
+        if (F[o + one] < 0 === s) continue;
+        const A = who[o], D = who[o - p], E = who[o - p - q], G = who[o - q];
+        if (A < 0 || D < 0 || E < 0 || G < 0 || t > 6 * V - 6) continue;
+        if (s) (faces[t++] = A), (faces[t++] = D), (faces[t++] = E), (faces[t++] = A), (faces[t++] = E), (faces[t++] = G);
+        else (faces[t++] = A), (faces[t++] = E), (faces[t++] = D), (faces[t++] = A), (faces[t++] = G), (faces[t++] = E);
+      }
+    }
+    return { corners: count, place, tilt, light, count: t, faces };
+  }
+}

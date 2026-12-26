@@ -45,3 +45,17 @@ test('a high ridge hides what lies low behind it, never what rises above it', ()
   for (const L of t.level) for (let i = 2; i < L.low.length; i += 3) L.low[i] = 16000;
   assert.equal(seen(), true);
 });
+
+test('somewhere else, and at once somewhere else again: nothing seen from the last place hides anything here', () => {
+  const t = new FarTiles(world()),
+    ridge = (x, z) => (Math.abs(x - 2000) < 150 ? 900 : 0),
+    flat = () => 0,
+    seen = () => {
+      const n = t.choose(0, 10, 0, open, 0, 0, 0, 0.001, 1, 0);
+      return Array.from({ length: n }, (_, i) => t.list[i * 4]).some(x => x > 8000 && x < 12000);
+    };
+  t.horizon(flat, 0, 10, 0);
+  for (let i = 0; i < 6; i++) t.horizon(ridge, 0, 10, 5000); // there, but not long enough to know the whole skyline
+  t.horizon(flat, 0, 10, 0);
+  assert.equal(seen(), true);
+});

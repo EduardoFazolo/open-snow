@@ -186,7 +186,7 @@ export class Sound {
       speed,
       edge: r.edge,
       skid: r.skid,
-      brake: r.input.brake,
+      brake: Math.max(r.input.brake, Math.abs(Math.sin(r.drift || 0))), // a board slid by hand is heard as much as it lies across
       groomed: snow,
       load: r.g, // all that presses: the ground from below and the turn from the side
       strain: r.strain,

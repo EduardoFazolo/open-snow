@@ -1,6 +1,6 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
 //   DPR=2 takes them as sharp as the player sees them. The same dice every time; TRIES=3 throws them three times and gives the mean and the spread.
-//   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,land,hit,fall,slide,deep] [behind,first] [hours, 10,13.9] [clear|misty]
+//   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,drift,land,hit,fall,slide,deep] [behind,first] [hours, 10,13.9] [clear|misty]
 // Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -25,6 +25,7 @@ const S = {
   carve: { at: [...run, 8.5], shoot: 2.6, keys: `t=>({tuck:0.6,steer:0.75*Math.sin(t*1.85)})` },
   hard: { at: [...run, 15], shoot: 2.55, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.6*Math.sin(t*1.85)))})`, least: 3 },
   stop: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:t<1?1:0,brake:t<1?0:1,steer:t<0.7?0:0.5})`, least: 8 },
+  drift: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:1,slide:t<0.8?0:1})`, least: 8 }, // the board swung across with the second stick
   ribbon: { at: [...run, 13], shoot: 1.5, keys: swing },
   bank: { at: [...run, 13], shoot: 3.4, keys: swing }, // two hard turns on a bank that faces the sun: white before white
   bank2: { at: [...run, 13], shoot: 6.4, keys: swing },
@@ -97,7 +98,7 @@ try {
           end = s.shoot;
         for (let i = 0; i / 60 < (end || 8); i++) {
           const k = keys(i / 60);
-          Object.assign(R.input, { steer: 0, tuck: 0, brake: 0, jump: 0 }, k);
+          Object.assign(R.input, { steer: 0, tuck: 0, brake: 0, jump: 0, slide: 0 }, k);
           if (k.fall && !fell) {
             fell = true;
             R.fall('edge', R.vel.length());
@@ -130,6 +131,7 @@ try {
         ].filter(Boolean);
       for (const o of gone) o.visible = false;
       g.powder && (g.powder.off = true);
+      if (window.newSnow) Object.defineProperty(newSnow, 'flies', { get: () => false, set() {}, configurable: true }); // the snow his own board throws, seen from behind
       for (let i = 0; i < 14; i++) {
         await new Promise(requestAnimationFrame);
         g.frame();
@@ -141,6 +143,7 @@ try {
     const one = await p.evaluate(
       async (a, b) => {
         for (const o of gone) o.visible = true;
+        if (window.newSnow) (delete newSnow.flies, (newSnow.flies = true));
         const px = async d => {
           const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + d)).blob()),
             c = new OffscreenCanvas(400, 225).getContext('2d');

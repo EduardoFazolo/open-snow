@@ -276,7 +276,7 @@ export class Play {
     if (!s) return ((this.figure.buckled = null), false);
     // Whoever is in a hurry holds a key.
     if (s.out ? r.vel.length() < 1.2 : true) s.t += dt * (r.input.tuck || r.input.steer || r.input.jump ? 1.5 : 1);
-    Object.assign(r.input, { steer: 0, tuck: 0, brake: 1, jump: false, pitch: 0 });
+    Object.assign(r.input, { steer: 0, tuck: 0, brake: 1, jump: false, pitch: 0, slide: 0, slideBrake: 0, tweak: 0 });
     this.figure.buckled = s;
     // Through his own eyes: at the boot he works on, then at the other one, and up again when it is done.
     this.peers = s.t > 0.12 && s.t < (s.out ? OUT : IN - 0.4) ? 1 : 0;
@@ -595,7 +595,13 @@ export class Play {
     if (!up) this.carry = !!ky;
     else if (!ky) this.carry = false;
     i.pitch = clamp((this.carry ? 0 : ky) + (up ? pad.axis('back', 'front', 'pad') : 0), -1, 1);
-    const x = pad.axis('lookLeft', 'lookRight'), y = pad.axis('lookUp', 'lookDown');
+    // The second stick is the board, unless LB is held (or he sits in a lift, or is down): then it looks round. The mouse always looks.
+    const looks = !!this.ride || this.falling || pad.at('b4') > 0.3,
+      by = looks ? 'keys' : undefined;
+    i.slide = pad.axis('driftLeft', 'driftRight', by);
+    i.slideBrake = pad.value('slideBrake', by);
+    i.tweak = up ? pad.value('tweak', by) : 0;
+    const x = pad.axis('lookLeft', 'lookRight', looks ? undefined : 'keys'), y = pad.axis('lookUp', 'lookDown', looks ? undefined : 'keys');
     if (x || y) this.look(x * 2.4 * dt, y * 1.6 * dt);
     if (pad.hit('rewind')) this.rewind();
   }

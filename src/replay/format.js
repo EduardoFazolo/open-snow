@@ -11,6 +11,8 @@ export const schema = {
   normal: [3, 10000, 'unit'],
   edge: [1, 2000],
   slip: [1, 2000],
+  drift: [1, 2000], // the part of slip he chose with the second stick
+  tweak: [1, 255],
   skid: [1, 1000],
   windBands: [3, 10], // rumble 40–84, hum 84–135, flutter 135–300 Hz, dBFS at 4 Hz
   edgeBands: [3, 10], // riding only, same bands as snowBands at 10 Hz

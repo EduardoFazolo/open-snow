@@ -96,7 +96,7 @@ export function rides(part, parts = 4) {
   const watch = new Watch();
   let changes = 0;
   for (let run = +(process.env.FROM ?? 0); run < RUNS; run++) {
-    const rnd = random(run * 7919 + 1), ground = hills(0.12 + 0.3 * rnd(), 0.4 + rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), w = new Walker(ground), fig = new Figure(), q = Q();
+    const rnd = random(run * 7919 + 1), own = random(run * 3571 + 9), ground = hills(0.12 + 0.3 * rnd(), 0.4 + rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), w = new Walker(ground), fig = new Figure(), q = Q();
     const rate = [30, 60, 100, 120][run % 4];
     r.place(0, 0, Math.PI * rnd(), 3 + 12 * rnd());
     let left = 0, mode = 'ride', time = 0, acc = 0, what = '', walked = 0, planted = null, side = 0;
@@ -115,6 +115,8 @@ export function rides(part, parts = 4) {
         else if (mode === 'lift' && u < 0.3) { mode = 'ride'; fig.seat = null; r.place(r.pos.x, r.pos.z, r.heading, 2); }
         const k = () => [-1, 0, 1][Math.floor(rnd() * 3)];
         Object.assign(r.input, { steer: rnd() < 0.8 ? k() : 2 * rnd() - 1, tuck: +(rnd() < 0.4), brake: +(rnd() < 0.2), jump: rnd() < 0.4, pitch: rnd() < 0.15 ? k() : 0 });
+        const o = () => (own() < 0.55 ? 0 : own() < 0.7 ? Math.sign(own() - 0.5) : 2 * own() - 1);
+        Object.assign(r.input, { slide: o(), slideBrake: +(own() < 0.15), tweak: own() < 0.3 ? 1 : 0 });
         Object.assign(w.input, { x: k(), y: k(), run: rnd() < 0.3 });
         if (rnd() < 0.3) w.yaw += 2 * rnd() - 1;
         r.grab = rnd() < 0.5 ? 1 : 0;

@@ -10,7 +10,7 @@ import { onScreen } from './lens.js';
 const scratch = new Float64Array(4);
 const from = new Vector3(),
   to = new Vector3();
-const fields = ['edge', 'skid', 'load', 'crash', 'charge', 'flip', 'air', 'spinRate'];
+const fields = ['edge', 'skid', 'load', 'crash', 'charge', 'flip', 'air', 'spinRate', 'drift', 'tweak'];
 const controls = ['steer', 'tuck', 'brake'];
 const value = (tracks, key, t, fallback = 0) => (tracks[key] ? sample(tracks, key, t) : fallback);
 const vector = (out, tracks, key, t) => out.fromArray(sample(tracks, key, t, scratch));

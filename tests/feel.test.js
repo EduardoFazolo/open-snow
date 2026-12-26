@@ -207,3 +207,108 @@ test('linking turns towards a far edge is no danger, the edge itself is', () => 
   assert.ok(far < 0.4, `warned ${far.toFixed(2)} while turning, far away`);
   assert.ok(near > 0.4, `only ${near.toFixed(2)} right in front of it`);
 });
+// ---- the second stick
+const DEG = 180 / Math.PI,
+  way = r => Math.atan2(r.vel.x, -r.vel.z) * DEG,
+  slid = (slide, s = 2, more = {}, v = 16, g = 1) => {
+    const r = go(plane(14, g), v);
+    Object.assign(r.input, { tuck: 1, slide }, more);
+    run(r, s);
+    return r;
+  };
+test('the board swings across under him and he keeps his way', () => {
+  for (const side of [1, -1]) {
+    const r = new Rider(plane(14));
+    r.place(0, 0, 0.6, 15);
+    const from = way(r);
+    Object.assign(r.input, { tuck: 1, slide: side });
+    run(r, 2);
+    assert.ok(Math.abs(way(r) - from) < 3, `his way turned by ${(way(r) - from).toFixed(1)} degrees`);
+    assert.ok(side * r.drift * DEG > 65 && side * r.slip * DEG > 65, `only ${(r.drift * DEG).toFixed()} degrees across`);
+  }
+});
+test('a slide costs speed by its angle: 20 degrees almost nothing, 75 nearly all of it', () => {
+  const [none, some, half, all] = [0, 20 / 75, 45 / 75, 1].map(k => slid(k).vel.length());
+  assert.ok(some > 0.92 * none && half < 0.85 * none && half > 0.5 * none && all < 0.5 * none, [none, some, half, all].map(v => v.toFixed(1)).join(' '));
+  assert.ok(slid(1, 1.2, {}, 16, 0).vel.length() < slid(1, 1.2).vel.length() - 1, 'deep snow holds him sooner');
+});
+test('a tap is a few degrees, and let go the board swings back softly', () => {
+  const r = go(plane(14), 16);
+  r.input.tuck = 1;
+  let most = 0;
+  run(r, 1.2, t => {
+    r.input.slide = +(t < 0.08);
+    most = Math.max(most, r.drift * DEG);
+  });
+  assert.ok(most > 3 && most < 15, `${most.toFixed()} degrees`);
+  r.input.slide = 1;
+  run(r, 1);
+  r.input.slide = 0;
+  let past = 0;
+  run(r, 0.55, () => void (past = Math.min(past, r.drift * DEG)));
+  assert.ok(Math.abs(r.drift * DEG) < 5 && past < -0.5 && past > -8, `at ${(r.drift * DEG).toFixed(1)}, swung ${past.toFixed(1)}`);
+  run(r, 1);
+  assert.equal(r.drift, 0);
+});
+test('nose into the turn tightens it, nose out of it holds it wide', () => {
+  const round = slide => {
+    const r = go(plane(10), 15);
+    Object.assign(r.input, { tuck: 1, steer: 1 });
+    run(r, 0.6);
+    const from = way(r),
+      at = r.pos.clone();
+    r.input.slide = slide;
+    let long = 0;
+    run(r, 0.9, () => ((long += r.pos.distanceTo(at)), void at.copy(r.pos)));
+    return (way(r) - from) / long;
+  };
+  const [into, plain, out] = [0.6, 0, -0.6].map(round);
+  assert.ok(into > 1.15 * plain && out < 0.85 * plain, `degrees a metre: ${into.toFixed(1)} ${plain.toFixed(1)} ${out.toFixed(1)}`);
+});
+test('the second stick down stops him, and a slide never throws him on a run', () => {
+  const r = go(plane(14), 16);
+  let falls = 0;
+  r.onCrash = () => falls++;
+  r.input.slideBrake = 1;
+  const t = run(r, 6, () => r.vel.length() > 1.5);
+  assert.ok(t < 4, `${t} s`);
+  for (const v of [10, 20, 30]) {
+    const q = go(
+      plane(16, 1, d => 0.1 * Math.sin(d * 0.8)),
+      v,
+    );
+    q.onCrash = () => falls++;
+    q.input.tuck = 1;
+    run(q, 8, t => void (q.input.slide = Math.sign(Math.sin(t * 2.4))));
+  }
+  assert.equal(falls, 0);
+});
+const flight = how => {
+  const r = go(
+    plane(20, 1, d => (d < 20 ? 0 : -4)),
+    16,
+  );
+  let done;
+  r.onLand = e => (done = e);
+  r.onCrash = (_, why) => (done = why);
+  run(r, 3, () => r.pos.z > -17);
+  jump(r);
+  const air = run(r, 4, t => {
+    Object.assign(r.input, { slide: 0, steer: 0 }, how(t));
+    return !r.grounded;
+  });
+  return { r, done, air };
+};
+test('shifty: the board turns 90 degrees under him, his flight stays, and in time it is straight again', () => {
+  const plain = flight(() => ({}));
+  let most = 0;
+  const quick = flight(t => ({ slide: +(t < 0.5) }));
+  assert.ok(Math.abs(quick.r.drift * DEG) < 10 && quick.done.off < 0.3, `${quick.r.drift * DEG} across`);
+  const all = flight(() => ({ slide: 1 }));
+  most = all.r.drift * DEG;
+  assert.ok(most > 80, `${most}`);
+  assert.ok(all.done.g && all.r.vel.length() < plain.r.vel.length() - 1, 'landing across costs speed and does not throw him');
+  assert.ok(Math.abs(all.air - plain.air) < 0.06);
+  const far = all.r.pos.x - plain.r.pos.x;
+  assert.ok(far > 0.2 && far < 0.61 * all.air ** 2 + 0.05, `leaning took him ${far.toFixed(2)} m aside in ${all.air.toFixed(2)} s`);
+});

@@ -18,6 +18,8 @@ const rates = {
   normal: 30,
   edge: 30,
   slip: 30,
+  drift: 30,
+  tweak: 30,
   skid: 30,
   load: 30,
   grounded: 60,
@@ -68,6 +70,8 @@ function read(row, play, hour) {
   r.normal.toArray(row, o.normal);
   row[o.edge] = r.edge;
   row[o.slip] = r.slip;
+  row[o.drift] = r.drift;
+  row[o.tweak] = r.tweak;
   row[o.skid] = r.skid;
   row[o.load] = r.load;
   row[o.grounded] = +r.grounded;

@@ -144,6 +144,121 @@ for (const [name, after] of [
       });
       row(`${h} m drop at ${(v * 3.6).toFixed()} km/h, ${name}, ${g ? 'groomed' : 'powder'}`, fell ? 'FALL' : said);
     }
+// ---- the second stick
+if ('drift' in new Rider(plane(10))) {
+  const DEG = 180 / Math.PI;
+  const slide = (v, g, how, s = 2, deg = 14, heading = 0) => {
+    const r = new Rider(plane(deg, g));
+    r.place(0, 0, heading, v);
+    const way = Math.atan2(r.vel.x, -r.vel.z),
+      o = { r, off: 0, most: 0, back: 0, stood: 0, from: v };
+    run(r, s, t => {
+      Object.assign(r.input, { tuck: 1, steer: 0, slide: 0, slideBrake: 0 }, how(t));
+      if (r.vel.length() > 1.5) o.off = Math.max(o.off, Math.abs(Math.atan2(r.vel.x, -r.vel.z) - way) * DEG);
+      o.most = Math.max(o.most, Math.abs(r.drift) * DEG);
+      if (!o.stood && r.vel.length() < 1.5) o.stood = t;
+    });
+    return o;
+  };
+  for (const g of [1, 0]) {
+    const free = slide(16, g, () => ({})).r.vel.length();
+    for (const deg of [20, 45, 75]) {
+      const o = slide(16, g, () => ({ slide: deg / 75 }));
+      row(
+        `slide ${deg} degrees for 2 s from 58 km/h, ${g ? 'groomed' : 'powder'}`,
+        `${(o.r.vel.length() * 3.6).toFixed()} km/h (straight ${(free * 3.6).toFixed()}), board ${(o.r.drift * DEG).toFixed()} deg, way kept to ${o.off.toFixed(1)} deg`,
+      );
+    }
+  }
+  {
+    const o = slide(14, 1, () => ({ slide: 1 }), 2, 14, 0.7);
+    row('slide 75 degrees across the hill, 2 s', `way kept to ${o.off.toFixed(1)} deg, ${(o.r.vel.length() * 3.6).toFixed()} km/h`);
+  }
+  for (const tap of [0.06, 0.1, 0.18]) {
+    const o = slide(14, 1, t => ({ slide: +(t < tap) }));
+    row(`tap of ${tap} s`, `board swings ${o.most.toFixed()} deg`);
+  }
+  {
+    let got = 0,
+      back = 0,
+      over = 0;
+    const r = go(plane(14), 20);
+    r.input.tuck = 1;
+    run(r, 3, t => {
+      r.input.slide = +(t < 1);
+      const a = r.drift * DEG;
+      if (!got && a > 65) got = t;
+      if (t > 1 && Math.abs(a) > 5) back = t - 1;
+      over = Math.min(over, a);
+    });
+    row('board across and back', `65 deg after ${got.toFixed(2)} s, straight (5 deg) ${back.toFixed(2)} s after letting go, swings ${(-over).toFixed(1)} deg past`);
+  }
+  for (const g of [1, 0]) {
+    const o = slide(16, g, () => ({ slideBrake: 1, tuck: 0 }), 12);
+    row(`second stick down from 58 km/h, ${g ? 'groomed' : 'powder'}`, `stands after ${o.stood.toFixed(1)} s`);
+  }
+  for (const [name, k] of [
+    ['A D alone', 0],
+    ['slide into the turn', 1],
+    ['slide out of the turn', -1],
+  ]) {
+    const r = go(plane(12), 15);
+    r.input.tuck = 1;
+    const at = [];
+    run(r, 1.6, t => {
+      r.input.steer = 1;
+      r.input.slide = 0.6 * k;
+      if (t > 0.6 && at.length < 1) at.push(Math.atan2(r.vel.x, -r.vel.z), r.pos.clone());
+    });
+    row(`turn, ${name}`, `${((Math.atan2(r.vel.x, -r.vel.z) - at[0]) * DEG).toFixed()} deg in 1 s, ${(r.vel.length() * 3.6).toFixed()} km/h`);
+  }
+  // In the air: the same jump with and without it
+  const fly = (how, lean) => {
+    const r = go(
+      plane(20, 1, d => (d < 20 ? 0 : -4)),
+      16,
+    );
+    r.input.tuck = 1;
+    run(r, 3, () => r.pos.z > -17);
+    r.input.jump = true;
+    run(r, 0.2);
+    r.input.jump = false;
+    run(r, 0.13, () => r.grounded);
+    const o = { r, most: 0, back: 0, land: null };
+    r.onLand = e => (o.land = e);
+    r.onCrash = (v, why) => (o.land = why);
+    o.air = run(r, 5, t => {
+      if (r.grounded) return false;
+      Object.assign(r.input, { slide: 0, tweak: 0, steer: 0 }, how(t, r));
+      if (!lean) r.lean = 0;
+      o.most = Math.max(o.most, Math.abs(r.drift) * DEG);
+      if (t > 0.6 && Math.abs(r.drift) * DEG > 8) o.back = t - 0.6;
+    });
+    o.at = r.pos.clone();
+    o.d = r.drift * DEG;
+    return o;
+  };
+  const plain = fly(() => ({}), true),
+    quick = fly(t => ({ slide: +(t < 0.6) }), true),
+    all = fly(() => ({ slide: 1 }), true),
+    both = fly(t => ({ slide: 1, steer: +(t < 0.7) }), true);
+  row('shifty, 0.6 s', `${quick.most.toFixed()} deg, straight (8 deg) ${quick.back.toFixed(2)} s after letting go, lands ${(quick.at.x - plain.at.x).toFixed(2)} m to the side after ${quick.air.toFixed(2)} s`);
+  row('shifty held to the snow', `lands ${all.d.toFixed()} deg across at ${(all.r.vel.length() * 3.6).toFixed()} km/h (straight ${(plain.r.vel.length() * 3.6).toFixed()}), ${(all.at.x - plain.at.x).toFixed(2)} m to the side, wobble ${all.r.stumble.toFixed(2)}, ${all.land?.g ? 'stands' : all.land}`);
+  row('shifty and a spin', `turned ${(both.r.spin * DEG).toFixed()} deg, lands ${both.d.toFixed()} deg across, ${both.land?.g ? 'stands' : both.land}`);
+  {
+    // leaning taken out, tick by tick: nothing else may touch the way
+    const flat = plane(20, 1, d => (d < 20 ? 0 : -4)),
+      pair = [go(flat, 16), go(flat, 16)];
+    for (const r of pair) Object.assign(r, { grounded: false, trick: true });
+    let far = 0;
+    for (let i = 0; i < 150; i++) {
+      pair[1].input.slide = i < 80 ? 1 : 0;
+      for (const r of pair) ((r.vel.x = 0), r.step(DT), (r.pos.x = 0));
+      if (!pair[0].grounded && !pair[1].grounded) far = Math.max(far, pair[0].pos.distanceTo(pair[1].pos));
+    }
+    row('shifty without the lean', `way differs by ${far.toFixed(4)} m`);
+  }
+}
 {
   const X = 2440,
     Z = 40,

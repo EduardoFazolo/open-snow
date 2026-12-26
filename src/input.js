@@ -8,13 +8,17 @@ import { settings } from './settings.js';
 const REST = 0.14; // a stick at rest never stands quite still
 /** in: where an action counts. Two actions may share a key only if they never count at the same time. */
 export const ACTIONS = {
-  left: { in: 'ride', name: 'Carve left', keys: ['KeyA', 'ArrowLeft'], pad: ['a0-'] },
-  right: { in: 'ride', name: 'Carve right', keys: ['KeyD', 'ArrowRight'], pad: ['a0+'] },
-  tuck: { in: 'ride', name: 'Let it run', keys: ['KeyW', 'ArrowUp'], pad: ['b7'] },
-  brake: { in: 'ride', name: 'Brake', keys: ['KeyS', 'ArrowDown'], pad: ['b6'] },
+  left: { in: 'ride', name: 'Carve left', keys: ['KeyA'], pad: ['a0-'] },
+  right: { in: 'ride', name: 'Carve right', keys: ['KeyD'], pad: ['a0+'] },
+  tuck: { in: 'ride', name: 'Let it run', keys: ['KeyW'], pad: ['b7'] },
+  brake: { in: 'ride', name: 'Brake', keys: ['KeyS'], pad: ['b6'] },
+  driftLeft: { in: 'ride', name: 'Slide left, shifty in the air', keys: ['ArrowLeft', 'KeyJ'], pad: ['a2-'] },
+  driftRight: { in: 'ride', name: 'Slide right, shifty in the air', keys: ['ArrowRight', 'KeyL'], pad: ['a2+'] },
+  slideBrake: { in: 'ride', name: 'Slide to a stop, push the tail out in the air', keys: ['ArrowDown', 'KeyK'], pad: ['a3+'] },
+  tweak: { in: 'air', name: 'Push the nose out', keys: ['ArrowUp', 'KeyI'], pad: ['a3-'] },
   jump: { in: 'ride', name: 'Jump, grab in the air', keys: ['Space'], pad: ['b0'] },
-  front: { in: 'air', name: 'Front flip', keys: ['KeyW', 'ArrowUp'], pad: ['a1-'] },
-  back: { in: 'air', name: 'Back flip', keys: ['KeyS', 'ArrowDown'], pad: ['a1+'] },
+  front: { in: 'air', name: 'Front flip', keys: ['KeyW'], pad: ['a1-'] },
+  back: { in: 'air', name: 'Back flip', keys: ['KeyS'], pad: ['a1+'] },
   lookLeft: { in: 'all', name: 'Look left', keys: [], pad: ['a2-'] },
   lookRight: { in: 'all', name: 'Look right', keys: [], pad: ['a2+'] },
   lookUp: { in: 'all', name: 'Look up', keys: [], pad: ['a3-'] },

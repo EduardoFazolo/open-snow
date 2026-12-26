@@ -62,3 +62,12 @@ test('a pad: sticks are smooth, buttons are pressed once, places can be changed'
   i.bind('rewind', 'pad', ACTIONS.rewind.pad);
   assert.equal(i.value('rewind'), 1);
 });
+test('the arrows slide, they no longer carve, and walking still knows them', () => {
+  const page = new EventTarget(),
+    i = new Input(page);
+  page.dispatchEvent(Object.assign(new Event('keydown'), { code: 'ArrowRight' }));
+  i.poll();
+  assert.equal(i.axis('driftLeft', 'driftRight'), 1);
+  assert.equal(i.axis('left', 'right'), 0);
+  assert.equal(i.axis('sideLeft', 'sideRight'), 1);
+});

@@ -1,5 +1,5 @@
 // How he carves: sheets of the body alone, filmed low from behind and from the inside of the turn, and the numbers that make a turn look like somebody's. No browser, seconds.
-//   node tools/rider/style.mjs <prefix> [turns,quick,long,back,easy,fast,land] [chase,inside] [every ms]
+//   node tools/rider/style.mjs <prefix> [turns,quick,long,back,easy,fast,land,free,indy,melon,mute,stale,nose,tail,spin,flip] [chase,inside,toes,heels] [every ms]
 // Writes shots/style/<prefix>_<case>_<view>.png and prints, for every picture: hips over the snow (cm), bend of the knees, how far the trunk leans (degrees), both hands over the snow (cm), bank.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { Figure, Rider, THREE, orient } from './headless.mjs';
@@ -8,6 +8,8 @@ import { plane } from '../feel/plane.mjs';
 const [, , pre = 'style', list = 'turns', views = 'chase,inside', ms = '133'] = process.argv;
 mkdirSync('shots/style', { recursive: true });
 const swing = (t, half, gap = 0.12) => (t % half < gap ? 0 : (t / half) % 2 < 1 ? 1 : -1);
+const lip = d => (d < 12 ? 0 : d < 20 ? 0.012 * (d - 12) ** 2 : -Math.min((d - 20) * 0.5, 7) + 0.77);
+const air = (hold, more = {}) => ({ v: 15, deg: 16, from: 0.9, to: 4.2, shape: lip, keys: t => ({ tuck: 1, jump: t >= 0.75 && t < 1.2, ...(t >= 1.36 && t < 2.3 ? { ...hold, tuck: 0 } : {}), ...(t >= 1.3 && t < 1.9 ? more : {}) }) });
 export const CASES = {
   turns: { v: 15, deg: 18, from: 1.6, to: 5.4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 1.3) }) },
   quick: { v: 14, deg: 18, from: 1.2, to: 4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 0.75) }) },
@@ -16,6 +18,11 @@ export const CASES = {
   easy: { v: 8, deg: 12, from: 1.2, to: 5.2, keys: t => ({ steer: 0.5 * Math.sin(((t - 0.4) * Math.PI) / 1.6) }) },
   fast: { v: 25, deg: 24, from: 1.2, to: 6, keys: t => ({ tuck: 1, steer: t < 0.6 ? 0 : swing(t - 0.6, 2) }) },
   land: { v: 14, deg: 16, jump: 0.7, from: 0.6, to: 3.4, shape: d => -Math.min(Math.max(d - 19, 0) * 0.35, 3), keys: t => ({ tuck: 1, jump: t >= 0.7 && t < 0.95 }) },
+  // Flights of about 1.4 s off an edge into a steeper slope, with a grab; `spin` turns once, `flip` goes over backwards.
+  ...Object.fromEntries(['indy', 'melon', 'mute', 'stale', 'nose', 'tail'].map(g => [g, air({ jump: 1, grab: g })])),
+  free: air({}),
+  spin: air({ jump: 1, grab: 'indy' }, { steer: 1 }),
+  flip: air({ jump: 1, grab: 'melon' }, { pitch: -1 }),
 };
 const OFF = { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '', slide: 0, slideBrake: 0, tweak: 0 }, V = () => new THREE.Vector3(), DEG = 180 / Math.PI;
 export function ride(c) {
@@ -46,6 +53,7 @@ const camera = (view, ways) => {
     way.normalize();
     side.set(-way.z, 0, way.x);
     if (view === 'chase') cam.position.copy(look).addScaledVector(way, -3.1).addScaledVector(side, 0.35);
+    else if (view === 'toes' || view === 'heels') cam.position.copy(look).addScaledVector(way, 0.7).addScaledVector(side, view === 'toes' ? 2.9 : -2.9);
     else cam.position.copy(look).addScaledVector(way, 2.1).addScaledVector(side, 2.2);
     cam.position.y = Math.max(look.y + (view === 'chase' ? 0.55 : 0.1), fig.ground.height(cam.position.x, cam.position.z) + 0.35);
     cam.fov = 38;

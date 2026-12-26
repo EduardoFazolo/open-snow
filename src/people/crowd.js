@@ -12,7 +12,7 @@ import { Dust, DUSTY } from './dust.js';
 import { Bodies } from './bodies.js';
 
 const NEAR = 24, MID = 130, SHADE = 150, // metres
-  ROOM = [40, 110, 280], SIZE = 20, VILLAGE = 262, DARK = 60; // people at most, in full, thinner, as bars; numbers for each
+  ROOM = [40, 130, 400], SIZE = 20, VILLAGE = 262, DARK = 60; // people at most, in full, thinner, as bars; numbers for each
 /** Colours, sRGB. What people really wear up there: much dark, some white, and now and then one that shines. */
 const JACKETS = ['#1d2430', '#16181c', '#2c3e57', '#8f1f1c', '#c4481c', '#d9a514', '#2f5d3a', '#0f6f86', '#c9c6bd', '#5b2b5e', '#3a3f45', '#b63a5f', '#1f4f9a', '#6d7a3a', '#e2dfd6', '#7a5a3c'],
   TROUSERS = ['#14161a', '#1b1f27', '#2a2d31', '#3b3326', '#51565c', '#1f3048', '#6b6250', '#b9b4a6', '#101114', '#26303a'],
@@ -95,10 +95,12 @@ export class Crowd {
       round = v => { const z = float(1).sub(abs(v.x)).sub(abs(v.y)), fold = max(z.negate(), 0); return normalize(vec3(v.x.sub(v.x.sign().mul(fold)), v.y.sub(v.y.sign().mul(fold)), z)); };
     return { at: mixed(places, v => v.xyz).mul(own).mul(still.z).toVar(), n: mixed(turns, v => round(v.xy)).mul(own), cover: null };
   }
-  #bar({ place, move, still, afoot }) {
+  #bar({ place, move, still, afoot, rest }) {
     const { t } = this, px = length(place.xyz.sub(cameraPosition)).mul(length(t.pixR)), half = attribute('half', 'vec3'), mid = attribute('mid', 'vec3'), drawn = max(half, px.mul(0.52)), share = half.div(drawn);
     // He leans as the full one does: over to the side he turns to.
-    const lean = sin(move.z.mul((2 * Math.PI) / this.turn)).mul(move.w).mul(-0.55).mul(still.x.oneMinus()).mul(afoot.oneMinus()), on = step(7.5, attribute('look', 'vec2').x).mul(afoot).oneMinus(), away = length(place.xyz.sub(cameraPosition)), p = mid.mul(still.z).add(positionGeometry.sub(mid).mul(drawn.div(half)));
+    const lean = sin(move.z.mul((2 * Math.PI) / this.turn)).mul(move.w).mul(-0.55).mul(still.x.oneMinus()).mul(afoot.oneMinus()), on = step(7.5, attribute('look', 'vec2').x).mul(afoot).oneMinus(), away = length(place.xyz.sub(cameraPosition)), kind = attribute('look', 'vec2').x,
+      // sitting on a lift: his legs, and what is under them, are in front of him
+      fore = step(1.5, kind).mul(step(kind, 2.5)).mul(0.26).add(step(7.5, kind).mul(0.45)).mul(still.x).mul(step(this.turn + 2.5, rest[0])).mul(afoot.oneMinus()), p = mid.mul(still.z).add(positionGeometry.sub(mid).mul(drawn.div(half))).sub(vec3(0, 0, fore));
     return { at: vec3(p.x.add(p.y.mul(lean)), p.y.mul(lean.abs().mul(-0.3).add(1)), p.z).mul(on), n: attribute('normal', 'vec3'), cover: share.x.mul(share.y).mul(share.z).div(min(share.x, min(share.y, share.z))).mul(mix(float(1), smoothstep(VILLAGE, VILLAGE - 30, away), afoot)) };
   }
   #mesh(g, room, pose, bars) {
@@ -146,11 +148,23 @@ export class Crowd {
     this.meshes.push(mesh);
     return { mesh, a: who.a, n: 0 };
   }
-  /** Everybody of this picture. sees(p, r): is a ball of r metres round him in the picture, or null. since: seconds since the last one, 0 when nothing moved. */
-  show(people, ground, eye, sees, since) {
+  /** Two pictures without a step between them: nobody has moved. */
+  rest() {
+    if (this.rested) return;
+    this.rested = true;
+    for (const l of Object.values(this.lists).flatMap(Object.values)) {
+      const a = l.a.array;
+      for (let o = 0; o < l.n * SIZE; o += SIZE) a.copyWithin(o + 16, o, o + 4);
+      if (l.n) l.a.needsUpdate = true;
+    }
+  }
+  /** Everybody of this picture, and who sits on the lifts. sees(p, r): is a ball of r metres round him in the picture, or null. since: seconds since the last one, 0 when nothing moved. */
+  show(people, riders, ground, eye, sees, since) {
+    this.rested = false;
     const lists = Object.values(this.lists).flatMap(Object.values), sun = this.t.sunDir.value;
     for (const l of lists) l.n = 0;
     this.dust.begin();
+    for (const p of riders) if (sees(p.x, p.y + 1, p.z, 1.6)) { const L = this.lists[p.ski ? 'ski' : 'board'], d = p.far; this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since); }
     for (const p of people) {
       if (!p.alive) continue;
       const d = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), L = this.lists[p.ski ? 'ski' : 'board'], inside = sees(p.x, p.y + 1, p.z, 1.6);
@@ -172,7 +186,7 @@ export class Crowd {
   #write(l, p, ground, since, coat) {
     if (l.n >= l.a.array.length / SIZE) return;
     const o = l.n++ * SIZE, a = l.a.array, { look } = p;
-    if (p.far < SHADE || p.gone === undefined) {
+    if (!p.sits && (p.far < SHADE || p.gone === undefined)) {
       const s = ground.sample(p.x, p.z);
       p.gone = [s.gx, s.gz];
     }
@@ -182,7 +196,7 @@ export class Crowd {
     if (pose < 0) pose += this.turn;
     a[o] = p.x, a[o + 1] = p.y, a[o + 2] = p.z, a[o + 3] = p.yaw;
     a[o + 4] = p.gone[0], a[o + 5] = p.gone[1], a[o + 6] = Math.min(pose, this.turn - 0.001), a[o + 7] = p.hard;
-    a[o + 8] = p.rest * p.rest * (3 - 2 * p.rest), a[o + 9] = 0.5 + 0.5 * Math.sin((p.clock ?? 0) * 0.7 + (look % 63)), a[o + 10] = p.size, a[o + 11] = p.mirror * (1 + 64 * (this.turn + 1 + 64 * (this.turn + 2)));
+    a[o + 8] = p.rest * p.rest * (3 - 2 * p.rest), a[o + 9] = 0.5 + 0.5 * Math.sin((p.clock ?? 0) * 0.7 + (look % 63)), a[o + 10] = p.size, a[o + 11] = p.mirror * (1 + 64 * (p.sits ? 65 * (this.turn + 3) : this.turn + 1 + 64 * (this.turn + 2)));
     a[o + 12] = COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = HEADS[(look >> 8) % HEADS.length], a[o + 15] = BOARDS[(look >> 12) % BOARDS.length];
     a[o + 16] = p.x - (p.vx ?? 0) * since, a[o + 17] = p.y - (p.vy ?? 0) * since, a[o + 18] = p.z - (p.vz ?? 0) * since, a[o + 19] = p.yaw - (p.spin ?? 0) * since;
   }

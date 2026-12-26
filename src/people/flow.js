@@ -90,6 +90,8 @@ export class Flow {
     o.z = l.z[i] + (l.z[i + 1] - l.z[i]) * t;
     o.dx = dx / d, o.dz = dz / d;
     o.fall = (l.y[h] - l.y[min(i + 3, l.n - 1)]) / ((min(i + 3, l.n - 1) - h) * STEP);
+    // Far away nobody sees how much room there is, and measuring it for everybody at once held up the first picture for a tenth of a second.
+    if (this.at && abs(o.x - this.at.x) + abs(o.z - this.at.z) > 600 && l.left[i] + l.left[i + 1] !== l.left[i] + l.left[i + 1]) return (o.left = o.right = 4), o;
     this.#room(l, i), this.#room(l, i + 1);
     o.left = min(l.left[i], l.left[i + 1]), o.right = min(l.right[i], l.right[i + 1]);
     return o;
@@ -104,14 +106,8 @@ export class Flow {
       const l = this.line(run), s = this.rnd() * ((l.n - 1) * STEP - 30), o = this.spot(l, s, this.#o);
       const d = hypot(o.x - eye.x, o.z - eye.z);
       if (d > REACH || this.rnd() > THICK / d || !ok(o.x, o.z)) continue;
-      const { rnd } = this, small = rnd() < 0.12;
-      Object.assign(p, {
-        alive: true, run, l, s, phase: rnd() * 2 * PI, off: 0, lane: 0.8 * (2 * rnd() - 1), dodge: 0, wary: 0, swing: 0, gx: 0, gz: 0, // gx, gz: what is still missing to the line of the next run
-        ski: small || rnd() < 0.66, small, size: small ? 0.7 + 0.14 * rnd() : 0.94 + 0.12 * rnd(), mirror: rnd() < 0.3 ? -1 : 1,
-        pace: (small ? 0.6 : 0.72) + 0.4 * rnd(), beat: (small ? 4.4 : 3.9) + 2 * rnd(), wide: 0.42 + 0.3 * rnd(), // seconds for a pair of turns, how far they point across
-        deep: 0.45 + 0.65 * rnd() ** 1.6, // only a few lay themselves right down into a turn
-        lazy: rnd(), state: 'ride', wait: 0, rest: 0, seat: null, x: o.x, z: o.z, tx: o.x, tz: o.z, vx: 0, vy: 0, vz: 0, owed: 0, yaw: 0, hard: 0, turn: 1, look: floor(rnd() * 1e6), fresh: true,
-      });
+      const { rnd } = this;
+      this.#person(p, { run, l, s, x: o.x, z: o.z, tx: o.x, tz: o.z, ...this.somebody(rnd) });
       p.v = this.#speed(p, o);
       p.off = p.lane * (p.lane < 0 ? o.left : o.right);
       // Some are already standing at a place to rest.
@@ -120,6 +116,20 @@ export class Flow {
       return true;
     }
     return false;
+  }
+  /** What somebody is, wherever they are. */
+  somebody(rnd) {
+    const small = rnd() < 0.12;
+    return { ski: small || rnd() < 0.66, small, size: small ? 0.7 + 0.14 * rnd() : 0.94 + 0.12 * rnd(), mirror: rnd() < 0.3 ? -1 : 1, look: floor(rnd() * 1e6) };
+  }
+  #person(p, is) {
+    const { rnd } = this, { small } = is;
+    return Object.assign(p, {
+      alive: true, phase: rnd() * 2 * PI, off: 0, lane: 0.8 * (2 * rnd() - 1), dodge: 0, wary: 0, swing: 0, big: 0, gx: 0, gz: 0, // gx, gz: what is still missing to the line of the next run
+      pace: (small ? 0.6 : 0.72) + 0.4 * rnd(), beat: (small ? 4.4 : 3.9) + 2 * rnd(), wide: 0.42 + 0.3 * rnd(), // seconds for a pair of turns, how far they point across
+      deep: 0.45 + 0.65 * rnd() ** 1.6, // only a few lay themselves right down into a turn
+      lazy: rnd(), state: 'ride', wait: 0, rest: 0, sits: false, seat: null, vx: 0, vy: 0, vz: 0, owed: 0, yaw: 0, hard: 0, spin: 0, turn: 1, fresh: true,
+    }, is);
   }
   #speed(p, o) {
     return p.pace * clamp(3.4 + 33 * o.fall, 2.6, 14.5);
@@ -139,16 +149,44 @@ export class Flow {
   }
   /** Another run that leads on from the end of this one, and where on it. */
   #onward(p) {
-    const { l } = p, x = l.x[l.n - 1], z = l.z[l.n - 1];
-    l.next ??= this.runs.flatMap(run => {
+    const { l } = p;
+    l.next ??= this.#from(l.x[l.n - 1], l.z[l.n - 1], p.run);
+    return l.next.length ? l.next[floor(this.rnd() * l.next.length)] : null;
+  }
+  /** The runs that pass within 30 m of here and go on for a while, and where on them. */
+  #from(x, z, not) {
+    return this.runs.flatMap(run => {
       const b = run.box;
-      if (run === p.run || x < b[0] - 30 || x > b[2] + 30 || z < b[1] - 30 || z > b[3] + 30) return [];
+      if (run === not || x < b[0] - 30 || x > b[2] + 30 || z < b[1] - 30 || z > b[3] + 30) return [];
       const m = this.line(run);
       let best = 30, at = -1;
       for (let i = 0; i < m.n; i++) { const d = hypot(m.x[i] - x, m.z[i] - z); if (d < best) (best = d), (at = i); }
       return at >= 0 && (m.n - at) * STEP > 120 ? [{ run, s: at * STEP }] : [];
     });
-    return l.next.length ? l.next[floor(this.rnd() * l.next.length)] : null;
+  }
+  /** Somebody gets off a lift: they glide clear of the chair and on to a run that begins there. door: remembers which runs those are. */
+  arrive(who, x, y, z, yaw, v, door) {
+    door.next ??= this.#from(x, z);
+    if (!door.next.length) return;
+    const { rnd } = this, { run, s } = door.next[floor(rnd() * door.next.length)], p = this.people.find(p => !p.alive) ?? this.people[this.people.push({}) - 1];
+    this.#person(p, { ...who, run, l: this.line(run), s, x, z, tx: x, ty: y, tz: z, y, yaw, v, state: 'off', rest: 1, sits: true, gone: [0, 0], fresh: false, wait: 0.9 + 0.6 * rnd(), gy: y - this.height(x, z) });
+  }
+  /** On the way from the lift to the run: straight on at first, then round to where it goes down. */
+  #off(p, dt) {
+    const o = this.spot(p.l, p.s + 12, this.#o);
+    p.wait -= dt;
+    const goal = p.wait > 0 ? p.yaw : atan2(o.x - p.x, p.z - o.z), swung = clamp(1.6 * turned(goal - p.yaw), -1.2, 1.2) * dt;
+    p.v = to(p.v, 2.8, 0.9 * dt);
+    p.yaw += swung, p.spin = dt > 0 ? swung / dt : 0;
+    p.gy = to(p.gy, 0, 1.2 * dt);
+    p.rest = to(p.rest, 0, 1.5 * dt);
+    if (!p.rest) p.sits = false;
+    const x = p.x + sin(p.yaw) * p.v * dt, z = p.z - cos(p.yaw) * p.v * dt, y = this.height(x, z) + p.gy, q = this.spot(p.l, p.s, this.#o), dx = x - q.x, dz = z - q.z;
+    if (dt > 0) (p.vx = (x - p.x) / dt), (p.vy = (y - p.y) / dt), (p.vz = (z - p.z) / dt);
+    p.x = p.tx = x, p.y = p.ty = y, p.z = p.tz = z;
+    p.s = max(p.s + dx * q.dx + dz * q.dz, 0);
+    p.off = dz * q.dx - dx * q.dz;
+    if (p.wait < 0 && !p.sits && abs(p.off) < 3 && abs(turned(atan2(q.dx, -q.dz) - p.yaw)) < 0.5) (p.state = 'ride'), (p.phase = p.off > 0 ? PI / 2 : -PI / 2), (p.big = 0), (p.gy = 0);
   }
   /** eye: { x, z }; me: the rider or walker, { x, z, vx, vz }, or null; hour of the day; seen(x, z, y): is this place in the picture. moved: the eye is suddenly elsewhere. */
   update(dt, eye, me, hour, seen) {
@@ -172,7 +210,7 @@ export class Flow {
     for (const p of this.people) {
       if (!p.alive) continue;
       const d = (p.far = hypot(p.x - eye.x, p.z - eye.z)), here = d < 260;
-      if (d > REACH + 250 || (living > wanted && !seen(p.x, p.z, p.y))) { this.#leave(p), (p.alive = false), living--; continue; }
+      if (d > REACH + 250 || (living > wanted && (d > 90 || !wanted) && !seen(p.x, p.z, p.y))) { this.#leave(p), (p.alive = false), living--; continue; }
       if (here) this.close.push(p);
       // Far away every fourth picture is enough: in between they go straight on.
       if (!here && !jump && !p.fresh && (p.look + (this.n ?? 0)) & 3) { (p.owed += dt), (p.x += p.vx * dt), (p.y += p.vy * dt), (p.z += p.vz * dt); continue; }
@@ -183,6 +221,7 @@ export class Flow {
     if (dt > 0) this.#apart(dt, me);
   }
   #step(p, dt, seen) {
+    if (p.state === 'off') return this.#off(p, dt);
     const { rnd } = this, l = p.l, o = this.spot(l, p.s, this.#o), end = (l.n - 1) * STEP;
     // ---- what they are about to do
     let want = this.#speed(p, o);

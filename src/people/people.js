@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { Flow } from './flow.js';
 import { Crowd } from './crowd.js';
 import { Groomers } from './groomers.js';
+import { Riders } from './riders.js';
 import { Street } from './street.js';
 import { Town } from './town.js';
 
@@ -15,6 +16,7 @@ export class People {
     this.crowd = new Crowd(bytes, terrain, village?.bodies);
     if (village) this.street = new Street({ ...new Town(resort, ground, village), roads: village.roads, rnd: dice, metres: this.crowd.village.metres });
     this.night = new Groomers({ terrain, ground, flow: this.flow, rnd });
+    this.riders = new Riders(this.flow);
     resort.group.add(...this.crowd.meshes, ...this.night.meshes);
     this.sides = new THREE.Frustum();
     this.wide = new THREE.Matrix4();
@@ -49,15 +51,17 @@ export class People {
   /** Two pictures without a step between them. */
   rest() {
     this.night.rest();
+    this.crowd.rest();
   }
   /** Everybody he could touch, and everybody there is. */
   close = [];
   all = [];
   me = { x: 0, z: 0, vx: 0, vz: 0 };
-  update(dt) {
+  /** since: seconds since the last picture that was drawn. */
+  update(dt, since = dt) {
     const { cam, flow, ground, play, terrain } = this, eye = cam.position;
     if (!this.on || terrain.snowDay.player) this.night.hide();
-    if (!this.on || terrain.snowDay.player) return void (this.shown && ((this.close.length = 0), this.crowd.show([], ground, eye, this.sees, 0), (this.shown = false)));
+    if (!this.on || terrain.snowDay.player) return void (this.shown && ((this.close.length = 0), this.crowd.show([], [], ground, eye, this.sees, 0), (this.shown = false)));
     cam.updateMatrixWorld();
     this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
     // Whom they have to let through: him, unless he sits on a lift.
@@ -69,6 +73,6 @@ export class People {
     this.all = street?.close.length ? flow.people.concat(street.close) : flow.people;
     this.shown = true;
     this.night.update(dt, eye, me, this.day.hour, this.sees, (x, y, z) => ground.hides(eye, x, y, z, 3));
-    this.crowd.show(this.all, ground, eye, this.sees, dt < 0.3 ? dt : 0);
+    this.crowd.show(this.all, this.riders.list, ground, eye, this.sees, since < 0.3 ? since : 0);
   }
 }

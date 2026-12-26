@@ -827,9 +827,10 @@ export class Resort {
     this.#grow(cam);
     this.props.update(cam);
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
-    this.people?.update(dt);
     const since = this.time - (this.drawn ?? this.time);
+    this.people?.riders.begin(this.people.day.hour);
     this.#carriers(cam, since < 0.3 ? since : 0);
+    this.people?.update(dt, since); // after the chairs: some sit on them
   }
   /** Lifts as they ran on a certain day: { name: { speed, every, up, down, stops: [[from, to]], bar, leave } }, or null for everyday.
       speed m/s; every: seconds from chair to chair; up, down: metres along the rope from the bottom at which a chair hung at second 0; stops: when the
@@ -1038,6 +1039,7 @@ export class Resort {
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
           this.swing.add(q, y, wide, big ? 3.64 : cabin ? 2.1 : 0.6, kind, cam, (this.lines.indexOf(l) * 2 + k) * 100000 + number);
+          if (!kind && !k && !l.day) this.people?.riders.sit(l, number, s, q, y, d, mine, this.way, still ? 0 : l.pace(s));
           if (mine) continue;
           // Just got off: the chair moves on through the place where his head still is. From inside it is only bars across the picture.
           if (!kind) {

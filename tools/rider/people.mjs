@@ -9,6 +9,7 @@ import { THREE, Figure, Rider, orient } from './headless.mjs';
 import { AT, SEGMENTS, STANCE, BONES } from '../../src/motion/skeleton.js';
 import { Wish, Carrier, basis } from '../../src/motion/carrier.js';
 import { look } from '../../src/motion/ride.js';
+import { sit } from '../../src/motion/sit.js';
 const { geometry } = await import('../../src/figure.js');
 const { MeshoptSimplifier: M } = await import('three/addons/libs/meshopt_simplifier.module.js');
 await M.ready;
@@ -96,6 +97,21 @@ function ski({ lean = 0, bend = 0.4, turn = 0, wide = 0.13, still = 0, sway = 0,
   for (const i of SEGMENTS) f.bones[i].position.copy(c.body[i].p), f.bones[i].quaternion.copy(c.body[i].q);
   return fingers(bonesOf(f), 0.95);
 }
+/** On the chair of a lift: the origin 0.66 m under the seat, the hips at 0.8. A skier's skis hang from his boots, his poles lie over his knees. */
+function seated(skis) {
+  const w = sit(new Wish(), 2.1, null, null), c = new Carrier();
+  if (skis)
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1, F = w.foot[i];
+      F.free = true;
+      F.p.set(0.47 + 0.03 * s, 0.24, s * 0.12), F.q.setFromAxisAngle(Z, 0.1 + 0.04 * s);
+      w.wrist[i].set(0.34, 0.98, s * 0.15), (w.curl[i] = 0.95);
+    }
+  c.carry(w, new V(), new Q(), 1 / 60);
+  const f = new Figure();
+  for (const i of SEGMENTS) f.bones[i].position.copy(c.body[i].p), f.bones[i].quaternion.copy(c.body[i].q);
+  return fingers(bonesOf(f), skis ? 0.95 : 0.4);
+}
 /** Fingers closed round something, without the cloth and the rest of the figure. */
 function fingers(b) {
   const f = new Figure();
@@ -107,14 +123,14 @@ function fingers(b) {
 /** Turned so that what looked along +x looks along -z. */
 const quarter = new Q().setFromAxisAngle(Y, PI / 2), aim = b => b.map(o => ({ p: o.p.clone().applyQuaternion(quarter), q: quarter.clone().multiply(o.q), s: o.s }));
 
-const boarder = [...rideTurns(), rideStill(9), rideStill(0), rideStill(0, 0, 7.3)];
+const boarder = [...rideTurns(), rideStill(9), rideStill(0), rideStill(0, 0, 7.3), aim(seated(false))];
 const skier = [
   ...Array.from({ length: TURN }, (_, k) => {
     // y = A sin(phase), to the right. In the first half he is on the right of his line and turns left: he leans to his left.
     const a = (2 * PI * k) / TURN, s = sin(a), hard = Math.sign(s) * abs(s) ** 0.8;
     return aim(ski({ lean: -0.62 * hard, bend: 0.3 + 0.45 * abs(hard), turn: 0.3 * cos(a), arms: cos(a) }));
   }),
-  aim(ski({ bend: 0.45 })), aim(ski({ still: 1, bend: 0.05, look: 0.5, sway: 0.012 })), aim(ski({ still: 1, bend: 0.09, look: -0.35, sway: -0.015 })),
+  aim(ski({ bend: 0.45 })), aim(ski({ still: 1, bend: 0.05, look: 0.5, sway: 0.012 })), aim(ski({ still: 1, bend: 0.09, look: -0.35, sway: -0.015 })), aim(seated(true)),
 ];
 
 // ---- what is worn and carried: skis and poles, modelled here, hung on the boots and the hands
@@ -148,13 +164,13 @@ for (const hand of [11, 12]) {
   solid([-0.99, -1.0].map(y => [new V(0.04, y, 0.04), new V(0.04, y, -0.04), new V(-0.04, y, -0.04), new V(-0.04, y, 0.04)]), b, KIND.steel);
 }
 for (const [k, pose] of skier.entries()) {
-  const moving = k <= TURN;
+  const moving = k <= TURN, sits = k === TURN + 3;
   for (let i = 0; i < 2; i++) {
     const h = pose[11 + i], p = new V(0, -0.075, 0).applyQuaternion(h.q).add(h.p), s = i * 2 - 1; // the middle of the fist
     // riding they trail behind him, standing they are planted in the snow beside his boots
-    const tip = moving ? p.clone().add(new V(s * 0.16, -0.62, 0.78)) : new V(p.x + s * 0.1, 0, p.z - 0.06);
+    const tip = sits ? p.clone().add(new V(s * 0.05, -0.12, -1)) : moving ? p.clone().add(new V(s * 0.16, -0.62, 0.78)) : new V(p.x + s * 0.1, 0, p.z - 0.06);
     const up = p.clone().sub(tip).normalize();
-    pose.push({ p, q: new Q().setFromUnitVectors(Y, up), s: moving ? 1 : p.distanceTo(tip) / 1.08 });
+    pose.push({ p, q: new Q().setFromUnitVectors(Y, up), s: moving || sits ? 1 : p.distanceTo(tip) / 1.08 });
   }
 }
 
@@ -212,7 +228,7 @@ const oct = (x, y, z) => { const l = abs(x) + abs(y) + abs(z) || 1; let u = x / 
 
 function bake(name, poses, shellIndex, extra) {
   // 1. only what can be seen, 2. thinned out in the pose where arms and legs are clear of each other
-  let index = outside(shellIndex, [poses[0], poses[4], poses[12], poses[TURN + 1]]);
+  let index = outside(shellIndex, [poses[0], poses[4], poses[12], poses[TURN + 1], poses[TURN + 3]]);
   if (!extra) {
     // In the village they carry the board, and what the bindings covered of the boots is seen too.
     const boots = outside(shellIndex.slice(gearEnd), [poses[0]]).reduce((l, i, k, a) => (k % 3 || ![0, 1, 2].every(j => [1, 2].includes(SI.getX(a[k + j]))) || l.push(a[k], a[k + 1], a[k + 2]), l), []), has = new Set();

@@ -554,7 +554,7 @@ function handTip(h, age) {
   const s = (seen[what] ??= { t: 0, last: now });
   s.t += Math.min(now - s.last, 200);
   s.last = now;
-  if (what === 'kneel') return s.t < 150000 ? `Hold <kbd>Left</kbd> more snow <kbd>Right</kbd> pull <kbd>Space</kbd> pat <kbd>Shift</kbd><kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> ball <kbd>G</kbd> stand up` : '';
-  if (what === 'held') return s.t < 45000 ? `Hold <kbd>Left</kbd> to throw <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together` : '';
+  if (what === 'kneel') return s.t < 150000 ? `<kbd>Left</kbd> hold for more snow <kbd>Right</kbd> hold to pull <kbd>Space</kbd> pat <kbd>Shift</kbd><kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> ball <kbd>G</kbd> stand up` : '';
+  if (what === 'held') return s.t < 45000 ? `<kbd>Left</kbd> hold, then throw <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together` : '';
   return age < 14 || s.t < 30000 ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>G</kbd> kneel down and play with the snow <kbd>B</kbd> snowball <kbd>X</kbd> strap in` : '';
 }

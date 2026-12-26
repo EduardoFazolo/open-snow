@@ -690,6 +690,13 @@ export class Resort {
       if (eu > 0 && ew > 0 && p.y < b[i + 5] - 0.5)
         eu < ew ? bounce(c * Math.sign(u), s * Math.sign(u), eu) : bounce(-s * Math.sign(w), c * Math.sign(w), ew);
     }
+    // another rider: both give way, so it is a shove and not a wall
+    this.people?.meet(p, v, (nx, nz, depth) => {
+      const before = hit;
+      hit = 0;
+      bounce(nx, nz, depth, 'body');
+      hit = Math.max(before, hit * 0.4);
+    });
     // a net catches him: it gives, so it hurts less than half as much as a wall, and it drags at him
     this.props?.fences.hold(p, v, 1 / 120, (nx, nz, depth, soft) => {
       const before = hit;
@@ -785,6 +792,7 @@ export class Resort {
     this.#grow(cam);
     this.props.update(cam);
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
+    this.people?.update(dt);
     const since = this.time - (this.drawn ?? this.time);
     this.#carriers(cam, since < 0.3 ? since : 0);
   }

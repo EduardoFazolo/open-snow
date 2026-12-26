@@ -50,6 +50,7 @@ import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
 import { Resort } from './resort.js';
+import { People } from './people/people.js';
 import { Spray, Air } from './spray.js';
 import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
@@ -357,6 +358,8 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   air = new Air(terrain, spray.camVel),
   wake = new Wake(terrain),
   powder = new Powder(terrain);
+// The other people on the runs (src/people/). ?people=0 without them, ?people=400 more of them. Films show who was really there: nobody.
+if (q.get('people') !== '0') resort.people = new People(await bring('/people/people.bin'), { terrain, ground, resort, cam, day, play, many: +(q.get('people') ?? 300), rnd: q.has('test') ? (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(7) : Math.random });
 play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
 cloudScene.add(powder.shade);

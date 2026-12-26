@@ -1,0 +1,55 @@
+// The other people on the mountain, joined to this game: where there is room on a run (flow.js), how they look (crowd.js), and that the rider can meet them.
+import * as THREE from 'three/webgpu';
+import { Flow } from './flow.js';
+import { Crowd } from './crowd.js';
+
+export class People {
+  on = true;
+  constructor(bytes, { terrain, ground, resort, cam, day, play, many, rnd }) {
+    Object.assign(this, { terrain, ground, resort, cam, day, play });
+    this.flow = new Flow({ pistes: resort.data.pistes, height: (x, z) => ground.height(x, z), free: (x, z) => this.free(x, z), many, rnd });
+    this.crowd = new Crowd(bytes, terrain);
+    resort.group.add(...this.crowd.meshes);
+    this.sides = new THREE.Frustum();
+    this.wide = new THREE.Matrix4();
+    this.ball = new THREE.Sphere();
+  }
+  /** Groomed snow with no tree, house, pylon or snow gun on it. */
+  free(x, z) {
+    const { ground, resort } = this;
+    if (ground.surface(x, z, 0) < 0.45 || ground.surface(x, z, 2) > 0.4) return false;
+    const c = resort.cellAt(x, z), T = resort.trees;
+    if (c) for (let k = c[0]; k < c[1]; k++) if ((T[4 * k] - x) ** 2 + (T[4 * k + 2] - z) ** 2 < 5) return false;
+    for (const i of resort.bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []) {
+      const b = resort.boxes, cc = Math.cos(b[i + 2]), s = Math.sin(b[i + 2]), dx = x - b[i], dz = z - b[i + 1];
+      if (Math.abs(dx * cc + dz * s) < b[i + 3] + 1.6 && Math.abs(dz * cc - dx * s) < b[i + 4] + 1.6) return false;
+    }
+    if (resort.masts.some(m => (m.p[0] - x) ** 2 + (m.p[2] - z) ** 2 < 9)) return false;
+    return !resort.props.guns.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < 7);
+  }
+  sees = (x, y, z, r) => this.sides.intersectsSphere((this.ball.center.set(x, y, z), (this.ball.radius = r), this.ball));
+  /** Somebody (place p, speed v) runs into one of them: push(nx, nz, depth) puts him out again. Both give way, the other one staggers aside and loses speed. */
+  meet(p, v, push) {
+    for (const q of this.flow.close) {
+      const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz);
+      if (!(d < 0.7) || Math.abs(p.y - q.y) > 1.8) continue;
+      const nx = d > 0.01 ? dx / d : 1, nz = d > 0.01 ? dz / d : 0;
+      v.x -= q.vx, v.z -= q.vz;
+      push(nx, nz, 0.7 - d);
+      v.x += q.vx, v.z += q.vz;
+      this.flow.shove(q, -nx, -nz);
+    }
+  }
+  me = { x: 0, z: 0, vx: 0, vz: 0 };
+  update(dt) {
+    const { cam, flow, ground, play, terrain } = this, eye = cam.position;
+    if (!this.on || terrain.snowDay.player) return void (this.shown && ((flow.close = []), this.crowd.show([], ground, eye, this.sees, 0), (this.shown = false)));
+    cam.updateMatrixWorld();
+    this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
+    // Whom they have to let through: him, unless he sits on a lift.
+    const v = play.walking ? play.walker.vel : play.rider.vel, me = play.ride ? null : Object.assign(this.me, { x: play.at.x, z: play.at.z, vx: v.x, vz: v.z });
+    flow.update(dt, eye, me, this.day.hour, (x, z, y) => this.sees(x, y, z, 4) && !ground.hides(eye, x, y, z, 2));
+    this.shown = true;
+    this.crowd.show(flow.people, ground, eye, this.sees, dt < 0.3 ? dt : 0);
+  }
+}

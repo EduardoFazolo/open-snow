@@ -170,7 +170,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Uint8Array(rd),
   );
 const village = q.get('people') !== '0' && q.get('village') !== '0' ? await villageMaps(new Uint8Array(rd), ground) : null; // ?village=0: only the people on the runs
-rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
+far = peak = rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
 if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
@@ -346,6 +346,7 @@ const resort = new Resort(terrain, ground, {
 });
 scene.add(resort.group);
 const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));
+cover = null;
 scene.add(stones.group);
 if (stones.casters) {
   resort.group.add(...stones.casters);

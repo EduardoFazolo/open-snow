@@ -47,6 +47,7 @@ export class GameSnow {
     this.device = device;
     this.base = instancedArray(MAP * MAP, 'float');
     backend.createStorageAttribute(this.base.value);
+    this.base.value.array = new Float32Array(0); // the graphics chip has its own now
     const snow = (this.snow = new RideSnow(device, 'rgba16float', { base: backend.get(this.base.value).buffer }));
     Object.assign(snow, { rise0: ZERO, ahead: 0, over: 1.8, clear: 0.72, press: 1.1 });
     this.shape = texture(foreign(snow.Q));

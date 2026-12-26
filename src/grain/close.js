@@ -136,6 +136,8 @@ export class CloseSnow {
   boot(e) { this.jobs.push({ x: e.x, z: e.z, heading: e.heading, side: e.side < 0 ? -1 : 1, depth: e.depth, firm: e.groomed, number: (this.number = (this.number + 1) % 61) }); }
   /** Before the ground is drawn: moves the fine map along, presses the new prints. */
   flush(renderer, eye, x, z, on) {
+    const { value } = this.map;
+    if (value.array.length && renderer.backend.get(value).buffer) value.array = new Float32Array(0); // the graphics chip has its own now
     const { corner, wide } = this, lay = (pass, cx, cz, w) => { corner.value.set(cx, cz); if (w) { wide.value = w; this.base.value.set(part(cx * CELL, WIDE_N * WIDE), part(cz * CELL, WIDE_N * WIDE)); } renderer.compute(pass); };
     for (const j of this.jobs) {
       if (j.hand) {

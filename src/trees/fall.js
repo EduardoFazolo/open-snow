@@ -13,7 +13,7 @@ export class Fall {
   constructor(t) {
     const slot = instanceIndex.div(uint(EACH)), i = float(instanceIndex.mod(uint(EACH))), A = this.root.element(slot), B = this.what.element(slot), C = this.lean.element(slot), D = this.from.element(slot),
       h = k => fract(sin(i.mul(k).add(B.w.mul(17.3)).add(1.7)).mul(43758.5453)), h1 = h(12.9898), h2 = h(78.233), h3 = h(39.425), h4 = h(93.989), h5 = h(27.17),
-      smoke = step(i, EACH * 0.36), few = step(fract(h5.mul(7.7)), B.z.mul(1.1).add(0.05)), // a light touch lets little go
+      smoke = step(i, EACH * 0.36), few = step(fract(h5.mul(7.7)), B.z.mul(1.1).add(0.05)), thin = fract(B.w), // a light touch lets little go; thin: much powder in a small place must not close up to a white ball
       f = mix(C.y, C.z, pow(h1, 0.85)), wide = B.x.mul(pow(max(float(1).sub(f), 0), 0.75).add(0.06)), a = D.z.add(h3.sub(0.5).mul(D.w)), out = vec2(cos(a), sin(a)), r = wide.mul(h2.mul(0.45).add(0.6)),
       late = f.mul(0.35).add(h4.mul(0.45)).mul(smoothstep(0, 0.4, B.z).mul(0.6).add(0.4)).mul(step(6.28, D.w).mul(0.7).add(0.3)), age = max(t.time.sub(B.y).sub(late), 0).toVar(), born = step(0.0001, age),
       life = mix(float(2.6), h4.mul(2.4).add(2.2), smoke), way = age.div(life).clamp(0, 1),
@@ -26,9 +26,9 @@ export class Fall {
     m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp, 1)).add(vec4(g.mul(size).mul(born).mul(few), 0, 0)));
     m.mrtNode = mrt({ velocity: vec4(0) });
     const mu = max(dot(normalize(wp.sub(cameraPosition)), t.sunDir), 0), lit = t.sunlit(wp.xz).mul(t.castFor(wp.add(t.sunDir.mul(5)), wp)),
-      light = varying(t.sunColor.mul(lit).mul(pow(mu, 5).mul(1.5).add(0.52)).add(t.skyLight(vec3(0, 1, 0)).mul(0.95))), at = varying(g),
-      fade = varying(mix(select(way.lessThan(1), float(1), float(0)).mul(landed.mul(smoothstep(0, 0.4, way)).oneMinus().max(0.0)).mul(smoothstep(0.8, 1.8, far)), min(age.mul(7), 1).mul(pow(way.oneMinus(), 1.6)).mul(B.z.mul(0.32).add(0.24)).mul(near), smoke)), soft = varying(smoke), id = varying(vec3(h3, h4, way));
-    m.colorNode = light;
+      light = varying(t.sunColor.mul(lit).mul(pow(mu, 5).mul(1.5).add(mix(float(0.52), float(0.95), smoke))).add(t.skyLight(vec3(0, 1, 0)).mul(mix(float(0.95), float(1.7).sub(lit.mul(0.6)), smoke)))) /* powder in the air gathers light from all round: thin and grey it looked like smoke */, at = varying(g),
+      fade = varying(mix(select(way.lessThan(1), float(1), float(0)).mul(landed.mul(smoothstep(0, 0.4, way)).oneMinus().max(0.0)).mul(smoothstep(0.8, 1.8, far)), min(age.mul(7), 1).mul(pow(way.oneMinus(), 1.6)).mul(B.z.mul(0.32).add(0.24)).mul(thin).mul(near), smoke)), soft = varying(smoke), id = varying(vec3(h3, h4, way)), side = varying(cameraViewMatrix.mul(vec4(t.sunDir, 0)).xy); // where the sun stands, seen on the picture: every puff has a bright and a shaded side
+    m.colorNode = light.mul(mix(float(1), dot(at, side).add(side.y.mul(0.3)).mul(0.36).add(1.06).clamp(0.62, 1.3), soft));
     m.opacityNode = Fn(() => {
       const d = length(at), puff = t.noiseAt(vec3(at.mul(1.5).add(id.xy.mul(20)), id.z.mul(1.6))).sub(0.5).mul(1.9);
       return fade.mul(mix(smoothstep(0.95, 0.5, d.add(t.noiseAt(vec3(at.mul(1.1), id.x.mul(90))).sub(0.5).mul(1.1))), smoothstep(1, 0.12, d.add(puff.mul(0.5))).mul(puff.mul(0.8).add(0.8).clamp(0, 1)), soft));
@@ -45,7 +45,8 @@ export class Fall {
   drop(x, y, z, h, reach, force, slope, low = 0.05, high = 1, { wait = 0, way = 0, spread = Math.PI * 2, pull = [0, 0] } = {}) {
     const i = (this.next = (this.next + 1) % SLOTS);
     this.root.array[i].set(x, y, z, h);
-    this.what.array[i].set(reach, this.t.time.value + wait, force, Math.random() * 50);
+    const round = Math.min(spread, 3) * reach * 0.8 * (1 - (low + high) / 2) ** 0.75 + 1.2, tall = (high - low) * h + 1.2; // the picture the cloud fills, metres
+    this.what.array[i].set(reach, this.t.time.value + wait, force, Math.floor(Math.random() * 50) + Math.min(Math.max((round * tall) / 70, 0.06), 0.98));
     this.lean.array[i].set(slope[0], low, high, slope[1]);
     this.from.array[i].set(pull[0], pull[1], way, spread);
     this.mesh.visible = true;

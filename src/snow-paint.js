@@ -93,6 +93,13 @@ export class SnowPaint {
     this.focus.value.set(x, z);
     const near = this.ways(x, z);
     this.upClose.value = near ? 1000 : 1;
+    // Fast, with few pictures a second, he needs more new strips at once than `most`: a map left behind shows its straight edge before him for one picture.
+    let need = 0;
+    this.level.forEach((s, l) => {
+      const step = FINEST * 2 ** l * STRIP, far = v => Math.round(v / step) * STRIP - N / 2, d = s.left ? 0 : (Math.abs(far(x) - s.x) + Math.abs(far(z) - s.z)) / STRIP;
+      if (d <= PARTS / 2) need += d;
+    });
+    most = Math.min(Math.max(most, need), MAX);
     let n = 0;
     for (let l = LEVELS - 1; l >= 0; l--) {
       const s = this.level[l],

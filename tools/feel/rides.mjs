@@ -39,6 +39,36 @@ export const RIDES = {
       [13.3, 14, { steer: -1 }],
     ],
   },
+  // Two lines with big drops one after another, every flight with another grab.
+  air: {
+    at: [2506, -792, -56.7, 17.1],
+    s: 11,
+    hour: 12,
+    keys: [
+      [0, 11, { tuck: 1 }],
+      [2.31, 2.56, { jump: 1 }],
+      [2.85, 3.7, { jump: 1, grab: 'mute' }],
+      [4.55, 5.6, { jump: 1, grab: 'melon' }],
+      [5.9, 6.15, { jump: 1 }],
+      [6.3, 7, { steer: 1 }],
+      [6.7, 7.9, { jump: 1, grab: 'indy' }],
+      [8.6, 8.85, { jump: 1 }],
+      [9.1, 9.9, { jump: 1, grab: 'nose' }],
+    ],
+  },
+  big: {
+    at: [1686, -2262, 34.4, 15],
+    s: 8,
+    hour: 11,
+    keys: [
+      [0, 8, { tuck: 1 }],
+      [1.19, 1.44, { jump: 1 }],
+      [1.75, 3, { jump: 1, grab: 'melon' }],
+      [4.55, 4.8, { jump: 1 }],
+      [4.85, 5.6, { steer: 1 }],
+      [5.2, 7.2, { jump: 1, grab: 'indy' }],
+    ],
+  },
   brake: {
     at: [2440, 40, null, 26],
     s: 9,

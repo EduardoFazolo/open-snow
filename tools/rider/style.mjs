@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { Figure, Rider, THREE, orient } from './headless.mjs';
 import { sheet } from './sketch.mjs';
 import { plane } from '../feel/plane.mjs';
+import { GRABS } from '../../src/motion/ride.js';
 const [, , pre = 'style', list = 'turns', views = 'chase,inside', ms = '133'] = process.argv;
 mkdirSync('shots/style', { recursive: true });
 const swing = (t, half, gap = 0.12) => (t % half < gap ? 0 : (t / half) % 2 < 1 ? 1 : -1);
@@ -25,6 +26,11 @@ export const CASES = {
   flip: air({ jump: 1, grab: 'melon' }, { pitch: -1 }),
 };
 const OFF = { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '', slide: 0, slideBrake: 0, tweak: 0 }, V = () => new THREE.Vector3(), DEG = 180 / Math.PI;
+/** How far the wrist of the grabbing hand is from where it should hold the board (cm), or nothing. */
+const grip = (r, w) => {
+  const kind = r.grab > 0.6 && GRABS[r.grabKind];
+  return kind ? 100 * w[11 + kind.hand].p.distanceTo(V().set(kind.at[0], 0.12, kind.at[1]).applyQuaternion(w[0].q).add(w[0].p)) : undefined;
+};
 export function ride(c) {
   const ground = plane(c.deg, 1, c.shape), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), rows = [], said = [], ways = [], a = V(), b = V(), n = V();
   r.place(0, 0, 0, c.v);
@@ -38,7 +44,7 @@ export function ride(c) {
     rows.push(fig.save(new Array(Figure.size).fill(0)));
     ways.push(r.vel.clone());
     const w = fig.world, over = p => { a.copy(p); return (a.y - ground.height(a.x, a.z)) * ground.normal(a.x, a.z, n).y; }, knee = k => DEG * w[3 + 2 * k].q.angleTo(w[4 + 2 * k].q);
-    said.push({ t, hips: over(w[13].p), knee: (knee(0) + knee(1)) / 2, trunk: DEG * b.set(0, 1, 0).applyQuaternion(w[14].q).angleTo(n), hand: [over(w[11].p), over(w[12].p)], head: over(w[15].p), bank: DEG * fig.ride.channels.inclination, g: r.g ?? r.load, v: r.vel.length(), steer: r.input.steer });
+    said.push({ t, hips: over(w[13].p), knee: (knee(0) + knee(1)) / 2, trunk: DEG * b.set(0, 1, 0).applyQuaternion(w[14].q).angleTo(n), hand: [over(w[11].p), over(w[12].p)], head: over(w[15].p), bank: DEG * fig.ride.channels.inclination, g: r.g ?? r.load, v: r.vel.length(), steer: r.input.steer, grip: grip(r, w), free: 100 * w[12 - (GRABS[r.grabKind]?.hand ?? 0)].p.distanceTo(w[15].p) });
   }
   return { ground, rows, ways, said };
 }
@@ -68,5 +74,5 @@ if (process.argv[1]?.endsWith('style.mjs')) for (const name of list.split(',')) 
     writeFileSync(`shots/style/${pre}_${name}_${view}.png`, sheet({ rows, notes: [], from, dt: 1 / 60, dir: [0, 0, -1], ground: { n, step, x: x0, z: z0, y } }, camera(view, ways), e));
     console.log(`shots/style/${pre}_${name}_${view}.png`);
   }
-  for (let i = from; i < rows.length; i += e) { const s = said[i]; console.log(`${s.t.toFixed(2)} s steer ${String(s.steer.toFixed(1)).padStart(4)} bank ${s.bank.toFixed(0).padStart(4)}  g ${s.g.toFixed(1)}  hips ${(100 * s.hips).toFixed(0).padStart(3)}  knee ${s.knee.toFixed(0).padStart(3)}  trunk ${s.trunk.toFixed(0).padStart(3)}  hands ${s.hand.map(h => (100 * h).toFixed(0).padStart(4)).join('')}  head ${(100 * s.head).toFixed(0)}  ${(3.6 * s.v).toFixed(0)} km/h`); }
+  for (let i = from; i < rows.length; i += e) { const s = said[i]; console.log(`${s.t.toFixed(2)} s steer ${String(s.steer.toFixed(1)).padStart(4)} bank ${s.bank.toFixed(0).padStart(4)}  g ${s.g.toFixed(1)}  hips ${(100 * s.hips).toFixed(0).padStart(3)}  knee ${s.knee.toFixed(0).padStart(3)}  trunk ${s.trunk.toFixed(0).padStart(3)}  hands ${s.hand.map(h => (100 * h).toFixed(0).padStart(4)).join('')}  head ${(100 * s.head).toFixed(0)}  ${(3.6 * s.v).toFixed(0)} km/h${s.grip === undefined ? '' : `  hand from its place ${s.grip.toFixed(0)}`}`); }
 }

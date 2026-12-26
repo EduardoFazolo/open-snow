@@ -563,7 +563,7 @@ export class Hands {
       }
       if (over(0.32)) { const x = p.x + to0.x * q1 * 0.7, zz = p.z + to0.z * q1 * 0.7; S.do('rub', x, S.top(x, zz), zz, q1 * 1.7, 0.6); } // the glove slides over it: soft edges, no pits
       if (over(0.66) && l.r) {
-        const e = r * 0.3, to = this.#heap(r, high);
+        const e = r * 0.3, to = this.#heap(r);
         S.do('add', to.x + cur.n.x * e, to.y + cur.n.y * e, to.z + cur.n.z * e, r, { seed: (R() * 999) | 0, lumpy: 1.7, flat: 0.75, join: 0.9 });
         l.to = to.clone().addScaledVector(cur.n, r * 0.6);
         l.r = 0;
@@ -590,11 +590,12 @@ export class Hands {
     }
   }
   /** Where a handful comes to lie. Loose snow runs down until it lies as steep as snow can: the top only grows with the sides. Against a wall it is stuck on where he looks. */
-  #heap(r, high) {
-    const { p, n: up } = this.cur, S = this.snow, wide = r * 1.1 + 0.42 * high;
+  #heap(r) {
+    // whole hands pile it loosely, a small handful is pressed on and stands steeper; a pole it never becomes
+    const { p, n: up } = this.cur, S = this.snow, steep = lerp(2.3, 0.9, smooth(this.size, 0.5, 0.9)), wide = r * 1.1 + Math.min((p.y - S.floor.height(p.x, p.z)) / (steep + 0.25), 0.5);
     let best = p, most = 0.012;
-    if (up.y > 0.45 && this.size > 0.6) for (let k = 0; k < 14; k++) {
-      const o = R() * 6.283, l = wide * Math.sqrt(R()), x = p.x + Math.cos(o) * l, z = p.z + Math.sin(o) * l, y = S.top(x, z), low = p.y - 0.85 * l - y;
+    if (up.y > 0.45) for (let k = 0; k < 16; k++) {
+      const o = R() * 6.283, l = wide * Math.sqrt(R()), x = p.x + Math.cos(o) * l, z = p.z + Math.sin(o) * l, y = S.top(x, z), low = p.y - steep * l - y;
       if (low > most) (most = low), (best = V(x, y, z));
     }
     return best;

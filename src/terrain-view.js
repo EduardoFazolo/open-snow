@@ -1232,7 +1232,7 @@ export class TerrainView {
           If(shaped, () => {
             lit.assign(sunHere.mul(this.cast(wp)).mul(this.cloudShade(p, dist)).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(lean.w).mul(smoothstep(-0.12, 0.1, dot(nw, L))));
             cut.assign(vec3(0));
-          }).Else(() => lit.mulAssign(round.y.oneMinus()));
+          }).Else(() => { lit.mulAssign(round.y.oneMinus()); });
         }
         if (busy && !far) x.z.assign(this.snowDay.pale(x, lit));
         // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.

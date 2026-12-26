@@ -1,6 +1,6 @@
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
-import { design, HALL, HIGH, TIMBER, spacing, widths, sills, heads, occupied, wingOffset } from './architecture.js';
+import { design, HALL, HIGH, TIMBER, spacing, widths, sills, heads, occupied, street, wingOffset } from './architecture.js';
 import { inHall } from './halls.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
@@ -91,34 +91,6 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
     // a matrix, column by column
     tile.data.push(c * w, roll * w, s * w, 0, lean ? lean[0] * h : 0, h, lean ? lean[1] * h : 0, 0, -s * d, pitch * d, c * d, 0, x, y, z, 1);
   };
-}
-
-// Surveyed avenue centreline, simplified in local terrain coordinates.
-const avenue = [
-  [-6088, -1652],
-  [-5940, -1367],
-  [-5901, -1236],
-  [-5903, -1186],
-  [-5950, -961],
-  [-5934, -876],
-  [-5897, -741],
-  [-5907, -603],
-  [-5916, -555],
-  [-6061, -243],
-  [-6120, -33],
-  [-6102, 38],
-  [-6060, 126],
-  [-6063, 199],
-];
-function street(x, z, nx) {
-  for (let i = 1; i < avenue.length; i++) {
-    const [a, b] = avenue[i - 1],
-      [c, d] = avenue[i];
-    if (z < b || z > d) continue;
-    const dx = a + ((c - a) * (z - b)) / (d - b) - x;
-    return Math.abs(dx) < 43 && nx * dx > 1;
-  }
-  return false;
 }
 
 // Identify surveyed station shells by point-in-polygon, using the baked
@@ -443,7 +415,7 @@ export function details(resort, v, basic, cores) {
       bay = L / count;
     const wing = wingOffset(x, z);
     const layout = family + wing * 8;
-    const lit = (j, f) => occupied(seed, j + wing, f);
+    const lit = (j, f) => occupied(seed, j + wing, f, shop);
     const shop = +(L > 5 && H > 4 && street(x + c * L * 0.5, z + s * L * 0.5, -s));
     for (let j = 0; j < 4; j++) note((a / 10) * 4 + j * 4, bay, shop, H, layout);
     const put = (fn, u, h, d, w = 1, b = 1, k = 1, light = 0) =>

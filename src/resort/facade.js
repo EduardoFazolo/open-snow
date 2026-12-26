@@ -1,5 +1,6 @@
 import { widths, sills, heads } from './architecture.js';
 import { wgslFn } from 'three/tsl';
+import { BAYS, shopWgsl } from './shops.js';
 
 // Local metres, with the viewing ray expressed in the wall basis.
 // Alpha carries reflected sky weight or a negative packed room temperature and radiance.
@@ -100,15 +101,22 @@ export const facade =
   wall *= 0.42+0.58*smoothstep(-0.12,0.91,uv.y+0.18*scan.z+0.08*streak);
   result[1]=vec4<f32>(scan.xy,0.0,0.0);
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
-  let lamp = onLight(seed,cell);
+  let deal = trade(seed,cell.x);
+  let lamp = select(onLight(seed,cell),deal.x,retail);
   let frame = select(select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32),vec3<f32>(0.05,0.06,0.065),style==7);
   let surround = smoothstep(-0.114-aa,-0.114+aa,edge);
   result[1] *= 1.0-surround;
   wall = mix(wall,frame*(0.48+0.52*smoothstep(-0.02,0.0,-edge)),surround);
   let reveal = q + ray*0.125;
   let inset = min(halfW-abs(reveal.x),min(reveal.y-low,high-reveal.y));
-  let bar = min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028);
+  let bar = select(min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028),abs(q.x)-0.026,retail);
   let glass = smoothstep(-aa,aa,min(min(inset,edge),bar));
+  if (retail && glass > 0.5) { // a shop: 32 says that its colours shine themselves (src/resort.js)
+    let middle = (floor(cell.x/${BAYS}.0)+0.5)*${BAYS}.0-wing;
+    let inside = shopRoom(vec2<f32>((u-middle)*bay,q.y),ray,bay*${BAYS / 2},deal.z,i32(deal.y),px);
+    result[0] = vec4<f32>(select(min(inside,vec3<f32>(0.6)),inside,deal.x>0.5)*0.1,select(0.62,-(49.0+select(13.0,4.0,deal.y>2.5)+0.9),deal.x>0.5));
+    return result;
+  }
   // Intersect the ray with the first of the back, side, floor and ceiling planes.
   let toEdge = vec2<f32>(select(-1.72,1.72,ray.x>0.0),select(0.0,2.63,ray.y>0.0));
   let travel = abs(toEdge-q)/max(abs(ray),vec2<f32>(0.001));
@@ -172,4 +180,5 @@ fn slats(x: f32, w: f32, part: f32) -> f32 {
   let s=max(w,0.02); let a=x-s*0.5+1.0-part; let b=x+s*0.5+1.0-part;
   return clamp((floor(b)*part+max(fract(b)-1.0+part,0.0)-floor(a)*part-max(fract(a)-1.0+part,0.0))/s,0.0,1.0);
 }
-fn h2(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }`);
+fn h2(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+${shopWgsl}`);

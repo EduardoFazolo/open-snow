@@ -29,7 +29,8 @@ function world(store = memory(), height = hill) {
   w.know = (x, z, r = 1.6) => { for (const s of measure(ground, x, z, r, height)) ground2.put(s.i, s.k, s.data); };
   /** Time goes by while he stands at (x, z). */
   w.stay = async (x, z, seconds = 3) => {
-    for (let t = 0; t < seconds; t += 0.1) {
+    const resting = () => [...w.keep.tiles.values()].some(t => t.left); // it settles 0.4 ms of real time a step: on a busy computer that takes more steps
+    for (let t = 0, more = 5000; t < seconds || (resting() && more--); t += 0.1) {
       w.keep.step(0.1, x, z);
       await new Promise(r => setImmediate(r));
       for (const from = performance.now(); w.shelf.at && performance.now() - from < 4000; ) await new Promise(r => setImmediate(r)); // by the clock: on a busy computer a count of tries was over before the packing was

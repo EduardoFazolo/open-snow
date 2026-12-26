@@ -343,7 +343,9 @@ export class Resort {
           paneId = uv.x.div(wall.x.max(1)).mul(2).floor().mul(17.31).add(uv.y.div(2.75).floor().mul(79.47)).add(k.y.mul(213)),
           tilt = vec3(n.z.mul(sin(paneId)), cos(paneId.mul(7.1)), n.x.negate().mul(sin(paneId))).mul(0.012),
           r = reflect(V, normalize(n0.add(tilt)));
-        const room = max(0, c.a.negate()),
+        const packed = max(0, c.a.negate()),
+          trade = step(33, packed), // the room of a shop, whose colours shine
+          room = packed.mod(32),
           glow = room.fract().mul(2.42);
         const temp = mix(vec3(1, 0.347, 0.082), vec3(0.84, 0.85, 0.87), room.floor().mod(16).sub(1).max(0).div(14));
         const sky = t.skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)));
@@ -379,7 +381,7 @@ export class Resort {
           c.rgb.mul(mark.z.oneMinus()),
           n,
           positionWorld,
-          reflection.add(temp.mul(glow).mul(t.lamps.add(step(0.6, glow).mul(0.012)))),
+          reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.add(step(0.6, glow).mul(0.012)))),
         );
       })();
     const m = basic(t, color);

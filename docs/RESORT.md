@@ -26,9 +26,9 @@ Save the 1k JPG diffuse and OpenGL normal files as `<asset_id>_diff.jpg` and `<a
 
 ## Village light on terrain
 
-Run `node tools/resort/spill.mjs` after changing the building or lamp bake or the window layout. The original procedural light map in `public/resort/spill.r8` contains 1536 × 3072 unsigned bytes. Each texel covers one metre, starting at world x −6656, z −2048 and increasing towards positive x and z. The outer border is black. The bake uses the three lowest floors, the same occupancy function as the façades and a narrow pool under each surveyed lamp. It approximates indirect light without testing occlusion.
+Run `node tools/resort/spill.mjs` after changing the building or lamp bake or the window layout. The original procedural light map in `public/resort/spill.rg8` contains 1024 × 2048 pairs of bytes: the warm light of rooms, restaurants and lamps, and the white light of the shops along the avenue (`src/resort/shops.js`). Each texel covers 1.5 metres, starting at world x −6656, z −2048 and increasing towards positive x and z. The outer border is black. The bake uses the three lowest floors, the same occupancy function as the façades and a narrow pool under each surveyed lamp. It approximates indirect light without testing occlusion.
 
-The existing terrain constructor already calls villageSpill() and adds its result to the terrain light using the dusk multiplier. The R8 texture uses linear filtering. The bake feathers the rear and outside boundaries of each pool. Wall offsets and building occupancy thresholds must agree in architecture.js, facade.js and the spill bake.
+The existing terrain constructor already calls villageSpill() and adds its result to the terrain light using the dusk multiplier. The RG8 texture uses linear filtering. The bake feathers the rear and outside boundaries of each pool. Wall offsets and building occupancy thresholds must agree in architecture.js, facade.js and the spill bake.
 
 ## Rendering
 

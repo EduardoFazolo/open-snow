@@ -836,6 +836,7 @@ window.game = {
     powder.update(play.rider, dt, ground, spray.off || (!!newSnow && !play.first), sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
+    air.mesh.visible = !(play.first && play.ride?.room); // no flakes in the cabin
     // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.
     const open =
       1 /
@@ -845,7 +846,7 @@ window.game = {
             ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 1.1)))
             : 0));
     shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
-    resort.seat = play.ride ? { at: play.at, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
+    resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
     resort.update(dt, cam.position);
     {
       const r = play.rider,
@@ -911,39 +912,8 @@ window.game = {
     play.start(c[0], c[1], Math.atan2(far[0] - c[0], -(far[1] - c[1])), 2);
   } else if (q.has('lift') && resort.data.lifts.some(l => l.name === q.get('lift'))) {
     // ?lift=Name: just off the top of that lift, looking down the valley it came from
-    const l = resort.data.lifts.find(l => l.name === q.get('lift')),
-      t = l.pts.at(-1),
-      b = l.pts[0],
-      back = Math.atan2(b[0] - t[0], -(b[2] - t[2])),
-      B = resort.boxes;
-    let best = null;
-    const clear = (x, z, r) => {
-      for (let i = 0; i < B.length; i += 6) {
-        const dx = x - B[i],
-          dz = z - B[i + 1],
-          c = Math.cos(B[i + 2]),
-          k = Math.sin(B[i + 2]);
-        if (Math.abs(dx * c + dz * k) < Math.abs(B[i + 3]) + r && Math.abs(dz * c - dx * k) < Math.abs(B[i + 4]) + r)
-          return false;
-      }
-      return true;
-    };
-    for (let r = 12; r < 60 && !best; r += 3)
-      for (let k = 0; k < 24; k++) {
-        const w = back + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2618,
-          x = t[0] + Math.sin(w) * r,
-          z = t[2] - Math.cos(w) * r;
-        if (
-          clear(x, z, 3) &&
-          clear(x - Math.sin(back) * 7, z + Math.cos(back) * 7, 1.5) &&
-          Math.abs(ground.height(x, z) - ground.height(t[0], t[2])) < 6
-        ) {
-          best = [x, z];
-          break;
-        }
-      }
-    best ??= [t[0], t[2]];
-    play.start(best[0], best[1], back, 0);
+    const e = resort.exit(resort.data.lifts.find(l => l.name === q.get('lift')));
+    play.start(e.x, e.z, e.back, 0);
   } else {
     const n = ground.normal(2440, 40, new THREE.Vector3());
     play.start(2440, 40, Math.atan2(n.x, -n.z), 4);
@@ -966,7 +936,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   if (terrain.walls) terrain.walls.ready = false;
   await tracks.worked?.prepare();

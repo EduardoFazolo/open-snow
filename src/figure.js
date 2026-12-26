@@ -5,6 +5,7 @@ import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
 import { sit, holds } from './motion/sit.js';
+import { aboard } from './motion/aboard.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
@@ -360,6 +361,7 @@ export class Figure {
   goofy = false; // right foot forward, seen from measured heads
   side = 1; // -1: riding switch, tail first
   seat = null; // set to the kind of lift while sitting on one
+  cabin = null; // and to the cabin he stands or sits in
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
@@ -757,7 +759,8 @@ export class Figure {
       face.copy(quat).multiply(QUARTER);
       this.#frame(place, face, dt, r.vel, changed);
       if (atOnce) this.#under();
-      sit(this.wish, time, this.seat, this.#bar(place, face, dt));
+      if (this.cabin) aboard(this.wish, time, this.cabin.stand, place, face);
+      else sit(this.wish, time, this.seat, this.#bar(place, face, dt));
       return this.#show(place, face, dt, time, 0.12);
     }
     // A landing in switch turns the numbers round, not the rider: the same body now rides tail first.

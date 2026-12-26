@@ -6,8 +6,8 @@ import { look } from './ride.js';
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), chest = new Vector3(), gaze = new Vector3(), half = new Quaternion(), relq = new Quaternion(), t = new Quaternion(), ONE = new Quaternion(), { sin, cos } = Math;
 const v = new Vector3(), f = new Vector3(), over = new Vector3(), x = new Vector3(), y = new Vector3(), z = new Vector3(), m = new Matrix4(), { smoothstep, lerp } = MathUtils;
-/** One hand on the safety bar: it comes from the shoulder, the palm lies over the tube, the fingers go round it, the thumbs are inside. */
-function grip(w, i, bar) {
+/** One hand on the safety bar, or on any other tube { left or right, axis, hold }: it comes from the shoulder, the palm lies over the tube, the fingers go round it, the thumbs are inside. */
+export function grip(w, i, bar, chest) {
   const at = i ? bar.right : bar.left, h = w.hold[i];
   v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chest);
   f.subVectors(at, v);
@@ -77,7 +77,7 @@ export function sit(w, time, seat, bar) {
       w.wrist[i].lerp(v.set(-0.06, 0.8, k * 0.34), land);
       w.elbow[i].lerp(v.set(-0.8, 0.1, k * 0.5), land);
     }
-    if (bar?.hold > 0) grip(w, i, bar);
+    if (bar?.hold > 0) grip(w, i, bar, chest);
   }
   w.exact = 0;
   w.ease = 0.6;

@@ -815,6 +815,7 @@ export class Props {
       .filter(o => !hidden(o.x, o.z) && !crowded(o))
       .concat((list?.things ?? []).flatMap((o, i) => this.#unfold(o, i)));
     things.forEach((o, i) => this.#stand(o, i));
+    this.guns = things.filter(o => o.type === 'gun' || o.type === 'lance'); // whoever gets off a lift is not put before one
     this.edges = [...new Set(things.flatMap(o => o.during ?? []))];
     this.dirty = true;
     this.resort.sat = this.resort.sat2 = null; // the shadow pictures are out of date

@@ -10,7 +10,6 @@ const iron = [0.089, 0.107, 0.12],
   metal = [0.38, 0.415, 0.437],
   rubber = [0.023, 0.029, 0.031],
   red = [0.48, 0.038, 0.018],
-  glass = [0.032, 0.078, 0.092],
   snow = [0.88, 0.9, 0.92],
   pale = [0.36, 0.37, 0.35], // bare aluminium and galvanised steel
   worn = [0.115, 0.108, 0.095], // years of grease, rust and weather
@@ -102,29 +101,6 @@ export function chair(seats, cushions = pad) {
   }
   return join(parts.map(g => sink(g)));
 }
-export function cabinGeo() {
-  const parts = [block(0.26, 0.19, 0.91, 0, -0.04, 0, iron), rod([0, 0, 0], [0, -1.46, 0.23], 0.091)];
-  const band = (lo, hi, a, b, color) =>
-    paint(new THREE.CylinderGeometry(b, a, hi - lo, 16).scale(1, 1, 1.15).translate(0, (hi + lo) / 2, 0), color);
-  parts.push(
-    band(-3.7, -3.53, 0.74, 0.97, iron),
-    band(-3.53, -3.1, 0.97, 1.04, red),
-    band(-3.1, -2.48, 1.04, 1.085, glass),
-    band(-2.48, -1.84, 1.085, 1.015, glass),
-    band(-1.84, -1.69, 1.015, 1, iron),
-    band(-1.69, -1.43, 1, 0.75, metal),
-  );
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4,
-      x = Math.cos(a),
-      z = Math.sin(a) * 1.15;
-    parts.push(
-      rod([x * 1.04, -3.12, z * 1.04], [x * 1.086, -2.48, z * 1.086], 0.036, iron),
-      rod([x * 1.086, -2.48, z * 1.086], [x * 1.015, -1.8, z * 1.015], 0.036, iron),
-    );
-  }
-  return join(parts);
-}
 /** Where the words stand on the black cabin's long sides, and its panes: metres under the rope, half the length of the words. */
 export const words = { lo: -3.3, hi: -2.95, half: 0.82, panes: [-2.8, -1.78] };
 /** Cabin of the lifts that carry chairs and cabins on one rope: a black rounded box on a bent arm, 2.4 m long (film r9 at 1033 to 1038 s: five frames). */
@@ -190,23 +166,6 @@ export function blackCabin() {
       );
   }
   return join(parts.map(g => (g.index ? g.toNonIndexed() : g)).map(g => (g.deleteAttribute('uv'), g)));
-}
-/** Cabin of the three-rope gondola: a carriage on the ropes, a long arm and a dark glass box for thirty. */
-export function bigCabin() {
-  const body = [0.035, 0.04, 0.045],
-    parts = [
-      block(1.5, 0.34, 3.4, 0, 0.12, 0, iron),
-      block(0.5, 0.3, 0.7, 0, -0.35, 0, metal),
-      rod([0, -0.3, 0], [0, -3.4, 0.35], 0.13, metal),
-      block(1.3, 0.24, 2.1, 0, -3.5, 0.1, metal),
-      block(2.5, 0.16, 3.7, 0, -3.72, 0, [0.12, 0.13, 0.135]),
-      block(2.62, 1.25, 3.9, 0, -4.42, 0, glass),
-      block(2.6, 1.15, 3.85, 0, -5.6, 0, body),
-      block(2.3, 0.14, 3.5, 0, -6.22, 0, iron),
-    ];
-  for (const x of [-1.32, 1.32])
-    for (const z of [-1.95, -0.65, 0.65, 1.95]) parts.push(block(0.07, 2.4, 0.09, x, -4.98, z, iron));
-  return join(parts);
 }
 /** Open station of a lift with detachable grips: the section of terminal.js, 19 m long, stretched sideways to the lift's own width. */
 function openStation() {

@@ -238,6 +238,9 @@ export class OwnChair {
     this.old.needsUpdate = true;
     this.was.value.copy(this.matrix);
   }
+  get shown() {
+    return this.tubes.visible;
+  }
   hide() {
     this.tubes.visible = this.pads.visible = false;
     this.fresh = true;

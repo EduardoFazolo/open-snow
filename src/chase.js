@@ -5,7 +5,7 @@ import { spring } from './body.js';
 // while he flies, and never enters a house, a trunk or the snow.
 const UP = new THREE.Vector3(0, 1, 0),
   V = () => new THREE.Vector3(),
-  { clamp, lerp } = THREE.MathUtils,
+  { clamp, lerp, smoothstep: smooth } = THREE.MathUtils,
   ease = (r, dt) => 1 - Math.exp(-r * dt),
   want = V(),
   d = V(),
@@ -157,7 +157,36 @@ export class Chase {
       }
     }
   }
+  /** In a cabin: near the stations the lens stands behind him in the back corner, out on the line it glides through the rear window and flies along outside. */
+  #cabin(play, dt, lens) {
+    const { cam } = play,
+      { room, s, matrix } = play.ride,
+      far = Math.min(s - room.from, room.to - s),
+      k = smooth(far / room.line.speed, 3.5, 10); // seconds from the station
+    play.rider.forward(want).applyAxisAngle(UP, play.yaw);
+    side.crossVectors(want, UP).normalize();
+    d.copy(want).applyAxisAngle(side, clamp(play.pitch - 0.1, -1.2, 0.6));
+    // inside, from the cabin's own corner
+    head.set(...(room.stand ? [0.95, room.floor + 1.78, 1.2] : [0.32, room.floor + 1.5, 0.95])).applyMatrix4(matrix);
+    // outside, round him as in riding
+    goal.copy(play.at).addScaledVector(d, -room.view[0]).addScaledVector(side, room.view[1]);
+    goal.y += room.view[2];
+    goal.y = Math.max(goal.y, this.ground.height(goal.x, goal.z) + 0.8);
+    cam.position.lerpVectors(head, goal, k);
+    aim.copy(play.at).addScaledVector(d, 7).addScaledVector(side, room.view[1] * 0.35);
+    aim.y += 1.5;
+    aim.sub(cam.position).normalize().lerp(d, 1 - k).add(cam.position);
+    cam.lookAt(aim);
+    play.dir.copy(want);
+    play.fresh = false;
+    this.offset.subVectors(cam.position, play.at);
+    if (Math.abs(lens - cam.fov) > 0.01) {
+      cam.fov += (lens - cam.fov) * ease(2, dt);
+      cam.updateProjectionMatrix();
+    }
+  }
   update(play, dt, lens) {
+    if (play.ride?.matrix) return this.#cabin(play, dt, lens);
     // While he tumbles he is where his hips are, on the board where the board is. The view passes from one to the other, it does not jump.
     if (play.fresh) this.hop.setScalar(0);
     this.hop.multiplyScalar(Math.exp(-5 * dt));

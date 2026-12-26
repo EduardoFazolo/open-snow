@@ -43,17 +43,16 @@ import { Props } from './resort/props.js';
 import { greatRoofs, roofRails } from './resort/greatroof.js';
 import { AHEAD, EYE, OwnChair, RAISE } from './resort/seat.js';
 import { CarrierShadows } from './resort/swing.js';
+import { KINDS, NAME, OwnCabin, lettered, shellGeo } from './resort/cabin.js';
 import {
   bars,
   blackCabin,
   words,
   loadingAreas,
-  bigCabin,
   hardware,
   streetLights,
   chair,
   chairWidth,
-  cabinGeo,
 } from './resort/lifts.js';
 import { lettering } from './resort/lettering.js';
 import { finishes } from './resort/finishes.js';
@@ -348,6 +347,7 @@ export class Resort {
         len = rails[0].len;
       const line = {
         name: l.name,
+        lift: l,
         seats,
         paths: rails,
         lead: ends_[0].modern ? rails[0].d[on[0] > 0.5 ? 8 : 7] : 0, // metres of rail before the rope begins
@@ -485,7 +485,7 @@ export class Resort {
     };
     const distantBig = bars([
       [0.3, 3.5, 0.3, 0, -1.7, 0, frame],
-      [2.6, 2.5, 3.9, 0, -5, 0, [0.05, 0.058, 0.066]],
+      [3.6, 2.48, 3.6, 0, -5, 0, [0.03, 0.038, 0.046]],
     ]);
     const distantCabin = bars([
       [0.14, 1.62, 0.14, 0, -0.81, 0, frame],
@@ -512,7 +512,7 @@ export class Resort {
       x.fillText('2', w * 0.47, h * 0.55);
     };
     const wide = (2 * words.half) / (words.hi - words.lo),
-      mark = cars.black.length + cars.belle.length ? texture(lettering([], wide, '#000', '#fff', alps)) : null,
+      mark = (this.mark = cars.black.length + cars.belle.length + cars.big.length ? texture(lettering([], wide, '#000', '#fff', alps)) : null),
       name = cars.belle.length ? texture(lettering(['BELLE ÉTOILE'], wide, '#000', '#fff')) : null;
     for (const [k, geo, close] of [
       ['red', chair(6, cushions), true],
@@ -525,9 +525,9 @@ export class Resort {
         ['chair' + n, chair(n), true],
         ['chair' + n, distantChair(n), false],
       ]),
-      ['cabin', cabinGeo(), true],
+      ['cabin', shellGeo('cabin'), true],
       ['cabin', distantCabin, false],
-      ['big', bigCabin(), true],
+      ['big', shellGeo('big'), true],
       ['big', distantBig, false],
     ]) {
       if (!cars[k].length) continue;
@@ -556,28 +556,21 @@ export class Resort {
           .sub(min(share.x, min(share.y, share.z)));
       }
       const dark = k === 'black' || k === 'belle',
-        [lo, hi] = dark ? words.panes : [-3.1, -2.05],
+        [lo, hi] = dark ? words.panes : k === 'big' ? [-5.6, -4] : [-3.02, -1.92],
         here = varying(positionGeometry),
         glass = step(lo, here.y).mul(step(here.y, hi));
       let coat = attribute('finish', 'vec3');
       if (dark && close) {
         // words on the two long sides, white on black
         const side = varying(normalGeometry).x,
-          at = vec2(
-            here.z.mul(side.sign()).negate().div(words.half).mul(0.5).add(0.5),
-            here.y.sub(words.lo).div(words.hi - words.lo),
-          ),
-          inside = step(0.75, abs(side))
-            .mul(step(abs(at.x.sub(0.5)), 0.5))
-            .mul(step(abs(at.y.sub(0.5)), 0.5)),
-          ink = k === 'belle' ? mix(mark.sample(at).r, name.sample(at).r, step(0, side)) : mark.sample(at).r;
-        coat = mix(coat, vec3(0.55), ink.mul(inside));
-      }
+          ink = lettered(mark, words, here, side);
+        coat = mix(coat, vec3(0.55), k === 'belle' ? mix(ink, lettered(name, words, here, side), step(0, side)) : ink);
+      } else if (k === 'big' && close) coat = mix(coat, vec3(0.55), lettered(mark, NAME, here, varying(normalGeometry).x));
       const color = t.shade(
         coat,
         n,
         positionWorld,
-        k !== 'cabin' && !dark
+        k !== 'cabin' && k !== 'big' && !dark
           ? vec3(0)
           : t
               .skyAt(normalize(vec3(n.x, 0.25, n.z)))
@@ -817,12 +810,79 @@ export class Resort {
   }
   /** The bar in the rider's hands, or null: { left, right, axis, up, land, rise }. */
   get bar() {
-    return this.own?.tubes.visible ? this.own.grips : null;
+    return this.own?.shown ? (this.own.grips ?? null) : null;
+  }
+  /** The cabin somebody gets into on this lift, or null if it has chairs: { line, stand, floor, spot, ... }. */
+  room(lift) {
+    const line = this.lines.find(l => l.lift === lift),
+      kind = line && !line.day && KINDS[line.list];
+    if (!kind) return null;
+    // He gets in where the cabin comes out of the station and out before it goes into the next one: the houses from the survey have no halls inside.
+    line.open ??= [0, 1].map(top => {
+      const path = line.paths[0],
+        q = new THREE.Vector3();
+      let edge = line.lead + 1;
+      for (let s = edge; s < Math.min(path.len / 3, line.lead + 90); s++) {
+        this.along(path, top ? path.len - s : s, q);
+        if (!this.clear(q.x, q.z, kind.l + 0.6)) edge = s + 1;
+      }
+      return top ? path.len - edge : edge;
+    });
+    return { ...kind, line, from: line.open[0], to: line.open[1] };
+  }
+  /** Is this spot r metres clear of every house? */
+  clear(x, z, r) {
+    const B = this.boxes;
+    for (let i = 0; i < B.length; i += 6) {
+      const dx = x - B[i],
+        dz = z - B[i + 1],
+        c = Math.cos(B[i + 2]),
+        k = Math.sin(B[i + 2]);
+      if (Math.abs(dx * c + dz * k) < Math.abs(B[i + 3]) + r && Math.abs(dz * c - dx * k) < Math.abs(B[i + 4]) + r) return false;
+    }
+    return true;
+  }
+  /** Just off the top of a lift: a free spot on the snow near its end, and the way back down the line, { x, z, back }. */
+  exit(lift) {
+    const t = lift.pts.at(-1),
+      b = lift.pts[0],
+      back = Math.atan2(b[0] - t[0], -(b[2] - t[2])),
+      { ground } = this,
+      n = new THREE.Vector3(),
+      // the first 30 m of the way down from there lead past every house, pylon and snow gun
+      free = (x, z) => {
+        for (let i = 0; i < 10; i++) {
+          ground.normal(x, z, n);
+          const l = Math.hypot(n.x, n.z) || 1;
+          if (!this.clear((x += (n.x / l) * 3), (z += (n.z / l) * 3), 2.5)) return false;
+          if (this.masts.some(m => Math.hypot(m.p[0] - x, m.p[2] - z) < (m.saddles ? 8 : 3))) return false;
+          if (this.props.guns.some(o => Math.hypot(o.x - x, o.z - z) < 4)) return false;
+        }
+        return true;
+      };
+    let near = null;
+    for (let r = 12; r < 90; r += 3)
+      for (let k = 0; k < 24; k++) {
+        const w = back + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.2618,
+          x = t[0] + Math.sin(w) * r,
+          z = t[2] - Math.cos(w) * r;
+        if (
+          Math.abs(ground.height(x, z) - ground.height(t[0], t[2])) < 6 &&
+          this.clear(x, z, 3) &&
+          this.clear(x - Math.sin(back) * 7, z + Math.cos(back) * 7, 1.5)
+        ) {
+          near ??= { x, z, back };
+          if (free(x, z)) return { x, z, back };
+        }
+      }
+    return near ?? { x: t[0], z: t[2], back };
   }
   /** Somebody rides a lift: seat = { at, first, eye }. Finds the climbing strand he hangs on and the metre along it. */
   #mine() {
     const at = this.seat?.at;
     if (!at) return null;
+    const inside = this.seat.room;
+    if (inside) return this.#clocked({ line: inside.line, s: this.seat.s, room: inside });
     let best = { d: 1.6 ** 2 };
     for (const line of this.lines) {
       const { p, d: along } = line.paths[0];
@@ -836,9 +896,11 @@ export class Resort {
         if (d < best.d && y > at.y && y < at.y + 8) best = { d, line, s: along[i - 1] + (along[i] - along[i - 1]) * u };
       }
     }
-    if (!best.line || !best.line.list.startsWith('chair')) return best.line ? best : null;
+    return !best.line?.list.startsWith('chair') ? (best.line ? best : null) : this.#clocked(best);
+  }
+  /** Which second of the lift's own clock belongs to this spot; the others are moved so that one of them hangs exactly there. */
+  #clocked(best) {
     const { line, s } = best,
-      // on the lift's own clock: which second belongs to this spot
       m = line.when.length - 1,
       x = Math.min(Math.max((s / line.paths[0].len) * m, 0), m - 1e-3),
       i = Math.floor(x);
@@ -862,10 +924,14 @@ export class Resort {
     if (this.own?.line !== line) {
       this.own?.hide();
       this.owns ??= new Map();
-      if (!this.owns.has(line)) this.owns.set(line, Object.assign(new OwnChair(this, basic, chairWidth(line.seats)), { line }));
-      this.own = this.owns.get(line);
+      if (own.room) this.own = Object.assign(this.cabinOf(line.list), { line });
+      else {
+        if (!this.owns.has(line)) this.owns.set(line, Object.assign(new OwnChair(this, basic, chairWidth(line.seats)), { line }));
+        this.own = this.owns.get(line);
+      }
     }
     const yaw = this.along(line.paths[0], s, q);
+    if (own.room) return this.own.set(q, yaw);
     let raised, land, left; // land: with the bar up he lifts the board for the ramp; left: seconds until he stands
     if (day?.bar != null) {
       raised = (this.film - day.bar) / RAISE;
@@ -889,6 +955,10 @@ export class Resort {
       Math.min(Math.max((1.2 - left) / 0.8, 0), 1),
     );
   }
+  /** Made once, when he first gets into one, and kept. */
+  cabinOf(kind) {
+    return ((this.rooms ??= {})[kind] ??= new OwnCabin(this, basic, kind, this.mark));
+  }
   pair = {};
   #carriers(cam, since) {
     this.gone = since > 0;
@@ -898,7 +968,7 @@ export class Resort {
     this.swing.begin();
     const own = this.#mine(),
       off = own?.line.day?.leave != null && this.film > own.line.day.leave;
-    if (own && !off && own.line.list.startsWith('chair')) this.#hold(own);
+    if (own && !off && (own.room || own.line.list.startsWith('chair'))) this.#hold(own);
     else this.own?.hide();
     for (const l of this.lines) {
       const len = l.paths[0].len,
@@ -916,15 +986,15 @@ export class Resort {
             room = near.a.array.length / 8,
             cabin = list === 'cabin' || (l.mix && list !== 'red'),
             kind = big ? 2 : cabin ? 1 : 0,
-            wide = big ? 2.7 : cabin ? 2.1 : chairWidth(l.seats);
+            wide = big ? 3.64 : cabin ? 2.1 : chairWidth(l.seats);
           const s = placeAt(l, at, len);
           // the rider's own chair stands in for the one that would hang there
-          const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.tubes.visible;
+          const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.shown;
           let y = this.along(l.paths[k], k ? len - s : s, q);
           if (mine) q.setFromMatrixPosition(this.own.matrix);
           const d = q.distanceToSquared(cam);
           if (d > 3200 ** 2) continue;
-          this.swing.add(q, y, wide, big ? 3.9 : cabin ? 2.1 : 0.6, kind, cam, (this.lines.indexOf(l) * 2 + k) * 100000 + number);
+          this.swing.add(q, y, wide, big ? 3.64 : cabin ? 2.1 : 0.6, kind, cam, (this.lines.indexOf(l) * 2 + k) * 100000 + number);
           if (mine) continue;
           // Just got off: the chair moves on through the place where his head still is. From inside it is only bars across the picture.
           if (!kind) {

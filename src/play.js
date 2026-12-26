@@ -417,7 +417,9 @@ export class Play {
     if (this.ride) return this.leaveLift(true);
     const l = this.nearLift;
     if (l) {
-      this.ride = { lift: l, s: 0, v: 0 };
+      const room = this.resort.room(l);
+      this.ride = { lift: l, room, s: room?.from ?? 0, v: 0 };
+      this.fresh ||= !!room;
       this.rider.vel.set(0, 0, 0);
       this.pitch = -0.1;
     }
@@ -428,12 +430,15 @@ export class Play {
     if (!l || !drop) return;
     const n = this.ground.normal(this.rider.pos.x, this.rider.pos.z, V());
     this.start(this.rider.pos.x, this.rider.pos.z, Math.atan2(n.x, -n.z), 2);
+    this.at.copy(this.rider.pos); // figure and camera of this very step already stand on the snow
+    this.q.copy(this.curQ);
   }
   #lift(dt) {
     // sit back and watch the valley; Space hurries it along
     const l = this.ride,
       r = this.rider,
       hang = { chair_lift: 4.25, mixed_lift: 3.7, gondola: 3.5, cable_car: 3.5 }[l.lift.kind] ?? (l.lift.mast > 7 ? 3.5 : 0);
+    if (l.room) return this.#cabin(dt);
     const real = { gondola: 5.5, cable_car: 8, chair_lift: 4.6, mixed_lift: 5, funicular: 10 }[l.lift.kind] ?? 3;
     l.v += (real - l.v) * ease(0.9, dt);
     l.s += l.v * dt;
@@ -462,6 +467,43 @@ export class Play {
       r.pos.z -= Math.cos(r.heading) * 6;
       this.leaveLift(true);
     }
+  }
+  /** In a cabin he goes as the lift goes, slowly through the station, and stands or sits on its floor. */
+  #cabin(dt) {
+    const l = this.ride,
+      r = this.rider,
+      { line, spot, floor } = l.room,
+      path = line.paths[0],
+      end = l.room.to;
+    l.v = Math.max(line.pace(l.s), 1.6);
+    l.s += l.v * dt;
+    if (this.keys.has('Space') && l.v > 1.5) {
+      const left = Math.max(end - 60 - l.s, 0);
+      if (left > 5) {
+        l.s += left;
+        this.fresh = true;
+        this.onSkip?.(left / line.speed);
+      }
+    }
+    if (l.s >= end) {
+      // out of the door and on to the snow, where one gets off the lift
+      const e = this.resort.exit(l.lift);
+      r.pos.set(e.x, 0, e.z);
+      return this.leaveLift(true);
+    }
+    const y = this.resort.along(path, l.s, this.at);
+    (l.matrix ??= new THREE.Matrix4()).makeRotationY(y).setPosition(this.at);
+    this.at.x += Math.cos(y) * spot[0] - Math.sin(y) * spot[1];
+    this.at.z -= Math.sin(y) * spot[0] + Math.cos(y) * spot[1];
+    this.at.y += floor;
+    r.pos.copy(this.at);
+    r.normal.set(0, 1, 0);
+    r.heading = -y;
+    r.edge = r.skid = 0;
+    r.grounded = true;
+    r.load = 1;
+    this.#pose(this.curQ);
+    this.q.copy(this.curQ);
   }
   trip = { m: 0, drop: 0, t: 0 };
   #from = null;
@@ -596,7 +638,8 @@ export class Play {
     if (this.ride) {
       this.acc = 0;
       this.#lift(dt);
-      this.figure.seat = this.ride.lift.kind;
+      this.figure.seat = this.ride?.lift.kind ?? null;
+      this.figure.cabin = this.ride?.room ?? null;
       this.figure.bar = this.resort.bar ?? null; // the safety bar he takes hold of
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#camera(dt);

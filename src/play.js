@@ -535,6 +535,7 @@ export class Play {
     this.stats.age += dt;
     this.#measure(dt);
     this.steps.length = 0;
+    this.tracks.lie.value.w = 0; // no board lies in the snow, unless he rides (below)
     if (this.walking) {
       this.#walk(dt);
       this.#land(dt);
@@ -592,7 +593,7 @@ export class Play {
       if (this.safe.length > 200) this.safe.shift();
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
-    this.tracks.plate(this.figure.world[BOARD], this.ground, r.grounded && r.sink != null);
+    if (r.sink != null) this.tracks.plate(this.figure.world[BOARD], this.ground);
     this.#camera(dt);
     this.#land(dt);
   }

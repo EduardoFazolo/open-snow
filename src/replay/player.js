@@ -50,7 +50,7 @@ function resetSnow(tracks) {
   tracks.ox = tracks.oz = tracks.fx = tracks.fz = null;
   tracks.jobs.length = tracks.farJobs.length = 0;
   tracks.along = 0;
-  tracks.trailD = tracks.trailW = tracks.tip = undefined;
+  tracks.trailD = tracks.trailW = tracks.tip = tracks.yaw = undefined;
 }
 // While a replay catches up nothing is drawn, so most of a picture's time may go into it. Input is still answered in between.
 const CATCH_UP = 10; // ms; the last step may run a few over
@@ -119,7 +119,7 @@ export class Snow {
     let sec = this.far;
     while (sec > 0 && along - this.checkpoints[sec].along < RUN_UP) sec--;
     const snow = this.play.tracks;
-    snow.trailD = snow.trailW = snow.tip = undefined;
+    snow.trailD = snow.trailW = snow.tip = snow.yaw = undefined;
     this.resume(sec);
     this.scouting = false;
     return true;

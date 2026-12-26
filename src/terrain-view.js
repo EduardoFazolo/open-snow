@@ -1,6 +1,6 @@
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
-import { N, CELL, FAR_N, FAR_CELL } from './tracks.js';
+import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
@@ -906,11 +906,17 @@ export class TerrainView {
         q = s.element(3);
       return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
+    // The trail, and how the board lying in it lowers it right now.
+    const yields = (p, t) => (tracks.snow ? t : underFn({ p, t, a: tracks.lieAt, b: tracks.lie })),
+      trodden = p => yields(p, trackFn({ p, buf: tracks.read, focus: this.rider }));
+    // The board planes away the bumps others left: they must not stand up through its deck. In the trail behind it they only sink a little and softly:
+    // cut off at its border they left a scratch all along it.
+    const planed = (p, cut) => (tracks.snow ? smoothstep(-0.025, -0.004, cut) : smoothstep(-0.14, 0, cut).mul(clearFn({ p, a: tracks.lieAt, b: tracks.lie })));
     this.snowDay.anchor = p => {
-      const cut = tracks.snow ? tracks.snow.dent(p, scans.grain) : trackFn({ p, buf: tracks.read, focus: this.rider }).x;
+      const cut = tracks.snow ? tracks.snow.dent(p, scans.grain) : trodden(p).x;
       return vec2(
         ground3(p).x.add(wellFn(p).x).add(cut)
-          .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain)).mul(smoothstep(-0.025, -0.004, cut))),
+          .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain)).mul(planed(p, cut))),
         texture(ctl, uvOf(p)).level(0).r,
       );
     };
@@ -926,7 +932,7 @@ export class TerrainView {
         const g2 = g.sub(abs(g).mod(2).mul(m)),
           q = g2.mul(lod).add(at),
           r = q.sub(this.focus);
-        const dent = o => (tracks.snow ? tracks.snow.dent(q.add(o), scans.grain) : float(0)).add(trackFn({ p: q.add(o), buf: tracks.read, focus: this.rider }).x),
+        const dent = o => (tracks.snow ? tracks.snow.dent(q.add(o), scans.grain) : float(0)).add(trodden(q.add(o)).x),
           w = lod.mul(0.26).mul(m.add(1)), // at its rim a ring looks as wide as the next one, or a trail steps sideways there
           groove = lod.lessThan(0.2).select(
             dent(vec2(w, w))
@@ -941,8 +947,7 @@ export class TerrainView {
         let height = h.x
           .add(groove)
           .add(lod.lessThan(0.3).select(wellFn(q).x.mul(lod.greaterThan(0.2).select(m.oneMinus(), 1)), 0));
-        // The board planes away the bumps others left: where it has cut, they must not stand up through its deck.
-        if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)).mul(smoothstep(-0.025, -0.004, groove)));
+        if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)).mul(planed(q, groove)));
         lean.assign(h.yz);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),
           shift = vec3(0).toVar();
@@ -1022,15 +1027,17 @@ export class TerrainView {
           farAt = q => farFn({ p: q, buf: tracks.farRead, focus: this.rider, px, near: tracks.snow ? tracks.snow.rim : 16 }),
           farCut = far ? vec3(0) : farAt(p).mul(tracks.snow ? tracks.snow.farther : 1).toVar(), // the new snow leaves a deeper groove
           farShade = float(1).toVar(),
+          lain = far ? vec3(0) : trackFn({ p, buf: tracks.read, focus: this.rider }).toVar(),
+          pressed = far ? lain : yields(p, lain).toVar(),
           cut = far
             ? vec3(0)
-            : trackFn({ p, buf: tracks.read, focus: this.rider })
+            : pressed
                 .mul(closer.oneMinus())
                 .add(fresh ? fresh.cut.xyz : vec3(0))
                 .add(well.xyz)
                 .add(farCut)
                 .toVar(),
-          old = fresh ? cut.x.sub(fresh.cut.x).sub(farCut.x) : cut.x, // the new snow brings its own shadows
+          old = fresh ? cut.x.sub(fresh.cut.x).sub(farCut.x) : far ? cut.x : cut.x.add(lain.x).sub(pressed.x), // the new snow brings its own shadows
           N = vec3(0, 1, 0).toVar(),
           base = vec3(1).toVar(),
           bare = float(0).toVar(),

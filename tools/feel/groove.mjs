@@ -47,7 +47,7 @@ try {
           P.at.set(X, g.ground.height(X, Z), Z);
           await tick();
           const T = P.tracks,
-            keep = [T.last, T.trailW, T.trailD, T.tip, T.along, T.firm];
+            keep = [T.last, T.trailW, T.trailD, T.tip, T.along, T.firm, T.yaw];
           for (const [k, kmh] of [15, 40, 70].entries()) {
             // 5 m straight on a nearly flat board, 5 m of curve on the edge, then over to the other edge
             const v = kmh / 3.6;
@@ -56,7 +56,7 @@ try {
               x = X + (k - 1) * 1.25,
               z = Z + 7;
             T.lift();
-            T.trailW = T.trailD = T.tip = T.firm = undefined;
+            T.trailW = T.trailD = T.tip = T.firm = T.yaw = undefined;
             for (let s = 0; s < 15; s += v / 60) {
               const to = s < 5 ? 0.08 : s < 10 ? 0.85 : -0.85;
               edge += (to - edge) * Math.min(1, v / 60 / 0.5);
@@ -78,7 +78,7 @@ try {
             }
             await tick();
           }
-          [T.last, T.trailW, T.trailD, T.tip, T.along, T.firm] = keep;
+          [T.last, T.trailW, T.trailD, T.tip, T.along, T.firm, T.yaw] = keep;
           T.lift();
           window.look = async dz => {
             const x = X + (dz < -3 ? 0.35 : 0),

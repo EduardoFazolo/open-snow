@@ -1,9 +1,9 @@
 // A fixed starting grid makes the history independent of the camera, including
 // when seeking backwards. Paths travel at most 72 m, across many grid squares.
-const CELL = 24,
-  STEP = 2,
+const STEP = 2,
   COUNT = 114,
-  TRAFFIC = 54,
+  TRAFFIC = 54;
+export const CELL = 24,
   RANGE = 72;
 export const STRIDE = 16;
 
@@ -23,10 +23,10 @@ function heading(g, lanes, x, z, last, gx, gz) {
   const flat = gx * gx + gz * gz < 0.0016;
   let dx = -gx,
     dz = -gz;
-  const w = g.w >> 2,
+  const w = g.across ?? g.w >> 2, // a cut-out of the map (snow-ahead.js) holds fewer of them
     i = Math.floor((x - g.west) / 8),
     j = Math.floor((z - g.north) / 8);
-  const k = (j * w + i) * 2;
+  const k = (j * w + i) * 2 - (g.skip ?? 0);
   const nx = lanes[k + 2] - lanes[k - 2],
     nz = lanes[k + 2 * w] - lanes[k - 2 * w];
   const len = Math.sqrt(nx * nx + nz * nz);
@@ -163,7 +163,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
       const { gx, gz } = g.sample(x, z);
       const pitch = gx * gx + gz * gz;
       if (pitch < (lift && groomed > 0.86 ? 0.0064 : 0.024) || pitch > 0.9) continue;
-      const k = (Math.floor((z - g.north) / 8) * (g.w >> 2) + Math.floor((x - g.west) / 8)) * 2;
+      const k = (Math.floor((z - g.north) / 8) * (g.across ?? g.w >> 2) + Math.floor((x - g.west) / 8)) * 2 - (g.skip ?? 0);
       const lane = Math.abs(lanes[k] ?? 999);
       const access = Math.max(lift, Math.min(0.57, (51 - lane) / 40));
       // A busy, steep pitch fills up downhill from the lip. On
@@ -376,36 +376,42 @@ export class SnowPaths {
     this.upcoming = [];
     return true;
   }
+  // The marks of everybody who sets off in this square, the oldest first.
+  strokes(i, j, until) {
+    // Seed traverses separately so a shoulder never changes the
+    // sequence of riders already established on the piste.
+    const paths = riders(this.ground, this.lanes, i, j, 'piste', undefined, undefined, until);
+    paths.push(...riders(this.ground, this.lanes, i, j, 'bank', undefined, undefined, until));
+    const fences = this.fences?.filter(f =>
+      f.pts.some(([x, z]) => Math.max(Math.abs((i + 0.5) * CELL - x), Math.abs((j + 0.5) * CELL - z)) < RANGE + 2 * CELL),
+    );
+    paths.push(...riders(this.ground, this.lanes, i, j, 'powder', this.access.get(j * 65536 + i), fences));
+    return paths.filter(data => until === 1 || data[14] < until).sort((a, b) => a[14] - b[14]);
+  }
+  // Is this place already worked out?
+  knows(x, z) {
+    return this.cells.has(Math.floor(z / CELL) * 65536 + Math.floor(x / CELL));
+  }
   source(i, j) {
     const key = j * 65536 + i;
     let cell = this.cells.get(key);
     if (!cell) {
       const use = this.traffic?.at(i, j) ?? 1,
         until = this.traffic ? this.until * use : 1;
-      // Seed traverses separately so a shoulder never changes the
-      // sequence of riders already established on the piste.
-      const paths = riders(this.ground, this.lanes, i, j, 'piste', undefined, undefined, until);
-      paths.push(...riders(this.ground, this.lanes, i, j, 'bank', undefined, undefined, until));
-      const fences = this.fences?.filter(f =>
-        f.pts.some(([x, z]) => Math.max(Math.abs((i + 0.5) * CELL - x), Math.abs((j + 0.5) * CELL - z)) < RANGE + 2 * CELL),
-      );
-      paths.push(...riders(this.ground, this.lanes, i, j, 'powder', this.access.get(key), fences));
-      cell = paths
-        .filter(data => until === 1 || data[14] < until)
-        .sort((a, b) => a[14] - b[14])
-        .map(data => {
-          let left = Infinity,
-            top = Infinity,
-            right = -Infinity,
-            bottom = -Infinity;
-          for (let k = 0; k < data.length; k += STRIDE) {
-            left = Math.min(left, data[k]);
-            right = Math.max(right, data[k]);
-            top = Math.min(top, data[k + 1]);
-            bottom = Math.max(bottom, data[k + 1]);
-          }
-          return { left, top, right, bottom, data, age: data[14] };
-        });
+      const paths = this.ground.ahead?.take(key, i, j, until, this.things) ?? this.strokes(i, j, until);
+      cell = paths.map(data => {
+        let left = Infinity,
+          top = Infinity,
+          right = -Infinity,
+          bottom = -Infinity;
+        for (let k = 0; k < data.length; k += STRIDE) {
+          left = Math.min(left, data[k]);
+          right = Math.max(right, data[k]);
+          top = Math.min(top, data[k + 1]);
+          bottom = Math.max(bottom, data[k + 1]);
+        }
+        return { left, top, right, bottom, data, age: data[14] };
+      });
       this.cells.set(key, cell);
     }
     return cell;

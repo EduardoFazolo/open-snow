@@ -1,4 +1,6 @@
 import { decodeRide } from './format.js';
+import { SnowAhead } from './snow-ahead.js';
+import { everyday } from '../snow/everyday.js';
 import { saveRide, loadRide, listRides, exportRide, importRide } from './store.js';
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 const css = `
@@ -45,6 +47,13 @@ export function menu(game, replay) {
     name = form.querySelector('input'),
     file = library.querySelector('[type=file]');
   const status = library.querySelector('p');
+  const { snowDay } = game.terrain,
+    { ground } = play;
+  if (snowDay.clock) {
+    // The marks of earlier riders under the title view (idle in src/main.js), made while the rest is still loading.
+    ground.ahead = new SnowAhead(ground, snowDay.lanes.image.data, snowDay.lifts);
+    ground.ahead.prepare({ x: 1500, z: 640, traffic: snowDay.traffic, until: everyday(snowDay.clock.hour).tracked });
+  }
   let previous,
     timer,
     run,

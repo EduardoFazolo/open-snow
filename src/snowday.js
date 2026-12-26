@@ -6,6 +6,7 @@ import * as THREE from 'three/webgpu';
 import { float, max, mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
 import { glow } from './snow/glow.js';
 import { chop, lumpMap } from './snow/chop.js';
+import { lightNew } from './snowlight/on.js';
 
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
 // Films without a recorded surface get a simple estimate from opening time.
@@ -160,7 +161,7 @@ export class SnowDay {
   // across the cut. The open sky alone makes these hollows too blue.
   /** sunHere: how much of the sun gets past the mountains to this spot. Sunlit snow throws warm light on its neighbours, but only where there is sun at all. */
   bounce(light, n, slope, groomed, sun, dist, bare, sunHere) {
-    return snowBounce({ here: mix(smoothstep(0.02, 0.4, sunHere), 1, this.film), light, n, slope, groomed, sun, dist, bare, amount: this.amount });
+    return snowBounce({ here: mix(smoothstep(0.02, 0.4, sunHere), 1, this.film).mul(lightNew ? this.lumps.z : 1), light, n, slope, groomed, sun, dist, bare, amount: this.amount });
   }
   // Light scattered back from loose snow softens the rider’s shadow.
   occlusion(caster, groomed) {

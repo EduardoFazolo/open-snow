@@ -1,6 +1,7 @@
 import { wgslFn } from 'three/tsl';
 import { NearestFilter, NoColorSpace, RepeatWrapping, LinearMipmapLinearFilter, Texture, ImageBitmapLoader } from 'three/webgpu';
 import { bringPicture } from '../bring.js';
+import { lightNew } from '../snowlight/on.js';
 import { closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
 // Broken snow on a ridden run: lumps of every size with a true height (tools/bake_chop.py lays each one down for itself). Free riding only.
 // How much of it lies somewhere is told by sinking the whole field into the ground: where little lies only the highest lumps look out, each still whole and in its
@@ -19,8 +20,8 @@ if (typeof document !== 'undefined')
   bringPicture('/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
 
 // x, y: slope of the lumps east and south. w: how much sun gets past the lumps beside it.
-export const chop =
-  wgslFn(`fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32, day:vec4f, bare:f32, cut:f32, slope:vec3f, sun:vec3f, wide:texture_2d<f32>, middle:texture_2d<f32>, close:texture_2d<f32>, crumb:texture_2d<f32>, map:texture_2d<f32>, ss:sampler, much:f32)->vec4f{
+const lumps =
+  `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32, day:vec4f, bare:f32, cut:f32, slope:vec3f, sun:vec3f, wide:texture_2d<f32>, middle:texture_2d<f32>, close:texture_2d<f32>, crumb:texture_2d<f32>, map:texture_2d<f32>, ss:sampler, much:f32)->vec4f{
   let free=vec4f(0.0,0.0,1.0,1.0);
   let r=length(p-eye);
   let on=smoothstep(0.03,0.16,groomed)*(1.0-bare)*(1.0-day.w)*smoothstep(0.05,0.45,day.x)*(1.0-smoothstep(90.0,170.0,r))*(1.0-smoothstep(0.002,0.012,abs(cut)))*much;
@@ -57,4 +58,30 @@ export const chop =
       if(i>1){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
       dark=max(dark,smoothstep(0.0,0.004+0.16*d,o-own-rise*d)); } }
   return vec4f(tilt*shown*0.7,1.0,1.0-0.42*dark*(1.0-smoothstep(0.025,0.05,pm)));
-}`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`));
+}`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`);
+// ?light=new. Light goes a centimetre or two through snow: a small lump glows on its far side, only large ones have a dark one, and no edge of a shadow is sharp.
+// So slope and shadow are read that wide. The numbers are fitted to traced snow (tools/snowlight/, the same formula stands in ours.py as `soft`).
+const soft = `  let l1=max(log2(max(length(dpx),length(dpy))/0.005),0.0);
+  let g1=textureSampleLevel(map,ss,u1,max(l1,1.6)).xyz; let g2=textureSampleLevel(map,ss,u2,max(l1+1.3,2.9)).xyz;
+  let e1=g1.z*0.16-sink1; let e2=g2.z*0.064-sink2; let first=e1>=e2; let h=max(e1,e2); let own=max(h,0.0);
+  let shown=smoothstep(-0.005,0.005,h);
+  var tilt=select(((g2.xy-0.502)*8.0)*t,(g1.xy-0.502)*8.0,first)*shown*0.605;
+  // Not all light goes round: the finest form stays, half as strong.
+  let s1=textureSampleGrad(map,ss,u1,dpx/7.68,dpy/7.68).xyz; let s2=textureSampleGrad(map,ss,u2,t*dpx/3.1,t*dpy/3.1).xyz; let f1=s1.z*0.16-sink1; let f2=s2.z*0.064-sink2;
+  tilt+=select(((s2.xy-0.502)*8.0)*t,(s1.xy-0.502)*8.0,f1>=f2)*smoothstep(0.0,0.003,max(f1,f2))*0.315;
+  let pm=sqrt(max(length(dpx)*length(dpy),1e-8));
+  let flat=max(length(sun.xz),0.001); let way=sun.xz/flat; let rise=sun.y/flat+dot(slope.xz,way)/max(slope.y,0.2);
+  // The side turned away gets what comes through and round: there the slope along the sun is made as steep as the ground's own rule needs for that light.
+  let low=1.0/sqrt(1.0+rise*rise); let level=rise*low; let c=dot(tilt,way); let size=sqrt(1.0+dot(tilt,tilt)); let nl=(rise-c)/size*low;
+  if(nl<level&&level>0.02){ let want=(sqrt(nl*nl+2.25)+nl)/(sqrt(level*level+2.25)+level)*(level+0.067)-0.067; tilt+=way*(rise-want*size/low-c); }
+  var dark=0.0;
+  if(pm<0.05){ let d0=max(0.010,pm*0.8);
+    for(var i=0;i<5;i++){ let d=d0*exp2(f32(i)*0.9); let q=p+way*d; let l=max(l1,0.8)+f32(i)*0.3; var o=0.0;
+      if(i<3){o=textureSampleLevel(map,ss,t*q/3.1+0.37,l+1.3).z*0.064-sink2;}
+      if(i>1){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
+      dark=max(dark,smoothstep(-0.006,0.009,o-own-rise*d)); }
+    let none=smoothstep(-0.006,0.009,-rise*d0); dark=max(dark-none,0.0)/(1.0-none)*(1.0-smoothstep(0.025,0.05,pm)); }
+  return vec4f(tilt,1.0-max(shown,dark),1.0-0.85*dark);
+}`;
+/** x, y, w as above. z: 1 on open ground, less in and beside lumps, whose shade is blue (snowBounce would warm it). */
+export const chop = wgslFn(lightNew ? lumps.slice(0, lumps.indexOf('  let s1=textureSampleGrad')) + soft : lumps);

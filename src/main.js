@@ -59,6 +59,8 @@ import { Spray, Air } from './spray.js';
 import { Snowfall } from './snowfall.js';
 import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
+import { Camera } from './snowlight/camera.js';
+import { lightNew } from './snowlight/on.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
@@ -414,6 +416,8 @@ function probe() {
   eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
 let skyWas = null;
+let camera = null, // the one of ?light=new, below
+  films = null;
 function relight(all) {
   // The sun creeps: four times a second is enough, unless the sky is being turned or the weather changes.
   const now = [day.hour, sky.date, sky.veil, sky.fill, sky.pure, sky.warmth, sky.skylight, sky.white, sky.grey],
@@ -421,6 +425,7 @@ function relight(all) {
   if (fresh) sky.at((skyWas = now)[0]);
   terrain.light(sky, renderer, all, day.held !== 0, fresh);
   renderer.toneMappingExposure = sky.exposure * eye.gain * (1 + 0.04 * Math.min(1, Math.max(0, (sky.elevation - 2) / 12)));
+  camera?.meter({ sky, gain: eye.gain, film: films?.player });
   {
     const k = sky.keyColor,
       m = Math.max(k.r * 0.3 + k.g * 0.59 + k.b * 0.11, 1e-6),
@@ -527,6 +532,7 @@ const snow = dt => {
   snowfall.pass(dt, replay.player ? 0 : weather.now.snowing, up, spray.gust);
 };
 pipeline.outputColorTransform = false;
+if (lightNew) camera = new Camera(aa, newSnow?.picture); // ?light=new: the camera draws snow as an action camera does (src/snowlight/)
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
 lens.changed = () => {
@@ -614,18 +620,13 @@ const seen = Fn(() => {
 })();
 const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
-  film = renderOutput(
-    vec4(
-      seen.rgb
-        .add(glare.getTextureNode().sample(through()).rgb)
-        .mul(balance)
-        .mul(mix(float(1), weather.rim.sub(ache.mul(0.3)), smoothstep(float(0.3).sub(ache.mul(0.16)), 0.8, corner))),
-      1,
-    ),
-  );
+  exposed = own => own
+    .add(glare.getTextureNode().sample(through()).rgb)
+    .mul(balance)
+    .mul(mix(float(1), weather.rim.sub(ache.mul(0.3)), smoothstep(float(0.3).sub(ache.mul(0.16)), 0.8, corner)));
 // Every real camera has a little sensor noise, more of it in the dark. It also hides banding in skies.
-pipeline.outputNode = Fn(() => {
-  const c = film.rgb.toVar(),
+const drawn = Fn(([light]) => {
+  const c = renderOutput(vec4(light, 1)).rgb.toVar(),
     l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   {
     const cold = smoothstep(0.02, 0.3, c.b.sub(c.r)),
@@ -636,12 +637,27 @@ pipeline.outputNode = Fn(() => {
     h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453));
   const noise = h(1.7).add(h(3.1)).sub(1);
   return vec4(weather.film(g).add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
+});
+const pictured = both => Fn(() => {
+  const own = seen.rgb.toVar(), light = exposed(own).toVar(), c = camera.draw(through(), own, light).toVar(), l = dot(c, vec3(0.2126, 0.7152, 0.0722)).toVar(),
+    h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453)),
+    out = mix(vec3(l), c, ache.mul(0.4).oneMinus()).add(h(1.7).add(h(3.1)).sub(1).mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l))));
+  return vec4(both ? mix(drawn(light).rgb, out, camera.on) : out, 1);
 })();
+pipeline.outputNode = drawn(exposed(seen.rgb));
+// ?light=new: three finished programs, because one with both curves in it costs a millisecond more all day. Only dusk and thick air need both.
+const pictures = camera && [pipeline, ...[true, false].map(both => Object.assign(new THREE.RenderPipeline(renderer, pictured(both)), { outputColorTransform: false }))],
+  picture = () => {
+    if (!camera) return pipeline.render();
+    if (Object.hasOwn(renderer, 'render')) for (const p of pictures) p.render(); // the rehearsal (src/warm.js) makes all three
+    else pictures[camera.on.value === 0 ? 0 : camera.on.value < 1 ? 1 : 2].render();
+  };
 const resize = () => {
   const ratio = Math.min(devicePixelRatio, size.canvas);
   size.share = Math.min(ratio, size.smooth) / ratio;
   aa.grow = size.share * (lens.now ? 1.5 : 1);
   glare.setResolutionScale(0.5 * size.share);
+  if (camera) camera.share = size.share;
   if (newSnow) newSnow.share = size.share;
   renderer.setPixelRatio(ratio);
   sharpness(size.scene);
@@ -713,7 +729,7 @@ export function frame() {
   dome.updateMatrixWorld();
   terrain.camera(cam);
   terrain.mark(scene);
-  pipeline.render();
+  picture();
   snowfall.draw(play.ride);
 }
 // He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
@@ -800,7 +816,7 @@ window.game = {
   shutter,
   lens,
   view,
-  sharp: sharpness, size, resize, pipeline, aa, glare,
+  sharp: sharpness, size, resize, pipeline, aa, glare, camera,
   ui,
   sound,
   spray,
@@ -948,7 +964,7 @@ window.game = {
   }
   play.update(0);
 }
-const replay = attachReplay(game, wake);
+const replay = (films = attachReplay(game, wake));
 await play.figure.load?.();
 await clouds.ready;
 if (q.get('warm') !== '0') {

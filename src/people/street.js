@@ -2,6 +2,7 @@
 // The ways are the edges of the real roads: the line where the road map (roads_4m.rg8) fades out runs along both sides of every street, round every corner
 // and round every square. From it each point looks towards the street for the first strip that is free of houses, heaps, cars, lamps and trees; there they
 // walk, alone, in twos and threes. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
+import { sizeOf } from './build.js';
 const { sin, cos, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
 const STEP = 1.5, // metres between two points of a way
   PART = 16, // points of a way that are looked at together
@@ -156,7 +157,7 @@ export class Street {
     // Nobody beside somebody in the same coat.
     for (let t = 0; t < 12 && g.members.some(q => (q.look - look) % 16 === 0 || ((q.look >> 4) - (look >> 4)) % 10 === 0); t++) look = floor(rnd() * 1e6);
     return Object.assign(p, {
-      alive: true, foot: true, g, k, look, load, ski: load ? kind < 0.68 : kind < 0.5, size: child ? 0.68 + 0.16 * rnd() : 0.91 + 0.13 * rnd(), mirror: rnd() < 0.5 ? -1 : 1, phase: rnd(), stand: floor(rnd() * 12), clock: rnd() * 90,
+      alive: true, foot: true, g, k, look, load, ski: load ? kind < 0.68 : kind < 0.5, size: child ? 0.68 + 0.16 * rnd() : sizeOf(look, rnd()), mirror: rnd() < 0.5 ? -1 : 1, phase: rnd(), stand: floor(rnd() * 12), clock: rnd() * 90,
       s: g.s, l: g.l, t: 0, lane: 0, dodge: 0, gx: 0, gz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, v: 0, own: 0, yaw: 0, spin: 0, rest: 0, glance: 0, wary: 0, jam: 0, lag: k * 0.12 + 0.25 * rnd(), fresh: true,
     });
   }

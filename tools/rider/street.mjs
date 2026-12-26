@@ -62,6 +62,14 @@ const gaze = (o, side, down) => {
 /** A hand at a place of his own frame: x ahead, y up, z to his right. */
 const put = (o, i, x, y, z, ex, ey, ez, curl, turn) => (own(o.wrist[i].set(x, y, z)), own(o.elbow[i].set(ex, ey, ez)), (o.curl[i] = curl), turn && o.hand[i].copy(turn));
 
+/** Without helmet and goggles: a woollen hat close to the head, and where the goggles were, a face (1). v: the place on the head, changed. */
+export function bareHead(v, kind, KIND) {
+  if (kind === KIND.helmet) v.set((v.x + 0.012) * 0.87 - 0.012, v.y > 0 ? v.y * 0.95 : v.y * 0.8, v.z * 0.84);
+  else if (kind === KIND.glass || (kind === KIND.steel && v.x > 0.055)) return v.setX(v.x + 0.012).multiplyScalar(1 / Math.hypot(v.x / 0.116, v.y / 0.15, v.z / 0.088)).setX(v.x - 0.012), 1;
+  else if (kind === KIND.steel) v.set(v.x * 0.84, v.y * 0.92, v.z * 0.82);
+  return 0;
+}
+
 export function street(bodies, { P, N, SI, SW, kindOf, own: made, bonesOf, KIND }) {
   const gone = { p: own(new V(0, 1, 0)), q: new Q(), s: 0 }, half = THREE.DataUtils.toHalfFloat;
   const loaded = kind => {
@@ -105,12 +113,9 @@ export function street(bodies, { P, N, SI, SW, kindOf, own: made, bonesOf, KIND 
     const at = new Uint16Array(6 * n), dir = new Int8Array(4 * n), bone = new Uint8Array(4 * n), much = new Uint8Array(4 * n), face = new Uint8Array(n), v = new V();
     const set = (i, p, d, bones, w, kind) => {
       at.set([p.x, p.y, p.z].map(half), 6 * i);
-      // Without helmet and goggles: a woollen hat close to the head, and where the goggles were, a face.
       v.copy(p);
       face[i] = 0;
-      if (bones[0] === 15 && kind === KIND.helmet) v.set((v.x + 0.012) * 0.87 - 0.012, v.y > 0 ? v.y * 0.95 : v.y * 0.8, v.z * 0.84);
-      else if (bones[0] === 15 && (kind === KIND.glass || (kind === KIND.steel && v.x > 0.055))) (face[i] = 1), v.setX(v.x + 0.012).multiplyScalar(1 / Math.hypot(v.x / 0.116, v.y / 0.15, v.z / 0.088)).setX(v.x - 0.012);
-      else if (bones[0] === 15 && kind === KIND.steel) v.set(v.x * 0.84, v.y * 0.92, v.z * 0.82);
+      if (bones[0] === 15) face[i] = bareHead(v, kind, KIND);
       at.set([v.x, v.y, v.z].map(half), 6 * i + 3);
       dir.set([d.x, d.y, d.z].map(a => Math.round(a * 127)), 4 * i), bone.set(bones, 4 * i), much.set(w.map(a => Math.round(a * 255)), 4 * i);
     };

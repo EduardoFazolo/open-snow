@@ -6,7 +6,7 @@
 // direction for every corner; the picture blends between them. Frame: origin on the snow under him, y up out of the snow, -z the way he goes, x to his right.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { THREE, Figure, Rider, orient } from './headless.mjs';
-import { AT, SEGMENTS, STANCE, BONES } from '../../src/motion/skeleton.js';
+import { AT, SEGMENTS, STANCE, BONES, BIND } from '../../src/motion/skeleton.js';
 import { Wish, Carrier, basis } from '../../src/motion/carrier.js';
 import { look } from '../../src/motion/ride.js';
 import { sit } from '../../src/motion/sit.js';
@@ -110,6 +110,8 @@ function seated(skis) {
   c.carry(w, new V(), new Q(), 1 / 60);
   const f = new Figure();
   for (const i of SEGMENTS) f.bones[i].position.copy(c.body[i].p), f.bones[i].quaternion.copy(c.body[i].q);
+  // the bindings are screwed to the board
+  for (let i = 0; i < 2; i++) f.bones[BIND + i].position.copy(AT.binding[i]).applyQuaternion(f.bones[0].quaternion).add(f.bones[0].position), f.bones[BIND + i].quaternion.copy(f.bones[0].quaternion).multiply(new Q().setFromAxisAngle(Y, STANCE[i]));
   return fingers(bonesOf(f), skis ? 0.95 : 0.4);
 }
 /** Fingers closed round something, without the cloth and the rest of the figure. */
@@ -135,7 +137,7 @@ const skier = [
 
 // ---- what is worn and carried: skis and poles, modelled here, hung on the boots and the hands
 const own = { at: [], n: [], bone: [], kind: [], shade: [], index: [] };
-const KIND = { jacket: 0, trim: 1, trousers: 2, gloves: 3, boots: 4, helmet: 5, glass: 6, mask: 7, deck: 8, steel: 9 };
+const KIND = { jacket: 0, trim: 1, trousers: 2, gloves: 3, boots: 4, helmet: 5, glass: 6, mask: 7, deck: 8, steel: 9, skin: 10 };
 function solid(rows, bone, kind, low = kind) {
   // rows of four corners each, joined to a bar; every face has its own corners, or it would look like soap
   const push = (a, b, c, d, k) => {
@@ -280,6 +282,12 @@ for (const b of bodies) {
   const p = new Uint16Array(4 * b.n * b.poses), d = new Int8Array(4 * b.n * b.poses);
   b.places.forEach((q, k) => { for (let i = 0; i < b.n; i++) { const o = 4 * (k * b.n + i); p.set([toHalf(q[3 * i]), toHalf(q[3 * i + 1] - b.low), toHalf(q[3 * i + 2]), toHalf(b.look[4 * i + 1] / 255)], o); const [u, v] = oct(...b.turns[k].subarray(3 * i, 3 * i + 3)); d.set([Math.round(u * 127), Math.round(v * 127), 0, 0], o); } });
   head.bodies.push({ name: b.name, corners: b.n, poses: b.poses, places: put(p), turns: put(d), looks: put(b.look), lists: b.lists.map(l => ({ at: put(Uint16Array.from(l)), n: l.length })) });
+}
+// the finer one for the nearest few
+const { near, REACH, SHIFT } = await import('./people_near.mjs');
+{
+  const o = near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND, boarder, skier, TURN, low: bodies.map(b => b.low) });
+  head.near = { corners: o.total, reach: REACH, shift: SHIFT, places: put(o.a), turns: put(o.b), looks: put(o.c), index: { at: put(o.index), n: o.index.length }, poses: { board: put(o.poses[0]), ski: put(o.poses[1]) } };
 }
 const text = Buffer.from(JSON.stringify(head).padEnd(Math.ceil(JSON.stringify(head).length / 4) * 4)), size = Buffer.alloc(4);
 size.writeUInt32LE(text.length);

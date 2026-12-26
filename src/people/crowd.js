@@ -5,14 +5,16 @@
 // The people in the village (street.js) are the same bodies in other poses, further down in the same maps (bodies.js): no drawing of their own.
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cos, cross, dot, float, instancedDynamicBufferAttribute, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
+  abs, attribute, cameraPosition, cos, cross, dot, float, instancedDynamicBufferAttribute, instanceIndex, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
   varying, vec3, vec4, vertexIndex,
 } from 'three/tsl';
 import { Dust, DUSTY } from './dust.js';
 import { Bodies } from './bodies.js';
+import { Near, FROM, MOST } from './near.js';
+import { broadOf, metres } from './build.js';
 
 const NEAR = 24, MID = 130, SHADE = 150, // metres
-  ROOM = [40, 130, 400], SIZE = 20, VILLAGE = 262, DARK = 60; // people at most, in full, thinner, as bars; numbers for each
+  ROOM = [40, 130, 760], SIZE = 20, VILLAGE = 262, DARK = 60; // people at most, in full, thinner, as bars; numbers for each
 /** Colours, sRGB. What people really wear up there: much dark, some white, and now and then one that shines. */
 const JACKETS = ['#1d2430', '#16181c', '#2c3e57', '#8f1f1c', '#c4481c', '#d9a514', '#2f5d3a', '#0f6f86', '#c9c6bd', '#5b2b5e', '#3a3f45', '#b63a5f', '#1f4f9a', '#6d7a3a', '#e2dfd6', '#7a5a3c'],
   TROUSERS = ['#14161a', '#1b1f27', '#2a2d31', '#3b3326', '#51565c', '#1f3048', '#6b6250', '#b9b4a6', '#101114', '#26303a'],
@@ -28,7 +30,9 @@ const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
 
 /** The far person: legs, coat, head, and what he stands on; x half width, y half height, z half depth, then the middle, then which colour. */
 const BARS = { ski: [[0.17, 0.4, 0.13, 0, 0.44, 0, 2], [0.24, 0.31, 0.16, 0, 1.12, 0, 0], [0.115, 0.13, 0.13, 0, 1.55, -0.03, 5], [0.17, 0.02, 0.84, 0, 0.03, 0, 9]], board: [[0.13, 0.4, 0.25, 0, 0.45, 0, 2], [0.16, 0.31, 0.24, 0, 1.1, 0, 0], [0.13, 0.13, 0.115, 0, 1.5, 0, 5], [0.13, 0.02, 0.77, 0, 0.03, 0, 8]] };
-function barred(list) {
+function barred(all) {
+  // the bars of both bodies in one piece: `kit` says whose they are, and the shader leaves out the others
+  const list = Object.values(all).flat(), kit = Object.values(all).flatMap((l, k) => l.flatMap(() => Array(24).fill(k ? 0 : 1)));
   const at = [], n = [], half = [], look = [], index = [];
   for (const [a, b, c, x, y, z, kind] of list)
     for (const [ax, side] of [0, 1, 2].flatMap(k => [[k, 1], [k, -1]])) {
@@ -37,7 +41,7 @@ function barred(list) {
       index.push(o, o + 1, o + 2, o, o + 2, o + 3);
     }
   const g = new THREE.BufferGeometry(), mid = list.flatMap(l => Array.from({ length: 24 }, () => l.slice(3, 6))).flat();
-  for (const [k, a, s] of [['position', at, 3], ['normal', n, 3], ['half', half, 3], ['mid', mid, 3], ['look', look, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
+  for (const [k, a, s] of [['position', at, 3], ['normal', n, 3], ['half', half, 3], ['mid', mid, 3], ['look', look, 2], ['kit', kit, 1]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, s));
   return g.setIndex(index);
 }
 
@@ -52,6 +56,13 @@ export class Crowd {
     this.meshes = [];
     this.lists = {};
     for (const b of head.bodies) this.lists[b.name] = this.#body(b, bytes, base);
+    // Both bodies share the bars far away and the fine body close by: one call each.
+    const far = this.#mesh(barred(BARS), ROOM[2], who => this.#bar(who), true);
+    for (const l of Object.values(this.lists)) l.bars = far;
+    this.near = new Near(head.near, bytes, base, this.village, this.first);
+    this.fine = this.#mesh(this.near.geometry, MOST, who => this.#close(who, head.near));
+    this.fine.mesh.onAfterRender = renderer => this.#sent(renderer);
+    this.all = [...new Set([...Object.values(this.lists).flatMap(Object.values), this.fine])];
     this.dust = new Dust(t);
     this.meshes.push(this.dust.mesh);
   }
@@ -63,11 +74,9 @@ export class Crowd {
     for (let i = 0; i < n; i++) look.set([looks[4 * i] + (face?.[i] ? 0.25 : 0), looks[4 * i + 1] / 255], 2 * i);
     const at = new THREE.BufferAttribute(first, 3), looksLike = new THREE.BufferAttribute(look, 2),
       shape = k => { const g = new THREE.BufferGeometry(); g.setAttribute('position', at), g.setAttribute('look', looksLike); const l = b.lists[k]; return g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes, base + l.at, l.n).slice(), 1)); };
-    const far = barred(BARS[b.name]);
     return {
       full: this.#mesh(shape(0), ROOM[0], who => this.#posed(who, places, turns, turn)),
       thin: this.#mesh(shape(1), ROOM[1], who => this.#posed(who, places, turns, turn)),
-      bars: this.#mesh(far, ROOM[2], who => this.#bar(who), true),
       shade: this.#shade(shape(1), ROOM[1], who => this.#posed(who, places, turns, turn)),
     };
   }
@@ -76,44 +85,57 @@ export class Crowd {
     const a = new THREE.InstancedInterleavedBuffer(new Float32Array(room * SIZE), SIZE).setUsage(THREE.DynamicDrawUsage), part = k => instancedDynamicBufferAttribute(a, 'vec4', SIZE, k),
       place = part(0), // x y z, yaw
       move = part(4), // slope x, slope z, which pose of the turn, how hard
-      still = part(8), // at rest, which way at rest, size, mirrored: the sign; its amount less 1: which poses, first + 64 * (this one + 64 * that one) at rest
+      still = part(8), // at rest, which way at rest, size + 4 * (how broad, 0..15 + 16 for a skier), mirrored: the sign; its amount less 1: which poses, first + 64 * (this one + 64 * that one) at rest
       dress = part(12), // coat, trousers, helmet, board
       old = part(16); // place one picture ago
     const up = normalize(vec3(move.x.negate(), 1, move.y.negate())), ahead = yaw => { const f = vec3(sin(yaw), 0, cos(yaw).negate()); return normalize(f.sub(up.mul(dot(f, up)))); },
       stand = (p, f) => cross(f, up).mul(p.x).add(up.mul(p.y)).sub(f.mul(p.z));
     const rows = still.w.abs().sub(1).toVar(), first = rows.mod(64).toVar(), afoot = step(0.5, first);
     const f = ahead(place.w).toVar(), was = ahead(old.w).toVar();
-    return { a, place, move, still, dress, old, up, first, afoot, bare: this.village ? step(this.first + this.village.go.free - 0.5, first) : float(0), rest: [rows.div(64).floor().mod(64), rows.div(4096).floor()], turned: p => stand(p, f), before: p => stand(p, was) };
+    const code = still.z.div(4).floor().toVar(), ski = step(15.5, code), size = still.z.sub(code.mul(4)).toVar(), broad = metres(code.sub(ski.mul(16))).toVar(), wide = vec3(broad.mul(1.6).add(1), 1, broad.mul(1.6).add(1)).mul(size);
+    // Cloth stands off by as much as he is broad; boots, gloves, helmet and what he holds do not.
+    const built = (at, n, kind) => at.add(n.mul(broad).mul(step(kind, 1.5).add(step(1.5, kind).mul(step(kind, 2.5)).mul(0.6)))).mul(wide);
+    return { a, size, ski, wide, built, place, move, still, dress, old, up, first, afoot, bare: this.village ? step(this.first + this.village.go.free - 0.5, first) : float(0), rest: [rows.div(64).floor().mod(64), rows.div(4096).floor()], turned: p => stand(p, f), before: p => stand(p, was) };
   }
   /** Corner and direction of a body in its pose, in the person's own frame. */
-  #posed({ move, still, first, afoot, rest }, places, turns, turn) {
+  #posed({ move, still, built, first, afoot, rest }, places, turns, turn) {
     const own = vec3(still.w.sign(), 1, 1), z = move.z.floor(), k = z.add(first), next = z.add(1).mod(mix(float(turn), this.village?.head.walk ?? turn, afoot)).add(first), part = move.z.fract(),
       mixed = (map, open) => {
         const at = pose => open(texture(map).load(ivec2(int(vertexIndex), int(pose))));
         return mix(mix(at(mix(float(turn), first, afoot)), mix(at(k), at(next), part), move.w), mix(at(rest[0]), at(rest[1]), still.y), still.x);
       },
       round = v => { const z = float(1).sub(abs(v.x)).sub(abs(v.y)), fold = max(z.negate(), 0); return normalize(vec3(v.x.sub(v.x.sign().mul(fold)), v.y.sub(v.y.sign().mul(fold)), z)); };
-    return { at: mixed(places, v => v.xyz).mul(own).mul(still.z).toVar(), n: mixed(turns, v => round(v.xy)).mul(own), cover: null };
+    const n = mixed(turns, v => round(v.xy)).mul(own).toVar(), look = attribute('look', 'vec2');
+    return { at: built(mixed(places, v => v.xyz).mul(own), n, look.x.floor()).toVar(), n, cover: null };
   }
-  #bar({ place, move, still, afoot, rest }) {
+  /** The nearest: bones worked out in near.js, `move.w` says how much of the fine shape there is; 0: exactly where the coarse body is. */
+  #close({ move, still, built, bare }, { reach, shift }) {
+    const { map } = this.near, own = vec3(still.w.sign(), 1, 1), w = move.w, bones = attribute('bones', 'uvec4'), much = attribute('much', 'vec4'), look = attribute('look', 'vec4').mul(255), kind = look.x.add(0.5).floor(), row = int(instanceIndex);
+    const rest = vec4(mix(attribute('position', 'vec4').xyz, attribute('hat', 'vec4').xyz, bare).mul(reach).add(attribute('coarse', 'vec4').xyz.mul(shift).mul(w.oneMinus()).mul(mix(float(1), bare, look.w))), 1).toVar(), dir = mix(attribute('normal0', 'vec4').xyz, attribute('normal', 'vec4').xyz, w).toVar();
+    const lines = row => [0, 1, 2].map(k => ['x', 'y', 'z', 'w'].reduce((sum, c) => { const l = texture(map).load(ivec2(int(bones[c]).mul(3).add(k), row)).mul(much[c]); return sum ? sum.add(l) : l; }, null).toVar()), at = l => vec3(l[0].dot(rest), l[1].dot(rest), l[2].dot(rest));
+    const now = lines(row), n = normalize(vec3(now[0].xyz.dot(dir), now[1].xyz.dot(dir), now[2].xyz.dot(dir))).mul(own).toVar();
+    return { at: built(at(now).mul(own), n, kind).toVar(), was: built(at(lines(row.add(MOST))).mul(own), n, kind), n, cover: null, kind, shade: look.y.div(255), paint: look.z };
+  }
+  #bar({ place, move, still, size, ski, wide, afoot, rest }) {
     const { t } = this, px = length(place.xyz.sub(cameraPosition)).mul(length(t.pixR)), half = attribute('half', 'vec3'), mid = attribute('mid', 'vec3'), drawn = max(half, px.mul(0.52)), share = half.div(drawn);
     // He leans as the full one does: over to the side he turns to.
-    const lean = sin(move.z.mul((2 * Math.PI) / this.turn)).mul(move.w).mul(-0.55).mul(still.x.oneMinus()).mul(afoot.oneMinus()), on = step(7.5, attribute('look', 'vec2').x).mul(afoot).oneMinus(), away = length(place.xyz.sub(cameraPosition)), kind = attribute('look', 'vec2').x,
+    const lean = sin(move.z.mul((2 * Math.PI) / this.turn)).mul(move.w).mul(-0.55).mul(still.x.oneMinus()).mul(afoot.oneMinus()), on = step(7.5, attribute('look', 'vec2').x).mul(afoot).oneMinus().mul(step(abs(attribute('kit', 'float').sub(ski)), 0.5)), away = length(place.xyz.sub(cameraPosition)), kind = attribute('look', 'vec2').x,
       // sitting on a lift: his legs, and what is under them, are in front of him
-      fore = step(1.5, kind).mul(step(kind, 2.5)).mul(0.26).add(step(7.5, kind).mul(0.45)).mul(still.x).mul(step(this.turn + 2.5, rest[0])).mul(afoot.oneMinus()), p = mid.mul(still.z).add(positionGeometry.sub(mid).mul(drawn.div(half))).sub(vec3(0, 0, fore));
+      fore = step(1.5, kind).mul(step(kind, 2.5)).mul(0.26).add(step(7.5, kind).mul(0.45)).mul(still.x).mul(step(this.turn + 2.5, rest[0])).mul(afoot.oneMinus()), p = mid.mul(size).add(positionGeometry.sub(mid).mul(drawn.div(half)).mul(wide.div(size))).sub(vec3(0, 0, fore));
     return { at: vec3(p.x.add(p.y.mul(lean)), p.y.mul(lean.abs().mul(-0.3).add(1)), p.z).mul(on), n: attribute('normal', 'vec3'), cover: share.x.mul(share.y).mul(share.z).div(min(share.x, min(share.y, share.z))).mul(mix(float(1), smoothstep(VILLAGE, VILLAGE - 30, away), afoot)) };
   }
   #mesh(g, room, pose, bars) {
-    const { t } = this, who = this.#who(room), look = attribute('look', 'vec2'), kind = look.x,
+    const { t } = this, who = this.#who(room), shape = pose(who), fine = !!shape.was, look = fine ? null : attribute('look', 'vec2'), kind = fine ? shape.kind : look.x, worn = fine ? shape.shade : look.y,
       m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), is = k => step(k - 0.5, kind).mul(step(kind, k + 0.5));
     // Worked out once a corner: the place, the direction, the colour.
-    const shape = pose(who), here = who.turned(shape.at).add(who.place.xyz), before = who.before(shape.at).add(who.old.xyz);
+    const here = who.turned(shape.at).add(who.place.xyz), before = who.before(shape.was ?? shape.at).add(who.old.xyz);
     m.positionNode = here;
     // A face where the runs have goggles, and no scarf over the mouth: only for those in a hat.
-    const face = step(0.1, kind.fract()).add(is(7)).mul(who.bare), coat = colour(who.dress.x), dyed = coat.mul(is(0)).add(coat.mul(0.32).add(0.012).mul(is(1))).add(colour(who.dress.y).mul(is(2))).add(vec3(0.021, 0.022, 0.024).mul(is(3))).add(vec3(0.045, 0.043, 0.042).mul(is(4)))
-        .add(colour(who.dress.z).mul(is(5))).add(vec3(0.03, 0.034, 0.04).mul(is(6))).add(vec3(0.05, 0.048, 0.05).mul(is(7))).add(colour(who.dress.w).mul(is(8))).add(vec3(0.055, 0.058, 0.062).mul(is(9))), dye = mix(dyed, colour(who.dress.w), face);
+    const face = (fine ? is(10) : step(0.1, kind.fract())).add(is(7)).mul(who.bare), coat = colour(who.dress.x), dyed = coat.mul(is(0)).add(coat.mul(0.32).add(0.012).mul(is(1))).add(colour(who.dress.y).mul(is(2))).add(vec3(0.021, 0.022, 0.024).mul(is(3))).add(vec3(0.045, 0.043, 0.042).mul(is(4)))
+        .add(colour(who.dress.z).mul(is(5))).add(vec3(0.03, 0.034, 0.04).mul(is(6))).add(vec3(0.05, 0.048, 0.05).mul(is(7))).add(colour(who.dress.w).mul(is(8))).add(vec3(0.055, 0.058, 0.062).mul(is(9))), skin = colour(who.dress.w), at = k => step(abs(shape.paint.sub(k)), 0.5), // brows, lips, the dark and the white of the eye
+      dye = mix(dyed, fine ? mix(mix(mix(skin, skin.mul(0.16), at(1)), skin.mul(vec3(0.78, 0.5, 0.5)), at(2)), mix(vec3(0.03, 0.022, 0.017), vec3(0.5, 0.47, 0.44), at(4)), step(2.5, shape.paint)) : skin, face);
     const n = normalize(varying(who.turned(shape.n))), glass = varying(is(6).mul(face.oneMinus()));
-    m.colorNode = t.shade(varying(dye.add(0.018).mul(look.y.mul(0.75).add(0.25))), n, positionWorld, t.skyAt(normalize(vec3(n.x, n.y.max(0.12), n.z))).mul(glass).mul(0.3));
+    m.colorNode = t.shade(varying(dye.add(0.018).mul(worn.mul(0.75).add(0.25))), n, positionWorld, t.skyAt(normalize(vec3(n.x, n.y.max(0.12), n.z))).mul(glass).mul(0.3));
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(before)) });
     if (shape.cover) {
       // smaller than a pixel: drawn a pixel wide, and as faint as he is small
@@ -148,11 +170,19 @@ export class Crowd {
     this.meshes.push(mesh);
     return { mesh, a: who.a, n: 0 };
   }
+  /** Once the graphics chip has the fine body, ours goes. The rehearsal of the start draws nothing: then it waits. */
+  #sent({ backend }) {
+    const g = this.near.geometry, own = [...new Set(Object.values(g.attributes).map(a => a.data)), g.index];
+    if (!own.every(b => backend.get(b)?.buffer)) return;
+    for (const b of own) b.array = new b.array.constructor(0);
+    this.fine.mesh.onAfterRender = () => {};
+  }
   /** Two pictures without a step between them: nobody has moved. */
   rest() {
     if (this.rested) return;
     this.rested = true;
-    for (const l of Object.values(this.lists).flatMap(Object.values)) {
+    this.near.rest();
+    for (const l of this.all) {
       const a = l.a.array;
       for (let o = 0; o < l.n * SIZE; o += SIZE) a.copyWithin(o + 16, o, o + 4);
       if (l.n) l.a.needsUpdate = true;
@@ -161,18 +191,28 @@ export class Crowd {
   /** Everybody of this picture, and who sits on the lifts. sees(p, r): is a ball of r metres round him in the picture, or null. since: seconds since the last one, 0 when nothing moved. */
   show(people, riders, ground, eye, sees, since) {
     this.rested = false;
-    const lists = Object.values(this.lists).flatMap(Object.values), sun = this.t.sunDir.value;
+    const lists = this.all, { near } = this, sun = this.t.sunDir.value;
     for (const l of lists) l.n = 0;
     this.dust.begin();
-    for (const p of riders) if (sees(p.x, p.y + 1, p.z, 1.6)) { const L = this.lists[p.ski ? 'ski' : 'board'], d = p.far; this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since); }
+    near.begin(since);
+    // The nearest first go on a list: only the closest dozen is drawn finely.
+    const put = (L, p, d) => (d < FROM ? near.add(p, d) : this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since));
+    for (const p of riders) if (sees(p.x, p.y + 1, p.z, 1.6)) { const L = this.lists[p.ski ? 'ski' : 'board'], d = p.far < 2 * FROM ? Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) : p.far; put(L, p, d); }
     for (const p of people) {
       if (!p.alive) continue;
       const d = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), L = this.lists[p.ski ? 'ski' : 'board'], inside = sees(p.x, p.y + 1, p.z, 1.6);
-      if (inside) this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since);
+      if (inside) put(L, p, d);
       if (inside && d < DUSTY && !p.foot) this.dust.add(p);
       if (d < SHADE && !p.queue?.at.hall && sun.y > 0.05 && (inside || sees(p.x - sun.x * 4, p.y, p.z - sun.z * 4, 2 + 2 / Math.max(sun.y, 0.1)))) this.#write(L.shade, p, ground, since);
       if ((p.foot || p.queue?.at.hall) && inside && d < DARK) this.#write(L.shade, p, ground, since, p.queue?.at.hall ? -2 : -1);
     }
+    near.chosen(p => this.#write(this.lists[p.ski ? 'ski' : 'board'].full, p, ground, since)).forEach((q, k) => {
+      const a = this.fine.a.array, o = k * SIZE;
+      this.#write(this.fine, q.p, ground, since);
+      near.pose(k, q, a, o, this.turn, this.village?.head.walk, since);
+      a[o + 7] = q.w;
+    });
+    near.end();
     for (const l of lists) {
       if (l.n || l.mesh.count) {
         l.a.clearUpdateRanges();
@@ -185,27 +225,27 @@ export class Crowd {
   }
   #write(l, p, ground, since, coat) {
     if (l.n >= l.a.array.length / SIZE) return;
-    const o = l.n++ * SIZE, a = l.a.array, { look } = p;
+    const o = l.n++ * SIZE, a = l.a.array, { look } = p, broad = broadOf(p);
     if (!p.sits && (p.far < SHADE || p.gone === undefined)) {
       const s = ground.sample(p.x, p.z);
       p.gone = [s.gx, s.gz];
     }
-    if (p.foot) return this.#afoot(a, o, p, since, coat);
+    if (p.foot) return this.#afoot(a, o, p, since, coat, broad);
     // the painted turn begins where he points furthest to his right; mirrored riders are half a turn on
     let pose = ((p.phase / (2 * Math.PI)) * this.turn + (p.mirror < 0 ? this.turn / 2 : 0)) % this.turn;
     if (pose < 0) pose += this.turn;
-    a[o] = p.x, a[o + 1] = p.y, a[o + 2] = p.z, a[o + 3] = p.yaw;
+    a[o] = p.x, a[o + 1] = p.y + (p.sits ? 0.5 * Math.max(metres(broad), 0) : 0) /* on the seat, not in it */, a[o + 2] = p.z, a[o + 3] = p.yaw;
     a[o + 4] = p.gone[0], a[o + 5] = p.gone[1], a[o + 6] = Math.min(pose, this.turn - 0.001), a[o + 7] = p.hard;
-    a[o + 8] = p.rest * p.rest * (3 - 2 * p.rest), a[o + 9] = 0.5 + 0.5 * Math.sin((p.clock ?? 0) * 0.7 + (look % 63)), a[o + 10] = p.size, a[o + 11] = p.mirror * (1 + 64 * (p.sits ? 65 * (this.turn + 3) : this.turn + 1 + 64 * (this.turn + 2)));
+    a[o + 8] = p.rest * p.rest * (3 - 2 * p.rest), a[o + 9] = 0.5 + 0.5 * Math.sin((p.clock ?? 0) * 0.7 + (look % 63)), a[o + 10] = p.size + 4 * (broad + (p.ski ? 16 : 0)), a[o + 11] = p.mirror * (1 + 64 * (p.sits ? 65 * (this.turn + 3) : this.turn + 1 + 64 * (this.turn + 2)));
     a[o + 12] = coat ?? COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = HEADS[(look >> 8) % HEADS.length], a[o + 15] = BOARDS[(look >> 12) % BOARDS.length];
-    a[o + 16] = p.x - (p.vx ?? 0) * since, a[o + 17] = p.y - (p.vy ?? 0) * since, a[o + 18] = p.z - (p.vz ?? 0) * since, a[o + 19] = p.yaw - (p.spin ?? 0) * since;
+    a[o + 16] = p.x - (p.vx ?? 0) * since, a[o + 17] = a[o + 1] - (p.vy ?? 0) * since, a[o + 18] = p.z - (p.vz ?? 0) * since, a[o + 19] = p.yaw - (p.spin ?? 0) * since;
   }
   /** Somebody in the village: upright on any slope, his legs as far as he has come, and between two ways to stand. */
-  #afoot(a, o, p, since, coat) {
+  #afoot(a, o, p, since, coat, broad) {
     const V = this.village, { look } = p, set = p.load ? 'loaded' : 'free', n = V.head[set], one = p.stand % n, two = (one + 1 + (Math.floor(p.stand / n) % (n - 1 || 1))) % n, calm = Math.sin((p.clock ?? 0) * 0.33 + (look % 63)), row = this.first + V.stand[set];
     a[o] = p.x, a[o + 1] = p.y, a[o + 2] = p.z, a[o + 3] = p.yaw;
     a[o + 4] = 0.25 * p.gone[0], a[o + 5] = 0.25 * p.gone[1], a[o + 6] = Math.min(p.phase * V.head.walk, V.head.walk - 0.001), a[o + 7] = 1;
-    a[o + 8] = p.rest, a[o + 9] = Math.min(Math.max(0.5 + 1.4 * calm, 0), 1), a[o + 10] = p.size, a[o + 11] = p.mirror * (1 + this.first + V.go[set] + 64 * (row + one + 64 * (row + two)));
+    a[o + 8] = p.rest, a[o + 9] = Math.min(Math.max(0.5 + 1.4 * calm, 0), 1), a[o + 10] = p.size + 4 * (broad + (p.ski ? 16 : 0)), a[o + 11] = p.mirror * (1 + this.first + V.go[set] + 64 * (row + one + 64 * (row + two)));
     a[o + 12] = coat ?? COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = p.load ? HEADS[(look >> 8) % HEADS.length] : WOOL[(look >> 8) % WOOL.length], a[o + 15] = p.load ? BOARDS[(look >> 12) % BOARDS.length] : FACES[(look >> 12) % FACES.length];
     a[o + 16] = p.x - p.vx * since, a[o + 17] = p.y - p.vy * since, a[o + 18] = p.z - p.vz * since, a[o + 19] = p.yaw - p.spin * since;
   }

@@ -2,6 +2,7 @@
 // A person follows a real run from its top to its end in linked turns, as fast as the slope makes them, rests at its edge now and then, goes on along
 // the next run that leads on from there, and keeps clear of everybody. Only the people round the eye exist. Who has gone too far away, or has come to the
 // end of the ways, starts again somewhere nobody is looking.
+import { sizeOf } from './build.js';
 const { sin, cos, tan, atan, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
 const STEP = 5, // metres between two points of a run
   REACH = 1600, // how far round the eye people exist
@@ -120,7 +121,8 @@ export class Flow {
   /** What somebody is, wherever they are. */
   somebody(rnd) {
     const small = rnd() < 0.12;
-    return { ski: small || rnd() < 0.66, small, size: small ? 0.7 + 0.14 * rnd() : 0.94 + 0.12 * rnd(), mirror: rnd() < 0.3 ? -1 : 1, look: floor(rnd() * 1e6) };
+    const ski = small || rnd() < 0.66, chance = rnd(), mirror = rnd() < 0.3 ? -1 : 1, look = floor(rnd() * 1e6);
+    return { ski, small, size: small ? 0.7 + 0.14 * chance : sizeOf(look, chance), mirror, look };
   }
   #person(p, is) {
     const { rnd } = this, { small } = is;

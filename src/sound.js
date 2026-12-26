@@ -21,7 +21,7 @@ const bumps = (x, z) => {
 };
 export class Sound {
   audio = new GameAudio();
-  s = { events: [], sources: [], village: 0, lift: 0, open: 0.4, slopes: [] };
+  s = { events: [], sources: [], others: [], village: 0, lift: 0, open: 0.4, slopes: [] };
   t = 1;
   slow = 1;
   charge = 0;
@@ -133,6 +133,17 @@ export class Sound {
     found.sort((a, b) => a.d - b.d);
     this.s.slopes = found.filter((e, i) => found.findIndex(f => abs(f.d - e.d) < 35) === i).slice(0, 4);
   }
+  /** The nearest people who glide by, nearest first. */
+  #others(o) {
+    const { others } = this.s;
+    others.length = 0;
+    for (const q of this.resort.people?.flow.close ?? []) {
+      const x = q.x - o.x, y = q.y - o.y, z = q.z - o.z, d = hypot(x, y, z);
+      if (q.v > 0.8 && d < 45) others.push({ id: q.look, x, y, z, d, v: q.v, hard: q.hard, away: (x * q.vx + y * q.vy + z * q.vz) / max(d, 1) });
+    }
+    if (others.length > 1) others.sort((a, b) => a.d - b.d);
+    if (others.length > 6) others.length = 6;
+  }
   update(dt) {
     const { s, play, resort } = this,
       r = play.rider,
@@ -221,6 +232,7 @@ export class Sound {
       ez += (rz / rl) * wide;
       s.events.push({ ...e, x: ex, y: e.y - o.y, z: ez, cold });
     }
+    this.#others(o);
     for (const e of play.hands?.events.splice(0) ?? []) s.events.push({ ...e, x: e.at.x - o.x, y: e.at.y - o.y, z: e.at.z - o.z });
     for (const q of s.sources) {
       q.x = q.wx - o.x;

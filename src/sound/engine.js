@@ -79,6 +79,7 @@ const GROUP = {
   breath_ride: 'body',
   breath_hit: 'body',
 };
+const NOBODY = {};
 // What a body sounds like against each thing.
 const HITS = {
   powder: 'body_powder',
@@ -95,7 +96,6 @@ const LIFE = {
   tree_creak: [[16, 60], [5, 26], 5, c => c.forest * (0.3 + c.gust)],
   branch_snow: [[14, 55], [5, 30], 4, c => c.forest * (0.4 + c.gust * 0.8) * c.calm],
   snow_settle: [[40, 130], [6, 40], -1, c => c.powder * c.calm * 0.8],
-  skier_pass: [[14, 45], [7, 34], 0, c => c.day * c.piste * 0.9],
   far_voices: [[60, 180], [110, 230], 0, c => c.day * c.piste * 0.6 * (1 - c.village)],
   chough: [[70, 240], [70, 190], 30, c => c.day * c.calm * (1 - c.village * 0.7)],
   raven: [[120, 340], [70, 190], 25, c => c.day * c.calm * 0.8],
@@ -726,7 +726,7 @@ export class GameAudio {
       return;
     }
     if (e.type === 'tree')
-      this.shot('tree_pass', this.bank.takes.tree_whoosh ? 'tree_whoosh' : 'skier_pass', {
+      this.shot('tree_pass', this.bank.takes.tree_whoosh ? 'tree_whoosh' : 'branch_brush', {
         ...at,
         level: sat((e.speed - 6) / 16),
         force: 0.1,
@@ -1014,6 +1014,43 @@ export class GameAudio {
       });
   }
 
+  /** Other people who glide past. Each of the three voices stays with one person: it is where they are, and as loud as they are fast and pressed into their turn. */
+  #passers(s, now) {
+    if (!s.others?.length && !this.passing) return;
+    this.passing ??= [0, 1, 2].map(() => {
+      const pan = this.#panner(this.groups.world), tone = this.ctx.createBiquadFilter(), thin = this.ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      thin.type = 'highpass';
+      tone.Q.value = thin.Q.value = -2;
+      thin.frequency.value = 480; // from outside a board has no depth, only snow
+      thin.connect(tone).connect(pan);
+      const [glide, turn] = ['glide_calm', 'bed_edge'].map(n => new Weave(this.bank, n, thin, { span: [4, 8], fade: 1.2 }));
+      return { pan, tone, glide, turn, id: null, off: 0 };
+    });
+    const gain = this.#gain('passers');
+    for (const v of this.passing) {
+      let q = s.others?.find(o => o.id === v.id);
+      if (!q && now > v.off) {
+        q = s.others?.find(o => !this.passing.some(w => w.id === o.id));
+        v.id = q?.id ?? null;
+        v.fresh = true;
+      }
+      if (q) v.off = now + 0.5;
+      const near = q ? (1 - ramp(28, 45, q.d)) / (1 + (q.d / 5) ** 1.4) : 0,
+        go = q ? gain * near * sqrt(sat(q.v / 13)) : 0,
+        rate = q ? (0.82 + 0.3 * sat(q.v / 16)) * (1 - q.away / 335) : v.glide.rate;
+      v.glide.set(now, 1.1 * go * (0.3 + 0.8 * sat(q?.hard ?? 0)), rate, 0.14);
+      v.turn.set(now, 0.75 * go * (0.12 + 0.88 * sat(1.3 * (q?.hard ?? 0))), rate, 0.18);
+      if (!q) continue;
+      const soon = v.fresh ? 0.001 : 0.03;
+      v.fresh = false;
+      v.pan.positionX.setTargetAtTime(q.x, now, soon);
+      v.pan.positionY.setTargetAtTime(q.y, now, soon);
+      v.pan.positionZ.setTargetAtTime(q.z, now, soon);
+      v.tone.frequency.setTargetAtTime(11000 / (1 + q.d * 0.055), now, 0.05);
+    }
+  }
+
   /** Air, weather and the place you are in. */
   #place(dt, s, now) {
     const h = s.hour ?? 12,
@@ -1283,6 +1320,7 @@ export class GameAudio {
       for (let i = 0; i < events; i++) this.#event(s.events[i], s);
     }
     this.#place(dt, s, now);
+    this.#passers(s.film ? NOBODY : s, now);
     this.#turnHead(s, now);
     // Big moments push the background back for a breath.
     this.duck = max(this.duck - dt * 1.3, 0);

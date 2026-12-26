@@ -42,6 +42,9 @@ const V = 6000, place = new Float32Array(3 * V), tilt = new Float32Array(3 * V),
 
 /** The untouched ground, measured as it is drawn: squares of 64 cm with a height every 16 mm. */
 export const SQUARE = 0.64, FINE = 0.016, SIDE = 41;
+/** How far shaped snow throws its shadow on the ground (m), and from where on it fades. */
+export const REACH = 8, PALE = 5;
+
 export class Floor {
   squares = new Map();
   /** other(x, z): the height where nothing was measured. */
@@ -472,18 +475,18 @@ export class Clay {
   }
   /** What the ground below a block has to know, 8 x 8 places: is it dug away (above 127), how much sun and how much sky the snow standing on it takes. */
   column(i, k, out = new Uint8Array(256)) {
-    const c = this.cell, L = this.sun, flat = hypot(L[0], L[2]), far = 6;
+    const c = this.cell, L = this.sun;
     let some = false;
     for (let b = 0, o = 0; b < 8; b++) for (let a = 0; a < 8; a++, o += 4) {
       const x = (i * B + 2 * a + 1) * c, z = (k * B + 2 * b + 1) * c, h = this.ground(x, z);
       if (h < -5000) return null; // not measured yet
       out[o] = clamp(0.5 + this.at(x, h - this.under - 0.004, z) / (2 * this.far), 0, 1) * 255;
       let sun = 1, open = 0;
-      for (let t = 0.02; t < far && sun > 0.02; ) {
+      for (let t = 0.02; t < REACH && sun > 0.02; ) {
         const y = h + 0.006 + L[1] * t;
         if (y > this.roof) break;
         const d = this.at(x + L[0] * t, y, z + L[2] * t), w = min(0.004 + 0.02 * t, 0.02); // the further off, the softer the edge
-        sun = min(sun, clamp(0.5 + (d + 0.001) / (2 * w), 0, 1));
+        sun = min(sun, max(clamp(0.5 + (d + 0.001) / (2 * w), 0, 1), (t - PALE) / (REACH - PALE))); // a very long shadow fades, it never ends in a line
         t += clamp(d * 0.8, 0.012, this.far);
       }
       for (let q = 0; q < 6; q++) open += clamp(this.at(x + ROUND[3 * q], h + 0.02 + ROUND[3 * q + 1] * 0.7, z + ROUND[3 * q + 2]) / this.far + 0.4, 0, 1);

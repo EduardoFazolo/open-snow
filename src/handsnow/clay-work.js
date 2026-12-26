@@ -1,5 +1,5 @@
 // The same snow a second time, on another core: it repeats every touch and makes the surface, the light in it and the shade on the ground round it.
-import { Clay, Floor, SQUARE, tileOf } from './clay.js';
+import { Clay, Floor, REACH, SQUARE, tileOf } from './clay.js';
 import { Shelf, later as soon, used } from './keep.js';
 
 const floor = new Floor(), clay = new Clay(floor.height), later = new Set(), columns = new Set(), old = new Set();
@@ -8,7 +8,7 @@ const col = (i, k) => (i + 65536) * 131072 + k + 65536;
 /** What stands or lies down-sun of a changed block takes other light now. */
 function behind(b) {
   const L = clay.sun, flat = Math.hypot(L[0], L[2]) || 1, size = 16 * clay.cell, high = (b.j + 1) * size + clay.y0 - floor.height((b.i + 0.5) * size, (b.k + 0.5) * size);
-  const far = Math.min(6, Math.max(Math.min(high, 3), 0) * (flat / Math.max(L[1], 0.05)) + 0.2);
+  const far = Math.min(REACH, Math.max(Math.min(high, 3), 0) * (flat / Math.max(L[1], 0.05)) + 0.2);
   for (let k = -1; k <= 1; k++) for (let i = -1; i <= 1; i++) columns.add(col(b.i + i, b.k + k));
   for (let t = 0; t < far; t += size * 0.7) {
     const x = b.i - (L[0] / flat) * (t / size), z = b.k - (L[2] / flat) * (t / size), y = b.j - ((L[1] / flat) * t) / size, i = Math.round(x), k = Math.round(z);

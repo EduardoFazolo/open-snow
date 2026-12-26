@@ -2,7 +2,7 @@
 // drawing. It is drawn in the ground's first step, as bare shape; the paint, light, air and shade are the ground's own, so there is no seam.
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, uniform, varying, vec2, vec4 } from 'three/tsl';
-import { Clay, Floor, FINE, SIDE, SQUARE, B, tileOf } from './clay.js';
+import { Clay, Floor, FINE, REACH, SIDE, SQUARE, B, tileOf } from './clay.js';
 import { Keep, STEP, WIDE as PLACE, install, used } from './keep.js';
 import { fold } from '../walls.js';
 
@@ -201,6 +201,21 @@ export class WorkedSnow {
     const s = this.clay.sun, turned = !this.told || L.x * s[0] + L.y * s[1] + L.z * s[2] < 0.99985;
     if (turned && (this.work.length || this.clay.blocks.size)) (this.clay.sun = [L.x, L.y, L.z]), this.work.unshift(['sun', [this.clay.sun, !!this.told]]), (this.told = true);
     if (this.work.length) this.#send();
+    else if (this.clay.blocks.size && !this.asking && !this.slow && !(now < this.dim)) (this.dim = now + 250), this.#reach(x, z);
+  }
+  /** The ground is measured round his hands only. A low sun throws the shadow of what stands there much further: that ground is measured too, or the shadow ends in a straight cut. */
+  #reach(x, z) {
+    const L = this.clay.sun, flat = Math.hypot(L[0], L[2]) || 1, size = B * this.clay.cell, now = `${this.did} ${this.clay.blocks.size} ${Math.round(x / 4)} ${Math.round(z / 4)} ${L}`;
+    if (this.reached === now) return;
+    for (const [t, list] of this.clay.tiles) if (this.keep.far(t, x, z) < SPAN / 2 + REACH) for (const b of list) {
+      const X = (b.i + 0.5) * size, Z = (b.k + 0.5) * size;
+      const far = Math.min(REACH, ((b.j + 1) * size + this.clay.y0 - this.floor.height(X, Z)) * (flat / Math.max(L[1], 0.05)));
+      for (let s = SQUARE / 2; s < far; s += SQUARE / 2) {
+        const i = Math.floor((X - (L[0] / flat) * s) / SQUARE), k = Math.floor((Z - (L[2] / flat) * s) / SQUARE);
+        if (!this.floor.has(i, k)) return void this.know((i + 0.5 - L[0] / flat) * SQUARE, (k + 0.5 - L[2] / flat) * SQUARE); // some of it now, the rest a moment later
+      }
+    }
+    this.reached = now;
   }
   #send() {
     if (!this.work.length) return;

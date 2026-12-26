@@ -128,6 +128,17 @@ test('the ground next to a heap lies in its shade, on the side away from the sun
   const mid = (x, z) => { const o = c.column(Math.floor(x / 0.128), Math.floor(z / 0.128)); return o ? o[4 * 36 + 1] : 0; };
   assert.ok(mid(X - 0.35, Z) > 200 && mid(X + 0.35, Z) < 20);
 });
+test('a low sun throws a long shadow: whole for metres, then fading, never cut off', () => {
+  const c = new Clay(() => Y, { y: Y });
+  c.sun = [0.995, 0.1, 0];
+  for (let k = 0; k < 14; k++) c.add(X, top(c), Z, 0.12, { seed: k });
+  const high = top(c) - Y, mid = d => { const o = c.column(Math.floor((X - d) / 0.128), Math.floor(Z / 0.128)); return o ? o[4 * 36 + 1] : 0; };
+  assert.ok(high > 0.85, high); // long enough to reach the end
+  const s = [1, 2, 3, 4, 5.5, 6.5, 7.5, 7.95].map(mid);
+  for (const v of s.slice(0, 4)) assert.ok(v > 240, s);
+  for (let i = 4; i < s.length; i++) assert.ok(s[i] < s[i - 1], s);
+  assert.ok(s[7] < 25, s);
+});
 test('measured ground answers exactly, also across two squares', () => {
   const f = new Floor(), h = (x, z) => 2300 + 0.3 * x - 0.1 * z;
   for (const i of [3, 4]) { const d = new Float32Array(SIDE * SIDE); for (let k = 0; k < SIDE; k++) for (let j = 0; j < SIDE; j++) d[j + SIDE * k] = h(i * 0.64 + j * FINE, 1.28 + k * FINE); f.put(i, 2, d); }

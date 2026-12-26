@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { pack, under, crossed, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
+import { pack, under, crossed, inside, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
+import { chosen } from '../src/snow/lights.js';
+import { read as readBanks } from '../src/resort/bankfile.js';
 
 const meta = { width: 1024, height: 512, step: 2, west: -300, north: 100 }, row = meta.width >> 2, top = row * (meta.height >> 2), across = (meta.width * 2) / CELL, first = (across * ((meta.height * 2) / CELL)) / 2;
 /** As the ground reads them in src/snow/street.js. */
@@ -17,19 +19,45 @@ function at(map, x, z) {
 const lanes = () => Float32Array.from({ length: 2 * top }, (_, i) => Math.sin(i));
 
 test('a road is found again in every square it runs through, and the lanes stay as they were', () => {
-  const map = under(lanes().buffer, pack([[-250, 150, 200, 260, 2, 5.5], [10, 700, 14, 700, 0, 2]], meta), meta);
+  const map = under(lanes().buffer, pack([[-250, 150, 200, 260, 2, 5.2], [10, 700, 14, 700, 0, 2]], meta), meta);
   assert.deepEqual(map.subarray(0, 2 * top), lanes());
   assert.equal(map.length % (2 * row), 0);
   for (let t = 0.02; t < 1; t += 0.05) {
     const x = -250 + 450 * t, z = 150 + 110 * t, near = at(map, x, z);
     assert.equal(near.length, 1);
-    const [ax, az, bx, bz, pairs, wide] = near[0], L = Math.hypot(bx - ax, bz - az);
+    const [ax, az, bx, bz, pairs, wide, bare] = near[0], L = Math.hypot(bx - ax, bz - az);
     assert.ok(Math.abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) / L < 0.05, 'off its line');
-    assert.deepEqual([pairs, wide], [2, 5.5]);
+    assert.deepEqual([pairs, wide, bare], [2, 5, 0]);
   }
-  assert.deepEqual(at(map, 12, 701)[0].slice(4), [0, 2]);
+  assert.deepEqual(at(map, 12, 701)[0].slice(4), [0, 2, 0]);
   assert.equal(at(map, 500, 1000).length, 0);
   assert.ok(crossed(map, meta, -250, 150) && !crossed(map, meta, 500, 1000) && !crossed(map, meta, -1e4, 0));
+});
+test('how deep a place lies in a street, and whether the plough keeps it bare', () => {
+  const map = under(lanes().buffer, pack([[-250, 300, 200, 300, 2, 7.5, 1], [0, 200, 0, 400, 1, 3, 0]], meta), meta), near = (a, b) => assert.ok(Math.abs(a - b) < 0.06, `${a} for ${b}`);
+  near(inside(map, meta, -100, 300).bare, 3.75);
+  near(inside(map, meta, -100, 303).bare, 0.75);
+  near(inside(map, meta, -100, 306).bare, -2.25);
+  near(inside(map, meta, 0.5, 250).way, 1);
+  assert.equal(inside(map, meta, 0.5, 250).bare, -99);
+  assert.deepEqual({ ...inside(map, meta, 500, 900) }, { bare: -99, way: -99 });
+  assert.deepEqual({ ...inside(map, meta, -1e5, 0) }, { bare: -99, way: -99 });
+});
+test('the ground works out the same widths as the list', () => {
+  const wgsl = readFileSync('src/snow/street.js', 'utf8').match(/fn streetWide\(kind: u32\) -> f32 \{(.*)\}/)[1].replace(/\/\*.*?\*\//, '').replace(/let k = f32\(kind\);/, 'const k = kind;').replace(/(\d)u\b/g, '$1');
+  const wide = new Function('kind', wgsl);
+  KINDS.forEach(([, w], i) => i && assert.equal(wide(i), w));
+});
+test('the lamps that shine in the road fade in and out while one walks, none jumps', () => {
+  const lamps = Array.from({ length: 60 }, (_, i) => [(i % 2) * 9, 0, -i * 13]).flat();
+  let last = new Map(), most = 0;
+  for (let z = 0; z > -600; z -= 0.5) {
+    const now = new Map(chosen(lamps, 4, z, 0, -1, 11));
+    assert.ok(now.size <= 11 && now.size > 3);
+    for (const k of new Set([...last.keys(), ...now.keys()])) if (z < 0) most = Math.max(most, Math.abs((last.get(k) ?? 0) - (now.get(k) ?? 0)));
+    last = now;
+  }
+  assert.ok(most < 0.09, `a jump of ${most}`);
 });
 test('without the file there are no ways, and a file for another map is refused', () => {
   const map = under(lanes().buffer, null, meta);
@@ -41,4 +69,19 @@ test('the real ways fit the real map', { skip: !existsSync('data/baked/terrain.j
   const map = under(new ArrayBuffer(2 * real.width * real.height / 4), file.buffer, real);
   assert.ok(map.length * 4 - (real.width * real.height) / 2 < 7e5, 'more than 0.7 MB on the graphics chip');
   assert.ok(map.every(v => v >= 0 && v < 2 ** 24 && Number.isInteger(v)));
+});
+test('the banks of the plough lie beside the bare roads, never on one', { skip: !existsSync('data/baked/terrain.json') }, () => {
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
+  const file = readFileSync('public/resort/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  assert.ok(all.length / 5 > 20000 && file.length < 4.5e5);
+  let on = 0, wrong = 0;
+  for (let o = 0; o < all.length; o += 5) {
+    const [x, z, a, wide, high] = all.subarray(o, o + 5), { bare } = inside(map, real, x, z);
+    assert.ok(wide > 0.3 && wide < 1.6 && high > 0.1 && high < 1.6);
+    if (bare > 0) on++;
+    // Its steep side looks to the road: that lies on its left.
+    if (inside(map, real, x + Math.cos(a) * -1, z - Math.sin(a)).bare < bare) wrong++;
+  }
+  assert.equal(on, 0);
+  assert.ok(wrong < all.length / 5 / 100, `${wrong} the wrong way round`);
 });

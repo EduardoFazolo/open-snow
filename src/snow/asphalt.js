@@ -1,0 +1,87 @@
+import * as THREE from 'three/webgpu';
+import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, smoothstep, uniform, uniformArray, vec3 } from 'three/tsl';
+import { bring } from '../bring.js';
+import { chosen } from './lights.js';
+// The main roads of the villages are kept bare: black asphalt, wet from salt and melted snow (docs/VILLAGE.md). Where it shows and where it is painted white comes from src/snow/street.js, once a spot; here is
+// what light does on it. By day it is dark and mirrors a dull sky, at night every lamp stands in it as a long soft streak: that is nothing but the shine of a rough wet floor seen at a flat angle.
+const MOST = 18, HEAD = 4.96; // lamps and cars that shine in it at once; how high the lamps of the village hang (src/resort/lifts.js)
+const LAMP = [1, 0.62, 0.33], BEAM = [0.92, 0.96, 1], TAIL = [1, 0.05, 0.03];
+
+// Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
+const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
+
+export class Asphalt {
+  at = uniformArray(Array.from({ length: MOST }, () => new THREE.Vector4()));
+  tint = uniformArray(Array.from({ length: MOST }, () => new THREE.Vector4()));
+  many = uniform(0, 'int');
+  lamps = null;
+  cars = null; // () => what drives and stands near him (src/people/cars.js)
+  /** t: the ground (terrain-view.js), noise: its cube of noise, streetAt(place, metres a pixel): what street.js says. */
+  constructor(t, ground, noise, streetAt) {
+    Object.assign(this, { t, ground, noise, streetAt });
+    bring('/data/baked/lamps.f32', { optional: true }).then(b => b && (this.lamps = new Float32Array(b))).catch(() => {});
+  }
+  /** v: what street.js painted, 0 snow to 1 where wheels run. While it snows the road turns white but for the wheel ways. */
+  shown(v) {
+    return mix(smoothstep(0.02, 0.5, v), smoothstep(0.75, 0.87, v).mul(0.92), this.t.snowing);
+  }
+  /** For what is laid over the ground, shadows and the like: how much bare road is under this place. */
+  under(wp) {
+    return this.shown(this.streetAt(wp, float(0.06)).z.sub(1));
+  }
+  /** color: what a shadow on snow looks like there. On the road it is dark, and hardly blue. */
+  shadow(color, wp) {
+    return mix(color, dull(color, 0.75).mul(0.06), this.under(wp));
+  }
+  /** Once a picture. cam: the eye. */
+  follow(cam) {
+    if (!this.lamps || this.t.lamps.value <= 0) return void (this.many.value = 0);
+    const { x, z } = cam.position, e = cam.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, dx = -e[8] / l, dz = -e[10] / l;
+    let n = 0;
+    const put = (px, py, pz, c, s) => { if (n < MOST && s > 0.01) (this.at.array[n].set(px, py, pz, 0), this.tint.array[n++].set(c[0] * s, c[1] * s, c[2] * s, 0)); };
+    for (const [i, s] of chosen(this.lamps, x, z, dx, dz, 11)) { const a = this.lamps[3 * i], b = this.lamps[3 * i + 2]; put(a, this.ground.height(a, b) + HEAD, b, LAMP, 52 * s); }
+    // Cars: white towards whoever they come to, red to whoever they leave.
+    const near = (this.cars?.() ?? []).filter(c => c.lit).map(c => ({ c, d: Math.hypot(c.x - x, c.z - z) })).filter(o => o.d < 90).sort((a, b) => a.d - b.d).slice(0, 4);
+    for (const { c, d } of near) {
+      const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), to = ((x - c.x) * fx + (z - c.z) * fz) / (d || 1), front = to > 0, k = front ? c.half : -c.half, fade = Math.min(1, (90 - d) / 20) * Math.min(1, Math.abs(to) * 3);
+      for (const w of [-0.62, 0.62]) put(c.x + fx * k - fz * w, c.y + (front ? 0.68 : 0.85), c.z + fz * k + fx * w, front ? BEAM : TAIL, (front ? 26 * Math.max(to, 0) ** 6 + 2 : c.brake > 0.3 ? 7 : 2.2) * fade);
+    }
+    this.many.value = n;
+  }
+  /** What one sees of it. wp: the place, up: the ground's own normal, white: how much paint, wheel: 1 where tyres run, lit: how much sun arrives, extra: lamps and windows on it (light, not yet its colour), grain: a picture of small slopes. */
+  shade({ wp, up, white, wheel, lit, V, px, extra, grain, dpx, dpy, open }) {
+    const { t } = this;
+    const nz = (p, s) => this.noise.sample(p.div(24 * s)).level(0);
+    return Fn(() => {
+      const broad = nz(wp, 6.1).toVar(), mid = nz(wp.add(5), 1.9).toVar(), small = nz(wp.add(9), 0.42).toVar(), near = smoothstep(0.03, 0.004, px).toVar();
+      // Water stands in shallow places and in the ways of the wheels; in between it is only damp, or dried up under a pale veil of salt.
+      const damp = broad.x.mul(0.42).add(mid.x.mul(0.40)).add(small.x.mul(0.18)).add(wheel.mul(0.08)).toVar(), pool = smoothstep(0.50, 0.60, damp).toVar(), salt = smoothstep(0.50, 0.37, damp).toVar();
+      const stones = grain.sample(wp.xz.div(0.62)).grad(dpx.div(0.62), dpy.div(0.62)).xyz.toVar(); // the stones in the tar
+      const tilt = stones.xy.sub(0.502).mul(5).mul(near).mul(pool.mul(-0.8).add(1)).add(small.yw.sub(0.5).mul(0.05)).add(mid.yw.sub(0.5).mul(0.04)).add(broad.yw.sub(0.5).mul(0.04)).toVar();
+      const n = normalize(up.sub(vec3(tilt.x, 0, tilt.y))).toVar(), rough = mix(mix(float(0.52), 0.80, salt), 0.20, pool).add(white.mul(0.1)).toVar();
+      // Frost breaks every road up here: seams filled with tar, a finger wide, in some stretches.
+      const lie = nz(wp.add(71), 3.3), hair = nz(wp.add(33), 0.13).x.sub(0.5), seam = smoothstep(px.mul(0.7).add(0.013), 0.004, lie.x.sub(0.5).add(mid.x.sub(0.5).mul(0.10)).add(small.x.sub(0.5).mul(0.05)).abs().div(length(lie.yw.sub(0.5).mul(4.05)).max(0.35)).mul(3.3).add(hair.mul(0.02))).mul(smoothstep(0.02, 0.008, px)).mul(smoothstep(0.50, 0.60, broad.x));
+      const black = mix(mix(vec3(0.050, 0.050, 0.052), vec3(0.135, 0.136, 0.138), salt), vec3(0.021, 0.022, 0.024), pool).mul(stones.z.mul(2).sub(1).mul(near).mul(3).add(1).clamp(0.3, 2.6)).mul(seam.mul(-0.5).add(1));
+      const base = mix(black, vec3(0.50, 0.51, 0.52), white.mul(0.9));
+      const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra);
+      const nv = max(dot(n, V), 0.02).toVar(), film = pow(nv.oneMinus(), 5).mul(0.98).add(0.02).mul(rough.mul(-1.1).add(1).max(0.08)).toVar();
+      // The dull picture of the sky in it; low rays end at houses and slopes.
+      const ray = reflect(V.negate(), n).toVar(), top = t.skyLight(vec3(0, 1, 0)), low = t.skyLight(normalize(vec3(ray.x, 0.05, ray.z))).mul(0.42), above = min(t.skyAt(normalize(vec3(ray.x, max(ray.y, 0.05), ray.z))), top.mul(2.2));
+      const sky = mix(low, above, smoothstep(0.04, 0.34, ray.y)), seen = dull(sky, 0.75).mul(film).toVar(); // houses, snow and haze stand in it too, not only blue
+      const shine = (l, r) => { // how much of a light from there comes to the eye: the usual rough mirror
+        const h = normalize(l.add(V)), a = r.mul(r), a2 = a.mul(a), nh = max(dot(n, h), 0), nl = max(dot(n, l), 0), f = pow(max(dot(V, h), 0).oneMinus(), 5).mul(0.98).add(0.02), d = nh.mul(nh).mul(a2.sub(1)).add(1);
+        return a2.div(d.mul(d).mul(Math.PI)).mul(float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).max(0.004))).mul(f).mul(nl);
+      };
+      const glare = shine(t.sunDir, rough.max(0.36)).mul(Math.PI).toVar();
+      seen.addAssign(t.sunColor.mul(lit).mul(glare.div(glare.mul(1.7).add(1))));
+      If(this.many.greaterThan(0), () => {
+        const wet = rough.max(px.mul(0.4).min(0.3)).toVar();
+        Loop({ start: int(0), end: this.many, type: 'int', condition: '<' }, ({ i }) => {
+          const to = this.at.element(i).xyz.sub(wp).toVar(), d2 = dot(to, to).toVar();
+          seen.addAssign(this.tint.element(i).xyz.mul(t.lamps).mul(shine(to.div(d2.sqrt()), wet)).div(d2.max(1)));
+        });
+      });
+      return base.mul(light).add(seen);
+    })();
+  }
+}

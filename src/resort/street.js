@@ -160,6 +160,7 @@ export async function streetFurniture(resort, basic) {
   const types = [bank, null, bench, sign, rack, door]; // 1 and 7 are parked cars (src/people/carlook.js draws them)
   for (let i = 0; i < data.length; i += 9) {
     const [type, x, , z, c, s, w, h, d] = data.subarray(i, i + 9);
+    if (!type && t.bareness(x, z) > -5) continue; // beside a bare road lie the banks of the plough (banks.js)
     if (!types[type]) continue; // the steps to the doors are pressed into the snow itself (src/snow/street.js)
     const lie = resort.ground.sample(x, z),
       y = lie.y - (type ? Math.min(Math.hypot(lie.gx, lie.gz) * 0.9, 0.3) : 0); // always on the snow you see: heaps lean with it, the rest is sunk a little

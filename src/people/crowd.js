@@ -155,7 +155,7 @@ export class Crowd {
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.008));
     // The lamps of the village light it all the same: where they are stronger than the moon its shadow is hardly there.
     const lamp = varying(t.lampAt(who.place.xz)), moon = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02));
-    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).add(vec3(1.0, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.7).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld);
+    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(vec3(1.0, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.7).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld), positionWorld);
     m.opacityNode = t.sunlit(positionWorld.xz).mul(varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)))).mul(0.9).mul(moon.div(moon.add(lamp).max(1e-5))).mul(varying(under.oneMinus())).add(varying(under.mul(mix(float(0.34), float(0.05), smoothstep(0.05, 0.9, at.y))).mul(smoothstep(DARK, DARK * 0.6, d))));
     m.mrtNode = mrt({ velocity: vec4(0) });
     return this.#add(g, m, room, who, 1);

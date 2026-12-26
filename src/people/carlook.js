@@ -239,7 +239,7 @@ export class CarLook {
     const through = (half, from, to) => { const d = dir.negate(), a = p.add(d.mul(from)), v = d.mul(to.sub(from)), safe = vec2(v.x.abs().max(1e-3).mul(step(0, v.x).mul(2).sub(1)), v.y.abs().max(1e-3).mul(step(0, v.y).mul(2).sub(1))), t0 = half.negate().sub(a).div(safe), t1 = half.sub(a).div(safe), i = max(min(t0.x, t1.x), min(t0.y, t1.y)).max(0), o = min(max(t0.x, t1.x), max(t0.y, t1.y)).min(1); return smoothstep(0, 0.12, o.sub(i).mul(length(v))); };
     const cast = max(through(box.xy.sub(0.04), float(0.18), box.z), through(box.xy.mul(vec2(0.8, 0.62)), box.z, box.w)).mul(smoothstep(0.02, 0.09, S.y)), out = length(max(abs(p).sub(box.xy.sub(vec2(0.22, 0.3))), 0)), under = smoothstep(0.62, 0, out).pow(1.6).mul(0.86);
     const lit = t.sunlit(positionWorld.xz), sunPart = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02)), lamp = varying(t.lampAt(place.xz)), share = sunPart.div(sunPart.add(lamp).max(1e-5));
-    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).add(vec3(1, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(under.mul(-0.9).add(1)), positionWorld);
+    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(vec3(1, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(under.mul(-0.9).add(1)), positionWorld), positionWorld);
     m.opacityNode = max(cast.mul(lit).mul(share).mul(0.9), under).mul(varying(smoothstep(FAR, FAR * 0.7, away)));
     m.mrtNode = mrt({ velocity: vec4(0) });
     return m;

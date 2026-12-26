@@ -14,3 +14,6 @@ export function thin(q, off = 0.12) {
   for (let i = 1; i < q.length - 1; i++) { const d = L < 1e-6 ? hypot(q[i][0] - a[0], q[i][1] - a[1]) : abs((q[i][0] - a[0]) * dz - (q[i][1] - a[1]) * dx) / L; if (d > most) (most = d), (at = i); }
   return most < off ? [a, b] : [...thin(q.slice(0, at + 1), off).slice(0, -1), ...thin(q.slice(at), off)];
 }
+
+/** How a road is in winter. bare: the plough and salt keep it black. The map's widths come in steps and are narrow: the avenue it calls 5.5 m measures 7 to 8 in the reference walk (docs/VILLAGE.md). */
+export const winter = p => ({ bare: +p.importance <= 4 ? 1 : 0, wide: +(p.largeur_de_chaussee || 4.5) + (+p.importance <= 3 && p.urbain ? 1.5 : +p.importance <= 4 ? 0.5 : 0) });

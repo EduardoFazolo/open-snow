@@ -91,6 +91,7 @@ export class People {
     if (this.terrain.snowDay.player) this.cam.updateMatrixWorld(), this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, this.cam.reversedDepth), (cars.list.length = 0);
     cars.update(dt, eye, me, this.terrain.snowDay.player ? 3 : this.day.hour, this.street.close, this.#seen);
     const list = cars.around?.length ? cars.list.concat(cars.around) : cars.list;
+    this.terrain.asphalt.cars = () => list; // their lamps stand in the wet road
     if (list.length) carLook.show(list, eye, this.sees, since < 0.3 ? since : 0);
     else carLook.hide();
   }

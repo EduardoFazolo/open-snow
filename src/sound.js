@@ -179,13 +179,14 @@ export class Sound {
     }
     if (this.wasWalk !== undefined && this.wasWalk !== w) s.events.push({ type: 'strap', on: !w });
     this.wasWalk = w;
-    const snow = this.ground.surface(p.x, p.z, 0),
+    const way = this.ground.ways?.(p.x, p.z) ?? 0, tar = way === 2 && r.grounded && !w && !ride,
+      snow = way ? 1 : this.ground.surface(p.x, p.z, 0),
       hour = this.day.hour,
       cold = sat((p.y - 1300) / 1900);
     Object.assign(s, {
       speed,
       edge: r.edge,
-      skid: r.skid,
+      skid: tar ? max(r.skid, 0.6 * sat(speed / 6)) : r.skid, // a base that grinds over tar
       brake: Math.max(r.input.brake, Math.abs(Math.sin(r.drift || 0))), // a board slid by hand is heard as much as it lies across
       groomed: snow,
       load: r.g, // all that presses: the ground from below and the turn from the side

@@ -274,7 +274,8 @@ export class Rider {
 
   #ride(dt) {
     const { pos, vel, normal, input, ground } = this;
-    const groomed = ground.surface(pos.x, pos.z, 0),
+    const way = ground.ways?.(pos.x, pos.z) ?? 0,
+      groomed = way ? 1 : ground.surface(pos.x, pos.z, 0),
       ctl = this.crash > 0 ? 0 : 1,
       sure = 1 - 0.45 * this.stumble;
     this.forward(f);
@@ -358,9 +359,10 @@ export class Rider {
             mix(clamp(1.25 * steep, 0.5, 1.25), clamp(1.7 * steep, 0.75, 1.7), press0) * brake
           : 0.55, // a sideways edge bites as hard as the slope asks
         // The same edge, turned by hand: hard snow lets it run on, deep snow takes hold of it.
-        slid = plough * clamp(1.7 * steep, 0.75, 1.7) * mix(1.35, 0.9, groomed) * (1 - brake);
+        slid = plough * clamp(1.7 * steep, 0.75, 1.7) * mix(1.35, 0.9, groomed) * (1 - brake),
+        grind = way === 2 ? 0.24 : 0; // a base on wet tar
       const drag =
-        (mu + slid) * press +
+        (mu + slid + grind) * press +
         // Air, for 80 kg: standing in the wind or folded into it. Deep snow has to be pushed aside as well. Nothing else holds him back.
         (mix(0.0042, 0.0023, this.low) + 0.0012 * (1 - groomed)) * speed * speed +
         (1 - groomed) * 0.01 * speed +
@@ -447,6 +449,7 @@ export class Rider {
 
   /** Untracked snow, 0..1. Bare rock is never soft. */
   #soft(x, z) {
+    if (this.ground.ways?.(x, z)) return 0;
     return (1 - this.ground.surface(x, z, 0)) * (1 - ramp(this.ground.surface(x, z, 1), 0.3, 0.7));
   }
   /** What lies behind the next edge. A few times a second the way ahead is ridden in thought, straight on, for three seconds.

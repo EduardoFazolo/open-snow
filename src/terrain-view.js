@@ -4,7 +4,8 @@ import { bringPicture } from './bring.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { streetSnow } from './snow/street.js';
-import { crossed } from './snow/ways.js';
+import { crossed, inside } from './snow/ways.js';
+import { Asphalt } from './snow/asphalt.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
@@ -220,7 +221,7 @@ const surfaceFn =
   var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss, c.a * k * (1.0 - 0.38 * alive)); sg += vec3<f32>(s9.x, 0.0, s9.z) * nearby * 0.4; sunk = s9.y; }
   if (life > 0.0 && groomed > 0.1) { let roll = swells(w, px, nt, ns) * life * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
   // Streets: what cars and boots pressed flat keeps nothing of the wind's forms and has its own (src/snow/street.js). Runs win where they cross a road.
-  let firm = tread.z * (1.0 - groomed) * (1.0 - bare); sg = sg * (1.0 - firm) + vec3<f32>(tread.x, 0.0, tread.y) * (1.0 - groomed) * (1.0 - bare); sunk = mix(sunk, tread.w, firm);
+  let road9 = max(tread.z - 1.0, 0.0) * (1.0 - groomed) * (1.0 - bare); let firm = max(min(tread.z, 1.0) * (1.0 - groomed) * (1.0 - bare), min(road9 * 8.0, 1.0)); sg = sg * (1.0 - firm) + vec3<f32>(tread.x, 0.0, tread.y) * (1.0 - groomed) * (1.0 - bare); sunk = mix(sunk, min(tread.w, 1.0), firm);
   // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
   let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
   if (onRun > 0.05 && px < 2.2) {
@@ -254,7 +255,7 @@ const surfaceFn =
   let hung = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
-  return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * firm, 1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));
+  return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(mix(a2, tread.w - 1.0, step(0.02, road9)), 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * (firm + road9),  1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));
 }
 ${slopes}
 fn scan(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
@@ -883,12 +884,12 @@ export class TerrainView {
       );
     });
     /** Snow lying on the ground, heaps at the roadside: lit as the ground is, with the windows and lamps of the village, or it looks like another stuff. */
-    this.snowShade = (n, wp) => {
+    this.snowShade = (n, wp, tone = 1) => {
       // The shadow pictures are asked a little nearer the sun: their dots drew steps on a heap's own flank.
       const lit = this.sunlit(wp.xz).mul(this.cast(wp.add(this.sunDir.mul(0.35)))), up = n.y.mul(0.5).add(0.5), wrap = vec3(0.075, 0.065, 0.06);
       const light = this.sunColor.mul(lit).mul(max(dot(n, this.sunDir).add(wrap).div(wrap.add(1)), 0)).add(this.skyLight(n)).add(this.sunColor.mul(lit.mul(0.08).add(0.02)).mul(up.oneMinus().add(0.12)));
       const V = cameraPosition.sub(wp).normalize(), toward = max(dot(V, this.sunDir).negate(), 0), graze = float(1).sub(max(dot(n, V), 0)), glow = toward.pow(3).mul(graze.pow(3)).mul(0.34).add(toward.pow(12).mul(graze.pow(2)).mul(0.3)).mul(this.snowDay.life.mul(0.1).add(1)); // towards the sun it lights up like the ground
-      return this.haze(vec3(0.91, 0.928, 0.95).mul(light.add(this.sunColor.mul(lit).mul(glow)).add(spill(wp.xz, this.lamps)).add(LAMP().mul(this.lampAt(wp.xz)).mul(1.6))), wp);
+      return this.haze(vec3(0.91, 0.928, 0.95).mul(tone).mul(light.add(this.sunColor.mul(lit).mul(glow)).add(spill(wp.xz, this.lamps)).add(LAMP().mul(this.lampAt(wp.xz)).mul(1.6))), wp);
     };
     // was: where the same point stood one picture ago, for things that move by themselves
     this.velocity = (wp, was = wp) => {
@@ -943,6 +944,11 @@ export class TerrainView {
         });
     const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
+    const streetAt = (w, px) => streetSnow({ w, px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) });
+    this.asphalt = new Asphalt(this, ground, noise3, streetAt);
+    /** How deep a place lies inside a road without snow, in metres; below 0 it is snow. */
+    this.bareness = (x, z) => inside(lanes, meta, x, z).bare;
+    ground.ways = (x, z) => { const { bare, way } = inside(lanes, meta, x, z); return way < 0.15 || ground.surface(x, z, 0) > 0.3 ? 0 : bare > 0.25 && this.snowing.value < 0.5 ? 2 : 1; };
     this.paint.ways = (x, z) => crossed(lanes, meta, x, z);
     if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the snow the board cuts itself (src/grain/)
     this.paint.setup((p, px) => {
@@ -966,7 +972,7 @@ export class TerrainView {
           pm: px,
           much: seam(p, mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k), vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
           lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
-          tread: streetSnow({ w: vec3(p.x, g.x, p.y), px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) }),
+          tread: streetAt(vec3(p.x, g.x, p.y), px),
         }).toVar(),
         n = s.element(0),
         q = s.element(3);
@@ -1116,6 +1122,7 @@ export class TerrainView {
           roughAt = float(0.7).toVar(),
           x = vec4(0).toVar(),
           firm = float(0).toVar(), // how firmly the snow is pressed in a street
+          road = vec3(0).toVar(), // a road without snow on it (src/snow/asphalt.js): how much of it shows, how white it is painted, and whether tyres run there
           L = this.sunDir;
         // The far groove is shaded too, where its own rim stands before the sun; else it turned pale where the fine snow ends.
         if (fresh)
@@ -1165,7 +1172,7 @@ export class TerrainView {
           bare.assign(s.element(1).w);
           x.assign(s.element(2));
         };
-        if (far) paintHere();
+        if (far) { paintHere(); If(isWall.not().and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1)).mul(k), q.w.sub(1).max(0), 0.35)); }); }
         else {
           const kept = this.paint.read(p, dpx, dpy);
           const byHand = worked && If(shaped, () => {
@@ -1182,6 +1189,7 @@ export class TerrainView {
           const orIf = (when, how) => (byHand ? byHand.ElseIf(when, how) : If(when, how));
           orIf(kept.on.and(isWall.not()), () => {
             firm.assign(kept.a.w.mul(-1000).clamp(0, 1)); // it shines a little and does not sparkle
+            road.assign(vec3(this.asphalt.shown(kept.a.w.mul(-1000).sub(1)), kept.b.x, smoothstep(0.66, 0.96, kept.a.w.mul(-1000).sub(1))));
             const tiltY = sqrt(max(float(1).sub(dot(kept.a.xy, kept.a.xy)), 0.01)),
               n0 = vec3(kept.a.x, tiltY, kept.a.y).toVar(),
               groomed = kept.b.z,
@@ -1206,6 +1214,8 @@ export class TerrainView {
             roughAt.assign(mix(mix(0.72, 0.6, groomed), 0.52, firm));
             x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)).mul(firm.oneMinus()), groomed, kept.a.z.mul(near.w), 0));
           }).Else(paintHere);
+          // Beyond what the maps hold a road is still a dark line.
+          If(kept.on.not().and(isWall.not()).and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1)).mul(k), q.w.sub(1).max(0), 0.35)); });
         }
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = isWall.select(nw, normalize(vec3(g.y.negate(), 1, g.z.negate()))).toVar();
@@ -1385,12 +1395,19 @@ export class TerrainView {
           .add(round ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(L.y.max(0)).mul(vec3(0.5, 0.86, 1.42)).mul(shaped.select(float(4).sub(lean.z).mul(0.13).add(up.oneMinus().mul(0.13)), round.z.mul(0.2))).mul(lit.mul(0.7).oneMinus()) : vec3(0)) // what hides the sky from it is itself snow, mostly in the sun
           .add(snowlight);
         const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves
+        const fromTown = spill(p, this.lamps).add(LAMP().mul(pool(town.g)).mul(this.lamps).mul(k).mul(1.6)).toVar(), snowy = float(1).toVar(), black = vec3(0).toVar();
+        If(road.x.greaterThan(0.003), () => {
+          snowy.assign(road.x.oneMinus());
+          black.assign(this.asphalt.shade({ wp, up: flatN, white: road.y, wheel: road.z, lit, V, px, extra: fromTown, grain: scans.grain, dpx, dpy, open: press }).mul(road.x));
+        });
         return this.haze(
           base
-            .mul(incident.add(spill(p, this.lamps)).add(LAMP().mul(pool(town.g)).mul(this.lamps).mul(k).mul(1.6)))
+            .mul(incident.add(fromTown))
             .mul(x.z)
             .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
-            .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base)))),
+            .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base))))
+            .mul(snowy)
+            .add(black),
           wp,
         );
       })();
@@ -1583,6 +1600,7 @@ export class TerrainView {
   }
   /** World size of one rendered pixel at a distance of one metre, across and up. */
   lens(cam, rows) {
+    this.asphalt.follow(cam);
     const s = (2 * Math.tan((cam.fov * Math.PI) / 360)) / rows,
       m = cam.matrixWorld;
     this.pixR.value.setFromMatrixColumn(m, 0).multiplyScalar(s);

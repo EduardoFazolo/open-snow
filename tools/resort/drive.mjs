@@ -3,7 +3,7 @@
 // much it matters. Pieces end where roads meet, so pieces with an end in the same place are joined there.
 // The file: [pieces], then for each piece [points, width, 1 both ways side by side | 0 one car wide, 0 both ways | 1 along | -1 back, km/h, how many cars take it 0..1], then all points x, z.
 import fs from 'node:fs';
-import { smooth, thin } from './lines.mjs';
+import { smooth, thin, winter } from './lines.mjs';
 const raw = process.argv[2], { hypot, min } = Math;
 const lamps = new Float32Array(new Uint8Array(fs.readFileSync('data/baked/lamps.f32')).buffer), meta = JSON.parse(fs.readFileSync('data/baked/terrain.json'));
 const lit = new Set(); // squares of 150 m near a street lamp: villages
@@ -13,7 +13,7 @@ const BUSY = { 1: 1, 2: 1, 3: 0.8, 4: 0.5, 5: 0.16 }, pieces = [];
 for (const f of JSON.parse(fs.readFileSync(raw + '/vector/troncon_de_route.json'))) {
   const p = f.properties, kind = p.nature ?? '';
   if (!['chaussée', 'Rond-point', 'Bretelle'].some(k => kind.includes(k)) || +p.position_par_rapport_au_sol !== 0 || p.acces_vehicule_leger !== 'Libre') continue;
-  const wide = +(p.largeur_de_chaussee || 4), way = { 'Sens direct': 1, 'Sens inverse': -1 }[p.sens_de_circulation] ?? 0, busy = BUSY[p.importance] ?? 0.1;
+  const { wide } = winter(p), way = { 'Sens direct': 1, 'Sens inverse': -1 }[p.sens_de_circulation] ?? 0, busy = BUSY[p.importance] ?? 0.1;
   for (const line of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) {
     const pts = line.map(c => [c[0] - 952000, 6439000 - c[1]]);
     if (!pts.every(q => inside(...q)) || (busy < 0.5 && !pts.some(([x, z]) => lit.has(`${Math.floor(x / 150)},${Math.floor(z / 150)}`)))) continue;

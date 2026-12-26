@@ -37,6 +37,7 @@ import { driftNormal, trail } from './resort/roof.js';
 import { ownStation, railsPast, replaced, summit, wheels } from './resort/summit.js';
 import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
+import { banks } from './resort/banks.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
@@ -281,6 +282,7 @@ export class Resort {
     this.at = new THREE.Vector2(1e9, 0);
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
+    banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e));
     streetLights(this, basic, raw.lamps).catch(e => console.warn('Street lamps unavailable', e));
   }
   #buildings(v, i) {

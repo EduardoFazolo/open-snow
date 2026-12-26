@@ -521,8 +521,9 @@ export class GameAudio {
       const run = (e.speed ?? 1.3) > 2.4,
         deep = sat((e.depth ?? 0) / 0.2),
         odd = random() < 0.22,
-        family =
-          !run && odd && deep < 0.32
+        family = e.bare // boots on a wet road: a dull, short tread, nothing creaks
+          ? 'step_cold_pack'
+          : !run && odd && deep < 0.32
             ? 'step_crust'
             : run
               ? 'step_run'
@@ -534,7 +535,8 @@ export class GameAudio {
         f = sat(e.force ?? 0.6);
       this.shot('step', family, {
         ...at,
-        level: (0.45 + 0.6 * f) * db((random() - 0.5) * 6),
+        level: (0.45 + 0.6 * f) * db((random() - 0.5) * 6) * (e.bare ? 0.55 : 1),
+        ...(e.bare && { cut: 1100, long: 0.16 }),
         force: random(),
         rate: 0.96 + 0.04 * (e.side ?? 0) + (random() - 0.5) * 0.13,
         wet: 0.22 + 0.2 * (s.village ?? 0),

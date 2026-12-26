@@ -8,7 +8,7 @@ const PLACES = { avenue: [-6041, -305, 199], north: [-5921, -1100, 185], middle:
 const b = await puppeteer.launch({ headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'], defaultViewport: { width: 1600, height: 900 } }), p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', String(e.stack ?? e).slice(0, 700)));
 p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 900)));
-await p.goto(`http://localhost:${port}/?test&scale=1`);
+await p.goto(`http://localhost:${port}/?test&scale=1${process.env.DAY ? '&day=' + process.env.DAY : ''}`);
 await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 await p.evaluate(() => (game.ui.show('ride'), (game.play.manual = true)));

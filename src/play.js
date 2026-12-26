@@ -317,6 +317,7 @@ export class Play {
     this.stats.age = 0;
   }
   footprint(e, speed) {
+    if (e.bare) return; // no print in tar
     if (e.type === 'step') this.tracks.boot(e);
     else if (e.depth > 0.075) {
       const L = 0.13 + speed * 0.13;

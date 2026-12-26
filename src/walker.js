@@ -35,7 +35,9 @@ export class Walker {
   }
   /** How far a boot goes in: a firm piste barely gives, wind-packed snow takes a boot, deep powder the shin. */
   depthAt(x, z) {
-    const g = this.ground.surface(x, z, 0),
+    const way = this.ground.ways?.(x, z);
+    if (way === 2) return 0;
+    const g = way ? 0.8 : this.ground.surface(x, z, 0),
       soft = 0.5 + 0.5 * Math.sin(x * 0.071 + Math.sin(z * 0.053) * 2) * Math.cos(z * 0.061),
       rock = this.ground.surface(x, z, 1);
     return mix(mix(0.085, 0.2, soft), 0.016, g) * (1 - 0.8 * clamp(rock * 2 - 0.6, 0, 1));
@@ -101,7 +103,8 @@ export class Walker {
       z: f.z,
       heading: f.heading ?? this.yaw,
       depth: f.depth,
-      groomed: this.ground.surface(f.x, f.z, 0),
+      groomed: Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1)),
+      bare: this.ground.ways?.(f.x, f.z) === 2,
       speed: this.speed,
       force: clamp(0.42 + this.speed * 0.17, 0, 1),
     });

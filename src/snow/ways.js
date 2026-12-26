@@ -4,16 +4,17 @@
 export const CELL = 64, // metres a square
   ROOM = 8, // so far beyond its square a piece is kept: wider than half a road and its edge
   FINE = 2047 / (CELL + 2 * ROOM), // steps a metre
-  // What a piece can be: how many pairs of wheel ways (0: people walk) and how wide the road is. The ground works both out of the number (street.js): a table there is slow.
-  KINDS = [[0, 2], ...[2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6].map(w => [1, w]), ...[5, 5.5, 6, 6.5, 7].map(w => [2, w])];
+  // What a piece can be: how many pairs of wheel ways (0: people walk), how wide the road is, and whether the plough and salt keep it bare. The ground works all of it out of the number (street.js):
+  // a table there is slow. Bare roads with two pairs have a white line in the middle.
+  KINDS = [[0, 2, 0], ...[2.5, 3, 3.5, 4, 4.5].map(w => [1, w, 0]), ...[5, 6, 7].map(w => [2, w, 0]), ...[4, 5.5, 7].map(w => [1, w, 1]), ...[5.5, 6.5, 7.5, 8.5].map(w => [2, w, 1])];
 const size = m => [Math.ceil((m.width * m.step) / CELL), Math.ceil((m.height * m.step) / CELL)];
 
-/** segments: [x, z, x, z, pairs, width in metres] */
+const kindOf = (pairs, wide, bare) => KINDS.reduce((best, [p, m, b], i) => (p !== pairs || b !== bare ? best : best < 0 || Math.abs(m - wide) < Math.abs(KINDS[best][1] - wide) ? i : best), -1);
+/** segments: [x, z, x, z, pairs, width in metres, 1 where the road is kept bare] */
 export function pack(segments, meta) {
   const [w, h] = size(meta), cells = Array.from({ length: w * h }, () => []);
-  for (const [ax, az, bx, bz, pairs, wide] of segments) {
-    let kind = 0;
-    KINDS.forEach(([p, m], i) => { if (p === pairs && (KINDS[kind][0] !== p || Math.abs(m - wide) < Math.abs(KINDS[kind][1] - wide))) kind = i; });
+  for (const [ax, az, bx, bz, pairs, wide, bare = 0] of segments) {
+    const kind = kindOf(pairs, wide, bare);
     const a = [ax - meta.west, az - meta.north], d = [bx - ax, bz - az], cell = (pick, k) => [0, 1].map(i => Math.floor((pick(a[i], a[i] + d[i]) + k) / CELL)), [i0, j0] = cell(Math.min, -ROOM), [i1, j1] = cell(Math.max, ROOM);
     for (let j = Math.max(j0, 0); j <= Math.min(j1, h - 1); j++) for (let i = Math.max(i0, 0); i <= Math.min(i1, w - 1); i++) {
       // Cut to the square and its room.
@@ -38,6 +39,25 @@ export function pack(segments, meta) {
 export function crossed(map, meta, x, z) {
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   return i >= 0 && j >= 0 && i < w && j < h && map[2 * (meta.width >> 2) * (meta.height >> 2) + j * w + i] % 256 > 0;
+}
+const deep = { bare: -99, way: -99 };
+/** How deep x, z lies inside a road that is kept bare (`bare`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
+export function inside(map, meta, x, z) {
+  deep.bare = deep.way = -99;
+  const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
+  if (i < 0 || j < 0 || i >= w || j >= h) return deep;
+  const row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), head = map[top + j * w + i], many = head % 256, first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256);
+  const px = x - meta.west - i * CELL + ROOM, pz = z - meta.north - j * CELL + ROOM;
+  for (let k = 0; k < many; k++) {
+    const a = map[first + 2 * k], b = map[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2);
+    const ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
+    if (l < 4e-4) continue;
+    const t = Math.min(Math.max(((px - ax) * dx + (pz - az) * dz) / l, 0), 1);
+    const d = KINDS[kind][1] / 2 - Math.hypot(px - ax - t * dx, pz - az - t * dz);
+    if (d > deep.way) deep.way = d;
+    if (KINDS[kind][2] && d > deep.bare) deep.bare = d;
+  }
+  return deep;
 }
 /** lanes: the bytes of lanes_8m.f32, given away. Comes back with the ways in extra rows below: the squares, two a point (256 times which piece is their first, and
  *  how many), then the pieces. All are whole numbers below 2^24, which these floats hold exactly. Without a file only empty squares. */

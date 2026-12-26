@@ -1,0 +1,86 @@
+import * as THREE from 'three/webgpu';
+import { cameraPosition, cos, dot, float, floor, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
+import { bring } from '../bring.js';
+import { read } from './bankfile.js';
+// The banks of old snow the plough leaves beside the bare roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
+// behind, set with broken clods. Where they lie: public/resort/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
+// world, so no two are the same. Two calls: fine near the eye, plain further off, none beyond REACH.
+const FINE = 46, REACH = 135, TILE = 24, LONG = 1.7;
+/** A net over -1..1 along and -1..1 across (the road at -1), closest where the bank is steepest. */
+function net(along, across) {
+  const at = [], index = [];
+  for (let j = 0; j <= across; j++) for (let i = 0; i <= along; i++) {
+    const v = (2 * j) / across - 1;
+    at.push((2 * i) / along - 1, 0, v - 0.12 * Math.sin(Math.PI * (v + 1)));
+    if (i < along && j < across) { const a = j * (along + 1) + i, b = a + along + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setIndex(index);
+}
+export async function banks(resort, basic) {
+  const bytes = await bring('/resort/banks.bin', { optional: true });
+  if (!bytes) return;
+  const all = read(bytes), { t, ground } = resort, tiles = new Map();
+  for (let o = 0; o < all.length; o += 5) {
+    const k = Math.floor(all[o] / TILE) * 4096 + Math.floor(all[o + 1] / TILE), tile = tiles.get(k);
+    tile ? (tile.end = o + 5) : tiles.set(k, { from: o, end: o + 5, x: (Math.floor(all[o] / TILE) + 0.5) * TILE, z: (Math.floor(all[o + 1] / TILE) + 0.5) * TILE, y: null, span: TILE });
+  }
+  const make = (g, room) => {
+    const a = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
+    const place = instancedBufferAttribute(a), form = instancedBufferAttribute(b), own = floor(place.w.div(2 * Math.PI)).div(7), al = vec2(sin(place.w), cos(place.w).negate()), ac = vec2(al.y.negate(), al.x), long = own.mul(0.5).add(LONG - 0.25);
+    const far = smoothstep(REACH, REACH - 25, length(place.xz.sub(cameraPosition.xz)));
+    // How high it is at u along and v across, both in metres.
+    const high = (u, v) => {
+      const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.36).add(31));
+      const e = u.div(long), s = v.div(form.x).add(n.sub(0.5).mul(0.5)), along = float(1).sub(pow(e.abs().min(1), 2.6)), front = smoothstep(-1.02, -0.34, s), back = smoothstep(1.05, -0.3, s);
+      const body = along.mul(front).mul(back);
+      return body.mul(form.y).mul(n.mul(0.9).add(0.55)).add(m.sub(0.5).mul(0.24).mul(smoothstep(0.02, 0.3, body))).mul(far);
+    };
+    const u = positionLocal.x.mul(long), v = positionLocal.z.mul(form.x).mul(1.08), h = high(u, v).toVar(), e = 0.05, du = high(u.add(e), v).sub(h).div(e), dv = high(u, v.add(e)).sub(h).div(e);
+    const on = al.mul(u).add(ac.mul(v)), pos = vec3(place.x.add(on.x), place.y.add(dot(on, form.zw)).add(h).sub(0.035), place.z.add(on.y));
+    const lean = varying(form.zw.add(al.mul(du)).add(ac.mul(dv))), side = varying(v.div(form.x)), top = varying(h);
+    // Clods and crumbs in it, as far as a pixel is fine enough.
+    const px = length(positionWorld.sub(cameraPosition)).mul(length(t.pixR)), big = t.lumpAt(positionWorld.div(0.23).add(3)), small = t.lumpAt(positionWorld.div(0.075).add(17));
+    const near = smoothstep(0.12, 0.03, px), close = smoothstep(0.04, 0.008, px), body = smoothstep(0.0, 0.10, top);
+    const slope = lean.add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.20).mul(close)).mul(body)), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+    // Deep between the clods less sky arrives; at the foot towards the road hangs what the wheels threw there.
+    const splash = smoothstep(-0.30, -0.95, side).mul(smoothstep(0.30, 0.75, t.noiseAt(positionWorld.div(0.6).add(50)).mul(0.6).add(big.x.mul(0.4)))).mul(body);
+    const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.22).add(0.87), near.mul(body)));
+    const mesh = Object.assign(new THREE.Mesh(g, basic(t, t.snowShade(n, positionWorld, tone), pos)), { isInstancedMesh: true, instanceMatrix: { usage: THREE.StaticDrawUsage, version: 0 }, instanceColor: null, morphTexture: null }); // as in src/people/crowd.js
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    mesh.userData.spots = [];
+    resort.group.add(mesh);
+    return { mesh, a, b, room, n: 0 };
+  };
+  const fine = make(net(24, 14), 420), plain = make(net(7, 5), 1300);
+  const fill = p => {
+    for (const l of [fine, plain]) (l.n = 0), (l.mesh.userData.spots.length = 0);
+    const r = Math.ceil(REACH / TILE), i0 = Math.floor(p.x / TILE), j0 = Math.floor(p.z / TILE);
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      const tile = tiles.get((i0 + i) * 4096 + j0 + j);
+      if (!tile || Math.hypot(tile.x - p.x, tile.z - p.z) > REACH + 17) continue;
+      if (!tile.lie) {
+        // Once: where the snow under each lies, and how steep.
+        tile.lie = new Float32Array(((tile.end - tile.from) / 5) * 3);
+        let low = 1e9, top = -1e9;
+        for (let o = tile.from, k = 0; o < tile.end; o += 5, k += 3) { const s = ground.sample(all[o], all[o + 1]); tile.lie[k] = s.y; tile.lie[k + 1] = s.gx; tile.lie[k + 2] = s.gz; low = Math.min(low, s.y); top = Math.max(top, s.y); }
+        tile.y = (low + top) / 2;
+        tile.span = 20 + (top - low) / 2;
+      }
+      for (let o = tile.from, k = 0; o < tile.end; o += 5, k += 3) {
+        const l = Math.hypot(all[o] - p.x, all[o + 1] - p.z) < FINE + 14 ? fine : plain, q = l.n * 4;
+        if (l.n >= l.room) continue;
+        l.n++;
+        l.a.array[q] = all[o]; l.a.array[q + 1] = tile.lie[k]; l.a.array[q + 2] = all[o + 1]; l.a.array[q + 3] = all[o + 2];
+        l.b.array[q] = all[o + 3]; l.b.array[q + 1] = all[o + 4]; l.b.array[q + 2] = tile.lie[k + 1]; l.b.array[q + 3] = tile.lie[k + 2];
+        if (l.mesh.userData.spots.at(-1) !== tile) l.mesh.userData.spots.push(tile);
+      }
+    }
+    for (const l of [fine, plain]) {
+      l.mesh.count = l.n;
+      for (const a of [l.a, l.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, l.n * 4); a.needsUpdate = true; }
+    }
+  };
+  resort.batches.push(fill);
+  fill({ x: resort.at.x, z: resort.at.y });
+}

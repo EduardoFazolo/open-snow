@@ -90,9 +90,11 @@ export class GameSnow {
   step() {
     const { play, snow, sky } = this, r = play.rider, film = r.sink == null; this.rim.value = film ? 16 : RIM; this.mid.value.z = film ? 0 : +this.filled; const pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? ((pace > 24 && pace < 85) || !this.on ? 480 : 720)); let steps = Math.min(Math.floor(this.left * HZ), MOST); const dt = steps / HZ; // small cells and very high speed need finer steps
     this.left = Math.min(this.left - dt, 1 / HZ);
-    this.on = r.sink != null && !play.walking && !play.ride && !play.falling;
+    const s = play.strapping, before = this.on; // strapping in, the board first comes down out of his hand
+    this.on = r.sink != null && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
     if (!this.on && !this.last) return void (this.flies = false);
     const now = this.on ? this.#now() : this.last, from = this.last;
+    if (this.on && !before && from?.at.distanceTo(now.at) <= 4) this.last = now; // back on the snow near the place where he left it: the way in between was no push through it
     // He is off the board, or stands still: once the last snow has come down there is nothing to work out.
     const stirs = this.on && (!from || pace > 1 || from.at.distanceTo(now.at) > 0.002 || Math.abs(from.q.dot(now.q)) < 0.99999);
     this.idle = stirs ? 0 : this.idle + dt;

@@ -15,6 +15,7 @@ const housesAt = grid(houses, 20, h => hypot(h[3], h[4]) + 14, h => h), lampsAt 
 /** Metres to the nearest house wall, up to 14. */
 const wall = (x, z) => housesAt(x, z).reduce((m, [hx, hz, a, w, d]) => { const c = cos(a), s = sin(a), dx = x - hx, dz = z - hz, u = abs(dx * c + dz * s) - w, v = abs(dz * c - dx * s) - d; return min(m, max(u, v) < 0 ? max(u, v) : hypot(max(u, 0), max(v, 0))); }, 14);
 
+const dice = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - floor(v); }, wave = (s, seed) => { const i = floor(s), t = s - i, k = t * t * (3 - 2 * t); return dice(i + seed) * (1 - k) + dice(i + 1 + seed) * k; };
 const segments = [], roads = [];
 for (const f of JSON.parse(read(raw + '/vector/troncon_de_route.json'))) {
   const p = f.properties, kind = p.nature ?? ''; if (!['chaussée', 'Rond-point', 'Bretelle'].some(k => kind.includes(k)) || +p.position_par_rapport_au_sol < 0) continue;
@@ -95,11 +96,24 @@ for (let i = 0; i < things.length; i += 9) {
   if (!to) continue;
   const L = hypot(to[0] - x, to[1] - z), k = 1 - (to[2] * 0.3) / L, out = min(3, L * 0.4), way = [[x - s * 0.7, z + c * 0.7], [x - s * out, z + c * out], [x + (to[0] - x) * k, z + (to[1] - z) * k]]; put(soft(way, 0.9, 3), 0, 2); doors++;
 }
+// Round posts with a rope from one to the next, between the bank and the pavement (docs/VILLAGE.md): in stretches, none before a crossing, a door's path, a parked car or a lamp. public/resort/posts.bin: x, z as floats, in order;
+// two that stand less than 3.1 m apart have the rope between them (src/resort/avenue.js).
+const posts = []; paved.forEach((part, id) => {
+  const line = soft(part, 0.5, 2); let next = 0;
+  for (let i = 1; i < line.length - 1; i++) {
+    const [x, z] = line[i], dx = line[i + 1][0] - line[i - 1][0], dz = line[i + 1][1] - line[i - 1][1], L = hypot(dx, dz) || 1; if (i < next) continue;
+    const r = roadsAt(x, z).filter(s => s[4].main).sort((a, b) => to(a, x, z) - to(b, x, z))[0]; if (!r) continue;
+    // The side of the pavement that looks to the road.
+    const k = to(r, x - dz / L, z + dx / L) < to(r, x + dz / L, z - dx / L) ? 1 : -1, px = x - (dz / L) * k * (PAVE / 2 + 0.16), pz = z + (dx / L) * k * (PAVE / 2 + 0.16);
+    if (wave(i / 90, id * 31 + 700) < 0.42 || zebra.some(q => to(q, px, pz) < 2.3) || [...stand].some(j => hypot(things[j + 1] - px, things[j + 3] - pz) < 3.1) || lampsAt(px, pz).some(l => hypot(l[0] - px, l[1] - pz) < 0.45) || roadsAt(px, pz).some(s => to(s, px, pz) < s[4].wide / 2 + (s[5] === r[5] ? 0.9 : 0.5)) || segments.some(s => !s[4] && !s[6] && to(s, px, pz) < 1.3)) continue;
+    posts.push(px, pz); next = i + 5; // every two metres and a half
+  }
+});
+fs.writeFileSync('public/resort/posts.bin', new Float32Array(posts));
 // What the plough leaves beside a bare road: a bank of old, lumpy snow, one lump every two metres or so; none where a road or a door's path comes in, before a wall, on a run or where a car stands.
 // public/resort/banks.bin, twelve bytes each: x, z as floats, then its heading (256 to the turn; the road lies on its left), how broad and how high (50 to the metre), and a number of its own. Sorted into squares of 24 m. Read by src/resort/banks.js.
 const across = grid(segments, 24, ([a, b, c, d]) => hypot(c - a, d - b) / 2 + 6, ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2]), cars = []; for (let i = 0; i < things.length; i += 9) if (things[i] === 1 || things[i] === 7) cars.push([things[i + 1], things[i + 3]]);
 const carsAt = grid(cars, 24, () => 6, c => c), built = grid(houses, 60, h => 60 + max(h[3], h[4]), h => h), banks = [];
-const dice = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - floor(v); }, wave = (s, seed) => { const i = floor(s), t = s - i, k = t * t * (3 - 2 * t); return dice(i + seed) * (1 - k) + dice(i + 1 + seed) * k; };
 let from = 0;
 for (const r of roads) if (++from && r.bare) for (const side of [-1, 1]) {
   const line = soft(r.pts, 1.15, 0); let next = 0;
@@ -122,4 +136,4 @@ lie.sort((a, b) => square(a) - square(b));
 const heaps = new DataView(new ArrayBuffer(12 * lie.length));
 lie.forEach((b, i) => { heaps.setFloat32(12 * i, b.x, true); heaps.setFloat32(12 * i + 4, b.z, true); [((b.a / (2 * Math.PI)) * 256 + 512) & 255, min(round(b.wide * 50), 255), min(round(b.high * 50), 255), floor(b.own * 256)].forEach((v, k) => heaps.setUint8(12 * i + 8 + k, v)); });
 fs.writeFileSync('public/resort/banks.bin', new Uint8Array(heaps.buffer));
-console.log('roads', roads.length, 'walks', walks, 'm, doors', doors, 'pieces', segments.length, 'file', bytes.length, 'pavement', round(stones), 'm, zebra crossings', zebra.length, 'things moved', moved, 'bare km', (segments.filter(s => s[6] && s[4]).reduce((a, s) => a + hypot(s[2] - s[0], s[3] - s[1]), 0) / 1000).toFixed(1), 'lumps of the plough', lie.length);
+console.log('roads', roads.length, 'walks', walks, 'm, doors', doors, 'pieces', segments.length, 'file', bytes.length, 'pavement', round(stones), 'm, zebra crossings', zebra.length, 'posts', posts.length / 2, 'things moved', moved, 'bare km', (segments.filter(s => s[6] && s[4]).reduce((a, s) => a + hypot(s[2] - s[0], s[3] - s[1]), 0) / 1000).toFixed(1), 'lumps of the plough', lie.length);

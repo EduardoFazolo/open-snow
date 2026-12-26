@@ -97,3 +97,15 @@ test('the banks of the plough lie beside the bare roads, never on one', { skip: 
   assert.equal(on, 0);
   assert.ok(wrong < all.length / 5 / 100, `${wrong} the wrong way round`);
 });
+test('the posts stand in rows beside a pavement, none on it, on a road or on a crossing', { skip: !existsSync('data/baked/terrain.json') }, () => {
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, map = under(new ArrayBuffer(2 * real.width * real.height / 4), f('public/resort/ways.bin'), real), p = new Float32Array(f('public/resort/posts.bin'));
+  assert.ok(p.length / 2 > 400);
+  let roped = 0;
+  for (let i = 0; i < p.length; i += 2) {
+    const { bare, stone } = inside(map, real, p[i], p[i + 1]);
+    assert.ok(bare < -0.2, `post ${i / 2} on a road: ${bare}`);
+    assert.ok(stone < 0 && stone > -1.5, `post ${i / 2}: ${stone} m into the pavement`);
+    if (Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) < 3.1) roped++;
+  }
+  assert.ok(roped > p.length * 0.35, 'a rope needs two posts');
+});

@@ -37,6 +37,7 @@ import { driftNormal, trail } from './resort/roof.js';
 import { ownStation, railsPast, replaced, summit, wheels } from './resort/summit.js';
 import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
+import { avenue } from './resort/avenue.js';
 import { banks } from './resort/banks.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
@@ -283,6 +284,7 @@ export class Resort {
     this.forest = new Forest(this);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
     banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e));
+    avenue(this, basic, raw.lamps).catch(e => console.warn('Things along the avenue unavailable', e));
     streetLights(this, basic, raw.lamps).catch(e => console.warn('Street lamps unavailable', e));
   }
   #buildings(v, i) {
@@ -903,6 +905,7 @@ export class Resort {
     this.time += dt;
     this.#grow(cam);
     this.props.update(cam);
+    if (this.bulbs) this.bulbs.visible = this.t.lamps.value > 0.02;
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
     const since = this.time - (this.drawn ?? this.time);
     this.people?.before(dt, cam, this.time); // who gets on the chairs of this picture

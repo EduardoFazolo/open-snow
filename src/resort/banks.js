@@ -27,7 +27,7 @@ export async function banks(resort, basic) {
   const make = (g, room) => {
     const a = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
     const place = instancedBufferAttribute(a), form = instancedBufferAttribute(b), own = floor(place.w.div(2 * Math.PI)).div(7), al = vec2(sin(place.w), cos(place.w).negate()), ac = vec2(al.y.negate(), al.x), long = own.mul(0.5).add(LONG - 0.25);
-    const far = smoothstep(REACH, REACH - 25, length(place.xz.sub(cameraPosition.xz)));
+    const far = smoothstep(REACH, REACH - 25, length(place.xz.sub(t.near.xz)));
     // How high it is at u along and v across, both in metres.
     const high = (u, v) => {
       const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.36).add(31));

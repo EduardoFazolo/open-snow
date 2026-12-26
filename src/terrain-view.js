@@ -620,6 +620,8 @@ export class TerrainView {
     this.nearMat = uniform(new THREE.Matrix4());
     this.nearAt = uniform(new THREE.Vector3());
     this.castFrom = uniform(new THREE.Vector3());
+    /** Where the camera is, also while the sun's own view is drawn (there `cameraPosition` is the sun, 2500 m off): whatever is only there near him asks this. */
+    this.near = select(length(cameraPosition.sub(this.castFrom)).greaterThan(1200), this.castFrom, cameraPosition);
     this.castDepth = wp => dot(wp.sub(this.castFrom), this.sunDir).add(5000); // while a shadow picture is being drawn. Never below 0: colours are cut off there
     const look = (wp, far) => {
         const u = (far ? this.farMat : this.castMat).mul(vec4(wp, 1)).xy;

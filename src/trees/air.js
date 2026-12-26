@@ -18,8 +18,10 @@ export function plainAir({ sun = [0.55, 0.5, 0.45], sunColor = [3.4, 3.0, 2.5], 
     skyLight: n => skyColor.mul(n.y.mul(0.35).add(0.65)), // light from the whole sky on a surface that faces n
     sunlit: () => float(1), // p: 1 where the sun is not behind a mountain
     castFor: () => float(1), // (from, wp): 1 where no tree or house stands between `from` and the sun
+    castOne: () => float(1), // the same, for things with very many corners: it may leave out work that has no say
     castDepth: wp => dot(wp, sunDir).add(5000), // what the shadow picture stores. Never below 0
     haze: (color, wp, eye = cameraPosition) => mix(skyColor, color, exp(length(wp.sub(eye)).div(-haze))), // what the eye sees of a colour through the air
+    hazeOf: (wp, eye) => { const pass = exp(length(wp.sub(eye)).div(-haze)).toVar(); return { pass, add: skyColor.mul(pass.oneMinus()) }; }, // the same as two numbers: what the air lets through, what it adds
     lampAt: () => float(0), // p: light of street lamps
     noiseAt: p => noise.sample(p.div(24)).level(0).r, // soft 3D noise, 0 to 1, one hill per metre
     slopeAt: p => noise.sample(p.div(24)).level(0).yzw.sub(0.5).mul(4.05), // which way it rises

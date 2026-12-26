@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
   positionWorld, cameraPosition, texture, vec2, vec3, vec4, float, uint, sin, cos, atan, asin, mix, smoothstep, step, normalize,
-  dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat4, output, bool,
+  dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, atomicAdd, atomicStore, atomicLoad, mat3, mat4, output, bool,
 } from 'three/tsl';
 import { Fall } from './fall.js';
 import { Litter } from './litter.js';
@@ -34,11 +34,12 @@ const TAU = Math.PI * 2,
   LIST = NB * 3 * CAPS + NK * TCAPS,
   NEAR = BINS, CARD = BINS + 1, CAST = BINS + 2,
   NEAR_MAX = 512,
-  EDGE = [0, 2.4, 6.4, 13.6, 29, 1e6], // metres at which a bough takes its next, plainer shape. A quarter further looks the same and costs about 0.5 ms
+  EDGE = [0, 2.31, 6.18, 13.1, 28, 1e6], // metres at which a bough has taken its next, plainer shape. A quarter further looks the same and costs about 0.5 ms
+  MELT = 0.075, // over this share of that distance both shapes are drawn and melt into each other. Twice as long looks the same, and one bough in four is drawn twice
   CARDS = 200000,
   REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
   reachOf = h => h.mul(400).clamp(2560, REACH),
-  BAND = 12,
+  BAND = 7, // metres over which a whole tree melts into its picture: drawn twice as well
   SIDES = 12,
   RISES = [0.03, 0.62],
   TW = 128, TH = 256,
@@ -190,7 +191,7 @@ export class Forest {
   /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
   #switch(u, h) {
     // The picture is 256 dots high. It takes over as soon as the tree is no taller than that on the screen: small trees early, tall ones late.
-    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42)));
+    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42))).add(2.5);
   }
   #pick() {
     const { n } = this,
@@ -206,9 +207,9 @@ export class Forest {
       breath = storage(this.breath, 'vec4', (NEAR_MAX + CARDS) * 2);
     // The air between the eye and a tree, and whether its place lies in the sun: once per tree. Within a tree they hardly differ.
     const breathe = (slot, T) => {
-      const wp = T.xyz.add(vec3(0, T.w.mul(0.5), 0)).toVar(), add = this.t.haze(vec3(0), wp, this.eye).toVar();
+      const wp = T.xyz.add(vec3(0, T.w.mul(0.5), 0)).toVar(), { pass, add } = this.t.hazeOf(wp, this.eye);
       breath.element(slot.mul(2)).assign(vec4(add, this.t.sunlit(T.xz)));
-      breath.element(slot.mul(2).add(1)).assign(vec4(this.t.haze(vec3(1), wp, this.eye).sub(add), this.t.lampAt(T.xz)));
+      breath.element(slot.mul(2).add(1)).assign(vec4(pass, this.t.lampAt(T.xz)));
     };
     const seen = (c, r) => {
       const k = float(1).toVar();
@@ -284,10 +285,10 @@ export class Forest {
       m.divAssign(this.lod.mul(this.zoom));
       for (let l = 0; l < LODS; l++) {
         const lo = edge[l], hi = edge[l + 1];
-        If(m.greaterThanEqual(lo * 0.86).and(m.lessThan(hi)), () => {
+        If(m.greaterThanEqual(lo * (1 - MELT)).and(m.lessThan(hi)), () => {
           const f = uint(15).toVar();
-          if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(0.86).div(0.14).mul(15))); });
-          if (l < LODS - 1) If(m.greaterThan(hi * 0.86), () => { f.assign(uint(m.div(hi).sub(0.86).div(0.14).mul(15)).add(16)); });
+          if (l) If(m.lessThan(lo), () => { f.assign(uint(m.div(lo).sub(1 - MELT).div(MELT).mul(15))); });
+          if (l < LODS - 1) If(m.greaterThan(hi * (1 - MELT)), () => { f.assign(uint(m.div(hi).sub(1 - MELT).div(MELT).mul(15)).add(16)); });
           const e = slot.bitOr(b.shiftLeft(uint(9))).bitOr(f.shiftLeft(uint(17))).bitOr(gone.shiftLeft(uint(22))).bitOr(spot.shiftLeft(uint(27))).toVar(); // which near tree, which bough, how far melted, how far its snow has fallen, who brushed it
           const put = (bin, start, cap) => {
             const i = atomicAdd(counts.element(bin), uint(1)).toVar();
@@ -366,11 +367,23 @@ export class Forest {
       at = uint(K.y).add(b.min(uint(254))).mul(3), A = recs.element(at), Q = recs.element(at.add(1)), M = recs.element(at.add(2)), trunk = b.equal(uint(255)), big = whose ? A.w.mul(this.#own(M.y, whose).mul(0.55).add(0.7)) : A.w;
     const n0 = attribute('normal', 'vec4').xyz, u = attribute('along', 'vec4').xyz, w = attribute('what', 'vec4').x;
     const p0 = attribute('position', 'vec4').xyz.mul(unit), white = trunk.not().and(w.greaterThan(0.0025)).and(w.lessThan(0.006)),
-      c = isLeaf ? null : this.#cushion(p0, n0, uint(M.x), big, M.y.add(whose ?? 0.5), this.kind.element(k.mul(4).add(3)).w, gone),
-      at0 = c ? white.select(c.p, p0) : p0, n = c ? white.select(c.n, n0) : n0;
+      // place and direction in one go: apart, the chip works out every cushion twice
+      both = Fn(() => {
+        const p = vec3(p0).toVar(), n = vec3(n0).toVar();
+        if (!isLeaf) If(white, () => {
+          const c = this.#cushion(p0, n0, uint(M.x), big, M.y.add(whose ?? 0.5), this.kind.element(k.mul(4).add(3)).w, gone);
+          p.assign(c.p);
+          n.assign(c.n);
+        });
+        If(trunk.not(), () => {
+          p.assign(A.xyz.add(turn(Q, p.mul(big))));
+          n.assign(turn(Q, n));
+        });
+        return mat3(p, n, vec3(0));
+      })().toVar();
     return {
-      p: trunk.select(at0, A.xyz.add(turn(Q, at0.mul(big)))),
-      n: trunk.select(n, turn(Q, n)),
+      p: both.element(0),
+      n: both.element(1),
       u: trunk.select(u, turn(Q, u)),
       phase: trunk.select(float(0), M.y),
       shade: trunk.select(float(1), M.z),
@@ -431,7 +444,7 @@ export class Forest {
   /** What the air does to a drawn tree, as worked out when it was chosen. */
   #air(slot) {
     const A = storage(this.breath, 'vec4', (NEAR_MAX + CARDS) * 2).toReadOnly(), a = varying(A.element(slot.mul(2))), b = varying(A.element(slot.mul(2).add(1)));
-    return { add: a.xyz, field: a.w, pass: b.xyz, lamp: vec3(0.7, 0.41, 0.19).mul(b.w) };
+    return { sunny: A.element(slot.mul(2)).w, add: a.xyz, field: a.w, pass: b.xyz, lamp: vec3(0.7, 0.41, 0.19).mul(b.w) };
   }
   /** Light on needles, bark and snow. s.gloss: less shine where single needles are too far to be seen (they shade each other). sun: how much of it arrives, sky: how open the place is. */
   #light(s, wp, sun, sky, air, field) { // field: how much of the open snow round the tree lies in the sun
@@ -484,8 +497,8 @@ export class Forest {
     const sway = moved(t.time), isSnow = isLeaf ? float(0) : step(0.0025, what.x).mul(step(what.x, 0.006)), p = spin(a, flat).add(sway).sub(vec3(0, gone.mul(gone).mul(isSnow).mul(0.9).div(s), 0)), wp = p.mul(s).add(T.xyz), d = length(T.xyz.sub(this.eye));
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: isLeaf ? THREE.DoubleSide : THREE.FrontSide }),
       N = varying(spin(a, g.n)), U = varying(spin(a, g.u)), W = varying(what), q = varying(p), one = varying(vec4(I.z, K1.w, K1.z.mul(this.#load(I, T)).mul(1.7).add(smoothstep(0, 0.2, this.#load(I, T)).mul(0.16)).clamp(0, 0.8).mul(gone.mul(-0.75).add(1)), smoothstep(this.#switch(I.z, T.w), this.#switch(I.z, T.w).add(BAND), d))),
-      u = one.x, bark = one.y, dust = one.z, fade = one.w, own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: float(1) }).toVar(),
-      two = varying(vec4(own.y.mul(what.w).mul(g.shade).mul(this.#stand(fract(I.x).div(0.9), high)), own.x.mul(this.#sun(wp, T.w)).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), air = this.#air(slot), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
+      u = one.x, bark = one.y, dust = one.z, fade = one.w, air = this.#air(slot), lit = this.#sun(air.sunny, wp, T.w).toVar(), own = inside({ p, l: t.sunDir, size: vec4(K.x, 0, K.z.mul(I.y), K.w), shape: K1.xy, sun: lit }).toVar(), // a corner in the shade does not ask how much sun its own crown leaves it
+      two = varying(vec4(own.y.mul(what.w).mul(g.shade).mul(this.#stand(fract(I.x).div(0.9), high)), own.x.mul(lit).mul(what.w.mul(0.5).add(0.5)), float(f), this.kind.element(k.mul(4).add(3)).w)), open = two.x, sun = two.y, cut = two.z, sort = two.w, bareTree = step(0.5, sort), leafUv = attribute('uv', 'vec2'), crisp = bareTree.mul(smoothstep(2.2, 1, max(length(leafUv.dFdx().mul(vec2(4096, 2048))), length(leafUv.dFdy().mul(vec2(4096, 2048)))))), field = air.field, slide = varying(vec4(sway.sub(moved(this.before)).mul(s), this.#rush(d))), slid = slide.xyz, rush = slide.w;
     m.positionNode = wp;
     m.colorNode = Fn(() => {
       const V = positionWorld.sub(cameraPosition), x = this.#surface(isLeaf, N, U, W, q, bark, dust, V, bareTree),
@@ -504,9 +517,9 @@ export class Forest {
     m.mrtNode = mrt({ velocity: vec4(v0.xy.div(v0.w).sub(v1.xy.div(v1.w)), t.velocity(positionWorld).z, 1) });
     return new THREE.Mesh(geo, m);
   }
-  /** Shade of the mountain, of other trees and of houses. The test starts outside the crown: the tree's own shade is worked out exactly. */
-  #sun(wp, h) {
-    return this.t.sunlit(wp.xz).mul(this.t.castFor(wp.add(this.t.sunDir.mul(h.mul(0.3).add(1.4))), wp));
+  /** Shade of the mountain (sunny: once per tree), of other trees and of houses. The test starts outside the crown: the tree's own shade is worked out exactly. */
+  #sun(sunny, wp, h) {
+    return sunny.mul(this.t.castOne(wp.add(this.t.sunDir.mul(h.mul(0.3).add(1.4))), wp));
   }
   /** Take the pictures: every kind from all sides, drawn twice as fine and then averaged down. */
   #film() {
@@ -618,24 +631,24 @@ export class Forest {
         const a0 = texture(film, cell(q)).grad(gx, gy).a.toVar(), z = texture(film2, cell(q)).grad(gx, gy).z.div(max(a0, 0.05)).mul(2).sub(1).mul(step(0.1, a0)).toVar();
         q.assign(vec2(at.x.mul(cos(da)).add(z.mul(sin(da))), low.mul(cos(de)).add(z.mul(sin(de)).mul(H.x.div(H.y)))));
       });
-      return { a: texture(film, cell(q)).grad(gx, gy).toVar(), b: texture(film2, cell(q)).grad(gx, gy).toVar(), px };
+      return { a: texture(film, cell(q)).grad(gx, gy).toVar(), b: () => texture(film2, cell(q)).grad(gx, gy).toVar(), px };
     };
     if (cast) {
       m.colorNode = Fn(() => {
         const x = look(float(0.5), float(0.5), max(at.y, -0.9));
         Discard(x.a.a.lessThan(0.4).or(grainOf(float(0)).greaterThan(smoothstep(-1.7, -0.98, at.y))));
-        const z = x.b.z.div(max(x.a.a, 0.05)).mul(2).sub(1);
+        const z = x.b().z.div(max(x.a.a, 0.05)).mul(2).sub(1);
         return vec4(t.castDepth(positionWorld).add(z.mul(H.x).mul(S)), 0, 0, 1);
       })();
       m.userData.cast = m;
       return new THREE.Mesh(geo, m);
     }
-    const from = this.#switch(I.z, T.w), three = varying(vec4(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(wp, T.w).mul(fract(I.x).mul(smoothstep(620, 860, d)).mul(-0.6).add(1)), this.#rush(d), fract(I.x).div(0.9))), fade = three.x, shade = three.y, rush = three.z, air = this.#air(instanceIndex.add(NEAR_MAX)), field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
+    const air = this.#air(instanceIndex.add(NEAR_MAX)), from = this.#switch(I.z, T.w), three = varying(vec4(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(air.sunny, wp, T.w).mul(fract(I.x).mul(smoothstep(620, 860, d)).mul(-0.6).add(1)), this.#rush(d), fract(I.x).div(0.9))), fade = three.x, shade = three.y, rush = three.z, field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), x = look(mix(grain, float(0.5), rush), mix(fract(grain.mul(7.13)), float(0.5), rush)), keep = x.a.a.mul(log2(max(x.px, 1)).min(6).mul(0.1).add(1.05)).greaterThanEqual(mix(fract(grain.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(grain.lessThan(fade)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());
       If(keep, () => {
-        const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b.div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
+        const w = max(x.a.a, 0.02), alb = x.a.rgb.div(w).toVar(), v = x.b().div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape, sun: shade }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
         const look4 = this.kind.element(uint(no).mul(4).add(3)).toVar(), plain = look4.xyz,
           tint = this.#tint(u, look4.w), shed = float(0).toVar(),
@@ -764,14 +777,14 @@ export class Forest {
     // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
     const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
     let close = 0;
-    this.around(x, z, scale * 54 + BAND + 1, i => {
+    this.around(x, z, scale * 54 + 2.5 + BAND + 1, i => {
       close++;
       const o = i * 4, h = T[o + 3], low = T[o + 1];
       for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;
       const k = I[o] | 0, kd = kinds[k], s = h / kd.H, R = (kd.reach * 1.3 + 4.5) * s + 0.5, flat = Math.hypot(T[o] - x, T[o + 2] - z), up = Math.max(y - low - h * 1.1, low - y, 0), tall = Math.max(Math.abs(y - low), Math.abs(y - low - h * 1.1)),
         least = (Math.max(Math.hypot(Math.max(flat - R, 0), up) - 1, 0) * 0.86) / scale, most = (Math.hypot(flat + R, tall) * 1.14) / scale;
       for (let l = 0; l < LODS; l++) {
-        if (most < EDGE[l] * 0.86) break;
+        if (most < EDGE[l] * (1 - MELT)) break;
         if (least * 0.8 < EDGE[l + 1]) W[(NB + k) * LODS + l] = 1;
         if (least < EDGE[l + 1]) for (const b of this.uses[k]) W[b * LODS + l] = 1;
       }

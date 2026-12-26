@@ -657,6 +657,20 @@ export class TerrainView {
         .add(one(this.castFar, true, 1.4).mul(k.oneMinus()).mul(farPart(d)))
         .oneMinus();
     };
+    /** The same answer, but a picture is only asked where it has a say: for the many corners of trees, nearly all of which need one of the two or none. */
+    this.castOne = Fn(([wp, seen]) => {
+      const d = length(seen.sub(cameraPosition)).toVar(),
+        k = nearPart(d).toVar(),
+        shut = float(0).toVar(),
+        one = (map, far, bias) => step(deep(wp, far).add(bias), texture(map.texture, look(wp, far).div(2048)).level(0).r);
+      If(k.greaterThan(0), () => {
+        shut.assign(one(this.castTex, false, 0.6).mul(k));
+      });
+      If(k.lessThan(1).and(d.lessThan(860)), () => {
+        shut.addAssign(one(this.castFar, true, 1.4).mul(k.oneMinus()).mul(farPart(d)));
+      });
+      return shut.oneMinus();
+    });
     this.castPlain = wp => this.castFor(wp, wp);
     /** How much the rider's silhouette blocks the sun at a point. */
     this.riderShade = wp => {
@@ -708,13 +722,27 @@ export class TerrainView {
         d = length(v).toVar(),
         out = vec3(color).toVar();
       If(d.greaterThan(20), () => {
-        out.assign(air(out, wp, eye, v, d));
+        const a = air(wp, eye, v, d);
+        out.assign(out.mul(a.pass).add(a.add));
       }).Else(() => {
         out.mulAssign(this.passing); // a cloud's shadow reaches the nearest snow too
       });
       return out;
     });
-    const air = (color, wp, eye, v, d) => {
+    /** The same air as two numbers for any colour behind it: what it lets through and what it adds. For whoever works it out once for a whole thing. */
+    this.hazeOf = (wp, eye) => {
+      const v = wp.sub(eye).toVar(),
+        d = length(v).toVar(),
+        pass = vec3(this.passing).toVar(),
+        add = vec3(0).toVar();
+      If(d.greaterThan(20), () => {
+        const a = air(wp, eye, v, d);
+        pass.assign(a.pass);
+        add.assign(a.add);
+      });
+      return { pass, add };
+    };
+    const air = (wp, eye, v, d) => {
       const dir = v.div(max(d, 0.01)),
         dy = v.y,
         a = eye.y;
@@ -786,7 +814,7 @@ export class TerrainView {
         away = mix(vec3(this.passing), vec3(off.mul(0.3).add(1), off.mul(0.05).add(1), off.mul(-0.3).add(1)), smoothstep(700, 2600, d)).mul(
           mix(vec3(1), this.beyond, smoothstep(10500, 17000, d)),
         );
-      return color.mul(t).mul(away).add(inscatter.mul(t.oneMinus())).mul(m).add(bank.mul(m.oneMinus())).add(lit);
+      return { pass: t.mul(away).mul(m), add: inscatter.mul(t.oneMinus()).mul(m).add(bank.mul(m.oneMinus())).add(lit) };
     };
     this.haze = (color, wp, eye = cameraPosition) => haze(color, wp, eye);
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.

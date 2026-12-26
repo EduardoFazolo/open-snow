@@ -12,6 +12,7 @@ const WIDE = 5, POINTS = WIDE * 40 + 1, // squares measured in one go
 export class WorkedSnow {
   origin = null; // middle of all numbers sent to the chip
   busy = false;
+  did = 0; // touches so far
   work = [];
   squares = [];
   cols = new Map();
@@ -85,7 +86,7 @@ export class WorkedSnow {
         this.first = { origin: [x, z], y };
       }
       for (let k = 0; k < WIDE; k++) for (let i = 0; i < WIDE; i++) {
-        if (this.floor.has(i0 + i, k0 + k)) continue; // what he has worked on stays
+        if (this.floor.has(i0 + i, k0 + k) && this.#used(i0 + i, k0 + k)) continue; // what he has worked on stays; the rest may have changed under boots and knees
         const data = new Float32Array(SIDE * SIDE);
         for (let b = 0; b < SIDE; b++) for (let a = 0; a < SIDE; a++) data[a + SIDE * b] = h[i * 40 + a + POINTS * (k * 40 + b)];
         this.floor.put(i0 + i, k0 + k, data);
@@ -93,9 +94,16 @@ export class WorkedSnow {
       }
     } finally { this.asking = false; }
   }
+  /** Has a hand changed anything in this square, or right beside it? */
+  #used(i, k) {
+    const s = B * this.clay.cell;
+    for (let z = k * SQUARE - s / 2; z < (k + 1) * SQUARE + s; z += s) for (let x = i * SQUARE - s / 2; x < (i + 1) * SQUARE + s; x += s) if (this.clay.own(x, z)) return true;
+    return false;
+  }
   /** One touch: here at once, on the other core with the next picture. */
   do(name, ...args) {
     this.work.push([name, args]);
+    this.did++;
     const out = this.clay[name](...args);
     this.clay.dirty.clear();
     return out;

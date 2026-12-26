@@ -29,6 +29,7 @@ function crumbs() {
   return cube;
 }
 const ROUND = [0, 1, 2, 3, 4, 5].flatMap(q => { const a = (q * Math.PI) / 3, r = q % 2 ? 0.13 : 0.07; return [Math.cos(a) * r, r * 0.6, Math.sin(a) * r]; });
+const SIX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const key = (i, j, k) => ((i + 1048576) * 2097152 + (k + 1048576)) * 1024 + (j + 512);
 let S = new Float32Array(BIG ** 3), T = new Float32Array(BIG ** 3); // the box being worked on, and how it was before
 const H = new Float32Array(BIG * BIG);
@@ -174,8 +175,9 @@ export class Clay {
         const o = n * (J - j0) + n * n * (K - k0) - i0, s = B * (J - j * B) + BB * (K - k * B) - i * B;
         for (let I = a0; I < a1; I++) b.f[s + I] = S[o + I];
       }
-      // neighbours share the seam: their surface reads a little beyond their own cells
-      for (let q = q0 < 3 ? -1 : 0; q <= (q1 > B - 4 ? 1 : 0); q++) for (let p = m0 < 3 ? -1 : 0; p <= (m1 > B - 4 ? 1 : 0); p++) for (let m = l0 < 3 ? -1 : 0; m <= (l1 > B - 4 ? 1 : 0); m++) { const o = this.#block(i + m, j + p, k + q); if (o) this.dirty.add(o); }
+      b.lab = null;
+      b.fresh = true;
+      this.#wake(b, l0, l1, m0, m1, q0, q1);
     }
     this.touched = true;
   }
@@ -250,35 +252,101 @@ export class Clay {
       return a + much * (back - 1.35 * front); // broken snow takes more room than it did
     });
   }
-  /** Bits that hang in the air come down: returned as [{ x, y, z, r }]. Looks at a box round a place. */
-  loose(x, y, z, r) {
-    const box = this.#open(x, y, z, min(r, (BIG / 2 - 4) * this.cell)), { i0, j0, k0, n } = box, nn = n * n, all = nn * n, who = new Uint8Array(all), stack = [], c = this.cell, out = [];
-    T.set(S.subarray(0, all));
-    const flood = (from, mark) => {
-      stack.push(from); who[from] = mark;
-      const p = { n: 0, x: 0, y: 0, z: 0, cells: [] };
-      while (stack.length) {
-        const o = stack.pop(), I = o % n, J = ((o / n) | 0) % n, K = (o / nn) | 0;
-        if (mark === 2) p.n++, (p.x += I), (p.y += J), (p.z += K), p.cells.push(o);
-        if (I && S[o - 1] < 0 && !who[o - 1]) (who[o - 1] = mark), stack.push(o - 1);
-        if (I < n - 1 && S[o + 1] < 0 && !who[o + 1]) (who[o + 1] = mark), stack.push(o + 1);
-        if (J && S[o - n] < 0 && !who[o - n]) (who[o - n] = mark), stack.push(o - n);
-        if (J < n - 1 && S[o + n] < 0 && !who[o + n]) (who[o + n] = mark), stack.push(o + n);
-        if (K && S[o - nn] < 0 && !who[o - nn]) (who[o - nn] = mark), stack.push(o - nn);
-        if (K < n - 1 && S[o + nn] < 0 && !who[o + nn]) (who[o + nn] = mark), stack.push(o + nn);
-      }
-      return p;
-    };
-    // what reaches the sides of the box hangs on something out there
-    for (let q = 0; q < n; q++) for (let p = 0; p < n; p++) for (const o of [p + n * q, p + n * q + nn * (n - 1), p + nn * q, p + n * (n - 1) + nn * q, n * p + nn * q, n - 1 + n * p + nn * q]) if (S[o] < 0 && !who[o]) flood(o, 1);
-    for (let o = 0; o < all; o++) {
-      if (S[o] >= 0 || who[o]) continue;
-      const p = flood(o, 2);
-      for (const q of p.cells) for (const s of [0, 1, -1, n, -n, nn, -nn, 2, -2, 2 * n, -2 * n, 2 * nn, -2 * nn]) if (q + s >= 0 && q + s < all && who[q + s] !== 1) S[q + s] = this.far;
-      out.push({ x: (i0 + p.x / p.n) * c, y: (j0 + p.y / p.n) * c + this.y0, z: (k0 + p.z / p.n) * c, r: ((p.n * c ** 3 * 3) / (4 * Math.PI)) ** (1 / 3) });
+  /** Whatever hangs on nothing, or only on a thread, is taken out of the snow, wherever it is and however large: returned as [{ x, y, z, r }].
+      A block's own pieces are kept until it changes; then only the seams between blocks are followed, so this is cheap enough to ask often. */
+  loose() {
+    const c = this.cell, core = -0.45 * c, list = [...this.blocks.values()], start = new Map(), up = [], hang = [], sum = [];
+    const root = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+    for (const b of list) {
+      if (!b.lab) this.#pieces(b, core);
+      start.set(b, up.length);
+      for (const p of b.parts) up.push(up.length), sum.push({ ...p, b });
     }
-    if (out.length) this.#close(box);
-    return out;
+    const held = new Uint8Array(up.length);
+    for (const b of list) {
+      const s = start.get(b);
+      if (b.parts.length) for (let d = 0; d < 6; d++) {
+        const v = SIX[d], o = this.#block(b.i + v[0], b.j + v[1], b.k + v[2]);
+        if (o !== null && d & 1) continue; // this seam is followed from the other side
+        const was = b.seams[d];
+        if (!was || was.o !== o || was.lab !== o?.lab) b.seams[d] = { o, lab: o?.lab, pairs: this.#seam(b, o, d, core) };
+        for (const p of b.seams[d].pairs) {
+          if (o === null) held[s + p - 1] = 1;
+          else { const x = root(s + (p >> 12) - 1), y = root(start.get(o) + (p & 4095) - 1); if (x !== y) up[y] = x; }
+        }
+      }
+    }
+    for (let a = 0; a < up.length; a++) if (held[a]) held[root(a)] = 1;
+    const falls = new Map();
+    for (let a = 0; a < up.length; a++) {
+      const r = root(a);
+      if (held[r]) continue;
+      const p = sum[a], f = falls.get(r) ?? falls.set(r, { n: 0, x: 0, y: 0, z: 0 }).get(r);
+      f.n += p.n; f.x += p.x + p.n * p.b.i * B; f.y += p.y + p.n * p.b.j * B; f.z += p.z + p.n * p.b.k * B;
+      (p.b.off ??= new Set()).add(a - start.get(p.b) + 1);
+      for (const [i, j, k] of SIX) { const o = this.#block(p.b.i + i, p.b.j + j, p.b.k + k); if (o) o.fresh = true; }
+    }
+    // Gone is also every hair and flake no thicker than a grain of this net: snow does not stand like that.
+    const gone = [], stays = (I, J, K) => { const b = this.#block(I >> 4, J >> 4, K >> 4); if (b === null) return this.#one(I, J, K) < core; const l = b.lab[(I & 15) + B * (J & 15) + BB * (K & 15)]; return l > 0 && !b.off?.has(l); };
+    for (const b of list) {
+      if (!b.fresh && !b.off) continue;
+      for (let o = 0; o < BBB; o++) {
+        if (b.f[o] >= 0 || (b.lab[o] && !b.off?.has(b.lab[o]))) continue;
+        const I = b.i * B + (o & 15), J = b.j * B + ((o >> 4) & 15), K = b.k * B + (o >> 8);
+        if (!(stays(I + 1, J, K) || stays(I - 1, J, K) || stays(I, J + 1, K) || stays(I, J - 1, K) || stays(I, J, K + 1) || stays(I, J, K - 1))) gone.push([b, o]);
+      }
+    }
+    for (const [b, o] of gone) {
+      const I = o & 15, J = (o >> 4) & 15, K = o >> 8;
+      b.f[o] = c;
+      b.lab[o] = 0;
+      this.#wake(b, I, I, J, J, K, K);
+    }
+    // the air round it knows it is gone
+    for (const [b, o] of gone) for (const [i, j, k] of SIX) {
+      const I = b.i * B + (o & 15) + i, J = b.j * B + ((o >> 4) & 15) + j, K = b.k * B + (o >> 8) + k, q = this.#block(I >> 4, J >> 4, K >> 4), at = (I & 15) + B * (J & 15) + BB * (K & 15);
+      if (q !== null && q.f[at] >= 0) q.f[at] = max(q.f[at], c);
+    }
+    for (const b of list) (b.off = undefined), (b.fresh = false);
+    for (const [b] of gone) b.lab = null;
+    for (const f of falls.values()) hang.push({ x: (f.x / f.n) * c, y: (f.y / f.n) * c + this.y0, z: (f.z / f.n) * c, r: ((f.n * c ** 3 * 3) / (4 * Math.PI)) ** (1 / 3) });
+    return hang;
+  }
+  /** Which pieces of two neighbours touch; beside a block nobody has worked: which of its pieces lie against the ground itself, and it holds. */
+  #seam(b, o, d, core) {
+    const e = d >> 1, side = d & 1 ? -1 : 1, one = e === 0 ? 1 : e === 1 ? B : BB, p = e === 0 ? B : 1, q = e === 2 ? B : BB, mine = side > 0 ? one * (B - 1) : 0, c = this.cell, v = SIX[d], out = new Set();
+    for (let w = 0; w < B; w++) for (let u = 0; u < B; u++) {
+      const at = mine + p * u + q * w, l = b.lab[at];
+      if (!l) continue;
+      if (o !== null) { const m = o.lab[at - one * (B - 1)]; if (m) out.add(l * 4096 + m); }
+      else if (!out.has(l) && this.#none((b.i * B + (at & 15) + v[0]) * c, (b.j * B + ((at >> 4) & 15) + v[1]) * c + this.y0, (b.k * B + (at >> 8) + v[2]) * c) < core) out.add(l);
+    }
+    return [...out];
+  }
+  /** Which cells of a block hang together. */
+  #pieces(b, core) {
+    const f = b.f, lab = (b.lab = new Uint16Array(BBB)), stack = [];
+    b.parts = [];
+    b.seams = [];
+    for (let s = 0; s < BBB; s++) {
+      if (f[s] >= core || lab[s]) continue;
+      const p = { n: 0, x: 0, y: 0, z: 0 }, l = b.parts.push(p), go = o => { if (f[o] < core && !lab[o]) (lab[o] = l), stack.push(o); };
+      go(s);
+      while (stack.length) {
+        const o = stack.pop(), I = o & 15, J = (o >> 4) & 15, K = o >> 8;
+        p.n++; p.x += I; p.y += J; p.z += K;
+        if (I) go(o - 1);
+        if (I < 15) go(o + 1);
+        if (J) go(o - B);
+        if (J < 15) go(o + B);
+        if (K) go(o - BB);
+        if (K < 15) go(o + BB);
+      }
+    }
+  }
+  /** These cells changed: the surface has to be made again, also that of neighbours who share the seam and read a little beyond their own cells. */
+  #wake(b, l0, l1, m0, m1, q0, q1) {
+    for (let q = q0 < 3 ? -1 : 0; q <= (q1 > B - 4 ? 1 : 0); q++) for (let p = m0 < 3 ? -1 : 0; p <= (m1 > B - 4 ? 1 : 0); p++) for (let m = l0 < 3 ? -1 : 0; m <= (l1 > B - 4 ? 1 : 0); m++) { const o = this.#block(b.i + m, b.j + p, b.k + q); if (o) this.dirty.add(o); }
   }
   /** Litres of snow above the untouched ground, less what was dug out. For tests. */
   volume() {
@@ -322,6 +390,16 @@ export class Clay {
       return (A + (D - A) * g) * (1 - h) + (E + (G - E) * g) * h;
     };
     const same = v => abs(light[3 * v + 2] + this.under) < 0.0012;
+    // Where the worked snow ends it goes on straight down into the ground: the ground beside it may still sink under a boot, and nobody shall look in between.
+    const under = new Map(), below = v => {
+      let u = under.get(v);
+      if (u === undefined) {
+        for (let a = 0; a < 3; a++) (place[3 * count + a] = place[3 * v + a]), (tilt[3 * count + a] = tilt[3 * v + a]), (light[3 * count + a] = light[3 * v + a]);
+        place[3 * count + 1] -= 0.14;
+        under.set(v, (u = count++));
+      }
+      return u;
+    };
     let count = 0, t = 0, some = 0;
     for (let K = m - 1; K <= m + B; K++) for (let J = m - 1; J <= m + B; J++) for (let I = m - 1, o = I + n * J + nn * K; I <= m + B; I++, o++) some |= F[o] < 0 ? 1 : 2;
     if (some !== 3) return { corners: 0, place, tilt, light, count: 0, faces };
@@ -373,6 +451,10 @@ export class Clay {
         if (same(A) && same(D) && same(E) && same(G)) continue; // nobody has touched it here: the ground itself is seen
         if (s) (faces[t++] = A), (faces[t++] = D), (faces[t++] = E), (faces[t++] = A), (faces[t++] = E), (faces[t++] = G);
         else (faces[t++] = A), (faces[t++] = E), (faces[t++] = D), (faces[t++] = A), (faces[t++] = G), (faces[t++] = E);
+        for (const [v, w] of [[A, D], [D, E], [E, G], [G, A]]) if (same(v) && same(w) && count < V - 2 && t < 6 * V - 12) {
+          const x = below(v), y = below(w);
+          for (const u of [v, w, y, v, y, x, v, y, w, v, x, y]) faces[t++] = u;
+        }
       }
     }
     return { corners: count, place, tilt, light, count: t, faces };

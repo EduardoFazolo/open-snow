@@ -416,19 +416,36 @@ export class Hands {
     this.look.pitch = Math.min(w.pitch, -1);
     this.snow.know(s.at.x, s.at.z);
     this.cur = { p: s.at.clone(), n: V(0, 1, 0) };
+    this.settled = false;
     this.how = { low: 1, knees: 1, tall: 0, lean: 0.5 };
     this.beat = 0;
     this.tool = null;
     this.moved = true;
     this.#go('kneel');
   }
-  /** Bits that hang in the air fall; a large piece comes down as a heap. */
-  #tidy(at) {
+  /** What hangs on nothing breaks apart and falls; where it lands it lies as a heap. */
+  #tidy() {
     const S = this.snow;
-    for (const f of S.do('loose', at.x, at.y, at.z, 0.26)) {
-      if (f.r > 0.018) S.do('add', f.x, S.top(f.x, f.z) + f.r * 0.3, f.z, f.r, { seed: (R() * 999) | 0, lumpy: 1.6, flat: 0.7 });
-      this.#spray(f, Math.min(4 + ((f.r * 200) | 0), 16), 0.3);
+    this.dirty = false;
+    this.sift = 0;
+    for (const f of S.do('loose')) {
+      const low = S.top(f.x, f.z) ?? f.y, h = Math.max(f.y - low, 0), t = Math.sqrt((2 * h) / 9.81), many = Math.min(3 + ((f.r * 420) | 0), 60);
+      for (let k = 0; k < many; k++) {
+        a.set(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(f.r * Math.cbrt(R()));
+        this.crumbs.drop(f.x + a.x, f.y + a.y, f.z + a.z, 0.0016 + Math.min(f.r * 0.3, 0.02) * R() ** 2, a.x * 2, -0.1 * R(), a.z * 2);
+      }
+      if (f.r > 0.018) (this.falls ??= []).push({ x: f.x, z: f.z, r: f.r, t });
     }
+  }
+  /** Fallen snow arrives. */
+  #arrive(dt) {
+    if (!this.falls?.length) return;
+    this.falls = this.falls.filter(f => {
+      if ((f.t -= dt) > 0) return true;
+      const S = this.snow, y = S.top(f.x, f.z);
+      if (y !== null) S.do('add', f.x, y + f.r * 0.25, f.z, f.r, { seed: (R() * 999) | 0, lumpy: 1.6, flat: 0.6 });
+      return false;
+    });
   }
   /** Crumbs that jump away where hands break the snow. */
   #spray(p, many, power = 1) {
@@ -475,7 +492,7 @@ export class Hands {
       w.yaw += turn;
       L.yaw += turn;
       this.shuffle = (this.shuffle ?? 0) + dt;
-      if (this.shuffle > 0.5) (this.shuffle = 0), this.events.push({ type: 'press', force: 0.2, at: w.pos.clone() });
+      if (this.shuffle > 0.5) (this.shuffle = 0), S.know(cur.p.x, cur.p.z), this.events.push({ type: 'press', force: 0.2, at: w.pos.clone() });
     }
     // Where the hands are now.
     if (tool !== 'pull' || this.tool !== 'pull') {
@@ -488,7 +505,7 @@ export class Hands {
         L.yaw += Math.atan2(Math.sin(y), Math.cos(y)) * k;
       }
     }
-    if (!S.ready(cur.p.x, cur.p.z, 0.75)) S.know(cur.p.x, cur.p.z);
+    if (!S.ready(cur.p.x, cur.p.z, 0.75) || (t > 0.6 && !this.settled)) (this.settled = t > 0.6), S.know(cur.p.x, cur.p.z); // once more when his knees have pressed the snow
     const can = S.ready(cur.p.x, cur.p.z, 0.4) && t > 0.18;
     a.set(...C.normal(cur.p.x, cur.p.y, cur.p.z, [0, 0, 0], 0.02));
     cur.n.lerp(a, 1 - Math.exp(-18 * dt)).normalize();
@@ -500,7 +517,7 @@ export class Hands {
     H.lean = smooth(own.x, 0.45, 0.85);
     if (i.ballHit && can) { this.#stop(); return this.#ball(cur.p.clone()); }
     if (tool !== this.tool) { this.#stop(); this.tool = tool; this.beat = 0; this.hold = null; }
-    const z = this.size;
+    const z = this.size, before = S.did;
     if (tool === 'more') this.#more(dt, can);
     else if (tool === 'pull' && can) this.#pull(dt);
     else if (tool === 'pat' && can) {
@@ -529,6 +546,10 @@ export class Hands {
       }
     } else this.#rest1(z);
     for (const [h, l] of this.loads.entries()) if (tool !== 'more') l.r = 0;
+    // What his hands cut off falls at once; only while he pulls it waits until he lets go.
+    if (tool === 'more' || tool === 'pat') this.dirty = true;
+    this.sift = (this.sift ?? 0) + dt;
+    if (this.dirty && tool !== 'pull' && this.sift > (S.did === before ? 0.18 : 0.4)) this.#tidy(); // in a picture where the hands themselves have nothing to do
   }
   /** Beside the place of work, where the left or the right hand comes down on the snow. */
   #beside(h, wide) {
@@ -640,8 +661,7 @@ export class Hands {
   }
   /** The button is let go: what no longer hangs on anything comes down. */
   #stop() {
-    if (this.dirty && this.cur) this.#tidy(this.cur.p);
-    this.dirty = false;
+    if (this.dirty) this.#tidy();
     this.hold = null;
     this.tool = null;
     for (const l of this.loads ?? []) (l.r = 0), (l.from = null);
@@ -659,6 +679,7 @@ export class Hands {
       if (h > 0.025 && h < 0.4) {
         const y = this.snow.top(X, Z);
         this.snow.do('drag', X, y - 0.03, Z, 0, -h * 0.75, 0, 0.19);
+        this.#tidy();
         this.crumbs.stir(X, y, Z, 0.2, false);
         this.#spray(a.set(X, y, Z), 6, 0.6);
         this.events.push({ type: 'press', force: 0.7, at: V(X, y, Z) });
@@ -689,7 +710,7 @@ export class Hands {
       return; // the rest with the next picture
     }
     this.rode = (this.rode ?? V()).copy(p);
-    if (this.struck) this.#tidy(this.struck), (this.struck = null); // he is through: what now hangs in the air comes down
+    if (this.struck) this.#tidy(), (this.struck = null); // he is through: what now hangs in the air comes down
   }
   // ---- throwing
   /** k 1: far back, 0: over the shoulder, -1: stretched out ahead. */
@@ -788,6 +809,7 @@ export class Hands {
     if (!this.crumbs) return;
     const floor = (x, z) => this.floor(x, z);
     this.crumbs.pass(dt, floor);
+    this.#arrive(dt);
     for (const p of [...this.pieces]) {
       if (!p.v) continue;
       const steps = Math.ceil((p.v.length() * dt) / 0.05) || 1, h = dt / steps, was = p.v.length();
@@ -814,7 +836,7 @@ export class Hands {
     n.set(...k);
     if (hard > 0.3) S.do('take', x - k[0] * p.r * 0.5, y - k[1] * p.r * 0.5, z - k[2] * p.r * 0.5, p.r * (0.7 + 0.7 * hard), { seed: (R() * 999) | 0, torn: 1.4 });
     S.do('add', x - k[0] * p.r * (0.5 + hard), y - k[1] * p.r * (0.5 + hard), z - k[2] * p.r * (0.5 + hard), p.r * lerp(1, 0.6, hard), { seed: (R() * 999) | 0, lumpy: 1.7, flat: 0.8 });
-    if (hard > 0.3) this.#tidy(p.pos);
+    if (hard > 0.3) this.#tidy();
     if (hard > 0.2) return this.#burst(p, n.clone());
     this.events.push({ type: 'splat', force: 0.15, at: p.pos.clone() });
     this.pieces.splice(this.pieces.indexOf(p), 1);

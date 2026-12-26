@@ -51,9 +51,40 @@ test('pushing along the ground makes a hollow behind and a heap before the hands
 test('what hangs in the air comes down', () => {
   const c = make();
   c.add(X, slope(X, Z) + 0.3, Z, 0.05);
-  const bits = c.loose(X, slope(X, Z) + 0.2, Z, 0.3);
+  const bits = c.loose();
   assert.equal(bits.length, 1);
   assert.ok(Math.abs(top(c) - slope(X, Z)) < 0.01);
+});
+test('a head cut off at the neck falls, however large, and nothing else does', () => {
+  const c = make();
+  for (let k = 0; k < 26; k++) c.add(X, top(c), Z, 0.13, { seed: k });
+  const h = top(c) - slope(X, Z), cut = slope(X, Z) + h * 0.45;
+  assert.ok(h > 0.6);
+  assert.equal(c.loose().length, 0);
+  for (let a = -0.3; a <= 0.3; a += 0.04) for (let b = -0.3; b <= 0.3; b += 0.04) c.take(X + a, cut, Z + b, 0.05);
+  const bits = c.loose();
+  assert.ok(bits.some(b => b.r > 0.12), JSON.stringify(bits));
+  assert.ok(top(c) < cut + 0.01);
+  assert.ok(top(c) > cut - 0.12, 'the foot stays');
+  assert.equal(c.loose().length, 0);
+});
+test('a snow bridge with both feet on the ground stays', () => {
+  const c = make();
+  for (let k = 0; k < 14; k++) c.add(X, top(c), Z, 0.12, { seed: k });
+  const h = top(c), y = slope(X, Z) + 0.12;
+  for (let b = -0.3; b <= 0.3; b += 0.03) c.take(X, y, Z + b, 0.05);
+  assert.equal(c.loose().filter(b => b.r > 0.02).length, 0);
+  assert.ok(Math.abs(top(c) - h) < 0.01);
+});
+test('looking for loose snow is cheap', () => {
+  const c = make();
+  for (let k = 0; k < 60; k++) c.add(X + 0.4 * Math.sin(k), top(c, X + 0.4 * Math.sin(k)), Z + 0.4 * Math.cos(k * 1.7), 0.12, { seed: k });
+  c.loose();
+  const t = [];
+  for (let k = 0; k < 20; k++) { c.add(X, top(c), Z, 0.07, { seed: k }); const a = performance.now(); c.loose(); t.push(performance.now() - a); }
+  t.sort((a, b) => a - b);
+  console.log('loose', t[5].toFixed(2), t[19].toFixed(2), c.blocks.size);
+  assert.ok(t[5] < 6, `${t[5]} ms`);
 });
 test('the skin has no holes between blocks: every edge above the ground belongs to two faces', () => {
   const c = make();

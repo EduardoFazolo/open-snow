@@ -313,6 +313,7 @@ export class Player {
       w.eye.copy(w.pos);
       w.eye.y += 1.68 - w.sink;
       if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
+      w.follow(dt);
       p.figure.updateWalk(w, dt, t);
     } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
     if (this.game.terrain.snowDay.busy && this.view !== false) this.hands.pose(t, p, tracks);

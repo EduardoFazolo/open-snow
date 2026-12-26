@@ -37,7 +37,7 @@ fn bn(p: vec2<f32>) -> f32 { let i = floor(p); let g = p - i; let f = g * g * (3
 fn bh(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`;
 // One boot. p: place in the print's own metres, x to the toes, y to the outside. All noise hangs on the print and its number, so no two are alike.
 // firm 1: a groomed run. The edge stays sharp, the tread is printed. firm 0: deep snow. Walls lean back and break, lumps fall in, the tread is lost.
-const boot = wgslFn(`fn boot(p: vec2<f32>, old: f32, depth: f32, firm: f32, seed: f32, cell: f32) -> f32 {
+const boot = wgslFn(`fn boot(p: vec2<f32>, old: f32, depth: f32, firm: f32, seed: f32, toe: f32, cell: f32) -> f32 {
   let q = p + seed * vec2<f32>(3.7, 1.9); let fine = 1.0 - smoothstep(0.0032, 0.008, cell);
   let ball = length(vec2<f32>(max(abs(p.x - 0.058) - 0.042, 0.0), p.y - 0.004 + 0.10 * (p.x - 0.05) * (p.x - 0.05) * 4.0)) - 0.051; let heel = length(vec2<f32>(max(abs(p.x + 0.092) - 0.020, 0.0), p.y)) - 0.041; let arch = length(vec2<f32>(max(abs(p.x + 0.02) - 0.05, 0.0), p.y - 0.004)) - 0.037;
   var out = bsmin(bsmin(ball, arch, 0.03), heel, 0.03); let loose = 1.0 - firm;
@@ -46,7 +46,7 @@ const boot = wgslFn(`fn boot(p: vec2<f32>, old: f32, depth: f32, firm: f32, seed
   // the sole: heel and ball pressed, the arch a little higher, ribs of snow left in its grooves, here and there broken off
   let bar = abs(fract((p.x + 0.50 * abs(p.y)) / 0.024 + 0.3) - 0.5) * 0.024; let mid = abs(p.y - 0.002);
   let rib = max(1.0 - smoothstep(0.0022, 0.0046, bar), 1.0 - smoothstep(0.0020, 0.0042, mid)) * smoothstep(-0.004, -0.009, out) * smoothstep(0.30, 0.62, 0.6 * bn(q / 0.026 + 11.0) + 0.4 * bn(q / 0.009 + 15.0) + 0.10 * firm);
-  let hollow = smoothstep(0.045, 0.02, abs(p.x + 0.033)); let press = 1.0 + (bn(vec2<f32>(seed * 7.1, 0.5)) - 0.5) * 2.2 * p.x + (bn(vec2<f32>(seed * 5.3, 9.5)) - 0.5) * 3.0 * p.y;
+  let hollow = smoothstep(0.045, 0.02, abs(p.x + 0.033)); let press = 1.0 + (bn(vec2<f32>(seed * 7.1, 0.5)) - 0.5) * 2.2 * p.x + 5.5 * toe * p.x + (bn(vec2<f32>(seed * 5.3, 9.5)) - 0.5) * 3.0 * p.y;
   let grain = (bn(q / 0.021 + 5.0) - 0.5) * mix(0.012, 0.0024, firm) + (bn(q / 0.0075 + 2.0) - 0.5) * 0.0018 * fine;
   let floorY = -depth * press + rib * 0.0036 * fine * (0.35 + 0.65 * firm) * (0.6 + 0.8 * bn(q / 0.05 + 33.0)) + hollow * min(0.10 * depth + 0.0015, 0.008) + grain * step(e, wall);
   var h = select(old, mix(old, min(floorY, old), w), w > 0.0);
@@ -120,7 +120,7 @@ export class CloseSnow {
     const press = (map, n, cell, box, k) => Fn(() => {
       const i = int(instanceIndex), o = ivec2(i.mod(box), i.div(box)).toVar(), c = o.add(ivec2(corner)), e = map.element(at(c, n)),
         p = vec2(o).add(0.5).mul(cell).sub(b.element(k).xy).toVar(), d = a.element(k);
-      e.assign(boot({ p: vec2(p.dot(d.xy), p.dot(vec2(d.y.negate(), d.x)).mul(d.z)), old: e, depth: b.element(k).z, firm: b.element(k).w, seed: d.w, cell: float(cell) }));
+      e.assign(boot({ p: vec2(p.dot(d.xy), p.dot(vec2(d.y.negate(), d.x)).mul(d.z)), old: e, depth: b.element(k).z, firm: b.element(k).w, seed: d.w.floor(), toe: d.w.fract(), cell: float(cell) }));
     })().compute(box * box);
     this.near = press(this.map, N, CELL, BOX, 0);
     this.far = press(tracks.depth, WIDE_N, WIDE, WIDE_BOX, 0);
@@ -133,7 +133,7 @@ export class CloseSnow {
   }
   /** Hands take, push or lay down snow: from (x, z) along (ax, az), r wide. depth: how far below the untouched snow, pile: how much is laid on, crumbs 0..1. All in metres. */
   hand(x, z, { ax = 0, az = 0, r = 0.09, depth = 0, pile = 0, crumbs = 0, firm = 0 }) { this.jobs.push({ hand: true, x, z, ax, az, r, depth, pile, crumbs, firm }); }
-  boot(e) { this.jobs.push({ x: e.x, z: e.z, heading: e.heading, side: e.side < 0 ? -1 : 1, depth: e.depth, firm: e.groomed, number: (this.number = (this.number + 1) % 61) }); }
+  boot(e) { this.jobs.push({ x: e.x, z: e.z, heading: e.heading, side: e.side < 0 ? -1 : 1, depth: e.depth, firm: e.groomed, number: (this.number = (this.number + 1) % 61) + 0.9 * (e.run ?? 0) }); } // the fraction: he runs, the toe goes in deeper
   /** Before the ground is drawn: moves the fine map along, presses the new prints. */
   flush(renderer, eye, x, z, on) {
     const { value } = this.map;

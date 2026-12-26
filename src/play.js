@@ -384,10 +384,12 @@ export class Play {
     }
     if (this.hands.busy) w.input.x = w.input.y = 0;
     else if (this.hands.mode === 'roll') this.hands.roll.steer(w, dt);
-    for (; this.acc >= DT; this.acc -= DT) {
-      w.step(DT);
+    // On foot the last piece of time is never left over: at a run 1/120 s is four centimetres, and the picture would shake.
+    for (let n = Math.ceil(this.acc / DT - 1e-6), h = this.acc / n; n > 0; n--) {
+      w.step(h);
       this.resort.collide(w);
     }
+    this.acc = 0;
     this.hands.walkInto(w);
     if (this.figure.ahead) this.figure.ahead.value = this.hands.knees.v > 0.25 || this.hands.bow.v > 0.25 ? 2 : 0; // bent over his work he sees sleeves and gloves, not the inside of his collar
     this.figure.updateWalk(w, dt, this.time);

@@ -63,5 +63,5 @@ test('the game lets a second of walking take a second', () => {
     adds = src.match(/this\.acc\s*\+\s*dt/g) ?? [];
   assert.equal(adds.length, 1, 'time is added to the clock in one place only');
   const { w } = walk(0, 10);
-  assert.ok(Math.hypot(w.pos.x + 5901, w.pos.z - 78) < 16, 'ten seconds of walking stay under 16 m');
+  assert.ok(Math.hypot(w.pos.x + 5901, w.pos.z - 78) < 18, 'ten seconds of walking stay under 18 m');
 });

@@ -99,7 +99,7 @@ export function rides(part, parts = 4) {
     const rnd = random(run * 7919 + 1), own = random(run * 3571 + 9), ground = hills(0.12 + 0.3 * rnd(), 0.4 + rnd(), rnd() > 0.4 ? 1 : rnd()), r = new Rider(ground), w = new Walker(ground), fig = new Figure(), q = Q();
     const rate = [30, 60, 100, 120][run % 4];
     r.place(0, 0, Math.PI * rnd(), 3 + 12 * rnd());
-    let left = 0, mode = 'ride', time = 0, acc = 0, what = '', walked = 0, planted = null, side = 0;
+    let left = 0, mode = 'ride', time = 0, acc = 0, what = '', walked = 0, planted = null;
     watch.cut();
     if ((process.env.ONLY && run !== +process.env.ONLY) || (run >> 2) % parts !== part || (run >> 4) % PARTS !== PART) continue;
     for (let i = 0; i < rate * 20; i++) {
@@ -133,10 +133,13 @@ export function rides(part, parts = 4) {
         fig.updateWalk(w, dt, time);
         walked += dt;
         // A boot that carries the walker stands still in its print.
-        const foot = fig.world[FOOT + (w.side > 0 ? 1 : 0)].p;
-        if (walked > 0.6 && w.phase > 0.36 && w.phase < 0.52 && w.speed > 0.6 && planted && side === w.side) watch.note('boot slip', foot.distanceTo(planted) / dt, 0.22, `run ${run} at ${time.toFixed(2)} s`);
-        planted = foot.clone();
-        side = w.side;
+        // Whatever he does and at any speed: heel or toe, whichever stands, does not move. The first picture in a new place comes out of the binding.
+        for (const i of [0, 1]) {
+          const f = w.feet[i * 2 - 1], F = fig.world[FOOT + i], on = (planted ??= [null, null])[i];
+          const now = f.off == null && walked > 0.6 ? [0.137, -0.137].map(x => V().set(x, 0.05, 0).applyQuaternion(F.q).add(F.p)) : null;
+          if (now && on && f.x === on.x && f.z === on.z) watch.note('boot slip', Math.min(...now.map((p, k) => p.distanceTo(on.at[k]))) / dt, 0.22, `run ${run} at ${time.toFixed(2)} s`);
+          planted[i] = now && { x: f.x, z: f.z, at: now };
+        }
         if (process.env.AT && Math.abs(time - process.env.AT) < 0.05) trace(fig, time);
         watch.see(fig, dt, what, w.pos);
         watch.clothes(fig, dt, what);

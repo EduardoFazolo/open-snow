@@ -319,7 +319,7 @@ export class Carrier {
         this.catching -= dt;
       }
       for (const o of this.#all) o.aim(dt, this.laid); // just taken over, the way to the first wish is a gap to close, not a speed he has
-      for (let k = 1; k <= n; k++) for (const o of this.#all) o.step(h, k / n, w.ease);
+      for (let k = 1; k <= n; k++) for (const o of this.#all) o.step(h, (o.sure ? k - 1 : k) / n, w.ease);
     }
     this.compose(dt);
   }
@@ -390,6 +390,7 @@ export class Carrier {
       const f = this.foot[i], F = w.foot[i];
       if (F.free !== f.free && !this.fresh) this.#release(i, F.free);
       f.free = F.free;
+      f.p.sure = f.q.sure = F.free && w.exact === 1; // walking, a boot comes down on its print and not a centimetre before it: the gap is taken where the step begins
       f.p.goal.copy(F.p);
       f.q.goal.copy(F.q);
       a.copy(AT.ankle).applyQuaternion(F.q).add(F.p);

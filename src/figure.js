@@ -729,14 +729,15 @@ export class Figure {
       this.walking = true;
       if (this.mesh) this.mesh.material = this.interior;
     }
-    if (first || !this.walk.plants || this.frameP.distanceToSquared(w.pos) > 1) this.walk.start(w, first && this.buckled ? 0 : 9);
+    axis.set(1, 0, 0).applyQuaternion(this.world[13].q);
+    const jumped = this.frameP.distanceToSquared(w.pos) > 1;
+    if (first && this.buckled && !jumped) this.walk.start(w, 0, [this.world[1], this.world[2]], Math.atan2(-axis.z, axis.x));
+    else if (first || !this.walk.pitch || jumped) this.walk.start(w);
     this.buckled = null;
     this.#frame(w.pos, STILL, dt, w.vel, first);
     hand.p.copy(this.carrier.board.p.value);
     hand.q.copy(this.carrier.board.q.value);
-    axis.set(1, 0, 0).applyQuaternion(this.carrier.pelvis.value);
-    hand.yaw = Math.atan2(-axis.z, axis.x);
-    this.walk.wish(this.wish, w, dt, time, this.carrier.foot, hand);
+    this.walk.wish(this.wish, w, dt, time, hand, this.carrier.foot);
     this.#show(w.pos, STILL, dt, time, 0.13 * Math.min(w.speed / 1.35, 1.5));
   }
 

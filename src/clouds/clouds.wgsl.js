@@ -15,7 +15,7 @@ struct Frame {
   wind: vec4<f32>, // how far the field has drifted (x, z), how torn the edges are, how fine
   depth: vec4<f32>, // how the game packs depth (2), number of the picture, how many points share one look
   size: vec4<f32>, // of the finished cloud picture, and which point's turn it is
-  kind: vec4<f32>, // cover, flat 0..1, seed
+  kind: vec4<f32>, // cover, flat 0..1, seed, 1: torn cloud that hangs on the mountains
   air: vec4<f32>, // haze, clean air, movement of the field since the last picture (x, z)
   more: vec4<f32> // soft edge, how tall big clouds grow, 1: forget the last picture, share of light from inside
 }`;
@@ -47,13 +47,36 @@ export const smaller = /* wgsl */ `
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { var s = vec4<f32>(0.0);
   for (var k = 0u; k < 8u; k++) { s += textureLoad(from_, id * 2u + vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u), 0); } textureStore(out, id, s / 8.0); }`;
 
+/** The mountains as the wind feels them, over the 40 km of land. r: rounded height, some 700 m wide. g: the country round it, 6 km wide. */
+export const crest = `
+@group(0) @binding(0) var peak: texture_2d<f32>; @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>;
+fn high(p: vec2<f32>) -> f32 { let c = textureLoad(peak, vec2<i32>(clamp((p + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0; return (c.x + c.y * 256.0) * 0.06 + 600.0; }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let p = (vec2<f32>(id.xy) + 0.5) / ${SX}.0 * 40000.0 - 20000.0; var a = 0.0; var b = 0.0; var w = 0.0;
+  for (var y = -4; y < 5; y++) { for (var x = -4; x < 5; x++) { let o = vec2<f32>(f32(x), f32(y)); let k = exp(-dot(o, o) / 9.0); a += high(p + o * 115.0) * k; b += high(p + o * 850.0) * k; w += k; } }
+  textureStore(out, id.xy, vec4<f32>(a / w, b / w, 0.0, 1.0)); }`;
 /** Where cloud may be: 0 outside, rising to 1 some 200 m inside. Everything finer is cut out of it later. */
 export const shape = frame + tools + /* wgsl */ `
-@group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var nt: texture_3d<f32>; @group(0) @binding(2) var ns: sampler; @group(0) @binding(3) var out: texture_storage_3d<rgba8unorm, write>; @group(1) @binding(0) var<uniform> first: vec4<u32>;
+@group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var nt: texture_3d<f32>; @group(0) @binding(2) var ns: sampler; @group(0) @binding(3) var out: texture_storage_3d<rgba8unorm, write>; @group(1) @binding(0) var<uniform> first: vec4<u32>; @group(0) @binding(4) var crests: texture_2d<f32>;
 fn hash(p: vec3<i32>) -> vec3<f32> { var q = vec3<u32>(p + vec3<i32>(4096)) * vec3<u32>(1597334673u, 3812015801u, 2798796415u); let n = (q.x ^ q.y ^ q.z) * vec3<u32>(1597334673u, 3812015801u, 2798796415u); return vec3<f32>(n >> vec3<u32>(8u)) / 16777215.0; }
 fn N(p: vec3<f32>) -> vec4<f32> { return textureSampleLevel(nt, ns, p, 0.0); }
+fn off(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 { let d = b - a; return distance(p, a + d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0)); }
+/** Cloud made by the mountains: banks behind the crests, caps on the peaks, rags in the valleys, a few shreds in the open sky. It stays where it is, the wind blows through it. */
+fn hung(u: vec3<f32>) -> f32 {
+  let y = F.layer.x + u.y * F.layer.y; let q = fract(u.xz + 0.5); let at = (q - 0.5) * F.layer.z; let s = F.kind.z; let c = textureSampleLevel(crests, ns, q, 0.0).rg; let over = c.r - c.g;
+  let big = N(vec3<f32>(u.x * 2.0, s + 0.37, u.z * 3.0)).r; let mid = N(vec3<f32>(u.x * 5.0, s + 0.71, u.z * 7.0)).r; let lump = N(vec3<f32>(u.x * 13.0, u.y * 1.3 + s, u.z * 17.0)).r; let fine = N(vec3<f32>(u.x * 31.0, u.y * 2.6 + s, u.z * 37.0)).r;
+  // not on the runs, or he rides in fog; and none at the edge of the land, where the field begins again
+  let clear = smoothstep(900.0, 2600.0, min(min(off(at, vec2<f32>(2900.0, 40.0), vec2<f32>(-3300.0, 700.0)), off(at, vec2<f32>(-3300.0, 700.0), vec2<f32>(-5045.0, -1709.0))), off(at, vec2<f32>(-5045.0, -1709.0), vec2<f32>(-7600.0, -1450.0)))) * smoothstep(20000.0, 17500.0, max(abs(at.x), abs(at.y)));
+  let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = 2350.0 + 1100.0 * big;
+  let heart = mix(level, c.r + 90.0, 0.6) + (lump - 0.5) * 500.0; let thick = (sat(there * 4.0) * (180.0 + 700.0 * mid) + 120.0 * sat(there * 8.0)) * clear + (lump - 0.5) * 700.0 * sat(there * 6.0) + (fine - 0.5) * 300.0 * sat(there * 6.0);
+  let dy = y - heart; let bank = sat((thick - abs(dy) * select(1.0, 1.5, dy < 0.0)) / 760.0) * clear;
+  let rag = N(vec3<f32>(u.x * 3.0, s + 0.23, u.z * 8.0)).r * 0.6 + mid * 0.4; let up = 3500.0 + 700.0 * (big - 0.5); let shred = 0.42 * sat((rag - 0.56 + 0.1 * F.kind.x) * 5.0) * sat(1.0 - abs(y - up) / 260.0) * clear;
+  return max(bank, shred);
+}
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
-  let id = id0 + vec3<u32>(0u, 0u, first.x); let u = (vec3<f32>(id) + 0.5) / vec3<f32>(${SX}.0, ${SY}.0, ${SX}.0); let tall = F.layer.y; let wide = F.layer.z; let h = u.y; let s = F.kind.z;
+  let id = id0 + vec3<u32>(0u, 0u, first.x); let u = (vec3<f32>(id) + 0.5) / vec3<f32>(${SX}.0, ${SY}.0, ${SX}.0);
+  if (F.kind.w > 0.5) { textureStore(out, id, vec4<f32>(hung(u) * smoothstep(0.0, 0.05, u.y) * smoothstep(1.0, 0.95, u.y), 0.0, 0.0, 1.0)); return; }
+  let tall = F.layer.y; let wide = F.layer.z; let h = u.y; let s = F.kind.z;
   let warp = (vec2<f32>(N(vec3<f32>(u.x * 2.0, s + 0.13, u.z * 2.0)).g, N(vec3<f32>(u.x * 2.0, s + 0.63, u.z * 2.0)).g) - 0.5) * 0.045; let q = u.xz + warp;
   // groups of clouds, clouds, and their heads
   let group = N(vec3<f32>(q.x, s + 0.37, q.y)).r; let cloud = N(vec3<f32>(q.x * 3.0, s + 0.71, q.y * 3.0)).r; let head = N(vec3<f32>(q.x * 7.0, s + 0.19, q.y * 7.0)).g;
@@ -126,6 +149,12 @@ fn hg(c: f32, g: f32) -> f32 { let q = 1.0 + g * g - 2.0 * g * c; return (1.0 - 
 fn put(p: vec3<f32>) -> vec3<f32> { return vec3<f32>((p.x - F.wind.x) / F.layer.z, (p.y - F.layer.x) / F.layer.y, (p.z - F.wind.y) / F.layer.z); }
 /** How much drop is here. v: the field at this place. wide: size of a point of the picture at this distance. */
 fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
+  if (F.kind.w > 0.5) { // torn: the wind blows through, draws it out along its way and leans it over
+    let r = p - vec3<f32>(6.4, 0.7, 2.7) * F.eye.w; let q = vec3<f32>((r.x * 0.92 + r.z * 0.39 - r.y * 0.7) * 0.42, r.y, r.z * 0.92 - r.x * 0.39); let l = log2(max(wide / 9.4, 1.0));
+    let w = textureSampleLevel(nt, ns, q / 2300.0, max(l - 1.0, 0.0)); let q2 = q + (w.rgb - vec3<f32>(0.5, 0.45, 0.45)) * 520.0; let a = textureSampleLevel(nt, ns, q2 / 1700.0, l); let b = textureSampleLevel(nt, ns, q2.zxy / 610.0, l + 1.48);
+    // heaps where there is much of it, threads where it frays
+    var n = mix(a.a * 0.3 + b.a * 0.45 + b.r * 0.25, a.g * 0.4 + b.g * 0.35 + b.a * 0.25 + 0.03, smoothstep(0.2, 0.9, v)); if (fine) { let k = smoothstep(60.0, 8.0, wide); if (k > 0.0) { let c = textureSampleLevel(nt, ns, q2 / 190.0, log2(max(wide / 1.5, 1.0))); n += (mix(c.a, c.b, v) - 0.45) * 0.42 * k; } }
+    let d = sat((v - 0.02 - (1.0 - sat((n - 0.22) * 2.1)) * F.wind.z) / (F.more.x * mix(1.25, 0.42, smoothstep(0.15, 0.7, v)))); return d * d * (0.2 + 0.8 * v); }
   let q = p - vec3<f32>(F.wind.x * 0.86, F.eye.w * 1.1, F.wind.y * 0.86); // the edges boil slowly
   let low = sat((p.y - F.layer.x) / 260.0); let l = log2(max(wide / 9.4, 1.0)); let a = textureSampleLevel(nt, ns, q / 1200.0, l);
   var cut = (1.0 - (a.g * 0.62 + a.b * 0.38)); cut = mix(1.0 - cut * 0.9, cut, low); // billows above, wisps below
@@ -156,7 +185,7 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
       if (d > 0.004 && !inside) { inside = true; empty = 0; t -= step_ * 0.8; continue; } // the edge lies in the last stride: go back and take small ones
       let small = max(step_ * select(1.0, mix(0.55, 0.22, left), inside), min(3.0 + t * 0.01, step_)); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w * F.sunC.w; let len = min(small, end - t + 1.0);
         // light from the sun, through what lies between; once more close by with every billow, or they have no form
-        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
+        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = select(38.0, 120.0, F.kind.w > 0.5) + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
         var sun = 0.0; for (var o = 0; o < 3; o++) { let k = array<f32, 3>(1.0, 0.42, 0.1)[o]; sun += array<f32, 3>(0.62, 0.36, 0.2)[o] * ph[o] * exp(-od * k); }
         let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); var S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
         S = S * (0.65 + 0.7 * shred) + (F.sunC.rgb * 0.1 * exp(-od * 0.03) + F.sky.rgb * 0.22) * milk * (0.4 + 1.2 * shred); // in the middle of it light comes from all sides

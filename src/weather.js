@@ -94,13 +94,12 @@ const open = {
 export const days = {
   misty: { ...misty, ...soft, white: 1.18, fill: 2.1 },
   clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.06, rim: 0.85, blue: 1, fill: 1.9, skylight: [1.12, 1.03, 0.8], grade: { gain: 1, contrast: -0.14, colour: 1 } },
-  bright: { ...open, real: { sky: 'fair' } },
+  bright: { ...open, real: { sky: 'torn' } },
   sea: { ...open, overcast: 0.1, real: { sky: 'sea' } },
-  towers: { ...open, overcast: 0.35, real: { sky: 'towers' } },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
-export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds', sea: 'Sea of clouds', towers: 'Towering clouds' };
+export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds', sea: 'Sea of clouds' };
 // How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
 const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0); let mid = peakTap(p, peak);

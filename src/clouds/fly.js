@@ -36,7 +36,7 @@ export function fly(game) {
   };
   $('[data-k=cover]').onchange = e => choose(c.wanted.sky, { cover: +e.target.value });
   $('[data-k=hour]').oninput = e => game.setHour(+e.target.value);
-  choose('towers');
+  choose('torn');
   c.many = 2; // things pass faster in the air than on the snow: more is looked at anew
   document.getElementById('ui').style.display = 'none';
   // The game waits, the mountain goes on: the same state as its own view from above.

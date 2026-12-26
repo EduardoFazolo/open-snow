@@ -13,6 +13,7 @@ const { SX, SY, NOISE, GROUP, LAND } = W,
   TURNS = { 1: [0], 2: [0, 3, 1, 2], 3: [0, 4, 8, 2, 3, 7, 1, 5, 6], 4: [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12] }; // which point of a square has its turn: far from the last one each time
 /** Skies to choose from. base and tall in metres above the sea, cover 0..1, flat: 0 heaped, 1 a layer, thick: drops per metre, torn: how deep the edges are cut, grow: how high they pile. */
 export const skies = {
+  torn: { name: 'Torn cloud on the mountains', base: 1500, tall: 2900, cover: 0.52, flat: 0, thick: 0.045, torn: 0.9, soft: 0.75, glow: 1.3, grow: 1, hung: 1, wide: 40000 },
   fair: { name: 'Fair weather', base: 3300, tall: 1900, cover: 0.52, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.1 },
   sea: { name: 'Sea of clouds', base: 1000, tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.8, soft: 0.3, grow: 1 },
   broken: { name: 'Broken deck', base: 3300, tall: 900, cover: 0.62, flat: 1, thick: 0.04, torn: 0.9, soft: 0.28, grow: 1 },
@@ -75,7 +76,7 @@ export class Clouds {
       module.getCompilationInfo().then(i => i.messages.forEach(m => m.type === 'error' && console.error('clouds', k, m.lineNum, m.message)));
       return [k, await d.createComputePipelineAsync({ label: k, layout: 'auto', compute: { module } })];
     };
-    this.ready = Promise.all([...['noise', 'smaller', 'shape', 'light', 'land', 'walk', 'gather'].map(k => [k, W[k]]), ['any', W.reach[0]], ['spread', W.reach[1]]].map(pipe)).then(all => (this.P = Object.fromEntries(all)));
+    this.ready = Promise.all([...['noise', 'smaller', 'crest', 'shape', 'light', 'land', 'walk', 'gather'].map(k => [k, W[k]]), ['any', W.reach[0]], ['spread', W.reach[1]]].map(pipe)).then(all => (this.P = Object.fromEntries(all)));
     if (d.features.has('timestamp-query')) this.clock = { set: d.createQuerySet({ type: 'timestamp', count: 2 }), buf: d.createBuffer({ size: 16, usage: U.QUERY_RESOLVE | U.COPY_SRC }), read: d.createBuffer({ size: 16, usage: U.COPY_DST | U.MAP_READ }) };
     this.spot = d.createBuffer({ size: 256, usage: U.COPY_DST | U.MAP_READ });
   }
@@ -93,6 +94,8 @@ export class Clouds {
     this.slab = repeat('clamp-to-edge');
     this.edge = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.near = [0, 1].map(() => d.createBuffer({ size: (SX / 4) * (SY / 4) * (SX / 4) * 4, usage: U.STORAGE }));
+    this.V.crests = d.createTexture({ size: [SX, SX], format: 'rgba16float', usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING }).createView();
+    this.todo.push(p => this.#run(p, 'crest', [this.renderer.backend.get(this.terrain.peakTex).texture.createView(), this.V.crests], [SX / 8, SX / 8]));
     this.todo.push(p => {
       const level = i => this.noise.createView({ baseMipLevel: i, mipLevelCount: 1 });
       this.#run(p, 'noise', [level(0)], Array(3).fill(NOISE / 4));
@@ -118,7 +121,7 @@ export class Clouds {
     if (!this.now) return;
     this.#room();
     const cells = [SX / 16, SY / 16, SX / 16];
-    for (let i = 0; i < SLICES; i++) this.todo.push(p => this.#run(p, 'shape', [this.F, this.V.noise, this.round, this.V.shape], [SX / 4, SY / 4, SX / SLICES / 4], this.first[i]));
+    for (let i = 0; i < SLICES; i++) this.todo.push(p => this.#run(p, 'shape', [this.F, this.V.noise, this.round, this.V.shape, this.V.crests], [SX / 4, SY / 4, SX / SLICES / 4], this.first[i]));
     this.todo.push(p => {
       this.#run(p, 'any', [this.V.shape, this.near[0]], cells);
       for (let i = 0; i < 40; i++) this.#run(p, 'spread', [this.near[i & 1], this.near[1 - (i & 1)]], cells);
@@ -178,9 +181,10 @@ export class Clouds {
   /** Time goes by: they drift. */
   pass(dt) {
     this.time += dt;
+    this.fade = (this.fade ?? 0) + dt;
+    if (this.now?.hung) return this.drift.fill(0); // it stays where the mountain makes it
     this.moved = this.moved.map((v, i) => v + this.wind[i] * dt);
     this.drift = this.drift.map((v, i) => (v + this.wind[i] * dt) % TILE);
-    this.fade = (this.fade ?? 0) + dt;
   }
   /** Once a picture, before anything of it is drawn. */
   step() {
@@ -245,6 +249,10 @@ export class Clouds {
       a = terrain.ambient.value,
       sd = terrain.sunDir.value,
       { fresh } = this,
+      G = n.glow ?? this.glow,
+      white = 0.3 * s.r + 0.52 * s.g + 0.18 * s.b,
+      lit = [s.r, s.g, s.b].map(c => (c + (white - c) * (n.hung ? 0.65 * Math.min(Math.max(sd.y / 0.3, 0), 1) : 0)) * G), // in the films they are white beside the warm snow, their shade is blue; a low sun colours them
+      cool = n.hung ? [0.98, 1.08, 1.2] : [1, 1, 1],
       vp = new THREE.Matrix4().set(1 / (tan * cam.aspect), 0, 0, 0, 0, 1 / tan, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0).multiply(cam.matrixWorldInverse); // without the tremble of the smoothing
     if (fresh) this.before.copy(vp);
     [R, T, A].forEach((e, i) => this.uRay[i].value.fromArray(e));
@@ -253,9 +261,9 @@ export class Clouds {
       grey = [a.r, a.g, a.b].map((c, i) => c * 0.85 + lum * 0.15 * [0.98, 1, 1.06][i]);
     d.queue.writeBuffer(this.F, 0, new Float32Array([
       ...cam.position.toArray(), this.time, ...R, tw, ...T, th, ...A, FAR,
-      ...this.before.elements, ...sd.toArray(), this.steps, s.r * this.glow, s.g * this.glow, s.b * this.glow, this.seen, ...grey, this.shine,
-      n.base, n.tall, TILE, n.thick, ...this.drift, n.torn, 1,
-      ...pack, this.count % 1024, many, w, h, turn % many, Math.floor(turn / many), n.cover, n.flat, n.seed ?? 0.11, 0,
+      ...this.before.elements, ...sd.toArray(), this.steps, ...lit, this.seen, ...grey.map((c, i) => c * cool[i]), this.shine,
+      n.base, n.tall, n.wide ?? TILE, n.thick, ...this.drift, n.torn, 1,
+      ...pack, this.count % 1024, many, w, h, turn % many, Math.floor(turn / many), n.cover, n.flat, n.seed ?? 0.11, n.hung ?? 0,
       terrain.air.value, terrain.pure.value, ...this.moved, n.soft, n.grow, fresh ? 1 : 0, 1]));
     this.moved = [0, 0];
     this.before.copy(vp);

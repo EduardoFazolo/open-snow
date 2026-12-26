@@ -11,7 +11,7 @@ const [, , port = 5216, what = 'cost', name = 'through', out = `shots/fly_${name
 const F = {
   through: { sky: 'towers', hour: 11, at: [228, 3900, 5448, 1.98, 0.02], v: 260, turn: 0, tilt: 0, s: 8, many: 2 },
   skim: { sky: 'sea', hour: 16.2, at: [-9500, 2420, -1420, 1.9, -0.06], v: 110, turn: -0.05, tilt: 0, s: 7, many: 2 },
-  look: { sky: 'fair', hour: 11, at: [-3300, 2560, 700, 0.2, 0.18], v: 14, turn: 1.4, tilt: 0, s: 4, many: 3 }, // turning as fast as a rider does
+  look: { sky: 'torn', hour: 13.5, at: [-3300, 2560, 700, 0.35, 0.1], v: 14, turn: 1.4, tilt: 0, s: 4, many: 3 }, // turning as fast as a rider does
 };
 const cost = what === 'cost', b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 600000, args: ['--enable-unsafe-webgpu', '--enable-dawn-features=allow_unsafe_apis', '--use-angle=metal', '--mute-audio', '--window-size=1512,900'], defaultViewport: cost ? { width: 1512, height: 982, deviceScaleFactor: 2 } : { width: 1280, height: 720, deviceScaleFactor: 2 } }),
   dir = mkdtempSync(join(tmpdir(), 'open-snow-fly-'));
@@ -41,7 +41,7 @@ try {
     }, F[name]);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '60', '-i', join(dir, '%05d.jpg'), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', out]);
     console.log(out);
-  } else for (const [k, f, many] of [['ride bright', { ...F.look, on: [2440, 40, 308] }, 3], ['ride sea', { ...F.look, sky: 'sea', on: [-4231, 331, 350] }, 3], ['ride towers', { ...F.look, sky: 'towers', on: [2440, 40, 308] }, 3], ['fly towers', F.through, 2], ['fly sea', F.skim, 2]]) {
+  } else for (const [k, f, many] of [['ride bright', { ...F.look, on: [2440, 40, 308] }, 3], ['ride sea', { ...F.look, sky: 'sea', on: [-4231, 331, 350] }, 3], ['ride mid', { ...F.look, on: [-3300, 700, 40] }, 3], ['fly towers', F.through, 2], ['fly sea', F.skim, 2]]) {
     const r = await p.evaluate(async (f, many) => {
       await go({ ...f, many, v: 0, turn: 0 }, 30);
       const g = game, Q = g.renderer.backend.device.queue, on = [], off = [], own = [];

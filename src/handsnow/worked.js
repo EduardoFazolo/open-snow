@@ -66,6 +66,7 @@ export class WorkedSnow {
   }
   /** Is the ground known round a place, wide enough to work there? */
   ready(x, z, r = 0.6) {
+    if (this.slow) return false; // first what is being set down
     const a = v => Math.floor((v - r) / SQUARE), b = v => Math.floor((v + r) / SQUARE);
     for (let k = a(z); k <= b(z); k++) for (let i = a(x); i <= b(x); i++) if (!this.floor.has(i, k)) return false;
     return true;
@@ -102,11 +103,24 @@ export class WorkedSnow {
   }
   /** One touch: here at once, on the other core with the next picture. */
   do(name, ...args) {
+    while (this.slow) this.#on(1e9);
     this.work.push([name, args]);
     this.did++;
     const out = this.clay[name](...args);
     this.clay.dirty.clear();
     return out;
+  }
+  /** A large touch: the other core does it at once, here it goes on a little with every picture. */
+  slowly(name, bits, ...args) {
+    while (this.slow) this.#on(1e9);
+    this.work.push([name, args]);
+    this.did++;
+    this.slow = this.clay[bits](...args);
+  }
+  #on(ms) {
+    const end = performance.now() + ms;
+    do if (this.slow.next().done) this.slow = null; while (this.slow && performance.now() < end);
+    this.clay.dirty.clear();
   }
   /** Top of the snow at a place, or null where the ground is as it was. */
   top(x, z) { return this.clay.top(x, z) ?? (this.floor.has(Math.floor(x / SQUARE), Math.floor(z / SQUARE)) ? this.floor.height(x, z) : null); }
@@ -122,6 +136,7 @@ export class WorkedSnow {
   /** Every frame, before the ground is drawn. */
   pass(eye, x, z) {
     if (!this.origin) return;
+    if (this.slow) this.#on(1.6);
     const O = this.origin, L = this.terrain.sunDir.value, far = Math.hypot(eye.x - O[0], eye.z - O[2]);
     this.from.value.set(O[0] - eye.x, O[1] - eye.y, O[2] - eye.z);
     this.grainAt.value.set(eye.x - Math.floor(eye.x / 8) * 8, eye.y - Math.floor(eye.y / 8) * 8, eye.z - Math.floor(eye.z / 8) * 8);

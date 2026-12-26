@@ -550,11 +550,12 @@ function lines(html) {
 /** What the hands can do just now. It goes away once he has seen it a few times. */
 const seen = {};
 function handTip(h, age) {
-  const what = h.mode === 'kneel' ? 'kneel' : h.held ? 'held' : 'free', now = performance.now();
+  const what = h.mode === 'kneel' ? 'kneel' : h.mode === 'roll' ? 'roll' : h.held ? 'held' : 'free', now = performance.now();
   const s = (seen[what] ??= { t: 0, last: now });
   s.t += Math.min(now - s.last, 200);
   s.last = now;
   if (what === 'kneel') return s.t < 150000 ? `<kbd>Left</kbd> hold for more snow <kbd>Right</kbd> hold to pull <kbd>Space</kbd> pat <kbd>Shift</kbd><kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> ball <kbd>G</kbd> stand up` : '';
-  if (what === 'held') return s.t < 45000 ? `<kbd>Left</kbd> hold, then throw <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together` : '';
+  if (what === 'roll') return s.t < 90000 ? `<kbd>W</kbd> roll it, it grows <kbd>A</kbd><kbd>D</kbd> steer <kbd>Right</kbd> leave it here to build on <kbd>B</kbd> lift it <kbd>Left</kbd> push it away <kbd>Space</kbd> press together` : '';
+  if (what === 'held') return s.t < 60000 ? (h.held.r > 0.1 ? `<kbd>Right</kbd> set it on top <kbd>B</kbd> roll it on <kbd>Left</kbd> toss it` : `<kbd>Left</kbd> hold, then throw <kbd>B</kbd> roll it, it grows <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together`) : '';
   return age < 14 || s.t < 30000 ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>G</kbd> kneel down and play with the snow <kbd>B</kbd> snowball <kbd>X</kbd> strap in` : '';
 }

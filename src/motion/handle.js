@@ -8,6 +8,15 @@ const Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), v = new Vector3(), x =
 export function reach(o, w, facing) {
   const h = w.hands, low = h.low.v, arms = smooth(h.arms.v, 0, 1), B = h.board;
   if (arms < 0.001 && low < 0.001 && !B) return;
+  const bow = h.bow ? smooth(h.bow.v, 0, 1) : 0;
+  if (bow > 0.001) {
+    // Bent over a ball he rolls, while his feet walk on: folded low over a small one, against a big one with straight arms.
+    const big = h.roll.tall;
+    v.set(lerp(-0.2, -0.22, big), lerp(0.46, 0.76, big) - w.sink * 0.8, 0).applyQuaternion(facing);
+    o.hips.lerp(v.setZ(v.z).add(x.set(0, (o.hips.y - 0.9) * 0.3, 0)), bow);
+    o.pelvis.slerp(q.copy(facing).multiply(t.setFromAxisAngle(Z, lerp(-0.75, -0.4, big))), bow);
+    o.chest.slerp(q.copy(facing).multiply(t.setFromAxisAngle(Z, lerp(-1.15, -0.85, big))), bow);
+  }
   if (low > 0.001) {
     // Down on his heels: hips back and low, chest over the knees, so that both hands reach the snow.
     v.set(-0.1, 0.42 - 0.75 * w.sink, 0).applyQuaternion(facing);

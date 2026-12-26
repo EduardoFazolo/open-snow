@@ -3,6 +3,8 @@
 // untouched ground answers. So it has no edge and no size, and costs nothing where nobody was. Numbers are distances to the surface, below 0 is snow.
 // Every touch changes them once and for all: nothing in it can swing, spring back or lag behind the hand.
 
+import { reachTo } from './roll.js';
+
 const { min, max, abs, floor, round, hypot, sqrt } = Math;
 export const B = 16; // cells to a block, each way
 const BB = B * B, BBB = BB * B, FAR = 3.5, BIG = 96;
@@ -200,6 +202,31 @@ export class Clay {
       const d = l - r + lumpy * 0.2 * r * R[(g + s) & 262143], h = a < most * 0.99 ? max(k - abs(a - d), 0) / k : 0;
       return min(a, d) - h * h * k * 0.25;
     });
+  }
+  /** A ball that was rolled is set down here just as it is. q: how it lies, radii: its shape (roll.js). */
+  ball(...how) { for (const _ of this.ballBits(...how)); }
+  /** The same bit by bit, so that no picture has all the work: goes on a little with every next(). */
+  *ballBits(x, y, z, qx, qy, qz, qw, radii, join = 0.03) {
+    let far = 0, low = 9;
+    for (const r of radii) (far = max(far, r)), (low = min(low, r));
+    const most = this.far, part = 0.1, n = Math.ceil((far + 0.03) / part), e = -(n - 1) * part, near = v => max(abs(v) - part, 0), c = this.cell;
+    // whose cell it is, counted the same way from every piece: each once, laid twice it would swell along the joints, and none is forgotten
+    const whose = (a, m) => floor((round((a + m) / c) * c - m) / (2 * part) + n / 2), Y0 = y - this.y0;
+    for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) {
+      const u = e + 2 * part * i, v = e + 2 * part * j, w = e + 2 * part * k;
+      if (hypot(near(u), near(v), near(w)) > far + most) continue;
+      this.#work(x + u, y + v, z + w, part + this.cell, (a, A, B, C) => {
+        if (whose(A + u, x) !== i || whose(B + v, Y0) !== j || whose(C + w, z) !== k) return a;
+        const X = A + u, Y = B + v, Z = C + w, l = sqrt(X * X + Y * Y + Z * Z);
+        if (l > far + most) return a;
+        if (l < low - 1.2 * most) return -most;
+        // into the ball's own axes
+        const tx = 2 * (qz * Y - qy * Z), ty = 2 * (qx * Z - qz * X), tz = 2 * (qy * X - qx * Y);
+        const d = (l - reachTo(radii, X + qw * tx + qz * ty - qy * tz, Y + qw * ty + qx * tz - qz * tx, Z + qw * tz + qy * tx - qx * ty)) * 0.9, h = a < most * 0.99 ? max(join - abs(a - d), 0) / join : 0;
+        return min(a, d) - h * h * join * 0.25;
+      });
+      yield;
+    }
   }
   /** Taken away: torn out, not cut out. */
   take(x, y, z, r, { seed = 0, torn = 1, flat = 1 } = {}) {

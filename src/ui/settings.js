@@ -241,6 +241,11 @@ export class SettingsPage {
       e = list[list.indexOf(at) + dir];
     this.#to(e ?? (dir < 0 ? this.tab : null));
   }
+  /** The page before or after this one, from wherever he is (the shoulder buttons of a pad). */
+  turn(dir) {
+    const list = [...this.tabs.children];
+    this.#to(list[(list.indexOf(this.tab) + dir + list.length) % list.length]);
+  }
   press() {
     const at = document.activeElement;
     if (at?.getAttribute('role') === 'tab') this.#to(this.#all(this.rows)[0]);

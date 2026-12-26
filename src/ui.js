@@ -8,10 +8,14 @@ import './ui/choices.js';
 import { high, metres, pace, paced, short, up } from './ui/units.js';
 import { Voice } from './ui/voice.js';
 import { css } from './ui/style.js';
+import { Focus, key } from './ui/focus.js';
+import { hint } from './ui/glyphs.js';
+import { controls, shown } from './ui/controls.js';
 import { KINDS } from './handsnow/trim.js';
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
-const TITLE = 'Open Snow';
+const TITLE = 'Open Snow',
+  PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
 export class UI {
   mode = 'title';
   tick = 0;
@@ -39,9 +43,11 @@ export class UI {
     $('choose').onclick = () => this.#choose();
     $('hush').onclick = () => this.#hush();
     $('leave').onclick = () => this.#leave();
-    $('keys').replaceChildren(
-      ...lines('<kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'),
-    );
+    const { input } = play;
+    controls(input);
+    this.focus = new Focus(input, { moved: () => this.voice?.play('move') });
+    input.onLost = () => this.#unplugged();
+    for (const name of ['controls.keys', 'controls.pad', 'controls.signs']) settings.on(name, () => (this.heldWas = null), false);
     this.#menu();
     this.#hands();
     addEventListener('keydown', e => {
@@ -51,26 +57,11 @@ export class UI {
         return;
       }
       if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-      const riding = this.mode === 'ride' && !this.sight.on,
-        is = act => this.play.input.is(act, e.code);
-      if (is('weather') && !this.play.replaying && this.mode !== 'library') {
-        this.voice?.play('weather');
-        this.onWeather?.();
-      }
-      if (is('map')) {
-        if (this.mode === 'map') this.#back();
-        else if (riding || this.mode === 'pause' || (this.mode === 'title' && !this.sight.on)) this.#rise();
-      }
       if (e.code === 'Escape') {
         if (this.mode === 'map') this.#back();
         else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
-        else if (riding) this.#pause();
-      }
-      if (is('hush')) this.#hush();
-      if (is('bare')) el.classList.toggle('off');
-      if (is('view') && riding) this.play.toggleView();
-      if (is('strap') && riding) this.play.strap();
-      if (is('lift') && riding) this.play.toggleLift();
+        else this.#do('pause');
+      } else for (const act of PRESSED) if (this.play.input.is(act, e.code)) this.#do(act);
       if (e.code === 'Enter' && (this.mode === 'title' || this.mode === 'pause') && document.activeElement?.tagName !== 'BUTTON') $('go').click();
       if (this.mode === 'ride' && this.sight.on) this.sight.hurry = 2.4; // whoever is in a hurry presses something
     });
@@ -91,6 +82,90 @@ export class UI {
     });
     settings.on('ride.hints', on => el.classList.toggle('bare', !on));
     this.show('title');
+  }
+  #do(act) {
+    const { play, mode } = this,
+      riding = mode === 'ride' && !this.sight.on;
+    if (act === 'weather' && !play.replaying && mode !== 'library') {
+      this.voice?.play('weather');
+      this.onWeather?.();
+    }
+    if (act === 'map') {
+      if (mode === 'map') this.#back();
+      else if (riding || mode === 'pause' || (mode === 'title' && !this.sight.on)) this.#rise();
+    }
+    if (act === 'hush') this.#hush();
+    if (act === 'bare') this.el.classList.toggle('off');
+    if (!riding) return;
+    if (act === 'pause') this.#pause();
+    if (act === 'view') play.toggleView();
+    if (act === 'strap') play.strap();
+    if (act === 'lift') play.toggleLift();
+  }
+  /** The pad, once a picture, in whatever screen he is (called right after `input.poll`). While he rides it is the game's; else it moves through the menus. */
+  fingers(dt) {
+    const { play, mode, sight, focus } = this,
+      { input } = play,
+      flying = mode === 'ride' && sight.on,
+      riding = mode === 'ride' && !flying;
+    this.#signs();
+    input.menu = !riding && mode !== 'map';
+    if (riding || flying || mode === 'map') focus.leave();
+    if (!input.pad) return;
+    if (riding) {
+      for (const act of PRESSED) if (input.hit(act, 'pad') && !(act === 'lift' && play.walking)) return this.#do(act); // on foot that button is a snowball
+    } else if (flying) {
+      if (input.pressed()) sight.hurry = 2.4;
+    } else if (mode === 'map') {
+      if (input.by !== 'pad') return;
+      this.mouse = MIDDLE;
+      MIDDLE.x = innerWidth / 2;
+      MIDDLE.y = innerHeight / 2;
+      sight.pad(input, play.quick, dt);
+      if (sight.flying) return;
+      if (input.pressed('b0') && this.marks.spot) {
+        input.menu = true; // this press sets him down, it is no jump
+        this.drop(this.marks.spot.x, this.marks.spot.z);
+      } else if (input.pressed('b1') || input.pressed('b9') || input.hit('map', 'pad')) this.#back();
+      else for (const act of ['weather', 'hush', 'bare']) if (input.hit(act, 'pad')) this.#do(act);
+    } else {
+      if (mode === 'title' && input.pressed()) this.onStart?.();
+      const first = focus.open(this.$('go')); // nothing lies over the row of words
+      if (first && input.pressed('b9')) mode === 'pause' ? key('Escape') : this.$('go').click();
+      else if (first && (input.pressed('b8') || input.pressed('b17'))) this.#do('map');
+      else if (this.page.on && (input.pressed('b4') || input.pressed('b5'))) this.page.turn(input.pressed('b5') ? 1 : -1);
+      else focus.update(dt);
+    }
+  }
+  /** What he holds now, in the hints: keys, letters or the signs of a PlayStation pad. */
+  #signs() {
+    const { input } = this.play,
+      held = input.by === 'pad' ? shown(input) : 'keys';
+    if (held === this.heldWas) return;
+    this.heldWas = held;
+    this.tipWas = null;
+    this.tick = 1; // the hints of the ride at once, not at their next turn
+    this.el.dataset.by = input.by;
+    if (held === 'keys' && this.mouse === MIDDLE) this.mouse = null;
+    this.$('head').querySelector('span').textContent = held === 'keys' ? 'Click anywhere to drop in' : 'Point the middle at a place to drop in';
+    this.$('keys').replaceChildren(
+      ...this.#lines(
+        held === 'keys'
+          ? '<kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'
+          : '<kbd>b0</kbd> set him down <kbd>aL</kbd> move <kbd>aR</kbd> turn and tilt <kbd>b7</kbd><kbd>b6</kbd> closer, farther <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>b1</kbd> back',
+        'ride',
+      ),
+    );
+  }
+  #lines(html, where) {
+    return lines(html, keys => hint(keys, where, this.play.input, shown(this.play.input)));
+  }
+  /** The pad he played with is gone: everything waits for him. */
+  #unplugged() {
+    this.play.motors.stop();
+    if (this.mode !== 'ride' || this.play.replaying || this.play.manual) return;
+    this.lost = true;
+    if (!this.sight.on) this.#pause(); // on the way down: as soon as he is there
   }
   /** The sound engine is there: the screens get their own voice in it. */
   join(sound) {
@@ -118,6 +193,7 @@ export class UI {
     this.el.dataset.mode = m;
     if (!flying) delete this.el.dataset.fly;
     this.play.paused = m === 'map' || m === 'pause';
+    if (m !== 'ride') this.play.motors.stop();
     if (this.sound) this.sound.quiet = m === 'title';
     if (m === 'title' || m === 'pause') this.#mast(m);
     if (m === 'map') {
@@ -201,7 +277,8 @@ export class UI {
     this.voice?.play('pause');
     this.sight.rest(far, play.first || play.walking);
     this.show('pause', true);
-    document.exitPointerLock?.(); // in full screen Escape comes to the game first
+    document.exitPointerLock?.(); // in full screen Escape comes to the game first, and a pause from the pad gives the mouse back too
+    this.lost = false;
   }
   #choose() {
     if (this.mode === 'title') this.onStart?.();
@@ -268,6 +345,7 @@ export class UI {
     if (this.mode === 'ride') {
       this.play.paused = false;
       this.play.stats.age = 0; // now he can read what the keys do
+      if (this.lost) this.#pause();
     }
   }
   /** Before the ride moves on: while the camera is still coming down he waits, for the last bit he is already on his way. */
@@ -302,7 +380,9 @@ export class UI {
         return e;
       }));
     }
-    this.$('mast').querySelector('p').innerHTML = paused
+    this.$('mast').querySelector('p').innerHTML = paused && this.lost
+      ? '<b>The pad is gone.</b>Plug it in again, or go on with the keys.'
+      : paused
       ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${high(t.drop)} down` : 'Les 2 Alpes'}`
       : '<b>Les 2 Alpes</b>From the Dôme de la Lauze to the village. No score, no timer. Go where you like.';
     requestAnimationFrame(() => this.#point(this.$('go')));
@@ -487,7 +567,6 @@ export class UI {
   }
   update(dt) {
     if (!this.el.classList.contains('ready')) this.el.classList.add('ready'); // the first picture is there
-    if (this.play.input.hit('view', 'pad')) this.play.toggleView();
     this.#legs();
     this.#map(dt);
     this.#air(dt);
@@ -519,7 +598,9 @@ export class UI {
       w.classList.add('new');
       if (p && !l) w.prepend(Object.assign(document.createElement('i'), { style: `background:${LEVEL[p.level] ?? '#fff'}` }));
     }
-    const near = !l && this.play.nearLift,
+    const near = !l && !(this.play.walking && this.play.input.by === 'pad') && this.play.nearLift, // on foot that button is a snowball
+      H = this.play.hands,
+      where = l ? 'lift' : !this.play.walking || near ? 'ride' : H.mode === 'free' && !H.held ? 'walk' : 'hands',
       tip = !settings.get('ride.hints') ? '' : l
         ? `<kbd>Space</kbd> skip the ride, <kbd>F</kbd> to get off`
         : near
@@ -527,13 +608,17 @@ export class UI {
           : this.play.walking
             ? handTip(this.play.hands, s.age)
             : s.age < 14
-              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays`
+              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays <kbd>${this.play.input.bound('look', 'pad')[0]}</kbd><kbd>aR</kbd> look round <kbd>b9</kbd> pause${this.#silent ? ' Press any key once for the sound' : ''}`
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;
-      this.$('tip').replaceChildren(...lines(tip));
+      this.$('tip').replaceChildren(...this.#lines(tip, where));
     }
     this.#sky();
+  }
+  /** A browser lets nothing be heard until a key or the mouse was touched; a pad does not count everywhere. */
+  get #silent() {
+    return this.play.input.by === 'pad' && this.sound?.audio?.ctx?.state === 'suspended';
   }
   /** The wind up there and the piece of the title. */
   #air(dt) {
@@ -584,8 +669,10 @@ export class UI {
     c.shadowBlur = 0;
   }
 }
-/** "<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run": one line for each thing the keys do, its words before its keys. "Hold <kbd>Q</kbd> to throw" is one too. */
-function lines(html) {
+const MIDDLE = { x: 0, y: 0 }; // where a pad points on the mountain from above
+/** "<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run": one line for each thing the keys do, its words before its keys. "Hold <kbd>Q</kbd> to throw" is one too.
+    signs: what stands on those keys now, as HTML (src/ui/glyphs.js); a line with nothing to press there falls away. */
+function lines(html, signs) {
   const box = document.createElement('div'),
     rows = [{ words: [], keys: [] }];
   box.innerHTML = html;
@@ -603,13 +690,15 @@ function lines(html) {
     key ? rows.at(-1).keys.push(n) : rows.at(-1).words.push(text);
     was = key ? 'key' : 'words';
   }
-  return rows.map(({ words, keys }, i) => {
+  return rows.flatMap(({ words, keys }) => {
     const e = document.createElement('span'),
-      text = words.join(' ').replace(/,$/, '');
-    e.append(text && text[0].toUpperCase() + text.slice(1), ...keys);
-    e.style.setProperty('--i', i);
-    return e;
-  });
+      text = words.join(' ').replace(/,$/, ''),
+      drawn = signs(keys.filter(k => k.nodeType).map(k => k.textContent));
+    if (keys.length && !drawn?.length) return [];
+    e.append(text && text[0].toUpperCase() + text.slice(1));
+    if (keys.length) e.insertAdjacentHTML('beforeend', drawn.join(keys.includes(' + ') ? ' + ' : ''));
+    return [e];
+  }).map((e, i) => (e.style.setProperty('--i', i), e));
 }
 /** What the hands can do just now. It goes away once he has seen it a few times. */
 const seen = {};

@@ -235,6 +235,12 @@ export class Sight {
     g.x += (cos(g.a) * right + sin(g.a) * ahead) * v;
     g.z += (sin(g.a) * right - cos(g.a) * ahead) * v;
   }
+  /** The pad's right stick turns and tilts, its triggers go nearer and farther. The left stick moves (`glide`, with the keys). */
+  pad(input, quick, dt) {
+    const x = input.at('a2+') - input.at('a2-'), y = input.at('a3+') - input.at('a3-'), near = input.at('b7') - input.at('b6');
+    if (x || y) this.turn(x * 1.7 * quick.stick * dt, y * 0.9 * quick.stick * quick.over * dt);
+    if (Math.abs(near) > 0.03) this.zoom(exp(near * 1.7 * dt));
+  }
   turn(a, p) {
     if (this.mode !== 'map' || this.flight) return;
     this.goal.a += a;

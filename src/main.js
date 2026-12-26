@@ -822,6 +822,7 @@ window.game = {
   sim(dt) {
     const wait = dt;
     play.input.poll();
+    ui.fingers(dt);
     clouds.pass(dt);
     dt = replay.update(dt);
     if (dt === null) return ui.sight.on ? aloft(wait) : undefined;

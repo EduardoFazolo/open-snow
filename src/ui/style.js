@@ -9,6 +9,15 @@ export const css = `
 #ui button{font:inherit;color:inherit;text-shadow:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;pointer-events:auto}
 #ui button:focus-visible{outline:2px solid var(--sun);outline-offset:6px;border-radius:2px}
 kbd{display:inline-block;min-width:1.05em;text-align:center;font:600 11px/1 "Avenir Next",system-ui;color:var(--ink);background:rgba(255,255,255,.92);border-radius:3px;padding:.38em .5em .34em;margin-left:.3em;text-shadow:none;box-shadow:0 1px 8px rgba(8,20,38,.22)}
+kbd.pad{display:inline-flex;align-items:center;justify-content:center;height:21px;min-width:21px;box-sizing:border-box;padding:0 .5em;border-radius:6px;vertical-align:middle}
+kbd.pad.round{padding:0;border-radius:50%;font-size:12px;font-weight:700}
+kbd.pad.drawn{padding:0 2.5px;border-radius:10.5px}
+kbd.pad svg{display:block}
+/* the focus of a pad: a fine white line round the word, held apart from snow by its own shade */
+#ui[data-by=pad] :focus{outline:2px solid rgba(255,255,255,.92);outline-offset:7px;border-radius:4px;box-shadow:0 0 0 9px rgba(10,26,48,.2),0 0 22px 8px rgba(10,26,48,.24)}
+#ui[data-by=pad] #glide{opacity:0}
+#ui[data-by=pad] input[type=range]:focus{outline-offset:9px}
+#ui[data-by=pad] #library .row:focus-within button:last-child{opacity:.8}
 
 /* a little night at the edges, so that white words can be read on snow */
 #shade{position:absolute;inset:0;opacity:0;--veil:1}

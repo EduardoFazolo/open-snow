@@ -262,6 +262,7 @@ export class Sound {
         if (d < m.gauge + 1.5 && this.mast !== m) {
           this.mast = m;
           s.events.push({ type: 'pylon', x: 0, y: 2.6, z: 0.2 });
+          play.rumble?.(0.1, 0.22, 160);
         }
       }
       if (this.wasRide !== ride) s.events.push({ type: 'door' });

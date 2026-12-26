@@ -186,6 +186,7 @@ export function menu(game, replay) {
   }
   addEventListener('pointermove', reveal);
   addEventListener('pointerdown', reveal);
+  addEventListener('padmove', reveal); // src/ui/focus.js
   addEventListener('pointerup', () => {
     dragging = false;
     reveal();

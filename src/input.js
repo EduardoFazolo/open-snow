@@ -1,12 +1,13 @@
 /**
  * What the player's fingers want, whatever they lie on. The game asks for actions ('left', 'restart'), never for keys or buttons.
- * Every action has its keys and its places on a pad; both can be changed (`bind`) and are kept with the settings.
- * Pad: 'b0' a button (0 to 1), 'a0-' and 'a0+' the two halves of a stick's axis, numbered as in the browser's standard layout.
+ * Every action has its keys and its places on a pad; both can be changed (`bind`, `swap`) and are kept with the settings.
+ * Pad: 'b0' a button (0 to 1), 'a0-' and 'a0+' the two halves of a stick's axis, numbered as in the browser's standard layout; src/pads.js brings every pad into it.
  * Once a picture `poll()`: what was pressed since the last one is then `hit`, and a tap shorter than a picture still counts.
  */
 import { settings } from './settings.js';
-const REST = 0.14; // a stick at rest never stands quite still
-/** in: where an action counts. Two actions may share a key only if they never count at the same time. */
+import { BUTTONS, PLACES, called, layout, place, read, signs, slot, stick } from './pads.js';
+/** in: where an action counts: ride, air, lift, walk, hands, or all. Two actions may share a key only if they never count at the same time, or if they do so here.
+    The pad follows docs/HELPERS.md. One line an action. mouse: what the mouse does for it anyway. fixed: it cannot be laid anywhere else, or nobody would find the way out. */
 export const ACTIONS = {
   left: { in: 'ride', name: 'Carve left', keys: ['KeyA'], pad: ['a0-'] },
   right: { in: 'ride', name: 'Carve right', keys: ['KeyD'], pad: ['a0+'] },
@@ -19,52 +20,82 @@ export const ACTIONS = {
   jump: { in: 'ride', name: 'Jump, grab in the air', keys: ['Space'], pad: ['b0'] },
   front: { in: 'air', name: 'Front flip', keys: ['KeyW'], pad: ['a1-'] },
   back: { in: 'air', name: 'Back flip', keys: ['KeyS'], pad: ['a1+'] },
-  lookLeft: { in: 'all', name: 'Look left', keys: [], pad: ['a2-'] },
-  lookRight: { in: 'all', name: 'Look right', keys: [], pad: ['a2+'] },
-  lookUp: { in: 'all', name: 'Look up', keys: [], pad: ['a3-'] },
-  lookDown: { in: 'all', name: 'Look down', keys: [], pad: ['a3+'] },
+  look: { in: 'ride', name: 'Hold it and the right stick looks round', mouse: 'Mouse', keys: [], pad: ['b4'] },
+  lookLeft: { in: 'all', name: 'Look left', mouse: 'Mouse', keys: [], pad: ['a2-'] },
+  lookRight: { in: 'all', name: 'Look right', mouse: 'Mouse', keys: [], pad: ['a2+'] },
+  lookUp: { in: 'all', name: 'Look up', mouse: 'Mouse', keys: [], pad: ['a3-'] },
+  lookDown: { in: 'all', name: 'Look down', mouse: 'Mouse', keys: [], pad: ['a3+'] },
   rewind: { in: 'ride', name: 'Back a little way', keys: ['KeyR'], pad: ['b3'] },
-  view: { in: 'all', name: 'First person', keys: ['KeyV'], pad: ['b4'] },
-  strap: { in: 'all', name: 'Board on or off', keys: ['KeyX'], pad: [] },
-  lift: { in: 'all', name: 'Take the lift, get off', keys: ['KeyF'], pad: [] },
+  view: { in: 'all', name: 'First person', keys: ['KeyV'], pad: ['b11'] },
+  strap: { in: 'all', name: 'Board on or off', keys: ['KeyX'], pad: ['b2'] },
+  lift: { in: 'all', name: 'Take the lift, get off', keys: ['KeyF'], pad: ['b1'] },
   ahead: { in: 'walk', name: 'Walk ahead', keys: ['KeyW', 'ArrowUp'], pad: ['a1-'] },
   behind: { in: 'walk', name: 'Walk back', keys: ['KeyS', 'ArrowDown'], pad: ['a1+'] },
   sideLeft: { in: 'walk', name: 'Step left', keys: ['KeyA', 'ArrowLeft'], pad: ['a0-'] },
   sideRight: { in: 'walk', name: 'Step right', keys: ['KeyD', 'ArrowRight'], pad: ['a0+'] },
-  run: { in: 'walk', name: 'Run', keys: ['ShiftLeft', 'ShiftRight'], pad: [] },
+  run: { in: 'walk', name: 'Run', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b10', 'b5'] },
   hurry: { in: 'lift', name: 'Skip the ride up', keys: ['Space'], pad: ['b0'] },
-  take: { in: 'hands', name: 'More snow, throw', keys: [], pad: ['b7'] },
-  pull: { in: 'hands', name: 'Pull, set down', keys: [], pad: ['b6'] },
+  take: { in: 'hands', name: 'More snow, throw', mouse: 'Left button', keys: [], pad: ['b7'] },
+  pull: { in: 'hands', name: 'Pull, set down', mouse: 'Right button', keys: [], pad: ['b6'] },
   pat: { in: 'hands', name: 'Pat smooth', keys: ['Space'], pad: ['b0'] },
-  dig: { in: 'hands', name: 'Dig', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b5'] },
+  dig: { in: 'hands', name: 'Dig', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b4'] },
+  size: { in: 'hands', name: 'Finger or whole hand, tilt', mouse: 'Wheel', keys: [], pad: ['b5'] },
   kneel: { in: 'walk', name: 'Kneel, stand up', keys: ['KeyG'], pad: ['b3'] },
   ball: { in: 'walk', name: 'A ball of snow', keys: ['KeyB'], pad: ['b1'] },
   trim: { in: 'walk', name: 'Stone, twig, carrot', keys: ['KeyT'], pad: ['b12'] },
-  map: { in: 'all', name: 'The mountain from above', keys: ['KeyM'], pad: [] },
+  pause: { in: 'all', name: 'Pause', keys: ['Escape'], pad: ['b9'], fixed: true },
+  map: { in: 'all', name: 'The mountain from above', keys: ['KeyM'], pad: ['b8', 'b17'] },
   weather: { in: 'all', name: 'Weather', keys: ['KeyC'], pad: [] },
-  earlier: { in: 'all', name: 'Turn the sky back', keys: ['KeyQ'], pad: [] },
-  later: { in: 'all', name: 'Turn the sky on', keys: ['KeyE'], pad: [] },
+  earlier: { in: 'all', name: 'Turn the sky back', keys: ['KeyQ'], pad: ['b14'] },
+  later: { in: 'all', name: 'Turn the sky on', keys: ['KeyE'], pad: ['b15'] },
   hush: { in: 'all', name: 'Sound off and on', keys: ['KeyN'], pad: [] },
   bare: { in: 'all', name: 'Hide everything written', keys: ['KeyH'], pad: [] },
 };
-settings.define({ 'controls.keys': {}, 'controls.pad': {} });
+settings.define({ 'controls.keys': {}, 'controls.pad': {}, 'controls.dead': 0.1, 'controls.mouse': 1, 'controls.stick': 1, 'controls.flip': false, 'controls.rumble': 0.8, 'controls.signs': 'pad' });
+const DOWN = 0.3, // a button counts as pressed from here on
+  PUSHED = 0.45, // and a stick
+  LET = 0.6, // of that: below it, it is let go. In between nothing changes, so a shaking thumb presses once
+  BETWEEN = 8, // ms: how often a pad is looked at between two pictures
+  MEET = { ride: ['ride', 'air', 'all'], air: ['air', 'ride', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'] };
+/** Would these two answer the same press at the same time? Those that share a place from the start are meant to. */
+export function clash(a, b, device) {
+  const A = ACTIONS[a], B = ACTIONS[b];
+  if (a === b || !(A.in === 'all' || B.in === 'all' || MEET[A.in].includes(B.in))) return false;
+  return !A[device].some(p => B[device].includes(p));
+}
 
 export class Input {
   keys = new Set(); // held down now, as KeyboardEvent.code
   tapped = new Set(); // pressed since the last picture
   pad = null; // the Gamepad that was moved last
   by = 'keys'; // what he plays with just now: 'keys' or 'pad'
+  signs = 'xbox'; // whose signs that pad carries: 'xbox' or 'ps'
+  onLost = null; // called when the pad he plays with is gone
   #next = new Set();
-  #held = new Set(); // places on the pad that are down
-  #fresh = new Set(); // ... and were not one picture ago
+  #raw = new Float32Array(BUTTONS + 4);
+  #at = new Float32Array(PLACES); // how far each place is pushed, 0 to 1
+  #down = new Uint8Array(PLACES);
+  #soon = new Uint8Array(PLACES); // went down since the last picture
+  #fresh = new Uint8Array(PLACES); // ... and what of it this picture sees
+  #mute = new Uint8Array(PLACES); // pressed for a menu: nothing to the game until it is let go
+  #known = []; // by index: how each pad lies
+  #touched = 0; // when the pad was last moved
+  #timer = null;
+  #menu = false;
+  #catch = null;
   constructor(target = globalThis) {
     target.addEventListener?.('keydown', e => {
+      if (e.fromPad) return; // a menu's own Escape (src/ui/focus.js)
       this.keys.add(e.code);
-      if (!e.repeat) this.#next.add(e.code);
-      this.by = 'keys';
+      if (!e.repeat) this.#next.add(e.code), (this.by = 'keys');
     });
     target.addEventListener?.('keyup', e => this.keys.delete(e.code));
+    target.addEventListener?.('mousedown', () => (this.by = 'keys'));
+    target.addEventListener?.('mousemove', e => {
+      if (this.by === 'pad' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4 && performance.now() - this.#touched > 600) this.by = 'keys'; // not when the table shakes
+    });
     target.addEventListener?.('blur', () => this.clear());
+    settings.on('controls.dead', v => (this.dead = v));
   }
   clear() {
     this.keys.clear();
@@ -81,39 +112,133 @@ export class Input {
     else own[action] = places;
     settings.set('controls.' + device, own);
   }
+  /** Lays an action on another key or button, in place of its first one. Who had it there gets the old one. Returns the names of those that changed places. */
+  swap(action, device, to) {
+    const was = this.bound(action, device),
+      others = Object.keys(ACTIONS).filter(b => clash(action, b, device) && this.bound(b, device).includes(to));
+    if (ACTIONS[action].fixed || others.some(b => ACTIONS[b].fixed)) return null;
+    if (was[0] === to) return [];
+    this.bind(action, device, [to, ...was.slice(1).filter(p => p !== to)]);
+    for (const b of others) this.bind(b, device, [...new Set(this.bound(b, device).map(p => (p === to ? was[0] : p)).filter(Boolean))]);
+    return others;
+  }
   /** Does this key (KeyboardEvent.code) belong to the action? For whoever listens to the page itself. */
   is(action, code) {
     return this.bound(action).includes(code);
   }
+  /** While a menu is open the pad belongs to it: the game sees nothing, and what is held as it closes only counts once it was let go. */
+  set menu(on) {
+    if (on) this.#mute.fill(1);
+    else if (this.#menu) for (let i = 0; i < PLACES; i++) this.#mute[i] = i < BUTTONS && this.#down[i] && !this.#fresh[i]; // what he presses this very moment is meant for the ride
+    this.#menu = on;
+  }
+  get menu() {
+    return this.#menu;
+  }
+  /** The next place he presses goes to fn, and nowhere else. fn null: no longer. */
+  catch(fn) {
+    this.#catch = fn;
+  }
+  /** Looks at the pads: what lies where now, and what went down since. */
+  #look() {
+    const pads = globalThis.navigator?.getGamepads?.() ?? [];
+    let first = null, mine = null, other = null;
+    for (const p of pads) {
+      if (!p?.buttons || p.connected === false) continue;
+      first ??= p;
+      if (p === this.pad || (this.pad && p.index === this.pad.index)) mine = p;
+      else if (this.#moved(p)) other ??= p;
+    }
+    const now = mine && !(other && !this.#moved(mine)) ? mine : (other ?? first);
+    if (!now) {
+      if (this.pad) this.#gone();
+      return;
+    }
+    if (this.pad && !mine) this.#gone(); // another one lies there, but he should not find himself steering with it
+    const kind = this.#how(now);
+    if (kind !== this.kind) {
+      this.kind = kind;
+      this.#at.fill(0);
+      this.#down.fill(0);
+    }
+    this.pad = now;
+    this.signs = kind.signs;
+    const { how, woken } = kind, raw = read(now, how, this.#raw, woken), at = this.#at;
+    if (this.signs !== 'ps') raw[17] = 0; // there it is a button for pictures or a paddle
+    for (let i = 0; i < BUTTONS; i++) at[i] = raw[i];
+    stick(raw[BUTTONS], raw[BUTTONS + 1], this.dead, at, BUTTONS);
+    stick(raw[BUTTONS + 2], raw[BUTTONS + 3], this.dead, at, BUTTONS + 4);
+    for (let i = 0; i < PLACES; i++) {
+      const from = i < BUTTONS ? DOWN : PUSHED;
+      if (this.#down[i]) {
+        this.#touched = performance.now();
+        if (at[i] < from * LET) this.#down[i] = this.#menu ? 0 : (this.#mute[i] = 0);
+      } else if (at[i] > from) {
+        this.#down[i] = this.#soon[i] = 1;
+        this.by = 'pad';
+      } else if (!this.#menu) this.#mute[i] = 0;
+    }
+  }
+  #how(pad) {
+    const k = this.#known[pad.index ?? 0];
+    if (k && k.id === pad.id && k.mapping === pad.mapping && k.axes === pad.axes.length) return k;
+    return (this.#known[pad.index ?? 0] = { id: pad.id, mapping: pad.mapping, axes: pad.axes.length, how: pad.mapping === undefined ? null : layout(pad), signs: signs(pad.id), name: called(pad.id), woken: [0, 0] });
+  }
+  #spare = new Float32Array(BUTTONS + 4);
+  #moved(pad) {
+    const k = this.#how(pad), v = read(pad, k.how, this.#spare, k.woken);
+    for (let i = 0; i < BUTTONS; i++) if (v[i] > DOWN) return true;
+    return Math.hypot(v[BUTTONS], v[BUTTONS + 1]) > PUSHED || Math.hypot(v[BUTTONS + 2], v[BUTTONS + 3]) > PUSHED;
+  }
+  #gone() {
+    const played = this.by === 'pad';
+    this.pad = this.kind = null;
+    this.by = 'keys';
+    for (const a of [this.#at, this.#down, this.#soon, this.#fresh]) a.fill(0);
+    if (!this.#menu) this.#mute.fill(0);
+    if (played) this.onLost?.();
+  }
+  /** What the pad in his hands is called, or nothing. */
+  get name() {
+    return this.pad ? this.kind.name : '';
+  }
   poll() {
     [this.tapped, this.#next] = [this.#next, this.tapped];
     this.#next.clear();
-    const pads = [...(globalThis.navigator?.getGamepads?.() ?? [])].filter(p => p?.connected !== false && p?.buttons),
-      used = pads.find(p => p.buttons.some(b => b.value > 0.3) || p.axes.some(a => Math.abs(a) > 0.4));
-    if (used) this.by = 'pad';
-    this.pad = used ?? (pads.includes(this.pad) ? this.pad : (pads.find(p => p.index === this.pad?.index) ?? pads[0] ?? null));
-    this.#fresh.clear();
-    const down = new Set();
-    if (this.pad) {
-      this.pad.buttons.forEach((b, i) => b.value > 0.3 && down.add('b' + i));
-      this.pad.axes.forEach((a, i) => Math.abs(a) > 0.5 && down.add('a' + i + (a < 0 ? '-' : '+')));
+    this.#look();
+    [this.#fresh, this.#soon] = [this.#soon, this.#fresh];
+    this.#soon.fill(0);
+    if (this.#catch) {
+      const i = this.#fresh.indexOf(1);
+      this.#fresh.fill(0);
+      if (i >= 0) {
+        const fn = this.#catch;
+        this.#catch = null;
+        fn(place(i));
+      }
     }
-    for (const p of down) if (!this.#held.has(p)) this.#fresh.add(p);
-    this.#held = down;
+    // Between two pictures as well, or a quick tap in a slow moment is lost. Only while there is a pad.
+    if (!!this.pad !== !!this.#timer) {
+      if (this.pad) {
+        this.#timer = setInterval(() => globalThis.document?.hidden || this.#look(), BETWEEN);
+        this.#timer.unref?.();
+      } else this.#timer = void clearInterval(this.#timer);
+    }
   }
-  /** A place on the pad, 0 to 1. */
+  /** A place on the pad, 0 to 1, for menus and everything else that takes the pad as it is. */
   at(place) {
-    if (!this.pad) return 0;
-    const i = parseInt(place.slice(1), 10);
-    if (place[0] === 'b') return this.pad.buttons[i]?.value ?? 0;
-    const v = (this.pad.axes[i] ?? 0) * (place.endsWith('-') ? -1 : 1);
-    return v > REST ? Math.min(v, 1) : 0;
+    const i = slot(place);
+    return this.#fresh[i] ? Math.max(this.#at[i], DOWN + 0.01) : this.#at[i];
+  }
+  /** Pressed just now, for the same. No place: anything at all. */
+  pressed(place) {
+    return place ? !!this.#fresh[slot(place)] : this.#fresh.includes(1);
   }
   /** How far an action is pressed, 0 to 1. */
   value(action, device) {
     let v = 0;
     if (device !== 'pad') for (const k of this.bound(action)) if (this.keys.has(k) || this.tapped.has(k)) v = 1;
-    if (device !== 'keys') for (const p of this.bound(action, 'pad')) v = Math.max(v, this.at(p));
+    if (device !== 'keys' && this.pad) for (const p of this.bound(action, 'pad')) if (!this.#mute[slot(p)]) v = Math.max(v, this.at(p));
     return v;
   }
   axis(less, more, device) {
@@ -121,6 +246,8 @@ export class Input {
   }
   /** Pressed just now, true for one picture. */
   hit(action, device) {
-    return (device !== 'pad' && this.bound(action).some(k => this.tapped.has(k))) || (device !== 'keys' && this.bound(action, 'pad').some(p => this.#fresh.has(p)));
+    if (device !== 'pad') for (const k of this.bound(action)) if (this.tapped.has(k)) return true;
+    if (device !== 'keys' && this.pad) for (const p of this.bound(action, 'pad')) if (this.#fresh[slot(p)] && !this.#mute[slot(p)]) return true;
+    return false;
   }
 }

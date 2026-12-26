@@ -367,6 +367,7 @@ export class Figure {
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
+  handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
   obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
   constructor() {
@@ -380,6 +381,7 @@ export class Figure {
       this.interior.side = THREE.FrontSide;
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
+      this.sleeve = uniform(0.2); // m: nearer to the lens than this a sleeve is cut off
       this.close = uniform(new THREE.Vector2()); // 0..1 for each hand: how much of it is gone
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
       // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
@@ -393,7 +395,7 @@ export class Figure {
       this.interior.opacityNode = this.ahead
         .lessThan(0.5)
         .or(this.ahead.greaterThan(1.5).and(arm))
-        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(0.2))), positionView.length().greaterThan(0.12)))
+        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)))
         .select(float(1), float(0));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
@@ -407,8 +409,9 @@ export class Figure {
           for (let i = 0; i < 2; i++) {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
-            this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23, 0.33));
+            this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy));
           }
+        this.sleeve.value = 0.2 - this.handy;
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);

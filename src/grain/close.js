@@ -24,6 +24,17 @@ fn ${name}s(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(-s*s, 3.0*t
 // q: place counted from the corner of cell 0 of this round of the map, in metres
 const closeFn = wgslFn(`fn closeCut(q: vec2<f32>, buf: ptr<storage, array<f32>, read>) -> vec3<f32> { let u = q / ${CELL} - 0.5; ${read('cl', N, CELL, '')}`);
 const wideFn = wgslFn(`fn wideCut(q: vec2<f32>, buf: ptr<storage, array<f32>, read>) -> vec3<f32> { let u = q / ${WIDE} - 0.5; ${read('wd', WIDE_N, WIDE, '')}`);
+// Helpers for whatever presses into the snow. They travel with the function that uses them, one function to a program.
+const helps = /* wgsl */ `fn bsmin(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+// a broken lump: half sunk, with flat sides, never a ball
+fn bcrumb(q: vec2<f32>, size: f32, many: f32, cell: f32) -> f32 {
+  if (many < 0.02 || size < cell * 2.0) { return 0.0; } let g = q / size; let c0 = floor(g); var top = 0.0;
+  for (var j = -1; j < 2; j++) { for (var i = -1; i < 2; i++) { let c = c0 + vec2<f32>(f32(i), f32(j)); let r = vec3<f32>(bh(c + 0.5), bh(c + 31.7), bh(c + 77.1)); if (r.z > many) { continue; }
+    let d = g - c - 0.25 - 0.5 * r.xy; let a = r.x * 6.283; let k = vec2<f32>(cos(a), sin(a)); let m = vec2<f32>(dot(d, k), dot(d, vec2<f32>(-k.y, k.x)) * (1.0 + 0.7 * r.y)); let R = 0.20 + 0.26 * r.y * (0.4 + r.x);
+    let l = mix(length(m), max(abs(m.x), abs(m.y)) , 0.45) / R; top = max(top, (1.0 - smoothstep(0.35, 1.0, l)) * R * (0.75 + 0.5 * dot(m, k) / R)); } }
+  return top * size * 0.9; }
+fn bn(p: vec2<f32>) -> f32 { let i = floor(p); let g = p - i; let f = g * g * (3.0 - 2.0 * g); return mix(mix(bh(i), bh(i + vec2<f32>(1.0, 0.0)), f.x), mix(bh(i + vec2<f32>(0.0, 1.0)), bh(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
+fn bh(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`;
 // One boot. p: place in the print's own metres, x to the toes, y to the outside. All noise hangs on the print and its number, so no two are alike.
 // firm 1: a groomed run. The edge stays sharp, the tread is printed. firm 0: deep snow. Walls lean back and break, lumps fall in, the tread is lost.
 const boot = wgslFn(`fn boot(p: vec2<f32>, old: f32, depth: f32, firm: f32, seed: f32, cell: f32) -> f32 {
@@ -45,16 +56,30 @@ const boot = wgslFn(`fn boot(p: vec2<f32>, old: f32, depth: f32, firm: f32, seed
   h += bcrumb(q, 0.011, many * 0.55, cell) + bcrumb(q + 5.3, 0.019, many * 0.33, cell) + bcrumb(q + 9.1, 0.034, many * mix(0.32, 0.10, firm), cell);
   return h;
 }
-fn bsmin(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
-// a broken lump: half sunk, with flat sides, never a ball
-fn bcrumb(q: vec2<f32>, size: f32, many: f32, cell: f32) -> f32 {
-  if (many < 0.02 || size < cell * 2.0) { return 0.0; } let g = q / size; let c0 = floor(g); var top = 0.0;
-  for (var j = -1; j < 2; j++) { for (var i = -1; i < 2; i++) { let c = c0 + vec2<f32>(f32(i), f32(j)); let r = vec3<f32>(bh(c + 0.5), bh(c + 31.7), bh(c + 77.1)); if (r.z > many) { continue; }
-    let d = g - c - 0.25 - 0.5 * r.xy; let a = r.x * 6.283; let k = vec2<f32>(cos(a), sin(a)); let m = vec2<f32>(dot(d, k), dot(d, vec2<f32>(-k.y, k.x)) * (1.0 + 0.7 * r.y)); let R = 0.20 + 0.26 * r.y * (0.4 + r.x);
-    let l = mix(length(m), max(abs(m.x), abs(m.y)) , 0.45) / R; top = max(top, (1.0 - smoothstep(0.35, 1.0, l)) * R * (0.75 + 0.5 * dot(m, k) / R)); } }
-  return top * size * 0.9; }
-fn bn(p: vec2<f32>) -> f32 { let i = floor(p); let g = p - i; let f = g * g * (3.0 - 2.0 * g); return mix(mix(bh(i), bh(i + vec2<f32>(1.0, 0.0)), f.x), mix(bh(i + vec2<f32>(0.0, 1.0)), bh(i + vec2<f32>(1.0, 1.0)), f.x), f.y); }
-fn bh(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
+${helps}`);
+
+// Hands in the snow. p: place counted from where the stroke begins, q: the same counted from a fixed corner of the world, so one stroke goes on where the last one ended.
+// s: the way of the stroke and its radius, m: how deep, how high what is laid on, how many crumbs, how firm. Below 0 depth is counted from the untouched snow.
+const hand = wgslFn(`fn hand(p: vec2<f32>, q: vec2<f32>, old: f32, s: vec4<f32>, m: vec4<f32>, cell: f32) -> f32 {
+  let fine = 1.0 - smoothstep(0.0032, 0.008, cell); let R = s.z; let len = length(s.xy); let way = select(vec2<f32>(1.0, 0.0), s.xy / max(len, 1e-5), len > 0.004);
+  let along = clamp(dot(p, way), 0.0, len); let d = length(p - way * along);
+  let rag = (bn(q / 0.061) - 0.5) * 0.62 * R + (bn(q / 0.023 + 7.0) - 0.5) * 0.24 * R + (bn(q / 0.009 + 3.0) - 0.5) * 0.004;
+  let t = max((d + rag) / R, 0.0); var h = old;
+  if (m.x > 0.0) {
+    // broken out, not cut out: steep torn sides, a lumpy floor, and the lines the fingers draw along the stroke
+    let c = dot(p, vec2<f32>(-way.y, way.x)) / 0.023 + 0.3 * bn(q / 0.05); let lines = abs(fract(c) - 0.5) * 0.013 * smoothstep(0.02, 0.09, len);
+    let bed = -m.x * (1.0 - smoothstep(0.45, 1.0, t)) * (0.86 + 0.28 * bn(q / 0.045 + 5.0)) + ((bn(q / 0.019 + 2.0) - 0.5) * 0.013 + (bn(q / 0.0085 + 9.0) - 0.5) * 0.006 * fine + lines) * (1.0 - smoothstep(0.8, 1.0, t)) * min(m.x / 0.04, 1.0);
+    if (t < 1.0) { h = bsmin(old, bed, 0.006); }
+  }
+  // laid on: broken snow in a heap, higher in the middle
+  if (m.y > 0.0) { let heap = (1.0 - smoothstep(0.0, 1.35, t)) * (0.55 + 0.9 * bn(q / 0.028 + 41.0)) + 0.35 * (bn(q / 0.011 + 44.0) - 0.4) * (1.0 - smoothstep(0.9, 1.7, t)); h += m.y * max(heap, 0.0); }
+  if (m.z > 0.0) {
+    let out = max(d - R, 0.0); let many = m.z * exp(-out / (0.45 * R + 0.02)) * select(1.0, 0.4, t < 0.8); let k = vec2<f32>(m.x + m.z, len) * 37.0;
+    h += bcrumb(q + k, 0.012, many * 0.55, cell) + bcrumb(q + k + 5.3, 0.021, many * 0.36, cell) + bcrumb(q + k + 9.1, 0.036, many * 0.22 * (1.2 - m.w), cell);
+  }
+  return h;
+}
+${helps}`);
 // Sun and sky that reach a point of the fine map: x the sun, y the sky.
 const lightFn = wgslFn(`fn closeLight(q: vec2<f32>, h0: f32, slope: vec2<f32>, sun: vec3<f32>, buf: ptr<storage, array<f32>, read>, turn: f32) -> vec2<f32> {
   var sky = 0.0; var any = abs(h0); let a0 = turn * 6.283;
@@ -99,12 +124,32 @@ export class CloseSnow {
     })().compute(box * box);
     this.near = press(this.map, N, CELL, BOX, 0);
     this.far = press(tracks.depth, WIDE_N, WIDE, WIDE_BOX, 0);
+    const work = (map, n, cell, box) => Fn(() => {
+      const i = int(instanceIndex), o = ivec2(i.mod(box), i.div(box)).toVar(), e = map.element(at(o.add(ivec2(corner)), n)), g = vec2(o).add(0.5).mul(cell).toVar(), A = a.element(0), B = b.element(0);
+      e.assign(hand({ p: g.sub(A.xy), q: g.add(A.zw), old: e, s: B, m: a.element(1), cell: float(cell) }));
+    })().compute(box * box);
+    this.nearHand = work(this.map, N, CELL, BOX);
+    this.farHand = work(tracks.depth, WIDE_N, WIDE, WIDE_BOX);
   }
+  /** Hands take, push or lay down snow: from (x, z) along (ax, az), r wide. depth: how far below the untouched snow, pile: how much is laid on, crumbs 0..1. All in metres. */
+  hand(x, z, { ax = 0, az = 0, r = 0.09, depth = 0, pile = 0, crumbs = 0, firm = 0 }) { this.jobs.push({ hand: true, x, z, ax, az, r, depth, pile, crumbs, firm }); }
   boot(e) { this.jobs.push({ x: e.x, z: e.z, heading: e.heading, side: e.side < 0 ? -1 : 1, depth: e.depth, firm: e.groomed, number: (this.number = (this.number + 1) % 61) }); }
   /** Before the ground is drawn: moves the fine map along, presses the new prints. */
   flush(renderer, eye, x, z, on) {
     const { corner, wide } = this, lay = (pass, cx, cz, w) => { corner.value.set(cx, cz); if (w) { wide.value = w; this.base.value.set(part(cx * CELL, WIDE_N * WIDE), part(cz * CELL, WIDE_N * WIDE)); } renderer.compute(pass); };
     for (const j of this.jobs) {
+      if (j.hand) {
+        const put = (pass, cell, box) => {
+          const cx = Math.round((j.x + j.ax / 2) / cell) - box / 2, cz = Math.round((j.z + j.az / 2) / cell) - box / 2, X = cx * cell, Z = cz * cell;
+          this.a.array[0].set(j.x - X, j.z - Z, X - Math.floor(j.x / 64) * 64, Z - Math.floor(j.z / 64) * 64);
+          this.a.array[1].set(j.depth, j.pile, j.crumbs, j.firm);
+          this.b.array[0].set(j.ax, j.az, j.r, 0);
+          lay(pass, cx, cz);
+        };
+        if (Math.hypot(j.x - x, j.z - z) < 17) put(this.farHand, WIDE, WIDE_BOX);
+        if (this.ox != null && on && Math.hypot(j.x - x, j.z - z) < 2.4) put(this.nearHand, CELL, BOX);
+        continue;
+      }
       const [f, g] = [Math.sin(j.heading), -Math.cos(j.heading)];
       this.a.array[0].set(f, g, j.side, j.number);
       const put = (pass, cell, box) => { const cx = Math.floor(j.x / cell) - box / 2, cz = Math.floor(j.z / cell) - box / 2; this.b.array[0].set(j.x - cx * cell, j.z - cz * cell, j.depth, j.firm); lay(pass, cx, cz); };

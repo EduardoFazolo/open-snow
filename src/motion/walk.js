@@ -6,6 +6,7 @@ import { clamp, chestAt } from './carrier.js';
 import { look } from './ride.js';
 import { gait, spring } from '../body.js';
 import { CARRY, edge } from './strap.js';
+import { reach } from './handle.js';
 
 const { smoothstep: smooth, lerp } = MathUtils;
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), RAD = Math.PI / 180, ZERO = new Vector3();
@@ -167,6 +168,7 @@ export class Walk {
     edge(o.board.p, o.board.q, o.wrist[1]);
     o.elbow[1].set(-0.75, -0.1, 0.6).applyQuaternion(facing);
     o.curl[1] = 0.95;
+    if (w.hands) reach(o, w, facing);
     o.exact = 1;
     o.ease = 1;
     this.side = w.side;

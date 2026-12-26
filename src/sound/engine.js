@@ -516,6 +516,18 @@ export class GameAudio {
       return;
     }
     if (e.type === 'toe') return;
+    // Snow in the hands: gloves on snow, close and quiet; a throw is mostly his sleeve; where it lands, a soft burst.
+    if (e.type === 'grab' || e.type === 'press') {
+      this.shot('glove_snow', 'glove_snow', { ...at, level: (e.type === 'grab' ? 0.95 : 0.5) * (0.4 + 0.8 * e.force), force: e.force, rate: 0.88 + 0.3 * random(), wet: 0.05 });
+      if (e.type === 'grab') this.shot('spill', 'powder_spill', { ...at, level: 0.3, force: 0.2, wait: 0.12, rise: 0.05, wet: 0.05 });
+      return;
+    }
+    if (e.type === 'throw') return void this.shot('jacket', 'jacket', { level: 0.35 + 0.5 * e.force, force: 0.3 + 0.5 * e.force, rate: 1.05, wet: 0 });
+    if (e.type === 'splat') {
+      this.shot('land_powder', 'land_powder', { ...at, level: 0.55 * e.force ** 0.7, force: 0.15 + 0.3 * e.force, rate: 1.25 + 0.2 * random(), thin: 160 });
+      this.shot('spill', 'powder_spill', { ...at, level: 0.4 * e.force, force: 0.3, wait: 0.05, rise: 0.04 });
+      return;
+    }
     if (e.type === 'land') {
       const hit = sat((e.impact ?? 4) / 10),
         p = 1 - g,

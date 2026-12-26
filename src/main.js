@@ -360,6 +360,10 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
 play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
 cloudScene.add(powder.shade);
+play.hands.join(terrain, resort.forest); // snow he takes in his hands (src/handsnow/)
+play.hands.hit = (point, normal, speed, size) =>
+  spray.throwUp({ point, normal, speed: speed * 0.35, force: 3200 * size * Math.min(speed / 12, 1.4), material: 'powder' }, play.hands.still, 0.7);
+scene.add(play.hands.group, play.hands.crumbs.mesh);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
@@ -445,7 +449,7 @@ function castShadow() {
   sunCam.lookAt(p.x, p.y + 0.9, p.z);
   sunCam.updateMatrixWorld();
   terrain.shadowMat.value.copy(bias).multiply(sunCam.projectionMatrix).multiply(sunCam.matrixWorldInverse);
-  shadowScene.add(play.figure.root);
+  shadowScene.add(play.figure.root, play.hands.group);
   renderer.setRenderTarget(caster);
   renderer.render(shadowScene, sunCam);
   // Flying powder shades the snow too: a wider look from the sun, kept in the green of the same picture (src/snow/powder.js).
@@ -459,7 +463,7 @@ function castShadow() {
     renderer.autoClear = true;
   } else terrain.cloudMat.value.makeScale(0, 0, 0).setPosition(9, 9, 9); // nothing in the air: the snow need not look
   renderer.setRenderTarget(null);
-  scene.add(play.figure.root);
+  scene.add(play.figure.root, play.hands.group);
   sunLight.position.copy(p).addScaledVector(sky.key, 50);
   sunLight.target.position.copy(p);
   terrain.rider.value.set(p.x, p.z);
@@ -785,6 +789,7 @@ window.game = {
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
     for (const e of play.steps) spray.kick(e, play.walker);
+    play.hands.pass(dt, play.figure.obstacles);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
     newSnow?.pass(dt);
@@ -914,8 +919,8 @@ if (q.get('warm') !== '0') {
   await warm(
     game,
     () => idle(0),
-    [tracks, terrain.paint, resort.forest, stones, newSnow],
-    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
+    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
+    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh],
   );
   if (terrain.walls) terrain.walls.ready = false;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
+import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
@@ -54,6 +55,7 @@ export class Play {
         return true;
       });
     this.walker = new Walker(ground);
+    this.hands = new Hands({ ground, walker: this.walker, figure: this.figure, tracks }); // snow he takes in his hands
     this.walking = false;
     this.steps = [];
     this.tracks = tracks;
@@ -68,6 +70,7 @@ export class Play {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code === 'KeyR' && !e.repeat) this.rewind();
       this.keys.add(e.code);
+      if (e.code === 'KeyG' && !e.repeat && this.walking) this.hands.input.shapeHit = true;
       if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -76,6 +79,21 @@ export class Play {
       this.tapped.clear();
     });
     dom.addEventListener('click', () => !this.replaying && dom.requestPointerLock?.());
+    // On foot the buttons are his hands. The very first click only catches the mouse.
+    dom.addEventListener('mousedown', e => {
+      if (!this.walking || document.pointerLockElement !== dom) return;
+      const i = this.hands.input;
+      if (e.button === 0) i.main = i.mainHit = true;
+      if (e.button === 2) i.other = i.otherHit = true;
+    });
+    addEventListener('mouseup', e => {
+      if (e.button === 0) this.hands.input.main = false;
+      if (e.button === 2) this.hands.input.other = false;
+    });
+    dom.addEventListener('contextmenu', e => this.walking && e.preventDefault());
+    const letGo = () => (this.hands.input.main = this.hands.input.other = false);
+    addEventListener('blur', letGo);
+    document.addEventListener('pointerlockchange', () => document.pointerLockElement !== dom && letGo());
     addEventListener('mousemove', e => {
       if (document.pointerLockElement === dom) this.look(e.movementX * 0.0026, e.movementY * 0.002);
     });
@@ -231,6 +249,7 @@ export class Play {
       look = w.yaw;
     this.#fly(0.9);
     this.walking = false;
+    this.hands.clear();
     this.start(w.pos.x, w.pos.z, heading, 0);
     this.figure.root.visible = true;
     this.stats.age = 0;
@@ -294,6 +313,7 @@ export class Play {
       this.walking = true;
     } else {
       this.walking = false;
+      this.hands.clear();
       this.start(w.pos.x, w.pos.z, w.yaw, 1.5);
     }
     this.figure.root.visible = true;
@@ -314,6 +334,20 @@ export class Play {
       );
     }
   }
+  /** Keys and pad become hands: trigger and left button take and throw, the others lay down, shape and press together. */
+  #handle(on, w) {
+    const i = this.hands.input, p = this.pad?.buttons, held = n => (p?.[n]?.value ?? 0) > 0.3, was = (this.padWas ??= {});
+    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'shape', 'shapeHit']]) {
+      const now = held(n);
+      if (now && !was[n]) i[hit] = true;
+      if (k !== 'shape' && now !== !!was[n]) i[k] = now;
+      was[n] = now;
+    }
+    i.pack = !!on('Space') || held(0);
+    const shaping = this.hands.mode === 'shape';
+    i.turn = shaping ? w.input.x : 0;
+    i.tip = shaping ? w.input.y : 0;
+  }
   #walk(dt) {
     const w = this.walker,
       on = (...k) => +k.some(c => this.keys.has(c)),
@@ -328,13 +362,17 @@ export class Play {
       w.input.run = !!on('ShiftLeft', 'ShiftRight');
       w.yaw += ax(2) * 2 * dt;
       w.pitch = clamp(w.pitch - ax(3) * 1.4 * dt, -1.45, 1.3);
+      this.#handle(on, w);
     }
+    this.hands.update(dt);
+    if (this.hands.busy) w.input.x = w.input.y = 0;
     for (; this.acc >= DT; this.acc -= DT) {
       w.step(DT);
       this.resort.collide(w);
     }
     if (this.figure.ahead) this.figure.ahead.value = 0;
     this.figure.updateWalk(w, dt, this.time);
+    this.hands.settle(dt);
     this.steps.length = 0;
     for (const e of w.events) {
       this.steps.push(e);
@@ -350,8 +388,9 @@ export class Play {
     this.resort.forest?.pass?.(this.at, r.vel.x, r.vel.z);
     c.position.copy(w.eye);
     {
-      const lean = clamp((-w.pitch - 0.35) / 0.8, 0, 1) * 0.13;
+      const [lean, down] = this.hands.stoop();
       c.position.x += Math.sin(w.yaw) * lean;
+      c.position.y += down;
       c.position.z -= Math.cos(w.yaw) * lean;
     }
     /* looking down carries the head, and a helmet camera, forward over the toes */ c.rotation.set(
@@ -437,7 +476,13 @@ export class Play {
   }
   look(x, y) {
     if (this.walking) {
-      const w = this.walker;
+      const w = this.walker, h = this.hands;
+      if (h.mode === 'shape') {
+        h.input.x += x / 0.0026; // the mouse is his right hand
+        h.input.y += y / 0.002;
+        return;
+      }
+      h.moved = true;
       w.yaw += x * 0.85;
       w.pitch = clamp(w.pitch - y, -1.45, 1.3);
       return;

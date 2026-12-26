@@ -221,6 +221,7 @@ export class Sound {
       ez += (rz / rl) * wide;
       s.events.push({ ...e, x: ex, y: e.y - o.y, z: ez, cold });
     }
+    for (const e of play.hands?.events.splice(0) ?? []) s.events.push({ ...e, x: e.at.x - o.x, y: e.at.y - o.y, z: e.at.z - o.z });
     for (const q of s.sources) {
       q.x = q.wx - o.x;
       q.y = q.wy - o.y;

@@ -324,9 +324,7 @@ export class UI {
         : near
           ? `<kbd>F</kbd> Ride ${near.name || 'the lift'}`
           : this.play.walking
-            ? s.age < 9
-              ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>X</kbd> strap in`
-              : ''
+            ? handTip(this.play.hands, s.age)
             : s.age < 14
               ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> misty or clear <kbd>M</kbd> map <kbd>P</kbd> replays`
               : '';
@@ -352,4 +350,15 @@ export class UI {
     c.arc(10 + (h / 24) * 400, 46 + Math.cos((h / 24) * 6.283) * 30, 10, 0, 7);
     c.fill();
   }
+}
+/** What the hands can do just now. It goes away once he has seen it a few times. */
+const seen = {};
+function handTip(h, age) {
+  const what = h.mode === 'shape' ? 'shape' : h.held ? 'held' : 'free', now = performance.now();
+  const s = (seen[what] ??= { t: 0, last: now });
+  s.t += Math.min(now - s.last, 200);
+  s.last = now;
+  if (what === 'shape') return s.t < 90000 ? `<kbd>Left button</kbd> press in <kbd>Right button</kbd> pull out <kbd>Space</kbd> press together <kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> turn it <kbd>G</kbd> done` : '';
+  if (what === 'held') return s.t < 45000 ? `Hold <kbd>Left button</kbd> to throw <kbd>Right button</kbd> put it down <kbd>G</kbd> shape it <kbd>Space</kbd> press together` : '';
+  return age < 14 || (h.pieces.length && s.t < 40000) ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>Left button</kbd> take snow, hold for more <kbd>X</kbd> strap in` : '';
 }

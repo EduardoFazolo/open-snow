@@ -8,6 +8,7 @@ import { Fall } from './fall.js';
 import { Litter } from './litter.js';
 import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS, thorns } from './library.js';
 import { ROWS, PACK, SPAN } from './needles.js';
+import { graphics, maps } from '../graphics.js';
 // A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
 // picture taken of the very same model at start-up, with surface direction and depth kept, so it answers to the same sun and turns without a jump.
@@ -18,7 +19,7 @@ const behindFn = wgslFn(`fn behind(eye: vec3<f32>, top: vec3<f32>, tex: texture_
   let way = top - eye; let d = length(way.xz); let size = vec2<i32>(textureDimensions(tex)) - 1;
   for (var k = 0; k < 12; k++) {
     let f = pow((f32(k) + 0.5) / 12.0, 1.6); if (d * (1.0 - f) < 12.0) { break; }
-    let p = eye + way * f; let i = clamp(vec2<i32>((p.xz - area.xy) / 8.0), vec2<i32>(0), size);
+    let p = eye + way * f; let i = clamp(vec2<i32>((p.xz - area.xy) / ${maps ? 8 : 16}.0), vec2<i32>(0), size);
     if (textureLoad(tex, i, 0).r > p.y + 3.0 + 0.008 * d * f) { return 1.0; }
   }
   return 0.0;
@@ -51,8 +52,8 @@ const TAU = Math.PI * 2,
   BAND = 7, // metres over which a whole tree melts into its picture: drawn twice as well
   SIDES = 12,
   RISES = [0.03, 0.62],
-  TW = 128, TH = 256,
-  PILES = Math.ceil((NK * RISES.length * TH) / 8192), PILE = Math.ceil(NK / PILES), // kinds lie on the sheet in piles side by side: no picture may be higher than 8192 dots
+  TW = [64, 96, 128][maps], TH = 2 * TW,
+  PILES = Math.ceil((NK * RISES.length * 256) / 8192), PILE = Math.ceil(NK / PILES), // kinds lie on the sheet in piles side by side: no picture may be higher than 8192 dots
   SPOTS = 31, // so many brushed trees are remembered at once (a bough names its own in five bits, 0 is none)
   FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
@@ -84,6 +85,8 @@ export class Forest {
   center = uniform(new THREE.Vector3());
   reach = uniform(290);
   want = 1;
+  far = 1; // the furthest he may see them in full, and the least (src/graphics.js)
+  thick = 0.6;
   span = 14; // metres: how far a leaning top may wander is a share of this
   before = uniform(0);
   busy = uniform(0);
@@ -436,7 +439,7 @@ export class Forest {
     const uv = isLeaf ? attribute('uv', 'vec2') : attribute('uv', 'vec2').mul(64);
     if (isLeaf) {
       const c0 = texture(leaf, uv), grey0 = dot(c0.rgb, vec3(0.3, 0.55, 0.15)), c = vec4(mix(vec3(grey0), c0.rgb, 0.78), c0.a), f = texture(form, uv),
-        px = max(length(uv.dFdx().mul(vec2(4096, 2048))), length(uv.dFdy().mul(vec2(4096, 2048)))),
+        dots = maps ? vec2(4096, 2048) : vec2(2048, 1024), px = max(length(uv.dFdx().mul(dots)), length(uv.dFdy().mul(dots))),
         cover = c.a.mul(log2(max(px, 1)).min(5).mul(0.09).add(1)),
         n0 = normalize(N), u0 = normalize(U.sub(n0.mul(dot(U, n0)))), v0 = cross(u0, n0), a = f.x.mul(2).sub(1), b = f.y.mul(2).sub(1),
         n1 = normalize(u0.mul(a).add(v0.mul(b)).add(n0.mul(sqrt(max(float(1).sub(a.mul(a)).sub(b.mul(b)), 0.05))))),
@@ -941,7 +944,7 @@ export class Forest {
       this.wait = 12;
       let k = 0;
       this.around(cam.position.x, cam.position.z, 62, () => { k++; });
-      this.want = Math.min(1, Math.max(0.6, Math.sqrt(78 / Math.max(k, 1))));
+      this.want = Math.min(this.far, Math.max(this.thick, Math.sqrt(78 / Math.max(k, 1))));
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
     const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;

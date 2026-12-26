@@ -2,7 +2,8 @@ import { wgslFn } from 'three/tsl';
 import { NearestFilter, NoColorSpace, RepeatWrapping, LinearMipmapLinearFilter, Texture, ImageBitmapLoader } from 'three/webgpu';
 import { bringPicture } from '../bring.js';
 import { lightNew } from '../snowlight/on.js';
-import { closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
+import { maps, smaller } from '../graphics.js';
+import { closeSpan, midSpan, wideSpan, fitted } from '../replay/snow-history.js';
 // Broken snow on a ridden run: lumps of every size with a true height (tools/bake_chop.py lays each one down for itself). Free riding only.
 // How much of it lies somewhere is told by sinking the whole field into the ground: where little lies only the highest lumps look out, each still whole and in its
 // own shape. Fading them instead would turn them into flat stains.
@@ -17,7 +18,7 @@ export const lumpMap = Object.assign(new Texture(), {
   magFilter: NearestFilter,
 });
 if (typeof document !== 'undefined')
-  bringPicture('/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
+  bringPicture('/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
 
 // x, y: slope of the lumps east and south. w: how much sun gets past the lumps beside it.
 const lumps =
@@ -81,4 +82,4 @@ const soft = `  let l1=max(log2(max(length(dpx),length(dpy))/0.005)+0.3,0.35);
   return vec4f(tilt*(0.35+0.65*whole),1.0-0.8*max(shown,dark),1.0-dark);
 }`;
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */
-export const chop = wgslFn(lightNew ? lumps.slice(0, lumps.indexOf('  let s1=textureSampleGrad')) + soft : lumps);
+export const chop = wgslFn(fitted(lightNew ? lumps.slice(0, lumps.indexOf('  let s1=textureSampleGrad')) + soft : lumps));

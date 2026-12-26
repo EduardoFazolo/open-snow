@@ -1,3 +1,4 @@
+import { maps } from '../graphics.js';
 import * as W from './ride.wgsl.js';
 const { NX, NY, MAP, TEXEL, SPAN, TILE, AIR } = W,
   SLOTS = 25, // steps in one picture, and one place for moving the ring
@@ -28,7 +29,7 @@ export class RideSnow {
   time = 0;
   frame = 0;
   woken = new Map();
-  constructor(device, format, { most = 262144, base = null } = {}) {
+  constructor(device, format, { most = maps ? 262144 : 65536, base = null } = {}) {
     Object.assign(this, { device, most, own: !base }); // base: heights of somebody else's mountain (the game's), one number a texel; without it the snow makes its own
     const buf = (size, usage = U.STORAGE | U.COPY_DST) => device.createBuffer({ size, usage }),
       tex = (size, format, more = {}) => device.createTexture({ size, format, usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING, ...more }),

@@ -26,13 +26,14 @@ import {
   sqrt,
   smoothstep,
 } from 'three/tsl';
+import { maps } from './graphics.js';
 // The look of untouched snow does not depend on where you stand, so it is painted once per spot, not once per pixel per frame.
 // Eight square maps lie nested around the rider, each twice as wide as the one inside. When the rider moves on, only the strip of
 // new ground is painted, by the very same function the pixels use. Rock, roads and ground the maps do not hold yet are painted directly.
-export const N = 1024,
+export const N = maps ? 1024 : 512, // half as fine, just as wide
   LEVELS = 8,
-  FINEST = 1 / 128,
-  STRIP = 32;
+  FINEST = 8 / N,
+  STRIP = N / 32;
 const MAX = 40,
   PARTS = N / STRIP;
 

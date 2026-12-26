@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
+import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
 import { chosen } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
 
@@ -108,4 +108,16 @@ test('the posts stand in rows beside a pavement, none on it, on a road or on a c
     if (Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) < 3.1) roped++;
   }
   assert.ok(roped > p.length * 0.35, 'a rope needs two posts');
+});
+test('the chip gets the same numbers in half the memory', () => {
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+  const map = under(f('data/baked/lanes_8m.f32'), new Uint8Array(f('public/resort/ways.bin')), real), box = boxed(map, real), w = real.width >> 2, h = real.height >> 2;
+  let wrong = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = Math.min(Math.max(i - box.x, 0), box.width - 1), y = Math.min(Math.max(j - box.z + box.rows, box.rows), box.height - 1), a = 2 * (j * w + i), b = 2 * (y * box.width + x);
+    if (map[a] !== box.data[b] || map[a + 1] !== box.data[b + 1]) wrong++;
+  }
+  for (let i = 2 * w * h; i < map.length; i++) if (map[i] !== box.data[i - 2 * w * h]) wrong++;
+  assert.equal(wrong, 0);
+  assert.ok(box.data.length < 0.55 * map.length);
 });

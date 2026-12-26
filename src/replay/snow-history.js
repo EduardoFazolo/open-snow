@@ -1,13 +1,26 @@
 import { Banks, banks } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
+import { maps } from '../graphics.js';
 
-const size = 3072,
+const size = maps === 2 ? 3072 : 1536, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
   block = 1 << (levels - 1);
 export const closeSpan = 32,
   midSpan = 112,
   wideSpan = 512;
+/** Code that reads these maps, the scan of crumbs or the lumps (`map`) counts its fineness for the full ones: in half as fine a map the same spot lies one step lower. */
+export const fitted = code => {
+  if (maps === 2) return code;
+  let out = '';
+  for (const part of code.split(/(?=textureSampleLevel\((?:bed|middle|distant|close|wide|crumb|map),)/)) {
+    if (!part.startsWith('textureSampleLevel(')) { out += part; continue; }
+    let i = 18, deep = 0;
+    do deep += part[i] === '(' ? 1 : part[i] === ')' ? -1 : 0; while (deep && ++i);
+    out += part.slice(0, i) + ' - 1.0' + part.slice(i);
+  }
+  return out;
+};
 const header = /* wgsl */ `
 struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> strip: Strip;
@@ -24,7 +37,7 @@ const paint =
   var h=0.0;
   if (strip.pixel<0.02) {
     let t=(strip.origin+(p.xy-1.0)*strip.pixel-strip.west)/8.0-0.5;
-    let i=vec2i(floor(t));
+    let i=vec2i(floor(t))+LANES;
     let a=textureLoad(lanes,i,0).x; let b=textureLoad(lanes,i+vec2i(1,0),0).x;
     let c=textureLoad(lanes,i+vec2i(0,1),0).x; let d=textureLoad(lanes,i+vec2i(1),0).x;
     if (abs(a)<60.0 && max(max(a,b),max(c,d))-min(min(a,b),min(c,d))<13.0) {
@@ -241,7 +254,7 @@ export function strips(level, x, z) {
 
 export class SnowHistory {
   constructor(renderer, ground, lanes, bed, near, middle, far, lifts) {
-    this.paths = new SnowPaths(ground, lanes.image.data, lifts);
+    this.paths = new SnowPaths(ground, lanes.numbers, lifts);
     const backend = renderer.backend,
       device = (this.device = backend.device);
     const view = t => {
@@ -267,7 +280,7 @@ export class SnowHistory {
         })
         .createView();
     this.scratch = [scratch(size, size), scratch(block * 2, size), scratch(size, block * 2)];
-    const module = device.createShaderModule({ code: paint });
+    const module = device.createShaderModule({ code: paint.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`) });
     const pipeline = (vertex, fragment, buffers, blend) =>
       device.createRenderPipeline({
         layout: 'auto',
@@ -299,7 +312,7 @@ export class SnowHistory {
       minFilter: 'linear',
       mipmapFilter: 'linear',
     });
-    this.banks = new Banks(device, ground, lanes.image.data);
+    this.banks = new Banks(device, ground, lanes.numbers);
     this.base = bind(
       this.groom,
       unif,
@@ -406,8 +419,6 @@ export class SnowHistory {
     const device = this.device;
     if (!this.data || this.data.length < n) {
       this.data = new Float32Array(Math.max(n * 1.1, 65536));
-      this.vertex?.destroy();
-      this.vertex = device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
     }
     let end = 0;
     for (const path of paths) {
@@ -453,6 +464,11 @@ export class SnowHistory {
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);
     this.banks.paint(x * pixel, z * pixel, w * pixel, h * pixel);
     device.queue.writeBuffer(this.settings, 0, cfg);
+    // On the chip only as much room as is really drawn, not all the paths round here.
+    if (!this.vertex || this.vertex.size < end * 4) {
+      this.vertex?.destroy();
+      this.vertex = device.createBuffer({ size: Math.max(Math.ceil(end * 1.05), 65536) * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    }
     if (end) device.queue.writeBuffer(this.vertex, 0, this.data, 0, end);
     const cmd = device.createCommandEncoder();
     const target = w <= block * 2 ? 1 : h <= block * 2 ? 2 : 0;

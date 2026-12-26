@@ -44,6 +44,7 @@ import {
   atomicMin,
 } from 'three/tsl';
 import { StoneField } from './stone-field.js';
+import { maps, halved } from './graphics.js';
 // The stones of the real mountain, chosen and drawn by the graphics chip. Every shape is one measured surface (tools/bake_stone_shapes.py):
 // three meshes of it, fine to coarse, all painted from the same map, so they melt into each other pixel by pixel, at another distance for
 // every stone, and in the end into the painted ground. The two nearer ones carry the snow that the wind banked against the stone.
@@ -172,7 +173,7 @@ export class Stones {
   }
   /** The maps of all shapes: direction of the surface, open sky, where snow lies. */
   #skin(S) {
-    const t = new THREE.DataArrayTexture(S.map, S.size, S.size, S.n);
+    const t = maps ? new THREE.DataArrayTexture(S.map, S.size, S.size, S.n) : new THREE.DataArrayTexture(halved(S.map, S.size, S.size * S.n, 4), S.size / 2, S.size / 2, S.n);
     Object.assign(t, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, colorSpace: THREE.NoColorSpace, needsUpdate: true });
     // Once the graphics chip has it, the copy in main memory (13 MB) can go.
     t.onUpdate = () => {

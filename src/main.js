@@ -33,6 +33,7 @@ import {
   screenCoordinate,
   uniform,
 } from 'three/tsl';
+import { graphics, maps, SHARP } from './graphics.js';
 import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
 import { taau } from './taau.js';
@@ -133,6 +134,7 @@ const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-perfor
   textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
+  depth: false, // only the finished picture is drawn there
   reversedDepthBuffer: true,
   powerPreference: 'high-performance',
   requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: textures },
@@ -140,6 +142,7 @@ const renderer = new THREE.WebGPURenderer({
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
 await renderer.init();
+graphics.slim = renderer.hasFeature('texture-formats-tier1');
 inSlices(renderer.backend.device);
 document.body.append(renderer.domElement);
 const shutter = uniform(0.5),
@@ -188,7 +191,7 @@ if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
 const CLOUD_SPAN = 17,
-  CN = 2048,
+  CN = maps ? 2048 : 1024,
   cloudMap = new THREE.StorageTexture(CN, CN);
 Object.assign(cloudMap, {
   type: THREE.HalfFloatType,
@@ -507,7 +510,9 @@ const tick = uniform(0),
 view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
 // The last step of the picture is drawn at every point the screen has (2 on this Mac), the smoothing before it at 1.5, the scene itself at a share of that.
 // Otherwise the browser stretches the finished picture, and that is soft.
-const size = { canvas: newSnow ? 2 : 1.5, smooth: 1.5, scene: +(q.get('scale') ?? 0.85), share: 1 };
+// How much of that a weaker machine gets: `SHARP` in src/graphics.js.
+let fine = SHARP[graphics.get('sharp')];
+const size = { canvas: Math.min(fine.canvas, newSnow ? 2 : 1.5), smooth: fine.smooth, scene: +(q.get('scale') ?? fine.steps[fine.first]), share: 1 };
 const sharpness = s => {
   size.scene = s;
   view.setResolutionScale(s * size.share);
@@ -655,21 +660,22 @@ const pictures = camera && [pipeline, ...[true, false].map(both => Object.assign
   };
 const resize = () => {
   const ratio = Math.min(devicePixelRatio, size.canvas);
-  size.share = Math.min(ratio, size.smooth) / ratio;
+  size.share = Math.min(ratio, size.smooth, Math.sqrt(fine.most / (innerWidth * innerHeight))) / ratio;
   aa.grow = size.share * (lens.now ? 1.5 : 1);
   glare.setResolutionScale(0.5 * size.share);
   if (camera) camera.share = size.share;
-  if (newSnow) newSnow.share = size.share;
+  if (newSnow) newSnow.share = size.share * size.flying;
   renderer.setPixelRatio(ratio);
   sharpness(size.scene);
   renderer.setSize(innerWidth, innerHeight);
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
 };
+size.flying = 1;
 addEventListener('resize', resize);
 // On foot he looks closely at the snow: when there is time to spare (see pace), smooth at every point of the screen.
-const onFoot = fine => {
-  const s = newSnow && play.walking && fine ? 2 : 1.5;
+const onFoot = close => {
+  const s = newSnow && play.walking && close ? 2 : fine.smooth;
   if (size.smooth === s) return;
   size.smooth = s;
   resize();
@@ -814,7 +820,29 @@ function aloft(dt) {
   eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
   relight(false);
 }
+// What he chose on the page Graphics. Everything here takes effect in the next picture.
+graphics.on('sharp', step => {
+  if (fine === SHARP[step]) return;
+  fine = SHARP[step];
+  Object.assign(size, { canvas: Math.min(fine.canvas, newSnow ? 2 : 1.5), smooth: fine.smooth });
+  if (!q.has('scale')) size.scene = fine.steps[fine.first];
+  resize();
+  size.renewed?.();
+});
+graphics.on('shadows', step => terrain.castDots(step) && resort.castShadows(renderer, sky.key, cam.position, true));
+graphics.on('trees', step => ([resort.forest.far, resort.forest.thick] = { low: [0.7, 0.48], medium: [0.8, 0.52], high: [0.9, 0.56], ultra: [1, 0.6] }[step]));
+graphics.on('ground', step => ([terrain.fault, terrain.least] = { low: [1.4, 6], medium: [1.1, 4.5], high: [0.9, 3.5], ultra: [0.8, 3] }[step]));
+graphics.on('clouds', step => {
+  clouds.off = step === 'off';
+  [clouds.share, clouds.steps] = { off: [0.35, 80], low: [0.35, 80], medium: [0.42, 110], ultra: [0.5, 140] }[step];
+});
+graphics.on('powder', step => {
+  size.flying = { low: 0.5, medium: 0.7, ultra: 1 }[step];
+  if (newSnow) newSnow.share = size.share * size.flying;
+});
+graphics.on('people', step => resort.people?.crowd.reach({ low: 0.4, medium: 0.65, ultra: 1 }[step]));
 window.game = {
+  graphics,
   shutter,
   lens,
   view,
@@ -860,7 +888,7 @@ window.game = {
       watch();
     } else ghosts.hide();
     sound.update(real);
-    if (size.smooth > 1.5 && !play.walking && !size.held) onFoot(false);
+    if (size.smooth > fine.smooth && !play.walking && !size.held) onFoot(false);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
@@ -996,17 +1024,34 @@ if (q.get('warm') !== '0') {
   play.figure.dress?.cloth.rehearse();
   await tracks.worked?.prepare();
 }
+if (graphics.unknown) {
+  // The first start on this computer: how long does the full picture take here? The quickest of some, for other programs may be busy.
+  const took = [];
+  graphics.try('ultra');
+  idle(0);
+  for (let i = 0; i < 9; i++) {
+    await new Promise(done => (requestAnimationFrame(done), setTimeout(done, 300)));
+    const from = performance.now();
+    game.sim(1 / 60);
+    frame();
+    await renderer.backend.device.queue.onSubmittedWorkDone();
+    if (i > 1) took.push(performance.now() - from);
+  }
+  graphics.try(null);
+  graphics.found(Math.min(...took));
+}
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 const curtain = () => Object.assign(document.getElementById('load').style, { opacity: 0, pointerEvents: 'none' });
 if (q.has('test')) curtain();
 if (q.has('test')) ui.show('ride');
 if (!q.has('test')) {
   // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
-  const steps = [0.7, 0.77, 0.85, 1],
+  let { steps } = fine;
+  const
     // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
     sharp = s => sharpness(s * (lens.now ? 1.4 : 1));
   onLens = () => level >= 0 && sharp(steps[level]);
-  let level = q.has('scale') ? -1 : 2,
+  let level = q.has('scale') ? -1 : fine.first,
     /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
     quick = 0,
     wait = 3,
@@ -1017,10 +1062,10 @@ if (!q.has('test')) {
     if (level < 0 || document.hidden || ms > 250 || ms < 2) return;
     best = Math.min(best * 1.0004, Math.max(ms, 6));
     if ((wait -= ms / 1000) > 0) return;
-    const goal = Math.max(12.5, best * 1.2);
+    const goal = Math.max(12.5, best * 1.2, period * 1.2);
     slow = ms > goal ? slow + 1 : Math.max(slow - 0.25, 0);
     quick = ms < goal ? quick + 1 : Math.max(quick - 6, 0);
-    if (slow > 30 && size.smooth > 1.5) {
+    if (slow > 30 && size.smooth > fine.smooth) {
       onFoot(false);
       tired = true; // tried once, too much for this computer now
       slow = quick = 0;
@@ -1036,14 +1081,32 @@ if (!q.has('test')) {
       sharp(steps[level]);
       slow = quick = 0;
       wait = 4;
-    } else if (quick > 600 && level >= steps.length - 2 && newSnow && play.walking && size.smooth < 2 && !tired) {
+    } else if (quick > 600 && level >= steps.length - 2 && newSnow && play.walking && fine === SHARP.ultra && size.smooth < 2 && !tired) {
       onFoot(true);
       slow = quick = 0;
       wait = 1;
     }
   };
-  let last = performance.now();
+  let last = performance.now(),
+    period = 0, // milliseconds a picture has at least, when he set a limit
+    due = 0;
+  graphics.on('limit', n => (period = n ? 1000 / n : 0));
+  // Another sharpness begins in the middle again.
+  size.renewed = () => {
+    ({ steps } = fine);
+    if (level < 0) return;
+    top = steps.length - 1;
+    level = fine.first;
+    slow = quick = 0;
+    wait = 3;
+    tired = false;
+    sharp(steps[level]);
+  };
   renderer.setAnimationLoop(t => {
+    if (period) {
+      if (t < due - 1.5) return; // the screen is ready, but he wants fewer pictures
+      due = Math.max(due + period, t);
+    }
     if (!ui.sight.flying) pace(t - last);
     game.sim(Math.min(Math.max((t - last) / 1000, 0), 0.1));
     last = t;

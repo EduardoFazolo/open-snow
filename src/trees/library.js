@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { bring } from '../bring.js';
+import { maps } from '../graphics.js';
 import { table } from './needles.js';
 // Everything the forest is made of, as grown by tools/trees/build.py: boughs, their snow, trunks and the plan of each kind of tree.
 const at = '/trees/',
   raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
+  half = (w, h) => (maps ? raw : { ...raw, resizeWidth: w / 2, resizeHeight: h / 2, resizeQuality: 'high' }), // weak machines keep the pictures at half their size
   blob = async n => new Blob([await bring(at + n)], { type: 'image/webp' });
 const [plan, shoots, bin, leafB, formB, barkB] = await Promise.all([
   bring(at + 'forest.json').then(b => JSON.parse(new TextDecoder().decode(b))),
@@ -26,10 +28,10 @@ const picture = (image, colour, repeat) =>
     needsUpdate: true,
   });
 const [leafI, formI, firI, pineI] = await Promise.all([
-  createImageBitmap(leafB, raw),
-  createImageBitmap(formB, raw),
-  createImageBitmap(barkB, 0, 0, 1024, 1024, raw),
-  createImageBitmap(barkB, 0, 1024, 1024, 1024, raw),
+  createImageBitmap(leafB, half(4096, 2048)),
+  createImageBitmap(formB, half(4096, 2048)),
+  createImageBitmap(barkB, 0, 0, 1024, 1024, half(1024, 1024)),
+  createImageBitmap(barkB, 0, 1024, 1024, 1024, half(1024, 1024)),
 ]);
 export const leaf = picture(leafI, true),
   form = picture(formI, false),

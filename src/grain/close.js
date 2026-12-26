@@ -1,15 +1,16 @@
+import { maps } from '../graphics.js';
 import * as THREE from 'three/webgpu';
 import { Fn, wgslFn, storage, instancedArray, instanceIndex, uniform, uniformArray, int, ivec2, vec2, vec3, float, sampler } from 'three/tsl';
 import { N as WIDE_N, CELL as WIDE } from '../tracks.js';
 // Snow seen from standing height. The map of the tracks has 1 cm cells, which on this screen are ten dots wide right under your eyes. So the 6 m round
 // somebody who walks have cells of 3 mm, with every boot print pressed into both maps by one and the same shape. New ground is copied from the coarse map.
 // Places near the eye are counted from the camera: a whole coordinate (4231.5971) is only good to half a millimetre on the graphics chip, and grain turns to blocks.
-export const N = 2048,
-  CELL = 0.003;
+export const N = maps ? 2048 : 1024,
+  CELL = 6.144 / N; // 3 mm
 const part = (v, n) => v - Math.floor(v / n) * n,
   SPAN = N * CELL,
-  STEP = 64,
-  BOX = 288,
+  STEP = N / 32,
+  BOX = 0.140625 * N,
   WIDE_BOX = 104,
   MOST = 4;
 const read = (name, n, cell, out) => /* wgsl */ `

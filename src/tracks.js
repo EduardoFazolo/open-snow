@@ -14,10 +14,11 @@ import {
   float,
   smoothstep,
 } from 'three/tsl';
+import { maps } from './graphics.js';
 // Snow that remembers. A 41 m window of depth at 2 cm, kept on the GPU and wrapped around the player.
 // Boards and boots press into it, and the surface mesh, its normals and its shading all read the same numbers.
-export const N = 4096,
-  CELL = 0.01,
+export const N = maps ? 4096 : 2048,
+  CELL = 40.96 / N,
   FAR_N = 2048,
   FAR_CELL = 0.125,
   FAR_STEP = 128,

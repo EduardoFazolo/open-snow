@@ -177,6 +177,11 @@ export class Crowd {
     for (const b of own) b.array = new b.array.constructor(0);
     this.fine.mesh.onAfterRender = () => {};
   }
+  far = 1;
+  /** How far away people are drawn finely, 1: as in the full picture (src/graphics.js). */
+  reach(share) {
+    this.far = share;
+  }
   /** Two pictures without a step between them: nobody has moved. */
   rest() {
     if (this.rested) return;
@@ -196,7 +201,7 @@ export class Crowd {
     this.dust.begin();
     near.begin(since);
     // The nearest first go on a list: only the closest dozen is drawn finely.
-    const put = (L, p, d) => (d < FROM ? near.add(p, d) : this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since));
+    const put = (L, p, d) => (d < FROM ? near.add(p, d) : this.#write(d < NEAR * this.far ? L.full : d < MID * this.far ? L.thin : L.bars, p, ground, since));
     for (const p of riders) if (sees(p.x, p.y + 1, p.z, 1.6)) { const L = this.lists[p.ski ? 'ski' : 'board'], d = p.far < 2 * FROM ? Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) : p.far; put(L, p, d); }
     for (const p of people) {
       if (!p.alive) continue;

@@ -8,7 +8,7 @@ import { BOARD } from '../motion/skeleton.js';
 // asks here how deep the snow is cut and how it leans, and what flies is laid over the finished picture.
 const   ZERO = 2400, // metres above the sea that count as 0, so that small numbers stay exact
   MOST = 24, // steps in one picture
-  RIM = 20, // metres from him where the coarse far trail begins to take over
+  RIM = MAP < 2048 ? 8 : 20, // metres from him where the coarse far trail begins to take over
   clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
   mix = (a, b, t) => a + (b - a) * t;
 // How the snow here differs from untouched snow (first number), how that leans (second and third), and how broken it is.

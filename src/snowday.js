@@ -1,12 +1,13 @@
 import { pellets, crystals } from './replay/snow-pellets.js';
 import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-close.js';
-import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
+import { SnowHistory, snowMap, fitted, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { If, float, max, mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
+import { If, float, max, mix, smoothstep, texture, uniform, vec3, wgslFn as plain } from 'three/tsl';
 import { glow } from './snow/glow.js';
 import { chop, lumpMap } from './snow/chop.js';
 import { lightNew } from './snowlight/on.js';
+const wgslFn = (code, ...more) => plain(fitted(code), ...more);
 
 const calm = { tracked: 0, lumps: 0, scraped: 0, fresh: 0 };
 // Films without a recorded surface get a simple estimate from opening time.

@@ -280,7 +280,7 @@ async function open(page, warm, fault) {
       r.respond({ contentType: 'text/javascript', body: code.replace(from, to) });
     });
   }
-  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear${warm ? '' : '&warm=0'}`);
+  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear${warm ? '' : '&warm=0'}${process.env.LEVEL ? '&level=' + process.env.LEVEL : ''}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 }).catch(() => said.push('the game never got ready'));
   const got = said.length && !fault ? null : await p.evaluate(tour, what).catch(e => (said.push(String(e).slice(0, 400)), null));
   await p.close();

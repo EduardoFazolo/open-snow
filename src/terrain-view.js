@@ -3,10 +3,11 @@ import { LEAK, bluer, snowSun } from './snowlight/rule.js';
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
 import { bring, bringPicture } from './bring.js';
+import { graphics, halved, maps, smaller } from './graphics.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow } from './snow/street.js';
-import { crossed, inside, pavements } from './snow/ways.js';
+import { boxed, crossed, inside, pavements } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow } from './snow/lamps.js';
 import { noiseTexture } from './noise.js';
@@ -33,6 +34,7 @@ import {
   wgslFn,
   texture,
   uniform,
+  ivec3,
   vec2,
   vec3,
   vec4,
@@ -276,14 +278,14 @@ fn blockEdge(p: vec3<f32>) -> f32 { let f = abs(fract(shifted(p)) - 0.5); return
 const cragFn =
   wgslFn(`fn cragAt(p: vec2<f32>, pm: f32, much: f32, area: vec4<f32>, idx: texture_2d<f32>, tex: texture_2d<f32>) -> vec4<f32> {
   if (pm > 3.0 || much < 0.01) { return vec4<f32>(0.0); } let u = p - area.xy; if (any(u < vec2<f32>(2.0)) || any(u > area.zw - 2.0)) { return vec4<f32>(0.0); }
-  let c = floor(u); let f = u - c - 0.5; let cell = vec2<i32>(c); let e = textureLoad(idx, cell / 64, 0).rg; let n = i32(e.r * 255.0 + 0.5) + 256 * i32(e.g * 255.0 + 0.5); if (n == 0) { return vec4<f32>(0.0); }
-  let at = vec2<i32>((n - 1) % 240, (n - 1) / 240) * 68 + 2 + cell % 64; let wx = vec3<f32>(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wy = vec3<f32>(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let ex = vec3<f32>(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let ey = vec3<f32>(f.y - 0.5, -2.0 * f.y, f.y + 0.5); var o = vec3<f32>(0.0);
+  let c = floor(u${maps ? '' : ' * 0.5'}); let f = u${maps ? '' : ' * 0.5'} - c - 0.5; let cell = vec2<i32>(c)${maps ? '' : ' * 2'}; let e = textureLoad(idx, cell / 64, 0).rg; let n = i32(e.r * 255.0 + 0.5) + 256 * i32(e.g * 255.0 + 0.5); if (n == 0) { return vec4<f32>(0.0); }
+  let at = vec2<i32>((n - 1) % 240, (n - 1) / 240) * ${maps ? '68 + 2 + cell % 64' : '34 + 1 + (cell % 64) / 2'}; let wx = vec3<f32>(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wy = vec3<f32>(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let ex = vec3<f32>(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let ey = vec3<f32>(f.y - 0.5, -2.0 * f.y, f.y + 0.5); var o = vec3<f32>(0.0);
   for (var r = 0; r < 3; r++) { let h = vec3<f32>(textureLoad(tex, at + vec2<i32>(-1, r - 1), 0).r, textureLoad(tex, at + vec2<i32>(0, r - 1), 0).r, textureLoad(tex, at + vec2<i32>(1, r - 1), 0).r); let row = dot(h, wx); o += vec3<f32>(row * wy[r], dot(h, ex) * wy[r], row * ey[r]); }
   // Where the neighbouring page is missing, the shape eases out instead of stopping at a straight line.
   let q = u - floor(u / 64.0) * 64.0; let ends = vec2<f32>(textureDimensions(idx)) - 1.0; let page = vec2<f32>(cell / 64); var keep = 1.0; let gap = min(q, 64.0 - q); let side = select(vec2<f32>(1.0), vec2<f32>(-1.0), q < vec2<f32>(32.0));
   if (gap.x < 6.0 && all(textureLoad(idx, vec2<i32>(clamp(page + vec2<f32>(side.x, 0.0), vec2<f32>(0.0), ends)), 0).rg == vec2<f32>(0.0))) { keep *= smoothstep(0.0, 6.0, gap.x); }
   if (gap.y < 6.0 && all(textureLoad(idx, vec2<i32>(clamp(page + vec2<f32>(0.0, side.y), vec2<f32>(0.0), ends)), 0).rg == vec2<f32>(0.0))) { keep *= smoothstep(0.0, 6.0, gap.y); }
-  return vec4<f32>((o.x * 255.0 - 128.0) * 0.05 * keep, o.yz * 12.75 * keep, keep);
+  return vec4<f32>((o.x * 255.0 - 128.0) * 0.05 * keep, o.yz * ${maps ? 12.75 : 6.375} * keep, keep);
 }`);
 
 // The same rock as true relief, not only as light and shade: the laser's shape, and blocks down to a hand's width pushed out along the rock's own
@@ -350,12 +352,13 @@ const glintFn = wgslFn(`fn glints(p: vec2<f32>, px: f32, n: vec3<f32>, h: vec3<f
   return sum * (1.0 - smoothstep(20.0, 48.0, dist));
 }
 fn gh(p: vec2<f32>) -> vec4<f32> { var q = fract(vec4<f32>(p.xyxy) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }`);
-const laneFn = wgslFn(`fn lane(p: vec2<f32>, groomed: f32, tex: texture_2d<f32>, area: vec4<f32>) -> vec4<f32> {
-  if (groomed < 0.004) { return vec4<f32>(999.0, 0.0, 1.0, 0.0); } let u = (p - area.xy) / 8.0 - 0.5; let i = vec2<i32>(floor(u)); let f = u - floor(u); let hi = vec2<i32>(textureDimensions(tex)) - 1;
+// box: which part of the map `tex` holds, see `boxed` in snow/ways.js
+const laneFn = wgslFn(`fn lane(p: vec2<f32>, groomed: f32, tex: texture_2d<f32>, area: vec4<f32>, box: vec3<i32>) -> vec4<f32> {
+  if (groomed < 0.004) { return vec4<f32>(999.0, 0.0, 1.0, 0.0); } let u = (p - area.xy) / 8.0 - 0.5; let i = vec2<i32>(floor(u)); let f = u - floor(u); let lo2 = vec2<i32>(0, box.z); let hi = vec2<i32>(textureDimensions(tex)) - 1; let to = lo2 - box.xy;
   // Smooth over nine cells, so groomed lines curve. Only where runs meet does it fall back to the four nearest.
   let ce = floor(u + 0.5); let q = u - ce; let wx = vec3<f32>(0.5 * (0.5 - q.x) * (0.5 - q.x), 0.75 - q.x * q.x, 0.5 * (0.5 + q.x) * (0.5 + q.x)); let wy = vec3<f32>(0.5 * (0.5 - q.y) * (0.5 - q.y), 0.75 - q.y * q.y, 0.5 * (0.5 + q.y) * (0.5 + q.y)); let ex = vec3<f32>(q.x - 0.5, -2.0 * q.x, q.x + 0.5); let ey = vec3<f32>(q.y - 0.5, -2.0 * q.y, q.y + 0.5);
-  var sm = vec2<f32>(0.0); var sg = vec2<f32>(0.0); var s0 = vec2<f32>(1e9); var s1 = vec2<f32>(-1e9); for (var r = 0; r < 3; r++) { for (var k = 0; k < 3; k++) { let t = textureLoad(tex, clamp(vec2<i32>(ce) + vec2<i32>(k - 1, r - 1), vec2<i32>(0), hi), 0).rg; s0 = min(s0, t); s1 = max(s1, t); sm += t * wx[k] * wy[r]; sg += vec2<f32>(t.x * ex[k] * wy[r], t.x * wx[k] * ey[r]); } }
-  if (s1.x - s0.x < 24.0 && s1.y - s0.y < 44.0) { return vec4<f32>(sm, sg / max(length(sg), 1e-4)); } let a = textureLoad(tex, clamp(i, vec2<i32>(0), hi), 0).rg; let b = textureLoad(tex, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), hi), 0).rg; let c = textureLoad(tex, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), hi), 0).rg; let d = textureLoad(tex, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), hi), 0).rg;
+  var sm = vec2<f32>(0.0); var sg = vec2<f32>(0.0); var s0 = vec2<f32>(1e9); var s1 = vec2<f32>(-1e9); for (var r = 0; r < 3; r++) { for (var k = 0; k < 3; k++) { let t = textureLoad(tex, clamp(vec2<i32>(ce) + vec2<i32>(k - 1, r - 1) + to, lo2, hi), 0).rg; s0 = min(s0, t); s1 = max(s1, t); sm += t * wx[k] * wy[r]; sg += vec2<f32>(t.x * ex[k] * wy[r], t.x * wx[k] * ey[r]); } }
+  if (s1.x - s0.x < 24.0 && s1.y - s0.y < 44.0) { return vec4<f32>(sm, sg / max(length(sg), 1e-4)); } let a = textureLoad(tex, clamp(i + to, lo2, hi), 0).rg; let b = textureLoad(tex, clamp(i + vec2<i32>(1, 0) + to, lo2, hi), 0).rg; let c = textureLoad(tex, clamp(i + vec2<i32>(0, 1) + to, lo2, hi), 0).rg; let d = textureLoad(tex, clamp(i + vec2<i32>(1, 1) + to, lo2, hi), 0).rg;
   // Where two runs meet the numbers jump; use the nearest corner there instead of smearing between them.
   let lo = min(min(a, b), min(c, d)); let mx = max(max(a, b), max(c, d)); if (mx.x - lo.x > 13.0 || mx.y - lo.y > 26.0) { return vec4<f32>(999.0, 0.0, 1.0, 0.0); }
   let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y); let gr = vec2<f32>(mix(b.x - a.x, d.x - c.x, f.y), mix(c.x - a.x, d.x - b.x, f.x)); return vec4<f32>(v, gr / max(length(gr), 1e-4));
@@ -414,6 +417,21 @@ const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {
   return x;
 };
 
+/** The lowest of every four. */
+const lowest = ({ data, w, h }) => {
+  const W = Math.ceil(w / 2), H = Math.ceil(h / 2), out = new Float32Array(W * H).fill(Infinity);
+  for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o++) { const k = (j >> 1) * W + (i >> 1); if (data[o] < out[k]) out[k] = data[o]; }
+  return { data: out, w: W, h: H };
+};
+/** The laser's rock in pages of 68 (64 and a border of 2) becomes pages of 34: 2 m a point instead of 1. */
+const coarser = (d, w) => {
+  const W = w >> 1,
+    H = Math.floor(d.length / w) >> 1,
+    out = new Uint8Array(W * H);
+  // every page starts on an even place, so two by two never mixes two pages
+  for (let j = 0, o = 0; j < H; j++) for (let i = 0; i < W; i++, o++) out[o] = (d[2 * j * w + 2 * i] + d[2 * j * w + 2 * i + 1] + d[(2 * j + 1) * w + 2 * i] + d[(2 * j + 1) * w + 2 * i + 1] + 2) >> 2;
+  return out;
+};
 /** For maps only the graphics chip reads: once it has its own copy, ours is let go. */
 const handOver = t => {
   t.onUpdate = () => {
@@ -429,7 +447,7 @@ const FAR = 900; // metres before the camera, from where the ground is painted b
 const pictures = Object.fromEntries(
   ['grain', 'crumb', 'rock'].map(n => {
     const t = new THREE.Texture();
-    bringPicture(`/scan/${n}.webp`, at => new THREE.ImageBitmapLoader().loadAsync(at)).then(image => Object.assign(t, { image, needsUpdate: true }));
+    bringPicture(`/scan/${n}.webp`, at => new THREE.ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(t, { image, needsUpdate: true }));
     return [n, t];
   }),
 );
@@ -515,8 +533,10 @@ export class TerrainView {
       if (n !== 'grain') t.minFilter = t.magFilter = THREE.NearestFilter;
       scans[n] = texture(t);
     }
-    const roadTex = new THREE.DataTexture(roads, meta.width >> 1, meta.height >> 1, THREE.RGFormat, THREE.UnsignedByteType);
-    this.lowTex = dataTex(ground.low.data, ground.low.w, ground.low.h, THREE.RedFormat, THREE.FloatType);
+    const roadTex = new THREE.DataTexture(maps ? roads : halved(roads, meta.width >> 1, meta.height >> 1, 2), meta.width >> (maps ? 1 : 2), meta.height >> (maps ? 1 : 2), THREE.RGFormat, THREE.UnsignedByteType);
+    // Only asked whether a mountain hides a tree: two bytes are enough, as they round down (a tree too many is drawn then, never one too few).
+    const deepest = maps ? ground.low : lowest(ground.low);
+    this.lowTex = dataTex(Uint16Array.from(deepest.data, THREE.DataUtils.toHalfFloat), deepest.w, deepest.h, THREE.RedFormat, THREE.HalfFloatType);
     Object.assign(roadTex, {
       magFilter: THREE.LinearFilter,
       minFilter: THREE.LinearFilter,
@@ -541,8 +561,9 @@ export class TerrainView {
     /** The same on level snow, for the shadows of people: worked out at every corner, so without the single lamps. */
     this.lampOnLevel = p => Fn(() => warm(glowAt(p).mul(this.lamps).toVar(), this.skyLight(vec3(0, 1, 0)).toVar()))();
     posts.then(b => b && this.posts.hang(new Float32Array(b), (x, z) => ground.height(x, z))).catch(e => console.warn('No lamp light on the snow', e));
-    const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, lanes.length / 2 / (meta.width >> 2), THREE.RGFormat, THREE.FloatType);
-    laneTex.needsUpdate = true;
+    const box = boxed(lanes, meta), laneTex = handOver(new THREE.DataTexture(box.data, box.width, box.height, THREE.RGFormat, THREE.FloatType));
+    Object.assign(laneTex, { needsUpdate: true, box, numbers: lanes });
+    box.data = null; // the page itself reads the whole map, `numbers`
     Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
     const W = meta.width,
       H = meta.height,
@@ -557,38 +578,42 @@ export class TerrainView {
     this.farTex = pair(far);
     this.peakTex = pair(peak); // 16 bits as two bytes
     // Real cover of the mountains around: R trees, G open sky, B bare rock, A broken ground.
-    const coverTex = dataTex(cover, 2000, 2000, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
+    const coverTex = dataTex(maps ? cover : halved(cover, 2000, 2000, 4), maps ? 2000 : 1000, maps ? 2000 : 1000, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
     coverTex.minFilter = THREE.LinearMipmapLinearFilter;
     coverTex.generateMipmaps = true;
     coverTex.anisotropy = 4;
     // How much rock, everywhere; how it is built; and in the ski area its true shape at 1 m, in pages.
     const mipped = t =>
         Object.assign(t, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, unpackAlignment: 1 }),
-      rockTex = mipped(dataTex(rock10, 4000, 4000, THREE.RedFormat, THREE.UnsignedByteType, THREE.LinearFilter)),
+      rockTex = mipped(dataTex(maps ? rock10 : halved(rock10, 4000, 4000, 1), maps ? 4000 : 2000, maps ? 4000 : 2000, THREE.RedFormat, THREE.UnsignedByteType, THREE.LinearFilter)),
       stoneTex = dataTex(stone, 2000, 2000, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
-      cragTex = dataTex(crags, 16320, crags.length / 16320, THREE.RedFormat, THREE.UnsignedByteType),
+      cragTex = dataTex(maps ? crags : coarser(crags, 16320), maps ? 16320 : 8160, crags.length / 16320 / (maps ? 1 : 2), THREE.RedFormat, THREE.UnsignedByteType),
       cragPage = Object.assign(
         dataTex(cragIdx, Math.ceil(meta.width / 32), meta.height / 32, THREE.RGFormat, THREE.UnsignedByteType),
         { unpackAlignment: 1 },
       ),
       cragOf = (p, pm, much) => cragFn({ p, pm, much, area: this.area, idx: texture(cragPage), tex: texture(cragTex) });
-    [this.farTex, this.peakTex, coverTex, rockTex, stoneTex, cragTex, cragPage, roadTex].forEach(handOver);
-    const ctl = dataTex(ground.control, cw, ch, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
+    [this.farTex, this.peakTex, coverTex, rockTex, stoneTex, cragTex, cragPage, roadTex, this.lowTex].forEach(handOver);
+    const ctl = dataTex(maps === 2 ? ground.control : halved(ground.control, cw, ch, 4), maps === 2 ? cw : cw >> 1, maps === 2 ? ch : ch >> 1, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
     ctl.minFilter = THREE.LinearMipmapLinearFilter;
     ctl.generateMipmaps = true;
     ctl.anisotropy = 4;
-    this.shadowTex = new THREE.StorageTexture(cw, ch);
+    if (maps < 2) handOver(ctl); // a copy of its own
+    const sw = maps === 2 ? cw : cw >> 1, sh = maps === 2 ? ch : ch >> 1; // 8 m a point: the edge of a mountain's shadow is wider than that anyway
+    // One number a point needs one byte. Not every chip lets a program write such pictures: then it is four.
+    const slim = graphics.slim ? { format: THREE.RedFormat, type: THREE.UnsignedByteType } : {};
+    this.shadowTex = Object.assign(new THREE.StorageTexture(sw, sh), slim);
     Object.assign(this.shadowTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
     this.shadowPass = Fn(() => {
-      const id = uvec2(instanceIndex.mod(cw), instanceIndex.div(cw).add(this.band));
+      const id = uvec2(instanceIndex.mod(sw), instanceIndex.div(sw).add(this.band));
       textureStore(
         this.shadowTex,
         id,
-        vec4(shadowFn({ id, tex: texture(this.heightTex), peak: texture(this.peakTex), sun: this.sunDir }), 0, 0, 1),
+        vec4(shadowFn({ id: maps === 2 ? id : id.mul(2), tex: texture(this.heightTex), peak: texture(this.peakTex), sun: this.sunDir }), 0, 0, 1),
       ).toWriteOnly();
-    })().compute(cw * (ch / BANDS));
+    })().compute(sw * (sh / BANDS));
     // The same for every mountain around, 20 m at a time.
-    this.wideTex = new THREE.StorageTexture(2000, 2000);
+    this.wideTex = Object.assign(new THREE.StorageTexture(2000, 2000), slim);
     Object.assign(this.wideTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
     this.wideBand = uniform(0, 'uint');
     this.widePass = Fn(() => {
@@ -601,8 +626,26 @@ export class TerrainView {
     })().compute(2000 * (2000 / BANDS));
 
     const noise3 = (this.noise3 = texture3D(noiseTexture()));
+    // How many dots across the sun's pictures have (middle and wide; near), and how much wider a dot is than in the full ones.
+    const dots = { low: 1024, medium: 1024, ultra: 2048 },
+      CAST = dots[graphics.get('shadows')],
+      across = uniform(CAST),
+      nearer = uniform(CAST / 2),
+      blunt = uniform(2048 / CAST);
+    /** Smaller or larger pictures of the sun's view, from the next one on. True if anything changed. */
+    this.castDots = step => {
+      const n = dots[step];
+      if (n === across.value) return false;
+      across.value = n;
+      nearer.value = n / 2;
+      blunt.value = 2048 / n;
+      this.castTex.setSize(n, n);
+      this.castFar.setSize(n, n);
+      this.castNear.setSize(n / 2, n / 2);
+      return true;
+    };
     // Shadow map around the camera for trees, buildings and lifts: stores distance towards the sun.
-    this.castTex = new THREE.RenderTarget(2048, 2048, {
+    this.castTex = new THREE.RenderTarget(CAST, CAST, {
       type: THREE.FloatType,
       format: THREE.RedFormat,
       magFilter: THREE.NearestFilter,
@@ -619,7 +662,7 @@ export class TerrainView {
     const wellFn = (p, eye = cameraPosition.xz) => wellsFn({ p, at: this.wellAt, eye, tex: texture(this.wells.texture) });
     this.castMat = uniform(new THREE.Matrix4());
     this.castAt = uniform(new THREE.Vector3());
-    this.castFar = new THREE.RenderTarget(2048, 2048, {
+    this.castFar = new THREE.RenderTarget(CAST, CAST, {
       type: THREE.FloatType,
       format: THREE.RedFormat,
       magFilter: THREE.NearestFilter,
@@ -628,7 +671,7 @@ export class TerrainView {
     this.farMat = uniform(new THREE.Matrix4());
     this.farAt = uniform(new THREE.Vector3());
     // Right round the camera, 4.5 cm a dot: single branches. 46 m wide.
-    this.castNear = new THREE.RenderTarget(1024, 1024, {
+    this.castNear = new THREE.RenderTarget(CAST / 2, CAST / 2, {
       type: THREE.FloatType,
       format: THREE.RedFormat,
       magFilter: THREE.NearestFilter,
@@ -642,7 +685,7 @@ export class TerrainView {
     this.castDepth = wp => dot(wp.sub(this.castFrom), this.sunDir).add(5000); // while a shadow picture is being drawn. Never below 0: colours are cut off there
     const look = (wp, far) => {
         const u = (far ? this.farMat : this.castMat).mul(vec4(wp, 1)).xy;
-        return vec2(u.x, u.y.oneMinus()).mul(2048);
+        return vec2(u.x, u.y.oneMinus()).mul(across);
       },
       deep = (wp, far) => dot(wp.sub(far ? this.farAt : this.castAt), this.sunDir).add(5000),
       low = max(this.sunDir.y, 0.12);
@@ -663,8 +706,8 @@ export class TerrainView {
         fine.assign(
           softShadow({
             tex: texture(this.castNear.texture),
-            p: vec2(u.x, u.y.oneMinus()).mul(1024),
-            d: dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05)),
+            p: vec2(u.x, u.y.oneMinus()).mul(nearer),
+            d: dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05).mul(blunt)),
           }),
         );
         rest.assign(smoothstep(18, 14, d).mul(smoothstep(20, 70, fine.y).oneMinus()).oneMinus());
@@ -675,7 +718,7 @@ export class TerrainView {
             softShadow({
               tex: texture(this.castTex.texture),
               p: look(wp, false),
-              d: deep(wp, false).add(float(0.22).div(low).add(0.2)),
+              d: deep(wp, false).add(float(0.22).div(low).add(0.2).mul(blunt)),
             }),
           );
         });
@@ -685,7 +728,7 @@ export class TerrainView {
             softShadow({
               tex: texture(this.castFar.texture),
               p: look(wp, true),
-              d: deep(wp, true).add(float(0.75).div(low).add(0.6)),
+              d: deep(wp, true).add(float(0.75).div(low).add(0.6).mul(blunt)),
             }).x.mul(farPart(d)),
           );
         });
@@ -698,7 +741,7 @@ export class TerrainView {
     this.castFor = (wp, seen, eye = cameraPosition) => {
       const d = length(seen.sub(eye)),
         k = nearPart(d),
-        one = (map, far, bias) => step(deep(wp, far).add(bias), texture(map.texture, look(wp, far).div(2048)).level(0).r);
+        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), texture(map.texture, look(wp, far).div(across)).level(0).r);
       return one(this.castTex, false, 0.6)
         .mul(k)
         .add(one(this.castFar, true, 1.4).mul(k.oneMinus()).mul(farPart(d)))
@@ -709,7 +752,7 @@ export class TerrainView {
       const d = length(seen.sub(cameraPosition)).toVar(),
         k = nearPart(d).toVar(),
         shut = float(0).toVar(),
-        one = (map, far, bias) => step(deep(wp, far).add(bias), texture(map.texture, look(wp, far).div(2048)).level(0).r);
+        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), texture(map.texture, look(wp, far).div(across)).level(0).r);
       If(k.greaterThan(0), () => {
         shut.assign(one(this.castTex, false, 0.6).mul(k));
       });
@@ -950,7 +993,7 @@ export class TerrainView {
           road: o.road,
           dpx: o.dpx,
           dpy: o.dpy,
-          lane: laneFn({ p: o.p, groomed: o.ctlAt.r.mul(o.k), tex: texture(laneTex), area: this.area }),
+          lane: laneFn({ p: o.p, groomed: o.ctlAt.r.mul(o.k), tex: texture(laneTex), area: this.area, box: ivec3(box.x, box.z, box.rows) }),
           nt: noise3,
           ns: sampler(noise3),
           grainT: scans.grain,

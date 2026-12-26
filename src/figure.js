@@ -1,3 +1,4 @@
+import { maps, smaller } from './graphics.js';
 import * as THREE from 'three/webgpu';
 import { bring, bringPicture } from './bring.js';
 import { BONES, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
@@ -230,6 +231,7 @@ async function build(figure) {
     ...['shell', 'thin'].map(name => bring(`/rider/${name}.bin`)),
     ...['dye', 'grain', 'finish', 'mirror', 'print', 'weave'].map(name => bringPicture(`/rider/${name}.png`, at => loader.loadAsync(at))),
   ]);
+  if (!maps) for (const t of [map, normalMap, finish, print, weave]) t.image = await smaller(t.image, 0.5);
   weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
   print.flipY = false;
   print.colorSpace = map.colorSpace = mirror.colorSpace = THREE.SRGBColorSpace;

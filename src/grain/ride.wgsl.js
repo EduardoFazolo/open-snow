@@ -1,7 +1,9 @@
 // One snow in three states. Resting: a height map, 2.5 cm fine. Moving: grains, only where the board works. In the air: the same grains, flying, and the dust they shed.
 // What leaves the height map becomes grains of exactly that much snow, and what comes to rest is added back, so nothing appears, vanishes or jumps.
 // Lengths in metres, movement in metres per second. The world is a ring: every map repeats after 51.2 m and is written anew ahead of the rider.
-export const NX = 128, NY = 64, MAP = 2048, TEXEL = 0.025, SPAN = MAP * TEXEL, TILE = 0.1, PATCH = 64, SIDE = MAP / PATCH;
+import { maps } from '../graphics.js';
+// On the smaller maps the fine snow reaches 12 m round him instead of 25; beyond it the long memory of src/tracks.js takes over sooner.
+export const NX = 128, NY = 64, MAP = maps === 2 ? 2048 : 1024, TEXEL = 0.025, SPAN = MAP * TEXEL, TILE = 0.1, PATCH = 64, SIDE = MAP / PATCH;
 export const common = /* wgsl */ `
 struct Sim { n: vec4<u32>, g: vec4<f32>, down: vec4<f32>, stuff: vec4<f32>, more: vec4<f32>, firm: vec4<f32>, bAt: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, bN: vec4<f32>, bV: vec4<f32>, win: vec4<f32>, misc: vec4<f32>, home: vec4<f32>, sky: vec4<f32>, zen: vec4<f32> };
 // zen: x how hard a landing throws, y away from the ground, z how much a sideways slide throws ahead + how much of a push bursts upwards. home.y: height of this piece of the ring. n.w: how deep snow wakes up. sky: middle of the dust and of the piece of map that changes. n: slots, frame, tiles, 0. g: cell, dt, grip, calm. down: gravity, grains per cell. bAt: middle of the board, 0 if it is not there, else 2 + how far it is tipped (positive: its base faces the way of bS). bT: along + half length. bS: across + half width. bN: up out of the deck + tip rise. bV: speed + turning. win: middle of the grid + time. misc: dt of the picture, how hard the base packs, depth of the soft snow, dust. home: where this piece of the ring lies in the world
@@ -201,7 +203,8 @@ export const halve = across => patch + /* wgsl */ `
 @compute @workgroup_size(8, 8) fn main(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>) { let q = spot2(g, l, ${across}u); var s = vec4<f32>(0.0); var t = vec4<f32>(0.0); for (var i = 0; i < 4; i++) { let c = q * 2 + vec2<i32>(i & 1, i >> 1); s += textureLoad(I, c, 0); t += textureLoad(I2, c, 0); } textureStore(O, q, s * 0.25); textureStore(O2, q, t * 0.25); }`;
 // The dust: a coarse ring of air that moves. Flying snow drags it along and sheds the finest part into it.
 // A cell of air. In the game a slope climbs beside him, so the space for dust must be larger; three (or four) of these rings fill the ring of maps exactly.
-export const AIR = [128, 64, 128], PUFF = globalThis.location?.pathname.includes('snowrun') ? 0.1 : 0.4 / 3;
+// Over the smaller maps one ring covers all of them, in cells of 20 cm, half as high.
+export const AIR = maps === 2 ? [128, 64, 128] : [128, 32, 128], PUFF = maps < 2 ? 0.2 : globalThis.location?.pathname.includes('snowrun') ? 0.1 : 0.4 / 3;
 const airy = /* wgsl */ `const AN = vec3<i32>(${AIR}); const PUFF = ${PUFF}; fn cell3(c: vec3<i32>) -> i32 { let q = c & (AN - 1); return q.x + AN.x * (q.z + AN.z * q.y); }`;
 export const shed = common + airy + /* wgsl */ `
 @group(0) @binding(0) var<uniform> S: Sim; @group(0) @binding(1) var<storage, read> P: array<Grain>; @group(0) @binding(2) var<storage, read_write> A: array<atomic<i32>>; @group(0) @binding(3) var<storage, read> X: array<u32>;

@@ -72,6 +72,19 @@ export function under(lanes, bytes, meta) {
   for (let i = 0; i < 2 * many; i++) { const o = n + 3 * i; out[2 * (top + first) + i] = from[o] | (from[o + 1] << 8) | (from[o + 2] << 16); }
   return out;
 }
+/** The same for the graphics chip: the ways first, below them only the box of the map that holds runs, with a border of nothing round it: half the memory, every number the same.
+ *  A cell i, j of the map lies at i - x, j - z + rows. */
+export function boxed(map, meta) {
+  const w = meta.width >> 2, h = meta.height >> 2, any = i => map[2 * i] !== 999 || map[2 * i + 1] !== 0;
+  let x0 = w, x1 = 0, z0 = h, z1 = 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (any(j * w + i)) (x0 = Math.min(x0, i)), (x1 = Math.max(x1, i)), (z0 = Math.min(z0, j)), (z1 = j);
+  if (x1 < x0) (x0 = x1 = z0 = z1 = 0);
+  (x0 = Math.max(x0 - 1, 0)), (z0 = Math.max(z0 - 1, 0)), (x1 = Math.min(x1 + 1, w - 1)), (z1 = Math.min(z1 + 1, h - 1));
+  const width = x1 - x0 + 1, ways = map.subarray(2 * w * h), rows = Math.ceil(ways.length / 2 / width), height = rows + z1 - z0 + 1, data = new Float32Array(2 * width * height);
+  data.set(ways);
+  for (let j = z0; j <= z1; j++) data.set(map.subarray(2 * (j * w + x0), 2 * (j * w + x1 + 1)), 2 * (rows + j - z0) * width);
+  return { data, width, height, x: x0, z: z0, rows };
+}
 /** Is any pavement in the square x, z lies in, or within ROOM metres of it? A function that has looked once. */
 export function pavements(map, meta) {
   const [w, h] = size(meta), row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), first = top + 2 * Math.ceil((w * h) / 2), has = new Set();

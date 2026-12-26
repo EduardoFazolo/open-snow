@@ -8,15 +8,15 @@ import { CELL, FINE, ROOM } from './ways.js';
 // Beside the avenue runs a pavement of stone setts, swept clear, with rests of ice at its edge; where one crosses a bare road there is a zebra crossing.
 // x, y: slope along x and z. z: how firmly the snow is pressed, 0..1; above 1 no snow lies there, up to 2 where wheels keep it clear even while it snows. w: 1 = open, less in a dent; on asphalt 1 + how white it is painted, on a pavement 0.
 export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>, nt: texture_3d<f32>, ns: sampler) -> vec4<f32> {
-  let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = u32(area.z / 8.0); let top = u32(area.w / 8.0); /* the ways lie below the lanes of the runs */ if (px > 9.0 || q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, top + k / 2u / row), 0)[k & 1u]); let many = head & 255u; if (many == 0u) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x; /* the ways lie above the lanes of the runs */ if (px > 9.0 || q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u; if (many == 0u) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = (across * u32(ceil(area.w / ${CELL}.0)) + 1u) / 2u + (head >> 8u);
   let n1 = streetNoise(nt, ns, w / 7.3 + 21.0); let n2 = streetNoise(nt, ns, w / 1.35 + 41.0); let n3 = streetNoise(nt, ns, w / 0.42 + 13.0).x - 0.5;
   let stray = (n1.x - 0.5) * 0.9 + (n2.x - 0.5) * 0.16; /* nobody drives or walks along a ruler */ let fray = (n1.x - 0.5) * 1.5 + (n2.x - 0.5) * 0.9 + n3 * 0.35;
   let seeWay = 1.0 - smoothstep(0.10, 0.34, px); let seeFoot = 1.0 - smoothstep(0.02, 0.07, px);
   var firm = 0.0; var trod = 0.0; var way = vec2<f32>(1.0, 0.0); var deep = 0.0; var s = vec2<f32>(0.0); var rim = vec2<f32>(0.0); var dip = 0.0; var ds = vec2<f32>(0.0); var edge = 99.0; var wheel = 0.0; var mid = vec4<f32>(1.0, 0.0, 9.0, 9.0); var line = 0u; var stony = 99.0;
   for (var i = 0u; i < many; i++) {
-    let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, top + (first + i) / row), 0).xy);
+    let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy);
     let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u); let two = kind > 5u; let wide = streetWide(kind);
     let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02) { continue; } let al = ab / L; let ac = vec2<f32>(-al.y, al.x); let d = o - at.xy; let v = dot(d, al); let over = max(max(-v, v - L), 0.0); let u = dot(d, ac); let D = length(vec2<f32>(u, over)); if (D > wide * 0.5 + 3.3) { continue; }
     if (kind == 1u) { stony = min(stony, D - 1.25); continue; }
@@ -52,7 +52,7 @@ export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32
   if (bare < 0.004) { return vec4<f32>(s, firm, open); }
   // White lines: along both edges, broken in the middle; none where another road comes in.
   var white = streetLine(abs(edge + 0.34), 0.05, px); if (line < 10u) { white = 0.0; }
-  if (line > 11u) { var crossing = false; for (var i = 0u; i < many; i++) { let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, top + (first + i) / row), 0).xy); if (((e.x >> 22u) | ((e.y >> 22u) << 2u)) == 0u) { continue; } /* a zebra crossing stops them too */
+  if (line > 11u) { var crossing = false; for (var i = 0u; i < many; i++) { let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); if (((e.x >> 22u) | ((e.y >> 22u) << 2u)) == 0u) { continue; } /* a zebra crossing stops them too */
       let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02 || abs(dot(ab, mid.xy)) > 0.9 * L) { continue; } let d = o - at.xy; let t = clamp(dot(d, ab) / (L * L), 0.0, 1.0); if (length(d - ab * t) < 0.5 * streetWide((e.x >> 22u) | ((e.y >> 22u) << 2u)) + 1.5) { crossing = true; } }
     if (crossing) { white *= 0.0; } else { let dash = abs(fract(dot(w.xz, mid.xy) / 4.33) - 0.5) * 4.33; white = max(white, streetLine(abs(mid.z), 0.06, px) * (1.0 - smoothstep(1.5 - px, 1.5 + px, dash))); } }
   if (stony < 0.0) { white = streetLine(abs(fract(mid.z) - 0.5), 0.25, px) * clamp(-stony / max(px, 0.01), 0.0, 1.0) * step(0.25, -edge); }
@@ -65,10 +65,10 @@ fn streetNoise(t: texture_3d<f32>, s: sampler, p: vec3<f32>) -> vec4<f32> { let 
 fn streetDice(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
 // The setts of a pavement near the eye: x, y slope, z: how much of the pixel is joint, w: how light this stone is, 0..1. Rows across the way one walks, half a stone apart, a kerb of long stones on both sides.
 export const setts = wgslFn(/* wgsl */ `fn setts(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>) -> vec4<f32> {
-  let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = u32(area.z / 8.0); let top = u32(area.w / 8.0); if (q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }
-  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, top + k / 2u / row), 0)[k & 1u]); let many = head & 255u;
+  let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x; if (q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }
+  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u;
   let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = (across * u32(ceil(area.w / ${CELL}.0)) + 1u) / 2u + (head >> 8u); var best = 9.0; var al = vec2<f32>(1.0, 0.0); var uv = vec2<f32>(0.0);
-  for (var i = 0u; i < many; i++) { let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, top + (first + i) / row), 0).xy); if (((e.x >> 22u) | ((e.y >> 22u) << 2u)) != 1u) { continue; }
+  for (var i = 0u; i < many; i++) { let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); if (((e.x >> 22u) | ((e.y >> 22u) << 2u)) != 1u) { continue; }
     let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02) { continue; } let d = o - at.xy; let a = ab / L; let v = dot(d, a); let D = length(d - a * clamp(v, 0.0, L)); if (D < best) { best = D; al = a; uv = vec2<f32>(dot(d, vec2<f32>(-a.y, a.x)), v); } }
   let ac = vec2<f32>(-al.y, al.x); let kerb = abs(uv.x) > 1.09; let size = select(vec2<f32>(0.21, 0.105), vec2<f32>(0.16, 0.80), kerb); let line = floor(uv.y / size.y);
   let g = select(vec2<f32>(uv.x / size.x + 0.5 * fract(line * 0.5) * 2.0 + 0.09 * sin(line * 2.4), uv.y / size.y), vec2<f32>((abs(uv.x) - 1.09) / size.x, uv.y / size.y), kerb); let id = floor(g); let p = (fract(g) - 0.5) * size; let r = settDice(id + select(vec2<f32>(3.0), vec2<f32>(91.0), kerb));

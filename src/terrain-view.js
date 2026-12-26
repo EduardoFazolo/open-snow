@@ -470,6 +470,9 @@ export class TerrainView {
   cloudToday = uniform(1);
   beyond = uniform(new THREE.Color(1, 1, 1)); // light left on the land more than 14 km away, when clouds stand over it
   treeSnow = uniform(0.62); // snow on the trees today, 0 to 1 (set by the weather): woods too far away for single trees whiten with it
+  snowing = uniform(0); // 0 to 1: it snows, and the air is full of white light from everywhere (src/weather.js)
+  dims = uniform(new THREE.Vector3()); // what a metre of today's air takes away of each colour
+  cloudLight = uniform(new THREE.Vector3()); // the light inside a cloud that snows, the same from every side. The sky of such a day is made of it too
   passing = uniform(1); // light left under the cloud that is over the rider now (src/weather.js)
   constructor(
     cam,
@@ -785,8 +788,7 @@ export class TerrainView {
           .mul(exp(a.div(-2600)))
           .mul(mean(dy.div(2600)))
           .mul(this.air)
-          // Misty air by eye; in pure air what molecules alone take away at 2000 m
-          .mul(mix(vec3(-0.36e-4, -0.54e-4, -0.88e-4), vec3(-0.098e-4, -0.229e-4, -0.56e-4), this.pure)),
+          .mul(this.dims),
       );
       const low = float(1290 - 2.2 * 170),
         a1 = max(a, low),
@@ -814,10 +816,11 @@ export class TerrainView {
       const mu = max(dot(dir, this.sunDir), 0).toVar(),
         glow = mu.pow(6).mul(0.2).add(mu.pow(40).mul(0.45)).mul(this.gold),
         far = smoothstep(300, 2500, d);
-      const inscatter = this.skyAt(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z)))
+      const clean = this.skyAt(normalize(vec3(dir.x, max(dir.y, 0.02), dir.z)))
         .mul(0.85)
         .mul(mix(vec3(1), vec3(1.1, 0.9, 0.93), mu.pow(3).mul(this.gold)))
-        .add(this.sunColor.mul(vec3(1.18, 0.86, 0.78)).mul(glow));
+        .add(this.sunColor.mul(vec3(1.18, 0.86, 0.78)).mul(glow)),
+        inscatter = mix(clean, this.cloudLight, this.snowing);
       // Light goes round so often inside a cloud that it comes out nearly white, in shade too. Blue like the sky it reads as a lake.
       const pale = mix(this.ambient, vec3(0.88, 1, 1.15).mul(dot(this.ambient, vec3(0.25, 0.5, 0.25))).mul(2.3), this.snowDay.life.mul(this.sea.min(1)));
       const bank = vec3(0).toVar();
@@ -1609,6 +1612,16 @@ export class TerrainView {
         y = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
       c.lerp(PALE.setRGB(y, y, y), 0.06);
       c.multiplyScalar(1 - 0.4 * Math.min(1, Math.max(0, (sky.elevation - 1) / 10)));
+    }
+    {
+      const a = this.ambient.value,
+        lum = 0.98 * (0.3 * a.r + 0.55 * a.g + 0.15 * a.b),
+        p = this.pure.value,
+        s = this.snowing.value,
+        // Misty air by eye; in pure air what molecules alone take away at 2000 m; falling snow hides every colour alike
+        dim = (misty, pure) => -((misty + (pure - misty) * p) * (1 - s) + 0.54e-4 * s);
+      this.cloudLight.value.set(0.965 * lum, lum, 1.05 * lum);
+      this.dims.value.set(dim(0.36e-4, 0.098e-4), dim(0.54e-4, 0.229e-4), dim(0.88e-4, 0.56e-4));
     }
     if (fresh) renderer.compute(sky.pass);
     this.glowBack.value = 0.022 * Math.min(1, Math.max(0, (sky.elevation - 1) / 14));

@@ -75,6 +75,7 @@ export const misty = {
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
   real: null, // real clouds one can fly through, under the painted high ones: { sky: a name in src/clouds/clouds.js, and whatever shall be different }
+  snowing: 0, // how hard it snows, 0 to 1 (src/snowfall.js). The sky is one bright closed cloud then, the same light as the air in front of far slopes, and no sun shows
   overcast: 0, // share of the sky that is cloud, for the light in the shade. Painted clouds count themselves
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
@@ -90,16 +91,38 @@ const open = {
   ...{ sea: 0, back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.8, colour: 0.8, white: 1.07, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
   ...{ glow: 1, fill: 2.2, skylight: [1.12, 1.03, 0.8], overcast: 0.25, grade: { gain: 1, contrast: -0.08, colour: 1 } },
 };
+// Snowfall: the light comes from everywhere, a trace of sun direction keeps the forms, and one sees about a kilometre.
+const SNOWING = {
+  ...misty,
+  ...{ snowing: 1, sun: 0.05, fill: 2.6, air: 42, mist: 0.3, high: 0, colour: 0.45, white: 1.8, rim: 0.94, trees: 0.8, overcast: 1, skylight: [1.06, 1.02, 0.94], grade: { gain: 1, contrast: -0.12, colour: 1 } },
+};
 /** The days a player can choose from. Misty is the look it began with. */
 export const days = {
   misty: { ...misty, ...soft, white: 1.18, fill: 2.1 },
   clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.06, rim: 0.85, blue: 1, fill: 1.9, skylight: [1.12, 1.03, 0.8], grade: { gain: 1, contrast: -0.14, colour: 1 } },
   bright: { ...open, real: { sky: 'torn' } },
   sea: { ...open, overcast: 0.1, real: { sky: 'sea' } },
+  snowing: SNOWING,
 };
+/** A day between two others, for the change to and from falling snow. The air goes in steps of its own size: from 1 to 40 evenly, all of it would close at once. */
+export function between(a, b, f) {
+  const mix = (p, q, key) => {
+      if (typeof p === 'number') return key === 'air' ? p ** (1 - f) * q ** f : p + (q - p) * f;
+      return Array.isArray(p) ? p.map((v, i) => mix(v, q[i])) : p;
+    },
+    o = {};
+  for (const key in b) o[key] = Array.isArray(b[key]) && !b[key].length ? b[key] : typeof b[key] === 'number' || Array.isArray(b[key]) ? mix(a[key], b[key], key) : b[key];
+  const plain = { gain: 1, contrast: 0, colour: 1 },
+    [p, q] = [a.grade ?? plain, b.grade ?? plain];
+  o.grade = { gain: mix(p.gain, q.gain), contrast: mix(p.contrast, q.contrast), colour: mix(p.colour, q.colour) };
+  return o;
+}
+/** How thick the air is for an eye so many metres over the ground. */
+export const seeThrough = (w, up) => w.air / (1 + (w.snowing * Math.max(up - 30, 0)) / 90);
+const CHANGE = 5; // seconds from one light to the other
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
-export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds', sea: 'Sea of clouds' };
+export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds', sea: 'Sea of clouds', snowing: 'Snowfall' };
 // How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
 const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0); let mid = peakTap(p, peak);
@@ -146,6 +169,7 @@ export class Weather {
     this.glow = uniform(0);
     this.fleece = uniform(0);
     this.fair = uniform(0);
+    this.snowing = terrain.snowing;
     this.lum = uniform(1);
     this.high = uniform(1);
     this.colour = uniform(0.8);
@@ -155,20 +179,44 @@ export class Weather {
     this.map.needsUpdate = true;
     this.#puffs();
   }
-  /** The player's own choice, remembered. Films put theirs over it and `rest` brings it back. */
-  choose(name) {
+  /** The player's own choice, remembered. Films put theirs over it and `rest` brings it back. slowly: falling snow comes and goes over some seconds. */
+  choose(name, slowly) {
+    const was = this.now;
     this.day = days[name] ? name : EVERYDAY;
     this.rest();
+    if (!slowly || was.snowing === this.now.snowing) return;
+    this.change = { a: was, b: this.now, t: 0 };
+    this.pace(0);
+  }
+  /** Time goes by. up: how high the eye is over the ground: whoever looks down on the mountain sees through the snowfall, or there would be no map. */
+  pace(dt, up = this.up ?? 0) {
+    this.up = up;
+    const c = this.change;
+    if (c) {
+      c.t = Math.min(c.t + dt / CHANGE, 1);
+      this.#light(c.t < 1 ? between(c.a, c.b, c.t * c.t * (3 - 2 * c.t)) : c.b);
+      if (c.t >= 1) this.change = null;
+    }
+    this.terrain.airToday = seeThrough(this.now, up);
   }
   rest() {
     this.set(days[this.day]);
   }
   /** Take on a day. Anything not named stays as on a misty day. */
   set(day) {
-    this.passed = this.drifted = null;
+    this.passed = this.drifted = this.change = null;
     this.from = day;
-    const w = (this.now = { ...misty, ...day }),
-      t = this.terrain;
+    const w = { ...misty, ...day };
+    this.#light(w);
+    this.#clouds(w.clouds);
+    this.veil.value = 0;
+    this.flare.value.z = 0;
+    this.place(w.puffs);
+    this.clouds?.choose(w.real?.sky, w.real ?? undefined);
+  }
+  #light(w) {
+    const t = this.terrain;
+    this.now = w;
     this.line.value = w.snowLine;
     this.trees.value = w.trees;
     this.thin.value = w.thin;
@@ -187,8 +235,9 @@ export class Weather {
     this.colour.value = w.colour;
     this.rim.value = w.rim;
     this.sky.white = w.white;
-    this.#clouds(w.clouds);
-    t.airToday = w.air;
+    this.snowing.value = w.snowing;
+    this.sky.grey = w.overcast;
+    t.airToday = seeThrough(w, this.up ?? 0);
     t.mistToday = w.mist;
     t.sea.value = w.sea;
     this.blue.value = w.blue;
@@ -197,13 +246,9 @@ export class Weather {
     this.glow.value = w.glow;
     this.fleece.value = w.fleece;
     this.fair.value = w.fair;
-    this.veil.value = 0;
-    this.flare.value.z = 0;
     const g = w.grade;
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
     this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
-    this.place(w.puffs);
-    this.clouds?.choose(w.real?.sky, w.real ?? undefined);
   }
   /** Where clouds stand and how bright they are. */
   #clouds(clouds) {
@@ -425,6 +470,12 @@ export class Weather {
               ),
             );
         out.assign(mix(base.add(sky.uSunColor.mul(pow(s, 60).mul(0.05).add(pow(s, 700).mul(0.5)))), body, thick));
+      });
+      // Snowfall: low down exactly the light of the air in front of far slopes, so that a ridge goes out in it without an edge; higher up broad soft bellies.
+      If(this.snowing.greaterThan(0), () => {
+        const q = d.xz.div(d.y.max(0).add(0.3)).toVar(),
+          belly = terrain.noiseAt(vec3(q.x.mul(2.2), terrain.time.mul(0.01), q.y.mul(2.2))).sub(0.5).mul(0.2).mul(smoothstep(0.08, 0.5, d.y)).add(1);
+        out.assign(mix(out, terrain.cloudLight.mul(belly), this.snowing));
       });
       return out;
     })();

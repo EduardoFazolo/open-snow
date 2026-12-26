@@ -54,6 +54,7 @@ import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
 import { villageMaps } from './people/town.js';
 import { Spray, Air } from './spray.js';
+import { Snowfall } from './snowfall.js';
 import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
 import { StoneField } from './stone-field.js';
@@ -335,7 +336,8 @@ dome.material.colorNode = Fn(() => {
   const burnt = sky.uSunColor
     .mul(vec3(1.16, 1, 0.6))
     .mul(raised(420).mul(8).add(raised(60).mul(0.45)).add(raised(14).mul(0.07)))
-    .mul(terrain.snowDay.life);
+    .mul(terrain.snowDay.life)
+    .mul(weather.snowing.oneMinus());
   return weather.heaven(d, base, cloudMap, usual.mul(raised(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo)).add(burnt);
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
@@ -515,6 +517,13 @@ if (newSnow) {
 // Real clouds, on days that ask for them.
 const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
 scene.add(clouds.group);
+const snowfall = new Snowfall({ renderer, terrain, weather, cam, resort, shutter, balance, sky, depth: view.getTextureNode('depth') });
+// How high the eye is over the ground decides how much of a snowy day it sees: beside him all of it, from above enough of the mountain to choose a run.
+const snow = dt => {
+  const up = replay.player ? 0 : Math.max(cam.position.y - ground.height(cam.position.x, cam.position.z), 0);
+  weather.pace(dt, up);
+  snowfall.pass(dt, replay.player ? 0 : weather.now.snowing, up, spray.gust);
+};
 pipeline.outputColorTransform = false;
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
@@ -703,6 +712,7 @@ export function frame() {
   terrain.camera(cam);
   terrain.mark(scene);
   pipeline.render();
+  snowfall.draw(play.ride);
 }
 // He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
 const spot = new THREE.Vector3();
@@ -722,14 +732,14 @@ play.rider.onLand = e => {
   else if (e.air > 1.2) ui.say(`${e.air.toFixed(1)} s of air`);
 };
 // The day's weather: chosen on the title screen or with C, remembered for next time.
-const pickDay = name => {
-  weather.choose(name);
+const pickDay = (name, slowly) => {
+  weather.choose(name, slowly);
   relight(true);
   ui.$('weather').textContent = dayNames[weather.day];
 };
 ui.onWeather = () => {
   const names = Object.keys(days);
-  pickDay(names[(names.indexOf(weather.day) + 1) % names.length]);
+  pickDay(names[(names.indexOf(weather.day) + 1) % names.length], ui.mode === 'ride');
   localStorage.setItem('open-snow-day', weather.day);
   if (ui.mode === 'ride') ui.say(ui.$('weather').textContent);
 };
@@ -774,6 +784,7 @@ function aloft(dt) {
   camWas.copy(cam.position);
   resort.update(dt, cam.position);
   air.update(dt, spray.gust);
+  snow(dt);
   ui.update(dt);
   day.held = play.input.axis('earlier', 'later');
   day.update(dt);
@@ -799,6 +810,7 @@ window.game = {
   terrain,
   weather,
   clouds,
+  snowfall,
   play,
   resort,
   stones,
@@ -846,13 +858,14 @@ window.game = {
     powder.update(play.rider, dt, ground, spray.off || (!!newSnow && !play.first), sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
-    air.mesh.visible = !(play.first && play.ride?.room); // no flakes in the cabin
+    air.mesh.visible = !(play.first && play.ride?.room) && !weather.now.snowing; // no flakes in the cabin
+    snow(dt);
     // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.
     const open =
       1 /
       (170 +
         280 *
-          (weather.day !== 'misty'
+          (weather.day !== 'misty' && !weather.now.snowing
             ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 1.1)))
             : 0));
     shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
@@ -949,7 +962,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [...(resort.hallMesh ? [resort.hallMesh] : []), resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [...(resort.hallMesh ? [resort.hallMesh] : []), resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;

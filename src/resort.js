@@ -697,6 +697,7 @@ export class Resort {
       bounce(nx, nz, depth, 'body');
       hit = Math.max(before, hit * 0.4);
     });
+    this.people?.night.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall')); // a groomer at work
     // a net catches him: it gives, so it hurts less than half as much as a wall, and it drags at him
     this.props?.fences.hold(p, v, 1 / 120, (nx, nz, depth, soft) => {
       const before = hit;
@@ -784,6 +785,7 @@ export class Resort {
     if (this.time === this.drawn) {
       if (this.gone && this.eye) this.#carriers(this.eye, 0);
       this.own?.rest();
+      this.people?.rest();
     }
     this.drawn = this.time;
   }

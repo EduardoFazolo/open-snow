@@ -59,6 +59,7 @@ const GROUP = {
   jacket: 'body',
   breath_effort: 'body',
   glove_snow: 'body',
+  hands: 'body',
   binding: 'board',
   edge_bite: 'board',
   edge_release: 'board',
@@ -105,6 +106,23 @@ const LIFE = {
   shovel: [[22, 70], [14, 60], 0, c => c.village * c.day * 0.8],
   flag_flap: [[40, 120], [18, 40], 7, c => c.village * c.day * ramp(0.45, 0.8, c.gust)],
   rope_tick: [[18, 55], [7, 26], 4, c => max(c.village, c.lift) * (0.25 + c.gust)],
+};
+
+// What hands do in the snow: close, soft and quiet, thick gloves in cold powder. They are his own steps, cut to a hand's size: shorter, a little higher, without the
+// hiss on top. The recorded glove on snow is nothing but that hiss (all of it over 4000 Hz) and sounded like gravel; it stays only as a breath over a scoop.
+const HANDS = {
+  scoop: [['step_fresh', { level: 0.75, rate: 1.22, cut: 2100, long: 0.42, rise: 0.09, loose: 0.08 }], ['glove_snow', { level: 0.5, rate: 0.7, cut: 3800, long: 0.3, rise: 0.08, wait: 0.04, loose: 0.08 }]],
+  lay: [['weight_powder', { level: 0.5, rate: 1.5, cut: 1100, long: 0.2 }], ['step_fresh', { level: 0.42, rate: 1.4, cut: 1900, long: 0.24, rise: 0.02, loose: 0.05 }]],
+  pat: [['weight_powder', { level: 0.6, rate: 1.7, cut: 1000, long: 0.13 }], ['step_fresh', { level: 0.3, rate: 1.55, cut: 1700, long: 0.11 }]],
+  dig: [['step_fresh', { level: 0.85, rate: 1.08, cut: 1900, long: 0.36, rise: 0.05, loose: 0.06 }], ['weight_powder', { level: 0.4, rate: 1.4, cut: 900, long: 0.18 }]],
+  grip: [['step_cold_pack', { level: 0.6, rate: 1.3, cut: 2700, long: 0.34, rise: 0.05 }]],
+  crumble: [['step_fresh', { level: 0.14, rate: 1.6, cut: 3000, long: 0.12, rise: 0.02, thin: 300, loose: 0.1 }]],
+  squeeze: [['step_cold_pack', { level: 0.55, rate: 1.35, cut: 2300, long: 0.26, rise: 0.05 }]],
+  set: [['weight_powder', { level: 1, rate: 1.05, cut: 1300, long: 0.4 }], ['step_cold_pack', { level: 0.95, rate: 0.95, cut: 2600, long: 0.6, rise: 0.05, wait: 0.03 }]],
+  rolled: [['step_fresh', { level: 0.2, rate: 1.2, cut: 1900, long: 0.42, rise: 0.14, loose: 0.1 }]],
+  poke: [['step_cold_pack', { level: 0.4, rate: 1.7, cut: 3200, long: 0.12 }]],
+  shuffle: [['step_fresh', { level: 0.6, rate: 0.95, cut: 1800, long: 0.4, rise: 0.08 }]],
+  kneel: [['step_fresh', { level: 1.1, rate: 0.85, cut: 2300, long: 0.6, rise: 0.05, wait: 0.35 }], ['weight_powder', { level: 0.8, rate: 1, cut: 900, long: 0.4, wait: 0.38 }], ['jacket', { level: 0.35, rate: 0.85, cut: 2200, long: 0.7, rise: 0.1, wait: 0.05 }]],
 };
 
 export class GameAudio {
@@ -404,6 +422,7 @@ export class GameAudio {
       cut = 20000,
       thin = 0,
       rise = 0,
+      long = 0,
       near,
       only,
     } = {},
@@ -422,6 +441,7 @@ export class GameAudio {
       v.gain.setValueAtTime(0, t);
       v.gain.linearRampToValueAtTime(g, t + rise);
     } else v.gain.value = g;
+    if (long) v.gain.setValueAtTime(g, t + max(rise, long * 0.45)), v.gain.linearRampToValueAtTime(0, t + long); // only its beginning
     let node = src;
     const d = x === undefined ? 0 : hypot(x, y, z);
     if (d > 12 || cut < 18000) {
@@ -516,13 +536,17 @@ export class GameAudio {
       return;
     }
     if (e.type === 'toe') return;
-    // Snow in the hands: gloves on snow, close and quiet; a throw is mostly his sleeve; where it lands, a soft burst.
-    if (e.type === 'grab' || e.type === 'press') {
-      this.shot('glove_snow', 'glove_snow', { ...at, level: (e.type === 'grab' ? 0.95 : 0.5) * (0.4 + 0.8 * e.force), force: e.force, rate: 0.88 + 0.3 * random(), wet: 0.05 });
-      if (e.type === 'grab') this.shot('spill', 'powder_spill', { ...at, level: 0.3, force: 0.2, wait: 0.12, rise: 0.05, wet: 0.05 });
+    // Snow in the hands: see HANDS.
+    if (e.type === 'hand') {
+      const f = sat(e.force ?? 0.5), big = e.big ?? 0;
+      for (const [family, o] of HANDS[e.what] ?? [])
+        this.shot('hands', family, {
+          ...at, level: (o.level ?? 1) * (0.45 + 0.75 * f) * (1 + 0.9 * big), force: f, rate: (o.rate ?? 1) * (0.92 + 0.16 * random()) * (1 - 0.34 * big), cut: (o.cut ?? 2600) * (0.8 + 0.4 * random()) * (1 - 0.3 * big),
+          long: o.long, rise: o.rise ?? 0.012, wait: (o.wait ?? 0) + (o.loose ?? 0.03) * random(), thin: o.thin, wet: 0.05,
+        });
       return;
     }
-    if (e.type === 'throw') return void this.shot('jacket', 'jacket', { level: 0.35 + 0.5 * e.force, force: 0.3 + 0.5 * e.force, rate: 1.05, wet: 0 });
+    if (e.type === 'throw') return void this.shot('jacket', 'jacket', { level: 0.25 + 0.3 * e.force, force: 0.2 + 0.4 * e.force, rate: 0.8, cut: 1900, rise: 0.05, wet: 0 });
     if (e.type === 'splat') {
       this.shot('land_powder', 'land_powder', { ...at, level: 0.55 * e.force ** 0.7, force: 0.15 + 0.3 * e.force, rate: 1.25 + 0.2 * random(), thin: 160 });
       this.shot('spill', 'powder_spill', { ...at, level: 0.4 * e.force, force: 0.3, wait: 0.05, rise: 0.04 });

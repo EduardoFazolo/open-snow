@@ -297,7 +297,7 @@ export class Hands {
         arms = 1; bow = 1;
         this.roll.palms();
         const p = this.roll.ball;
-        if (this.roll.settle(p) || t > 1.5) { this.roll.ball = null; if (!p.fixed) this.lie(p); this.events.push({ type: 'press', force: 0.6, at: p.pos.clone() }); this.go('free'); }
+        if (this.roll.settle(p) || t > 1.5) { this.roll.ball = null; if (!p.fixed) this.lie(p); this.events.push({ type: 'hand', what: 'set', force: 0.7, at: p.pos.clone() }); this.go('free'); }
         break;
       }
       case 'kneel': arms = 1; this.#play(dt); low = this.mode === 'kneel' ? this.how.low : 0; knees = this.mode === 'kneel' ? this.how.knees : 0; break;
@@ -372,11 +372,11 @@ export class Hands {
         if (this.held && t > 0.38 && (!this.snow || this.snow.ready(this.goal.x, this.goal.z, 0.3))) {
           const p = this.held, g = this.goal;
           if (this.top) {
-            if (this.roll.settle(p, g)) { if (!p.fixed) p.pos.copy(g), this.lie(p); (this.held = null), (this.top = null), (this.t = 0.4), this.events.push({ type: 'press', force: 0.6, at: g.clone() }), this.#fall(p, 8, 0.006); }
+            if (this.roll.settle(p, g)) { if (!p.fixed) p.pos.copy(g), this.lie(p); (this.held = null), (this.top = null), (this.t = 0.4), this.events.push({ type: 'hand', what: 'set', force: 0.6, at: g.clone() }), this.#fall(p, 8, 0.006); }
             break;
           }
           this.snow?.do('add', g.x, g.y + p.r * 0.45, g.z, p.r * 1.02, { seed: (R() * 999) | 0, lumpy: 0.6, join: 0.35 });
-          this.events.push({ type: 'press', force: 0.5, at: g.clone() });
+          this.events.push({ type: 'hand', what: 'set', force: 0.4, at: g.clone() });
           this.held = null;
           this.drop(p);
           this.t = 0.4;
@@ -459,7 +459,7 @@ export class Hands {
     this.squeeze = 0;
     p.lump.awake().pack(0.09);
     this.beat = ((this.beat ?? 0) + 1) % 16;
-    if (this.beat === 1) this.events.push({ type: 'press', force: 0.5 + 0.3 * R(), at: p.pos.clone() }), this.#fall(p, 2, 0.004), this.weigh(p);
+    if (this.beat === 1) this.events.push({ type: 'hand', what: 'squeeze', force: 0.5 + 0.3 * R(), at: p.pos.clone() }), this.#fall(p, 2, 0.004), this.weigh(p);
     this.skin(p.mesh, p.lump);
   }
   /** Out of the snow into both hands. */
@@ -470,7 +470,7 @@ export class Hands {
     this.held.pos.copy(at);
     this.spot.copy(at);
     this.spray(at, 9);
-    this.events.push({ type: 'grab', force: 0.6, firm: this.ground.surface(at.x, at.z, 0), at: at.clone() });
+    this.events.push({ type: 'hand', what: 'scoop', force: 0.7, at: at.clone() });
     this.go('lift');
   }
 
@@ -508,6 +508,7 @@ export class Hands {
     this.tool = null;
     this.moved = true;
     this.go('kneel');
+    this.events.push({ type: 'hand', what: 'kneel', force: 0.6, at: this.walker.pos.clone() });
   }
   /** What hangs on nothing breaks apart and falls; where it lands it lies as a heap. */
   tidy() {
@@ -579,7 +580,7 @@ export class Hands {
       w.yaw += turn;
       L.yaw += turn;
       this.shuffle = (this.shuffle ?? 0) + dt;
-      if (this.shuffle > 0.5) (this.shuffle = 0), S.know(cur.p.x, cur.p.z), this.events.push({ type: 'press', force: 0.2, at: w.pos.clone() });
+      if (this.shuffle > 0.55) (this.shuffle = -0.6 * R()), S.know(cur.p.x, cur.p.z), this.events.push({ type: 'hand', what: 'shuffle', force: 0.3, at: w.pos.clone() });
     }
     // Where the hands are now.
     if (tool !== 'pull' || this.tool !== 'pull') {
@@ -612,7 +613,7 @@ export class Hands {
       this.beat += dt * 4.4;
       this.rubbed = (this.rubbed ?? 0) + dt;
       if (this.rubbed > 1 / 30) (this.rubbed = 0), S.do('pat', cur.p.x, cur.p.y, cur.p.z, 0.14 * z, 0.4, 0.0008), this.crumbs.stir(cur.p.x, cur.p.y, cur.p.z, 0.11 * z, true);
-      if (Math.floor(was) !== Math.floor(this.beat)) this.events.push({ type: 'press', force: 0.35 + 0.25 * R(), at: cur.p.clone() });
+      if (Math.floor(was) !== Math.floor(this.beat)) this.events.push({ type: 'hand', what: 'pat', force: 0.25 + 0.6 * R(), at: cur.p.clone() });
       for (const h of [0, 1]) {
         const k = Math.abs(Math.sin((this.beat + h) * Math.PI * 0.5)) ** 0.7, p = this.#beside(h, 0.05 + 0.03 * z);
         this.#glove(h, p.at, p.n, 0.05 * k, { curl: 0.05, turn: 0.1 });
@@ -624,7 +625,7 @@ export class Hands {
         S.do('take', cur.p.x + cur.n.x * r * 0.3, cur.p.y + cur.n.y * r * 0.3, cur.p.z + cur.n.z * r * 0.3, r, { seed: (R() * 999) | 0, torn: z < 0.7 ? 0.5 : 1 });
         this.spray(cur.p, z < 0.7 ? 3 : 6, z < 0.7 ? 0.4 : 0.9);
         this.dirty = true;
-        this.events.push({ type: 'grab', force: 0.25 + 0.3 * R() * z, firm: this.ground.surface(cur.p.x, cur.p.z, 0), at: cur.p.clone() });
+        this.events.push({ type: 'hand', what: 'dig', force: 0.25 + 0.5 * R() * z, at: cur.p.clone() });
       }
       for (const h of [0, 1]) {
         const k = (((this.beat + h) % 2) + 2) % 2, pull = k < 1 ? k : 2 - k, p = this.#beside(h, 0.03 + 0.03 * z);
@@ -668,7 +669,7 @@ export class Hands {
         this.crumbs.stir(p.x, p.y, p.z, r * 2.5, false);
         this.spray(p, 4, 0.7);
         l.r = r * 0.66;
-        this.events.push({ type: 'grab', force: 0.3 + 0.25 * R(), firm: this.ground.surface(p.x, p.z, 0), at: p.clone() });
+        this.events.push({ type: 'hand', what: 'scoop', force: 0.15 + 0.6 * R() * z, at: p.clone() });
       }
       if (over(0.32)) { const x = p.x + to0.x * q1 * 0.7, zz = p.z + to0.z * q1 * 0.7; S.do('rub', x, S.top(x, zz), zz, q1 * 1.7, 0.6); } // the glove slides over it: soft edges, no pits
       if (over(0.66) && l.r) {
@@ -677,7 +678,7 @@ export class Hands {
         l.to = to.clone().addScaledVector(cur.n, r * 0.6);
         l.r = 0;
         this.spray(cur.p, 3, 0.45);
-        this.events.push({ type: 'press', force: 0.35 + 0.3 * R(), at: cur.p.clone() });
+        this.events.push({ type: 'hand', what: 'lay', force: 0.2 + 0.5 * R(), at: cur.p.clone() });
       }
       if (over(0.8) && l.to) S.do('pat', l.to.x, l.to.y, l.to.z, r * 1.7, 0.5, 0.001);
       const at = this.#beside(h, 0.025);
@@ -715,7 +716,7 @@ export class Hands {
     if (!this.hold) {
       this.hold = { far: cur.p.distanceTo(e) + 0.012, went: 0, off: cur.p.clone().addScaledVector(cur.n, -0.02).sub(e.clone().addScaledVector(g, cur.p.distanceTo(e) + 0.012)) };
       this.hold.p = cur.p.clone().addScaledVector(cur.n, -0.02);
-      this.events.push({ type: 'grab', force: 0.4, firm: 0.4, at: cur.p.clone() });
+      this.events.push({ type: 'hand', what: 'grip', force: 0.6, at: cur.p.clone() });
     }
     const H = this.hold;
     H.far = clamp(H.far + this.input.walk * 0.4 * dt, 0.3, 1.35);
@@ -734,7 +735,7 @@ export class Hands {
       H.went += long;
       if (Math.floor(was / 0.035) !== Math.floor(H.went / 0.035)) {
         this.spray(H.p, 2, 0.25);
-        this.events.push({ type: 'press', force: 0.2 + 0.25 * R(), at: H.p.clone() });
+        if (R() < 0.35) this.events.push({ type: 'hand', what: 'crumble', force: 0.2 + 0.4 * R(), at: H.p.clone() });
       }
     }
     cur.p.copy(H.p);
@@ -758,7 +759,7 @@ export class Hands {
     const T = this.trim, i = this.input, cur = this.cur, K = KINDS[T.kind];
     if (i.otherHit) {
       const e = this.eye(V()), g = this.gaze(V(), this.look.pitch), old = T.pick(e, g);
-      if (old) T.take(old), this.events.push({ type: 'grab', force: 0.15, firm: 0.5, at: cur.p.clone() }), this.crumbs.drop(old.x, old.y, old.z, 0.003, 0, 0.1, 0);
+      if (old) T.take(old), this.events.push({ type: 'hand', what: 'poke', force: 0.3, at: cur.p.clone() }), this.crumbs.drop(old.x, old.y, old.z, 0.003, 0, 0.1, 0);
       else return void ((T.kind = null), (this.thing = null));
     }
     this.fresh += dt;
@@ -769,7 +770,7 @@ export class Hands {
     Object.assign(this.thing, { x: at.x, y: at.y, z: at.z, d: way.toArray(), turn: T.kind === 'stone' ? 0.7 : 0.4, open: 1 });
     if (this.push >= 1) {
       T.put(T.kind, cur.p, way.toArray(), this.thing.turn).open = 1;
-      this.events.push({ type: 'press', force: 0.3, at: cur.p.clone() });
+      this.events.push({ type: 'hand', what: 'poke', force: 0.6, at: cur.p.clone() });
       if (T.kind !== 'stone') for (let k = 0; k < 3; k++) this.crumbs.drop(at.x + way.x * 0.03 + (R() - 0.5) * 0.02, at.y, at.z + way.z * 0.03 + (R() - 0.5) * 0.02, 0.0012 + 0.0016 * R(), way.x * 0.2, 0.1, way.z * 0.2); // clear of the snow, so that they fall down before it
       this.push = this.fresh = 0;
       this.thing = null;
@@ -809,7 +810,7 @@ export class Hands {
         this.tidy();
         this.crumbs.stir(X, y, Z, 0.2, false);
         this.spray(a.set(X, y, Z), 6, 0.6);
-        this.events.push({ type: 'press', force: 0.7, at: V(X, y, Z) });
+        this.events.push({ type: 'hand', what: 'set', force: 0.5, at: V(X, y, Z) });
       }
     }
     let px = 0, pz = 0;

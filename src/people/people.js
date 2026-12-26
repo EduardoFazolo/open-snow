@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Flow } from './flow.js';
 import { Crowd } from './crowd.js';
+import { Groomers } from './groomers.js';
 
 export class People {
   on = true;
@@ -9,7 +10,8 @@ export class People {
     Object.assign(this, { terrain, ground, resort, cam, day, play });
     this.flow = new Flow({ pistes: resort.data.pistes, height: (x, z) => ground.height(x, z), free: (x, z) => this.free(x, z), many, rnd });
     this.crowd = new Crowd(bytes, terrain);
-    resort.group.add(...this.crowd.meshes);
+    this.night = new Groomers({ terrain, ground, flow: this.flow, rnd });
+    resort.group.add(...this.crowd.meshes, ...this.night.meshes);
     this.sides = new THREE.Frustum();
     this.wide = new THREE.Matrix4();
     this.ball = new THREE.Sphere();
@@ -40,9 +42,14 @@ export class People {
       this.flow.shove(q, -nx, -nz);
     }
   }
+  /** Two pictures without a step between them. */
+  rest() {
+    this.night.rest();
+  }
   me = { x: 0, z: 0, vx: 0, vz: 0 };
   update(dt) {
     const { cam, flow, ground, play, terrain } = this, eye = cam.position;
+    if (!this.on || terrain.snowDay.player) this.night.hide();
     if (!this.on || terrain.snowDay.player) return void (this.shown && ((flow.close = []), this.crowd.show([], ground, eye, this.sees, 0), (this.shown = false)));
     cam.updateMatrixWorld();
     this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
@@ -50,6 +57,7 @@ export class People {
     const v = play.walking ? play.walker.vel : play.rider.vel, me = play.ride ? null : Object.assign(this.me, { x: play.at.x, z: play.at.z, vx: v.x, vz: v.z });
     flow.update(dt, eye, me, this.day.hour, (x, z, y) => this.sees(x, y, z, 4) && !ground.hides(eye, x, y, z, 2));
     this.shown = true;
+    this.night.update(dt, eye, me, this.day.hour, this.sees, (x, y, z) => ground.hides(eye, x, y, z, 3));
     this.crowd.show(flow.people, ground, eye, this.sees, dt < 0.3 ? dt : 0);
   }
 }

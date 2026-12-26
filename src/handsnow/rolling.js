@@ -53,7 +53,7 @@ export class Rolling {
       h.tracks.close?.hand(M.x, M.z, { ax: x - M.x, az: z - M.z, r: wide, depth: s.deep * 0.95, crumbs: 0.45, firm: s.firm });
       for (let k = 0; k < 2; k++) if (R() < 0.7) { const e = (R() < 0.5 ? -1 : 1) * wide * (0.8 + 0.4 * R()), l = long || 1; h.crumbs.drop(x - ((z - M.z) / l) * e, y + 0.02 * R(), z + ((x - M.x) / l) * e, 0.0015 + 0.008 * R() ** 3, (R() - 0.5) * 0.2, 0.1 + 0.2 * R(), (R() - 0.5) * 0.2); }
       M.x = x; M.z = z;
-      if (M.went - M.sound > 0.24) (M.sound = M.went), h.events.push({ type: 'press', force: clamp(0.2 + 0.9 * p.r, 0, 0.75), at: p.pos.clone() });
+      if (M.went > M.sound) (M.sound = M.went + 0.09 + 0.1 * R()), h.events.push({ type: 'hand', what: 'rolled', force: 0.3 + 0.4 * R(), big: clamp((p.r - 0.08) / 0.3, 0, 1), at: p.pos.clone() });
     }
     return way;
   }

@@ -56,7 +56,7 @@ export class Flow {
     }
   }
   /** The points of a run, worked out when somebody first rides it. */
-  #line(run) {
+  line(run) {
     if (run.line) return run.line;
     let { pts } = run;
     if (this.height(...pts[0]) < this.height(...pts.at(-1))) pts = pts.slice().reverse();
@@ -101,7 +101,7 @@ export class Flow {
       let pick = this.rnd() * this.sum, run = null;
       for (const r of this.near) if ((pick -= r.long * r.love) <= 0) { run = r; break; }
       if (!run) return false;
-      const l = this.#line(run), s = this.rnd() * ((l.n - 1) * STEP - 30), o = this.spot(l, s, this.#o);
+      const l = this.line(run), s = this.rnd() * ((l.n - 1) * STEP - 30), o = this.spot(l, s, this.#o);
       const d = hypot(o.x - eye.x, o.z - eye.z);
       if (d > REACH || this.rnd() > THICK / d || !ok(o.x, o.z)) continue;
       const { rnd } = this, small = rnd() < 0.12;
@@ -143,7 +143,7 @@ export class Flow {
     l.next ??= this.runs.flatMap(run => {
       const b = run.box;
       if (run === p.run || x < b[0] - 30 || x > b[2] + 30 || z < b[1] - 30 || z > b[3] + 30) return [];
-      const m = this.#line(run);
+      const m = this.line(run);
       let best = 30, at = -1;
       for (let i = 0; i < m.n; i++) { const d = hypot(m.x[i] - x, m.z[i] - z); if (d < best) (best = d), (at = i); }
       return at >= 0 && (m.n - at) * STEP > 120 ? [{ run, s: at * STEP }] : [];
@@ -194,7 +194,7 @@ export class Flow {
         if (next) {
           // Over to the next run from where they are: how far they are beside its middle is what they still have to come across.
           const x = p.tx, z = p.tz;
-          p.run = next.run, p.l = this.#line(next.run), p.s = next.s, p.last = null;
+          p.run = next.run, p.l = this.line(next.run), p.s = next.s, p.last = null;
           let q = this.spot(p.l, p.s, this.#o), dx = x - q.x, dz = z - q.z;
           p.s = clamp(p.s + dx * q.dx + dz * q.dz, 0, (p.l.n - 1) * STEP);
           q = this.spot(p.l, p.s, this.#o), dx = x - q.x, dz = z - q.z;

@@ -286,6 +286,11 @@ export class Cloth {
     this.#left = max(0, this.#left - n * TICK);
     this.#write(this.#left / STEP, q);
   }
+  /** Behind the loading screen: the processor learns these sums before the first picture that needs them. */
+  rehearse() {
+    const c = new Cloth(); // thrown away: what he wears is not touched
+    for (let i = 0; i < 6; i++) c.#settle(null, null);
+  }
   /** Somewhere new: put the cloth on the body and let it hang for a moment, unseen. */
   #settle(ground, air) {
     this.#from.set(this.#to);

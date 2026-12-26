@@ -128,7 +128,7 @@ export class RideSnow {
   sunC = [3.3, 3.036, 2.64];
   skyC = [0.5, 0.62, 0.86];
   /** Put the ring of maps around a place, with untouched snow. */
-  start(x, z, y = 0) { this.homeY = this.own ? 0 : Math.round((y - this.rise0) / SPAN) * SPAN; this.home = [Math.round(x / SPAN) * SPAN, Math.round(z / SPAN) * SPAN]; this.lo = null; this.woken.clear(); this.device.queue.writeBuffer(this.P, 0, new Uint8Array(this.most * 128)); this.clean = true; }
+  start(x, z, y = 0) { this.homeY = this.own ? 0 : Math.round((y - this.rise0) / SPAN) * SPAN; this.home = [Math.round(x / SPAN) * SPAN, Math.round(z / SPAN) * SPAN]; this.lo = null; this.woken.clear(); const e = this.device.createCommandEncoder(); e.clearBuffer(this.P); this.device.queue.submit([e.finish()]); this.clean = true; }
   /** One picture. pose(i) gives the board at step i: {at, T, S, N, V, turn} in world metres. */
   run(e, steps, pose, sun, mark) {
     steps = Math.min(steps, SLOTS - 1);

@@ -4,6 +4,8 @@
 import { CELL } from './snow-paths.js';
 import { ROAM, cutOut } from './snow-piece.js';
 
+// Riding on, new squares come into reach row by row. They are worked out here too (roll), or the picture would wait for the busy ones.
+
 const REACH = 350, // from the eye to the last square a jump asks for: half the wide map, its rim, a whole path, and a few metres to spare
   CREW = 3, // so many share the rows: one alone needs as long as the game itself
   WALL = 64; // a square of rock wall (src/walls.js) is no smaller
@@ -23,9 +25,13 @@ export function walled(touch, i, j) {
   return false;
 }
 
+const fencesOf = things => things && JSON.parse(JSON.stringify(things.filter(t => t.pts)));
+
 export class SnowAhead {
   squares = new Map();
   asked = 0;
+  rolls = 0;
+  due = new Set(); // squares asked for while he rides, not here yet
   idle = 60000; // ms after which the squares nobody asked for are thrown away and the workers go home
   constructor(ground, lanes, lifts, make = () => new Worker(new URL('./snow-worker.js', import.meta.url), { type: 'module' })) {
     Object.assign(this, { ground, lanes, make });
@@ -42,20 +48,21 @@ export class SnowAhead {
     this.ready?.(); // whoever still waits for another place
     this.#rest();
     this.squares.clear();
+    this.due.clear();
+    this.rolls++;
+    this.made = performance.now();
     this.things = things;
     try {
       const [i0, i1, j0, j1] = [x - REACH, x + REACH, z - REACH, z + REACH].map(v => Math.floor(v / CELL)),
         piece = cutOut(this.ground, this.lanes, i0, i1, j0, j1);
       if (!piece || this.broken) return;
-      const lifts = this.crew ? undefined : this.lifts; // a crew is told once
-      this.crew ??= Array.from({ length: CREW }, () => this.#hire());
+      this.#staff(CREW);
       const use = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) use.push(traffic ? until * traffic.at(i, j) : 1);
       const done = new Promise(ready => (this.ready = ready));
       this.busy = CREW;
-      const fences = things && JSON.parse(JSON.stringify(things.filter(t => t.pts)));
       this.crew.forEach((worker, k) =>
-        worker.postMessage({ id, piece, i0, i1, j0, j1, use, things: fences, lifts, first: j0 + k, step: CREW }),
+        this.#tell(worker, { id, piece, i0, i1, j0, j1, use, things: fencesOf(things), first: j0 + k, step: CREW }),
       );
       const late = setTimeout(this.ready, most);
       await done;
@@ -65,10 +72,49 @@ export class SnowAhead {
       this.#fail(error);
     }
   }
+  /** He rides on: these squares (keys as in SnowPaths) come into reach next. What is still here and not among them is no longer wanted. */
+  roll(keys, traffic, until, things) {
+    if (this.broken || this.busy > 0) return;
+    if (this.things !== things) this.squares.clear();
+    this.things = things;
+    const wanted = new Set(keys);
+    for (const key of this.squares.keys()) if (!wanted.has(key)) this.squares.delete(key);
+    const list = keys.filter(key => !this.squares.has(key));
+    this.due = new Set(list);
+    const id = 'roll ' + ++this.rolls; // an answer to the last question is still taken, it only stops being waited for
+    if (!list.length) return;
+    try {
+      const at = list.map(key => [key - Math.round(key / 65536) * 65536, Math.round(key / 65536)]),
+        [i0, i1, j0, j1] = [0, 0, 1, 1].map((n, k) => Math[k & 1 ? 'max' : 'min'](...at.map(a => a[n]))),
+        piece = cutOut(this.ground, this.lanes, i0, i1, j0, j1);
+      if (!piece) return this.due.clear();
+      const use = new Float64Array((i1 - i0 + 1) * (j1 - j0 + 1)).fill(NaN);
+      for (const [i, j] of at) use[(j - j0) * (i1 - i0 + 1) + i - i0] = traffic ? until * traffic.at(i, j) : 1;
+      if (this.crew?.length > 1 && performance.now() - (this.made ?? 0) > this.idle) for (const worker of this.crew.splice(1)) worker.terminate(); // one is enough for this
+      this.#staff(1);
+      this.#rest();
+      this.#tell(this.crew[0], { id, piece, i0, i1, j0, j1, use, things: fencesOf(things), first: j0, step: 1 }, [piece.tiles.buffer, piece.control.buffer, piece.lanes.buffer]);
+    } catch (error) {
+      this.#fail(error);
+    }
+  }
+  /** Will this square be here in a moment? */
+  coming(key) {
+    return this.due.has(key);
+  }
+  #staff(n) {
+    this.crew ??= [];
+    while (this.crew.length < n) this.crew.push(this.#hire());
+  }
+  #tell(worker, message, give = []) {
+    worker.postMessage(worker.told ? message : { ...message, lifts: this.lifts }, give); // each is told about the lifts once
+    worker.told = true;
+  }
   #rest() {
     clearTimeout(this.old);
     this.old = setTimeout(() => {
       this.asked++; // nothing more from this crew
+      this.rolls++;
       this.squares.clear();
       this.wish = null;
       this.#dismiss();
@@ -78,11 +124,18 @@ export class SnowAhead {
   #dismiss() {
     this.crew?.forEach(worker => worker.terminate());
     this.crew = null;
+    this.busy = 0;
+    this.due.clear();
     this.ready?.();
   }
   #hire() {
     const worker = this.make();
     worker.onmessage = ({ data: { id, row, last } }) => {
+      const rolled = typeof id === 'string';
+      if (rolled) {
+        for (const square of row) if (this.due.delete(square.key)) this.squares.set(square.key, square);
+        return void (last && id === 'roll ' + this.rolls && this.due.clear());
+      }
       if (id !== this.asked) return;
       for (const square of row) this.squares.set(square.key, square);
       if (last && !--this.busy) this.ready();
@@ -98,6 +151,7 @@ export class SnowAhead {
   /** The strokes of one square, if they are here and still what the game itself would work out now. */
   take(key, i, j, until, things) {
     const square = this.squares.get(key);
+    this.due.delete(key); // too late now
     if (!square || square.until !== until || this.things !== things || walled(this.ground.touch, i, j)) return null;
     this.squares.delete(key);
     this.wish = null; // used up: the same place would have to be made again

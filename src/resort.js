@@ -70,6 +70,20 @@ const basic = (t, color, pos) => {
   return m;
 };
 
+/** Where the parts of something in the resort stand: [{ x, y, z, span }], or undefined if nobody can say (it moves, or the graphics chip sets its corners). */
+export function whereabouts(o) {
+  const kept = o.userData;
+  if (kept.spots || kept.anywhere) return kept.spots;
+  const { geometry: g, material: m } = o,
+    corners = g?.attributes.position;
+  if (o.isInstancedMesh || !o.isMesh || o.isSkinnedMesh || !o.matrixAutoUpdate || g.indirect || m.positionNode || m.vertexNode || !(corners?.array.length < 3e5) || !corners.array.length)
+    return void (kept.anywhere = true);
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  o.updateMatrixWorld();
+  const { center, radius } = g.boundingSphere.clone().applyMatrix4(o.matrixWorld);
+  return (kept.spots = [{ x: center.x, y: center.y, z: center.z, span: radius + 2 }]);
+}
+
 /** On a lift with chairs and cabins every so many is a cabin. */
 const MIX = 5;
 /** Numbers of the surveyed shells whose middle lies within a metre of these places. */
@@ -619,9 +633,20 @@ export class Resort {
     return i < 0 || j < 0 || i >= 90 || j >= 80 ? null : [this.cells[j * 90 + i], this.cells[j * 90 + i + 1]];
   }
   #grow(p) {
-    if (Math.hypot(p.x - this.at.x, p.z - this.at.y) < 12) return;
-    this.at.set(p.x, p.z);
-    for (const update of this.batches) update(p);
+    // Riding on, the lists are filled one after the other, a few a picture: all at once was a jolt every 12 m. It begins after 9 m
+    // now instead of 12 and what is left after 3 m comes at once, so nothing comes in later than it did. Somewhere else at once: all of them now.
+    const way = Math.hypot(p.x - this.at.x, p.z - this.at.y);
+    if (way > 40) {
+      this.at.set(p.x, p.z);
+      this.waits = 0;
+      for (const update of this.batches) update(p);
+      return;
+    }
+    if (!this.waits && way >= 9) {
+      this.at.set(p.x, p.z);
+      this.waits = this.batches.length;
+    }
+    for (const t = performance.now(); this.waits > 0 && (way > 3 || performance.now() - t < 1); ) this.batches[--this.waits]?.(p);
   }
   #boxGrid() {
     this.bg = new Map();
@@ -761,8 +786,16 @@ export class Resort {
       kids = this.group.children,
       was = kids.map(o => o.material),
       seen = kids.map(o => o.visible);
+    // Lists with nothing in them, or nothing that stands in this picture, cost the processor as much as full ones (as skipUnseen in src/main.js).
+    const box = (this.box ??= new THREE.Frustum()).setFromProjectionMatrix((this.boxed ??= new THREE.Matrix4()).multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), renderer.coordinateSystem, c.reversedDepth),
+      ball = (this.ball ??= new THREE.Sphere()),
+      idle = o => {
+        const spots = o.visible && whereabouts(o);
+        if (!o.visible || (!o.isInstancedMesh && !spots) || (o.userData.shaded = (o.userData.shaded ?? 0) + 1) < 4) return false; // the chip has to have seen it once
+        return o.count === 0 || (!!spots && !spots.some(t => box.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))));
+      };
     kids.forEach(o => {
-      if (o.userData.noCast) o.visible = false;
+      if (o.userData.noCast || idle(o)) o.visible = false;
       else o.material = o.material.userData.cast;
     });
     trees.visible = true;
@@ -1032,6 +1065,6 @@ export class Resort {
       }
     }
     this.swing.end();
-    for (const key in this.cars) this.cars[key].a.needsUpdate = true;
+    for (const key in this.cars) if (this.cars[key].mesh.count) this.cars[key].a.needsUpdate = true; // an empty list need not be sent
   }
 }

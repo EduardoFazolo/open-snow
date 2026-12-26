@@ -201,3 +201,39 @@ test('a worker that breaks, never answers or meets the end of the map stops nobo
     console.warn = warn;
   }
 });
+
+test('the squares he rides towards come from the worker too, the same marks', async () => {
+  const [x, z] = [-4231, 331],
+    crowd = () => {
+      const p = new SnowPaths(ground, lanes, resort.lifts);
+      p.setFences(undefined);
+      p.crowd(traffic, until);
+      return p;
+    },
+    keys = [];
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) if (i !== j) keys.push((Math.floor(z / 24) + j) * 65536 + Math.floor(x / 24) + i); // with holes: not every square of the rectangle is wanted
+  ground.ahead = null;
+  const plain = crowd(),
+    helped = crowd(),
+    at = key => [key - Math.round(key / 65536) * 65536, Math.round(key / 65536)];
+  const ahead = new SnowAhead(ground, lanes, resort.lifts, () => here());
+  ahead.roll(keys, traffic, until, helped.things);
+  assert.ok(keys.every(key => ahead.coming(key)));
+  for (let n = 0; n < 1000 && keys.some(key => ahead.coming(key)); n++) await new Promise(done => setTimeout(done, 20));
+  assert.equal(ahead.squares.size, keys.length);
+  helped.strokes = () => assert.fail('the game should not have to work this out itself');
+  let strokes = 0;
+  for (const key of keys) {
+    ground.ahead = null;
+    const a = plain.source(...at(key));
+    ground.ahead = ahead;
+    const b = helped.source(...at(key));
+    assert.equal(b.length, a.length);
+    a.forEach((s, k) => assert.deepEqual(b[k], s));
+    strokes += a.length;
+  }
+  assert.ok(strokes > 20);
+  ahead.roll([], traffic, until, helped.things);
+  clearTimeout(ahead.old);
+  ground.ahead = null;
+});

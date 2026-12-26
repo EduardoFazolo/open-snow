@@ -11,8 +11,9 @@ export function work({ id, piece, i0, i1, j0, j1, use, things, lifts, first, ste
     const row = [];
     for (let i = i0; i <= i1; i++) {
       const until = use[(j - j0) * (i1 - i0 + 1) + i - i0],
-        strokes = paths.strokes(i, j, until),
-        ends = new Uint32Array(strokes.length);
+        strokes = until !== until ? null : paths.strokes(i, j, until),
+        ends = strokes && new Uint32Array(strokes.length);
+      if (!strokes) continue; // nobody asked for this one
       let size = 0;
       strokes.forEach((s, k) => (ends[k] = size += s.length));
       const data = new Float32Array(size);

@@ -192,7 +192,7 @@ export class SnowDay {
     last.hour = hour;
     this.set(everyday(hour));
   }
-  follow(p) {
+  follow(p, gently) {
     if (this.clock && !this.player) this.live(p);
     this.outside();
     if (!this.busy) return;
@@ -215,7 +215,7 @@ export class SnowDay {
     }
     this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
     this.life.value = (this.clock || this.player) && !this.film.value ? 1 : 0; // only a film seen through its own helmet camera keeps the hard, busy snow that lens drew
-    this.history.follow(p, this.state);
+    this.history.follow(p, this.state, gently);
     const eye = this.cam.position;
     const clearance = eye.y - this.ground.height(eye.x, eye.z);
     const weight = this.player ? 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08) : 0; // the last centimetres are for the films: he lies in them
@@ -255,20 +255,24 @@ export class SnowDay {
       refine(this.terrain, false);
       this.pieces?.mesh.removeFromParent();
     }
-    if (busy && !this.near) {
-      this.bed.value = clods();
-      this.chunks = texture(closeMap());
-      this.ice = texture(crystals());
-      this.near = texture(snowMap());
-      this.middle = texture(snowMap());
-      this.far = texture(snowMap());
-    }
+    if (busy) this.#maps();
     if (busy && this.history && parts.slice(0, 3).some((v, i) => v !== this.painted[i]))
       this.history.levels.forEach(level => (level.x = null));
     if (busy) this.painted = parts;
     this.switchSurface?.(busy);
   }
+  /** The maps of a ridden day, made once, when something first asks for them. */
+  #maps() {
+    if (this.near) return;
+    this.bed.value = clods();
+    this.chunks = texture(closeMap());
+    this.ice = texture(crystals());
+    this.near = texture(snowMap());
+    this.middle = texture(snowMap());
+    this.far = texture(snowMap());
+  }
   height(p, radius, ctl, u, ss) {
+    this.#maps(); // the snow in his hands may ask before the first ridden hour, or after a start whose rehearsal broke off: without them its program is broken for good
     return raised({
       ...this.closeArgs(),
       p,

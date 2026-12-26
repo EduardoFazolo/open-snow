@@ -49,7 +49,7 @@ import { lens, through } from './replay/lens.js';
 import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
-import { Resort } from './resort.js';
+import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
 import { Spray, Air } from './spray.js';
 import { Wake } from './wake.js';
@@ -660,9 +660,10 @@ const sides = new THREE.Frustum(),
 function skipUnseen() {
   sides.setFromProjectionMatrix(wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
   for (const o of resort.group.children) {
-    if (!o.isInstancedMesh || (o.userData.seen = (o.userData.seen ?? 0) + 1) < 4) continue;
-    const spots = o.userData.spots;
-    if (o.count > 0 && (!spots || spots.some(t => sides.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))))) continue;
+    if (!o.visible) continue;
+    const spots = whereabouts(o);
+    if ((!o.isInstancedMesh && !spots) || (o.userData.seen = (o.userData.seen ?? 0) + 1) < 4) continue;
+    if (o.count !== 0 && (!spots || spots.some(t => sides.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))))) continue;
     o.layers.mask = 0;
   }
 }
@@ -937,18 +938,21 @@ if (q.get('warm') !== '0') {
   castShadow();
   root.visible = !(trace.visible = false);
   for (const m of play.hands.things?.meshes ?? []) m.visible = false;
+  if (play.figure.inner) scene.add(play.figure.inner);
   await warm(
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
+  play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;
+  play.figure.dress?.cloth.rehearse();
   await tracks.worked?.prepare();
 }
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
-document.getElementById('load').style.opacity = 0;
-document.getElementById('load').style.pointerEvents = 'none';
+const curtain = () => Object.assign(document.getElementById('load').style, { opacity: 0, pointerEvents: 'none' });
+if (q.has('test')) curtain();
 if (q.has('test')) ui.show('ride');
 if (!q.has('test')) {
   // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
@@ -999,6 +1003,21 @@ if (!q.has('test')) {
     last = t;
     frame();
   });
+  // The first pictures of a running game make the graphics chip stop for a third of a second. That happens behind the loading screen: it goes once a
+  // dozen pictures in a row came on time, or after a second and a half on a computer where they never do.
+  await new Promise(done => {
+    let before = 0,
+      calm = -1;
+    const from = performance.now(),
+      look = t => {
+        calm = before && t - before < 40 ? calm + 1 : 0;
+        before = t;
+        calm > 12 || t - from > 1500 ? done() : requestAnimationFrame(look);
+      };
+    requestAnimationFrame(look);
+    setTimeout(done, 3000); // a page in the background gets no pictures
+  });
+  curtain();
 }
 // The address always holds the place you are standing, so a reload, or a link you send, brings you back to it.
 if (!q.has('test'))

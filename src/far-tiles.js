@@ -31,7 +31,13 @@ export class FarTiles {
       this.turn = 0;
       rays = RAYS;
     }
-    if (this.wasX !== undefined && Math.hypot(x - this.wasX, z - this.wasZ, y - this.wasY) > 40) rays = RAYS;
+    // Somewhere else at once, or in flight over the mountain: what is known no longer holds. All of it at one go would stop the picture for 10 ms or more.
+    // Until it is known again, a few pictures later, nothing counts as hidden: more is drawn, and nothing can be missing. From high up nothing is hidden anyway.
+    if (this.wasX !== undefined && Math.hypot(x - this.wasX, z - this.wasZ, y - this.wasY) > 40) {
+      if (!this.unknown) this.rise.fill(-9);
+      this.unknown = RAYS;
+      rays = 0;
+    } else if (this.unknown > 0) this.unknown -= rays *= 3;
     this.wasX = x;
     this.wasY = y;
     this.wasZ = z;

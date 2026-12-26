@@ -415,6 +415,11 @@ export class Figure {
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);
+      // On foot and in first person he wears another program. Never drawn: with it that one is made behind the loading screen (src/warm.js), not at the first step. It hangs in
+      // the scene itself: on him, the rehearsal of his shadow would take it for the shape that throws it.
+      const inner = (this.inner = new THREE.SkinnedMesh(mesh.geometry, this.interior));
+      inner.frustumCulled = inner.visible = false;
+      inner.bind(mesh.skeleton, mesh.bindMatrix);
     });
   }
   load() {

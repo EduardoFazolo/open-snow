@@ -170,6 +170,6 @@ export class CarrierShadows {
   }
   end() {
     this.mesh.count = this.count;
-    this.data.needsUpdate = true;
+    if (this.count) this.data.needsUpdate = true;
   }
 }

@@ -46,8 +46,8 @@ export class Bank {
     return (e.loading ??= fetch(e.url)
       .then(r => r.arrayBuffer())
       .then(b => this.#decoder(e).decodeAudioData(b))
-      .then(b => {
-        e.buffer = e.mono && b.numberOfChannels > 1 ? this.#mono(b) : b;
+      .then(async b => {
+        e.buffer = e.mono && b.numberOfChannels > 1 ? await this.#mono(b) : b;
         e.loading = null;
         if (e.list) this.#order(e);
         return e;
@@ -61,12 +61,17 @@ export class Bank {
   #decoder(e) {
     return e.set === 'world' && !e.list ? (this.low ??= new OfflineAudioContext(2, 1, 32000)) : this.ctx;
   }
-  #mono(b) {
+  /** Bit by bit: a minute of sound in one go would hold the picture up for 40 ms. */
+  async #mono(b) {
     const o = this.ctx.createBuffer(1, b.length, b.sampleRate),
       d = o.getChannelData(0),
       l = b.getChannelData(0),
       r = b.getChannelData(1);
-    for (let i = 0; i < d.length; i++) d[i] = (l[i] + r[i]) * 0.5;
+    for (let from = 0; from < d.length; ) {
+      const to = Math.min(from + 200000, d.length);
+      for (let i = from; i < to; i++) d[i] = (l[i] + r[i]) * 0.5;
+      if ((from = to) < d.length) await new Promise(next => setTimeout(next, 4));
+    }
     return o;
   }
   /** A long texture, loaded when first wanted and dropped again when nobody has needed it for a while. */

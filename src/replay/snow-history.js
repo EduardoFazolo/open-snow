@@ -324,7 +324,8 @@ export class SnowHistory {
       };
     });
   }
-  follow({ x, z }, state) {
+  /** gently: nobody looks at this place yet, so the three maps are made band by band, one a picture. */
+  follow({ x, z }, state, gently) {
     const { x: oldX, z: oldZ } = this.levels[2];
     if (x !== this.lastX || z !== this.lastZ) this.paths.advance();
     this.lastX = x;
@@ -342,6 +343,17 @@ export class SnowHistory {
         level.deferred = true;
         continue;
       }
+      if (gently && !(delta < size)) {
+        if (updated) continue;
+        updated = true;
+        // x is NaN while bands are missing. Whoever asks for a fresh map sets it to null, and then they begin again.
+        if (!Number.isNaN(level.x) || level.bands.i !== i || level.bands.j !== j)
+          Object.assign(level, { x: NaN, bands: Object.assign([0, 1, 2, 3], { i, j }) });
+        this.draw(level, state, i, j + (level.bands.shift() * size) / 4, size, size / 4);
+        if (!level.bands.length) Object.assign(level, { x: i, z: j });
+        continue;
+      }
+      if (Number.isNaN(level.x)) level.x = null; // now somebody looks: all of it
       level.deferred = false;
       for (const rect of strips(level, i, j)) {
         this.draw(level, state, ...rect);

@@ -31,6 +31,8 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
   mesh.frustumCulled = false;
   mesh.count = 0;
   resort.group.add(mesh);
+  geo.computeBoundingSphere();
+  const round = geo.boundingSphere.radius + geo.boundingSphere.center.length();
   const spots = (mesh.userData.spots = []); // where its parts stand, so that a list wholly out of sight need not be drawn
   resort.batches.push(p => {
     let count = 0;
@@ -49,11 +51,10 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
           let low = 1e9,
             high = -1e9;
           for (let k = 13; k < tile.data.length; k += 16) (low = Math.min(low, tile.data[k])), (high = Math.max(high, tile.data[k]));
-          geo.computeBoundingSphere();
           tile.y = (low + high) / 2;
           let big = 1;
           for (let k = 0; k < tile.data.length; k++) if (k % 16 < 12) big = Math.max(big, Math.abs(tile.data[k]));
-          tile.span = pad + (high - low) / 2 + (geo.boundingSphere.radius + geo.boundingSphere.center.length()) * big * 1.75;
+          tile.span = pad + (high - low) / 2 + round * big * 1.75;
         }
         spots.push(tile);
         if (!(tile.data instanceof Float32Array)) tile.data = new Float32Array(tile.data);

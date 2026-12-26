@@ -271,11 +271,13 @@ export class Walls {
         }
     }
     const size = 32 + this.index.n ** 2 * 2;
+    let asked = 0; // of the server in this frame: every question costs a millisecond or more
     let sent = 0; // to the chip in this frame: half a megabyte a square, so not all at once
     for (const sq of this.#near) {
       if (this.#have.has(sq)) continue;
       if (!this.#come.has(sq)) {
-        if (off(sq) > 280 || performance.now() < this.#failed.get(sq)?.again) continue;
+        if (off(sq) > 280 || asked >= (off(sq) < 180 ? 4 : 1) || performance.now() < this.#failed.get(sq)?.again) continue;
+        asked++;
         this.#come.set(sq, null);
         this.read(sq[3], sq[3] + this.#pics + sq[2] * size)
           .then(b => {
@@ -289,7 +291,7 @@ export class Walls {
             this.#failed.set(sq, { times, again: performance.now() + pause(times) });
             this.#come.delete(sq); // asked for again after a pause, longer each time
           });
-      } else if (off(sq) < 180 && this.#come.get(sq) && sent < 2 && this.#load(sq, this.#come.get(sq))) {
+      } else if (off(sq) < 180 && this.#come.get(sq) && sent < (off(sq) < 158 ? 2 : 1) && this.#load(sq, this.#come.get(sq))) {
         this.#come.delete(sq);
         sent++;
         if (off(sq) < 158) this.fresh = true;

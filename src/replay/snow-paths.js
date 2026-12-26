@@ -416,14 +416,29 @@ export class SnowPaths {
     }
     return cell;
   }
-  // Prepare one new source per moving frame, ahead of the outer map.
+  // Prepare new sources per moving frame, ahead of the outer map.
   // Otherwise crossing a grid boundary can generate an entire row at once.
+  // Those the worker has ready cost next to nothing; one that nobody works on is made here.
   advance() {
-    const key = this.upcoming?.pop();
-    if (key !== undefined) {
-      const j = Math.round(key / 65536);
+    const { ahead } = this.ground;
+    if (ahead?.busy > 0) return; // still at work on the place he came to: these wait their turn
+    if (this.unasked) this.#ask();
+    for (let n = 0; n < 4 && this.upcoming?.length; n++) {
+      const key = this.upcoming.pop();
+      if (ahead?.coming(key)) {
+        this.upcoming.unshift(key);
+        continue;
+      }
+      const j = Math.round(key / 65536),
+        ready = ahead?.squares.has(key);
       this.source(key - j * 65536, j);
+      if (!ready) break;
     }
+  }
+  #ask() {
+    const { ahead } = this.ground;
+    this.unasked = ahead?.busy > 0;
+    if (!this.unasked) ahead?.roll?.(this.upcoming, this.traffic, this.until, this.things);
   }
   // Keep only sources in reach of the outer window. The path bounds reject
   // most riders before we need to look at their individual turns.
@@ -451,6 +466,7 @@ export class SnowPaths {
         if (!this.cells.has(key)) this.upcoming.push(key);
       }
     }
+    this.#ask();
     for (const key of this.cells.keys()) {
       const j = Math.round(key / 65536),
         i = key - j * 65536;

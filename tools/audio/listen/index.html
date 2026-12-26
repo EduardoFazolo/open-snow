@@ -20,8 +20,7 @@ button:active,button[aria-pressed=true],button.hit{background:#194768;color:whit
 .heading{margin:0}
 #all{background:#194768;color:white;white-space:nowrap}
 #all:hover{background:#28628b}
-#music button:nth-child(7),#music button:nth-child(8){margin-top:12px}
-@media(max-width:580px){.heading h1{font-size:clamp(23px,7.5vw,42px)}#all{padding:12px}#music button:nth-child(8){margin-top:0}}
+@media(max-width:580px){.heading h1{font-size:clamp(23px,7.5vw,42px)}#all{padding:12px}}
 #music{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #music button{text-align:left;display:grid;grid-template-columns:34px auto;align-items:center}
 b{grid-row:span 2;font-size:17px}
@@ -70,14 +69,6 @@ function load(path) {
 const say = message => $('status').textContent=message
 const clock = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
 let selected, active, offset=0, start=0, request=0
-const fresh = [
-  ['east','01 · Dawn','First Sun'],
-  ['col','02 · Day','Wind at the Col'],
-  ['cirque','03 · Piano','A Snowfield'],
-  ['rush','04 · Fast ride','Open Run'],
-  ['amber','05 · Evening','Last Light on the Ice'],
-  ['stars','06 · Night','Stars over the Village']
-]
 let sequence=false
 function queue(enabled){
   sequence=enabled
@@ -92,11 +83,12 @@ $('all').onclick=()=>{
     say('Stopped.')
   }else{
     queue(true)
-    play(fresh[0][0],0)
+    play(tracks[0][0],0)
   }
 }
 const tracks = [
-  ...fresh,
+  ['stars','Favorite · Night','Stars over the Village'],
+  ['col','Favorite · Day','Wind at the Col'],
   ['horizon','Favorite · Ride','Above the clouds'],['summit','Favorite · Title','The first ridge'],
   ['/audio/day1','Current game','Day one'],['/audio/day2','Current game','Day two']
 ]
@@ -152,7 +144,7 @@ async function play(id,at){
     })
     active[0].v.onended=()=>{
       if(token!==request)return
-      const next=fresh[fresh.findIndex(track=>track[0]===id)+1]
+      const next=tracks[tracks.findIndex(track=>track[0]===id)+1]
       if(sequence && next)return play(next[0],0)
       queue(false)
       stop()

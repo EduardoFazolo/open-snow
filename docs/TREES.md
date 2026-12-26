@@ -37,6 +37,8 @@ needle triangles stand 29 to 54 m away. Tried without gain: throwing holes away 
 
 **Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
 `tools/trees/species.py` makes the species map.
+A rebuild on another machine moves a few twigs in the picture (chance numbers at a threshold), so pictures and `forest.bin` always belong to one run. The brown of the larches (26 December) changed colours only: their six twigs
+were drawn again with the new recipe and laid over the old ones dot for dot, `forest.bin` and `form.webp` stayed.
 
 **For other lanes.** `forest.shake(index, force 0..1, heading)` makes a tree shudder and drop its snow. `forest.touch(position, radius)` says which trunk or boughs a body
 touches: `{ index, trunk, depth, nx, nz }`. Snow wells round trunks are drawn by `forest.sink` into `terrain.wells`.

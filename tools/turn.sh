@@ -3,9 +3,16 @@
 #   bash tools/turn.sh node tools/check/views.mjs ...          one of two places
 #   ALONE=1 bash tools/turn.sh node tools/check/pace.mjs ...   both places, for speed measurements
 # Keep a turn short (about a minute). A turn whose owner died is freed by itself.
+# On the Windows PC there is one turn at a time. Nowhere does a turn begin while the computer is short of memory: it waits five minutes, then gives up (75).
 Q="${TMPDIR:-/tmp}/open-snow-turns"; mkdir -p "$Q"; got=()
 free() { for s in "${got[@]}"; do rm -rf "$s"; done; got=(); }; trap free EXIT; trap 'exit 130' INT TERM
 take() { if mkdir "$1" 2>/dev/null; then echo $$ > "$1/pid"; got+=("$1"); return 0; fi; p=$(cat "$1/pid" 2>/dev/null); if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$1"; fi; return 1; }
+[ "$(uname)" = Darwin ] || ALONE=1
+roomy() {
+  if [ "$(uname)" = Darwin ]; then [ "$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1)" -lt 2 ]
+  else [ "$(awk '/^MemFree/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo 99999)" -ge "${ROOM:-9000}" ]; fi
+}
+n=0; until roomy; do [ $n -eq 0 ] && echo "turn.sh: little memory left, waiting" >&2; sleep 10; n=$((n+1)); [ $n -gt 30 ] && { echo "turn.sh: still little memory, try later" >&2; exit 75; }; done
 while :; do
   if [ -n "$ALONE" ]; then if take "$Q/a"; then n=0; until take "$Q/b"; do sleep 1; n=$((n+1)); [ $n -gt 240 ] && break; done; [ ${#got[@]} -eq 2 ] && break; free; fi
   else take "$Q/b" && break; take "$Q/a" && break; fi

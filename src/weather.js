@@ -83,16 +83,6 @@ export const misty = {
 // Sunlight and shade beside the rider's own shadow at 13 moments of the reference film (450 to 1030 s), all alike: lit snow neutral white (blue over red 1.01), shade 102 116 128,
 // sun and sky together 2.55 times the sky alone. The misty day keeps its soft air and stays a little below that.
 const soft = { fill: 1.9, glow: 1, sea: 1, back: 0.1, warmth: [1.08, 1.01, 0.89], skylight: [1.05, 1.05, 0.88], grade: { gain: 1, contrast: -0.18, colour: 1 } };
-// Bright broken cloud, after the reference film: torn white clouds with open blue between them, more of them low down than overhead. How much of the
-// sky they cover comes from that film; where they stand is spread evenly round the compass, so the sun may stand anywhere (`glow` lights them round it).
-const torn = [0.42, 0.48, 0.52, 0.52, 0.5, 0.46, 0.42, 0.38, 0.32, 0.27],
-  sky24 = f => Array.from({ length: 24 }, (_, i) => f((i / 24) * 2 * Math.PI));
-const broken = {
-  heights: [3, 5, 7.5, 10, 13, 17, 22, 28, 40, 60],
-  cover: torn.map((c, j) => sky24(a => Math.min(1, Math.max(0, c + 0.2 * Math.sin(2 * a + 0.5 * j) + 0.16 * Math.sin(5 * a + 1.3 * j))))),
-  light: torn.map((_, j) => sky24(a => 0.58 - 0.014 * j + 0.05 * Math.sin(3 * a + j))),
-  gain: 1.7,
-};
 // Deep winter air with thin high cloud, and real clouds under it.
 const open = {
   ...misty,

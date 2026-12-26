@@ -16,7 +16,7 @@ export const skies = {
   fair: { name: 'Fair weather', base: 3300, tall: 1900, cover: 0.52, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.1 },
   sea: { name: 'Sea of clouds', base: 1000, tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.8, soft: 0.3, grow: 1 },
   broken: { name: 'Broken deck', base: 3300, tall: 900, cover: 0.62, flat: 1, thick: 0.04, torn: 0.9, soft: 0.28, grow: 1 },
-  towers: { name: 'Towers', base: 2700, tall: 4200, cover: 0.5, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 2.3 },
+  towers: { name: 'Towers', base: 2700, tall: 4200, cover: 0.5, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.9 },
 };
 const shadeFn = wgslFn('fn cloudShadeOnLand(t: texture_2d<f32>, s: sampler, p: vec2<f32>) -> f32 { return textureSampleLevel(t, s, clamp((p + 20000.0) / 40000.0, vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).r; }');
 export class Clouds {

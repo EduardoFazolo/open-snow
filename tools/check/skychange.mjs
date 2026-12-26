@@ -16,4 +16,4 @@ for (let i = 0; i < 6; i++) {
   const r = await p.evaluate(() => ({ day: game.weather.day, worst: Math.max(...gaps.map(g => g[1])), mid: gaps.map(g => g[1]).sort((a, b) => a - b)[gaps.length >> 1], seen: game.clouds.seen }));
   console.log(r.day.padEnd(8), `usual ${r.mid.toFixed(0)} ms, longest before ${calm.toFixed(0)}, longest at the change ${r.worst.toFixed(0)}, clouds there ${r.seen.toFixed(2)}`);
 }
-await b.close();
+await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(); // closing hung once and kept the turn

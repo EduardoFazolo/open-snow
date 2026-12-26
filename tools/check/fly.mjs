@@ -55,4 +55,4 @@ try {
     }, f, many);
     console.log(`${k.padEnd(11)} 1 of ${many * many} looks anew: whole picture ${r.off.toFixed(1)} ms without, ${r.on.toFixed(1)} with, difference ${r.more.toFixed(2)} ms; clouds' own work ${r.own.toFixed(2)} (least ${r.low.toFixed(2)})`);
   }
-} finally { await b.close(); rmSync(dir, { recursive: true, force: true }); }
+} finally { await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); rmSync(dir, { recursive: true, force: true }); process.exit(process.exitCode); }

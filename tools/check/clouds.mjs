@@ -15,4 +15,4 @@ for (const k of kinds.split(',')) for (const s of spots.split(',')) {
   await p.screenshot({ path: `shots/${pre}_${k}_${s}.jpg`, quality: 88, type: 'jpeg' });
   console.log(k.padEnd(8), s.padEnd(8), 'clouds (ms):', r);
 }
-await b.close();
+await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(); // closing hung once and kept the turn

@@ -21,4 +21,4 @@ for (const d of days.split(',')) for (const s of spots.split(',')) {
   await p.screenshot({ path: `shots/${pre}_${d}_${s}.jpg`, type: 'jpeg', quality: 88 });
   console.log(d.padEnd(8), s.padEnd(8), ms == null ? 'no real clouds' : `clouds ${ms.toFixed(2)} ms`);
 }
-await b.close();
+await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(); // closing hung once and kept the turn

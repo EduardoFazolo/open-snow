@@ -69,8 +69,8 @@ fn N(p: vec3<f32>) -> vec4<f32> { return textureSampleLevel(nt, ns, p, 0.0); }
       let crowd = N(vec3<f32>((f32(w.x) + 0.5) / f32(count), s + 0.37, (f32(w.y) + 0.5) / f32(count))).r; let odds = F.kind.x * 1.7 * smoothstep(0.36, 0.6, crowd); if (r.x >= odds) { continue; }
       let R = cell * mix(0.13, 0.4, sat((odds - r.x) * 1.5)) * (0.8 + 0.4 * r.y); let mid = (vec2<f32>(at) + 0.5 + (r.yz - 0.5) * 0.7) * cell; if (distance(mid, P.xz) > R * 2.1 + 300.0) { continue; }
       let H = min(R * F.more.y * (0.6 + 0.8 * r.z), tall - R * 0.75);
-      for (var k = 1; k < 30; k++) { let q = hash(vec3<i32>(w.x + 64 * k, w.y, 7)); let up = select(pow(q.x, 1.3), q.x * 0.12, k < 11); let turn = q.y * 6.2831853; let out_ = R * sqrt(q.z) * (1.0 - up * 0.8) * (0.55 + 0.45 * step(up, 0.13));
-        let rad = R * mix(mix(0.46, 0.42, big), mix(0.36, 0.24, big), up) * (0.6 + 0.7 * fract(q.x * 17.0)); let c0 = vec3<f32>(mid.x + cos(turn) * out_ * 1.35 + up * H * 0.12, up * H + rad * 0.3, mid.y + sin(turn) * out_ * 0.9);
+      for (var k = 1; k < 30; k++) { let q = hash(vec3<i32>(w.x + 64 * k, w.y, 7)); let up = select(pow(q.x, 1.3), q.x * 0.12, k < 11); let turn = q.y * 6.2831853; let out_ = R * sqrt(q.z) * (1.0 - up * mix(0.8, 0.45, big)) * (0.55 + 0.45 * step(up, 0.13));
+        let rad = R * mix(mix(0.46, 0.42, big), mix(0.36, 0.34, big), up) * (0.6 + 0.7 * fract(q.x * 17.0)); let c0 = vec3<f32>(mid.x + cos(turn) * out_ * 1.35 + up * H * 0.12, up * H + rad * 0.3, mid.y + sin(turn) * out_ * 0.9);
         let e = distance(P, c0) - rad; let soft = R * 0.17; let m = max(soft - abs(d - e), 0.0) / soft; d = min(d, e) - m * m * soft * 0.25; } } } }
   let knob = N(vec3<f32>(u.x * 23.0, y * 23.0 + s, u.z * 23.0)).g - 0.5; let knob2 = N(vec3<f32>(u.x * 41.0, y * 41.0 + s, u.z * 41.0)).g - 0.5; d -= (knob * 420.0 + knob2 * 190.0) * mix(0.7, 1.0, big); d = max(d, 35.0 + (lump2 + 0.3) * 60.0 - P0.y);
   let heaped = sat(-d / 190.0);

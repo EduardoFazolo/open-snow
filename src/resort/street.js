@@ -28,21 +28,27 @@ const snow = [0.86, 0.89, 0.94],
   glass = [0.036, 0.064, 0.084];
 const mound = (w, h, d, x, y, z, color = snow) =>
   paint(new THREE.SphereGeometry(w, 9, 5).scale(1, h / w, d / w).translate(x, y, z), color);
-// Snow pushed aside by the plough: lumpy, rounded, half sunk into the ground so no edge shows.
+// Snow pushed aside by the plough: lumpy and rounded, thrown out unevenly at its foot. It runs out flat under the snow of the street and lies there in the street's own
+// light, so nothing shows where the one ends and the other begins.
 function heap() {
-  const g = new THREE.SphereGeometry(1, 30, 16),
-    p = g.attributes.position,
-    wave = (x, y, z) =>
-      Math.sin(x * 3.1 + z * 2.3) * 0.5 + Math.sin(x * 6.7 - y * 5.1 + 1.3) * 0.28 + Math.sin(z * 8.9 + y * 7.3 + x * 4.1) * 0.22;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i),
-      y = p.getY(i),
-      z = p.getZ(i),
-      k = 1 + 0.13 * wave(x, y, z);
-    p.setXYZ(i, x * k * 1.12, (y > 0 ? y * k : y * 0.6) - 0.16, z * k * 1.18);
-  }
+  const around = 34, rings = 11, at = [], index = [],
+    wave = (x, z) => Math.sin(x * 3.1 + z * 2.3) * 0.5 + Math.sin(x * 6.7 - z * 5.1 + 1.3) * 0.28 + Math.sin(z * 8.9 + x * 4.1) * 0.22;
+  for (let i = 0; i <= rings; i++)
+    for (let k = 0; k < around; k++) {
+      const a = (k / around) * 2 * Math.PI, r = i / rings, x = r * Math.cos(a), z = r * Math.sin(a), foot = 1 + 0.10 * Math.sin(3 * a + 0.7) + 0.08 * Math.sin(5 * a + 2.1) + 0.06 * Math.sin(8 * a);
+      at.push(x * 1.34 * foot, 0.86 * (1 - r ** 2.7) ** 2 * (1 + 0.2 * wave(x, z)) - 0.08, z * 1.62 * foot);
+      if (i) { const b = (i - 1) * around, c = i * around, n = (k + 1) % around; index.push(b + k, b + n, c + k, b + n, c + n, c + k); }
+    }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setIndex(index);
   g.computeVertexNormals();
-  return paint(g, snow);
+  const n = g.attributes.normal, v = new THREE.Vector3();
+  for (let k = 0; k < around; k++) n.setXYZ(k, 0, 1, 0);
+  for (let i = 0; i < n.count; i++) {
+    const w = THREE.MathUtils.smoothstep(at[3 * i + 1], 0, 0.3);
+    v.fromBufferAttribute(n, i).multiplyScalar(w).add({ x: 0, y: 1 - w, z: 0 }).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
 }
 function car(body) {
   const parts = [
@@ -87,7 +93,9 @@ export async function streetFurniture(resort, basic) {
   );
   const start = resort.batches.length;
   const make = (g, r = 114, n = 220) => batch(resort, g, material, r, n);
-  const bank = make(heap(), 140, 1900);
+  // It lies on the slope of the ground: `spill` holds how steep that is, so that its foot is as bright as what it lies on.
+  const own = normalize(normalLocal), slope = attribute('spill', 'vec2'),
+    bank = batch(resort, heap(), basic(t, t.snowShade(normalize(varying(own.div(own.y.max(0.2)).sub(vec3(slope.x, 0, slope.y)))), positionWorld)), 140, 1900, true);
   const bench = make(
     join([
       ...[-1, 0, 1].map(k => block(1.73, 0.055, 0.144, 0, 0.45, 0.158 * k, wood)),
@@ -175,17 +183,14 @@ export async function streetFurniture(resort, basic) {
     134,
     220,
   );
-  const path = make(
-    join([...[-1, 1].map(k => mound(0.076, 0.048, 0.15, k * 0.126, -0.017, k * 0.195, [0.53, 0.58, 0.63]))]),
-    65,
-    740,
-  );
-  const types = [bank, make(car([0.09, 0.15, 0.2])), bench, sign, rack, door, path, make(car([0.34, 0.065, 0.048]))];
+  const types = [bank, make(car([0.09, 0.15, 0.2])), bench, sign, rack, door, null, make(car([0.34, 0.065, 0.048]))];
   for (let i = 0; i < data.length; i += 9) {
-    const [type, x, , z, c, s, w, h, d] = data.subarray(i, i + 9),
-      lie = resort.ground.sample(x, z),
-      y = lie.y - Math.min(Math.hypot(lie.gx, lie.gz) * (type ? 0.9 : 0.5), 0.3); // always on the snow you see
-    types[type](x, y, z, c, s, w, h, d);
+    const [type, x, , z, c, s, w, h, d] = data.subarray(i, i + 9);
+    if (!types[type]) continue; // the steps to the doors are pressed into the snow itself (src/snow/street.js)
+    const lie = resort.ground.sample(x, z),
+      y = lie.y - (type ? Math.min(Math.hypot(lie.gx, lie.gz) * 0.9, 0.3) : 0); // always on the snow you see: heaps lean with it, the rest is sunk a little
+    const turn = type || i % 18 ? 1 : -1, much = type ? 1 : 0.9 + 0.2 * Math.abs(Math.sin(i * 1.7)); // every second heap the other way round, or a row of them looks stamped
+    types[type](x, y, z, turn * c, turn * s, w * much, h, d * much, type ? 0 : [lie.gx, lie.gz], undefined, ...(type ? [] : [turn * (lie.gz * c - lie.gx * s), turn * (lie.gx * c + lie.gz * s)]));
   }
   for (const update of resort.batches.slice(start)) update({ x: resort.at.x, z: resort.at.y });
 }

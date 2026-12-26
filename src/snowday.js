@@ -3,7 +3,7 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
+import { float, max, mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
 import { glow } from './snow/glow.js';
 import { chop, lumpMap } from './snow/chop.js';
 
@@ -112,13 +112,15 @@ export class SnowDay {
     put(plain);
     return plain;
   }
-  apply(normal, surface, p, dpx, dpy, cut, bare, crumb, ss, slope, eye) {
+  /** firm: how firmly cars and boots have pressed it (src/snow/street.js): there are no old ski tracks and no lumps on it. */
+  apply(normal, surface, p, dpx, dpy, cut, bare, crumb, ss, slope, eye, firm = float(0)) {
+    const shut = max(bare, firm);
     const changed = overlay({
       p,
       dpx,
       dpy,
       cut,
-      bare,
+      bare: shut,
       ...this.closeArgs(),
       eye,
       calm: this.film.oneMinus(),
@@ -135,7 +137,7 @@ export class SnowDay {
       crumb,
       ss,
     }).toVar();
-    const lumps = (this.lumps = chop({ p, dpx, dpy, eye: this.terrain.focus, groomed: surface.y, day: this.amount, bare, cut: cut.x, slope, sun: this.terrain.sunDir, wide: this.far, middle: this.middle, close: this.near, crumb, map: texture(lumpMap), ss, much: this.chopped }).toVar()),
+    const lumps = (this.lumps = chop({ p, dpx, dpy, eye: this.terrain.focus, groomed: surface.y, day: this.amount, bare: shut, cut: cut.x, slope, sun: this.terrain.sunDir, wide: this.far, middle: this.middle, close: this.near, crumb, map: texture(lumpMap), ss, much: this.chopped }).toVar()),
       up = vec3(lumps.x, 0, lumps.y);
     this.glow(normal, slope, bare, changed.xyz.sub(up).add(slope.mul(slope.dot(up))).normalize(), changed.xyz);
     surface.z.mulAssign(changed.w);

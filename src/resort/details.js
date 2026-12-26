@@ -76,8 +76,8 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
     if (count) mesh.instanceMatrix.addUpdateRange(0, count * 16);
     mesh.instanceMatrix.needsUpdate = true;
   });
-  // lean: how far the part's own up axis tips over per metre, in x and z. pitch: rise per metre along its length.
-  return (x, y, z, c, s, w = 1, h = 1, d = 1, light = 0, lean, pitch = 0) => {
+  // lean: how far the part's own up axis tips over per metre, in x and z. pitch: rise per metre along its length (z), roll: along its x.
+  return (x, y, z, c, s, w = 1, h = 1, d = 1, light = 0, lean, pitch = 0, roll = 0) => {
     const i = Math.floor(x / size),
       j = Math.floor(z / size),
       key = i * 4096 + j;
@@ -89,7 +89,7 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
       else tile.lights.push(light, light);
     }
     // a matrix, column by column
-    tile.data.push(c * w, 0, s * w, 0, lean ? lean[0] * h : 0, h, lean ? lean[1] * h : 0, 0, -s * d, pitch * d, c * d, 0, x, y, z, 1);
+    tile.data.push(c * w, roll * w, s * w, 0, lean ? lean[0] * h : 0, h, lean ? lean[1] * h : 0, 0, -s * d, pitch * d, c * d, 0, x, y, z, 1);
   };
 }
 

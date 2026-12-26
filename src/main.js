@@ -61,6 +61,7 @@ import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
+import { under } from './snow/ways.js';
 
 const q = new URLSearchParams(location.search),
   bin = (n, o) => bring(`/data/baked/${n}`, o),
@@ -69,7 +70,7 @@ const q = new URLSearchParams(location.search),
     return b && JSON.parse(new TextDecoder().decode(b));
   },
   none = new ArrayBuffer(0);
-let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData] =
+let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways] =
   await Promise.all([
     json('terrain.json'),
     bin('height_2m.f32'),
@@ -92,6 +93,7 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bin('stones.bin', { optional: true }),
     bin('stone_shapes.bin', { optional: true }),
     json('resort.json'),
+    bring('/resort/ways.bin', { optional: true }),
   ]);
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
@@ -171,11 +173,11 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     sky,
     tracks,
     caster.texture,
-    new Float32Array(ln),
+    under(ln, ways, meta),
     new Uint8Array(rd),
   );
 const village = q.get('people') !== '0' && q.get('village') !== '0' ? await villageMaps(new Uint8Array(rd), ground) : null; // ?village=0: only the people on the runs
-far = peak = rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
+far = peak = rock10 = stone = crags = cragIdx = rd = ways = null; // the graphics chip has them now, see handOver in terrain-view.js
 if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);

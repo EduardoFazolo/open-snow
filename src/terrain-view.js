@@ -3,6 +3,8 @@ import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
+import { streetSnow } from './snow/street.js';
+import { crossed } from './snow/ways.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
@@ -153,7 +155,7 @@ const seamFn = wgslFn(`fn heldSeam(p: vec2<f32>, much: f32, up: f32, tex: textur
 ${frame('heldBt')}`);
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32) -> mat4x4<f32> {
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32, tread: vec4<f32>) -> mat4x4<f32> {
   let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; /* round an island the groomer turned sharply: its edge is a metre wide, not the eight metres between two cells of the map */ let groomed = mix(c.r, smoothstep(0.40, 0.66, c.r + (a2 - 0.5) * 0.30), smoothstep(0.0, 0.10, c.a)) * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
@@ -217,6 +219,8 @@ const surfaceFn =
       sg += vec3<f32>(dcr.x + dax.x, 0.0, dcr.y + dax.y) * -flank * amt; } sl *= 0.37; } }
   var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss, c.a * k * (1.0 - 0.38 * alive)); sg += vec3<f32>(s9.x, 0.0, s9.z) * nearby * 0.4; sunk = s9.y; }
   if (life > 0.0 && groomed > 0.1) { let roll = swells(w, px, nt, ns) * life * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
+  // Streets: what cars and boots pressed flat keeps nothing of the wind's forms and has its own (src/snow/street.js). Runs win where they cross a road.
+  let firm = tread.z * (1.0 - groomed) * (1.0 - bare); sg = sg * (1.0 - firm) + vec3<f32>(tread.x, 0.0, tread.y) * (1.0 - groomed) * (1.0 - bare); sunk = mix(sunk, tread.w, firm);
   // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
   let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
   if (onRun > 0.05 && px < 2.2) {
@@ -249,9 +253,8 @@ const surfaceFn =
   let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))); let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
   let hung = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
-  var clearRoad = 0.0; var paved = vec3<f32>(0.0); if (road > 0.12) { clearRoad = smoothstep(0.20, 0.42, road + (a2 - 0.5) * 0.10); let through = smoothstep(0.62, 0.86, road); let slush = clearRoad * mix(0.10, 1.0, through) * smoothstep(0.36, 0.62, nz(nt, ns, w / 2.3 + 6.0).x * 0.6 + nz(nt, ns, w / 0.31).x * 0.4); paved = mix(mix(vec3<f32>(0.66, 0.67, 0.69), vec3<f32>(0.42, 0.42, 0.43), through), vec3<f32>(0.075, 0.077, 0.082), slush); }
-  let glint = (1.0 - bare) * (1.0 - clearRoad);
-  return mat4x4<f32>(vec4<f32>(n, mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(albedo, paved, clearRoad), max(max(bare, trees), clearRoad)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(0.0, 1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || max(trees, max(clearRoad, smoothstep(0.10, 0.12, road))) > 0.001)));
+  let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
+  return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(a2, 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * firm, 1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));
 }
 ${slopes}
 fn scan(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
@@ -476,7 +479,7 @@ export class TerrainView {
     sky,
     tracks,
     casterTex,
-    lanes,
+    lanes, // and below them where cars drive and people walk (src/snow/ways.js)
     roads,
   ) {
     if (walls) {
@@ -517,7 +520,7 @@ export class TerrainView {
         .mul(smoothstep(0.495, 0.48, max(e.x, e.y)));
     };
     this.lampLight = p => LAMP().mul(this.lampAt(p));
-    const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, meta.height >> 2, THREE.RGFormat, THREE.FloatType);
+    const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, lanes.length / 2 / (meta.width >> 2), THREE.RGFormat, THREE.FloatType);
     laneTex.needsUpdate = true;
     Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
     const W = meta.width,
@@ -876,6 +879,14 @@ export class TerrainView {
         wp,
       );
     });
+    /** Snow lying on the ground, heaps at the roadside: lit as the ground is, with the windows and lamps of the village, or it looks like another stuff. */
+    this.snowShade = (n, wp) => {
+      // The shadow pictures are asked a little nearer the sun: their dots drew steps on a heap's own flank.
+      const lit = this.sunlit(wp.xz).mul(this.cast(wp.add(this.sunDir.mul(0.35)))), up = n.y.mul(0.5).add(0.5), wrap = vec3(0.075, 0.065, 0.06);
+      const light = this.sunColor.mul(lit).mul(max(dot(n, this.sunDir).add(wrap).div(wrap.add(1)), 0)).add(this.skyLight(n)).add(this.sunColor.mul(lit.mul(0.08).add(0.02)).mul(up.oneMinus().add(0.12)));
+      const V = cameraPosition.sub(wp).normalize(), toward = max(dot(V, this.sunDir).negate(), 0), graze = float(1).sub(max(dot(n, V), 0)), glow = toward.pow(3).mul(graze.pow(3)).mul(0.34).add(toward.pow(12).mul(graze.pow(2)).mul(0.3)).mul(this.snowDay.life.mul(0.1).add(1)); // towards the sun it lights up like the ground
+      return this.haze(vec3(0.91, 0.928, 0.95).mul(light.add(this.sunColor.mul(lit).mul(glow)).add(spill(wp.xz, this.lamps)).add(LAMP().mul(this.lampAt(wp.xz)).mul(1.6))), wp);
+    };
     // was: where the same point stood one picture ago, for things that move by themselves
     this.velocity = (wp, was = wp) => {
       const a = this.viewProj.mul(vec4(wp, 1)),
@@ -925,9 +936,11 @@ export class TerrainView {
           alive: this.snowDay.life,
           used: this.snowDay.used,
           hang: this.treeSnow,
+          tread: o.tread ?? vec4(0, 0, 0, 1),
         });
     const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
+    this.paint.ways = (x, z) => crossed(lanes, meta, x, z);
     if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the snow the board cuts itself (src/grain/)
     this.paint.setup((p, px) => {
       const u = uvOf(p),
@@ -950,6 +963,7 @@ export class TerrainView {
           pm: px,
           much: seam(p, mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k), vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
           lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
+          tread: streetSnow({ w: vec3(p.x, g.x, p.y), px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) }),
         }).toVar(),
         n = s.element(0),
         q = s.element(3);
@@ -1098,6 +1112,7 @@ export class TerrainView {
           bare = float(0).toVar(),
           roughAt = float(0.7).toVar(),
           x = vec4(0).toVar(),
+          firm = float(0).toVar(), // how firmly the snow is pressed in a street
           L = this.sunDir;
         // The far groove is shaded too, where its own rim stands before the sun; else it turned pale where the fine snow ends.
         if (fresh)
@@ -1163,10 +1178,11 @@ export class TerrainView {
           });
           const orIf = (when, how) => (byHand ? byHand.ElseIf(when, how) : If(when, how));
           orIf(kept.on.and(isWall.not()), () => {
+            firm.assign(kept.a.w.mul(-1000).clamp(0, 1)); // it shines a little and does not sparkle
             const tiltY = sqrt(max(float(1).sub(dot(kept.a.xy, kept.a.xy)), 0.01)),
               n0 = vec3(kept.a.x, tiltY, kept.a.y).toVar(),
               groomed = kept.b.z,
-              near = snowNearFn({
+              near = snowNearFn({ // no loose grain on what is trodden firm, see life
                 w: vec3(p.x, g.x.add(cut.x), p.y),
                 cut,
                 px,
@@ -1179,13 +1195,13 @@ export class TerrainView {
                 grainT: scans.grain,
                 crumbT: scans.crumb,
                 ss: sampler(scans.grain),
-                life: this.snowDay.life,
+                life: this.snowDay.life.add(firm.mul(0.2)),
               }).toVar(),
               sg = near.xyz;
             N.assign(normalize(n0.sub(sg.sub(n0.mul(dot(sg, n0))))));
             base.assign(mix(vec3(0.88, 0.905, 0.94), vec3(0.94, 0.95, 0.96), kept.b.x).mul(kept.b.y));
-            roughAt.assign(mix(0.72, 0.6, groomed));
-            x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)), groomed, kept.a.z.mul(near.w), 0));
+            roughAt.assign(mix(mix(0.72, 0.6, groomed), 0.52, firm));
+            x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)).mul(firm.oneMinus()), groomed, kept.a.z.mul(near.w), 0));
           }).Else(paintHere);
         }
         // Ridden snow has its own rolling maps and follows the live trail and sun.
@@ -1194,7 +1210,7 @@ export class TerrainView {
         else if (busy) {
           // The hour's snow is a good deal greyer than white: a heap takes that tone too, and keeps its own shape.
           const own = N.toVar();
-          this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V);
+          this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V, firm);
           if (worked) If(shaped, () => { N.assign(own); });
         }
         if (close) {
@@ -1207,7 +1223,7 @@ export class TerrainView {
             cut.addAssign(c.mul(on));
           });
           If(dist.lessThan(9), () => {
-            const near1 = smoothstep(9, 2.5, dist).mul(whole), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
+            const near1 = smoothstep(9, 2.5, dist).mul(whole).mul(firm.oneMinus()), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
             tilt.addAssign(vec3(grit.x, 0, grit.y).mul(near1));
             x.z.mulAssign(grit.z.mul(near1).mul(0.05).add(1));
             N.assign(normalize(N.sub(tilt).add(N.mul(dot(tilt, N)))));
@@ -1574,7 +1590,7 @@ export class TerrainView {
     const life = this.snowDay.life.value,
       used = this.snowDay.used.value;
     this.snowDay.follow(marks, gently);
-    if (life !== this.snowDay.life.value || (life && used !== this.snowDay.used.value)) for (const l of this.paint.level) l.x = null; // painted once per spot, so paint it again
+    if (life !== this.snowDay.life.value || (life && used !== this.snowDay.used.value)) this.paint.again(); // painted once per spot, so paint it again
     this.focus.value.set(p.x, p.z);
     this.rings.forEach(m => {
       const s = m.userData.step * 2;

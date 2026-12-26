@@ -42,6 +42,10 @@ export class SnowPaint {
   mid = uniformArray(Array.from({ length: LEVELS }, () => new THREE.Vector4(0, 0, -1, 0))); // centre x, z, half width that is painted
   level = Array.from({ length: LEVELS }, () => ({ x: null, z: null, left: PARTS }));
   near = 1.05; // how many pixels wide a point of the map may lie under the eye. Everyday snow has nothing finer than these points but its grain, which comes on top anyway: 8 looks the same and saves a millisecond
+  // Streets lie only in these maps, never in what a pixel paints for itself (src/snow/street.js): where ways are near, the maps serve right up to the eye.
+  ways = () => false; // (x, z): set by the terrain
+  upClose = uniform(1);
+  from = uniform(0); // the finest map that is full: right after a jump the coarser ones stand in for it there
   constructor() {
     const map = type => {
       const t = new THREE.StorageArrayTexture(N, N, LEVELS);
@@ -77,10 +81,18 @@ export class SnowPaint {
       textureStore(this.b, at).depth(int(j.z)).toWriteOnly().store(at, v.b);
     })().computeKernel([64]);
   }
+  /** The ground looks different now. Near ways the maps are painted over where they are and go on being read, else the street would be gone until they are done. */
+  again() {
+    for (const s of this.level) if (this.upClose.value > 1 && s.x !== null && !s.left) (s.left = PARTS), (s.over = true);
+      else if (!s.over) s.x = null;
+      else s.left = PARTS;
+  }
   /** Follow the rider. Coarse maps first, so there is always something to show. */
   follow(renderer, x, z, most = 10) {
     const jobs = this.jobs.array;
     this.focus.value.set(x, z);
+    const near = this.ways(x, z);
+    this.upClose.value = near ? 1000 : 1;
     let n = 0;
     for (let l = LEVELS - 1; l >= 0; l--) {
       const s = this.level[l],
@@ -92,6 +104,7 @@ export class SnowPaint {
         s.x = ox;
         s.z = oz;
         s.left = PARTS;
+        s.over = false;
       }
       if (s.left) {
         while (s.left && n < most) jobs[n++].set(s.x, s.z + --s.left * STRIP, l, 1);
@@ -103,10 +116,14 @@ export class SnowPaint {
           s.z = oz;
           for (let k = 0; k < Math.abs(dx); k++) jobs[n++].set(dx > 0 ? ox + N - (k + 1) * STRIP : ox + k * STRIP, oz, l, 0);
           for (let k = 0; k < Math.abs(dz); k++) jobs[n++].set(ox, dz > 0 ? oz + N - (k + 1) * STRIP : oz + k * STRIP, l, 1);
-        } else if (Math.abs(dx) + Math.abs(dz) > most) ((s.left = PARTS), (s.x = ox), (s.z = oz));
+        } else if (Math.abs(dx) + Math.abs(dz) > most) ((s.left = PARTS), (s.over = false), (s.x = ox), (s.z = oz));
       }
-      this.mid.array[l].set((s.x + N / 2) * cell, (s.z + N / 2) * cell, s.left ? -1 : (N / 2 - 2) * cell, cell);
+      if (!s.left) s.over = false;
+      this.mid.array[l].set((s.x + N / 2) * cell, (s.z + N / 2) * cell, s.left && !s.over ? -1 : (N / 2 - 2) * cell, cell);
     }
+    let full = LEVELS;
+    while (full > 0 && this.mid.array[full - 1].z > 0) full--;
+    this.from.value = near ? Math.min(full, LEVELS - 2) : 0;
     if (n) renderer.compute(this.pass, [(n * STRIP * N) / 64, 1, 1]);
     return n;
   }
@@ -127,7 +144,7 @@ export class SnowPaint {
         .add(1)
         .add(smoothstep(0.8, 1, fract(t))),
       want = max(log2(max(small.mul(0.7), FINEST).div(FINEST)), reach)
-        .max(0)
+        .max(this.from)
         .toVar(),
       l0 = int(floor(want)).toVar(),
       cell = want.exp2().mul(FINEST),
@@ -135,7 +152,7 @@ export class SnowPaint {
       a = vec4(0).toVar(),
       b = vec4(0).toVar();
     // Hardly coarser than the pixel itself, or the pixel paints for itself. See `near`.
-    If(l0.lessThan(LEVELS - 1).and(cell.lessThan(big.mul(this.near))), () => {
+    If(l0.lessThan(LEVELS - 1).and(cell.lessThan(big.mul(this.near).mul(this.upClose))), () => {
       If(
         this.mid
           .element(l0)

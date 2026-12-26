@@ -1,6 +1,6 @@
 // Does a change of weather while he rides hold the picture up?  bash tools/turn.sh node tools/check/skychange.mjs <port>
 // Presses C with the real key through all days and lists the longest wait between two pictures round each press, next to the usual one.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1512,900'], defaultViewport: { width: 1512, height: 900, deviceScaleFactor: 2 } });
 const p = await b.newPage(), wait = ms => new Promise(r => setTimeout(r, ms));
 p.on('pageerror', e => console.log('ERR', String(e).slice(0, 300)));

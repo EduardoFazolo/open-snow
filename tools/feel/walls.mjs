@@ -1,6 +1,6 @@
 // Is the camera ever inside a house, under the snow or in a trunk? Rides away from hundreds of real walls and trees.
 //   bash tools/turn.sh node tools/feel/walls.mjs <port> [house|tree]     one half each, so both can run at the same time
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,

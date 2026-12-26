@@ -1,7 +1,7 @@
 // Frame rate a player would get in the busiest places, at the laptop's real pixel density. Frames are queued two deep,
 // as a browser does, and counted when the GPU has finished them, so neither vsync nor a timer readback distorts it.
 // node tools/fps.mjs [query] [scale]
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 import { execSync } from 'node:child_process';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });

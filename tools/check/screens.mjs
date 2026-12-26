@@ -1,6 +1,6 @@
 // Walks through every screen with a real mouse and real keys, takes a picture of each and films the ways between them.
 //   node tools/check/screens.mjs <port> <prefix> [query] [title,up,map,down,ride,pause,replays]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5216, pre = 'ui', query = '&hour=11', list = 'title,up,map,down,ride,pause,replays'] = process.argv,
   want = new Set(list.split(',')),

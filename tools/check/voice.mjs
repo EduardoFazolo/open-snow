@@ -1,5 +1,5 @@
 // Do the screens really sound? Listens at the way out of the sound engine while a real mouse and real keys go through them.  node tools/check/voice.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   port = process.argv[2] ?? 5216,
   bad = [];

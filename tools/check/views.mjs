@@ -1,5 +1,5 @@
 // Pictures of set views. node views.mjs <prefix> <port> name,name      or any place: name=x:z:up:heading:pitch:hour
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

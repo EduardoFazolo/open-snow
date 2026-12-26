@@ -1,6 +1,6 @@
 // What the thrown snow costs, on a busy machine too: one deep turn is frozen, then drawn with and without cloud in turns, for the old way of throwing and the new.
 //   ALONE=1 bash tools/turn.sh node tools/feel/cloud.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port = 5317] = process.argv;
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

@@ -1,6 +1,6 @@
 // The outline of near ridges as the game draws them, for tools/check/outline.py to hold against the raw laser.
 //   bash tools/turn.sh node tools/check/outline.mjs <port> <out.json> [c40a,...]     places come from the table in views.mjs
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [, , port, out, list] = process.argv,

@@ -2,7 +2,7 @@
 //   bash tools/turn.sh node tools/check/rider_edge.mjs <port,port> <prefix> [cretes,powder,fall] [scale]
 // Real screen size (1512 x 982 at 1.5). Prints how many of his pixels in motion are stray: darker or lighter by 12 levels than anything within a pixel of that
 // spot in the frozen picture. Softness does not count, steps and lone dots do. And how much fine detail he has. Writes shots/<prefix>_<port>_<place>.png: him in the 1st, 5th and 20th picture of the ride, and frozen.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

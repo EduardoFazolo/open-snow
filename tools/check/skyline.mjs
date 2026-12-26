@@ -6,7 +6,7 @@
 // Writes shots/sky_<name>_photo.jpg, _game.png, _lines.jpg (red photo, yellow heights, blue game) and .json (camera, errors in pixels and metres, 40 pieces along the width).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port, name, photo, spec] = process.argv;
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   out = `shots/sky_${name}`;

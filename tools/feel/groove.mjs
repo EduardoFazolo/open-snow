@@ -1,6 +1,6 @@
 // The board's own track seen from 1.5 m above, laid by a pretend rider at 15, 40 and 70 km/h (left to right), sun from the side.
 // node groove.mjs <port> <prefix> [hours]      rows: a hard run, its softer border, deep snow. Pictures: straight, curve, change of edge.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port, pre = 'groove', hours = '13.9'] = process.argv,
   CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

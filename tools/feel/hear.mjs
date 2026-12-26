@@ -3,7 +3,7 @@
 //   HUSH=sound,sound leaves these out
 //   VOICES=voices.json writes down who sounds when, and how loud
 //   node tools/feel/hear.mjs <port> ride.json out.wav [sound,sound: only these]     FROM=20 TO=60: only these seconds
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 const [, , port = 5317, from, out, solo] = process.argv;

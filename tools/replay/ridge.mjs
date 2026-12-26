@@ -1,6 +1,6 @@
 // The bare mountains through a film's lens, for tools/replay/ridge.py: node tools/replay/ridge.mjs <port> <ride> <folder> t0 t1 step, or <folder> t,t,t
 // Writes <folder>/<t>.jpg (ground and sky, nothing built) and far.json: for every second a grid of 80 x 45 cells, 1 where nothing nearer than 900 m is in the way.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 const [, , port, id, dir, t0, t1, step] = process.argv;
 mkdirSync(dir, { recursive: true });

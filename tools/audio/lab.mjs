@@ -1,6 +1,6 @@
 // Plays the lab's test scenes through the real sound engine without speakers and writes one WAV per scene, then measures them.
 // node tools/audio/lab.mjs <port of the running game> <output folder> [scene,scene] [seconds]   SOLO=glide_piste,rush renders each of those sounds alone
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const wav = pcm => {

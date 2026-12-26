@@ -1,5 +1,5 @@
 // Trees close up. node tree.mjs <prefix> <port> name,name   A name is a kind of tree with a distance: spruce_tall:0.5  or a place from the list.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   [, , pre, port, list, hour = '13', up = '1.7', side = '0'] = process.argv;

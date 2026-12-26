@@ -1,5 +1,5 @@
 // Pictures of the real clouds (sky.html) from set places, and what they cost.  node tools/check/clouds.mjs <port> <prefix> [sky,sky] [place,place] [hour] [many]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5216, pre = 'sky', kinds = 'fair', spots = 'over', hour = 11, many = 2, more = ''] = process.argv,
   PLACES = { over: [-2500, 4300, 4200, -0.3, -0.16], ground: [-3300, 2560, 700, 0.6, 0.1], high: [0, 6500, 6000, -0.5, -0.35], inside: [-1500, 3750, 1500, 0.9, 0.02], valley: [-7500, 2790, -1420, 1.9, -0.1], sun: [-2500, 3600, 4200, 2.6, 0.05] };

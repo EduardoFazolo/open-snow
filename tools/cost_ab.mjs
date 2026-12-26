@@ -3,8 +3,8 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 const root = path.resolve(process.argv[2] ?? '.'),
   at = m => import(pathToFileURL(path.join(root, 'node_modules', m)).href);
-const puppeteer = (await at('puppeteer-core/lib/puppeteer/puppeteer-core.js')).default,
-  { createServer } = await at('vite/dist/node/index.js');
+import puppeteer from './chrome.mjs';
+const { createServer } = await at('vite/dist/node/index.js');
 const srv = await createServer({ root, server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });
 await srv.listen();
 const { port } = srv.httpServer.address();

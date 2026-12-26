@@ -1,6 +1,6 @@
 // What one redraw of the sun's view costs on the graphics chip: it happens every 22 m (near picture) and every 90 m (wide picture) while riding, and lands on
 // a single frame. ALONE=1 bash tools/turn.sh node tools/check/shadows.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port] = process.argv, CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--use-angle=metal', '--mute-audio', '--window-size=1512,982'], defaultViewport: { width: 1512, height: 982, deviceScaleFactor: 2 } });
 const p = await b.newPage();

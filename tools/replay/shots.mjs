@@ -1,6 +1,6 @@
 // Give a json file instead of js to try several days in one go: { name: { weather numbers } } makes <prefix>-<name>_t.png
 // The game through the film's lens at given moments. node tools/replay/shots.mjs <port> <film id> <prefix> t,t,t  (seconds in the original film) [js to run first]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 const [, , port, id, pre, list, arg = ''] = process.argv;
 const days = arg.endsWith('.json') ? JSON.parse(readFileSync(arg)) : { '': null },

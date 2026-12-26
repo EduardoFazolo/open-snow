@@ -1,5 +1,5 @@
 // What the forest costs on the graphics chip's own clock, with and without it, in turns. node trees_cost.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   [, , port] = process.argv;
 const b = await puppeteer.launch({

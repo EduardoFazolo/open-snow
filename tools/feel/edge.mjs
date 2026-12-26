@@ -1,5 +1,5 @@
 // How the snow stands round the board: node edge.mjs <prefix> [kmh,kmh] [port] ["js to run first"]
-import puppeteer from 'puppeteer-core'; 
+import puppeteer from '../chrome.mjs'; 
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 

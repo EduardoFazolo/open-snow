@@ -1,7 +1,7 @@
 // Flies among the real clouds of sky.html.
 //   node tools/check/fly.mjs <port> film <flight> <out.mp4>    films it, 60 pictures a second, as sharp as on a real screen
 //   ALONE=1 bash tools/turn.sh node tools/check/fly.mjs <port> cost    what the clouds cost the whole picture: with and without in turns of a few pictures
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';

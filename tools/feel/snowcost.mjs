@@ -1,6 +1,6 @@
 // What each part of the ridden snow costs, in alternating short samples inside one page, so other programs weigh on all of them alike.
 //   ALONE=1 bash tools/turn.sh node tools/feel/snowcost.mjs <port> [rounds] [place]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port = 5317, rounds = 14, place = 'cretes'] = process.argv;
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

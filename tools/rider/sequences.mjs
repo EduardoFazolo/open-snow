@@ -1,4 +1,4 @@
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs';
 const out = process.argv[2] || '/tmp/open-snow-r11-motion';

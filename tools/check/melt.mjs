@@ -1,5 +1,5 @@
 // Is a tree the same when it is a model and when it is a picture? Same spot, same light, drawn both ways. node melt.mjs <port> <prefix> kind:metres,...   Use the hand-over distance: 3.3 times the height, 30 to 42 m.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [, , port, pre, list] = process.argv;
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1600, height: 1000 } });
 const p = await b.newPage();

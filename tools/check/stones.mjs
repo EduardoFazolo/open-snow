@@ -1,7 +1,7 @@
 // Stones from close and far. node tools/check/stones.mjs <port> <prefix> x,z[,kind[,hour]] ... [far=1,5,20,100,400] [off]
 // hour may be `sun` or `shade`: then it is an hour of the day when the stone stands in the sun, or in the shadow of a mountain.
 // Takes the nearest stone of that kind (0 boulder, 1 ledge, 2 scree) and looks at it from the sunny side wherever the view is free.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

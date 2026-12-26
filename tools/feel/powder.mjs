@@ -2,7 +2,7 @@
 //   DPR=2 takes them as sharp as the player sees them. The same dice every time; TRIES=3 throws them three times and gives the mean and the spread.
 //   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,land,hit,fall,slide,deep] [behind,first] [hours, 10,13.9] [clear|misty]
 // Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [
   ,

@@ -1,5 +1,5 @@
 // Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place or name=x:z:heading:hour]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

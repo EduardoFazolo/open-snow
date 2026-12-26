@@ -1,5 +1,5 @@
 // A real fall, recorded and shown again: how far is any joint from where it was? node tools/replay/fall_check.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=960,540'], defaultViewport: { width: 960, height: 540 } });
 const p = await b.newPage(), bad = [];
 p.on('pageerror', e => bad.push(String(e.stack ?? e).slice(0, 500))); p.on('console', m => m.type() === 'error' && bad.push(m.text().slice(0, 500)));

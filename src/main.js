@@ -250,7 +250,7 @@ dome.material.colorNode = Fn(() => {
     off = fract(d.mul(260)).sub(0.5).length(),
     star = step(0.9935, r)
       .mul(smoothstep(0.42, 0.05, off))
-      .mul(r.sub(0.9935).mul(154).pow(6).mul(0.16).add(0.008));
+      .mul(r.sub(0.9935).max(0).mul(154).pow(6).mul(0.16).add(0.008));
   const cq = d.xz.div(up.add(0.12)).div(CLOUD_SPAN).add(0.5),
     film = texture(cloudMap, cq).level(0).toVar(),
     body = film.r;

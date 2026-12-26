@@ -1,6 +1,6 @@
 // The sound our engine makes for a film ride, without speakers. node tools/replay/listen.mjs <port> <film id> <from> <to> <out.wav>   seconds of the original film
 // The way of doing it is tools/audio/lab.mjs; here the ride file drives the engine.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { writeFileSync } from 'node:fs';
 const [, , port, id, from, to, out] = process.argv;
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--disable-gpu', '--mute-audio'] });

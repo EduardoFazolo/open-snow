@@ -1,6 +1,6 @@
 // How well trees hold together in motion: ride and turn, then compare each moving picture with the same view standing still.
 // node moving.mjs <port> <prefix> [x z heading hour]   Writes shots/<prefix>_move.png (moving) and _still.png, prints the difference in fine detail.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [, , port, pre, x = '-4700', z = '900', h = '270', hour = '13'] = process.argv;
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'], defaultViewport: { width: 1600, height: 900 } });
 const p = await b.newPage();

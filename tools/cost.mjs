@@ -1,6 +1,6 @@
 // What each part of a frame costs on the GPU. Interleaves the variants and reports medians, so other
 // programs using the GPU hit every variant alike. node tools/cost.mjs [query]
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
 await srv.listen();

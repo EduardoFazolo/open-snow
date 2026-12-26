@@ -1,5 +1,5 @@
 // The rider in a film ride, seen from behind, as one sheet of pictures. node tools/rider/replay.mjs <port> <film id> <out.jpg> <from s> <to s> [step s] [behind|first|side]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 const [, , port, id, out, from, to, step = 0.5, view = 'behind'] = process.argv, dir = out.replace(/\.\w+$/, '') + '-frames';

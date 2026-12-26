@@ -1,5 +1,5 @@
 // Real keys and a pretended gamepad in the real game: does every hand movement arrive?  bash tools/turn.sh node tools/feel/hands.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,

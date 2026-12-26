@@ -1,6 +1,6 @@
 // Main memory the running game holds, after cleaning up. bash tools/turn.sh node tools/check/memory.mjs <port> [port2 ...]
 // "maps" are the raw buffers (heights, rock, trees, buildings), "objects" everything else in JavaScript. The graphics chip's own memory is not in it.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 for (const port of process.argv.slice(2)) {
   const b = await puppeteer.launch({

@@ -1,6 +1,6 @@
 // Do the rock walls arrive in time? Flies past a cliff in real time and tells how near a wall that is still missing ever was.
 // node walls_load.mjs <port> [x0:z0:x1:z1] [metres a second]      default: past the cliff of c40a at 28 m/s
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [, , port, way = '-3400:-1020:-2850:-1020', speed = '28'] = process.argv;
 const b = await puppeteer.launch({

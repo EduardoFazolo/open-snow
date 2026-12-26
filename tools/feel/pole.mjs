@@ -1,6 +1,6 @@
 // He rides straight through a marker pole: does it bend away and stand up again, does he stay on his feet, what does it cost him?
 //   bash tools/turn.sh node tools/feel/pole.mjs <port> <prefix>      pictures in shots/pole/, from behind and in first person
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5317, prefix = 'p'] = process.argv;
 mkdirSync('shots/pole', { recursive: true });

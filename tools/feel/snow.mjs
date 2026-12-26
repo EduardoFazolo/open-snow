@@ -3,7 +3,7 @@
 // place@hour gives one place its own hour. `set` is the fixed set that snow and light are judged on, `fresh` the places nothing was tuned on.
 // tools/feel/contrast.py then says how strong the forms are at each size, beside the reference film.
 // A place may also be written as x:z:heading:speed[:first] or, standing still, x:z:heading:pitch:up:still
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5317, pre = 'snow', list = 'all', hours = '13.9', days = 'clear', js = ''] = process.argv;
 mkdirSync('shots/snow', { recursive: true });

@@ -1,7 +1,7 @@
 // The air of a day against real photographs. bash tools/turn.sh node tools/check/air.mjs <port> <prefix> meije,arves,muzelle [variants.json]
 // variants: { name: { weather numbers over the clear day } }, by default misty and clear. `x,z,up,heading,pitch,fov,hour` instead of a photo name is any other view.
 // Pictures: shots/air/<prefix>_<photo>_<variant>.png. Then: python3 tools/check/air.py <prefix> meije,arves,muzelle misty,clear
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 const [, , port, pre, list, file] = process.argv,

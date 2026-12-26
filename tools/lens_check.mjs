@@ -1,5 +1,5 @@
 // Rides and skids for 6,000 steps and counts invalid numbers in the thrown-snow data. One is enough to paint a black disc.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });
 await srv.listen();

@@ -2,7 +2,7 @@
 //   ALONE=1 bash tools/turn.sh node tools/check/gpu.mjs <port> [cretes,powder,forest,cliff] ['&query'] [frame]
 // Every part is measured against the whole picture taken just before and just after it, so other programs hit both alike.
 // "frame" as last word: only the whole frame, for comparing two versions quickly.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [, , port, list = 'cretes,powder,forest', query = '', mode] = process.argv;
 export const SPOTS = {

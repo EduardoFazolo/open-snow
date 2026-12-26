@@ -1,6 +1,6 @@
 // Run from the project root. Measure resort-only GPU time with the game’s two color attachments.
 import { createServer } from 'vite';
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import fs from 'node:fs';
 const out = process.argv[2] || '/tmp/firn-resort/check';
 fs.mkdirSync(out, { recursive: true });

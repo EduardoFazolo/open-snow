@@ -1,5 +1,5 @@
 // He really rides past a snowy spruce, camera behind him: node past.mjs <prefix> [kmh] [port] [page] [first]
-import puppeteer from 'puppeteer-core'; import { writeFileSync } from 'node:fs'; import { execFileSync } from 'node:child_process';
+import puppeteer from '../chrome.mjs'; import { writeFileSync } from 'node:fs'; import { execFileSync } from 'node:child_process';
 
 const [, , pre = 'rp', kmh = '35', port = '5199', page = 'index.html', first = '', hour='13'] = process.argv, D = 'shots/', files = [];
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 100000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1100,700'], defaultViewport: { width: 1100, height: 700, deviceScaleFactor: 2 } });

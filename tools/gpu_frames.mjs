@@ -1,5 +1,5 @@
 // GPU time of every single frame on a ride, read from the graphics chip's own clock. No callback batching, no vsync.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });
 await srv.listen();

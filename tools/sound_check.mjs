@@ -1,5 +1,5 @@
 // Plays the real game in Chrome and measures what comes out of the mixer in each situation.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
 await srv.listen();

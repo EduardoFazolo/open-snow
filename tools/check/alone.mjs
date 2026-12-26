@@ -1,5 +1,5 @@
 // The trees without the game: an empty scene with a flat floor. node alone.mjs <port> <prefix> ['kind=spruce_tall' ...]   No question: the whole show.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port, pre, ...asks] = process.argv, CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

@@ -1,5 +1,5 @@
 // ALONE=1 bash tools/turn.sh node tools/replay/check.mjs <your Vite port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const port = Number(process.argv[2]);

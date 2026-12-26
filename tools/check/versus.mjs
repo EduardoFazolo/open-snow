@@ -4,7 +4,7 @@
 // Every sample also records how much of the chip other programs took meanwhile. Only quiet samples count for the milliseconds;
 // the percentages compare neighbours in time and stand up to a busy machine much better. The order runs forwards, then backwards, and starts
 // with another version each time, because the place in the row counts. Two such rounds make one pair, the pair gives one ratio, and +- is the standard error over all pairs. Check it now and then with live against itself.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { execFileSync } from 'node:child_process';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [, , list, ...who] = process.argv;

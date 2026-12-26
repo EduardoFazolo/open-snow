@@ -1,6 +1,6 @@
 // A fall through his own eyes: how much of the picture does flying snow cover, by time since the last hit? Three different falls.
 //   bash tools/turn.sh node tools/feel/cover.mjs <port> [prefix]      wanted about 90 % at 0.1 s, 40 at 0.3, 15 at 0.6, 3 at 1.0
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [, , port = 5317, pre = 'cover'] = process.argv,
   FALLS = {

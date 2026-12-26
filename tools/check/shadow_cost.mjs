@@ -1,6 +1,6 @@
 // What drawing each of the sun's three pictures costs, processor and graphics chip apart. They are drawn anew every 4.5, 22 and 90 m.
 // node shadow_cost.mjs <port> [name=x:z:heading:hour,...]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port, list = 'cretes=-4231:331:350:13.9,forest=-4700:900:270:13,village=-5901:78:180:12.5,cliff=-3041:-1036:248:12.5,step=2334:22:0:11'] = process.argv;
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

@@ -2,7 +2,7 @@
 //   bash tools/turn.sh node tools/feel/align.mjs <prefix> <port> <page> brake,tb,turn,slow,pivot,none [hour]
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , pre = 'al', port = '5199', page = 'index.html', cs = 'brake', hour = '15.5', x0='-4231', z0='331', h0='6.1', js=''] = process.argv, D = 'shots/align/', files = [];
 mkdirSync(D, { recursive: true });
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, protocolTimeout: 100000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1500,900'], defaultViewport: { width: 1500, height: 900, deviceScaleFactor: 2 } });

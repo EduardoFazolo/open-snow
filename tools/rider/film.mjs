@@ -1,6 +1,6 @@
 // Short clips of the rider in the real game, for judging motion. node tools/rider/film.mjs <port> <out folder> scene[,scene] [view=near|side|front|game] [slow=1]
 // Each scene gives <out>/<scene>-<view>.mp4 and a sheet of frames <scene>-<view>.jpg. Needs a running vite.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';

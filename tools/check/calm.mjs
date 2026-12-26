@@ -1,5 +1,5 @@
 // Do the clouds stand still? The eye does not move, time does: how much every point of the picture trembles, with the clouds and without.  bash tools/turn.sh node tools/check/calm.mjs <port> <prefix> [torn,sea] [headings in degrees] [x,z] [metres over the ground] [metres a second it moves on: far things must still stand] [degrees the eye swings to and fro: pictures from the same angle are compared]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { writeFileSync } from 'node:fs';
 const [, , port = 5216, pre = 'calm', skies = 'torn,sea', heads = '20,110,200,290', at = '2440,40', over = 2.5, v = 0, swing = 0] = process.argv;
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1512, height: 850, deviceScaleFactor: 1.5 } });

@@ -1,5 +1,5 @@
 // A moving piece of the game through the film's lens. node tools/replay/clip.mjs <port> <film id> <from> <to> <out.mp4> [frames per second, 30]   seconds in the original film
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { spawn } from 'node:child_process';
 const [, , port, id, a, z, out, rate = '30'] = process.argv, fps = +rate;
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } });

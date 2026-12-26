@@ -1,5 +1,5 @@
 // Does the game really start, ride, walk and draw without an error? node tools/check/smoke.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   port = process.argv[2] ?? 5173,
   LEAST = 8, // per cent of the picture: a hard stop changes 19, riding straight 2

@@ -1,6 +1,6 @@
 // What the rolling snow costs the processor: per frame on a straight, fast glide, and in the one frame after a jump to another place.
 //   bash tools/turn.sh node tools/feel/hitch.mjs <port>
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const b = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: true,

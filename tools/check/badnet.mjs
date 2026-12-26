@@ -1,6 +1,5 @@
 // each start-up file is refused twice; does the game still come up whole? node bad.mjs <port> [0]
-import { createRequire } from 'node:module';
-const puppeteer=(await import(createRequire(process.cwd()+'/x.js').resolve('puppeteer-core'))).default;
+import puppeteer from '../chrome.mjs';
 const port=process.argv[2], times=+(process.argv[3]??2);
 const files=['rider/shell.bin','rider/dye.png','trees/forest.bin','trees/leaf.webp','trees/species.png','scan/grain.webp','scan/rock.webp','resort/siding.webp','resort/spill.r8','resort/street.f32'];
 const b=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--enable-unsafe-webgpu','--use-angle=metal','--mute-audio','--window-size=1000,700'],defaultViewport:{width:1000,height:700}});

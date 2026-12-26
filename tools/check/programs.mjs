@@ -1,6 +1,6 @@
 // Which programs does the graphics chip get? node programs.mjs <port> <out.json>, then again after a change that must not change the picture:
 // node programs.mjs <port> <new.json> <old.json> says which programs are new. The same programs mean the same picture at the same cost.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 const [, , port, out, old] = process.argv, CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1000,600'], defaultViewport: { width: 1000, height: 600 } });

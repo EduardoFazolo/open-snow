@@ -6,7 +6,7 @@
 //   - a program is made more often than without the rehearsal, or the rehearsal misses one, so that a real picture has to wait for it (at the start, title, Ride, the first metres),
 //   - the chip is told to draw anything else: another program, target, blending, depth or stencil rule, corner list, picture or number of pieces,
 //   - the finished picture differs. Both pictures of every place land in shots/warm_*.png: look at them too.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   [, , port, page = 'index.html', what] = process.argv,

@@ -1,5 +1,5 @@
 // How many triangles the forest draws, by part and level of detail. node count.mjs <port> [place]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port, only] = process.argv, CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1512,982'], defaultViewport: { width: 1512, height: 982 } });
 const p = await b.newPage();

@@ -1,5 +1,5 @@
 // Walks in the real game and measures which ear each boot reaches first and loudest, facing forward, down and turned round.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });
 await srv.listen();

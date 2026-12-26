@@ -1,4 +1,4 @@
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import http from 'node:http';
 const srv = http
   .createServer((_, r) => {

@@ -2,7 +2,7 @@
 //   bash tools/turn.sh node tools/check/motion.mjs <port> <prefix> [fnoon,cretes,wood] ['&query'] ['js to run first']
 // Prints for the far part of the picture: fault (0 = same as standing still, in levels of 255) and detail kept (100 % = as sharp as standing still;
 // far above 100 % is not sharper but grainy). Writes shots/<prefix>_<place>_<n>_move.png and _still.png.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

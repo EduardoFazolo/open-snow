@@ -1,6 +1,6 @@
 // The small things along the runs: what they cost, whether moving people stay sharp, and that the everyday resort comes back after a film.
 //   ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port> [film]      pictures land in shots/props_*.png
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port, film = 'r9m'] = process.argv;
 mkdirSync('shots', { recursive: true });

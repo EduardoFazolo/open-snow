@@ -1,5 +1,5 @@
 // Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view][,...]   view = near|side|front|back|first. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';

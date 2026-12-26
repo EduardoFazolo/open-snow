@@ -1,5 +1,5 @@
 // CPU only. Run from the project root with node tools/audio/render.js.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../../chrome.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', args:['--disable-gpu'] });

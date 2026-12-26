@@ -1,6 +1,6 @@
 // Flicker meter. The camera glides steadily; anything that changes in jerks is flicker. node flick.mjs <port> <prefix> [place]
 import fs from 'node:fs';
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync('shots', { recursive: true });

@@ -1,5 +1,5 @@
 // What the riding costs, frame by frame, and where it stutters. Alone on the machine: ALONE=1 bash tools/turn.sh node tools/feel/cost.mjs <port> [place]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port = 5317, only] = process.argv;
 const PLACES = {
   open: [2440, 40, 200, 14.6, {}],

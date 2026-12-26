@@ -1,6 +1,6 @@
 // Forest seen from across the valley, under the grey sky of a film. node stands.mjs <port> <prefix> x,z,up,tx,tz[,name] ...   (camera, metres above the ground, target)
 // Without places: three stands that the reference film shows as closed and nearly black, from 2.8 km.
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port, pre, ...views] = process.argv, CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 if (!views.length) views.push('-4109,1097,14,-6540,-160,far');

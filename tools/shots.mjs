@@ -1,5 +1,5 @@
 // Renders fixed views in real Chrome, saves them and reports GPU time. node tools/shots.mjs [outdir] [query]
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 import fs from 'node:fs';
 const out = process.argv[2] ?? 'shots',

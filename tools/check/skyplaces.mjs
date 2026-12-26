@@ -1,5 +1,5 @@
 // Real clouds where they could disturb: the mountain from above (they are there too), first person, on foot, away from the sun, and the way back.  bash tools/turn.sh node tools/check/skyplaces.mjs <port> <prefix> [day]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , port = 5216, pre = 'sp', day = 'bright'] = process.argv,
   b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1512,900'], defaultViewport: { width: 1512, height: 900, deviceScaleFactor: 1.5 } }),
   p = await b.newPage(), wait = ms => new Promise(r => setTimeout(r, ms)), shot = async n => { await p.screenshot({ path: `shots/${pre}_${n}.jpg`, type: 'jpeg', quality: 88 }); console.log(n, await p.evaluate(() => `clouds there ${game.clouds.seen.toFixed(2)}, sun on him ${game.clouds.here.toFixed(2)}, ${game.ui.mode}`)); };

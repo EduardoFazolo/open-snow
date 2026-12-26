@@ -1,5 +1,5 @@
 // The real game on its days: title and a few places on the runs, as he sees them.  node tools/check/skies.mjs <port> <prefix> [day,day] [title,top,mid,wood,village] [hour] ['{"real":{"sky":"sea"}}' laid over the day]
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5216, pre = 'day', days = 'misty,clear,bright,sea', spots = 'title,top', hour = 11, more = '{}'] = process.argv,
   AT = { top: [2440, 40, 308], mid: [-3300, 700, 40], wood: [-4700, 900, 270], village: [-5045, -1709, 120], cretes: [-4231, 331, 350], south: [-4231, 331, 170], west: [-4231, 331, 260] };

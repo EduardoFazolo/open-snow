@@ -1,5 +1,5 @@
 // Finds which work causes long frames: same ride, logging what ran in every slow frame. Three interleaved rounds of each case.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 import { execSync } from 'node:child_process';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });

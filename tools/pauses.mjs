@@ -1,5 +1,5 @@
 // Are the slow frames ours? Same ride with and without the test's own browser pause, plus what the game was doing in each slow frame.
-import puppeteer from 'puppeteer-core';
+import puppeteer from './chrome.mjs';
 import { createServer } from 'vite';
 const srv = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'silent' });
 await srv.listen();

@@ -1,5 +1,5 @@
 // What a film's frames cost, old game against new, in turns of a few frames. ALONE=1 bash tools/turn.sh node tools/replay/pace.mjs <old port> <new port> <film id> t,t
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 const [, , a, c, id, list, js = ''] = process.argv; // js: run on the old side first, to see what one part costs
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

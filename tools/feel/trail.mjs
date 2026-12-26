@@ -1,6 +1,6 @@
 // The finished trail seen close from beside it, not from the riding camera: carve, skid, stop, turn. It must be one soft valley: no ribs, steps or scratches.
 // node tools/feel/trail.mjs <prefix> <port> <page> carve,skid,stop,spin [x z heading hour]   (deep snow by default; the run: -4231 331 350 15.5)
-import puppeteer from 'puppeteer-core';
+import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const [, , pre = 'tr', port = '5199', page = 'index.html', cases = 'carve,skid,stop,spin', X = '2440', Z = '40', H = '200', hour = '14.6'] = process.argv, D = 'shots/trail/', files = [];

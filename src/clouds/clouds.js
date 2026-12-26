@@ -21,6 +21,9 @@ export class Clouds {
   wind = [7, 3]; // metres a second
   drift = [0, 0];
   time = 0;
+  slice = 0;
+  hurry = 0;
+  lastSun = new THREE.Vector3();
   count = 0;
   fresh = true;
   glow = 1.9; // how bright the lit side is
@@ -102,7 +105,7 @@ export class Clouds {
       p = wp.add(sunDir.mul(rise)).toVar(),
       h = p.y.sub(L.x).div(L.y);
     const g = texture3D(this.tex, vec3(p.x.sub(D.x).div(L.z), h.clamp(0.008, 0.992), p.z.sub(D.y).div(L.z)), 0).g;
-    return mix(float(1), exp(log(g.max(0.004)).mul(D.z)), step(h, 1).mul(D.w)); // drops between here and the sun; through many, some light still comes
+    return mix(float(1), exp(g.oneMinus().pow(2).mul(-22)), step(h, 1).mul(D.w)); // drops between here and the sun; through many, some light still comes
   }
   /** The sheet that lays the clouds over the mountains, inside the game's own picture, so that its smoothing and its lens see them too. */
   sheet() {
@@ -149,7 +152,7 @@ export class Clouds {
     this.dirty = true;
     const { now: n } = this;
     this.uLayer.value.set(n.base, n.tall, TILE, 0);
-    this.uDrift.value.set(this.drift[0] % TILE, this.drift[1] % TILE, 1 / 0.18 * 0.55, n.cover > 0 ? 1 : 0);
+    this.uDrift.value.set(this.drift[0] % TILE, this.drift[1] % TILE, 0, n.cover > 0 ? 1 : 0);
   }
   draw() {
     if (!this.dirty) return; // the picture is drawn in several passes, the clouds once
@@ -210,7 +213,12 @@ export class Clouds {
     const e = d.createCommandEncoder(),
       [now, nowAt, out, outAt, was, wasAt] = this.views,
       time = this.clock && !this.clock.busy ? (a, b) => ({ querySet: this.clock.set, beginningOfPassWriteIndex: a, endOfPassWriteIndex: b }) : () => undefined;
-    this.#light(e, this.count % SLICES, time(0, 1));
+    // The sun creeps: one slice a picture is enough. When somebody turns the sky by hand, the light must keep up.
+    if (sd.distanceTo(this.lastSun) > 2e-5) this.hurry = SLICES;
+    this.lastSun.copy(sd);
+    const slices = this.hurry > 0 ? 12 : 1;
+    for (let i = 0; i < slices; i++) this.#light(e, (this.slice = (this.slice + 1) % SLICES), i ? undefined : time(0, 1));
+    this.hurry -= slices;
     this.#run(e, this.P.walk, [this.F, this.field.createView(), this.noise.createView(), this.slab, depth.createView({ aspect: 'depth-only' }), heaven.createView(), now, nowAt, this.round], [Math.ceil(tw / GROUP), Math.ceil(th / GROUP)], null, time(2, 3));
     this.#run(e, this.P.gather, [this.F, now, nowAt, was, wasAt, this.edge, out, outAt], [Math.ceil(w / GROUP), Math.ceil(h / GROUP)], null, time(4, 5));
     for (const i of [2, 3]) e.copyTextureToTexture({ texture: this.pics[i] }, { texture: this.pics[i + 2] }, [w, h]);

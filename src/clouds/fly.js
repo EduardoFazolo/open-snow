@@ -50,7 +50,7 @@ export function fly(game, c) {
   ui.sight.mode = 'fly';
   play.paused = true;
   play.figure.root.visible = false;
-  ui.update = () => {};
+  ui.update = ui.show = () => {}; // nobody may take the camera back
   const { canvas = game.renderer.domElement } = {};
   canvas.addEventListener('click', e => { e.stopImmediatePropagation(); canvas.requestPointerLock?.(); }, true);
   document.addEventListener('pointerlockchange', e => { e.stopImmediatePropagation(); $('.hint').style.opacity = document.pointerLockElement ? 0 : 1; }, true);
@@ -78,6 +78,7 @@ export function fly(game, c) {
     const f = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), r = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), u = on('Space') - on('KeyC'), k = at.pace * (1 + 3 * on('ShiftLeft', 'ShiftRight')), cp = Math.cos(at.pitch),
       want = [(Math.sin(at.yaw) * cp * f + Math.cos(at.yaw) * r) * k, (Math.sin(at.pitch) * f + u) * k, (-Math.cos(at.yaw) * cp * f + Math.sin(at.yaw) * r) * k], ease = 1 - Math.exp(-2.6 * dt);
     at.v = at.v.map((v, i) => v + (want[i] - v) * ease);
+    at.steady?.(); // a check flies by itself
     const p = cam.position;
     p.x += at.v[0] * dt; p.y += at.v[1] * dt; p.z += at.v[2] * dt;
     p.y = Math.min(Math.max(p.y, ground.height(p.x, p.z) + 1.7), 14000);
@@ -94,7 +95,9 @@ export function fly(game, c) {
       $('[data-k=hour]').value = day.hour;
     }
   };
-  at.place(-2500, 4300, 4200, -0.3, -0.16);
+  c.choose('towers');
+  show();
+  at.place(-2500, 3900, 4200, 2.15, 0.02);
   game.clouds = c;
   game.fly = at;
 }

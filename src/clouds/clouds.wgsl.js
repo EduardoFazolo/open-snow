@@ -99,7 +99,7 @@ fn drops(u: vec3<f32>) -> f32 { if (u.y <= 0.0 || u.y >= 1.0) { return 0.0; } le
   for (var i = 0; i < 12; i++) { sun += drops(u + dir * (t + len * 0.5) / scale) * len; t += len; len *= 1.42; }
   var sky = 0.0; t = 0.0; len = 60.0; for (var i = 0; i < 5; i++) { sky += drops(u + vec3<f32>(0.0, (t + len * 0.5) / scale.y, 0.0)) * len; t += len; len *= 1.7; }
   let c = id / 4u; let d = f32(far[c.x + ${SX / 4}u * (c.y + ${SY / 4}u * c.z)]); let cell = min(scale.x / n.x, scale.y / n.y) * 4.0;
-  textureStore(out, id, vec4<f32>(textureLoad(from_, id, 0).r, exp(-sun * F.layer.w * 0.18), exp(-sky * F.layer.w * 0.18), sat(max(d - 1.0, 0.0) * cell / ${FAR}.0)));
+  textureStore(out, id, vec4<f32>(textureLoad(from_, id, 0).r, 1.0 - sqrt(min(sun * F.layer.w / 40.0, 1.0)), exp(-sky * F.layer.w * 0.18), sat(max(d - 1.0, 0.0) * cell / ${FAR}.0)));
 }`;
 
 /** The walk: from the eye through the field until nothing more shines through. */
@@ -140,7 +140,7 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
       if (d > 0.004 && !inside) { inside = true; empty = 0; t -= step_ * 0.8; continue; } // the edge lies in the last stride: go back and take small ones
       let small = step_ * select(1.0, mix(0.55, 0.22, left), inside); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w; let len = min(small, end - t + 1.0);
         // light from the sun, through what lies between; once more close by with every billow, or they have no form
-        var od = -log(max(v.g, 0.004)) / 0.18; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.5 + d * 0.5) * F.layer.w * near * 1.25;
+        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.5 + d * 0.5) * F.layer.w * near * 1.25;
         var sun = 0.0; for (var o = 0; o < 3; o++) { let k = array<f32, 3>(1.0, 0.42, 0.1)[o]; sun += array<f32, 3>(0.62, 0.36, 0.2)[o] * ph[o] * exp(-od * k); }
         let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); let S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
         let gone = exp(-sigma * len); let w = left * (1.0 - gone); col += S * w; left *= gone; sumT += t * w; sumW += w; if (front < 0.0) { front = t; } }
@@ -151,7 +151,7 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
       let threads = textureSampleLevel(nt, ns, vec3<f32>(r.x / 26000.0, 0.7, r.y / 5200.0), l).a * 0.56 + textureSampleLevel(nt, ns, vec3<f32>(r.x / 9000.0, 0.2, r.y / 1500.0), l).a * 0.31 + textureSampleLevel(nt, ns, vec3<f32>(r.x / 3100.0, 0.5, r.y / 420.0), l).a * 0.13;
       let where2 = textureSampleLevel(nt, ns, vec3<f32>(p.x / 47000.0, 0.1, p.y / 47000.0), 0.0).r; let much = sat((where2 - 0.62 + F.kind.w * 0.3) * 3.0) * sat((threads - 0.4) * 2.0) * F.kind.w * 0.75 * exp(-tc / 60000.0);
       let S = F.sunC.rgb * (0.3 + 0.2 * hg(c, 0.6)) + F.sky.rgb * 0.4; let w2 = left * much; col += S * w2; left *= 1.0 - much; sumT += tc * w2 * 0.2; sumW += w2 * 0.2; if (front < 0.0) { front = tc; } } }
-  let shut = smoothstep(0.012, 0.05, left); col *= (1.0 - left * shut) / max(1.0 - left, 1e-4); left *= shut; // not even the sun shines through a thick one
+  let shut = smoothstep(0.015, 0.12, left); col *= (1.0 - left * shut) / max(1.0 - left, 1e-4); left *= shut; // not even the sun shines through a thick one
   let full = 1.0 - left; let mid = select(30000.0, sumT / max(sumW, 1e-6), sumW > 1e-5);
   if (full > 0.0) { // the air between
     let dy = dir.y * mid; let k = mid * exp(-eye.y / 2600.0) * mean(dy / 2600.0) * F.air.x; let through = exp(k * mix(vec3<f32>(-0.36e-4, -0.54e-4, -0.88e-4), vec3<f32>(-0.098e-4, -0.229e-4, -0.56e-4), F.air.y));

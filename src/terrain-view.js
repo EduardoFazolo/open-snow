@@ -1385,12 +1385,14 @@ export class TerrainView {
     this.away = Object.assign(new THREE.Mesh(this.sheet.geometry), { frustumCulled: false, renderOrder: 0.5 });
     this.sheet.add(this.away);
     let form;
+    this.pierced = Object.assign(new THREE.Mesh(), { visible: false, frustumCulled: false }); // never drawn: with it the programs for dug ground are made behind the loading screen
     this.snowDay.looks(
       busy => [shapeOf(place(busy)), sheetOf(busy), sheetOf(busy, true), worked && shapeOf(place(busy), true)],
       ([shape, paint, away, open]) => {
         form = shape;
         this.dug = false;
         this.rings.forEach(ring => (ring.material = shape));
+        if (open) this.pierced.material = open;
         this.holes = on => { // only where somebody has dug, and only while he is near: ground that can be left out costs more to draw
           if (!open || on === this.dug) return;
           this.dug = on;
@@ -1417,6 +1419,8 @@ export class TerrainView {
       this.group.add(m);
       this.rings.push(m);
     }
+    this.pierced.geometry = this.rings[0].geometry;
+    this.group.add(this.pierced);
     // Everything beyond the rings: square tiles, each only as fine as its own shape needs. Their skirts close the gaps between sizes.
     this.far = new FarTiles(tiles);
     const tile = attribute('tile', 'vec4'),

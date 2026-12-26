@@ -180,10 +180,10 @@ export class Clay {
     this.touched = true;
   }
   /** One piece of work: how(distance now, X, Y, Z, o) gives the new distance. */
-  #work(x, y, z, r, how) {
-    const box = this.#open(x, y, z, r), { i0, j0, k0, n } = box, c = this.cell, most = this.far;
+  #work(x, y, z, r, how, e = 1) {
+    const box = this.#open(x, y, z, r, e), { i0, j0, k0, n } = box, c = this.cell, most = this.far;
     T.set(S.subarray(0, n * n * n));
-    for (let K = 1; K < n - 1; K++) for (let J = 1; J < n - 1; J++) for (let I = 1; I < n - 1; I++) {
+    for (let K = e; K < n - e; K++) for (let J = e; J < n - e; J++) for (let I = e; I < n - e; I++) {
       const o = I + n * J + n * n * K, v = how(T[o], (i0 + I) * c - x, (j0 + J) * c + this.y0 - y, (k0 + K) * c - z, o, n, ((i0 + I) & 63) | (((j0 + J) & 63) << 6) | (((k0 + K) & 63) << 12));
       S[o] = v < -most ? -most : v > most ? most : v;
     }
@@ -229,6 +229,15 @@ export class Clay {
       if (w <= 0 || abs(a) >= 0.999 * this.far) return a;
       return a + w * (much * ((T[o - 1] + T[o + 1] + T[o - n] + T[o + n] + T[o - n * n] + T[o + n * n]) / 6 - a) + into);
     });
+  }
+  /** Patted with a flat hand: lumps as wide as a palm go down and gaps between them close. */
+  pat(x, y, z, r, much = 0.4, into = 0) {
+    this.#work(x, y, z, r, (a, X, Y, Z, o, n) => {
+      const w = bump(sqrt(X * X + Y * Y + Z * Z) / r), m = 3 * n, q = m * n, s = n * n;
+      if (w <= 0) return a;
+      const near = T[o - 1] + T[o + 1] + T[o - n] + T[o + n] + T[o - s] + T[o + s], wide = T[o - 3] + T[o + 3] + T[o - m] + T[o + m] + T[o - q] + T[o + q];
+      return a + w * (much * (near * 0.05 + wide * (0.7 / 6) - a) + into);
+    }, 3);
   }
   /** Snow pushed along the ground: a layer goes from under the hands to before them. d: the way, metres; deep: how thick a layer goes along. */
   push(x, y, z, dx, dy, dz, r, deep = 0.3) {

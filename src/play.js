@@ -376,6 +376,7 @@ export class Play {
       w.step(DT);
       this.resort.collide(w);
     }
+    this.hands.walkInto(w);
     if (this.figure.ahead) this.figure.ahead.value = this.hands.knees.v > 0.25 ? 2 : 0; // bent over his work he sees sleeves and gloves, not the inside of his collar
     this.figure.updateWalk(w, dt, this.time);
     this.hands.settle(dt);

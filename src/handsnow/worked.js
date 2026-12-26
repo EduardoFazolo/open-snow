@@ -56,6 +56,13 @@ export class WorkedSnow {
       out.element(instanceIndex).assign(terrain.snowDay.anchor(p, corner.add(1.6)).x);
     })().compute(POINTS * POINTS);
   }
+  /** Behind the loading screen, once the ground has been drawn: the measuring runs once, and the two noises are made. */
+  async prepare() {
+    this.renderer.compute(this.measure);
+    await this.renderer.getArrayBufferAsync(this.heights.value);
+    const c = new Clay(() => 0); // a rehearsal on snow that nobody sees
+    for (let i = 0; i < 12; i++) c.add(0, 0.02 * i, 0, 0.07, { seed: i }), c.take(0.1, 0, 0, 0.05), c.pat(0, 0.1, 0, 0.12), c.rub(0.1, 0, 0, 0.1), c.drag(0, 0.1, 0, 0, 0.01, 0, 0.08);
+  }
   /** Is the ground known round a place, wide enough to work there? */
   ready(x, z, r = 0.6) {
     const a = v => Math.floor((v - r) / SQUARE), b = v => Math.floor((v + r) / SQUARE);
@@ -126,11 +133,11 @@ export class WorkedSnow {
     this.worker.postMessage(say);
   }
   #room(slots) {
-    const old = this.geo, g = (this.geo = new THREE.BufferGeometry()), D = THREE.DynamicDrawUsage;
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * SLOT * slots), 3).setUsage(D));
-    g.setAttribute('tilt', new THREE.BufferAttribute(new Int8Array(4 * SLOT * slots), 4, true).setUsage(D));
-    g.setAttribute('light', new THREE.BufferAttribute(new Uint8Array(4 * SLOT * slots), 4, true).setUsage(D));
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(6 * SLOT * slots), 1).setUsage(D));
+    const old = this.geo, g = (this.geo = new THREE.BufferGeometry()); // never "dynamic": three.js sends such lists whole with every picture
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * SLOT * slots), 3));
+    g.setAttribute('tilt', new THREE.BufferAttribute(new Int8Array(4 * SLOT * slots), 4, true));
+    g.setAttribute('light', new THREE.BufferAttribute(new Uint8Array(4 * SLOT * slots), 4, true));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(6 * SLOT * slots), 1));
     this.free = this.free ?? [];
     this.lists = this.lists ?? [];
     const n = old ? this.slots : 0;

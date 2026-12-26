@@ -792,6 +792,8 @@ window.game = {
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
     for (const e of play.steps) spray.kick(e, play.walker);
+    if (!play.walking && !play.ride && !play.falling && play.rider.grounded) play.hands.rideInto(play.rider.pos, play.rider.vel);
+    else play.hands.rode = null;
     play.hands.pass(dt, play.figure.obstacles);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
@@ -929,9 +931,10 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh],
+    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   if (terrain.walls) terrain.walls.ready = false;
+  await tracks.worked?.prepare();
 }
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';

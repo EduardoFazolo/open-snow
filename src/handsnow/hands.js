@@ -159,11 +159,11 @@ export class Hands {
       g.index.needsUpdate = true;
     } else {
       // room to grow, so that shaping does not make a new shape every picture
-      const G = new THREE.BufferGeometry(), room = Math.ceil(s.corners * 1.35) + 64, make = (from, k) => { const at = new THREE.BufferAttribute(new Float32Array(room * k), k); at.array.set(from.subarray(0, k * s.corners)); return at.setUsage(THREE.DynamicDrawUsage); };
+      const G = new THREE.BufferGeometry(), room = Math.ceil(s.corners * 1.35) + 64, make = (from, k) => { const at = new THREE.BufferAttribute(new Float32Array(room * k), k); at.array.set(from.subarray(0, k * s.corners)); return at; };
       G.setAttribute('position', make(s.place, 3));
       G.setAttribute('normal', make(s.tilt, 3));
       G.setAttribute('open', make(s.light, 1));
-      const I = new THREE.BufferAttribute(new Uint32Array(Math.ceil(s.count * 1.35) + 384), 1).setUsage(THREE.DynamicDrawUsage);
+      const I = new THREE.BufferAttribute(new Uint32Array(Math.ceil(s.count * 1.35) + 384), 1);
       I.array.set(s.faces.subarray(0, s.count));
       G.setIndex(I);
       g.dispose();
@@ -432,7 +432,7 @@ export class Hands {
   }
   /** Crumbs that jump away where hands break the snow. */
   #spray(p, many, power = 1) {
-    for (let k = 0; k < many; k++) this.crumbs.drop(p.x + (R() - 0.5) * 0.12, p.y + 0.03 + 0.04 * R(), p.z + (R() - 0.5) * 0.12, 0.0025 + 0.0075 * R() ** 2.2, (R() - 0.5) * 0.8 * power, (0.3 + R() * 0.8) * power, (R() - 0.5) * 0.8 * power);
+    for (let k = 0; k < many; k++) this.crumbs.drop(p.x + (R() - 0.5) * 0.12, p.y + 0.03 + 0.04 * R(), p.z + (R() - 0.5) * 0.12, 0.0014 + 0.0056 * R() ** 3, (R() - 0.5) * 0.8 * power, (0.3 + R() * 0.8) * power, (R() - 0.5) * 0.8 * power);
   }
   /** A place beside the heap where a hand finds snow: still flat ground, not dug out yet. */
   #source(side) {
@@ -507,7 +507,7 @@ export class Hands {
       const was = this.beat;
       this.beat += dt * 4.4;
       this.rubbed = (this.rubbed ?? 0) + dt;
-      if (this.rubbed > 1 / 30) (this.rubbed = 0), S.do('rub', cur.p.x, cur.p.y, cur.p.z, 0.125 * z, 0.42, 0.0009);
+      if (this.rubbed > 1 / 30) (this.rubbed = 0), S.do('pat', cur.p.x, cur.p.y, cur.p.z, 0.14 * z, 0.4, 0.0008), this.crumbs.stir(cur.p.x, cur.p.y, cur.p.z, 0.11 * z, true);
       if (Math.floor(was) !== Math.floor(this.beat)) this.events.push({ type: 'press', force: 0.35 + 0.25 * R(), at: cur.p.clone() });
       for (const h of [0, 1]) {
         const k = Math.abs(Math.sin((this.beat + h) * Math.PI * 0.5)) ** 0.7, p = this.#beside(h, 0.05 + 0.03 * z);
@@ -544,31 +544,33 @@ export class Hands {
   }
   /** More snow: the hands take turns. One reaches out to the side and scoops, while the other lays its handful on the heap and presses it down. */
   #more(dt, can) {
-    const S = this.snow, C = S.clay, cur = this.cur, z = this.size, high = clamp((cur.p.y - S.floor.height(cur.p.x, cur.p.z)) / 0.5, 0, 1), r = (0.068 + 0.034 * high) * z, was = this.beat;
-    if (can) this.beat += dt * 2;
+    const S = this.snow, C = S.clay, cur = this.cur, z = this.size, high = clamp((cur.p.y - S.floor.height(cur.p.x, cur.p.z)) / 0.5, 0, 1), r = (0.076 + 0.042 * high) * z, was = this.beat;
+    if (can) this.beat += dt * 2.2;
     for (const h of [0, 1]) {
       const l = this.loads[h], o = h ? 0.12 : 0.62, k0 = was + o, k1 = this.beat + o, k = k1 % 1, over = v => can && Math.floor(k0 - v) !== Math.floor(k1 - v), s = h * 2 - 1;
       if (!l.from || over(0)) l.from = this.#source(s);
+      // raked towards the heap: a furrow that runs out, not a bowl. Bit by bit, as the hand goes, so no picture has all the work.
+      const p = l.from, q1 = r * 1.02, to0 = a.subVectors(cur.p, p).setY(0).normalize();
+      for (let m = 0; m < 3; m++) if (over(0.2 + 0.035 * m)) {
+        const x = p.x + to0.x * m * q1 * 0.75 + (R() - 0.5) * 0.02, zz = p.z + to0.z * m * q1 * 0.75 + (R() - 0.5) * 0.02;
+        S.do('take', x, S.top(x, zz) + q1 * (0.12 + 0.13 * m), zz, q1 * (0.95 - 0.12 * m), { seed: (R() * 999) | 0, flat: 0.5, torn: 1.5 });
+      }
       if (over(0.24)) {
-        const p = l.from, q1 = r * 1.02;
-        // raked towards the heap: a furrow that runs out, not a bowl
-        const to = a.subVectors(cur.p, p).setY(0).normalize();
-        for (let m = 0; m < 3; m++) {
-          const x = p.x + to.x * m * q1 * 0.75 + (R() - 0.5) * 0.02, zz = p.z + to.z * m * q1 * 0.75 + (R() - 0.5) * 0.02;
-          S.do('take', x, S.top(x, zz) + q1 * (0.12 + 0.13 * m), zz, q1 * (0.95 - 0.12 * m), { seed: (R() * 999) | 0, flat: 0.5, torn: 1.5 });
-        }
+        this.crumbs.stir(p.x, p.y, p.z, r * 2.5, false);
         this.#spray(p, 4, 0.7);
         l.r = r * 0.66;
         this.events.push({ type: 'grab', force: 0.3 + 0.25 * R(), firm: this.ground.surface(p.x, p.z, 0), at: p.clone() });
       }
+      if (over(0.32)) { const x = p.x + to0.x * q1 * 0.7, zz = p.z + to0.z * q1 * 0.7; S.do('rub', x, S.top(x, zz), zz, q1 * 1.7, 0.6); } // the glove slides over it: soft edges, no pits
       if (over(0.66) && l.r) {
         const e = r * 0.3, to = this.#heap(r, high);
-        S.do('add', to.x + cur.n.x * e, to.y + cur.n.y * e, to.z + cur.n.z * e, r, { seed: (R() * 999) | 0, lumpy: 1.2, flat: 0.8, join: 0.7 });
+        S.do('add', to.x + cur.n.x * e, to.y + cur.n.y * e, to.z + cur.n.z * e, r, { seed: (R() * 999) | 0, lumpy: 1.7, flat: 0.75, join: 0.9 });
+        l.to = to.clone().addScaledVector(cur.n, r * 0.6);
         l.r = 0;
         this.#spray(cur.p, 3, 0.45);
         this.events.push({ type: 'press', force: 0.35 + 0.3 * R(), at: cur.p.clone() });
       }
-      if (over(0.8)) S.do('rub', cur.p.x, cur.p.y, cur.p.z, r * 1.7, 0.3, 0.0012);
+      if (over(0.8) && l.to) S.do('pat', l.to.x, l.to.y, l.to.z, r * 1.7, 0.5, 0.001);
       const at = this.#beside(h, 0.025);
       if (k < 0.24) {
         const u = smooth(k, 0, 0.2);
@@ -589,10 +591,10 @@ export class Hands {
   }
   /** Where a handful comes to lie. Loose snow runs down until it lies as steep as snow can: the top only grows with the sides. Against a wall it is stuck on where he looks. */
   #heap(r, high) {
-    const { p, n: up } = this.cur, S = this.snow, wide = r * 0.8 + 0.28 * high;
+    const { p, n: up } = this.cur, S = this.snow, wide = r * 1.1 + 0.42 * high;
     let best = p, most = 0.012;
-    if (up.y > 0.45 && this.size > 0.6) for (let k = 0; k < 7; k++) {
-      const o = R() * 6.283, l = wide * Math.sqrt(R()), x = p.x + Math.cos(o) * l, z = p.z + Math.sin(o) * l, y = S.top(x, z), low = p.y - 1.05 * l - y;
+    if (up.y > 0.45 && this.size > 0.6) for (let k = 0; k < 14; k++) {
+      const o = R() * 6.283, l = wide * Math.sqrt(R()), x = p.x + Math.cos(o) * l, z = p.z + Math.sin(o) * l, y = S.top(x, z), low = p.y - 0.85 * l - y;
       if (low > most) (most = low), (best = V(x, y, z));
     }
     return best;
@@ -642,6 +644,51 @@ export class Hands {
     this.hold = null;
     this.tool = null;
     for (const l of this.loads ?? []) (l.r = 0), (l.from = null);
+  }
+  // ---- whoever comes along
+  /** How high somebody has heaped the snow here. */
+  heaped(x, z) { return this.snow?.clay.own(x, z) ? this.snow.top(x, z) - this.snow.floor.height(x, z) : 0; }
+  /** On foot: a low heap is trodden down, round a tall one he walks. */
+  walkInto(w) {
+    if (!this.snow || this.mode === 'kneel') return;
+    const { x, z } = w.pos, T = (this.trod ??= { x, z, side: 1 });
+    if (Math.hypot(x - T.x, z - T.z) > 0.16) {
+      T.x = x; T.z = z; T.side *= -1;
+      const X = x + Math.cos(w.yaw) * 0.09 * T.side, Z = z + Math.sin(w.yaw) * 0.09 * T.side, h = this.heaped(X, Z);
+      if (h > 0.025 && h < 0.4) {
+        const y = this.snow.top(X, Z);
+        this.snow.do('drag', X, y - 0.03, Z, 0, -h * 0.75, 0, 0.19);
+        this.crumbs.stir(X, y, Z, 0.2, false);
+        this.#spray(a.set(X, y, Z), 6, 0.6);
+        this.events.push({ type: 'press', force: 0.7, at: V(X, y, Z) });
+      }
+    }
+    let px = 0, pz = 0;
+    for (let k = 0; k < 8; k++) {
+      const x = Math.cos(k * 0.7854), z = Math.sin(k * 0.7854), h = this.heaped(w.pos.x + x * 0.27, w.pos.z + z * 0.27);
+      if (h > 0.36) (px -= x), (pz -= z);
+    }
+    const l = Math.hypot(px, pz);
+    if (l > 0.01) (w.pos.x += (px / l) * 0.03), (w.pos.z += (pz / l) * 0.03), (w.pos.y = this.ground.height(w.pos.x, w.pos.z));
+  }
+  /** On the board: he goes right through, and it flies. */
+  rideInto(p, vel) {
+    const was = this.rode ?? p, l = Math.hypot(p.x - was.x, p.z - was.z), v = vel.length();
+    if (!this.snow?.clay.blocks.size || l > 3) return void (this.rode = (this.rode ?? V()).copy(p));
+    for (let k = Math.max(Math.ceil(l / 0.22), 1) - 1; k >= 0; k--) {
+      const x = p.x - (vel.x / (v || 1)) * 0.22 * k, z = p.z - (vel.z / (v || 1)) * 0.22 * k, h = this.heaped(x, z);
+      if (h < 0.05) continue;
+      const S = this.snow, y = S.floor.height(x, z);
+      S.do('take', x, y + 0.1 + h * 0.5, z, 0.25, { seed: (R() * 999) | 0, torn: 1.6, flat: 0.8 + h });
+      this.struck = V(x, y + h * 0.5, z);
+      for (let m = 0; m < 26; m++) this.crumbs.drop(x + (R() - 0.5) * 0.4, y + R() * h, z + (R() - 0.5) * 0.4, 0.003 + 0.022 * R() ** 3, vel.x * (0.2 + 0.7 * R()) + (R() - 0.5) * 2, 0.6 + R() * (1 + v * 0.16), vel.z * (0.2 + 0.7 * R()) + (R() - 0.5) * 2);
+      this.hit?.(V(x, y + h * 0.5, z), V(0, 1, 0), Math.min(v + 3, 14), Math.min(0.06 + h * 0.3, 0.16));
+      this.events.push({ type: 'splat', force: clamp(v / 12, 0.3, 1), at: V(x, y + h * 0.5, z) });
+      this.rode = V(x, p.y, z);
+      return; // the rest with the next picture
+    }
+    this.rode = (this.rode ?? V()).copy(p);
+    if (this.struck) this.#tidy(this.struck), (this.struck = null); // he is through: what now hangs in the air comes down
   }
   // ---- throwing
   /** k 1: far back, 0: over the shoulder, -1: stretched out ahead. */

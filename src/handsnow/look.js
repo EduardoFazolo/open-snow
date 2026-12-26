@@ -79,6 +79,17 @@ export class Crumbs {
     this.busy = 1;
     this.mesh.visible = true;
   }
+  /** Hands work here: bits that lie there are pressed in (gone), or fall once more because the snow under them went. */
+  stir(x, y, z, r, press) {
+    const { a, v } = this;
+    for (let i = 0; i < this.n; i++) {
+      const o = 4 * i;
+      if (!a[o + 3] || this.fly[i] || Math.hypot(a[o] - x, a[o + 1] - y, a[o + 2] - z) > r) continue;
+      if (press) a[o + 3] = 0;
+      else v[3 * i] = v[3 * i + 1] = v[3 * i + 2] = 0;
+      this.fly[i] = this.busy = 1;
+    }
+  }
   /** floor(x, z): height of the snow. */
   pass(dt, floor) {
     if (!this.busy) return;

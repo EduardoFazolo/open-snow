@@ -178,7 +178,7 @@ export class Sound {
       altitude: p.y,
       hour,
       trees: this.ground.surface(p.x, p.z, 2),
-      paused: play.paused || document.hidden,
+      paused: play.paused || document.hidden || !!this.quiet, // quiet: the title has a voice of its own (src/ui/voice.js)
       mode: w ? 'walk' : 'ride',
       effort: w ? play.walker.effort : 0,
       gust: this.spray?.gust ?? 0.3,

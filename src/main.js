@@ -683,10 +683,13 @@ export function frame() {
   resort.forest.choose(renderer, cam);
   stones.choose(renderer, cam);
   terrain.lens(cam, innerHeight * renderer.getPixelRatio() * view.getResolutionScale());
+  const away = ui.mode === 'title' || ui.sight.on;
+  if (!landing) spot.copy(play.at);
   terrain.follow(
     play.walking || play.ride || ui.mode === 'title' || q.has('fixed')
       ? cam.position
       : mid.copy(cam.position).lerp(play.at, Math.max(0, 1 - cam.position.distanceTo(play.at) / 40) * 0.6),
+    away ? spot : undefined, // from up there nobody sees the marks of earlier riders: they are laid where he stands
   );
   terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
   dome.position.copy(cam.position);
@@ -695,7 +698,10 @@ export function frame() {
   terrain.mark(scene);
   pipeline.render();
 }
-let fell = false; // he was already falling in the last picture
+// He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
+const spot = new THREE.Vector3();
+let landing = null,
+  fell = false; // he was already falling in the last picture
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
@@ -729,19 +735,40 @@ play.heard = e => {
 };
 play.flicked = (e, k) => sound.pole(e, k);
 ui.onMute = b => sound.audio.setMuted(b);
+ui.join(sound);
+ui.onIdle = () => idle(0);
+ui.onPlace = () => {
+  const { snowDay } = terrain,
+    { x, z } = play.at,
+    mine = (landing = ground.ahead?.prepare({ x, z, traffic: snowDay.traffic, until: snowDay.state.tracked }) ?? null);
+  mine?.finally(() => landing === mine && (landing = null));
+};
 play.onSkip = s => {
   day.hour = (day.hour + s / 3600) % 24;
   relight(true);
   ui.say(`${Math.max(1, Math.round(s / 60))} min later`);
 };
-// Title view: a slow drift over the glacier.
+// Title view: a slow drift high over the village, the whole mountain behind it and the valley of the Vénéon full of mist.
 let drift = 0;
 function idle(dt) {
   drift += dt * 0.012;
-  const x = 1500 + Math.sin(drift) * 240,
-    z = 520 + Math.cos(drift) * 120;
-  cam.position.set(x, ground.height(x, z) + 42, z);
-  cam.lookAt(5200, 3350, -900 + Math.sin(drift * 0.7) * 500);
+  const s = Math.sin(drift);
+  cam.position.set(-7500 + s * 330, 2790 + 50 * Math.cos(drift * 0.7), -1420 - s * 520);
+  cam.lookAt(-2300, 1480, 900 + s * 160);
+}
+/** The rider waits (the mountain from above, a pause, a view on its way down to him), everything round him goes on. */
+function aloft(dt) {
+  ui.aloft(dt);
+  spray.camVel.value.set(0, 0, 0);
+  camWas.copy(cam.position);
+  resort.update(dt, cam.position);
+  air.update(dt, spray.gust);
+  ui.update(dt);
+  day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
+  day.update(dt);
+  probe();
+  eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
+  relight(false);
 }
 window.game = {
   shutter,
@@ -765,8 +792,9 @@ window.game = {
   stones,
   timer: new THREE.GPUTimer(renderer),
   sim(dt) {
+    const wait = dt;
     dt = replay.update(dt);
-    if (dt === null) return;
+    if (dt === null) return ui.sight.on ? aloft(wait) : undefined;
     const real = dt;
     if (!replay.player) {
       dt = play.pace(dt);
@@ -777,6 +805,7 @@ window.game = {
         const pole = resort.props.bending.push(play.at, dt);
         if (pole) play.flick(pole);
       }
+      ui.sight.follow(real);
     }
     sound.update(real);
     if (size.smooth > 1.5 && !play.walking && !size.held) onFoot(false);
@@ -983,10 +1012,10 @@ if (!q.has('test')) {
   };
   let last = performance.now();
   renderer.setAnimationLoop(t => {
-    if (ui.mode !== 'map') pace(t - last);
+    if (!ui.sight.flying) pace(t - last);
     game.sim(Math.min(Math.max((t - last) / 1000, 0), 0.1));
     last = t;
-    if (ui.mode !== 'map') frame(); // the map covers everything
+    frame();
   });
 }
 // The address always holds the place you are standing, so a reload, or a link you send, brings you back to it.

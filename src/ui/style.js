@@ -1,0 +1,113 @@
+// How the screens look: white words on the mountain itself, heavy names and light numbers, no boxes. Everything comes and goes by sliding a little and fading.
+export const css = `
+#ui{--snow:#fff;--ink:#0b1a2e;--sun:#ffb35c;--out:cubic-bezier(.16,1,.3,1);position:fixed;inset:0;pointer-events:none;color:var(--snow);font:500 14px/1.45 "Avenir Next",Avenir,system-ui,sans-serif;text-shadow:0 1px 14px rgba(8,20,38,.45),0 0 2px rgba(8,20,38,.25);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+#ui>*{transition:opacity .55s ease,transform .9s var(--out),visibility 0s}
+.off{opacity:0!important;pointer-events:none!important}
+#ui>.off{visibility:hidden;transition:opacity .4s ease,transform .7s var(--out),visibility 0s .7s}
+#ui>#tip.off,#map.off #keys{opacity:0;transition-duration:.15s}
+#ui .off *{pointer-events:none!important}
+#ui button{font:inherit;color:inherit;text-shadow:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;pointer-events:auto}
+#ui button:focus-visible{outline:2px solid var(--sun);outline-offset:6px;border-radius:2px}
+kbd{display:inline-block;min-width:1.05em;text-align:center;font:600 11px/1 "Avenir Next",system-ui;color:var(--ink);background:rgba(255,255,255,.92);border-radius:3px;padding:.38em .5em .34em;margin-left:.3em;text-shadow:none;box-shadow:0 1px 8px rgba(8,20,38,.22)}
+
+/* a little night at the edges, so that white words can be read on snow */
+#shade{position:absolute;inset:0;opacity:0;--veil:1}
+#ui[data-mode=title] #shade,#ui[data-mode=pause] #shade{pointer-events:auto;opacity:var(--veil);background:linear-gradient(to top,rgba(10,26,48,.66),rgba(10,26,48,.3) 24%,rgba(10,26,48,0) 52%),radial-gradient(ellipse 62% 60% at 8% 88%,rgba(10,26,48,.36),rgba(10,26,48,0))}
+#ui[data-mode=pause] #shade{background:linear-gradient(to top,rgba(10,26,48,.78),rgba(10,26,48,.34) 34%,rgba(10,26,48,.08))}
+#ui[data-mode=map] #shade{opacity:var(--veil);background:linear-gradient(to bottom,rgba(12,34,66,.42),rgba(12,34,66,.16) 22%,rgba(12,34,66,.16) 74%,rgba(12,34,66,.44)),radial-gradient(ellipse at 50% 50%,rgba(12,34,66,0) 42%,rgba(12,34,66,.34))}
+#ui[data-mode=library] #shade{opacity:var(--veil);background:rgba(8,21,40,.4)}
+
+/* title and pause: a word, and a row of words */
+#title{position:absolute;left:5.2vw;right:5.2vw;bottom:6.4vh;display:flex;flex-wrap:wrap;align-items:baseline;gap:.4em clamp(22px,2.7vw,46px);pointer-events:none}
+#title.off{transform:translateY(26px)}
+#mast{flex:0 0 100%;margin-bottom:clamp(16px,3.4vh,40px)}
+#mast h1{margin:0;font-weight:800;font-size:clamp(58px,10.6vw,176px);line-height:.86;letter-spacing:-.035em;text-transform:uppercase;display:flex;margin-left:-.055em;overflow:hidden;padding:.04em 0 .02em}
+#mast h1 span{display:inline-block;animation:rise 1.5s var(--out) both;animation-delay:calc(var(--i)*55ms + .25s)}
+@keyframes rise{from{transform:translateY(104%)}}
+#mast p{margin:.9em 0 0;font-size:clamp(15px,1.25vw,19px);font-weight:400;letter-spacing:.01em;opacity:.94}
+#mast p b{font-weight:700;letter-spacing:.09em;text-transform:uppercase;font-size:.86em;margin-right:.7em}
+#title.paused #mast h1{font-size:clamp(34px,4.6vw,76px);line-height:.95}
+#title.paused #mast p b{text-transform:none;letter-spacing:.02em;font-size:1em}
+#title button{position:relative;order:1;font-size:clamp(15px,1.3vw,20px);font-weight:600;letter-spacing:.075em;text-transform:uppercase;padding:.75em 0 .8em;opacity:.7;transition:opacity .3s,transform .6s var(--out)}
+#title button:hover,#title button.at{opacity:1}
+#title button:active{transform:scale(.97)}
+#title #replays{order:2}#title #weather,#title #hush,#title #leave{order:3}
+#title #weather{margin-left:auto}
+#title #weather,#title #hush,#title #leave{font-weight:500;font-size:clamp(13px,1vw,15px);letter-spacing:.03em;text-transform:none}
+#title:not(.paused) #leave{display:none}
+#mast p{transition:opacity .8s}
+#glide{position:absolute;left:0;bottom:0;height:2.5px;width:1px;background:var(--snow);transform-origin:0 50%;transition:transform .55s var(--out);border-radius:2px;pointer-events:none}
+
+/* while the mountain loads only the word is there; then the picture comes up behind it and the rest slides in */
+#ui:not(.ready) #title button,#ui:not(.ready) #mast p,#ui:not(.ready) #glide,#ui:not(.ready) #clock,#ui:not(.ready) #shade{opacity:0;pointer-events:none}
+#ui.ready #title button,#ui.ready #mast p{animation:come 1.2s var(--out) backwards}
+#ui.ready #title button{animation-delay:.25s}
+@keyframes come{from{opacity:0;transform:translateY(18px)}}
+
+/* the ride: a place, a speed, the sky. Nothing else until it is needed */
+#where{position:absolute;left:32px;top:28px;font-weight:700;font-size:19px;letter-spacing:.075em;text-transform:uppercase;display:flex;align-items:center}
+#where i{width:9px;height:9px;border-radius:50%;margin-right:.7em;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+#where.new{animation:slip .9s var(--out)}
+@keyframes slip{from{opacity:0;transform:translateX(-22px);letter-spacing:.2em}}
+#hud{position:absolute;left:32px;bottom:26px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:auto auto;column-gap:22px;align-items:baseline}
+#hud.off,#where.off{transform:translateX(-18px)}
+#pace{position:relative;font-weight:500;font-size:13px;letter-spacing:.03em}
+#hud b{font-weight:600}
+#kmh{font-size:46px;line-height:1;letter-spacing:-.045em;margin-right:.12em}
+#alt{font-size:19px;letter-spacing:-.01em}
+#trip{grid-column:1/-1;font-size:13px;margin-top:7px;opacity:.85;min-height:1.45em}
+#legs{position:absolute;left:0;bottom:-7px;width:100%;height:2px;border-radius:1px;background:#f4f1ea;transform-origin:0 50%;opacity:0;transition:opacity .6s ease,background .3s linear}
+#clock{position:absolute;right:28px;top:22px;width:76px;height:76px}
+#clock.off{transform:translateX(18px)}
+#dial{width:76px;height:76px;display:block;background:radial-gradient(circle,rgba(10,26,48,.34) 40%,rgba(10,26,48,.2) 62%,rgba(10,26,48,0) 72%)}
+#time{position:absolute;inset:0;display:grid;place-content:center;font-weight:600;font-size:15px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+#trick{position:absolute;left:0;right:0;top:21vh;text-align:center;font-weight:800;font-size:clamp(26px,3vw,46px);letter-spacing:.03em;text-transform:uppercase;opacity:0;font-variant-numeric:tabular-nums}
+#trick.now{animation:bloom 2.6s var(--out) both}
+@keyframes bloom{0%{opacity:0;letter-spacing:.34em;transform:translateY(10px)}16%{opacity:1;letter-spacing:.05em;transform:none}74%{opacity:1;letter-spacing:.03em}100%{opacity:0;letter-spacing:.03em;transform:translateY(-10px)}}
+
+/* what the keys do, at the lower right, one line each */
+#tip,#keys{position:absolute;right:30px;bottom:26px;display:grid;justify-items:end;gap:7px;font-weight:600;font-size:13px;letter-spacing:.01em}
+#tip span,#keys span{display:flex;align-items:center;white-space:nowrap;animation:tip .7s var(--out) both;animation-delay:calc(var(--i)*35ms)}
+#tip kbd:first-of-type,#keys kbd:first-of-type{margin-left:.8em}
+@keyframes tip{from{opacity:0;transform:translateX(16px)}}
+
+/* the mountain from above */
+#map{position:absolute;inset:0;pointer-events:auto;cursor:none;overflow:hidden;touch-action:none}
+#map canvas{position:absolute;inset:0;width:100%;height:100%}
+#map.turning{cursor:grabbing}
+#head{position:absolute;left:32px;top:28px;pointer-events:none;transition:transform .9s var(--out)}
+#map.off #head{transform:translateX(-18px)}
+#head strong{display:block;font-weight:700;font-size:19px;letter-spacing:.075em;text-transform:uppercase}
+#head span{font-weight:500;opacity:.9}
+#spot{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
+#spot.on{opacity:1}
+#spot strong{display:flex;align-items:center;font-weight:700;font-size:16px;letter-spacing:.06em;text-transform:uppercase}
+#spot i{width:8px;height:8px;border-radius:50%;margin-right:.6em;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+#spot small{display:block;font-size:13px;font-weight:500;opacity:.95;font-variant-numeric:tabular-nums}
+#ui[data-fly] #hud,#ui[data-fly] #where,#ui[data-fly] #tip,#ui[data-fly=down] #clock{opacity:0!important}
+
+/* the replays, in the same hand (src/replay/menu.js makes them) */
+#ui #library:not([hidden]){background:none;display:block}
+#ui #library section{position:absolute;left:0;top:0;bottom:0;width:min(860px,100vw);max-height:none;border-radius:0;padding:7vh max(3vw,min(330px,36vw)) 5vh 5.2vw;background:linear-gradient(to right,rgba(10,26,48,.9),rgba(10,26,48,.78) 45%,rgba(10,26,48,.36) 72%,rgba(10,26,48,0));animation:panel .8s var(--out);scrollbar-width:none}
+@keyframes panel{from{opacity:0;transform:translateX(-46px)}}
+#ui #library h2{font-weight:800;font-size:30px;letter-spacing:-.01em;text-transform:uppercase;margin:1em 0 .35em}
+#ui #library .row{border-top:0;padding:0;gap:1em}
+#ui #library .row button{padding:.62em 0;font-weight:600;transition:transform .5s var(--out),opacity .3s}
+#ui #library .row button:first-child{font-size:16px}
+#ui #library .row button:first-child:hover{background:none;transform:translateX(10px)}
+#ui #library .row button:last-child{opacity:0;font-size:13px}
+#ui #library .row:hover button:last-child,#ui #library .row button:last-child:focus-visible{opacity:.8;background:none}
+#ui #library small{font-weight:500;font-size:12.5px;opacity:.72}
+#ui #library form button,#ui #library footer button{font-weight:600;letter-spacing:.04em;padding:.6em .2em}
+#ui #library form button:first-of-type{color:var(--ink);background:#fff;text-shadow:none;border-radius:3px;padding:.62em 1.1em}
+#ui #library input[type=text]{border:0;border-bottom:2px solid rgba(255,255,255,.55);border-radius:0;font-weight:600;font-size:17px;padding:.4em 0;outline:0;user-select:text;-webkit-user-select:text}
+#ui #library input[type=text]:focus{border-color:#fff}
+#ui #library button:hover{background:none;opacity:1}
+#ui #transport{background:none;width:min(62rem,92vw);bottom:3.4vh;transition:opacity .6s}
+#ui #transport button{font-weight:600;padding:.55em .7em}
+#ui #transport button:hover{background:none;opacity:.7}
+#ui #transport input{accent-color:#fff}
+
+@media(max-height:560px),(max-width:760px){#mast h1{font-size:13vw}#keys,#tip{font-size:12px;gap:5px}#title{row-gap:0}}
+@media(prefers-reduced-motion:reduce){#ui *,#ui>*{animation-duration:.01s!important;transition-duration:.01s!important}}
+`;

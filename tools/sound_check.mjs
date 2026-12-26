@@ -27,6 +27,7 @@ try {
   await p.waitForFunction('window.game?.ready', { timeout: 45000 });
   await p.evaluate(() => game.ui.show('title'));
   await p.click('#go');
+  await p.waitForFunction('!game.ui.sight.on'); // the view comes down to him first
   await p.waitForFunction('game.sound.audio.layers.powder && game.sound.audio.samples.soft', { timeout: 20000 });
   console.log(
     JSON.stringify(

@@ -177,7 +177,8 @@ async function tour(far) {
     still = async name => {
       P.paused = true;
       if (g.replay.player) g.replay.player.paused = true;
-      for (let i = 0; i < 80 && (i < 12 || g.terrain.tick.value !== 60); i++) {
+      const least = name === 'title' ? 75 : 12; // the first picture of all: the rehearsed page has drawn one more, and a village of thin edges needs a second to settle
+      for (let i = 0; i < least + 68 && (i < least || g.terrain.tick.value !== 60); i++) {
         await raf();
         for (const o of flying) o.visible = false;
         g.frame();
@@ -185,6 +186,13 @@ async function tour(far) {
       await look(name);
       P.paused = false;
     };
+  // walls of rock come in over the network: wait for all of them, however long it takes
+  const walls = async () => {
+    for (let i = 0; i < 300 && g.terrain.walls?.waiting; i++) {
+      await raf();
+      g.frame();
+    }
+  };
   P.manual = true;
   dice();
   g.ui.show('title');
@@ -193,6 +201,7 @@ async function tour(far) {
   document.getElementById('go').click();
   P.rider.input.tuck = 1;
   await step(50, i => (P.rider.input.steer = Math.sin(i / 9)));
+  await walls();
   await look('ride', true);
   out.rode = W.made.length;
   const spots = { run: [2440, 40, 200, 10.5], houses: [-5901, 78, 180, 12.5], forest: [-4700, 900, 270, 13] };
@@ -204,11 +213,7 @@ async function tour(far) {
     g.setHour(hour);
     P.start(x, z, (h * Math.PI) / 180, 0);
     await step(2);
-    // walls of rock come in over the network: wait for all of them, however long it takes
-    for (let i = 0; i < 300 && g.terrain.walls?.waiting; i++) {
-      await raf();
-      g.frame();
-    }
+    await walls();
     g.terrain.light(g.sky, g.renderer, true);
     g.resort.castShadows(g.renderer, g.sky.key, g.cam.position, true);
     await still(name);

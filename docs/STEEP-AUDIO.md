@@ -31,3 +31,10 @@ Keep the four music choices the player marked — Above the clouds, The first ri
 ## Coverage limits
 
 I checked the [playlist](https://www.youtube.com/watch?v=6O4Wwctef0U&list=PLJAsLSB6LErxd3Sw-RzJ_EGhSfa52F-9D) by title. Its first 19 entries match the 2016 score. I couldn't hear the separate album recordings or the four Additional Winter Music pieces. I have no clean identification of title navigation, pause and resume, manual restart, a medal by itself, weather or time selection, or saving a ride. No reference recordings are included in the project.
+
+## What the screens took over (26 December)
+
+Seen in the same recordings: Steep has no map page. The camera leaves the rider without a cut, the live mountain carries the names, the way he came is a dashed line, and choosing a place dives back down.
+Open Snow does the same (`src/ui/sight.js`, `src/ui/marks.js`). Its sounds (`src/ui/voice.js`) follow the notes above: the small Echo set for moving over things, back and a spot on the mountain, the musical Bloom set
+only for a choice, a place, a ride that begins, and one wind that goes on and moves with the view. "The first ridge" plays on the title and softly over the mountain. While riding, "Wind at the Col" and
+"Above the clouds" joined the day, "Stars over the Village" the night. Levels were set by measurement and nobody has judged them by ear yet.

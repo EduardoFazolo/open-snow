@@ -52,9 +52,9 @@ export function menu(game, replay) {
   const { snowDay } = game.terrain,
     { ground } = play;
   if (snowDay.clock) {
-    // The marks of earlier riders under the title view (idle in src/main.js), made while the rest is still loading.
+    // The marks of earlier riders where he stands, made while the rest is still loading: the title view comes down to him there.
     ground.ahead = new SnowAhead(ground, snowDay.lanes.image.data, snowDay.lifts);
-    ground.ahead.prepare({ x: 1500, z: 640, traffic: snowDay.traffic, until: everyday(snowDay.clock.hour).tracked });
+    ground.ahead.prepare({ x: play.at.x, z: play.at.z, traffic: snowDay.traffic, until: everyday(snowDay.clock.hour).tracked });
   }
   let previous,
     timer,
@@ -138,7 +138,7 @@ export function menu(game, replay) {
     }
   };
   const open = attempt(async () => {
-    if (ui.mode === 'title' || ui.mode === 'ride') previous = ui.mode;
+    if (['title', 'ride', 'pause'].includes(ui.mode)) previous = ui.mode;
     choice.drop();
     ui.show('library');
     play.paused = true;
@@ -228,7 +228,7 @@ export function menu(game, replay) {
   return {
     open,
     show(p) {
-      if (ui.mode === 'title' || ui.mode === 'ride') previous = ui.mode;
+      if (['title', 'ride', 'pause'].includes(ui.mode)) previous = ui.mode;
       library.hidden = true;
       ui.show('replay');
       range.max = p.ride.duration;

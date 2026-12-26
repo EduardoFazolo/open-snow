@@ -19,6 +19,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 await p.goto(`http://localhost:${process.argv[2] ?? 5199}/?at=2440,40,200&hour=14.6`);
 await p.waitForFunction('window.game?.ready', { timeout: 25000 });
 await p.click('#go');
+await p.waitForFunction('!game.ui.sight.on'); // the view comes down to him first
 await p.evaluate(() => {
   const r = game.play.rider;
   window.L = { crash: 0, flip: 0, airs: 0, top: 0, slow: 0, n: 0, dt: [], ang: 0 };

@@ -1510,10 +1510,11 @@ export class TerrainView {
     this.pixR.value.setFromMatrixColumn(m, 0).multiplyScalar(s);
     this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s);
   }
-  follow(p) {
+  /** marks: where the marks of earlier riders are wanted, if that is somewhere else (the camera is up over the mountain, he stands down there). */
+  follow(p, marks = p) {
     const life = this.snowDay.life.value,
       used = this.snowDay.used.value;
-    this.snowDay.follow(p);
+    this.snowDay.follow(marks);
     if (life !== this.snowDay.life.value || (life && used !== this.snowDay.used.value)) for (const l of this.paint.level) l.x = null; // painted once per spot, so paint it again
     this.focus.value.set(p.x, p.z);
     this.rings.forEach(m => {

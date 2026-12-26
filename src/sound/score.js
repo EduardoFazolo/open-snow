@@ -1,6 +1,7 @@
 // Music comes and goes with the light. Two performances per mood, in three stems that follow your speed.
 const STEMS = ['body', 'detail', 'space'],
   INTRO = 11.6,
+  MORE = { day: ['col', 'horizon'], night: ['stars'] }, // pieces with an opening of their own, always played from the start
   unit = x => Math.min(1, Math.max(0, x));
 export class Score {
   delay = 24;
@@ -40,13 +41,16 @@ export class Score {
       this.delay -= dt * (0.25 + 0.75 * speed);
       if (this.delay > 2 || this.loading) return;
       if (this.ready !== mood) {
-        const n = this.next[mood] ?? (Math.random() < 0.5 ? 1 : 2);
+        // all pieces of the mood in turn, beginning anywhere
+        const list = [mood + 1, ...(MORE[mood] ?? []).slice(0, 1), mood + 2, ...(MORE[mood] ?? []).slice(1)],
+          n = (this.next[mood] ?? Math.floor(Math.random() * list.length)) % list.length;
         this.ready = this.buffers = null;
-        this.loading = Promise.all(STEMS.map(k => this.#load(`${mood}${n}-${k}`)))
+        this.loading = Promise.all(STEMS.map(k => this.#load(`${list[n]}-${k}`)))
           .then(b => {
             this.buffers = b;
             this.ready = mood;
-            this.next[mood] = 3 - n;
+            this.next[mood] = n + 1;
+            this.own = !list[n].startsWith(mood);
           })
           .catch(e => {
             console.warn('Open Snow music', e.message);
@@ -59,8 +63,8 @@ export class Score {
       }
       if (this.delay > 0) return;
       const start = now + 0.05,
-        skip = this.heard[mood] ? INTRO : 0;
-      this.heard[mood] = true;
+        skip = this.heard[mood] && !this.own ? INTRO : 0;
+      this.heard[mood] ||= !this.own;
       this.playing = mood;
       this.until = start + this.buffers[0].duration - skip; // the shared opening is only played the first time
       this.voices = this.buffers.map((b, i) => {

@@ -21,6 +21,7 @@ await p.evaluateOnNewDocument(() => {
 await p.goto(`http://localhost:${process.argv[2] ?? 5317}/?at=2440,40,200&hour=13&scale=0.6`);
 await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 await p.click('#go');
+await p.waitForFunction('!game.ui.sight.on'); // the view comes down to him first
 await p.evaluate(() => {
   const r = game.play.rider;
   window.L = { pops: [], grab: 0, kinds: new Set(), flip: 0, low: 9, falls: 0 };

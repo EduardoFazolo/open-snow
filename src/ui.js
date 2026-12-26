@@ -1,78 +1,333 @@
 import { Vector3 } from 'three';
-// Title, heads-up line and the mountain map. Everything on the map is the surveyed resort.
-const LEVEL = {
-  novice: '#3f9b57',
-  easy: '#2f74c8',
-  intermediate: '#c8372f',
-  advanced: '#1d1d1f',
-  expert: '#1d1d1f',
-  freeride: '#c98a1b',
-};
-const css = `
-#ui{position:fixed;inset:0;pointer-events:none;color:#f4f1ea;font:400 14px/1.45 "Avenir Next",Avenir,system-ui,sans-serif;text-shadow:0 1px 10px rgba(10,20,40,.38)}
-#ui>*{transition:opacity .7s ease}.off{opacity:0!important;pointer-events:none!important}
-#title{position:absolute;left:6vw;bottom:9vh;max-width:30rem}#title h1{font:500 clamp(52px,8vw,112px)/.92 "Avenir Next",Avenir,sans-serif;letter-spacing:-.045em;margin:0 0 .22em}#title p{margin:0 0 1.5em;font-size:17px;max-width:26em}
-button{pointer-events:auto;font:inherit;font-weight:500;color:#13233a;background:#f4f1ea;border:0;border-radius:3px;padding:.72em 1.25em;margin-right:.5em;cursor:pointer;text-shadow:none}button.ghost{background:rgba(16,28,48,.42);color:#f4f1ea}button:focus-visible{outline:2px solid #ffb35c;outline-offset:3px}button:hover{background:#fff}button.ghost:hover{background:rgba(16,28,48,.62)}
-#hud{position:absolute;left:28px;bottom:24px;display:flex;gap:26px;align-items:baseline;font-variant-numeric:tabular-nums}#hud b{font-weight:500;font-size:25px;letter-spacing:-.02em}#where{position:absolute;left:28px;top:24px;font-size:19px;font-weight:500}#where i{display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.5em}
-#pace{position:relative}#legs{position:absolute;left:0;bottom:-7px;width:100%;height:2px;border-radius:1px;background:#f4f1ea;transform-origin:0 50%;opacity:0;transition:opacity .6s ease,background .3s linear}
-#clock{position:absolute;right:28px;bottom:24px;text-align:right;font-variant-numeric:tabular-nums}#clock b{font-weight:500;font-size:25px}#dial{width:210px;height:44px;display:block;margin-left:auto}
-#tip{position:absolute;left:50%;bottom:15vh;transform:translateX(-50%);font-size:17px;white-space:nowrap}kbd{font:500 .84em "Avenir Next",system-ui;border:1px solid rgba(244,241,234,.75);border-radius:3px;padding:.06em .48em;margin:0 .2em}
-#map{position:absolute;inset:0;background:#e6ebf0;pointer-events:auto;cursor:crosshair;overflow:hidden;color:#18243a;text-shadow:none}#map canvas{position:absolute;transform-origin:0 0}#map header{position:absolute;left:24px;top:20px;background:#f7f5f0;padding:.7em 1em;border-radius:3px}#map header strong{font-weight:500;font-size:19px;display:block}
-#pad{position:absolute;left:6vw;top:8vh;columns:2;gap:3em;font-size:14px;line-height:2}`;
+import { LEVEL } from './ui/level.js';
+import { Sight } from './ui/sight.js';
+import { Marks, metres, high } from './ui/marks.js';
+import { Voice } from './ui/voice.js';
+import { css } from './ui/style.js';
+// Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
+// is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
+const TITLE = 'Open Snow',
+  HUSH = ['All sounds', 'No music', 'Silent'];
 export class UI {
   mode = 'title';
   tick = 0;
   constructor({ ground, resort, play, day, onStart }) {
-    Object.assign(this, { ground, resort, play, day });
+    Object.assign(this, { ground, resort, play, day, onStart });
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
-    el.innerHTML = `<div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> km/h<i id="legs"></i></span><span><b id="alt">0</b> m</span><span id="trip"></span><span id="trick"></span></div><div id="clock"><canvas id="dial" width="420" height="88"></canvas><b id="time"></b></div><div id="tip"></div>
-      <div id="title"><h1>Open Snow</h1><p>Les 2 Alpes, from the Dôme de la Lauze to the village. No score, no timer. Go where you like.</p><button id="go">Ride</button><button id="openmap" class="ghost">Choose a spot</button><button id="weather" class="ghost"></button></div>
-      <div id="map" class="off"><canvas></canvas><header><strong>Click anywhere to drop in</strong>Scroll to zoom, drag to move, <kbd style="border-color:#18243a">M</kbd> to close</header><div id="bar" style="position:absolute;left:28px;bottom:26px;border:2px solid #18243a;border-top:0;height:7px;color:#18243a;text-align:center"><span style="position:relative;top:-20px;font-weight:600;white-space:nowrap"></span></div></div>`;
+    el.innerHTML = `<div id="shade"></div><div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> km/h<i id="legs"></i></span><span><b id="alt">0</b> m</span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
+      <div id="map" class="off"><canvas></canvas><div id="head"><strong>Les 2 Alpes</strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
+      <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
+      <div id="title"><div id="mast"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
     this.dial = $('dial').getContext('2d');
-    $('go').onclick = () => {
-      onStart?.();
-      this.show('ride');
+    this.sight = new Sight({ cam: play.cam, ground });
+    this.sight.landed = () => this.#arrived();
+    this.marks = new Marks($('map').querySelector('canvas'), { ground, resort, cam: play.cam });
+    $('go').onclick = () => (this.mode === 'pause' ? this.#resume() : this.#ride());
+    $('openmap').onclick = () => this.#rise();
+    $('weather').onclick = () => {
+      this.voice?.play('weather');
+      this.onWeather?.();
     };
-    $('openmap').onclick = () => {
-      onStart?.();
-      this.show('map');
-    };
-    $('weather').onclick = () => this.onWeather?.();
+    $('hush').onclick = () => this.#hush((this.hushed + 1) % 3);
+    $('leave').onclick = () => this.#leave();
+    $('keys').replaceChildren(
+      ...lines('<kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'),
+    );
+    this.#menu();
+    this.#hands();
     addEventListener('keydown', e => {
-      if (e.repeat) return;
-      if (e.code === 'KeyC' && this.mode !== 'map' && !this.play.replaying) this.onWeather?.();
-      if (e.code === 'KeyM' && this.mode !== 'title') this.show(this.mode === 'map' ? 'ride' : 'map');
-      if (e.code === 'Escape' && this.mode === 'map') this.show('ride');
-      if (e.code === 'KeyN') {
-        this.muted = !this.muted;
-        this.onMute?.(this.muted);
+      if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+      const riding = this.mode === 'ride' && !this.sight.on;
+      if (e.code === 'KeyC' && !this.play.replaying && this.mode !== 'library') {
+        this.voice?.play('weather');
+        this.onWeather?.();
       }
+      if (e.code === 'KeyM') {
+        if (this.mode === 'map') this.#back();
+        else if (riding || this.mode === 'pause' || (this.mode === 'title' && !this.sight.on)) this.#rise();
+      }
+      if (e.code === 'Escape') {
+        if (this.mode === 'map') this.#back();
+        else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
+        else if (riding) this.#pause();
+      }
+      if (e.code === 'KeyN') this.#hush(this.hushed === 2 ? 0 : 2);
       if (e.code === 'KeyH') el.classList.toggle('off');
-      if (e.code === 'KeyV' && this.mode === 'ride') this.play.toggleView();
-      if (e.code === 'KeyX' && this.mode === 'ride') this.play.strap();
-      if (e.code === 'KeyF' && this.mode === 'ride') this.play.toggleLift();
-      if (e.code === 'Enter' && this.mode === 'title') $('go').click();
+      if (e.code === 'KeyV' && riding) this.play.toggleView();
+      if (e.code === 'KeyX' && riding) this.play.strap();
+      if (e.code === 'KeyF' && riding) this.play.toggleLift();
+      if (e.code === 'Enter' && (this.mode === 'title' || this.mode === 'pause') && document.activeElement?.tagName !== 'BUTTON') $('go').click();
+      if (this.mode === 'ride' && this.sight.on) this.sight.hurry = 2.4; // whoever is in a hurry presses something
+    });
+    // The Escape key first takes the mouse back from the page, and the page is told nothing else. Losing the mouse while riding is a pause.
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement) return void (this.locked = document.pointerLockElement);
+      if (this.mode === 'ride' && !this.sight.on && !this.play.replaying && !this.play.manual && !this.play.hands?.busy) this.#pause();
     });
     this.#index();
-    this.drawing = this.#map();
+    this.hushed = 0;
+    this.#hush(+(localStorage.getItem('open-snow-sound') ?? 0) || 0, true);
     this.show('title');
   }
-  show(m) {
+  /** The sound engine is there: the screens get their own voice in it. */
+  join(sound) {
+    this.sound = sound;
+    this.voice = new Voice(sound.audio);
+    this.#hush(this.hushed, true);
+    const wake = () => {
+      if (this.mode !== 'title') return;
+      this.onStart?.(); // a browser stays silent until somebody touches the page
+    };
+    addEventListener('pointerdown', wake);
+    addEventListener('keydown', wake);
+  }
+  /** Straight to a screen, at once. The ways between them are below. */
+  show(m, flying = false) {
+    if (!flying) this.sight.stop();
     this.mode = m;
+    this.since = performance.now();
     const o = (id, on) => this.$(id).classList.toggle('off', !on);
-    o('title', m === 'title');
+    o('title', m === 'title' || m === 'pause');
     o('map', m === 'map');
-    for (const i of ['hud', 'where', 'clock', 'tip']) o(i, m === 'ride');
-    if (m === 'title') o('clock', true);
-    this.play.paused = m === 'map';
+    for (const i of ['hud', 'where', 'tip', 'trick']) o(i, m === 'ride');
+    o('clock', m !== 'library' && m !== 'replay');
+    this.el.dataset.mode = m;
+    if (!flying) delete this.el.dataset.fly;
+    this.play.paused = m === 'map' || m === 'pause';
+    if (this.sound) this.sound.quiet = m === 'title';
+    if (m === 'title' || m === 'pause') this.#mast(m);
     if (m === 'map') {
       document.exitPointerLock?.();
-      this.#sketch();
-      this.#draw();
+      if (!flying) this.sight.rise(this.#over(), 900);
+      this.marks.start(this.play.at.x, this.play.at.z);
     }
+  }
+  /** No flights for checks and for whoever does not like them. */
+  get #plain() {
+    return this.play.manual || new URLSearchParams(location.search).has('test') || matchMedia('(prefers-reduced-motion:reduce)').matches;
+  }
+  /** How far in front of the camera its subject is. */
+  get #far() {
+    if (this.mode === 'title') {
+      const p = this.sight.pick(0, 0);
+      return p ? Math.min(Math.max(this.play.cam.position.distanceTo(p), 300), 2500) : 900;
+    }
+    return Math.min(Math.max(this.play.cam.position.distanceTo(this.play.at), 3), 12);
+  }
+  /** The view of the mountain that opens over him, still looking the way he looks. From the title: all of the resort, from the south. */
+  #over() {
+    const { at, dir } = this.play;
+    if (this.whole) return { x: -1900, z: 500, d: 7200, a: -0.35 };
+    return { x: at.x + dir.x * 350, z: at.z + dir.z * 350, d: 2100, a: Math.atan2(dir.x, -dir.z) };
+  }
+  #home = null; // the ride's own view, to come back to
+  #keep() {
+    const c = this.play.cam;
+    if (!this.sight.on) this.#home = { p: c.position.clone(), q: c.quaternion.clone(), from: this.mode };
+  }
+  #rise() {
+    if (this.mode === 'title') this.onStart?.();
+    const far = this.#far;
+    this.whole = this.mode === 'title';
+    if (this.whole) this.titleLens = this.play.cam.fov;
+    this.#keep();
+    this.voice?.play('open');
+    if (this.#plain) return this.show('map');
+    this.sight.rise(this.#over(), far);
+    this.show('map', true);
+    this.el.dataset.fly = 'up';
+  }
+  /** Down to the rider. place: he stands somewhere new, or has not been seen yet. */
+  #dive(place, long) {
+    const P = this.play,
+      from = this.sight.on ? { ...this.sight.now } : this.sight.read(this.#far),
+      plain = this.#plain;
+    this.show('ride', !plain);
+    P.tapped.clear();
+    if (plain) return;
+    const c = P.cam;
+    if (place || !this.#home) {
+      P.update(0);
+      this.onPlace?.();
+    } else {
+      c.position.copy(this.#home.p);
+      c.quaternion.copy(this.#home.q);
+    }
+    c.updateMatrixWorld();
+    P.paused = true;
+    this.el.dataset.fly = 'down';
+    this.sight.land(from, this.#far, long);
+  }
+  #ride() {
+    this.onStart?.();
+    this.titleLens = this.play.cam.fov;
+    this.voice?.play('drop');
+    this.#dive(true);
+  }
+  #back() {
+    this.voice?.play('close');
+    if (this.#home?.from === 'title') return this.#toTitle();
+    this.#dive(false);
+  }
+  #pause() {
+    const far = this.#far,
+      { play } = this;
+    this.#keep();
+    this.voice?.play('pause');
+    this.sight.rest(far, play.first || play.walking);
+    this.show('pause', true);
+  }
+  #resume() {
+    this.voice?.play('resume');
+    this.#dive(false, 0.9);
+    try {
+      this.locked?.requestPointerLock?.()?.catch?.(() => {}); // a browser may refuse it so soon after Escape: then a click does it
+    } catch {}
+  }
+  #leave() {
+    this.voice?.play('back');
+    this.#toTitle();
+  }
+  #toTitle() {
+    const from = this.sight.on ? { ...this.sight.now } : this.sight.read(this.#far);
+    this.show('title', true);
+    this.onIdle?.();
+    this.sight.land(from, 900, undefined, this.titleLens);
+    this.#home = null;
+  }
+  #arrived() {
+    delete this.el.dataset.fly;
+    if (this.mode === 'ride') {
+      this.play.paused = false;
+      this.play.stats.age = 0; // now he can read what the keys do
+    }
+  }
+  /** Before the ride moves on: while the camera is still coming down he waits, for the last bit he is already on his way. */
+  #release() {
+    if (this.mode === 'ride' && this.sight.on && this.play.paused && this.sight.done > 0.8) this.play.paused = false;
+  }
+  /** The mountain goes on while the rider waits. Called instead of the ride. */
+  aloft(dt) {
+    const s = this.sight,
+      k = this.play.keys,
+      on = (...c) => +c.some(i => k.has(i));
+    if (this.mode === 'map') s.glide(on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), dt);
+    s.update(dt);
+    this.#release();
+  }
+  #hush(n, still) {
+    this.hushed = n;
+    this.$('hush').textContent = HUSH[n];
+    localStorage.setItem('open-snow-sound', n);
+    this.sound?.audio.setVolume('music', n ? 0 : 1);
+    this.onMute?.(n === 2);
+    if (!still) this.voice?.play('choose');
+  }
+  #mast(m) {
+    const paused = m === 'pause',
+      t = this.play.trip,
+      p = this.play.at,
+      word = paused ? this.was || 'Off the runs' : TITLE;
+    this.$('title').classList.toggle('paused', paused);
+    this.$('go').textContent = paused ? 'Resume' : 'Ride';
+    const h = this.$('mast').querySelector('h1');
+    if (h.getAttribute('aria-label') !== word || paused) {
+      h.setAttribute('aria-label', word);
+      h.replaceChildren(...[...word].map((s, i) => {
+        const e = Object.assign(document.createElement('span'), { textContent: s === ' ' ? '\u00a0' : s });
+        e.style.setProperty('--i', paused ? i * 0.4 - 4 : i);
+        return e;
+      }));
+    }
+    this.$('mast').querySelector('p').innerHTML = paused
+      ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${Math.round(t.drop)} m down` : 'Les 2 Alpes'}`
+      : '<b>Les 2 Alpes</b>From the Dôme de la Lauze to the village. No score, no timer. Go where you like.';
+    requestAnimationFrame(() => this.#point(this.$('go')));
+  }
+  /** One line glides from word to word. */
+  #menu() {
+    const t = this.$('title'),
+      all = () => [...t.querySelectorAll('button')].filter(b => b.offsetParent).sort((a, b) => a.offsetLeft - b.offsetLeft);
+    t.addEventListener('pointerover', e => {
+      const b = e.target.closest('button');
+      if (b && b !== this.pointed) this.#point(b), this.voice?.play('move');
+    });
+    t.addEventListener('focusin', e => e.target.tagName === 'BUTTON' && this.#point(e.target));
+    this.el.addEventListener('pointerover', e => {
+      const b = e.target.closest?.('#library button');
+      if (b && b !== this.rowed) this.voice?.play('move');
+      this.rowed = b;
+    });
+    this.el.addEventListener('click', e => {
+      const b = e.target.closest?.('button');
+      if (b?.closest('#library,#transport') || b?.id === 'replays') this.voice?.play(b.id === 'back' || b.id === 'closeReplay' ? 'back' : b.textContent === 'Save' ? 'save' : 'choose');
+    });
+    addEventListener('keydown', e => {
+      if ((this.mode !== 'title' && this.mode !== 'pause') || !/^Arrow(Left|Right)$/.test(e.code)) return;
+      const list = all(),
+        i = list.indexOf(this.pointed);
+      list[(i + (e.code === 'ArrowRight' ? 1 : -1) + list.length) % list.length]?.focus();
+      this.voice?.play('move');
+    });
+    addEventListener('resize', () => this.pointed && this.#point(this.pointed));
+    // the words change their width: the line keeps up
+    new MutationObserver(() => this.pointed && this.#point(this.pointed)).observe(t, { childList: true, characterData: true, subtree: true });
+  }
+  #point(b) {
+    if (!b?.offsetWidth) return;
+    this.pointed?.classList.remove('at');
+    this.pointed = b;
+    b.classList.add('at');
+    const to = `translate(${b.offsetLeft}px,${b.offsetTop + b.offsetHeight - this.$('title').offsetHeight}px) scaleX(${b.offsetWidth})`;
+    if (this.$('glide').style.transform !== to) this.$('glide').style.transform = to;
+  }
+  /** Mouse on the mountain: drag it, turn it, come closer, drop in. */
+  #hands() {
+    const box = this.$('map'),
+      s = this.sight;
+    let down = null;
+    box.addEventListener('contextmenu', e => e.preventDefault());
+    box.addEventListener(
+      'wheel',
+      e => {
+        e.preventDefault();
+        const flat = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.4;
+        if (flat) s.turn(e.deltaX * 0.0022, 0); // two fingers sideways turn the view
+        else s.zoom(Math.exp(-Math.max(-160, Math.min(160, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.0022)), this.hit);
+      },
+      { passive: false },
+    );
+    box.addEventListener('pointerdown', e => {
+      down = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: 0, turn: e.button === 2 || e.shiftKey };
+      s.slide[0] = s.slide[1] = 0;
+      box.setPointerCapture(e.pointerId);
+    });
+    box.addEventListener('pointermove', e => {
+      this.mouse = { x: e.clientX, y: e.clientY };
+      if (!down) return;
+      const dx = e.clientX - down.x,
+        dy = e.clientY - down.y,
+        dt = (e.timeStamp - down.t) / 1000;
+      down.moved += Math.abs(dx) + Math.abs(dy);
+      if (down.moved > 5) {
+        box.classList.add('turning');
+        if (down.turn) s.turn(dx * 0.0042, dy * 0.0032);
+        else s.drag(dx, dy, innerHeight, dt);
+      }
+      Object.assign(down, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+    });
+    const up = e => {
+      box.classList.remove('turning');
+      if (down && down.moved <= 5 && e.type === 'pointerup' && !down.turn && this.marks.spot && !s.flying) this.drop(this.marks.spot.x, this.marks.spot.z);
+      else if (down && e.timeStamp - down.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
+      down = null;
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+    box.addEventListener('pointerleave', () => (this.mouse = null));
   }
   #index() {
     this.pg = new Map();
@@ -104,164 +359,40 @@ export class UI {
         }
     return hit;
   }
-  /** Goes on drawing the map: a little at a time while the computer has nothing else to do, or all that is left when somebody opens it. */
-  #sketch(idle) {
-    while (this.drawing) {
-      if (this.drawing.next().done) this.drawing = null;
-      else if (idle && idle.timeRemaining() < 1.5) return requestIdleCallback(i => this.#sketch(i));
+  /** What is written on the mountain, and what lies under the pointer. */
+  #map(dt) {
+    const s = this.sight,
+      far = s.now?.d ?? 2000,
+      on = this.mode === 'map' && s.on;
+    this.shown = (this.shown ?? 0) + ((on && (!s.flying || s.done > 0.55) ? 1 : 0) - (this.shown ?? 0)) * (1 - Math.exp(-(on ? 4 : 9) * dt));
+    if (!on && this.shown < 0.02) {
+      if (this.drawn) this.marks.draw(dt, { show: 0 });
+      return void (this.drawn = false);
     }
+    this.drawn = true;
+    const m = this.mouse;
+    this.hit = on && m && !s.flying ? s.pick((m.x / innerWidth) * 2 - 1, 1 - (m.y / innerHeight) * 2) : null;
+    this.marks.draw(dt, { mouse: this.hit && m, hit: this.hit, show: this.shown, you: this.play.at, far });
+    const { spot } = this.marks,
+      card = this.$('spot');
+    card.classList.toggle('on', !!spot);
+    this.$('map').style.cursor = m && !spot && !s.flying ? 'default' : '';
+    if (!spot) return;
+    card.style.transform = `translate(${Math.min(m.x + 26, innerWidth - 270)}px,${Math.max(m.y - 20, 8)}px)`;
+    const p = spot.piste,
+      name = p ? p.name || 'Run without a name' : '';
+    if (p && p !== this.spotted) this.voice?.play('place', 0.6);
+    this.spotted = p;
+    const text = `${p ? `<strong><i style="background:${LEVEL[p.level]}"></i>${name}</strong>` : ''}<small>${high(spot.y)}${p ? `, ${metres(this.#long(p))} long` : ''}</small>`;
+    if (text !== this.spotText) card.innerHTML = this.spotText = text;
   }
-  /** Draws the map, resting after every row of the shaded ground. Lines and names (7 ms) stay in one piece: cut up, the canvas smooths a few edges differently. */
-  *#map() {
-    const g = this.ground,
-      S = (this.S = 6),
-      W = (this.W = g.w / S),
-      H = (this.H = g.h / S),
-      c = (this.canvas = this.$('map').querySelector('canvas'));
-    c.width = W * 2;
-    c.height = H * 2;
-    const t = document.createElement('canvas');
-    t.width = W;
-    t.height = H;
-    const x = t.getContext('2d'),
-      im = x.createImageData(W, H);
-    for (let j = 1; j < H - 1; j++, yield)
-      for (let i = 1; i < W - 1; i++) {
-        const u = i * S,
-          v0 = j * S,
-          gx = (g.at(u + 3, v0) - g.at(u - 3, v0)) / 12,
-          gz = (g.at(u, v0 + 3) - g.at(u, v0 - 3)) / 12,
-          n = Math.hypot(gx, gz, 1),
-          l = Math.max(0, (0.5 * gx + 0.45 * gz + 0.74) / n),
-          q = (Math.floor((j * S) / 2) * g.cw + Math.floor((i * S) / 2)) * 4,
-          rock = g.control[q + 1] / 255,
-          tree = Math.min(1, g.control[q + 2] / 90),
-          v = 0.62 + 0.4 * l,
-          k = (j * W + i) * 4;
-        im.data[k] = 255 * v * (1 - 0.32 * rock) * (1 - 0.42 * tree);
-        im.data[k + 1] = 255 * v * (1 - 0.31 * rock) * (1 - 0.3 * tree);
-        im.data[k + 2] = 258 * v * (1 - 0.28 * rock) * (1 - 0.36 * tree);
-        im.data[k + 3] = 255;
-      }
-    x.putImageData(im, 0, 0);
-    const y = c.getContext('2d');
-    y.imageSmoothingQuality = 'high';
-    y.drawImage(t, 0, 0, W * 2, H * 2);
-    const P = (a, b) => [((a - g.west) / (g.step * S)) * 2, ((b - g.north) / (g.step * S)) * 2],
-      line = (pts, k = 1) => {
-        y.beginPath();
-        pts.forEach((p, i) => {
-          const q = P(p[0], p[k]);
-          i ? y.lineTo(...q) : y.moveTo(...q);
-        });
-      };
-    y.lineJoin = y.lineCap = 'round';
-    for (const p of this.resort.data.pistes) {
-      if (!LEVEL[p.level]) continue;
-      line(p.pts);
-      y.strokeStyle = LEVEL[p.level];
-      y.lineWidth = 2.2;
-      y.setLineDash(p.level === 'freeride' ? [5, 5] : []);
-      if (p.area) {
-        y.globalAlpha = 0.18;
-        y.fillStyle = LEVEL[p.level];
-        y.fill();
-        y.globalAlpha = 1;
-      } else y.stroke();
-    }
-    y.setLineDash([]);
-    for (const l of this.resort.data.lifts) {
-      line(l.pts, 2);
-      y.strokeStyle = '#2b3346';
-      y.lineWidth = 1.1;
-      y.stroke();
-    }
-    y.textAlign = 'center';
-    y.lineWidth = 3;
-    y.strokeStyle = 'rgba(247,245,240,.85)';
-    y.fillStyle = '#18243a';
-    const taken = [],
-      label = (s, a, b, f) => {
-        y.font = f;
-        const q = P(a, b),
-          w = y.measureText(s).width / 2 + 5;
-        if (taken.some(t => Math.abs(t[0] - q[0]) < t[2] + w && Math.abs(t[1] - q[1]) < 13)) return;
-        taken.push([...q, w]);
-        y.strokeText(s, ...q);
-        y.fillText(s, ...q);
-      };
-    label('Les 2 Alpes', -5950, 0, '500 17px "Avenir Next"');
-    for (const p of [...this.resort.data.peaks].sort((a, b) => (b.ele ?? 0) - (a.ele ?? 0)))
-      label(`${p.name}${p.ele ? ' ' + p.ele : ''}`, p.x, p.z, '500 10px "Avenir Next"');
-    const seen = new Set();
-    for (const p of this.resort.data.pistes)
-      if (p.name && !seen.has(p.name) && p.pts.length > 5) {
-        seen.add(p.name);
-        const m = p.pts[p.pts.length >> 1],
-          long = p.pts.reduce(
-            (s, q, i) =>
-              i ? s + Math.hypot(q[0] - p.pts[i - 1][0], q[1] - p.pts[i - 1][1], g.height(...q) - g.height(...p.pts[i - 1])) : 0,
-            0,
-          );
-        label(
-          p.kind === 'downhill' && long > 300 ? `${p.name}  ${(long / 1000).toFixed(1)} km` : p.name,
-          m[0],
-          m[1],
-          '400 10px "Avenir Next"',
-        );
-      }
-    const box = this.$('map');
-    this.zoom = Math.max(innerWidth / c.width, innerHeight / c.height) * 1.9;
-    const a = P(-1500, 300);
-    this.mx = innerWidth / 2 - a[0] * this.zoom;
-    this.my = innerHeight / 2 - a[1] * this.zoom;
-    let down = null,
-      moved = 0;
-    box.addEventListener(
-      'wheel',
-      e => {
-        e.preventDefault();
-        const k = Math.exp(-e.deltaY * 0.0016),
-          z = Math.min(Math.max(this.zoom * k, 0.35), 7),
-          r = z / this.zoom;
-        this.mx = e.clientX - (e.clientX - this.mx) * r;
-        this.my = e.clientY - (e.clientY - this.my) * r;
-        this.zoom = z;
-        this.#draw();
-      },
-      { passive: false },
-    );
-    box.addEventListener('pointerdown', e => {
-      down = [e.clientX, e.clientY];
-      moved = 0;
-      box.setPointerCapture(e.pointerId);
-    });
-    box.addEventListener('pointermove', e => {
-      if (!down) return;
-      const dx = e.clientX - down[0],
-        dy = e.clientY - down[1];
-      moved += Math.abs(dx) + Math.abs(dy);
-      this.mx += dx;
-      this.my += dy;
-      down = [e.clientX, e.clientY];
-      this.#draw();
-    });
-    box.addEventListener('pointerup', e => {
-      if (down && moved < 6) {
-        const x = ((e.clientX - this.mx) / this.zoom / 2) * g.step * S + g.west,
-          z = ((e.clientY - this.my) / this.zoom / 2) * g.step * S + g.north;
-        this.drop(x, z);
-      }
-      down = null;
-    });
-  }
-  #draw() {
-    const px = (this.zoom * 2) / (this.ground.step * this.S),
-      m = [50, 100, 200, 500, 1000, 2000, 5000].filter(v => v * px < 230).pop() ?? 50,
-      bar = this.$('bar');
-    bar.style.width = `${m * px}px`;
-    bar.firstChild.textContent = m < 1000 ? `${m} m` : `${m / 1000} km`;
-    this.canvas.style.transform = `translate(${this.mx}px,${this.my}px) scale(${this.zoom})`;
+  /** Length of a run along the snow, all its pieces in the same row of the survey. */
+  #long(p) {
+    const g = this.ground;
+    return (p.long ??= p.pts.reduce((s, q, i) => {
+      const o = p.pts[i - 1];
+      return o ? s + Math.hypot(q[0] - o[0], q[1] - o[1], g.height(...q) - g.height(...o)) : 0;
+    }, 0));
   }
   drop(x, z) {
     const g = this.ground;
@@ -270,10 +401,15 @@ export class UI {
     const n = g.normal(x, z, new Vector3());
     this.play.leaveLift();
     this.play.start(x, z, Math.atan2(n.x, -n.z), 2);
-    this.show('ride');
+    this.voice?.play('drop');
+    this.#dive(true);
   }
   say(s) {
-    this.$('trick').textContent = s;
+    const t = this.$('trick');
+    t.textContent = s;
+    t.classList.remove('now');
+    void t.offsetWidth; // begin again
+    t.classList.add('now');
     this.sayT = 2.6;
   }
   /** What the legs have left: one thin line under the speed, only there while something is missing. */
@@ -289,16 +425,16 @@ export class UI {
     }
   }
   update(dt) {
-    if (this.drawing && !this.begun) {
-      this.begun = true;
-      globalThis.requestIdleCallback?.(i => this.#sketch(i));
-    }
+    if (!this.el.classList.contains('ready')) this.el.classList.add('ready'); // the first picture is there
     this.#legs();
+    this.#map(dt);
+    this.#air(dt);
     const r = this.play.rider,
       s = this.play.stats;
     if (this.sayT > 0 && (this.sayT -= dt) <= 0) this.$('trick').textContent = '';
     if ((this.tick += dt) < 0.1) return;
     this.tick = 0;
+    if (this.mode === 'ride' && !this.sight.on) this.marks.track(this.play.at);
     this.$('kmh').textContent = Math.round(r.vel.length() * 3.6);
     this.$('alt').textContent = Math.round(r.pos.y);
     {
@@ -316,6 +452,9 @@ export class UI {
       this.was = name;
       const w = this.$('where');
       w.textContent = name;
+      w.classList.remove('new');
+      void w.offsetWidth;
+      w.classList.add('new');
       if (p && !l) w.prepend(Object.assign(document.createElement('i'), { style: `background:${LEVEL[p.level] ?? '#fff'}` }));
     }
     const near = !l && this.play.nearLift,
@@ -330,26 +469,78 @@ export class UI {
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;
-      this.$('tip').innerHTML = tip;
+      this.$('tip').replaceChildren(...lines(tip));
     }
+    this.#sky();
+  }
+  /** The wind up there and the piece of the title. */
+  #air(dt) {
+    const v = this.voice,
+      s = this.sight;
+    if (!v) return;
+    const was = (this.wasAt ??= new Vector3()),
+      p = this.play.cam.position,
+      up = this.mode === 'map' || this.mode === 'title' || s.on,
+      far = Math.max(p.y - this.ground.height(p.x, p.z), 3),
+      rush = Math.min(was.distanceTo(p) / Math.max(dt, 0.004) / (far * 2.2 + 30), 1);
+    was.copy(p);
+    this.rush = (this.rush ?? 0) + (rush - (this.rush ?? 0)) * (1 - Math.exp(-5 * dt));
+    v.air(up && this.mode !== 'pause' ? (this.mode === 'title' && !s.on ? 0.45 : 1) : 0, Math.min(Math.log(far / 3) / 7, 1), this.rush, dt);
+    const music = this.hushed ? 0 : this.mode === 'title' ? 1 : this.mode === 'map' ? 0.45 : this.mode === 'library' && this.sound?.quiet ? 0.6 : 0;
+    if (music !== this.piece || (music && !v.piece)) v.music((this.piece = music), music ? 1.2 : 1.6);
+  }
+  /** The day as a ring: noon above, midnight below, the sun or the moon where it is. */
+  #sky() {
     const c = this.dial,
       h = this.day.hour,
-      w = 420;
-    c.clearRect(0, 0, w, 88);
+      a = t => (t / 24) * 2 * Math.PI + Math.PI / 2,
+      arc = (from, to, w, s) => {
+        c.beginPath();
+        c.arc(76, 76, 64, a(from), a(to));
+        c.lineWidth = w;
+        c.strokeStyle = s;
+        c.stroke();
+      },
+      light = h > 8.2 && h < 17,
+      veil = h > 17.6 || h < 7.4 ? 0.5 : 1; // at night the picture is dark enough for white words
+    if (veil !== this.veil) this.$('shade').style.setProperty('--veil', (this.veil = veil));
+    c.clearRect(0, 0, 152, 152);
+    c.lineCap = 'round';
+    c.shadowColor = 'rgba(8,20,38,.5)';
+    c.shadowBlur = 8;
+    arc(17.6, 31.6, 2.5, 'rgba(255,255,255,.45)');
+    arc(8.2, 17, 4.5, 'rgba(255,255,255,.95)');
+    c.fillStyle = light ? '#ffc56e' : '#dbe6fa';
+    c.strokeStyle = '#fff';
     c.lineWidth = 3;
-    c.strokeStyle = 'rgba(244,241,234,.5)';
     c.beginPath();
-    for (let i = 0; i <= 60; i++) {
-      const t = (i / 60) * 24,
-        y = 46 + Math.cos((t / 24) * 6.283) * 30;
-      i ? c.lineTo(10 + (i / 60) * 400, y) : c.moveTo(10, y);
-    }
-    c.stroke();
-    c.fillStyle = h > 8.2 && h < 17 ? '#ffd08a' : '#cfdcf2';
-    c.beginPath();
-    c.arc(10 + (h / 24) * 400, 46 + Math.cos((h / 24) * 6.283) * 30, 10, 0, 7);
+    c.arc(76 + 64 * Math.cos(a(h)), 76 + 64 * Math.sin(a(h)), light ? 9.5 : 7.5, 0, 7);
     c.fill();
+    c.stroke();
+    c.shadowBlur = 0;
   }
+}
+/** "<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run": one line for each thing the keys do, its words before its keys. "Hold <kbd>Q</kbd> to throw" is one too. */
+function lines(html) {
+  const box = document.createElement('div'),
+    rows = [{ words: [], keys: [] }];
+  box.innerHTML = html;
+  let was = '';
+  for (const n of [...box.childNodes]) {
+    const key = n.nodeType === 1,
+      text = n.textContent.trim();
+    if (!text) continue;
+    if (key && was === 'words' && rows.at(-1).keys.length) rows.push({ words: [], keys: [] });
+    key ? rows.at(-1).keys.push(n) : rows.at(-1).words.push(text);
+    was = key ? 'key' : 'words';
+  }
+  return rows.map(({ words, keys }, i) => {
+    const e = document.createElement('span'),
+      text = words.join(' ').replace(/,$/, '');
+    e.append(text && text[0].toUpperCase() + text.slice(1), ...keys);
+    e.style.setProperty('--i', i);
+    return e;
+  });
 }
 /** What the hands can do just now. It goes away once he has seen it a few times. */
 const seen = {};

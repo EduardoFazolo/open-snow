@@ -32,7 +32,7 @@ function world(store = memory(), height = hill) {
     for (let t = 0; t < seconds; t += 0.1) {
       w.keep.step(0.1, x, z);
       await new Promise(r => setImmediate(r));
-      for (let n = 0; n < 4000 && w.shelf.at; n++) await new Promise(r => setImmediate(r));
+      for (const from = performance.now(); w.shelf.at && performance.now() - from < 4000; ) await new Promise(r => setImmediate(r)); // by the clock: on a busy computer a count of tries was over before the packing was
       for (const m of w.said.splice(0)) { if (m.at) install(clay, ground, m), clay.dirty.clear(); w.keep.hear(m); }
     }
   };

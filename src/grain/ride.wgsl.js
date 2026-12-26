@@ -20,7 +20,7 @@ const under = /* wgsl */ `
 fn limit(p: vec2<f32>, more: f32, bAt: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, bN: vec4<f32>) -> f32 { let o = p - bAt.xz; if (bAt.w < 0.5 || dot(o, o) > 1.4) { return 1e9; }
   let ny = max(bN.y, 0.25); var e = vec3<f32>(o.x, -(bN.x * o.x + bN.z * o.y) / ny, o.y); let lift = bN.w * tip(clamp(dot(e, bT.xyz), -bT.w, bT.w), bT.w); e.y += lift / ny;
   let u = clamp(dot(e, bT.xyz), -bT.w, bT.w); let end = max(abs(u) - bT.w + 0.15, 0.0) / 0.15; let wide = (0.124 + 0.024 * u * u / (bT.w * bT.w)) * sqrt(max(1.0 - end * end, 0.0)); let v = clamp(dot(e, bS.xyz), -wide, wide);
-  let c = bT.xyz * u + bS.xyz * v + bN.xyz * bN.w * tip(u, bT.w); return bAt.y + c.y + 1.2 * max(length(o - c.xz) - more, 0.0); }`;
+  let c = bT.xyz * u + bS.xyz * v + bN.xyz * bN.w * tip(u, bT.w); return bAt.y + c.y + 2.4 * max(length(o - c.xz) - more, 0.0); }`;
 // The untouched mountain: big soft forms, drifts, wind pillows, dents. Nothing small.
 export const land = /* wgsl */ `
 fn lh(p: vec2<f32>) -> f32 { var v = (bitcast<u32>(i32(p.x)) * 73856093u) ^ (bitcast<u32>(i32(p.y)) * 19349663u); v = (v ^ (v >> 15u)) * 2246822519u; v = (v ^ (v >> 13u)) * 3266489917u; return f32((v ^ (v >> 16u)) >> 8u) / 16777216.0; }

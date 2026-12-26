@@ -18,7 +18,7 @@ test('automatic: measured once, then it stays', () => {
   assert.equal(g.level, 'ultra');
   assert.ok(!g.unknown);
   assert.ok(g.stale, 'the maps in memory are still those of the guess');
-  const order = [22, 28, 40, 90].map(fitting);
+  const order = [22, 33, 40, 90].map(fitting);
   assert.deepEqual(order, ['ultra', 'high', 'medium', 'low']);
 });
 test('only what changes is told, and own begins from the level before', async () => {

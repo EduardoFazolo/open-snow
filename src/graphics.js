@@ -27,8 +27,8 @@ const KEYS = Object.keys(LEVELS.ultra),
   q = new URLSearchParams(globalThis.location?.search ?? '');
 
 /** Which level fits this machine. ms: how long the quickest picture of the title took at full quality, on the screen he has, page and chip one after the other: riding, where both
-    work at once, takes about two thirds of it (a GTX 1070 at 1920 x 1080: 22 here, 14 to 16 riding). */
-export const fitting = ms => (ms < 25 ? 'ultra' : ms < 33 ? 'high' : ms < 50 ? 'medium' : 'low');
+    work at once, takes about two thirds of it (a GTX 1070 at 1920 x 1080: 22 here, 14 to 16 riding; an M3 Pro in Low Power Mode at 3024 x 1720: 19 to 22). */
+export const fitting = ms => (ms < 30 ? 'ultra' : ms < 37 ? 'high' : ms < 50 ? 'medium' : 'low');
 
 export class Graphics {
   #hear = new Map();

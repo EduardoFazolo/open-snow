@@ -60,6 +60,8 @@ import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
 import { within } from './resort/halls.js';
 import { hallwork, wallBoxes, floors } from './resort/hallwork.js';
+import { entrances, openStation, stations } from './resort/gates.js';
+import { gatework } from './resort/gatework.js';
 
 const basic = (t, color, pos) => {
   const m = new THREE.MeshBasicNodeMaterial({ fog: false });
@@ -257,11 +259,13 @@ export class Resort {
     this.batches = [];
     this.halls = raw.halls?.halls ?? [];
     if (this.halls.length) this.boxes = wallBoxes(this.boxes, this.halls);
+    if (raw.queue !== false) openStation(this.boxes);
     this.maps = finishes();
     // shells of the survey that are built by hand go under the ground: every other list counts on their number
     const gone = new Set((this.data.gone ?? []).map(Math.fround));
     for (const s of shellsAt(raw.bv, replaced)) gone.add(s);
     if (gone.size) for (let a = 0; a < raw.bv.length; a += 10) if (gone.has(raw.bv[a + 9])) raw.bv[a + 1] -= 900;
+    const near = raw.queue !== false && stations(this.data.lifts, raw.bv);
     this.#buildings(raw.bv, raw.bi);
     this.#lifts();
     this.#boxGrid();
@@ -269,7 +273,9 @@ export class Resort {
     summit(this, basic);
     greatRoofs(this, basic);
     roofRails(this, basic);
+    if (raw.queue !== false) this.gates = entrances(this, near, { placeAt, shuttled }); // where one waits at the lifts, for src/people/queue.js too
     hallwork(this, basic);
+    if (this.gates) gatework(this, basic);
     for (const h of this.halls) h.around = h.high = null; // only for building; the outlines of all neighbours hang on them
     if (this.halls.length) ground.floors = floors(this.halls); // last: everything that is set down by rule stands on the snow
     this.at = new THREE.Vector2(1e9, 0);
@@ -896,7 +902,7 @@ export class Resort {
     this.props.update(cam);
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
     const since = this.time - (this.drawn ?? this.time);
-    this.people?.riders.begin(this.people.day.hour);
+    this.people?.before(dt, cam, this.time); // who gets on the chairs of this picture
     this.#carriers(cam, since < 0.3 ? since : 0);
     this.people?.update(dt, since); // after the chairs: some sit on them
   }

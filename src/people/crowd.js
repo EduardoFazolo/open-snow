@@ -127,13 +127,13 @@ export class Crowd {
     const { t } = this, who = this.#who(room), { at } = pose(who), S = t.sunDir, p = who.turned(at).add(who.place.xyz),
       // Along the sun to the plane he stands on, and from there down to the real snow.
       flat = p.sub(S.mul(p.sub(who.place.xyz).dot(who.up).div(S.dot(who.up).max(0.035)))), // In the village also straight down, faint, wide and darkest round the boots: under every lamp and in the shade of a house, or they would seem to float.
-      under = step(who.dress.x, -0.5), on = mix(flat.xz, who.place.xz.add(p.xz.sub(who.place.xz).mul(1.5)), under), wp = vec3(on.x, t.groundAt(on).add(0.03), on.y);
+      under = step(who.dress.x, -0.5), floor = step(who.dress.x, -1.5) /* in a hall: on its floor */, on = mix(flat.xz, who.place.xz.add(p.xz.sub(who.place.xz).mul(1.5)), under), wp = vec3(on.x, mix(t.groundAt(on).add(0.03), who.place.y.add(0.012), floor), on.y);
     // Mixed over the snow like anything transparent, but among the solid things and before the people: laid on last it would cover their skis.
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }), d = length(who.place.xyz.sub(cameraPosition));
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.008));
     // The lamps of the village light it all the same: where they are stronger than the moon its shadow is hardly there.
     const lamp = varying(t.lampAt(who.place.xz)), moon = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02));
-    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).add(vec3(1.0, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.7).add(1))), positionWorld);
+    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).add(vec3(1.0, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.7).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld);
     m.opacityNode = t.sunlit(positionWorld.xz).mul(varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)))).mul(0.9).mul(moon.div(moon.add(lamp).max(1e-5))).mul(varying(under.oneMinus())).add(varying(under.mul(mix(float(0.34), float(0.05), smoothstep(0.05, 0.9, at.y))).mul(smoothstep(DARK, DARK * 0.6, d))));
     m.mrtNode = mrt({ velocity: vec4(0) });
     return this.#add(g, m, room, who, 1);
@@ -170,8 +170,8 @@ export class Crowd {
       const d = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z), L = this.lists[p.ski ? 'ski' : 'board'], inside = sees(p.x, p.y + 1, p.z, 1.6);
       if (inside) this.#write(d < NEAR ? L.full : d < MID ? L.thin : L.bars, p, ground, since);
       if (inside && d < DUSTY && !p.foot) this.dust.add(p);
-      if (d < SHADE && sun.y > 0.05 && (inside || sees(p.x - sun.x * 4, p.y, p.z - sun.z * 4, 2 + 2 / Math.max(sun.y, 0.1)))) this.#write(L.shade, p, ground, since);
-      if (p.foot && inside && d < DARK) this.#write(L.shade, p, ground, since, -1);
+      if (d < SHADE && !p.queue?.at.hall && sun.y > 0.05 && (inside || sees(p.x - sun.x * 4, p.y, p.z - sun.z * 4, 2 + 2 / Math.max(sun.y, 0.1)))) this.#write(L.shade, p, ground, since);
+      if ((p.foot || p.queue?.at.hall) && inside && d < DARK) this.#write(L.shade, p, ground, since, p.queue?.at.hall ? -2 : -1);
     }
     for (const l of lists) {
       if (l.n || l.mesh.count) {
@@ -197,7 +197,7 @@ export class Crowd {
     a[o] = p.x, a[o + 1] = p.y, a[o + 2] = p.z, a[o + 3] = p.yaw;
     a[o + 4] = p.gone[0], a[o + 5] = p.gone[1], a[o + 6] = Math.min(pose, this.turn - 0.001), a[o + 7] = p.hard;
     a[o + 8] = p.rest * p.rest * (3 - 2 * p.rest), a[o + 9] = 0.5 + 0.5 * Math.sin((p.clock ?? 0) * 0.7 + (look % 63)), a[o + 10] = p.size, a[o + 11] = p.mirror * (1 + 64 * (p.sits ? 65 * (this.turn + 3) : this.turn + 1 + 64 * (this.turn + 2)));
-    a[o + 12] = COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = HEADS[(look >> 8) % HEADS.length], a[o + 15] = BOARDS[(look >> 12) % BOARDS.length];
+    a[o + 12] = coat ?? COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = HEADS[(look >> 8) % HEADS.length], a[o + 15] = BOARDS[(look >> 12) % BOARDS.length];
     a[o + 16] = p.x - (p.vx ?? 0) * since, a[o + 17] = p.y - (p.vy ?? 0) * since, a[o + 18] = p.z - (p.vz ?? 0) * since, a[o + 19] = p.yaw - (p.spin ?? 0) * since;
   }
   /** Somebody in the village: upright on any slope, his legs as far as he has come, and between two ways to stand. */

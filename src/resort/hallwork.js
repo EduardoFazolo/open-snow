@@ -16,6 +16,7 @@ import {
   vec3,
 } from 'three/tsl';
 import { edgeAt, floorAt, within } from './halls.js';
+import { ARM, POST } from './gates.js';
 
 const CONCRETE = [0.2, 0.2, 0.195],
   RUBBER = [0.095, 0.1, 0.108],
@@ -211,8 +212,8 @@ class Room {
   /** Daylight and lamplight on this corner. */
   light([u, y, v], [a, b, c]) {
     const { front } = this.h;
-    let day = 0.045 + 0.13 * Math.exp(-Math.max(front - v, 0) / 9), // what the walls throw back
-      lamp = 0.34;
+    let day = 0.1 + 0.2 * Math.exp(-Math.max(front - v, 0) / 12), // what the walls throw back
+      lamp = 0.5;
     for (const [gu, gy] of this.gate) {
       const x = gu - u,
         h = gy - y,
@@ -421,6 +422,29 @@ function furnish(h) {
     const n = Math.max(1, Math.round(Math.hypot(u2 - u, v2 - v) / 1.6));
     rail([[u, 0, v], [u2, 0, v2]], Array.from({ length: n + 1 }, (_, i) => [u + ((u2 - u) * i) / n, 0, v + ((v2 - v) * i) / n])); // prettier-ignore
   }
+  if (h.entry) {
+    // The gate before the files of those who wait: a post beside each, with short arms, and a rope on the open side where there is room for one.
+    const { u: U, dir, v0, files, rows, first, gap, aisle, k } = h.entry,
+      v = v0 + dir * (first - 0.75);
+    for (let j = 0; j <= files; j++) {
+      const c = U(j - 0.5);
+      if (j === files && aisle < 1.7) continue; // the way past stays free
+      for (const [w, a, b, d, , , rgb] of POST) R.box(c - w, Math.max(a, 0), v - d, c + w, b, v + d, rgb);
+      for (const s of [-1, 1])
+        if (j + (s * k - 1) / 2 >= 0 && j + (s * k - 1) / 2 < files) R.box(c + s * ARM[4] - ARM[0], ARM[1], v - ARM[3], c + s * ARM[4] + ARM[0], ARM[2], v + ARM[3], ARM[6]);
+    }
+    if (aisle >= 2.9) {
+      const c = U(files - 0.4),
+        far = v0 + dir * (first + (rows - 0.7) * gap),
+        n = Math.max(1, Math.round(Math.abs(far - v) / 2));
+      for (let i = 0; i <= n; i++) {
+        const q = v + ((far - v) * i) / n;
+        R.box(c - 0.02, 0, q - 0.02, c + 0.02, 1, q + 0.02, STEEL);
+        R.box(c - 0.14, 0, q - 0.14, c + 0.14, 0.03, q + 0.14, DARK);
+      }
+      R.bar([[c, 0.93, v], [c, 0.93, far]], 0.04, 0.04, DARK); // prettier-ignore
+    }
+  }
   if (e) {
     // The way out: a passage through the house, then a ramp of grating down to the snow.
     const at = (t, c, y = 0) => [e.u + e.du * t + e.dv * c, y - (e.drop * Math.max(t, 0)) / e.run, e.v + e.dv * t - e.du * c],
@@ -445,6 +469,7 @@ function furnish(h) {
 /** Draws them all, one call. */
 export function hallwork(resort, basic) {
   if (!resort.halls.length) return;
+  for (const g of resort.gates?.list ?? []) if (g.hall) g.hall.entry = g;
   const list = resort.halls.toSorted((a, b) => a.p[0] - b.p[0]), // neighbours lie side by side in the list, so one stretch of it is enough
     P = [], N = [], F = [], L = [], I = [], part = []; // prettier-ignore
   for (const h of list) {
@@ -497,7 +522,7 @@ export function hallwork(resort, basic) {
       .mul(max(dot(n, t.sunDir), 0))
       .mul(t.cast(p))
       .mul(smoothstep(0.03, 0.12, lit.x)),
-    lamp = vec3(1, 0.83, 0.63).mul(mix(0.36, 0.12, t.lamps.min(1))),
+    lamp = vec3(1, 0.83, 0.63).mul(mix(0.8, 0.12, t.lamps.min(1))) /* by day the eye is set for the snow outside */,
     c = attribute('finish', 'vec4').xyz;
   const m = basic(
     t,

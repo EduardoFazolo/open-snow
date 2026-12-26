@@ -49,7 +49,10 @@ export class Town {
     };
     // Some doors stand in a corner of the house, where two side by side have no room to step out.
     this.doors = this.doors.filter(({ x, z, dx, dz }) => [0.7, 1.1, 1.5].every(a => [-0.4, 0, 0.4].every(b => !house(x + a * dx - b * dz, z + a * dz + b * dx, 0.2))));
+    const files = (resort.gates?.list ?? []).filter(g => !g.hall).map(g => ({ x: g.x, z: g.z, at: Array.from({ length: g.files * (g.rows + 2) }, (_, i) => g.slot(Math.floor(i / g.files), i % g.files)) }));
     this.free = (x, z) => {
+      for (const f of files) if (abs(f.x - x) < 16 && abs(f.z - z) < 16 && f.at.some(p => (p[0] - x) ** 2 + (p[1] - z) ** 2 < 1.7)) return false;
+      if (ground.floors?.(x, z)) return false; // in a hall one waits in the queue (queue.js) and does not stand about where the cabins go
       for (const i of cells.get(floor(x / CELL) * 8192 + floor(z / CELL)) ?? []) {
         const dx = x - flat[i], dz = z - flat[i + 1], c = flat[i + 2], s = flat[i + 3];
         if (abs(dx * c + dz * s) < flat[i + 4] && abs(dz * c - dx * s) < flat[i + 5]) return false;

@@ -133,6 +133,12 @@ function fit(l, end, house, ground, gauge, shared, others) {
     if (s) [ua, ub] = [Math.max(ua, s[0]), Math.min(ub, s[1])];
   }
   [ua, ub] = [ua + WALL, ub - WALL];
+  // A corner of the outline that juts in beside the room has a post as thick as a hand is long: it stood in the wall of La Meije I as a bright slit.
+  for (const { u, v } of walls)
+    if (v > rear - 0.3 && v < front - 0.3) {
+      if (u > ub && u < ub + 0.5) ub = Math.max(u - 0.5, mid + half - WALL);
+      if (u < ua && u > ua - 0.5) ua = Math.min(u + 0.5, mid - half + WALL);
+    }
   const place = placer(p[0], p[2], side, out);
   // Heights. A measured rope stays where it is; a guessed one hangs as low as the snow under the floor allows.
   let snow = -1e9;

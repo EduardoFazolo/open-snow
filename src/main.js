@@ -349,6 +349,7 @@ const resort = new Resort(terrain, ground, {
   cells: new Uint32Array(tc),
   resort: resortData,
   halls: { halls, none: hallless },
+  queue: q.get('queue') !== '0', // ?queue=0: nobody waits at the lifts, no gates, no signs
 });
 scene.add(resort.group);
 const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));

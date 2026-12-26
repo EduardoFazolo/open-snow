@@ -1,10 +1,10 @@
 // Words on boards and banners, drawn into a small picture.
 import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace } from 'three/webgpu';
-/** lines: one or more rows. wide: width over height of the board. back: its colour, or nothing for bare letters. more(context, width, height) may add to it. */
-export function lettering(lines, wide, back, ink = '#111', more) {
+/** lines: one or more rows. wide: width over height of the board. back: its colour, or nothing for bare letters. more(context, width, height) may add to it. high: its pixels. */
+export function lettering(lines, wide, back, ink = '#111', more, high = 128) {
   const c = document.createElement('canvas');
-  c.height = 128;
-  c.width = Math.round(128 * wide);
+  c.height = high;
+  c.width = Math.round(high * wide);
   const x = c.getContext('2d');
   if (back) {
     x.fillStyle = back;

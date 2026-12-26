@@ -4,6 +4,7 @@ import { Flow } from './flow.js';
 import { Crowd } from './crowd.js';
 import { Groomers } from './groomers.js';
 import { Riders } from './riders.js';
+import { Queues } from './queue.js';
 import { Street } from './street.js';
 import { Town } from './town.js';
 
@@ -17,6 +18,12 @@ export class People {
     if (village) this.street = new Street({ ...new Town(resort, ground, village), roads: village.roads, rnd: dice, metres: this.crowd.village.metres });
     this.night = new Groomers({ terrain, ground, flow: this.flow, rnd });
     this.riders = new Riders(this.flow);
+    if (resort.gates) {
+      const { free } = resort.gates, height = (x, z) => ground.height(x, z);
+      this.queues = new Queues(resort.gates.list, { rnd: rnd ?? Math.random, somebody: r => this.flow.somebody(r), height, free, metres: this.crowd.village?.metres });
+      this.flow.lift = p => this.queues.take(p);
+      this.riders.waits = (l, s, d2) => this.queues.fills(l, s, d2);
+    }
     resort.group.add(...this.crowd.meshes, ...this.night.meshes);
     this.sides = new THREE.Frustum();
     this.wide = new THREE.Matrix4();
@@ -45,7 +52,7 @@ export class People {
       v.x -= q.vx, v.z -= q.vz;
       push(nx, nz, 0.7 - d);
       v.x += q.vx, v.z += q.vz;
-      (q.foot ? this.street : this.flow).shove(q, -nx, -nz);
+      (q.queue ?? (q.foot ? this.street : this.flow)).shove(q, -nx, -nz);
     }
   }
   /** Two pictures without a step between them. */
@@ -57,6 +64,13 @@ export class People {
   close = [];
   all = [];
   me = { x: 0, z: 0, vx: 0, vz: 0 };
+  /** Before the lifts of a picture are gone through: who waits, and who gets on. */
+  before(dt, eye, time) {
+    const { hour } = this.day;
+    this.riders.begin(hour, dt);
+    if (this.queues && this.on && !this.terrain.snowDay.player) this.queues.update(dt, eye, hour, time, this.#seen, this.riders);
+  }
+  #seen = (x, z, y) => this.sees(x, y, z, 4) && !this.ground.hides(this.cam.position, x, y, z, 2);
   /** since: seconds since the last picture that was drawn. */
   update(dt, since = dt) {
     const { cam, flow, ground, play, terrain } = this, eye = cam.position;
@@ -66,11 +80,12 @@ export class People {
     this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
     // Whom they have to let through: him, unless he sits on a lift.
     const v = play.walking ? play.walker.vel : play.rider.vel, me = play.ride ? null : Object.assign(this.me, { x: play.at.x, z: play.at.z, vx: v.x, vz: v.z });
-    const { street } = this, seen = (x, z, y) => this.sees(x, y, z, 4) && !ground.hides(eye, x, y, z, 2);
+    const { street } = this, seen = this.#seen;
     flow.update(dt, eye, me, this.day.hour, seen);
     street?.update(dt, eye, me, this.day.hour, seen);
-    this.close = street?.close.length ? flow.close.concat(street.close) : flow.close;
-    this.all = street?.close.length ? flow.people.concat(street.close) : flow.people;
+    const more = [...(street?.close ?? []), ...(this.queues?.close ?? [])];
+    this.close = more.length ? flow.close.concat(more) : flow.close;
+    this.all = more.length ? flow.people.concat(more) : flow.people;
     this.shown = true;
     this.night.update(dt, eye, me, this.day.hour, this.sees, (x, y, z) => ground.hides(eye, x, y, z, 3));
     this.crowd.show(this.all, this.riders.list, ground, eye, this.sees, since < 0.3 ? since : 0);

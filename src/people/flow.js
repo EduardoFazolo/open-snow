@@ -255,6 +255,7 @@ export class Flow {
       want = p.s > end - 1 ? 0 : min(want, sqrt(2 * 1.5 * max(end - p.s, 0)) + 0.3);
       // The way ends here, at a lift or a hut. Somebody who is watched stays standing.
       if (p.far > 90 && !seen(p.x, p.z, p.y)) return void (p.alive = false);
+      if (p.v < 1.5 && this.lift?.(p)) return void (p.alive = false); // on to the queue there (queue.js)
     }
     // ---- speed, and the turns
     p.v = to(p.v, want, (want > p.v ? 1.3 : 2.6) * dt);

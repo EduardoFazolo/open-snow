@@ -1,5 +1,6 @@
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
+import { bringPicture } from './bring.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { noiseTexture } from './noise.js';
@@ -403,7 +404,7 @@ const FAR = 900; // metres before the camera, from where the ground is painted b
 const pictures = Object.fromEntries(
   ['grain', 'crumb', 'rock', 'tracks'].map(n => {
     const t = new THREE.Texture();
-    new THREE.ImageBitmapLoader().load(`/scan/${n}.webp`, image => Object.assign(t, { image, needsUpdate: true }));
+    bringPicture(`/scan/${n}.webp`, at => new THREE.ImageBitmapLoader().loadAsync(at)).then(image => Object.assign(t, { image, needsUpdate: true }));
     return [n, t];
   }),
 );

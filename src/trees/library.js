@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
+import { bring } from '../bring.js';
 // Everything the forest is made of, as grown by tools/trees/build.py: boughs, their snow, trunks and the plan of each kind of tree.
 const at = '/trees/',
   raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
-  blob = n => fetch(at + n).then(r => r.blob());
+  blob = async n => new Blob([await bring(at + n)], { type: 'image/webp' });
 const [plan, bin, leafB, formB, barkB] = await Promise.all([
-  fetch(at + 'forest.json').then(r => r.json()),
-  fetch(at + 'forest.bin').then(r => r.arrayBuffer()),
+  bring(at + 'forest.json').then(b => JSON.parse(new TextDecoder().decode(b))),
+  bring(at + 'forest.bin'),
   blob('leaf.webp'),
   blob('form.webp'),
   blob('bark.webp'),

@@ -1,4 +1,5 @@
 import { ownStation } from './summit.js';
+import { bring } from '../bring.js';
 import { HALF, RAIL, canopy } from './terminal.js';
 import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
@@ -450,9 +451,9 @@ export function hardware(resort, basic, ends) {
 
 export async function streetLights(resort, basic, points) {
   if (!points) {
-    const res = await fetch('/data/baked/lamps.f32');
-    if (!res.ok || res.headers.get('content-type')?.includes('text/html')) return;
-    points = new Float32Array(await res.arrayBuffer());
+    const bytes = await bring('/data/baked/lamps.f32', { optional: true });
+    if (!bytes) return;
+    points = new Float32Array(bytes);
   }
   const t = resort.t,
     finish = attribute('finish', 'vec3');

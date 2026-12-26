@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { bring } from '../bring.js';
 import { texture, vec2, vec3 } from 'three/tsl';
 
 // Call once while constructing the terrain material. The border texels
@@ -7,10 +8,9 @@ export function villageSpill() {
   const map = new THREE.DataTexture(new Uint8Array(1536 * 3072), 1536, 3072, THREE.RedFormat);
   map.magFilter = map.minFilter = THREE.LinearFilter;
   map.needsUpdate = true;
-  fetch('/resort/spill.r8')
-    .then(r => r.arrayBuffer())
+  bring('/resort/spill.r8', { optional: true })
     .then(bytes => {
-      if (bytes.byteLength !== map.image.data.length) throw new Error('Invalid village spill map');
+      if (bytes?.byteLength !== map.image.data.length) throw new Error('Invalid village spill map');
       map.image.data.set(new Uint8Array(bytes));
       map.needsUpdate = true;
     })

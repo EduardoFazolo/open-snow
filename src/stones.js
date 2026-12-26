@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { bringPicture } from './bring.js';
 import {
   Fn,
   If,
@@ -189,12 +190,10 @@ export class Stones {
     const x = c.getContext('2d');
     x.fillStyle = '#808080';
     x.fillRect(0, 0, 1024, 1024);
-    const img = new Image();
-    img.onload = () => {
+    bringPicture('/scan/rock.webp', at => new THREE.ImageLoader().loadAsync(at)).then(img => {
       x.drawImage(img, 0, 0, 1024, 1024);
       t.needsUpdate = true;
-    };
-    img.src = '/scan/rock.webp';
+    });
     return t;
   }
   #read(k) {

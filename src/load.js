@@ -29,9 +29,11 @@ function pieces(body) {
   };
 }
 
+const pass = ms => new Promise(r => setTimeout(r, ms).unref?.()); // in the tests, where no file ever comes, it must not keep node awake
+
 /** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
     tell(true) when a file has failed several times in a row, tell(false) once everything moves again. */
-export function loader({ get = (...a) => fetch(...a), wait = ms => new Promise(r => setTimeout(r, ms)), tell = () => {}, silence = SILENCE } = {}) {
+export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => {}, silence = SILENCE } = {}) {
   const stuck = new Set();
   let heard = 0; // when the last bytes of any file came
   const mark = (url, bad) => {
@@ -49,6 +51,7 @@ export function loader({ get = (...a) => fetch(...a), wait = ms => new Promise(r
       const stop = new AbortController(),
         begun = performance.now(),
         watch = setInterval(() => performance.now() - Math.max(heard, begun) > silence * (failed + 1) && stop.abort(), silence / 20);
+      watch.unref?.(); // in the tests it must not keep node awake
       try {
         const headers = {};
         if (got && version) {

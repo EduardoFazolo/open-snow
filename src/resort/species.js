@@ -1,6 +1,7 @@
+import { bring } from '../bring.js';
 import { kinds } from '../trees/library.js';
 // What really grows where in Les 2 Alpes: the official forest map, and which of our trees stands for it at a given height and in a given crowd.
-const mapI = await fetch('/trees/species.png').then(r => r.blob()).then(b => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+const mapI = await bring('/trees/species.png').then(b => createImageBitmap(new Blob([b], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
 const W = mapI.width,
   H = mapI.height,
   ctx = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });

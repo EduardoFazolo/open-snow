@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { bring, bringPicture } from './bring.js';
 import { BONES, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
@@ -225,13 +226,8 @@ async function build(figure) {
   const { bones } = figure;
   const loader = new THREE.TextureLoader();
   const [bytes, thin, map, normalMap, finish, mirror, print, weave] = await Promise.all([
-    ...['shell', 'thin'].map(name =>
-      fetch(`/rider/${name}.bin`).then(res => {
-        if (!res.ok) throw Error(res.statusText);
-        return res.arrayBuffer();
-      }),
-    ),
-    ...['dye', 'grain', 'finish', 'mirror', 'print', 'weave'].map(name => loader.loadAsync('/rider/' + name + '.png')),
+    ...['shell', 'thin'].map(name => bring(`/rider/${name}.bin`)),
+    ...['dye', 'grain', 'finish', 'mirror', 'print', 'weave'].map(name => bringPicture(`/rider/${name}.png`, at => loader.loadAsync(at))),
   ]);
   weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
   print.flipY = false;

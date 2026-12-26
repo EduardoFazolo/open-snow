@@ -55,14 +55,12 @@ import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
-import { loader, part } from './load.js';
+import { bring } from './bring.js';
+import { part } from './load.js';
 import { warm } from './warm.js';
 
 const q = new URLSearchParams(location.search),
-  note = document.getElementById('load'),
-  calm = note.textContent,
-  load = loader({ tell: stuck => (note.textContent = stuck ? 'The mountain is not coming through. Still trying, please check your connection.' : calm) }),
-  bin = (n, o) => load(`/data/baked/${n}`, o),
+  bin = (n, o) => bring(`/data/baked/${n}`, o),
   json = async (n, o) => {
     const b = await bin(n, o);
     return b && JSON.parse(new TextDecoder().decode(b));

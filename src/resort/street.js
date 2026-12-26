@@ -1,4 +1,5 @@
 import { hardwareFinish } from './finishes.js';
+import { bring } from '../bring.js';
 import * as THREE from 'three/webgpu';
 import {
   smoothstep,
@@ -70,9 +71,9 @@ function car(body) {
   return join(parts);
 }
 export async function streetFurniture(resort, basic) {
-  const response = await fetch('/resort/street.f32');
-  if (!response.ok || response.headers.get('content-type')?.includes('text/html')) return;
-  const data = new Float32Array(await response.arrayBuffer());
+  const bytes = await bring('/resort/street.f32', { optional: true });
+  if (!bytes) return;
+  const data = new Float32Array(bytes);
   const t = resort.t,
     rgb = attribute('finish', 'vec3');
   const material = basic(

@@ -4,7 +4,7 @@ import { Fn, clamp, dot, exp, float, log2, max, mix, passTexture, pow, select, s
 // filter over the logarithm of the light: the large part follows a strong edge, so nothing gets a halo). What is large and brighter than snow in ordinary sun is held
 // back below white, small relief keeps its whole strength. The game's older curve (AgX) shows a small shadow on bright snow half as strongly: that read as clay.
 // It has no memory of earlier pictures, so nothing lags behind the eye or pumps; each large value comes from every point of the picture under it, so nothing flickers.
-const SHARE = 1 / 8, // the large light needs no more points than this
+const SHARE = 1 / 16, // the large light needs no more points than this
   LUM = vec3(0.26, 0.6, 0.14),
   state = {},
   quad = new QuadMesh(),
@@ -22,8 +22,8 @@ class LargeLight extends Node {
     this.first = target();
     this.second = target();
     this.updateBeforeType = NodeUpdateType.FRAME;
-    this.from = [texture(this.first.texture), texture(this.second.texture)];
-    this.answer = passTexture(this, this.first.texture);
+    this.from = [texture(this.first.texture)];
+    this.answer = passTexture(this, this.second.texture);
   }
   /** How large light is told from the light at a point, both in stops from sunlit snow: large = x * own + y. */
   sample(p) {
@@ -49,26 +49,25 @@ class LargeLight extends Node {
       make = (name, node) => Object.assign(new NodeMaterial(), { name: 'LargeLight ' + name, fragmentNode: node() });
     this.steps ??= [
       make('gather', Fn(() => {
-        // sixteen smooth readings cover every point underneath; each counts by its logarithm, so one spark weighs little
+        // thirty-six smooth readings cover every point underneath; each counts by its logarithm, so one spark weighs little
         const sum = vec2(0).toVar(), step = vec2(this.small).reciprocal();
-        for (let i = 0; i < 16; i++) {
-          const at = uv().add(step.mul(vec2(((i % 4) - 1.5) / 4, ((i >> 2) - 1.5) / 4))), air = this.flying?.sample(at),
+        for (let i = 0; i < 36; i++) {
+          const at = uv().add(step.mul(vec2(((i % 6) - 2.5) / 6, (Math.floor(i / 6) - 2.5) / 6))), air = this.flying?.sample(at),
             c = air ? picture.sample(at).rgb.mul(air.a.oneMinus()).add(air.rgb) : picture.sample(at).rgb,
             l = clamp(log2(max(dot(c, LUM), 1e-5).mul(look.exposure).div(look.key)), -7, 5);
-          sum.addAssign(vec2(l, l.mul(l)).div(16));
+          sum.addAssign(vec2(l, l.mul(l)).div(36));
         }
         return vec4(sum, 0, 1);
       })),
       // Across and down in one go: a step more costs far more here than these few readings of a tiny picture.
-      ...[0, 1].map(n => make(['wide', 'wide 2'][n], Fn(() => {
+      make('wide', Fn(() => {
         const step = vec2(this.small).reciprocal(), sum = vec2(0).toVar(), D = [0, ...O.slice(1), ...O.slice(1).map(o => -o)], G = [...W, ...W.slice(1)];
         let all = 0;
-        for (const [i, x] of D.entries()) for (const [j, y] of D.entries()) if (G[i] * G[j] > 0.001) sum.addAssign(this.from[n].sample(uv().add(step.mul(vec2(x, y)))).rg.mul(G[i] * G[j])), (all += G[i] * G[j]);
+        for (const [i, x] of D.entries()) for (const [j, y] of D.entries()) if (G[i] * G[j] > 0.001) sum.addAssign(this.from[0].sample(uv().add(step.mul(vec2(x, y)))).rg.mul(G[i] * G[j])), (all += G[i] * G[j]);
         sum.divAssign(all);
-        if (n) return vec4(sum, 0, 1);
         const v = max(sum.y.sub(sum.x.mul(sum.x)), 0), a = v.div(v.add(look.edge));
         return vec4(a, sum.x.mul(a.oneMinus()), 0, 1);
-      }))),
+      })),
     ];
     return this.answer;
   }
@@ -80,10 +79,10 @@ class LargeLight extends Node {
     this.second.dispose();
   }
 }
-// A bell of 2.5 points, two points in each smooth reading.
+// A bell of 1.6 points, two points in each smooth reading.
 const W = [], O = [];
 {
-  const g = Array.from({ length: 8 }, (_, i) => Math.exp(-0.5 * (i / 2.5) ** 2)), all = g[0] + 2 * g.slice(1, 7).reduce((a, b) => a + b);
+  const g = Array.from({ length: 8 }, (_, i) => Math.exp(-0.5 * (i / 1.6) ** 2)), all = g[0] + 2 * g.slice(1, 7).reduce((a, b) => a + b);
   W.push(g[0] / all), O.push(0);
   for (let i = 1; i < 7; i += 2) W.push((g[i] + g[i + 1]) / all), O.push((i * g[i] + (i + 1) * g[i + 1]) / (g[i] + g[i + 1]));
 }
@@ -125,9 +124,9 @@ export class Camera {
     const l = c => 0.26 * c.r + 0.6 * c.g + 0.14 * c.b, up = Math.max(sky.key.y, 0.24 + 0.4 * Math.max(sky.key.y, 0)),
       open = 0.93 * (l(sky.snowSun) * up + l(sky.ambient) * 0.75);
     this.exposure.value = (gain * 2 ** (this.bias.value - 0.1 * (1 - sky.pure))) / Math.max(open, 1e-5);
-    this.colour.value = 0.94 - 0.24 * (1 - sky.pure); // thick air: white and flat, and what forms there are shown more clearly
+    this.colour.value = 0.94 - 0.24 * (1 - sky.pure); // thick air: white and flat
     this.deep.value = 1 - 0.3 * (1 - sky.pure);
-    this.detail.value = 1.05 + 0.2 * (1 - sky.pure);
+    this.detail.value = 1.05 - 0.13 * (1 - sky.pure); // stronger in thick air it flickered in a fast glide
     const t = Math.min(1, Math.max(0, (sky.elevation + 2.5) / 3.5));
     this.on.value = film ? 0 : t * t * (3 - 2 * t);
   }

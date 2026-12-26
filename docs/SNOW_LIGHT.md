@@ -116,6 +116,13 @@ Pictures `docs/snowlight/b2_*.webp`: B1 left, B2 right; `b2_thrown_sun_shade`: a
 - **Black patches in shade:** 0/0 in `chop.js` where the ground itself turns from the sun. Only the Mac showed them. `tools/check/nan.mjs` rides six places and reads the light before the smoothing.
 - **Thrown snow (also without the switch):** billows of half a metre and fine torn edges instead of forms of 5 to 15 cm; tongues with gaps (`tongues` in `ride.wgsl.js`), drawn out along the flight. With the switch as bright as the sunlit snow beside it. Not solved: with the sun right behind the camera the thickest part at the board is still nearly flat white.
 
+## B4, misty day, cost, thrown snow near the lens (26 December)
+- **Misty day:** small relief is 0.92 there instead of 1.25 (`detail` in `camera.js`). Fast glide 5.50 before, 4.47 now (without the switch 4.40); clear day 5.04, as before. The soft forms stay.
+- **Cost (GTX 1070, 3024 x 1964):** cretes 101, powder 102, forest 102 % (before 103, 102, 103). The large light has a sixteenth of the points a side instead of an eighth, and two steps instead of three; edges show no halo. 100 +-1 is reached at one place of three. The Mac has to be measured again.
+- **Black patches:** `nan.mjs` begins with the ride that showed them (`patch`: 760,-60 heading 339, 11:30, close camera), and `tests/snowlight.test.js` works out the very line of `chop.js`: with the old line put back it fails. This PC's card hides the fault, so only the Mac can show that `patch` catches it.
+- **Thrown snow (also without the switch):** near the lens clods are smaller, torn, and gone right before it; `billow` in `ride.wgsl.js` gives the mass a light and a shaded side in forms of half a metre. **Not solved:** with the sun behind the camera that shows where the mass is thin or young; where it is thickest, late in a hard turn, it is still nearly flat white. Probably (not measured) the many layers lying over one another there even it out, so the next try would be fewer layers, not more shading.
+- Pictures `docs/snowlight/b4_*.webp`, before left, after right.
+
 ## C, learned against formula: the formula stays
 `tools/snowlight/learn.py`, three squares nobody trained on, error in stops (in brackets without the tracer's own noise):
 

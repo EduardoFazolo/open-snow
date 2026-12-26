@@ -110,6 +110,23 @@ Error against the truth in stops, on squares and hours nobody fitted (224 x 224 
 Shade is still too light and not blue enough: blue over red 1.24 at 13:00, the truth has 1.50; at 9:30 1.39 against 2.90. Thrown snow (`GameSnow.air`) now starts from the light of shaded ground itself (`inShade`), coloured cloth is held back below white instead of being bleached (`cloth` in `camera.js`).
 Pictures `docs/snowlight/b2_*.webp`: B1 left, B2 right; `b2_thrown_sun_shade`: a hard stop in the sun and one in full shade.
 
+## B3, below a pixel, cost, thrown snow (26 December)
+- **Below a pixel:** from 4 to 28 mm a pixel the lumps fade into the brightness they have together (0.96 to 0.97 of level snow), slopes and shadows alike. Flicker on the run, clear day, same run of the check, without the switch against with it: fast glide 5.00 and 5.05, 1 cm steps 2.33 and 1.54.
+- **Cost (GTX 1070, 3024 x 1964):** 103 to 105 % before, now 102 % at three places. The camera's bent curve is a small table (`lines`), its blur two steps instead of four. The goal of 100 is not reached; what is left is mostly the passes for the large light.
+- **Black patches in shade:** 0/0 in `chop.js` where the ground itself turns from the sun. Only the Mac showed them. `tools/check/nan.mjs` rides six places and reads the light before the smoothing.
+- **Thrown snow (also without the switch):** billows of half a metre and fine torn edges instead of forms of 5 to 15 cm; tongues with gaps (`tongues` in `ride.wgsl.js`), drawn out along the flight. With the switch as bright as the sunlit snow beside it. Not solved: with the sun right behind the camera the thickest part at the board is still nearly flat white.
+
+## C, learned against formula: the formula stays
+`tools/snowlight/learn.py`, three squares nobody trained on, error in stops (in brackets without the tracer's own noise):
+
+| Square | Formula | Network, many reads | Small network, only the shader's reads (187 numbers) |
+|---|---|---|---|
+| 13:00 | 0.44 (0.33) | 0.36 (0.20) | 0.37 (0.22) |
+| 9:30 | 0.65 (0.58) | 0.45 (0.35) | 0.49 (0.41) |
+| 11:00 | 0.50 (0.38) | 0.39 (0.23) | 0.42 (0.27) |
+
+The small one is 16, 25 and 16 % better, 28 to 33 % without the noise: about the fifth that was asked. It was never tried in the game. It knows only lumps in the sun, so in shade and for tracks and boots the formula would have to stay beside it, and it would add work while the cost is still above main. So it is left out. What it shows: most of the gain is at low sun, where the formula's shade is too light.
+
 ## Phase C, the smallest thing that comes near (about 50 minutes)
 - **Where it lives:** a map in the ground's own rings, beside `SnowPaint`: 8 rings of 512 x 512, four bytes a point, 1.6 cm in the first ring. **8.4 MB.** One number for the sun (small shadows, softened edges), one for sky and bounces, one for how much of the bounced light is sunlit, one spare for the density of the snow.
 - **When it works:** only on new strips, where snow changed, and when the sun moved. At 130 km/h about 35 000 points a picture, with 24 reads and 300 multiplications each: expected 0.02 to 0.05 ms on the M3 Pro, to be measured. The clock runs in real time, so the sun's share is renewed ring by ring over about 130 pictures; while the player turns the sky, the near rings first.

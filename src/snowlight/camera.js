@@ -1,5 +1,5 @@
-import { HalfFloatType, NodeMaterial, NodeUpdateType, QuadMesh, RenderTarget, RendererUtils, Node, Vector2 } from 'three/webgpu';
-import { Fn, clamp, dot, exp, exp2, float, log, log2, max, mix, passTexture, pow, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { DataTexture, DataUtils, HalfFloatType, LinearFilter, NodeMaterial, NodeUpdateType, QuadMesh, RedFormat, RenderTarget, RendererUtils, Node, Vector2 } from 'three/webgpu';
+import { Fn, clamp, dot, exp, float, log2, max, mix, passTexture, pow, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 // The camera of ?light=new: how light turns into a picture. Every action camera does it like this. Large light and shade are told apart from small relief (a guided
 // filter over the logarithm of the light: the large part follows a strong edge, so nothing gets a halo). What is large and brighter than snow in ordinary sun is held
 // back below white, small relief keeps its whole strength. The game's older curve (AgX) shows a small shadow on bright snow half as strongly: that read as clay.
@@ -59,10 +59,13 @@ class LargeLight extends Node {
         }
         return vec4(sum, 0, 1);
       })),
-      ...[0, 1, 2, 3].map(n => make(['across', 'down', 'across 2', 'down 2'][n], Fn(() => {
-        const from = this.from[n % 2], way = n % 2 ? vec2(0, 1) : vec2(1, 0), step = way.div(vec2(this.small)), sum = from.sample(uv()).rg.mul(W[0]).toVar();
-        for (let i = 1; i < W.length; i++) for (const s of [-1, 1]) sum.addAssign(from.sample(uv().add(step.mul(O[i] * s))).rg.mul(W[i]));
-        if (n !== 1) return vec4(sum, 0, 1);
+      // Across and down in one go: a step more costs far more here than these few readings of a tiny picture.
+      ...[0, 1].map(n => make(['wide', 'wide 2'][n], Fn(() => {
+        const step = vec2(this.small).reciprocal(), sum = vec2(0).toVar(), D = [0, ...O.slice(1), ...O.slice(1).map(o => -o)], G = [...W, ...W.slice(1)];
+        let all = 0;
+        for (const [i, x] of D.entries()) for (const [j, y] of D.entries()) if (G[i] * G[j] > 0.001) sum.addAssign(this.from[n].sample(uv().add(step.mul(vec2(x, y)))).rg.mul(G[i] * G[j])), (all += G[i] * G[j]);
+        sum.divAssign(all);
+        if (n) return vec4(sum, 0, 1);
         const v = max(sum.y.sub(sum.x.mul(sum.x)), 0), a = v.div(v.add(look.edge));
         return vec4(a, sum.x.mul(a.oneMinus()), 0, 1);
       }))),
@@ -84,16 +87,31 @@ const W = [], O = [];
   W.push(g[0] / all), O.push(0);
   for (let i = 1; i < 7; i += 2) W.push((g[i] + g[i + 1]) / all), O.push((i * g[i] + (i + 1) * g[i + 1]) / (g[i] + g[i + 1]));
 }
+// The two bent lines of this camera, worked out once: at every point of the picture they cost more than all the rest. First row: large light, in stops from sunlit snow, to stops on
+// the screen. Second: stops on the screen to light of the screen, with a soft foot and a soft end below white.
+const OUT = 0.6, // where sunlit snow lands, 1 is white
+  HIGH = 0.42, // how many stops something large may rise above it at most
+  EVEN = 0.5, // slopes a little turned away from the sun: the share of their stops that is left
+  TOE = 0.012, FROM = -9, TO = 6, N = 512;
+export const bent = b => {
+  const over = at => -0.15 * Math.log1p(Math.exp(Math.min(60, (b + at) / -0.15))); // 0 above -at, below it one stop a stop, without a corner
+  return b > 0 ? HIGH * (1 - Math.exp(-b / HIGH)) + Math.max(b - 1.3, 0) * 0.35 : b * EVEN + over(0.5) * (0.95 - EVEN) - over(1.4) * 0.6 + over(3) * 0.85;
+};
+export const shown = e => {
+  let y = OUT * 2 ** e;
+  y = ((y * y) / (y + TOE)) * (TOE * 1.6 + 1);
+  return y > 0.55 ? 0.55 + 0.42 * (1 - Math.exp((0.55 - y) / 0.42)) : y;
+};
+const lines = new DataTexture(new Uint16Array(N * 2), N, 2, RedFormat, HalfFloatType);
+for (let i = 0; i < N; i++) for (const [row, f] of [bent, shown].entries()) lines.image.data[row * N + i] = DataUtils.toHalfFloat(f(FROM + ((TO - FROM) * i) / (N - 1)));
+Object.assign(lines, { minFilter: LinearFilter, magFilter: LinearFilter, needsUpdate: true });
+const curve = (x, row) => texture(lines, vec2(x.sub(FROM).div(TO - FROM).mul((N - 1) / N).add(0.5 / N), row)).level(0).r;
 export class Camera {
   exposure = uniform(1);
   on = uniform(1); // 0: the older curve (films, night). Between the two at dusk
   key = uniform(1); // light of snow in ordinary sun, after exposure
-  out = uniform(0.6); // and where it lands, 1 is white
-  high = uniform(0.42); // how many stops something large may rise above it at most
-  even = uniform(0.5); // slopes a little turned away from the sun: the share of their stops that is left
   deep = uniform(1); // less in thick air, whose light is flat
   detail = uniform(1.05); // strength of small relief on snow; everything dark or coloured keeps 1
-  toe = uniform(0.012);
   colour = uniform(0.94);
   bias = uniform(0.55); // stops
   edge = uniform(0.3);
@@ -120,11 +138,8 @@ export class Camera {
       c = all.div(lum).toVar(), most = max(c.r, max(c.g, c.b)), least = c.r.min(c.g).min(c.b), full = most.sub(least).div(max(most, 1e-4)).toVar(), grey = smoothstep(0.62, 0.4, full), cloth = smoothstep(0.55, 0.8, full).mul(smoothstep(-0.1, 0.1, c.r.sub(c.b))).toVar(),
       own = mix(1, this.detail, grey.mul(smoothstep(-4, -2.2, base))),
       d = L.sub(large).mul(own).toVar(), // small shadows end softly: light goes round in every dent of real snow
-      bend = at => log(exp(base.add(at).div(-0.15).min(60)).add(1)).mul(-0.15), // 0 above -at, below it one stop a stop, without a corner
-      e = select(base.greaterThan(0), this.high.mul(exp(base.max(0).div(this.high).negate()).oneMinus()).add(base.sub(1.3).max(0).mul(0.35)), base.mul(this.even).add(bend(0.5).mul(float(0.95).sub(this.even))).sub(bend(1.4).mul(0.6)).add(bend(3).mul(0.85))).add(select(d.lessThan(0), exp(d.div(1.5)).oneMinus().mul(-1.5), d)),
-      y = this.out.mul(exp2(e)).toVar();
-    y.assign(y.mul(y).div(y.add(this.toe)).mul(this.toe.mul(1.6).add(1)));
-    y.assign(select(y.greaterThan(0.55), float(0.55).add(exp(y.sub(0.55).div(0.42).negate()).oneMinus().mul(0.42)), y));
+      e = curve(base, 0.25).add(select(d.lessThan(0), exp(d.div(1.5)).oneMinus().mul(-1.5), d)),
+      y = curve(e, 0.75).toVar();
     const room = float(0.98).div(most);
     y.assign(mix(y, exp(y.mul(-0.8).div(room)).oneMinus().mul(room), cloth)); // orange cloth in the sun is as bright as orange can be and stays orange; the sky and snow keep the paler colours of a bright picture
     const blue = c.b.sub(c.r).toVar(), tint = this.colour.mul(smoothstep(0.05, 0.25, blue).mul(smoothstep(1.6, 1.1, blue)).mul(0.1).sub(smoothstep(0.7, 1.4, blue).mul(0.12)).add(1)), // shade on snow is a clear blue, the sky no poster

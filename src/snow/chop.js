@@ -66,16 +66,17 @@ const soft = `  let l1=max(log2(max(length(dpx),length(dpy))/0.005)+0.3,0.35);
   let e1=g1.z*0.16-sink1; let e2=g2.z*0.064-sink2; let first=e1>=e2; let h=max(e1,e2); let own=max(h,0.0);
   let shown=smoothstep(-0.004,0.005,h);
   let tilt=select(((g2.xy-0.502)*8.0)*t,(g1.xy-0.502)*8.0,first)*shown*0.75;
-  let pm=sqrt(max(length(dpx)*length(dpy),1e-8));
+  let pm=sqrt(max(length(dpx)*length(dpy),1e-8)); let whole=1.0-smoothstep(0.004,0.028,pm); // how much of a lump a pixel still shows
   let flat=max(length(sun.xz),0.001); let way=sun.xz/flat; let rise=sun.y/flat+dot(slope.xz,way)/max(slope.y,0.2);
   var dark=0.0;
-  if(pm<0.05){ let d0=max(0.010,pm*0.8);
-    for(var i=0;i<5;i++){ let d=d0*exp2(f32(i)*0.9); let q=p+way*d; let l=max(l1-0.3,1.0)+f32(i)*0.3; var o=0.0;
-      if(i<3){o=textureSampleLevel(map,ss,t*q/3.1+0.37,l+1.3).z*0.064-sink2;}
-      if(i>1){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
+  if(whole>0.0){ let d0=max(0.010,pm*0.8);
+    for(var i=0;i<4;i++){ let d=d0*exp2(f32(i)*1.15); let q=p+way*d; let l=max(l1-0.3,1.0)+f32(i)*0.3; var o=0.0;
+      if(i<2){o=textureSampleLevel(map,ss,t*q/3.1+0.37,l+1.3).z*0.064-sink2;}
+      if(i>0){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
       dark=max(dark,smoothstep(-0.010,0.008,o-own-rise*d)); }
-    let none=smoothstep(-0.010,0.008,-rise*d0); dark=max(dark-none,0.0)/max(1.0-none,0.05)*(1.0-smoothstep(0.015,0.05,pm)); }
-  return vec4f(tilt,1.0-0.8*max(shown,dark),1.0-dark);
+    let none=smoothstep(-0.010,0.008,-rise*d0); dark=max(dark-none,0.0)/max(1.0-none,0.05); }
+  dark=mix(0.04*shown,dark,whole);
+  return vec4f(tilt*(0.35+0.65*whole),1.0-0.8*max(shown,dark),1.0-dark);
 }`;
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */
 export const chop = wgslFn(lightNew ? lumps.slice(0, lumps.indexOf('  let s1=textureSampleGrad')) + soft : lumps);

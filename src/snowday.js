@@ -3,7 +3,7 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { float, max, mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
+import { If, float, max, mix, smoothstep, texture, uniform, vec3, wgslFn } from 'three/tsl';
 import { glow } from './snow/glow.js';
 import { chop, lumpMap } from './snow/chop.js';
 import { lightNew } from './snowlight/on.js';
@@ -147,7 +147,10 @@ export class SnowDay {
   }
   /** Snow lets light through, so what turns away from the sun is never as dark as its slope says. */
   glow(normal, slope, bare, loose = normal, still = normal) {
-    normal.assign(lightNew ? mix(mix(loose, glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), this.filmed), still, this.film) : mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film));
+    if (lightNew) {
+      normal.assign(loose);
+      If(this.filmed.greaterThan(0), () => void normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film)));
+    } else normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film));
   }
   /** Where the sun does not reach, loose and packed snow are nearly the same white: the light shows the relief, the snow itself is not painted. */
   pale(surface, lit) {

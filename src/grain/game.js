@@ -131,6 +131,7 @@ export class GameSnow {
     const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, Math.min(this.lit() * 4, 1)); // even a quarter of the sun is much brighter than the sky
     snow.skyC = [a.r, a.g, a.b].map((v, i) => mix(v, grey * [0.98, 1, 1.08][i], 0.65) * 1.957 * sky);
     if (lightNew) {
+      snow.sunC = snow.sunC.map(v => v * 0.8); // as bright as the sunlit snow beside it, not brighter
       // The same light the snow on the ground has in the shade, a little more of it because a cloud sees the whole sky, and whiter: light goes round between the grains.
       const s = [c.r, c.g, c.b], w = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, ground = [a.r, a.g, a.b].map((v, i) => mix(s[i], [0.58, 0.92, 1.4][i] * w, 0.94) * terrain.glowBack.value * 0.75 + v), all = 0.3 * ground[0] + 0.52 * ground[1] + 0.18 * ground[2];
       snow.skyC = ground.map((v, i) => mix(v, all * [0.93, 1, 1.1][i], 0.6) * mix(this.inShade, this.inShade * 0.5, Math.min(this.lit() * 4, 1)));

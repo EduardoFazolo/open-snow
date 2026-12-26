@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { spring } from './body.js';
+import { MOST } from './motion/cork.js';
 // The camera that rides behind. It follows where you are going, not where the board points, a good half second later: first the
 // rider swings across the picture, then the view comes round. It sinks with him when he is pressed down, looks for the landing
 // while he flies, and never enters a house, a trunk or the snow.
@@ -37,6 +38,7 @@ export class Chase {
   fell = 0;
   aimed = V();
   seek = 0;
+  round = 0; // the side a cork is seen from
   constructor(resort, ground) {
     Object.assign(this, { resort, ground });
   }
@@ -279,19 +281,25 @@ export class Chase {
     const pace = spring(play, 'pace', Math.min(speed / 25, 1.2), 1.5, dt),
       high = spring(play, 'high', down || !riding ? 0 : 0.35 + 0.8 * clamp((r.landing?.time ?? 0) / 1.6, 0, 1), 3.2, dt),
       over = spring(play, 'over', down && !falling ? r.danger : 0, 3, dt), // danger behind the lip: rise and look over it
-      press = spring(play, 'press', down ? clamp(r.g - 1, -0.4, 2.5) : -0.35, 9, dt);
+      press = spring(play, 'press', down ? clamp(r.g - 1, -0.4, 2.5) : -0.35, 9, dt),
+      // A trick in a long flight wants to be seen: nearer, lower, against the sky and not the snow, a little from the side he lies over to. Back before he lands.
+      T = r.landing?.time ?? 0,
+      lies = r.cork?.on ? r.cork.far / MOST : 0,
+      show = Math.max(spring(play, 'show', !r.grounded && riding && r.trick && T > 0.38 ? Math.max(r.grab, lies) * smooth(r.air + T, 0.9, 1.5) : 0, 4, dt), 0);
+    if (lies > 0.05) this.round += (r.cork.turn - this.round) * ease(4, dt);
+    else if (r.grounded) this.round *= 1 - ease(4, dt);
     // Close behind and low when it runs, so that the ground rushes by. Pressed into a turn or a hollow, the lens sinks too.
     goal
       .copy(at)
-      .addScaledVector(d, -(4.05 - 0.3 * pace + 0.7 * fell))
-      .addScaledVector(side, lead * 0.62);
-    goal.y += 1.62 - 0.22 * pace + high - 0.13 * press + 0.55 * fell + 1.5 * over;
+      .addScaledVector(d, -(4.05 - 0.3 * pace + 0.7 * fell - 0.75 * show))
+      .addScaledVector(side, lead * 0.62 + 1.1 * this.round * show);
+    goal.y += 1.62 - 0.22 * pace + high * (1 - 0.8 * show) - 0.45 * show - 0.13 * press + 0.55 * fell + 1.5 * over;
     goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
     goal.sub(at);
     // Off a steep drop the hill behind him is high: come nearer instead of staying up there.
     {
       const L = goal.length();
-      const most = 4.9 + 0.8 * fell + 0.8 * over;
+      const most = 4.9 + 0.8 * fell + 0.8 * over - 1.3 * show;
       if (L > most) goal.multiplyScalar(most / L);
     }
     const anew = play.fresh;
@@ -299,7 +307,7 @@ export class Chase {
       this.offset.copy(goal);
       this.step = this.fell = 0;
       this.sides.clear();
-      this.thrown = this.throwV = this.rolled = this.rollV = this.seek = 0;
+      this.thrown = this.throwV = this.rolled = this.rollV = this.seek = this.round = 0;
       play.fresh = false;
     } else this.offset.lerp(goal, ease(6, dt));
     this.throwV -= (this.thrown * 130 + this.throwV * 15) * dt;
@@ -363,6 +371,7 @@ export class Chase {
       this.aimed.set(at.x + (land.x - at.x) * k, at.y + 1.2 + (land.y - at.y) * k, at.z + (land.z - at.z) * k);
     }
     if (this.seek > 0.003) aim.lerp(this.aimed, this.seek);
+    if (show > 0.01) aim.lerp(head.set(at.x, at.y + 1, at.z), 0.5 * show);
     if (fell > 0.01) aim.lerp(head.set(at.x, at.y + 0.5, at.z), 0.72 * fell); // he is what matters now
     if (Math.abs(this.swing) > 0.05) aim.lerp(head.set(at.x, at.y + 1.1, at.z), Math.min(Math.abs(this.swing) * 0.55, 0.85)); // beside him, look at him
     cam.lookAt(aim);

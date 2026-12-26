@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, dot, int, ivec2, max, min, mix, mrt, normalize, pow, smoothstep, texture, uniform, varying, vec3, vec4 } from 'three/tsl';
 import { Figure } from '../figure.js';
+import { Cork } from '../motion/cork.js';
 import { BONES } from '../motion/skeleton.js';
 const ROW = 35 * 3, // three lines for each bone of the people's body; skis and poles hang on bones that stay nothing
   TICK = 1 / 120,
@@ -29,6 +30,8 @@ export class Body {
       compress: 0, strain: 0, stumble: 0, stumbleSide: 1, air: 0, spinRate: 0, flip: 0, flipRate: 0, grab: 0, grabKind: '', landing: null, crash: 0, sink: 0, input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 },
     };
     this.flight = { time: 9 };
+    this.rider.tilt = new THREE.Quaternion();
+    this.cork = new Cork();
     this.map = Object.assign(new THREE.DataTexture(new Float32Array(2 * ROW * 4), ROW, 2, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const bones = attribute('bones', 'uvec4'),
       much = attribute('much', 'vec4'),
@@ -57,6 +60,8 @@ export class Body {
     this.figure.reset();
     this.fresh = true;
     this.rider.air = this.rider.low = this.rider.grab = 0;
+    this.cork.clear();
+    this.rider.tilt.identity();
   }
   /** The body at that moment of the run. dt: seconds since the last picture. */
   pose(way, time, dt) {
@@ -91,6 +96,9 @@ export class Body {
     f.addScaledVector(r.normal, -f.dot(r.normal)).normalize();
     this.#q.setFromRotationMatrix(this.#m.makeBasis(this.#s.crossVectors(f, r.normal), r.normal, f.negate()));
     if (r.flip) this.#q.multiply(this.#turn.setFromAxisAngle(X, -r.flip));
+    if (o.flies) this.cork.step(r, dt);
+    else if (this.cork.on) this.cork.clear(), r.tilt.identity();
+    this.#q.premultiply(r.tilt);
     figure.update(r, this.#p.set(o.x, o.y, o.z), this.#q, dt, time);
     this.#write();
     return o;

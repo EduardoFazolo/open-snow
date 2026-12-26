@@ -2,6 +2,7 @@ import { Handprints } from './snow-close.js';
 import { filmSnow } from '../snowday.js';
 import { Quaternion, Vector3 } from 'three';
 import { Rider } from '../rider.js';
+import { corked } from '../motion/cork.js';
 import { Walker } from '../walker.js';
 import { sample, schema, stances } from './format.js';
 import { blend } from './recorder.js';
@@ -43,6 +44,16 @@ export function poseAt(tracks, t, r, at) {
   wayAt(tracks, t, r, at);
   for (const key of fields) r[key] = value(tracks, key, t, key === 'load' ? 1 : 0);
   for (const key of controls) r.input[key] = value(tracks, key, t);
+  if (!r.tilt) return;
+  if (r.grounded || r.air < 0.1 || Math.abs(r.spinRate) < 1) r.tilt.identity();
+  else {
+    // When this flight ends: looked for once a flight, the film knows it.
+    if (!(t >= r.leaves && t < r.lands)) {
+      r.leaves = t;
+      for (r.lands = t; r.lands < t + 5 && !value(tracks, 'grounded', r.lands, 1); ) r.lands += 1 / 60;
+    }
+    corked(r, r.air, Math.max(r.lands - t, 0));
+  }
 }
 
 function resetSnow(tracks) {

@@ -11,6 +11,7 @@ mkdirSync('shots/style', { recursive: true });
 const swing = (t, half, gap = 0.12) => (t % half < gap ? 0 : (t / half) % 2 < 1 ? 1 : -1);
 const lip = d => (d < 12 ? 0 : d < 20 ? 0.012 * (d - 12) ** 2 : -Math.min((d - 20) * 0.5, 7) + 0.77);
 const air = (hold, more = {}) => ({ v: 15, deg: 16, from: 0.9, to: 4.2, shape: lip, keys: t => ({ tuck: 1, jump: t >= 0.75 && t < 1.2, ...(t >= 1.36 && t < 2.3 ? { ...hold, tuck: 0 } : {}), ...(t >= 1.3 && t < 1.9 ? more : {}) }) });
+const high = (hold, more) => ({ v: 16, deg: 16, from: 1, to: 3.9, shape: d => (d < 12 ? 0 : d < 22 ? 0.012 * (d - 12) ** 2 : 1.2 - (d - 22) * 0.1), keys: t => ({ tuck: 1, jump: t >= 0.7 && t < 1.2, ...(t >= 1.36 && t < 2.7 ? { ...hold, tuck: 0 } : {}), ...(t >= 1.2 && t < 2.75 ? more : {}) }) });
 export const CASES = {
   turns: { v: 15, deg: 18, from: 1.6, to: 5.4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 1.3) }) },
   quick: { v: 14, deg: 18, from: 1.2, to: 4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 0.75) }) },
@@ -24,6 +25,10 @@ export const CASES = {
   free: air({}),
   spin: air({ jump: 1, grab: 'indy' }, { steer: 1 }),
   flip: air({ jump: 1, grab: 'melon' }, { pitch: -1 }),
+  // Two seconds in the air: one and a half turns, free and with a grab; `rodeo` goes over as well.
+  cork: high({}, { steer: 1 }),
+  corkgrab: high({ jump: 1, grab: 'mute' }, { steer: -1 }),
+  rodeo: high({}, { steer: 1, pitch: -1 }),
 };
 const OFF = { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '', slide: 0, slideBrake: 0, tweak: 0 }, V = () => new THREE.Vector3(), DEG = 180 / Math.PI;
 /** How far the wrist of the grabbing hand is from where it should hold the board (cm), or nothing. */

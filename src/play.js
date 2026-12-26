@@ -674,6 +674,7 @@ export class Play {
       m = new THREE.Matrix4().makeBasis(x, r.normal, f.negate());
     out.setFromRotationMatrix(m);
     if (r.flip) out.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -r.flip));
+    out.premultiply(r.tilt);
   }
   /** film: { head: { p, q }, state, t, mount }, where a film shows how the body really was. */
   replayPose(dt, film) {
@@ -932,7 +933,8 @@ export class Play {
     // Knees and neck soak up most of it: a fine chatter on hard snow, almost none in powder, a soft dip on landing.
     const rough = r.grounded && !this.ride ? Math.min(speed / 16, 1) * (0.25 + 0.75 * g) * (0.5 + r.skid) : 0,
       t = this.time,
-      n = (a, b, c) => (Math.sin(t * a) + Math.sin(t * b + 1.3) + Math.sin(t * c + 4.1)) / 3;
+      n = (a, b, c) => (Math.sin(t * a) + Math.sin(t * b + 1.3) + Math.sin(t * c + 4.1)) / 3,
+      lies = V().set(0, 1, 0).applyQuaternion(r.tilt); // in a cork the hills lean over a little with him
     this.shake += (rough - this.shake) * ease(8, dt);
     const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.g - 1, 0) * 0.45, 2.4) : 0;
     this.wasAir = !r.grounded;
@@ -953,7 +955,7 @@ export class Play {
     cam.rotation.set(
       p + (n(61, 83, 47) * 0.0042 * this.shake - this.jolt * 0.32) * much,
       -h + n(53, 71, 39) * 0.0026 * this.shake * much,
-      (this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5)) * much,
+      (this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5) - 0.4 * Math.asin(clamp(lies.x * Math.cos(h) + lies.z * Math.sin(h), -1, 1))) * much,
       'YXZ',
     );
     // Falling, the horizon goes round with his head, most of the way and never in jerks. It levels out while he gets up.

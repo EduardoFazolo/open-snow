@@ -827,6 +827,11 @@ export class Figure {
       n.copy(Y).applyQuaternion(spin.copy(quat).multiply(flip.setFromAxisAngle(X, r.flip)));
       place.addScaledVector(n, 0.82);
     }
+    if (r.tilt && r.tilt.w < 0.99999) {
+      n.copy(Y).applyQuaternion(quat);
+      place.addScaledVector(n, -0.82);
+      place.addScaledVector(n.applyQuaternion(spin.copy(r.tilt).conjugate()), 0.82);
+    }
     this.#frame(place, face, dt, r.vel, changed);
     if (atOnce) this.#under();
     n.copy(Y).applyQuaternion(face);

@@ -30,5 +30,6 @@ export function orient(r, out) {
   side.crossVectors(f, r.normal);
   out.setFromRotationMatrix(m.makeBasis(side, r.normal, f.negate()));
   if (r.flip) out.multiply(new THREE.Quaternion().setFromAxisAngle(X, -r.flip));
+  if (r.tilt) out.premultiply(r.tilt);
   return out;
 }

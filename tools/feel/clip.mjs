@@ -13,7 +13,7 @@ import { RIDES } from './rides.mjs';
 const [, , port = 5317, name = 'turns', out = `shots/${name}.mp4`, mute] = process.argv,
   [wide, high] = (process.env.SIZE ?? '1920x1080').split('x').map(Number),
   full = !!process.env.SIZE, // a film to show, not to compare
-  ride = { ...RIDES[name], ...(process.env.FPS && { fps: +process.env.FPS }), ...(process.env.LONG && { s: +process.env.LONG }), ...(process.env.HOUR && { hour: +process.env.HOUR }) },
+  ride = { ...RIDES[name], ...(process.env.FPS && { fps: +process.env.FPS }), ...(process.env.LONG && { s: +process.env.LONG }), ...(process.env.HOUR && { hour: +process.env.HOUR }), ...(process.env.FIRST && { first: true }) },
   dir = mkdtempSync(join(tmpdir(), 'open-snow-clip-'));
 const plain = {
   ...ride,

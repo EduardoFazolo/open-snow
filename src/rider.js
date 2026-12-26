@@ -1,4 +1,5 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
+import { Cork } from './motion/cork.js';
 // Snowboard physics: a point mass on the real surface plus a board that only slides freely
 // along its length. Turning comes from the edge, never from steering velocity directly.
 export const G = 9.81;
@@ -48,6 +49,8 @@ export class Rider {
   flip = 0;
   spinRate = 0;
   flipRate = 0;
+  tilt = new Quaternion(); // how a long spin lies over (src/motion/cork.js): board and body, never the ride
+  cork = new Cork();
   skid = 0;
   load = 1;
   slip = 0; // how far the board really points off his heading, clockwise: `skew` and `drift` together
@@ -138,6 +141,8 @@ export class Rider {
       late: 0,
       deepest: 0,
     });
+    this.tilt.identity();
+    this.cork.clear();
     this.forward(this.vel).multiplyScalar(speed);
   }
   /** Ran into something that does not give way. speed: how fast into it. A light brush only costs balance. */
@@ -422,6 +427,8 @@ export class Rider {
     if (popped || gap > (G * n.y + ABSORB * (1 + this.low)) * dt * dt) {
       this.grounded = false;
       this.air = this.spin = this.flip = this.flipRate = this.skid = this.load = 0;
+      this.tilt.identity();
+      this.cork.clear();
       this.spinRate = popped && this.trick ? input.steer * 1.6 + carve * 0.4 : carve * 0.6;
       if (!popped) this.trick = false;
       this.late = popped ? 9 : 0;
@@ -632,6 +639,7 @@ export class Rider {
     this.spin += this.spinRate * dt;
     this.heading += this.spinRate * dt;
     this.flip += this.flipRate * dt;
+    this.cork.step(this, dt);
     this.edge = mix(this.edge, 0, ease(4, dt));
     this.roll = 0;
     pos.addScaledVector(vel, dt);
@@ -697,6 +705,8 @@ export class Rider {
     this.load = 1 + Math.min(impact / 6, 2);
     this.g = Math.max(this.g, Math.min(felt, 8) * 0.8);
     this.flip = this.flipRate = this.grab = 0;
+    this.tilt.identity();
+    this.cork.clear();
     this.grabKind = '';
     this.trick = false;
     const cause =

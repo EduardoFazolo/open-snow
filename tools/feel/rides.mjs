@@ -69,6 +69,23 @@ export const RIDES = {
       [5.2, 7.2, { jump: 1, grab: 'indy' }],
     ],
   },
+  /** The same lines, turning all the way through the two longest flights: corks, to the right with the hand on the board and to the left. */
+  cork: {
+    at: [2352, 733, -141, 16.6],
+    s: 10,
+    hour: 15,
+    keys: [
+      [0, 10, { tuck: 1 }],
+      [0.6, 1.6, { jump: 1, grab: 'melon' }],
+      [2.48, 2.73, { jump: 1 }],
+      [2.8, 3.75, { steer: -1 }],
+      [3.1, 3.9, { jump: 1, grab: 'mute' }],
+      [5.1, 5.35, { jump: 1 }],
+      [5.42, 6.7, { steer: 1 }],
+      [5.9, 6.8, { jump: 1, grab: 'indy' }],
+      [7.9, 8.7, { jump: 1, grab: 'nose' }],
+    ],
+  },
   /** Four grabs in the sun on the glacier (at 13.6 h), a turn in the third. */
   sun: {
     at: [2352, 733, -141, 16.6],

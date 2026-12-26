@@ -1,11 +1,13 @@
 import { schema, stances } from './format.js';
+import { put, take, most } from '../ghost/pack.js';
 import { Quaternion } from 'three';
 
 const HZ = 60,
   FALL_HZ = 30,
   BODY = schema.body[0],
-  PAGE = 300 * HZ, // rows are kept in pages of five minutes, made when they are needed
-  FALL_ROWS = 180 * FALL_HZ; // the last three minutes of falling
+  PAGE = 2 * HZ, // rows are packed two seconds at a time
+  FALL_ROWS = 180 * FALL_HZ, // the last three minutes of falling
+  FALL_PAGE = 5 * FALL_HZ;
 const rates = {
   position: 60,
   lead: 60,
@@ -43,16 +45,22 @@ const rates = {
 let stride = 0;
 const offsets = {},
   stepped = [],
+  scales = [], // the same whole steps a saved ride is written in: what goes into the file is, byte for byte, what it was before
+  orders = [],
   periods = [];
 for (const name of Object.keys(rates)) {
   offsets[name] = stride;
-  const [width, , mode] = schema[name];
+  const [width, scale, mode] = schema[name];
   for (let i = 0; i < width; i++, stride++) {
     stepped.push(mode === 'step');
+    scales.push(scale);
+    orders.push(mode === 'step' ? 1 : 2);
     periods.push(mode === 'clock' ? 24 : mode === 'cycle' ? 2 : mode === 'angle' ? 2 * Math.PI : 0);
   }
 }
-const o = offsets;
+const o = offsets,
+  packed = new Uint8Array(stride * most(PAGE)),
+  body = new Float64Array(BODY);
 function read(row, play, hour) {
   const { rider: r, cam, at, walker: w, walking, ride } = play;
   at.toArray(row, o.position);
@@ -94,12 +102,18 @@ function read(row, play, hour) {
 }
 
 // Falls lie one after another in a single track. Frames come at any rate, so each fall is laid on an even clock here.
-function fallsOf(ring, count, start) {
+function fallsOf(read, count, start) {
   const w = BODY + 1,
     list = [],
     values = [],
     rows = [];
-  for (let k = Math.max(0, count - FALL_ROWS); k < count; k++) if (ring[(k % FALL_ROWS) * w] >= start) rows.push((k % FALL_ROWS) * w);
+  const from0 = Math.max(0, count - FALL_ROWS),
+    ring = new Float64Array((count - from0) * w);
+  for (let k = from0; k < count; k++) {
+    const at = (k - from0) * w;
+    read(k % FALL_ROWS, ring, at);
+    if (ring[at] >= start) rows.push(at);
+  }
   for (let i = 0; i < rows.length; ) {
     let j = i;
     while (j + 1 < rows.length && ring[rows[j + 1]] - ring[rows[j]] < 0.25) j++;
@@ -144,22 +158,53 @@ export class Recorder {
   kinds = new Array(32768);
   times = new Float64Array(32768);
   count = 0;
-  fallen = new Float64Array(FALL_ROWS * (BODY + 1)); // time, then the whole body
+  fallen = []; // five seconds of falling each: time and place, and the turns of the body in 16 bits; made when he falls
   falls = 0;
   pages = [];
-  /** Up to three hours are kept whole, 6.6 MB for every five minutes ridden. Only then the oldest makes room. */
+  live = new Int32Array(PAGE * stride); // the page that is being written, not packed yet
+  #open = null; // a page somebody reads, unpacked: which, and its rows
+  /** Up to three hours are kept whole, some 0.3 MB for every five minutes ridden. Only then the oldest makes room. */
   constructor(seconds = 10800) {
     this.capacity = seconds * HZ + 1;
   }
-  /** The page that holds a row of the ring; the row begins there at (i % PAGE) * stride. */
-  #page(i) {
-    const k = Math.floor(i / PAGE);
-    return (this.pages[k] ??= new Float64Array(Math.min(PAGE, this.capacity - k * PAGE) * stride));
+  #rowsOf(k) {
+    return Math.min(PAGE, this.capacity - k * PAGE);
+  }
+  /** The page is full: from now on it is a few packed bytes. */
+  #close(k) {
+    const n = this.#rowsOf(k);
+    let at = 0;
+    for (let c = 0; c < stride; c++) at = put(this.live, c, stride, n, orders[c], packed, at);
+    this.pages[k] = packed.slice(0, at);
+    this.#open = null;
+  }
+  /** Page k of the ring as whole numbers, but for the rows that are being written now. */
+  #page(k) {
+    if (this.#open?.k !== k) {
+      const rows = this.#open?.rows ?? new Int32Array(PAGE * stride),
+        bytes = this.pages[k],
+        n = this.#rowsOf(k);
+      let at = 0;
+      if (bytes) for (let c = 0; c < stride; c++) at = take(bytes, at, n, orders[c], rows, c, stride);
+      this.#open = { k, rows };
+    }
+    return this.#open.rows;
+  }
+  #written(row) {
+    const last = (this.frames - 1) % this.capacity; // the page of the newest row is still open, unless that row filled it
+    return Math.floor(row / PAGE) === Math.floor(last / PAGE) && row <= last ? this.live : this.#page(Math.floor(row / PAGE));
   }
   /** One value of the ring, for the tests. */
   at(row, column) {
-    return this.#page(row)[(row % PAGE) * stride + column];
+    return this.#written(row)[(row % PAGE) * stride + column] / scales[column];
   }
+  /** One moment of a fall. */
+  #fall = (k, out, at) => {
+    const { spots, turns } = this.fallen[Math.floor(k / FALL_PAGE)],
+      i = k % FALL_PAGE;
+    for (let c = 0; c < 4; c++) out[at + c] = spots[4 * i + c];
+    for (let c = 3; c < BODY; c++) out[at + 1 + c] = turns[i * (BODY - 3) + c - 3] / 32767;
+  };
   static stride = stride;
   get duration() {
     return Math.max(0, Math.min(this.capacity, this.frames) - 1) / HZ;
@@ -185,37 +230,44 @@ export class Recorder {
     if (cut || view) this.event(cut ? 'cut' : 'view', null, this.frames / HZ);
     while (this.frames <= end * HZ + 1e-7) {
       const row = this.frames % this.capacity,
-        rows = this.#page(row),
+        rows = this.live,
         base = (row % PAGE) * stride;
       const f = cut || !dt || !this.frames ? 1 : Math.min(1, (this.frames / HZ - this.time) / dt);
       for (let i = 0; i < stride; i++) {
         let d = b[i] - a[i];
         const period = periods[i];
         if (period) d -= Math.round(d / period) * period;
-        rows[base + i] = stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) ? b[i] : a[i] + d * f;
+        rows[base + i] = Math.round((stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) ? b[i] : a[i] + d * f) * scales[i]);
       }
-      if (!view && f < 1)
-        this.qa
-          .fromArray(a, o.orientation)
-          .slerp(this.qb.fromArray(b, o.orientation), f)
-          .toArray(rows, base + o.orientation);
+      if (!view && f < 1) {
+        const q = this.qa.fromArray(a, o.orientation).slerp(this.qb.fromArray(b, o.orientation), f),
+          at = base + o.orientation,
+          s = scales[o.orientation];
+        rows[at] = Math.round(q.x * s);
+        rows[at + 1] = Math.round(q.y * s);
+        rows[at + 2] = Math.round(q.z * s);
+        rows[at + 3] = Math.round(q.w * s);
+      }
       this.frames++;
+      if ((row + 1) % PAGE === 0 || row + 1 === this.capacity) this.#close(Math.floor(row / PAGE));
     }
-    const { figure } = play,
-      w = BODY + 1;
+    const { figure } = play;
     if (figure?.ragdoll?.active) {
-      const last = this.falls ? this.fallen[((this.falls - 1) % FALL_ROWS) * w] : -1;
-      if (end - last > 1 / FALL_HZ - 1e-6) {
-        const at = (this.falls++ % FALL_ROWS) * w;
-        this.fallen[at] = end;
-        figure.save(this.fallen, at + 1);
+      if (!this.falls || end - this.fell > 1 / FALL_HZ - 1e-6) {
+        const k = this.falls++ % FALL_ROWS,
+          i = k % FALL_PAGE,
+          { spots, turns } = (this.fallen[Math.floor(k / FALL_PAGE)] ??= { spots: new Float64Array(FALL_PAGE * 4), turns: new Int16Array(FALL_PAGE * (BODY - 3)) });
+        figure.save(body, 0);
+        spots[4 * i] = this.fell = end;
+        for (let c = 0; c < 3; c++) spots[4 * i + 1 + c] = body[c];
+        for (let c = 3; c < BODY; c++) turns[i * (BODY - 3) + c - 3] = Math.round(body[c] * 32767);
       }
     }
     this.time = end;
     this.previous = b;
     this.current = a;
   }
-  // Only saving or opening playback copies the ring. Align every rate to the
+  // Only saving or opening playback unpacks the ring. Align every rate to the
   // oldest retained sample, even if the write cursor just wrapped around.
   snapshot(meta = {}) {
     if (!this.frames) throw Error('Ride for a moment first.');
@@ -229,15 +281,16 @@ export class Recorder {
         step = HZ / hz,
         values = new Float64Array(Math.ceil(count / step) * width);
       tracks[name] = { hz, values };
-      lanes.push({ from: o[name], width, step, values });
+      lanes.push({ from: o[name], width, step, scale: schema[name][1], values });
     }
+    const fresh = (this.frames % this.capacity); // here the oldest rows begin, in the middle of the page that is being written
     // Once through the ring, a whole row at a time: one pass per track reads the same megabytes 29 times and holds the picture up.
     for (let i = 0, at = start % this.capacity, rows, row; i < count; i++, at++, row += stride) {
       if (at === this.capacity) at = 0;
-      if (!i || at % PAGE === 0) (rows = this.#page(at)), (row = (at % PAGE) * stride);
-      for (const { from, width, step, values } of lanes) {
+      if (!i || at % PAGE === 0 || at === fresh) (rows = this.#written(at)), (row = (at % PAGE) * stride);
+      for (const { from, width, step, scale, values } of lanes) {
         if (i % step) continue;
-        for (let c = 0, k = (i / step) * width; c < width; c++) values[k + c] = rows[row + from + c];
+        for (let c = 0, k = (i / step) * width; c < width; c++) values[k + c] = rows[row + from + c] / scale;
       }
     }
     tracks.day = { hz: 1, values: [358] }; // The live sky defaults to 24 December 2026.
@@ -249,7 +302,7 @@ export class Recorder {
         data = this.events[i];
       events.push({ time, type, ...(type === 'crash' ? { speed: data } : type === 'jump' ? { power: data } : data) });
     }
-    const falls = fallsOf(this.fallen, this.falls, start / HZ);
+    const falls = fallsOf(this.#fall, this.falls, start / HZ);
     if (falls.values.length) tracks.body = { hz: FALL_HZ, values: falls.values };
     return { date: new Date().toISOString(), ...meta, duration: this.duration, tracks, events, falls: falls.list };
   }

@@ -78,7 +78,12 @@ export async function streetFurniture(resort, basic) {
     rgb = attribute('finish', 'vec3');
   const material = basic(
     t,
-    t.shade(rgb, normalize(varying(normalLocal)), positionWorld, vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4)),
+    t.shade(
+      rgb,
+      normalize(varying(normalLocal)),
+      positionWorld,
+      vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4).add(rgb.mul(t.lampLight(positionWorld.xz)).mul(normalLocal.y.max(0))), // what lies on the ground looks up into the lamps like the ground itself
+    ),
   );
   const start = resort.batches.length;
   const make = (g, r = 114, n = 220) => batch(resort, g, material, r, n);

@@ -406,6 +406,9 @@ const pictures = Object.fromEntries(
     return [n, t];
   }),
 );
+// Street lamps: a warm white, bright under each lamp and soon dark between two of them (the map reaches from one to the next, and lit evenly the whole village lay in beige).
+const LAMP = () => vec3(1.0, 0.68, 0.42),
+  pool = g => g.mul(g).mul(0.4);
 export class TerrainView {
   group = new THREE.Group();
   shapes = new THREE.Scene(); // the ground's bare form; what you see of it is `sheet`
@@ -491,11 +494,11 @@ export class TerrainView {
     this.lampAt = p => {
       const u = p.sub(this.area.xy).div(this.area.zw),
         e = abs(u.sub(0.5));
-      return texture(roadTex, u)
-        .level(0)
-        .g.mul(this.lamps)
+      return pool(texture(roadTex, u).level(0).g)
+        .mul(this.lamps)
         .mul(smoothstep(0.495, 0.48, max(e.x, e.y)));
     };
+    this.lampLight = p => LAMP().mul(this.lampAt(p));
     const laneTex = new THREE.DataTexture(lanes, meta.width >> 2, meta.height >> 2, THREE.RGFormat, THREE.FloatType);
     laneTex.needsUpdate = true;
     Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
@@ -851,7 +854,7 @@ export class TerrainView {
           .add(this.skyLight(n))
           .add(this.sunColor.mul(mix(mix(0.09, 0.05, this.snowDay.film), 0.16, lit)).mul(up.oneMinus().add(0.1))); // sunlit snow in front of a shaded wall lights it
       return this.haze(
-        albedo.mul(light.add(vec3(1.0, 0.58, 0.27).mul(this.lampAt(wp.xz)).mul(n.y.mul(-0.25).add(0.75)))).add(extra),
+        albedo.mul(light.add(this.lampLight(wp.xz).mul(n.y.mul(-0.25).add(0.75)))).add(extra),
         wp,
       );
     });
@@ -1344,7 +1347,7 @@ export class TerrainView {
         const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves
         return this.haze(
           base
-            .mul(incident.add(spill(p, this.lamps)).add(vec3(1.0, 0.58, 0.27).mul(town.g).mul(this.lamps).mul(k).mul(1.6)))
+            .mul(incident.add(spill(p, this.lamps)).add(LAMP().mul(pool(town.g)).mul(this.lamps).mul(k).mul(1.6)))
             .mul(x.z)
             .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
             .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base)))),

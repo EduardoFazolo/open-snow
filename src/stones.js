@@ -463,7 +463,7 @@ export class Stones {
       // All of it per pixel: most stones cover fewer pixels than they have corners.
       const day = t.sunlit(positionWorld.xz).toVar(), // is the snow round it in the sun?
         sun = day.mul(level > 1 ? t.castFor(positionWorld.add(t.sunDir.mul(0.6)), positionWorld) : t.cast(positionWorld)),
-        lamp = vec3(1.0, 0.58, 0.27).mul(t.lampAt(positionWorld.xz)),
+        lamp = t.lampLight(positionWorld.xz),
         light = t.sunColor
           .mul(sun)
           .mul(max(dot(n, t.sunDir), 0))

@@ -208,8 +208,10 @@ export class Play {
   gaze = V();
   bank = 0;
   pov = 0;
+  behind = false; // on foot he wants to be seen from behind
+  outside = false; // and is
   toggleView() {
-    if (this.walking) return;
+    if (this.walking) return void (this.behind = !this.behind);
     this.first = !this.first;
     this.figure.headless(this.first);
     this.fresh = true;
@@ -266,13 +268,17 @@ export class Play {
     const f = this.#flight,
       c = this.cam;
     if (f && (f.t += dt / f.long) >= 1) this.#flight = null;
-    this.figure.seen = false;
-    if (!this.#flight) return;
+    const g = this.figure, whole = on => (on = on && this.walking) !== g.outside && ((g.outside = on), g.headless(this.first));
+    g.seen = false;
+    if (!this.walking) this.outside = false;
+    if (!this.#flight) return void whole(this.outside);
+    f.p.addScaledVector(this.rider.vel, dt); // it goes along with him
     if (this.first && this.figure.ahead) this.figure.ahead.value = 1; // passing through his own shoulder shows nothing
     const k = f.t * f.t * (3 - 2 * f.t);
     c.position.lerpVectors(f.p, c.position, k);
     c.quaternion.copy(f.q.clone().slerp(c.quaternion, k));
     this.figure.seen = c.position.distanceTo(this.figure.eye(V())) > 0.42; // his head is there until the view arrives in it
+    whole(g.seen);
   }
   /** Bent over the bindings. Returns true while the board has to wait for him. */
   #strap(dt) {
@@ -376,6 +382,7 @@ export class Play {
       else (w.yaw += x * 2.6 * stick), (w.pitch = clamp(w.pitch - y * 1.7 * stick * over, -1.45, 1.3));
       this.#handle(w);
     }
+    w.swings = this.swings;
     const { events } = this.hands, before = events.length;
     this.hands.update(dt);
     for (let i = before; i < events.length; i++) {
@@ -384,6 +391,7 @@ export class Play {
     }
     if (this.hands.busy) w.input.x = w.input.y = 0;
     else if (this.hands.mode === 'roll') this.hands.roll.steer(w, dt);
+    const from = this.cam.position.clone(), turned = this.cam.quaternion.clone(); // the last picture
     // On foot the last piece of time is never left over: at a run 1/120 s is four centimetres, and the picture would shake.
     for (let n = Math.ceil(this.acc / DT - 1e-6), h = this.acc / n; n > 0; n--) {
       w.step(h);
@@ -420,6 +428,14 @@ export class Play {
       -w.roll,
       'YXZ',
     );
+    // From behind, as long as his hands do not work with the snow and there is room for the lens.
+    const was = this.outside, idle = this.behind && this.hands.idle && this.hands.knees.v < 0.05;
+    if (idle && (this.cramped = Math.max((this.cramped ?? 0) - dt, 0)) === 0) {
+      const eye = V().copy(c.position), q = c.quaternion.clone();
+      this.outside = this.chase.foot(this, dt, !was);
+      if (!this.outside) c.position.copy(eye), c.quaternion.copy(q), (this.cramped = 0.5);
+    } else this.outside = false;
+    if (was !== this.outside) this.#flight = { p: from, q: turned, t: 0, long: 0.45 };
     this.dir.set(Math.sin(w.yaw), 0, -Math.cos(w.yaw));
     if (Math.abs(c.fov - LENS) > 0.05) {
       c.fov += (LENS - c.fov) * ease(4, dt);

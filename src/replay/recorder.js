@@ -65,7 +65,7 @@ function read(row, play, hour) {
   cam.position.toArray(row, o.camera);
   cam.quaternion.toArray(row, o.orientation);
   row[o.fov] = cam.fov;
-  row[o.first] = +(walking || play.first);
+  row[o.first] = +(walking ? !play.figure?.outside : play.first);
   row[o.heading] = walking ? w.yaw : r.heading;
   r.normal.toArray(row, o.normal);
   row[o.edge] = r.edge;

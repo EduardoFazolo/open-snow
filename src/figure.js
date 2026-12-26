@@ -401,7 +401,7 @@ export class Figure {
       // The override pass needs the complete head even in goggles. Draw
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
-        const shade = !!scene.overrideMaterial, far = (!this.first || this.watched) && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
+        const shade = !!scene.overrideMaterial, far = (!this.first || this.watched || (this.walking && this.outside)) && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
         const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
         if (!scene.overrideMaterial && camera.isPerspectiveCamera)
           for (let i = 0; i < 2; i++) {
@@ -411,7 +411,7 @@ export class Figure {
           }
         this.sleeve.value = 0.2 - this.handy;
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
-        const end = !this.watched && (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
+        const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);
@@ -427,10 +427,11 @@ export class Figure {
   }
   headless(on) {
     this.first = on;
-    if (this.mesh) this.mesh.material = (on || this.walking) && !this.watched ? this.interior : this.exterior;
+    if (this.mesh) this.mesh.material = (this.walking ? !this.outside : on) && !this.watched ? this.interior : this.exterior;
   }
   /** Somebody else's eyes look at him (the mountain from above, a pause): he is whole, head and all, whatever he himself sees. */
   watched = false;
+  outside = false; // on foot, seen from behind
   watch(on) {
     if (on === this.watched) return;
     this.watched = on;
@@ -727,7 +728,7 @@ export class Figure {
     const first = !this.walking;
     if (first) {
       this.walking = true;
-      if (this.mesh) this.mesh.material = this.interior;
+      this.headless(this.first);
     }
     axis.set(1, 0, 0).applyQuaternion(this.world[13].q);
     const jumped = this.frameP.distanceToSquared(w.pos) > 1;

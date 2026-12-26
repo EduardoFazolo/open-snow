@@ -98,6 +98,12 @@ The shell uses the terrain’s `skyLight` for diffuse irradiance and the existin
 
 Play already calls `headless()`, `eye()` and `updateWalk()`. The interior material keeps the `ahead` uniform. When looking ahead in goggles, it discards the entire interior body, including hands and legs. Walking and looking down restore the full outfit below the collar. The draw range excludes the head, hood and collar in first person and the board and bindings on foot. The shadow override always includes the head.
 
+On foot V shows him from behind (`foot` in `src/chase.js`); then `figure.outside` draws him whole, head included.
+
+### How he walks since 26 December 2026
+
+`src/walker.js` decides where each boot stands or flies, `src/motion/walk.js` derives everything above from the two feet: how far they are apart turns hips, shoulders and arms, the boot that stands takes the weight. The recorded curves below are no longer played for him; they remain the measure for angles and for the people on the runs. A boot stands where it really came down, at most 2 cm beside its print. `tools/rider/feet.mjs` prints all of it.
+
 ### Walk derivation and limits
 
 The six [CMU 07 walk conversions](https://github.com/adventuring/mocap/tree/f80c3e254b375ed1ce5aa47cdcf62c46fb52a7cf/CMU/7.walk) are 07_01, 02, 03, 06, 07 and 08. Horizontal displacement over duration gives 1.345, 1.311, 1.005, 1.225, 1.315 and 1.354 m/s respectively, assuming centimetres and 120 Hz. The BVH reader skips the calibration row, follows the declared rotation orders and uses the subject's fixed segment offsets. The right ankle's maximum forward excursion defines cycle zero. Seven complete strides pass the duration filter.

@@ -151,14 +151,14 @@ export class Walk {
       // ---- arms against the legs: bent and quick when he runs, long and easy when he walks
       local(chestP, o.chest, 0, 0.448, s * 0.212, shoulder);
       const go = -s * stride, drift = 0.02 * sin(time * 1.7 + s) * rest;
-      const lift = lerp((0.02 + 0.33 * go) * act, (go > 0 ? 0.78 : 0.62) * go - 0.02, run) + rest * (-0.02 + 0.03 * s) + drift;
-      const bend = lerp(0.36 + 0.2 * act * max(go + 0.2, 0), 1.62 + 0.2 * go, run);
+      const lift = lerp((0.02 + 0.33 * go) * act, (go > 0 ? 0.82 : 0.62) * go + 0.1, run) + rest * (-0.02 + 0.03 * s) + drift;
+      const bend = lerp(0.36 + 0.2 * act * max(go + 0.2, 0), 1.5 - (go > 0 ? 0.3 : -0.16) * go, run);
       arm.copy(facing).multiply(turn(Y, 0.3 * clamp(off, -1.3, 1.3))).multiply(turn(X, -s * (0.17 + 0.1 * soft * act + 0.03 * run))).multiply(turn(Z, lift));
       local(shoulder, arm, 0, -0.3, 0, joint);
       local(joint, lower.copy(arm).multiply(turn(Y, s * 0.35 * run)).multiply(turn(Z, bend)), 0, -0.27, 0, o.wrist[i]);
       o.elbow[i].set(-1, 0, 0).applyQuaternion(arm);
       o.hand[i].setFromAxisAngle(Y, s * 0.24 + drift * 4).multiply(turn(Z, -0.06 + 0.1 * go * act));
-      o.curl[i] = 0.26 + 0.35 * run;
+      o.curl[i] = 0.26 + 0.6 * run;
       o.hold[i].firm = 0;
     }
     // The board goes under the right arm. He bends to it, takes it by the edge and brings it up. There it goes with his ribs.
@@ -166,11 +166,13 @@ export class Walk {
     const lifted = smooth(this.took, 0.15, 0.85), bow = 1 - smooth(this.took, 0.25, 0.9);
     if (!this.from) this.from = { p: board.p.clone(), q: board.q.clone() };
     o.board.p.copy(CARRY.p);
-    o.board.p.x += 0.02 * run - 0.035 * stride;
-    o.board.p.z += 0.03 * over;
+    // Looking down at his feet he lets it slide back and holds it off a little, or it lies across the whole picture.
+    const aside = spring(this, 'aside', smooth(-w.pitch, 0.35, 1), 7, dt), back = 0.24 * aside;
+    o.board.p.x += 0.02 * run - 0.035 * stride - back;
+    o.board.p.z += 0.03 * over + 0.03 * aside;
     o.board.p.y += high + 0.8 * bounce - 0.02 * run - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) * 0.6;
-    o.board.p.applyQuaternion(half.copy(facing).multiply(turn(Y, 0.2 * off * rest)));
-    o.board.q.copy(half).multiply(turn(Y, -0.05 * stride)).multiply(turn(Z, 0.03 * stride)).multiply(CARRY.q);
+    o.board.p.applyQuaternion(half.copy(facing).multiply(turn(Y, 0.42 * clamp(off, -1.3, 1.3)))); // with his shoulders
+    o.board.q.copy(half).multiply(turn(Y, -0.05 * stride - 0.12 * aside)).multiply(turn(Z, 0.03 * stride - 0.14 * aside)).multiply(CARRY.q);
     if (lifted < 1) {
       o.board.p.lerpVectors(this.from.p, v.copy(o.board.p), lifted);
       o.board.q.copy(other.copy(this.from.q).slerp(o.board.q, lifted));
@@ -182,7 +184,7 @@ export class Walk {
       o.chest.slerp(other.copy(facing).multiply(turn(Z, -1.3)), bow);
       for (let i = 0; i < 2; i++) o.bend[i] = lerp(o.bend[i], 1.55, bow);
     }
-    edge(o.board.p, o.board.q, o.wrist[1]);
+    edge(o.board.p, o.board.q, o.wrist[1], -back * lifted); // the hand stays where it was
     o.elbow[1].set(-0.75, -0.1, 0.6).applyQuaternion(facing);
     o.curl[1] = 0.95;
     if (w.hands) reach(o, w, view);

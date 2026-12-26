@@ -38,6 +38,7 @@ export class Walker {
   effort = 0;
   bob = 0;
   sway = 0;
+  swings = 1; // how much of it the player wants to see
   input = { x: 0, y: 0, run: false };
   feet = { [-1]: foot(), 1: foot() };
   events = [];
@@ -370,12 +371,13 @@ export class Walker {
       this.bob += (up - this.bob) * ease(22, dt);
       this.sway += (lat - this.sway) * ease(9, dt);
     } else (this.level = this.pos.y), (this.sink = d || this.sink);
-    this.roll = this.sway * 0.3;
+    const { swings } = this;
+    this.roll = this.sway * 0.3 * swings;
     // Looking aside the eyes go round the neck.
     this.eye.set(
-      this.pos.x + Math.cos(this.yaw) * this.sway + NECK * (Math.sin(this.yaw) - Math.sin(this.body)),
-      this.level + 1.68 - this.sink + this.bob,
-      this.pos.z + Math.sin(this.yaw) * this.sway - NECK * (Math.cos(this.yaw) - Math.cos(this.body)),
+      this.pos.x + Math.cos(this.yaw) * this.sway * swings + NECK * (Math.sin(this.yaw) - Math.sin(this.body)),
+      this.level + 1.68 - this.sink + this.bob * swings,
+      this.pos.z + Math.sin(this.yaw) * this.sway * swings - NECK * (Math.cos(this.yaw) - Math.cos(this.body)),
     );
   }
 }

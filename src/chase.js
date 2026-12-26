@@ -185,6 +185,70 @@ export class Chase {
       cam.updateProjectionMatrix();
     }
   }
+  /** On foot, over his right shoulder. It turns with the mouse, exactly, and only its distance changes: nearer at once when a wall comes between, back slowly.
+      Returns false where there is no room for it: then he looks through his own eyes. */
+  foot(play, dt, anew) {
+    const { cam, walker: w } = play,
+      { ground } = this,
+      cp = Math.cos(w.pitch);
+    d.set(Math.sin(w.yaw) * cp, Math.sin(w.pitch), -Math.cos(w.yaw) * cp);
+    head.set(w.pos.x, w.level - w.sink + 1.5, w.pos.z);
+    goal.copy(head).addScaledVector(d, -2.7);
+    goal.x += Math.cos(w.yaw) * 0.42;
+    goal.z += Math.sin(w.yaw) * 0.42;
+    goal.y += 0.12;
+    goal.sub(head);
+    const way = this.reach(head, goal);
+    if (anew) (this.near = way), (this.over = 0);
+    this.near = way < this.near ? way : this.near + (way - this.near) * ease(2.5, dt);
+    if (this.near < (anew ? 0.36 : 0.26)) return false;
+    // never under the snow, nor behind the edge of a bank
+    let low = 0;
+    for (const t of [0.5, 0.75, 1, 1.15]) {
+      const k = t * this.near,
+        x = head.x + goal.x * k,
+        z = head.z + goal.z * k;
+      low = Math.max(low, (Math.max(ground.height(x, z), play.hands.floor(x, z)) + 0.35 - head.y - goal.y * k) / Math.max(t, 0.75));
+    }
+    this.over += (low - this.over) * (anew ? 1 : ease(low > this.over ? 18 : 4, dt));
+    const c = cam.position.copy(head).addScaledVector(goal, this.near);
+    c.y += this.over;
+    this.clear(c);
+    c.y = Math.max(c.y, play.hands.floor(c.x, c.z) + 0.25);
+    cam.rotation.set(w.pitch - Math.atan(this.over / 5), -w.yaw, 0, 'YXZ');
+    return true;
+  }
+  /** How much of the way from a along v is free of walls, 0..1. Exact, so that it never jumps from one step of the way to the next. */
+  reach(a, v) {
+    const { resort } = this,
+      B = resort.boxes,
+      room = 0.32;
+    let free = 1;
+    for (const k of resort.bg.get(Math.floor(a.x / 40) * 4096 + Math.floor(a.z / 40)) ?? []) {
+      const c = Math.cos(B[k + 2]),
+        s = Math.sin(B[k + 2]),
+        dx = a.x - B[k],
+        dz = a.z - B[k + 1];
+      let from = 0,
+        to = free;
+      for (const [p, q, half, last] of [
+        [dx * c + dz * s, v.x * c + v.z * s, B[k + 3] + room],
+        [dz * c - dx * s, v.z * c - v.x * s, B[k + 4] + room],
+        [a.y, v.y, B[k + 5] + room, true], // a house has a roof and stands on the ground
+      ]) {
+        if (Math.abs(q) < 1e-6) {
+          if (p > half || (!last && p < -half)) to = -1;
+          continue;
+        }
+        const t0 = ((last ? (q > 0 ? -1e6 : half) : -Math.sign(q) * half) - p) / q,
+          t1 = ((last ? (q > 0 ? half : -1e6) : Math.sign(q) * half) - p) / q;
+        from = Math.max(from, t0);
+        to = Math.min(to, t1);
+      }
+      if (from < to) free = Math.min(free, from);
+    }
+    return free;
+  }
   update(play, dt, lens) {
     if (play.ride?.matrix) return this.#cabin(play, dt, lens);
     // While he tumbles he is where his hips are, on the board where the board is. The view passes from one to the other, it does not jump.

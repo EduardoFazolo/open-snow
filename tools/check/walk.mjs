@@ -29,8 +29,7 @@ try {
       const w = P.walker, f = P.figure;
       w.place(x, z, a * D);
       w.pitch = view === 'down' ? -1.15 : 0;
-      if (view === 'v' && !P.behind) P.toggleView();
-      f.watch(out);
+      if (P.behind !== (view === 'v')) P.toggleView();
       const every = what === 'run' ? 5 : what === 'turn' ? 9 : 8, all = 100 + every * 8;
       for (let i = 0; i < all; i++) {
         Object.assign(w.input, { x: what === 'side' ? 1 : 0, y: what === 'back' ? -1 : what === 'turn' || what === 'side' ? 0 : 1, run: what === 'run' });
@@ -38,6 +37,8 @@ try {
         g.sim(1 / 60);
         if (i < 70) continue; // the smoothing needs some twenty pictures
         if (out) {
+          f.outside = true; // the game sets it back in every step
+          f.headless(P.first);
           const h = a * D + (view === 'side' ? Math.PI / 2 : Math.PI), far = 2.9, cam = P.cam;
           cam.position.set(w.pos.x + Math.sin(h) * far, w.pos.y + 1.15, w.pos.z - Math.cos(h) * far);
           cam.position.y = Math.max(cam.position.y, g.play.ground.height(cam.position.x, cam.position.z) + 0.5);
@@ -48,8 +49,6 @@ try {
         const n = (i - 100) / every;
         if (n >= 0 && Number.isInteger(n)) { const e = g.renderer.domElement, s = e.width / 1600; c.drawImage(e, out ? 380 * s : 0, out ? 30 * s : 0, out ? 840 * s : e.width, out ? 840 * s : e.height, (n % cols) * W, Math.floor(n / cols) * H, W, H); }
       }
-      f.watch(false);
-      if (P.behind) P.toggleView();
       return k.toDataURL('image/png');
     }, what, view, x, z, a);
     const file = `shots/${pre}_${what}_${view}.png`;

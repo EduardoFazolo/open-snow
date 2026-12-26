@@ -3,7 +3,7 @@ import { Fn, wgslFn, instancedArray, instanceIndex, int, ivec2, vec2, uniform, t
 import { RideSnow } from './ride.js';
 import { MAP, TEXEL, SPAN, AIR, PUFF } from './ride.wgsl.js';
 import { BOARD } from '../motion/skeleton.js';
-// The new snow in the game (only on the test page, newsnow.html). The mountain gives the ground, the rider's own board does the cutting, the game's ground
+// The snow in the game while he rides free. The mountain gives the ground, the rider's own board does the cutting, the game's ground
 // asks here how deep the snow is cut and how it leans, and what flies is laid over the finished picture.
 const   ZERO = 2400, // metres above the sea that count as 0, so that small numbers stay exact
   MOST = 24, // steps in one picture
@@ -23,17 +23,20 @@ const foreign = t => Object.assign(new THREE.ExternalTexture(t), { minFilter: TH
 export class GameSnow {
   airy = uniform(new THREE.Vector3()); // middle of the dust, and how strong it is
   mid = uniform(new THREE.Vector3()); // middle of the maps, and 1 once they are filled
-  thick = 3; // how much a given dust hides
+  thick = 2.2; // how much a given dust hides
   sunny = 1.8; // how bright the lit side is
   burst = 1.05; // how much of a push goes up (see ride.js)
   kick = 1.4; // how hard a landing throws the snow out to the sides
   throwAhead = 1; // how much a sideways slide throws ahead of the board
-  clear = 0.88; // how much thinner the cloud is between the camera and him
+  clear = 0.95; // how much thinner the cloud is between the camera and him
   top = 16; // metres per second; no push throws snow faster
-  much = 18; // dust that flying snow sheds (75 in the box, where the snow is deeper)
+  much = 13; // dust that flying snow sheds (75 in the box, where the snow is deeper)
+  hard = 0.8; // how much of that is left on a groomed run
+  slide = 0.4; // and in a hard stop, where he would vanish in his own cloud
   dark = 1; // how much more the shaded side of the cloud darkens than in the box
-  rim = RIM;
+  rim = uniform(RIM); // in a film the drawn trail ends sooner
   farther = 1.3; // how much deeper the far trail lies than in the old snow
+  filled = false; // the maps hold something
   on = false; // he rides, and this snow makes his track
   left = 0;
   share = 1; // of the screen's points that the flying snow is drawn with
@@ -83,7 +86,7 @@ export class GameSnow {
   }
   /** Once a picture, before the ground is drawn. */
   step() {
-    const { play, snow, sky } = this, r = play.rider, pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? ((pace > 24 && pace < 85) || !this.on ? 480 : 720)); let steps = Math.min(Math.floor(this.left * HZ), MOST); const dt = steps / HZ; // small cells and very high speed need finer steps
+    const { play, snow, sky } = this, r = play.rider, film = r.sink == null; this.rim.value = film ? 16 : RIM; this.mid.value.z = film ? 0 : +this.filled; const pace = r.vel.length() * 3.6, HZ = (snow.hz = this.rate ?? ((pace > 24 && pace < 85) || !this.on ? 480 : 720)); let steps = Math.min(Math.floor(this.left * HZ), MOST); const dt = steps / HZ; // small cells and very high speed need finer steps
     this.left = Math.min(this.left - dt, 1 / HZ);
     this.on = r.sink != null && !play.walking && !play.ride && !play.falling;
     if (!this.on && !this.last) return void (this.flies = false);
@@ -97,7 +100,7 @@ export class GameSnow {
     this.last = now;
     const V = steps ? now.at.clone().sub(was.at).divideScalar(dt) : new THREE.Vector3(), turn = steps ? 2 * new THREE.Vector3().copy(now.q.clone().multiply(was.q.clone().conjugate())).dot(now.N) / dt * Math.sign(now.q.dot(was.q) || 1) : 0;
     const firm = play.ground.surface(now.at.x, now.at.z, 0), speed = V.length();
-    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm); const hit = this.hit; this.hit *= Math.exp(-dt * 5); snow.dust = this.much * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick * clamp(5 - this.idle, 0, 1); snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top; snow.kick = this.kick * hit; snow.fling = this.throwAhead; snow.margin = 0.17 + 0.22 * Math.min(hit, 1); snow.deep *= 1 + 0.7 * Math.min(hit, 1);
+    snow.soft = mix(0.34, 0.1, firm); snow.deep = mix(0.24, 0.1, firm); const hit = this.hit; this.hit *= Math.exp(-dt * 5); snow.dust = this.much * mix(1, this.hard, firm) * mix(1, this.slide, clamp(Math.max(r.skid, Math.abs(Math.sin(r.slip))) * 1.4, 0, 1)) * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick * clamp(5 - this.idle, 0, 1); snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top; snow.kick = this.kick * hit; snow.fling = this.throwAhead; snow.margin = 0.17 + 0.22 * Math.min(hit, 1); snow.deep *= 1 + 0.7 * Math.min(hit, 1);
     snow.inside = play.first ? 1 : 0; snow.clear = play.first ? 0 : this.clear;
     const kmh = speed * (r.skid > 0.5 ? 1.5 : 1);
     snow.cell = !this.on ? Math.max(snow.cell, 0.05) : kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;
@@ -110,7 +113,7 @@ export class GameSnow {
     const v3 = a => [a.x, a.y, a.z], off = !this.on || !r.grounded, base = 0.012, e = this.device.createCommandEncoder();
     snow.run(e, steps, i => { const k = steps ? (i + 1) / steps : 1, l = (a, b) => a.clone().lerp(b, k), N = l(was.N, now.N).normalize(), T = l(was.T, now.T).normalize(), S = T.clone().cross(N).normalize(); return (this.board = { at: v3(l(was.at, now.at).addScaledVector(N, -base)), T: v3(T), S: v3(S), N: v3(N), V: v3(V), turn, off, lean: r.normal.dot(S) }); }, sun);
     this.device.queue.submit([e.finish()]);
-    this.mid.value.set(now.at.x, now.at.z, 1);
+    this.mid.value.set(now.at.x, now.at.z, 1); this.filled = true;
     this.airy.value.set(snow.sky[0] + snow.home[0], snow.sky[2] + snow.home[1], snow.thick);
   }
   /** What flies, once the game knows how deep its picture is. */

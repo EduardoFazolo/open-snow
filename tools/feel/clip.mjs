@@ -1,7 +1,7 @@
 // Rides a written-down ride in the real game and films it, with the sound the game makes to it.
 //   bash tools/turn.sh node tools/feel/clip.mjs <port> <ride> <out.mp4> [mute]
 // The same ride on two versions of the game gives a fair before and after.
-// PAGE=newsnow.html films another page of the game, such as the test copy with the new snow.
+// PAGE=oldsnow.html films another page of the game, such as the snow from before.
 // STATES=ride.json also writes down what the game told the sound engine; hear.mjs makes sound of that without drawing anything.
 import puppeteer from 'puppeteer-core';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';

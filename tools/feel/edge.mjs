@@ -9,7 +9,7 @@ const files = [];
 try {
   const p = await b.newPage(); let errs = 0; p.on('pageerror', e => errs++ < 5 && console.log('ERR', String(e.stack ?? e).slice(0, 600))); p.on('console', m => m.type() === 'error' && !/404/.test(m.text()) && errs++ < 5 && console.log(m.text().slice(0, 900)));
   await p.evaluateOnNewDocument(() => { window.WebSocket = class { addEventListener() {} close() {} send() {} }; });
-  await p.goto(`http://localhost:${port}/newsnow.html?test&scale=1&hour=14`); await p.waitForFunction('window.game?.ready', { timeout: 70000 });
+  await p.goto(`http://localhost:${port}/index.html?test&scale=1&hour=14`); await p.waitForFunction('window.game?.ready', { timeout: 70000 });
   await p.exposeFunction('keep', (n, d) => { const f = `${D}${pre}_${n}.jpg`; files.push(f); writeFileSync(f, Buffer.from(d, 'base64')); });
   if (js) await p.evaluate(js);
   const out = await p.evaluate(async speeds => {

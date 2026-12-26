@@ -121,8 +121,8 @@ export class Tracks {
   depth = instancedArray(N * N, 'float');
   read = storage(this.depth.value, 'float', N * N).toReadOnly();
   jobs = [];
-  snow = null; // the new snow makes his trail itself (test page only, src/grain/game.js)
-  close = null; // finer snow round somebody who walks (the same page, src/grain/close.js)
+  snow = null; // the snow of grains makes his trail itself in free riding (src/grain/game.js); in films and saved rides it is still drawn here
+  close = null; // finer snow round somebody who walks (src/grain/close.js)
   last = null;
   ox = null;
   oz = null;
@@ -257,7 +257,8 @@ export class Tracks {
       powder = (1 - g) * rock,
       speed = r.vel.length();
     r.nose(f);
-    const x = r.pos.x,
+    const own = this.snow && r.sink != null,
+      x = r.pos.x,
       z = r.pos.z,
       from = this.last;
     if (!from) {
@@ -272,7 +273,7 @@ export class Tracks {
       // Standing still he goes on sinking, straight down.
       if (r.sink > 0.05 && r.sink > (this.trailD ?? 0) + 0.015) {
         this.trailD = r.sink;
-        if (!this.snow) this.add(x - f.x * REACH, z - f.z * REACH, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
+        if (!own) this.add(x - f.x * REACH, z - f.z * REACH, Math.atan2(f.x, -f.z), 0.62, this.trailW ?? 0.6, r.sink, -0.25);
       }
       return;
     }
@@ -315,7 +316,7 @@ export class Tracks {
     this.yaw = (this.yaw ?? yaw) + (yaw - (this.yaw ?? yaw)) * (1 - Math.exp(-d / 0.3)); // soon, but never as a corner
     const width = Math.min(this.trailW + this.yaw * (live ? 0.6 : 0.4), 0.8), // wider, and a piece no longer fits the square it is laid in (BOX): its cut end stays as a scratch
       ahead = live ? 0 : (REACH * Math.cos(turned)) / d; // the soft trail of the films has a round end, laid from the nose
-    if (!this.snow) this.add(
+    if (!own) this.add(
       (x + from.x) / 2 + dx * ahead,
       (z + from.z) / 2 + dz * ahead,
       way,

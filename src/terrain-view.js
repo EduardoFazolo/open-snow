@@ -879,7 +879,7 @@ export class TerrainView {
           hang: this.treeSnow,
         });
     this.paint = new SnowPaint();
-    if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the test page
+    if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the snow the board cuts itself (src/grain/)
     this.paint.setup((p, px) => {
       const u = uvOf(p),
         e = abs(u.sub(0.5)),
@@ -1020,8 +1020,8 @@ export class TerrainView {
         const ctlAt = texture(ctl, u).toVar(),
           town = texture(roadTex, u).toVar(),
           well = far ? vec4(0) : wellFn(p).toVar(),
-          fresh = tracks.snow && !far ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the new snow (test page)
-          close = far ? null : tracks.close, // somebody walks: 3 mm cells round the feet (test page, src/grain/close.js)
+          fresh = tracks.snow && !far ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the snow the board cuts itself (src/grain/)
+          close = far ? null : tracks.close, // somebody walks: 3 mm cells round the feet (src/grain/close.js)
           closer = close ? close.weight(near0).toVar() : float(0),
           closeLit = vec2(1).toVar(),
           farAt = q => farFn({ p: q, buf: tracks.farRead, focus: this.rider, px, near: tracks.snow ? tracks.snow.rim : 16 }),

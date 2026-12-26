@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   port = process.argv[2] ?? 5173,
-  LEAST = 2, // per cent of the picture: a good throw changes 4 (steady within 0.3), no throw 0.1
+  LEAST = 8, // per cent of the picture: a hard stop changes 19, riding straight 2
   bad = [];
 const b = await puppeteer.launch({
   executablePath: CHROME,
@@ -54,6 +54,11 @@ const powder = bad.length
         P = g.play,
         dice = Math.random,
         flying = [g.powder.mesh, g.powder.shade, g.spray.mesh],
+        S = globalThis.newSnow, // the snow the board itself throws: it only moves in pictures that are drawn
+        blank = function () {
+          this.flies = false;
+          Object.getPrototypeOf(this).air.call(this);
+        },
         look = async () => {
           for (let i = 0; i < 9; i++) {
             await new Promise(requestAnimationFrame);
@@ -77,11 +82,17 @@ const powder = bad.length
         for (let i = 0; i < 106; i++) {
           Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
           g.sim(1 / 60);
+          if (i > 45) {
+            await new Promise(requestAnimationFrame);
+            g.frame();
+          }
           if (i !== 85 && i !== 95 && i !== 105) continue;
           const on = await look(),
             was = flying.map(m => m.visible);
           for (const m of flying) m.visible = false;
+          if (S) S.air = blank;
           const off = await look();
+          if (S) delete S.air;
           flying.forEach((m, k) => (m.visible = was[k]));
           let n = 0;
           for (let k = 0; k < on.length; k += 4) n += Math.max(...[0, 1, 2].map(c => Math.abs(on[k + c] - off[k + c]))) > 9;
@@ -94,7 +105,7 @@ const powder = bad.length
     });
 if (powder !== null && powder < LEAST)
   bad.push(
-    `a hard stop throws no visible snow: it changes ${powder} % of the picture, at least ${LEAST} wanted (src/snow/powder.js)`,
+    `a hard stop throws no visible snow: it changes ${powder} % of the picture, at least ${LEAST} wanted (src/grain/game.js, src/snow/powder.js)`,
   );
 // The film replay draws with its own snow, sky and lens: a change anywhere in the ground can break it unseen.
 const film = bad.length

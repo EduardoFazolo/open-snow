@@ -134,7 +134,7 @@ const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
 const CLOUD = 9, // metres each way that the shadow of flying snow reaches
   cloudScene = new THREE.Scene();
-const newSnow = location.pathname.includes('newsnow') ? new (await import('./grain/game.js')).GameSnow(renderer) : null; // the test copy of the game, see newsnow.html
+const newSnow = location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
 const tracks = new Tracks(),
   caster = new THREE.RenderTarget(1024, 1024, {
     depthBuffer: false,
@@ -688,6 +688,7 @@ export function frame() {
   terrain.mark(scene);
   pipeline.render();
 }
+let fell = false; // he was already falling in the last picture
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
@@ -777,6 +778,9 @@ window.game = {
     spray.off = play.walking || !!play.ride || play.falling;
     powder.eye = play.first ? cam : null;
     powder.head = play.figure.eye((powder.head ??= new THREE.Vector3()));
+    // The new snow flies only from the board, and he has just come off it: the moment he goes down throws its own cloud.
+    if (newSnow && play.falling && !fell && play.rider.sink != null) powder.burst(play.rider, 3 + 0.4 * play.rider.vel.length(), 1 - ground.surface(play.at.x, play.at.z, 0));
+    fell = play.falling;
     if (play.falling) powder.lie(play.figure.ragdoll.center);
     if (play.falling && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
@@ -784,7 +788,8 @@ window.game = {
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
     newSnow?.pass(dt);
-    powder.update(play.rider, dt, ground, spray.off || !!newSnow, sky.key, spray.gust);
+    // Through his own eyes the new snow flies too low to be seen: there the older powder still stands up before him.
+    powder.update(play.rider, dt, ground, spray.off || (!!newSnow && !play.first), sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
     // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.
@@ -908,7 +913,7 @@ if (q.get('warm') !== '0') // ?warm=0: without, to compare
     game,
     () => idle(0),
     [tracks, terrain.paint, resort.forest, stones, newSnow],
-    newSnow ? [] : [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
+    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade],
   );
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';

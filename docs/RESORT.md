@@ -58,3 +58,10 @@ The rig check verifies every route, wheel tangent, mast attachment and sampled r
 `tools/fetch_peaks.py data/raw` downloads IGN laser heights (5 m) and tree cover for 40 x 40 km; `tools/bake_peaks.py data/raw data/baked` turns them into
 `peak_10m.u16` (ground), `far_25m.u16` (skyline) and `cover_20m.rgba` (trees, open sky, bare rock, broken ground). Every mountain in that square throws a real shadow
 (`widePass` in `src/terrain-view.js`). Source: IGN, Licence Ouverte / Etalab 2.0.
+
+## What photographs show of the houses (Wikimedia Commons, only looked at, none kept)
+
+- Large residences: white or cream render with tall fields of brown wood or brick-red cladding between, small wooden balconies one above the other for each flat, stair towers of plain render, often one long slope or a low ridge over the whole block, stepped down along the hill.
+- Chalets and hotels: plaster on the ground floor, dark brown wood above, wide eaves, a balcony across the gable, sometimes a dormer in the long slope.
+- Newer groups at the edge of the resort: many small gables beside each other over one long house, dark grey metal roofs, red-brown wood.
+- From above the village reads as brown and cream under white roofs, never grey.

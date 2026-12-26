@@ -64,6 +64,7 @@ import { within } from './resort/halls.js';
 import { hallwork, wallBoxes, floors } from './resort/hallwork.js';
 import { entrances, openStation, stations } from './resort/gates.js';
 import { gatework } from './resort/gatework.js';
+import { signs } from './resort/signs.js';
 
 const basic = (t, color, pos) => {
   const m = new THREE.MeshBasicNodeMaterial({ fog: false });
@@ -277,6 +278,7 @@ export class Resort {
     roofRails(this, basic);
     if (raw.queue !== false) this.gates = entrances(this, near, { placeAt, shuttled }); // where one waits at the lifts, for src/people/queue.js too
     hallwork(this, basic);
+    signs(this, basic);
     if (this.gates) gatework(this, basic);
     for (const h of this.halls) h.around = h.high = null; // only for building; the outlines of all neighbours hang on them
     if (this.halls.length) ground.floors = floors(this.halls); // last: everything that is set down by rule stands on the snow

@@ -9,8 +9,8 @@ export const facade =
   siding: texture_2d<f32>, plasterMap: texture_2d<f32>, cement: texture_2d<f32>, masonry: texture_2d<f32>,
   ss: sampler, dx: vec2<f32>, dy: vec2<f32>) -> mat4x4<f32> {
   var result: mat4x4<f32>;
-  let wing = floor(round(layoutCode)/8.0);
-  let family = round(layoutCode)-wing*8.0;
+  let wing = floor(round(layoutCode)/16.0);
+  let family = round(layoutCode)-wing*16.0;
   if ((kind > 0.5 && kind < 1.5)) { result[0] = vec4<f32>(0.90,0.925,0.95,0.0); return result; }
   if (kind > 4.5 && kind < 5.5) {
     let strip = slats(uv.x*0.55,px*0.55,0.95)*step(0.32,uv.y%4.8)*step(uv.y%4.8,2.84);
@@ -33,15 +33,15 @@ export const facade =
     let bayU=uv.x/max(bay,1.0);
     let cell=vec2<f32>(floor(bayU)+wing,round(uv.y/2.75));
     let lamp=onLight(seed,cell);
-    let glow=lamp*(1.0-smoothstep(0.1,0.55,abs(fract(bayU)-0.5)))*(0.23-0.1*shop);
-    let ledge=select(vec3<f32>(0.36,0.345,0.32)*(0.58+0.34*shop),vec3<f32>(0.085,0.061,0.045),kind<3.5);
+    let glow=lamp*(1.0-smoothstep(0.1,0.55,abs(fract(bayU)-0.5)))*(0.23-0.1*min(shop,1.0));
+    let ledge=select(vec3<f32>(0.36,0.345,0.32)*(0.58+0.34*min(shop,1.0)),vec3<f32>(0.085,0.061,0.045),kind<3.5);
     result[0] = vec4<f32>(select(ledge,vec3<f32>(0.87,0.89,0.92),kind>5.5),select(0.0,-(1.0+floor(h2(cell+seed*83.0)*15.0)+glow*0.55),glow>0.001 && kind<5.5)); return result;
   }
   let s = fract(seed * vec3<f32>(17.3,53.7,91.1));
   let plaster = mix(vec3<f32>(0.46,0.33,0.24),vec3<f32>(0.79,0.78,0.74),sqrt(s.x));
   let tone = mix(vec3<f32>(0.12,0.060,0.033),vec3<f32>(0.43,0.268,0.145),s.y);
   // weathered darker up on the mountain
-  let wood = tone*select(1.0,0.21,round(layoutCode)%8.0==6.0 && kind<0.5);
+  let wood = tone*select(1.0,0.21,round(layoutCode)%16.0==6.0 && kind<0.5);
   let phase = s.xy*3.0;
   if (kind > 1.5) {
     let t = grain(siding,ss,uv+phase,dx,dy,1.57);
@@ -55,10 +55,10 @@ export const facade =
   let r = h2(cell+seed*31.0);
   let ground = level == 0.0;
   let retail = ground && shop > 0.5;
-  let style = clamp(i32(round(family)),0,7);
-  let width = array<f32,8>(${widths.join(',')})[style];
-  let sill = array<f32,8>(${sills.join(',')})[style];
-  let head = array<f32,8>(${heads.join(',')})[style];
+  let style = clamp(i32(round(family)),0,9);
+  let width = array<f32,10>(${widths.join(',')})[style];
+  let sill = array<f32,10>(${sills.join(',')})[style];
+  let head = array<f32,10>(${heads.join(',')})[style];
   let halfW = bay * select(select(width*0.5,0.205,ground && style!=7),0.446,retail);
   let low = select(select(sill,0.83,ground && style!=7),0.16,retail);
   let high = select(head,2.38,retail);
@@ -74,10 +74,10 @@ export const facade =
   if (style==4) { clad=level>=floor(height/2.75)-1.0; }
   if (style==5) { clad=abs(q.x)>bay*0.425; }
   if (style==6) { clad=true; }
-  if (style==7) { clad=false; }
+  if (style>6) { clad=false; }
   var wall = select(plaster,wood,clad);
   var scan: vec3<f32>;
-  if (uv.y < select(select(0.76,2.75,s.x<0.38),0.5,style>5)) {
+  if (uv.y < select(select(select(0.76,2.75,s.x<0.38),0.5,style>5),1e4,style==9)) {
     wall=mix(vec3<f32>(0.145,0.132,0.12),vec3<f32>(0.37,0.345,0.30),s.z);
     scan=grain(masonry,ss,uv+phase,dx,dy,1.52);
     scan=scan*vec3<f32>(1.55,1.55,1.0);
@@ -101,7 +101,7 @@ export const facade =
   wall *= 0.42+0.58*smoothstep(-0.12,0.91,uv.y+0.18*scan.z+0.08*streak);
   result[1]=vec4<f32>(scan.xy,0.0,0.0);
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
-  let deal = trade(seed,cell.x);
+  let deal = trade(seed,cell.x,shop,wing);
   let lamp = select(onLight(seed,cell),deal.x,retail);
   let frame = select(select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32),vec3<f32>(0.05,0.06,0.065),style==7);
   let surround = smoothstep(-0.114-aa,-0.114+aa,edge);

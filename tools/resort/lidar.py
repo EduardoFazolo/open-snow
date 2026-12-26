@@ -1,5 +1,5 @@
 """Laser points along every lift, straight from IGN LiDAR HD. Only the strips along the lines are fetched, not whole tiles.
-usage: lidar.py <resort.json> <cache folder> [x,z,half ...extra squares]      needs: laspy[lazrs] numpy requests
+usage: lidar.py <resort.json> <cache folder> [x,z,half ...extra squares] [houses=<batiment.json>]      needs: laspy[lazrs] numpy requests
 Writes one <tile>.npz per square kilometre: x, z (map axes), y (altitude), c (class: 1 none, 2 ground, 3-5 plants, 6 building, 64 lasting structure)."""
 import io, json, math, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +18,12 @@ for l in lifts:
     for a, b in zip(l["pts"], l["pts"][1:]):
         n = max(1, math.ceil(math.dist(a[::2], b[::2]) / 20))
         for i in range(n + 1): add(a[0] + (b[0] - a[0]) * i / n, a[2] + (b[2] - a[2]) * i / n, HALF)
-for a in sys.argv[3:]: add(*map(float, a.split(",")))
+for a in [a for a in sys.argv[3:] if a.startswith("houses=")]:  # instead of the lifts: a square round every house of the survey (batiment.json), the village first
+    want = {}
+    for f in json.loads(Path(a[7:]).read_text()):
+        g = f["geometry"]; rings = [r[0] for r in (g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]])]
+        for r in rings: x, y = [q[0] for q in r], [q[1] for q in r]; add((min(x) + max(x)) / 2 - OX, OY - (min(y) + max(y)) / 2, math.ceil(max(max(x) - min(x), max(y) - min(y)) / 2 + 4))
+for a in [a for a in sys.argv[3:] if not a.startswith("houses=")]: add(*map(float, a.split(",")))
 # The server allows few requests per second and answers 429 beyond that: one calm queue for everybody, neighbouring pieces joined into one request.
 gate, last, PAUSE = threading.Lock(), [0.0], 1.05
 def get(u, **k):
@@ -82,4 +87,4 @@ def tile(k):
     return f"{tx}_{ty} FAILED {type(err).__name__} {err}"
 print(len(want), "tiles", flush=True)
 with ThreadPoolExecutor(3) as ex:
-    for m in ex.map(tile, sorted(want)): print(m, flush=True)
+    for m in ex.map(tile, sorted(want, key=lambda k: math.dist(k, (946, 6440)))): print(m, flush=True)

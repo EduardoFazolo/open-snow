@@ -33,7 +33,8 @@ export function houses(v, places, far = 70) {
     const y = v[a + 1] - v[a + 7];
     if (!found.has(id)) found.set(id, { id, y, roof: y + v[a + 27], walls: [] });
     const h = found.get(id);
-    h.roof = Math.min(h.roof, y + v[a + 27]);
+    h.roof = Math.min(h.roof, v[a + 21]);
+    h.top = Math.max(h.top ?? -1e9, v[a + 21]); // its highest wall: a house may have parts of several heights
     h.walls.push({ a, x: v[a], z: v[a + 2], x2: v[a + 10], z2: v[a + 12], L: v[a + 16] });
   }
   return [...found.values()];
@@ -147,7 +148,7 @@ function fit(l, end, house, ground, gauge, shared, others) {
   // and high enough to pass over the houses before the front, where the roof of the station leaves room for that
   let over = 0;
   for (const o of others) {
-    const need = o.roof + deep + 0.6;
+    const need = o.top + deep + 0.6;
     if (need > house.roof - 1) continue;
     for (let y = front + 1; y < front + 50 && over < need; y += 1.5)
       for (const k of [-1, 0, 1]) if (within(o.walls, ...place(mid + k * (g + w), y))) over = Math.max(over, need);

@@ -1,0 +1,40 @@
+# The houses as they are
+
+Every house within reach of the laser flight of September 2021 has its own roof, storeys and balconies from measurement. Nothing here is drawn from a seed except the shade of plaster and wood.
+
+## The chain
+1. `tools/fetch_data.py <raw> vector` (IGN BD TOPO: footprints, height, storeys, materials) and the shops from OpenStreetMap as `<raw>/vector/osm_houses.json` (Overpass, `shop`, `amenity`, `tourism`, `building` with `out tags center geom`).
+2. `tools/resort/lidar.py data/baked/resort.json <laser> houses=<raw>/vector/batiment.json`: only the laser points round houses (IGN LiDAR HD), some 40 minutes, 2 GB, outside the repository.
+3. `tools/resort/measure.py <raw> <laser> <measured.json>`: the measurements. Finished squares are kept beside the file; 10 minutes with four processes.
+4. `tools/resort/houses.py <raw> <measured.json> data/baked`: the shells, in place, after `bake_resort.py` and `finish.py`. 15 seconds.
+5. `node tools/resort/doors.mjs`, `node tools/resort/ways.mjs <raw>`, `node tools/resort/spill.mjs`; then `tools/data.mjs put`.
+
+## How a roof is found (`tools/resort/roofs.py`)
+The highest point in every half metre of the footprint is fitted by the simplest roof that explains it: flat, one slope, two slopes, two slopes with hips or half hips, a valley. If that is not good enough, the footprint is cut along the directions of its
+own walls, at its corners first, and each part is tried again; parts that one roof explains as well are joined afterwards. So edges are always straight and follow the walls. Ground seen inside a footprint counts too: a part that is only a terrace gets no house.
+A wing runs on into the slope it leans on. Roofs reach over the walls as far as the laser saw, never into a neighbour.
+Groups of points well above the roof are chimneys (small) or housings and dormers (large). Points hanging off a wall below the eaves are balconies: walls have either many or almost none, so the limit (0.55 a square metre) is not delicate.
+
+## Walls
+- `datum` is the ground floor on the lowest side; a storey is the height to the eaves divided by the number of storeys (the survey's own number where it fits). Each wall starts at the first storey whose floor is not under the snow; below that it is stone without windows.
+  A wall along a steep street is stepped every metre or so of fall.
+- The looks count in units: 2.75 units are one storey, however high. `up` in `details.js` is metres to a unit.
+- The upward part of the first normal of a wall says what it is (1 shop, 2 no windows, 4 flat roof, 16 a name over the door, 32 a house of commerce, 8 always). `details.js` takes it away again.
+  From 64 on: what the shops behind it sell, a digit to the base of 5 for every three windows from the left (0 nobody knows, 1 skis, 2 clothes, 3 food and presents, 4 restaurant), from the open map; `trade` in `src/resort/architecture.js` reads it.
+  A house of commerce without a known shop has shops only where it looks out on the avenue. Without either: no shops.
+- A gable starts at a storey line, and its windows are cut into it: two surfaces close together flicker through each other. The same for walls of parts that overlap by a few centimetres (`hair` in `walls`).
+- New kinds of face: 9 the snow edge of an eave (gets gutter, snow lip, ice), 11 a storey of windows in a gable. Both become ordinary at load.
+- `resort.json`: `houses` (seed, look), `flues` (chimneys), `signs` (names over shops, `src/resort/signs.js`). The seed is chosen so that the shader's own dice give the wanted plaster, wood and stone foot.
+- `tools/resort/houses.json` is the table to read: id, x, z, kind, look, storeys, height of a storey, height, material code, names.
+
+## What is known and what is a rule
+Known: outline, roof, height, balconies, chimneys, names of shops (map), and for about a third the material of the walls. Rule: everything else about the face. Four or more storeys with a large outline or many flats is a block (concrete bands, white render, posts of wood);
+pitched houses under four storeys are chalets with plaster below and wood above; below 1350 m (Venosc, Mont-de-Lans, the hamlets) houses are old: stone or render with small windows; sheds have no windows on short walls; above 1950 m dark timber.
+
+## What keeps its old shell
+Houses with the wheel of a gondola or cable car in or right beside them, and those under its first metres when nobody measured the rope: the halls (`src/resort/halls.js`) were fitted to these outlines. Houses built by hand (`looks.json`). The villages down in the other valleys (north of z -3700, east of x 4000), only to save download.
+Houses built after the flight get a guessed roof (one ridge along the house, the survey's height) but the same walls as all others.
+
+## Checks
+`python tools/check/roofs.py <raw> <laser> <baked> [<baked to compare>]`: drawn roof against laser, house by house, with the worst twenty. `bash tools/turn.sh node tools/check/houses.mjs <port> <prefix>`: twelve houses from eye height.
+`python tools/check/twice.py`: square metres of wall that lie double (452 in all, 24 inside one house; 903 before).

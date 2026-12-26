@@ -1,22 +1,18 @@
 import { shop } from './shops.js';
-// The source has no reliable construction year. Use a stable inferred era
-// and the surveyed envelope to choose a design for the entire footprint.
-export function design(seed, area, height) {
-  const era = Math.floor(seed * 3);
-  if (area < 190 && height < 10) return era === 2 ? 1 : 0;
-  if (height > 20 || area > 780) return [2, 3, 5][era];
-  return [0, 4, 1, 3, 2, 5][Math.floor(seed * 6)];
-}
+// Which look a house has stands in resort.json (houses: seed, look), written by tools/resort/houses.py from what survey, laser and map know of it.
+// 0: plaster below, wood above; 1: wood; 2, 3, 5: blocks in concrete with bands of wood, posts of wood, dark panels; 4: plaster with a wooden top storey;
+// 8: block in white render; 9: old house in stone with small windows
 // 6: timber hut or restaurant up on the mountain, 7: lift hall of glass and steel. The survey says which building is which.
 export const TIMBER = 6,
   HALL = 7,
-  HIGH = 1950; // metres above sea: from here on nobody lives in blocks of flats
-export const spacing = [3.2, 4.1, 2.85, 3.55, 3.85, 4.55, 2.7, 1.9];
-export const widths = [0.39, 0.61, 0.48, 0.72, 0.44, 0.77, 0.42, 0.72];
-export const sills = [0.64, 0.15, 0.45, 0.18, 0.72, 0.12, 0.8, 1.0];
-export const heads = [2.17, 2.31, 2.19, 2.24, 2.3, 2.39, 2.05, 2.1];
-export function occupied(seed, bay, floor, trade) {
-  if (trade && !floor) return shop(seed, bay).lit;
+  WHITE = 8,
+  STONE = 9;
+export const spacing = [3.2, 4.1, 2.85, 3.55, 3.85, 4.55, 2.7, 1.9, 3.4, 3.1];
+export const widths = [0.39, 0.61, 0.48, 0.72, 0.44, 0.77, 0.42, 0.72, 0.62, 0.31];
+export const sills = [0.64, 0.15, 0.45, 0.18, 0.72, 0.12, 0.8, 1.0, 0.2, 0.85];
+export const heads = [2.17, 2.31, 2.19, 2.24, 2.3, 2.39, 2.05, 2.1, 2.3, 2.12];
+export function occupied(seed, bay, floor, trade, wing) {
+  if (trade && !floor) return shop(seed, bay, trade, wing).lit;
   return (
     ((Math.round(seed * 65535) + bay * 193 + floor * 569 + bay * floor * 71) % 1009) ** 2 % 1009 <
     132 + (Math.round(seed * 65535) % 207)
@@ -45,6 +41,12 @@ const avenue = [
   [-6060, 126],
   [-6063, 199],
 ];
+/** What is sold behind the ground floor of a wall. 0: no shop. Else 1 + a digit to the base of 5 for each shop from the left (src/resort/shops.js): 0 nobody knows, 1 skis, 2 clothes, 3 food and presents, 4 restaurant.
+ *  says: what tools/resort/houses.py wrote there. 1: the map knows a shop here (what it sells: from 64 on), 32: the survey calls the house commercial, then its side to the avenue is taken for shops. */
+export function trade(says, L, H, x, z, nx) {
+  if (says >= 8 && says & 1) return 1 + (says >> 6);
+  return +((says < 8 || (says & 34) === 32) && L > 5 && H > 4 && street(x, z, nx));
+}
 /** Does a wall here look out on the avenue? There shops lie behind it. nx: which way it looks. */
 export function street(x, z, nx) {
   for (let i = 1; i < avenue.length; i++) {

@@ -1,6 +1,6 @@
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
-import { design, HALL, HIGH, TIMBER, spacing, widths, sills, heads, occupied, street, wingOffset } from './architecture.js';
+import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
 import { inHall } from './halls.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
@@ -125,7 +125,7 @@ function stationShells(data, v) {
 }
 
 export function details(resort, v, basic, cores) {
-  const looks = new Map((resort.data.looks ?? []).map(([, , style, seed]) => [seed, style]));
+  const looks = new Map([...(resort.data.houses ?? []), ...(resort.data.looks ?? []).map(([, , style, seed]) => [seed, style])]);
   const shells = stationShells(resort.data, v);
   const holes = new Map(); // walls that open into a hall (halls.js)
   for (const h of resort.halls) for (const c of [...h.cuts, ...h.passes]) holes.set(c.a, [...(holes.get(c.a) ?? []), c]);
@@ -380,7 +380,6 @@ export function details(resort, v, basic, cores) {
   let path,
     hut,
     last = -1,
-    box = -6,
     family = 0,
     chimney = false;
   for (let a = 0; a < v.length; a += 10) {
@@ -390,12 +389,20 @@ export function details(resort, v, basic, cores) {
       path = null;
       hut = null;
       last = seed;
-      box += 6;
-      family = looks.get(seed);
-      family ??= v[a + 1] - v[a + 7] > HIGH ? TIMBER : design(seed, 4 * resort.boxes[box + 3] * resort.boxes[box + 4], v[a + 27]);
+      family = looks.get(seed) ?? TIMBER;
       chimney = false;
     }
+    if (kind === 9) {
+      eaves(a);
+      continue;
+    }
+    if (kind === 11) {
+      upstairs(a, family);
+      a += 30; // its other corners are done
+      continue;
+    }
     if (kind === 1 && path && v[a + 4] === 1) {
+      path.done = true;
       const { x, z, c, s, L } = path;
       const dx = v[a] - x,
         dz = v[a + 2] - z;
@@ -403,7 +410,14 @@ export function details(resort, v, basic, cores) {
       v[a + 7] = dx * s - dz * c;
       note((a / 10) * 4, L, c, s, 0);
     }
+    if (kind === 0 && (v[a + 6] !== 0 || v[a + 7] >= 0)) note((a / 10) * 4, 0, 0, v[a + 7] + 4, family); // a piece without windows
     if (kind !== 0 || v[a + 6] !== 0 || v[a + 7] >= 0) continue;
+    if (path?.done) path = null;
+    // Houses measured by the laser (tools/resort/houses.py) say what a wall is in the upward part of its first normal: 1 shop, 2 no windows, 4 under a flat roof, 16 a name over the door, 32 a house of commerce, 8 always, from 64 on what the shops sell.
+    const says = v[a + 4],
+      known = says >= 8,
+      blank = known && (says & 2) > 0;
+    v[a + 4] = 0;
     const x = v[a],
       z = v[a + 2],
       y = v[a + 1] - v[a + 7],
@@ -414,12 +428,13 @@ export function details(resort, v, basic, cores) {
     const count = Math.max(1, Math.round(L / spacing[family])),
       bay = L / count;
     const wing = wingOffset(x, z);
-    const layout = family + wing * 8;
-    const lit = (j, f) => occupied(seed, j + wing, f, shop);
-    const shop = +(L > 5 && H > 4 && street(x + c * L * 0.5, z + s * L * 0.5, -s));
-    for (let j = 0; j < 4; j++) note((a / 10) * 4 + j * 4, bay, shop, H, layout);
+    const up = (v[a + 21] - v[a + 1]) / (H - v[a + 7]); // metres to a unit of height: a storey counts 2.75 units however high it is
+    const layout = family + wing * 16;
+    const shop = trade(says, L, H, x + c * L * 0.5, z + s * L * 0.5, -s);
+    const lit = (j, f) => occupied(seed, j + wing, f, shop, wing);
+    for (let j = 0; j < 4; j++) note((a / 10) * 4 + j * 4, blank ? 0 : bay, shop, H, layout);
     const put = (fn, u, h, d, w = 1, b = 1, k = 1, light = 0) =>
-      fn(x + c * u - s * d, y + h, z + s * u + c * d, c, s, w, b, k, light);
+      fn(x + c * u - s * d, y + h * up, z + s * u + c * d, c, s, w, b, k, light);
     const hole = holes.get(a);
     if (hole || (shells.has(seed) && (H < 12 || y > 2300))) {
       const loading = (shells.get(seed) ?? []).some(([px, pz, dx, dz, hall]) => {
@@ -475,10 +490,10 @@ export function details(resort, v, basic, cores) {
         if (d < (hut?.d ?? 19) && (b - pz) * c - (a - px) * s > 0) hut = { d, px, pz, c, s };
       }
     }
-    const core = count >= 6 && H > 8 && y < 1950 && !shells.has(seed) ? Math.floor(count * (0.32 + 0.36 * seed)) : -1;
+    const core = count >= 6 && H > 8 && y < 1950 && !shells.has(seed) && (!known || (!blank && !shop && family !== STONE && v[a + 48] !== 4)) ? Math.floor(count * (0.32 + 0.36 * seed)) : -1;
     const recess = 0.38 + 0.47 * seed;
-    if (L > 1.4 && (y < 2150 || family === TIMBER)) {
-      if (shop) put(blind, L / 2, 2.52, 0, L - 0.1);
+    if (!blank && L > 1.4 && (y < 2150 || family === TIMBER)) {
+      if (shop && !(says & 16)) put(blind, L / 2, 2.52, 0, L - 0.1);
       for (let j = 0; j < count; j++) {
         const u = (j + 0.5) * bay;
         if (j === core) continue;
@@ -486,21 +501,23 @@ export function details(resort, v, basic, cores) {
           const low = f || family === HALL ? sills[family] : shop ? 0.16 : 0.83;
           const high = !f && shop ? 2.38 : heads[family];
           const width = bay * (f || family === HALL ? widths[family] : shop ? 0.892 : 0.41);
-          put(frame, u, f * 2.75 + low, 0, width, high - low, 1, +lit(j, f));
+          put(frame, u, f * 2.75 + low, 0, width, (high - low) * up, 1, +lit(j, f));
           if ((f || !shop) && (family === 0 || family === 4) && bay > 2.4)
             for (const k of [-1, 1])
-              put(shutter, u + k * (width * 0.5 + 0.133 * bay), f * 2.75 + (low + high) * 0.5, 0, bay * 0.2, (high - low) / 1.49);
+              put(shutter, u + k * (width * 0.5 + 0.133 * bay), f * 2.75 + (low + high) * 0.5, 0, bay * 0.2, ((high - low) * up) / 1.49);
         }
       }
       for (let j = 0; j < L && y < 2150; j += 2.2) {
         const u = Math.min(L, j + 1.1),
-          h = resort.ground.height(x + c * u, z + s * u) - y;
-        put(drift, u, h - 0.18, 0, 1.76, 0.26 + 0.13 * Math.cos(j + seed * 27) ** 2, 0.46 + 0.25 * seed);
+          low = (d) => resort.ground.height(x + c * (u + d), z + s * (u + d)),
+          h = (low(0) - y) / up;
+        // Short where the ground falls along the wall: long ones stood out of the slope like a row of plates.
+        put(drift, u, h - 0.18, 0, 1.76 / (1 + 5 * Math.abs(low(1) - low(-1))), 0.26 + 0.13 * Math.cos(j + seed * 27) ** 2, 0.46 + 0.25 * seed);
       }
     }
     let b = a + 40;
     while (v[b + 8] === 4 && v[b + 248] === 3) {
-      const h = v[b + 1] - y + 0.16,
+      const h = (v[b + 1] - y + 0.16) / up,
         n = Math.ceil((L - 1) / 1.85),
         w = (L - 1) / n;
       const reach = 0.79 + 0.2 * Math.sin(seed * 31 + c * 2 + h * 0.43) ** 2;
@@ -520,13 +537,13 @@ export function details(resort, v, basic, cores) {
       }
       // Preserve the baked rail as the continuous handrail at every distance.
       for (let j = b + 240; j < b + 480; j += 10) {
-        v[j + 1] = Math.max(y + h + 0.9, v[j + 1]);
+        v[j + 1] = Math.max(y + h * up + 0.9, v[j + 1]);
         v[j + 6] = (v[j] - x) * c + (v[j + 2] - z) * s;
         v[j + 7] = h;
         note((j / 10) * 4, bay, 1.2, H, layout);
         if (v[j + 8] === 1) v[j + 8] = 6;
       }
-      const rail = [timberRail, glazing, concrete, steelRail, timberRail, glazing, timberRail, steelRail][family];
+      const rail = [timberRail, timberRail, concrete, steelRail, timberRail, glazing, timberRail, steelRail, steelRail, timberRail][family];
       const level = Math.round(h / 2.75);
       for (let j = 0; j < n; j++) {
         const u = 0.5 + (j + 0.5) * w;
@@ -548,7 +565,7 @@ export function details(resort, v, basic, cores) {
         else if (!((level + j) % 2) && choice < -0.91) put(chair, u - 0.45, h + 0.04, 0.61);
       }
       for (const u of [0.5, L - 0.5])
-        rail(x + c * u - s * 0.61 * reach, y + h, z + s * u + c * 0.61 * reach, -s, c, 1.21 * reach);
+        rail(x + c * u - s * 0.61 * reach, y + h * up, z + s * u + c * 0.61 * reach, -s, c, 1.21 * reach);
       b += 480;
     }
     if (H > 0 && L > 2) {
@@ -558,12 +575,12 @@ export function details(resort, v, basic, cores) {
         end += 40;
         while (v[end + 8] === 4) end += 480;
       }
-      const pitched = v[end + 9] === seed && v[end + 8] === 0;
-      if (core >= 0) {
+      const pitched = known ? !(says & 4) : v[end + 9] === seed && v[end + 8] === 0;
+      if (core >= 0 && !known) {
         if (!pitched) put(tower, (core + 0.5) * bay, H - 0.12, -1.69, bay * 0.92, 0.73 + seed * 1.08, 2.89);
       }
       const ridge = pitched ? v[end + 27] : H;
-      const D = pitched ? v[end + 16] : 0;
+      const D = known ? 1e9 : pitched ? v[end + 16] : 0; // the eaves and chimneys of a measured house come with its roof
       const score = L * (1 + 0.57 * s);
       if (!pitched && score > (path?.score ?? 0)) path = { x, z, c, s, L, score };
       if (!pitched || L > D + 0.01) {
@@ -596,7 +613,7 @@ export function details(resort, v, basic, cores) {
         put(seed < 0.47 ? extractor : vent, L * (0.35 + 0.29 * seed), H - 0.1, -2.3, 0.68 + seed * 0.65, 0.64 + seed * 0.86);
         if (L > 23 && seed > 0.43) put(extractor, L * 0.29, H - 0.1, -3.4, 0.85, 1.34);
       }
-      if (family !== HALL && !chimney && L > 6 && H > 3 && seed > 0.12 && (!pitched || L > D)) {
+      if (!known && family !== HALL && !chimney && L > 6 && H > 3 && seed > 0.12 && (!pitched || L > D)) {
         put(flue, L * (0.26 + seed * 0.38), ridge - 0.15, pitched ? -D * 0.47 : -1.65, 0.67 + seed * 0.58, 0.76 + seed * 0.61);
         chimney = true;
       }
@@ -609,7 +626,42 @@ export function details(resort, v, basic, cores) {
     }
     a = b - 10;
   }
+  // Chimneys where the laser saw them.
+  for (const [x, y, z, turn, wide, high] of resort.data.flues ?? []) flue(x, y + 0.18 * high, z, Math.cos(turn), Math.sin(turn), wide / 0.91, high / 1.5, Math.min(wide / 0.91, 1.1));
   return info;
+
+  /** The lower edge of a slanting roof: gutter, snow that has crept over it, ice. */
+  function eaves(a) {
+    const x = v[a], z = v[a + 2], c = v[a + 5], s = -v[a + 3], L = v[a + 16], y = v[a + 21], seed = v[a + 9], n = Math.ceil(L / 8.3), width = L / n; // prettier-ignore
+    for (let j = a; j < a + 40; j += 10) v[j + 8] = 1;
+    const at = (u, d) => [x + c * u - s * d, z + s * u + c * d];
+    for (let k = Math.ceil(L / 4), j = 0; j < k; j++) {
+      const p = at(((j + 0.5) * L) / k, 0);
+      edge(p[0], y - 0.08, p[1], c, s, L / k, 1, 1, 0);
+    }
+    for (let j = 0; j < n; j++) {
+      const u = (j + 0.5) * width, load = Math.sin(j * 3.79 + seed * 109 + z), p = at(u, 0); // prettier-ignore
+      lips[load < -0.65 ? 1 : load > 0.27 ? 2 : 0](p[0], y, p[1], c, s, width);
+      if (load < -0.6)
+        for (let m = 0; m < 2 + (j % 3); m++) {
+          const r = Math.sin(m * 31 + j + seed * 131) ** 2, q = at(u + width * 0.17 + m * 0.049 + r * 0.022, 0.19); // prettier-ignore
+          ice(q[0], y - 0.075, q[1], c, s, 0.45 + r, 0.09 + 0.38 * r, 0.6 + r);
+        }
+    }
+  }
+  /** Windows in a gable: one storey of them, as wide as fits under the slopes. */
+  function upstairs(a, family) {
+    const x = v[a], y = v[a + 1], z = v[a + 2], c = v[a + 5], s = -v[a + 3], L = v[a + 16], seed = v[a + 9], low = v[a + 7], up = (v[a + 21] - y) / (v[a + 27] - low), f = Math.floor(low / 2.75); // prettier-ignore
+    const count = Math.max(1, Math.floor(L / spacing[family])), bay = L / count, wing = wingOffset(x, z), width = bay * widths[family]; // prettier-ignore
+    for (let j = 0; j < 4; j++) {
+      v[a + j * 10 + 8] = 0;
+      note((a / 10) * 4 + j * 4, Math.max(bay, 1.41), 0, (f + 3) * 2.75, family + wing * 16);
+    }
+    for (let j = 0; j < count; j++) {
+      const u = (j + 0.5) * bay;
+      frame(x + c * u, y + (f * 2.75 + sills[family] - low) * up, z + s * u, c, s, width, (heads[family] - sills[family]) * up, 1, +occupied(seed, j + wing, f));
+    }
+  }
 }
 
 // Keep every roof and wall. Store balcony indices after the permanent shell,

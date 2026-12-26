@@ -1,10 +1,11 @@
 // The light that falls out of windows and shops onto the village snow, a value every 1.5 m: first the warm light (rooms, restaurants, lamps), then the white of the shops.
 import fs from 'node:fs';
-import { design, spacing, heads, occupied, street, wingOffset } from '../../src/resort/architecture.js';
+import { spacing, heads, occupied, trade as sells, wingOffset } from '../../src/resort/architecture.js';
 import { shop } from '../../src/resort/shops.js';
 const read = name => new Float32Array(fs.readFileSync('data/baked/' + name + '.f32').buffer);
 const walls = read('buildings.v'),
-  boxes = read('buildings.box'),
+  known = JSON.parse(fs.readFileSync('data/baked/resort.json')),
+  looks = new Map([...(known.houses ?? []), ...known.looks.map(([, , style, seed]) => [seed, style])]),
   lamps = read('lamps');
 const W = 1024,
   H = 2048,
@@ -31,29 +32,28 @@ function pool(x, z, c, s, width, depth, power, white = 0) {
     }
 }
 let previous = -1,
-  box = -6,
   family;
 for (let i = 0; i < walls.length; i += 10) {
   const seed = walls[i + 9],
     height = walls[i + 27];
   if (seed !== previous) {
     previous = seed;
-    box += 6;
-    family = design(seed, 4 * boxes[box + 3] * boxes[box + 4], height);
+    family = looks.get(seed) ?? 6;
   }
   if (walls[i + 8] !== 0 || walls[i + 6] !== 0 || walls[i + 7] >= 0 || walls[i + 16] < 1.4) continue;
   const c = walls[i + 5],
     s = -walls[i + 3],
     L = walls[i + 16],
     count = Math.max(1, Math.round(L / spacing[family]));
-  const trade = L > 5 && height > 4 && street(walls[i] + c * L * 0.5, walls[i + 2] + s * L * 0.5, -s); // as in src/resort/details.js
+  if (walls[i + 4] >= 8 && walls[i + 4] & 2) continue; // no windows
+  const trade = sells(walls[i + 4], L, height, walls[i] + c * L * 0.5, walls[i + 2] + s * L * 0.5, -s), wing = wingOffset(walls[i], walls[i + 2]); // as in src/resort/details.js
   for (let b = 0; b < count; b++)
     for (let f = 0; f <= 2 && f * 2.75 + heads[family] <= height + 0.06; f++) {
-      const bay = b + wingOffset(walls[i], walls[i + 2]),
+      const bay = b + wing,
         u = ((b + 0.5) * L) / count;
-      if (!occupied(seed, bay, f, trade)) continue;
+      if (!occupied(seed, bay, f, trade, wing)) continue;
       if (trade && !f) { // panes from the floor to the ceiling
-        const white = shop(seed, bay).what !== 3;
+        const white = shop(seed, bay, trade, wing).what !== 3;
         pool(walls[i] + c * u, walls[i + 2] + s * u, c, s, 1.9, white ? 4 : 3.2, white ? 0.72 : 0.4, +white);
         continue;
       }

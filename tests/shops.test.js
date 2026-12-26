@@ -28,5 +28,15 @@ test('the light on the snow: white before shops, warm elsewhere, black at the bo
   for (let i = 0; i < map.length; i += 2) (warm += map[i] > 60), (white += map[i + 1] > 60);
   assert.ok(warm > 3000 && white > 1000, `${warm} ${white}`);
   for (let i = 0; i < W; i++) assert.equal(map[2 * i] + map[2 * i + 1] + map[2 * (i + W * (H - 1))], 0);
-  assert.ok(map[at(-5888, -697) + 1] > 100, 'the ski shop at the bend');
+  // The ski shops the map knows by name (tools/resort/houses.py) shine white onto the snow before their doors.
+  const sport = JSON.parse(readFileSync('data/baked/resort.json')).signs.filter(q => /sport|ski/i.test(q[0]) && q[2] > -2000 && q[2] < 1000);
+  const shine = sport.filter(([, x, z, , c, s]) => [2, 3, 4].some(d => map[at(x - s * d, z + c * d) + 1] > 60));
+  assert.ok(sport.length > 15 && shine.length > 0.6 * sport.length, `${shine.length} of ${sport.length}`);
+});
+test('what the map says is sold there goes before the dice', () => {
+  const code = 1 + 4 + 5 * 1; // first shop a restaurant, second skis
+  for (const wing of [1, 5, 9]) for (let b = 0; b < 9; b++) {
+    const k = Math.floor((b + wing) / BAYS) - Math.floor(wing / BAYS), what = shop(0.3, b + wing, code, wing).what;
+    assert.equal(what, k === 0 ? 3 : k === 1 ? 0 : shop(0.3, b + wing).what);
+  }
 });

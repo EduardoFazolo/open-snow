@@ -2,17 +2,19 @@
 // behind the glass and meets floor, ceiling, shelves on the walls, a rack in the room and what stands in the window. In the reference film (docs/VILLAGE.md) these windows are the brightest thing in the street.
 export const BAYS = 3; // so many panes to a shop
 const mix = n => ((n % 1009) * (n % 1009)) % 1009;
-/** bay: counted along the wall, with the offset of its wing. what: 0 skis and boards, 1 clothes, 2 food and presents, 3 restaurant. The same sums stand in `trade` below. */
-export function shop(seed, bay) {
+/** bay: counted along the wall, with the offset of its wing. code: what the map says is sold here (`trade` in architecture.js), else the dice decide. what: 0 skis and boards, 1 clothes, 2 food and presents, 3 restaurant. The same sums stand in `trade` below. */
+export function shop(seed, bay, code = 1, wing = 0) {
   const n = Math.round(seed * 65535) + Math.floor(bay / BAYS) * 193 + 4391, kind = mix(n * 7 + 311) % 8;
-  return { lit: mix(n) % 100 >= 14, what: kind < 3 ? 0 : kind < 5 ? 1 : kind < 6 ? 2 : 3 };
+  const told = Math.floor((code - 1) / 5 ** Math.min(5, Math.floor(bay / BAYS) - Math.floor(wing / BAYS))) % 5;
+  return { lit: mix(n) % 100 >= 14, what: told ? told - 1 : kind < 3 ? 0 : kind < 5 ? 1 : kind < 6 ? 2 : 3 };
 }
 
 export const shopWgsl = `
-fn trade(seed: f32, bay: f32) -> vec3<f32> { // lit, what it sells, a number of its own
+fn trade(seed: f32, bay: f32, code: f32, wing: f32) -> vec3<f32> { // lit, what it sells, a number of its own
   let n = u32(round(seed*65535.0)) + u32(floor(bay/${BAYS}.0))*193u + 4391u;
   let a = n%1009u; let b = (n*7u+311u)%1009u; let k = ((b*b)%1009u)%8u;
-  return vec3<f32>(select(0.0,1.0,((a*a)%1009u)%100u>=14u), select(select(select(3.0,2.0,k<6u),1.0,k<5u),0.0,k<3u), f32((a*a+b)%1009u)/1009.0);
+  var told = u32(max(round(code)-1.0,0.0)); let at = i32(floor(bay/${BAYS}.0)-floor(wing/${BAYS}.0)); for (var i = 0; i < min(at,5); i++) { told /= 5u; } told = told%5u;
+  return vec3<f32>(select(0.0,1.0,((a*a)%1009u)%100u>=14u), select(select(select(select(3.0,2.0,k<6u),1.0,k<5u),0.0,k<3u),f32(told)-1.0,told>0u), f32((a*a+b)%1009u)/1009.0);
 }
 fn dye(h: f32) -> vec3<f32> {
   let k = i32(floor(fract(h)*9.0));

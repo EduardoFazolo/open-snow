@@ -250,6 +250,7 @@ export class Street {
   /** Over to the other side of the street, if nothing stands between. */
   #cross(g) {
     const o = this.spot(g.l, g.s, this.#q), x = o.x - o.dz * o.base, z = o.z + o.dx * o.base, dx = o.dx, dz = o.dz, ahead = 4 * g.dir;
+    if (this.comes?.(x, z) || this.comes?.(x + dx * ahead - dz * 4, z + dz * ahead + dx * 4)) return; // not in front of a car
     const e = this.#nearest(x + dx * ahead - dz * 7, z + dz * ahead + dx * 7, 7, (l, i) => { const b = min(i + 1, l.n - 1), a = max(b - 1, 0); return (l.x[b] - l.x[a]) * dx + (l.z[b] - l.z[a]) * dz > -0.6 * l.step; });
     if (!e) return;
     if (!this.#open(g, e.l, e.s, -g.dir)) return;

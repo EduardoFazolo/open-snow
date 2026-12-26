@@ -1,6 +1,7 @@
 // What the village is made of, for the people who walk in it (street.js): where nothing stands in the way, the doors, and where one stands about.
 import { bring } from '../bring.js';
 import { roads } from './street.js';
+import { mixed } from './build.js';
 
 const { cos, sin, abs, floor, hypot, atan2 } = Math;
 /** Half length and half width of what stands at the roads (public/resort/street.f32, src/resort/street.js), and how far its middle lies before its place. */
@@ -8,10 +9,21 @@ const THINGS = [[0.98, 0.98, 0], [2.12, 0.93, 0], [0.88, 0.3, 0], [0.12, 0.12, 0
 
 /** What the streets need besides the resort, or null if a part of it is missing. map: the road map, two bytes a cell; it can be let go afterwards. */
 export async function villageMaps(map, { cw: w, ch: h, west, north }) {
-  const [bodies, lamps, things] = await Promise.all(['/people/street.bin', '/data/baked/lamps.f32', '/resort/street.f32'].map(f => bring(f, { optional: true })));
+  const [bodies, lamps, things, drive] = await Promise.all(['/people/street.bin', '/data/baked/lamps.f32', '/resort/street.f32', '/resort/drive.bin'].map(f => bring(f, { optional: true })));
   if (!bodies || !lamps || !map) return null;
   const at = new Float32Array(lamps);
-  return { bodies, lamps: at, things: things && new Float32Array(things), roads: roads({ data: map, w, h, west, north }, at) };
+  return { bodies, drive, lamps: at, things: things && new Float32Array(things), roads: roads({ data: map, w, h, west, north }, at) };
+}
+
+/** The cars that stand beside the streets, for cars.js: where, which way, which one. */
+export function parked(things, height, kinds) {
+  const list = [];
+  for (let i = 0; i < (things?.length ?? 0); i += 9) {
+    if (things[i] !== 1 && things[i] !== 7) continue;
+    const x = things[i + 1], z = things[i + 3], fx = things[i + 4], fz = things[i + 5], look = mixed(i), kind = [0, 1, 0, 1, 0, 2, 1][look % 7], { half, base } = kinds[kind], H = (u, w) => height(x + fx * u - fz * w, z + fz * u + fx * w), h = base / 2, a = H(h, 0.75), b = H(h, -0.75), c = H(-h, 0.75), d = H(-h, -0.75);
+    list.push({ x, y: (a + b + c + d) / 4, z, yaw: atan2(fx, -fz), nose: (a + b - c - d) / (4 * h), roll: (a + c - b - d) / 3, half, kind, look: look >>> 3, still: true, vx: 0, vz: 0 });
+  }
+  return list;
 }
 
 export class Town {

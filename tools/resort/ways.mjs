@@ -4,24 +4,11 @@
 import fs from 'node:fs';
 import { Ground } from '../../src/ground.js';
 import { pack } from '../../src/snow/ways.js';
+import { smooth as soft, thin } from './lines.mjs';
 const raw = process.argv[2], { hypot, max, min, abs, floor, round, cos, sin } = Math;
 const read = n => fs.readFileSync(n), floats = n => new Float32Array(new Uint8Array(read(n)).buffer);
 const meta = JSON.parse(read('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32')), lamps = floats('data/baked/lamps.f32'), boxes = floats('data/baked/buildings.box.f32'), things = floats('public/resort/street.f32');
 
-/** Even steps along a line, its corners rounded off, then no more points than the bends need (12 cm). */
-function soft(q, step, times) {
-  let L = 0; for (let i = 1; i < q.length; i++) L += hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]);
-  const n = max(2, round(L / step) + 1); let o = [], i = 1, done = 0;
-  for (let k = 0; k < n; k++) { const at = (L * k) / (n - 1); let d; while ((d = hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])) + done < at && i < q.length - 1) done += d, i++; const t = d ? min(1, (at - done) / d) : 0; o.push([q[i - 1][0] + t * (q[i][0] - q[i - 1][0]), q[i - 1][1] + t * (q[i][1] - q[i - 1][1])]); }
-  for (let k = 0; k < times; k++) o = o.map((p, i) => (i && i < o.length - 1 ? [0, 1].map(a => 0.25 * o[i - 1][a] + 0.5 * p[a] + 0.25 * o[i + 1][a]) : p));
-  return o;
-}
-function thin(q, off = 0.12) {
-  if (q.length < 3) return q;
-  const [a, b] = [q[0], q.at(-1)], dx = b[0] - a[0], dz = b[1] - a[1], L = hypot(dx, dz) || 1e-9; let most = 0, at = 0;
-  for (let i = 1; i < q.length - 1; i++) { const d = L < 1e-6 ? hypot(q[i][0] - a[0], q[i][1] - a[1]) : abs((q[i][0] - a[0]) * dz - (q[i][1] - a[1]) * dx) / L; if (d > most) (most = d), (at = i); }
-  return most < off ? [a, b] : [...thin(q.slice(0, at + 1), off).slice(0, -1), ...thin(q.slice(at), off)];
-}
 const grid = (list, size, reach, xz) => { const m = new Map(); list.forEach((v, i) => { const [x, z] = xz(v), r = reach(v); for (let a = floor((x - r) / size); a <= floor((x + r) / size); a++) for (let b = floor((z - r) / size); b <= floor((z + r) / size); b++) { const k = a * 65536 + b; m.has(k) ? m.get(k).push(v) : m.set(k, [v]); } }); return (x, z) => m.get(floor(x / size) * 65536 + floor(z / size)) ?? []; };
 const houses = []; for (let i = 0; i < boxes.length; i += 6) houses.push([...boxes.subarray(i, i + 5)]);
 const housesAt = grid(houses, 20, h => hypot(h[3], h[4]) + 14, h => h), lampsAt = grid(Array.from({ length: lamps.length / 3 }, (_, i) => [lamps[3 * i], lamps[3 * i + 2]]), 50, () => 45, l => l);

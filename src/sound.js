@@ -21,7 +21,7 @@ const bumps = (x, z) => {
 };
 export class Sound {
   audio = new GameAudio();
-  s = { events: [], sources: [], others: [], village: 0, lift: 0, open: 0.4, slopes: [] };
+  s = { events: [], sources: [], others: [], cars: [], village: 0, lift: 0, open: 0.4, slopes: [] };
   t = 1;
   slow = 1;
   charge = 0;
@@ -143,6 +143,14 @@ export class Sound {
     }
     if (others.length > 1) others.sort((a, b) => a.d - b.d);
     if (others.length > 6) others.length = 6;
+    const { cars } = this.s;
+    cars.length = 0;
+    for (const q of this.resort.people?.cars?.list ?? []) {
+      const x = q.x - o.x, y = q.y + 0.4 - o.y, z = q.z - o.z, d = hypot(x, y, z);
+      if (d < 120) cars.push({ id: q.look, x, y, z, d, v: q.v, away: (x * q.vx + y * q.vy + z * q.vz) / max(d, 1) });
+    }
+    if (cars.length > 1) cars.sort((a, b) => a.d - b.d);
+    if (cars.length > 4) cars.length = 4;
     const night = this.resort.people?.night;
     let near = null;
     if (night?.shown)

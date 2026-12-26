@@ -50,32 +50,6 @@ function heap() {
   }
   return g;
 }
-function car(body) {
-  const parts = [
-    block(4.17, 0.66, 1.77, 0, 0.65, 0, body),
-    block(4.21, 0.15, 1.81, 0, 0.42, 0, steel),
-    block(2.52, 0.53, 1.64, -0.28, 1.22, 0, glass),
-    mound(1.61, 0.25, 1.04, -0.28, 1.48, 0),
-    mound(0.71, 0.16, 1.05, 1.53, 0.98, 0),
-    mound(0.41, 0.16, 1, -1.79, 0.97, 0),
-    block(0.088, 0.58, 1.71, -0.31, 1.21, 0, steel),
-  ];
-  for (const k of [-1, 1]) {
-    parts.push(
-      block(0.035, 0.17, 0.44, 2.092, 0.81, 0.56 * k, [0.66, 0.69, 0.68]),
-      block(0.04, 0.19, 0.41, -2.091, 0.8, 0.61 * k, [0.54, 0.025, 0.018]),
-      block(0.12, 0.68, 1.67, 0, 0, 0, glass)
-        .rotateZ(-k * 0.61)
-        .translate(-0.28 + k * 1.43, 1.21, 0),
-    );
-    for (const j of [-1, 1]) {
-      const wheel = (r, d, z, col) =>
-        paint(new THREE.CylinderGeometry(r, r, d, 10).rotateX(Math.PI / 2).translate(j * 1.38, 0.29, k * z), col);
-      parts.push(wheel(0.336, 0.24, 0.824, [0.017, 0.019, 0.021]), wheel(0.19, 0.04, 0.946, [0.31, 0.32, 0.33]));
-    }
-  }
-  return join(parts);
-}
 export async function streetFurniture(resort, basic) {
   const bytes = await bring('/resort/street.f32', { optional: true });
   if (!bytes) return;
@@ -183,7 +157,7 @@ export async function streetFurniture(resort, basic) {
     134,
     220,
   );
-  const types = [bank, make(car([0.09, 0.15, 0.2])), bench, sign, rack, door, null, make(car([0.34, 0.065, 0.048]))];
+  const types = [bank, null, bench, sign, rack, door]; // 1 and 7 are parked cars (src/people/carlook.js draws them)
   for (let i = 0; i < data.length; i += 9) {
     const [type, x, , z, c, s, w, h, d] = data.subarray(i, i + 9);
     if (!types[type]) continue; // the steps to the doors are pressed into the snow itself (src/snow/street.js)

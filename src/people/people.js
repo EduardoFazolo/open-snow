@@ -6,7 +6,9 @@ import { Groomers } from './groomers.js';
 import { Riders } from './riders.js';
 import { Queues } from './queue.js';
 import { Street } from './street.js';
-import { Town } from './town.js';
+import { Town, parked } from './town.js';
+import { Cars, Roads, KINDS } from './cars.js';
+import { CarLook } from './carlook.js';
 
 export class People {
   on = true;
@@ -15,7 +17,16 @@ export class People {
     Object.assign(this, { terrain, ground, resort, cam, day, play });
     this.flow = new Flow({ pistes: resort.data.pistes, height: (x, z) => ground.height(x, z), free: (x, z) => this.free(x, z), many, rnd });
     this.crowd = new Crowd(bytes, terrain, village?.bodies);
-    if (village) this.street = new Street({ ...new Town(resort, ground, village), roads: village.roads, rnd: dice, metres: this.crowd.village.metres });
+    if (village) {
+      const town = new Town(resort, ground, village);
+      this.street = new Street({ ...town, roads: village.roads, rnd: dice, metres: this.crowd.village.metres });
+      if (village.drive) {
+        this.cars = new Cars({ roads: new Roads(village.drive), height: town.height, free: town.free, parked: parked(village.things, town.height, KINDS), rnd: dice });
+        this.carLook = new CarLook(terrain, resort.probe);
+        this.street.comes = (x, z) => this.cars.comes(x, z);
+        resort.group.add(...this.carLook.meshes);
+      }
+    }
     this.night = new Groomers({ terrain, ground, flow: this.flow, rnd });
     this.riders = new Riders(this.flow);
     if (resort.gates) {
@@ -59,6 +70,7 @@ export class People {
   rest() {
     this.night.rest();
     this.crowd.rest();
+    this.carLook?.rest();
   }
   /** Everybody he could touch, and everybody there is. */
   close = [];
@@ -71,10 +83,22 @@ export class People {
     if (this.queues && this.on && !this.terrain.snowDay.player) this.queues.update(dt, eye, hour, time, this.#seen, this.riders);
   }
   #seen = (x, z, y) => this.sees(x, y, z, 4) && !this.ground.hides(this.cam.position, x, y, z, 2);
+  /** The cars: those that stand are always there, those that drive only while he rides (films show who was really there). */
+  #drive(dt, since, me, shown) {
+    const { cars, carLook } = this, eye = this.cam.position;
+    if (!cars) return;
+    if (!shown) return carLook.hide();
+    if (this.terrain.snowDay.player) this.cam.updateMatrixWorld(), this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, this.cam.reversedDepth), (cars.list.length = 0);
+    cars.update(dt, eye, me, this.terrain.snowDay.player ? 3 : this.day.hour, this.street.close, this.#seen);
+    const list = cars.around?.length ? cars.list.concat(cars.around) : cars.list;
+    if (list.length) carLook.show(list, eye, this.sees, since < 0.3 ? since : 0);
+    else carLook.hide();
+  }
   /** since: seconds since the last picture that was drawn. */
   update(dt, since = dt) {
     const { cam, flow, ground, play, terrain } = this, eye = cam.position;
     if (!this.on || terrain.snowDay.player) this.night.hide();
+    if (!this.on || terrain.snowDay.player) this.#drive(0, since, null, terrain.snowDay.player);
     if (!this.on || terrain.snowDay.player) return void (this.shown && ((this.close.length = 0), this.crowd.show([], [], ground, eye, this.sees, 0), (this.shown = false)));
     cam.updateMatrixWorld();
     this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
@@ -87,6 +111,7 @@ export class People {
     this.close = more.length ? flow.close.concat(more) : flow.close;
     this.all = more.length ? flow.people.concat(more) : flow.people;
     this.shown = true;
+    this.#drive(dt, since, me, true);
     this.night.update(dt, eye, me, this.day.hour, this.sees, (x, y, z) => ground.hides(eye, x, y, z, 3));
     this.crowd.show(this.all, this.riders.list, ground, eye, this.sees, since < 0.3 ? since : 0);
   }

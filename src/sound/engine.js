@@ -1083,34 +1083,64 @@ export class GameAudio {
     }
   }
 
-  /** The groomer nearest to him: its engine comes from where it really is. One recording runs into the next. */
-  #groomer(q, now) {
-    if (!q && !this.diesel) return;
-    const D = (this.diesel ??= (() => {
-      const pan = this.#panner(this.groups.world), tone = this.ctx.createBiquadFilter(), vol = this.ctx.createGain();
-      tone.type = 'lowpass', tone.Q.value = -2, vol.gain.value = 0;
-      vol.connect(tone).connect(pan);
-      return { pan, tone, vol, next: 0 };
-    })());
-    D.vol.gain.setTargetAtTime(q ? (this.#gain('groomer') * (1 - ramp(600, 900, q.d))) / (1 + (q.d / 40) ** 1.2) : 0, now, 0.25);
+  /** An engine somewhere in the world. One recording runs into the next. q: where, or null; loud: how loud there; rate: how fast it turns; dull: how soon the air takes its bright part. */
+  #motor(D, q, loud, now, rate = 1, bright = 9000, dull = 0.014) {
+    D.vol.gain.setTargetAtTime(q ? loud : 0, now, 0.25);
+    for (const src of D.on) src.playbackRate.setTargetAtTime(rate, now, 0.4);
     if (!q) return;
-    if (now > D.next) {
+    if (now > D.next && loud > 0.0005) {
       const take = this.bank.take('groomer_far', 0.5);
       if (!take) return;
-      const src = this.ctx.createBufferSource(), env = this.ctx.createGain(), end = now + take.length - 0.05;
+      const src = this.ctx.createBufferSource(), env = this.ctx.createGain(), end = now + take.length / max(rate, 1) - 0.05;
       env.gain.setValueAtTime(0, now), env.gain.linearRampToValueAtTime(1, now + 2.4), env.gain.setValueAtTime(1, end - 2.5), env.gain.linearRampToValueAtTime(0, end);
+      src.playbackRate.value = rate;
       src.connect(env).connect(D.vol);
+      D.on.add(src);
       Promise.resolve(take.buffer).then(b => {
         src.buffer = b; // a few milliseconds later, while it is still silent
         src.start(max(now, this.ctx.currentTime), 0, take.length);
+        src.stop(end + 0.1);
       });
-      src.onended = () => env.disconnect();
+      src.onended = () => (env.disconnect(), D.on.delete(src));
       D.next = end - 2.4;
     }
     const soon = D.id === q.id ? 0.04 : 0.001;
     D.id = q.id;
     D.pan.positionX.setTargetAtTime(q.x, now, soon), D.pan.positionY.setTargetAtTime(q.y, now, soon), D.pan.positionZ.setTargetAtTime(q.z, now, soon);
-    D.tone.frequency.setTargetAtTime(9000 / (1 + q.d * 0.014), now, 0.1);
+    D.tone.frequency.setTargetAtTime(bright / (1 + q.d * dull), now, 0.1);
+  }
+  #engine() {
+    const pan = this.#panner(this.groups.world), tone = this.ctx.createBiquadFilter(), vol = this.ctx.createGain();
+    tone.type = 'lowpass', tone.Q.value = -2, vol.gain.value = 0;
+    vol.connect(tone).connect(pan);
+    return { pan, tone, vol, next: 0, on: new Set() };
+  }
+  /** The groomer nearest to him: its engine comes from where it really is. */
+  #groomer(q, now) {
+    if (!q && !this.diesel) return;
+    this.#motor((this.diesel ??= this.#engine()), q, q ? (this.#gain('groomer') * (1 - ramp(600, 900, q.d))) / (1 + (q.d / 40) ** 1.2) : 0, now);
+  }
+  /** The two cars nearest to him: most of it is the wheels on trodden snow, soft and low, a little engine under it. */
+  #traffic(s, now) {
+    if (!s.cars?.length && !this.cars) return;
+    this.cars ??= [0, 1].map(() => {
+      const motor = this.#engine(), soft = this.ctx.createBiquadFilter(), thin = this.ctx.createBiquadFilter();
+      soft.type = 'lowpass', thin.type = 'highpass', soft.Q.value = thin.Q.value = -2, thin.frequency.value = 215;
+      thin.connect(soft).connect(motor.pan);
+      const [wheels, grit] = ['glide_calm', 'bed_edge'].map(n => new Weave(this.bank, n, thin, { span: [4, 8], fade: 1.2 }));
+      return { motor, soft, wheels, grit, id: null, off: 0 };
+    });
+    const gain = this.#gain('traffic');
+    for (const v of this.cars) {
+      let q = s.cars?.find(c => c.id === v.id);
+      if (!q && now > v.off) (q = s.cars?.find(c => !this.cars.some(w => w.id === c.id))), (v.id = q?.id ?? null);
+      if (q) v.off = now + 0.8;
+      const near = q ? (gain * (1 - ramp(80, 120, q.d))) / (1 + (q.d / 7) ** 1.35) : 0, fast = q ? sat(q.v / 10) : 0, passing = q ? 1 - q.away / 335 : 1;
+      v.wheels.set(now, 1.7 * near * fast ** 1.3, (0.62 + 0.2 * fast) * passing, 0.14);
+      v.grit.set(now, 0.9 * near * fast ** 1.3, (0.6 + 0.14 * fast) * passing, 0.16);
+      v.soft.frequency.setTargetAtTime(4200 / (1 + (q?.d ?? 30) * 0.035), now, 0.1);
+      this.#motor(v.motor, q, 0.17 * near * (0.55 + 0.45 * fast), now, (1.35 + 0.4 * fast + (q ? (q.id % 7) * 0.035 : 0)) * passing, 1500, 0.02);
+    }
   }
 
   /** Air, weather and the place you are in. */
@@ -1384,6 +1414,7 @@ export class GameAudio {
     this.#place(dt, s, now);
     this.#passers(s.film ? NOBODY : s, now);
     this.#groomer(s.film ? null : s.groomer, now);
+    this.#traffic(s.film ? NOBODY : s, now);
     this.#turnHead(s, now);
     // Big moments push the background back for a breath.
     this.duck = max(this.duck - dt * 1.3, 0);

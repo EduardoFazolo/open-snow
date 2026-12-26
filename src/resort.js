@@ -797,6 +797,7 @@ export class Resort {
       hit = Math.max(before, hit * 0.4);
     });
     this.people?.night.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall')); // a groomer at work
+    this.people?.cars?.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall'));
     // a net catches him: it gives, so it hurts less than half as much as a wall, and it drags at him
     this.props?.fences.hold(p, v, 1 / 120, (nx, nz, depth, soft) => {
       const before = hit;

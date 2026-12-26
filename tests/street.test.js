@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
-import { Street, roads, out, loaded } from '../src/people/street.js';
+import { Street, roads, out, loaded, onto } from '../src/people/street.js';
 import { Bodies } from '../src/people/bodies.js';
 
 import { dice, none, read, map, lamps, town, run } from './street.town.js';
@@ -93,4 +93,15 @@ test('in the real village: many people, none in a house, and it costs little', {
     assert.ok(ms / 1740 < 1);
   }
   console.log('street: ways', r.lines.length, 'points', r.lines.reduce((a, l) => a + l.n, 0), 'made in', took.toFixed(0), 'ms');
+});
+test('beside a pavement they walk on it, and come back to the street where it ends', () => {
+  // A street along z with its edge at x = 0, the houses at x < 0; the pavement, 2.5 m wide, has its middle at x = -3 between z = 60 and 200. Another one only crosses at z = 260.
+  const n = 200, l = { x: new Float32Array(n), z: Float32Array.from({ length: n }, (_, i) => 300 - 1.5 * i), n, closed: false, step: 1.5, base: new Float32Array(n).fill(NaN), wide: new Float32Array(n).fill(NaN), done: new Uint8Array(Math.ceil(n / 16)) };
+  const box = (x, z, X, Z, a, b) => Math.min(a - Math.abs(x - X), b - Math.abs(z - Z)), paved = (x, z) => Math.max(box(x, z, -3, 130, 1.25, 70), box(x, z, 0, 260, 9, 1.25));
+  onto([l], paved);
+  for (let i = 0; i < n; i++) {
+    if (l.z[i] > 64 && l.z[i] < 196) assert.ok(Math.abs(l.x[i] + 3.8) < 0.15, `${l.x[i]} at ${l.z[i]}`);
+    if (l.z[i] > 225 || l.z[i] < 35) assert.ok(Math.abs(l.x[i]) < 0.01, `${l.x[i]} at ${l.z[i]}`);
+    if (i) assert.ok(Math.abs(l.x[i] - l.x[i - 1]) < 0.75, 'a jump');
+  }
 });

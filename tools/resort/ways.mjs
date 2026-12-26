@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { Ground } from '../../src/ground.js';
 import { pack, under, inside } from '../../src/snow/ways.js';
 import { smooth as soft, thin, winter } from './lines.mjs';
-const raw = process.argv[2], { hypot, max, min, abs, floor, round, cos, sin } = Math;
+const raw = process.argv[2], { hypot, max, min, abs, floor, round, cos, sin, sign } = Math;
 const read = n => fs.readFileSync(n), floats = n => new Float32Array(new Uint8Array(read(n)).buffer);
 const meta = JSON.parse(read('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), read('data/baked/control_4m.rgba')), lamps = floats('data/baked/lamps.f32'), boxes = floats('data/baked/buildings.box.f32'), things = floats('public/resort/street.f32');
 
@@ -18,15 +18,64 @@ const wall = (x, z) => housesAt(x, z).reduce((m, [hx, hz, a, w, d]) => { const c
 const segments = [], roads = [];
 for (const f of JSON.parse(read(raw + '/vector/troncon_de_route.json'))) {
   const p = f.properties, kind = p.nature ?? ''; if (!['chaussée', 'Rond-point', 'Bretelle'].some(k => kind.includes(k)) || +p.position_par_rapport_au_sol < 0) continue;
-  const { wide, bare } = winter(p), lanes = wide >= 5 && p.sens_de_circulation === 'Double sens' ? 2 : 1;
-  for (const line of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) roads.push({ wide, lanes, bare, pts: soft(line.map(c => [c[0] - 952000, 6439000 - c[1]]), 4, 4) });
+  const { wide, bare } = winter(p), lanes = wide >= 5 && p.sens_de_circulation === 'Double sens' ? 2 : 1, main = +p.importance <= 3 && p.urbain && wide >= 6.5, ring = kind.includes('Rond-point');
+  for (const line of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) roads.push({ wide, lanes, bare, main, ring, pts: soft(line.map(c => [c[0] - 952000, 6439000 - c[1]]), 4, 4) });
 }
 const put = (pts, kind, wide, bare = 0) => { const q = thin(pts); for (let i = 1; i < q.length; i++) segments.push([...q[i - 1], ...q[i], kind, wide, bare]); };
 for (const r of roads) put(r.pts, r.lanes, r.wide, r.bare);
+// Along the main streets of the villages runs a pavement of stone setts, swept clear, behind the bank of the plough (docs/VILLAGE.md): 2.5 m wide, nearer to the road where a house stands close, none where there is no room for it.
+// It stops at side streets where cars drive on snow and goes on over bare ones: there it is a zebra crossing.
+const PAVE = 2.5, BANK = 1.6, roadsAt = grid(roads.flatMap((r, id) => r.pts.slice(1).map((b, i) => [...r.pts[i], ...b, r, id])), 24, ([a, b, c, d]) => hypot(c - a, d - b) / 2 + 10, ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2]);
+const to = ([ax, az, bx, bz], x, z) => { const ex = bx - ax, ez = bz - az, l = ex * ex + ez * ez || 1, t = min(max(((x - ax) * ex + (z - az) * ez) / l, 0), 1); return hypot(x - ax - t * ex, z - az - t * ez); };
+const beside = (x, z, dx, dz, own) => roadsAt(x, z).every(s => { const [a, b, c, d, r, id] = s, far = to(s, x, z) - r.wide / 2, L = hypot(c - a, d - b) || 1, along = abs((c - a) * dx + (d - b) * dz) / L; return id === own ? far > PAVE / 2 - 0.1 : r.bare && along < 0.6 ? true : far > PAVE / 2 + 0.2; });
+const paved = [], ends = [], laid = new Map(), zebra = []; let stones = 0;
+roads.forEach((r, id) => {
+  if (!r.main) return;
+  const line = soft(r.pts, 2, 0), n = line.length, mid = r.ring && n > 4 ? line.reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]) : null;
+  for (const side of [-1, 1]) {
+    let run = []; const got = Array(n).fill(0), end = () => {
+      const o = run.map((p, i) => { let a = 0, m = 0; for (let k = max(0, i - 5); k <= min(run.length - 1, i + 5); k++) (a += run[k].o), m++; return min(a / m, p.o + 0.15); }), q = run.map((p, i) => [p.x + p.nx * o[i], p.z + p.nz * o[i]]);
+      if (q.length > 4) { let part = []; const fine = [...soft(q, 0.5, 2), null], done = () => { if (part.length > 16) { put(part, 0, PAVE, 1); paved.push(part); ends.push([part[0], part[2]], [part.at(-1), part.at(-3)]); stones += part.length / 2; } part = []; };
+        fine.forEach((p, i) => { if (!p) return done(); const a = fine[max(0, i - 1)], b = fine[i + 1] ?? p, L = hypot(b[0] - a[0], b[1] - a[1]) || 1; wall(...p) > PAVE / 2 + 0.05 && beside(...p, (b[0] - a[0]) / L, (b[1] - a[1]) / L, id) ? part.push(p) : done(); });
+        run.forEach((p, i) => (got[p.i] = o[i])); }
+      run = []; };
+    line.forEach(([x, z], i) => {
+      const a = line[max(0, i - 1)], b = line[min(n - 1, i + 1)], L = hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / L) * side, nz = ((b[0] - a[0]) / L) * side, h = ground.height(x, z), top = r.wide / 2 + BANK + PAVE / 2;
+      let o = 0; for (let k = top; k > r.wide / 2 + PAVE / 2 + 0.1; k -= 0.1) if (wall(x + nx * k, z + nz * k) > PAVE / 2 + 0.1) { o = k; break; }
+      const px = x + nx * o, pz = z + nz * o;
+      if (!o || (mid && nx * (mid[0] - x) + nz * (mid[1] - z) > 0) || !lampsAt(x, z).some(l => hypot(l[0] - x, l[1] - z) < 32) || wall(x, z) > 13.9 && wall(x + nx * 12, z + nz * 12) > 13.9 || ground.surface(px, pz, 0) > 0.25 || abs(ground.height(px, pz) - h) > 0.55) return end();
+      run.push({ x, z, nx, nz, o, i });
+    });
+    end(); laid.set(id + side * 0.25, got);
+  }
+  // Across: where a side street comes in, else every 90 m or so between houses.
+  const L = [laid.get(id - 0.25), laid.get(id + 0.25)]; let last = -30;
+  for (let i = 4; i < n - 4; i++) {
+    if (!L[0][i] || !L[1][i] || i - last < 45 || r.ring) continue;
+    const [x, z] = line[i], dx = line[i + 1][0] - line[i - 1][0], dz = line[i + 1][1] - line[i - 1][1], l = hypot(dx, dz), nx = -dz / l, nz = dx / l, half = r.wide / 2 + BANK + 0.6;
+    const others = roadsAt(x, z).filter(s => s[5] !== id), near = min(99, ...others.map(s => to(s, x, z) - s[4].wide / 2)); if (near < r.wide / 2 + 2 || (near > r.wide / 2 + 9 && i - last < 60)) continue;
+    put([[x - nx * half, z - nz * half], [x + nx * half, z + nz * half]], 0, PAVE, 1); last = i; zebra.push([x - nx * half, z - nz * half, x + nx * half, z + nz * half]);
+  }
+});
+const pavedAt = grid(paved.flat(), 12, () => 6, p => p), stone = (x, z) => pavedAt(x, z).reduce((m, p) => min(m, hypot(p[0] - x, p[1] - z)), 9) - PAVE / 2; // metres from the edge of the nearest pavement
+// What stood there makes room: cars park between road and pavement, half on the snow, never on a crossing; benches, signs and racks go behind it. (public/resort/street.f32 is changed in place; a second run finds nothing left to move.)
+const from5 = i => [things[i + 1], things[i + 3]], isCar = i => things[i] === 1 || things[i] === 7, stand = new Set(); let moved = 0;
+for (let i = 0; i < things.length; i += 9) if (isCar(i)) stand.add(i);
+for (let i = 0; i < things.length; i += 9) {
+  const [x, z] = from5(i), car = isCar(i), other = [2, 3, 4].includes(things[i]); if (!(car && stone(x, z) < 0.5) && !(other && stone(x, z) < 0.3)) continue;
+  const s = roadsAt(x, z).filter(s => s[4].main).sort((a, b) => to(a, x, z) - to(b, x, z))[0]; if (!s) continue;
+  const [ax, az, bx, bz, r] = s, L = hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / L, dz = (bz - az) / L, u = (x - ax) * dx + (z - az) * dz, side = sign((x - ax) * -dz + (z - az) * dx) || 1, off = car ? r.wide / 2 + 0.95 : r.wide / 2 + BANK + PAVE + 0.55;
+  const at = v => [ax + dx * v - dz * side * off, az + dz * v + dx * side * off], fits = ([px, pz]) => !car || (zebra.every(q => to(q, px, pz) > 4.6) && ![...stand].some(j => j !== i && hypot(things[j + 1] - px, things[j + 3] - pz) < 5.6) && wall(px, pz) > 1.2);
+  let best = null; for (let k = 0; k < 30 && !best; k += 1.5) for (const v of [u + k, u - k]) if (!best && fits(at(v))) best = at(v);
+  if (!best) { things[i + 1] = x + 1e5; stand.delete(i); moved++; continue; } // no room at all: it is gone
+  [things[i + 1], things[i + 3]] = best; moved++;
+  if (car) { const k = sign(things[i + 4] * dx + things[i + 5] * dz) || 1; things[i + 4] = dx * k; things[i + 5] = dz * k; }
+}
+if (moved) fs.writeFileSync('public/resort/street.f32', things);
 let walks = 0;
 for (const { pts, wide, bare } of roads) for (const side of [-1, 1]) {
   // Along the houses: a metre and a half from their walls where these stand near the street, else at its edge; none where nothing is built.
-  let run = []; const end = () => { if (run.length > 4) { const o = run.map((p, i) => { let a = 0, n = 0; for (let k = max(0, i - 4); k <= min(run.length - 1, i + 4); k++) (a += run[k].o), n++; return a / n; }); const line = run.map((p, i) => [p.x + p.nx * o[i], p.z + p.nz * o[i]]); for (let part = [], i = 0; i <= line.length; i++) { const p = line[i]; if (p && wall(...p) > 0.7) part.push(p); else { if (part.length > 4) put(soft(part, 2.5, 3), 0, 2), (walks += part.length * 3); part = []; } } } run = []; };
+  let run = []; const end = () => { if (run.length > 4) { const o = run.map((p, i) => { let a = 0, n = 0; for (let k = max(0, i - 4); k <= min(run.length - 1, i + 4); k++) (a += run[k].o), n++; return a / n; }); const line = run.map((p, i) => [p.x + p.nx * o[i], p.z + p.nz * o[i]]); for (let part = [], i = 0; i <= line.length; i++) { const p = line[i]; if (p && wall(...p) > 0.7 && stone(...p) > 0.6) part.push(p); else { if (part.length > 4) put(soft(part, 2.5, 3), 0, 2), (walks += part.length * 3); part = []; } } } run = []; };
   const line = soft(pts, 3, 0);
   for (let i = 0; i < line.length; i++) {
     const [x, z] = line[i], a = line[max(0, i - 1)], b = line[min(line.length - 1, i + 1)], L = hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / L) * side, nz = ((b[0] - a[0]) / L) * side, edge = wide / 2 + (bare ? 1.9 : -0.2), least = wide / 2 + (bare ? 0.6 : -0.2); // beside a bare road they walk behind the bank the plough left
@@ -57,9 +106,9 @@ for (const r of roads) if (++from && r.bare) for (const side of [-1, 1]) {
   for (let i = 1; i < line.length - 1; i++) {
     if (i < next) continue;
     const [x, z] = line[i], dx = line[i + 1][0] - line[i - 1][0], dz = line[i + 1][1] - line[i - 1][1], L = hypot(dx, dz) || 1, nx = (-dz / L) * side, nz = (dx / L) * side, s = i * 1.15 + (side > 0 ? 500 : 0), seed = from * 37,
-      wide = 0.55 + 0.5 * wave(s / 11, seed), off = r.wide / 2 + wide * 0.86 - 0.12, px = x + nx * off, pz = z + nz * off, near = built(px, pz).length > 0 || lampsAt(px, pz).length > 0;
+      wide = (r.main ? 0.5 + 0.38 * wave(s / 11, seed) : 0.55 + 0.5 * wave(s / 11, seed)), off = r.wide / 2 + wide * 0.86 - 0.12, px = x + nx * off, pz = z + nz * off, near = built(px, pz).length > 0 || lampsAt(px, pz).length > 0;
     next = i + 2;
-    if (!near || wall(px, pz) < wide + 0.25 || ground.surface(px, pz, 0) > 0.25 || carsAt(px, pz).some(c => hypot(c[0] - px, c[1] - pz) < 2.7) || wave(s / 17, seed + 9000) < 0.12) continue;
+    if (!near || wall(px, pz) < wide + 0.25 || ground.surface(px, pz, 0) > 0.25 || carsAt(px, pz).some(c => hypot(c[0] - px, c[1] - pz) < 2.7) || wave(s / 17, seed + 9000) < 0.12 || stone(px, pz) < wide * 0.62 || ends.some(([a, b]) => { const u = (px - a[0]) * (a[0] - b[0]) + (pz - a[1]) * (a[1] - b[1]), d = hypot(px - a[0], pz - a[1]); return d < 7 && u > 0; })) continue; // where a pavement ends they walk on over the road's edge
     // Whatever else is driven or walked here keeps its way: other roads with their whole width, paths where they cross.
     if (across(px, pz).some(([ax, az, bx, bz, pairs, w]) => { const ex = bx - ax, ez = bz - az, l = ex * ex + ez * ez || 1, t = min(max(((px - ax) * ex + (pz - az) * ez) / l, 0), 1), d = hypot(px - ax - t * ex, pz - az - t * ez), along = abs(ex * dx + ez * dz) / Math.sqrt(l) / L; return pairs ? d < w / 2 + 0.3 + (along < 0.9 ? 0.9 : 0) : along < 0.8 && d < 1.5; })) continue;
     banks.push({ x: px, z: pz, a: Math.atan2(dx * side, -dz * side) + (dice(s + seed) - 0.5) * 0.24, wide: wide * (0.9 + 0.25 * dice(s + seed + 1)), high: 0.3 + 0.6 * wave(s / 9, seed + 4000) ** 1.3 * (0.75 + 0.5 * dice(s + seed + 2)), own: dice(s + seed + 3) });
@@ -73,4 +122,4 @@ lie.sort((a, b) => square(a) - square(b));
 const heaps = new DataView(new ArrayBuffer(12 * lie.length));
 lie.forEach((b, i) => { heaps.setFloat32(12 * i, b.x, true); heaps.setFloat32(12 * i + 4, b.z, true); [((b.a / (2 * Math.PI)) * 256 + 512) & 255, min(round(b.wide * 50), 255), min(round(b.high * 50), 255), floor(b.own * 256)].forEach((v, k) => heaps.setUint8(12 * i + 8 + k, v)); });
 fs.writeFileSync('public/resort/banks.bin', new Uint8Array(heaps.buffer));
-console.log('roads', roads.length, 'walks', walks, 'm, doors', doors, 'pieces', segments.length, 'file', bytes.length, 'bare km', (segments.filter(s => s[6]).reduce((a, s) => a + hypot(s[2] - s[0], s[3] - s[1]), 0) / 1000).toFixed(1), 'lumps of the plough', lie.length);
+console.log('roads', roads.length, 'walks', walks, 'm, doors', doors, 'pieces', segments.length, 'file', bytes.length, 'pavement', round(stones), 'm, zebra crossings', zebra.length, 'things moved', moved, 'bare km', (segments.filter(s => s[6] && s[4]).reduce((a, s) => a + hypot(s[2] - s[0], s[3] - s[1]), 0) / 1000).toFixed(1), 'lumps of the plough', lie.length);

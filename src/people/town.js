@@ -31,6 +31,7 @@ export class Town {
   constructor(resort, ground, { things, lamps }) {
     const { data } = resort;
     this.height = (x, z) => ground.height(x, z);
+    this.paved = ground.paved;
     this.doors = [];
     this.spots = [];
     this.gates = [];

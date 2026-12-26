@@ -1,7 +1,7 @@
 // The people in the village: where they walk and stand. Only numbers, like flow.js: nothing here draws or knows how anybody looks.
 // The ways are the edges of the real roads: the line where the road map (roads_4m.rg8) fades out runs along both sides of every street, round every corner
 // and round every square. From it each point looks towards the street for the first strip that is free of houses, heaps, cars, lamps and trees; there they
-// walk, alone, in twos and threes. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
+// walk, alone, in twos and threes. Where a pavement runs beside the street (src/snow/ways.js) the way is moved onto it. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
 import { sizeOf } from './build.js';
 const { sin, cos, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
 const STEP = 1.5, // metres between two points of a way
@@ -91,13 +91,43 @@ function line(pts, closed) {
   return { x, z, n, closed, step, base: new Float32Array(n).fill(NaN), wide: new Float32Array(n).fill(NaN), done: new Uint8Array(ceil(n / PART)) };
 }
 
+/** Moves the ways onto the pavement beside them. paved(x, z): metres inside one, below 0 beside it, -99 far from any. Where it ends they come back to the street's edge at a slant. */
+export function onto(lines, paved) {
+  for (const l of lines) {
+    const { x, z, n } = l, by = new Float32Array(n), firm = new Uint8Array(n), dx = new Float32Array(n), dz = new Float32Array(n), next = i => (l.closed ? (i + n) % n : clamp(i, 0, n - 1));
+    let was = -3, any = false;
+    for (let i = 0; i < n; i++) {
+      const a = next(i - 1), b = next(i + 1), d = hypot(x[b] - x[a], z[b] - z[a]) || 1;
+      (dx[i] = (x[b] - x[a]) / d), (dz[i] = (z[b] - z[a]) / d);
+      if (paved(x[i], z[i]) === -99) continue;
+      // The middle of it: how deep inside, here and a step on and back, or a pavement that only crosses would count.
+      const deep = t => { const X = x[i] - dz[i] * t, Z = z[i] + dx[i] * t, d = paved(X, Z); return d < 0.3 ? -1 : min(d, paved(X + 1.2 * dx[i], Z + 1.2 * dz[i]), paved(X - 1.2 * dx[i], Z - 1.2 * dz[i])); };
+      let top = -9, at = null;
+      const look = t => { const d = deep(t), good = d - 0.12 * abs(t - was); if (d > 0.3 && good > top) (top = good), (at = t); };
+      for (let t = -8; t <= 2; t += 0.8) look(t);
+      if (at === null) continue;
+      for (const e of [0.4, 0.2, 0.1]) { const m = at; look(m - e), look(m + e); }
+      (was = at), (by[i] = at - 0.8), (firm[i] = 1), (any = true);
+    }
+    if (!any) continue;
+    const back = [...by];
+    for (const d of [1, -1]) {
+      let v = 0;
+      for (let k = 0; k < (l.closed ? 2 * n : n); k++) { const i = d > 0 ? k % n : n - 1 - (k % n); if (firm[i]) v = by[i]; else { v = to(v, 0, 0.45); if (abs(v) > abs(back[i])) back[i] = v; } }
+    }
+    for (let i = 0; i < n; i++) (x[i] -= dz[i] * back[i]), (z[i] += dx[i] * back[i]);
+    l.firm = firm;
+  }
+}
+
 export class Street {
   people = [];
   close = [];
   groups = [];
   /** roads: what roads() made; height(x, z); free(x, z): may somebody stand there. doors: { x, z, dx, dz } with the way out of it; spots: { x, z, r } where people
-   *  stand about, r metres round; gates: [x, z] of the lifts. metres: of one pair of steps. */
-  constructor({ roads, height, free, doors = [], spots = [], gates = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
+   *  stand about, r metres round; gates: [x, z] of the lifts. paved(x, z): as in onto(). metres: of one pair of steps. */
+  constructor({ roads, height, free, paved, doors = [], spots = [], gates = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
+    if (paved) onto(roads.lines, paved);
     Object.assign(this, { way: roads.way, lines: roads.lines, height, free, doors, spots, gates, rnd, many, per, metres });
     this.parts = this.lines.flatMap(l => Array.from(l.done, (_, k) => { const i = min(k * PART + PART / 2, l.n - 1); return { l, k, x: l.x[i], z: l.z[i] }; }));
   }
@@ -109,9 +139,11 @@ export class Street {
     for (let a = -2 * M; a < 2 * (N + M); a++) {
       // Between two points once more, or a lamp could stand there and nobody saw it.
       this.spot(l, l.closed ? (k * PART + a / 2) * l.step : clamp(k * PART + a / 2, 0, n - 1) * l.step, o);
+      const firm = l.firm?.[l.closed ? (k * PART + (a >> 1) + n) % n : clamp(k * PART + (a >> 1), 0, n - 1)];
       let from = -1, till = -1, top = 0;
       for (let t = 0; t <= LOOK; t += FINE) {
         const x = o.x - o.dz * t, z = o.z + o.dx * t, r = this.way(x, z);
+        if (firm && t > 1.7 && from >= 0) break; // they stay on the pavement
         if (r < top - 0.02) break; // over the middle of the street: that side belongs to the others
         top = r;
         if (this.free(x, z)) { if (from < 0) from = t; till = t; } else if (from >= 0) { if (till - from > 0.3) break; from = -1; }
@@ -201,7 +233,7 @@ export class Street {
       if (!part || !part.l.done[part.k]) return 0;
       (l = part.l), (s = min((part.k + rnd()) * PART, l.n - 1) * l.step);
       this.spot(l, s, o);
-      if (!ok(o.x, o.z) || rnd() > (0.1 + this.way(o.x - 3 * o.dz, o.z + 3 * o.dx) ** 3) * this.#dear(o.x, o.z)) return 0; // the wide streets are the busy ones
+      if (!ok(o.x, o.z) || rnd() > (l.firm?.[floor(s / l.step)] ? 1 : 0.1 + this.way(o.x - 3 * o.dz, o.z + 3 * o.dx) ** 3) * this.#dear(o.x, o.z)) return 0; // the wide streets are the busy ones
     }
     if (!(o.wide >= 0)) return 0;
     const slow = load ? 0.98 + 0.14 * rnd() : 1.12 + 0.3 * rnd(), g = { state: 'walk', l, s, dir: rnd() < 0.5 ? -1 : 1, pace: slow, v: slow, size: n, members: [], wait: 0, lane: 0.45 * rnd(), next: 20 + 60 * rnd(), cross: 8 + 40 * rnd() };

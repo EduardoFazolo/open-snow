@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { pack, under, crossed, inside, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
+import { pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
 import { chosen } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
 
@@ -40,8 +40,20 @@ test('how deep a place lies in a street, and whether the plough keeps it bare', 
   near(inside(map, meta, -100, 306).bare, -2.25);
   near(inside(map, meta, 0.5, 250).way, 1);
   assert.equal(inside(map, meta, 0.5, 250).bare, -99);
-  assert.deepEqual({ ...inside(map, meta, 500, 900) }, { bare: -99, way: -99 });
-  assert.deepEqual({ ...inside(map, meta, -1e5, 0) }, { bare: -99, way: -99 });
+  assert.deepEqual({ ...inside(map, meta, 500, 900) }, { bare: -99, way: -99, stone: -99 });
+  assert.deepEqual({ ...inside(map, meta, -1e5, 0) }, { bare: -99, way: -99, stone: -99 });
+});
+test('a pavement is swept, but no road; beside it people walk, over it none of the plough\'s banks lie', () => {
+  const map = under(lanes().buffer, pack([[-250, 300, 200, 300, 2, 7.5, 1], [-250, 306.6, 200, 306.6, 0, 2.5, 1]], meta), meta), d = { ...inside(map, meta, 0, 306.6) }, on = pavements(map, meta);
+  assert.ok(Math.abs(d.stone - 1.25) < 0.06 && Math.abs(d.bare + 2.85) < 0.06 && Math.abs(d.way - 1.25) < 0.06);
+  assert.ok(on(0, 306) && !on(500, 306) && !on(-1e5, 0));
+  if (!existsSync('data/baked/terrain.json')) return;
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
+  const file = readFileSync('public/resort/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), street = readFileSync('public/resort/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length));
+  let on2 = 0, cars = 0;
+  for (let o = 0; o < all.length; o += 5) if (inside(ways, real, all[o], all[o + 1]).stone > 0.1) on2++;
+  for (let i = 0; i < things.length; i += 9) if ((things[i] === 1 || things[i] === 7) && inside(ways, real, things[i + 1], things[i + 3]).stone > -0.4) cars++;
+  assert.deepEqual([on2, cars], [0, 0]);
 });
 test('the ground works out the same widths as the list', () => {
   const wgsl = readFileSync('src/snow/street.js', 'utf8').match(/fn streetWide\(kind: u32\) -> f32 \{(.*)\}/)[1].replace(/\/\*.*?\*\//, '').replace(/let k = f32\(kind\);/, 'const k = kind;').replace(/(\d)u\b/g, '$1');

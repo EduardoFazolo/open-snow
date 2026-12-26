@@ -5,8 +5,8 @@ export const CELL = 64, // metres a square
   ROOM = 8, // so far beyond its square a piece is kept: wider than half a road and its edge
   FINE = 2047 / (CELL + 2 * ROOM), // steps a metre
   // What a piece can be: how many pairs of wheel ways (0: people walk), how wide the road is, and whether the plough and salt keep it bare. The ground works all of it out of the number (street.js):
-  // a table there is slow. Bare roads with two pairs have a white line in the middle.
-  KINDS = [[0, 2, 0], ...[2.5, 3, 3.5, 4, 4.5].map(w => [1, w, 0]), ...[5, 6, 7].map(w => [2, w, 0]), ...[4, 5.5, 7].map(w => [1, w, 1]), ...[5.5, 6.5, 7.5, 8.5].map(w => [2, w, 1])];
+  // a table there is slow. Bare roads with two pairs have a white line in the middle. The second kind is a pavement of stone setts, swept clear; where it crosses a bare road it is a zebra crossing.
+  KINDS = [[0, 2, 0], [0, 2.5, 1], ...[3, 3.5, 4, 4.5].map(w => [1, w, 0]), ...[5, 6, 7].map(w => [2, w, 0]), ...[4, 5.5, 7].map(w => [1, w, 1]), ...[5.5, 6.5, 7.5, 8.5].map(w => [2, w, 1])];
 const size = m => [Math.ceil((m.width * m.step) / CELL), Math.ceil((m.height * m.step) / CELL)];
 
 const kindOf = (pairs, wide, bare) => KINDS.reduce((best, [p, m, b], i) => (p !== pairs || b !== bare ? best : best < 0 || Math.abs(m - wide) < Math.abs(KINDS[best][1] - wide) ? i : best), -1);
@@ -40,10 +40,10 @@ export function crossed(map, meta, x, z) {
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   return i >= 0 && j >= 0 && i < w && j < h && map[2 * (meta.width >> 2) * (meta.height >> 2) + j * w + i] % 256 > 0;
 }
-const deep = { bare: -99, way: -99 };
-/** How deep x, z lies inside a road that is kept bare (`bare`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
+const deep = { bare: -99, way: -99, stone: -99 };
+/** How deep x, z lies inside a road that is kept bare (`bare`), inside a pavement (`stone`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
 export function inside(map, meta, x, z) {
-  deep.bare = deep.way = -99;
+  deep.bare = deep.way = deep.stone = -99;
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   if (i < 0 || j < 0 || i >= w || j >= h) return deep;
   const row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), head = map[top + j * w + i], many = head % 256, first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256);
@@ -55,7 +55,8 @@ export function inside(map, meta, x, z) {
     const t = Math.min(Math.max(((px - ax) * dx + (pz - az) * dz) / l, 0), 1);
     const d = KINDS[kind][1] / 2 - Math.hypot(px - ax - t * dx, pz - az - t * dz);
     if (d > deep.way) deep.way = d;
-    if (KINDS[kind][2] && d > deep.bare) deep.bare = d;
+    if (kind === 1) deep.stone = Math.max(deep.stone, d);
+    else if (KINDS[kind][2] && d > deep.bare) deep.bare = d;
   }
   return deep;
 }
@@ -70,4 +71,10 @@ export function under(lanes, bytes, meta) {
   if (at !== many) throw Error('the ways do not fit this map');
   for (let i = 0; i < 2 * many; i++) { const o = n + 3 * i; out[2 * (top + first) + i] = from[o] | (from[o + 1] << 8) | (from[o + 2] << 16); }
   return out;
+}
+/** Is any pavement in the square x, z lies in, or within ROOM metres of it? A function that has looked once. */
+export function pavements(map, meta) {
+  const [w, h] = size(meta), row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), first = top + 2 * Math.ceil((w * h) / 2), has = new Set();
+  for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) if (map[at] >> 22 === 1 && map[at + 1] >> 22 === 0) { has.add(i); break; }
+  return (x, z) => { const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL); return i >= 0 && j >= 0 && i < w && j < h && has.has(j * w + i); };
 }

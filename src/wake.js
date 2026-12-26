@@ -65,7 +65,7 @@ export class Wake {
     g.setAttribute('flow', this.A[2]);
     g.setIndex(idx);
     // info: across -1..1, thickness of the cloud here, age 0..1, layer 0..1. flow: metres along the trail, own number.
-    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true }),
       info = varying(attribute('info', 'vec4')),
       flow = varying(attribute('flow', 'vec2')),
       wp = positionWorld,

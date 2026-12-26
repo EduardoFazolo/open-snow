@@ -247,7 +247,7 @@ export class Groomers {
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(was.mul(vec4(positionGeometry, 1)).xyz)) });
 
     // Light on the snow. It multiplies what is there, so every rib and lump under it stays, only brighter: how many times brighter is lamp light over night light.
-    const l = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+    const l = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
     l.transparent = true;
     const flat = place.mul(vec4(positionGeometry, 1)).xyz, wp = vec3(flat.x, t.groundAt(flat.xz).add(length(positionGeometry.xz).mul(0.012).add(0.05)), flat.z), q = varying(positionGeometry.xz); // a little over the snow, more where its steps are wide: hollows and humps between them would cut holes into the light
     l.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.006));
@@ -264,7 +264,7 @@ export class Groomers {
     l.mrtNode = mrt({ velocity: vec4(0) });
 
     // The lamps: discs that never get smaller than a pixel, only fainter, and strong only for whom they shine at.
-    const d = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }), corner = attribute('corner', 'vec3'), way = attribute('way', 'vec3');
+    const d = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending }), corner = attribute('corner', 'vec3'), way = attribute('way', 'vec3');
     const at = place.mul(vec4(positionGeometry, 1)).xyz.toVar(), to = cameraPosition.sub(at).toVar(), far = length(to).toVar(), eye = to.div(far).toVar(), shines = place.mul(vec4(way, 0)).xyz, turns = step(dot(way, way), 0.5),
       px = far.mul(length(t.pixR)), r = max(corner.z, px.mul(1.15)).toVar(), right = normalize(cross(vec3(0, 1, 0), eye)), up = cross(eye, right),
       facing = max(dot(shines, eye), 0), swing = pow(max(sin(this.time.mul(6.5).add(phase).add(atan(eye.x, eye.z))), 0), 14).mul(1.6).add(0.05);

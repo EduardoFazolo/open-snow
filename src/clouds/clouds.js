@@ -137,7 +137,7 @@ export class Clouds {
   /** The sheet that lays the clouds over the mountains, inside the game's own picture, so that its smoothing and its lens see them too. It is cut into squares; those without cloud are not drawn. */
   #sheet(small) {
     const { terrain } = this,
-      m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }),
+      m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }),
       [right, up, ahead] = this.uRay,
       pack = this.uPack,
       picture = texture(new THREE.ExternalTexture(small())),

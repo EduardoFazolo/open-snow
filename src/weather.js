@@ -519,7 +519,7 @@ export class Weather {
     const t = this.terrain,
       A = instancedBufferAttribute(this.pa),
       B = instancedBufferAttribute(this.pb),
-      m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }),
+      m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true }),
       // Each cloud is drawn on a card through its middle that faces the eye, wide enough for its outline seen from here. A card lying flat
       // to the picture instead cuts straight edges into clouds near the rim. A slope in front hides it, a slope behind does not.
       away = A.xyz.sub(cameraPosition),

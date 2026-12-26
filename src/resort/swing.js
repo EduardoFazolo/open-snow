@@ -89,7 +89,7 @@ export class CarrierShadows {
       snow = t.groundAt(flat.xz),
       second = flat.sub(S.mul(flat.y.sub(snow).div(S.y.max(0.12)).clamp(-6, 6))),
       wp = vec3(second.x, t.groundAt(second.xz).add(0.05), second.z);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.012));
     m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
     const q = uv(),

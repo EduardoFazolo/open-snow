@@ -759,7 +759,7 @@ export class Props {
     const wp = F.xyz.add(vec3(flat.x, flat.x.mul(G.x).add(flat.z.mul(G.y)).add(0.05), flat.z)),
       d = length(F.xyz.sub(cameraPosition)),
       strong = varying(mix(smoothstep(110, 160, d), float(1), G.w).mul(smoothstep(0.04, 0.12, S.y)));
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.02)); // a touch nearer, or the coarser snow far away swallows it
     m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
     const across = abs(q.x.sub(0.5)).mul(2);
@@ -1088,7 +1088,7 @@ export class Props {
     g.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(side, 2));
     g.setIndex(index);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
       q = uv(),
       wy = q.y.fwidth().max(0.02),
       wx = q.x.fwidth().div(gap).max(0.01),
@@ -1348,7 +1348,7 @@ export class Props {
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute('groove', new THREE.Float32BufferAttribute(Q, 4));
     g.setIndex(I);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
       q = varying(attribute('groove', 'vec4')),
       u = q.x,
       // a trough with a low soft bank on both sides: only its slope is needed for the light
@@ -1432,7 +1432,7 @@ export class Props {
       g.setAttribute('position', new THREE.Float32BufferAttribute(net, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(far, 2));
       g.setIndex(index);
-      const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
         q = uv(),
         wide = q.fwidth();
       // How much of a pixel the slats or threads cover, exactly, whatever the distance. Drawn as separate boards they shimmer in every turn.

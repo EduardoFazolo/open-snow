@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>Open Snow, flying sky</title>
+<script>
+  // A test: the real mountains of the game with real clouds, and a camera that flies. Its address tells src/main.js to load src/clouds/fly.js. The game itself never does.
+  fetch('/index.html').then(r => r.text()).then(t => { document.open(); document.write(t.replace('<title>Open Snow', '<title>Flying sky, Open Snow')); document.close(); });
+</script>

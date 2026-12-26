@@ -511,6 +511,9 @@ if (newSnow) {
   newSnow.join({ terrain, play, cam, sky, view, lit: () => onRider });
   aa.then = () => newSnow.air();
 }
+// sky.html, a test: real clouds and a camera that flies. The game itself never loads them.
+const aloftClouds = location.pathname.includes('sky.html') ? await import('./clouds/fly.js') : null,
+  realClouds = aloftClouds?.clouds({ renderer, terrain, cam, sky, weather, scene, depth: terrain.shape.getTextureNode('depth') });
 pipeline.outputColorTransform = false;
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
@@ -965,6 +968,7 @@ if (q.get('warm') !== '0') {
   if (terrain.walls) terrain.walls.ready = false;
   await tracks.worked?.prepare();
 }
+aloftClouds?.fly(game, realClouds);
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';
 if (q.has('test')) ui.show('ride');

@@ -1,4 +1,4 @@
-import { decodeRide } from './format.js';
+import { decodeRide, sample } from './format.js';
 import { SnowAhead } from './snow-ahead.js';
 import { everyday } from '../snow/everyday.js';
 import { saveRide, loadRide, listRides, exportRide, importRide } from './store.js';
@@ -56,6 +56,7 @@ export function menu(game, replay) {
   }
   let previous,
     timer,
+    starting,
     run,
     dragging = false;
   const attempt = fn => async e => {
@@ -66,6 +67,27 @@ export function menu(game, replay) {
       status.textContent = error.message;
     }
   };
+  /** A ride, with the marks of earlier riders at its first place: worked out while the list still stands there, not while the picture waits for them. */
+  const fetched = async load => {
+    const ride = await load(),
+      { film, tracks, props } = ride;
+    if (ground.ahead && tracks.position) {
+      const [x, , z] = sample(tracks, 'position', 0),
+        crowd = film ? { until: 1 } : { until: ride.snowDay?.tracked ?? snowDay.state.tracked, traffic: snowDay.traffic };
+      if (film || !snowDay.history?.paths.knows(x, z)) await ground.ahead.prepare({ x, z, ...crowd, things: props?.things });
+    }
+    return ride;
+  };
+  const watch = async ride => {
+    if (starting) return;
+    starting = true;
+    try {
+      replay.start(await ride());
+    } finally {
+      starting = false;
+    }
+  };
+  let next; // the film under the pointer is made ready before it is clicked
   let built; // the reference films, rebuilt from their camera's own record
   const refresh = async () => {
     const rows = await listRides();
@@ -77,21 +99,31 @@ export function menu(game, replay) {
       for (const row of rows.filter(r => !!r.film === film)) {
         const item = document.createElement('div');
         item.className = 'row';
-        const watch = document.createElement('button'),
+        const button = document.createElement('button'),
           detail = document.createElement('small');
-        watch.textContent = row.name;
+        button.textContent = row.name;
         detail.textContent = [row.run !== row.name && row.run, new Date(row.date).toLocaleDateString(), clock(row.duration)]
           .filter(Boolean)
           .join('  ·  ');
-        watch.append(detail);
+        button.append(detail);
         const load = row.built
           ? async () => decodeRide(await (await fetch(`/films/${row.id}.firn`)).arrayBuffer())
           : () => loadRide(row.id);
-        watch.onclick = attempt(async () => replay.start(await load()));
+        if (film)
+          button.onpointerenter = () => {
+            if (starting || next?.row === row) return;
+            next = { row, ride: fetched(load) };
+            next.ride.catch(() => {}); // the click will say so
+          };
+        button.onclick = attempt(() => {
+          const ride = next?.row === row ? next.ride : null;
+          next = null;
+          return watch(() => ride ?? fetched(load));
+        });
         const download = document.createElement('button');
         download.textContent = 'Export';
         download.onclick = attempt(async () => exportRide(await load()));
-        item.append(watch, download);
+        item.append(button, download);
         list.append(item);
       }
       if (!list.childElementCount) list.textContent = film ? 'Import a film to watch it here.' : 'Saved rides will appear here.';
@@ -116,7 +148,7 @@ export function menu(game, replay) {
     library.hidden = true;
     ui.show(previous || 'title');
   };
-  $('watch').onclick = attempt(() => replay.start(replay.recorder.snapshot({ name: name.value, run })));
+  $('watch').onclick = attempt(() => watch(() => fetched(() => replay.recorder.snapshot({ name: name.value, run }))));
   form.onsubmit = attempt(async () => {
     await saveRide(replay.recorder.snapshot({ name: name.value.trim() || run || 'Les 2 Alpes', run }));
     await refresh();

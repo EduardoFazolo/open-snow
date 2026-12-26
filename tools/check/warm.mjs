@@ -173,9 +173,20 @@ async function tour(far) {
       for (let i = 0; i < file.length; i += 8192) text += String.fromCharCode(...file.subarray(i, i + 8192));
       out.places[name] = { draws, picture: [...small.getImageData(0, 0, 240, 150).data], file: btoa(text) };
     },
+    // The other people move by the real clock: here everybody starts again from the same dice
+    crowd = () => {
+      const f = g.resort.people?.flow;
+      if (!f) return;
+      dice();
+      f.rnd = Math.random;
+      for (const r of f.runs) r.line = null;
+      for (const p of f.people) p.alive = false;
+      f.at = null;
+    },
     // Nothing moves any more, the rider neither. The grain of the film and the dither run in rounds of 61 pictures: always look at the same one.
     still = async name => {
       P.paused = true;
+      crowd();
       if (g.replay.player) g.replay.player.paused = true;
       const least = name === 'title' ? 75 : 12; // the first picture of all: the rehearsed page has drawn one more, and a village of thin edges needs a second to settle
       for (let i = 0; i < least + 68 && (i < least || g.terrain.tick.value !== 60); i++) {

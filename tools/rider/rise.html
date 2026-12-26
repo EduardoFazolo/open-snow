@@ -1,0 +1,51 @@
+<link rel="icon" href="data:,"><style>body{margin:0}</style>
+<script type="module">
+// Plays the falls of getup.mjs back on a piece of the real slope, without the game round them. Used by risefilm.mjs.
+import * as T from 'three/webgpu';
+import { Figure } from '/src/figure.js';
+const W = 390, H = 330, S = 1.5, renderer = new T.WebGPURenderer({ antialias: true });
+await renderer.init(); renderer.setPixelRatio(S); renderer.setSize(W, H); document.body.append(renderer.domElement);
+renderer.toneMapping = T.AgXToneMapping; renderer.toneMappingExposure = 0.75;
+renderer.shadowMap.enabled = true;
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(40, W / H, 0.05, 80), fig = new Figure();
+await fig.load();
+scene.background = new T.Color(0x9fbad4);
+const sun = new T.DirectionalLight(0xfff0dc, 3.4), snow = new T.Mesh(new T.BufferGeometry(), new T.MeshStandardNodeMaterial({ color: 0xe8edf4, roughness: 0.9 }));
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.01;
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 30 });
+snow.receiveShadow = true; fig.mesh.castShadow = true;
+scene.add(fig.root, sun, sun.target, snow, new T.HemisphereLight(0xc2ddff, 0x9fb0c8, 1.6));
+/** fall: { rows, dt, ground: { n, step, x, z, y }, from, dir } ; numbers are metres from his place when he begins to get up. */
+window.play = async (fall, view, every) => {
+  const { n, step, x, z, y } = fall.ground, pos = new Float32Array(3 * n * n), index = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    pos.set([x + i * step, y[j * n + i], z + j * step], 3 * (j * n + i));
+    if (i && j) { const k = j * n + i; index.push(k - n - 1, k - 1, k, k - n - 1, k, k - n); }
+  }
+  snow.geometry.dispose();
+  snow.geometry = new T.BufferGeometry();
+  snow.geometry.setAttribute('position', new T.BufferAttribute(pos, 3)); snow.geometry.setIndex(index); snow.geometry.computeVertexNormals();
+  const h = (px, pz) => y[Math.max(0, Math.min(n - 1, Math.round((pz - z) / step))) * n + Math.max(0, Math.min(n - 1, Math.round((px - x) / step)))];
+  fig.ground = { height: h, surface: () => 1, sample: (a, b) => ({ y: h(a, b), gx: 0, gz: 0 }), normal: (a, b, o) => o.set(0, 1, 0) };
+  const cols = 6, count = Math.ceil((fall.rows.length - fall.from) / every), sheet = document.createElement('canvas'), pen = sheet.getContext('2d'), look = new T.Vector3(), dir = new T.Vector3(...fall.dir), side = new T.Vector3(-dir.z, 0, dir.x), at = new T.Vector3();
+  sheet.width = cols * W; sheet.height = Math.ceil(count / cols) * H;
+  for (let k = 0; k < fall.rows.length; k++) {
+    fig.show(fall.rows[k], 0, fall.dt, k * fall.dt);
+    at.copy(fig.world[13].p).lerp(fig.world[0].p, 0.35);
+    k ? look.lerp(at, 0.2) : look.copy(at);
+    if (k < fall.from || (k - fall.from) % every) continue;
+    cam.position.copy(look);
+    if (view === 'side') cam.position.addScaledVector(side, 3).addScaledVector(dir, 0.4); else cam.position.addScaledVector(dir, -3).addScaledVector(side, 0.8);
+    cam.position.y = Math.max(look.y + 0.5, h(cam.position.x, cam.position.z) + 0.45);
+    cam.lookAt(look.x, look.y + 0.18, look.z);
+    sun.target.position.copy(look); sun.position.copy(look).add(at.set(5, 9, -4));
+    await new Promise(requestAnimationFrame);
+    renderer.render(scene, cam);
+    const m = (k - fall.from) / every, px = (m % cols) * W, py = Math.floor(m / cols) * H;
+    pen.drawImage(renderer.domElement, px, py, W, H);
+    pen.fillStyle = '#b00'; pen.font = '15px sans-serif'; pen.fillText(fall.notes[k], px + 6, py + 18);
+  }
+  return sheet.toDataURL('image/jpeg', 0.9);
+};
+window.ready = true;
+</script>

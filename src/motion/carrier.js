@@ -132,7 +132,7 @@ function pull(o, gap, h, ease) {
   const need = gap.length() * (1 - exp(-2 * w * h)), can = push * h;
   if (need > 1e-12) o.speed.addScaledVector(gap.normalize(), min(need, can));
 }
-const KNEE_SWING = 24, e2 = new Vector3(), cross2 = new Vector3(); // rad/s
+const ELBOW = 13, KNEE_SWING = 24, e2 = new Vector3(), cross2 = new Vector3(); // rad/s
 const JOIN = 0.35, ramp01 = x => (x < 1 ? x * x * (3 - 2 * x) : 1);
 const pair = f => [f(), f()];
 
@@ -154,6 +154,7 @@ export class Wish {
   hold = pair(() => ({ p: new Vector3(), q: new Quaternion(), firm: 0 }));
   bend = [0.5, 0.5]; // how much the knees bend, for the measured walk only
   exact = 0;
+  knees = 0; // 1: he kneels, his weight is on them
   ease = 1; // below 1: everything slower and softer, a tired or dazed body
 }
 
@@ -188,6 +189,12 @@ export class Carrier {
   mend = pair(() => ({ swing: new Move(30, 420, 9), bend: new Move(30, 420, 9) })); // what an arm adds so that a hand meets the thing it holds
   fresh = true;
   sunk = [0, 0]; // how deep a hand still is in the snow out of a fall, m
+  under = 0; // and the board
+  dug = 0; // and his seat or his knees
+  catching = 0; // seconds
+  folded = [0, 0]; // how far each elbow was bent a picture ago, while he gets up
+  heave = 0; // and the hips, because the snow carries his seat or his knees, m
+  lifted = 0; // how much the snow holds the board up at the moment, m
   #turns = [this.pelvis, this.belly, this.chest, this.head, ...this.arm, ...this.fore, ...this.hand, this.board.q, this.foot[0].q, this.foot[1].q];
   #moves = [this.hips, ...this.knee, this.board.p, this.foot[0].p, this.foot[1].p, ...this.curl, ...this.firm, ...this.bend, this.exact];
   #all = [...this.#turns, ...this.#moves];
@@ -232,7 +239,7 @@ export class Carrier {
     }
     // Taking hold of himself he first stiffens his back: the swing it has from the tumble does not run on.
     for (const o of [this.belly, this.chest]) o.speed.multiplyScalar(0.3);
-    if (drift) for (const o of [...this.arm, ...this.fore]) o.speed.multiplyScalar(0.3); // out of a fall: the snow stops an arm, it does not swing on through it
+    this.catching = drift ? 0.08 : 0; // out of a fall: the snow stops an arm, within a few pictures, it does not swing on through it
     this.exact.value.set(1, 0, 0); // the legs start exactly as they lie
     b.set(0, 1, 0).applyQuaternion(now[BOARD].q);
     // How thighs and shins are twisted about their own length, which the falling body does as it likes. It fades out, see compose.
@@ -307,7 +314,11 @@ export class Carrier {
       this.unsure = true;
     } else if (dt > 1e-5) {
       const n = Math.ceil(dt / STEP - 1e-6), h = dt / n;
-      for (const o of this.#all) o.aim(dt, false);
+      if (this.catching > 0) {
+        for (const o of [...this.arm, ...this.fore]) o.speed.multiplyScalar(exp(-18 * min(dt, this.catching)));
+        this.catching -= dt;
+      }
+      for (const o of this.#all) o.aim(dt, this.laid); // just taken over, the way to the first wish is a gap to close, not a speed he has
       for (let k = 1; k <= n; k++) for (const o of this.#all) o.step(h, k / n, w.ease);
     }
     this.compose(dt);
@@ -409,6 +420,17 @@ export class Carrier {
     const B = this.body, back = r2.copy(this.q).conjugate();
     B[BOARD].p.copy(this.board.p.value);
     B[BOARD].q.copy(this.board.q.value);
+    if (this.floor) {
+      // The snow carries the board as well: swung round on its edge it goes over the snow, never through it.
+      // In deep snow it lies as deep as the wish says, no deeper.
+      const sinks = this.wish ? max(0, -this.wish.board.p.y) : 0;
+      let deep = 0;
+      for (const at of EDGES) deep = max(deep, this.floor(a.copy(at).applyQuaternion(B[BOARD].q).add(B[BOARD].p)) - a.y - 0.02 - sinks);
+      if (this.laid) this.under = deep; // where the fall left it, it comes out in a moment, not in one jump
+      this.under *= exp(-9 * dt);
+      this.lifted += clamp(max(deep - this.under, 0) - this.lifted, -1.5 * dt, 2.5 * dt);
+      B[BOARD].p.y += this.lifted;
+    } else this.lifted = this.heave = 0;
     for (let i = 0; i < 2; i++) {
       const f = this.foot[i], o = B[FOOT + i];
       if (f.free) (o.p.copy(f.p.value).sub(this.p).applyQuaternion(back), o.q.multiplyQuaternions(back, f.q.value));
@@ -433,6 +455,7 @@ export class Carrier {
     }
     const exact = clamp(this.exact.value.x, 0, 1), give = 0.05;
     const bound = 1 - exact;
+    H.y += this.heave;
     for (let k = 0; k < 7; k++)
       for (let i = 0; i < 2; i++) {
         const top = SIZE.leg * lerp(0.9992, 1.07, exact), from = top - give;
@@ -524,7 +547,7 @@ export class Carrier {
       let deep = 0;
       if (this.floor) {
         b.set(0, -0.17, 0).applyQuaternion(hand.q).add(wrist);
-        deep = max(this.floor(wrist) - wrist.y, this.floor(b) - b.y - 0.04);
+        deep = max(this.floor(wrist) + 0.03 - wrist.y, this.floor(b) - b.y); // the glove is three fingers thick
       }
       // Out of a fall a glove may still be pressed deep into it: it comes up out of the snow, not in one jump.
       if (this.laid) this.sunk[i] = max(deep, 0);
@@ -546,13 +569,37 @@ export class Carrier {
         joint.set(0, -SIZE.arm, 0).applyQuaternion(up.q).add(shoulder);
         wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
       }
+      if (this.floor) {
+        // A straight arm he sinks onto would have to fold in no time: an elbow has its fastest, and the glove gives way for a moment.
+        const now = up3(up.q, b).angleTo(up3(low.q, c)), most = ELBOW * dt, over = this.laid || dt <= 0 ? 0 : now - clamp(now, this.folded[i] - most, this.folded[i] + most);
+        if (over) {
+          q.setFromAxisAngle(a.crossVectors(c, b).normalize(), over);
+          low.q.premultiply(q);
+          hand.q.premultiply(q);
+          wrist.set(0, -SIZE.fore, 0).applyQuaternion(low.q).add(joint);
+        }
+        this.folded[i] = now - over;
+      }
       up.p.copy(joint).addScaledVector(b.set(0, 1, 0).applyQuaternion(up.q), -SIZE.fore);
       low.p.copy(wrist);
       hand.p.copy(wrist);
     }
+    if (this.floor) {
+      // The snow carries his seat, and his knees when he kneels: the hips come up with them.
+      let deep = this.floor(H) + 0.125 - H.y;
+      if (this.wish.knees > 0.5) for (let i = 0; i < 2; i++) {
+        a.set(0, SIZE.shin, 0).applyQuaternion(B[SHIN + 2 * i].q).add(B[SHIN + 2 * i].p);
+        deep = max(deep, this.floor(a) + 0.055 - max(0, -this.wish.board.p.y) - a.y);
+      }
+      if (this.laid) this.dug = max(deep, 0);
+      this.dug *= exp(-9 * dt);
+      this.heave += clamp(max(0, this.heave + deep - this.dug) - this.heave, -1 * dt, 1.4 * dt);
+    }
     this.laid = false;
   }
 }
+// Tips and edges of the board, where it would cut into the snow.
+const EDGES = [[0, 0.03, -0.77], [0, 0.03, 0.77], [-0.12, 0, -0.5], [-0.12, 0, 0.5], [0.12, 0, -0.5], [0.12, 0, 0.5]].map(p => new Vector3(...p));
 const ONE = new Quaternion(), r2 = new Quaternion(), r3 = new Quaternion(), upper = new Quaternion(), lower = new Quaternion(), shift = new Vector3(), base = new Vector3(), shoulder = new Vector3(), wrist = new Vector3(), joint = new Vector3(), ankle = [new Vector3(), new Vector3()], boots = [0, 0], hipAt = new Vector3(), AXLE = new Vector3(0, 0, 1), LEG = new Vector3(sin(0.95), -cos(0.95), 0), AHEAD = new Vector3(cos(0.95), sin(0.95), 0), tip = new Quaternion();
 /** Where a knee points, given as one angle: 0 is straight ahead of the hips, however the leg is swung.
  *  Measured from a leg half lifted, the middle of what a hip can do, so the one direction where it would flip lies far behind the back. */

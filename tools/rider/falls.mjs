@@ -93,7 +93,7 @@ export function checkBoards(assert, from, to) {
   assert.ok(all.every(o => o.time < 20), 'someone never gets up');
 }
 let mountain;
-async function realGround() {
+export async function realGround() {
   if (mountain) return mountain;
   const { readFileSync } = await import('node:fs'), { Ground } = await import('../../src/ground.js');
   const dir = new URL('../../data/baked/', import.meta.url), f32 = n => { const b = readFileSync(new URL(n, dir)); return new Float32Array(b.buffer, b.byteOffset, b.length / 4); };

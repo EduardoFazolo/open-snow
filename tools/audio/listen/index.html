@@ -13,6 +13,7 @@ header,h2,small,output{font:12px ui-monospace,monospace;letter-spacing:.09em;tex
 header{padding-bottom:16px;border-bottom:1px solid #aec2ce}
 h1{font:normal clamp(42px,7vw,66px) Georgia,serif;letter-spacing:-.05em;margin:26px 0}
 h2{margin:32px 0 14px}
+select{padding:8px;color:inherit;font:inherit;background:white;border:1px solid #aec2ce;border-radius:6px}
 button{font:inherit;color:inherit;background:white;border:0;border-radius:6px;cursor:pointer;padding:14px}
 button:hover{background:#d8e7ef}
 button:active,button[aria-pressed=true],button.hit{background:#194768;color:white}
@@ -35,7 +36,13 @@ p{font-size:14px;color:#456174}
 <div class="line"><output id="position">0:00</output><input type="range" aria-label="Seek" id="seek" value="0" step=".1" disabled><output id="duration">0:00</output></div>
 <div class="line controls"><label>Still <input id="speed" type="range" value="45" aria-label="Ride speed"> Fast</label>
 <label>Music <input id="level" type="range" value="70" aria-label="Music volume"></label></div>
-<h2>Menu &amp; ride</h2>
+<div class="line">
+<h2 style="margin:0">Menu &amp; ride</h2>
+<select id="version" aria-label="Button sounds">
+  <option value="touch/">New · Wood &amp; snow</option>
+  <option value="">First version</option>
+</select>
+</div>
 <div id="buttons"></div>
 <p id="status" role="status">Try a sound on its own or over the music. Press the playing track to pause.</p>
 </main>
@@ -54,12 +61,13 @@ const say = message => $('status').textContent=message
 const clock = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
 let selected, active, offset=0, start=0, request=0
 const tracks = [
-  ['day','Daytime ride','Sun on the traverse'],['title','Title screen','Before the lifts'],
+  ['horizon','New · Ride','Above the clouds'],['summit','New · Title','The first ridge'],
+  ['day','First ride','Sun on the traverse'],['title','First title','Before the lifts'],
   ['/audio/day1','Current game','Day one'],['/audio/day2','Current game','Day two']
 ]
 function mix(){
   if(!active)return
-  const s=selected==='title'?0.45:$('speed').value/100
+  const s=['summit','title'].includes(selected)?0.45:$('speed').value/100
   const gain=$('level').value/100*.61
   active.forEach(({g},i)=>g.gain.setTargetAtTime(gain*[.8+.2*s,.55+.5*s,.78+.22*s][i],ctx.currentTime,.09))
 }
@@ -105,7 +113,7 @@ async function play(id,at){
     mix()
     button.firstChild.textContent='Ⅱ'
     button.setAttribute('aria-pressed','true')
-    say(id==='title'?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
+    say(['summit','title'].includes(id)?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
   }catch(e){if(token===request){stop();say('Could not play this track. Try again.')}}
 }
 for(const [id,label,title] of tracks){
@@ -137,12 +145,12 @@ for(const [key,label] of Object.entries(sounds)){
   const b=document.createElement('button')
   b.textContent=label
   const file=key+'.wav'
-  load(file).catch(()=>{})
+  for (const prefix of ['touch/','']) load(prefix+file).catch(()=>{})
   b.onclick=async()=>{
     ctx.resume()
     try{
       const v=ctx.createBufferSource()
-      v.buffer=await load(file)
+      v.buffer=await load($('version').value+file)
       v.playbackRate.value=.983+Math.random()*.034
       v.connect(ctx.destination)
       v.start()

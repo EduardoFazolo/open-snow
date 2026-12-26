@@ -2,6 +2,7 @@ import { FilmSnow } from './film-snow.js';
 import { Bank, Weave } from './bank.js';
 import { Space } from './space.js';
 import { Score } from './score.js';
+import { loudness } from './loudness.js';
 import MIX from './mix.json';
 // The ears of the game. Every frame it is told what truly happens: how the board stands in the snow, what lies under it,
 // how the wind blows, what is near. From that it plays the mountain. Nothing in here is a loop with a volume knob.
@@ -45,8 +46,8 @@ const TEXTURES = {
   air_slope: ['air', ['air_slope']],
   air_valley: ['air', ['air_valley']],
   air_night: ['air', ['air_night']],
-  forest_day: ['world', ['forest_day']],
-  forest_wind: ['world', ['forest_wind']],
+  forest_day: ['nature', ['forest_day']],
+  forest_wind: ['nature', ['forest_wind']],
   village_day: ['world', ['village_day']],
   village_evening: ['world', ['village_evening']],
   village_night: ['world', ['village_night']],
@@ -79,7 +80,20 @@ const GROUP = {
   sting: 'board',
   breath_ride: 'body',
   breath_hit: 'body',
+  heart: 'body',
+  gust: 'nature',
+  tree_creak: 'nature',
+  branch_snow: 'nature',
+  snow_settle: 'nature',
+  chough: 'nature',
+  raven: 'nature',
+  tree_pass: 'nature',
 };
+// What the player can turn down by itself (src/ui/choices.js), and the groups that belong to it. The screens have the channel 'menu' (src/ui/voice.js).
+const CHANNEL = { board: 'snow', steps: 'snow', body: 'snow', air: 'wind', nature: 'wind', world: 'place', music: 'music' };
+const groupOf = layer => TEXTURES[layer]?.[0] ?? GROUP[layer] ?? 'world';
+// What is played for a moment while he moves a slider and nothing else of that channel can be heard: [texture, level, played at this speed].
+const EXAMPLES = { snow: [['carve_piste_soft', 0.5, 0.95], ['glide_piste_mid', 0.35, 1]], wind: [['wind_ridge', 0.6, 1]], place: [['village_day', 0.5, 1]] };
 const NOBODY = {};
 // What a body sounds like against each thing.
 const HITS = {
@@ -126,7 +140,9 @@ const HANDS = {
 };
 
 export class GameAudio {
-  levels = { master: 1, world: 1, music: 1 };
+  levels = { master: 1, music: 1, snow: 1, wind: 1, place: 1, menu: 1 }; // as the sliders stand
+  #taps = []; // every way out: [channel, gain]
+  #examples = {};
   muted = false;
   mix = structuredClone(MIX);
   solo = null;
@@ -149,7 +165,7 @@ export class GameAudio {
   }
   /** Built during the title, silent until the first click lets it speak. */
   async start() {
-    if (this.ctx) return void this.ctx.resume?.();
+    if (this.ctx) return void (this.asleep || this.ctx.resume?.());
     const Ctx = this.options.context ? null : globalThis.AudioContext;
     if (!this.options.context && !Ctx) return;
     const shape = { crisp: -3, body: -1, sweet: -6, ...this.options.shape },
@@ -185,7 +201,7 @@ export class GameAudio {
     this.cabin.connect(this.active);
     this.groups = {};
     for (const k in this.mix.groups)
-      this.groups[k] = gain(k === 'music' || k === 'body' ? this.active : this.cabin, db(this.mix.groups[k]));
+      this.groups[k] = gain(this.tap(CHANNEL[k] ?? 'place', k === 'music' || k === 'body' ? this.active : this.cabin), db(this.mix.groups[k]));
     // A replay of a real film: the snow as its camera heard it. Neutral in the game itself.
     this.filmTone = c.createBiquadFilter();
     this.filmTone.type = 'peaking';
@@ -193,8 +209,12 @@ export class GameAudio {
     this.filmTone.Q.value = 0.6;
     this.filmTone.gain.value = 0;
     this.groups.board.disconnect();
-    this.groups.board.connect(this.filmTone).connect(this.cabin);
+    this.groups.board.connect(this.filmTone).connect(this.tap('snow', this.cabin));
     this.space = new Space(c, gain(this.cabin, 0.9));
+    // What a sound sends into the room and to the far slopes goes past its group: so each channel has its own way there.
+    this.wet = {};
+    this.far = {};
+    for (const k of ['snow', 'wind', 'place']) (this.wet[k] = this.tap(k, this.space.wet)), (this.far[k] = this.tap(k, this.space.far));
     {
       const soft = c.createBiquadFilter(),
         g = this.groups.steps;
@@ -218,7 +238,7 @@ export class GameAudio {
       soft.connect(box);
       box.connect(thin);
       thin.connect(ice);
-      ice.connect(this.cabin);
+      ice.connect(this.tap('snow', this.cabin));
     } // outdoors a boot has no boom, only the snow
     // The board is heard where it is. Two points, nose and tail, so a turn sweeps across you.
     this.boardTone = c.createBiquadFilter();
@@ -252,7 +272,7 @@ export class GameAudio {
     sweet.connect(crisp); // less mud, more crystal
     crisp.connect(this.boardPan);
     crisp.connect(this.boardLow);
-    crisp.connect(gain(this.space.wet, 0.1));
+    crisp.connect(gain(this.wet.snow, 0.1));
     // The bed of the ride: one steady, wide stream of snow whose pitch, tone and level lean with the board. It never pumps.
     this.bedTone = c.createBiquadFilter();
     this.bedTone.type = 'lowpass';
@@ -329,6 +349,7 @@ export class GameAudio {
     }
     this.score = new Score(c, this.groups.music);
     this.setMuted(this.muted);
+    if (!this.levels.master) this.setVolume('master', 0); // he left it silent: it may rest at once
     this.bank.load([
       'edge_bite',
       'edge_release',
@@ -366,20 +387,81 @@ export class GameAudio {
   setMuted(b) {
     this.muted = !!b;
     if (this.ctx)
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.levels.master * db(this.mix.master), this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : loudness(this.levels.master) * db(this.mix.master), this.ctx.currentTime, 0.05);
   }
   setVolume(kind, v) {
     if (!(kind in this.levels) || !Number.isFinite(v)) return;
     this.levels[kind] = sat(v);
-    if (kind === 'music') this.remix();
-    else this.setMuted(this.muted);
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [k, g] of this.#taps) if (k === kind) this.#turn(g.gain, loudness(v), t);
+    if (kind !== 'master') return;
+    this.setMuted(this.muted);
+    // Nothing at all to be heard: the whole engine rests until he wants it back.
+    clearTimeout(this.resting);
+    if (this.options.context) return;
+    if (v > 0) this.asleep && ((this.asleep = false), this.ctx.resume());
+    else this.resting = setTimeout(() => ((this.asleep = true), this.ctx.suspend()), 600);
+  }
+  /** Quickly but without a click, and all the way: setTargetAtTime alone never arrives at 0. */
+  #turn(param, v, t) {
+    param.cancelScheduledValues(t);
+    param.setTargetAtTime(v, t, 0.02);
+    if (!v) param.setValueAtTime(0, t + 0.25);
+  }
+  /** A way out that follows the slider of its channel. Every sound there is goes through exactly one. */
+  tap(channel, to) {
+    const g = this.ctx.createGain();
+    g.gain.value = loudness(this.levels[channel]);
+    g.connect(to);
+    this.#taps.push([channel, g]);
+    return g;
+  }
+  /** Can anything of this channel be heard at all? If not, nothing is unpacked or played for it. */
+  on(channel) {
+    return this.levels.master > 0 && this.levels[channel] > 0;
+  }
+  /** A few seconds of this channel past the pause, so that he hears what he is moving. Goes on while he keeps asking. */
+  async example(channel) {
+    const list = EXAMPLES[channel],
+      c = this.ctx;
+    if (!list || !this.bank || !this.on(channel) || this.muted || c.state !== 'running') return;
+    const E = (this.#examples[channel] ??= { until: 0, out: this.tap(channel, this.master) });
+    if (E.busy || c.currentTime < E.until - 1) return;
+    E.busy = true;
+    try {
+      await this.bank.load(list.map(l => l[0]));
+      const long = 3.6,
+        tapes = await Promise.all(
+          list.map(([name]) => {
+            const e = this.bank.texture(name, c.currentTime);
+            return e && this.bank.tape(e, 2 + random() * max(e.packed.duration - long - 5, 0), long, 1.1).load();
+          }),
+        ),
+        t = c.currentTime + 0.02;
+      tapes.forEach((tape, i) => {
+        if (!tape) return;
+        const [name, level, rate] = list[i],
+          env = c.createGain(),
+          g = level * this.bank.textures[name].gain;
+        env.gain.setValueAtTime(0, t);
+        env.gain.linearRampToValueAtTime(g, t + 0.25);
+        env.gain.setValueAtTime(g, t + long - 1.2);
+        env.gain.linearRampToValueAtTime(0, t + long);
+        tape.play(t, rate).connect(env).connect(E.out);
+        tape.ended = () => env.disconnect();
+      });
+      E.until = t + long;
+    } finally {
+      E.busy = false;
+    }
   }
   /** After the lab moves a fader. */
   remix() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     for (const k in this.groups)
-      this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]) * (k === 'music' ? this.levels.music : 1), t, 0.03);
+      this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]), t, 0.03);
     this.setMuted(this.muted);
   }
   #panner(out) {
@@ -389,7 +471,7 @@ export class GameAudio {
     return p;
   }
   #gain(layer) {
-    if (this.hush.has(layer) || (this.solo && this.solo !== layer)) return 0;
+    if (this.hush.has(layer) || (this.solo && this.solo !== layer) || !this.on(CHANNEL[groupOf(layer)])) return 0;
     return db(this.mix.layers[layer] ?? -12);
   }
   /** A living texture. how: 0 slow or soft .. 1 fast or hard. */
@@ -458,7 +540,9 @@ export class GameAudio {
       node = f;
     }
     node.connect(v);
-    const group = this.groups[GROUP[layer] ?? 'world'];
+    const name = groupOf(layer),
+      group = this.groups[name],
+      channel = CHANNEL[name];
     let pan;
     if (x === undefined) v.connect(group);
     else {
@@ -471,13 +555,13 @@ export class GameAudio {
     const w = c.createGain();
     w.gain.value = wet;
     v.connect(w);
-    w.connect(this.space.wet);
+    w.connect(this.wet[channel]);
     let e;
     if (far) {
       e = c.createGain();
       e.gain.value = far;
       v.connect(e);
-      e.connect(this.space.far);
+      e.connect(this.far[channel]);
     }
     const go = buffer => {
       const at = max(t, c.currentTime);
@@ -1404,9 +1488,9 @@ export class GameAudio {
         this.blend ??= this.options.blend ?? 1;
         for (const [name, layer] of Object.entries(this.layers))
           if (layer.group === 'board' || name.startsWith('bed_')) this.#texture(name, 0, 0, now, 0.015);
-        this.dry = new FilmSnow(this.ctx, this.groups.board);
+        this.dry = new FilmSnow(this.ctx, this.groups.board, this.groups.air);
       }
-      this.dry.update(now, s);
+      this.dry.update(now, s, this.on('snow'), this.on('wind'));
     } else {
       this.dry?.close(now);
       this.dry = null;
@@ -1415,22 +1499,22 @@ export class GameAudio {
     }
     this.#place(dt, s, now);
     this.#passers(s.film ? NOBODY : s, now);
-    this.#groomer(s.film ? null : s.groomer, now);
-    this.#traffic(s.film ? NOBODY : s, now);
+    this.#groomer(s.film || !this.on('place') ? null : s.groomer, now);
+    this.#traffic(s.film || !this.on('place') ? NOBODY : s, now);
     this.#turnHead(s, now);
     // Big moments push the background back for a breath.
     this.duck = max(this.duck - dt * 1.3, 0);
     const d = 1 - 0.55 * this.duck;
     if (abs(d - (this.ducked ?? 1)) > 0.01) {
       this.ducked = d;
-      for (const k of ['air', 'world']) this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]) * d, now, 0.05);
+      for (const k of ['air', 'nature', 'world']) this.groups[k].gain.setTargetAtTime(db(this.mix.groups[k]) * d, now, 0.05);
     }
     this.score.update(
       dt,
       s,
       sat((s.speed ?? 0) / 26),
       now,
-      this.muted || !this.levels.music || this.hush.has('music') || !!this.solo,
+      this.muted || !this.on('music') || this.hush.has('music') || !!this.solo,
     );
     if ((this.clean = (this.clean ?? 0) + dt) > 5) {
       this.clean = 0;

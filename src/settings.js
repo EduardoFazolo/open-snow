@@ -45,6 +45,17 @@ export class Settings {
     if (now) fn(this.get(name));
     return () => this.#hear.get(name).delete(fn);
   }
+  /** A choice from before it had its place here: take(what was kept under the old name), once, then the old name is gone. */
+  inherit(old, take) {
+    try {
+      const v = this.store?.getItem(old);
+      if (v == null) return;
+      this.store.removeItem(old);
+      take(v);
+    } catch {
+      // nothing can be kept in this window, so nothing was
+    }
+  }
   /** Back to the standard: everything, or all names that begin with `part`. */
   reset(part = '') {
     for (const name of [...this.#own.keys()]) if (name.startsWith(part) && this.#standard.has(name)) this.set(name, this.#standard.get(name));

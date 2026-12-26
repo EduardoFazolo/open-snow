@@ -50,6 +50,8 @@ import { lens, through } from './replay/lens.js';
 import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
+import { settings } from './settings.js';
+import { follow } from './ui/choices.js';
 import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
 import { villageMaps } from './people/town.js';
@@ -740,10 +742,11 @@ const pickDay = (name, slowly) => {
 ui.onWeather = () => {
   const names = Object.keys(days);
   pickDay(names[(names.indexOf(weather.day) + 1) % names.length], ui.mode === 'ride');
-  localStorage.setItem('open-snow-day', weather.day);
+  settings.set('weather.day', weather.day);
   if (ui.mode === 'ride') ui.say(ui.$('weather').textContent);
 };
-pickDay(q.get('day') ?? localStorage.getItem('open-snow-day') ?? EVERYDAY);
+settings.define({ 'weather.day': EVERYDAY }).inherit('open-snow-day', d => days[d] && settings.set('weather.day', d));
+pickDay(q.get('day') ?? settings.get('weather.day'));
 const sound = new Sound({ play, ground, resort, day, spray });
 play.heard = e => {
   (play.rider.sink == null ? spray : powder).throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
@@ -752,6 +755,7 @@ play.heard = e => {
 play.flicked = (e, k) => sound.pole(e, k);
 ui.onMute = b => sound.audio.setMuted(b);
 ui.join(sound);
+follow({ ui, sound, play, resort }); // what he chose on the pages Sound and Ride
 ui.onIdle = () => idle(0);
 ui.onPlace = () => {
   const { snowDay } = terrain,

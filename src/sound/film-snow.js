@@ -9,7 +9,8 @@ const clamp = x => Math.min(1, Math.max(0, x)),
   db = x => 10 ** (x / 20);
 const fade = Float32Array.from({ length: 65 }, (_, i) => Math.sin((i * Math.PI) / 128)),
   fall = fade.slice().reverse();
-const url = '/audio/v7/';
+const url = '/audio/v7/',
+  WINDY = ['wind', 'helmet'];
 
 function gain(ctx, out) {
   const g = ctx.createGain();
@@ -47,10 +48,12 @@ export class FilmSnow {
   flutter = [0, 0, 0];
   creak = 0;
   hit = -Infinity;
-  constructor(ctx, out) {
+  /** out: where the board, the snow and his clothes go; air: where the wind goes. */
+  constructor(ctx, out, air = out) {
     this.ctx = ctx;
     this.bus = gain(ctx, out);
-    this.bus.gain.value = 1;
+    this.breeze = gain(ctx, air);
+    this.bus.gain.value = this.breeze.gain.value = 1;
     this.ready = this.load().catch(e => console.warn('Film snow', e));
   }
   async load() {
@@ -64,7 +67,7 @@ export class FilmSnow {
       channels = this.ctx.createChannelSplitter(3);
     input.connect(channels);
     const gains = [0, 1, 2].map(i => {
-      const g = gain(this.ctx, this.bus);
+      const g = gain(this.ctx, this.breeze);
       channels.connect(g, i);
       return g;
     });
@@ -84,8 +87,9 @@ export class FilmSnow {
           if (this.closed) return;
           if (!i) {
             const input = this.ctx.createGain(),
-              high = gain(this.ctx, this.bus),
-              low = gain(this.ctx, this.bus);
+              bus = WINDY.includes(key) ? this.breeze : this.bus,
+              high = gain(this.ctx, bus),
+              low = gain(this.ctx, bus);
             if (key === 'wind') input.connect(low);
             else {
               split(this.ctx, input, high, 'highpass');
@@ -114,7 +118,7 @@ export class FilmSnow {
   }
   close(now) {
     this.closed = true;
-    this.bus.gain.setTargetAtTime(0, now, 0.012);
+    for (const b of [this.bus, this.breeze]) b.gain.setTargetAtTime(0, now, 0.012);
   }
   // Scatter long, overlapping excerpts. The next take starts at a different
   // offset even under constant pressure; neither file ends at the seam.
@@ -155,7 +159,7 @@ export class FilmSnow {
   shot(name, now, level, sharp = false) {
     const random = sharp ? this.contactRandom : Math.random;
     const cue = this.cues[name];
-    if (!cue) return;
+    if (!cue || !this.heard) return;
     const i = (this.last[name] = ((this.last[name] ?? -1) + 1 + Math.floor(random() * (cue.count - 1))) % cue.count);
     const src = this.ctx.createBufferSource(),
       env = gain(this.ctx, this.bus);
@@ -178,7 +182,7 @@ export class FilmSnow {
   }
   // Wind at the ears and the sleeves live their own lives: speed and turning of
   // the head move them, never the board. Outdoors is never quite silent.
-  air(now, s, rest, riding) {
+  air(now, s, rest, riding, snow, wind) {
     if (now > this.nextAir) {
       this.flow = db(-4.5 + 9 * this.contactRandom());
       this.nextAir = now + 0.35 + 1.7 * this.contactRandom();
@@ -196,13 +200,14 @@ export class FilmSnow {
       ['sleeve', (rest ? 0.03 : 0.02) + (rest ? 0.45 : 0.15) * this.turn, 0.07],
     ]) {
       const l = this.layers[key];
-      if (!l) continue;
+      if (!l || !(WINDY.includes(key) ? wind : snow)) continue;
       this.stream(l, now, this.contactRandom);
       for (const g of [l.low, l.high]) g.gain.setTargetAtTime(on ? level : 0, now, tau);
     }
   }
   // One breath as the film's camera heard it: quick to rise, slow to let go, always at the same few pitches. e: length s, low and high dBFS.
   breathe(now, e) {
+    if (!this.heard) return;
     const c = this.ctx,
       r = this.contactRandom,
       span = e.length * 1.5 + 0.06,
@@ -237,7 +242,9 @@ export class FilmSnow {
     src.start(now + 0.005);
     src.onended = () => out.disconnect();
   }
-  update(now, s) {
+  /** snow, wind: can these two be heard at all (the player's volumes). */
+  update(now, s, snow = true, wind = true) {
+    this.heard = snow;
     const riding = s.snowStance === 'ride' && s.windBands && s.edgeBands && now - this.hit > 1;
     const [bright, middle, board] = riding ? s.edgeBands : s.snowBands;
     const rest = ['still', 'strap', 'sit', 'rise', 'lie'].includes(s.snowStance);
@@ -267,12 +274,12 @@ export class FilmSnow {
       if (this.grain) this.shot('grit', now, db(middle - 50) * stands, r() < 0.14 || 'dull');
       this.grain = now - Math.log(1 - r() * 0.999) / 8;
     }
-    this.air(now, s, rest, riding);
+    this.air(now, s, rest, riding, snow, wind);
     if (now > this.nextWind) {
       this.wind = db(-3 + Math.random() * 6);
       this.nextWind = now + 0.42 + 1.9 * Math.random();
     }
-    if (this.gust) {
+    if (this.gust && wind) {
       this.stream(this.gust, now);
       this.gust.gains.forEach((g, i) => {
         // Carriers are -20 dB RMS. Allow for the master gain and the
@@ -298,7 +305,7 @@ export class FilmSnow {
     };
     for (const key of ['glide', 'run', 'carve', 'scrape', 'rest', 'wind']) {
       const l = this.layers[key];
-      if (!l) continue;
+      if (!l || !(key === 'wind' ? wind : snow)) continue;
       this.stream(l, now);
       if (key === 'wind') {
         const across = s.fwd && s.side ? Math.abs(s.fwd.x * s.side.x + s.fwd.z * s.side.z) : 0;

@@ -66,6 +66,14 @@ export class People {
       (q.queue ?? (q.foot ? this.street : this.flow)).shove(q, -nx, -nz);
     }
   }
+  walkers = true; // people in the village, and cars that drive
+  /** What the player chose (src/ui/choices.js): how many on the runs and lifts (0..1), people in the village, queues at the lifts. What is off is not worked out. */
+  want({ much, village, queues }) {
+    if (much !== this.riders.much) (this.riders.much = much), this.riders.lines.clear();
+    this.flow.want(much);
+    this.queues?.want(queues && much > 0, much);
+    if (village !== this.walkers) (this.walkers = village), this.street?.leave(), this.cars && (this.cars.list = []);
+  }
   /** Two pictures without a step between them. */
   rest() {
     this.night.rest();
@@ -89,7 +97,7 @@ export class People {
     if (!cars) return;
     if (!shown) return carLook.hide();
     if (this.terrain.snowDay.player) this.cam.updateMatrixWorld(), this.sides.setFromProjectionMatrix(this.wide.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, this.cam.reversedDepth), (cars.list.length = 0);
-    cars.update(dt, eye, me, this.terrain.snowDay.player ? 3 : this.day.hour, this.street.close, this.#seen);
+    cars.update(dt, eye, me, this.terrain.snowDay.player || !this.walkers ? 3 : this.day.hour, this.street.close, this.#seen);
     const list = cars.around?.length ? cars.list.concat(cars.around) : cars.list;
     this.terrain.asphalt.cars = () => list; // their lamps stand in the wet road
     if (list.length) carLook.show(list, eye, this.sees, since < 0.3 ? since : 0);
@@ -107,8 +115,8 @@ export class People {
     const v = play.walking ? play.walker.vel : play.rider.vel, me = play.ride ? null : Object.assign(this.me, { x: play.at.x, z: play.at.z, vx: v.x, vz: v.z });
     const { street } = this, seen = this.#seen;
     flow.update(dt, eye, me, this.day.hour, seen);
-    street?.update(dt, eye, me, this.day.hour, seen);
-    const more = [...(street?.close ?? []), ...(this.queues?.close ?? [])];
+    if (this.walkers) street?.update(dt, eye, me, this.day.hour, seen);
+    const more = [...((this.walkers && street?.close) || []), ...(this.queues?.close ?? [])];
     this.close = more.length ? flow.close.concat(more) : flow.close;
     this.all = more.length ? flow.people.concat(more) : flow.people;
     this.shown = true;

@@ -2,6 +2,8 @@
 // Drawn flat over the picture, but every point asks the ground whether it can be seen from here, so a line goes behind a ridge as a real one would.
 import { Matrix4 } from 'three';
 import { LEVEL } from './level.js';
+import { settings } from '../settings.js';
+import { high } from './units.js';
 const { abs, exp, hypot, max, min, round, sin, cos, PI } = Math,
   clamp = (v, a, b) => min(max(v, a), b),
   soft = (a, b, x) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x)),
@@ -9,9 +11,6 @@ const { abs, exp, hypot, max, min, round, sin, cos, PI } = Math,
   STEP = 36, // metres between two points of a line
   TALL = 4000, // no ground is higher
   SLICES = 8; // a point asks again after so many pictures
-const metres = m => (m < 1000 ? `${round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`),
-  high = m => `${round(m).toLocaleString('en').replace(',', ' ')} m`;
-export { metres, high };
 /** Points along a line of [x, z] at an even distance, with their height over the ground. */
 function even(pts, ground, up) {
   const out = [];
@@ -69,13 +68,16 @@ export class Marks {
         const [x, z] = [[-5950, 0], [-6465, 2112], [8006, -4781]][i];
         return { name, x, z, y: ground.height(x, z) + 20, kind: 'village', rank: 1e5 - i };
       }),
-      ...data.peaks.map(p => ({ name: p.name, sub: p.ele ? high(+p.ele) : '', x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
+      ...data.peaks.map(p => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
       ...[...names.values()].map(l => {
         const o = (l.at + (l.n >> 1)) * 3;
         return { name: l.piste.name, x: P[o], y: P[o + 1], z: P[o + 2], kind: 'run', rank: l.n / 1000, color: l.color };
       }),
     ].sort((a, b) => b.rank - a.rank);
     for (const m of this.names) m.a = m.open = 0;
+    settings.on('ride.units', () => {
+      for (const m of this.names) if (m.ele) m.sub = high(m.ele);
+    });
   }
   start(x, z) {
     if (!this.points) this.#lay();

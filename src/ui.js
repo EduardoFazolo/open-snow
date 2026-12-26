@@ -1,14 +1,17 @@
 import { Vector3 } from 'three';
 import { LEVEL } from './ui/level.js';
 import { Sight } from './ui/sight.js';
-import { Marks, metres, high } from './ui/marks.js';
+import { Marks } from './ui/marks.js';
+import { settings } from './settings.js';
+import { SettingsPage } from './ui/settings.js';
+import './ui/choices.js';
+import { high, metres, pace, paced, short, up } from './ui/units.js';
 import { Voice } from './ui/voice.js';
 import { css } from './ui/style.js';
 import { KINDS } from './handsnow/trim.js';
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
-const TITLE = 'Open Snow',
-  HUSH = ['All sounds', 'No music', 'Silent'];
+const TITLE = 'Open Snow';
 export class UI {
   mode = 'title';
   tick = 0;
@@ -16,10 +19,10 @@ export class UI {
     Object.assign(this, { ground, resort, play, day, onStart });
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
-    el.innerHTML = `<div id="shade"></div><div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> km/h<i id="legs"></i></span><span><b id="alt">0</b> m</span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
+    el.innerHTML = `<div id="shade"></div><div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
       <div id="map" class="off"><canvas></canvas><div id="head"><strong>Les 2 Alpes</strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
-      <div id="title"><div id="mast"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
+      <div id="title"><div id="mast"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
     this.dial = $('dial').getContext('2d');
@@ -32,7 +35,9 @@ export class UI {
       this.voice?.play('weather');
       this.onWeather?.();
     };
-    $('hush').onclick = () => this.#hush((this.hushed + 1) % 3);
+    this.page = new SettingsPage(this); // built when it is opened
+    $('choose').onclick = () => this.#choose();
+    $('hush').onclick = () => this.#hush();
     $('leave').onclick = () => this.#leave();
     $('keys').replaceChildren(
       ...lines('<kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'),
@@ -40,6 +45,11 @@ export class UI {
     this.#menu();
     this.#hands();
     addEventListener('keydown', e => {
+      if (this.page.on) {
+        if (this.play.input.is('hush', e.code) && !e.repeat) this.#hush();
+        else this.page.key(e);
+        return;
+      }
       if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       const riding = this.mode === 'ride' && !this.sight.on,
         is = act => this.play.input.is(act, e.code);
@@ -56,7 +66,7 @@ export class UI {
         else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
         else if (riding) this.#pause();
       }
-      if (is('hush')) this.#hush(this.hushed === 2 ? 0 : 2);
+      if (is('hush')) this.#hush();
       if (is('bare')) el.classList.toggle('off');
       if (is('view') && riding) this.play.toggleView();
       if (is('strap') && riding) this.play.strap();
@@ -70,15 +80,23 @@ export class UI {
       if (this.mode === 'ride' && !this.sight.on && !this.play.replaying && !this.play.manual && !this.play.hands?.busy) this.#pause();
     });
     this.#index();
-    this.hushed = 0;
-    this.#hush(+(localStorage.getItem('open-snow-sound') ?? 0) || 0, true);
+    settings.on('sound.off', off => {
+      this.hushed = off;
+      $('hush').textContent = off ? 'Silent' : 'Sound on';
+      this.onMute?.(off);
+    });
+    settings.on('ride.units', () => {
+      $('unit').textContent = pace();
+      $('short').textContent = short();
+    });
+    settings.on('ride.hints', on => el.classList.toggle('bare', !on));
     this.show('title');
   }
   /** The sound engine is there: the screens get their own voice in it. */
   join(sound) {
     this.sound = sound;
     this.voice = new Voice(sound.audio);
-    this.#hush(this.hushed, true);
+    this.onMute?.(this.hushed);
     const wake = () => {
       if (this.mode !== 'title') return;
       this.onStart?.(); // a browser stays silent until somebody touches the page
@@ -89,6 +107,7 @@ export class UI {
   /** Straight to a screen, at once. The ways between them are below. */
   show(m, flying = false) {
     if (!flying) this.sight.stop();
+    this.page.back(true);
     this.mode = m;
     this.since = performance.now();
     const o = (id, on) => this.$(id).classList.toggle('off', !on);
@@ -166,6 +185,7 @@ export class UI {
   #ride() {
     this.onStart?.();
     this.titleLens = this.play.cam.fov;
+    this.see(true);
     this.voice?.play('drop');
     this.#dive(true);
   }
@@ -181,6 +201,49 @@ export class UI {
     this.voice?.play('pause');
     this.sight.rest(far, play.first || play.walking);
     this.show('pause', true);
+    document.exitPointerLock?.(); // in full screen Escape comes to the game first
+  }
+  #choose() {
+    if (this.mode === 'title') this.onStart?.();
+    this.voice?.play('choose');
+    this.$('title').classList.add('off');
+    this.page.open();
+  }
+  /** The settings page is gone. shown: another screen is already on its way. */
+  left(shown) {
+    this.tasting = 0;
+    if (shown) return;
+    this.voice?.play('back');
+    this.since = performance.now(); // the same Escape must not end the pause too
+    this.$('title').classList.remove('off');
+    this.$('choose').focus({ preventScroll: true });
+  }
+  /** He moves the volume of a channel: something of it has to be heard. */
+  taste(channel) {
+    const { voice } = this;
+    if (channel === 'menu') return void voice?.play('choose', 0.8);
+    if (channel === 'music' || (channel === 'master' && this.piece)) {
+      if (!voice?.plays) this.piece = null; // it rests, or it is not there: begin
+      this.tasting = performance.now() + 7000;
+    } else this.sound?.audio.example(channel === 'master' ? 'snow' : channel).catch(e => console.warn('Open Snow', e.message));
+  }
+  /** From behind or through his own eyes, as he wants a ride to begin. In a pause the picture behind the page changes at once. */
+  see(starting) {
+    const { play, sight } = this,
+      first = settings.get('ride.view') === 'first';
+    if (play.first === first || play.walking || play.replaying || (this.mode === 'pause' && !this.#home)) return;
+    if (this.mode !== 'pause') return void (starting && play.toggleView());
+    const { cam } = play;
+    sight.stop();
+    cam.position.copy(this.#home.p);
+    cam.quaternion.copy(this.#home.q);
+    play.toggleView();
+    play.paused = false;
+    play.update(0);
+    play.paused = true;
+    this.#home = null;
+    this.#keep();
+    sight.rest(this.#far, play.first);
   }
   #resume() {
     this.voice?.play('resume');
@@ -219,13 +282,9 @@ export class UI {
     s.update(dt);
     this.#release();
   }
-  #hush(n, still) {
-    this.hushed = n;
-    this.$('hush').textContent = HUSH[n];
-    localStorage.setItem('open-snow-sound', n);
-    this.sound?.audio.setVolume('music', n ? 0 : 1);
-    this.onMute?.(n === 2);
-    if (!still) this.voice?.play('choose');
+  #hush() {
+    settings.set('sound.off', !this.hushed);
+    this.voice?.play('choose');
   }
   #mast(m) {
     const paused = m === 'pause',
@@ -244,7 +303,7 @@ export class UI {
       }));
     }
     this.$('mast').querySelector('p').innerHTML = paused
-      ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${Math.round(t.drop)} m down` : 'Les 2 Alpes'}`
+      ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${high(t.drop)} down` : 'Les 2 Alpes'}`
       : '<b>Les 2 Alpes</b>From the Dôme de la Lauze to the village. No score, no timer. Go where you like.';
     requestAnimationFrame(() => this.#point(this.$('go')));
   }
@@ -267,7 +326,7 @@ export class UI {
       if (b?.closest('#library,#transport') || b?.id === 'replays') this.voice?.play(b.id === 'back' || b.id === 'closeReplay' ? 'back' : b.textContent === 'Save' ? 'save' : 'choose');
     });
     addEventListener('keydown', e => {
-      if ((this.mode !== 'title' && this.mode !== 'pause') || !/^Arrow(Left|Right)$/.test(e.code)) return;
+      if (this.page.on || (this.mode !== 'title' && this.mode !== 'pause') || !/^Arrow(Left|Right)$/.test(e.code)) return;
       const list = all(),
         i = list.indexOf(this.pointed);
       list[(i + (e.code === 'ArrowRight' ? 1 : -1) + list.length) % list.length]?.focus();
@@ -402,6 +461,7 @@ export class UI {
     const n = g.normal(x, z, new Vector3());
     this.play.leaveLift();
     this.play.start(x, z, Math.atan2(n.x, -n.z), 2);
+    if (this.#home?.from === 'title') this.see(true);
     this.voice?.play('drop');
     this.#dive(true);
   }
@@ -437,13 +497,13 @@ export class UI {
     if ((this.tick += dt) < 0.1) return;
     this.tick = 0;
     if (this.mode === 'ride' && !this.sight.on) this.marks.track(this.play.at);
-    this.$('kmh').textContent = Math.round(r.vel.length() * 3.6);
-    this.$('alt').textContent = Math.round(r.pos.y);
+    this.$('kmh').textContent = paced(r.vel.length());
+    this.$('alt').textContent = up(r.pos.y);
     {
       const t = this.play.trip;
       this.$('trip').textContent =
         t.m > 30
-          ? `${t.m < 1000 ? Math.round(t.m / 10) * 10 + ' m' : (t.m / 1000).toFixed(1) + ' km'}, ${Math.round(t.drop)} m down, ${Math.floor(t.t / 60)}:${String(Math.floor(t.t % 60)).padStart(2, '0')}`
+          ? `${metres(t.m)}, ${high(t.drop)} down, ${Math.floor(t.t / 60)}:${String(Math.floor(t.t % 60)).padStart(2, '0')}`
           : '';
     }
     this.$('time').textContent = this.day.label;
@@ -460,7 +520,7 @@ export class UI {
       if (p && !l) w.prepend(Object.assign(document.createElement('i'), { style: `background:${LEVEL[p.level] ?? '#fff'}` }));
     }
     const near = !l && this.play.nearLift,
-      tip = l
+      tip = !settings.get('ride.hints') ? '' : l
         ? `<kbd>Space</kbd> skip the ride, <kbd>F</kbd> to get off`
         : near
           ? `<kbd>F</kbd> Ride ${near.name || 'the lift'}`
@@ -488,8 +548,10 @@ export class UI {
     was.copy(p);
     this.rush = (this.rush ?? 0) + (rush - (this.rush ?? 0)) * (1 - Math.exp(-5 * dt));
     v.air(up && this.mode !== 'pause' ? (this.mode === 'title' && !s.on ? 0.45 : 1) : 0, Math.min(Math.log(far / 3) / 7, 1), this.rush, dt);
-    const music = this.hushed ? 0 : this.mode === 'title' ? 1 : this.mode === 'map' ? 0.45 : this.mode === 'library' && this.sound?.quiet ? 0.6 : 0;
-    if (music !== this.piece || (music && !v.piece)) v.music((this.piece = music), music ? 1.2 : 1.6);
+    const tasting = this.tasting > performance.now(),
+      heard = !this.hushed && this.sound.audio.on('music'),
+      music = !heard ? 0 : tasting ? 1 : !settings.get('ride.titleMusic') ? 0 : this.mode === 'title' ? 1 : this.mode === 'map' ? 0.45 : this.mode === 'library' && this.sound?.quiet ? 0.6 : 0;
+    if (music !== this.piece || (music && !v.piece)) v.music((this.piece = music), tasting ? 0.15 : music ? 1.2 : 1.6, tasting ? 24 : 0);
   }
   /** The day as a ring: noon above, midnight below, the sun or the moon where it is. */
   #sky() {

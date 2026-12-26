@@ -191,6 +191,7 @@ export class Play {
   ride = null;
   first = false;
   shake = 0;
+  swings = 1; // how much the camera shakes and swings, 0..1: the player's choice (src/ui/choices.js)
   jolt = 0;
   joltV = 0;
   eyes = V();
@@ -836,23 +837,24 @@ export class Play {
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
     const h = Math.atan2(this.gaze.x, -this.gaze.z) - this.yaw,
       p = clamp(Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch, -1.4, 0.6);
-    const level = clamp((p + 0.75) / 0.5, 0, 1);
+    const level = clamp((p + 0.75) / 0.5, 0, 1),
+      much = this.swings;
     if (this.figure.ahead) this.figure.ahead.value = this.pitch > -0.42 ? 1 : 0;
     cam.position.copy(this.eyes);
     cam.position.x += Math.sin(h) * 0.24 * level;
     cam.position.z -= Math.cos(h) * 0.24 * level;
-    cam.position.y += 0.09 * level - this.jolt * 0.35;
+    cam.position.y += 0.09 * level - this.jolt * 0.35 * much;
     const floor = this.ground.height(cam.position.x, cam.position.z) + 0.35;
     if (cam.position.y < floor) cam.position.y = floor;
     cam.rotation.set(
-      p - this.jolt * 0.32 + n(61, 83, 47) * 0.0042 * this.shake,
-      -h + n(53, 71, 39) * 0.0026 * this.shake,
-      this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5),
+      p + (n(61, 83, 47) * 0.0042 * this.shake - this.jolt * 0.32) * much,
+      -h + n(53, 71, 39) * 0.0026 * this.shake * much,
+      (this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5)) * much,
       'YXZ',
     );
     // Falling, the horizon goes round with his head, most of the way and never in jerks. It levels out while he gets up.
     const body = this.figure.ragdoll,
-      goes = this.falling && body.phase !== 'rise' ? 0.66 : 0;
+      goes = this.falling && body.phase !== 'rise' ? 0.66 * much : 0;
     this.tumble += (goes - this.tumble) * ease(goes ? 6 : 2.2, dt);
     if (this.tumble > 0.005) {
       this.#turned.copy(this.figure.world[15].q).multiply(SIDEWAYS);

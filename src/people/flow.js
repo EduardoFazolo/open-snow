@@ -43,6 +43,8 @@ export class Flow {
    *  many: the most people at once; per: metres of run to each of them. */
   constructor({ pistes, height, free, rnd = Math.random, many = 300, per = 90 }) {
     Object.assign(this, { height, free, rnd, many, per });
+    this.close = [];
+    this.much = 1; // what the player wants of them, 0..1 (src/ui/choices.js)
     this.runs = [];
     for (const { pts, kind, level, area, name } of pistes) {
       const love = LOVED[level];
@@ -168,6 +170,7 @@ export class Flow {
   }
   /** Somebody gets off a lift: they glide clear of the chair and on to a run that begins there. door: remembers which runs those are. */
   arrive(who, x, y, z, yaw, v, door) {
+    if (!this.much) return;
     door.next ??= this.#from(x, z);
     if (!door.next.length) return;
     const { rnd } = this, { run, s } = door.next[floor(rnd() * door.next.length)], p = this.people.find(p => !p.alive) ?? this.people[this.people.push({}) - 1];
@@ -190,15 +193,25 @@ export class Flow {
     p.off = dz * q.dx - dx * q.dz;
     if (p.wait < 0 && !p.sits && abs(p.off) < 3 && abs(turned(atan2(q.dx, -q.dz) - p.yaw)) < 0.5) (p.state = 'ride'), (p.phase = p.off > 0 ? PI / 2 : -PI / 2), (p.big = 0), (p.gy = 0);
   }
+  /** More or fewer people, at once: as if he had just come here. */
+  want(much) {
+    if (much === this.much) return;
+    this.much = much;
+    this.at = null;
+  }
   /** eye: { x, z }; me: the rider or walker, { x, z, vx, vz }, or null; hour of the day; seen(x, z, y): is this place in the picture. moved: the eye is suddenly elsewhere. */
   update(dt, eye, me, hour, seen) {
+    if (!this.much) {
+      if (this.people.length) for (const p of this.people) this.#leave(p), (p.alive = false);
+      return void (this.people.length = this.close.length = 0);
+    }
     const far = this.at ? hypot(eye.x - this.at.x, eye.z - this.at.z) : 1e9, jump = far > 600;
     if (far > 150) {
       this.near = this.runs.filter(({ box: b }) => hypot(max(b[0] - eye.x, 0, eye.x - b[2]), max(b[1] - eye.z, 0, eye.z - b[3])) < REACH);
       this.sum = this.near.reduce((a, r) => a + r.long * r.love, 0);
       this.at = { x: eye.x, z: eye.z };
     }
-    const wanted = round(share(hour) * min(this.many, this.sum / this.per));
+    const wanted = round(share(hour) * this.much * min(this.many, this.sum / this.per));
     if (jump) for (const p of this.people) this.#leave(p), (p.alive = false);
     // Somewhere else at once: everybody may already be there, only not right in front of him. Else they come out of sight.
     const ok = jump ? (x, z) => hypot(x - eye.x, z - eye.z) > 28 : (x, z) => { const d = hypot(x - eye.x, z - eye.z); return d > 1300 || (d > 260 && !seen(x, z, this.height(x, z) + 1)); };

@@ -205,7 +205,8 @@ export class Chase {
     const fell = (this.fell += ((falling ? 1 : 0) - this.fell) * ease(falling ? 5 : 1.6, dt)); // 1 while he tumbles
     if (fell > 0.01) want.y = Math.max(want.y, -0.35 * Math.hypot(want.x, want.z)); // stay calm and level above it
     want.normalize();
-    const lead = (play.sway = spring(play, 'sway', down && !falling ? r.edge * Math.min(speed / 9, 1) : 0, 4.2, dt));
+    const much = play.swings ?? 1,
+      lead = (play.sway = spring(play, 'sway', down && !falling ? r.edge * Math.min(speed / 9, 1) : 0, 4.2, dt)) * much;
     want.applyAxisAngle(UP, -lead * 0.2);
     play.dir.lerp(want, ease((1.5 + Math.min(speed, 20) * 0.08) * (falling ? 0.5 : 1), dt)).normalize();
     d.copy(play.dir).applyAxisAngle(UP, play.yaw);
@@ -266,7 +267,7 @@ export class Chase {
       if (this.inside(cam.position)) cam.position.lerpVectors(head, back, Math.max((this.free = Math.min(way, this.free)), 0.12));
       cam.position.y += 0.75 * clamp((0.5 - this.free) / 0.4, 0, 1);
     }
-    cam.position.y += this.thrown;
+    cam.position.y += this.thrown * much;
     this.clear(cam.position);
     // Over the snow and well clear of rock, whose blocks stand higher than the ground they lie on. It begins to rise before he takes it
     // over the lip: what counts is the highest ground between him and a little behind the lens.
@@ -291,7 +292,7 @@ export class Chase {
     this.seek +=
       ((land && land.time < 3 && play.yaw * play.yaw < 0.04 ? 0.42 * clamp((r.air - 0.25) / 0.5, 0, 1) : 0) - this.seek) *
       ease(2.6, dt);
-    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) - 0.9 * over + d.y * 6 + this.thrown * 0.97, at.z + d.z * 7);
+    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) - 0.9 * over + d.y * 6 + this.thrown * much * 0.97, at.z + d.z * 7);
     if (land) {
       const L = Math.hypot(land.x - at.x, land.z - at.z) || 1,
         k = 7 / Math.max(L, 7);
@@ -308,11 +309,12 @@ export class Chase {
     play.shake += (Math.min(rough, 1.3) - play.shake) * ease(5, dt);
     cam.rotateZ(
       -lead * Math.min(speed / 14, 1) * 0.1 +
-        this.rolled * 0.12 +
-        (down ? r.stumbleSide * r.stumble * 0.085 * Math.sin(t * 7.5) : 0) +
-        Math.sin(t * 23 + Math.sin(t * 7)) * 0.0014 * play.shake,
+        (this.rolled * 0.12 +
+          (down ? r.stumbleSide * r.stumble * 0.085 * Math.sin(t * 7.5) : 0) +
+          Math.sin(t * 23 + Math.sin(t * 7)) * 0.0014 * play.shake) *
+          much,
     );
-    cam.rotateX(Math.sin(t * 31 + 1.7 * Math.sin(t * 9)) * 0.0019 * play.shake);
+    cam.rotateX(Math.sin(t * 31 + 1.7 * Math.sin(t * 9)) * 0.0019 * play.shake * much);
     // The lens of the reference camera, and a little wider when it runs.
     const fov = lens + 9 * clamp((speed - 8) / 26, 0, 1);
     if (Math.abs(fov - cam.fov) > 0.01) {

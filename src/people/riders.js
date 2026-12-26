@@ -13,6 +13,7 @@ const dice = (a, b, c) => {
 
 export class Riders {
   list = [];
+  much = 1; // see flow.js
   constructor(flow) {
     this.flow = flow;
     this.pool = [];
@@ -40,7 +41,7 @@ export class Riders {
   }
   /** A chair on its way up: line l, its number, metres along, the rope above it (q), its bearing, squared distance to the eye; way, pace: how it moves. mine: he sits on it himself. */
   sit(l, number, s, q, yaw, d2, mine, way, pace) {
-    if (d2 > FAR * FAR) return;
+    if (d2 > FAR * FAR || !this.much) return;
     const on = this.#chairs(l), roof = l.hall?.[1], top = l.paths[0].len - (roof ? l.tail : l.lead), chairs = on.chairs;
     let chair = chairs.get(number);
     if (!chair) {
@@ -73,7 +74,7 @@ export class Riders {
   }
   /** Groups sit side by side; many chairs go up empty or half empty. A snowboard hangs crosswise and takes two seats. */
   #fill(l, id, number) {
-    const { seats } = l, a = dice(id, number, 0), n = Math.min(Math.floor(a * (seats + 1.5) * share(this.hour)), seats), chair = [];
+    const { seats } = l, a = dice(id, number, 0), n = Math.min(Math.floor(a * (seats + 1.5) * share(this.hour) * this.much), seats), chair = [];
     let at = Math.floor(dice(id, number, 1) * (seats - n + 1));
     for (const end = at + n; at < end; ) {
       let k = 2;

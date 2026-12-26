@@ -103,7 +103,7 @@ export class Queue {
       if (this.on) this.empty();
       return void (this.on = this.awake = false);
     }
-    this.wanted = round(share(hour) * at.files * at.rows * 0.85);
+    this.wanted = round(share(hour) * at.files * at.rows * 0.85 * (this.much ?? 1));
     if (!this.on || jump || Math.abs(hour - this.hour) > 0.2) this.empty(), this.#fill(this.wanted);
     (this.on = true), (this.hour = hour);
     this.awake = d < AWAKE;
@@ -269,19 +269,31 @@ export class Queue {
 /** All of them. */
 export class Queues {
   close = [];
+  on = true;
+  much = 1; // see flow.js
   constructor(gates, more) {
     this.list = gates.filter(g => more.metres || !g.foot).map(g => new Queue(g, more));
     this.by = new Map(this.list.map(q => [q.at.line, q]));
   }
+  /** Nobody waits any more, or they do again; the gates and signs stay. */
+  want(on, much = 1) {
+    if (on === this.on && much === this.much) return;
+    this.on = on, this.much = much; // prettier-ignore
+    this.close.length = 0;
+    for (const q of this.list) q.empty(), (q.on = q.awake = false);
+  }
   update(dt, eye, hour, time, seen, riders) {
     this.close.length = 0;
+    if (!this.on) return;
     for (const q of this.list) {
+      q.much = this.much;
       q.update(dt, eye, hour, time, seen, riders);
       if (q.on) for (const p of q.people) this.close.push(p);
     }
   }
   /** Do those who wait here fill this chair, so that nobody may already sit on it? s: metres along. Where nobody waits and somebody could see it, it stays empty too. */
   fills(line, s, d2) {
+    if (!this.on) return false;
     const q = this.by.get(line);
     if (!q) return !!line.hall[0] && d2 < 70 ** 2 && s < 12; // a hall without a queue: nobody comes into being on a chair before his eyes
     if (q.at.door) return false;

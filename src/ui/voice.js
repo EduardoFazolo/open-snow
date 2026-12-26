@@ -36,13 +36,14 @@ export class Voice {
       };
       this.out = gain(0.9);
       this.out.connect(master);
+      this.clicks = this.audio.tap('menu', this.out);
       this.score = gain(0);
-      this.score.connect(this.out);
+      this.score.connect(this.audio.tap('music', this.out));
       this.hollow = Object.assign(ctx.createBiquadFilter(), { type: 'lowpass' });
       this.hollow.frequency.value = 500;
       this.hollow.Q.value = 0.9;
       this.wind = gain(0);
-      this.hollow.connect(this.wind).connect(this.out);
+      this.hollow.connect(this.wind).connect(this.audio.tap('wind', this.out));
       for (const [f] of Object.values(CUES)) this.#load(`ui/${f}`).catch(() => {});
     }
     return ctx;
@@ -61,7 +62,7 @@ export class Voice {
   async play(name, k = 1) {
     const c = this.#ctx,
       [file, level, top] = CUES[name];
-    if (!c) return;
+    if (!c || !this.audio.on('menu')) return;
     const asked = c.currentTime;
     if (name === 'move' && asked - (this.last ?? -1) < 0.05) return;
     this.last = asked;
@@ -80,14 +81,14 @@ export class Voice {
         f.frequency.value = top;
         from = v.connect(f);
       }
-      from.connect(g).connect(this.out);
+      from.connect(g).connect(this.clicks);
       v.start();
     } catch (e) {
       console.warn('Open Snow', e.message);
     }
   }
   /** The piece of the title, "The first ridge": from its beginning, once, then the wind alone. level 0 lets it go. */
-  music(level, seconds = 1.2) {
+  music(level, seconds = 1.2, from = 0) {
     this.level = level;
     const c = this.#ctx;
     if (!c) return;
@@ -95,11 +96,11 @@ export class Voice {
     if (level && !this.piece) {
       const mine = (this.piece = { v: null });
       this.#load('first_ridge', true)
-        .then(b => new Tape(c, b, 0, b.duration).load())
+        .then(b => new Tape(c, b, from, b.duration - from).load())
         .then(v => {
           if (this.piece !== mine || !this.level) return void (this.piece = null);
           mine.v = v;
-          v.ended = () => this.piece === mine && this.level && setTimeout(() => this.piece === mine && ((this.piece = null), this.level && this.music(this.level)), 45000);
+          v.ended = () => (mine.over = true) && this.piece === mine && this.level && setTimeout(() => this.piece === mine && ((this.piece = null), this.level && this.music(this.level)), 45000);
           v.play(c.currentTime + 0.01).connect(this.score);
         })
         .catch(() => (this.piece = null));
@@ -109,6 +110,10 @@ export class Voice {
       v?.stop(c.currentTime + seconds * 5);
     }
   }
+  /** Is the piece to be heard just now? Between two times it rests for a while. */
+  get plays() {
+    return !!this.piece && !this.piece.over;
+  }
   /** The air up there. high 0..1 with the distance, rush 0..1 with the movement. Pieces of one recording, laid over each other, never the same twice. */
   air(level, high, rush, dt) {
     const c = this.#ctx;
@@ -116,7 +121,7 @@ export class Voice {
     const now = c.currentTime;
     this.wind.gain.setTargetAtTime(level * (0.34 + 0.5 * rush), now, level ? 0.5 : 0.9);
     this.hollow.frequency.setTargetAtTime(330 + 520 * (1 - high) + 1500 * rush, now, 0.28);
-    if (!level || (this.windy -= dt) > 0) return;
+    if (!level || !this.audio.on('wind') || (this.windy -= dt) > 0) return;
     this.windy = 7;
     const long = 13,
       rate = rand(0.82, 1.04);

@@ -206,6 +206,7 @@ export function menu(game, replay) {
   addEventListener(
     'keydown',
     e => {
+      if (ui.page.on) return; // the settings are open
       if (!['library', 'replay'].includes(ui.mode) && (e.code !== 'KeyP' || ui.mode === 'map')) return;
       e.stopImmediatePropagation();
       if (ui.mode === 'library' && e.target === name && e.code !== 'Escape') return;

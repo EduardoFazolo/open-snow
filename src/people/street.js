@@ -291,6 +291,12 @@ export class Street {
     for (const p of g.members) p.alive = false;
     g.over = true;
   }
+  /** Everybody goes; the next update begins as if he had just come here. */
+  leave() {
+    for (const g of this.groups) this.#end(g);
+    this.groups.length = this.close.length = 0;
+    this.at = null;
+  }
   /** eye: { x, y, z }; me: the rider or walker, { x, z, vx, vz }, or null; seen(x, z, y): is this place in the picture. */
   update(dt, eye, me, hour, seen) {
     const moved = this.at ? hypot(eye.x - this.at.x, eye.z - this.at.z) : 1e9, jump = moved > 400;

@@ -74,7 +74,7 @@ const soft = `  let l1=max(log2(max(length(dpx),length(dpy))/0.005)+0.3,0.35);
       if(i<3){o=textureSampleLevel(map,ss,t*q/3.1+0.37,l+1.3).z*0.064-sink2;}
       if(i>1){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
       dark=max(dark,smoothstep(-0.010,0.008,o-own-rise*d)); }
-    let none=smoothstep(-0.010,0.008,-rise*d0); dark=max(dark-none,0.0)/(1.0-none)*(1.0-smoothstep(0.015,0.05,pm)); }
+    let none=smoothstep(-0.010,0.008,-rise*d0); dark=max(dark-none,0.0)/max(1.0-none,0.05)*(1.0-smoothstep(0.015,0.05,pm)); }
   return vec4f(tilt,1.0-0.8*max(shown,dark),1.0-dark);
 }`;
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */

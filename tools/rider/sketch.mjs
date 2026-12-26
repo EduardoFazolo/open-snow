@@ -28,9 +28,9 @@ export function sheet(fall, view, every) {
     k ? look.lerp(c, 0.2) : look.copy(c);
     if (k < fall.from || (k - fall.from) % every) continue;
     cam.position.copy(look);
-    if (view === 'side') cam.position.addScaledVector(side, 3).addScaledVector(dir, 0.4); else cam.position.addScaledVector(dir, -3).addScaledVector(side, 0.8);
+    if (typeof view === 'function') view(cam, look, fig, k); else if (view === 'side') cam.position.addScaledVector(side, 3).addScaledVector(dir, 0.4); else cam.position.addScaledVector(dir, -3).addScaledVector(side, 0.8);
     cam.position.y = Math.max(look.y + 0.5, hill(cam.position.x, cam.position.z) + 0.45);
-    cam.lookAt(look.x, look.y + 0.18, look.z);
+    if (typeof view !== 'function') cam.lookAt(look.x, look.y + 0.18, look.z);
     cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     fig.root.updateMatrixWorld(true);
@@ -70,7 +70,7 @@ export function sheet(fall, view, every) {
       triangle(px, a, b, d, Math.min(255, o[0] * s * 1.25), Math.min(255, o[1] * s * 1.25), Math.min(255, o[2] * s * 1.25));
     }
     // how far he is, as a bar along the top: red while he gets up, green once he rides
-    const note = fall.notes[k].split(' s ')[1], part = note === 'rides' ? 1 : +note || 0;
+    const note = fall.notes[k]?.split(' s ')[1], part = note === 'rides' ? 1 : +note || 0;
     for (let x = 0; x < w * part; x++) for (let y = 0; y < 5; y++) color.set(note === 'rides' ? [40, 160, 70] : [200, 40, 30], 3 * (y * w + x));
     const j = (k - fall.from) / every, cx = (j % cols) * w, cy = Math.floor(j / cols) * h;
     for (let y = 0; y < h; y++) color.copy(out, 3 * ((cy + y) * cols * w + cx), 3 * y * w, 3 * (y + 1) * w - 3);

@@ -7,6 +7,10 @@ const [, , port = '5314', pre = 'drift', list = 'tap,hold,left,into,counter,brak
 mkdirSync('shots/drift', { recursive: true });
 // v: speed at the start, from and to: the seconds the pictures are taken from, jump: pressed from this second for a quarter of one
 const CASES = {
+  // Plain turns, no second stick: toes, heels, toes, held as long as a player holds them.
+  turns: { v: 15, from: 1.2, to: 5.2, keys: `t=>({tuck:1,steer:t<0.6?0:(((t-0.6)%1.6)<0.1?0:(((t-0.6)/1.6)%2<1?1:-1))})` },
+  long: { v: 17, from: 1.0, to: 5.8, keys: `t=>({tuck:1,steer:t<0.6?0:(t<3?1:t<3.12?0:-1)})` },
+  soft: { v: 11, from: 1.2, to: 5.2, keys: `t=>({tuck:0,steer:0.5*Math.sin((t-0.4)*Math.PI/1.6)})` },
   tap: { v: 13, from: 0.9, to: 2, keys: `t=>({tuck:1,slide:t>1&&t<1.1?1:0})` },
   hold: { v: 15, from: 0.9, to: 3, keys: `t=>({tuck:1,slide:t>1&&t<2.2?1:0})` },
   left: { v: 15, from: 0.9, to: 3, keys: `t=>({tuck:1,slide:t>1&&t<2.2?-1:0})` },

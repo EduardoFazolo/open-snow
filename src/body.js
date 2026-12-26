@@ -37,7 +37,7 @@ export function balance(state, r, s, dt, time, speed, steer = r.input.steer, sli
   const edge = lerp(state.edge, Math.sign(slip) * 1.03, brake);
   const pressure = Math.min(1, Math.abs(edge) * 1.15);
   // Smooth fixed-step jitter, but don't carry a stale bank across the fall line.
-  const reaction = 0.84 * clamp(Math.atan2(force, 9.81), -0.58, 0.68);
+  const reaction = 0.84 * clamp(Math.atan2(force, 9.81), -0.98, 1.05);
   // A body weighs too much to be thrown across by the force alone: it sets off with the roll of the board and arrives with the force.
   const rolling = r.grounded ? 0.075 * clamp((r.roll || 0) * s.side, -6, 6) * Math.min(speed / 9, 1) * (1 - brake) : 0;
   const filtered = spring(state, 'body', spring(state, 'bank', reaction, 46, dt) + rolling, r.grounded ? 11 : 46, dt);

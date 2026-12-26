@@ -1,0 +1,62 @@
+// How he carves: sheets of the body alone, filmed low from behind and from the inside of the turn, and the numbers that make a turn look like somebody's. No browser, seconds.
+//   node tools/rider/style.mjs <prefix> [turns,long,easy,fast,land] [chase,inside] [every ms]
+// Writes shots/style/<prefix>_<case>_<view>.png and prints, for every picture: hips over the snow (cm), bend of the knees, how far the trunk leans (degrees), both hands over the snow (cm), bank.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { Figure, Rider, THREE, orient } from './headless.mjs';
+import { sheet } from './sketch.mjs';
+import { plane } from '../feel/plane.mjs';
+const [, , pre = 'style', list = 'turns', views = 'chase,inside', ms = '133'] = process.argv;
+mkdirSync('shots/style', { recursive: true });
+const swing = (t, half, gap = 0.12) => (t % half < gap ? 0 : (t / half) % 2 < 1 ? 1 : -1);
+export const CASES = {
+  turns: { v: 15, deg: 18, from: 1.6, to: 5.4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 1.3) }) },
+  quick: { v: 14, deg: 18, from: 1.2, to: 4, keys: t => ({ tuck: 1, steer: t < 0.4 ? 0 : swing(t - 0.4, 0.75) }) },
+  long: { v: 18, deg: 20, from: 1.2, to: 6, keys: t => ({ tuck: 1, steer: t < 0.6 ? 0 : swing(t - 0.6, 2.3) }) },
+  easy: { v: 8, deg: 12, from: 1.2, to: 5.2, keys: t => ({ steer: 0.5 * Math.sin(((t - 0.4) * Math.PI) / 1.6) }) },
+  fast: { v: 25, deg: 24, from: 1.2, to: 6, keys: t => ({ tuck: 1, steer: t < 0.6 ? 0 : swing(t - 0.6, 2) }) },
+  land: { v: 14, deg: 16, jump: 0.7, from: 0.6, to: 3.4, shape: d => -Math.min(Math.max(d - 19, 0) * 0.35, 3), keys: t => ({ tuck: 1, jump: t >= 0.7 && t < 0.95 }) },
+};
+const OFF = { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '', slide: 0, slideBrake: 0, tweak: 0 }, V = () => new THREE.Vector3(), DEG = 180 / Math.PI;
+export function ride(c) {
+  const ground = plane(c.deg, 1, c.shape), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), rows = [], said = [], ways = [], a = V(), b = V(), n = V();
+  r.place(0, 0, 0, c.v);
+  r.onCrash = (_, why) => console.log('  FALL', why);
+  for (let i = 0; i < 60 * c.to; i++) {
+    const t = i / 60;
+    Object.assign(r.input, OFF, c.keys(t));
+    (r.step(1 / 120), r.step(1 / 120));
+    fig.update(r, r.pos, orient(r, q), 1 / 60, t);
+    rows.push(fig.save(new Array(Figure.size).fill(0)));
+    ways.push(r.vel.clone());
+    const w = fig.world, over = p => { a.copy(p); return (a.y - ground.height(a.x, a.z)) * ground.normal(a.x, a.z, n).y; }, knee = k => DEG * w[3 + 2 * k].q.angleTo(w[4 + 2 * k].q);
+    said.push({ t, hips: over(w[13].p), knee: (knee(0) + knee(1)) / 2, trunk: DEG * b.set(0, 1, 0).applyQuaternion(w[14].q).angleTo(n), hand: [over(w[11].p), over(w[12].p)], head: over(w[15].p), bank: DEG * fig.ride.channels.inclination, g: r.g ?? r.load, v: r.vel.length(), steer: r.input.steer });
+  }
+  return { ground, rows, ways, said };
+}
+/** Behind him on his way, or low on the side he leans to. */
+const camera = (view, ways) => {
+  const way = V(), side = V();
+  let last = -1;
+  const look = V();
+  return (cam, _, fig, k) => {
+    look.copy(fig.root.position).addScaledVector(side.set(0, 1, 0), 0.62);
+    for (; last < k; last++) way.lerp(V().copy(ways[last + 1]).setY(0).normalize(), last < 0 ? 1 : 0.06);
+    way.normalize();
+    side.set(-way.z, 0, way.x);
+    if (view === 'chase') cam.position.copy(look).addScaledVector(way, -3.1).addScaledVector(side, 0.35);
+    else cam.position.copy(look).addScaledVector(way, 2.1).addScaledVector(side, 2.2);
+    cam.position.y = Math.max(look.y + (view === 'chase' ? 0.55 : 0.1), fig.ground.height(cam.position.x, cam.position.z) + 0.35);
+    cam.fov = 38;
+    cam.lookAt(look.x, look.y + 0.1, look.z);
+  };
+};
+if (process.argv[1]?.endsWith('style.mjs')) for (const name of list.split(',')) {
+  const c = CASES[name], { ground, rows, ways, said } = ride(c), from = Math.round(60 * c.from), e = Math.max(1, Math.round((+ms / 1000) * 60)), n = 280, step = 0.5, at = rows[from], y = [];
+  const x0 = at[0] - 70, z0 = at[2] - 110;
+  for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) y.push(ground.height(x0 + k * step, z0 + j * step));
+  for (const view of views.split(',')) {
+    writeFileSync(`shots/style/${pre}_${name}_${view}.png`, sheet({ rows, notes: [], from, dt: 1 / 60, dir: [0, 0, -1], ground: { n, step, x: x0, z: z0, y } }, camera(view, ways), e));
+    console.log(`shots/style/${pre}_${name}_${view}.png`);
+  }
+  for (let i = from; i < rows.length; i += e) { const s = said[i]; console.log(`${s.t.toFixed(2)} s steer ${String(s.steer.toFixed(1)).padStart(4)} bank ${s.bank.toFixed(0).padStart(4)}  g ${s.g.toFixed(1)}  hips ${(100 * s.hips).toFixed(0).padStart(3)}  knee ${s.knee.toFixed(0).padStart(3)}  trunk ${s.trunk.toFixed(0).padStart(3)}  hands ${s.hand.map(h => (100 * h).toFixed(0).padStart(4)).join('')}  head ${(100 * s.head).toFixed(0)}  ${(3.6 * s.v).toFixed(0)} km/h`); }
+}

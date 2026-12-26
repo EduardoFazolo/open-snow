@@ -770,7 +770,10 @@ export class Play {
   #drag(dt) {
     for (const t of this.figure.touch) {
       if (t.on < 0.05) {
+        // Lifted out, the hand leaves the snow along a slope, not at a step.
+        for (let k = 0; t.from && t.cut > 0.006 && k < 6; k++) this.#line(t, t.from.x + 0.12 * t.go.x, t.from.z + 0.12 * t.go.y, 0, 0.1);
         t.from = null;
+        t.cut = 0;
         continue;
       }
       t.bare = this.ground.surface(t.p.x, t.p.z, 1) > 0.4 || this.ground.ways?.(t.p.x, t.p.z) > 1.5;
@@ -779,7 +782,7 @@ export class Play {
       if (d < 0.1) continue;
       // Never an even rail: the hand skips and digs in, and on a firm run the fingers only scratch the top.
       const soft = 1 - this.ground.surface(t.p.x, t.p.z, 0), much = t.on * (0.55 + 0.45 * Math.sin(t.p.x * 2.9 + 1.7 * Math.sin(t.p.z * 1.3)));
-      if (d < 1.6) this.tracks.line((t.p.x + from.x) / 2, (t.p.z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.02, 0.034 + (0.25 + 0.45 * soft) * t.deep, (0.004 + (0.25 + 0.6 * soft) * t.deep) * much);
+      if (d < 1.6) this.#line(t, t.p.x, t.p.z, (0.004 + (0.25 + 0.6 * soft) * t.deep) * much, 0.05);
       from.copy(t.p);
       if ((t.quiet = (t.quiet ?? 0) - dt) > 0) continue;
       t.quiet = 0.13 + 0.07 * Math.random();
@@ -787,6 +790,15 @@ export class Play {
       this.hands.events.push({ type: 'hand', what: 'drag', force, at: t.p.clone() });
       this.rumble(TOUCH.drag[0], TOUCH.drag[1] * force, TOUCH.drag[2]);
     }
+  }
+  /** The next stretch of that line, in short pieces. A piece ends round, so a much shallower one after it shows as a stair: it may only rise by "slope". */
+  #line(t, x, z, deep, slope) {
+    const { x: x0, z: z0 } = t.from, d = Math.hypot(x - x0, z - z0), n = clamp(Math.ceil(d / 0.12), 1, 5), go = (t.go ??= new THREE.Vector2()).set((x - x0) / d, (z - z0) / d);
+    for (let i = 0; i < n; i++) {
+      t.cut = Math.max(deep, (t.cut ?? 0) - (slope * d) / n);
+      this.tracks.line(x0 + ((x - x0) * (i + 0.5)) / n, z0 + ((z - z0) * (i + 0.5)) / n, Math.atan2(go.x, -go.y), d / n / 2 + 0.02, 0.036 + 0.9 * t.cut, t.cut);
+    }
+    t.from.set(x, t.from.y, z);
   }
   /** Riding or tumbling through boughs: they give, hold him back a little, and let go of their snow. */
   #boughs(dt) {

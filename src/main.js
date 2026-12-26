@@ -741,7 +741,7 @@ const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEve
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
   newSnow?.land(e.impact);
-  powder.burst(play.rider, e.impact, e.soft);
+  if (!newSnow?.on || play.first) powder.burst(play.rider, e.impact, e.soft); // the new snow bursts by itself; both together were a fog he vanished in
   play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];

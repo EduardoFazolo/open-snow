@@ -160,14 +160,15 @@ const seamFn = wgslFn(`fn heldSeam(p: vec2<f32>, much: f32, up: f32, tex: textur
 ${frame('heldBt')}`);
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
 const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32, tread: vec4<f32>) -> mat4x4<f32> {
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, whole: f32, crag: vec4<f32>, wall: vec4<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32, tread: vec4<f32>) -> mat4x4<f32> {
   let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a1 = nz(nt, ns, w / 47.0).x; let a2 = nz(nt, ns, w / 13.0 + 5.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x; /* round an island the groomer turned sharply: its edge is a metre wide, not the eight metres between two cells of the map */ let groomed = mix(c.r, smoothstep(0.40, 0.66, c.r + (a2 - 0.5) * 0.30), smoothstep(0.0, 0.10, c.a)) * k;
   let built = wall.w > 0.0; /* a wall with its own mesh: its true facing, and how much rock a pixel covers */ let pm = select(sqrt(max(length(dpx) * length(dpy), 1e-8)), wall.w, built); let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
   // Rock. much: how much of it the laser shows here, crag: its real shape at 1 m, lay: how it is layered. Snow and rock meet in detail of every
   // size down to the pixel; sizes too small to see turn into a soft share instead, so the amount of rock is the same from every distance.
-  var bare = 0.0; var rim = 0.0; var rg = vec3<f32>(0.0); var cav = 0.0; var stone = vec3<f32>(0.0); let C0 = clamp(much, 0.0, 0.995) * (1.0 - groomed); let nR = select(normalize(vec3<f32>(-g.y - crag.y, 1.0, -g.z - crag.z)), wall.xyz, built); var nS = n0;
-  if (C0 > 0.02) {
+  var bare = 0.0; var rim = 0.0; var rg = vec3<f32>(0.0); var cav = 0.0; var stone = vec3<f32>(0.0); let C0 = clamp(much, 0.0, 0.995) * (1.0 - groomed); let nR = select(normalize(vec3<f32>(-g.y - crag.y, 1.0, -g.z - crag.z)), wall.xyz, built); let own = crag.w * (1.0 - smoothstep(0.8, 3.0, pm));
+  // Snow leans as the rock under it does. By 'whole', the rock before seamFn tears it: by the torn number clean snow showed that torn outline as grey patches.
+  var nS = normalize(mix(n0, nR, 0.7 * own * smoothstep(0.03, 0.25, min(whole, 0.995) * (1.0 - groomed)))); if (C0 > 0.02) {
     let lb = (lay.zw * 255.0 - 128.0) / 127.0; let bn = normalize(vec3<f32>(lb.x, sqrt(max(1.0 - dot(lb, lb), 0.03)), lb.y)); let along = normalize(vec3<f32>(bn.z + 1e-3, 0.0, -bn.x)); let dipv = cross(bn, along); let sx = mix(1.4, 3.4, lay.x);
     // Rock breaks, it does not bend: blocks cut by three crossing sets of cracks, at five sizes, each tilted and set a little forward or back. Rows are shifted
     // against each other, so cracks end where they meet the next layer. Whole blocks are bare or carry snow, which puts the edge of the snow on real ledges.
@@ -190,14 +191,14 @@ const surfaceFn =
       rg += o * array<f32, 4>(0.60, 0.95, 0.60, 0.35)[i] * see; crack += t * see; } /* the scan is 6.8 m wide in truth, and there its relief stands at full height */ size *= 4.0; }
     let rough1 = normalize(nR - (rg - nR * dot(rg, nR))); let up = rough1.y - nR.y;
     // Rock shows where it is steep or sticks out; snow stays on whatever faces up and in every crack.
-    let c1 = max(C0, 1.0 - C0); let far1 = 5.5556 * (1.0 - pow((1.0 - c1) / c1, 0.1186)) * select(-1.0, 1.0, C0 > 0.5); let own = crag.w * (1.0 - smoothstep(0.8, 3.0, pm));
+    let c1 = max(C0, 1.0 - C0); let far1 = 5.5556 * (1.0 - pow((1.0 - c1) / c1, 0.1186)) * select(-1.0, 1.0, C0 > 0.5);
     // Where the laser knows the wall, the laser decides which patches are bare: rock that is steep at 1 m or stands out of the snow. The invented blocks
     // only fray the edge there. Elsewhere they decide alone, in the measured amount.
     let steep1 = (smoothstep(0.80, 0.42, nR.y) - 0.5) * 1.1; let real = clamp(crag.x * 0.95 + 0.05, -0.75, 0.75) + steep1;
     var E = mix(far1 * 0.30 + F - gap * 0.35, far1 * 0.12 + F * 0.42 + real * 0.62 - gap * 0.10, own) + crack * 0.22 - up * mix(0.60, 0.42, own); if (built) { E = (0.5 - crag.x) * 1.3 + mix(F, Fb, 1.0 - smoothstep(0.02, 0.12, pm)) * mix(0.16, 0.80, smoothstep(0.03, 0.10, pm)) + 0.80 * smoothstep(0.80, 0.58, nR.y) - up * 0.05 * smoothstep(0.02, 0.12, pm) + 0.9 * smoothstep(0.52, 0.26, nR.y) + (nz(nt, ns, w / 1.9 + 3.0).x - 0.5) * mix(0.34, 0.10, smoothstep(0.03, 0.10, pm)) + (nz(nt, ns, w / 0.6 + 7.0).x - 0.5) * 0.16 * (1.0 - smoothstep(0.03, 0.15, pm)) + clamp(crack, -0.6, 0.4) * 0.22; /* snow stays in the cracks and leaves the chips first */ /* steeper than 60 to 75 degrees nothing stays lying */ } /* a wall has its own snow, lying where its shape over 1 to 3 m holds it (tools/bake_walls.py). Steeper than 37 to 55 degrees it sheds more of it, and from afar the broken blocks tear its edge: with round noise alone the rock lay in round patches, like a cow's coat. Near by the small forms only fray its rim: when they decided too, the whole wall was sprinkled with equal specks */ let soft1 = select(0.018, 0.005, built && pm < 0.03) + 0.30 * sqrt(miss) * 1.05; if (!built) { E += 1.6 * smoothstep(0.46, 0.27, n0.y); } /* the ground itself steeper than 63 to 74 degrees: a cliff, whatever the maps say */ bare = smoothstep(-soft1, soft1, E) * smoothstep(0.02, 0.06, C0);
     // Snow has thickness: within a hand or two of the rock it curls down to it, so the edge catches light and shade.
     let bank = exp(-max(-E, 0.0) / 0.07) * (1.0 - smoothstep(0.10, 0.6, pm)) * smoothstep(0.02, 0.08, C0); let lean1 = rg - n0 * dot(rg, n0);
-    nS = normalize(mix(n0, nR, 0.7 * own * smoothstep(0.03, 0.25, C0)) + lean1 / max(length(lean1), 0.25) * bank * 0.5 * smoothstep(0.55, 0.90, nR.y)); // only where snow lies; on a wall it would turn every rim blue
+    nS = normalize(nS + lean1 / max(length(lean1), 0.25) * bank * 0.5 * smoothstep(0.55, 0.90, nR.y)); // only where snow lies; on a wall it would turn every rim blue
     if (built) { nS = normalize(nR + normalize(vec3<f32>(nR.x, 1e-4, nR.z)) * 0.9 * exp(-max(-E, 0.0) / 0.06) * (1.0 - smoothstep(0.02, 0.12, pm))); } // the rim curls over, outwards
     // Dark stone: snow in the same light is 9 to 15 times brighter, in photographs from the ground and in the films. Not one tan but grey, olive brown, rust and
     // nearly black lichen side by side, and dark in every crack.
@@ -941,7 +942,8 @@ export class TerrainView {
           dist: o.dist,
           cut: o.cut,
           much: o.much,
-          crag: o.wall ? o.wall.w.greaterThan(0).select(vec4(o.snowy, o.rise ?? vec2(0), 1), cragOf(o.p, o.pm, o.much)) : cragOf(o.p, o.pm, o.much),
+          whole: o.whole,
+          crag: o.wall ? o.wall.w.greaterThan(0).select(vec4(o.snowy, o.rise ?? vec2(0), 1), cragOf(o.p, o.pm, o.whole)) : cragOf(o.p, o.pm, o.whole),
           wall: o.wall ?? vec4(0),
           to: o.to ?? vec3(0),
           lay: o.lay,
@@ -976,6 +978,7 @@ export class TerrainView {
         e = abs(u.sub(0.5)),
         k = float(1).sub(smoothstep(0.47, 0.499, max(e.x, e.y))),
         g = ground3(p).toVar(),
+        whole = mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k).toVar(),
         s = paintAt({
           p,
           g,
@@ -990,7 +993,8 @@ export class TerrainView {
           ctlAt: texture(ctl, u).level(0),
           road: texture(roadTex, u).level(0).r.mul(k),
           pm: px,
-          much: seam(p, mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k), vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
+          much: seam(p, whole, vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
+          whole,
           lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
           tread: streetAt(vec3(p.x, g.x, p.y), px),
         }).toVar(),
@@ -1161,7 +1165,8 @@ export class TerrainView {
         const lay = heldFn({ lay: texture(stoneTex, wide).level(0), p: wide.mul(40000).sub(20000) }).toVar(),
           rockWide = texture(rockTex, wide).grad(dpx.div(40000), dpy.div(40000)).r,
           // beyond the surveyed 40 km only the slope can tell
-          much = isWall.select(0.55, seam(wide.mul(40000).sub(20000), mix(smoothstep(36, 52, degrees(acos(sn.y.clamp(0, 1)))), mix(rockWide, rockNear, k), known), sn.y)).toVar();
+          whole = isWall.select(0.55, mix(smoothstep(36, 52, degrees(acos(sn.y.clamp(0, 1)))), mix(rockWide, rockNear, k), known)).toVar(),
+          much = isWall.select(0.55, seam(wide.mul(40000).sub(20000), whole, sn.y)).toVar();
         const paintHere = () => {
           const pm = length(dpx).mul(length(dpy)).max(1e-8).sqrt().toVar();
           If(isWall.not(), () => g.assign(slopeAt(p, g.x, pm)));
@@ -1180,6 +1185,7 @@ export class TerrainView {
             road: town.r.mul(k),
             pm,
             much,
+            whole,
             wall: vec4(nw, wide3),
             snowy: lean.z.sub(1),
             rise: vec2(foot1x.y, foot1y.y),

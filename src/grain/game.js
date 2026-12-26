@@ -27,6 +27,7 @@ export class GameSnow {
   thick = 2.2; // how much a given dust hides
   sunny = 1.8; // how bright the lit side is
   burst = 1.05; // how much of a push goes up (see ride.js)
+  up = 2.4; // how much more a landing throws up
   kick = 1.4; // how hard a landing throws the snow out to the sides
   throwAhead = 1; // how much a sideways slide throws ahead of the board
   clear = 0.95; // how much thinner the cloud is between the camera and him
@@ -34,6 +35,7 @@ export class GameSnow {
   much = 13; // dust that flying snow sheds (75 in the box, where the snow is deeper)
   hard = 0.8; // how much of that is left on a groomed run
   slide = 0.4; // and in a hard stop, where he would vanish in his own cloud
+  landing = 0.45; // how much of it a landing makes: its snow flies in torn pieces, and in a thick fog he would vanish
   dark = 1; // how much more the shaded side of the cloud darkens than in the box
   rim = uniform(RIM); // in a film the drawn trail ends sooner
   farther = 1.3; // how much deeper the far trail lies than in the old snow
@@ -106,7 +108,7 @@ export class GameSnow {
     this.last = now;
     const V = steps ? now.at.clone().sub(was.at).divideScalar(dt) : new THREE.Vector3(), turn = steps ? 2 * new THREE.Vector3().copy(now.q.clone().multiply(was.q.clone().conjugate())).dot(now.N) / dt * Math.sign(now.q.dot(was.q) || 1) : 0;
     const way = play.ground.ways?.(now.at.x, now.at.z) ?? 0, tar = way === 2, firm = way ? 1 : play.ground.surface(now.at.x, now.at.z, 0), speed = V.length();
-    snow.soft = mix(0.34, 0.1, firm); if (s) this.tread = true; else if (pace > 14 || play.falling) this.tread = false; snow.deep = (tar ? 0.02 : mix(0.24, 0.1, firm)) * (this.tread ? 0.35 : 1) /* he turns the board under him as he sets off: it stands on the snow and swings over it, a whole shovelful pushed into a heap is not what happens */; const hit = this.hit; this.hit *= Math.exp(-dt * 5); snow.dust = tar ? 0 : this.much * mix(1, this.hard, firm) * mix(1, this.slide, clamp(Math.max(r.skid, Math.abs(Math.sin(r.slip))) * 1.4, 0, 1)) * (1 + 3 * hit); snow.dark = this.dark; snow.thick = this.thick * clamp(5 - this.idle, 0, 1); snow.burst = this.burst * (1 + 1.6 * hit); snow.top = this.top; snow.kick = this.kick * hit; snow.fling = this.throwAhead; snow.margin = 0.17 + 0.22 * Math.min(hit, 1); snow.deep *= 1 + 0.7 * Math.min(hit, 1);
+    snow.soft = mix(0.34, 0.1, firm); if (s) this.tread = true; else if (pace > 14 || play.falling) this.tread = false; snow.deep = (tar ? 0.02 : mix(0.24, 0.1, firm)) * (this.tread ? 0.35 : 1) /* he turns the board under him as he sets off: it stands on the snow and swings over it, a whole shovelful pushed into a heap is not what happens */; const hit = this.hit; this.hit *= Math.exp(-dt * 5); snow.dust = tar ? 0 : this.much * mix(1, this.hard, firm) * mix(1, this.slide, clamp(Math.max(r.skid, Math.abs(Math.sin(r.slip))) * 1.4, 0, 1)) * mix(1, this.landing, Math.min(2.5 * hit, 1)); snow.dark = this.dark; snow.thick = this.thick * clamp(5 - this.idle, 0, 1); snow.burst = this.burst * (1 + this.up * hit); snow.top = this.top; snow.kick = this.kick * hit; snow.fling = this.throwAhead; snow.margin = 0.17 + 0.22 * Math.min(hit, 1); snow.deep *= 1 + 0.7 * Math.min(hit, 1);
     snow.inside = play.first ? 1 : 0; snow.clear = play.first ? 0 : this.clear;
     const kmh = speed * (r.skid > 0.5 ? 1.5 : 1);
     snow.cell = !this.on ? Math.max(snow.cell, 0.05) : kmh < 3 ? 0.025 : kmh < 21 ? 0.05 : 0.1;

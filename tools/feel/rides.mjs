@@ -69,6 +69,22 @@ export const RIDES = {
       [5.2, 7.2, { jump: 1, grab: 'indy' }],
     ],
   },
+  /** Four grabs in the sun on the glacier (at 13.6 h), a turn in the third. */
+  sun: {
+    at: [2352, 733, -141, 16.6],
+    s: 10,
+    hour: 13.6,
+    keys: [
+      [0, 10, { tuck: 1 }],
+      [0.6, 1.6, { jump: 1, grab: 'melon' }],
+      [2.48, 2.73, { jump: 1 }],
+      [3.1, 3.9, { jump: 1, grab: 'tail' }],
+      [5.1, 5.35, { jump: 1 }],
+      [5.5, 6.3, { steer: 1 }],
+      [5.9, 6.8, { jump: 1, grab: 'indy' }],
+      [7.9, 8.7, { jump: 1, grab: 'nose' }],
+    ],
+  },
   brake: {
     at: [2440, 40, null, 26],
     s: 9,

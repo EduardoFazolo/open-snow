@@ -7,7 +7,7 @@ const { SX, SY, NOISE, GROUP, LAND } = W,
   TILE = 32768, // metres after which the field repeats
   SLICES = 48, // of 8 cells: one gets its light anew every picture
   BANDS = 16, // of the ground's shade: one every picture
-  FAR = 90000,
+  FAR = 42000, // metres: beyond this only a thin strip of them would be left, that flickers; they dissolve on the way there
   TU = GPUTextureUsage,
   U = GPUBufferUsage,
   TURNS = { 1: [0], 2: [0, 3, 1, 2], 3: [0, 4, 8, 2, 3, 7, 1, 5, 6], 4: [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12] }; // which point of a square has its turn: far from the last one each time
@@ -15,7 +15,7 @@ const { SX, SY, NOISE, GROUP, LAND } = W,
 export const skies = {
   torn: { name: 'Torn cloud on the mountains', base: 1500, tall: 2900, cover: 0.52, flat: 0, thick: 0.045, torn: 0.9, soft: 0.75, glow: 1.3, grow: 1, hung: 1, wide: 40000 },
   fair: { name: 'Fair weather', base: 3300, tall: 1900, cover: 0.52, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.1 },
-  sea: { name: 'Sea of clouds', base: 1000, tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.8, soft: 0.3, grow: 1 },
+  sea: { name: 'Sea of clouds', base: 1000, tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.5, soft: 0.7, grow: 1, silk: 0.4, glow: 1.45 },
   broken: { name: 'Broken deck', base: 3300, tall: 900, cover: 0.62, flat: 1, thick: 0.04, torn: 0.9, soft: 0.28, grow: 1 },
   towers: { name: 'Towers', base: 2700, tall: 4200, cover: 0.5, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.9 },
 };
@@ -36,7 +36,6 @@ export class Clouds {
   hurry = 0;
   here = 1; // how much sun comes through to the rider
   seen = 0; // how much of them is there, 0..1
-  hide = false; // the mountain from above: they would lie over the runs
   wanted = null;
   off = false; // checks and the flying page turn them off: they fade
   none = false; // checks: gone at once, nothing is worked out
@@ -190,7 +189,7 @@ export class Clouds {
   step() {
     const { sheets } = this,
       stay = this.now === this.wanted,
-      goal = stay && this.now && !this.todo.length && !this.hide && !this.off ? 1 : 0,
+      goal = stay && this.now && !this.todo.length && !this.off ? 1 : 0,
       most = this.count ? (this.fade ?? 0) / (goal ? 0.8 : 0.3) : 1; // the very first sky is simply there
     this.fade = 0;
     if (!stay && (this.seen <= 0 || !this.now)) this.#begin();
@@ -251,8 +250,8 @@ export class Clouds {
       { fresh } = this,
       G = n.glow ?? this.glow,
       white = 0.3 * s.r + 0.52 * s.g + 0.18 * s.b,
-      lit = [s.r, s.g, s.b].map(c => (c + (white - c) * (n.hung ? 0.65 * Math.min(Math.max(sd.y / 0.3, 0), 1) : 0)) * G), // in the films they are white beside the warm snow, their shade is blue; a low sun colours them
-      cool = n.hung ? [0.98, 1.08, 1.2] : [1, 1, 1],
+      lit = [s.r, s.g, s.b].map(c => (c + (white - c) * (n.hung || n.silk ? 0.65 * Math.min(Math.max(sd.y / 0.3, 0), 1) : 0)) * G), // in the films they are white beside the warm snow, their shade is blue; a low sun colours them
+      cool = n.hung || n.silk ? [0.98, 1.08, 1.2] : [1, 1, 1],
       vp = new THREE.Matrix4().set(1 / (tan * cam.aspect), 0, 0, 0, 0, 1 / tan, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0).multiply(cam.matrixWorldInverse); // without the tremble of the smoothing
     if (fresh) this.before.copy(vp);
     [R, T, A].forEach((e, i) => this.uRay[i].value.fromArray(e));
@@ -263,7 +262,7 @@ export class Clouds {
       ...cam.position.toArray(), this.time, ...R, tw, ...T, th, ...A, FAR,
       ...this.before.elements, ...sd.toArray(), this.steps, ...lit, this.seen, ...grey.map((c, i) => c * cool[i]), this.shine,
       n.base, n.tall, n.wide ?? TILE, n.thick, ...this.drift, n.torn, 1,
-      ...pack, this.count % 1024, many, w, h, turn % many, Math.floor(turn / many), n.cover, n.flat, n.seed ?? 0.11, n.hung ?? 0,
+      ...pack, this.count % 1024, many, w, h, turn % many, Math.floor(turn / many), n.cover, n.flat, n.seed ?? 0.11, n.hung ?? n.silk ?? 0,
       terrain.air.value, terrain.pure.value, ...this.moved, n.soft, n.grow, fresh ? 1 : 0, 1]));
     this.moved = [0, 0];
     this.before.copy(vp);

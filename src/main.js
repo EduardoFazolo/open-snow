@@ -670,7 +670,6 @@ export function frame() {
   terrain.time.value = play.time % 3600;
   glare.threshold.value = 12 + (1.1 - 12) * sky.night;
   newSnow?.step();
-  clouds.hide = ui.mode === 'map';
   clouds.step();
   tracks.flush(renderer, play.at.x, play.at.z);
   tracks.close?.flush(renderer, cam.position, play.at.x, play.at.z, play.walking);

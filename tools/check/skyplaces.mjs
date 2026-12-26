@@ -1,4 +1,4 @@
-// Real clouds where they could disturb: the mountain from above (they must be gone), first person, on foot, away from the sun, and the way back.  bash tools/turn.sh node tools/check/skyplaces.mjs <port> <prefix> [day]
+// Real clouds where they could disturb: the mountain from above (they are there too), first person, on foot, away from the sun, and the way back.  bash tools/turn.sh node tools/check/skyplaces.mjs <port> <prefix> [day]
 import puppeteer from 'puppeteer-core';
 const [, , port = 5216, pre = 'sp', day = 'bright'] = process.argv,
   b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1512,900'], defaultViewport: { width: 1512, height: 900, deviceScaleFactor: 1.5 } }),

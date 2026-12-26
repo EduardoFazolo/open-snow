@@ -15,7 +15,7 @@ struct Frame {
   wind: vec4<f32>, // how far the field has drifted (x, z), how torn the edges are, how fine
   depth: vec4<f32>, // how the game packs depth (2), number of the picture, how many points share one look
   size: vec4<f32>, // of the finished cloud picture, and which point's turn it is
-  kind: vec4<f32>, // cover, flat 0..1, seed, 1: torn cloud that hangs on the mountains
+  kind: vec4<f32>, // cover, flat 0..1, seed, over 0.3: soft and drawn out, 1: and made by the mountains
   air: vec4<f32>, // haze, clean air, movement of the field since the last picture (x, z)
   more: vec4<f32> // soft edge, how tall big clouds grow, 1: forget the last picture, share of light from inside
 }`;
@@ -149,7 +149,7 @@ fn hg(c: f32, g: f32) -> f32 { let q = 1.0 + g * g - 2.0 * g * c; return (1.0 - 
 fn put(p: vec3<f32>) -> vec3<f32> { return vec3<f32>((p.x - F.wind.x) / F.layer.z, (p.y - F.layer.x) / F.layer.y, (p.z - F.wind.y) / F.layer.z); }
 /** How much drop is here. v: the field at this place. wide: size of a point of the picture at this distance. */
 fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
-  if (F.kind.w > 0.5) { // torn: the wind blows through, draws it out along its way and leans it over
+  if (F.kind.w > 0.3) { // torn: the wind blows through, draws it out along its way and leans it over
     let r = p - vec3<f32>(6.4, 0.7, 2.7) * F.eye.w; let q = vec3<f32>((r.x * 0.92 + r.z * 0.39 - r.y * 0.7) * 0.42, r.y, r.z * 0.92 - r.x * 0.39); let l = log2(max(wide / 9.4, 1.0));
     let w = textureSampleLevel(nt, ns, q / 2300.0, max(l - 1.0, 0.0)); let q2 = q + (w.rgb - vec3<f32>(0.5, 0.45, 0.45)) * 520.0; let a = textureSampleLevel(nt, ns, q2 / 1700.0, l); let b = textureSampleLevel(nt, ns, q2.zxy / 610.0, l + 1.48);
     // heaps where there is much of it, threads where it frays
@@ -171,13 +171,13 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
   let along = dot(dir, F.ahead.xyz); var ground = F.ahead.w; if (z > 0.0) { ground = min(ground, F.depth.y / (z + F.depth.x) / along); }
   // the slab of air that holds cloud
   let a = (F.layer.x - eye.y) / dir.y; let b = (F.layer.x + F.layer.y - eye.y) / dir.y; var t = max(min(a, b), 0.0); let end = min(max(a, b), ground);
-  var col = vec3<f32>(0.0); var left = 1.0; var front = -1.0; var sumT = 0.0; var sumW = 0.0;
+  var col = vec3<f32>(0.0); var left = 1.0; var there = 0.0; var front = -1.0; var sumT = 0.0; var sumW = 0.0;
   let c = dot(dir, F.sun.xyz); let dot_ = 2.0 * length(F.up.xyz) / F.size.y; // metres a point covers, one metre away
   let ph = array<f32, 3>(mix(hg(c, 0.78), hg(c, -0.22), 0.42) * 0.75 + 0.25, mix(hg(c, 0.4), hg(c, -0.12), 0.45), 1.0);
   let noiseAt = fract(52.9829189 * fract(dot(vec2<f32>(id.xy), vec2<f32>(0.06711056, 0.00583715)))); let jit = fract(noiseAt + F.depth.z * 0.61803399);
   if (t < end) { let most = i32(F.sun.w); var inside = false; var empty = 0; t += jit * clamp(t * 0.011, 3.0, 160.0);
     for (var i = 0; i < most; i++) { if (t >= end || left < 0.012) { break; }
-      let p = eye + dir * t; let u = put(p); let v = textureSampleLevel(field, s, u, 0.0); let step_ = clamp(t * 0.009, clamp(t * 0.05, 3.0, 14.0), 130.0);
+      let p = eye + dir * t; let u = put(p); let v = textureSampleLevel(field, s, u, 0.0); let step_ = clamp(t * 0.009, clamp(t * 0.05, 3.0, 14.0), 320.0);
       if (v.r < 0.01) { t += max(v.a * ${FAR}.0, step_); inside = false; continue; }
       let wide = max(dot_ * t, 1.0); var shred = 0.5; var milk = 0.0; var d = drops(p, v.r, wide, t < 9000.0);
       // round the eye a cloud is no even fog: shreds come at you and rush past
@@ -185,13 +185,13 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
       if (d > 0.004 && !inside) { inside = true; empty = 0; t -= step_ * 0.8; continue; } // the edge lies in the last stride: go back and take small ones
       let small = max(step_ * select(1.0, mix(0.55, 0.22, left), inside), min(3.0 + t * 0.01, step_)); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w * F.sunC.w; let len = min(small, end - t + 1.0);
         // light from the sun, through what lies between; once more close by with every billow, or they have no form
-        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = select(38.0, 120.0, F.kind.w > 0.5) + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
+        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = select(38.0, 120.0, F.kind.w > 0.3) + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
         var sun = 0.0; for (var o = 0; o < 3; o++) { let k = array<f32, 3>(1.0, 0.42, 0.1)[o]; sun += array<f32, 3>(0.62, 0.36, 0.2)[o] * ph[o] * exp(-od * k); }
         let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); var S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
         S = S * (0.65 + 0.7 * shred) + (F.sunC.rgb * 0.1 * exp(-od * 0.03) + F.sky.rgb * 0.22) * milk * (0.4 + 1.2 * shred); // in the middle of it light comes from all sides
-        let gone = exp(-sigma * len); let w = left * (1.0 - gone); col += S * w; left *= gone; sumT += t * w; sumW += w; if (front < 0.0) { front = t; } }
+        let gone = exp(-sigma * len); let w = left * (1.0 - gone) * (1.0 - smoothstep(22000.0, 42000.0, t)); col += S * w; there += w; left *= gone; sumT += t * w; sumW += w; if (front < 0.0) { front = t; } }
       if (d <= 0.004) { empty++; if (empty > 5) { inside = false; } } t += small; } }
-  let shut = smoothstep(0.015, 0.12, left); col *= (1.0 - left * shut) / max(1.0 - left, 1e-4); left *= shut; // not even the sun shines through a thick one
+  left = 1.0 - there; let shut = smoothstep(0.015, 0.12, left); col *= (1.0 - left * shut) / max(1.0 - left, 1e-4); left *= shut; // not even the sun shines through a thick one
   let full = 1.0 - left; let mid = select(30000.0, sumT / max(sumW, 1e-6), sumW > 1e-5);
   if (full > 0.0) { // the air between
     let dy = dir.y * mid; let k = mid * exp(-eye.y / 2600.0) * mean(dy / 2600.0) * F.air.x; let through = exp(k * mix(vec3<f32>(-0.36e-4, -0.54e-4, -0.88e-4), vec3<f32>(-0.098e-4, -0.229e-4, -0.56e-4), F.air.y));

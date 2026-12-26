@@ -354,6 +354,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
 
 export class SnowPaths {
   cells = new Map();
+  home = null; // { x, z }: he may be back there at any moment (Tab), so what is worked out round it stays
   constructor(ground, lanes, lifts = []) {
     this.access = liftAccess(lifts);
     this.ground = ground;
@@ -467,10 +468,11 @@ export class SnowPaths {
       }
     }
     this.#ask();
+    const { home } = this;
     for (const key of this.cells.keys()) {
       const j = Math.round(key / 65536),
         i = key - j * 65536;
-      if (Math.max(Math.abs(i * CELL - x), Math.abs(j * CELL - z)) > margin + CELL) this.cells.delete(key);
+      if (Math.max(Math.abs(i * CELL - x), Math.abs(j * CELL - z)) > margin + CELL && !(home && Math.max(Math.abs(i * CELL - home.x), Math.abs(j * CELL - home.z)) <= margin + CELL)) this.cells.delete(key);
     }
   }
 }

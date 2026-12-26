@@ -370,8 +370,10 @@ export class Figure {
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
   obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
-  constructor() {
+  /** bare: only the bones, no body to draw (src/ghost/body.js). */
+  constructor(bare) {
     this.root.add(...this.bones);
+    if (bare) return;
     this.ready = build(this).then(mesh => {
       this.mesh = mesh;
       this.exterior = mesh.material;

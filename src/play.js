@@ -586,7 +586,9 @@ export class Play {
     this.pitch = clamp(this.pitch - y * this.quick.over, this.first ? -1.4 : -0.7, 0.9);
     this.idle = 0;
   }
-  start(x, z, heading, v = 3) {
+  begun = null; // where he was last put on the snow: a run begins there (src/ghost/)
+  ready = false; // he stands at the beginning and waits for a key
+  start(x, z, heading, v = 3, on = false) {
     this.strapping = null;
     this.tracks.lift();
     if (this.walking) {
@@ -596,6 +598,8 @@ export class Play {
     if (this.figure.ragdoll.active || this.rider.pos.distanceToSquared(this.at.set(x, this.rider.pos.y, z)) > 9)
       this.figure.reset();
     this.rider.place(x, z, heading, v);
+    this.ready = false;
+    if (!on) this.begun = { x, z, heading };
     this.falling = false;
     this.fresh = true;
     this.#pose(this.curQ);
@@ -607,7 +611,18 @@ export class Play {
     const p = this.safe.at(-3) ?? this.safe[0];
     if (!p) return;
     this.safe.length = Math.max(this.safe.length - 2, 1);
-    this.start(p.x, p.z, p.h, 3);
+    this.start(p.x, p.z, p.h, 3, true);
+  }
+  /** Back to where this run began, whatever he is doing: standing, board on, nothing carried over. */
+  restart({ x, z, heading }) {
+    this.start(x, z, heading, 0);
+    this.safe.length = 0;
+    this.slow = this.jolt = this.joltV = this.shake = this.tumble = this.peer = this.bank = 0;
+    this.yaw = this.pitch = 0;
+    this.gaze.copy(this.dir);
+    this.trip = { m: 0, drop: 0, t: 0 };
+    this.#flight = null;
+    this.ready = true;
   }
   stale = { l: false, r: false };
   #input(dt) {
@@ -712,6 +727,15 @@ export class Play {
       return;
     }
     if (this.walking) return void (this.#walk(dt), this.#land(dt));
+    if (this.ready && !this.strapping && !(r.input.steer || r.input.tuck || r.input.jump)) {
+      this.acc = 0;
+      this.at.copy(r.pos);
+      this.q.copy(this.curQ);
+      this.figure.update(r, this.at, this.q, dt, this.time);
+      this.#camera(dt);
+      return;
+    }
+    this.ready = false;
     this.#tremble(dt);
     this.#boughs(dt);
     while (this.acc >= DT && !this.falling) {

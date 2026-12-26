@@ -31,6 +31,7 @@ function even(pts, ground, up) {
   return out;
 }
 export class Marks {
+  run = null; // one of his old runs, looked at from the list (src/ghost/): x, y, z, and null for a gap
   way = []; // the way he came: x, y, z, and a gap where he was set down somewhere else
   age = 0;
   slice = 0;
@@ -223,6 +224,19 @@ export class Marks {
     }
     c.stroke();
     c.setLineDash([]);
+    if (this.run) {
+      c.lineCap = 'round';
+      c.beginPath();
+      let on = false;
+      for (const p of this.run)
+        if (!p || !put(...p, o)) on = false;
+        else on ? c.lineTo(...o) : c.moveTo(...o), (on = true);
+      for (const [color, w] of [['#fff', wide + 4.5], ['#ff9a2e', wide + 1.5]]) {
+        c.strokeStyle = color;
+        c.lineWidth = w;
+        c.stroke();
+      }
+    }
     this.#words(dt, show, put, far, over && over[0].piste.name, mouse);
     if (you && put(you.x, you.y + 1, you.z, o)) {
       const t = (this.age * 0.55) % 1;

@@ -200,6 +200,10 @@ export class SnowDay {
     last.hour = hour;
     this.set(everyday(hour));
   }
+  /** Tab: he goes back to a place he has just left. The tracks there are the ones he saw, nothing is laid anew (that took 0.3 s). */
+  back({ x, z }) {
+    if (this.shown) Object.assign(this.shown, { x, z });
+  }
   follow(p, gently) {
     if (this.clock && !this.player) this.live(p);
     this.outside();

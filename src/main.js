@@ -52,6 +52,7 @@ import { Sound } from './sound.js';
 import { UI } from './ui.js';
 import { settings } from './settings.js';
 import { follow } from './ui/choices.js';
+import { Ghosts } from './ghost/ghosts.js';
 import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
 import { villageMaps } from './people/town.js';
@@ -806,6 +807,7 @@ function aloft(dt) {
   air.update(dt, spray.gust);
   snow(dt);
   ui.update(dt);
+  ghosts.aloft();
   day.held = play.input.axis('earlier', 'later');
   day.update(dt);
   probe();
@@ -846,15 +848,17 @@ window.game = {
     if (!replay.player) {
       dt = play.pace(dt);
       sound.before();
-      if (ui.mode === 'title') idle(dt);
+      if (ui.mode === 'title') idle(dt), ghosts.hide();
       else {
+        ghosts.before();
         play.update(dt);
+        ghosts.after(dt);
         const pole = resort.props.bending.push(play.at, dt);
         if (pole) play.flick(pole);
       }
       ui.sight.follow(real);
       watch();
-    }
+    } else ghosts.hide();
     sound.update(real);
     if (size.smooth > 1.5 && !play.walking && !size.held) onFoot(false);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
@@ -965,6 +969,7 @@ window.game = {
   }
   play.update(0);
 }
+const ghosts = (game.ghosts = new Ghosts({ terrain, ground, resort, play, day, ui, cam, scene, setHour: game.setHour })); // his old runs (src/ghost/)
 const replay = (films = attachReplay(game, wake));
 await play.figure.load?.();
 await clouds.ready;
@@ -984,7 +989,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [...(resort.hallMesh ? [resort.hallMesh] : []), ...(resort.bulbs ? [resort.bulbs] : []), resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
+    [...(resort.hallMesh ? [resort.hallMesh] : []), ...(resort.bulbs ? [resort.bulbs] : []), resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, ...ghosts.meshes, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;

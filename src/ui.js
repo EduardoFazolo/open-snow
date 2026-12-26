@@ -534,13 +534,14 @@ export class UI {
       return o ? s + Math.hypot(q[0] - o[0], q[1] - o[1], g.height(...q) - g.height(...o)) : 0;
     }, 0));
   }
-  drop(x, z) {
+  /** heading: which way he looks there; without it down the hill, already gliding. */
+  drop(x, z, heading) {
     const g = this.ground;
     x = Math.min(Math.max(x, g.west + 300), g.west + g.w * 2 - 300);
     z = Math.min(Math.max(z, g.north + 300), g.north + g.h * 2 - 300);
     const n = g.normal(x, z, new Vector3());
     this.play.leaveLift();
-    this.play.start(x, z, Math.atan2(n.x, -n.z), 2);
+    this.play.start(x, z, heading ?? Math.atan2(n.x, -n.z), heading === undefined ? 2 : 0);
     if (this.#home?.from === 'title') this.see(true);
     this.voice?.play('drop');
     this.#dive(true);
@@ -608,7 +609,7 @@ export class UI {
           : this.play.walking
             ? handTip(this.play.hands, s.age)
             : s.age < 14
-              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays <kbd>${this.play.input.bound('look', 'pad')[0]}</kbd><kbd>aR</kbd> look round <kbd>b9</kbd> pause${this.#silent ? ' Press any key once for the sound' : ''}`
+              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>Tab</kbd> start again <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays <kbd>${this.play.input.bound('look', 'pad')[0]}</kbd><kbd>aR</kbd> look round <kbd>b9</kbd> pause${this.#silent ? ' Press any key once for the sound' : ''}`
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;

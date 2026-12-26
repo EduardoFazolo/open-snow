@@ -26,6 +26,7 @@ export const ACTIONS = {
   lookUp: { in: 'all', name: 'Look up', mouse: 'Mouse', keys: [], pad: ['a3-'] },
   lookDown: { in: 'all', name: 'Look down', mouse: 'Mouse', keys: [], pad: ['a3+'] },
   rewind: { in: 'ride', name: 'Back a little way', keys: ['KeyR'], pad: ['b3'] },
+  restart: { in: 'ride', name: 'Start again where this run began', keys: ['Tab'], pad: ['b12'] },
   view: { in: 'all', name: 'First person', keys: ['KeyV'], pad: ['b11'] },
   strap: { in: 'all', name: 'Board on or off', keys: ['KeyX'], pad: ['b2'] },
   lift: { in: 'all', name: 'Take the lift, get off', keys: ['KeyF'], pad: ['b1'] },

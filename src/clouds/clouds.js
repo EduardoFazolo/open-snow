@@ -37,7 +37,8 @@ export class Clouds {
   seen = 0; // how much of them is there, 0..1
   hide = false; // the mountain from above: they would lie over the runs
   wanted = null;
-  off = false; // checks and the flying page turn them off
+  off = false; // checks and the flying page turn them off: they fade
+  none = false; // checks: gone at once, nothing is worked out
   todo = []; // steps still to do until the wanted sky stands
   now = null;
   sunWas = new THREE.Vector3();
@@ -143,7 +144,7 @@ export class Clouds {
       ray = ahead.add(right.mul(screenUV.x.mul(2).sub(1))).sub(up.mul(screenUV.y.mul(2).sub(1))),
       places = far.sample(screenUV);
     const lay = Fn(() => {
-      const c = picture.sample(screenUV).toVar(),
+      const c = picture.sample(screenUV).mul(1.015).min(vec4(1e4, 1e4, 1e4, 1)).toVar(), // truly shut where it is thick: the sun is so bright that a hundredth of it still shows as a dot
         w = places.toVar(),
         z = this.depthOf.load(ivec2(screenCoordinate.xy)).r,
         ground = z.greaterThan(0).select(pack.y.div(z.add(pack.x)).mul(length(ray)), float(1e6)),
@@ -186,14 +187,18 @@ export class Clouds {
     const { sheets } = this,
       stay = this.now === this.wanted,
       goal = stay && this.now && !this.todo.length && !this.hide && !this.off ? 1 : 0,
-      most = this.count ? (this.fade ?? 0) / 0.8 : 1; // the very first sky is simply there
+      most = this.count ? (this.fade ?? 0) / (goal ? 0.8 : 0.3) : 1; // the very first sky is simply there
     this.fade = 0;
     if (!stay && (this.seen <= 0 || !this.now)) this.#begin();
     this.seen += Math.min(Math.max(goal - this.seen, -most), most);
     this.on.value = this.seen;
     this.dirty = !!this.now;
+    if (this.none) {
+      this.on.value = 0;
+      this.dirty = false;
+    }
     const turn = this.count & 1;
-    sheets.forEach((s, i) => (s.mesh.visible = !!this.now && i === turn));
+    sheets.forEach((s, i) => (s.mesh.visible = !!this.now && !this.none && i === turn));
     this.uMoved.value.set(this.moved[0], 0, this.moved[1]);
   }
   #pictures(depth) {
@@ -261,7 +266,7 @@ export class Clouds {
       p = e.beginComputePass(ask ? { timestampWrites: { querySet: c.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : undefined);
     // A new sky is made in small steps, all at once only behind the loading screen.
     const making = this.todo.length > 0;
-    for (const job of this.todo.splice(0, this.count ? 4 : Infinity)) job(p);
+    for (const job of this.todo.splice(0, this.count ? 8 : Infinity)) job(p);
     // The sun creeps: one slice a picture is enough. When somebody turns the sky by hand, the light must keep up.
     if (!making) {
       if (sd.distanceTo(this.sunWas) > 2e-5) this.hurry = SLICES;

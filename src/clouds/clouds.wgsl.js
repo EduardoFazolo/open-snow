@@ -15,7 +15,7 @@ struct Frame {
   wind: vec4<f32>, // how far the field has drifted (x, z), how torn the edges are, how fine
   depth: vec4<f32>, // how the game packs depth (2), number of the picture, how many points share one look
   size: vec4<f32>, // of the finished cloud picture, and which point's turn it is
-  kind: vec4<f32>, // cover, flat 0..1, seed, high ice cloud
+  kind: vec4<f32>, // cover, flat 0..1, seed
   air: vec4<f32>, // haze, clean air, movement of the field since the last picture (x, z)
   more: vec4<f32> // soft edge, how tall big clouds grow, 1: forget the last picture, share of light from inside
 }`;
@@ -150,23 +150,18 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
     for (var i = 0; i < most; i++) { if (t >= end || left < 0.012) { break; }
       let p = eye + dir * t; let u = put(p); let v = textureSampleLevel(field, s, u, 0.0); let step_ = clamp(t * 0.009, clamp(t * 0.05, 3.0, 14.0), 130.0);
       if (v.r < 0.01) { t += max(v.a * ${FAR}.0, step_); inside = false; continue; }
-      let wide = max(dot_ * t, 1.0); var d = drops(p, v.r, wide, t < 9000.0);
+      let wide = max(dot_ * t, 1.0); var shred = 0.5; var milk = 0.0; var d = drops(p, v.r, wide, t < 9000.0);
       // round the eye a cloud is no even fog: shreds come at you and rush past
-      if (t < 420.0 && d > 0.0) { let q = p - vec3<f32>(F.wind.x, 0.0, F.wind.y); let a = textureSampleLevel(nt, ns, q / 310.0, 0.0); let b = textureSampleLevel(nt, ns, q / 97.0, 0.0); d *= mix(0.05 + 0.95 * smoothstep(0.42, 0.78, a.r * 0.45 + a.a * 0.25 + b.a * 0.3), 1.0, smoothstep(140.0, 420.0, t)); }
+      if (t < 420.0 && d > 0.0) { let close = smoothstep(420.0, 90.0, t); let q = p - vec3<f32>(F.wind.x, 0.0, F.wind.y); let a = textureSampleLevel(nt, ns, q / 310.0, 0.0); let b = textureSampleLevel(nt, ns, q / 97.0, 0.0); shred = smoothstep(0.42, 0.78, a.r * 0.45 + a.a * 0.25 + b.a * 0.3); d *= mix(1.0, 0.03 + 0.42 * shred, close); shred = mix(0.5, shred, close); milk = close; }
       if (d > 0.004 && !inside) { inside = true; empty = 0; t -= step_ * 0.8; continue; } // the edge lies in the last stride: go back and take small ones
       let small = max(step_ * select(1.0, mix(0.55, 0.22, left), inside), min(3.0 + t * 0.01, step_)); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w * F.sunC.w; let len = min(small, end - t + 1.0);
         // light from the sun, through what lies between; once more close by with every billow, or they have no form
         var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
         var sun = 0.0; for (var o = 0; o < 3; o++) { let k = array<f32, 3>(1.0, 0.42, 0.1)[o]; sun += array<f32, 3>(0.62, 0.36, 0.2)[o] * ph[o] * exp(-od * k); }
-        let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); let S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
+        let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); var S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
+        S = S * (0.65 + 0.7 * shred) + (F.sunC.rgb * 0.1 * exp(-od * 0.03) + F.sky.rgb * 0.22) * milk * (0.4 + 1.2 * shred); // in the middle of it light comes from all sides
         let gone = exp(-sigma * len); let w = left * (1.0 - gone); col += S * w; left *= gone; sumT += t * w; sumW += w; if (front < 0.0) { front = t; } }
       if (d <= 0.004) { empty++; if (empty > 5) { inside = false; } } t += small; } }
-  // ice cloud far above: thin threads combed by the wind
-  if (F.kind.w > 0.0 && left > 0.02) { let y = 9200.0; let tc = (y - eye.y) / dir.y; if (tc > 0.0 && tc < min(ground, 90000.0)) { let p = (eye + dir * tc).xz + F.wind.xy * 1.8; let l = log2(max(dot_ * tc / 60.0, 1.0));
-      let w = (textureSampleLevel(nt, ns, vec3<f32>(p.x / 31000.0, 0.3, p.y / 31000.0), max(l, 3.0)).rg - 0.5); let q = p + w * 3200.0; let r = vec2<f32>(q.x * 0.83 + q.y * 0.56, q.y * 0.83 - q.x * 0.56);
-      let threads = textureSampleLevel(nt, ns, vec3<f32>(r.x / 26000.0, 0.7, r.y / 5200.0), l).a * 0.56 + textureSampleLevel(nt, ns, vec3<f32>(r.x / 9000.0, 0.2, r.y / 1500.0), l).a * 0.31 + textureSampleLevel(nt, ns, vec3<f32>(r.x / 3100.0, 0.5, r.y / 420.0), l).a * 0.13;
-      let where2 = textureSampleLevel(nt, ns, vec3<f32>(p.x / 47000.0, 0.1, p.y / 47000.0), 0.0).r; let much = sat((where2 - 0.62 + F.kind.w * 0.3) * 3.0) * sat((threads - 0.4) * 2.0) * F.kind.w * 0.75 * exp(-tc / 60000.0);
-      let S = F.sunC.rgb * (0.3 + 0.2 * hg(c, 0.6)) + F.sky.rgb * 0.4; let w2 = left * much; col += S * w2; left *= 1.0 - much; sumT += tc * w2 * 0.2; sumW += w2 * 0.2; if (front < 0.0) { front = tc; } } }
   let shut = smoothstep(0.015, 0.12, left); col *= (1.0 - left * shut) / max(1.0 - left, 1e-4); left *= shut; // not even the sun shines through a thick one
   let full = 1.0 - left; let mid = select(30000.0, sumT / max(sumW, 1e-6), sumW > 1e-5);
   if (full > 0.0) { // the air between

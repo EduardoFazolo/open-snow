@@ -465,7 +465,7 @@ export class UI {
           : this.play.walking
             ? handTip(this.play.hands, s.age)
             : s.age < 14
-              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> misty or clear <kbd>M</kbd> map <kbd>P</kbd> replays`
+              ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays`
               : '';
     if (tip !== this.tipWas) {
       this.tipWas = tip;

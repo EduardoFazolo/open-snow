@@ -25,12 +25,13 @@ try {
     document.getElementById('fly').style.display = 'none';
     window.go = async (f, frames, each) => {
       const g = game, a = g.fly, c = g.clouds;
-      if (c.name !== f.sky) c.choose(f.sky);
+      if (c.wanted?.sky !== f.sky) a.choose(f.sky);
       c.many = f.many;
       if (Math.abs(g.day.hour - f.hour) > 0.02) g.setHour(f.hour);
+      if (f.on) { const y = g.ground.height(f.on[0], f.on[1]) + 2.5; f.at = [f.on[0], y, f.on[1], (f.on[2] * Math.PI) / 180, -0.05]; }
       a.place(...f.at);
       a.steady = () => { a.yaw += f.turn / 60; a.pitch += f.tilt / 60; const q = Math.cos(a.pitch); a.v = [Math.sin(a.yaw) * q * f.v, Math.sin(a.pitch) * f.v, -Math.cos(a.yaw) * q * f.v]; };
-      for (let i = -40; i < frames; i++) { await new Promise(requestAnimationFrame); if (i < 0) { const s = a.steady; a.steady = () => (a.v = [0, 0, 0]); g.sim(1 / 60); a.steady = s; } else g.sim(1 / 60); g.frame(); if (i >= 0) await each?.(i); }
+      for (let i = -130; i < frames; i++) { await new Promise(requestAnimationFrame); if (i < 0) { const s = a.steady; a.steady = () => (a.v = [0, 0, 0]); g.sim(1 / 60); a.steady = s; } else g.sim(1 / 60); g.frame(); if (i >= 0) await each?.(i); }
     };
   });
   if (!cost) {
@@ -40,13 +41,13 @@ try {
     }, F[name]);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '60', '-i', join(dir, '%05d.jpg'), '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', out]);
     console.log(out);
-  } else for (const [k, f, many] of [['ride fair', F.look, 4], ['ride fair', F.look, 3], ['fly towers', F.through, 2], ['fly sea', F.skim, 2]]) {
+  } else for (const [k, f, many] of [['ride bright', { ...F.look, on: [2440, 40, 308] }, 3], ['ride sea', { ...F.look, sky: 'sea', on: [-4231, 331, 350] }, 3], ['ride towers', { ...F.look, sky: 'towers', on: [2440, 40, 308] }, 3], ['fly towers', F.through, 2], ['fly sea', F.skim, 2]]) {
     const r = await p.evaluate(async (f, many) => {
       await go({ ...f, many, v: 0, turn: 0 }, 30);
       const g = game, Q = g.renderer.backend.device.queue, on = [], off = [], own = [];
       for (let r = 0; r < 24; r++) for (const v of r % 2 ? [1, 0] : [0, 1]) {
-        g.clouds.mesh.visible = !!v; const D = [];
-        for (let i = 0; i < 9; i++) { await new Promise(requestAnimationFrame); g.sim(1 / 60); const t = performance.now(); g.frame(); await Q.onSubmittedWorkDone(); if (i > 2) D.push(performance.now() - t); if (v && i > 4 && g.clouds.ms) own.push(g.clouds.ms.reduce((a, b) => a + b, 0)); }
+        g.clouds.none = !v; const D = [];
+        for (let i = 0; i < 9; i++) { await new Promise(requestAnimationFrame); g.sim(1 / 60); const t = performance.now(); g.frame(); await Q.onSubmittedWorkDone(); if (i > 2) D.push(performance.now() - t); if (v && i > 4 && g.clouds.ms) own.push(g.clouds.ms); }
         (v ? on : off).push(D.sort((a, b) => a - b)[2]);
       }
       const mid = a => [...a].sort((x, y) => x - y)[a.length >> 1];

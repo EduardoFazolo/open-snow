@@ -84,14 +84,21 @@ const FIELDS = {
   jacket: { main: [3, 4], patch: [0], lining: [9], trim: [11, 2], zip: [14] },
   trousers: { main: [1], patch: [0, 15], seams: [11] },
   gloves: { main: [0], palm: [8, 15], cuff: [9, 10] },
-  boots: { main: [1, 9], sole: [2, 8, 15], laces: [10, 6] },
+  boots: { main: [0, 1, 9], sole: [2, 8, 15], laces: [10, 6] },
   head: { helmet: [5], mask: [1], strap: [8, 9] },
   gear: {},
 };
 const DARK = { 0: [21, 21, 23], 1: [27, 27, 30], 2: [24, 24, 26], 3: [19, 19, 21], 4: [20, 20, 22], 5: [33, 33, 36], 6: [30, 30, 32], 8: [18, 18, 19], 9: [23, 23, 25], 10: [42, 40, 38], 11: [22, 22, 23], 14: [30, 30, 31], 15: [17, 17, 18] };
 /** An outfit: for each part its cut, fabric and colours ({ main: '#rrggbb', ... } or fields: { field: [r, g, b] }); deck: which board; extras; snow: what lies on him at the start, metres. */
 export const OUTFITS = {
-  own: { jacket: { cut: jacket(), fabric: 'shell' }, trousers: { cut: trousers(), fabric: 'twill' }, gloves: { fabric: 'leather' }, snow: 0.0035 },
+  // Colours as cloth really has them: the strongest orange gives back half of the red light, a dark cloth 3 %. The paint of the model is far lighter: in the sun it burnt out, jacket like neon, trousers like foil.
+  own: {
+    jacket: { cut: jacket(), fabric: 'shell', main: '#bd4819', patch: '#a53d15', lining: '#26282b', zip: '#8f8a7c' },
+    trousers: { cut: trousers(), fabric: 'twill', main: '#25272c', patch: '#1f2125', seams: '#1a1b1e' },
+    gloves: { fabric: 'leather', main: '#26282b', palm: '#1d1e20', cuff: '#34373a' },
+    boots: { main: '#26282c', sole: '#1d1e20' },
+    snow: 0.003,
+  },
   film: {
     jacket: { cut: filmJacket, fabric: 'shell', fields: DARK },
     trousers: { cut: filmTrousers, fabric: 'twill', fields: DARK },

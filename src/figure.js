@@ -266,7 +266,9 @@ async function build(figure) {
   const tints = (figure.tints = uniformArray(dyes('own').map(c => new THREE.Vector3(...c))));
   figure.prints = { own: print };
   figure.printed = texture(print, printUV);
-  mat.gloss = mix(1, look.y.mul(0.45).add(0.1), woven.greaterThan(0.25).select(float(1), float(0)).mul(crust.oneMinus()));
+  // Only his helmet, goggles and board are smooth. Boots, buckles and rubber on the clothes are scuffed: with the shine of plastic they stood in the sun like chrome.
+  const smooth = slot.lessThan(0.5).or(slot.greaterThan(4.5)).select(float(1), float(0.3));
+  mat.gloss = mix(smooth, look.y.mul(0.45).add(0.1), woven.greaterThan(0.25).select(float(1), float(0)).mul(crust.oneMinus()));
   mat.colorNode = Fn(() => {
     const dye = texture(map).level(detail(1024)).rgb.toVar();
     const cut = attribute('weave', 'vec3').toVar();

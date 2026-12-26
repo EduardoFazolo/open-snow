@@ -106,7 +106,7 @@ export class Caked {
     const reach = (this.reach = new Float32Array(this.n)), legs = this.cloth.pieces;
     for (let i = 0; i < this.n; i++) {
       const k = this.part[i], p = legs[k], y = p ? p.y0 + ((p.y1 - p.y0) * floor((i - p.base) / p.U)) / (p.R - 1) : 0;
-      reach[i] = k < 2 ? 1 - 0.88 * smooth(y, 0.3, 0.58) : k >= legs.length && k < legs.length + 3 ? 1 : 0.12;
+      reach[i] = k < 2 ? 0.38 - 0.32 * smooth(y, 0.08, 0.45) : k === legs.length ? 0.9 : k > legs.length && k < legs.length + 3 ? 0.42 : 0.06;
     }
   }
   /** Rough cloth holds more snow than a smooth shell. */

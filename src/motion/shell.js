@@ -68,7 +68,7 @@ const lumps = (k, scale, p = positionGeometry) => noise(vec3(...TURNS[k % 3].map
 /** The big and middle lumps, which stand up for real; the outline knows them too. */
 const big = () => {
   const a = lumps(0, 9).toVar(), p = positionGeometry.add(a.sub(0.5).mul(0.09)).toVar();
-  return { p, h: a.mul(0.36).add(lumps(1, 24, p).mul(0.27)) };
+  return { p, h: a.mul(0.27).add(lumps(1, 24, p).mul(0.2)) };
 };
 /** How far the snow is above or below the point where it shows, metres. */
 const heap = (much, lump) => much.mul(2.2).sub(lump.sub(0.3).max(0).mul(0.05)).sub(0.0008);
@@ -82,10 +82,10 @@ export const settle = () => {
   crust.assign(0), heaped.assign(0), damp.assign(caked.y.max(0));
   If(caked.x.greaterThan(0.00004), () => {
     const { p, h } = big(), c = lumps(2, 62, p).toVar(), d = lumps(0, 155, p).toVar(), e = lumps(1, 390).toVar();
-    const up = heap(caked.x, h.add(c.mul(0.18)).add(d.mul(0.12)).add(e.mul(0.07))).toVar();
+    const up = heap(caked.x, h.add(c.mul(0.22)).add(d.mul(0.19)).add(e.mul(0.12))).toVar();
     // Between the lumps dust: grains that get fewer the further the next lump is.
     const near = up.min(0).div(0.0075).exp().mul(caked.x.smoothstep(0, 0.0012)).toVar(), grain = e.mul(0.6).add(d.mul(0.4));
-    const dust = grain.sub(near.mul(-0.42).add(0.82)).smoothstep(0, 0.16).mul(0.75).max(near.mul(near).mul(0.35));
+    const dust = grain.sub(near.mul(-0.42).add(0.82)).smoothstep(0, 0.16).mul(0.75).max(near.mul(near).mul(0.12));
     const solid = up.smoothstep(-0.0003, 0.0018).toVar();
     crust.assign(solid.max(dust));
     heaped.assign(pad(up, caked.x).add(d.mul(0.5).add(e.mul(0.35)).mul(crust).mul(0.0014)));
@@ -187,7 +187,7 @@ export function hang(figure) {
     const much = net.z.lessThan(0).select(vec2(0, net.z.lessThan(-0.01).select(float(-1), float(0))), smoothAt(cakes, net.xy, FIELDS).xy).toVar();
     caked.assign(vec4(much, net.y.mul(own.w), stuffed));
     If(much.x.greaterThan(0.00004), () => {
-      const thick = normalLocal.normalize().mul(pad(heap(much.x, big().h.add(0.185)), much.x)).toVar();
+      const thick = normalLocal.normalize().mul(pad(heap(much.x, big().h.add(0.265)), much.x)).toVar();
       positionLocal.addAssign(thick);
       if (builder.needsPreviousData()) positionPrevious.addAssign(thick);
     });

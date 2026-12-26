@@ -32,14 +32,33 @@ const ROUND = [0, 1, 2, 3, 4, 5].flatMap(q => { const a = (q * Math.PI) / 3, r =
 const key = (i, j, k) => ((i + 1048576) * 2097152 + (k + 1048576)) * 1024 + (j + 512);
 let S = new Float32Array(BIG ** 3), T = new Float32Array(BIG ** 3); // the box being worked on, and how it was before
 const H = new Float32Array(BIG * BIG);
-const V = 6000, place = new Float32Array(3 * V), tilt = new Float32Array(3 * V), light = new Float32Array(2 * V), faces = new Uint32Array(6 * V);
+const V = 6000, place = new Float32Array(3 * V), tilt = new Float32Array(3 * V), light = new Float32Array(3 * V), faces = new Uint32Array(6 * V);
+
+/** The untouched ground, measured as it is drawn: squares of 64 cm with a height every 16 mm. */
+export const SQUARE = 0.64, FINE = 0.016, SIDE = 41;
+export class Floor {
+  squares = new Map();
+  /** other(x, z): the height where nothing was measured. */
+  constructor(other = () => -1e4) { this.height = (x, z) => this.#at(x, z, other); }
+  #name(i, k) { return (i + 65536) * 131072 + k + 65536; }
+  has(i, k) { return this.squares.has(this.#name(i, k)); }
+  put(i, k, data) { this.squares.set(this.#name(i, k), { i, k, data }); this.last = null; }
+  #at(x, z, other) {
+    const u = x / SQUARE, w = z / SQUARE, i = floor(u), k = floor(w);
+    let q = this.last;
+    if (!q || q.i !== i || q.k !== k) { q = this.squares.get(this.#name(i, k)); if (!q) return other(x, z); this.last = q; }
+    const a = (u - i) * 40, b = (w - k) * 40, I = min(a | 0, 39), K = min(b | 0, 39), f = a - I, g = b - K, o = I + SIDE * K, d = q.data;
+    return (d[o] * (1 - f) + d[o + 1] * f) * (1 - g) + (d[o + SIDE] * (1 - f) + d[o + SIDE + 1] * f) * g;
+  }
+}
 
 export class Clay {
   blocks = new Map();
   near = new Array(32768).fill(null); // the same blocks, found without searching
+  tops = new Map(); // the highest block over each place
   dirty = new Set(); // blocks whose surface must be made again
-  dim = new Set(); // blocks whose light must be looked at again
   sun = [0, 1, 0]; // the way to the sun
+  roof = -1e9; // nothing worked stands higher
   /** ground(x, z): height of the untouched snow. y: any height near it, only to keep the numbers small. under: how far below the ground the clay begins. */
   constructor(ground, { cell = 0.008, under = 0.003, y = 0 } = {}) {
     Object.assign(this, { ground, cell, under, y0: y, far: FAR * cell });
@@ -58,6 +77,9 @@ export class Clay {
       }
       this.blocks.set(b.id, b);
       this.near[slot] = b;
+      this.roof = max(this.roof, (j + 1) * B * this.cell + this.y0);
+      const col = this.#col(i, k);
+      this.tops.set(col, max(this.tops.get(col) ?? -1e9, j));
     }
     return b;
   }
@@ -78,6 +100,16 @@ export class Clay {
   #one(I, J, K) {
     const b = this.#block(I >> 4, J >> 4, K >> 4), c = this.cell;
     return b !== null ? b.f[(I & 15) + B * (J & 15) + BB * (K & 15)] : this.#none(I * c, J * c + this.y0, K * c);
+  }
+  #col(i, k) { return (i + 65536) * 131072 + k + 65536; }
+  /** Has anybody worked here? */
+  own(x, z) { const s = B * this.cell; return this.tops.has(this.#col(floor(x / s), floor(z / s))); }
+  /** Height of the topmost snow, or null where nobody has worked. */
+  top(x, z) {
+    const s = B * this.cell, j = this.tops.get(this.#col(floor(x / s), floor(z / s)));
+    if (j === undefined) return null;
+    const y = (j + 1) * s + this.y0 + 0.002, t = this.ray(x, y, z, 0, -1, 0, 4);
+    return t < 0 ? this.ground(x, z) : y - t + this.under * (y - t < this.ground(x, z) + 0.01 ? 1 : 0);
   }
   /** The way out of the snow. */
   normal(x, y, z, out = [0, 0, 0], e = this.cell * 1.5) {
@@ -181,7 +213,7 @@ export class Clay {
       const px = x + dx * (s + 0.5), py = y + dy * (s + 0.5), pz = z + dz * (s + 0.5), box = this.#open(px, py, pz, r, 2), { i0, j0, k0, n } = box, nn = n * n;
       T.set(S.subarray(0, nn * n));
       for (let K = 1; K < n - 1; K++) for (let J = 1; J < n - 1; J++) for (let I = 1; I < n - 1; I++) {
-        const w = bump(hypot((i0 + I) * c - px, (j0 + J) * c + this.y0 - py, (k0 + K) * c - pz) / r);
+        const w = bump(max(hypot((i0 + I) * c - px, (j0 + J) * c + this.y0 - py, (k0 + K) * c - pz) / r - 0.4, 0) / 0.6); // what is between the hands goes along whole
         if (w <= 0) continue;
         const u = clamp(I - (dx * w) / c, 0, n - 1.001), v = clamp(J - (dy * w) / c, 0, n - 1.001), q = clamp(K - (dz * w) / c, 0, n - 1.001), i = u | 0, j = v | 0, k = q | 0, f = u - i, g = v - j, h = q - k, o = i + n * j + nn * k;
         const A = T[o] + (T[o + 1] - T[o]) * f, D = T[o + n] + (T[o + n + 1] - T[o + n]) * f, E = T[o + nn] + (T[o + nn + 1] - T[o + nn]) * f, G = T[o + nn + n] + (T[o + nn + n + 1] - T[o + nn + n]) * f;
@@ -247,7 +279,30 @@ export class Clay {
       v += clamp(0.5 - b.f[I + B * J + BB * K] / c, 0, 1) - clamp(0.5 - this.#none((b.i * B + I) * c, (b.j * B + J) * c + this.y0, (b.k * B + K) * c) / c, 0, 1);
     return v * c ** 3 * 1000;
   }
-  /** Surface of one block, places counted from (x0, y0, z0). Arrays are shared. light: how open a corner lies, and how much sun reaches it. */
+  /** What the ground below a block has to know, 8 x 8 places: is it dug away (above 127), how much sun and how much sky the snow standing on it takes. */
+  column(i, k, out = new Uint8Array(256)) {
+    const c = this.cell, L = this.sun, flat = hypot(L[0], L[2]), far = 6;
+    let some = false;
+    for (let b = 0, o = 0; b < 8; b++) for (let a = 0; a < 8; a++, o += 4) {
+      const x = (i * B + 2 * a + 1) * c, z = (k * B + 2 * b + 1) * c, h = this.ground(x, z);
+      if (h < -5000) return null; // not measured yet
+      out[o] = clamp(0.5 + this.at(x, h - this.under - 0.004, z) / (2 * this.far), 0, 1) * 255;
+      let sun = 1, open = 0;
+      for (let t = 0.02; t < far && sun > 0.02; ) {
+        const y = h + 0.006 + L[1] * t;
+        if (y > this.roof) break;
+        const d = this.at(x + L[0] * t, y, z + L[2] * t), w = min(0.004 + 0.02 * t, 0.02); // the further off, the softer the edge
+        sun = min(sun, clamp(0.5 + (d + 0.001) / (2 * w), 0, 1));
+        t += clamp(d * 0.8, 0.012, this.far);
+      }
+      for (let q = 0; q < 6; q++) open += clamp(this.at(x + ROUND[3 * q], h + 0.02 + ROUND[3 * q + 1] * 0.7, z + ROUND[3 * q + 2]) / this.far + 0.4, 0, 1);
+      out[o + 1] = 255 * (1 - sun);
+      out[o + 2] = 255 * (1 - open / 6);
+      some ||= out[o + 1] > 2 || out[o + 2] > 2 || out[o] > 100;
+    }
+    return some ? out : null;
+  }
+  /** Surface of one block, places counted from (x0, y0, z0). Arrays are shared. light: how open a corner lies, how much sun reaches it, how high above the untouched ground it is. */
   skin(b, x0, z0) {
     const c = this.cell, m = 4, n = B + 2 * m + 1, i0 = b.i * B - m, j0 = b.j * B - m, k0 = b.k * B - m, nn = n * n, who = (this.who ??= new Int32Array(n ** 3));
     this.#copy(i0, j0, k0, n);
@@ -257,6 +312,7 @@ export class Clay {
       const A = F[o] + (F[o + 1] - F[o]) * f, D = F[o + n] + (F[o + n + 1] - F[o + n]) * f, E = F[o + nn] + (F[o + nn + 1] - F[o + nn]) * f, G = F[o + nn + n] + (F[o + nn + n + 1] - F[o + nn + n]) * f;
       return (A + (D - A) * g) * (1 - h) + (E + (G - E) * g) * h;
     };
+    const same = v => abs(light[3 * v + 2] + this.under) < 0.0012;
     let count = 0, t = 0, some = 0;
     for (let K = m - 1; K <= m + B; K++) for (let J = m - 1; J <= m + B; J++) for (let I = m - 1, o = I + n * J + nn * K; I <= m + B; I++, o++) some |= F[o] < 0 ? 1 : 2;
     if (some !== 3) return { corners: 0, place, tilt, light, count: 0, faces };
@@ -288,13 +344,14 @@ export class Clay {
       let open = 1.5 * clamp(read(X + nx * 2.6, Y + ny * 2.6, Z + nz * 2.6) / (2.4 * c), 0, 1);
       const px = wx + nx * 0.025, py = wy + this.y0 + ny * 0.025, pz = wz + nz * 0.025;
       for (let q = 0; q < 6; q++) open += clamp(this.at(px + ROUND[3 * q], py + ROUND[3 * q + 1], pz + ROUND[3 * q + 2]) / this.far + 0.4, 0, 1);
-      light[2 * count] = open / 7.5;
+      light[3 * count] = open / 7.5;
       let sun = nx * L[0] + ny * L[1] + nz * L[2] > -0.1 ? 1 : 0;
       for (let q = 0, far = 1.7 * c; sun > 0 && q < 7; q++, far *= 1.8) {
         const d = this.at(wx + nx * 0.8 * c + L[0] * far, wy + this.y0 + ny * 0.8 * c + L[1] * far, wz + nz * 0.8 * c + L[2] * far);
         sun = min(sun, clamp((d + 0.25 * c + 0.02 * far) / (0.5 * c + 0.05 * far), 0, 1));
       }
-      light[2 * count + 1] = sun;
+      light[3 * count + 1] = sun;
+      light[3 * count + 2] = wy + this.y0 - this.ground(wx, wz);
       who[o] = count++;
     }
     for (let K = m; K < m + B; K++) for (let J = m; J < m + B; J++) for (let I = m; I < m + B; I++) {
@@ -304,6 +361,7 @@ export class Clay {
         if (F[o + one] < 0 === s) continue;
         const A = who[o], D = who[o - p], E = who[o - p - q], G = who[o - q];
         if (A < 0 || D < 0 || E < 0 || G < 0 || t > 6 * V - 6) continue;
+        if (same(A) && same(D) && same(E) && same(G)) continue; // nobody has touched it here: the ground itself is seen
         if (s) (faces[t++] = A), (faces[t++] = D), (faces[t++] = E), (faces[t++] = A), (faces[t++] = E), (faces[t++] = G);
         else (faces[t++] = A), (faces[t++] = E), (faces[t++] = D), (faces[t++] = A), (faces[t++] = G), (faces[t++] = E);
       }

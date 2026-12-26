@@ -9,6 +9,7 @@ import { Walls, fold, unfold } from './walls.js';
 import { FarTiles, QUADS as TILE, MOST } from './far-tiles.js';
 import {
   If,
+  bool,
   floor,
   texture3D,
   sampler,
@@ -571,7 +572,7 @@ export class TerrainView {
       depthBuffer: false,
     });
     this.wellAt = uniform(new THREE.Vector2(1e6, 1e6));
-    const wellFn = p => wellsFn({ p, at: this.wellAt, eye: cameraPosition.xz, tex: texture(this.wells.texture) });
+    const wellFn = (p, eye = cameraPosition.xz) => wellsFn({ p, at: this.wellAt, eye, tex: texture(this.wells.texture) });
     this.castMat = uniform(new THREE.Matrix4());
     this.castAt = uniform(new THREE.Vector3());
     this.castFar = new THREE.RenderTarget(2048, 2048, {
@@ -912,17 +913,17 @@ export class TerrainView {
     // The board planes away the bumps others left: they must not stand up through its deck. In the trail behind it they only sink a little and softly:
     // cut off at its border they left a scratch all along it.
     const planed = (p, cut) => (tracks.snow ? smoothstep(-0.025, -0.004, cut) : smoothstep(-0.14, 0, cut).mul(clearFn({ p, a: tracks.lieAt, b: tracks.lie })));
-    this.snowDay.anchor = p => {
+    this.snowDay.anchor = (p, eye) => { // eye: compute steps have no camera and must name it
       const cut = tracks.snow ? tracks.snow.dent(p, scans.grain) : trodden(p).x;
       return vec2(
-        ground3(p).x.add(wellFn(p).x).add(cut)
+        ground3(p).x.add(wellFn(p, eye).x).add(cut)
           .add(this.snowDay.height(p, length(p.sub(this.focus)), ctl, uvOf(p), sampler(scans.grain)).mul(planed(p, cut))),
         texture(ctl, uvOf(p)).level(0).r,
       );
     };
     this.rockShade = uniform(0.8);
     const lean = varyingProperty('vec2', 'vLean'),
-      under = varyingProperty('float', 'vUnder'); // steep ground below a wall's own mesh
+      spot2 = varyingProperty('vec2', 'vSpot'), under = varyingProperty('float', 'vUnder'); // steep ground below a wall's own mesh
     const place = busy =>
       Fn(() => {
         const g = positionGeometry.xz,
@@ -949,6 +950,7 @@ export class TerrainView {
           .add(lod.lessThan(0.3).select(wellFn(q).x.mul(lod.greaterThan(0.2).select(m.oneMinus(), 1)), 0));
         if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)).mul(planed(q, groove)));
         lean.assign(h.yz);
+        spot2.assign(q);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),
           shift = vec3(0).toVar();
         under.assign(0);
@@ -986,11 +988,14 @@ export class TerrainView {
       })();
     // far: the paint for ground beyond FAR metres, on its own sheet. No track, crumb, glint, stored snow or shadow of his reaches that far (each ends by
     // itself before 610 m), so that program leaves them out: same picture, a fraction of the work.
-    const color = (busy, wp, lean, near0, far) =>
+    const worked = tracks.worked; // snow that hands have shaped (src/handsnow/worked.js)
+    const color = (busy, wp, lean, near3, far) =>
       Fn(() => {
         const p = wp.xz,
+          near0 = near3?.xz.toVar(),
           off = p.sub(this.focus),
-          isWall = lean.z.greaterThan(0.5).toVar(),
+          shaped = worked && !far ? lean.z.greaterThan(2.5).toVar() : bool(false),
+          isWall = lean.z.greaterThan(0.5).toVar(), // or shaped by hand: both bring their own direction
           nw = unfold({ e: lean.xy }).toVar(),
           g = vec3(wp.y.add(dot(off, off).div(14800000)), isWall.select(nw.xz.negate().div(nw.y.max(0.2)), lean.xy)).toVar(),
           v = cameraPosition.sub(wp),
@@ -1095,7 +1100,17 @@ export class TerrainView {
         if (far) paintHere();
         else {
           const kept = this.paint.read(p, dpx, dpy);
-          If(kept.on.and(isWall.not()), () => {
+          const byHand = worked && If(shaped, () => {
+            // Broken snow pressed together by hand: lumps and grain that hang in the snow itself; on top, the grain of the ground.
+            const fade = smoothstep(9, 2.5, dist).toVar(), top = smoothstep(0.3, 0.9, nw.y).mul(fade).toVar(), lump = worked.lumps(near3, px).toVar(), m = lump.xyz.toVar(), t = close.grit(near0, dpx, dpy, scans.grain).toVar();
+            m.addAssign(vec3(t.x, 0, t.y).mul(top));
+            N.assign(normalize(nw.sub(m.sub(nw.mul(dot(m, nw))))));
+            base.assign(vec3(0.915, 0.93, 0.95));
+            roughAt.assign(0.7);
+            x.assign(vec4(1, 0, t.z.mul(0.05).mul(top).add(lump.w).add(1), 0));
+          });
+          const orIf = (when, how) => (byHand ? byHand.ElseIf(when, how) : If(when, how));
+          orIf(kept.on.and(isWall.not()), () => {
             const tiltY = sqrt(max(float(1).sub(dot(kept.a.xy, kept.a.xy)), 0.01)),
               n0 = vec3(kept.a.x, tiltY, kept.a.y).toVar(),
               groomed = kept.b.z,
@@ -1124,9 +1139,9 @@ export class TerrainView {
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = isWall.select(nw, normalize(vec3(g.y.negate(), 1, g.z.negate()))).toVar();
         if (busy && far) this.snowDay.glow(N, flatN, bare);
-        else if (busy) this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V);
+        else if (busy) If(shaped.not(), () => this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V));
         if (close) {
-          const tilt = vec3(0).toVar(), whole = bare.oneMinus().toVar();
+          const tilt = vec3(0).toVar(), whole = bare.oneMinus().mul(shaped.select(0, 1)).toVar();
           If(closer.greaterThan(0), () => {
             const c = close.cut(near0).toVar(), on = closer.mul(whole);
             closeLit.assign(mix(vec2(1), close.light(near0, c.x, g.yz, L, fract(sin(dot(screenCoordinate.xy.add(this.tick.mul(5.6)), vec2(12.9898, 78.233))).mul(43758.5453))), on));
@@ -1212,6 +1227,13 @@ export class TerrainView {
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
           .mul(this.cloudShade(p, dist))
           .toVar();
+        const round = worked && !far ? shaped.select(vec4(0), vec4(worked.seen(p), 0)).toVar() : null;
+        if (round) {
+          If(shaped, () => {
+            lit.assign(sunHere.mul(this.cast(wp)).mul(this.cloudShade(p, dist)).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(lean.w).mul(smoothstep(-0.12, 0.1, dot(nw, L))));
+            cut.assign(vec3(0));
+          }).Else(() => lit.mulAssign(round.y.oneMinus()));
+        }
         if (busy && !far) x.z.assign(this.snowDay.pale(x, lit));
         // Snow passes light around bumps: red travels furthest, so terminators go warm and shade goes blue.
         const nl = dot(N, L),
@@ -1268,6 +1290,7 @@ export class TerrainView {
         if (!far) press.mulAssign(smoothstep(0, 0.09, cut.x.negate()).mul(this.rides).mul(0.2).oneMinus()); // and in the groove he leaves there is less sky
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         if (close) press.mulAssign(closeLit.y);
+        if (round) press.assign(shaped.select(lean.z.sub(3).mul(0.62).add(0.38), press.mul(round.z.mul(0.55).oneMinus())));
         const light = this.sunColor
           .mul(lit)
           .mul(diff)
@@ -1295,11 +1318,19 @@ export class TerrainView {
       })();
     // First only the shape of the ground is drawn, without any paint. Then one flat sheet over the picture paints every pixel exactly once.
     // Painted triangle by triangle, this heavy paint ran again along every edge, and fine mountains cost twice their worth.
-    const shapeOf = at => {
+    const shapeOf = (at, dug) => {
       const m = new THREE.MeshBasicNodeMaterial({ fog: false });
       m.positionNode = at;
       // Steep ground that still looks out from under a wall is the rock behind it, never snow: it is handed on as bare wall.
       m.fragmentNode = this.walls ? select(under.greaterThan(0.5), vec4(fold({ n: normalize(vec3(lean.x.negate(), 1, lean.y.negate())) }), 1, 1), vec4(lean, 0, 1)) : vec4(lean, 0, 1);
+      if (dug) {
+        const plain = m.fragmentNode;
+        m.fragmentNode = Fn(() => {
+          const out = plain.toVar();
+          worked.seen(spot2).x.greaterThan(0.5).discard();
+          return out;
+        })();
+      }
       return m;
     };
     this.shapes.add(this.group);
@@ -1318,7 +1349,7 @@ export class TerrainView {
       })();
     const offOf = depth => Fn(() => { // the same counted from the camera, exact to a fraction of a millimetre
       const v = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), depth, 1));
-      return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 0)).xz;
+      return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 0)).xyz;
     })();
     const flat = () => {
       const m = new THREE.MeshBasicNodeMaterial({ fog: false, stencilWrite: true, stencilRef: 1 });
@@ -1331,7 +1362,7 @@ export class TerrainView {
       Object.assign(m, { depthWrite: false, stencilFunc: THREE.EqualStencilFunc, depthFunc: far ? THREE.LessEqualDepth : THREE.GreaterDepth });
       const edge = cameraProjectionMatrix.mul(vec4(0, 0, -FAR, 1)); // both sheets stand FAR metres away: one is seen where the ground lies behind it, the other where it lies before it
       m.vertexNode = vec4(positionGeometry.xy, edge.z.div(edge.w), 1);
-      m.colorNode = color(busy, spot, seen.load(here).xyz.toVar(), tracks.close ? offOf(depthAt.load(here).r).toVar() : null, far);
+      m.colorNode = color(busy, spot, seen.load(here).toVar(), tracks.close ? offOf(depthAt.load(here).r).toVar() : null, far);
       m.mrtNode = mrt({ velocity: this.velocity(spot) });
       return m;
     };
@@ -1355,10 +1386,16 @@ export class TerrainView {
     this.sheet.add(this.away);
     let form;
     this.snowDay.looks(
-      busy => [shapeOf(place(busy)), sheetOf(busy), sheetOf(busy, true)],
-      ([shape, paint, away]) => {
+      busy => [shapeOf(place(busy)), sheetOf(busy), sheetOf(busy, true), worked && shapeOf(place(busy), true)],
+      ([shape, paint, away, open]) => {
         form = shape;
+        this.dug = false;
         this.rings.forEach(ring => (ring.material = shape));
+        this.holes = on => { // only where somebody has dug, and only while he is near: ground that can be left out costs more to draw
+          if (!open || on === this.dug) return;
+          this.dug = on;
+          for (let i = 0; i < 3; i++) this.rings[i].material = on ? open : shape;
+        };
         this.sheet.material = paint;
         this.away.material = away;
       },
@@ -1411,6 +1448,7 @@ export class TerrainView {
     };
   }
   rings = [];
+  holes = () => {};
   blocks = uniform(1); // 0: only what the laser saw, for tools/check/outline.mjs
   marked = new WeakSet();
   /** Every solid thing in the scene takes away the ground's mark where it is drawn. Called each frame, so things added later join in by themselves. */

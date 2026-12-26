@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Clay } from '../src/handsnow/clay.js';
+import { Clay, Floor, SIDE, FINE } from '../src/handsnow/clay.js';
 
 const X = -4231.4, Z = 331.7, Y = 2315; // far from zero, as in the real mountain
 const slope = (x, z) => Y + 0.2 * (x - X) + 0.03 * Math.sin(z * 9);
 const make = () => new Clay(slope, { y: Y });
 const top = (c, x = X, z = Z) => { const t = c.ray(x, Y + 2, z, 0, -1, 0, 4); return Y + 2 - t; };
-const skins = c => [...c.dirty].map(b => { const s = c.skin(b, X, Z); return { n: s.corners, place: s.place.slice(0, 3 * s.corners), light: s.light.slice(0, 2 * s.corners), faces: s.faces.slice(0, s.count) }; });
+const skins = c => [...c.dirty].map(b => { const s = c.skin(b, X, Z); return { n: s.corners, place: s.place.slice(0, 3 * s.corners), light: s.light.slice(0, 3 * s.corners), faces: s.faces.slice(0, s.count) }; });
 
 test('untouched ground answers without a single block', () => {
   const c = make();
@@ -77,8 +77,8 @@ test('light: a deep hole is darker than the open snow, and its bottom lies in sh
   let low, high;
   for (const s of skins(c)) for (let i = 0; i < s.n; i++) {
     const d = s.place[3 * i + 1] + Y - slope(X + s.place[3 * i], Z + s.place[3 * i + 2]), r = Math.hypot(s.place[3 * i], s.place[3 * i + 2]);
-    if (r < 0.03 && d < -0.2) low = [s.light[2 * i], s.light[2 * i + 1]];
-    if (r > 0.12 && d > -0.006) high = [s.light[2 * i], s.light[2 * i + 1]];
+    if (r < 0.03 && d < -0.2) low = [s.light[3 * i], s.light[3 * i + 1]];
+    if (r > 0.12 && d > -0.006) high = [s.light[3 * i], s.light[3 * i + 1]];
   }
   assert.ok(low[0] < high[0] - 0.2 && low[1] < 0.1 && high[1] > 0.9, JSON.stringify([low, high]));
 });
@@ -89,4 +89,17 @@ test('fast enough to follow a hand', () => {
   const drag = run(() => c.drag(X, top(c) - 0.03, Z, 0.002, 0.003, 0, 0.09)), add = run(k => c.add(X + 0.1, top(c, X + 0.1), Z, 0.09, { seed: k })), rub = run(() => c.rub(X, top(c), Z, 0.1, 0.5));
   for (const [n, [a, b, k]] of Object.entries({ drag, add, rub })) console.log(`${n}: ${a.toFixed(2)} ms the snow, ${b.toFixed(2)} ms its surface, ${k} blocks`);
   assert.ok(drag[0] + drag[1] < 25);
+});
+test('the ground next to a heap lies in its shade, on the side away from the sun', () => {
+  const c = new Clay(() => Y, { y: Y });
+  c.sun = [0.8, 0.6, 0];
+  for (let k = 0; k < 10; k++) c.add(X, top(c), Z, 0.1, { seed: k });
+  const mid = (x, z) => { const o = c.column(Math.floor(x / 0.128), Math.floor(z / 0.128)); return o ? o[4 * 36 + 1] : 0; };
+  assert.ok(mid(X - 0.35, Z) > 200 && mid(X + 0.35, Z) < 20);
+});
+test('measured ground answers exactly, also across two squares', () => {
+  const f = new Floor(), h = (x, z) => 2300 + 0.3 * x - 0.1 * z;
+  for (const i of [3, 4]) { const d = new Float32Array(SIDE * SIDE); for (let k = 0; k < SIDE; k++) for (let j = 0; j < SIDE; j++) d[j + SIDE * k] = h(i * 0.64 + j * FINE, 1.28 + k * FINE); f.put(i, 2, d); }
+  for (const x of [1.95, 2.5599, 2.5601, 3]) assert.ok(Math.abs(f.height(x, 1.5) - h(x, 1.5)) < 1e-3);
+  assert.ok(f.height(0, 0) < -1000);
 });

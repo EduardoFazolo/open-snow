@@ -70,7 +70,8 @@ export class Play {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code === 'KeyR' && !e.repeat) this.rewind();
       this.keys.add(e.code);
-      if (e.code === 'KeyG' && !e.repeat && this.walking) this.hands.input.shapeHit = true;
+      if (e.code === 'KeyG' && !e.repeat && this.walking) this.hands.input.kneelHit = true;
+      if (e.code === 'KeyB' && !e.repeat && this.walking) this.hands.input.ballHit = true;
       if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -91,6 +92,10 @@ export class Play {
       if (e.button === 2) this.hands.input.other = false;
     });
     dom.addEventListener('contextmenu', e => this.walking && e.preventDefault());
+    // The wheel: a finger, the hand, both hands wide.
+    addEventListener('wheel', e => {
+      if (this.walking && this.hands.mode === 'kneel') this.hands.size = clamp(this.hands.size * Math.exp(-e.deltaY * 0.0022), 0.35, 1.7);
+    }, { passive: true });
     const letGo = () => (this.hands.input.main = this.hands.input.other = false);
     addEventListener('blur', letGo);
     document.addEventListener('pointerlockchange', () => document.pointerLockElement !== dom && letGo());
@@ -334,19 +339,19 @@ export class Play {
       );
     }
   }
-  /** Keys and pad become hands: trigger and left button take and throw, the others lay down, shape and press together. */
+  /** Keys and pad become hands: trigger and left button take and throw, the others pull, kneel down, make a ball and pat. */
   #handle(on, w) {
     const i = this.hands.input, p = this.pad?.buttons, held = n => (p?.[n]?.value ?? 0) > 0.3, was = (this.padWas ??= {});
-    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'shape', 'shapeHit']]) {
+    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'kneel', 'kneelHit'], [1, 'ball', 'ballHit']]) {
       const now = held(n);
       if (now && !was[n]) i[hit] = true;
-      if (k !== 'shape' && now !== !!was[n]) i[k] = now;
+      if (k === 'main' || k === 'other') now !== !!was[n] && (i[k] = now);
       was[n] = now;
     }
     i.pack = !!on('Space') || held(0);
-    const shaping = this.hands.mode === 'shape';
-    i.turn = shaping ? w.input.x : 0;
-    i.tip = shaping ? w.input.y : 0;
+    i.dig = w.input.run || held(5);
+    i.side = w.input.x;
+    i.walk = w.input.y;
   }
   #walk(dt) {
     const w = this.walker,
@@ -361,7 +366,8 @@ export class Play {
       w.input.y = clamp(on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') - ax(1), -1, 1);
       w.input.run = !!on('ShiftLeft', 'ShiftRight');
       w.yaw += ax(2) * 2 * dt;
-      w.pitch = clamp(w.pitch - ax(3) * 1.4 * dt, -1.45, 1.3);
+      if (this.hands.mode === 'kneel') (this.hands.input.x += ax(2) * 1.2 * dt), (this.hands.input.y += ax(3) * 1.1 * dt), (w.yaw -= ax(2) * 2 * dt);
+      else w.pitch = clamp(w.pitch - ax(3) * 1.4 * dt, -1.45, 1.3);
       this.#handle(on, w);
     }
     this.hands.update(dt);
@@ -370,7 +376,7 @@ export class Play {
       w.step(DT);
       this.resort.collide(w);
     }
-    if (this.figure.ahead) this.figure.ahead.value = 0;
+    if (this.figure.ahead) this.figure.ahead.value = this.hands.knees.v > 0.25 ? 2 : 0; // bent over his work he sees sleeves and gloves, not the inside of his collar
     this.figure.updateWalk(w, dt, this.time);
     this.hands.settle(dt);
     this.steps.length = 0;
@@ -477,9 +483,9 @@ export class Play {
   look(x, y) {
     if (this.walking) {
       const w = this.walker, h = this.hands;
-      if (h.mode === 'shape') {
-        h.input.x += x / 0.0026; // the mouse is his right hand
-        h.input.y += y / 0.002;
+      if (h.mode === 'kneel') {
+        h.input.x += x * 0.7; // the mouse is his hands, the view goes after them
+        h.input.y += y * 0.8;
         return;
       }
       h.moved = true;

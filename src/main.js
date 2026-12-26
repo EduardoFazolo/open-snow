@@ -144,6 +144,7 @@ const tracks = new Tracks(),
   });
 if (newSnow && !q.has('oldtrack')) tracks.snow = newSnow; // the ground shows what this snow does, instead of drawing a trail
 if (newSnow) tracks.close = new (await import('./grain/close.js')).CloseSnow(tracks);
+if (newSnow) tracks.worked = new (await import('./handsnow/worked.js')).WorkedSnow(ground); // snow that hands have shaped
 const day = new DayTime(+(q.get('hour') ?? 10.5)),
   sky = new Sky().at(day.hour),
   terrain = new TerrainView(
@@ -360,6 +361,7 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
 play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
 cloudScene.add(powder.shade);
+tracks.worked?.join(terrain, renderer);
 play.hands.join(terrain, resort.forest); // snow he takes in his hands (src/handsnow/)
 play.hands.hit = (point, normal, speed, size) =>
   spray.throwUp({ point, normal, speed: speed * 0.35, force: 3200 * size * Math.min(speed / 12, 1.4), material: 'powder' }, play.hands.still, 0.7);
@@ -668,6 +670,7 @@ export function frame() {
   newSnow?.step();
   tracks.flush(renderer, play.at.x, play.at.z);
   tracks.close?.flush(renderer, cam.position, play.at.x, play.at.z, play.walking);
+  tracks.worked?.pass(cam.position, play.at.x, play.at.z);
   const moved = ++castWait > (day.held ? 3 : 90) && Math.abs(day.hour - castHour) > (day.held ? 0.03 : 0.004);
   if (moved) castWait = 0;
   if (moved) castHour = day.hour;

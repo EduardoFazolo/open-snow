@@ -354,11 +354,11 @@ export class UI {
 /** What the hands can do just now. It goes away once he has seen it a few times. */
 const seen = {};
 function handTip(h, age) {
-  const what = h.mode === 'shape' ? 'shape' : h.held ? 'held' : 'free', now = performance.now();
+  const what = h.mode === 'kneel' ? 'kneel' : h.held ? 'held' : 'free', now = performance.now();
   const s = (seen[what] ??= { t: 0, last: now });
   s.t += Math.min(now - s.last, 200);
   s.last = now;
-  if (what === 'shape') return s.t < 90000 ? `<kbd>Left button</kbd> press in <kbd>Right button</kbd> pull out <kbd>Space</kbd> press together <kbd>A</kbd><kbd>D</kbd><kbd>W</kbd><kbd>S</kbd> turn it <kbd>G</kbd> done` : '';
-  if (what === 'held') return s.t < 45000 ? `Hold <kbd>Left button</kbd> to throw <kbd>Right button</kbd> put it down <kbd>G</kbd> shape it <kbd>Space</kbd> press together` : '';
-  return age < 14 || (h.pieces.length && s.t < 40000) ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>Left button</kbd> take snow, hold for more <kbd>X</kbd> strap in` : '';
+  if (what === 'kneel') return s.t < 150000 ? `Hold <kbd>Left button</kbd> more snow <kbd>Right button</kbd> grab and pull <kbd>Space</kbd> pat smooth <kbd>Shift</kbd> + <kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or whole hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> snowball <kbd>G</kbd> stand up` : '';
+  if (what === 'held') return s.t < 45000 ? `Hold <kbd>Left button</kbd> to throw <kbd>Right button</kbd> stick it on <kbd>Space</kbd> press together` : '';
+  return age < 14 || s.t < 30000 ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>G</kbd> kneel down and play with the snow <kbd>B</kbd> snowball <kbd>X</kbd> strap in` : '';
 }

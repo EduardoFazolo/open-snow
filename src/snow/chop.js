@@ -38,8 +38,10 @@ const lumps =
   let near=clamp(smoothstep(0.004,0.10,old.x-0.1)+smoothstep(0.503,0.55,old.y),0.0,1.0);
   // Two squares of different size and turn, whichever stands higher: nothing repeats that anybody could find. The large one holds the thrown-up chunks of the edges,
   // the small one, the same snow broken two and a half times finer, the crumbs further in.
-  let edge=on*clamp(band*(0.15+0.35*patchy+0.35*near+0.30*hand)+0.35*near*(0.4+0.6*hand),0.0,1.0);
-  let fine=on*clamp(0.30*(0.5+0.5*hand)+0.10*patchy+0.50*near+0.40*band,0.0,1.0);
+  // On a steep bank next to nothing stays lying: it rolls down to the foot. And it lies in heaps with clean snow between, not strewn out evenly like gravel.
+  let holds=smoothstep(0.80,0.90,slope.y); let heap=hand*(0.35+0.65*patchy);
+  let edge=on*clamp(band*holds*(0.05+0.25*patchy+0.35*near+0.45*heap)+0.35*near*(0.4+0.6*hand)*(0.4+0.6*holds),0.0,1.0);
+  let fine=on*clamp((0.05+0.35*heap+0.35*band*(0.3+0.7*heap))*(0.25+0.75*holds)+0.50*near*(0.5+0.5*holds),0.0,1.0);
   if(max(edge,fine)<0.03){return free;}
   let k1=1.0-edge; let k2=1.0-fine; let sink1=0.062*k1*k1+0.004*k1; let sink2=0.026*k2*k2+0.0012*k2;
   let u1=p/7.68; let t=mat2x2f(0.28,0.96,-0.96,0.28); let u2=t*p/3.1+0.37;

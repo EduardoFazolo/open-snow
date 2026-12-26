@@ -70,8 +70,8 @@ export class Play {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code === 'KeyR' && !e.repeat) this.rewind();
       this.keys.add(e.code);
-      if (e.code === 'KeyG' && !e.repeat && this.walking) this.hands.input.kneelHit = true;
-      if (e.code === 'KeyB' && !e.repeat && this.walking) this.hands.input.ballHit = true;
+      if (e.code === 'KeyG' && !e.repeat && this.walking && !this.paused) this.hands.input.kneelHit = true;
+      if (e.code === 'KeyB' && !e.repeat && this.walking && !this.paused) this.hands.input.ballHit = true;
       if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -94,7 +94,7 @@ export class Play {
     dom.addEventListener('contextmenu', e => this.walking && e.preventDefault());
     // The wheel: a finger, the hand, both hands wide.
     addEventListener('wheel', e => {
-      if (this.walking && this.hands.mode === 'kneel') this.hands.size = clamp(this.hands.size * Math.exp(-e.deltaY * 0.0022), 0.35, 1.7);
+      if (this.walking && !this.paused && this.hands.mode === 'kneel') this.hands.size = clamp(this.hands.size * Math.exp(-e.deltaY * 0.0022), 0.35, 1.7);
     }, { passive: true });
     const letGo = () => (this.hands.input.main = this.hands.input.other = false);
     addEventListener('blur', letGo);

@@ -10,6 +10,7 @@ node tools/data.mjs get; node --test tests/*.test.js
 npx vite --port $port --strictPort > "$L/server.log" 2>&1 & server=$!
 for i in $(seq 90); do curl -s -o /dev/null "http://localhost:$port/" && break; kill -0 $server 2>/dev/null || { echo "the test server did not start (stop your own server in this checkout first):"; head -5 "$L/server.log"; exit 1; }; sleep 1; done # a busy Mac needs longer than a few seconds
 bash tools/turn.sh node tools/check/smoke.mjs $port
+bash tools/turn.sh node tools/check/warm.mjs $port
 git push origin HEAD:main
 if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes): tell the lead"; fi
 echo "shipped $(git rev-parse --short HEAD)"

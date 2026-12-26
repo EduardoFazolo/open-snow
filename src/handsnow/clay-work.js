@@ -1,8 +1,9 @@
 // The same snow a second time, on another core: it repeats every touch and makes the surface, the light in it and the shade on the ground round it.
-import { Clay, Floor } from './clay.js';
+import { Clay, Floor, SQUARE, tileOf } from './clay.js';
+import { Shelf, later as soon, used } from './keep.js';
 
 const floor = new Floor(), clay = new Clay(floor.height), later = new Set(), columns = new Set(), old = new Set();
-let origin = null, tick = null;
+let origin = null, tick = null, era = 0;
 const col = (i, k) => (i + 65536) * 131072 + k + 65536;
 /** What stands or lies down-sun of a changed block takes other light now. */
 function behind(b) {
@@ -36,28 +37,51 @@ function ground(list, cols, move) {
     columns.delete(id);
   }
 }
+const send = (m, move) => postMessage({ ...m, origin, era }, move);
 /** The rest, a little at a time, as long as no hand is waiting. */
 function rest() {
   tick = null;
   const skins = [], cols = [], move = [], end = performance.now() + 5;
   for (const b of later) { later.delete(b); skin(b, skins, move); if (performance.now() > end) break; }
   for (const id of columns) { if (performance.now() > end) break; ground([id], cols, move); }
-  if (skins.length || cols.length) postMessage({ skins, cols }, move);
-  if (later.size || columns.size) tick = setTimeout(rest, 4);
+  if (skins.length || cols.length) send({ skins, cols }, move);
+  go();
 }
+const go = () => { if (tick === null && (later.size || columns.size)) tick = soon().then(rest); }; // whatever came in meanwhile goes first
+// What was shaped before, from the store and back into it (keep.js)
+const shelf = new Shelf(clay, floor, {
+  say: (m, move) => postMessage(m, move),
+  came(blocks) { for (const b of blocks ?? []) later.add(b), behind(b); for (const b of clay.dirty) later.add(b); clay.dirty.clear(); go(); },
+  went(t) {
+    for (const b of clay.tiles.get(t) ?? []) later.delete(b);
+    for (const list of [columns, old]) for (const id of list) if (tileOf(Math.floor(id / 131072) - 65536, (id % 131072) - 65536) === t) list.delete(id);
+  },
+});
+/** Everything that comes from the game, strictly in the order in which it happened there. What is not here is a touch: clay.js knows it. */
+const own = {
+  middle(o, y, n) { origin = o; clay.y0 = y; era = n; },
+  squares(list) {
+    for (const s of list) if (!floor.has(s.i, s.k) || !used(clay, s.i, s.k)) floor.put(s.i, s.k, s.data);
+    const { i, k } = list[0], x = (i + 0.5) * SQUARE, z = (k + 0.5) * SQUARE, size = 16 * clay.cell;
+    for (const b of clay.blocks.values()) if (Math.hypot(b.i * size - x, b.k * size - z) < 10) behind(b);
+  },
+  leave(list) { for (const [i, k] of list) floor.delete(i, k); },
+  sun(way, all) {
+    clay.sun = way;
+    if (all) for (const b of clay.blocks.values()) { later.add(b); behind(b); }
+  },
+  open: () => shelf.open(),
+  save: (...a) => shelf.save(...a),
+  load: (...a) => shelf.load(...a),
+  drop: (...a) => shelf.drop(...a),
+  forget(n) { shelf.forget(); for (const l of [floor.squares, later, columns, old]) l.clear(); floor.last = null; era = n; },
+};
 onmessage = ({ data }) => {
-  if (data.origin) { origin = data.origin; clay.y0 = data.y; }
-  for (const s of data.squares ?? []) floor.put(s.i, s.k, s.data);
-  if (data.squares?.length) for (const b of clay.blocks.values()) behind(b);
-  if (data.sun) {
-    clay.sun = data.sun;
-    if (data.all) for (const b of clay.blocks.values()) { later.add(b); behind(b); }
-  }
   const skins = [], cols = [], move = [], now = new Set();
-  for (const [name, args] of data.work ?? []) clay[name](...args);
+  for (const [name, args] of data) own[name] ? own[name](...args) : clay[name](...args);
   for (const b of clay.dirty) { later.delete(b); skin(b, skins, move); now.add(col(b.i, b.k)); behind(b); }
   clay.dirty.clear();
   ground(now, cols, move);
-  postMessage({ skins, cols, done: true }, move);
-  if (tick === null && (later.size || columns.size)) tick = setTimeout(rest, 4);
+  send({ skins, cols, done: true }, move);
+  go();
 };

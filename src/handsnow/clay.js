@@ -4,6 +4,7 @@
 // Every touch changes them once and for all: nothing in it can swing, spring back or lag behind the hand.
 
 import { reachTo } from './roll.js';
+import { snap } from './steps.js';
 
 const { min, max, abs, floor, round, hypot, sqrt } = Math;
 export const B = 16; // cells to a block, each way
@@ -32,7 +33,9 @@ function crumbs() {
 }
 const ROUND = [0, 1, 2, 3, 4, 5].flatMap(q => { const a = (q * Math.PI) / 3, r = q % 2 ? 0.13 : 0.07; return [Math.cos(a) * r, r * 0.6, Math.sin(a) * r]; });
 const SIX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const key = (i, j, k) => ((i + 1048576) * 2097152 + (k + 1048576)) * 1024 + (j + 512);
+const key = (i, j, k) => ((i + 131072) * 262144 + (k + 131072)) * 131072 + (j + 65536);
+/** Blocks are kept, saved and let go in places of 32 x 32 of them, 4 m wide (keep.js). i, k: a block, or a column of blocks. */
+export const tileOf = (i, k) => ((i >> 5) + 4096) * 8192 + (k >> 5) + 4096, tileAt = t => [floor(t / 8192) - 4096, (t % 8192) - 4096];
 let S = new Float32Array(BIG ** 3), T = new Float32Array(BIG ** 3); // the box being worked on, and how it was before
 const H = new Float32Array(BIG * BIG);
 const V = 6000, place = new Float32Array(3 * V), tilt = new Float32Array(3 * V), light = new Float32Array(3 * V), faces = new Uint32Array(6 * V);
@@ -45,6 +48,8 @@ export class Floor {
   constructor(other = () => -1e4) { this.height = (x, z) => this.#at(x, z, other); }
   #name(i, k) { return (i + 65536) * 131072 + k + 65536; }
   has(i, k) { return this.squares.has(this.#name(i, k)); }
+  get(i, k) { return this.squares.get(this.#name(i, k))?.data; }
+  delete(i, k) { this.squares.delete(this.#name(i, k)); this.last = null; }
   put(i, k, data) { this.squares.set(this.#name(i, k), { i, k, data }); this.last = null; }
   #at(x, z, other) {
     const u = x / SQUARE, w = z / SQUARE, i = floor(u), k = floor(w);
@@ -59,6 +64,8 @@ export class Clay {
   blocks = new Map();
   near = new Array(32768).fill(null); // the same blocks, found without searching
   tops = new Map(); // the highest block over each place
+  tiles = new Map(); // the blocks of each place
+  woken = new Set(); // places where something changed since `loose` looked
   dirty = new Set(); // blocks whose surface must be made again
   sun = [0, 1, 0]; // the way to the sun
   roof = -1e9; // nothing worked stands higher
@@ -78,14 +85,52 @@ export class Clay {
         const h = this.ground((i * B + I) * c, (k * B + K) * c) - this.under - this.y0;
         for (let J = 0; J < B; J++) f[I + B * J + BB * K] = clamp(((j * B + J) * c - h) * 0.94, -this.far, this.far);
       }
-      this.blocks.set(b.id, b);
-      this.near[slot] = b;
-      this.roof = max(this.roof, (j + 1) * B * this.cell + this.y0);
-      const col = this.#col(i, k);
-      this.tops.set(col, max(this.tops.get(col) ?? -1e9, j));
+      this.#join(b);
     }
     return b;
   }
+  #join(b) {
+    const { i, j, k } = b, col = this.#col(i, k), t = tileOf(i, k);
+    this.blocks.set(b.id, b);
+    this.near[(i & 31) | ((j & 31) << 5) | ((k & 31) << 10)] = b;
+    this.roof = max(this.roof, (j + 1) * B * this.cell + this.y0);
+    this.tops.set(col, max(this.tops.get(col) ?? -1e9, j));
+    (this.tiles.get(t) ?? this.tiles.set(t, new Set()).get(t)).add(b);
+  }
+  // ---- for keep.js: a place comes back, goes, comes to rest
+  /** Puts blocks in that were made elsewhere: [{ i, j, k, f }]. Where there is a block already, that one stays. */
+  install(list) {
+    for (const { i, j, k, f } of list) {
+      const id = key(i, j, k);
+      if (this.blocks.has(id)) continue;
+      const b = { id, i, j, k, f };
+      this.#join(b);
+      this.#wake(b, 0, B - 1, 0, B - 1, 0, B - 1);
+    }
+  }
+  /** Lets go of everything in a place. */
+  remove(t) {
+    for (const b of this.tiles.get(t) ?? []) {
+      this.blocks.delete(b.id);
+      this.dirty.delete(b);
+      this.tops.delete(this.#col(b.i, b.k));
+      for (const [i, j, k] of SIX) { const o = this.#block(b.i + i, b.j + j, b.k + k); if (o?.seams) o.seams = []; } // nobody may hold on to it
+    }
+    this.tiles.delete(t);
+    this.woken.delete(t);
+    this.near.fill(null);
+    this.roof = -1e9;
+    for (const b of this.blocks.values()) (this.near[(b.i & 31) | ((b.j & 31) << 5) | ((b.k & 31) << 10)] = b), (this.roof = max(this.roof, (b.j + 1) * B * this.cell + this.y0));
+  }
+  /** These blocks come to rest on the steps they are saved in (steps.js). */
+  settle(ids) { for (const id of ids) { const b = this.blocks.get(id); if (b) snap(b.f, this.cell); } }
+  /** Looks through a place that came back, some blocks at a time, so that the first `loose` there has little to do. True: done. */
+  prepare(t, ms) {
+    const end = performance.now() + ms;
+    for (const b of this.tiles.get(t) ?? []) if (!b.lab) { this.#pieces(b, -0.45 * this.cell); if (performance.now() > end) return false; }
+    return true;
+  }
+  // ----
   /** Distance to the surface at a place; below 0 inside. */
   at(x, y, z) {
     const c = this.cell, u = x / c, v = (y - this.y0) / c, w = z / c, I = floor(u), J = floor(v), K = floor(w), f = u - I, g = v - J, h = w - K;
@@ -178,7 +223,7 @@ export class Clay {
         for (let I = a0; I < a1; I++) b.f[s + I] = S[o + I];
       }
       b.lab = null;
-      b.fresh = true;
+      this.#freshen(b);
       this.#wake(b, l0, l1, m0, m1, q0, q1);
     }
     this.touched = true;
@@ -282,8 +327,11 @@ export class Clay {
   /** Whatever hangs on nothing, or only on a thread, is taken out of the snow, wherever it is and however large: returned as [{ x, y, z, r }].
       A block's own pieces are kept until it changes; then only the seams between blocks are followed, so this is cheap enough to ask often. */
   loose() {
-    const c = this.cell, core = -0.45 * c, list = [...this.blocks.values()], start = new Map(), up = [], hang = [], sum = [];
+    const c = this.cell, core = -0.45 * c, about = new Set(), list = [], start = new Map(), up = [], hang = [], sum = [];
     const root = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+    for (const t of this.woken) for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) about.add(t + 8192 * i + k); // only round what changed
+    for (const t of about) for (const b of this.tiles.get(t) ?? []) list.push(b);
+    this.woken.clear();
     for (const b of list) {
       if (!b.lab) this.#pieces(b, core);
       start.set(b, up.length);
@@ -294,6 +342,7 @@ export class Clay {
       const s = start.get(b);
       if (b.parts.length) for (let d = 0; d < 6; d++) {
         const v = SIX[d], o = this.#block(b.i + v[0], b.j + v[1], b.k + v[2]);
+        if (o !== null && !start.has(o)) { held.fill(1, s, s + b.parts.length); continue; } // further off nothing changed
         if (o !== null && d & 1) continue; // this seam is followed from the other side
         const was = b.seams[d];
         if (!was || was.o !== o || was.lab !== o?.lab) b.seams[d] = { o, lab: o?.lab, pairs: this.#seam(b, o, d, core) };
@@ -311,10 +360,10 @@ export class Clay {
       const p = sum[a], f = falls.get(r) ?? falls.set(r, { n: 0, x: 0, y: 0, z: 0 }).get(r);
       f.n += p.n; f.x += p.x + p.n * p.b.i * B; f.y += p.y + p.n * p.b.j * B; f.z += p.z + p.n * p.b.k * B;
       (p.b.off ??= new Set()).add(a - start.get(p.b) + 1);
-      for (const [i, j, k] of SIX) { const o = this.#block(p.b.i + i, p.b.j + j, p.b.k + k); if (o) o.fresh = true; }
+      for (const [i, j, k] of SIX) { const o = this.#block(p.b.i + i, p.b.j + j, p.b.k + k); if (o) this.#freshen(o); }
     }
     // Gone is also every hair and flake no thicker than a grain of this net: snow does not stand like that.
-    const gone = [], stays = (I, J, K) => { const b = this.#block(I >> 4, J >> 4, K >> 4); if (b === null) return this.#one(I, J, K) < core; const l = b.lab[(I & 15) + B * (J & 15) + BB * (K & 15)]; return l > 0 && !b.off?.has(l); };
+    const gone = [], stays = (I, J, K) => { const b = this.#block(I >> 4, J >> 4, K >> 4); if (b === null || !b.lab) return this.#one(I, J, K) < core; const l = b.lab[(I & 15) + B * (J & 15) + BB * (K & 15)]; return l > 0 && !b.off?.has(l); };
     for (const b of list) {
       if (!b.fresh && !b.off) continue;
       for (let o = 0; o < BBB; o++) {
@@ -335,7 +384,7 @@ export class Clay {
       if (q !== null && q.f[at] >= 0) q.f[at] = max(q.f[at], c);
     }
     for (const b of list) (b.off = undefined), (b.fresh = false);
-    for (const [b] of gone) b.lab = null;
+    for (const [b] of gone) (b.lab = null), this.woken.add(tileOf(b.i, b.k));
     for (const f of falls.values()) hang.push({ x: (f.x / f.n) * c, y: (f.y / f.n) * c + this.y0, z: (f.z / f.n) * c, r: ((f.n * c ** 3 * 3) / (4 * Math.PI)) ** (1 / 3) });
     return hang;
   }
@@ -371,6 +420,7 @@ export class Clay {
       }
     }
   }
+  #freshen(b) { b.fresh = true; this.woken.add(tileOf(b.i, b.k)); }
   /** These cells changed: the surface has to be made again, also that of neighbours who share the seam and read a little beyond their own cells. */
   #wake(b, l0, l1, m0, m1, q0, q1) {
     for (let q = q0 < 3 ? -1 : 0; q <= (q1 > B - 4 ? 1 : 0); q++) for (let p = m0 < 3 ? -1 : 0; p <= (m1 > B - 4 ? 1 : 0); p++) for (let m = l0 < 3 ? -1 : 0; m <= (l1 > B - 4 ? 1 : 0); m++) { const o = this.#block(b.i + m, b.j + p, b.k + q); if (o) this.dirty.add(o); }

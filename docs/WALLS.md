@@ -19,6 +19,10 @@ spot, so no rock is there. The last round of the bake (`trim`) uses this against
 **After a change of the ground** only the squares that stand on changed ground need baking: `bake_walls.py <new data> <points> --from <folder of the last bake with walls_work>` takes over the rest,
 byte for byte the same (tested on two squares baked afresh). 1,065 of 3,494 squares after the groomer of 25 December.
 
+**Which laser points.** `python tools/resort/lidar.py` with extra squares `x,z,13`, one for the middle of every 20 m cell that lies within 250 m of a corner of any run line in `resort.json` and is
+steep (15 in 100 of its 2 m steps over 48 degrees). Wherever that cut-out ends a wall ends too, so another cut-out makes other walls: with 10 or 14 instead of 13 nearly no square comes out as before.
+The cells themselves were not kept from the first bake; on 26 December they were found again from the finished walls; the rule above gives nearly all of them, not every one.
+
 ## Checks
 - `python tools/check/touch.py <folder>`: does the rider touch the rock he sees? 96 % within 10 cm.
 - `python tools/check/wall_edges.py <folder>`: edges of pictures that no neighbour closes. The count alone says little.

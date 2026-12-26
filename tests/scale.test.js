@@ -178,13 +178,11 @@ test('so are the other green and blue runs, with no hand help', t => {
   assert.ok(part(tilts, 0.9) < 10);
 });
 /* The rule itself: a groomed run may not tilt more across than the bare ground at the same place. Middle 10 m, 16 m of way, a place every 20 m of every groomed run.
-     more than bare by        old terraces      following the ground
-     over 1.5 degrees         169 (2.7 %)       458 (7.4 %)
-     over 3 degrees            40 (0.6 %)        38 (0.6 %)
-   THIS IS A CATCH, NOT THE GOAL. The goal is 1 % over 1.5 degrees; the limits below may only ever go down. Cause: on ground groom() in tools/snow.py calls even it
-   takes the tilt of the 40 m wide hillside, also where the middle is a real, flatter shelf. Worst: Belle Étoile (-3952, 133) 8.9 degrees where the laser has 0.5, and
-   (-3943, 151), (-3935, 169); (-5468, -1321); Muretouse (1809, 486); on Petites Crêtes (-4310, 115).
-   Measured on the heights as they are in the file, like tools/check/across.py; through the game's smoother reading it is 7.75 % and 0.69 %.
+     more than bare by        old terraces      following the ground      and never more tilted than the ground under the run (now)
+     over 1.5 degrees         169 (2.7 %)       458 (7.4 %)               118 (1.9 %)
+     over 3 degrees            40 (0.6 %)        38 (0.6 %)                12 (0.2 %)
+   THIS IS A CATCH, NOT THE GOAL. The goal is 1 % over 1.5 degrees; the limits below may only ever go down. What is left has another cause than the tilt groom() in tools/snow.py
+   chooses, the last change did not move it: Belle Étoile (-3952, 133) 8.9 degrees where the laser has 0.5, (-3943, 151), (-3935, 169); (-5468, -1321); Muretouse (1809, 486).
    tests/bare_across.json holds the bare tilts: tools/check/across.py --save writes it, again after every change of the run lines. */
 test('groomed runs do not tilt sideways more than the bare ground', t => {
   const bare = JSON.parse(fs.readFileSync(new URL('./bare_across.json', import.meta.url))),
@@ -236,5 +234,5 @@ test('groomed runs do not tilt sideways more than the bare ground', t => {
   t.diagnostic(
     `more tilted than bare ground by over 1.5 degrees: ${(over(1.5) * 100).toFixed(2)} %, over 3: ${(over(3) * 100).toFixed(2)} %`,
   );
-  assert.ok(over(1.5) <= 0.075 && over(3) <= 0.007, JSON.stringify(more.slice(0, 20)));
+  assert.ok(over(1.5) <= 0.02 && over(3) <= 0.0025, JSON.stringify(more.slice(0, 20)));
 });

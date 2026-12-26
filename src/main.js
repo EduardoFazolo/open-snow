@@ -762,15 +762,20 @@ function idle(dt) {
   cam.position.set(-7500 + s * 330, 2790 + 50 * Math.cos(drift * 0.7), -1420 - s * 520);
   cam.lookAt(-2300, 1480, 900 + s * 160);
 }
+/** Is the camera out of his head just now? Then he has one. */
+function watch() {
+  play.figure.watch(ui.sight.on && cam.position.distanceTo(play.figure.eye((watch.eye ??= new THREE.Vector3()))) > 0.42);
+}
 /** The rider waits (the mountain from above, a pause, a view on its way down to him), everything round him goes on. */
 function aloft(dt) {
   ui.aloft(dt);
+  watch();
   spray.camVel.value.set(0, 0, 0);
   camWas.copy(cam.position);
   resort.update(dt, cam.position);
   air.update(dt, spray.gust);
   ui.update(dt);
-  day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
+  day.held = play.input.axis('earlier', 'later');
   day.update(dt);
   probe();
   eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
@@ -800,6 +805,7 @@ window.game = {
   timer: new THREE.GPUTimer(renderer),
   sim(dt) {
     const wait = dt;
+    play.input.poll();
     clouds.pass(dt);
     dt = replay.update(dt);
     if (dt === null) return ui.sight.on ? aloft(wait) : undefined;
@@ -814,6 +820,7 @@ window.game = {
         if (pole) play.flick(pole);
       }
       ui.sight.follow(real);
+      watch();
     }
     sound.update(real);
     if (size.smooth > 1.5 && !play.walking && !size.held) onFoot(false);
@@ -858,7 +865,7 @@ window.game = {
       ache.value += (goal - ache.value) * (1 - Math.exp(-dt * (goal > ache.value ? 14 : 1.6)));
     }
     if (!replay.player) ui.update(dt);
-    day.held = (play.keys.has('KeyE') ? 1 : 0) - (play.keys.has('KeyQ') ? 1 : 0);
+    day.held = play.input.axis('earlier', 'later');
     if (!replay.player) day.update(dt);
     replay.record(dt);
     probe();

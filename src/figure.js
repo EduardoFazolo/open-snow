@@ -401,7 +401,7 @@ export class Figure {
       // The override pass needs the complete head even in goggles. Draw
       // contiguous index ranges so omitted parts cost no fragment work.
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
-        const shade = !!scene.overrideMaterial, far = !this.first && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
+        const shade = !!scene.overrideMaterial, far = (!this.first || this.watched) && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
         const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
         if (!scene.overrideMaterial && camera.isPerspectiveCamera)
           for (let i = 0; i < 2; i++) {
@@ -411,7 +411,7 @@ export class Figure {
           }
         this.sleeve.value = 0.2 - this.handy;
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
-        const end = (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
+        const end = !this.watched && (this.first || (this.walking && !this.seen)) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);
@@ -427,7 +427,14 @@ export class Figure {
   }
   headless(on) {
     this.first = on;
-    if (this.mesh) this.mesh.material = on || this.walking ? this.interior : this.exterior;
+    if (this.mesh) this.mesh.material = (on || this.walking) && !this.watched ? this.interior : this.exterior;
+  }
+  /** Somebody else's eyes look at him (the mountain from above, a pause): he is whole, head and all, whatever he himself sees. */
+  watched = false;
+  watch(on) {
+    if (on === this.watched) return;
+    this.watched = on;
+    this.headless(this.first);
   }
   /** Dress him: a name of the wardrobe ('own', 'film', ...) or an outfit of one's own, { jacket: { cut, fabric, main: '#rrggbb' }, trousers: ... }. */
   outfit(o = 'own') {

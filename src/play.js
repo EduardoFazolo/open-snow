@@ -8,6 +8,7 @@ import { obstacles } from './motion/obstacles.js';
 import { OUT, IN } from './motion/strap.js';
 import { urge } from './motion/fall.js';
 import { Chase } from './chase.js';
+import { Input } from './input.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
 const LENS = 71;
@@ -18,7 +19,8 @@ const V = () => new THREE.Vector3(),
 const DOWN = new THREE.Matrix4();
 const SIDEWAYS = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // from a head, which looks along +X, to a camera
 export class Play {
-  keys = new Set();
+  input = new Input();
+  keys = this.input.keys;
   acc = 0;
   time = 0;
   dir = new THREE.Vector3(0, 0, -1);
@@ -68,17 +70,6 @@ export class Play {
     this.figure.onContact = e => this.contact(e);
     addEventListener('keydown', e => {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      if (e.code === 'KeyR' && !e.repeat) this.rewind();
-      this.keys.add(e.code);
-      if (e.code === 'KeyG' && !e.repeat && this.walking && !this.paused) this.hands.input.kneelHit = true;
-      if (e.code === 'KeyB' && !e.repeat && this.walking && !this.paused) this.hands.input.ballHit = true;
-      if (e.code === 'KeyT' && !e.repeat && this.walking && !this.paused) this.hands.input.trimHit = true;
-      if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
-    });
-    addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => {
-      this.keys.clear();
-      this.tapped.clear();
     });
     dom.addEventListener('click', () => !this.replaying && dom.requestPointerLock?.());
     // On foot the buttons are his hands. The very first click only catches the mouse.
@@ -106,7 +97,6 @@ export class Play {
     });
   }
   paused = false;
-  tapped = new Set();
   falling = false; // the body, not the board, decides where he goes
   slow = 0; // seconds of stretched time left after a hard hit
   flicked = null; // (pole, 0..1) for the sound
@@ -120,7 +110,7 @@ export class Play {
     return dt * (1 - 0.72 * Math.min(this.slow / 0.22, 1));
   }
   rumble(strong, weak, ms) {
-    const a = this.pad?.vibrationActuator;
+    const a = this.input.pad?.vibrationActuator;
     a?.playEffect?.('dual-rumble', {
       duration: ms,
       strongMagnitude: clamp(strong, 0, 1),
@@ -130,7 +120,7 @@ export class Play {
   }
   /** What the hands feel the whole time: the grain of the snow, and the pull of the turn. */
   #tremble(dt) {
-    if (!this.pad?.vibrationActuator || (this.buzz -= dt) > 0) return;
+    if (!this.input.pad?.vibrationActuator || (this.buzz -= dt) > 0) return;
     const r = this.rider,
       v = r.vel.length(),
       on = r.grounded && !this.ride && !this.walking && !this.falling,
@@ -342,35 +332,31 @@ export class Play {
     }
   }
   /** Keys and pad become hands: trigger and left button take and throw, the others pull, kneel down, make a ball and pat. */
-  #handle(on, w) {
-    const i = this.hands.input, p = this.pad?.buttons, held = n => (p?.[n]?.value ?? 0) > 0.3, was = (this.padWas ??= {});
-    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'kneel', 'kneelHit'], [1, 'ball', 'ballHit'], [12, 'trim', 'trimHit']]) {
-      const now = held(n);
-      if (now && !was[n]) i[hit] = true;
-      if (k === 'main' || k === 'other') now !== !!was[n] && (i[k] = now);
-      was[n] = now;
+  #handle(w) {
+    const i = this.hands.input, pad = this.input, was = (this.padWas ??= {});
+    for (const [act, k] of [['take', 'main'], ['pull', 'other']]) {
+      const now = pad.value(act) > 0.3; // the mouse holds the same two: only a change on the pad counts
+      if (now && !was[k]) i[k + 'Hit'] = true;
+      if (now !== !!was[k]) i[k] = now;
+      was[k] = now;
     }
-    i.pack = !!on('Space') || held(0);
-    i.dig = w.input.run || held(5);
+    for (const act of ['kneel', 'ball', 'trim']) if (pad.hit(act)) i[act + 'Hit'] = true;
+    i.pack = pad.value('pat') > 0.3;
+    i.dig = pad.value('dig') > 0.3;
     i.side = w.input.x;
     i.walk = w.input.y;
   }
   #walk(dt) {
     const w = this.walker,
-      on = (...k) => +k.some(c => this.keys.has(c)),
-      pad = (this.pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean)),
-      ax = n => {
-        const v = pad?.axes[n] ?? 0;
-        return Math.abs(v) > 0.14 ? v : 0;
-      };
+      pad = this.input;
     if (!this.manual) {
-      w.input.x = clamp(on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + ax(0), -1, 1);
-      w.input.y = clamp(on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') - ax(1), -1, 1);
-      w.input.run = !!on('ShiftLeft', 'ShiftRight');
-      w.yaw += ax(2) * 2 * dt;
-      if (this.hands.mode === 'kneel') (this.hands.input.x += ax(2) * 1.2 * dt), (this.hands.input.y += ax(3) * 1.1 * dt), (w.yaw -= ax(2) * 2 * dt);
-      else w.pitch = clamp(w.pitch - ax(3) * 1.4 * dt, -1.45, 1.3);
-      this.#handle(on, w);
+      w.input.x = pad.axis('sideLeft', 'sideRight');
+      w.input.y = pad.axis('behind', 'ahead');
+      w.input.run = pad.value('run') > 0.3;
+      const x = pad.axis('lookLeft', 'lookRight'), y = pad.axis('lookUp', 'lookDown');
+      if (this.hands.mode === 'kneel') (this.hands.input.x += x * 1.2 * dt), (this.hands.input.y += y * 1.1 * dt);
+      else (w.yaw += x * 2 * dt), (w.pitch = clamp(w.pitch - y * 1.4 * dt, -1.45, 1.3));
+      this.#handle(w);
     }
     this.hands.update(dt);
     if (this.hands.busy) w.input.x = w.input.y = 0;
@@ -445,7 +431,7 @@ export class Play {
     const real = { gondola: 5.5, cable_car: 8, chair_lift: 4.6, mixed_lift: 5, funicular: 10 }[l.lift.kind] ?? 3;
     l.v += (real - l.v) * ease(0.9, dt);
     l.s += l.v * dt;
-    if (this.keys.has('Space') && l.v > 1.5) {
+    if (this.input.value('hurry') && l.v > 1.5) {
       const left = Math.max(l.lift.ride.len - 4 - l.s, 0);
       if (left > 5) {
         l.s += left;
@@ -480,7 +466,7 @@ export class Play {
       end = l.room.to;
     l.v = Math.max(line.pace(l.s), line.hall.some(Boolean) ? 0.3 : 1.6);
     l.s += l.v * dt;
-    if (this.keys.has('Space') && l.v > 1.5) {
+    if (this.input.value('hurry') && l.v > 1.5) {
       const left = Math.max(l.room.into - 60 - l.s, 0);
       if (left > 5) {
         l.s += left;
@@ -582,22 +568,17 @@ export class Play {
   }
   #input(dt) {
     if (this.manual) return;
-    const on = (...k) => +k.some(c => this.keys.has(c) || this.tapped.has(c)),
-      i = this.rider.input,
+    const i = this.rider.input,
       up = !this.rider.grounded,
-      pad = (this.pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean)),
-      ax = n => {
-        const v = pad?.axes[n] ?? 0;
-        return Math.abs(v) > 0.14 ? v : 0;
-      },
-      b = n => pad?.buttons[n]?.value ?? 0;
-    i.steer = clamp(on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + ax(0), -1, 1);
-    i.tuck = Math.max(on('KeyW', 'ArrowUp'), b(7));
-    i.brake = Math.max(on('KeyS', 'ArrowDown'), b(6));
+      pad = this.input,
+      b = n => pad.at('b' + n);
+    i.steer = pad.axis('left', 'right');
+    i.tuck = pad.value('tuck');
+    i.brake = pad.value('brake');
     // Space, or A: hold to crouch, let go to jump. In the air it takes hold of the board. The two triggers grab as well.
     const left = up && b(6) > 0.3,
       right = up && b(7) > 0.3;
-    i.jump = !!(on('Space') || b(0) || left || right);
+    i.jump = !!(pad.value('jump') > 0 || left || right);
     i.grab = left
       ? 'melon'
       : right
@@ -610,16 +591,13 @@ export class Play {
               ? 'melon'
               : 'indy';
     // Flips need a jump that was meant and a fresh press. Holding W over a bump must never throw the rider on their head.
-    const ky = on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown');
+    const ky = pad.axis('back', 'front', 'keys');
     if (!up) this.carry = !!ky;
     else if (!ky) this.carry = false;
-    i.pitch = clamp((this.carry ? 0 : ky) - (up ? ax(1) : 0), -1, 1);
-    this.tapped.clear();
-    if (ax(2) || ax(3)) this.look(ax(2) * 2.4 * dt, ax(3) * 1.6 * dt);
-    if (b(3) && !this.padY) this.rewind();
-    if (b(4) && !this.padL) this.toggleView();
-    this.padY = b(3);
-    this.padL = b(4);
+    i.pitch = clamp((this.carry ? 0 : ky) + (up ? pad.axis('back', 'front', 'pad') : 0), -1, 1);
+    const x = pad.axis('lookLeft', 'lookRight'), y = pad.axis('lookUp', 'lookDown');
+    if (x || y) this.look(x * 2.4 * dt, y * 1.6 * dt);
+    if (pad.hit('rewind')) this.rewind();
   }
   #pose(out) {
     const r = this.rider,

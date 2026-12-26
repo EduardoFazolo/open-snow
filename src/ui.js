@@ -41,12 +41,13 @@ export class UI {
     this.#hands();
     addEventListener('keydown', e => {
       if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-      const riding = this.mode === 'ride' && !this.sight.on;
-      if (e.code === 'KeyC' && !this.play.replaying && this.mode !== 'library') {
+      const riding = this.mode === 'ride' && !this.sight.on,
+        is = act => this.play.input.is(act, e.code);
+      if (is('weather') && !this.play.replaying && this.mode !== 'library') {
         this.voice?.play('weather');
         this.onWeather?.();
       }
-      if (e.code === 'KeyM') {
+      if (is('map')) {
         if (this.mode === 'map') this.#back();
         else if (riding || this.mode === 'pause' || (this.mode === 'title' && !this.sight.on)) this.#rise();
       }
@@ -55,11 +56,11 @@ export class UI {
         else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
         else if (riding) this.#pause();
       }
-      if (e.code === 'KeyN') this.#hush(this.hushed === 2 ? 0 : 2);
-      if (e.code === 'KeyH') el.classList.toggle('off');
-      if (e.code === 'KeyV' && riding) this.play.toggleView();
-      if (e.code === 'KeyX' && riding) this.play.strap();
-      if (e.code === 'KeyF' && riding) this.play.toggleLift();
+      if (is('hush')) this.#hush(this.hushed === 2 ? 0 : 2);
+      if (is('bare')) el.classList.toggle('off');
+      if (is('view') && riding) this.play.toggleView();
+      if (is('strap') && riding) this.play.strap();
+      if (is('lift') && riding) this.play.toggleLift();
       if (e.code === 'Enter' && (this.mode === 'title' || this.mode === 'pause') && document.activeElement?.tagName !== 'BUTTON') $('go').click();
       if (this.mode === 'ride' && this.sight.on) this.sight.hurry = 2.4; // whoever is in a hurry presses something
     });
@@ -147,7 +148,7 @@ export class UI {
       from = this.sight.on ? { ...this.sight.now } : this.sight.read(this.#far),
       plain = this.#plain;
     this.show('ride', !plain);
-    P.tapped.clear();
+    P.input.clear();
     if (plain) return;
     const c = P.cam;
     if (place || !this.#home) {
@@ -213,9 +214,8 @@ export class UI {
   /** The mountain goes on while the rider waits. Called instead of the ride. */
   aloft(dt) {
     const s = this.sight,
-      k = this.play.keys,
-      on = (...c) => +c.some(i => k.has(i));
-    if (this.mode === 'map') s.glide(on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown'), dt);
+      pad = this.play.input;
+    if (this.mode === 'map') s.glide(pad.axis('sideLeft', 'sideRight'), pad.axis('behind', 'ahead'), dt);
     s.update(dt);
     this.#release();
   }
@@ -427,6 +427,7 @@ export class UI {
   }
   update(dt) {
     if (!this.el.classList.contains('ready')) this.el.classList.add('ready'); // the first picture is there
+    if (this.play.input.hit('view', 'pad')) this.play.toggleView();
     this.#legs();
     this.#map(dt);
     this.#air(dt);

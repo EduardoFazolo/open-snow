@@ -93,6 +93,7 @@ export class SnowDay {
   life = uniform(0); // relief on the slopes beside the runs (src/snow/slopes.js); the films keep theirs as it was measured
   used = uniform(0); // how many have been down today, 0..1: groomers' ribs are fresh and clean, or gone
   chopped = uniform(0);
+  filmed = uniform(0); // 1 while any film runs, from outside too: with ?light=new its snow keeps the light it was measured in
   film = uniform(0); // 1 while a film is seen through its own camera, half a metre to two above the snow: that is how its snow was measured. Everybody else sees soft tracks
   closeArgs() {
     return { detail: this.detail, chunks: this.chunks };
@@ -146,7 +147,7 @@ export class SnowDay {
   }
   /** Snow lets light through, so what turns away from the sun is never as dark as its slope says. */
   glow(normal, slope, bare, loose = normal, still = normal) {
-    normal.assign(mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film));
+    normal.assign(lightNew ? mix(mix(loose, glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), this.filmed), still, this.film) : mix(glow({ n: loose, slope, sun: this.terrain.sunDir, bare }), still, this.film));
   }
   /** Where the sun does not reach, loose and packed snow are nearly the same white: the light shows the relief, the snow itself is not painted. */
   pale(surface, lit) {
@@ -161,7 +162,7 @@ export class SnowDay {
   // across the cut. The open sky alone makes these hollows too blue.
   /** sunHere: how much of the sun gets past the mountains to this spot. Sunlit snow throws warm light on its neighbours, but only where there is sun at all. */
   bounce(light, n, slope, groomed, sun, dist, bare, sunHere) {
-    return snowBounce({ here: mix(smoothstep(0.02, 0.4, sunHere), 1, this.film).mul(lightNew ? this.lumps.z : 1), light, n, slope, groomed, sun, dist, bare, amount: this.amount });
+    return snowBounce({ here: mix(smoothstep(0.02, 0.4, sunHere), 1, this.film).mul(lightNew ? this.filmed : 1), light, n, slope, groomed, sun, dist, bare, amount: this.amount });
   }
   // Light scattered back from loose snow softens the rider’s shadow.
   occlusion(caster, groomed) {
@@ -169,6 +170,7 @@ export class SnowDay {
   }
   shadow(p, slope, px, groomed, sun, ss) {
     return snowShadow({
+      old: lightNew ? this.filmed : 1,
       ...this.closeArgs(),
       p,
       slope,
@@ -216,6 +218,7 @@ export class SnowDay {
       this.history.calm = quiet;
       for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
     }
+    this.filmed.value = this.player?.ride.film ? 1 : 0;
     this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
     this.life.value = (this.clock || this.player) && !this.film.value ? 1 : 0; // only a film seen through its own helmet camera keeps the hard, busy snow that lens drew
     this.history.follow(p, this.state, gently);
@@ -391,11 +394,11 @@ const overlay =
   let bent=normalize(worn-tilt+worn*dot(worn,tilt));
   let facing=dot(bent,sun);
   let lee=1.0-smoothstep(-0.36,0.32,facing);
-  let scatter=(close+(1.0-close)*((0.35+0.30*broad)*bank+0.22*(1.0-bank))*day.y*smoothstep(0.21,0.8,day.x))*strength*lee;
+  let scatter=${lightNew ? '(1.0-calm)*' : ''}(close+(1.0-close)*((0.35+0.30*broad)*bank+0.22*(1.0-bank))*day.y*smoothstep(0.21,0.8,day.x))*strength*lee;
   let through=thin*close*strength*max(0.0,dot(worn,sun));
   let crest=smoothstep(0.35,0.76,facing);
   let sunward=0.36*close+0.25*(1.0-close)*(1.0-smoothstep(4.0,13.0,r));
-  let light=1.0+0.95*scatter+strength*(sunward*crest+flash*close*smoothstep(0.12,0.71,facing));
+  let light=1.0+0.95*scatter+strength*(sunward*crest${lightNew ? '*(1.0-calm)' : ''}+flash*close*smoothstep(0.12,0.71,facing));
   let looseTone=0.65+0.43*broad+(drift.z-0.95)*(0.62-0.31*broad);
   let tone=mix(drift.z,looseTone,bank)+0.092*(1.0-bank)*day.y*smoothstep(0.21,0.8,day.x);
   return mix(vec4f(normalize(mix(bent,worn,0.48*scatter)+sun*through*0.58),mix(1.0,tone,strength)*light),off,open);
@@ -446,6 +449,7 @@ fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,d
 
 const snowBounce =
   wgslFn(`fn snowBounce(here:f32,light:vec3f,n:vec3f,slope:vec3f,groomed:f32,sun:vec3f,dist:f32,bare:f32,amount:vec4f)->vec3f{
+  if(here<=0.0){return light;}
   let shade=1.0-smoothstep(-0.04,0.42,dot(n,sun));
   let bright=smoothstep(-0.04,0.16,dot(slope,sun));
   let snow=(1.0-bare)*(1.0-smoothstep(75.0,200.0,dist));
@@ -455,7 +459,7 @@ const snowBounce =
 
 // Short shadows from the live sun, allowing for the pitch under the snow.
 const snowShadow =
-  wgslFn(`fn snowShadow(detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, slope: vec2<f32>, px: f32, groomed: f32, sun: vec3<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, focus:vec2<f32>) -> f32 {
+  wgslFn(`fn snowShadow(old:f32, detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, slope: vec2<f32>, px: f32, groomed: f32, sun: vec3<f32>, amount: vec4<f32>, bed: texture_2d<f32>, ss: sampler, focus:vec2<f32>) -> f32 {
   let e=abs(p-focus); let r=max(e.x,e.y);
   if (r>=15.0 || px>0.12 || groomed<=0.025) {return 1.0;}
   let flat=max(0.001,length(sun.xz));
@@ -483,5 +487,5 @@ const snowShadow =
     }
     diff=max(diff,delta*amp-rise*d);
   }
-  return 1.0-max(contact,(0.33+0.13*close)*smoothstep(0.0008,0.012+0.014*close,diff))*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
+  return 1.0-max(contact,mix(1.0,0.33+0.13*close,old)*smoothstep(0.0008,0.012+0.014*close,diff))*(1.0-smoothstep(0.05,0.12,px))*(1.0-smoothstep(10.0,15.0,r))*amp;
 }`);

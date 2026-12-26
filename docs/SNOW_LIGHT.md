@@ -44,7 +44,7 @@ pictures: game 174 (run, 13.9 h), 178 (powder, 13.9 h), 212 (evening); film 217 
 
 ## B0, done 26 December: the camera of `?light=new` (`src/snowlight/camera.js`)
 Large light and shade are told apart from small relief (a guided filter over the logarithm of the light, at an eighth of the picture). The large part is pressed together, small relief keeps its strength: some 60 levels a stop on lit snow, where
-the older curve gave 33 to 36. It keeps nothing from earlier pictures. Pictures of the same seats, older curve left, new right: `docs/snowlight/b1_*.webp` (with B1), taken by `tools/snowlight/seats.mjs`.
+the older curve gave 33 to 36. It keeps nothing from earlier pictures. Pictures of the same seats, older curve left, new right: `docs/snowlight/b1_*.webp` (with B1; the seats themselves are in the commit before B2), taken by `tools/snowlight/seats.mjs`.
 
 | Middle brightness of the lower half of the picture | older | new |
 |---|---|---|
@@ -95,6 +95,20 @@ Phase B replaces this list with a measured table: each cause put right alone, ho
 - **Tracer:** our own, in numba, no Blender: rays over a height field, sun disc of half a degree, sky as the game has it, up to 24 bounces, colour by colour. Light inside the snow is a blur of the arriving light by the known profile (5 mm). First proved on cases with a known answer: a flat sheet, a round bowl, a straight wall.
   Below normal priority, 4 threads, 300 to 500 MB. Estimate 1 to 3 minutes a patch and sun; 6 patches x 5 suns (8.8, 10, 12, 14, 16 h) in pieces of at most two minutes, each saved.
 - **Out of it:** pairs of pictures from the same eye with the same exposure, the table of causes, and plain faults put right first, one at a time, each with a picture.
+
+## B2, one rule for every form (26 December)
+`src/snowlight/rule.js`, the same in numbers in `tools/snowlight/ours.py`. Old tracks, boots, his own cut and lumps only say how they lean and how much of the sun they hide; the darkest shadow counts, never a product of several.
+`snowSun` makes light of the angle, `LEAK` (0.14) of the sun is left in any small shadow, `bluer` gives the sky its own blue back there. `snowGlow`, `snowBounce` and the paint on tracks are out; they run only in films and without the switch.
+Error against the truth in stops, on squares and hours nobody fitted (224 x 224 points of 5 mm; much of what is left is the tracer's own noise). The rule in the game is a little darker and bluer in shade than the one in this table:
+
+| Square, hour | Before the new light | One rule |
+|---|---|---|
+| 1000, 820 at 13:00 | 0.66 | 0.46 |
+| 1000, 300 at 11:00 | 0.71 | 0.50 |
+| 620, 300 at 9:30 | 0.89 | 0.63 |
+
+Shade is still too light and not blue enough: blue over red 1.24 at 13:00, the truth has 1.50; at 9:30 1.39 against 2.90. Thrown snow (`GameSnow.air`) now starts from the light of shaded ground itself (`inShade`), coloured cloth is held back below white instead of being bleached (`cloth` in `camera.js`).
+Pictures `docs/snowlight/b2_*.webp`: B1 left, B2 right; `b2_thrown_sun_shade`: a hard stop in the sun and one in full shade.
 
 ## Phase C, the smallest thing that comes near (about 50 minutes)
 - **Where it lives:** a map in the ground's own rings, beside `SnowPaint`: 8 rings of 512 x 512, four bytes a point, 1.6 cm in the first ring. **8.4 MB.** One number for the sun (small shadows, softened edges), one for sky and bounces, one for how much of the bounced light is sunlit, one spare for the density of the snow.

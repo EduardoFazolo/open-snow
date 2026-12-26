@@ -1,3 +1,5 @@
+import { lightNew } from './snowlight/on.js';
+import { LEAK, bluer, snowSun } from './snowlight/rule.js';
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
@@ -45,6 +47,7 @@ import {
   mrt,
   normalize,
   max,
+  min,
   exp,
   mix,
   smoothstep,
@@ -1299,6 +1302,14 @@ export class TerrainView {
             );
           },
         );
+        const hidden = far ? [] : [ // how much of the sun small forms leave, each kind for itself
+          busy && !far ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1,
+          far ? 1 : close ? mix(grooveShade({ p, h0: closer.lessThan(1).select(old, 0), slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }), 1, closer).mul(closeLit.x) : grooveShade({ p, h0: old, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }),
+          fresh ? fresh.shade.x.mul(farShade) : 1,
+          busy && !far ? shaped.select(1, lightNew ? this.snowDay.lumps.w.oneMinus().mul(this.snowDay.filmed.mul(-0.58).add(1)).oneMinus() : this.snowDay.lumps.w) : 1, // shadows of the lumps on a ridden run
+        ],
+          all = () => hidden.reduce((a, b) => float(a).mul(b), float(1)),
+          small = lightNew && !far ? hidden.reduce((a, b) => min(a, b), float(1)).toVar() : null; // ?light=new: one shadow is enough, src/snowlight/rule.js
         const sunHere = this.sunlit(p).toVar(),
           lit = sunHere
           .mul(this.cast(wp))
@@ -1309,10 +1320,7 @@ export class TerrainView {
               .mul(0.55)
               .oneMinus(),
           )
-          .mul(busy && !far ? this.snowDay.shadow(p, g.yz, px, x.y, L, sampler(scans.grain)) : 1)
-          .mul(far ? 1 : close ? mix(grooveShade({ p, h0: closer.lessThan(1).select(old, 0), slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }), 1, closer).mul(closeLit.x) : grooveShade({ p, h0: old, slope: g.yz, sun: this.sunDir, buf: tracks.read, focus: this.rider }))
-          .mul(fresh ? fresh.shade.x.mul(farShade) : 1)
-          .mul(busy && !far ? shaped.select(1, this.snowDay.lumps.w) : 1) // shadows of the lumps on a ridden run
+          .mul(small ? mix(small.mul(1 - LEAK).add(LEAK), all(), this.snowDay.filmed) : all())
           .mul((busy && !far ? this.snowDay.occlusion(caster, x.y) : caster).oneMinus())
           .mul(flying.oneMinus())
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
@@ -1330,7 +1338,12 @@ export class TerrainView {
         const nl = dot(N, L),
           wrap = vec3(0.075, 0.065, 0.06).mul(float(1).sub(bare)),
           // Broken rock shades itself: a third of what faces the sun lies behind some edge too small to draw. Photographs: sunlit rock is 9 to 15 times darker than the snow.
-          diff = max(nl.add(wrap).div(wrap.add(1)), 0).mul(bare.mul(-0.36).add(1));
+          level = dot(flatN, L),
+          asBefore = max(nl.add(wrap).div(wrap.add(1)), 0),
+          // Which of it is a form that also throws its shadow: old tracks, lumps, his own cut, boots.
+          form = small ? max(busy ? max(this.snowDay.lumps.z.oneMinus(), x.y.mul(smoothstep(15, 8, dist)).mul(0.25)) : 0, max(smoothstep(0, 0.06, cut.x.negate()), small.oneMinus())).toVar() : float(0),
+          diff = (lightNew ? mix(vec3(snowSun({ nl, level, own: form })), asBefore, max(bare, this.snowDay.filmed)) : asBefore).mul(bare.mul(-0.36).add(1)),
+          blue = small ? max(small.oneMinus(), smoothstep(0, 0.6, level.sub(nl)).mul(form)).mul(smoothstep(0, 0.2, level)).mul(sunHere).mul(bare.oneMinus()).mul(this.snowDay.filmed.oneMinus()) : null; // the open sky is all such a shade sees, and it is bluer than what lies on the whole mountain
         const Hv = normalize(L.add(V)),
           nh = max(dot(N, Hv), 0),
           rough = roughAt,
@@ -1386,7 +1399,7 @@ export class TerrainView {
           .mul(lit)
           .mul(diff)
           .add(
-            this.skyLight(N)
+            (blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N))
               // Snow throws most of the sky's light back up, so a wall above snow is never black.
               .mul(bare.mul(up.oneMinus()).mul(0.7).div(up.max(0.25)).add(1))
               // Rock in full shade is lit by all the bright snow around it, more than the sky alone gives: dark in photographs, never pure black. Further off the air does that.

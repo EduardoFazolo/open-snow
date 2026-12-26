@@ -117,7 +117,7 @@ export class Camera {
   draw(p, seen, all) {
     const lum = max(dot(all, LUM), 1e-5).toVar(), L = log2(lum.mul(this.exposure).div(this.key)).toVar(), L0 = log2(max(dot(seen, LUM), 1e-5).mul(this.exposure).div(this.key)),
       ab = this.large.sample(p).toVar(), large = ab.x.mul(L0.clamp(-7, 5)).add(ab.y).add(L.sub(L0)).toVar(), base = large.mul(select(large.lessThan(0), this.deep, 1)).toVar(),
-      c = all.div(lum).toVar(), most = max(c.r, max(c.g, c.b)), least = c.r.min(c.g).min(c.b), grey = smoothstep(0.62, 0.4, most.sub(least).div(max(most, 1e-4))),
+      c = all.div(lum).toVar(), most = max(c.r, max(c.g, c.b)), least = c.r.min(c.g).min(c.b), full = most.sub(least).div(max(most, 1e-4)).toVar(), grey = smoothstep(0.62, 0.4, full), cloth = smoothstep(0.55, 0.8, full).mul(smoothstep(-0.1, 0.1, c.r.sub(c.b))).toVar(),
       own = mix(1, this.detail, grey.mul(smoothstep(-4, -2.2, base))),
       d = L.sub(large).mul(own).toVar(), // small shadows end softly: light goes round in every dent of real snow
       bend = at => log(exp(base.add(at).div(-0.15).min(60)).add(1)).mul(-0.15), // 0 above -at, below it one stop a stop, without a corner
@@ -125,8 +125,10 @@ export class Camera {
       y = this.out.mul(exp2(e)).toVar();
     y.assign(y.mul(y).div(y.add(this.toe)).mul(this.toe.mul(1.6).add(1)));
     y.assign(select(y.greaterThan(0.55), float(0.55).add(exp(y.sub(0.55).div(0.42).negate()).oneMinus().mul(0.42)), y));
+    const room = float(0.98).div(most);
+    y.assign(mix(y, exp(y.mul(-0.8).div(room)).oneMinus().mul(room), cloth)); // orange cloth in the sun is as bright as orange can be and stays orange; the sky and snow keep the paler colours of a bright picture
     const blue = c.b.sub(c.r).toVar(), tint = this.colour.mul(smoothstep(0.05, 0.25, blue).mul(smoothstep(1.6, 1.1, blue)).mul(0.1).sub(smoothstep(0.7, 1.4, blue).mul(0.12)).add(1)), // shade on snow is a clear blue, the sky no poster
-      o = max(c.sub(1).mul(smoothstep(0.42, 0.92, y).mul(-0.72).add(1).mul(tint).mul(smoothstep(1.4, 3.6, L).oneMinus())).add(1), 0).mul(y).toVar();
+      o = max(c.sub(1).mul(smoothstep(0.42, 0.92, y).mul(cloth.mul(0.9).oneMinus()).mul(-0.72).add(1).mul(tint).mul(smoothstep(1.4, 3.6, L).oneMinus())).add(1), 0).mul(y).toVar();
     const cold = max(o.b.sub(o.r), 0).toVar();
     o.assign(vec3(o.r, max(o.g, o.g.add(cold.mul(0.17)).sub(o.g.sub(o.r).mul(0.22).mul(smoothstep(0, 0.02, cold)))), o.b)); // the hue AgX gives a sky, measured in ten places: blue pressed together turns violet without it
     o.addAssign(max(o.sub(0.97), 0).dot(vec3(1)).mul(0.3)); // what one colour cannot hold runs over into the others

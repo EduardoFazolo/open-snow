@@ -394,7 +394,7 @@ let onRider = 1;
 function shadeRider(dt) {
   const p = play.at;
   shadeRider.n = ((shadeRider.n ?? 0) + 1) % 3;
-  if (!shadeRider.n) shadeRider.lit = +ground.sunny(p.x, p.y + 1, p.z, sky.key);
+  if (!shadeRider.n) shadeRider.lit = ground.sunny(p.x, p.y + 1, p.z, sky.key);
   onRider += ((shadeRider.lit ?? 1) - onRider) * (1 - Math.exp(-dt * 9));
   sunLight.intensity = 3.1 * onRider * clouds.through(dt);
 }

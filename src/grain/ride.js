@@ -43,6 +43,7 @@ export class RideSnow {
     this.Sun = buf(16, U.UNIFORM | U.COPY_DST);
     this.Bd = buf(64, U.UNIFORM | U.COPY_DST); // the board of this picture, for what is seen
     for (const k of ['L', 'Y', 'X', 'Z']) this[k] = buf(most * (k === 'Z' ? 8 : 4) + 16, U.STORAGE | U.COPY_DST | U.COPY_SRC | U.INDIRECT);
+    this.Rag = buf(W.MOST_RAGS * 4 + 16, U.STORAGE | U.COPY_DST | U.INDIRECT);
     this.B = buf(this.blocks * 4 + 16, U.STORAGE | U.COPY_DST | U.INDIRECT);
     this.M = buf(this.blocks * 4);
     this.T = buf(8 * 4096);
@@ -85,7 +86,7 @@ export class RideSnow {
       fresh: flat(W.fresh, this.H, this.Base), gather: lamp(W.gather, this.U, this.New, this.E, this.F), forget: calm(W.forget, this.U), shape: calm(W.shape, this.E, this.H, D, this.Base, this.Bd), ...(base ? { softX: calm(W.softX, this.F, D, this.Half.createView()), softZ: calm(W.softZ, this.F, D, this.Half.createView(), mip[0], this.Soft.createView(), this.Bd) } : { lean: calm(W.lean('x'), this.F, D, mip[0]) }), lit: lamp(W.lit, this.F, base ? this.Soft.createView() : D, glow[0], this.Bd), ...Object.fromEntries([1, 2, 3].map(i => ['halve' + i, calm(W.halve(8 >> i), this.F, mip[i - 1], mip[i], glow[i - 1], glow[i])])),
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
       toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
-      fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y),
+      fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y, this.Rag),
       blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some), cast: sim(W.cast, dim, this.Cast.createView(), this.wrap, D),
     };
     this.pictures(format, D, this.Q.createView(), airs, dim, [this.Lit.createView(), some, this.dots.createView()]);
@@ -106,7 +107,7 @@ export class RideSnow {
     this.pipes = { heaven: make(W.heaven, [main], hdr, { depthStencil: depth(false) }), rim: make(W.rim, [main], hdr, { depthStencil: depth(true) }), board: make(W.board, [main], hdr, { depthStencil: depth(true) }, [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }]),
       crumbs: make(W.crumbs(), [main, bits], { ...hdr, blend: over }, { depthStencil: depth(false), primitive: { topology: 'triangle-strip' } }), cloud: make(W.cloud(W.own), [main, one], hdr), last: make(W.last, [main, two], { format }) };
     this.gMain = airs.map((_, i) => d.createBindGroup({ layout: main, entries: [{ buffer: this.C }, D, Q, this.wrap, airs[i], dim, ...more].map((resource, binding) => ({ binding, resource })) }));
-    this.gBits = d.createBindGroup({ layout: bits, entries: [this.P, this.Z].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    [this.gBits, this.gRags] = [this.Z, this.Rag].map(list => d.createBindGroup({ layout: bits, entries: [this.P, list].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
     const full = [], ring = [];
     for (let z = 0; z < 256; z++) for (let x = 0; x < 256; x++) { const a = x + 257 * z, q = [a, a + 1, a + 257, a + 1, a + 258, a + 257]; full.push(...q); if (Math.max(Math.abs(x + 0.5 - 128), Math.abs(z + 0.5 - 128)) > 61) ring.push(...q); }
     const put = (a, usage) => { const b = d.createBuffer({ size: a.byteLength, usage: usage | U.COPY_DST }); d.queue.writeBuffer(b, 0, a); return b; };
@@ -154,7 +155,7 @@ export class RideSnow {
     if (moved) { const a = this.uniform(now, now, dt, steps, 0, [shift[0], up, shift[1]]); q.writeBuffer(this.S, (SLOTS - 1) * 256, a); }
     { const b = poses.at(-1), k = this.cover === false || b.off ? 0 : 1; q.writeBuffer(this.Bd, 0, new Float32Array([b.at[0] - ox, b.at[1] - this.rise0, b.at[2] - oz, k, ...b.T, this.long / 2, ...b.S, 0.13, ...b.N, this.rise])); }
     q.writeBuffer(this.Sun, 0, new Float32Array([...sun, whole ? 2 : this.frame & 1]));
-    for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); q.writeBuffer(this.Z, 0, new Uint32Array([4, 0, 0, 0]));
+    for (const k of steps ? ['L', 'Y', 'X', 'B'] : []) q.writeBuffer(this[k], 0, new Uint32Array([0, 1, 1, 0])); for (const k of ['Z', 'Rag']) q.writeBuffer(this[k], 0, new Uint32Array([4, 0, 0, 0]));
     const heads = new Uint32Array([0, 64, 1, 0, 0, 16, 1, 0, 0, 4, 1, 0, 0, 1, 1, 0]); e.clearBuffer(this.E); e.clearBuffer(this.F); for (const k of ['E', 'F']) q.writeBuffer(this.Heads ??= this.device.createBuffer({ size: 64, usage: U.COPY_SRC | U.COPY_DST }), 0, heads), e.copyBufferToBuffer(this.Heads, 0, this[k], 0, 64);
     const slots = Math.ceil(this.most / 64), last = poses.length - 1, probe = this.probe; let pass = e.beginComputePass(probe ? probe('start') : mark ? { timestampWrites: mark } : {}); const part = name => { if (probe) { pass.end(); pass = e.beginComputePass(probe(name)); } }, go = (name, s, ...n) => { const j = this.jobs[name]; pass.setPipeline(j.p); pass.setBindGroup(0, j.g[s]); n[0] instanceof GPUBuffer ? pass.dispatchWorkgroupsIndirect(n[0], n[1] ?? 0) : pass.dispatchWorkgroups(...n); };
     const paint = () => { if (!whole) go('gather', 0, SIDE * SIDE / 64); go('shape', 0, this.E); if (this.Soft) { go('softX', 0, this.F); go('softZ', 0, this.F); } else go('lean', 0, this.F); part('lit'); go('lit', 0, this.F); part('halve'); for (let k = 1; k < MIPS; k++) go('halve' + k, 0, this.F, 16 * k); };
@@ -217,7 +218,7 @@ export class RideSnow {
     const d = this.device, P = this.pipes, look = GPUShaderStage.FRAGMENT;
     const over = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } }, depths = (this.deepL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: { sampleType: 'depth' } }] })), laid = (this.laidL = d.createBindGroupLayout({ entries: [{ binding: 0, visibility: look, texture: {} }, { binding: 1, visibility: look, sampler: {} }] })),
       make = (code, layouts, blend, more = {}) => { const module = d.createShaderModule({ code }); return d.createRenderPipeline({ layout: d.createPipelineLayout({ bindGroupLayouts: layouts }), vertex: { module }, fragment: { module, targets: [{ format: 'rgba16float', blend }] }, ...more }); };
-    P.over = make(W.over, [this.mainL, laid], over); P.fog = make(W.cloud(W.theirs()), [this.mainL, depths]); P.bits = make(W.crumbs(W.theirs(2)), [this.mainL, this.bitsL, depths], over, { primitive: { topology: 'triangle-strip' } });
+    P.over = make(W.over, [this.mainL, laid], over); P.fog = make(W.cloud(W.theirs()), [this.mainL, depths], over); [P.bits, P.rags] = [W.crumbs, W.rags].map(w => make(w(W.theirs(2)), [this.mainL, this.bitsL, depths], over, { primitive: { topology: 'triangle-strip' } }));
   }
   /** Only what flies, for the game: crumbs and cloud on a clear ground, in front of whatever its depth picture holds. Returns the picture. */
   air2(e, view, sun, board, depth, pack, mark) {
@@ -227,7 +228,7 @@ export class RideSnow {
     if (this.depth !== depth) { this.depth = depth; this.gDeep = d.createBindGroup({ layout: this.deepL, entries: [{ binding: 0, resource: depth.createView({ aspect: 'depth-only' }) }] }); }
     this.see(view, sun, board, pack);
     const main = this.gMain[1 - (this.turn ?? 1)], pass = (view, stamps) => { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }], ...(stamps ? { timestampWrites: stamps } : {}) }); p.setBindGroup(0, main); return p; };
-    const c = pass(this.views[1], mark?.(0)); c.setBindGroup(1, this.gDeep); c.setPipeline(P.fog); c.draw(3); c.end();
+    const c = pass(this.views[1], mark?.(0)); c.setPipeline(P.rags); c.setBindGroup(1, this.gRags); c.setBindGroup(2, this.gDeep); c.drawIndirect(this.Rag, 0); c.setBindGroup(1, this.gDeep); c.setPipeline(P.fog); c.draw(3); c.end();
     const r = pass(this.views[0], mark?.(1)); r.setPipeline(P.bits); r.setBindGroup(1, this.gBits); r.setBindGroup(2, this.gDeep); r.drawIndirect(this.Z, 0); r.setPipeline(P.over); r.setBindGroup(1, this.gOver); r.draw(3); r.end();
     return this.targets[0];
   }

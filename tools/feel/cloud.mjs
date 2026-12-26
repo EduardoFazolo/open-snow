@@ -32,7 +32,7 @@ try {
       g.setHour(14.6);
       delete R.sink;
       if (old) Object.defineProperty(R, 'sink', { get: () => null, set() {}, configurable: true });
-      else R.sink = 0;
+      else R.sink = R.sinking = 0;
       P.start(2440, 40, (200 * Math.PI) / 180, 9);
       for (let k = 0; k < 342; k++) {
         Object.assign(R.input, { steer: Math.max(-1, Math.min(1, 1.3 * Math.sin(k / 32))), tuck: 1, brake: 0 });

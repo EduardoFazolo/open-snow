@@ -63,6 +63,7 @@ export class Rider {
   scrub = 0;
   // What the body feels. One shock warns, the next one throws; calm riding pays it back.
   g = 1; // the load in the legs, 1 = standing still
+  sinking = 0; // how fast that changes
   sink = null; // metres the board rides below untouched snow; null where nobody works it out (the films)
   strain = 0; // 0 fresh legs .. 1 nothing left
   stumble = 0; // a bad landing being saved, 1 = nearly down

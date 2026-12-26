@@ -94,6 +94,7 @@ export class GameSnow {
     this.on = r.sink != null && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
     if (!this.on && !this.last) return void (this.flies = false);
     const now = this.on ? this.#now() : this.last, from = this.last;
+    if (!Number.isFinite(now.at.x + now.at.y + now.at.z + now.q.x + now.q.w)) return void (this.flies = false); // a place that is no number keeps the graphics chip counting for ever, and the whole computer waits with it
     if (this.on && !before && from?.at.distanceTo(now.at) <= 4) this.last = now; // back on the snow near the place where he left it: the way in between was no push through it
     // He is off the board, or stands still: once the last snow has come down there is nothing to work out.
     const stirs = this.on && (!from || pace > 1 || from.at.distanceTo(now.at) > 0.002 || Math.abs(from.q.dot(now.q)) < 0.99999);
@@ -126,7 +127,7 @@ export class GameSnow {
     const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(this.share).round(), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
     snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
-    const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, this.lit());
+    const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, Math.min(this.lit() * 4, 1)); // even a quarter of the sun is much brighter than the sky
     snow.skyC = [a.r, a.g, a.b].map((v, i) => mix(v, grey * [0.98, 1, 1.08][i], 0.65) * 1.957 * sky);
     const e = this.device.createCommandEncoder(), t = snow.air2(e, { eye: cam.position.toArray(), right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], w: size.x, h: size.y, tanY }, this.sun, this.board, depth, [P[10], P[14]]);
     this.device.queue.submit([e.finish()]);

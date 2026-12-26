@@ -1,5 +1,6 @@
 // Bakes the other people on the mountain out of the rider himself: his own body and his own way to ride, thinned out and written down as a few poses.
 // node tools/rider/people.mjs [triangles near, 4200]   writes public/people/people.bin (see src/people/crowd.js for how it is read)
+// and public/people/street.bin: the same bodies walking and standing in the village (tools/rider/street.mjs). Always both, they share their corners.
 //
 // Two bodies: a snowboarder and a skier. Each has TURN poses round one pair of turns, one gliding straight, and a few at rest. A pose is a place and a
 // direction for every corner; the picture blends between them. Frame: origin on the snow under him, y up out of the snow, -z the way he goes, x to his right.
@@ -211,7 +212,14 @@ const oct = (x, y, z) => { const l = abs(x) + abs(y) + abs(z) || 1; let u = x / 
 
 function bake(name, poses, shellIndex, extra) {
   // 1. only what can be seen, 2. thinned out in the pose where arms and legs are clear of each other
-  const index = outside(shellIndex, [poses[0], poses[4], poses[12], poses[TURN + 1]]), all = Array.from({ length: count }, (_, i) => i), at = posed(poses[TURN], all, false);
+  let index = outside(shellIndex, [poses[0], poses[4], poses[12], poses[TURN + 1]]);
+  if (!extra) {
+    // In the village they carry the board, and what the bindings covered of the boots is seen too.
+    const boots = outside(shellIndex.slice(gearEnd), [poses[0]]).reduce((l, i, k, a) => (k % 3 || ![0, 1, 2].every(j => [1, 2].includes(SI.getX(a[k + j]))) || l.push(a[k], a[k + 1], a[k + 2]), l), []), has = new Set();
+    for (let t = 0; t < index.length; t += 3) has.add(index.subarray(t, t + 3).join());
+    index = Uint32Array.from([...index, ...boots.flatMap((v, k) => (k % 3 || has.has(boots.slice(k, k + 3).join()) ? [] : boots.slice(k, k + 3)))]);
+  }
+  const all = Array.from({ length: count }, (_, i) => i), at = posed(poses[TURN], all, false);
   const kinds = all.map(kindOf), more = new Float32Array(count * 6);
   for (let i = 0; i < count; i++) more.set([N.getX(i), N.getY(i), N.getZ(i), kinds[i] * 0.7, SH.getX(i), SI.getX(i) * 0.05], 6 * i);
   // Corners of the same place with the same cloth are one corner, or every seam of the painting would hold on to its line.
@@ -225,7 +233,7 @@ function bake(name, poses, shellIndex, extra) {
     return [out, off];
   };
   const spare = extra ? own.index.length / 3 : 0;
-  const [near, e1] = thin(joined, NEAR - spare, 0.03), [mid, e2] = thin(near, MID - spare, 0.09);
+  const [near, e1] = thin(joined, NEAR + (extra ? 0 : 130) - spare, 0.03), [mid, e2] = thin(near, MID - spare, 0.09);
   // 3. the corners that are left, and all poses of them
   const used = [...new Set(near)], no = new Map(used.map((i, k) => [i, k])), n = used.length + (extra ? own.at.length : 0);
   const add = l => [...l].map(i => no.get(i)).concat(extra ? own.index.map(i => i + used.length) : []);
@@ -243,7 +251,7 @@ function bake(name, poses, shellIndex, extra) {
   const look = new Uint8Array(4 * n);
   used.forEach((i, k) => look.set([kinds[i], Math.round(255 * min(1, SH.getX(i))), 0, 0], 4 * k));
   if (extra) own.kind.forEach((k, j) => look.set([k, 255, 0, 0], 4 * (used.length + j)));
-  return { name, n, poses: poses.length, lists, places, turns, look, low };
+  return { name, n, poses: poses.length, lists, places, turns, look, low, used, extra };
 }
 const bodies = [bake('board', boarder, shell, false), bake('ski', skier, shell.slice(gearEnd), true)];
 
@@ -262,4 +270,6 @@ size.writeUInt32LE(text.length);
 mkdirSync('public/people', { recursive: true });
 writeFileSync('public/people/people.bin', Buffer.concat([size, text, ...parts]));
 console.log((bytes / 1e6).toFixed(2), 'MB');
+const { street } = await import('./street.mjs');
+street(bodies, { P, N, SI, SW, kindOf, own, bonesOf, KIND });
 process.exit(0);

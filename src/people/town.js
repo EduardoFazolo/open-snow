@@ -1,0 +1,64 @@
+// What the village is made of, for the people who walk in it (street.js): where nothing stands in the way, the doors, and where one stands about.
+import { bring } from '../bring.js';
+import { roads } from './street.js';
+
+const { cos, sin, abs, floor, hypot, atan2 } = Math;
+/** Half length and half width of what stands at the roads (public/resort/street.f32, src/resort/street.js), and how far its middle lies before its place. */
+const THINGS = [[0.98, 0.98, 0], [2.12, 0.93, 0], [0.88, 0.3, 0], [0.12, 0.12, 0], [1.05, 0.22, 0], [1, 0.62, 0.5], null, [2.12, 0.93, 0]], BODY = 0.3, CELL = 8;
+
+/** What the streets need besides the resort, or null if a part of it is missing. map: the road map, two bytes a cell; it can be let go afterwards. */
+export async function villageMaps(map, { cw: w, ch: h, west, north }) {
+  const [bodies, lamps, things] = await Promise.all(['/people/street.bin', '/data/baked/lamps.f32', '/resort/street.f32'].map(f => bring(f, { optional: true })));
+  if (!bodies || !lamps || !map) return null;
+  const at = new Float32Array(lamps);
+  return { bodies, lamps: at, things: things && new Float32Array(things), roads: roads({ data: map, w, h, west, north }, at) };
+}
+
+export class Town {
+  /** things: [kind, x, y, z, cos, sin, wide, high, deep, ...]; lamps: [x, y, z, ...] */
+  constructor(resort, ground, { things, lamps }) {
+    const { data } = resort;
+    this.height = (x, z) => ground.height(x, z);
+    this.doors = [];
+    this.spots = [];
+    this.gates = [];
+    // Everything small that one could walk into, in squares of CELL metres: six numbers each.
+    const list = [], cells = new Map(), put = (x, z, c, s, a, b) => {
+      const r = hypot(a, b) + BODY, i = list.push(x, z, c, s, a + BODY, b + BODY) - 6;
+      for (let u = floor((x - r) / CELL); u <= floor((x + r) / CELL); u++) for (let v = floor((z - r) / CELL); v <= floor((z + r) / CELL); v++) { const k = u * 8192 + v; cells.has(k) ? cells.get(k).push(i) : cells.set(k, [i]); }
+    };
+    for (let i = 0; i < (things?.length ?? 0); i += 9) {
+      const [kind, x, , z, c, s, w, , d] = things.subarray(i, i + 9), size = THINGS[kind];
+      if (!size) continue;
+      put(x - s * size[2], z + c * size[2], c, s, size[0] * w, size[1] * d);
+      if (kind === 5) this.doors.push({ x, z, dx: -s, dz: c }), this.spots.push(...[-1, 1].map(k => ({ x: x - s * 2 + c * k * 2.3, z: z + c * 2 + s * k * 2.3, r: 0.5, yaw: atan2(-s, -c) })));
+      if (kind === 1 || kind === 7) this.spots.push(...[-1, 1].map(k => ({ x: x + c * k * 3.1, z: z + s * k * 3.1, r: 0.3 })));
+    }
+    for (let i = 0; i < lamps.length; i += 3) put(lamps[i], lamps[i + 2], 1, 0, 0.2, 0.2);
+    for (const { p, saddles } of resort.masts) put(p[0], p[2], 1, 0, saddles ? 1.4 : 0.9, saddles ? 1.4 : 0.9);
+    for (const l of data.lifts) for (const [x, , z] of [l.pts[0], l.pts.at(-1)]) {
+      this.gates.push([x, z]);
+      for (let k = 0; k < 6; k++) this.spots.push({ x: x + 9 * cos(k * 1.047), z: z + 9 * sin(k * 1.047), r: 5 });
+    }
+    const flat = Float32Array.from(list), house = (x, z, r) => {
+      const { boxes } = resort;
+      return (resort.bg.get(floor(x / 40) * 4096 + floor(z / 40)) ?? []).some(i => {
+        const c = cos(boxes[i + 2]), s = sin(boxes[i + 2]), dx = x - boxes[i], dz = z - boxes[i + 1];
+        return abs(dx * c + dz * s) < boxes[i + 3] + r && abs(dz * c - dx * s) < boxes[i + 4] + r;
+      });
+    };
+    // Some doors stand in a corner of the house, where two side by side have no room to step out.
+    this.doors = this.doors.filter(({ x, z, dx, dz }) => [0.7, 1.1, 1.5].every(a => [-0.4, 0, 0.4].every(b => !house(x + a * dx - b * dz, z + a * dz + b * dx, 0.2))));
+    this.free = (x, z) => {
+      for (const i of cells.get(floor(x / CELL) * 8192 + floor(z / CELL)) ?? []) {
+        const dx = x - flat[i], dz = z - flat[i + 1], c = flat[i + 2], s = flat[i + 3];
+        if (abs(dx * c + dz * s) < flat[i + 4] && abs(dz * c - dx * s) < flat[i + 5]) return false;
+      }
+      if (house(x, z, 0.5)) return false;
+      const { trees } = resort, c = resort.cellAt(x, z);
+      if (c) for (let k = c[0]; k < c[1]; k++) if (abs(trees[4 * k] - x) < 0.75 && abs(trees[4 * k + 2] - z) < 0.75) return false;
+      const { gx, gz } = ground.sample(x, z);
+      return gx * gx + gz * gz < 0.12;
+    };
+  }
+}

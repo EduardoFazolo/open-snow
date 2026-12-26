@@ -51,6 +51,7 @@ import { Sound } from './sound.js';
 import { UI } from './ui.js';
 import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
+import { villageMaps } from './people/town.js';
 import { Spray, Air } from './spray.js';
 import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
@@ -168,6 +169,7 @@ const day = new DayTime(+(q.get('hour') ?? 10.5)),
     new Float32Array(ln),
     new Uint8Array(rd),
   );
+const village = q.get('people') !== '0' && q.get('village') !== '0' ? await villageMaps(new Uint8Array(rd), ground) : null; // ?village=0: only the people on the runs
 rock10 = stone = crags = cragIdx = rd = null; // the graphics chip has them now, see handOver in terrain-view.js
 if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
@@ -358,8 +360,9 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   air = new Air(terrain, spray.camVel),
   wake = new Wake(terrain),
   powder = new Powder(terrain);
-// The other people on the runs (src/people/). ?people=0 without them, ?people=400 more of them. Films show who was really there: nobody.
-if (q.get('people') !== '0') resort.people = new People(await bring('/people/people.bin'), { terrain, ground, resort, cam, day, play, many: +(q.get('people') ?? 300), rnd: q.has('test') ? (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(7) : Math.random });
+const dice = n => (q.has('test') ? () => (n = (n * 16807) % 2147483647) / 2147483647 : Math.random);
+// The other people on the runs and in the village (src/people/). ?people=0 without them, ?people=400 more of them. Films show who was really there: nobody.
+if (q.get('people') !== '0') resort.people = new People(await bring('/people/people.bin'), { terrain, ground, resort, cam, day, play, many: +(q.get('people') ?? 300), rnd: dice(7), village, dice: dice(11) });
 play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
 cloudScene.add(powder.shade);

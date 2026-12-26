@@ -182,6 +182,8 @@ async function tour(far) {
       for (const r of f.runs) r.line = null;
       for (const p of f.people) p.alive = false;
       f.at = null;
+      const { street } = g.resort.people; // and those in the village
+      if (street) (street.rnd = Math.random), (street.at = null);
     },
     // Nothing moves any more, the rider neither. The grain of the film and the dither run in rounds of 61 pictures: always look at the same one.
     still = async name => {

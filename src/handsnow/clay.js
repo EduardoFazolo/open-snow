@@ -248,6 +248,43 @@ export class Clay {
       return min(a, d) - h * h * k * 0.25;
     });
   }
+  /** Somebody bursts through: all that stands within r is gone but for a rough rest, `leave` high. Every cell is changed where it lies, so even a tall heap takes a few milliseconds.
+      Returns the blocks in which nothing is left. */
+  blow(x, z, r, { seed = 0, leave = 0.05 } = {}) {
+    const c = this.cell, size = B * c, most = this.far, R = crumbs(), s = (seed * 40503) & 262143, empty = [], low = new Float32Array(B * B), in1 = new Float32Array(B * B);
+    for (let k = floor((z - r) / size); k <= floor((z + r) / size); k++) for (let i = floor((x - r) / size); i <= floor((x + r) / size); i++) {
+      const top = this.tops.get(this.#col(i, k));
+      if (top === undefined) continue;
+      let least = 1e9, some = false;
+      for (let K = 0; K < B; K++) for (let I = 0; I < B; I++) {
+        const X = (i * B + I) * c, Z = (k * B + K) * c, n = R[((((i * B + I) & 63) | (((k * B + K) & 63) << 12)) + s) & 262143], o = I + B * K;
+        low[o] = this.ground(X, Z) - this.y0 + leave * (1 + 1.3 * n);
+        in1[o] = r * (1 + 0.16 * n) - hypot(X - x, Z - z);
+        if (in1[o] > 0) (some = true), (least = min(least, low[o]));
+      }
+      if (some) for (let j = top; j >= floor(least / size); j--) {
+        const b = this.#block(i, j, k);
+        if (b === null) continue;
+        let l0 = B, l1 = -1, m0 = B, m1 = -1, q0 = B, q1 = -1, left = false;
+        for (let K = 0, o = 0; K < B; K++) for (let J = 0; J < B; J++) for (let I = 0; I < B; I++, o++) {
+          const w = I + B * K, d = min(min(((j * B + J) * c - low[w]) * 0.94, in1[w]), most), f = b.f[o];
+          if (f < 0 && d < 0) left = true;
+          if (d <= f + 1e-5 || f >= most) continue;
+          b.f[o] = d;
+          if (I < l0) l0 = I; if (I > l1) l1 = I;
+          if (J < m0) m0 = J; if (J > m1) m1 = J;
+          if (K < q0) q0 = K; if (K > q1) q1 = K;
+        }
+        if (l1 < 0) continue;
+        b.lab = null;
+        this.#freshen(b);
+        this.#wake(b, l0, l1, m0, m1, q0, q1);
+        if (!left) empty.push(b.id);
+      }
+    }
+    this.touched = true;
+    return empty;
+  }
   /** A ball that was rolled is set down here just as it is. q: how it lies, radii: its shape (roll.js). */
   ball(...how) { for (const _ of this.ballBits(...how)); }
   /** The same bit by bit, so that no picture has all the work: goes on a little with every next(). */

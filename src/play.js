@@ -72,6 +72,7 @@ export class Play {
       this.keys.add(e.code);
       if (e.code === 'KeyG' && !e.repeat && this.walking && !this.paused) this.hands.input.kneelHit = true;
       if (e.code === 'KeyB' && !e.repeat && this.walking && !this.paused) this.hands.input.ballHit = true;
+      if (e.code === 'KeyT' && !e.repeat && this.walking && !this.paused) this.hands.input.trimHit = true;
       if (!e.repeat) this.tapped.add(e.code); // a tap shorter than one picture still counts
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
@@ -94,7 +95,8 @@ export class Play {
     dom.addEventListener('contextmenu', e => this.walking && e.preventDefault());
     // The wheel: a finger, the hand, both hands wide.
     addEventListener('wheel', e => {
-      if (this.walking && !this.paused && this.hands.mode === 'kneel') this.hands.size = clamp(this.hands.size * Math.exp(-e.deltaY * 0.0022), 0.35, 1.7);
+      if (this.walking && !this.paused && this.hands.trim?.kind) this.hands.trim.turn = clamp(this.hands.trim.turn - e.deltaY * 0.002, -1.6, 1.6);
+      else if (this.walking && !this.paused && this.hands.mode === 'kneel') this.hands.size = clamp(this.hands.size * Math.exp(-e.deltaY * 0.0022), 0.35, 1.7);
     }, { passive: true });
     const letGo = () => (this.hands.input.main = this.hands.input.other = false);
     addEventListener('blur', letGo);
@@ -342,7 +344,7 @@ export class Play {
   /** Keys and pad become hands: trigger and left button take and throw, the others pull, kneel down, make a ball and pat. */
   #handle(on, w) {
     const i = this.hands.input, p = this.pad?.buttons, held = n => (p?.[n]?.value ?? 0) > 0.3, was = (this.padWas ??= {});
-    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'kneel', 'kneelHit'], [1, 'ball', 'ballHit']]) {
+    for (const [n, k, hit] of [[7, 'main', 'mainHit'], [6, 'other', 'otherHit'], [3, 'kneel', 'kneelHit'], [1, 'ball', 'ballHit'], [12, 'trim', 'trimHit']]) {
       const now = held(n);
       if (now && !was[n]) i[hit] = true;
       if (k === 'main' || k === 'other') now !== !!was[n] && (i[k] = now);

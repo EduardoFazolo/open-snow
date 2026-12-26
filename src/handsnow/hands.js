@@ -8,6 +8,9 @@ import { Lump } from './lump.js';
 import { Rolling, HEAVY } from './rolling.js';
 import { Roll } from './roll.js';
 import { Crumbs, lumpMaterial } from './look.js';
+import { KINDS, Trim } from './trim.js';
+import { tileOf } from './clay.js';
+import { TrimLook } from './trim-look.js';
 import { HAND, CHEST, HEAD, BELLY } from '../motion/skeleton.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { clamp, lerp, smoothstep: smooth } = THREE.MathUtils, R = Math.random;
@@ -27,7 +30,7 @@ class Glide {
 }
 
 export class Hands {
-  input = { main: false, other: false, mainHit: false, otherHit: false, kneelHit: false, ballHit: false, pack: false, dig: false, walk: 0, side: 0, x: 0, y: 0 };
+  input = { main: false, other: false, mainHit: false, otherHit: false, kneelHit: false, ballHit: false, trimHit: false, pack: false, dig: false, walk: 0, side: 0, x: 0, y: 0 };
   mode = 'free';
   t = 0;
   size = 1; // how much of the hand takes part: 0.35 a finger, 1.7 both hands wide
@@ -56,6 +59,7 @@ export class Hands {
     Object.assign(this, { ground, walker, figure, tracks });
     this.snow = tracks.worked ?? null;
     this.roll = new Rolling(this);
+    if (this.snow) this.trim = new Trim({ clay: this.snow.clay, ready: (x, z) => this.snow.ready(x, z, 0.3), floor: (x, z) => this.floor(x, z), height: (x, z) => ground.height(x, z) });
   }
   /** Once the world can be drawn. */
   join(terrain, forest) {
@@ -69,6 +73,11 @@ export class Hands {
     this.loads = [3, 8].map(seed => ({ r: 0, mesh: this.#mesh(new Lump().add(0, 0, 0, 0.05, seed, 1.5, 0.8)) }));
     for (const l of this.loads) l.mesh.visible = false;
     this.group.add(this.trace, ...this.loads.map(l => l.mesh));
+    if (!this.trim) return;
+    this.things = new TrimLook(terrain);
+    this.group.add(...this.things.meshes);
+    this.trim.load();
+    this.snow.forgot = () => this.trim.forget();
   }
   /** He stands still for this. */
   get busy() { return this.mode === 'set' || this.mode === 'kneel' || this.mode === 'ball' || this.mode === 'take' || this.mode === 'lay'; }
@@ -243,6 +252,7 @@ export class Hands {
           this.base = this.held.lump instanceof Roll ? (this.pieces.find(o => !o.v && !o.fixed && o.lump instanceof Roll && Math.hypot(o.pos.x - s.at.x, o.pos.z - s.at.z) < o.reach + 0.15) ?? null) : null;
           this.go('lay');
         } else if (i.otherHit || i.kneelHit) { if (!this.held) this.#kneel(); }
+        else if (i.trimHit && !this.held && this.trim) this.#kneel(), this.mode === 'kneel' && this.#next();
         else if (i.ballHit && this.held) this.#set(this.held);
         else if (i.ballHit) {
           const s = this.aim();
@@ -393,7 +403,7 @@ export class Hands {
       h.curl += (h.goal.curl - h.curl) * quick;
     }
     this.#stand(dt);
-    i.mainHit = i.otherHit = i.kneelHit = i.ballHit = false;
+    i.mainHit = i.otherHit = i.kneelHit = i.ballHit = i.trimHit = false;
     i.x = i.y = 0;
     w.hands = this;
   }
@@ -555,7 +565,8 @@ export class Hands {
     // The mouse moves his hands; the view goes after them softly.
     L.yaw += i.x;
     L.pitch = clamp(L.pitch - i.y, -1.42, 0.7);
-    const tool = i.main ? (i.dig ? 'dig' : 'more') : i.other ? 'pull' : i.pack ? 'pat' : null, off = L.yaw - w.yaw, k = 1 - Math.exp(-(tool === 'pull' ? 1.6 : 4) * dt);
+    if (i.trimHit && this.trim && t > 0.3) this.#next();
+    const tool = this.trim?.kind ? null : i.main ? (i.dig ? 'dig' : 'more') : i.other ? 'pull' : i.pack ? 'pat' : null, off = L.yaw - w.yaw, k = 1 - Math.exp(-(tool === 'pull' ? 1.6 : 4) * dt);
     w.yaw += off * k + clamp(off * (1 - k), -99, -0.42) + 0.42 + clamp(off * (1 - k), 0.42, 99) - 0.42;
     const tip = L.pitch - 0.02 - w.pitch;
     w.pitch = clamp(w.pitch + tip * k + Math.min(tip * (1 - k) + 0.34, 0) + Math.max(tip * (1 - k) - 0.34, 0), -1.35, 0.7);
@@ -620,7 +631,8 @@ export class Hands {
         this.world(this.own(p.at, a).add(b.set(0.06 - 0.13 * pull, 0, 0)), p.at);
         this.#glove(h, p.at, p.n, k < 1 ? -0.004 : 0.05 * Math.sin((k - 1) * Math.PI), { curl: 0.5, turn: -0.75 });
       }
-    } else this.#rest1(z);
+    } else if (this.trim?.kind) this.#dress(dt, can);
+    else this.#rest1(z);
     for (const [h, l] of this.loads.entries()) if (tool !== 'more') l.r = 0;
     // What his hands cut off falls at once; only while he pulls it waits until he lets go.
     if (tool === 'more' || tool === 'pat') this.dirty = true;
@@ -715,6 +727,7 @@ export class Hands {
     const long = go.length();
     if (long > 0.0006) {
       S.do('drag', H.p.x, H.p.y, H.p.z, go.x, go.y, go.z, r);
+      this.trim?.drag(H.p, go, r);
       H.p.add(go);
       this.dirty = true;
       const was = H.went;
@@ -735,11 +748,49 @@ export class Hands {
       G.curl = 0.42;
     }
   }
+  /** Another thing out of his pocket. */
+  #next() {
+    this.trim.next();
+    this.fresh = this.push = 0;
+  }
+  /** A stone, a twig or a carrot in his right hand, held just off the snow where he looks. Left presses it in, right takes out the one he looks at. */
+  #dress(dt, can) {
+    const T = this.trim, i = this.input, cur = this.cur, K = KINDS[T.kind];
+    if (i.otherHit) {
+      const e = this.eye(V()), g = this.gaze(V(), this.look.pitch), old = T.pick(e, g);
+      if (old) T.take(old), this.events.push({ type: 'grab', force: 0.15, firm: 0.5, at: cur.p.clone() }), this.crumbs.drop(old.x, old.y, old.z, 0.003, 0, 0.1, 0);
+      else return void ((T.kind = null), (this.thing = null));
+    }
+    this.fresh += dt;
+    if (this.push > 0 || (i.mainHit && can && this.fresh > 0.3)) this.push += dt / 0.24;
+    const way = a.set(...T.way(T.kind, cur.n, T.turn)).clone(), out = smooth(this.fresh, 0.02, 0.34), at = cur.p.clone().addScaledVector(way, lerp(0.05, 0, smooth(this.push, 0.1, 0.8)));
+    at.lerpVectors(this.world(a.set(0.2, 0.55, 0.34), V()), at, out);
+    if (!this.thing || this.thing.kind !== T.kind) this.thing = { kind: T.kind, size: 1, was: null };
+    Object.assign(this.thing, { x: at.x, y: at.y, z: at.z, d: way.toArray(), turn: T.kind === 'stone' ? 0.7 : 0.4, open: 1 });
+    if (this.push >= 1) {
+      T.put(T.kind, cur.p, way.toArray(), this.thing.turn).open = 1;
+      this.events.push({ type: 'press', force: 0.3, at: cur.p.clone() });
+      if (T.kind !== 'stone') for (let k = 0; k < 3; k++) this.crumbs.drop(at.x + way.x * 0.03 + (R() - 0.5) * 0.02, at.y, at.z + way.z * 0.03 + (R() - 0.5) * 0.02, 0.0012 + 0.0016 * R(), way.x * 0.2, 0.1, way.z * 0.2); // clear of the snow, so that they fall down before it
+      this.push = this.fresh = 0;
+      this.thing = null;
+    }
+    // Finger tips and thumb hold it a little way up, the arm comes from his right shoulder.
+    const G = this.palms[1].goal, up = Math.min(K.out * 0.55, 0.13) + 0.004, tip = at.clone().addScaledVector(way, up), own = this.own(tip, V());
+    G.way.subVectors(own, b.set(-0.1, own.y + 0.16, 0.42)).normalize();
+    G.out.set(0.1, -0.35, -1);
+    G.out.addScaledVector(G.way, -G.out.dot(G.way)).normalize();
+    G.p.copy(own).addScaledVector(G.way, -0.062).addScaledVector(G.out, -0.02);
+    G.curl = 0.62;
+    // The left one leans on low snow; before something tall it hangs, and hides nothing.
+    if (this.how.tall < 0.5) { const rest = this.#beside(0, 0.13); this.#glove(0, rest.at, rest.n, 0.014, { curl: 0.16, turn: 0.05 }); }
+    else { const g = this.palms[0].goal; g.p.set(0.16, this.how.knees ? 0.5 : 0.78, -0.33); g.way.set(0.45, -0.88, 0.1).normalize(); g.out.set(0.1, 0.05, 1).addScaledVector(g.way, -0.1).normalize(); g.curl = 0.4; }
+  }
   /** The button is let go: what no longer hangs on anything comes down. */
   #stop() {
     if (this.dirty) this.tidy();
     this.hold = null;
     this.tool = null;
+    if (this.mode !== 'kneel') this.thing = null;
     for (const l of this.loads ?? []) (l.r = 0), (l.from = null);
   }
   // ---- whoever comes along
@@ -769,24 +820,33 @@ export class Hands {
     const l = Math.hypot(px, pz);
     if (l > 0.01) (w.pos.x += (px / l) * 0.03), (w.pos.z += (pz / l) * 0.03), (w.pos.y = this.ground.height(w.pos.x, w.pos.z));
   }
-  /** On the board: he goes right through, and it flies. */
+  /** On the board: he goes right through, and it flies. The nose gets there first. */
   rideInto(p, vel) {
-    const was = this.rode ?? p, l = Math.hypot(p.x - was.x, p.z - was.z), v = vel.length();
-    if (!this.snow?.clay.blocks.size || l > 3) return void (this.rode = (this.rode ?? V()).copy(p));
-    for (let k = Math.max(Math.ceil(l / 0.22), 1) - 1; k >= 0; k--) {
-      const x = p.x - (vel.x / (v || 1)) * 0.22 * k, z = p.z - (vel.z / (v || 1)) * 0.22 * k, h = this.heaped(x, z);
+    const v = vel.length(), ux = vel.x / (v || 1), uz = vel.z / (v || 1), px = p.x + ux * 0.5, pz = p.z + uz * 0.5, was = (this.rode ??= V(px, p.y, pz)), l = Math.hypot(px - was.x, pz - was.z);
+    if (!this.snow?.clay.blocks.size || l > 3) return void was.set(px, p.y, pz);
+    for (let k = Math.max(Math.ceil(l / 0.2), 1) - 1; k >= 0; k--) {
+      const x = px - ux * 0.2 * k, z = pz - uz * 0.2 * k, h = this.heaped(x, z);
       if (h < 0.05) continue;
-      const S = this.snow, y = S.floor.height(x, z);
-      S.do('take', x, y + 0.1 + h * 0.5, z, 0.25, { seed: (R() * 999) | 0, torn: 1.6, flat: 0.8 + h });
-      this.struck = V(x, y + h * 0.5, z);
-      for (let m = 0; m < 26; m++) this.crumbs.drop(x + (R() - 0.5) * 0.4, y + R() * h, z + (R() - 0.5) * 0.4, 0.003 + 0.022 * R() ** 3, vel.x * (0.2 + 0.7 * R()) + (R() - 0.5) * 2, 0.6 + R() * (1 + v * 0.16), vel.z * (0.2 + 0.7 * R()) + (R() - 0.5) * 2);
-      this.hit?.(V(x, y + h * 0.5, z), V(0, 1, 0), Math.min(v + 3, 14), Math.min(0.06 + h * 0.3, 0.16));
-      this.events.push({ type: 'splat', force: clamp(v / 12, 0.3, 1), at: V(x, y + h * 0.5, z) });
-      this.rode = V(x, p.y, z);
-      return; // the rest with the next picture
+      const S = this.snow, y = S.floor.height(x, z), tall = smooth(h, 0.1, 0.5), r = lerp(0.3, 0.55, tall), X = x + ux * r * 0.6, Z = z + uz * r * 0.6;
+      let high = h;
+      for (const o of [0.2, 0.4]) high = Math.max(high, this.heaped(x + ux * o, z + uz * o));
+      S.blow(X, Z, r, { seed: (R() * 999) | 0, leave: Math.min(0.35 * high, 0.05) });
+      this.trim?.burst(X, y + high * 0.5, Z, r + 0.15, vel.x, 0, vel.z);
+      this.struck = 7;
+      this.torn = tileOf(Math.floor(X / S.clay.cell / 16), Math.floor(Z / S.clay.cell / 16));
+      for (let m = 0; m < 30 + 70 * tall; m++) {
+        const f = R(), o = Math.sqrt(R()) * r * 0.7, w = R() * 6.283, out = 0.25 + 0.75 * R();
+        this.crumbs.drop(X + Math.cos(w) * o, y + f * high, Z + Math.sin(w) * o, 0.003 + (0.022 + 0.026 * tall) * R() ** 3, vel.x * 0.75 * out + Math.cos(w) * (0.6 + v * 0.07) * R(), 0.5 + R() * (0.8 + v * 0.15) * (0.6 + f), vel.z * 0.75 * out + Math.sin(w) * (0.6 + v * 0.07) * R());
+      }
+      // what was heaped up lies about in lumps, further along his way
+      if (high > 0.25) for (let m = 0; m < 7; m++) (this.falls ??= []).push({ x: X + ux * (0.2 + v * 0.13 * R()) + (R() - 0.5) * 1.1, z: Z + uz * (0.2 + v * 0.13 * R()) + (R() - 0.5) * 1.1, r: 0.03 + 0.07 * R() ** 2, t: 0.35 + 0.06 * m });
+      for (const f of tall > 0.5 ? [0.2, 0.55, 0.9] : [0.5]) this.hit?.(V(X, y + high * f, Z), V(0, 1, 0), Math.min(v + 3, 14), Math.min(0.06 + high * 0.3, 0.16));
+      this.events.push({ type: 'splat', force: clamp(v / 12, 0.3, 1), at: V(X, y + high * 0.5, Z) });
+      return void was.set(x, p.y, z); // the rest with the next picture
     }
-    this.rode = (this.rode ?? V()).copy(p);
-    if (this.struck) this.tidy(), (this.struck = null); // he is through: what now hangs in the air comes down
+    was.set(px, p.y, pz);
+    // he is through: what now hangs in the air comes down. It is searched for a little with every picture.
+    if (this.struck && --this.struck < 1) this.snow.clay.prepare(this.torn, 1.2) ? this.tidy() : (this.struck = 1);
   }
   // ---- throwing
   /** k 1: far back, 0: over the shoulder, -1: stretched out ahead. */
@@ -882,13 +942,14 @@ export class Hands {
     }
     return open;
   }
-  /** What flies and falls, also when he rides again. solid: (x, y, z, r, out) trunks and walls. */
-  pass(dt, solid) {
+  /** What flies and falls, also when he rides again. solid: (x, y, z, r, out) trunks and walls. at: where he is. */
+  pass(dt, solid, at = this.walker.pos) {
     if (!this.crumbs) return;
     const floor = (x, z) => this.floor(x, z);
     this.crumbs.pass(dt, floor);
     this.#arrive(dt);
     this.solid = solid;
+    if (this.trim) this.#keepUp(dt, at);
     for (const p of [...this.pieces]) {
       if (p.fixed && !this.snow.work.length && !this.snow.busy) { this.pieces.splice(this.pieces.indexOf(p), 1); this.drop(p); continue; } // now the ground shows it
       if (p.run && p !== this.roll.ball) this.roll.run(p, dt, solid);
@@ -910,6 +971,21 @@ export class Hands {
       this.forest?.pass?.(a.copy(p.pos).setY(p.pos.y - 1.1), p.v.x, p.v.z); // boughs in its way give their snow
     }
     this.place();
+  }
+  /** What sticks in the snow: does it still hold, does it still get sun? */
+  #keepUp(dt, at) {
+    const T = this.trim, S = this.snow, p = at;
+    if (this.mode !== 'kneel') this.thing = T.kind = null;
+    if (T.list.length || this.thing) {
+      this.look1 = (this.look1 ?? 0) - dt;
+      if (this.look1 < 0) {
+        this.look1 = 0.3;
+        if (this.checked !== S.did) (this.checked = S.did), T.check(at.x, at.z, 4);
+        T.shine(this.terrain.sunDir.value, at.x, at.z);
+      }
+    }
+    T.pass(dt);
+    this.things.draw(T, this.thing, at, t => (Math.hypot(t.x - p.x, t.z - p.z) < 3 ? this.#sun({ pos: c.set(t.x, t.y, t.z).clone() }) : 1));
   }
   /** It hits snow somebody has shaped: a dent where it struck, and part of it stays on. */
   #smack(p) {

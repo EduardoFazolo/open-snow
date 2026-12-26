@@ -167,3 +167,13 @@ test('where worked snow goes on into the ground it never comes out into the open
     assert.ok(quads > 100);
   }
 });
+test('somebody bursts through: a tall heap is gone at once, a low rough rest stays, and both cores agree', () => {
+  const make = () => { const c = new Clay(() => 0); for (const [y, r] of [[0.25, 0.3], [0.65, 0.22], [0.95, 0.15]]) c.add(0, y, 0, r, { seed: 4, lumpy: 0.3 }); return c; };
+  const a = make(), b = make(), t = performance.now(), gone = a.blow(0.05, 0, 0.55, { seed: 7 }), took = performance.now() - t;
+  b.blow(0.05, 0, 0.55, { seed: 7 });
+  assert.ok(gone.length > 60, `${gone.length} blocks are empty`);
+  assert.ok(took < 60, `${took.toFixed(1)} ms`);
+  for (let x = -0.4; x < 0.41; x += 0.1) for (let z = -0.4; z < 0.41; z += 0.1) { const h = a.top(x, z); if (h !== null) assert.ok(h < 0.14, `${h} still stands`); }
+  for (const [id, q] of a.blocks) assert.deepEqual(q.f, b.blocks.get(id).f);
+  assert.equal(a.loose().filter(f => f.r > 0.03).length, 0);
+});

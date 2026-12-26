@@ -57,6 +57,7 @@ export class WorkedSnow {
     this.floor.squares.clear();
     this.floor.last = null;
     this.keep.forget();
+    this.forgot?.();
     this.wait.clear();
     this.work = this.work.filter(([n]) => n === 'middle' || n === 'sun' || n === 'open');
     this.work.push(['forget', [++this.era]]);
@@ -149,6 +150,8 @@ export class WorkedSnow {
     this.clay.dirty.clear();
     return out;
   }
+  /** Somebody bursts through (`blow` in clay.js). What is gone is not drawn from this picture on, whatever the other core is still busy with. */
+  blow(...how) { for (const id of this.do('blow', ...how)) this.wait.delete(id), this.#hide(id); }
   /** A large touch: the other core does it at once, here it goes on a little with every picture. */
   slowly(name, bits, ...args) {
     while (this.slow) this.#on(1e9);

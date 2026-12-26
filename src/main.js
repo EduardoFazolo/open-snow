@@ -831,7 +831,7 @@ window.game = {
     for (const e of play.steps) spray.kick(e, play.walker);
     if (!play.walking && !play.ride && !play.falling && play.rider.grounded) play.hands.rideInto(play.rider.pos, play.rider.vel);
     else play.hands.rode = null;
-    play.hands.pass(dt, play.figure.obstacles);
+    play.hands.pass(dt, play.figure.obstacles, play.at);
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
     newSnow?.pass(dt);
@@ -933,13 +933,15 @@ if (q.get('warm') !== '0') {
   const { trace } = play.hands,
     { root } = play.figure;
   root.visible = !(trace.visible = true);
+  for (const m of play.hands.things?.meshes ?? []) m.visible = true;
   castShadow();
   root.visible = !(trace.visible = false);
+  for (const m of play.hands.things?.meshes ?? []) m.visible = false;
   await warm(
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [resort.cabinOf('big').solid, resort.cabinOf('big').glass, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   if (terrain.walls) terrain.walls.ready = false;
   await tracks.worked?.prepare();

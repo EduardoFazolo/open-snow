@@ -436,14 +436,10 @@ export class GameAudio {
       t = c.currentTime + wait + 0.004,
       src = c.createBufferSource(),
       v = c.createGain();
-    src.buffer = take.buffer;
     src.playbackRate.value = rate * (0.97 + random() * 0.06);
-    if (rise) {
-      v.gain.setValueAtTime(0, t);
-      v.gain.linearRampToValueAtTime(g, t + rise);
-    } else v.gain.value = g;
-    if (long) v.gain.setValueAtTime(g, t + max(rise, long * 0.45)), v.gain.linearRampToValueAtTime(0, t + long); // only its beginning
-    let node = src;
+    v.gain.value = rise ? 0 : g;
+    let node = src.connect(c.createGain());
+    node.gain.value = take.gain;
     const d = x === undefined ? 0 : hypot(x, y, z);
     if (d > 12 || cut < 18000) {
       const f = c.createBiquadFilter();
@@ -483,7 +479,18 @@ export class GameAudio {
       v.connect(e);
       e.connect(this.space.far);
     }
-    src.start(t, take.at + from, take.length - from);
+    const go = buffer => {
+      const at = max(t, c.currentTime);
+      if (rise) {
+        v.gain.setValueAtTime(0, at);
+        v.gain.linearRampToValueAtTime(g, at + rise);
+      }
+      if (long) v.gain.setValueAtTime(g, at + max(rise, long * 0.45)), v.gain.linearRampToValueAtTime(0, at + long); // only its beginning
+      src.buffer = buffer;
+      src.start(at, from, take.length - from);
+    };
+    if (take.buffer.then) take.buffer.then(go).catch(e => console.warn('Open Snow sound', family, e.message));
+    else go(take.buffer);
     src.onended = () => {
       v.disconnect();
       w.disconnect();
@@ -1091,10 +1098,12 @@ export class GameAudio {
       const take = this.bank.take('groomer_far', 0.5);
       if (!take) return;
       const src = this.ctx.createBufferSource(), env = this.ctx.createGain(), end = now + take.length - 0.05;
-      src.buffer = take.buffer;
       env.gain.setValueAtTime(0, now), env.gain.linearRampToValueAtTime(1, now + 2.4), env.gain.setValueAtTime(1, end - 2.5), env.gain.linearRampToValueAtTime(0, end);
       src.connect(env).connect(D.vol);
-      src.start(now, take.at, take.length);
+      Promise.resolve(take.buffer).then(b => {
+        src.buffer = b; // a few milliseconds later, while it is still silent
+        src.start(max(now, this.ctx.currentTime), 0, take.length);
+      });
       src.onended = () => env.disconnect();
       D.next = end - 2.4;
     }

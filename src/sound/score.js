@@ -1,4 +1,5 @@
 // Music comes and goes with the light. Two performances per mood, in three stems that follow your speed.
+import { Packed, Tape } from './tape.js';
 const STEMS = ['body', 'detail', 'space'],
   INTRO = 11.6,
   MORE = { day: ['col', 'horizon'], night: ['stars'] }, // pieces with an opening of their own, always played from the start
@@ -19,10 +20,11 @@ export class Score {
       return g;
     });
   }
-  async #load(name) {
+  async #load(name, skip) {
     const r = await fetch(`/audio/${name}.opus`);
     if (!r.ok) throw Error(`${name} ${r.status}`);
-    return this.ctx.decodeAudioData(await r.arrayBuffer());
+    const packed = new Packed(await r.arrayBuffer());
+    return new Tape(this.ctx, packed, skip, packed.duration - skip).load();
   }
   update(dt, s, speed, now, off) {
     const h = s.hour ?? 12,
@@ -37,6 +39,7 @@ export class Score {
       this.playing = this.voices = null;
     }
     if (off) return;
+    this.voices?.forEach(v => v.feed());
     if (!this.playing) {
       this.delay -= dt * (0.25 + 0.75 * speed);
       if (this.delay > 2 || this.loading) return;
@@ -45,12 +48,13 @@ export class Score {
         const list = [mood + 1, ...(MORE[mood] ?? []).slice(0, 1), mood + 2, ...(MORE[mood] ?? []).slice(1)],
           n = (this.next[mood] ?? Math.floor(Math.random() * list.length)) % list.length;
         this.ready = this.buffers = null;
-        this.loading = Promise.all(STEMS.map(k => this.#load(`${list[n]}-${k}`)))
+        this.own = !list[n].startsWith(mood);
+        const skip = this.heard[mood] && !this.own ? INTRO : 0; // the shared opening is only played the first time
+        this.loading = Promise.all(STEMS.map(k => this.#load(`${list[n]}-${k}`, skip)))
           .then(b => {
             this.buffers = b;
             this.ready = mood;
             this.next[mood] = n + 1;
-            this.own = !list[n].startsWith(mood);
           })
           .catch(e => {
             console.warn('Open Snow music', e.message);
@@ -62,18 +66,12 @@ export class Score {
         return;
       }
       if (this.delay > 0) return;
-      const start = now + 0.05,
-        skip = this.heard[mood] && !this.own ? INTRO : 0;
+      const start = now + 0.05;
       this.heard[mood] ||= !this.own;
       this.playing = mood;
-      this.until = start + this.buffers[0].duration - skip; // the shared opening is only played the first time
-      this.voices = this.buffers.map((b, i) => {
-        const v = this.ctx.createBufferSource();
-        v.buffer = b;
-        v.connect(this.parts[i]);
-        v.start(start, skip);
-        return v;
-      });
+      this.until = start + this.buffers[0].length;
+      this.voices = this.buffers;
+      this.voices.forEach((v, i) => v.play(start).connect(this.parts[i]));
       this.ready = this.buffers = null;
     }
     const e = this.playing === 'night' ? 0.37 : 0.61,

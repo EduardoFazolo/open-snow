@@ -1,3 +1,4 @@
+import { Packed, Tape } from './tape.js';
 // Each pair is the typical 3–9 kHz and 300–1000 Hz level of the synthetic
 // take, measured in the same units as tools/replay/bands.py.
 const levels = { glide: [9.7, 24.7], run: [15.2, 25.7], carve: [18.7, 28.7], scrape: [15.5, 29.7], rest: [17.1, 23.1] };
@@ -55,6 +56,8 @@ export class FilmSnow {
   async load() {
     const files = await (await fetch(url + 'manifest.json')).json();
     const decoder = new OfflineAudioContext(2, 1, 32000);
+    this.decoder = decoder;
+    const packed = async file => new Packed(await (await fetch(url + file)).arrayBuffer());
     const decode = async file => decoder.decodeAudioData(await (await fetch(url + file)).arrayBuffer());
     const gust = await decode('gusts.wav');
     const input = this.ctx.createGain(),
@@ -77,7 +80,7 @@ export class FilmSnow {
             return;
           }
           if (!item[i]) return;
-          const buffer = await decode(item[i]);
+          const buffer = await packed(item[i]);
           if (this.closed) return;
           if (!i) {
             const input = this.ctx.createGain(),
@@ -116,23 +119,37 @@ export class FilmSnow {
   // Scatter long, overlapping excerpts. The next take starts at a different
   // offset even under constant pressure; neither file ends at the seam.
   stream(layer, now, random = layer === this.gust ? this.contactRandom : Math.random) {
+    layer.tapes?.forEach(t => t.feed());
     if (now < layer.next - 0.25) return;
     const { takes, input } = layer,
       n = takes.length;
     layer.index = (layer.index + 1 + Math.floor(random() * Math.max(1, n - 1))) % n;
-    const src = this.ctx.createBufferSource(),
-      env = gain(this.ctx, input);
+    const env = gain(this.ctx, input);
     const start = Math.max(layer.next, now + 0.008),
       duration = 9 + random() * 9,
       overlap = 0.42;
-    src.buffer = takes[layer.index];
-    src.playbackRate.value = 0.965 + 0.07 * random();
-    src.connect(env);
+    const take = takes[layer.index],
+      rate = 0.965 + 0.07 * random();
     env.gain.setValueCurveAtTime(fade, start, layer.next ? overlap : 0.08);
     env.gain.setValueCurveAtTime(fall, start + duration - overlap, overlap);
-    src.start(start, random() * (src.buffer.duration - duration * 1.04));
-    src.stop(start + duration);
-    src.onended = () => env.disconnect();
+    const at = random() * (take.duration - duration * 1.04);
+    if (take instanceof Packed) {
+      // ready: the tools that make a film's sound ahead of the clock wait for it
+      const { decoder } = this,
+        tape = new Tape(this.ctx, take, at, duration, { decoder, reach: 1.04, track: job => (this.ready = Promise.all([this.ready, job])) });
+      tape.play(start, rate).connect(env);
+      tape.feed();
+      tape.ended = () => env.disconnect();
+      layer.tapes = [tape, ...(layer.tapes ?? [])].slice(0, 2);
+    } else {
+      const src = this.ctx.createBufferSource();
+      src.buffer = take;
+      src.playbackRate.value = rate;
+      src.connect(env);
+      src.start(start, at);
+      src.stop(start + duration);
+      src.onended = () => env.disconnect();
+    }
     layer.next = start + duration - overlap;
   }
   shot(name, now, level, sharp = false) {

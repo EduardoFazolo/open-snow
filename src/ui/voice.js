@@ -1,5 +1,6 @@
 // The sounds of the screens. Small moves are almost nothing; a full musical answer is kept for a choice, a place, a ride that begins. Behind them, as long as the
 // mountain is seen from above, its air: always there, moving with the view. Made for the game (tools/audio/listen/), judged against Steep in docs/STEEP-AUDIO.md.
+import { Packed, Tape, player } from '../sound/tape.js';
 const CUES = {
     // file, loudness, highest tone let through
     move: ['move', 0.42, 6500],
@@ -46,11 +47,12 @@ export class Voice {
     }
     return ctx;
   }
-  #load(name) {
+  #load(name, long) {
     if (!this.bank.has(name)) {
-      const got = fetch(`/audio/${name}.opus`)
-        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(Error(`${name} ${r.status}`))))
-        .then(b => this.audio.ctx.decodeAudioData(b));
+      const { ctx } = this.audio,
+        got = fetch(`/audio/${name}.opus`)
+          .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(Error(`${name} ${r.status}`))))
+          .then(b => (long ? player(ctx).then(() => new Packed(b)) : ctx.decodeAudioData(b)));
       got.catch(() => this.bank.delete(name));
       this.bank.set(name, got);
     }
@@ -92,14 +94,13 @@ export class Voice {
     this.score.gain.setTargetAtTime(level * 0.62, c.currentTime, seconds);
     if (level && !this.piece) {
       const mine = (this.piece = { v: null });
-      this.#load('first_ridge')
-        .then(b => {
+      this.#load('first_ridge', true)
+        .then(b => new Tape(c, b, 0, b.duration).load())
+        .then(v => {
           if (this.piece !== mine || !this.level) return void (this.piece = null);
-          const v = (mine.v = c.createBufferSource());
-          v.buffer = b;
-          v.connect(this.score);
-          v.onended = () => this.piece === mine && this.level && setTimeout(() => this.piece === mine && ((this.piece = null), this.level && this.music(this.level)), 45000);
-          v.start();
+          mine.v = v;
+          v.ended = () => this.piece === mine && this.level && setTimeout(() => this.piece === mine && ((this.piece = null), this.level && this.music(this.level)), 45000);
+          v.play(c.currentTime + 0.01).connect(this.score);
         })
         .catch(() => (this.piece = null));
     } else if (!level && this.piece) {
@@ -117,21 +118,19 @@ export class Voice {
     this.hollow.frequency.setTargetAtTime(330 + 520 * (1 - high) + 1500 * rush, now, 0.28);
     if (!level || (this.windy -= dt) > 0) return;
     this.windy = 7;
-    this.#load('v2/world/air_summit')
-      .then(b => {
-        const v = c.createBufferSource(),
-          g = c.createGain(),
-          t = c.currentTime + 0.05,
-          long = 13;
-        v.buffer = b;
-        v.playbackRate.value = rand(0.82, 1.04);
+    const long = 13,
+      rate = rand(0.82, 1.04);
+    this.#load('v2/world/air_summit', true)
+      .then(b => new Tape(c, b, rand(0, Math.max(b.duration - long * 1.05, 0)), long, { reach: 1.05 }).load())
+      .then(v => {
+        const g = c.createGain(),
+          t = c.currentTime + 0.05;
         g.gain.setValueAtTime(0, t);
         g.gain.linearRampToValueAtTime(1, t + 5);
         g.gain.setValueAtTime(1, t + long - 5);
         g.gain.linearRampToValueAtTime(0, t + long);
-        v.connect(g).connect(this.hollow);
-        v.start(t, rand(0, Math.max(b.duration - long * 1.05, 0)));
-        v.stop(t + long);
+        v.play(t, rate).connect(g).connect(this.hollow);
+        v.ended = () => g.disconnect();
       })
       .catch(() => {});
   }

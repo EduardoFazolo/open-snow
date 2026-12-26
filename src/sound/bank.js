@@ -1,7 +1,13 @@
 // The recorded material. Long textures are woven, never looped: every few seconds a new stretch from somewhere else in the
 // recording fades in over the last one. Single events are dealt like cards, so none returns until the others were heard.
+import { Packed, Tape, player } from './tape.js';
 const db = v => 10 ** (v / 20),
-  REF = -23;
+  REF = -23,
+  small = d => {
+    const x = new Int16Array(d.length);
+    for (let i = 0; i < x.length; i++) x[i] = Math.round(Math.max(-1, Math.min(d[i], 1)) * 32767);
+    return x;
+  };
 export class Bank {
   textures = {};
   takes = {};
@@ -13,6 +19,7 @@ export class Bank {
     this.sets = sets ?? ['v2/board', 'v2/world', 'v3/board', 'v3/world', 'v3/bed', 'v4/board', 'v5/board'];
   } // later recordings replace earlier ones of the same name
   async open() {
+    await player(this.ctx);
     const found = await Promise.all(
       this.sets.map(async set => {
         try {
@@ -42,39 +49,52 @@ export class Bank {
           this.takes[k] = { url: root + t.file, list: t.takes, kind: t.kind, set };
       }
   }
+  /** Whatever is on its way for this sound is in e.loading, for the tools that make a ride's sound without waiting for the clock. */
+  #track(e, job) {
+    const all = (e.loading = Promise.all([e.loading, job]).finally(() => e.loading === all && (e.loading = null)));
+    return job;
+  }
   #fetch(e) {
-    return (e.loading ??= fetch(e.url)
-      .then(r => r.arrayBuffer())
-      .then(b => this.#decoder(e).decodeAudioData(b))
-      .then(async b => {
-        e.buffer = e.mono && b.numberOfChannels > 1 ? await this.#mono(b) : b;
-        e.loading = null;
-        if (e.list) this.#order(e);
-        return e;
-      })
-      .catch(err => {
-        console.warn('Open Snow sound', e.url, err.message);
-        e.failed = true;
-      }));
+    return (e.coming ??= this.#track(
+      e,
+      fetch(e.url)
+        .then(r => r.arrayBuffer())
+        .then(b => {
+          e.packed = new Packed(b);
+          return e.list && this.#deal(e);
+        })
+        .then(() => e)
+        .catch(err => {
+          console.warn('Open Snow sound', e.url, err.message);
+          e.failed = true;
+        })
+        .finally(() => (e.coming = null)),
+    ));
+  }
+  /** Single events. What answers the rider lies ready, in 16 bits and without the pauses between the takes; the far sounds of the mountain are unpacked one
+      by one when they are heard. Both are put in order once, softest to heaviest. */
+  async #deal(e) {
+    const ready = e.set === 'board',
+      loud = [],
+      rate = this.ctx.sampleRate;
+    if (!ready && e.rank) return;
+    e.ready = ready ? [] : null;
+    for (const [i, [at, length]] of e.list.entries()) {
+      const data = await e.packed.unpack(this.ctx, Math.floor(at * rate), Math.ceil(length * rate) + 1),
+        x = data[0];
+      let p = 0;
+      for (let k = 0; k < Math.floor(length * rate); k += 7) p += x[k] ** 2;
+      loud.push([i, p]);
+      e.ready?.push(data.map(d => small(d)));
+    }
+    e.rank = loud.sort((p, q) => p[1] - q[1]).map(p => p[0]);
+    if (ready) e.packed = null;
   }
   /** Wide backgrounds hold nothing above 15 kHz, so they are unpacked at a lower rate and take a third less memory. */
   #decoder(e) {
     return e.set === 'world' && !e.list ? (this.low ??= new OfflineAudioContext(2, 1, 32000)) : this.ctx;
   }
-  /** Bit by bit: a minute of sound in one go would hold the picture up for 40 ms. */
-  async #mono(b) {
-    const o = this.ctx.createBuffer(1, b.length, b.sampleRate),
-      d = o.getChannelData(0),
-      l = b.getChannelData(0),
-      r = b.getChannelData(1);
-    for (let from = 0; from < d.length; ) {
-      const to = Math.min(from + 200000, d.length);
-      for (let i = from; i < to; i++) d[i] = (l[i] + r[i]) * 0.5;
-      if ((from = to) < d.length) await new Promise(next => setTimeout(next, 4));
-    }
-    return o;
-  }
-  /** A long texture, loaded when first wanted and dropped again when nobody has needed it for a while. */
+  /** A long texture, fetched when first wanted and dropped again when nobody has needed it for a while. */
   texture(name, now) {
     const e = this.textures[name];
     if (!e) {
@@ -82,33 +102,23 @@ export class Bank {
       return null;
     }
     e.at = now;
-    if (!e.buffer && !e.failed) this.#fetch(e);
-    return e.buffer ? e : null;
+    if (!e.packed && !e.failed) this.#fetch(e);
+    return e.packed ? e : null;
+  }
+  /** A stretch of a texture, see tape.js. */
+  tape(e, at, length, reach) {
+    return new Tape(this.ctx, e.packed, at, length, { decoder: this.#decoder(e), mono: e.mono, reach, track: job => this.#track(e, job) });
   }
   sweep(now) {
-    for (const e of Object.values(this.textures)) if (e.buffer && now - e.at > 25) e.buffer = null;
+    for (const e of Object.values(this.textures)) if (e.packed && !e.coming && now - (e.at ?? now) > 25) e.packed = null;
   }
   load(names) {
     return Promise.all(
       names
         .map(n => this.takes[n] ?? this.textures[n])
-        .filter(e => e && !e.buffer)
+        .filter(e => e && !e.packed && !e.ready)
         .map(e => this.#fetch(e)),
     );
-  }
-  /** Softest to heaviest, worked out once when a recording arrives, not in the middle of a jump. */
-  #order(e) {
-    e.rank ??= e.list
-      .map(([a, d], i) => {
-        const x = e.buffer.getChannelData(0),
-          s = Math.floor(a * e.buffer.sampleRate),
-          n = Math.floor(d * e.buffer.sampleRate);
-        let p = 0;
-        for (let k = s; k < s + n; k += 7) p += (x[k] ?? 0) ** 2;
-        return [i, p];
-      })
-      .sort((p, q) => p[1] - q[1])
-      .map(p => p[0]);
   }
   /** One take. force 0..1 leans towards the quieter or the heavier recordings. */
   take(name, force = 0.5, only) {
@@ -117,11 +127,10 @@ export class Bank {
       this.missing.add(name);
       return null;
     }
-    if (!e.buffer) {
+    if (!e.rank || (!e.packed && !e.ready) || e.coming) {
       if (!e.failed) this.#fetch(e);
       return null;
     }
-    this.#order(e);
     const n = e.rank.length,
       seen = (this.bags[name] ??= []),
       want = force * (n - 1);
@@ -139,8 +148,22 @@ export class Bank {
     }
     seen.push(best);
     if (seen.length > Math.max(2, Math.floor(n * 0.75))) seen.shift();
-    const [at, length] = e.list[best];
-    return { buffer: e.buffer, at, length, index: best };
+    const [at, length] = e.list[best],
+      { sampleRate } = this.ctx,
+      made = data => {
+        const b = this.ctx.createBuffer(data.length, data[0].length, sampleRate);
+        data.forEach((d, c) => b.getChannelData(c).set(d));
+        return b;
+      };
+    // buffer: at once, or a promise of it a moment later. gain: whole numbers are far too loud, and the sound's own thread sets that right for nothing.
+    return {
+      gain: e.ready ? 1 / 32767 : 1,
+      buffer: e.ready
+        ? made(e.ready[best])
+        : this.#track(e, e.packed.unpack(this.ctx, Math.floor(at * sampleRate), Math.ceil(length * sampleRate) + 1).then(made)),
+      length,
+      index: best,
+    };
   }
 }
 
@@ -151,6 +174,8 @@ export class Weave {
   level = 0;
   rate = 1;
   next = 0;
+  asked = 0;
+  coming = null; // the stretch after this one
   live = [];
   last = [];
   quiet = 999;
@@ -173,18 +198,53 @@ export class Weave {
       }
     }
     this.quiet = level ? 0 : this.quiet + 1;
-    if (this.quiet > 240) return;
+    this.live = this.live.filter(v => {
+      v.tape.feed();
+      return now < v.end;
+    });
+    if (this.quiet > 240) {
+      if (now - this.asked > 25) this.coming?.tape.rest(); // it keeps its place, not the sound
+      return;
+    }
+    this.asked = now;
     const e = this.bank.texture(this.name, now);
     if (!e) return;
     if (Math.abs(rate - this.rate) > 0.004) {
       this.rate = rate;
-      for (const v of this.live) v.src.playbackRate.setTargetAtTime(rate * v.own, now, 0.12);
+      for (const v of this.live) v.tape.speed(rate * v.own, now);
     }
-    if (now < this.next - 0.25) return;
-    const total = e.buffer.duration,
+    // The next stretch lies ready long before it is due, so a sound that is called for is there at once.
+    const { tape, own, length, fade } = (this.coming ??= this.#deal(e));
+    tape.packed = e.packed;
+    if (!tape.ready() || now < this.next - 0.25) return;
+    const t = Math.max(now + 0.02, this.next),
+      env = this.bank.ctx.createGain();
+    env.gain.value = 0;
+    // The first stretch comes in quickly.
+    const inn = this.live.length ? fade : 0.05;
+    env.gain.setValueCurveAtTime(
+      RISE.map(v => v * e.gain),
+      t,
+      inn,
+    );
+    env.gain.setValueCurveAtTime(
+      FALL.map(v => v * e.gain),
+      t + length - fade,
+      fade,
+    );
+    tape.play(t, this.rate * own).connect(env);
+    env.connect(this.node);
+    tape.ended = () => env.disconnect();
+    this.live.push({ tape, own, end: t + length + 0.05 });
+    this.next = t + length - fade;
+    this.coming = this.#deal(e);
+    this.coming.tape.ready();
+  }
+  /** Which stretch comes next: far from the last three. */
+  #deal(e) {
+    const total = e.packed.duration,
       fade = Math.min(this.fade, total * 0.15),
-      length = Math.min(this.span[0] + Math.random() * (this.span[1] - this.span[0]), total * 0.7),
-      t = Math.max(now + 0.02, this.next);
+      length = Math.min(this.span[0] + Math.random() * (this.span[1] - this.span[0]), total * 0.7);
     let at = 0,
       best = -1;
     for (let i = 0; i < 7; i++) {
@@ -197,34 +257,6 @@ export class Weave {
     }
     this.last.push(at);
     if (this.last.length > 3) this.last.shift();
-    const src = this.bank.ctx.createBufferSource(),
-      env = this.bank.ctx.createGain(),
-      own = 0.965 + Math.random() * 0.07;
-    src.buffer = e.buffer;
-    src.playbackRate.value = this.rate * own;
-    env.gain.value = 0;
-    // The first stretch comes in quickly, so a sound that is called for is there at once.
-    const inn = this.live.length ? fade : 0.05;
-    env.gain.setValueCurveAtTime(
-      RISE.map(v => v * e.gain),
-      t,
-      inn,
-    );
-    env.gain.setValueCurveAtTime(
-      FALL.map(v => v * e.gain),
-      t + length - fade,
-      fade,
-    );
-    src.connect(env);
-    env.connect(this.node);
-    src.start(t, at);
-    src.stop(t + length + 0.05);
-    const v = { src, own };
-    this.live.push(v);
-    src.onended = () => {
-      this.live.splice(this.live.indexOf(v), 1);
-      env.disconnect();
-    };
-    this.next = t + length - fade;
+    return { tape: this.bank.tape(e, at, length + 0.05, 1.4), own: 0.965 + Math.random() * 0.07, length, fade };
   }
 }

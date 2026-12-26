@@ -63,17 +63,29 @@ function count() {
   wrap(D, 'createTexture', t => keep(t, size(t), `picture ${t.label} ${t.format} ${t.width} x ${t.height}${t.depthOrArrayLayers > 1 ? ' x ' + t.depthOrArrayLayers : ''}`));
   wrap(D, 'createBuffer', b => keep(b, b.size, `buffer ${b.label}`));
   for (const P of [GPUTexture.prototype, GPUBuffer.prototype]) wrap(P, 'destroy', (r, me) => (held.delete(ids.get(me)), r));
-  // The game drops an unpacked sound 25 real seconds after it was last needed, so how many are there depends on the speed of the machine. Here each is held
-  // for good and counted apart. Chrome counts a sound with the page's memory only once somebody has looked into it: hence getChannelData.
+  // Which sounds lie unpacked in this very second changes all the time (src/sound/tape.js), so they are counted apart from the rest of the page's memory.
+  // Chrome counts a sound there only once somebody has looked into each of its channels: hence getChannelData.
   const sounds = new Set(),
-    listen = b => (b.getChannelData(0), sounds.add(b), b),
+    listen = b => (Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), sounds.add(new WeakRef(b)), b),
     A = BaseAudioContext.prototype,
     decode = A.decodeAudioData;
   A.decodeAudioData = function (...a) {
     return decode.apply(this, a).then(listen);
   };
   wrap(A, 'createBuffer', listen);
-  M.sounds = () => [...sounds].reduce((n, b) => n + b.length * b.numberOfChannels * 4, 0);
+  M.sounds = () => {
+    const { bank, layers } = game.sound.audio,
+      size = d => (d ? d.reduce((n, x) => n + x.byteLength, 0) : 0);
+    let n = 0;
+    for (const r of sounds) {
+      const b = r.deref();
+      if (b) n += b.length * b.numberOfChannels * 4;
+      else sounds.delete(r);
+    }
+    for (const e of [...Object.values(bank.textures), ...Object.values(bank.takes)]) n += (e.packed?.bytes.byteLength ?? 0) + (e.ready ?? []).reduce((s, d) => s + size(d), 0);
+    for (const l of Object.values(layers)) for (const w of l.set) n += size(w.coming?.tape.head?.data);
+    return n;
+  };
   for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync']) wrap(D, k, r => (M.pipelines++, r));
 }
 
@@ -172,7 +184,8 @@ async function weighIn() {
       game.ui.show('ride');
     });
     await quiet(1000);
-    // Music starts by chance, one of several pieces, and takes some 100 MB of raw sound while it plays: that would drown everything else here.
+    await p.waitForFunction('game.sound.audio.score', { timeout: 20000 }).catch(() => null); // the sound is built beside the picture
+    // Music starts by chance, one of several pieces: that would blur the numbers.
     if (!(await p.evaluate(() => game.sound.audio.score && ((game.sound.audio.score.delay = 1e9), true)))) bad.push('the music could not be held back: bring budget.mjs up to date (src/sound/score.js)');
     const download = [...asked.values()].reduce((a, v) => a + v, 0),
       parts = asked.size,
@@ -197,10 +210,10 @@ async function weighIn() {
     for (const at of PLACES) rode.push(await p.evaluate(ride, at, 300));
     const after = await weigh(),
       sum = k => rode.reduce((n, r) => n + r[k], 0);
-    now = { gpuBefore: before.gpu, gpu: after.gpu, download, public: shipped, pipelines: after.pipelines, heapBefore: before.heap, heapAfter: after.heap };
+    now = { gpuBefore: before.gpu, gpu: after.gpu, sounds: after.sounds, download, public: shipped, pipelines: after.pipelines, heapBefore: before.heap, heapAfter: after.heap };
     console.log(`rode ${(sum('gone') / 1000).toFixed(2)} km at ${((sum('gone') / sum('time')) * 3.6).toFixed(0)} km/h, ${sum('falls')} falls`);
     console.log(`graphics chip  ${mb(before.gpu)} -> ${mb(after.gpu)} (${after.gpu} bytes in ${after.things} pictures and buffers)`);
-    console.log(`JavaScript     ${mb(before.heap)} -> ${mb(after.heap)} (objects alone ${mb(before.objects)} -> ${mb(after.objects)}), and every sound heard so far ${mb(before.sounds)} -> ${mb(after.sounds)}`);
+    console.log(`JavaScript     ${mb(before.heap)} -> ${mb(after.heap)} (objects alone ${mb(before.objects)} -> ${mb(after.objects)}), and sounds ${mb(before.sounds)} -> ${mb(after.sounds)}`);
     console.log(`download       ${mb(download)} (${download} bytes, ${parts} files) and ${mb(walls)} of rock walls on the way`);
     console.log(`public/        ${mb(shipped)} (${shipped} bytes)`);
     console.log(`programs       ${after.pipelines}`);
@@ -243,6 +256,8 @@ if (measured && what === 'write' && !bad.length) {
     held = now.gpu - now.gpuBefore; // and here by nothing
   if (held > 1e6) bad.push(`the fast ride leaves ${mb(held)} behind on the graphics chip: something is made on the way and never destroyed`);
   if (now.heapAfter > was.heapAfter * was.heapNoise) bad.push(`JavaScript holds ${mb(now.heapAfter)} instead of ${mb(was.heapAfter)}`);
+  // which layers sound differs a little from ride to ride; a recording that is unpacked whole again takes 25 MB
+  if (was.sounds && now.sounds > was.sounds + 15e6) bad.push(`the sounds take ${mb(now.sounds)} instead of ${mb(was.sounds)}: is a long one unpacked whole?`);
   if (left > was.leak) bad.push(`the fast ride leaves ${mb(left)} behind in JavaScript, ${mb(was.leak)} is allowed: something is kept that should be let go`);
 }
 console.log(bad.length ? 'BUDGET FAILED\n  ' + [...new Set(bad)].slice(0, 6).join('\n  ') + '\n  "list" as last word shows the largest things. With a good reason: "write", and budget.json in the same commit.' : 'budget ok');

@@ -41,6 +41,7 @@ import { Ground } from './ground.js';
 import { Sky } from './sky.js';
 import { inSlices } from './slices.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
+import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
@@ -383,7 +384,7 @@ function shadeRider(dt) {
   shadeRider.n = ((shadeRider.n ?? 0) + 1) % 3;
   if (!shadeRider.n) shadeRider.lit = reach(p.x, p.y + 1, p.z);
   onRider += ((shadeRider.lit ?? 1) - onRider) * (1 - Math.exp(-dt * 9));
-  sunLight.intensity = 3.1 * onRider;
+  sunLight.intensity = 3.1 * onRider * clouds.through(dt);
 }
 function probe() {
   const i = (eye.i = (eye.i + 1) % 9),
@@ -401,7 +402,7 @@ function probe() {
       open = 0;
       break;
     }
-  eye.lit[i] = open;
+  eye.lit[i] = open * (0.5 + 0.5 * clouds.here);
   let s = 0;
   eye.lit.forEach((v, n) => {
     s += (v * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
@@ -508,12 +509,12 @@ const aa =
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
 if (newSnow) {
-  newSnow.join({ terrain, play, cam, sky, view, lit: () => onRider });
+  newSnow.join({ terrain, play, cam, sky, view, lit: () => onRider * clouds.here });
   aa.then = () => newSnow.air();
 }
-// sky.html, a test: real clouds and a camera that flies. The game itself never loads them.
-const aloftClouds = location.pathname.includes('sky.html') ? await import('./clouds/fly.js') : null,
-  realClouds = aloftClouds?.clouds({ renderer, terrain, cam, sky, weather, scene, depth: terrain.shape.getTextureNode('depth') });
+// Real clouds, on days that ask for them.
+const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
+scene.add(clouds.group);
 pipeline.outputColorTransform = false;
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
@@ -671,6 +672,8 @@ export function frame() {
   terrain.time.value = play.time % 3600;
   glare.threshold.value = 12 + (1.1 - 12) * sky.night;
   newSnow?.step();
+  clouds.hide = ui.mode === 'map';
+  clouds.step();
   tracks.flush(renderer, play.at.x, play.at.z);
   tracks.close?.flush(renderer, cam.position, play.at.x, play.at.z, play.walking);
   tracks.worked?.pass(cam.position, play.at.x, play.at.z);
@@ -790,12 +793,14 @@ window.game = {
   sky,
   terrain,
   weather,
+  clouds,
   play,
   resort,
   stones,
   timer: new THREE.GPUTimer(renderer),
   sim(dt) {
     const wait = dt;
+    clouds.pass(dt);
     dt = replay.update(dt);
     if (dt === null) return ui.sight.on ? aloft(wait) : undefined;
     const real = dt;
@@ -950,6 +955,7 @@ window.game = {
 }
 const replay = attachReplay(game, wake);
 await play.figure.load?.();
+await clouds.ready;
 if (q.get('warm') !== '0') {
   // ?warm=0: without, to compare
   if (terrain.walls) terrain.walls.ready = true; // rock walls come in one by one, the first right after the start
@@ -963,12 +969,12 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, play.hands.sample, play.hands.crumbs.mesh, ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   if (terrain.walls) terrain.walls.ready = false;
   await tracks.worked?.prepare();
 }
-aloftClouds?.fly(game, realClouds);
+if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 document.getElementById('load').style.opacity = 0;
 document.getElementById('load').style.pointerEvents = 'none';
 if (q.has('test')) ui.show('ride');

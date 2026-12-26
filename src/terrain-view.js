@@ -685,7 +685,7 @@ export class TerrainView {
         texture(this.shadowTex, u).level(0).r,
         mix(texture(this.wideTex, w).level(0).r, 1, smoothstep(0.47, 0.499, max(o.x, o.y))),
         smoothstep(0.485, 0.499, max(e.x, e.y)),
-      );
+      ).mul(this.overcast?.(p) ?? 1); // the shade of real clouds, src/clouds/clouds.js
     });
     this.skyAt = Fn(([d]) => {
       const el = asin(d.y.clamp(-1, 1)).div(Math.PI / 2);

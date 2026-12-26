@@ -10,7 +10,7 @@ export const SX = 384, // cells of the field, across
 export const frame = /* wgsl */ `
 struct Frame {
   eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, ahead: vec4<f32>, // w: seconds, width and height of the walked picture, how far it looks
-  before: mat4x4<f32>, sun: vec4<f32>, sunC: vec4<f32>, sky: vec4<f32>, // w: how many steps, how thick, light thrown up by the snow
+  before: mat4x4<f32>, sun: vec4<f32>, sunC: vec4<f32>, sky: vec4<f32>, // w: how many steps, how much of the clouds is there (they fade in and out), light thrown up by the snow
   layer: vec4<f32>, // base, height, width of the field, drops per metre
   wind: vec4<f32>, // how far the field has drifted (x, z), how torn the edges are, how fine
   depth: vec4<f32>, // how the game packs depth (2), number of the picture, how many points share one look
@@ -49,31 +49,34 @@ export const smaller = /* wgsl */ `
 
 /** Where cloud may be: 0 outside, rising to 1 some 200 m inside. Everything finer is cut out of it later. */
 export const shape = frame + tools + /* wgsl */ `
-@group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var nt: texture_3d<f32>; @group(0) @binding(2) var ns: sampler; @group(0) @binding(3) var out: texture_storage_3d<rgba8unorm, write>;
+@group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var nt: texture_3d<f32>; @group(0) @binding(2) var ns: sampler; @group(0) @binding(3) var out: texture_storage_3d<rgba8unorm, write>; @group(1) @binding(0) var<uniform> first: vec4<u32>;
 fn hash(p: vec3<i32>) -> vec3<f32> { var q = vec3<u32>(p + vec3<i32>(4096)) * vec3<u32>(1597334673u, 3812015801u, 2798796415u); let n = (q.x ^ q.y ^ q.z) * vec3<u32>(1597334673u, 3812015801u, 2798796415u); return vec3<f32>(n >> vec3<u32>(8u)) / 16777215.0; }
 fn N(p: vec3<f32>) -> vec4<f32> { return textureSampleLevel(nt, ns, p, 0.0); }
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let u = (vec3<f32>(id) + 0.5) / vec3<f32>(${SX}.0, ${SY}.0, ${SX}.0); let tall = F.layer.y; let wide = F.layer.z; let h = u.y; let s = F.kind.z;
+@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
+  let id = id0 + vec3<u32>(0u, 0u, first.x); let u = (vec3<f32>(id) + 0.5) / vec3<f32>(${SX}.0, ${SY}.0, ${SX}.0); let tall = F.layer.y; let wide = F.layer.z; let h = u.y; let s = F.kind.z;
   let warp = (vec2<f32>(N(vec3<f32>(u.x * 2.0, s + 0.13, u.z * 2.0)).g, N(vec3<f32>(u.x * 2.0, s + 0.63, u.z * 2.0)).g) - 0.5) * 0.045; let q = u.xz + warp;
   // groups of clouds, clouds, and their heads
   let group = N(vec3<f32>(q.x, s + 0.37, q.y)).r; let cloud = N(vec3<f32>(q.x * 3.0, s + 0.71, q.y * 3.0)).r; let head = N(vec3<f32>(q.x * 7.0, s + 0.19, q.y * 7.0)).g;
   let c = clamp((group * 0.42 + cloud * 0.38 + head * 0.2 - 0.36) / 0.36, 0.0, 1.0); let there = (c - (1.0 - F.kind.x)) / max(F.kind.x, 0.05);
   let y = h * tall / wide; let lump = N(vec3<f32>(u.x * 9.0, y * 9.0 + s, u.z * 9.0)).g - 0.45; let lump2 = N(vec3<f32>(u.x * 21.0, y * 21.0 + s, u.z * 21.0)).g - 0.45;
   // heaped cloud: bubbles that rise from a level base, broad below and narrower above. Only looked at where one of the clouds round here is near
-  let P = u * vec3<f32>(wide, tall, wide); var d = 1e5;
+  // pushed about by slow noise, or the bubbles show as balls
+  let push = N(vec3<f32>(u.x * 13.0, y * 13.0 + s, u.z * 13.0)); let push2 = N(vec3<f32>(u.x * 29.0 + 0.4, y * 29.0 + s, u.z * 29.0 + 0.7));
+  let big = mix(0.5, 1.0, smoothstep(1400.0, 3600.0, tall)); // small clouds are pushed about less, or they fall into scraps
+  let P0 = u * vec3<f32>(wide, tall, wide); let P = P0 + big * (vec3<f32>(push.r - 0.5, (push.g - 0.45) * 0.5, push.b - 0.45) * 420.0 + vec3<f32>(push2.r - 0.5, push2.g - 0.45, push2.b - 0.45) * 170.0); var d = 1e5;
   if (F.kind.y < 0.99 && F.kind.x > 0.0) { let count = i32(clamp(round(wide / (tall * 0.75 + 1250.0)), 5.0, 15.0)); let cell = wide / f32(count); let mine = vec2<i32>(floor(P.xz / cell));
     for (var a = -1; a < 2; a++) { for (var b = -1; b < 2; b++) { let at = mine + vec2<i32>(a, b); let w = ((at % count) + count) % count; let r = hash(vec3<i32>(w.x, w.y, i32(s * 100.0)));
       let crowd = N(vec3<f32>((f32(w.x) + 0.5) / f32(count), s + 0.37, (f32(w.y) + 0.5) / f32(count))).r; let odds = F.kind.x * 1.7 * smoothstep(0.36, 0.6, crowd); if (r.x >= odds) { continue; }
       let R = cell * mix(0.13, 0.4, sat((odds - r.x) * 1.5)) * (0.8 + 0.4 * r.y); let mid = (vec2<f32>(at) + 0.5 + (r.yz - 0.5) * 0.7) * cell; if (distance(mid, P.xz) > R * 2.1 + 300.0) { continue; }
       let H = min(R * F.more.y * (0.6 + 0.8 * r.z), tall - R * 0.75);
       for (var k = 1; k < 30; k++) { let q = hash(vec3<i32>(w.x + 64 * k, w.y, 7)); let up = select(pow(q.x, 1.3), q.x * 0.12, k < 11); let turn = q.y * 6.2831853; let out_ = R * sqrt(q.z) * (1.0 - up * 0.8) * (0.55 + 0.45 * step(up, 0.13));
-        let rad = R * mix(0.42, 0.24, up) * (0.6 + 0.7 * fract(q.x * 17.0)); let c0 = vec3<f32>(mid.x + cos(turn) * out_ * 1.35 + up * H * 0.12, up * H + rad * 0.3, mid.y + sin(turn) * out_ * 0.9);
-        let e = distance(P, c0) - rad; let soft = R * 0.09; let m = max(soft - abs(d - e), 0.0) / soft; d = min(d, e) - m * m * soft * 0.25; } } } }
-  let knob = N(vec3<f32>(u.x * 23.0, y * 23.0 + s, u.z * 23.0)).g - 0.5; let knob2 = N(vec3<f32>(u.x * 41.0, y * 41.0 + s, u.z * 41.0)).g - 0.5; d -= knob * 420.0 + knob2 * 190.0; d = max(d, 35.0 + (lump2 + 0.3) * 60.0 - P.y);
+        let rad = R * mix(mix(0.46, 0.42, big), mix(0.36, 0.24, big), up) * (0.6 + 0.7 * fract(q.x * 17.0)); let c0 = vec3<f32>(mid.x + cos(turn) * out_ * 1.35 + up * H * 0.12, up * H + rad * 0.3, mid.y + sin(turn) * out_ * 0.9);
+        let e = distance(P, c0) - rad; let soft = R * 0.17; let m = max(soft - abs(d - e), 0.0) / soft; d = min(d, e) - m * m * soft * 0.25; } } } }
+  let knob = N(vec3<f32>(u.x * 23.0, y * 23.0 + s, u.z * 23.0)).g - 0.5; let knob2 = N(vec3<f32>(u.x * 41.0, y * 41.0 + s, u.z * 41.0)).g - 0.5; d -= (knob * 420.0 + knob2 * 190.0) * mix(0.7, 1.0, big); d = max(d, 35.0 + (lump2 + 0.3) * 60.0 - P0.y);
   let heaped = sat(-d / 190.0);
   // layered cloud: a floor and a rolling top
   let top = (0.4 + 0.42 * (cloud * 0.55 + head * 0.45)) * tall; let foot = (0.05 + 0.1 * (1.0 - head)) * tall; let gap = ((1.0 - F.kind.x) * 0.9 - 0.02 - c) * 1500.0;
-  let layered = sat((min(min(top - P.y, P.y - foot), -gap) + knob * 260.0 + knob2 * 150.0) / 170.0) * smoothstep(0.0, 40.0, P.y);
+  let layered = sat((min(min(top - P0.y, P0.y - foot), -gap) + knob * 260.0 + knob2 * 150.0) / 170.0) * smoothstep(0.0, 40.0, P0.y);
   textureStore(out, id, vec4<f32>(mix(heaped, layered, F.kind.y), 0.0, 0.0, 1.0));
 }`;
 /** How far it is to the nearest cloud, on a grid four times as coarse. First pass: is there anything here? Then the word spreads cell by cell. */
@@ -101,6 +104,17 @@ fn drops(u: vec3<f32>) -> f32 { if (u.y <= 0.0 || u.y >= 1.0) { return 0.0; } le
   let c = id / 4u; let d = f32(far[c.x + ${SX / 4}u * (c.y + ${SY / 4}u * c.z)]); let cell = min(scale.x / n.x, scale.y / n.y) * 4.0;
   textureStore(out, id, vec4<f32>(textureLoad(from_, id, 0).r, 1.0 - sqrt(min(sun * F.layer.w / 40.0, 1.0)), exp(-sky * F.layer.w * 0.18), sat(max(d - 1.0, 0.0) * cell / ${FAR}.0)));
 }`;
+
+/** How much sun comes down to every place on the ground, 39 m apart over the 40 km the game has heights for. 64 rows at a time. */
+export const LAND = 1024;
+export const land = frame + /* wgsl */ `
+@group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var field: texture_3d<f32>; @group(0) @binding(2) var s: sampler; @group(0) @binding(3) var peak: texture_2d<f32>; @group(0) @binding(4) var out: texture_storage_2d<rgba8unorm, write>;
+@group(1) @binding(0) var<uniform> first: vec4<u32>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
+  let id = vec2<u32>(id0.x, id0.y + first.x * 8u); let at = (vec2<f32>(id) + 0.5) / ${LAND}.0 * 40000.0 - 20000.0; let c = textureLoad(peak, vec2<i32>(clamp((at + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0;
+  let y = (c.x + c.y * 256.0) * 0.06 + 600.0; let up = max(F.layer.x + 1.0 - y, 0.0) / max(F.sun.y, 0.05); let p = vec3<f32>(at.x, y, at.y) + F.sun.xyz * up; let h = (p.y - F.layer.x) / F.layer.y;
+  let g = 1.0 - textureSampleLevel(field, s, vec3<f32>((p.x - F.wind.x) / F.layer.z, clamp(h, 0.008, 0.992), (p.z - F.wind.y) / F.layer.z), 0.0).g;
+  textureStore(out, id, vec4<f32>(select(0.05 + 0.95 * exp(-g * g * 22.0), 1.0, h > 1.0), 0.0, 0.0, 1.0)); }`;
 
 /** The walk: from the eye through the field until nothing more shines through. */
 export const walk = frame + tools + /* wgsl */ `
@@ -132,15 +146,17 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
   let c = dot(dir, F.sun.xyz); let dot_ = 2.0 * length(F.up.xyz) / F.size.y; // metres a point covers, one metre away
   let ph = array<f32, 3>(mix(hg(c, 0.78), hg(c, -0.22), 0.42) * 0.75 + 0.25, mix(hg(c, 0.4), hg(c, -0.12), 0.45), 1.0);
   let noiseAt = fract(52.9829189 * fract(dot(vec2<f32>(id.xy), vec2<f32>(0.06711056, 0.00583715)))); let jit = fract(noiseAt + F.depth.z * 0.61803399);
-  if (t < end) { let most = i32(F.sun.w); var inside = false; var empty = 0; t += jit * clamp(t * 0.011, 12.0, 160.0);
+  if (t < end) { let most = i32(F.sun.w); var inside = false; var empty = 0; t += jit * clamp(t * 0.011, 3.0, 160.0);
     for (var i = 0; i < most; i++) { if (t >= end || left < 0.012) { break; }
-      let p = eye + dir * t; let u = put(p); let v = textureSampleLevel(field, s, u, 0.0); let step_ = clamp(t * 0.009, 14.0, 130.0);
+      let p = eye + dir * t; let u = put(p); let v = textureSampleLevel(field, s, u, 0.0); let step_ = clamp(t * 0.009, clamp(t * 0.05, 3.0, 14.0), 130.0);
       if (v.r < 0.01) { t += max(v.a * ${FAR}.0, step_); inside = false; continue; }
-      let wide = max(dot_ * t, 1.0); let d = drops(p, v.r, wide, t < 9000.0);
+      let wide = max(dot_ * t, 1.0); var d = drops(p, v.r, wide, t < 9000.0);
+      // round the eye a cloud is no even fog: shreds come at you and rush past
+      if (t < 420.0 && d > 0.0) { let q = p - vec3<f32>(F.wind.x, 0.0, F.wind.y); let a = textureSampleLevel(nt, ns, q / 310.0, 0.0); let b = textureSampleLevel(nt, ns, q / 97.0, 0.0); d *= mix(0.05 + 0.95 * smoothstep(0.42, 0.78, a.r * 0.45 + a.a * 0.25 + b.a * 0.3), 1.0, smoothstep(140.0, 420.0, t)); }
       if (d > 0.004 && !inside) { inside = true; empty = 0; t -= step_ * 0.8; continue; } // the edge lies in the last stride: go back and take small ones
-      let small = step_ * select(1.0, mix(0.55, 0.22, left), inside); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w; let len = min(small, end - t + 1.0);
+      let small = max(step_ * select(1.0, mix(0.55, 0.22, left), inside), min(3.0 + t * 0.01, step_)); if (d > 0.004) { empty = 0; let sigma = d * F.layer.w * F.sunC.w; let len = min(small, end - t + 1.0);
         // light from the sun, through what lies between; once more close by with every billow, or they have no form
-        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.5 + d * 0.5) * F.layer.w * near * 1.25;
+        var od = (1.0 - v.g) * (1.0 - v.g) * 40.0; let near = 38.0 + wide; let pn = p + F.sun.xyz * near; let vn = textureSampleLevel(field, s, put(pn), 0.0).r; let dn_ = drops(pn, vn, wide * 2.0, false); od = od * 0.72 + (dn_ * 1.9 + d * 0.4) * F.layer.w * near * 1.35;
         var sun = 0.0; for (var o = 0; o < 3; o++) { let k = array<f32, 3>(1.0, 0.42, 0.1)[o]; sun += array<f32, 3>(0.62, 0.36, 0.2)[o] * ph[o] * exp(-od * k); }
         let crease = mix(1.0, 1.0 - sat(v.r * 1.15), sat(t / 700.0)); let up = pow(v.b, 1.6) * (0.35 + 0.65 * crease); let hi = sat(u.y); let S = F.sunC.rgb * sun * F.more.w * (0.55 + 0.45 * crease) + F.sky.rgb * (0.3 + 0.7 * up) * (0.72 + 0.28 * hi) + F.sunC.rgb * F.sky.w * (1.0 - hi) * exp(-od * 0.05);
         let gone = exp(-sigma * len); let w = left * (1.0 - gone); col += S * w; left *= gone; sumT += t * w; sumW += w; if (front < 0.0) { front = t; } }
@@ -162,8 +178,9 @@ fn drops(p: vec3<f32>, v: f32, wide: f32, fine: bool) -> f32 {
 /** Each picture looks at only a part of its points. Here they are put where they belong and the rest is taken from the last picture, moved along with the camera. */
 export const gather = frame + tools + /* wgsl */ `
 @group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var now: texture_2d<f32>; @group(0) @binding(2) var nowAt: texture_2d<f32>; @group(0) @binding(3) var was: texture_2d<f32>; @group(0) @binding(4) var wasAt: texture_2d<f32>;
-@group(0) @binding(5) var s: sampler; @group(0) @binding(6) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(7) var outAt: texture_storage_2d<rgba16float, write>;
-@compute @workgroup_size(${GROUP}, ${GROUP}) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+@group(0) @binding(5) var s: sampler; @group(0) @binding(6) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(7) var outAt: texture_storage_2d<rgba16float, write>; @group(0) @binding(8) var tile: texture_storage_2d<rgba8unorm, write>;
+var<workgroup> some: atomic<u32>;
+fn point(id: vec3<u32>) {
   if (f32(id.x) >= F.size.x || f32(id.y) >= F.size.y) { return; }
   let many = F.depth.w; let n = vec2<f32>(F.right.w, F.up.w); let mine = vec2<f32>(id.xy); let q = (mine - F.size.zw) / many; let uvN = (q + 0.5) / n; // where this point lies in the few that were looked at
   let c = vec2<i32>(clamp(round(q), vec2<f32>(0.0), n - 1.0)); let own = all(abs(q - vec2<f32>(c)) < vec2<f32>(0.01));
@@ -177,5 +194,9 @@ export const gather = frame + tools + /* wgsl */ `
   if (F.more.z < 0.5 && clip.w > 0.0 && all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) {
     let room = dev * 1.25 + 0.012 * m1; var old = textureSampleLevel(was, s, uv, 0.0); old = clamp(old, m1 - room - dev * 0.6, m1 + room + dev * 0.6); let oldAt = textureSampleLevel(wasAt, s, uv, 0.0).xy;
     let k = select(0.035, 0.32, own); v = mix(old, here, k); o = mix(oldAt, o, select(0.05, 0.4, own)); }
+  if (v.a < 0.003) { v = vec4<f32>(0.0); } else { atomicStore(&some, 1u); }
   textureStore(out, id.xy, max(v, vec4<f32>(0.0))); textureStore(outAt, id.xy, vec4<f32>(o, 0.0, 0.0));
-}`;
+}
+// and which squares of the picture hold any cloud: only those are drawn
+@compute @workgroup_size(${GROUP}, ${GROUP}) fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) w: vec3<u32>, @builtin(local_invocation_index) k: u32) {
+  point(id); workgroupBarrier(); if (k == 0u) { textureStore(tile, w.xy, vec4<f32>(f32(atomicLoad(&some)), 0.0, 0.0, 1.0)); } }`;

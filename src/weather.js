@@ -74,6 +74,8 @@ export const misty = {
   trees: 0.62, // snow on the trees: 0 bare, 1 the morning after a storm. 0.62 is the reference film: a fifth of a spruce is white
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
+  real: null, // real clouds one can fly through, under the painted high ones: { sky: a name in src/clouds/clouds.js, and whatever shall be different }
+  overcast: 0, // share of the sky that is cloud, for the light in the shade. Painted clouds count themselves
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };
 // Snowy slopes light each other: shade on snow is two or three times darker than snow in the sun (reference film: 126 against 187 of 255), not six
@@ -91,20 +93,24 @@ const broken = {
   light: torn.map((_, j) => sky24(a => 0.58 - 0.014 * j + 0.05 * Math.sin(3 * a + j))),
   gain: 1.7,
 };
+// Deep winter air with thin high cloud, and real clouds under it.
+const open = {
+  ...misty,
+  ...soft,
+  ...{ sea: 0, back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.8, colour: 0.8, white: 1.07, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
+  ...{ glow: 1, fill: 2.2, skylight: [1.12, 1.03, 0.8], overcast: 0.25, grade: { gain: 1, contrast: -0.08, colour: 1 } },
+};
 /** The days a player can choose from. Misty is the look it began with. */
 export const days = {
   misty: { ...misty, ...soft, white: 1.18, fill: 2.1 },
   clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.06, rim: 0.85, blue: 1, fill: 1.9, skylight: [1.12, 1.03, 0.8], grade: { gain: 1, contrast: -0.14, colour: 1 } },
-  bright: {
-    ...misty,
-    ...soft,
-    ...{ back: 0.12, air: 0.6, mist: 0.2, pure: 1, high: 0.3, colour: 0.8, white: 1.07, rim: 0.85, blue: 1, dark: 0.7, sun: 0.95 },
-    ...{ glow: 1.4, fleece: 0.8, fair: 1, fill: 2.2, skylight: [1.12, 1.03, 0.8], clouds: broken, grade: { gain: 1, contrast: -0.08, colour: 1 } },
-  },
+  bright: { ...open, real: { sky: 'fair' } },
+  sea: { ...open, overcast: 0.1, real: { sky: 'sea' } },
+  towers: { ...open, overcast: 0.35, real: { sky: 'towers' } },
 };
 /** The day the game starts with. This is the only place that says so. */
 export const EVERYDAY = 'misty';
-export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds' };
+export const dayNames = { misty: 'Misty day', clear: 'Clear day', bright: 'Bright clouds', sea: 'Sea of clouds', towers: 'Towering clouds' };
 // How far a place lies below the ground round it, 24 and 75 m away, per metre of that distance. Read straight from the 10 m map: no sampler, no shared helpers.
 const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec2<f32> {
   var o = vec2<f32>(0.0); let mid = peakTap(p, peak);
@@ -208,6 +214,7 @@ export class Weather {
     this.tone.value.set(g?.gain ?? 1, g?.contrast ?? 0, g?.colour ?? 1, +!!g);
     this.tint.value.setRGB(...(g?.tint ?? [1, 1, 1]));
     this.place(w.puffs);
+    this.clouds?.choose(w.real?.sky, w.real ?? undefined);
   }
   /** Where clouds stand and how bright they are. */
   #clouds(clouds) {
@@ -215,7 +222,7 @@ export class Weather {
     this.on.value = +!!clouds;
     this.lum.value = clouds?.gain ?? 1;
     // Cloud lights the shade whiter and stronger than open sky does. Its share of the sky, higher parts counting more:
-    this.sky.grey = 0;
+    this.sky.grey = this.now.overcast;
     if (w.clouds) {
       let sum = 0,
         all = 0;

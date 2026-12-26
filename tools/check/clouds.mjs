@@ -11,8 +11,8 @@ await p.goto(`http://localhost:${port}/sky.html?scale=0.85&hour=${hour}`);
 await p.waitForFunction('window.game?.ready && window.game.fly', { timeout: 60000 }).catch(() => (console.log('never ready'), process.exit(1)));
 await p.evaluate(() => (document.getElementById('fly').style.display = 'none'));
 for (const k of kinds.split(',')) for (const s of spots.split(',')) {
-  const r = await p.evaluate(async (k, at, many, more) => { const { clouds: c, fly } = game; c.many = many; Object.assign(c, more.on ?? {}); c.choose(k, more); fly.place(...at); const ms = [[], [], []]; for (let i = 0; i < 90; i++) { await new Promise(requestAnimationFrame); if (i > 40 && c.ms) c.ms.forEach((v, j) => ms[j].push(v)); } return ms.map(a => a.sort((x, y) => x - y)[a.length >> 1]?.toFixed(2)); }, k, PLACES[s], +many, more ? JSON.parse(more) : {});
+  const r = await p.evaluate(async (k, at, many, more) => { const { clouds: c, fly } = game; c.many = many; fly.choose(k, more); fly.place(...at); const ms = []; for (let i = 0; i < 130; i++) { await new Promise(requestAnimationFrame); if (i > 90 && c.ms) ms.push(c.ms); } return ms.sort((x, y) => x - y)[ms.length >> 1]?.toFixed(2); }, k, PLACES[s], +many, more ? JSON.parse(more) : {});
   await p.screenshot({ path: `shots/${pre}_${k}_${s}.jpg`, quality: 88, type: 'jpeg' });
-  console.log(k.padEnd(8), s.padEnd(8), 'light, walk, gather (ms):', r.join('  '));
+  console.log(k.padEnd(8), s.padEnd(8), 'clouds (ms):', r);
 }
 await b.close();

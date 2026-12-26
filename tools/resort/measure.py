@@ -55,6 +55,9 @@ def measure(job):
         e = np.array(R.exterior.coords); w = sorted((np.hypot(*(e[1] - e[0])), np.hypot(*(e[2] - e[1])))); on.append(dict(at=np.round(s[:, :2].mean(0), 2).tolist(), box=np.round(e[:4], 2).tolist(), size=[round(float(v), 2) for v in w], up=round(H, 2), area=a, fill=round(a / max(R.area, .1), 2), part=part))
     # how far the roof reaches over each wall, and what hangs on the wall below it
     ring = np.array(P.exterior.coords); ring = ring[::-1] if P.exterior.is_ccw else ring; walls = []; X = np.stack([x, z], 1)
+    lid = np.full(len(x), np.inf)  # the lowest roof over each point: what lies well below it is seen under the roof, through an open front
+    for l in L: k = contains_xy(l["poly"].buffer(.6), x, z); lid[k] = np.minimum(lid[k], roofs.height(l, x[k], z[k]))
+    lid[np.isinf(lid)] = -1e9
     for a, b in zip(ring, ring[1:]):
         v = b - a; W = float(np.hypot(*v))
         if W < 1.5: walls.append(None); continue
@@ -66,7 +69,9 @@ def measure(job):
             s = (dd > k * .25) & (dd < k * .25 + .25) & (abs(h) < .4) & (cc == 6)
             if len(np.unique((du[s] / .5).astype(int))) < .5 * W / .5: break
             over = k * .25 + .25
-        g = floor(*(mid + o * 1.5)); s = (dd > .35) & (dd < 2.2) & (h > 1.1) & (y[m] - g > 2.1) & (cc != 2); walls.append([round(over, 2), round(float(s.sum()) / (W * max(1, -g + float(roofs.height(pp, *mid)) - 3)), 3), round(float(np.median(dd[s])), 2) if s.sum() > 4 else 0, round(g, 2)])
+        g = floor(*(mid + o * 1.5)); u, d = (X - a) @ t, (X - a) @ o; high = float(roofs.height(pp, *mid)) - g
+        s = (u > .3) & (u < W - .3) & (d < -.6) & (d > -2.2) & (y < lid - 1.5) & (y > g + 2.2) & (c != 2); loggia = [round(float(s.sum()) / (W * max(1, high - 3.5)), 3), round(len(np.unique((u[s] / 1.5).astype(int))) / max(1, W / 1.5), 2)]  # balconies that lie back in the house
+        s = (dd > .35) & (dd < 2.2) & (h > 1.1) & (y[m] - g > 2.1) & (cc != 2); walls.append([round(over, 2), round(float(s.sum()) / (W * max(1, -g + float(roofs.height(pp, *mid)) - 3)), 3), round(float(np.median(dd[s])), 2) if s.sum() > 4 else 0, round(g, 2), *loggia])
     return key, dict(parts=out, fit=fit, on=on, walls=walls, low=low, ring=np.round(ring, 3).tolist())
 if __name__ == "__main__":
     raw, laser, out = sys.argv[1], sys.argv[2], Path(sys.argv[3]); F = footprints(raw); keep = out.parent/"measured"; keep.mkdir(exist_ok=True); by = {}

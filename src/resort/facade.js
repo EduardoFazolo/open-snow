@@ -95,10 +95,12 @@ export const facade =
     scan=grain(plasterMap,ss,uv+phase,dx,dy,1.0);
   }
   let streak=0.5+0.5*sin(uv.x*8.4+sin(uv.x*23.0)+seed*28.0);
+  // Walls there are clean: a breath of dark under the corners of a sill and at the foot, nothing under the eaves. Wood pales where the sun reaches it, in stretches many metres long.
   let runoff=exp(-10.0*abs(abs(q.x)-halfW))*smoothstep(0.0,0.55,q.y-low+0.75)*step(q.y,low);
-  let melt=exp(-1.3*max(height-uv.y,0.0));
-  wall *= scan.z*(1.0-(0.14+0.46*streak)*runoff-(0.32+0.38*streak)*melt);
-  wall *= 0.42+0.58*smoothstep(-0.12,0.91,uv.y+0.18*scan.z+0.08*streak);
+  let smooth_=!clad && (style<2 || style==3 || style==4 || style==8);
+  wall *= mix(1.0,scan.z,select(1.0,0.32,smooth_))*(1.0-(0.03+0.07*streak)*runoff);
+  wall *= mix(select(0.62,0.80,smooth_),1.0,smoothstep(-0.12,0.75,uv.y+0.18*scan.z));
+  if (clad && style != 6) { let sun=0.5+0.25*sin(uv.x*0.31+seed*70.0)+0.25*sin(uv.x*0.13+uv.y*0.41+seed*31.0); let grey=dot(wall,vec3<f32>(0.35,0.5,0.15)); wall=mix(wall,vec3<f32>(grey*1.22,grey*1.10,grey*0.95),0.22*sun); }
   result[1]=vec4<f32>(scan.xy,0.0,0.0);
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
   let deal = trade(seed,cell.x,shop,wing);

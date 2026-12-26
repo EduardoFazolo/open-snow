@@ -59,6 +59,7 @@ def pieces(g, least=.02):
 def level(p, x, z): h = [a * x + b * z + c for a, b, c in p["planes"]]; return max(h) if p["kind"] == "valley" else min(h)
 def regions(P, planes, valley):
     """Where each plane is the roof."""
+    if P.is_empty: return []
     x0, z0, x1, z1 = P.bounds; far = rect(x0 - 1, z0 - 1, x1 + 1, z1 + 1); out = []
     for i, a in enumerate(planes):
         g = P
@@ -95,7 +96,8 @@ def hung(h, r):
     ring, proof = np.array(h["m"]["ring"]), h["m"]["walls"]; m = Point(*((r["a"] + r["b"]) / 2))
     for j, w in enumerate(proof):
         e = ring[j + 1] - ring[j]
-        if w and w[1] > .55 and w[2] > .45 and abs(e @ r["o"]) < .2 * np.hypot(*e) and LineString(ring[j:j + 2]).distance(m) < .5: return True
+        if w and w[1] > .55 and w[2] > .45 and abs(e @ r["o"]) < .2 * np.hypot(*e) and LineString(ring[j:j + 2]).distance(m) < .5: return 1.25
+        if w and len(w) > 5 and w[4] > .3 and w[5] > .6 and abs(e @ r["o"]) < .2 * np.hypot(*e) and LineString(ring[j:j + 2]).distance(m) < .5: return .7  # they lie back in the house: only their rail stands out
     return False
 def walls(h):
     """All pieces of wall, each between two points along one edge of one part: with what stands on the other side."""
@@ -169,7 +171,7 @@ for h in houses:
     else: kind, s = "chalet", (CHALET if pitched else pick(k, WHITE, TOPWOOD, CHALET))
     h["kind"], h["style"] = kind, s; kinds[kind] += 1
     # The colours are drawn from the seed (facade.js): how white the plaster, how light the wood, how high the stone foot. So the seed is chosen for them.
-    h["want"] = np.array([.1 if wall[0] in "12" and s != STONE else .95 if s == WHITE else pick(k + "1", .5, .65, .8, .95) if s != CHALET else pick(k + "1", .2, .5, .8, .95), pick(k + "3", .12, .25, .4, .62) if alt > 1500 else pick(k + "3", .1, .3, .5), pick(k + "7", .2, .5, .8)])
+    h["want"] = np.array([.1 if wall[0] in "12" and s != STONE else .95 if s == WHITE else pick(k + "1", .5, .65, .8, .95) if s != CHALET else pick(k + "1", .2, .5, .8, .95), pick(k + "3", .04, .12, .2, .3, .5) if alt > 1500 else pick(k + "3", .06, .2, .4), pick(k + "7", .2, .5, .8)])
 free = np.unique(np.float32((np.arange(40000) + .5) / 40000)); taken = {float(s) for i, s in enumerate(V0[[q[0] for i, q in enumerate(shells)], 9])}; free = np.array([s for s in free if float(s) not in taken]); tint = np.stack([(free.astype(float) * k) % 1 for k in (17.3, 53.7, 91.1)], 1); used = np.zeros(len(free), bool)
 for h in houses: d = (abs(tint - h["want"]) * [1.2, 1, .5]).sum(1) + used * 9 + (abs(tint[:, 0] - .38) < .03) * .3; i = int(d.argmin()); used[i] = True; h["seed"] = float(free[i])
 print("kinds", dict(kinds))
@@ -183,7 +185,7 @@ for h in houses:
     for r in h["walls"]:
         r["balcony"] = 0
         if r["x"] is not None or r["party"] or r["L"] < 3.4 or h["kind"] in ("shed", "chapel", "hut") or min(r["z"]) - r["base"] < 4.4: continue
-        if hung(h, r) and open_ahead(r, 3.5): r["balcony"] = 1; count["walls with balconies"] += 1
+        if hung(h, r) and open_ahead(r, 3.5): r["balcony"] = hung(h, r); count["walls with balconies"] += 1
 signs = []; shops = [q for q in places if "h" in q and q["kind"] in ("shop", "food", "service", "hotel")]
 for q in shops:
     best = None
@@ -230,7 +232,7 @@ def raise_wall(r):
     """One wall: a level piece with its windows, what fills the gable above it, windows up there where they fit."""
     h, p, s, a, t, o = r["h"], r["p"], r["h"]["seed"], r["a"], r["t"], r["o"]; flat = p["kind"] == "flat"; st = h["storey"]; f = UNIT / st; more = .5 if flat else 0.
     if r["x"] is not None and max(z - u for z, u in zip(r["z"], r["under"])) < .15: return
-    k = max(0, int(np.ceil((r["base"] - h["datum"] - .45 * st) / st))); y0 = h["datum"] + k * st; blank = r["L"] < 1.8 or h["kind"] == "shed" and r["L"] < 4.5 or (r["x"] is not None or r["party"]) and min(r["z"]) - r["base"] < 2.2
+    k = max(0, int(np.ceil((r["base"] - h["datum"] - .45 * st) / st))); y0 = h["datum"] + k * st; trade = r.get("shop") or (r["x"] is None and not r["party"] and r["L"] > 5 and "Commerc" in str(h["pr"].get("usage_1")) + str(h["pr"].get("usage_2"))); y0 = r["base"] - .12 if trade and abs(r["base"] - y0) < 1.7 else y0; blank = r["L"] < 1.8 or h["kind"] == "shed" and r["L"] < 4.5 or (r["x"] is not None or r["party"]) and min(r["z"]) - r["base"] < 2.2
     pt = lambda u, y: [a[0] + t[0] * u, y, a[1] + t[1] * u]; uv = lambda u, y: (u, (y - y0) * f); top = min(r["z"]) + more; low = min(r["low"], y0 - .3)
     fit = int(np.floor(((top - y0) * f + .06 - HEADS[h["style"]]) / UNIT)) + 1  # the first storey that does not fit under the eaves: it belongs to the gable, whole
     if not flat and fit > 0 and max(r["z"]) - top > 1: top = min(top, y0 + fit * st + .02 / f)
@@ -243,7 +245,7 @@ def raise_wall(r):
             if y + 1.9 > top - more or y < r["base"] + 1.6: 
                 if y + 1.9 > top - more: break
                 continue
-            A, B = a, r["b"]; slab(A + t * .5, B - t * .5, o * 1.25, y - .16, y + .04, 4, s); slab(A + t * .5 + o * 1.17, B - t * .5 + o * 1.17, o * .08, y + .04, y + 1., 3, s)
+            A, B = a, r["b"]; deep = r["balcony"]; slab(A + t * .5, B - t * .5, o * deep, y - .16, y + .04, 4, s); slab(A + t * .5 + o * (deep - .08), B - t * .5 + o * (deep - .08), o * .08, y + .04, y + 1., 3, s)
     S, Z = np.array(r["s"]), np.array(r["z"]); bow = np.diff(np.diff(Z) / np.maximum(np.diff(S), .01)) if len(S) > 2 else np.array([0.])
     if flat or Z.max() < top + .05: return
     lid = Polygon([(0, top), (r["L"], top)] + [(u, z) for u, z in zip(S[::-1], Z[::-1]) if z > top + .01]).buffer(0); panes = []
@@ -267,6 +269,15 @@ def raise_wall(r):
             q = np.array(orient(g).exterior.coords)[:-1]; tri = None
             if g.convex_hull.area > g.area + .01: tri = earcut.triangulate_float64(q, np.array([len(q)], np.uint32)).reshape(-1, 3); tri = [k if np.linalg.det([q[k[1]] - q[k[0]], q[k[2]] - q[k[0]]]) > 0 else k[::-1] for k in tri]
             poly(np.array([pt(*c) for c in q]), np.array([o[0], 0., o[1]]), [(u + .01, max(v, 0)) for u, v in (uv(*c) for c in q)], PLAIN, s, tri)
+def past(p, x, over):
+    """Where two parts meet along a line, the overhang of each ends at that line: two slopes that meet in a ridge would cross like an X before the gable."""
+    e = p["P"].exterior.intersection(x["P"].buffer(.06, join_style=2)); q = [k for k in getattr(e, "geoms", [e]) if k.geom_type in ("LineString", "LinearRing")]
+    if not q: return Polygon()
+    if sum(k.length for k in q) < 1.2: return Polygon()
+    c = np.concatenate([np.array(k.coords) for k in q]); e = np.concatenate([np.diff(np.array(k.coords), axis=0) for k in q]); t = e[np.hypot(*e.T).argmax()]; t = t / np.hypot(*t); n = np.array([-t[1], t[0]]); m = np.median(c @ n); m = n * m + t * (c @ t).min(); w = float(np.ptp(c @ t)); n = n if x["P"].contains(Point(*(m + t * w / 2 + n * .3))) else -n if x["P"].contains(Point(*(m + t * w / 2 - n * .3))) else None
+    if n is None: return Polygon()
+    r = 2.6 * over + .2; box_ = lambda u: Polygon([m + t * u[0], m + t * u[1], m + t * u[1] + n * r, m + t * u[0] + n * r])
+    return unary_union([box_((-r, 0)), box_((w, w + r))]).difference(p["P"].buffer(.01, join_style=2))
 def cover(h):
     """The snow and the timber of the roofs, reaching over the walls as far as measured."""
     s, L = h["seed"], h["L"]; me = top_of[h["key"]]; block = [P_[i] for i in tree.query(h["P"].buffer(2.5)) if i != me and i in at]; proof = [w[0] for w in h["m"]["walls"] if w and w[0] > 0]; ring = h["m"]["walls"]; seen = [w[0] for w in ring if w]; over = float(np.clip(np.median(proof) if len(proof) > .3 * len(seen) else .45, .45, 1.6)); G = []
@@ -277,6 +288,8 @@ def cover(h):
             g = p["P"].buffer(over, join_style=2, mitre_limit=2.5)
             for x in L:
                 if x is not p: g = g.difference(x["P"].buffer(.005, join_style=2))
+            for x in L:
+                if x is not p: g = g.difference(past(p, x, over))
             for b in block: g = g.difference(b)
             q = pieces(g); g = next((k for k in sorted(q, key=lambda k: -k.area)), p["P"]).simplify(.01); p["edge"] = g; g = regions(g, p["planes"], p["kind"] == "valley")
         G.append(g)
@@ -353,7 +366,13 @@ for i, q in enumerate(shells):
     if s in special or not m.any(): continue
     a = w[m][:, [0, 2]]; j = np.flatnonzero(m)[0]; floor = w[j, 1] - w[j, 7]; hh = w[min(j + 2, len(w) - 1), 7]; rest.append([s, HUT if floor > 1950 else same(s, MultiPolygon([]).area if len(a) < 6 else float(Polygon(a[::2]).minimum_rotated_rectangle.area), hh), 0])
 if R.get("houses"): old_rest = {t[0]: t for t in R["houses"] if len(t) == 3}; rest = [old_rest.get(t[0], t) for t in rest]
-np.r_[V0[keep], V].astype("<f4").tofile(OUT/"buildings.v.f32"); np.r_[I1, I + keep.sum()].astype("<u4").tofile(OUT/"buildings.i.u32"); np.r_[B0[nb], np.array(info, "<f4")].astype("<f4").tofile(OUT/"buildings.box.f32")
+# Faces of a balcony nobody sees stay out (4.7 MB): the slab's back at the wall and both ends of the handrail, where the side rail stands. src/resort/details.js counts on it: slab 5 faces, rail 4.
+Vs = np.r_[V0[keep], V].astype("<f4"); Is = np.r_[I1, I + keep.sum()]; away = np.zeros(len(Vs), bool); K = Vs[:, 8]; j = 0
+while j < len(K) - 47:
+    if K[j] == 4 and K[j + 24] == 3: away[j + 4:j + 8] = away[j + 32:j + 40] = True; j += 48
+    else: j += 1
+to = np.cumsum(~away) - 1; Is = Is[~away[Is].any(1)]; Vs[~away].tofile(OUT/"buildings.v.f32"); to[Is].astype("<u4").tofile(OUT/"buildings.i.u32"); print("hidden corners left out", away.sum())
+np.r_[B0[nb], np.array(info, "<f4")].astype("<f4").tofile(OUT/"buildings.box.f32")
 R["looks"] = [l for l in R["looks"] if float(np.float32(l[3])) in {float(V0[q[0], 9]) for i, q in enumerate(shells) if i not in drop}]
 R["houses"] = table + rest; R["flues"] = flues; R["signs"] = [[n, *(round(float(v), 2) for v in (*(r["a"] + r["t"] * s + r["o"] * .16), )), round(float(max(0, np.ceil((r["base"] - r["h"]["datum"] - .45 * r["h"]["storey"]) / r["h"]["storey"])) * r["h"]["storey"] + r["h"]["datum"] + 2.68 * r["h"]["storey"] / UNIT), 2), *(round(float(v), 4) for v in r["t"]), round(w, 2)] for n, r, s, w in signs]
 (OUT/"resort.json").write_text(json.dumps(R, ensure_ascii=False), encoding="utf8")

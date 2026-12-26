@@ -458,13 +458,13 @@ export function details(resort, v, basic, cores) {
         if (!hole?.some(o => o.from < (j * L) / n + 0.4 && o.to > (j * L) / n - 0.4))
           put(column, (j * L) / n, -1.2, 0, 1, H + 1.12);
       let end = a + 40;
-      while (v[end + 8] === 4 && v[end + 248] === 3) {
-        for (let j = end; j < end + 480; j += 10) {
+      while (v[end + 8] === 4 && v[end + 208] === 3) {
+        for (let j = end; j < end + 360; j += 10) {
           v[j] = x;
           v[j + 1] = y;
           v[j + 2] = z;
         }
-        end += 480;
+        end += 360;
       }
       put(edge, L / 2, H - 0.2, 0.1, L);
       // no roof edge of this house or the next one may reach into a hall
@@ -517,19 +517,23 @@ export function details(resort, v, basic, cores) {
       }
     }
     let b = a + 40;
-    while (v[b + 8] === 4 && v[b + 248] === 3) {
+    while (v[b + 8] === 4 && v[b + 208] === 3) { // a slab of five faces and a rail of four (the end of tools/resort/houses.py)
       const h = (v[b + 1] - y + 0.16) / up,
         n = Math.ceil((L - 1) / 1.85),
         w = (L - 1) / n;
-      const reach = 0.79 + 0.2 * Math.sin(seed * 31 + c * 2 + h * 0.43) ** 2;
-      for (let j = b; j < b + 480; j += 10) {
-        const delta = ((v[j + 2] - z) * c - (v[j] - x) * s) * (reach - 1);
+      let deep = 0; // as baked: 1.25 m, or 0.7 where the balconies lie back in the house
+      for (let j = b; j < b + 200; j += 10) deep = Math.max(deep, (v[j + 2] - z) * c - (v[j] - x) * s);
+      deep = Math.min(1, deep / 1.25);
+      const pull = 0.79 + 0.2 * Math.sin(seed * 31 + c * 2 + h * 0.43) ** 2,
+        reach = pull * deep;
+      for (let j = b; j < b + 360; j += 10) {
+        const delta = ((v[j + 2] - z) * c - (v[j] - x) * s) * (pull - 1);
         v[j] -= s * delta;
         v[j + 2] += c * delta;
       }
       // Local coordinates on slab surfaces let the room shader spill light
       // onto the landing in front of the corresponding balcony door.
-      for (let j = b; j < b + 240; j += 10) {
+      for (let j = b; j < b + 200; j += 10) {
         const dx = v[j] - x,
           dz = v[j + 2] - z;
         v[j + 6] = dx * c + dz * s;
@@ -537,7 +541,7 @@ export function details(resort, v, basic, cores) {
         note((j / 10) * 4, bay, dz * c - dx * s, H, layout);
       }
       // Preserve the baked rail as the continuous handrail at every distance.
-      for (let j = b + 240; j < b + 480; j += 10) {
+      for (let j = b + 200; j < b + 360; j += 10) {
         v[j + 1] = Math.max(y + h * up + 0.9, v[j + 1]);
         v[j + 6] = (v[j] - x) * c + (v[j + 2] - z) * s;
         v[j + 7] = h;
@@ -562,19 +566,20 @@ export function details(resort, v, basic, cores) {
         if (j && (j === core || j === core + 1 || (j + family) % 3 === 0))
           put(divider, j * bay, h, 0.03, 1, 0.84 + 0.32 * seed, reach * 1.12);
         if (j === core) continue;
+        if (deep < 0.8) continue;
         if ((level + j) % 2 && choice > 0.95) put(skis, u + 0.67 + choice * 0.11, h + 0.04, 0.31);
         else if (!((level + j) % 2) && choice < -0.91) put(chair, u - 0.45, h + 0.04, 0.61);
       }
       for (const u of [0.5, L - 0.5])
         rail(x + c * u - s * 0.61 * reach, y + h * up, z + s * u + c * 0.61 * reach, -s, c, 1.21 * reach);
-      b += 480;
+      b += 360;
     }
     if (H > 0 && L > 2) {
       // Gable faces immediately preceding the roof identify a pitched building.
       let end = b;
       while (v[end + 9] === seed && v[end + 8] === 0 && v[end + 7] < 0) {
         end += 40;
-        while (v[end + 8] === 4) end += 480;
+        while (v[end + 8] === 4) end += 360;
       }
       const pitched = known ? !(says & 4) : v[end + 9] === seed && v[end + 8] === 0;
       if (core >= 0 && !known) {
@@ -668,25 +673,29 @@ export function details(resort, v, basic, cores) {
 // Keep every roof and wall. Store balcony indices after the permanent shell,
 // selecting the nearby spans only when the camera crosses a 128 m cell.
 export function buildingIndex(resort, geometry, vertices, indices) {
+  // Balconies reach two cells far, the boards and snow edges of the eaves four: there they are narrower than a pixel.
   const tiles = new Map(),
+    trims = new Map(),
     draw = new Uint32Array(indices.length);
   let fixed = 0;
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 10,
       kind = vertices[a + 8];
-    if (kind === 3 || kind === 4 || kind === 6) {
+    const rail = kind === 3 || kind === 4 || kind === 6;
+    if (rail || kind === 2 || (kind === 1 && Math.abs(vertices[a + 4]) < 0.3)) {
       const x = Math.floor(vertices[a] / 128),
         z = Math.floor(vertices[a + 2] / 128),
         key = x * 4096 + z;
-      if (!tiles.has(key)) tiles.set(key, []);
-      tiles.get(key).push(indices[i], indices[i + 1], indices[i + 2]);
+      const near = rail ? tiles : trims;
+      if (!near.has(key)) near.set(key, []);
+      near.get(key).push(indices[i], indices[i + 1], indices[i + 2]);
     } else {
       draw[fixed++] = indices[i];
       draw[fixed++] = indices[i + 1];
       draw[fixed++] = indices[i + 2];
     }
   }
-  for (const [key, list] of tiles) tiles.set(key, new Uint32Array(list));
+  for (const near of [tiles, trims]) for (const [key, list] of near) near.set(key, new Uint32Array(list));
   const index = new THREE.BufferAttribute(draw, 1);
   geometry.setIndex(index);
   let last;
@@ -697,13 +706,14 @@ export function buildingIndex(resort, geometry, vertices, indices) {
     if (last === key) return;
     last = key;
     let end = fixed;
-    for (let i = -2; i <= 2; i++)
-      for (let j = -2; j <= 2; j++) {
-        const tile = tiles.get(key + i * 4096 + j);
-        if (!tile) continue;
-        draw.set(tile, end);
-        end += tile.length;
-      }
+    for (const [near, far] of [[tiles, 2], [trims, 4]]) // prettier-ignore
+      for (let i = -far; i <= far; i++)
+        for (let j = -far; j <= far; j++) {
+          const tile = near.get(key + i * 4096 + j);
+          if (!tile) continue;
+          draw.set(tile, end);
+          end += tile.length;
+        }
     geometry.setDrawRange(0, end);
     if (end > fixed) {
       index.clearUpdateRanges();

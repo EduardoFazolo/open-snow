@@ -5,6 +5,7 @@
 const { sin, cos, tan, atan, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
 const STEP = 5, // metres between two points of a run
   REACH = 1600, // how far round the eye people exist
+  THICK = 200, // from here on fewer and fewer: where he is they are met, far off they are only dots
   WIDEST = 13, // how far from the middle of a run they look for room
   LOVED = { novice: 1.1, easy: 1, intermediate: 0.7, advanced: 0.3, expert: 0.06 },
   LEAN = 0.62; // the lean of the painted turns, radians
@@ -96,12 +97,13 @@ export class Flow {
   #o = {};
   /** Somebody new, anywhere on the runs round the eye. ok(x, z): may they appear there. */
   #new(p, eye, ok) {
-    for (let tries = 0; tries < 6; tries++) {
+    for (let tries = 0; tries < 14; tries++) {
       let pick = this.rnd() * this.sum, run = null;
       for (const r of this.near) if ((pick -= r.long * r.love) <= 0) { run = r; break; }
       if (!run) return false;
       const l = this.#line(run), s = this.rnd() * ((l.n - 1) * STEP - 30), o = this.spot(l, s, this.#o);
-      if (hypot(o.x - eye.x, o.z - eye.z) > REACH || !ok(o.x, o.z)) continue;
+      const d = hypot(o.x - eye.x, o.z - eye.z);
+      if (d > REACH || this.rnd() > THICK / d || !ok(o.x, o.z)) continue;
       const { rnd } = this, small = rnd() < 0.12;
       Object.assign(p, {
         alive: true, run, l, s, phase: rnd() * 2 * PI, off: 0, lane: 0.8 * (2 * rnd() - 1), dodge: 0, wary: 0, swing: 0, gx: 0, gz: 0, // gx, gz: what is still missing to the line of the next run

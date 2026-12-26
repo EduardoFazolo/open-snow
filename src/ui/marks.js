@@ -294,7 +294,7 @@ export class Marks {
       const text = run ? n.name : n.name.toUpperCase(),
         w = c.measureText(text).width / 2 + 9,
         clash = taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y + up) < (run && t[3] ? 17 : 44)) || (mouse && run && x + w > mouse.x - 20 && x - w < mouse.x + 240 && abs(y - mouse.y) < 34);
-      const corner = (x - w < 290 && y - up < 84) || (x + w > W - 118 && y - up < 122) || (x + w > W - 176 && y > H - 196); // the words of the screen stand there
+      const corner = (x - w < 250 && y - up < (n.sub ? 112 : 90)) || (x + w > W - 118 && y - up < 122) || (x + w > W - 176 && y > H - 196); // the words of the screen stand there
       const want = !corner && n.open && !clash && !(run && n.name === lit) && this.age > 0.9 ? 1 : 0;
       if (want) taken.push([x, y - up, w, run]);
       n.a += (want - n.a) * e;

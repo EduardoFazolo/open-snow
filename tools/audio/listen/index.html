@@ -39,12 +39,14 @@ p{font-size:14px;color:#456174}
 <div class="line">
 <h2 style="margin:0">Menu &amp; ride</h2>
 <select id="version" aria-label="Button sounds">
-  <option value="touch/">New · Wood &amp; snow</option>
+  <option value="bloom/">Bloom · Musical</option>
+  <option value="echo/">Echo · Subtle</option>
+  <option value="touch/">Wood &amp; snow</option>
   <option value="">First version</option>
 </select>
 </div>
 <div id="buttons"></div>
-<p id="status" role="status">Try a sound on its own or over the music. Press the playing track to pause.</p>
+<p id="status" role="status">Try Choose, Open map and Save ride. Switch sets to hear the same actions with a different sound.</p>
 </main>
 <script type="module">
 const $ = id => document.getElementById(id)
@@ -62,12 +64,11 @@ const clock = s => Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')
 let selected, active, offset=0, start=0, request=0
 const tracks = [
   ['horizon','New · Ride','Above the clouds'],['summit','New · Title','The first ridge'],
-  ['day','First ride','Sun on the traverse'],['title','First title','Before the lifts'],
   ['/audio/day1','Current game','Day one'],['/audio/day2','Current game','Day two']
 ]
 function mix(){
   if(!active)return
-  const s=['summit','title'].includes(selected)?0.45:$('speed').value/100
+  const s=selected==='summit'?0.45:$('speed').value/100
   const gain=$('level').value/100*.61
   active.forEach(({g},i)=>g.gain.setTargetAtTime(gain*[.8+.2*s,.55+.5*s,.78+.22*s][i],ctx.currentTime,.09))
 }
@@ -113,7 +114,7 @@ async function play(id,at){
     mix()
     button.firstChild.textContent='Ⅱ'
     button.setAttribute('aria-pressed','true')
-    say(['summit','title'].includes(id)?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
+    say(id==='summit'?'The title plays at a fixed pace.':'Move the speed slider to bring out the detail in the ride.')
   }catch(e){if(token===request){stop();say('Could not play this track. Try again.')}}
 }
 for(const [id,label,title] of tracks){
@@ -145,7 +146,7 @@ for(const [key,label] of Object.entries(sounds)){
   const b=document.createElement('button')
   b.textContent=label
   const file=key+'.wav'
-  for (const prefix of ['touch/','']) load(prefix+file).catch(()=>{})
+  for (const option of $('version').options) load(option.value+file).catch(()=>{})
   b.onclick=async()=>{
     ctx.resume()
     try{

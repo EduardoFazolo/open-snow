@@ -76,7 +76,7 @@ export class Asphalt {
       const slab = mix(vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222), small.x.mul(0.5).add(sett.w.mul(0.5))).mul(sett.w.mul(0.5).add(0.75)).mul(mix(mix(float(0.72), 1.05, salt), 0.42, pool)).mul(stones.z.sub(0.5).mul(near).mul(1.2).add(1));
       const paved = mix(slab, mix(vec3(0.07, 0.067, 0.063), vec3(0.55, 0.57, 0.60), smoothstep(0.50, 0.60, mid.x.mul(0.6).add(broad.x.mul(0.4)))), sett.z);
       const base = mix(mix(black, vec3(0.50, 0.51, 0.52), white.mul(0.9)), paved, stone);
-      const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra);
+      const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra.mul(mix(float(0.5), 1, stone))); // among the lamps of the film tar stays at 42 to 55 of 255, whatever the snow beside it does
       const nv = max(dot(n, V), 0.02).toVar(), film = pow(nv.oneMinus(), 5).mul(0.98).add(0.02).mul(rough.mul(-1.1).add(1).max(0.08)).toVar();
       // The dull picture of the sky in it; low rays end at houses and slopes.
       const ray = reflect(V.negate(), n).toVar(), top = t.skyLight(vec3(0, 1, 0)), low = t.skyLight(normalize(vec3(ray.x, 0.05, ray.z))).mul(0.42), above = min(t.skyAt(normalize(vec3(ray.x, max(ray.y, 0.05), ray.z))), top.mul(2.2));

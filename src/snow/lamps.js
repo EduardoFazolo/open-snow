@@ -37,7 +37,7 @@ export class Lamps {
 const one = wgslFn(/* wgsl */ `fn oneLamp(d: vec3<f32>, r2: f32, n: vec3<f32>, low: f32) -> vec2<f32> {
   let h = clamp(d.y, 1.5, 14.0); let d2 = r2 + h * h; let end = 1.0 - r2 / ${REACH * REACH}.0;
   // A little of it goes round every bump inside the snow, and some comes back from the snow about.
-  let much = (max((dot(n.xz, d.xz) + n.y * h) / sqrt(d2) + 0.06, 0.0) / 1.06 + 0.05) * end * end * mix(${LAMPS[0].power.toFixed(1)}, ${LAMPS[1].power.toFixed(1)}, low) / (d2 + mix(${LAMPS[0].soft.toFixed(1)}, ${LAMPS[1].soft.toFixed(1)}, low));
+  let much = (max((dot(n.xz, d.xz) + n.y * h) / sqrt(d2) + 0.06, 0.0) / 1.06 + 0.05) * end * end * mix(${LAMPS[0].power.toFixed(1)}, ${LAMPS[1].power.toFixed(1)}, low) * (1.0 - ${LAMPS[0].beam} * (1.0 - low) * (1.0 - pow(h * h / d2, 8.0))) / (d2 + mix(${LAMPS[0].soft.toFixed(1)}, ${LAMPS[1].soft.toFixed(1)}, low));
   return vec2<f32>(1.0 - low, low) * much;
 }`);
 /** p: x, height of the snow, z. n: the way the snow faces. glow: the same from the map, for far away. Comes back: how bright the lamps of each kind light it, about 0.4 right under one. Only inside an `Fn`. */
@@ -52,9 +52,10 @@ export function lampSnow({ near, many, eye }, p, n, glow) {
   return mix(sum, glow, away);
 }
 // A wall, a car, a person: here it matters whether they stand below the lamp or above it. The high one has a hood, over it all is dark; a globe shines to all sides.
+// Beside its beam it is not as dark as on the snow: the bright place at its foot shines back at them.
 const oneOn = wgslFn(/* wgsl */ `fn oneLampOn(d: vec3<f32>, r2: f32, n: vec3<f32>, low: f32) -> vec2<f32> {
   let d2 = max(r2 + d.y * d.y, 0.04); let long = sqrt(d2); let end = 1.0 - r2 / ${REACH * REACH}.0;
-  let much = (max(dot(n, d) / long + 0.06, 0.0) / 1.06 + 0.05) * end * end * mix(${LAMPS[0].power.toFixed(1)} * smoothstep(-0.12, 0.3, d.y / long), ${LAMPS[1].power.toFixed(1)}, low) / (d2 + mix(${LAMPS[0].soft.toFixed(1)}, ${LAMPS[1].soft.toFixed(1)}, low));
+  let much = (max(dot(n, d) / long + 0.06, 0.0) / 1.06 + 0.05) * end * end * mix(${LAMPS[0].power.toFixed(1)} * smoothstep(-0.12, 0.3, d.y / long), ${LAMPS[1].power.toFixed(1)}, low) * (1.0 - ${LAMPS[0].beam * 0.6} * (1.0 - low) * (1.0 - pow(d.y * d.y / d2, 8.0))) / (d2 + mix(${LAMPS[0].soft.toFixed(1)}, ${LAMPS[1].soft.toFixed(1)}, low));
   return vec2<f32>(1.0 - low, low) * much;
 }`);
 /** The same for whatever stands on the ground, and what the lit snow at its feet throws back up. glow: the light on level snow there, from the map. */

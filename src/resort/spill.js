@@ -4,7 +4,7 @@ import { texture, vec2, vec3 } from 'three/tsl';
 import { REACH, level } from './lampfile.js';
 
 const W = 1024, H = 2048, WEST = -6656, NORTH = -2048, // a value every 1.5 m
-  ROWS = W / 2, MOST = 1.6; // below it the same town once more, a value every 3 m, lying on its side: what the street lamps give, orange and white, as the root of a share of MOST
+  ROWS = W / 2, MOST = 2.4; // below it the same town once more, a value every 3 m, lying on its side: what the street lamps give, orange and white, as the root of a share of MOST
 /** The light out of the windows on the ground of the village (tools/resort/spill.mjs): the warm one of rooms and restaurants, and the white one of the shops. Call once while making the ground's material. The border is black, so clamping
     outside the town is safe. */
 export function villageSpill() {

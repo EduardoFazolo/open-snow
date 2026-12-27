@@ -390,7 +390,7 @@ export class Resort {
           c.rgb.mul(mark.z.oneMinus()),
           n,
           positionWorld,
-          reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.add(step(0.6, glow).mul(0.012)))),
+          reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.mul(trade.mul(3.4).add(1)).add(step(0.6, glow).mul(0.012)))),
         );
       })();
     const m = basic(t, color);

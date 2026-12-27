@@ -5,16 +5,17 @@ import { pack, read } from './thingfile.js';
 export { pack, read };
 export const HIGH = 0, LOW = 1;
 /** hang: metres from the ground to the light, out: how far it hangs out over the road, high: the post, half: its half breadth. power, soft: how bright the snow gets and how broad the bright place at the foot is, tint: its colour there,
+ *  beam: the hood gathers its light downwards, this share of it as the sixteenth power of the cosine; a globe shines evenly.
  *  streak: how strongly it stands in the wet road, hue: its colour in it, seen: how strong a point it is from far away (farlamps.js). */
 export const LAMPS = [
-  { hang: 7.6, out: 1.5, high: 8, half: 0.12, power: 30, soft: 12, tint: [1, 0.51, 0.22], streak: 58, hue: [1, 0.5, 0.17], seen: 2600 },
-  { hang: 3.45, out: 0, high: 3.4, half: 0.1, power: 10, soft: 24, tint: [0.84, 0.95, 0.86], streak: 16, hue: [0.86, 1, 0.9], seen: 300 },
+  { hang: 7.6, out: 1.5, high: 8, half: 0.12, power: 116, soft: 12, beam: 0.81, tint: [1.12, 0.34, 0.05], streak: 34, hue: [1, 0.45, 0.11], seen: 2600 },
+  { hang: 3.45, out: 0, high: 3.4, half: 0.1, power: 2.8, soft: 8, beam: 0, tint: [0.74, 0.97, 0.86], streak: 16, hue: [0.86, 1, 0.9], seen: 300 },
 ];
 export const REACH = 28; // so far a lamp lights the snow
 /** Its light on level snow at the distance r, as `oneLamp` in src/snow/lamps.js works it out. */
 export function level(kind, r) {
-  const { hang: h, power, soft } = LAMPS[kind], d2 = r * r + h * h, end = Math.max(1 - (r / REACH) ** 2, 0);
-  return ((h / Math.sqrt(d2) + 0.06) / 1.06 + 0.05) * end * end * power / (d2 + soft);
+  const { hang: h, power, soft, beam } = LAMPS[kind], d2 = r * r + h * h, end = Math.max(1 - (r / REACH) ** 2, 0);
+  return ((h / Math.sqrt(d2) + 0.06) / 1.06 + 0.05) * end * end * power * (1 - beam + beam * (h * h / d2) ** 8) / (d2 + soft);
 }
 /** Where its light hangs: [x, y, z, kind]. */
 export const head = ({ x, z, a, kind }, height) => [x + LAMPS[kind].out * Math.sin(a), height(x, z) + LAMPS[kind].hang, z - LAMPS[kind].out * Math.cos(a), kind];

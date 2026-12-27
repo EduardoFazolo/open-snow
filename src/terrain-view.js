@@ -481,6 +481,7 @@ export class TerrainView {
   nextBand = 0;
   left = 0;
   done = new THREE.Vector3();
+  dusk = uniform(0); // src/sky.js
   lamps = uniform(0);
   air = uniform(1);
   mist = uniform(1);
@@ -556,7 +557,7 @@ export class TerrainView {
       // The eye sets its white between the warm lamps and the sky: among lamps the light of the sky looks bluer, so what they do not reach is blue and never brown.
       warm = (s, sky) => {
         const c = vec3(...LAMPS[0].tint).mul(s.x).add(vec3(...LAMPS[1].tint).mul(s.y)), all = s.x.add(s.y).toVar();
-        return c.mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.5)).mul(all.div(all.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
+        return c.mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.25)).mul(all.div(all.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
       };
     /** Lamp light on snow at wp (its true height) that faces n: from where each lamp stands (src/snow/lamps.js). Only inside an `Fn`. */
     this.lampOnSnow = (wp, n, glow = glowAt(wp.xz), far, sky = this.skyLight(n).toVar()) => warm((far ? glow : lampSnow(this.posts, wp, n, glow)).mul(this.lamps).toVar(), sky);
@@ -926,7 +927,7 @@ export class TerrainView {
     // Sky light is not even: near dawn and dusk it pours in from the bright side, which is what shapes snow in shade.
     this.skyLight = Fn(([n]) => {
       const all = this.fullSky(n);
-      return mix(vec3(dot(all, vec3(0.3, 0.52, 0.18))).mul(mix(vec3(1.02, 1.0, 1.1), vec3(0.93, 1.0, 1.1), this.snowDay.life)), all, this.snowDay.life.mul(0.18).add(0.42));
+      return mix(vec3(dot(all, vec3(0.3, 0.52, 0.18))).mul(mix(vec3(1.02, 1.0, 1.1), vec3(0.93, 1.0, 1.1), this.snowDay.life)), all, this.snowDay.life.mul(0.18).add(0.42).mul(this.dusk.mul(-0.35).add(1))); // near by, at dusk, houses and snow throw it to and fro until little blue is left
     });
     this.fullSky = Fn(([n]) =>
       mix(this.sunColor, vec3(0.58, 0.92, 1.4).mul(dot(this.sunColor, vec3(0.3, 0.5, 0.2))), 0.94)
@@ -1467,7 +1468,7 @@ export class TerrainView {
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         if (close) press.mulAssign(closeLit.y);
         if (round) press.assign(shaped.select(lean.z.sub(3).mul(0.62).add(0.38), press.mul(round.z.mul(0.55).oneMinus())));
-        const skyHere = (blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N)).toVar(), light = this.sunColor
+        const skyHere = mix(blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))).toVar(), light = this.sunColor
           .mul(lit)
           .mul(diff)
           .add(
@@ -1733,13 +1734,14 @@ export class TerrainView {
     }
     if (fresh) renderer.compute(sky.pass);
     this.glowBack.value = 0.022 * Math.min(1, Math.max(0, (sky.elevation - 1) / 14));
+    this.dusk.value = Math.min(1, sky.dusk);
     this.lamps.value = 0.16 * Math.min(1, Math.max(0, (3.5 - sky.elevation) / 2.5)); // lit all night at one strength; it is the sky that grows dark round them
     this.gold.value = Math.max(0, 1 - Math.max(0, sky.elevation - 4) / 34) * Math.min(1, Math.max(0, (sky.elevation + 3) / 5));
     this.mist.value = (0.55 + 0.45 * this.gold.value) * (this.mistToday ?? 1);
     this.air.value = (1 + 0.08 * this.gold.value) * (this.airToday ?? 1);
     this.skyDir.value.set(sky.sun.x, 0.25, sky.sun.z).normalize();
     this.dawn.value = Math.min(1, Math.max(0, (sky.elevation + 7) / 4)) * Math.min(1, Math.max(0, (3.5 - sky.elevation) / 3.5));
-    this.skyLean.value = Math.max(0.3, 0.55 * Math.exp(-((sky.elevation - 1) ** 2) / 260));
+    this.skyLean.value = Math.max(0.3, 0.55 * Math.exp(-((sky.elevation - 1) ** 2) / 260)) * (1 - sky.night);
     if (!this.left && this.done.distanceToSquared(sky.key) > 3e-5) {
       this.left = BANDS;
       this.done.copy(sky.key);

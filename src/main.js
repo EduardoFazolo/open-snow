@@ -308,7 +308,7 @@ dome.material.colorNode = Fn(() => {
       .add(
         vec3(0.85, 0.92, 1)
           .mul(star)
-          .mul(sky.uNight)
+          .mul(sky.uStars)
           .mul(smoothstep(0, 0.2, up)),
       )
       .add(
@@ -429,7 +429,7 @@ function probe() {
   eye.lit.forEach((v, n) => {
     s += (v * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
   });
-  eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
+  eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night) * THREE.MathUtils.smoothstep(sky.elevation, -4, 1); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
 let skyWas = null;
 let camera = null, // the one of ?light=new, below
@@ -447,12 +447,12 @@ function relight(all) {
       m = Math.max(k.r * 0.3 + k.g * 0.59 + k.b * 0.11, 1e-6),
       day1 = Math.min(1, Math.max(0, (sky.elevation - 1) / 12)),
       a = 0.22 + 0.6 * day1,
-      on = sky.night > 0.5 ? 0 : 1;
+      late = THREE.MathUtils.smoothstep(sky.night, 0.35, 1);
     // Before sunrise there is no sunlight to go by: the camera stays open and a little cool, as snow in the blue hour looks.
     const up = THREE.MathUtils.smoothstep(sky.elevation, -1, 1.5),
       blue = [1.06, 1.34, 1.44];
     balance.value.setRGB(
-      ...[k.r, k.g, k.b].map((c, i) => (on ? blue[i] + (Math.min(Math.max((c / m) ** -a, 0.82), 1.35) - blue[i]) * up : 1)),
+      ...[k.r, k.g, k.b].map((c, i) => ((late ? blue[i] + (1 - blue[i]) * late : blue[i]) + (Math.min(Math.max((c / m) ** -a, 0.82), 1.35) - blue[i]) * up)),
     );
   }
   sunLight.color.copy(sky.snowSun).multiplyScalar(terrain.passing.value);

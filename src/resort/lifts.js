@@ -4,7 +4,7 @@ import { bringLamps, LAMPS } from './lampfile.js';
 import { HALF, RAIL, canopy } from './terminal.js';
 import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
-import { attribute, normalLocal, normalize, positionWorld, varying, vec3, step, mix } from 'three/tsl';
+import { attribute, cameraPosition, dot, normalLocal, normalize, positionWorld, smoothstep, varying, vec3, step, mix } from 'three/tsl';
 import { paint, block, join, batch } from './details.js';
 
 const iron = [0.089, 0.107, 0.12],
@@ -427,8 +427,9 @@ export async function streetLights(resort, basic) {
       ...[-1, 1].flatMap(k => [arm(0.022, [0, l - 0.75, 0], [0, l - 0.72, k * 0.25], [0, l - 0.5, k * 0.45], [0, l - 0.2, k * 0.45]), paint(new THREE.CylinderGeometry(0.1, 0.05, 0.08, 8).translate(0, l - 0.19, k * 0.45), post), ball(0.19, l, k * 0.45, glass)])],
   ];
   // Glass is what is pale; the white of the globes is soft, the orange lamp is small and strong.
-  const light = mix(vec3(...H.hue).mul(8), vec3(...L.hue).mul(3.4), step(0.6, finish.b)).mul(step(0.8, finish.r)).mul(t.lamps);
-  const mat = basic(t, t.shade(finish, normalize(varying(normalLocal)), positionWorld, light));
+  const facing = normalize(varying(normalLocal)), rim = smoothstep(0.97, 0.62, dot(facing, normalize(cameraPosition.sub(positionWorld))).abs()); // towards its edge a globe is less bright, and greener
+  const light = mix(vec3(...H.hue).mul(8), mix(vec3(...L.hue).mul(3.4), vec3(0.02, 1.4, 2.6), rim), step(0.6, finish.b)).mul(step(0.8, finish.r)).mul(t.lamps);
+  const mat = basic(t, t.shade(finish, facing, positionWorld, light));
   const add = shapes.map((parts, kind) => batch(resort, join(parts), mat, 670, lamps.list.filter(q => q.kind === kind).length));
   for (const { x, z, a, kind } of lamps.list) add[kind](x, ground.height(x, z) - sink, z, -Math.cos(a), -Math.sin(a)), resort.solids.post(x, z, LAMPS[kind].half, LAMPS[kind].high);
   farLamps(resort, lamps.list);

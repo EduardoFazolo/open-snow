@@ -1,3 +1,4 @@
+import { lightNew } from '../snowlight/on.js';
 // The snow beside the runs, where hardly anybody rides: broad pillows with soft creases, small dents, and lines where clumps came loose and rolled down.
 // All of it is slope of the surface, never colour, so sun brings it out and mist hides it. Goes into surfaceFn (src/terrain-view.js), which is painted once
 // per spot (src/snow-paint.js), and every size fades by itself where a pixel gets too wide for it, so there is no line where detail stops.
@@ -19,7 +20,7 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
   if (isle > 0.3 && tilt < 0.6) { let step = trodden(w, px, smoothstep(0.45, 0.85, isle) * (1.0 - smoothstep(0.35, 0.6, tilt)), nt, ns); s += step.xz; hollow = min(hollow, step.y); }
   // The skin of untouched snow is matt, never satin: a faint uneven crust, a little stronger in some stretches than in others.
   if (px < 0.25) { let crust = scan(crumbT, ss, p / 2.7, dpx / 2.7, dpy / 2.7); let skin = nz(nt, ns, w / 0.52 + 7.0); let here = 0.45 + 0.9 * smoothstep(0.40, 0.62, where2);
-    s += (crust.xy * 0.011 + skin.yw * 0.030) * here * (1.0 - smoothstep(0.08, 0.25, px)); }
+    s += (crust.xy * ${lightNew ? '0.005' : '0.011'} + skin.yw * ${lightNew ? '0.036' : '0.030'}) * here * (1.0 - smoothstep(0.08, 0.25, px)); }
   // No single dents and no trodden trail here: round ones look stamped, joined ones look like a crack in ice (blind rounds 88 and 89).
   // Somebody walked here (round pylons only: a lone step on an open slope is just an odd hole): a few winding lines of sunken steps, one foot beside the other, filled in again by the wind until only soft holes are left.
   if (px < 0.14 && tilt < 0.7) { let al = vec2<f32>(0.829, 0.559); let v = dot(p, al); let u = dot(p, vec2<f32>(-al.y, al.x)); let row = floor(u / 23.0); let part = floor(v / 57.0); let r1 = hash(vec2<f32>(row, part) + 7.0);

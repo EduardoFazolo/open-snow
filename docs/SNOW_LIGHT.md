@@ -98,7 +98,7 @@ Phase B replaces this list with a measured table: each cause put right alone, ho
 
 ## B2, one rule for every form (26 December)
 `src/snowlight/rule.js`, the same in numbers in `tools/snowlight/ours.py`. Old tracks, boots, his own cut and lumps only say how they lean and how much of the sun they hide; the darkest shadow counts, never a product of several.
-`snowSun` makes light of the angle, `LEAK` (0.14) of the sun is left in any small shadow, `bluer` gives the sky its own blue back there. `snowGlow`, `snowBounce` and the paint on tracks are out; they run only in films and without the switch.
+`snowSun` makes light of the angle, `LEAK` (0.14) of the sun is left in any small shadow, `bluer` gave the sky its own blue back there (taken out again, see E). `snowGlow`, `snowBounce` and the paint on tracks are out; they run only in films and without the switch.
 Error against the truth in stops, on squares and hours nobody fitted (224 x 224 points of 5 mm; much of what is left is the tracer's own noise). The rule in the game is a little darker and bluer in shade than the one in this table:
 
 | Square, hour | Before the new light | One rule |
@@ -181,3 +181,10 @@ they lie. Old tracks fade in and out over metres (`ends`, `far` in `src/replay/s
 
 **27 December: the broken snow has a thickness.** Beside the reference film the run still looked painted: there it is a layer of two or three centimetres, and every track that swept it aside leaves a little torn wall, one side in the sun, the other with a sharp shadow on the clean floor. Three things: the layer counts in the height of the track maps (`heightAt` in `src/replay/snow-history.js`, 0.06 m a unit of green), so its edges lean at every distance; `chopped` looks twice along the sun in those same maps for the shadow of the wall (`crumbTop`, only where a pixel is finer than 10 cm); and more of the thin tracks stay to be seen (`hold`), as in the film, where a run is mostly long thin lines with crumbs between them. How far one looks past the lumps now counts from the slope, not from the level. Cost: 103 % of the old light, as before (three looks along the sun with the crumbs at every distance cost 109).
 Flying crumbs near the eye have a shape each and a brighter side (`crumbs` in `src/grain/ride.wgsl.js`): round soft discs looked like polka dots.
+
+## E, shade beside sunlit snow (27 December)
+The same film once more, blue over red by brightness (110, 125, 140, 155, 170, 185 of 255): film 1.10 to 1.19, 1.08 to 1.12, 1.05 to 1.09, 1.04 to 1.06, 1.03, 1.02; the game had 1.23 at 140. The traced squares had said "not blue enough": they were small and had no wide sunlit run round them.
+- **Light:** what a small form loses of the sun, its sunlit neighbours give back by `NEXT` (0.14), into his own long shadow by `ROUND` (0.035), and the sky comes `PALER` (0.22) over sunlit ground. Now 1.28, 1.21, 1.14, 1.10, 1.07, 1.04: still a little bluer than the film.
+- **Crumbs** a quarter smaller. Contrast from 1 to 64 pixels: film 6.5 7.4 6.4 4.6 3.2 1.6 1.0, the game 4.5 4.6 4.2 3.8 2.9 2.2 1.7: the finest is still too weak.
+- **Untouched snow:** the grain of 5 cm is half as strong (it looked like orange peel), dents and sparks carry it.
+- **Cost:** none (100 % of before, taken in turns); flicker 7.9 against 8.9; no point that is not a number.

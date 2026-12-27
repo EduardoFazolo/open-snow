@@ -141,8 +141,9 @@ struct V {
     let flatly=step(one,0.15); let skis=step(0.01,v.path.x);
     let half=max(mix(0.012+0.012*two,mix(0.045+0.10*two*two,0.034+0.018*two,skis),flatly),min(0.24,(sweep-0.05)*0.5))*(0.45+0.55*smoothstep(1.9,6.0,along)*smoothstep(0.0,0.2,v.profile.z));
     let q=abs(x-sign(x)*v.path.x*(1.0-smoothstep(0.07,0.21,half)));
-    let ragged=0.020*(broken.y-0.5)+(0.018+0.05*skid)*(broken.z-0.5)+half*0.35*(slow.z-0.5);
-    let aa=0.006+0.9*strip.pixel;
+    let ragged=0.012*(broken.y-0.5)+(0.004+0.05*skid)*(broken.z-0.5)+half*0.35*(slow.w-0.5);
+    // The broken snow thins out towards the swept floor over a few centimetres. As a little wall, torn by the hand's breadth, its edge was a row of beads.
+    let aa=0.006+0.9*strip.pixel+mix(0.006,0.024,flatly);
     // Snow comes back between two turns: where he hardly pressed, the crumbs stay.
     // It comes back over metres, never at once: a track that ends like a cut strip of tape was laid by nobody.
     let far=textureSampleLevel(clods,tile,uv*vec2f(0.13,0.051),max(5.5,lod-1.0));
@@ -154,8 +155,8 @@ struct V {
     let beyond=(q-half-ragged)/rim;
     let room=1.0-smoothstep(0.7,1.0,abs(x)/(v.path.x+sweep*1.32+0.24));
     let side=mix(0.45,1.0,outer);
-    let thrown=smoothstep(-0.25,0.10,beyond)*(1.0-smoothstep(0.35,1.0,beyond))*hold*fade*room*side*(0.35+0.65*smoothstep(0.35,0.65,slow.z*0.5+broken.z*0.5))*min(1.0,0.35+0.5*v.profile.z+0.6*skid);
-    let floor=-(0.004+0.010*two+0.006*skid)-0.006*(1.0-smoothstep(0.0,0.018+aa,abs(q-half*0.86)))*outer;
+    let thrown=smoothstep(-0.25,0.10,beyond)*(1.0-smoothstep(0.35,1.0,beyond))*hold*fade*room*side*(0.35+0.65*smoothstep(0.35,0.65,slow.w*0.6+broken.y*0.4))*min(1.0,0.35+0.5*v.profile.z+0.6*skid);
+    let floor=-(0.003+0.006*two+0.006*skid)-0.004*(1.0-smoothstep(0.0,0.018+aa,abs(q-half*0.86)))*outer;
     let lay=thrown*(1.0-clean)*0.85; let cover=clean+lay;
     return vec4f(0.36*cover+10.0*(floor*clean+0.006*lay),0.5*clean+(0.80+0.2*broken.w)*lay,0.0,cover);
   }

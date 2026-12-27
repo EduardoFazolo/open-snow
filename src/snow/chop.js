@@ -88,14 +88,14 @@ const crumbs = `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32
   // Where a track swept it aside the snow ends in a little torn wall, and the wall throws its shadow over the clean floor.
   let flat=max(length(sun.xz),0.001); let way=sun.xz/flat; let rise=sun.y/flat+dot(slope.xz,way)/max(slope.y,0.2);
   var wall=0.0; let near=(1.0-smoothstep(0.05,0.10,pm))*on;
-  if(near>0.0){ let fine=pm<0.02; let l=max(log2(pm/0.00215),0.7); if(fine){mine+=0.8*crumbAt(map,ss,p,turned,l)*here;}else{mine+=0.008*here;}
+  if(near>0.0){ let fine=pm<0.02; let l=max(log2(pm/0.00163),0.7); if(fine){mine+=0.8*crumbAt(map,ss,p*GRIT,turned,l+1.2)*here;}else{mine+=0.008*here;}
     var d=max(0.020,pm*0.6);
-    for(var i=0;i<2;i++){ let b=crumbTop(close,middle,ss,p+way*d,m1,pm); var o=b.x; if(b.y>0.0){ if(fine){o+=0.8*crumbAt(map,ss,p+way*d,turned,l)*b.y*lies;}else{o+=0.008*b.y*lies;} }
+    for(var i=0;i<2;i++){ let b=crumbTop(close,middle,ss,p+way*d,m1,pm); var o=b.x; if(b.y>0.0){ if(fine){o+=0.8*crumbAt(map,ss,(p+way*d)*GRIT,turned,l+1.2)*b.y*lies;}else{o+=0.008*b.y*lies;} }
       wall=max(wall,smoothstep(0.0,0.005+0.10*d,o-mine-rise*d)); d*=2.5; }
     wall*=near; }
   if(here<0.03){return vec4f(0.0,0.0,1.0-0.8*wall,1.0-wall);}
-  let sink=select(0.0277,0.0221,turned)*pow(1.0-here,1.55);
-  let l0=log2(max(pm,1e-5)/0.00215)+0.35;
+  let sink=select(0.0232,0.0185,turned)*pow(1.0-here,1.55);
+  let l0=log2(max(pm,1e-5)/0.00163)+0.35;
   let l1=max(l0,0.35);
   // The crumbs lie heaped in soft clumps of a foot or two: the same square once more, three times as large and without its crumbs.
   let clump=crumbHeap(map,ss,p,max(4.4,log2(max(pm,1e-5)/0.0059))); let heap=clump.z;
@@ -105,8 +105,8 @@ const crumbs = `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32
   var q=p; let whole=1.0-smoothstep(0.012,0.045,pm); let past=(view-slope*dot(view,slope)).xz;
   if(pm<0.012){
     let look=past/max(dot(view,slope),0.22)*(1.0-smoothstep(0.007,0.012,pm));
-    var top=0.025; var last=0.025; var was=0.0;
-    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-0.004; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.005; }
+    var top=0.019; var last=0.019; var was=0.0;
+    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-0.004; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.0038; }
     q=p+look*max(top,0.0);
   }
   // Read as sharp as the lens sees it: a grazing look must not smear them sideways. Never finer than the 4 mm light goes through snow.
@@ -138,6 +138,6 @@ fn crumbAt(map:texture_2d<f32>, ss:sampler, p:vec2f, turned:bool, l:f32)->f32{
   return textureSampleLevel(map,ss,p/LARGER,l).z*HIGH1;
 }`.replaceAll('SPAN0', `${closeSpan}.0`).replaceAll('SPAN1', `${midSpan}.0`).replaceAll('SPAN2', `${wideSpan}.0`)
   // How large the baked square of 7.68 m lies there, and how high: lumps of 0.5 to 4 cm, as in the film.
-  .replaceAll('LARGER', '3.3').replaceAll('SMALLER', '2.6').replaceAll('HIGH1', '0.043').replaceAll('HIGH2', '0.0339');
+  .replaceAll('LARGER', '2.5').replaceAll('SMALLER', '1.98').replaceAll('HIGH1', '0.036').replaceAll('HIGH2', '0.0284').replaceAll('GRIT', '2.3');
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */
 export const chop = wgslFn(fitted(lightNew ? crumbs : lumps));

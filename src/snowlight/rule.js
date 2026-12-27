@@ -10,8 +10,14 @@ export const snowSun = wgslFn(`fn snowSun(nl:f32, level:f32, own:f32)->f32{
 }`);
 /** Share of the sun left in a small shadow: some always comes through and round. */
 export const LEAK = 0.05;
-/** The light of the sky as it falls into a small shadow. `skyLight` in src/terrain-view.js greys the sky for whole mountainsides; here it gets its own colour back. */
-export const bluer = wgslFn(`fn bluer(sky:vec3f, much:f32)->vec3f{
+/** What sunlit snow throws into the shade beside it: of the sun a small form loses (hidden or turned away) its neighbours give this share back, and into his own long shadow a little too.
+    Measured on four pictures of the reference film, brightness by brightness (blue over red at 140 of 255: film 1.06 to 1.12, without it 1.23, with it 1.14): shade between crumbs is nearly grey,
+    only wide shade is blue. With the open sky alone every track on a run was drawn in dark blue. */
+export const NEXT = 0.14,
+  ROUND = 0.035;
+/** And the sky's own light over sunlit ground comes mixed with what the snow has thrown up: this much less colour. */
+export const PALER = 0.22;
+export const paler = wgslFn(`fn paler(sky:vec3f, much:f32)->vec3f{
   let grey=dot(sky,vec3f(0.3,0.52,0.18))*vec3f(0.93,1.0,1.1);
-  return max(grey+(sky-grey)*(1.0+1.0*much),vec3f(0.0));
+  return max(mix(sky,grey,much),vec3f(0.0));
 }`);

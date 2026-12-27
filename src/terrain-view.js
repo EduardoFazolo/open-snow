@@ -1,5 +1,5 @@
 import { lightNew } from './snowlight/on.js';
-import { LEAK, bluer, snowSun } from './snowlight/rule.js';
+import { LEAK, NEXT, PALER, ROUND, paler, snowSun } from './snowlight/rule.js';
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
@@ -253,7 +253,7 @@ const surfaceFn =
   let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x; var pit = 0.0;
   if (px < 0.8 && dist >= 0.0) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
     let ga = scan(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scan(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
-    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - 0.8 * life); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - life); }
+    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - ${lightNew ? '0.88' : '0.8'} * life); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - life); }
   var grit = 1.0; if (broken > 0.0) { let cr1 = scan(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
   let rn = normalize(nR - (rg - nR * dot(rg, nR)));
   let sn = normalize(nS - (sg - nS * dot(sg, nS)));
@@ -349,7 +349,7 @@ fn fslp(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(-s*s, 3.0*t*t -
 const glintFn = wgslFn(`fn glints(p: vec2<f32>, px: f32, n: vec3<f32>, h: vec3<f32>, dist: f32) -> f32 {
   if (dist > 48.0) { return 0.0; } let l = log2(max(px * 1.6, 0.006)); let lo = floor(l); let f = l - lo; let hs = h.xz / max(h.y, 0.08) - n.xz / max(n.y, 0.08); var sum = 0.0;
   for (var k = 0; k < 2; k++) { let cs = exp2(lo + f32(k)); let q = p / cs + f32(k) * 17.3 + lo * 3.7; let c = floor(q); let r = gh(c); let at = fract(q) - 0.5 - (r.xy - 0.5) * 0.5;
-    let tilt = (r.zw - 0.5) * 1.3; let miss = length(hs - tilt) ; let dotty = smoothstep(0.42, 0.10, length(at)); let luck = fract(r.x * 7.7 + r.w * 3.1); let bright = 0.12 + 2.0 * luck * luck * luck * luck; /* most crystals are tiny, a few flash */
+    ${lightNew ? 'let wide = step(0.5, fract(r.y * 5.3 + r.z * 2.7)); let miss = 2.0 * length(hs / (1.0 + sqrt(1.0 + dot(hs, hs))) - (r.zw - 0.5) * mix(0.50, 1.15, wide)); /* half the crystals lie nearly flat, the others stand at any angle: with the sun behind him a few still flash, as in the film */' : 'let tilt = (r.zw - 0.5) * 1.3; let miss = length(hs - tilt) ;'} let dotty = smoothstep(0.42, 0.10, length(at)); let luck = fract(r.x * 7.7 + r.w * 3.1); let bright = 0.12 + 2.0 * luck * luck * luck * luck${lightNew ? ' + 0.5 * wide * luck' : ''}; /* most crystals are tiny, a few flash */
     sum += dotty * bright * smoothstep(0.075, 0.010, miss) * select(1.0 - f, f, k == 1); }
   return sum * (1.0 - smoothstep(20.0, 48.0, dist));
 }
@@ -1416,7 +1416,7 @@ export class TerrainView {
           // Which of it is a form that also throws its shadow: old tracks, lumps, his own cut, boots.
           form = small ? max(busy ? max(this.snowDay.lumps.z.oneMinus(), x.y.mul(smoothstep(15, 8, dist)).mul(0.25)) : 0, max(smoothstep(0, 0.06, cut.x.negate()), small.oneMinus())).toVar() : float(0),
           diff = (lightNew ? mix(vec3(snowSun({ nl, level, own: form })), asBefore, max(bare, this.snowDay.filmed)) : asBefore).mul(bare.mul(-0.36).add(1)),
-          blue = small ? max(small.oneMinus(), smoothstep(0, 0.6, level.sub(nl)).mul(form)).mul(smoothstep(0, 0.2, level)).mul(sunHere).mul(bare.oneMinus()).mul(this.snowDay.filmed.oneMinus()) : null; // the open sky is all such a shade sees, and it is bluer than what lies on the whole mountain
+          free = small ? sunHere.mul(bare.oneMinus()).mul(this.snowDay.filmed.oneMinus()).toVar() : null; // sunlit snow all round, everyday light
         const Hv = normalize(L.add(V)),
           nh = max(dot(N, Hv), 0),
           rough = roughAt,
@@ -1468,7 +1468,7 @@ export class TerrainView {
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         if (close) press.mulAssign(closeLit.y);
         if (round) press.assign(shaped.select(lean.z.sub(3).mul(0.62).add(0.38), press.mul(round.z.mul(0.55).oneMinus())));
-        const skyHere = mix(blue ? bluer({ sky: this.skyLight(N), much: blue }) : this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))).toVar(), light = this.sunColor
+        const skyHere = mix(free ? paler({ sky: this.skyLight(N), much: free.mul(PALER) }) : this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))).toVar(), light = this.sunColor
           .mul(lit)
           .mul(diff)
           .add(
@@ -1482,6 +1482,7 @@ export class TerrainView {
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(bare.mul(0.27).add(-0.62)).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce)
+          .add(free ? this.sunColor.mul(free).mul(this.cloudShade(p, dist)).mul(level.max(0).sub(small.mul(diff.y)).max(0).mul(NEXT).max(caster.mul(level.max(0)).mul(ROUND))) : vec3(0)) // src/snowlight/rule.js
           .add(round ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(L.y.max(0)).mul(vec3(0.5, 0.86, 1.42)).mul(shaped.select(float(4).sub(lean.z).mul(0.13).add(up.oneMinus().mul(0.13)), round.z.mul(0.2))).mul(lit.mul(0.7).oneMinus()) : vec3(0)) // what hides the sky from it is itself snow, mostly in the sun
           .add(snowlight);
         const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves

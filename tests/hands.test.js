@@ -5,6 +5,7 @@ import { CASES, ride } from '../tools/rider/style.mjs';
 import { finger } from '../src/motion/dress.js';
 import { ARM, FORE, HAND, CHEST } from '../src/motion/skeleton.js';
 import { Figure, Rider, THREE, orient } from '../tools/rider/headless.mjs';
+import { shoulderAhead } from '../src/figure.js';
 import { plane } from '../tools/feel/plane.mjs';
 
 const DEG = 180 / Math.PI, mean = l => l.reduce((a, b) => a + b, 0) / l.length;
@@ -88,5 +89,15 @@ test('changing from one thing to the next no joint of an arm is faster than a hu
     const [shoulder, elbow, wrist] = run(CASES[name], first), what = `${name}${first ? ', eyes' : ''}: ${[shoulder, elbow, wrist].map(x => x.toFixed(1))} rad/s`;
     if (process.env.PRINT) console.log(what);
     assert.ok(shoulder < (first ? 24 : 20) && elbow < 24 && wrist < 24, what);
+  }
+});
+test('his own eyes: the lens goes forward just far enough that no shoulder, where the sleeve ends on nothing, is in the picture', () => {
+  for (const [lean, turn] of [[0, 0], [0.9, 0], [0.5, 0.8], [1.2, -0.7], [0.3, 1.4]]) for (const side of [0, 1]) {
+    const cam = new THREE.PerspectiveCamera(71, 16 / 9, 0.05, 100), chest = { p: new THREE.Vector3(0, 1.2, 0), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-lean, turn, 0)) };
+    cam.position.set(0, 1.62, 0.25), cam.rotation.set(-0.5, 0, 0), cam.updateMatrixWorld();
+    const far = shoulderAhead(cam, chest, side);
+    assert.ok(Number.isFinite(far) && far < 0.9, `${lean} ${turn}: ${far}`);
+    cam.translateZ(-Math.max(far, 0) - 0.001), cam.updateMatrixWorld();
+    assert.ok(shoulderAhead(cam, chest, side) <= 0, `${lean} ${turn}, shoulder ${side}`);
   }
 });

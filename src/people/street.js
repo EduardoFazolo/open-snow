@@ -443,7 +443,7 @@ export class Street {
     const quick = min(0.2 + 0.28 * p.own + 1.3 * p.wary, max(2.1 - p.own, 0.3));
     const mate = p.k && !p.file && g.members[p.k - 1], clear = mate && mate.l === p.l ? mate.t - o.base + 0.6 : 0; // giving way he does not press against who walks beside him
     const aside = clamp(p.t + clamp((o.base + clamp(max(lane + p.dodge, clear), 0, o.wide) - p.t) * (1 - exp(-(1.6 + 2.5 * p.wary) * dt)), -quick * dt, quick * dt), o.base, o.base + o.wide);
-    p.t = dt > 0 ? to(p.t, aside, 1.5 * dt) : aside; // where the strip shifts all at once, he only follows
+    p.t = dt > 0 ? to(p.t, aside, min(1.5, sqrt(max(4.4 - p.own * p.own, 0.25))) * dt) : aside; // where the strip shifts all at once, he only follows; ahead and aside together never faster than a hurried step
     p.dodge *= exp(-(p.wary > 0.1 ? 0.35 : 0.9) * dt), p.wary = max(p.wary - 0.7 * dt, 0);
     // Whoever comes over from elsewhere walks there: ahead a little slower, the rest of his pace across.
     const gap = hypot(p.gx, p.gz), over = soft(gap, 0.1, 2.5), beside = 0.82 * over + 0.12 * +(gap > 0), on = sqrt(1 - 0.67 * over),

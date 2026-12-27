@@ -96,14 +96,13 @@ ${snap}
 ${helps}`);
 // Sun and sky that reach a point of the fine map: x the sun, y the sky, z what sunlit walls across the hole throw at it (times the sun).
 const lit = (name, n, cell) => /* wgsl */ `fn ${name}Light(q: vec2<f32>, h0: f32, slope: vec2<f32>, sun: vec3<f32>, buf: ptr<storage, array<f32>, read>, turn: f32) -> vec3<f32> {
-  var seen = 0.0; var any = abs(h0); let a0 = turn * 6.283; let flat1 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat1; var back = 0.0;
-  // Seven ways to look round, on each the highest of four points: how much of the sky stands above that edge.
-  for (var k = 0; k < 7; k++) { let a = a0 + f32(k) * 0.8976; let d = vec2<f32>(cos(a), sin(a)); var top = 0.0; var r = 0.007 + 0.006 * fract(turn * 7.0 + f32(k) * 0.618);
+  var seen = 0.0; var any = abs(h0); let flat1 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat1; let a0 = atan2(dir.y, dir.x) + (turn - 0.5) * 0.8976; var back = 0.0;
+  // Seven ways to look round, on each the highest of four points: how much of the sky stands above that edge. The first way is the sun's; untouched snow is known after three.
+  for (var k = 0; k < 7; k++) { let a = a0 + f32(k) * 2.6928; let d = vec2<f32>(cos(a), sin(a)); var top = 0.0; var r = 0.007 + 0.006 * fract(turn * 7.0 + f32(k) * 0.618);
     for (var j = 0; j < 4; j++) { let c = vec2<i32>(floor((q + r * d) / ${cell})); let h = buf[(c.y & ${n - 1}) * ${n} + (c.x & ${n - 1})]; any += abs(h); top = max(top, (h - h0) / r - 0.08); r *= 2.4; }
-    seen += 1.0 / (1.0 + top * top); back += min(top, 1.6) * max(-dot(d, dir), 0.0); }
-  if (any < 0.0004) { return vec3<f32>(1.0, 1.0, 0.0); }
+    seen += 1.0 / (1.0 + top * top); back += min(top, 1.6) * max(-dot(d, dir), 0.0); if (k == 2 && any < 0.0004) { return vec3<f32>(1.0, 1.0, 0.0); } }
   let rise = sun.y / flat1 - dot(slope, dir); var open = 1.0;
-  for (var k = 0; k < 12; k++) { let t = 0.004 + (f32(k) + turn) * (0.0045 + f32(k) * 0.0022); let h = ${name}LitAt(q + dir * t, buf); open = min(open, 1.0 - smoothstep(0.0008, 0.0025 + t * 0.10, h - h0 - rise * t)); } // read smoothly, or the 3 mm cells show as teeth
+  for (var k = 0; k < 12; k++) { let t = 0.004 + (f32(k) + turn) * (0.0045 + f32(k) * 0.0022); let h = ${name}LitAt(q + dir * t, buf); let over = h - h0 - rise * t; open = min(open, 1.0 - smoothstep(0.0008, 0.0025 + t * 0.10, over) * (0.4 + 0.6 * smoothstep(0.002, 0.016, over))); } // read smoothly, or the 3 mm cells show as teeth. A centimetre of snow lets light through: a crumb's shadow is pale, or it looks like dirt
   // Light that comes into a hole in snow is thrown on many times before it is lost: half the sky seen is nine tenths of its light.
   seen /= 7.0; let deep = clamp(0.22 * rise / max(-h0, 0.02), 0.0, 1.0);
   return vec3<f32>(open, seen / (1.0 - 0.84 * (1.0 - seen)), back * 0.08 * flat1 * deep); }

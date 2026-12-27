@@ -1339,7 +1339,7 @@ export class TerrainView {
             closeLit.assign(mix(vec3(1, 1, 0), close.light(near0, c.x, g.yz, L, dice), on));
             N.assign(mix(N, flatN, smoothstep(0.003, 0.012, c.x.negate()).mul(0.85).mul(on))); // the sole irons out what lay there
             const sole = close.tread(near0, px).toVar(); low.assign(c.x);
-            tilt.assign(vec3(c.y.add(sole.x), 0, c.z.add(sole.y)).mul(on));
+            tilt.assign(vec3(c.y.add(sole.x), 0, c.z.add(sole.y)).mul(on).mul(smoothstep(0, 0.004, c.x).mul(-0.4).add(1))); // crumbs let light through
             closeLit.y.mulAssign(mix(1, sole.z, on));
             cut.addAssign(c.mul(on)); closeWall.assign(smoothstep(0.3, 1.6, length(tilt.xz)));
           });

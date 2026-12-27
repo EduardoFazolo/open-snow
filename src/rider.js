@@ -418,13 +418,14 @@ export class Rider {
       y = s.y;
     n.set(-s.gx, 1, -s.gz).normalize();
     // Snow can only push. If it curves away faster than gravity plus soft legs can follow, you fly. Folded up small, the legs swallow more.
-    const gap = (next.y - y) * n.y;
-    if (this.push && !popped && gap > (G * n.y + ABSORB) * dt * dt) {
+    const gap = (next.y - y) * n.y,
+      legs = ground.jump?.(next.x, next.z) === 1 ? 0 : ABSORB; // over the lip of a jump in the snowpark nobody folds his legs away
+    if (this.push && !popped && gap > (G * n.y + legs) * dt * dt) {
       this.charge = this.power;
       this.#pop(ctl); // the lip came first: everything into it now
       popped = ctl > 0;
     }
-    if (popped || gap > (G * n.y + ABSORB * (1 + this.low)) * dt * dt) {
+    if (popped || gap > (G * n.y + legs * (1 + this.low)) * dt * dt) {
       this.grounded = false;
       this.air = this.spin = this.flip = this.flipRate = this.skid = this.load = 0;
       this.tilt.identity();
@@ -459,6 +460,10 @@ export class Rider {
   #soft(x, z) {
     if (this.ground.ways?.(x, z)) return 0;
     return (1 - this.ground.surface(x, z, 0)) * (1 - ramp(this.ground.surface(x, z, 1), 0.3, 0.7));
+  }
+  /** What a landing falls into: like `#soft`, but the landings of the snowpark are raked up loose every morning. */
+  #bed(x, z) {
+    return Math.max(this.#soft(x, z), this.ground.jump?.(x, z) === 2 ? 0.75 : 0);
   }
   /** What lies behind the next edge. A few times a second the way ahead is ridden in thought, straight on, for three seconds.
       Nobody can see over a rounded lip, but a rider knows his mountain. */
@@ -501,7 +506,7 @@ export class Rider {
             vy += into / m;
             vz -= (into * s.gz) / m;
             if (air > 0.35) {
-              const hit = 1 + (into * into) / (2 * G * (LEGS + give(into, Math.atan(Math.hypot(s.gx, s.gz)), this.#soft(x, z))));
+              const hit = 1 + (into * into) / (2 * G * (LEGS + give(into, Math.atan(Math.hypot(s.gx, s.gz)), this.#bed(x, z))));
               if (faster === 1) near = Math.max(near, ramp(hit, 8, 12) * (1 - ramp(left, 0.9, 1.8)));
               worst = Math.max(worst, hit);
             }
@@ -558,7 +563,7 @@ export class Rider {
     o.impact = into;
     o.slope = Math.atan(Math.hypot(s.gx, s.gz));
     o.off = Math.abs(Math.sin(wrap(Math.atan2(vx, -vz) - this.heading - this.drift)));
-    o.g = 1 + (into * into) / (2 * G * (LEGS + give(into, o.slope, this.#soft(x, z))));
+    o.g = 1 + (into * into) / (2 * G * (LEGS + give(into, o.slope, this.#bed(x, z))));
     this.landing = o;
   }
 
@@ -657,7 +662,7 @@ export class Rider {
     const { pos, vel, normal, ground } = this;
     pos.y = y;
     normal.copy(n);
-    const soft = this.#soft(pos.x, pos.z),
+    const soft = this.#bed(pos.x, pos.z),
       impact = Math.max(-vel.dot(n), 0),
       fast = vel.length(),
       speed = vel.addScaledVector(n, impact).length();

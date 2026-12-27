@@ -36,6 +36,7 @@ import {
 import { graphics, maps, SHARP } from './graphics.js';
 import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
+import { park } from './resort/park.js';
 import { taau } from './taau.js';
 import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
@@ -128,6 +129,7 @@ const { halls, none: hallless } =
   q.get('halls') === '0' ? { halls: [], none: [] } : plan(resortData.lifts, new Float32Array(bv), ground, resortData.gone); // ?halls=0: closed stations as before, to compare
 digOut(halls, ground);
 moveIn(halls);
+if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
 ground.pack().around(new Uint16Array(peak)); // from here on two bytes a height
 h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.

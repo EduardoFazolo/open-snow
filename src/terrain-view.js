@@ -10,6 +10,7 @@ import { setts, streetSnow } from './snow/street.js';
 import { boxed, crossed, inside, pavements } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
+import { dye } from './resort/dye.js';
 import { bringLamps, LAMPS } from './resort/lampfile.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
@@ -1015,6 +1016,7 @@ export class TerrainView {
     const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
     const streetAt = (w, px) => streetSnow({ w, px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) });
+    const sprayed = dye(ground.jumps);
     this.asphalt = new Asphalt(this, ground, noise3, streetAt, (w, px) => setts({ w, px, area: this.area, lanes: texture(laneTex) }));
     /** How deep a place lies inside a road without snow, in metres; below 0 it is snow. */
     this.bareness = (x, z) => inside(lanes, meta, x, z).bare;
@@ -1318,6 +1320,7 @@ export class TerrainView {
             N.assign(normalize(N.sub(tilt).add(N.mul(dot(tilt, N)))));
           });
         }
+        if (sprayed) base.mulAssign(sprayed(p, px));
         If(this.weather.line.greaterThan(1), () => {
           // below today's snow line the ground lies bare (src/weather.js)
           const gone = this.weather.bare(wp, flatN, px).toVar();

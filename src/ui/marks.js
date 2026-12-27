@@ -69,6 +69,7 @@ export class Marks {
         const [x, z] = [[-5950, 0], [-6465, 2112], [8006, -4781]][i];
         return { name, x, z, y: ground.height(x, z) + 20, kind: 'village', rank: 1e5 - i };
       }),
+      ...(ground.jumps ?? []).slice(0, 1).map(j => ({ name: 'Snowpark', x: j.x, z: j.z, y: ground.height(j.x, j.z) + 4, kind: 'park', rank: 9e4 })),
       ...data.peaks.map(p => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
       ...[...names.values()].map(l => {
         const o = (l.at + (l.n >> 1)) * 3;

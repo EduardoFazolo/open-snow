@@ -686,6 +686,14 @@ export class Props {
         walked -= L;
       }
     });
+    // The jumps of the snowpark (park.js): red poles at both ends of the lip and half way down the ramp, so the edge is seen coming.
+    for (const k of ground.jumps ?? [])
+      for (const s of [-1, 1])
+        for (const u of [-0.3, -k.run * 0.55]) {
+          const x = k.x + k.dx * u - k.dz * s * (k.wide / 2 + 0.5),
+            z = k.z + k.dz * u + k.dx * s * (k.wide / 2 + 0.5);
+          poles.push([x, ground.height(x, z), z, 0.6, 0.04, 0.02, s]);
+        }
     return { poles, things };
   }
   /** The thin marker poles: thousands of them, so they stay one draw and are widened a little far away. */

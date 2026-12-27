@@ -5,8 +5,8 @@
 // The people in the village (street.js) are the same bodies in other poses, further down in the same maps (bodies.js): no drawing of their own.
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cos, cross, dot, float, instancedDynamicBufferAttribute, instanceIndex, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
-  varying, vec3, vec4, vertexIndex,
+  abs, attribute, cameraPosition, cos, cross, dot, exp, float, instancedDynamicBufferAttribute, instanceIndex, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
+  varying, vec2, vec3, vec4, vertexIndex,
 } from 'three/tsl';
 import { Dust, DUSTY } from './dust.js';
 import { Bodies } from './bodies.js';
@@ -77,8 +77,24 @@ export class Crowd {
     return {
       full: this.#mesh(shape(0), ROOM[0], who => this.#posed(who, places, turns, turn)),
       thin: this.#mesh(shape(1), ROOM[1], who => this.#posed(who, places, turns, turn)),
-      shade: this.#shade(shape(1), ROOM[1], who => this.#posed(who, places, turns, turn)),
+      shade: this.#shade(this.#feet(shape(1), looks, at16, n, village ? b.poses + village.stand.free : turn + 1), ROOM[1], who => this.#posed(who, places, turns, turn)),
     };
+  }
+  /** Behind the corners of a body three soft round sheets: what darkens the ground under each boot, and under the whole of him. `position`: where on the sheet, and which one (1, 2 boots, 3 the body); `sole`: the corners at toe and heel. */
+  #feet(g, looks, at16, n, row) {
+    const S = 4, more = 3 * (S + 1) ** 2, position = new Float32Array(3 * (n + more)), look = new Float32Array(2 * (n + more)), sole = new Float32Array(2 * (n + more)), index = [...g.index.array], at = (i, k) => THREE.DataUtils.fromHalfFloat(at16[4 * (row * n + i) + k]);
+    look.set(g.attributes.look.array);
+    let o = n;
+    for (let which = 1; which < 4; which++) {
+      let toe = 0, heel = 0, a = 9, b = -9;
+      for (let i = 0; i < n; i++) if (looks[4 * i] === 4 && at(i, 1) < 0.09 && at(i, 0) > 0 === (which === 2)) { const z = at(i, 2); if (z < a) (a = z), (toe = i); if (z > b) (b = z), (heel = i); }
+      for (let j = 0; j <= S; j++) for (let i = 0; i <= S; i++, o++) {
+        position.set([(2 * i) / S - 1, (2 * j) / S - 1, which], 3 * o), sole.set([toe, heel], 2 * o);
+        if (i && j) index.push(o - S - 2, o - S - 1, o, o - S - 2, o, o - 1);
+      }
+    }
+    for (const [k, a, size] of [['position', position, 3], ['look', look, 2], ['sole', sole, 2]]) g.setAttribute(k, new THREE.BufferAttribute(a, size));
+    return g.setIndex(new THREE.BufferAttribute(Uint16Array.from(index), 1));
   }
   /** The numbers of one person, as the shader sees them. */
   #who(room) {
@@ -98,15 +114,15 @@ export class Crowd {
     return { a, size, ski, wide, built, place, move, still, dress, old, up, first, afoot, bare: this.village ? step(this.first + this.village.go.free - 0.5, first) : float(0), rest: [rows.div(64).floor().mod(64), rows.div(4096).floor()], turned: p => stand(p, f), before: p => stand(p, was) };
   }
   /** Corner and direction of a body in its pose, in the person's own frame. */
-  #posed({ move, still, built, first, afoot, rest }, places, turns, turn) {
+  #posed({ move, still, built, first, afoot, rest, wide }, places, turns, turn) {
     const own = vec3(still.w.sign(), 1, 1), z = move.z.floor(), k = z.add(first), next = z.add(1).mod(mix(float(turn), this.village?.head.walk ?? turn, afoot)).add(first), part = move.z.fract(),
-      mixed = (map, open) => {
-        const at = pose => open(texture(map).load(ivec2(int(vertexIndex), int(pose))));
+      mixed = (map, open, corner = vertexIndex) => {
+        const at = pose => open(texture(map).load(ivec2(int(corner), int(pose))));
         return mix(mix(at(mix(float(turn), first, afoot)), mix(at(k), at(next), part), move.w), mix(at(rest[0]), at(rest[1]), still.y), still.x);
       },
       round = v => { const z = float(1).sub(abs(v.x)).sub(abs(v.y)), fold = max(z.negate(), 0); return normalize(vec3(v.x.sub(v.x.sign().mul(fold)), v.y.sub(v.y.sign().mul(fold)), z)); };
     const n = mixed(turns, v => round(v.xy)).mul(own).toVar(), look = attribute('look', 'vec2');
-    return { at: built(mixed(places, v => v.xyz).mul(own), n, look.x.floor()).toVar(), n, cover: null };
+    return { at: built(mixed(places, v => v.xyz).mul(own), n, look.x.floor()).toVar(), n, cover: null, corner: i => mixed(places, v => v.xyz, i).mul(own).mul(wide) };
   }
   /** The nearest: bones worked out in near.js, `move.w` says how much of the fine shape there is; 0: exactly where the coarse body is. */
   #close({ move, still, built, bare }, { reach, shift }) {
@@ -146,17 +162,19 @@ export class Crowd {
     return this.#add(g, m, room, who, bars ? 2.1 : 2);
   }
   #shade(g, room, pose) {
-    const { t } = this, who = this.#who(room), { at } = pose(who), S = t.sunDir, p = who.turned(at).add(who.place.xyz),
+    const { t } = this, who = this.#who(room), { at, corner } = pose(who), S = t.sunDir, p = who.turned(at).add(who.place.xyz),
       // Along the sun to the plane he stands on, and from there down to the real snow.
-      flat = p.sub(S.mul(p.sub(who.place.xyz).dot(who.up).div(S.dot(who.up).max(0.035)))), // In the village also straight down, faint, wide and darkest round the boots: under every lamp and in the shade of a house, or they would seem to float.
-      under = step(who.dress.x, -0.5), floor = step(who.dress.x, -1.5) /* in a hall: on its floor */, on = mix(flat.xz, who.place.xz.add(p.xz.sub(who.place.xz).mul(1.5)), under), wp = vec3(on.x, mix(t.groundAt(on).add(0.03), who.place.y.add(0.012), floor), on.y);
+      flat = p.sub(S.mul(p.sub(who.place.xyz).dot(who.up).div(S.dot(who.up).max(0.035)))), // In the village also what darkens the ground round his boots and under him, under every lamp and in the shade of a house, or they would seem to float: soft round sheets (#feet), all else of him is then one point.
+      under = step(who.dress.x, -0.5), floor = step(who.dress.x, -1.5) /* in a hall: on its floor */, sheet = positionGeometry, which = sheet.z, isBoot = step(which, 2.5), sole = attribute('sole', 'vec2'), toe = corner(sole.x).toVar(), heel = corner(sole.y).toVar(), along = toe.sub(heel).toVar(), high = min(toe.y, heel.y).max(0).toVar(),
+      wideAs = high.mul(1.5).add(1), long = length(along.xz).max(0.1), ahead = along.xz.div(long), boot = toe.xz.add(heel.xz).mul(0.5).add(ahead.mul(sheet.y).mul(long.mul(0.5).add(0.17)).mul(wideAs)).add(vec2(ahead.y.negate(), ahead.x).mul(sheet.x).mul(0.21).mul(wideAs)),
+      foot = who.turned(vec3(mix(sheet.xy.mul(vec2(0.5, 0.46)), boot, isBoot), 0).xzy).xz.add(who.place.xz), on = mix(mix(flat.xz, who.place.xz, step(0.5, which)), mix(who.place.xz, foot, step(0.5, which)), under), wp = vec3(on.x, mix(t.groundAt(on).add(0.03), who.place.y.add(0.012), floor), on.y);
     // Mixed over the snow like anything transparent, but among the solid things and before the people: laid on last it would cover their skis.
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }), d = length(who.place.xyz.sub(cameraPosition));
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.008));
     // The lamps of the village light it all the same: where they are stronger than the moon its shadow is hardly there.
     const warm = varying(t.lampOnLevel(who.place.xz)), lamp = dot(warm, vec3(0.3, 0.6, 0.1)).max(0), moon = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02));
-    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(warm).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.7).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld), positionWorld);
-    m.opacityNode = t.sunlit(positionWorld.xz).mul(varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)))).mul(0.9).mul(moon.div(moon.add(lamp).max(1e-5))).mul(varying(under.oneMinus())).add(varying(under.mul(mix(float(0.34), float(0.05), smoothstep(0.05, 0.9, at.y))).mul(smoothstep(DARK, DARK * 0.6, d))));
+    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(warm).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.82).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld), positionWorld);
+    m.opacityNode = t.sunlit(positionWorld.xz).mul(varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)))).mul(0.9).mul(moon.div(moon.add(lamp).max(1e-5))).mul(varying(under.oneMinus())).add(smoothstep(1, 0.15, length(varying(sheet.xy))).mul(varying(under.mul(mix(float(0.5), exp(high.mul(-9)).mul(0.85), isBoot)).mul(smoothstep(DARK, DARK * 0.6, d)))));
     m.mrtNode = mrt({ velocity: vec4(0) });
     return this.#add(g, m, room, who, 1);
   }

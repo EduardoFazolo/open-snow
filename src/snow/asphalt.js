@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
 import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
 import { chosen, chosenPanes } from './lights.js';
 // The main roads of the villages are kept bare: black asphalt, wet from salt and melted snow (docs/VILLAGE.md). Where it shows and where it is painted white comes from src/snow/street.js, once a spot; here is
@@ -11,6 +11,8 @@ const WHITE = [1.9, 1.95, 2.08], WARM = [1.9, 1, 0.45]; // how bright a square m
 
 // Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
 const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
+
+const GREY = vec3(0.3, 0.6, 0.1), SLAB = [vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222)]; // a grey stone and a sandy one
 
 export class Asphalt {
   at = uniformArray(Array.from({ length: MOST + PANES }, () => new THREE.Vector4())); // of a shop (from MOST on) w is half its width
@@ -29,10 +31,43 @@ export class Asphalt {
   shown(v) {
     return mix(smoothstep(0.02, 0.5, v), smoothstep(0.75, 0.87, v).mul(0.92), this.t.snowing);
   }
-  /** For what is laid over the ground, shadows and the like. color: what a shadow on snow looks like there. On the road it is dark, and hardly blue, on a pavement a little lighter. */
+  /** For what is laid over the ground, shadows and the like. color: what a shadow on snow looks like there. On the road it is what `shade` shows where no sun arrives: tar or stone, damp or dry, and the dull sky
+   *  that stands in it. Without that sky it was four times darker than the shadow of a tree beside it. */
   shadow(color, wp) {
-    const q = this.streetAt(wp, float(0.06)).toVar();
-    return mix(color, dull(color, 0.75).mul(mix(0.20, 0.06, smoothstep(0.3, 0.9, q.w))), this.shown(q.z.sub(1)));
+    const { t } = this;
+    return Fn(() => {
+      const q = this.streetAt(wp, float(0.06)).toVar(), much = this.shown(q.z.sub(1)).toVar(), out = vec3(color).toVar();
+      If(much.greaterThan(0.003), () => {
+        const kind = q.w.sub(1), stone = smoothstep(0.05, 0.5, kind.negate()).toVar(), { broad, mid, small, pool, salt } = this.wet(wp, smoothstep(0.66, 0.96, q.z.sub(1)));
+        const sett = vec4(0, 0, 0, 0.5).toVar(), px = length(cameraPosition.sub(wp)).mul(length(t.pixR));
+        If(stone.greaterThan(0.01).and(px.lessThan(0.05)), () => { sett.assign(this.settsAt(wp, px)); }); // or the shadow lies on the stones like a sheet of paint
+        const rough = this.rough(pool, salt, kind.max(0)).toVar(), n = normalize(vec3(broad.y.add(mid.y).sub(1).mul(-0.04), 1, broad.w.add(mid.w).sub(1).mul(-0.04))).toVar(), V = normalize(cameraPosition.sub(wp)).toVar(), sky = t.skyLight(vec3(0, 1, 0)).toVar();
+        const base = mix(mix(this.tar(pool, salt), vec3(0.50, 0.51, 0.52), kind.max(0).mul(0.9)), this.paving(small, mid, broad, pool, salt, sett), stone);
+        const here = base.mul(dull(sky, 0.7)).mul(1.25).add(this.mirrored(reflect(V.negate(), n).toVar(), sky).mul(this.film(max(dot(n, V), 0.02), rough)));
+        out.assign(mix(out, here.mul(dot(out, GREY).div(dot(sky, GREY).mul(0.84).max(1e-5))), much)); // lamps, and what stands close over it, change it as they change the snow
+      });
+      return out;
+    })();
+  }
+  /** Water stands in shallow places and in the ways of the wheels (pool); in between it is only damp, or dried up under a pale veil (salt). wheel: 1 where tyres run. */
+  wet(wp, wheel) {
+    const nz = (p, s) => this.noise.sample(p.div(24 * s)).level(0), broad = nz(wp, 6.1).toVar(), mid = nz(wp.add(5), 1.9).toVar(), small = nz(wp.add(9), 0.42).toVar();
+    const damp = broad.x.mul(0.42).add(mid.x.mul(0.40)).add(small.x.mul(0.18)).add(wheel.mul(0.08)).toVar();
+    return { broad, mid, small, pool: smoothstep(0.50, 0.60, damp).toVar(), salt: smoothstep(0.50, 0.37, damp).toVar() };
+  }
+  tar = (pool, salt) => mix(mix(vec3(0.050, 0.050, 0.052), vec3(0.135, 0.136, 0.138), salt), vec3(0.021, 0.022, 0.024), pool);
+  dry = (pool, salt) => mix(mix(float(0.72), 1.05, salt), 0.42, pool); // how light a damp or dry stone of the pavement is
+  /** A pavement: grey and sandy stones, no two alike, darker where they are damp; ice stays in the joints. */
+  paving(small, mid, broad, pool, salt, sett, grain = 1) {
+    const slab = mix(SLAB[0], SLAB[1], small.x.mul(0.5).add(sett.w.mul(0.5))).mul(sett.w.mul(0.5).add(0.75)).mul(this.dry(pool, salt)).mul(grain);
+    return mix(slab, mix(vec3(0.07, 0.067, 0.063), vec3(0.55, 0.57, 0.60), smoothstep(0.50, 0.60, mid.x.mul(0.6).add(broad.x.mul(0.4)))), sett.z);
+  }
+  rough = (pool, salt, white) => mix(mix(float(0.52), 0.80, salt), 0.20, pool).add(white.mul(0.1));
+  film = (nv, rough) => pow(nv.oneMinus(), 5).mul(0.98).add(0.02).mul(rough.mul(-1.1).add(1).max(0.08));
+  /** The dull picture of the sky in it; low rays end at houses and slopes, and snow and haze stand in it too, not only blue. */
+  mirrored(ray, top) {
+    const { t } = this, low = t.skyLight(normalize(vec3(ray.x, 0.05, ray.z))).mul(0.42), above = min(t.skyAt(normalize(vec3(ray.x, max(ray.y, 0.05), ray.z))), top.mul(2.2));
+    return dull(mix(low, above, smoothstep(0.04, 0.34, ray.y)), 0.75);
   }
   /** Once a picture. cam: the eye. */
   follow(cam) {
@@ -63,24 +98,18 @@ export class Asphalt {
     return Fn(() => {
       const white = kind.max(0), stone = smoothstep(0.05, 0.5, kind.negate()).toVar(), sett = vec4(0, 0, 0, 0.5).toVar();
       If(stone.greaterThan(0.01).and(px.lessThan(0.05)), () => { sett.assign(this.settsAt(wp, px)); });
-      const broad = nz(wp, 6.1).toVar(), mid = nz(wp.add(5), 1.9).toVar(), small = nz(wp.add(9), 0.42).toVar(), near = smoothstep(0.03, 0.004, px).toVar();
-      // Water stands in shallow places and in the ways of the wheels; in between it is only damp, or dried up under a pale veil of salt.
-      const damp = broad.x.mul(0.42).add(mid.x.mul(0.40)).add(small.x.mul(0.18)).add(wheel.mul(0.08)).toVar(), pool = smoothstep(0.50, 0.60, damp).toVar(), salt = smoothstep(0.50, 0.37, damp).toVar();
+      const { broad, mid, small, pool, salt } = this.wet(wp, wheel), near = smoothstep(0.03, 0.004, px).toVar();
       const stones = grain.sample(wp.xz.div(0.62)).grad(dpx.div(0.62), dpy.div(0.62)).xyz.toVar(); // the stones in the tar
       const tilt = stones.xy.sub(0.502).mul(mix(5, 1.6, stone)).mul(near).mul(pool.mul(-0.8).add(1)).add(sett.xy.mul(stone)).add(small.yw.sub(0.5).mul(0.05)).add(mid.yw.sub(0.5).mul(0.04)).add(broad.yw.sub(0.5).mul(0.04)).toVar();
-      const n = normalize(up.sub(vec3(tilt.x, 0, tilt.y))).toVar(), rough = mix(mix(float(0.52), 0.80, salt), 0.20, pool).add(white.mul(0.1)).toVar();
+      const n = normalize(up.sub(vec3(tilt.x, 0, tilt.y))).toVar(), rough = this.rough(pool, salt, white).toVar();
       // Frost breaks every road up here: seams filled with tar, a finger wide, in some stretches.
       const lie = nz(wp.add(71), 3.3), hair = nz(wp.add(33), 0.13).x.sub(0.5), seam = smoothstep(px.mul(0.7).add(0.013), 0.004, lie.x.sub(0.5).add(mid.x.sub(0.5).mul(0.10)).add(small.x.sub(0.5).mul(0.05)).abs().div(length(lie.yw.sub(0.5).mul(4.05)).max(0.35)).mul(3.3).add(hair.mul(0.02))).mul(smoothstep(0.02, 0.008, px)).mul(smoothstep(0.50, 0.60, broad.x)).mul(stone.oneMinus());
-      const black = mix(mix(vec3(0.050, 0.050, 0.052), vec3(0.135, 0.136, 0.138), salt), vec3(0.021, 0.022, 0.024), pool).mul(stones.z.mul(2).sub(1).mul(near).mul(3).add(1).clamp(0.3, 2.6)).mul(seam.mul(-0.5).add(1));
-      // A pavement: grey and sandy stones, no two alike, darker where they are damp; ice stays in the joints.
-      const slab = mix(vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222), small.x.mul(0.5).add(sett.w.mul(0.5))).mul(sett.w.mul(0.5).add(0.75)).mul(mix(mix(float(0.72), 1.05, salt), 0.42, pool)).mul(stones.z.sub(0.5).mul(near).mul(1.2).add(1));
-      const paved = mix(slab, mix(vec3(0.07, 0.067, 0.063), vec3(0.55, 0.57, 0.60), smoothstep(0.50, 0.60, mid.x.mul(0.6).add(broad.x.mul(0.4)))), sett.z);
+      const black = this.tar(pool, salt).mul(stones.z.mul(2).sub(1).mul(near).mul(3).add(1).clamp(0.3, 2.6)).mul(seam.mul(-0.5).add(1));
+      const paved = this.paving(small, mid, broad, pool, salt, sett, stones.z.sub(0.5).mul(near).mul(1.2).add(1));
       const base = mix(mix(black, vec3(0.50, 0.51, 0.52), white.mul(0.9)), paved, stone);
       const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra.mul(mix(float(0.5), 1, stone))); // among the lamps of the film tar stays at 42 to 55 of 255, whatever the snow beside it does
-      const nv = max(dot(n, V), 0.02).toVar(), film = pow(nv.oneMinus(), 5).mul(0.98).add(0.02).mul(rough.mul(-1.1).add(1).max(0.08)).toVar();
-      // The dull picture of the sky in it; low rays end at houses and slopes.
-      const ray = reflect(V.negate(), n).toVar(), top = t.skyLight(vec3(0, 1, 0)), low = t.skyLight(normalize(vec3(ray.x, 0.05, ray.z))).mul(0.42), above = min(t.skyAt(normalize(vec3(ray.x, max(ray.y, 0.05), ray.z))), top.mul(2.2));
-      const sky = mix(low, above, smoothstep(0.04, 0.34, ray.y)), seen = dull(sky, 0.75).mul(film).toVar(); // houses, snow and haze stand in it too, not only blue
+      const nv = max(dot(n, V), 0.02).toVar(), film = this.film(nv, rough).toVar();
+      const ray = reflect(V.negate(), n).toVar(), seen = this.mirrored(ray, t.skyLight(vec3(0, 1, 0))).mul(film).toVar();
       const shine = (l, r) => { // how much of a light from there comes to the eye: the usual rough mirror
         const h = normalize(l.add(V)), a = r.mul(r), a2 = a.mul(a), nh = max(dot(n, h), 0), nl = max(dot(n, l), 0), f = pow(max(dot(V, h), 0).oneMinus(), 5).mul(0.98).add(0.02), d = nh.mul(nh).mul(a2.sub(1)).add(1);
         return a2.div(d.mul(d).mul(Math.PI)).mul(float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).max(0.004))).mul(f).mul(nl);

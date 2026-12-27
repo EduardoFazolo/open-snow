@@ -18,6 +18,7 @@ export const BOARD = 0,
 export const SEGMENTS = [13, 28, 14, 15, 8, 10, 7, 9, 11, 12, 4, 6, 3, 5, 1, 2, 0];
 export const BIND = 29; // + side: the bindings, screwed to the board
 export const BONES = 31;
+export const TIP = 31; // + 4 * side + finger: the outer half of each finger. Only the drawn rider has them; nobody else's body knows these bones
 
 const v = (x, y, z) => Object.freeze(new Vector3(x, y, z));
 // Origins of the segments: pelvis, belly and chest all at the middle of the hips when upright; shin at the ankle, thigh 0.42 below the

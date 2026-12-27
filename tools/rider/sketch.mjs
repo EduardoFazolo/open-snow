@@ -3,11 +3,12 @@
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { THREE, Figure } from './headless.mjs';
-import { geometry } from '../../src/figure.js';
-const file = readFileSync(new URL('../../public/rider/shell.bin', import.meta.url)), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+import { geometry, shoulderSeen, deckSeen } from '../../src/figure.js';
+const file = readFileSync(new URL('../../public/rider/shell.bin', import.meta.url)), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own', null, true);
 const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, F = g.index.array, N = P.count, at = new Float32Array(3 * N), px = new Float32Array(3 * N);
 const COLOR = b => (b === 0 ? [70, 120, 130] : b < 3 ? [95, 95, 100] : b === 3 || b === 5 ? [120, 122, 130] : b === 4 || b === 6 || b === 13 ? [75, 88, 110] : b === 15 ? [225, 222, 212] : b === 11 || b === 12 || (b >= 18 && b < 26) ? [35, 35, 40] : b === 7 || b === 8 ? [225, 120, 60] : [205, 85, 40]);
-const w = 390, h = 330, V = () => new THREE.Vector3();
+let w = 390;
+const h = 330, V = () => new THREE.Vector3();
 function png(rgb, wide, high) {
   const raw = Buffer.alloc((wide * 3 + 1) * high);
   for (let y = 0; y < high; y++) rgb.copy(raw, y * (wide * 3 + 1) + 1, y * wide * 3, (y + 1) * wide * 3);
@@ -17,12 +18,14 @@ function png(rgb, wide, high) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 4 })), chunk('IEND', Buffer.alloc(0))]);
 }
 export function sheet(fall, view, every) {
-  const cols = 6, count = Math.ceil((fall.rows.length - fall.from) / every), rows = Math.ceil(count / cols), out = Buffer.alloc(cols * w * rows * h * 3, 200), { n, step, x: gx, z: gz, y: gy } = fall.ground;
+  w = fall.only ? 586 : 390; // first person as wide as a screen
+  const cols = fall.only ? 4 : 6, count = Math.ceil((fall.rows.length - fall.from) / every), rows = Math.ceil(count / cols), out = Buffer.alloc(cols * w * rows * h * 3, 200), { n, step, x: gx, z: gz, y: gy } = fall.ground;
   const hill = (x, z) => { const u = Math.max(0, Math.min(n - 1.001, (x - gx) / step)), v = Math.max(0, Math.min(n - 1.001, (z - gz) / step)), i = u | 0, j = v | 0, a = u - i, b = v - j; return (gy[j * n + i] * (1 - a) + gy[j * n + i + 1] * a) * (1 - b) + (gy[(j + 1) * n + i] * (1 - a) + gy[(j + 1) * n + i + 1] * a) * b; };
   const fig = new Figure(), look = V(), c = V(), dir = V().fromArray(fall.dir), side = V().set(-dir.z, 0, dir.x), cam = new THREE.PerspectiveCamera(40, w / h, 0.05, 80), m = new THREE.Matrix4(), M = [], sun = V().set(0.45, 0.8, -0.35).normalize();
   fig.dress.cloth.update = fig.dress.snow.update = () => {};
   fig.ground = { height: hill, surface: () => 1, sample: (a, b) => ({ y: hill(a, b), gx: 0, gz: 0 }), normal: (a, b, o) => o.set(0, 1, 0) };
   for (let k = 0; k < fall.rows.length; k++) {
+    if (fall.curls) ((fig.curls = fall.curls[k]), (fig.grip = fall.grips[k]));
     fig.show(fall.rows[k], 0, fall.dt, k * fall.dt);
     c.copy(fig.world[13].p).lerp(fig.world[0].p, 0.35);
     k ? look.lerp(c, 0.2) : look.copy(c);
@@ -34,6 +37,7 @@ export function sheet(fall, view, every) {
     m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     fig.root.updateMatrixWorld(true);
     fig.bones.forEach((b, i) => { M[i] = b.matrixWorld.elements; });
+    const gone = fall.only ? [0, 1].map(i => shoulderSeen(cam, fig.world[14], i) > 0.5) : [], deck = fall.only && deckSeen(cam, fig.world[0]) > 0.5;
     const depth = new Float32Array(w * h).fill(1e9), color = Buffer.alloc(w * h * 3), e = m.elements;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) color.set([160 + y / 12, 184 + y / 14, 208], 3 * (y * w + x));
     const put = (x, y, z, i) => { const q = e[3] * x + e[7] * y + e[11] * z + e[15]; px[i] = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / q * 0.5 + 0.5) * w; px[i + 1] = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / q * 0.5) * h; px[i + 2] = q; };
@@ -66,6 +70,10 @@ export function sheet(fall, view, every) {
     for (let t = 0; t < F.length; t += 3) {
       const a = 3 * F[t], b = 3 * F[t + 1], d = 3 * F[t + 2], ux = at[b] - at[a], uy = at[b + 1] - at[a + 1], uz = at[b + 2] - at[a + 2], vx = at[d] - at[a], vy = at[d + 1] - at[a + 1], vz = at[d + 2] - at[a + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1, s = 0.55 + 0.35 * Math.max(0, (nx * sun.x + ny * sun.y + nz * sun.z) / l) + (0.12 * ny) / l, o = COLOR(I.getX(F[t]));
+      const bone = I.getX(F[t]), arm = (bone > 6 && bone < 13) || (bone > 17 && bone < 26);
+      if (fall.only && !(arm || (deck && (bone < 3 || bone > 28)))) continue;
+      if (fall.only && arm && gone[+(bone === 9 || bone === 10 || bone === 12 || bone > 21)]) continue; // first person: what the interior material of src/figure.js leaves
+      if (fall.only && nx * (at[a] - cam.position.x) + ny * (at[a + 1] - cam.position.y) + nz * (at[a + 2] - cam.position.z) > 0) continue; // only front sides
       triangle(px, a, b, d, Math.min(255, o[0] * s * 1.25), Math.min(255, o[1] * s * 1.25), Math.min(255, o[2] * s * 1.25));
     }
     // how far he is, as a bar along the top: red while he gets up, green once he rides

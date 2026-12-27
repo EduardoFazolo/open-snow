@@ -4,6 +4,7 @@ import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
 import { Figure } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
+import { EYE } from './motion/ride.js';
 import { obstacles } from './motion/obstacles.js';
 import { OUT, IN } from './motion/strap.js';
 import { urge } from './motion/fall.js';
@@ -202,6 +203,7 @@ export class Play {
   peers = 0;
   peer = 0; // how much he looks at his boots
   boot = V();
+  own = 0; // how much the picture is that of his helmet camera while riding
   tumble = 0; // how much of the first-person view is his head in a fall
   headed = new THREE.Quaternion();
   #turned = new THREE.Quaternion();
@@ -941,15 +943,20 @@ export class Play {
     this.joltV += hit * 0.55 - (this.jolt * 210 + this.joltV * 19) * dt;
     this.jolt += this.joltV * dt;
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
+    // Riding, the lens sits on his helmet and looks a little down: sleeves, gloves and board come into the lower edge. On a chair, falling or at the straps it does not.
+    const rides = this.ride || this.falling || this.strapping ? 0 : 1;
+    this.own += (rides - this.own) * ease(rides ? 3 : 9, dt);
     const h = Math.atan2(this.gaze.x, -this.gaze.z) - this.yaw,
-      p = clamp(Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch, -1.4, 0.6);
-    const level = clamp((p + 0.75) / 0.5, 0, 1),
+      way = Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch,
+      p = clamp(way - EYE.down * this.own, -1.4, 0.6);
+    const level = clamp((way + 0.75) / 0.5, 0, 1),
+      fore = (0.24 + (EYE.back - 0.24) * this.own) * level,
       much = this.swings;
-    if (this.figure.ahead) this.figure.ahead.value = this.pitch > -0.42 ? 1 : 0;
+    if (this.figure.ahead) (this.figure.ahead.value = this.pitch > -0.42 ? (this.own > 0.02 ? 3 : 1) : 0), (this.figure.veil = 1 - this.own);
     cam.position.copy(this.eyes);
-    cam.position.x += Math.sin(h) * 0.24 * level;
-    cam.position.z -= Math.cos(h) * 0.24 * level;
-    cam.position.y += 0.09 * level - this.jolt * 0.35 * much;
+    cam.position.x += Math.sin(h) * fore;
+    cam.position.z -= Math.cos(h) * fore;
+    cam.position.y += (0.09 + (EYE.up - 0.09) * this.own) * level - this.jolt * 0.35 * much;
     const floor = this.ground.height(cam.position.x, cam.position.z) + 0.35;
     if (cam.position.y < floor) cam.position.y = floor;
     cam.rotation.set(

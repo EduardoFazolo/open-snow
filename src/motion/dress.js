@@ -1,13 +1,27 @@
 // What hangs on the body: simulated cloth (cloth.js), the snow on it (caked.js) and the fingers of the gloves.
 import { Vector3, Quaternion, MathUtils } from 'three';
-import { HAND, PELVIS, CHEST, BELLY } from './skeleton.js';
+import { HAND, PELVIS, CHEST, BELLY, TIP } from './skeleton.js';
 import { Cloth } from './cloth.js';
 import { Caked } from './caked.js';
 
-const X = new Vector3(1, 0, 0), v = new Vector3(), t = new Quaternion();
+const X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1), v = new Vector3(), t = new Quaternion();
 const turn = (axis, a) => t.setFromAxisAngle(axis, a);
 const HEM = 16, HOOD = 17, FINGER = 18;
 
+/** How far the thick glove has closed, radians, over what a movement asks for: 0 lies flat on the snow, 0.16 hangs by itself, 1 is a fist. */
+const CLOSED = [[-0.15, 0.02], [0, 0.16], [0.16, 0.6], [0.4, 0.84], [0.75, 1.1], [1.1, 1.3]];
+const SIDEWAYS = [-0.075, -0.03, 0.03, 0.085]; // the fingers lie against each other
+const KNUCKLE = -0.095, JOINT = -0.13;
+/** The two bends of finger f (0 beside the thumb, 3 the small one): at the knuckle and in the middle. */
+export function finger(curl, grip, f, out = []) {
+  let i = 1;
+  while (i < CLOSED.length - 1 && curl > CLOSED[i][0]) i++;
+  const [x0, y0] = CLOSED[i - 1], [x1, y1] = CLOSED[i], bend = y0 + (y1 - y0) * MathUtils.clamp((curl - x0) / (x1 - x0), 0, 1);
+  out[0] = bend * (1 + 0.07 * f) + 0.1 * grip;
+  out[1] = bend * (0.8 + 0.05 * f) + 0.25 * grip;
+  return out;
+}
+const bends = [0, 0], hinge = new Vector3();
 export class Dress {
   cloth = new Cloth();
   snow = new Caked(this.cloth);
@@ -25,9 +39,14 @@ export class Dress {
     for (let i = 0; i < 2; i++) {
       const k = 2 * i - 1, hand = b[HAND + i];
       for (let f = 0; f < 4; f++) {
-        const bend = grip[i] * (0.28 - 0.09 * f) - 0.14 + 0.05 * f + curl[i] * (0.24 + 0.07 * f) + 0.04 * Math.sin(time * (1.1 + f * 0.19) + k * 1.4 + f), o = b[FINGER + i * 4 + f];
-        o.quaternion.copy(hand.quaternion).multiply(turn(X, k * bend));
-        o.position.set(0, -0.095, -k * 0.003).applyQuaternion(hand.quaternion).add(hand.position).sub(v.set(0, -0.095, -k * 0.003).applyQuaternion(o.quaternion));
+        const o = b[FINGER + i * 4 + f], tip = b[TIP + i * 4 + f], alive = 0.025 * Math.sin(time * (1.1 + f * 0.19) + k * 1.4 + f);
+        finger(curl[i], grip[i], f, bends);
+        o.quaternion.copy(hand.quaternion).multiply(turn(X, k * (bends[0] + alive))).multiply(turn(Z, SIDEWAYS[f]));
+        o.position.set(0, KNUCKLE, -k * 0.003).applyQuaternion(hand.quaternion).add(hand.position).sub(v.set(0, KNUCKLE, -k * 0.003).applyQuaternion(o.quaternion));
+        if (!tip) continue;
+        hinge.set(0, JOINT, -k * 0.003);
+        tip.quaternion.copy(o.quaternion).multiply(turn(X, k * bends[1]));
+        tip.position.copy(hinge).applyQuaternion(o.quaternion).add(o.position).sub(v.copy(hinge).applyQuaternion(tip.quaternion));
       }
     }
     this.cloth.update(b, root.position, root.quaternion, dt, ground);

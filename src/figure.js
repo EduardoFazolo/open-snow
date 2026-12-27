@@ -1,7 +1,7 @@
 import { maps, smaller } from './graphics.js';
 import * as THREE from 'three/webgpu';
 import { bring, bringPicture } from './bring.js';
-import { BONES, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
+import { BONES, TIP, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
@@ -55,8 +55,8 @@ const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0);
 
 const PART = b => (b === 0 ? 0 : b === 1 || b === 2 ? 4 : b === 3 || b === 5 || b === 13 ? 2 : b === 15 ? 5 : b === 11 || b === 12 || b >= 18 ? 3 : 1); // of PARTS in wardrobe.js, by bone
-/** outfit: from the wardrobe. thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
-export function geometry(bytes, outfit = 'own', thin = null) {
+/** tips: fingers bend in the middle too (bones from TIP on, for the drawn rider only). outfit: from the wardrobe. thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
+export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   const g = new THREE.BufferGeometry();
   let [count, gearEnd, bodyEnd] = new Uint32Array(bytes, 0, 3),
     index = new Uint16Array(bytes, 12 + count * 48);
@@ -112,6 +112,16 @@ export function geometry(bytes, outfit = 'own', thin = null) {
     indices[i * 4 + 1] = data[j + 10];
     weights[i * 4] = 1 - data[j + 11];
     weights[i * 4 + 1] = data[j + 11];
+    if (tips && data[j + 9] >= 18 && data[j + 9] < 26) {
+      const far = THREE.MathUtils.smoothstep(-sewn[j + 1], 0.119, 0.141);
+      indices[i * 4 + 1] = TIP + data[j + 9] - 18;
+      // its root stays with the hand, or a bent finger opens a gap to the palm
+      const root = 1 - THREE.MathUtils.smoothstep(-sewn[j + 1], 0.096, 0.112);
+      indices[i * 4 + 2] = data[j + 9] < 22 ? 11 : 12;
+      weights[i * 4] = 1 - far - root;
+      weights[i * 4 + 1] = far;
+      weights[i * 4 + 2] = root;
+    }
     // The jacket was made for one stiff trunk. Give it a back: hem, belly, chest, by height above the hips.
     if (data[j + 9] === 14 || data[j + 9] === 16) {
       const chestShare = data[j + 9] === 14 ? 1 - data[j + 11] : data[j + 10] === 14 ? data[j + 11] : 0;
@@ -333,7 +343,7 @@ async function build(figure) {
     });
     return reflection.mul(crust.oneMinus());
   })();
-  figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin));
+  figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin), true);
   const mesh = new THREE.SkinnedMesh(figure.cut(figure.wears), mat);
   mesh.name = 'Open Snow';
   mesh.frustumCulled = false;
@@ -346,8 +356,24 @@ async function build(figure) {
   return mesh;
 }
 
-export const boneCount = BONES;
+export const boneCount = BONES + 8;
 
+const seen = new THREE.Vector3();
+/** 0..1: how far a shoulder has come into the picture of his own eyes. There the sleeve ends on nothing: such an arm is not shown. */
+export function shoulderSeen(cam, chest, side) {
+  seen.copy(AT.shoulder[side]).applyQuaternion(chest.q).add(chest.p).applyMatrix4(cam.matrixWorldInverse);
+  const far = -seen.z, high = Math.tan((cam.fov * Math.PI) / 360), size = 0.12; // the ball of the shoulder
+  if (far < -size) return 0;
+  const f = Math.max(far, 0.05), inside = Math.min(f * high * cam.aspect - Math.abs(seen.x), f * high - Math.abs(seen.y));
+  return THREE.MathUtils.smoothstep(inside, -0.5 * size, 0.3 * size);
+}
+/** 0..1: the board shows in his own picture as long as it lies under him and points the way he looks, not when he spins above it. */
+export function deckSeen(cam, board) {
+  const e = cam.matrixWorld.elements, long = Math.hypot(e[8], e[10]) || 1;
+  seen.set(0, 0, 1).applyQuaternion(board.q);
+  const along = Math.abs(seen.x * e[8] + seen.z * e[10]) / long;
+  return THREE.MathUtils.smoothstep(along, 0.6, 0.8) * THREE.MathUtils.smoothstep(seen.set(0, 1, 0).applyQuaternion(board.q).y, 0.2, 0.5);
+}
 export class Figure {
   root = new THREE.Group();
   fine = 2.3; // metres: closer than this every triangle of him is drawn
@@ -369,6 +395,7 @@ export class Figure {
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
+  veil = 0; // 0..1: his arms fade out of his own picture (src/play.js, #goggles)
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
   obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
@@ -386,10 +413,13 @@ export class Figure {
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
       this.sleeve = uniform(0.2); // m: nearer to the lens than this a sleeve is cut off
+      this.deck = uniform(0); // 0..1: how much of the board he sees, looking ahead
       this.close = uniform(new THREE.Vector2()); // 0..1 for each hand: how much of it is gone
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
+      // ahead 3: sleeves, gloves and, while it points his way, the board: so he sees himself riding. Legs without a trunk above them look severed.
       // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
       const bone = varying(float(attribute('skinIndex', 'uvec4').x)),
+        gear = bone.lessThan(2.5).or(bone.greaterThan(28.5)),
         arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5)));
       // A hand that comes too close to the lens goes as a whole, thinning out, not torn to shreds where it crosses a line.
       const second = bone.equal(9).or(bone.equal(10)).or(bone.equal(12)).or(bone.greaterThan(21.5)),
@@ -399,6 +429,7 @@ export class Figure {
       this.interior.opacityNode = this.ahead
         .lessThan(0.5)
         .or(this.ahead.greaterThan(1.5).and(arm))
+        .or(this.ahead.greaterThan(2.5).and(gear).and(this.deck.greaterThan(grain)))
         .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)))
         .select(float(1), float(0));
       this.interior.alphaTest = 0.5;
@@ -413,8 +444,11 @@ export class Figure {
           for (let i = 0; i < 2; i++) {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
-            this.close.value.setComponent(i, 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy));
+            let gone = 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy);
+            if (this.ahead.value === 3) gone = Math.max(gone, this.veil, shoulderSeen(camera, this.world[14], i));
+            this.close.value.setComponent(i, gone);
           }
+        if (this.first && camera.isPerspectiveCamera) this.deck.value = (1 - this.veil) * deckSeen(camera, this.world[BOARD]);
         this.sleeve.value = 0.2 - this.handy;
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
@@ -866,6 +900,7 @@ export class Figure {
     s.q.copy(face);
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;
+    s.first = !!this.first && !this.watched; // his own eyes: the hands come up into the picture
     Object.assign(this.#level, { ground, k: this.side, up: Y.dot(axis.copy(Y).applyQuaternion(face)) });
     s.snow = ground?.height ? this.#level.of : null;
     this.ride.wish(this.wish, r, s, dt, time);

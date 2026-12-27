@@ -1053,11 +1053,11 @@ export class TerrainView {
           much: seam(p, whole, vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
           whole,
           lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
-          tread: tread.z.greaterThan(1).select(tread, vec4(tread.xy.add(boots.xy), max(tread.z, boots.w.mul(0.45)), tread.w)),
+          tread: tread.z.greaterThan(1.12).select(tread, vec4(tread.xy.add(boots.xy), max(tread.z, boots.w.mul(0.45)), tread.w)),
         }).toVar(),
         n = s.element(0),
         q = s.element(3);
-      return { a: vec4(n.x, n.z, s.element(2).z.mul(tread.z.greaterThan(1).select(1, boots.z)), q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
+      return { a: vec4(n.x, n.z, s.element(2).z.mul(tread.z.greaterThan(1.12).select(1, boots.z)), q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
     // The trail, and how the board lying in it lowers it right now.
     const yields = (p, t) => (tracks.snow ? t : underFn({ p, t, a: tracks.lieAt, b: tracks.lie })),

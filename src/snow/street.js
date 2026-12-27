@@ -51,7 +51,7 @@ export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32
   let swept = smoothstep(-0.03 - 0.5 * px, 0.06 + 0.5 * px, -stony - mix(0.45 * max(n1.x - 0.40, 0.0) + (n2.x - 0.5) * 0.30 + n3 * 0.14 + flake * 0.06, 0.06, far)) * (1.0 - 0.9 * smoothstep(0.64, 0.70, n2.x * 0.6 + n1.x * 0.4 + n3 * 0.2 + flake * 0.15) * (1.0 - far));
   // Snow ends there with a broken edge a few centimetres high, not like a sheet of paper; along the road grit and spray lie in it.
   let e2 = -edge - torn - flake * 0.10; let e3 = -stony - 0.45 * max(n1.x - 0.40, 0.0) - (n2.x - 0.5) * 0.30 - n3 * 0.14 - flake * 0.06; let seeEdge = 1.0 - smoothstep(0.02, 0.09, px);
-  s += (toRoad * smoothstep(-0.17, 0.02, e2) + toStone * smoothstep(-0.13, 0.02, e3)) * 0.8 * seeEdge; open *= 1.0 - 0.16 * smoothstep(0.42, 0.70, n2.x * 0.5 + 0.25 + n3 * 0.7 + flake * 0.5) * smoothstep(-0.9, -0.1, e2) * (1.0 - far);
+  s += (toRoad * smoothstep(-0.17, 0.0, e2) * smoothstep(0.16, 0.04, e2) + toStone * smoothstep(-0.13, 0.0, e3) * smoothstep(0.14, 0.04, e3)) * 0.8 * seeEdge; open *= 1.0 - 0.16 * smoothstep(0.42, 0.70, n2.x * 0.5 + 0.25 + n3 * 0.7 + flake * 0.5) * smoothstep(-0.9, -0.1, e2) * smoothstep(0.3, 0.1, e2) * (1.0 - far);
   if (swept > bare && swept > 0.004) { return vec4<f32>(s * (1.0 - swept), 1.0 + swept * 0.62, 0.0); }
   if (bare < 0.004) { return vec4<f32>(s, firm, open); }
   // White lines: along both edges, broken in the middle; none where another road comes in.

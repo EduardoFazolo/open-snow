@@ -8,7 +8,7 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
   let p = w.xz; var s = vec2<f32>(0.0); var hollow = 1.0; let tilt = length(g);
   let where1 = nz(nt, ns, w / 61.0 + 4.0).x; let where2 = nz(nt, ns, w / 29.0 + 11.0).x;
   // Pillows: round on top, soft in the crease. Whole stretches stay smooth. Far away only the gathered ones remain, or a far slope looks mottled.
-  s += drifts(w, px, isle, tilt, nt, ns);
+  s += drifts(w, px, isle, tilt, g, nt, ns);
   let pillow = mix(mix(0.35, 0.05, smoothstep(0.3, 1.2, px)), 1.0, smoothstep(0.38, 0.56, where1)); var size = 8.5;
   for (var i = 0; i < 4; i++) { let see = 1.0 - smoothstep(0.12, 0.40, px / size); if (see <= 0.0) { break; } // 8.5, 3.5, 1.4 and 0.6 m
     let t = nz(nt, ns, w / size + f32(i) * 5.0 + 1.0); let u = t.x * 2.0 - 1.0; s += t.yw * (u / sqrt(u * u + 0.03)) * see * select(pillow, 0.25 + 0.75 * smoothstep(0.42, 0.60, where2), i > 1) * (0.34 - 0.08 * f32(i)) * select(1.0, 1.0 - 0.8 * smoothstep(0.50, 0.75, tilt), i > 1); size *= 0.41; }
@@ -80,7 +80,7 @@ fn oldTracks(w: vec3<f32>, px: f32, isle: f32, tilt: f32, nt: texture_3d<f32>, n
 // groups and lean into each other; between the groups the snow is smooth. Noise pulled long never looks like this, it looks combed. A narrow or one-sided
 // back reads as a crease or a sickle (a blind judge saw both), so the flanks are wide. Each is measured from its own middle, so nothing tears.
 // They lie across the midday sun (heading 250 degrees), as in the reference film: along the light they would show neither a bright nor a shaded side.
-fn drifts(w: vec3<f32>, px: f32, isle: f32, tilt: f32, nt: texture_3d<f32>, ns: sampler) -> vec2<f32> {
+fn drifts(w: vec3<f32>, px: f32, isle: f32, tilt: f32, g: vec2<f32>, nt: texture_3d<f32>, ns: sampler) -> vec2<f32> {
   if (px > 0.5) { return vec2<f32>(0.0); }
   let much = max(0.42 + 0.58 * smoothstep(0.44, 0.60, nz(nt, ns, w / 33.0 + 15.0).x), 0.62 * isle); /* never quite none: an empty slope looks like plaster */ if (much <= 0.0) { return vec2<f32>(0.0); } var s = vec2<f32>(0.0);
   for (var i = 0; i < 2; i++) { let L = select(4.2, 1.9, i == 1); let see = (1.0 - smoothstep(0.03, 0.12, px / L)) * mix(1.0 - select(smoothstep(0.65, 1.0, tilt), smoothstep(0.40, 0.65, tilt), i == 1), 1.0, isle); if (see <= 0.0) { continue; } let c0 = floor(w.xz / L);
@@ -88,7 +88,8 @@ fn drifts(w: vec3<f32>, px: f32, isle: f32, tilt: f32, nt: texture_3d<f32>, ns: 
       let r2 = hash(c + 57.0); let r3 = hash(c + 91.0); let r4 = fract(r1 * 37.0); let r5 = fract(r2 * 53.0); let at = (c + 0.2 + 0.6 * vec2<f32>(r2, r3)) * L;
       let turn = 2.75 + 0.45 * sin(at.x / 170.0) * cos(at.y / 230.0) + (r4 - 0.5) * 0.9; let al = vec2<f32>(cos(turn), sin(turn)); let ac = vec2<f32>(-al.y, al.x); let half = L * (0.55 + 0.50 * r5);
       let d = w.xz - at; let v = dot(d, al); let e = 1.0 - v * v / (half * half); if (e <= 0.0) { continue; } let bow = (r3 - 0.5) * 0.45 / half; let u = dot(d, ac) - bow * v * v;
-      let wide = L * (0.15 + 0.09 * r2) * select(0.85, 1.25, u > 0.0); let q = u / wide; if (abs(q) > 2.4) { continue; } let f = exp(-q * q) * e * e * L * (0.030 + 0.045 * r4) * see * there;
+      ${lightNew ? 'let down = abs(dot(al, g)) / max(tilt, 0.01); let hang = 1.0 - 0.9 * smoothstep(0.28, 0.46, tilt) * smoothstep(0.35, 0.80, down); /* on a bank none lies straight up and down: seen along the slope those run together into long stripes */' : ''}
+      let wide = L * (0.15 + 0.09 * r2) * select(0.85, 1.25, u > 0.0); let q = u / wide; if (abs(q) > 2.4) { continue; } let f = exp(-q * q) * e * e * L * (0.030 + 0.045 * r4) * see * there${lightNew ? ' * hang' : ''};
       let hu = -2.0 * q / wide * f; s += ac * hu + al * (-4.0 * v / (half * half * max(e, 0.05)) * f - 2.0 * bow * v * hu); } }
   return s * much;
 }

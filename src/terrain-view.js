@@ -1078,7 +1078,7 @@ export class TerrainView {
     };
     this.rockShade = uniform(0.8);
     const lean = varyingProperty('vec2', 'vLean'),
-      spot2 = varyingProperty('vec2', 'vSpot'), under = varyingProperty('float', 'vUnder'); // steep ground below a wall's own mesh
+      spot2 = varyingProperty('vec2', 'vSpot'), under = varyingProperty('float', 'vUnder'), dug0 = varyingProperty('float', 'vDug'); // steep ground below a wall's own mesh
     const place = busy =>
       Fn(() => {
         const g = positionGeometry.xz,
@@ -1106,6 +1106,7 @@ export class TerrainView {
         if (busy) height = height.add(this.snowDay.height(q, length(r), ctl, uvOf(q), sampler(scans.grain)).mul(planed(q, groove)));
         lean.assign(h.yz);
         spot2.assign(q);
+        dug0.assign(groove);
         const far1 = max(abs(r.x), abs(r.y)).toVar(),
           shift = vec3(0).toVar();
         under.assign(0);
@@ -1146,10 +1147,15 @@ export class TerrainView {
     // far: the paint for ground beyond FAR metres, on its own sheet. No track, crumb, glint, stored snow or shadow of his reaches that far (each ends by
     // itself before 610 m), so that program leaves them out: same picture, a fraction of the work.
     const worked = tracks.worked; // snow that hands have shaped (src/handsnow/worked.js)
-    const color = (busy, wp, lean, near3, far) =>
+    const color = (busy, hit, lean, near3, far) =>
       Fn(() => {
+        const wp = hit.toVar(), near0 = near3?.xz.toVar();
+        if (tracks.close && !far) // round somebody who walks: from the coarse mesh on to the snow as it really lies there
+          If(lean.z.lessThan(0.5).and(abs(lean.w).greaterThan(0.00002).or(tracks.close.weight(near0).greaterThan(0))).and(tracks.close.mid.z.greaterThan(0)).and(length(near3).lessThan(14)), () => {
+            const D = normalize(near3).toVar(), go = D.mul(tracks.close.hit(near0, hit.xz, lean.w, D, lean.xy)).toVar();
+            wp.addAssign(go); near0.addAssign(go.xz);
+          });
         const p = wp.xz,
-          near0 = near3?.xz.toVar(),
           off = p.sub(this.focus),
           shaped = worked && !far ? lean.z.greaterThan(2.5).toVar() : bool(false),
           isWall = lean.z.greaterThan(0.5).toVar(), // or shaped by hand: both bring their own direction
@@ -1185,7 +1191,9 @@ export class TerrainView {
           fresh = tracks.snow && !far ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the snow the board cuts itself (src/grain/)
           close = far ? null : tracks.close, // somebody walks: 3 mm cells round the feet (src/grain/close.js)
           closer = close ? close.weight(near0).toVar() : float(0),
-          closeLit = vec2(1).toVar(),
+          closeLit = vec3(1, 1, 0).toVar(), // sun, sky, and what comes back from sunlit walls
+          closeWall = float(0).toVar(), // how steep it is there
+          afoot = float(0).toVar(), // where that light holds
           farAt = q => farFn({ p: q, buf: tracks.farRead, focus: this.rider, px, near: tracks.snow ? tracks.snow.rim : 16 }),
           farCut = far ? vec3(0) : farAt(p).mul(tracks.snow ? tracks.snow.farther : 1).toVar(), // the new snow leaves a deeper groove
           farShade = float(1).toVar(),
@@ -1325,19 +1333,31 @@ export class TerrainView {
           if (worked) If(shaped, () => { N.assign(own); });
         }
         if (close) {
-          const tilt = vec3(0).toVar(), whole = bare.oneMinus().mul(shaped.select(0, 1)).toVar();
+          const tilt = vec3(0).toVar(), low = float(0).toVar(), whole = bare.oneMinus().mul(shaped.select(0, 1)).toVar(), dice = fract(sin(dot(screenCoordinate.xy.add(this.tick.mul(5.6)), vec2(12.9898, 78.233))).mul(43758.5453)).toVar();
           If(closer.greaterThan(0), () => {
             const c = close.cut(near0).toVar(), on = closer.mul(whole);
-            closeLit.assign(mix(vec2(1), close.light(near0, c.x, g.yz, L, fract(sin(dot(screenCoordinate.xy.add(this.tick.mul(5.6)), vec2(12.9898, 78.233))).mul(43758.5453))), on));
+            closeLit.assign(mix(vec3(1, 1, 0), close.light(near0, c.x, g.yz, L, dice), on));
             N.assign(mix(N, flatN, smoothstep(0.003, 0.012, c.x.negate()).mul(0.85).mul(on))); // the sole irons out what lay there
-            tilt.assign(vec3(c.y, 0, c.z).mul(on));
-            cut.addAssign(c.mul(on));
+            const sole = close.tread(near0, px).toVar(); low.assign(c.x);
+            tilt.assign(vec3(c.y.add(sole.x), 0, c.z.add(sole.y)).mul(on));
+            closeLit.y.mulAssign(mix(1, sole.z, on));
+            cut.addAssign(c.mul(on)); closeWall.assign(smoothstep(0.3, 1.6, length(tilt.xz)));
+          });
+          afoot.assign(closer);
+          If(close.mid.z.greaterThan(0).and(closer.lessThan(1)).and(dist.lessThan(14)).and(abs(lain.x).greaterThan(0.002)), () => { // his prints further off: the same light, from the coarse map
+            const on = smoothstep(14, 9, dist).mul(closer.oneMinus()).mul(whole).toVar(), t = close.lightAfar(p, lain.x, g.yz, L, dice).toVar();
+            closeLit.y.assign(mix(closeLit.y, t.y, on)); closeLit.z.addAssign(t.z.mul(on)); afoot.addAssign(on);
+            closeWall.assign(max(closeWall, smoothstep(0.3, 1.6, length(lain.yz)).mul(on)));
           });
           If(dist.lessThan(9), () => {
             const near1 = smoothstep(9, 2.5, dist).mul(whole).mul(firm.oneMinus()).mul(icy ? icy.on.mul(icy.dust.mul(0.7).oneMinus()).mul(0.9).oneMinus() : 1), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
             tilt.addAssign(vec3(grit.x, 0, grit.y).mul(near1));
             x.z.mulAssign(grit.z.mul(near1).mul(0.05).add(1));
             N.assign(normalize(N.sub(tilt).add(N.mul(dot(tilt, N)))));
+          });
+          If(closer.greaterThan(0).and(length(tilt.xz).greaterThan(0.7)), () => { // the wall of a print or a hole is broken snow too
+            const t = close.wall(near0, low, N, px, scans.grain).toVar(), k = smoothstep(0.7, 2.2, length(tilt.xz)).mul(closer).mul(whole).toVar();
+            N.assign(normalize(N.sub(t.xyz.mul(k).mul(2)))); x.z.mulAssign(t.w.mul(k).mul(0.09).add(1));
           });
         }
         if (sprayed) base.mulAssign(sprayed(p, px));
@@ -1473,6 +1493,7 @@ export class TerrainView {
           .mul(float(1).sub(lit.mul(0.75)))
           .mul(float(1).sub(bare))
           .clamp(-0.3, 0.3)
+          .mul(closeWall.mul(-0.7).add(1))
           .mul(mix(vec3(1), mix(vec3(1.4, 1, 0.6), vec3(2.1, 1.35, 0.8), this.dawn), this.snowDay.life)) // hollows in shade get bluer, never beige
           .add(1);
         const under = p.sub(this.board.xy).toVar(),
@@ -1487,7 +1508,9 @@ export class TerrainView {
         if (fresh) press.mulAssign(fresh.shade.y.mul(0.6).add(0.4));
         if (close) press.mulAssign(closeLit.y);
         if (round) press.assign(shaped.select(lean.z.sub(3).mul(0.62).add(0.38), press.mul(round.z.mul(0.55).oneMinus())));
-        const skyHere = mix(free ? paler({ sky: this.skyLight(N), much: free.mul(PALER) }) : this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))).toVar(), light = this.sunColor
+        const skyHere = mix(free ? paler({ sky: this.skyLight(N), much: free.mul(PALER) }) : this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))).toVar();
+        if (close) If(closeWall.greaterThan(0), () => skyHere.assign(mix(skyHere, this.skyLight(flatN), closeWall.mul(0.5)))); // closeLight has counted already how little sky a wall sees
+        const light = this.sunColor
           .mul(lit)
           .mul(diff)
           .add(
@@ -1501,6 +1524,7 @@ export class TerrainView {
               .mul(mix(open.mul(open).mul(1.08).min(1), open.mul(0.55).add(0.45), bare).mul(well.w.mul(bare.mul(0.27).add(-0.62)).add(1))), // in a gorge the snowy walls light the rock where the sky does not,
           )
           .add(bounce)
+          .add(close ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(closeLit.z) : vec3(0))
           .add(free ? this.sunColor.mul(free).mul(this.cloudShade(p, dist)).mul(level.max(0).sub(small.mul(diff.y)).max(0).mul(NEXT).max(caster.mul(level.max(0)).mul(ROUND))) : vec3(0)) // src/snowlight/rule.js
           .add(round ? this.sunColor.mul(sunHere).mul(this.cloudShade(p, dist)).mul(L.y.max(0)).mul(vec3(0.5, 0.86, 1.42)).mul(shaped.select(float(4).sub(lean.z).mul(0.13).add(up.oneMinus().mul(0.13)), round.z.mul(0.2))).mul(lit.mul(0.7).oneMinus()) : vec3(0)) // what hides the sky from it is itself snow, mostly in the sun
           .add(snowlight);
@@ -1515,7 +1539,7 @@ export class TerrainView {
           base
             .mul(incident.add(fromTown))
             .mul(x.z)
-            .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
+            .mul(exp(cut.x.min(0).mul(close ? afoot.mul(-0.85).add(1) : 1).mul(vec3(1.1, 0.8, 0.5)))) // round his feet closeLight counts what a hole swallows
             .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base))))
             .add(icy ? this.ice.shine({ ice: icy, N, V, L, sun: this.sunColor, lit }) : vec3(0))
             .mul(snowy)
@@ -1529,7 +1553,7 @@ export class TerrainView {
       const m = new THREE.MeshBasicNodeMaterial({ fog: false });
       m.positionNode = at;
       // Steep ground that still looks out from under a wall is the rock behind it, never snow: it is handed on as bare wall.
-      m.fragmentNode = this.walls ? select(under.greaterThan(0.5), vec4(fold({ n: normalize(vec3(lean.x.negate(), 1, lean.y.negate())) }), 1, 1), vec4(lean, 0, 1)) : vec4(lean, 0, 1);
+      m.fragmentNode = this.walls ? select(under.greaterThan(0.5), vec4(fold({ n: normalize(vec3(lean.x.negate(), 1, lean.y.negate())) }), 1, 1), vec4(lean, 0, dug0)) : vec4(lean, 0, dug0); // the last number: how deep the mesh lies in tracks and prints
       if (dug) {
         const plain = m.fragmentNode;
         m.fragmentNode = Fn(() => {

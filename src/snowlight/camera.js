@@ -145,7 +145,7 @@ export class Camera {
       o = max(c.sub(1).mul(smoothstep(0.42, 0.92, y).mul(cloth.mul(0.9).oneMinus()).mul(-0.72).add(1).mul(tint).mul(smoothstep(1.4, 3.6, L).oneMinus())).add(1), 0).mul(y).toVar();
     const cold = max(o.b.sub(o.r), 0).toVar();
     o.assign(vec3(o.r, max(o.g, o.g.add(cold.mul(0.17)).sub(o.g.sub(o.r).mul(0.22).mul(smoothstep(0, 0.02, cold)))), o.b)); // the hue AgX gives a sky, measured in ten places: blue pressed together turns violet without it
-    o.g.mulAssign(1.014), o.g.addAssign(min(cold, 0.12).mul(0.09)); // snow on the reference films is a hair green, never lilac (measured on four pictures, sun and shade)
+    o.g.addAssign(o.g.mul(0.014).add(min(cold, 0.12).mul(0.09)).mul(smoothstep(0.6, 0.35, cold.div(max(o.b, 1e-4))))); // snow in the sun of the reference films is a hair green, never lilac; deep shade is plain blue (measured on four pictures)
     o.addAssign(max(o.sub(0.97), 0).dot(vec3(1)).mul(0.3)); // what one colour cannot hold runs over into the others
     o.assign(o.clamp(0, 1));
     return mix(o.mul(12.92), pow(o, vec3(1 / 2.4)).mul(1.055).sub(0.055), smoothstep(0.003, 0.0033, o));

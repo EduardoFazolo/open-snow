@@ -251,7 +251,7 @@ export class Ride {
     // ---- shoulders lead the turn, hips follow, board last. Chest and pelvis share the bend, so the waist never folds like a hinge.
     // At speed he faces down the line and folds along the board, not over his toes: only so the hips can stay above it on both edges.
     const facing = chill * (air ? 0.35 : 1) * (1 - brake);
-    const open = 0.3 + (0.24 + 0.2 * onHeels) * facing + 0.1 * wind + 0.5 * slip * (1 - 0.3 * brake) + 0.14 * edge * (1 - brake) + spinning * 0.18 - 0.16 * shift + 0.65 * eyes;
+    const open = 0.3 + (0.24 + 0.2 * onHeels) * facing + 0.1 * wind + 0.5 * slip * (1 - 0.3 * brake) + 0.14 * edge * (1 - brake) + spinning * 0.18 - 0.16 * shift + 0.65 * eyes * (1 - tl);
     const yaw = open + clamp(0.16 + 0.34 * facing + 0.14 * onHeels - 0.12 * onToes - 0.7 * r.charge * steer + 1.5 * lead + 0.3 * slip + 0.028 * pulse * chill + 0.05 * alive.b * chill + mine.twist.x * loose - 1.1 * m.press * clamp(m.edge * 2.5, -1, 1) + 0.09 * calm * sin(time * 0.37) + spinning * 0.52 - 0.3 * grab * (kind.hand ? 1 : -0.4), -0.5, 0.64) - 0.42 * tl - 0.4 * hl + 0.25 * onHeels * facing * m.level + 0.32 * shift - 0.25 * against + 0.2 * eyes;
     const fold = 0.2 + 0.52 * (c - onHeels * facing * max(c - 0.35, 0) * m.level) + 0.08 * heel * (1 - brake) - (0.3 + 0.1 * facing) * onToes * (1 - 1.9 * r.charge) + 0.66 * hl + (0.02 - 0.55 * facing) * onHeels * (1 - clamp(4 * landed, 0, 1)) - 0.05 * cross + 0.25 * (1 - onHeels) * hit + 0.95 * onHeels * landed + (0.9 - 0.5 * facing) * m.press * max(onToes, onHeels) - 0.1 * brake + (0.3 + 0.07 * sin(time * 4.4)) * puff + 0.22 * (s.crouch ?? 0) + 0.14 * r.charge * smooth(m.wait, 0, 0.8) + 0.035 * calm * sin(time * 1.13 + sin(time * 0.37)) + (mine.back.x - 0.07 * rest) * loose + (0.42 + kind.bend) * grab + 0.24 * flipping * sign(r.flipRate || 1) * 0.5 + 0.1 * stumble * pulse;
     const bent = lerp(fold, 0.42 + 0.25 * hit, tl); // on his toes he folds flat over the snow, no further: the rest of it is the lean
@@ -383,8 +383,9 @@ export class Ride {
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         const far = u.distanceTo(v);
         if (far > SOFT) u.sub(v).multiplyScalar((SOFT + 0.08 * (1 - Math.exp((SOFT - far) / 0.08))) / far).add(v);
-        w.wrist[i].lerp(u, eyes * (1 - held) * (1 - 0.35 * stumble));
-        w.elbow[i].lerp(v.copy(up).multiplyScalar(-0.8).addScaledVector(pivot, 0.75 * k).addScaledVector(gaze, -0.3), eyes * (1 - held));
+        const here = eyes * (1 - held) * (i ? 1 : 1 - max(tl, 0.85 * onHeels * (1 - m.aloft))); // on his toes the front hand goes to the snow, on his heels it hangs low beside him: held up before a lens that looks elsewhere, his shadow waved
+        w.wrist[i].lerp(u, here * (1 - 0.35 * stumble));
+        w.elbow[i].lerp(v.copy(up).multiplyScalar(-0.8).addScaledVector(pivot, 0.75 * k).addScaledVector(gaze, -0.3), here);
       }
     }
     // A shoulder that comes close to the snow puts its hand on it: in the deepest turns, and to save a bad landing.

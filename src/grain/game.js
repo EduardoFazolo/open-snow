@@ -32,7 +32,7 @@ export class GameSnow {
   throwAhead = 1; // how much a sideways slide throws ahead of the board
   clear = 0.95; // how much thinner the cloud is between the camera and him
   own = 1.8; // how much higher it flies while he looks through his own eyes: from up there the low part of it is under the picture
-  behind = 0.8; // how much of the sky's light its own shaded side keeps while the sun is out
+  behind = 1.5; // how much of the sky's light its own shaded side keeps while the sun is out
   top = 16; // metres per second; no push throws snow faster
   much = 13; // dust that flying snow sheds (75 in the box, where the snow is deeper)
   hard = 0.8; // how much of that is left on a groomed run
@@ -139,7 +139,7 @@ export class GameSnow {
       snow.sunC = snow.sunC.map(v => v * 0.8); // as bright as the sunlit snow beside it, not brighter
       // The same light the snow on the ground has in the shade, a little more of it because a cloud sees the whole sky, and whiter: light goes round between the grains.
       const s = [c.r, c.g, c.b], w = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, ground = [a.r, a.g, a.b].map((v, i) => mix(s[i], [0.58, 0.92, 1.4][i] * w, 0.94) * terrain.glowBack.value * 0.75 + v), all = 0.3 * ground[0] + 0.52 * ground[1] + 0.18 * ground[2];
-      snow.skyC = ground.map((v, i) => mix(v, all * [0.9, 1, 1.16][i], 0.6) * mix(this.inShade, this.inShade * this.behind, Math.min(this.lit() * 4, 1)));
+      snow.skyC = ground.map((v, i) => mix(v, all * [0.95, 1, 1.09][i], 0.8) * mix(this.inShade, this.inShade * this.behind, Math.min(this.lit() * 4, 1)));
     }
     const e = this.device.createCommandEncoder(), t = snow.air2(e, { eye: cam.position.toArray(), right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], w: size.x, h: size.y, tanY }, this.sun, this.board, depth, [P[10], P[14]]);
     this.device.queue.submit([e.finish()]);

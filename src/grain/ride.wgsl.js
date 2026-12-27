@@ -283,7 +283,7 @@ fn inside(thick: f32) -> f32 { return 0.82 + 0.18 * exp(-thick * 0.8); } // howe
 fn along(d: vec3<f32>) -> vec3<f32> { let f = vec2<f32>(dot(d, C.right.xyz), dot(d, C.up.xyz)) * C.home.w; let l = length(f); return vec3<f32>(select(vec2<f32>(1.0, 0.0), f / max(l, 1e-6), l > 1e-5), l); }
 fn toEye(z: f32) -> f32 { return smoothstep(mix(0.7, 0.25, C.sun.w), mix(2.6, 0.9, C.sun.w), z); }
 fn glows(e: vec3<f32>) -> f32 { return 0.35 + 0.65 * pow(max(dot(normalize(e), C.sun.xyz), 0.0), 3.0); }
-fn reach(thick: f32, k: f32) -> vec3<f32> { return C.sunC.xyz * (0.72 * exp(-thick * k) + 0.28 * exp(-thick * 0.12)); } // most of the light comes straight, some of it from grain to grain, and that reaches far in`;
+fn reach(thick: f32, k: f32) -> vec3<f32> { return C.sunC.xyz * (0.58 * exp(-thick * k) + 0.42 * exp(-thick * 0.08)); } // most of the light comes straight, some of it from grain to grain, and that reaches far in`;
 export const crumbs = (deep = '') => seen + deep + piece + /* wgsl */ `
 @group(1) @binding(0) var<storage, read> P: array<Grain>; @group(1) @binding(1) var<storage, read> Z: array<u32>;
 struct O { @builtin(position) at: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) c: vec4<f32>, @location(2) @interpolate(flat) k: vec3<f32>, @location(3) @interpolate(flat) s: vec4<f32>, @location(4) @interpolate(flat) sun: vec3<f32>, @location(5) @interpolate(flat) up: vec3<f32> };

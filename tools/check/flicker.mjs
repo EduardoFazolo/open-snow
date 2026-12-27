@@ -31,6 +31,7 @@ const spots = {
   town: [-5200, -700, -5230, -704, 2.2, -5900, -780, 0], // the village from the runs above it: at night (`&hour=21`) its lamps
   street: [-5905, -650, -5908, -615, 1.7, -5914, -560, 4], // down the avenue, its lamps coming nearer
   avenue: [-6044, -303, -6057, -265, 1.7, -6108, -114, 1], // a bare wet road
+  bank: [-5907.4, 32.5, -5911.1, 27.8, 1.6, -5914, 21, 0.3], // along the plough's bank with its posts and rope
   // walls built from the laser points: gliding towards them, so the finer pictures take over on the way
   peak: [-2958, -1070, -3041, -1036, 2.2, -3097, -1013, 40],
   step: [2352, -40, 2352, 15, 2.2, 2334, -11, 1],

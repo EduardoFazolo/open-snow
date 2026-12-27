@@ -13,7 +13,7 @@ const print = (p, seed) => {
   return smoothstep(1.3, 0.25, r).mul(g.mul(0.7).add(0.3)); // old prints: their edges have crumbled in
 };
 const trodden = p => print(p, 1).add(print(vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8))), 47)).mul(-DEEP);
-const FINE = 46, REACH = 135, TILE = 24, LONG = 1.7;
+const CLOSE = 13, FINE = 46, REACH = 135, TILE = 24, LONG = 1.7;
 /** A net over -1..1 along and -1..1 across (the road at -1), closest where the bank is steepest. */
 function net(along, across) {
   const at = [], index = [];
@@ -32,18 +32,18 @@ export async function banks(resort, basic) {
     const k = Math.floor(all[o] / TILE) * 4096 + Math.floor(all[o + 1] / TILE), tile = tiles.get(k);
     tile ? (tile.end = o + 5) : tiles.set(k, { from: o, end: o + 5, x: (Math.floor(all[o] / TILE) + 0.5) * TILE, z: (Math.floor(all[o + 1] / TILE) + 0.5) * TILE, y: null, span: TILE });
   }
-  const make = (g, room) => {
+  const make = (g, room, clods = false) => {
     const a = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
     const place = instancedBufferAttribute(a), form = instancedBufferAttribute(b), own = floor(place.w.div(2 * Math.PI)).div(7), al = vec2(sin(place.w), cos(place.w).negate()), ac = vec2(al.y.negate(), al.x), long = own.mul(0.5).add(LONG - 0.25);
     const far = smoothstep(REACH, REACH - 25, length(place.xz.sub(t.near.xz)));
     // How high it is at u along and v across, both in metres.
     const high = (u, v) => {
-      const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.27).add(31));
+      const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.27).add(31)), k = clods ? t.noiseAt(vec3(w.x, 0, w.y).div(0.115).add(63)).sub(0.5).mul(0.09) : 0; // clods as big as a head, as big as a fist
       const e = u.div(long), s = v.div(form.x).add(n.sub(0.5).mul(0.5)), along = float(1).sub(pow(e.abs().min(1), 2.6)), front = smoothstep(-1.02, -0.34, s), back = smoothstep(1.05, -0.3, s);
-      const body = along.mul(front).mul(back);
-      return body.mul(form.y).mul(n.mul(0.9).add(0.55)).add(m.sub(0.5).mul(0.22).mul(smoothstep(0.01, 0.2, body))).mul(far);
+      const body = pow(along.mul(front).mul(back), 0.66); // it ends blunt, a hand high, never like a sheet of paper
+      return body.mul(form.y).mul(n.mul(0.9).add(0.55)).add(m.sub(0.5).mul(0.26).add(k).mul(smoothstep(0.01, 0.2, body))).mul(far);
     };
-    const u = positionLocal.x.mul(long), v = positionLocal.z.mul(form.x).mul(1.08), h = high(u, v).toVar(), e = 0.05, du = high(u.add(e), v).sub(h).div(e), dv = high(u, v.add(e)).sub(h).div(e);
+    const u = positionLocal.x.mul(long), v = positionLocal.z.mul(form.x).mul(1.08), h = high(u, v).toVar(), e = clods ? 0.03 : 0.05, du = high(u.add(e), v).sub(h).div(e), dv = high(u, v.add(e)).sub(h).div(e);
     const on = al.mul(u).add(ac.mul(v)), pos = vec3(place.x.add(on.x), place.y.add(dot(on, form.zw)).add(h).sub(0.035), place.z.add(on.y));
     const lean = varying(form.zw.add(al.mul(du)).add(ac.mul(dv))), side = varying(v.div(form.x)), top = varying(h);
     // Boot prints, clods and crumbs in it, as far as a pixel is fine enough.
@@ -52,20 +52,23 @@ export async function banks(resort, basic) {
     const at = positionWorld.xz.add(small.yw.mul(0.022)).add(big.yw.mul(0.02)), d = 0.015, here = trodden(at), tread = vec2(trodden(at.add(vec2(d, 0))).sub(here), trodden(at.add(vec2(0, d))).sub(here)).div(d).mul(smoothstep(0.03, 0.01, px)).mul(smoothstep(0.0, 0.045, top)).mul(smoothstep(0.95, 0.35, length(lean))); // nobody stands on a steep side
     const over = t.crumbs.sample(positionWorld.xz.div(1.6)).xyz.sub(0.502), beside = t.crumbs.sample(vec2(dot(positionWorld.xz, al), positionWorld.y).div(1.6).add(0.37)).xyz.sub(0.502).toVar(); // broken snow, close by: crumbs and clods from 2 to 20 cm
     const torn = mix(over, vec3(al.mul(beside.x).add(ac.mul(beside.y)), beside.z), smoothstep(0.7, 1.2, length(lean))).toVar(); // on steep sides seen from the side, or it is drawn out into streaks
-    const slope = lean.add(torn.xy.mul(1.3).mul(smoothstep(0.06, 0.02, px))).add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.3).mul(close)).mul(body)).add(tread), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+    const slope = lean.add(torn.xy.mul(2.1).mul(smoothstep(0.06, 0.02, px))).add(big.yw.mul(0.5).mul(near).add(small.yw.mul(0.3).mul(close)).mul(body)).add(tread), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     // Deep between the clods less sky arrives; at the foot towards the road hangs what the wheels threw there.
     const splash = smoothstep(-0.30, -0.95, side).mul(smoothstep(0.30, 0.75, t.noiseAt(positionWorld.div(0.6).add(50)).mul(0.6).add(big.x.mul(0.4)))).mul(body);
-    const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.18).add(0.92), near.mul(body))).mul(torn.z.min(0).mul(0.45).mul(near).add(1));
-    const mesh = Object.assign(new THREE.Mesh(g, basic(t, t.snowShade(n, positionWorld, tone), pos)), { isInstancedMesh: true, instanceMatrix: { usage: THREE.StaticDrawUsage, version: 0 }, instanceColor: null, morphTexture: null }); // as in src/people/crowd.js
+    const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.18).add(0.92), near.mul(body))).mul(torn.z.min(0).mul(1.1).mul(near).add(1));
+    // Where it ends there is no line: crumbs stand alone there, and between them it is gone.
+    const mat = basic(t, t.snowShade(n, positionWorld, tone), pos);
+    mat.maskNode = top.greaterThan(over.z.mul(-0.16).add(big.x.sub(0.5).mul(0.06)).mul(near).add(0.045)).or(far.lessThan(0.999));
+    const mesh = Object.assign(new THREE.Mesh(g, mat), { isInstancedMesh: true, instanceMatrix: { usage: THREE.StaticDrawUsage, version: 0 }, instanceColor: null, morphTexture: null }); // as in src/people/crowd.js
     mesh.frustumCulled = false;
     mesh.count = 0;
     mesh.userData.spots = [];
     resort.group.add(mesh);
     return { mesh, a, b, room, n: 0 };
   };
-  const fine = make(net(24, 14), 420), plain = make(net(7, 5), 1300);
+  const nearest = make(net(56, 26), 90, true), fine = make(net(24, 14), 420), plain = make(net(7, 5), 1300);
   const fill = p => {
-    for (const l of [fine, plain]) (l.n = 0), (l.mesh.userData.spots.length = 0);
+    for (const l of [nearest, fine, plain]) (l.n = 0), (l.mesh.userData.spots.length = 0);
     const r = Math.ceil(REACH / TILE), i0 = Math.floor(p.x / TILE), j0 = Math.floor(p.z / TILE);
     for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
       const tile = tiles.get((i0 + i) * 4096 + j0 + j);
@@ -79,7 +82,7 @@ export async function banks(resort, basic) {
         tile.span = 20 + (top - low) / 2;
       }
       for (let o = tile.from, k = 0; o < tile.end; o += 5, k += 3) {
-        const l = Math.hypot(all[o] - p.x, all[o + 1] - p.z) < FINE + 14 ? fine : plain, q = l.n * 4;
+        const d = Math.hypot(all[o] - p.x, all[o + 1] - p.z), l = d < CLOSE + 9 && nearest.n < nearest.room ? nearest : d < FINE + 14 ? fine : plain, q = l.n * 4;
         if (l.n >= l.room) continue;
         l.n++;
         l.a.array[q] = all[o]; l.a.array[q + 1] = tile.lie[k]; l.a.array[q + 2] = all[o + 1]; l.a.array[q + 3] = all[o + 2];
@@ -87,7 +90,7 @@ export async function banks(resort, basic) {
         if (l.mesh.userData.spots.at(-1) !== tile) l.mesh.userData.spots.push(tile);
       }
     }
-    for (const l of [fine, plain]) {
+    for (const l of [nearest, fine, plain]) {
       l.mesh.count = l.n;
       for (const a of [l.a, l.b]) { a.clearUpdateRanges(); a.addUpdateRange(0, l.n * 4); a.needsUpdate = true; }
     }

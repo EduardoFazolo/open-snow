@@ -8,7 +8,7 @@ const b = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'],
-  defaultViewport: { width: 1600, height: 900 },
+  defaultViewport: { width: 1600, height: 900, deviceScaleFactor: +(process.env.BIG ?? 1) }, // BIG=2: as sharp as his screen
 });
 // ride: x z heading hour. view: v x z up heading pitch hour
 const S = {

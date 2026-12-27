@@ -62,7 +62,7 @@ export class Asphalt {
   /** A pavement: grey and sandy stones, no two alike, darker where they are damp; ice stays in the joints. path: 1 where it is a path of old asphalt instead, worn grey-brown, with salt and trodden rests of snow in its seams. */
   paving(small, mid, broad, pool, salt, sett, path, grain = 1) {
     const slab = mix(SLAB[0], SLAB[1], small.x.mul(0.5).add(sett.w.mul(0.5))).mul(sett.w.mul(0.5).add(0.75)).mul(this.dry(pool, salt)).mul(grain);
-    const worn = mix(mix(vec3(0.098, 0.093, 0.086), vec3(0.158, 0.152, 0.143), salt), vec3(0.052, 0.050, 0.048), pool).mul(small.x.mul(0.5).add(0.75)).mul(grain);
+    const worn = mix(mix(vec3(0.098, 0.093, 0.086), vec3(0.158, 0.152, 0.143), salt), vec3(0.052, 0.050, 0.048), pool).mul(small.x.mul(0.18).add(0.91)).mul(grain);
     return mix(mix(slab, worn, path), mix(vec3(0.07, 0.067, 0.063).mul(path.mul(-0.4).add(1)), vec3(0.55, 0.57, 0.60).mul(path.mul(-0.35).add(1)), smoothstep(0.50, 0.60, mid.x.mul(0.6).add(broad.x.mul(0.4)).add(small.x.sub(0.62).mul(path).mul(0.5)))), sett.z);
   }
   rough = (pool, salt, white) => mix(mix(float(0.52), 0.80, salt), 0.20, pool).add(white.mul(0.1));

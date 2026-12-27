@@ -3,6 +3,7 @@
 // The same ride on two versions of the game gives a fair before and after.
 // PAGE=oldsnow.html films another page of the game, such as the snow from before.
 // For showing: SIZE=2160x3840 (the film's own points; the game draws at the screen's two points a pixel, nothing left out), FPS=60, LONG=9 (seconds), HOUR=13.5, CRF=15, QUERY='&light=new'.
+// WALK=x:z,x:z,... instead of a ride: he walks from place to place there, any street of any village, seen from behind (FIRST=1: through his own eyes; PITCH=-6: how far he looks down).
 // STATES=ride.json also writes down what the game told the sound engine; hear.mjs makes sound of that without drawing anything.
 import puppeteer from '../chrome.mjs';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -13,7 +14,8 @@ import { RIDES } from './rides.mjs';
 const [, , port = 5317, name = 'turns', out = `shots/${name}.mp4`, mute] = process.argv,
   [wide, high] = (process.env.SIZE ?? '1920x1080').split('x').map(Number),
   full = !!process.env.SIZE, // a film to show, not to compare
-  ride = { ...RIDES[name], ...(process.env.FPS && { fps: +process.env.FPS }), ...(process.env.LONG && { s: +process.env.LONG }), ...(process.env.HOUR && { hour: +process.env.HOUR }), ...(process.env.FIRST && { first: true }) },
+  walk = process.env.WALK?.split(',').map(p => p.split(':').map(Number)),
+  ride = { ...(walk ? { s: 7, hour: 17.6, walk, pitch: +(process.env.PITCH ?? -5) } : RIDES[name]), ...(process.env.FPS && { fps: +process.env.FPS }), ...(process.env.LONG && { s: +process.env.LONG }), ...(process.env.HOUR && { hour: +process.env.HOUR }), ...(process.env.FIRST && { first: true }) },
   dir = mkdtempSync(join(tmpdir(), 'open-snow-clip-'));
 const plain = {
   ...ride,
@@ -55,7 +57,7 @@ try {
       k = c.getContext('2d');
     k.imageSmoothingQuality = 'high';
     g.ui.show('ride');
-    if (R.first) P.toggleView();
+    if (R.first && !R.walk) P.toggleView();
     document.getElementById('tip').style.display = 'none';
     P.manual = true;
     const heard = [],
@@ -74,11 +76,27 @@ try {
       for (let d = 0; d < R.skip && way.length > 9; way.shift()) d += Math.hypot(way[1][0] - way[0][0], way[1][1] - way[0][1]);
       R.at = [...way[0], (Math.atan2(way[2][0] - way[0][0], -(way[2][1] - way[0][1])) * 180) / Math.PI, 3];
     }
+    const course = i => Math.atan2(R.walk[i][0] - R.walk[i - 1][0], R.walk[i - 1][1] - R.walk[i][1]);
+    if (R.walk) R.at = [...R.walk[0], (course(1) * 180) / Math.PI, 0];
     const [x, z, a, v] = R.at,
       nn = g.ground.normal(x, z, r.vel.clone()),
       down = Math.atan2(nn.x, -nn.z);
     P.start(x, z, a === null ? down : (a * Math.PI) / 180, v);
     g.setHour(R.hour);
+    let next = 1;
+    if (R.walk) {
+      P.toggleWalk();
+      P.walker.place(x, z, course(1));
+      P.walker.pitch = (R.pitch * Math.PI) / 180;
+      if (P.behind === !!R.first) P.toggleView();
+      g.terrain.light(g.sky, g.renderer, true);
+      for (let i = 0; i < 40; i++) { // the picture settles before the film begins
+        g.sim(1 / 60);
+        await new Promise(requestAnimationFrame);
+        g.frame();
+      }
+      heard.length = 0;
+    }
     for (const [ev, w] of [
       ['onLand', e => `land ${e.impact.toFixed(1)} m/s ${e.g?.toFixed(1) ?? ''} g`],
       ['onCrash', (v, why) => `FALL ${why ?? ''}`],
@@ -108,6 +126,13 @@ try {
             r.heading;
         r.input.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(e), Math.cos(e)) * 1.5));
         r.input.tuck = r.vel.length() < 2 || Math.sin(T * 0.19 + 2) > 1 - 2 * R.push ? 1 : 0;
+      }
+      if (R.walk) {
+        const w = P.walker, to = R.walk[next];
+        if (Math.hypot(to[0] - w.pos.x, to[1] - w.pos.z) < 1.5 && next < R.walk.length - 1) next++;
+        const e = Math.atan2(R.walk[next][0] - w.pos.x, w.pos.z - R.walk[next][1]) - w.yaw;
+        w.yaw += Math.atan2(Math.sin(e), Math.cos(e)) * 0.03;
+        w.input.x = 0, w.input.y = 1;
       }
       g.sim(1 / 60);
       if (i % (60 / (R.fps ?? 30))) continue;

@@ -24,10 +24,18 @@ import { block, paint, join, batch } from './details.js';
 
 const snow = [0.86, 0.89, 0.94],
   steel = [0.073, 0.084, 0.095],
-  wood = [0.25, 0.116, 0.048],
+  wood = [0.205, 0.135, 0.083], // it has stood out in the weather
   glass = [0.036, 0.064, 0.084];
-const mound = (w, h, d, x, y, z, color = snow) =>
-  paint(new THREE.SphereGeometry(w, 9, 5).scale(1, h / w, d / w).translate(x, y, z), color);
+/** What fell on a seat and stayed: as wide as the seat, blunt at its edges, eaten away here and there. */
+function laid(w, h, d, x, y, z) {
+  const g = new THREE.PlaneGeometry(2, 2, 18, 6).rotateX(-Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i), v = p.getZ(i), body = Math.sqrt(Math.max(1 - Math.abs(u) ** 9, 0) * Math.max(1 - Math.abs(v) ** 5, 0));
+    p.setXYZ(i, u * w * (1 + 0.03 * Math.sin(v * 5 + 1)), h * body * (1 + 0.22 * Math.sin(u * 4.3 + v * 1.7) + 0.13 * Math.sin(u * 11 + v * 4 + 2)), v * d * (0.93 + 0.07 * Math.sin(u * 7 + 0.6) + 0.05 * Math.sin(u * 17)));
+  }
+  g.computeVertexNormals();
+  return paint(g.translate(x, y, z), snow);
+}
 // Snow pushed aside by the plough: lumpy and rounded, thrown out unevenly at its foot. It runs out flat under the snow of the street and lies there in the street's own
 // light, so nothing shows where the one ends and the other begins.
 function heap() {
@@ -78,7 +86,7 @@ export async function streetFurniture(resort, basic) {
         block(0.08, 0.61, 0.08, k * 0.68, 0.13, 0.17, steel),
         block(1.73, 0.126, 0.061, 0, 0.76 + k * 0.08, -0.19, wood),
       ]),
-      mound(0.89, 0.092, 0.28, 0, 0.48, 0),
+      laid(0.84, 0.085, 0.2, 0, 0.476, 0.02),
     ]),
   );
   const sign = make(

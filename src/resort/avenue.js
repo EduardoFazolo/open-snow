@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, mrt, normalize, positionLocal, positionWorld, sin, smoothstep, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { atan, attribute, cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, mrt, normalize, positionLocal, positionWorld, sin, smoothstep, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { bring } from '../bring.js';
 import { bringLamps, HIGH as TALL } from './lampfile.js';
 import { kinds } from '../trees/library.js';
@@ -10,16 +10,16 @@ const COLD = [0.62, 0.8, 1];
 
 /** A post with its cap of snow and the rope to the next. leg: 0 wood, 1 rope (position: how far along, then round it), 2 snow on top, 3 snow at its foot. */
 function postGeo() {
-  const at = [], normal = [], leg = [], index = [], ring = 9, put = (p, n, k) => (at.push(...p), normal.push(...n), leg.push(k), leg.length - 1);
+  const at = [], normal = [], leg = [], index = [], ring = 14, put = (p, n, k) => (at.push(...p), normal.push(...n), leg.push(k), leg.length - 1);
   const band = (rows, k) => { // rows: [radius, height, how far the normal looks up]
     const first = leg.length;
     for (const [r, y, up] of rows) for (let i = 0; i <= ring; i++) { const a = (i / ring) * 2 * Math.PI, f = Math.sqrt(1 - up * up); put([r * Math.cos(a), y, r * Math.sin(a)], [f * Math.cos(a), up, f * Math.sin(a)], k); }
     for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < ring; i++) { const a = first + j * (ring + 1) + i, b = a + ring + 1; index.push(a, b, a + 1, a + 1, b, b + 1); }
   };
-  band([[0.077, -0.45, 0], [0.074, HIGH - 0.02, 0], [0.066, HIGH, 0.5]], 0);
-  band([[0.079, HIGH - 0.012, 0.1], [0.078, HIGH + 0.02, 0.45], [0.05, HIGH + 0.05, 0.85], [0, HIGH + 0.06, 1]], 2);
-  band([[0.21, -0.05, 0.95], [0.15, 0.012, 0.93], [0.105, 0.045, 0.85], [0.070, 0.085, 0.75]], 3); // snow that lies blown against its foot
-  const first = leg.length, long = 7, round = 5;
+  band([[0.077, -0.45, 0], [0.074, HIGH - 0.02, 0], [0.068, HIGH + 0.004, 0.6], [0.045, HIGH + 0.013, 0.93], [0, HIGH + 0.018, 1]], 0);
+  band([[0.074, HIGH - 0.006, 0.1], [0.072, HIGH + 0.018, 0.45], [0.05, HIGH + 0.036, 0.85], [0, HIGH + 0.044, 1]], 2);
+  band([[0.24, -0.06, 0.97], [0.17, 0.0, 0.95], [0.115, 0.022, 0.92], [0.070, 0.040, 0.88]], 3); // snow that lies blown against its foot
+  const first = leg.length, long = 12, round = 9;
   for (let i = 0; i <= long; i++) for (let k = 0; k <= round; k++) { const a = (k / round) * 2 * Math.PI; put([i / long, Math.sin(a), Math.cos(a)], [0, Math.sin(a), Math.cos(a)], 1); }
   for (let i = 0; i < long; i++) for (let k = 0; k < round; k++) { const a = first + i * (round + 1) + k, b = a + round + 1; index.push(a, a + 1, b, a + 1, b + 1, b); }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)).setAttribute('leg', new THREE.Float32BufferAttribute(leg, 1)).setIndex(index);
@@ -42,16 +42,24 @@ function posts(resort, basic, all) {
   // The posts do not stand to the plumb line, and the rope hangs through a hole in them.
   const lean = vec2(own.sub(0.5), own.mul(7.3).fract().sub(0.5)).mul(0.09), tall = own.mul(3.7).fract().mul(0.1).sub(0.05);
   // The snow at its foot: more on one side, no two the same.
-  const foot = leg.greaterThan(2.5), drift = foot.select(own.mul(0.9).add(0.7).add(sin(own.mul(40).add(p.x.mul(9)).add(p.z.mul(5))).mul(0.35)), 1);
-  const post = vec3(al.x.mul(p.x).add(ac.x.mul(p.z)).add(lean.x.mul(p.y)), foot.select(p.y.mul(drift), p.y.add(tall)).mul(up), al.y.mul(p.x).add(ac.y.mul(p.z)).add(lean.y.mul(p.y)));
+  const foot = leg.greaterThan(2.5), drift = foot.select(own.mul(0.8).add(0.5).add(sin(own.mul(40).add(p.x.mul(19)).add(p.z.mul(11))).mul(0.7)), 1);
+  // What is left on top: a patch, seldom all of it, and it lies to one side.
+  const cap = leg.greaterThan(1.5).and(foot.not()), left = smoothstep(0.1, 0.75, own.mul(5.3).fract()), turn = atan(p.z, p.x), much = left.mul(0.62).add(0.36).add(sin(turn.mul(2).add(own.mul(50))).mul(0.10)).add(sin(turn.mul(5).add(own.mul(90))).mul(0.05)).min(1), slid = left.oneMinus().mul(0.024);
+  const wavy = sin(own.mul(60).add(turn.mul(3))).mul(0.22).add(0.9);
+  const q = cap.select(vec3(p.x.mul(much).add(cos(own.mul(70)).mul(slid)), mix(HIGH + 0.012, p.y, much.mul(0.5).add(0.5)), p.z.mul(much).add(sin(own.mul(70)).mul(slid))), foot.select(vec3(p.x.mul(wavy), p.y, p.z.mul(wavy)), p));
+  const post = vec3(al.x.mul(q.x).add(ac.x.mul(q.z)).add(lean.x.mul(q.y)), foot.select(q.y.mul(drift), q.y.add(tall)).mul(up), al.y.mul(q.x).add(ac.y.mul(q.z)).add(lean.y.mul(q.y)));
   const line = vec3(al.x.mul(u.mul(form.x)).add(ac.x.mul(p.z).mul(thick)).add(lean.x.mul(HOLE).mul(u.oneMinus())), float(HOLE).add(form.y.mul(u)).sub(sag.mul(4).mul(u).mul(u.oneMinus())).add(p.y.mul(thick)).mul(up), al.y.mul(u.mul(form.x)).add(ac.y.mul(p.z).mul(thick)).add(lean.y.mul(HOLE).mul(u.oneMinus())));
   const pos = place.xyz.add(rope.select(line, post)), nl = attribute('normal', 'vec3');
-  const N = normalize(varying(vec3(al.x.mul(nl.x).add(ac.x.mul(nl.z)), nl.y, al.y.mul(nl.x).add(ac.y.mul(nl.z))))), what = varying(leg), on = varying(vec3(rope.select(u.mul(form.x), p.y), rope.select(p.y, p.x), own)), wp = positionWorld;
-  // Weathered wood: grey, split along the grain, dark where the snow wets it. The rope is laid of strands that wind round it.
-  const grain = t.noiseAt(vec3(wp.x.mul(22), wp.y.mul(0.9), wp.z.mul(22)).add(on.z.mul(40))), fine = t.noiseAt(vec3(wp.x.mul(75), wp.y.mul(2.4), wp.z.mul(75)).add(on.z.mul(17))), split = smoothstep(0.045, 0.0, t.noiseAt(vec3(wp.x.mul(16), wp.y.mul(0.35), wp.z.mul(16)).add(on.z.mul(90))).sub(0.5).abs()).mul(0.62).oneMinus();
-  const wood = mix(vec3(0.085, 0.062, 0.042), vec3(0.30, 0.255, 0.205), smoothstep(0.3, 0.7, grain.mul(0.6).add(fine.mul(0.4)))).mul(split).mul(smoothstep(0.02, 0.42, on.x.add(grain.sub(0.5).mul(0.3))).mul(0.5).add(0.5)).mul(on.z.mul(0.5).add(0.72));
-  const px = length(wp.sub(cameraPosition)).mul(length(t.pixR)), strand = on.x.mul(24).add(on.y.mul(0.5)).fract().sub(0.5).abs().mul(2), hemp = vec3(0.50, 0.43, 0.32).mul(mix(1, strand.mul(0.7).add(0.62), smoothstep(0.02, 0.005, px)));
-  const mat = basic(t, what.greaterThan(1.5).select(t.snowShade(N, wp), t.shade(what.greaterThan(0.5).select(hemp, wood), N, wp, vec3(0))), pos), mesh = many(postGeo(), mat);
+  const N = normalize(varying(vec3(al.x.mul(nl.x).add(ac.x.mul(nl.z)), nl.y, al.y.mul(nl.x).add(ac.y.mul(nl.z))))), what = varying(leg), on = varying(vec4(rope.select(u.mul(form.x), p.y), rope.select(p.y, p.z), own, p.z)), wp = positionWorld;
+  // Peeled pine that has stood out for some years: golden, greyer above, dull, with fine cracks along the grain and a few long ones; damp where the snow lies against it.
+  const px = length(wp.sub(cameraPosition)).mul(length(t.pixR)), see = smoothstep(0.010, 0.003, px), way = nl0 => t.noiseAt(vec3(wp.x.mul(nl0), wp.y.mul(nl0 / 26), wp.z.mul(nl0)).add(on.z.mul(40)));
+  const grain = way(14), fine = way(52), crack = smoothstep(0.030, 0.006, t.noiseAt(vec3(wp.x.mul(9), wp.y.mul(0.5), wp.z.mul(9)).add(on.z.mul(90))).sub(0.5).abs()).mul(smoothstep(0.48, 0.62, t.noiseAt(vec3(wp.x.mul(3), wp.y.mul(2.2), wp.z.mul(3)).add(on.z.mul(31))))).mul(see);
+  const hole = smoothstep(0.034, 0.024, length(vec2(on.y, on.x.sub(HOLE)))), damp = smoothstep(0.30, 0.0, on.x.add(grain.sub(0.5).mul(0.3))).mul(0.4), end = smoothstep(HIGH - 0.05, HIGH + 0.01, on.x);
+  const wood = mix(vec3(0.21, 0.160, 0.105), vec3(0.37, 0.300, 0.210), smoothstep(0.28, 0.72, grain.mul(0.55).add(mix(0.5, fine, see).mul(0.45)))).mul(mix(vec3(1), vec3(0.86, 0.90, 1), on.z.mul(0.7).add(end.mul(0.3)))).mul(crack.mul(0.62).add(damp).add(hole.mul(0.8)).min(0.85).oneMinus()).mul(on.z.mul(0.35).add(0.75));
+  // Hemp rope of three strands that wind round each other: each is round, dark where two meet.
+  const lay = on.x.mul(25).add(atan(on.y, on.w).div(2 * Math.PI)).fract().sub(0.5).mul(2), twist = smoothstep(0.012, 0.004, px), hemp = vec3(0.47, 0.375, 0.235).mul(mix(1, lay.abs().pow(3).mul(-0.62).add(1.12), twist)).mul(t.noiseAt(vec3(on.x.mul(60), on.y.mul(3), on.w.mul(3)).add(on.z.mul(9))).mul(0.5).mul(twist).add(0.78));
+  const isRope = what.greaterThan(0.5), Nr = normalize(N.add(vec3(al.x, 0, al.y).mul(lay.mul(0.55).mul(twist)).mul(isRope.select(1, 0))));
+  const mat = basic(t, what.greaterThan(1.5).select(t.snowShade(N, wp), t.shade(isRope.select(hemp, wood), Nr, wp, vec3(0))), pos), mesh = many(postGeo(), mat);
   mesh.userData.spots = [];
   resort.group.add(mesh);
   const fill = p => {

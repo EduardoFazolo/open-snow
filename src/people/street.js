@@ -353,7 +353,9 @@ export class Street {
     if (jump) for (const g of this.groups) this.#end(g);
     this.groups = this.groups.filter(g => !g.over);
     this.wanted = round(out(hour) * min(this.many, (this.near.length * PART * STEP) / this.per));
-    const { height } = this, ok = jump ? (x, z) => { const d = hypot(x - eye.x, z - eye.z); return d > 5 && d < REACH; } : (x, z, door) => { const d = hypot(x - eye.x, z - eye.z); return d < REACH && (d > REACH - 22 || (door && d > 55) || (d > 25 && !seen(x, z, height(x, z) + 1))); };
+    const { height } = this, may = jump ? (x, z) => { const d = hypot(x - eye.x, z - eye.z); return d > 5 && d < REACH; } : (x, z, door) => { const d = hypot(x - eye.x, z - eye.z); return d < REACH && (d > REACH - 22 || (door && d > 55) || (d > 25 && !seen(x, z, height(x, z) + 1))); };
+    // Nobody begins where a car stands or will be within three seconds: he would be inside it before either can look.
+    const cars = this.cars?.() ?? [], ok = (x, z, door) => may(x, z, door) && cars.every(q => { const t = clamp(((x - q.x) * q.vx + (z - q.z) * q.vz) / max(q.vx * q.vx + q.vz * q.vz, 0.01), 0, 3); return hypot(x - q.x - q.vx * t, z - q.z - q.vz * t) > 5; });
     let living = this.groups.reduce((a, g) => a + g.members.length, 0);
     for (let k = jump ? 4000 : 4; k > 0 && living < this.wanted; k--) living += this.#new(eye, hour, ok, jump);
     // ---- who is where, for those who meet
@@ -502,7 +504,7 @@ export class Street {
     for (const p of c) {
       p.may = undefined;
       if (!p.l || p.g.state === 'stand') continue;
-      const gx = sin(p.yaw), gz = -cos(p.yaw), o = this.spot(p.l, p.s, this.#o), ix = -o.dz, iz = o.dx;
+      const gx = sin(p.yaw), gz = -cos(p.yaw), o = this.spot(p.l, p.s, this.#o), ix = -o.dz, iz = o.dx, dodge = p.dodge;
       let stop = 9;
       for (const q of c) {
         if (q === p) continue;
@@ -536,10 +538,13 @@ export class Street {
         if (abs(dx) > 5 || abs(dz) > 5) continue;
         const fx = sin(q.yaw), fz = -cos(q.yaw), out = (x, z) => { const a = x * fx + z * fz, b = z * fx - x * fz, u = abs(a) - q.half, v = abs(b) - 0.92; return u > v ? [u, fx * sign(a), fz * sign(a)] : [v, -fz * sign(b), fx * sign(b)]; };
         const [now, nx, nz] = out(dx, dz), [soon] = out(dx + 0.7 * (p.vx - q.vx), dz + 0.7 * (p.vz - q.vz));
-        if (now > 1.6 || soon > 0.4 || soon > now) continue;
-        const aside = nx * ix + nz * iz;
+        // Touched already (it braked late): out by the nearer side, and no standing still, or both wait for each other, one inside the other.
+        const b = dz * fx - dx * fz, aside = now < 0 ? (-fz * ix + fx * iz) * (b < 0 ? -1 : 1) : nx * ix + nz * iz;
+        if (now < 0.8 && (p.dodge - dodge) * aside < 0) p.dodge = dodge; // making room for others never leads him into it
+        if (now < 0.8 && abs(aside) > 0.5 && hypot(q.vx, q.vz) > 0.3 && (aside > 0 ? o.base + o.wide - p.t : p.t - o.base) < 0.35) stop = 0; // no room on the other side: he stands and lets it pass
+        if (now > 1.6 || (now > 0 && (soon > 0.4 || soon > now))) continue;
         if (abs(aside) > 0.2) p.dodge = clamp(p.dodge + sign(aside) * 3 * dt, -2.6, 2.6), (p.wary = 1);
-        if (nx * gx + nz * gz < -0.2) stop = min(stop, max(0, (now - 0.3) * 1.3));
+        if (now > 0 && nx * gx + nz * gz < -0.2) stop = min(stop, max(0, (now - 0.3) * 1.3));
         if (p.jam > 4 && p.g.state === 'walk') (p.g.state = 'turn'), (p.g.wait = 0.5), (p.jam = 0); // it will not move: they turn round
       }
       p.jam = stop < 0.3 ? p.jam + dt : max(p.jam - 0.4 * dt, 0);

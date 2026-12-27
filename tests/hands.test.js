@@ -67,6 +67,17 @@ test('with his own eyes both hands ride before him, as far apart as his shoulder
     assert.ok(m > 50 && m < 78, `${name}: ${m.toFixed(0)} cm apart`);
   }
 });
+test('with his own eyes his elbows are bent as well: stretched out, the arm lies right under the lens and hides its own glove', () => {
+  for (const name of ['easy', 'fast', 'turns', 'land'])
+    for (const air of [false, true]) {
+      const said = of(name, true).filter(s => s.t > 0.6 && s.air === air);
+      if (said.length < 40) continue;
+      for (const k of [0, 1]) {
+        const m = said.map(s => s.elbow[k]).sort((a, b) => a - b)[said.length >> 1];
+        assert.ok(m > 45 && m < 110, `${name}${air ? ', in the air' : ''}: elbow ${k} bent by ${m.toFixed(0)}`);
+      }
+    }
+});
 test('changing from one thing to the next no joint of an arm is faster than a human one', () => {
   const run = (c, first) => {
     const ground = plane(c.deg, 1, c.shape), r = new Rider(ground), fig = new Figure(), q = new THREE.Quaternion(), rel = (a, b) => a.q.clone().conjugate().multiply(b.q), was = [], top = [0, 0, 0];

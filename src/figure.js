@@ -449,7 +449,7 @@ export class Figure {
             this.close.value.setComponent(i, gone);
           }
         this.deck.value = 1 - this.hide[2];
-        this.sleeve.value = 0.2 - this.handy;
+        this.sleeve.value = (this.ahead.value === 3 ? 0.12 : 0.2) - this.handy; // riding, a sleeve close under the lens is whole, or one looks into its open end
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);

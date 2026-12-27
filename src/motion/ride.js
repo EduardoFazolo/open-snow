@@ -377,6 +377,10 @@ export class Ride {
         const k = i * 2 - 1, held = i === kind.hand ? grab : 0;
         u.copy(eye).addScaledVector(gaze, FORE[i] + 0.05 * swung[i].t - 0.1 * r.charge).addScaledVector(pivot, k * (0.31 + 0.05 * pressure + 0.08 * m.aloft * (1 - abs(spinning))) + 0.05 * late)
           .addScaledVector(up, DOWN[i] + 0.04 * swung[i].u - 0.1 * sweep + 0.05 * pressure - 0.09 * k * clamp(bank, -0.8, 0.8) + 0.06 * m.aloft + 0.13 * clamp(landed, 0, 1) + 0.3 * mine[i ? 'arm1' : 'arm0'].x * loose);
+        // Nobody rides with straight arms: what lies further off than a bent elbow reaches is pulled in, and the elbow hangs under the hand instead of right before the lens.
+        v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
+        const far = u.distanceTo(v);
+        if (far > SOFT) u.sub(v).multiplyScalar((SOFT + 0.08 * (1 - Math.exp((SOFT - far) / 0.08))) / far).add(v);
         w.wrist[i].lerp(u, eyes * (1 - held) * (1 - 0.35 * stumble));
         w.elbow[i].lerp(v.copy(up).multiplyScalar(-0.8).addScaledVector(pivot, 0.75 * k).addScaledVector(gaze, -0.3), eyes * (1 - held));
       }
@@ -427,6 +431,8 @@ export class Ride {
 export const EYE = { back: -0.25, up: 0.18, down: 0.17 };
 /** His own eyes: where the eye lies from the joint of the neck, seen from the head, and how far before and below it each hand rides, metres. */
 const OWN = new Vector3(0.18, 0.198, 0), FORE = [0.25, 0.22], DOWN = [-0.38, -0.36];
+/** From shoulder to wrist as far as an arm reaches with a soft elbow, metres (stretched out: 0.57). */
+const SOFT = 0.43;
 /** A hand laid on the snow, front and rear, in a toe turn and on the heels: palm down, the fingers trail behind and a little outward. */
 const DRAG = [1, -1].map(palm => [1, -1].map(out => {
   const y = new Vector3(-0.5 * out, 0.36, -0.75).normalize(), z = new Vector3(0, -palm, 0).addScaledVector(y, y.y * palm).normalize(); // y points up the hand to the wrist, z out of the palm

@@ -73,3 +73,15 @@ test('only the nearest dozen, and nobody changes at once', () => {
   assert.ok(l.at(-1).w < 0.2 && l[0].w === 1);
   assert.ok(l.every((o, i) => !i || o.w <= l[i - 1].w));
 });
+test('riding skiers: poles from the fists back and down, hips over the boots and not on a chair behind them', () => {
+  const n = make();
+  for (let pose = 0; pose <= head.turn; pose++) {
+    const m = n.bones.ski.subarray(420 * pose, 420 * pose + 420), hips = point(m, 13, 0, 0, 0), boots = [1, 2].map(b => point(m, b, 0, 0, 0));
+    for (const i of [0, 1]) {
+      const top = point(m, 31 + i, 0, 0, 0), tip = point(m, 31 + i, 0, -1.1, 0), fist = point(m, 11 + i, 0, -0.075, 0);
+      assert.ok(Math.hypot(...top.map((v, k) => v - fist[k])) < 0.01, `pose ${pose}: pole ${i} is not in the hand`);
+      assert.ok(tip[2] - top[2] > 0.5 && tip[1] < 0.75 * top[1] && tip[1] > -0.05 && Math.abs(tip[0] - top[0]) < 0.35, `pose ${pose}: pole ${i} from ${top.map(v => v.toFixed(2))} to ${tip.map(v => v.toFixed(2))}`);
+    }
+    assert.ok(hips[2] - (boots[0][2] + boots[1][2]) / 2 < 0.3 && Math.hypot(hips[0], hips[1]) > 0.8, `pose ${pose}: hips ${hips.map(v => v.toFixed(2))}`);
+  }
+});

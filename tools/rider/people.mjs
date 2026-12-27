@@ -6,7 +6,7 @@
 // direction for every corner; the picture blends between them. Frame: origin on the snow under him, y up out of the snow, -z the way he goes, x to his right.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { THREE, Figure, Rider, orient } from './headless.mjs';
-import { AT, SEGMENTS, STANCE, BONES, BIND } from '../../src/motion/skeleton.js';
+import { AT, SEGMENTS, STANCE, BONES, BIND, SIZE as LONG } from '../../src/motion/skeleton.js';
 import { Wish, Carrier, basis } from '../../src/motion/carrier.js';
 import { look } from '../../src/motion/ride.js';
 import { sit } from '../../src/motion/sit.js';
@@ -19,13 +19,14 @@ export const TURN = 16;
 const NEAR = +(process.argv[2] ?? 4200), MID = 1100;
 
 // ---- the body as it is modelled
-const file = readFileSync('public/rider/shell.bin'), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own'), { position: P, normal: N, uv: T, skinIndex: SI, skinWeight: SW, weave: WV, color: SH } = g.attributes;
+const file = readFileSync('public/rider/shell.bin'), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own'), { position: P, normal: N, uv: T, skinIndex: SI, skinWeight: SW, weave: WV, color: SH, net: NET } = g.attributes;
 tailor(g.attributes); // a coat that fits, for near and far
+for (let i = 0; i < P.count; i++) if (NET.getZ(i) < -0.001) SH.setX(i, SH.getX(i) * 0.25); // inside a coat it is dark: from behind one sees it between the legs of a skier
 const count = P.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], shell = g.index.array.slice(0, headEnd);
 
 // ---- poses: 31 bones each, in the frame the body rides in
 const Y = new V(0, 1, 0), X = new V(1, 0, 0), Z = new V(0, 0, 1);
-const bonesOf = f => f.bones.map(b => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.y }));
+const bonesOf = f => f.bones.slice(0, BONES).map(b => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.y }));
 /** The real rider in linked turns on an even slope, sampled over one pair of turns. */
 function rideTurns() {
   const tilt = 0.27, ground = { surface: (x, z, k) => +!k, height: (x, z) => tilt * z, normal: (x, z, n) => n.set(0, 1, -tilt).normalize(), sample: (x, z) => ({ y: tilt * z, gx: 0, gz: tilt }) };
@@ -66,8 +67,8 @@ const rest = () => ({ ...Object.fromEntries(['knees', 'weight', 'back', 'twist',
 
 /** A skier. Bodies face +x at home, so here he goes along +x and is turned afterwards. lean: over to his right; fore: angle of the skis to his way. */
 function ski({ lean = 0, bend = 0.4, turn = 0, wide = 0.13, still = 0, sway = 0, look: aside = 0, arms = 0 }) {
-  const w = new Wish(), c = new Carrier(), low = 0.1 + 0.16 * bend, angle = lean * 0.62; // the hips go in further than the shoulders
-  const side = new V(0, cos(lean), sin(lean)), inside = Math.sign(lean) || 1;
+  const w = new Wish(), c = new Carrier(), angle = lean * 0.62; // the hips go in further than the shoulders
+  const inside = Math.sign(lean) || 1;
   // The skis stand on their edges; the inner one is a little ahead and the inner leg shorter.
   const edge = new Q().setFromAxisAngle(X, lean * 0.95);
   for (let i = 0; i < 2; i++) {
@@ -78,10 +79,19 @@ function ski({ lean = 0, bend = 0.4, turn = 0, wide = 0.13, still = 0, sway = 0,
     F.q.copy(edge).premultiply(new Q().setFromAxisAngle(Y, still ? -s * 0.12 : 0));
     w.knee[i].set(1, 0, s * 0.05 + 0.55 * sin(lean));
   }
-  const up = 0.93 - low;
-  w.hips.set(-0.13 - 0.2 * bend + 0.04 * still, up * cos(lean), up * sin(lean) * 0.92 + sway);
   const face = new Q().setFromAxisAngle(Y, turn);
   w.pelvis.copy(face).multiply(new Q().setFromAxisAngle(X, angle * 0.75)).multiply(new Q().setFromAxisAngle(Z, -0.18 - 0.35 * bend + 0.12 * still));
+  // Shins against the boots, thighs back from the knees: that says where the hips are over his feet and how long the outer leg is. He stands on that one, so it
+  // says too how far over the snow the hips are when he lies into a turn; the inner leg folds as it must.
+  const shin = 0.22 + 0.2 * bend, thigh = 0.3 + 0.8 * bend, back = LONG.shin * sin(shin) - LONG.thigh * sin(thigh), long = hypot(back, LONG.shin * cos(shin) + LONG.thigh * cos(thigh));
+  const outer = inside > 0 ? 0 : 1, ankle = AT.ankle.clone().applyQuaternion(w.foot[outer].q).add(w.foot[outer].p), joint = AT.hip[outer].clone().applyQuaternion(w.pelvis);
+  let [a, b] = [0.4, 1.3];
+  for (let i = 0; i < 30; i++) {
+    const up = (a + b) / 2;
+    w.hips.set(AT.ankle.x + back, up * cos(lean), up * sin(lean) + sway);
+    if (w.hips.clone().add(joint).distanceTo(ankle) < long) a = up;
+    else b = up;
+  }
   w.chest.copy(face).multiply(new Q().setFromAxisAngle(Y, turn * 0.6)).multiply(new Q().setFromAxisAngle(X, angle * 0.32)).multiply(new Q().setFromAxisAngle(Z, -0.42 - 0.5 * bend + 0.36 * still));
   const at = new V(0, 0.45, 0).applyQuaternion(w.chest).add(w.hips);
   look(w.head, new V(cos(aside), -0.12, sin(aside)).normalize(), Y);
@@ -132,7 +142,7 @@ const skier = [
   ...Array.from({ length: TURN }, (_, k) => {
     // y = A sin(phase), to the right. In the first half he is on the right of his line and turns left: he leans to his left.
     const a = (2 * PI * k) / TURN, s = sin(a), hard = Math.sign(s) * abs(s) ** 0.8;
-    return aim(ski({ lean: -0.62 * hard, bend: 0.3 + 0.45 * abs(hard), turn: 0.3 * cos(a), arms: cos(a) }));
+    return aim(ski({ lean: -0.62 * hard, bend: 0.32 + 0.2 * abs(hard), turn: 0.3 * cos(a), arms: cos(a) }));
   }),
   aim(ski({ bend: 0.45 })), aim(ski({ still: 1, bend: 0.05, look: 0.5, sway: 0.012 })), aim(ski({ still: 1, bend: 0.09, look: -0.35, sway: -0.015 })), aim(seated(true)),
 ];
@@ -183,6 +193,8 @@ const kindOf = i => {
   const bone = SI.getX(i), tile = Math.floor(T.getX(i) * 4) + 4 * Math.floor(T.getY(i) * 4), part = Math.floor(WV.getZ(i) + 0.01);
   if (part === 0) return tile >= 12 && T.getX(i) < 0.25 && N.getY(i) > 0.5 ? KIND.deck : KIND.steel;
   if (tile === 7 || tile === 6) return tile === 7 ? KIND.glass : KIND.steel;
+  // The inside of a coat is dark; at its hem it takes the colour of the trousers: what shows there between two legs then reads as their seat in the shade.
+  if (part === 1 && NET.getZ(i) < -0.001) return bone === 16 ? KIND.trousers : KIND.trim;
   if (part === 1) return [3, 4].includes(tile) ? KIND.jacket : KIND.trim;
   if (part === 2) return KIND.trousers;
   if (part === 3) return KIND.gloves;

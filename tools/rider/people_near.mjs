@@ -36,10 +36,10 @@ function crease(u, v, out) {
   return out;
 }
 
-export function near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND, boarder, skier, TURN, low }) {
+export function near({ M, g, coat, count, shell, gearEnd, outside, posed, kindOf, KIND, boarder, skier, TURN, low }) {
   const { position: P, normal: N, skinIndex: SI, skinWeight: SW, color: SH, net: NET, pleat: PL, uv: UV, weave: WV } = g.attributes, { bones, sheet, strain } = standing(), mats = bones.map(o => new M4().compose(o.p, o.q, new V(1, o.s, 1))), all = Array.from({ length: count }, (_, i) => i);
   // ---- the cloth: off the skinned shape by what the net is off, and then the folds
-  const bare = posed(bones, all, false), at = bare.slice(), turned = new Float32Array(3 * count), lift = new Float32Array(count), dark = new Float32Array(count).fill(1), D = [0, 0, 0], F = [0, 0, 0, 0], v = new V(), n = new V();
+  const bare = posed(bones, all, false, coat), at = bare.slice(), turned = new Float32Array(3 * count), lift = new Float32Array(count), dark = new Float32Array(count).fill(1), D = [0, 0, 0], F = [0, 0, 0, 0], v = new V(), n = new V();
   for (let i = 0; i < count; i++) {
     n.set(0, 0, 0);
     for (let k = 0; k < 4; k++) { const w = SW.array[4 * i + k]; if (w) n.addScaledVector(v.set(N.getX(i), N.getY(i), N.getZ(i)).transformDirection(mats[SI.array[4 * i + k]]), w); }

@@ -39,6 +39,7 @@ function empty() {
   const past = [];
   return (o, k) => {
     const m = v => { const p = v.clone().applyQuaternion(facing.clone().conjugate()); return own(p.setZ(-p.z)); };
+    o.wrist[0].add(own(new V(-0.075, 0, 0.055))); // arms that hang; the rider's stand off, he is used to a thicker coat and a board
     const l = { wrist: o.wrist[0].clone(), elbow: o.elbow[0].clone(), hand: o.hand[0].clone() }, r = k < 0 ? l : (past[(k + FRAMES / 2) % FRAMES] ?? l);
     if (k >= 0) past[k] = l;
     o.wrist[1].copy(m(r.wrist)), o.elbow[1].copy(m(r.elbow));

@@ -40,10 +40,10 @@ export function crossed(map, meta, x, z) {
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   return i >= 0 && j >= 0 && i < w && j < h && map[2 * (meta.width >> 2) * (meta.height >> 2) + j * w + i] % 256 > 0;
 }
-const deep = { bare: -99, way: -99, stone: -99 };
-/** How deep x, z lies inside a road that is kept bare (`bare`), inside a pavement (`stone`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
+const deep = { bare: -99, way: -99, stone: -99, path: -99 };
+/** How deep x, z lies inside a road that is kept bare (`bare`), inside a pavement (`stone`), inside a trodden path (`path`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
 export function inside(map, meta, x, z) {
-  deep.bare = deep.way = deep.stone = -99;
+  deep.bare = deep.way = deep.stone = deep.path = -99;
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   if (i < 0 || j < 0 || i >= w || j >= h) return deep;
   const row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), head = map[top + j * w + i], many = head % 256, first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256);
@@ -55,7 +55,8 @@ export function inside(map, meta, x, z) {
     const t = Math.min(Math.max(((px - ax) * dx + (pz - az) * dz) / l, 0), 1);
     const d = KINDS[kind][1] / 2 - Math.hypot(px - ax - t * dx, pz - az - t * dz);
     if (d > deep.way) deep.way = d;
-    if (kind === 1) deep.stone = Math.max(deep.stone, d);
+    if (kind === 0) deep.path = Math.max(deep.path, d);
+    else if (kind === 1) deep.stone = Math.max(deep.stone, d);
     else if (KINDS[kind][2] && d > deep.bare) deep.bare = d;
   }
   return deep;
@@ -90,4 +91,9 @@ export function pavements(map, meta) {
   const [w, h] = size(meta), row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), first = top + 2 * Math.ceil((w * h) / 2), has = new Set();
   for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) if (map[at] >> 22 === 1 && map[at + 1] >> 22 === 0) { has.add(i); break; }
   return (x, z) => { const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL); return i >= 0 && j >= 0 && i < w && j < h && has.has(j * w + i); };
+}
+/** How deep a place lies in the path people trod behind the bank of a bare road, in metres, below 0 beside it; -99 far from any such road. */
+export function trodden(map, meta, x, z) {
+  const { bare, path } = inside(map, meta, x, z);
+  return bare < -7 ? -99 : bare > -0.2 ? Math.min(path, -1) : path;
 }

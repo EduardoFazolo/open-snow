@@ -1,7 +1,7 @@
 // The people in the village: where they walk and stand. Only numbers, like flow.js: nothing here draws or knows how anybody looks.
 // The ways are the edges of the real roads: the line where the road map (roads_4m.rg8) fades out runs along both sides of every street, round every corner
 // and round every square. From it each point looks towards the street for the first strip that is free of houses, heaps, cars, lamps and trees; there they
-// walk, alone, in twos and threes. Where a pavement runs beside the street (src/snow/ways.js) the way is moved onto it. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
+// walk, alone, in twos and threes. Where a pavement runs beside the street (src/snow/ways.js), or a trodden path behind the bank of the plough, the way is moved onto it. A step is as long as it was baked, so the legs turn as fast as the way goes by and no foot slides.
 import { sizeOf } from './build.js';
 import { Errands, crossings } from './errands.js';
 const { sin, cos, atan2, abs, min, max, hypot, sign, round, floor, ceil, sqrt, exp, PI } = Math;
@@ -92,23 +92,24 @@ function line(pts, closed) {
   return { x, z, n, closed, step, base: new Float32Array(n).fill(NaN), wide: new Float32Array(n).fill(NaN), done: new Uint8Array(ceil(n / PART)) };
 }
 
-/** Moves the ways onto the pavement beside them. paved(x, z): metres inside one, below 0 beside it, -99 far from any. Where it ends they come back to the street's edge at a slant. */
-export function onto(lines, paved) {
+/** Moves the ways onto the pavement beside them, else onto the path trodden behind the bank. paved(x, z), trod(x, z): metres inside one, below 0 beside it, -99 far from any. Where it ends they come back to the street's edge at a slant. */
+export function onto(lines, paved, trod = () => -99) {
   for (const l of lines) {
     const { x, z, n } = l, by = new Float32Array(n), firm = new Uint8Array(n), dx = new Float32Array(n), dz = new Float32Array(n), next = i => (l.closed ? (i + n) % n : clamp(i, 0, n - 1));
     let was = -3, any = false;
     for (let i = 0; i < n; i++) {
       const a = next(i - 1), b = next(i + 1), d = hypot(x[b] - x[a], z[b] - z[a]) || 1;
       (dx[i] = (x[b] - x[a]) / d), (dz[i] = (z[b] - z[a]) / d);
-      if (paved(x[i], z[i]) === -99) continue;
+      let at = null;
       // The middle of it: how deep inside, here and a step on and back, or a pavement that only crosses would count.
-      const deep = t => { const X = x[i] - dz[i] * t, Z = z[i] + dx[i] * t, d = paved(X, Z); return d < 0.3 ? -1 : min(d, paved(X + 1.2 * dx[i], Z + 1.2 * dz[i]), paved(X - 1.2 * dx[i], Z - 1.2 * dz[i])); };
-      let top = -9, at = null;
+      const deep = t => { const X = x[i] - dz[i] * t, Z = z[i] + dx[i] * t, d = on(X, Z); return d < 0.3 ? -1 : min(d, on(X + 1.2 * dx[i], Z + 1.2 * dz[i]), on(X - 1.2 * dx[i], Z - 1.2 * dz[i])); };
+      let top = -9, on = paved, kind = 1;
       const look = t => { const d = deep(t), good = d - 0.12 * abs(t - was); if (d > 0.3 && good > top) (top = good), (at = t); };
-      for (let t = -8; t <= 2; t += 0.8) look(t);
+      if (paved(x[i], z[i]) !== -99) for (let t = -8; t <= 2; t += 0.8) look(t);
+      if (at === null && trod(x[i], z[i]) !== -99) { (on = trod), (kind = 2); for (let t = -6; t <= 2; t += 0.8) look(t); }
       if (at === null) continue;
       for (const e of [0.4, 0.2, 0.1]) { const m = at; look(m - e), look(m + e); }
-      (was = at), (by[i] = at - 0.8), (firm[i] = 1), (any = true);
+      (was = at), (by[i] = at - 0.8), (firm[i] = kind), (any = true);
     }
     if (!any) continue;
     const back = [...by];
@@ -126,9 +127,9 @@ export class Street {
   close = [];
   groups = [];
   /** roads: what roads() made; height(x, z); free(x, z): may somebody stand there. doors: { x, z, dx, dz } with the way out of it; spots: { x, z, r } where people
-   *  stand about, r metres round; gates: [x, z] of the lifts; panes: { x, z, dx, dz } shop windows (errands.js). paved(x, z): as in onto(). metres: of one pair of steps. */
-  constructor({ roads, height, free, paved, doors = [], spots = [], gates = [], panes = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
-    if (paved) onto(roads.lines, paved);
+   *  stand about, r metres round; gates: [x, z] of the lifts; panes: { x, z, dx, dz } shop windows (errands.js). paved(x, z), trod(x, z): as in onto(). metres: of one pair of steps. */
+  constructor({ roads, height, free, paved, trod, doors = [], spots = [], gates = [], panes = [], rnd = Math.random, many = 60, per = 34, metres = 1.286 }) {
+    if (paved) onto(roads.lines, paved, trod);
     Object.assign(this, { way: roads.way, lines: roads.lines, height, free, doors, spots, gates, rnd, many, per, metres });
     this.errands = new Errands({ free, rnd, close: this.close, spot: this.spot.bind(this), across: this.#across.bind(this), nearest: this.#nearest.bind(this), open: this.#open.bind(this), over: this.#over.bind(this), set: this.#set.bind(this), stay: this.#stay.bind(this) }, panes, paved ? crossings(roads.lines, paved, roads.way) : []);
     this.parts = this.lines.flatMap(l => Array.from(l.done, (_, k) => { const i = min(k * PART + PART / 2, l.n - 1); return { l, k, x: l.x[i], z: l.z[i] }; }));
@@ -416,7 +417,7 @@ export class Street {
     else if (!over) {
       if (this.errands.passes(g, dt)) return;
       if ((g.next -= dt) < 0) (g.next = 50 + 90 * rnd()), rnd() < (g.members.length > 1 ? 0.6 : 0.3) && !g.members.some(p => p.wary > 0.1) && ((g.state = 'pause'), (g.wait = 6 + 22 * rnd()));
-      if ((g.cross -= dt) < 0) (g.cross = 15 + 50 * rnd()), g.l.firm?.[floor(g.s / g.l.step)] ? (g.over_ = true) /* over a bare road only where the crossing is */ : this.#cross(g);
+      if ((g.cross -= dt) < 0) (g.cross = 15 + 50 * rnd()), g.l.firm?.[floor(g.s / g.l.step)] === 1 ? (g.over_ = true) /* over a bare road only where the crossing is */ : this.#cross(g);
       // Home, if a door is near and nobody looks closely.
       if (rnd() < dt * (enough ? 0.3 : 0.03)) {
         const a = g.members[0], door = this.exits.find(e => hypot(e.x - a.x, e.z - a.z) < 13 && hypot(e.x - eye.x, e.z - eye.z) > 55);

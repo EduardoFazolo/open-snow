@@ -17,17 +17,22 @@ export const MID = -0.029; // z of the neck, seen from the head
 
 // ---- the jacket
 const LEG_X = curve([[0, 0.92], [0.1, 0.88], [0.22, 0.84], [0.36, 0.83], [0.5, 0.86], [0.62, 0.93], [0.74, 1]]), LEG_Z = curve([[0, 0.84], [0.1, 0.82], [0.22, 0.8], [0.36, 0.8], [0.5, 0.84], [0.62, 0.92], [0.74, 1]]);
-/** The coat was cut for riding: wide pipes for sleeves, shoulders like a board, a collar one could put a foot in. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. */
+/** The coat was cut for riding: wide pipes for sleeves, shoulders like a board, a collar one could put a foot in. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. Gives back where the corners lie for the fine body: it rounds its shoulders by itself (people_near.mjs) and starts from sleeves that are not pressed together. */
 export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
   const shade = (i, k) => SH.setXYZ(i, SH.getX(i) * k, SH.getY(i) * k, SH.getZ(i) * k);
+  const fine = new Float32Array(3 * P.count);
   for (let i = 0; i < P.count; i++) {
     const bone = SI.getX(i), part = Math.floor(WV.getZ(i) + 0.01);
-    let x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    let x = P.getX(i), y = P.getY(i), z = P.getZ(i), high = null;
     if (bone >= 7 && bone <= 10) {
-      const s = bone < 9 ? 1 : -1, slim = mix(0.93, 0.8, soft(y, 0.05, 0.4)), top = soft(y, 0.3, 0.57), inner = (s * z) / (hypot(x, z) + 1e-4);
-      if (y > 0.5) y = 0.5 + (y - 0.5) * 0.62;
+      const s = bone < 9 ? 1 : -1, slim = mix(0.93, 0.8, soft(y, 0.05, 0.4)), top = soft(y, 0.3, 0.57), inner = (s * z) / (hypot(x, z) + 1e-4), open = soft(y, 0.44, 0.54);
+      high = y > 0.5 ? 0.5 + (y - 0.5) * 0.62 : y;
+      if (y > 0.5) y = 0.5 + (y - 0.5) * 0.4;
       (x *= slim), (z = z * slim + s * 0.022 * top);
-      shade(i, 1 - 0.5 * soft(inner, 0, 0.9) * soft(y, 0.05, 0.22) * (1 - soft(y, 0.5, 0.58))); // between arm and trunk it is dark
+      y -= 0.8 * max(0, 0.055 - s * z) * soft(y, 0.33, 0.6); // the shoulder falls off to the outside; level, it stood up over the arm like an epaulette
+      shade(i, 1 - 0.5 * soft(inner, 0, 0.9) * soft(y, 0.05, 0.22) * (1 - open)); // between arm and trunk it is dark
+      const lit = max(SH.getX(i), 0.85 * open); // the round end of the sleeve lay inside the rider's coat, black
+      SH.setXYZ(i, lit, lit, lit);
     } else if (part === 1 && (bone === 13 || bone === 14 || bone === 16 || bone === 17 || bone === 28)) {
       const flank = soft(abs(z) / (hypot(x * 1.3, z) + 1e-4), 0.75, 0.97) * soft(y, -0.05, 0.12) * (1 - soft(y, 0.36, 0.45));
       shade(i, 1 - 0.42 * flank);
@@ -36,7 +41,7 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
         const k = mix(1, 0.7, soft(y, 0.42, 0.5) * (1 - soft(hypot(x, z), 0.15, 0.2))); // the collar closes round the neck
         (x = 0.014 + (x - 0.014) * (k + (x > 0.014 ? 0.07 * (1 - k) / 0.3 : 0))), (z *= k), (y -= 0.045 * soft(x, 0.02, 0.1) * soft(y, 0.48, 0.56)); // and lets the chin out
       }
-      y -= 0.34 * max(0, abs(z) - 0.075) * soft(y, 0.34, 0.5);
+      y -= 0.4 * max(0, abs(z) - 0.075) * soft(y, 0.34, 0.5);
       if (y > 0.47) y = 0.47 + (y - 0.47) * 0.6;
       if (y < 0) (y *= 0.66), (x = x * 1.03 + 0.005); // short enough and wide enough that a knee coming up does not come through
     } else if (part === 5) { // the mask of a rider ends inside the closer collar
@@ -49,8 +54,9 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
       const top = soft(y, 0.6, 0.74); // thighs, where the coat lies over them
       (x = x * (1 - 0.2 * top) - 0.008 * top), (z *= 1 - 0.08 * top);
     }
-    P.setXYZ(i, x, y, z);
+    P.setXYZ(i, x, y, z), fine.set([x, high ?? y, z], 3 * i);
   }
+  return fine;
 }
 
 // ---- the head
@@ -152,10 +158,11 @@ export function heads({ add, index, KIND }) {
     kind: KIND.glass, piece: PIECE.goggles, mid: p => [CX, p[1], 0], shade: (p, u, v) => (abs(2 * u - 1) > 0.88 || abs(2 * v - 1) > 0.76 ? 0.25 : 1) });
 
   // the hood, put up: from its edge round the face back over the crown, and down into the collar
+  // One closed bag: the further from the face, the more of the way round it goes, or a hole stays open at the back of the neck.
   sheet(39, 17, (u, v) => {
-    const b = (2 * u - 1) * 2.62, t = v < 0.12 ? 0 : (v - 0.12) / 0.88, lip = v < 0.12 ? 1 - v / 0.12 : 0, low = soft(abs(b), 1.5, 2.6), s = sqrt(max(0, 1 - max(0, (t - 0.45) / 0.55) ** 3)), wide = mix(0.099, 0.112, soft(t, 0, 0.35)) * mix(1, 0.86, low), tall = mix(0.138, 0.157, soft(t, 0, 0.4)), down = mix(0.16, 0.2, t);
-    const y0 = 0.005 - 0.05 * soft(t, 0.6, 1), fold = 0.004 * sin(b * 3 + 5 * t) * t + 0.0025 * sin(b * 7 - 9 * t) * t;
-    return [mix(0.074 + 0.02 * cos(b) - 0.035 * low, -0.152, t) - 0.006 * lip, y0 + (cos(b) > 0 ? tall : down) * cos(b) * mix(s, max(s, 0.75), low) * (1 - 0.1 * lip) + fold, (wide - 0.012 * lip + fold) * Math.sign(b) * abs(sin(b)) ** 0.8 * mix(s, max(s, 0.6), low)];
+    const way = max(0, (v - 0.12) / 0.88), t = way < 0.3 ? way / 0.75 : 0.4 + 0.6 * sin(((way - 0.3) / 0.7) * PI * 0.5), lip = v < 0.12 ? 1 - v / 0.12 : 0, b = (2 * u - 1) * mix(2.62, PI, soft(t, 0.05, 0.4)), low = soft(abs(b), 1.5, 2.6), s = sqrt(max(0, 1 - max(0, (t - 0.4) / 0.6) ** 2.9)), wide = mix(0.099, 0.112, soft(t, 0, 0.35)) * mix(1, 0.9, low), tall = mix(0.138, 0.166, soft(t, 0, 0.45)), down = mix(0.16, 0.215, soft(t, 0, 0.5));
+    const y0 = 0.005 - 0.02 * soft(t, 0.5, 1), fold = (0.004 * sin(b * 3 + 5 * t) * t + 0.0025 * sin(b * 7 - 9 * t) * t) * s * (1 - low);
+    return [mix(0.074 + 0.02 * cos(b) - 0.035 * low, -0.158, t) - 0.006 * lip, y0 + (cos(b) > 0 ? tall : down) * cos(b) * s * (1 - 0.1 * lip) + fold, (wide - 0.012 * lip + fold) * Math.sign(b) * abs(sin(b)) ** 0.8 * s];
   }, { kind: KIND.hood, piece: PIECE.hood, mid: () => [-0.03, 0, 0], far: p => dome(p, 1), shade: (p, u, v) => (v < 0.06 ? 0.45 : 1 - 0.3 * soft(abs(2 * u - 1), 0.75, 1)) });
   // what one sees inside it is dark
   sheet(25, 3, (u, v) => { const b = (2 * u - 1) * 2.55; return [mix(0.062 + 0.02 * cos(b) - 0.035 * soft(abs(b), 1.5, 2.6), 0.0, v), 0.005 + (cos(b) > 0 ? 0.124 : 0.145) * cos(b), 0.088 * Math.sign(b) * abs(sin(b)) ** 0.8]; }, { kind: KIND.hood, piece: PIECE.inside, mid: (p, u, v) => p.map((q, k) => q * (k ? 2 : 1)), shade: (p, u, v) => mix(0.3, 0.1, v) });

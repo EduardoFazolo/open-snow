@@ -20,7 +20,7 @@ const NEAR = +(process.argv[2] ?? 4200), MID = 1100;
 
 // ---- the body as it is modelled
 const file = readFileSync('public/rider/shell.bin'), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own'), { position: P, normal: N, uv: T, skinIndex: SI, skinWeight: SW, weave: WV, color: SH, net: NET } = g.attributes;
-tailor(g.attributes); // a coat that fits, for near and far
+const coat = tailor(g.attributes); // a coat that fits, for near and far
 for (let i = 0; i < P.count; i++) if (NET.getZ(i) < -0.001) SH.setX(i, SH.getX(i) * 0.25); // inside a coat it is dark: from behind one sees it between the legs of a skier
 const count = P.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], shell = g.index.array.slice(0, headEnd);
 
@@ -205,11 +205,11 @@ const kindOf = i => {
 };
 const m4 = (o, out = new THREE.Matrix4()) => out.compose(o.p, o.q, new V(1, o.s ?? 1, 1));
 /** All corners of the shell in a pose. */
-function posed(pose, list, extra) {
+function posed(pose, list, extra, from) {
   const mats = pose.map(o => m4(o)), at = [], v = new V(), sum = new V();
   for (const i of list) {
     sum.set(0, 0, 0);
-    for (let k = 0; k < 4; k++) { const w = SW.array[4 * i + k]; if (w) sum.addScaledVector(v.set(P.getX(i), P.getY(i), P.getZ(i)).applyMatrix4(mats[SI.array[4 * i + k]]), w); }
+    for (let k = 0; k < 4; k++) { const w = SW.array[4 * i + k]; if (w) sum.addScaledVector((from ? v.fromArray(from, 3 * i) : v.set(P.getX(i), P.getY(i), P.getZ(i))).applyMatrix4(mats[SI.array[4 * i + k]]), w); }
     at.push(sum.x, sum.y, sum.z);
   }
   if (extra) for (const [j, p] of own.at.entries()) v.copy(p).applyMatrix4(mats[own.bone[j]]), at.push(v.x, v.y, v.z);
@@ -302,7 +302,7 @@ for (const b of bodies) {
 // the finer one for the nearest few
 const { near, REACH, SHIFT } = await import('./people_near.mjs');
 {
-  const o = near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND, boarder, skier, TURN, low: bodies.map(b => b.low) });
+  const o = near({ M, g, coat, count, shell, gearEnd, outside, posed, kindOf, KIND, boarder, skier, TURN, low: bodies.map(b => b.low) });
   head.near = { corners: o.total, reach: REACH, shift: SHIFT, places: put(o.a), turns: put(o.b), looks: put(o.c), index: { at: put(o.index), n: o.index.length }, poses: { board: put(o.poses[0]), ski: put(o.poses[1]) } };
 }
 const text = Buffer.from(JSON.stringify(head).padEnd(Math.ceil(JSON.stringify(head).length / 4) * 4)), size = Buffer.alloc(4);

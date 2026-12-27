@@ -40,8 +40,8 @@ test('how deep a place lies in a street, and whether the plough keeps it bare', 
   near(inside(map, meta, -100, 306).bare, -2.25);
   near(inside(map, meta, 0.5, 250).way, 1);
   assert.equal(inside(map, meta, 0.5, 250).bare, -99);
-  assert.deepEqual({ ...inside(map, meta, 500, 900) }, { bare: -99, way: -99, stone: -99 });
-  assert.deepEqual({ ...inside(map, meta, -1e5, 0) }, { bare: -99, way: -99, stone: -99 });
+  assert.deepEqual({ ...inside(map, meta, 500, 900) }, { bare: -99, way: -99, stone: -99, path: -99 });
+  assert.deepEqual({ ...inside(map, meta, -1e5, 0) }, { bare: -99, way: -99, stone: -99, path: -99 });
 });
 test('a pavement is swept, but no road; beside it people walk, over it none of the plough\'s banks lie', () => {
   const map = under(lanes().buffer, pack([[-250, 300, 200, 300, 2, 7.5, 1], [-250, 306.6, 200, 306.6, 0, 2.5, 1]], meta), meta), d = { ...inside(map, meta, 0, 306.6) }, on = pavements(map, meta);

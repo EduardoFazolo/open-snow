@@ -7,7 +7,7 @@ import { graphics, halved, maps, smaller } from './graphics.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow } from './snow/street.js';
-import { boxed, crossed, inside, pavements } from './snow/ways.js';
+import { boxed, crossed, inside, pavements, trodden } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
 import { dye } from './resort/dye.js';
@@ -1024,6 +1024,7 @@ export class TerrainView {
     ground.ways = (x, z) => { const { bare, way, stone } = inside(lanes, meta, x, z); return way < 0.15 || ground.surface(x, z, 0) > 0.3 ? 0 : (bare > 0.25 || stone > 0.1) && this.snowing.value < 0.5 ? 2 : 1; };
     const paved = pavements(lanes, meta);
     ground.paved = (x, z) => (paved(x, z) ? inside(lanes, meta, x, z).stone : -99); // metres inside a pavement, below 0 beside it
+    ground.trod = (x, z) => trodden(lanes, meta, x, z); // the same for a path behind the bank of a bare road
     this.paint.ways = (x, z) => crossed(lanes, meta, x, z);
     if (tracks.snow) this.paint.near = mix(1.05, 8, this.snowDay.life); // the snow the board cuts itself (src/grain/)
     this.paint.setup((p, px) => {

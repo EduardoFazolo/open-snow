@@ -4,6 +4,7 @@ import { roads } from './street.js';
 import { mixed } from './build.js';
 import { spread } from '../resort/thingfile.js';
 import { bringLamps } from '../resort/lampfile.js';
+import { read } from '../resort/bankfile.js';
 
 const { cos, sin, abs, floor, hypot, atan2 } = Math;
 /** Half length and half width of what stands at the roads (public/resort/street.f32, src/resort/street.js), and how far its middle lies before its place. */
@@ -11,10 +12,10 @@ const THINGS = [[0.98, 0.98, 0], [2.12, 0.93, 0], [0.88, 0.3, 0], [0.12, 0.12, 0
 
 /** What the streets need besides the resort, or null if a part of it is missing. map: the road map, two bytes a cell; it can be let go afterwards. */
 export async function villageMaps(map, { cw: w, ch: h, west, north }) {
-  const [bodies, lamps, things, drive] = await Promise.all([bring('/people/street.bin', { optional: true }), bringLamps(), ...['/resort/street.f32', '/resort/drive.bin'].map(f => bring(f, { optional: true }))]);
+  const [bodies, lamps, things, drive, banks] = await Promise.all([bring('/people/street.bin', { optional: true }), bringLamps(), ...['/resort/street.f32', '/resort/drive.bin', '/resort/banks.bin'].map(f => bring(f, { optional: true }))]);
   if (!bodies || !lamps || !map) return null;
   const at = lamps.points;
-  return { bodies, drive, lamps: at, things: things && new Float32Array(things), roads: roads({ data: map, w, h, west, north }, at) };
+  return { bodies, drive, lamps: at, things: things && new Float32Array(things), banks: banks && read(banks), roads: roads({ data: map, w, h, west, north }, at) };
 }
 
 /** The cars that stand beside the streets, for cars.js: where, which way, which one. */
@@ -29,11 +30,12 @@ export function parked(things, height, kinds) {
 }
 
 export class Town {
-  /** things: [kind, x, y, z, cos, sin, wide, high, deep, ...]; lamps: [x, y, z, ...] */
-  constructor(resort, ground, { things, lamps }) {
+  /** things: [kind, x, y, z, cos, sin, wide, high, deep, ...]; lamps: [x, y, z, ...]; banks: as in bankfile.js */
+  constructor(resort, ground, { things, lamps, banks }) {
     const { data } = resort;
     this.height = (x, z) => ground.height(x, z);
     this.paved = ground.paved;
+    this.trod = ground.trod;
     this.doors = [];
     this.spots = [];
     this.gates = [];
@@ -51,6 +53,7 @@ export class Town {
       if (kind === 1 || kind === 7) this.spots.push(...[-1, 1].map(k => ({ x: x + c * k * 3.1, z: z + s * k * 3.1, r: 0.3 })));
     }
     for (let i = 0; i < lamps.length; i += 3) put(lamps[i], lamps[i + 2], 1, 0, 0.2, 0.2);
+    for (let i = 0; i < (banks?.length ?? 0); i += 5) if (banks[i + 4] > 0.16) put(banks[i], banks[i + 1], sin(banks[i + 2]), -cos(banks[i + 2]), 0.8, banks[i + 3] * 0.62 - BODY / 2); // nobody wades through what the plough left
     for (const o of resort.things ?? []) { const [a, b] = spread(o); put(o.x, o.z, -cos(o.a), -sin(o.a), a, b); }
     for (const { p, saddles } of resort.masts) put(p[0], p[2], 1, 0, saddles ? 1.4 : 0.9, saddles ? 1.4 : 0.9);
     for (const l of data.lifts) for (const [x, , z] of [l.pts[0], l.pts.at(-1)]) {

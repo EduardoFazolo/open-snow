@@ -7,7 +7,8 @@ import { crossings } from '../src/people/errands.js';
 import { Cars, Roads } from '../src/people/cars.js';
 import { Town } from '../src/people/town.js';
 import { trade } from '../src/resort/architecture.js';
-import { under, inside, pavements } from '../src/snow/ways.js';
+import { under, inside, pavements, trodden } from '../src/snow/ways.js';
+import { read as bankfile } from '../src/resort/bankfile.js';
 import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, none, read } from './street.town.js';
 
@@ -23,12 +24,12 @@ function village() {
   }
   const lanes = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('public/resort/ways.bin')), meta), near = pavements(lanes, meta), paved = (x, z) => (near(x, z) ? inside(lanes, meta, x, z).stone : -99);
   const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees: [], bg, masts: [], panes, cellAt: () => null, t: { bareness: (x, z) => inside(lanes, meta, x, z).bare } }, things = f('public/resort/street.f32');
-  const town = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }), paved }, { lamps, things }), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, lamps);
+  const town = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }), paved, trod: (x, z) => trodden(lanes, meta, x, z) }, { lamps, things, banks: bankfile(read('public/resort/banks.bin')) }), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, lamps);
   return { town, roads: r, paved, things };
 }
 test('every crossing has two ends, on two sides of a road', { skip: !real }, () => {
-  const { roads: r, paved } = village();
-  onto(r.lines, paved);
+  const { town, roads: r, paved } = village();
+  onto(r.lines, paved, town.trod);
   const all = crossings(r.lines, paved, r.way);
   console.log('errands: crossings', all.length);
   assert.ok(all.length >= 12);
@@ -74,4 +75,15 @@ test('they look into shops and cross where the crossing is; cars wait for them, 
   assert.ok(hit < 40, `${hit}`); // of half a million looks
   assert.ok(jump < 2.6 && turn < 2.8, `${jump} ${turn}`);
   assert.ok(most < 50);
+});
+test('nobody wades through the bank the plough left: beside a bare road they take the path behind it', { skip: !real }, () => {
+  const v = village(), s = new Street({ ...v.town, roads: v.roads, rnd: dice(3) }), all = bankfile(read('public/resort/banks.bin')), cells = new Map();
+  for (let o = 0; o < all.length; o += 5) { const k = Math.floor(all[o] / 8) * 8192 + Math.floor(all[o + 1] / 8); cells.has(k) ? cells.get(k).push(o) : cells.set(k, [o]); }
+  // In the middle of one that reaches over the ankle.
+  const wades = (x, z) => [-1, 0, 1].some(i => [-1, 0, 1].some(j => (cells.get((Math.floor(x / 8) + i) * 8192 + Math.floor(z / 8) + j) ?? []).some(o => { const a = all[o + 2], dx = x - all[o], dz = z - all[o + 1]; return all[o + 4] > 0.2 && Math.abs(dx * Math.sin(a) - dz * Math.cos(a)) < 0.8 && Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) < 0.4 * all[o + 3]; })));
+  let n = 0, bad = 0;
+  for (const [x, z] of [[-6041, -305], [-5921, -1100], [-5903, -729], [-5880, 200]])
+    for (let i = 0; i < 1800; i++) { s.update(1 / 30, { x, y: 0, z }, null, 16, none); if (i % 30 === 0) for (const p of s.people) (n++, (bad += wades(p.x, p.z))); }
+  console.log('banks: looked', n, 'wading', bad);
+  assert.ok(n > 5000 && bad < n / 2000, `${bad} of ${n}`);
 });

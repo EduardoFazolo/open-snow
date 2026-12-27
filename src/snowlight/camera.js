@@ -1,5 +1,5 @@
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, NodeMaterial, NodeUpdateType, QuadMesh, RedFormat, RenderTarget, RendererUtils, Node, Vector2 } from 'three/webgpu';
-import { Fn, clamp, dot, exp, float, log2, max, mix, passTexture, pow, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, clamp, dot, exp, float, log2, max, min, mix, passTexture, pow, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 // The camera of ?light=new: how light turns into a picture. Every action camera does it like this. Large light and shade are told apart from small relief (a guided
 // filter over the logarithm of the light: the large part follows a strong edge, so nothing gets a halo). What is large and brighter than snow in ordinary sun is held
 // back below white, small relief keeps its whole strength. The game's older curve (AgX) shows a small shadow on bright snow half as strongly: that read as clay.
@@ -88,7 +88,7 @@ const W = [], O = [];
 }
 // The two bent lines of this camera, worked out once: at every point of the picture they cost more than all the rest. First row: large light, in stops from sunlit snow, to stops on
 // the screen. Second: stops on the screen to light of the screen, with a soft foot and a soft end below white.
-const OUT = 0.6, // where sunlit snow lands, 1 is white
+const OUT = 0.565, // where sunlit snow lands, 1 is white
   HIGH = 0.42, // how many stops something large may rise above it at most
   EVEN = 0.62, // slopes a little turned away from the sun: the share of their stops that is left
   TOE = 0.012, FROM = -9, TO = 6, N = 512;
@@ -145,6 +145,7 @@ export class Camera {
       o = max(c.sub(1).mul(smoothstep(0.42, 0.92, y).mul(cloth.mul(0.9).oneMinus()).mul(-0.72).add(1).mul(tint).mul(smoothstep(1.4, 3.6, L).oneMinus())).add(1), 0).mul(y).toVar();
     const cold = max(o.b.sub(o.r), 0).toVar();
     o.assign(vec3(o.r, max(o.g, o.g.add(cold.mul(0.17)).sub(o.g.sub(o.r).mul(0.22).mul(smoothstep(0, 0.02, cold)))), o.b)); // the hue AgX gives a sky, measured in ten places: blue pressed together turns violet without it
+    o.g.mulAssign(1.014), o.g.addAssign(min(cold, 0.12).mul(0.09)); // snow on the reference films is a hair green, never lilac (measured on four pictures, sun and shade)
     o.addAssign(max(o.sub(0.97), 0).dot(vec3(1)).mul(0.3)); // what one colour cannot hold runs over into the others
     o.assign(o.clamp(0, 1));
     return mix(o.mul(12.92), pow(o, vec3(1 / 2.4)).mul(1.055).sub(0.055), smoothstep(0.003, 0.0033, o));

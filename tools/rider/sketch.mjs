@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { THREE, Figure } from './headless.mjs';
-import { geometry, shoulderSeen, deckSeen } from '../../src/figure.js';
+import { geometry, shoulderAhead, deckSeen } from '../../src/figure.js';
 const file = readFileSync(new URL('../../public/rider/shell.bin', import.meta.url)), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own', null, true);
 const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, F = g.index.array, N = P.count, at = new Float32Array(3 * N), px = new Float32Array(3 * N);
 const COLOR = b => (b === 0 ? [70, 120, 130] : b < 3 ? [95, 95, 100] : b === 3 || b === 5 ? [120, 122, 130] : b === 4 || b === 6 || b === 13 ? [75, 88, 110] : b === 15 ? [225, 222, 212] : b === 11 || b === 12 || (b >= 18 && b < 26) ? [35, 35, 40] : b === 7 || b === 8 ? [225, 120, 60] : [205, 85, 40]);
@@ -37,7 +37,7 @@ export function sheet(fall, view, every) {
     m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     fig.root.updateMatrixWorld(true);
     fig.bones.forEach((b, i) => { M[i] = b.matrixWorld.elements; });
-    const gone = fall.only ? [0, 1].map(i => shoulderSeen(cam, fig.world[14], i) > 0.5) : [], deck = fall.only && deckSeen(cam, fig.world[0]) > 0.5;
+    const gone = fall.only ? [0, 1].map(i => shoulderAhead(cam, fig.world[14], i) > 0.06) : [], deck = fall.only && deckSeen(cam, fig.world[0]) > 0.5;
     const depth = new Float32Array(w * h).fill(1e9), color = Buffer.alloc(w * h * 3), e = m.elements;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) color.set([160 + y / 12, 184 + y / 14, 208], 3 * (y * w + x));
     const put = (x, y, z, i) => { const q = e[3] * x + e[7] * y + e[11] * z + e[15]; px[i] = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / q * 0.5 + 0.5) * w; px[i + 1] = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / q * 0.5) * h; px[i + 2] = q; };

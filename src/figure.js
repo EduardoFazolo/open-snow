@@ -359,13 +359,11 @@ async function build(figure) {
 export const boneCount = BONES + 8;
 
 const seen = new THREE.Vector3();
-/** 0..1: how far a shoulder has come into the picture of his own eyes. There the sleeve ends on nothing: such an arm is not shown. */
-export function shoulderSeen(cam, chest, side) {
+/** His own eyes: how many metres the lens must go forward until this shoulder is out of the picture (below 0: it is out by so much). There the sleeve ends on nothing. */
+export function shoulderAhead(cam, chest, side) {
   seen.copy(AT.shoulder[side]).applyQuaternion(chest.q).add(chest.p).applyMatrix4(cam.matrixWorldInverse);
-  const far = -seen.z, high = Math.tan((cam.fov * Math.PI) / 360), size = 0.12; // the ball of the shoulder
-  if (far < -size) return 0;
-  const f = Math.max(far, 0.05), inside = Math.min(f * high * cam.aspect - Math.abs(seen.x), f * high - Math.abs(seen.y));
-  return THREE.MathUtils.smoothstep(inside, -0.5 * size, 0.3 * size);
+  const high = Math.tan((cam.fov * Math.PI) / 360), size = 0.15; // the ball of the shoulder, with its padding
+  return -seen.z - Math.max((Math.abs(seen.x) - size) / (high * cam.aspect), (Math.abs(seen.y) - size) / high, -size);
 }
 /** 0..1: the board shows in his own picture as long as it lies under him and points the way he looks, not when he spins above it. */
 export function deckSeen(cam, board) {
@@ -395,7 +393,7 @@ export class Figure {
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
-  veil = 0; // 0..1: his arms fade out of his own picture (src/play.js, #goggles)
+  hide = [1, 1, 1]; // 0..1, his own eyes: how much of each arm and of the board is gone from the picture (src/play.js, #goggles)
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
   obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
@@ -445,10 +443,10 @@ export class Figure {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
             let gone = 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy);
-            if (this.ahead.value === 3) gone = Math.max(gone, this.veil, shoulderSeen(camera, this.world[14], i));
+            if (this.ahead.value === 3) gone = Math.max(gone, this.hide[i]);
             this.close.value.setComponent(i, gone);
           }
-        if (this.first && camera.isPerspectiveCamera) this.deck.value = (1 - this.veil) * deckSeen(camera, this.world[BOARD]);
+        this.deck.value = 1 - this.hide[2];
         this.sleeve.value = 0.2 - this.handy;
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;

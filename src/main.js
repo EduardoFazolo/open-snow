@@ -749,7 +749,7 @@ const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEve
 play.rider.onLand = e => {
   spray.burst(play.rider, e.impact, e.soft);
   newSnow?.land(e.impact);
-  if (!newSnow?.on || play.first) powder.burst(play.rider, e.impact, e.soft); // the new snow bursts by itself; both together were a fog he vanished in
+  if (!newSnow?.on) powder.burst(play.rider, e.impact, e.soft); // the new snow bursts by itself; both together were a fog he vanished in
   play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];
@@ -910,8 +910,7 @@ window.game = {
     spray.eye = cam.position;
     spray.update(play.rider, dt, ground);
     newSnow?.pass(dt);
-    // Through his own eyes the new snow flies too low to be seen: there the older powder still stands up before him.
-    powder.update(play.rider, dt, ground, spray.off || (!!newSnow && !play.first), sky.key, spray.gust);
+    powder.update(play.rider, dt, ground, spray.off || !!newSnow, sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
     air.update(dt, spray.gust);
     air.mesh.visible = !(play.first && play.ride?.room) && !weather.now.snowing; // no flakes in the cabin
@@ -920,7 +919,7 @@ window.game = {
     const open =
       1 /
       (170 +
-        280 *
+        (lightNew ? 1300 : 280) *
           (weather.day !== 'misty' && !weather.now.snowing
             ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 1.1)))
             : 0));

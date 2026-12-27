@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
-import { Figure } from './figure.js';
+import { Figure, shoulderAhead, deckSeen } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
 import { EYE } from './motion/ride.js';
 import { obstacles } from './motion/obstacles.js';
@@ -204,6 +204,7 @@ export class Play {
   peer = 0; // how much he looks at his boots
   boot = V();
   own = 0; // how much the picture is that of his helmet camera while riding
+  lead = 0; // m: how far that camera has gone forward, so that his own shoulders stay out of the picture
   tumble = 0; // how much of the first-person view is his head in a fall
   headed = new THREE.Quaternion();
   #turned = new THREE.Quaternion();
@@ -950,9 +951,9 @@ export class Play {
       way = Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch,
       p = clamp(way - EYE.down * this.own, -1.4, 0.6);
     const level = clamp((way + 0.75) / 0.5, 0, 1),
-      fore = (0.24 + (EYE.back - 0.24) * this.own) * level,
+      fore = (0.24 + (EYE.back - 0.24) * this.own) * level + this.lead,
       much = this.swings;
-    if (this.figure.ahead) (this.figure.ahead.value = this.pitch > -0.42 ? (this.own > 0.02 ? 3 : 1) : 0), (this.figure.veil = 1 - this.own);
+    if (this.figure.ahead) this.figure.ahead.value = this.pitch > -0.42 ? (this.own > 0.02 ? 3 : 1) : 0;
     cam.position.copy(this.eyes);
     cam.position.x += Math.sin(h) * fore;
     cam.position.z -= Math.cos(h) * fore;
@@ -965,6 +966,7 @@ export class Play {
       (this.bank + r.stumbleSide * r.stumble * 0.09 * Math.sin(t * 7.5) - 0.4 * Math.asin(clamp(lies.x * Math.cos(h) + lies.z * Math.sin(h), -1, 1))) * much,
       'YXZ',
     );
+    this.#unseen(dt, h);
     // Falling, the horizon goes round with his head, most of the way and never in jerks. It levels out while he gets up.
     const body = this.figure.ragdoll,
       goes = this.falling && body.phase !== 'rise' ? 0.66 * much : 0;
@@ -986,6 +988,25 @@ export class Play {
     if (Math.abs(cam.fov - LENS) > 0.05) {
       cam.fov += (LENS - cam.fov) * ease(6, dt);
       cam.updateProjectionMatrix();
+    }
+  }
+  /** Laid down in a turn his own trunk would come into the picture, a jacket without a head: the lens goes forward just as far as it must. Whatever arm still ends on nothing goes at once, not slowly. */
+  #unseen(dt, h) {
+    const { cam, figure } = this,
+      chest = figure.world[14],
+      hide = figure.hide;
+    cam.updateMatrixWorld();
+    const need = [0, 1].map(k => shoulderAhead(cam, chest, k)),
+      goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need), 0, 0.62) : 0,
+      go = (goal - this.lead) * ease(goal > this.lead ? 16 : 3, dt);
+    this.lead += go;
+    cam.position.x += Math.sin(h) * go;
+    cam.position.z -= Math.cos(h) * go;
+    const rides = this.own > 0.5;
+    for (let k = 0; k < 3; k++) {
+      const was = hide[k] > 0.5,
+        gone = !rides || (k < 2 ? need[k] - go > (was ? 0.01 : 0.06) : deckSeen(cam, figure.world[BOARD]) < (was ? 0.6 : 0.3));
+      hide[k] = clamp(hide[k] + (gone ? dt : -dt) / 0.12, 0, 1);
     }
   }
   #camera(dt) {

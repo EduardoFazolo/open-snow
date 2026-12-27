@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { KINDS, NAMES, FIR, Solids, pack, read, spread } from '../src/resort/thingfile.js';
+import { points as triples } from '../src/resort/lampfile.js';
 import { under, inside } from '../src/snow/ways.js';
 import { Roads } from '../src/people/cars.js';
 import { read as bytes } from './street.town.js';
@@ -18,7 +19,7 @@ test('what is packed comes out again', () => {
 });
 test('they stand on no road, no pavement, no path, no crossing, before no door, in no car, house or lamp', { skip: !real }, () => {
   const all = read(bytes('public/resort/things.bin')), meta = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer((meta.width >> 2) * (meta.height >> 2) * 8), new Uint8Array(bytes('public/resort/ways.bin')), meta);
-  const lamps = f('data/baked/lamps.f32'), boxes = f('data/baked/buildings.box.f32'), street = f('public/resort/street.f32'), roads = new Roads(bytes('public/resort/drive.bin')), lifts = JSON.parse(readFileSync('data/baked/resort.json')).lifts;
+  const lamps = triples(read(bytes('public/resort/lamps.bin'))), boxes = f('data/baked/buildings.box.f32'), street = f('public/resort/street.f32'), roads = new Roads(bytes('public/resort/drive.bin')), lifts = JSON.parse(readFileSync('data/baked/resort.json')).lifts;
   const lanes = new Map(); for (const e of roads.pieces) for (let i = 0; i < e.n; i++) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const k = `${Math.floor(e.x[i] / 8) + a},${Math.floor(e.z[i] / 8) + b}`; lanes.has(k) ? lanes.get(k).push([e.x[i], e.z[i], e.wide / 2]) : lanes.set(k, [[e.x[i], e.z[i], e.wide / 2]]); }
   const bad = { road: 0, way: 0, lane: 0, lamp: 0, house: 0, car: 0, door: 0, lift: 0 }, seen = KINDS.map(() => 0);
   for (const o of all) {

@@ -2,7 +2,7 @@ import { lightNew } from './snowlight/on.js';
 import { LEAK, bluer, snowSun } from './snowlight/rule.js';
 import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
-import { bring, bringPicture } from './bring.js';
+import { bringPicture } from './bring.js';
 import { graphics, halved, maps, smaller } from './graphics.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
@@ -10,6 +10,7 @@ import { setts, streetSnow } from './snow/street.js';
 import { boxed, crossed, inside, pavements } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow } from './snow/lamps.js';
+import { bringLamps, LAMPS } from './resort/lampfile.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
@@ -454,7 +455,7 @@ const pictures = Object.fromEntries(
 // Street lamps: a warm white, bright under each lamp and soon dark between two of them (the map reaches from one to the next, and lit evenly the whole village lay in beige).
 const LAMP = () => vec3(1.0, 0.68, 0.42),
   pool = g => g.mul(g).mul(0.4);
-const posts = bring('/data/baked/lamps.f32', { optional: true });
+const posts = bringLamps();
 export class TerrainView {
   group = new THREE.Group();
   shapes = new THREE.Scene(); // the ground's bare form; what you see of it is `sheet`
@@ -551,16 +552,18 @@ export class TerrainView {
         .mul(smoothstep(0.495, 0.48, max(e.x, e.y)));
     };
     this.lampLight = p => LAMP().mul(this.lampAt(p));
-    const glowAt = p => lampGlow(texture(roadTex, p.sub(this.area.xy).div(this.area.zw)).level(0).g),
+    // Orange and white apart, as src/snow/lamps.js says.
+    const glowAt = p => spill.lamps(p, lampGlow(texture(roadTex, p.sub(this.area.xy).div(this.area.zw)).level(0).g)),
       // The eye sets its white between the warm lamps and the sky: among lamps the light of the sky looks bluer, so what they do not reach is blue and never brown.
       warm = (s, sky) => {
-        return LAMP().mul(s).mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.5)).mul(s.div(s.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
+        const c = vec3(...LAMPS[0].tint).mul(s.x).add(vec3(...LAMPS[1].tint).mul(s.y)), all = s.x.add(s.y).toVar();
+        return c.mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.5)).mul(all.div(all.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
       };
     /** Lamp light on snow at wp (its true height) that faces n: from where each lamp stands (src/snow/lamps.js). Things standing about keep the even light of `lampLight`. Only inside an `Fn`. */
     this.lampOnSnow = (wp, n, glow = glowAt(wp.xz), far, sky = this.skyLight(n).toVar()) => warm((far ? glow : lampSnow(this.posts, wp, n, glow)).mul(this.lamps).toVar(), sky);
     /** The same on level snow, for the shadows of people: worked out at every corner, so without the single lamps. */
     this.lampOnLevel = p => Fn(() => warm(glowAt(p).mul(this.lamps).toVar(), this.skyLight(vec3(0, 1, 0)).toVar()))();
-    posts.then(b => b && this.posts.hang(new Float32Array(b), (x, z) => ground.height(x, z))).catch(e => console.warn('No lamp light on the snow', e));
+    posts.then(b => b && (this.posts.hang(b.list, (x, z) => ground.height(x, z)), spill.lay(this.posts.all))).catch(e => console.warn('No lamp light on the snow', e));
     const box = boxed(lanes, meta), laneTex = handOver(new THREE.DataTexture(box.data, box.width, box.height, THREE.RGFormat, THREE.FloatType));
     Object.assign(laneTex, { needsUpdate: true, box, numbers: lanes });
     box.data = null; // the page itself reads the whole map, `numbers`
@@ -1475,7 +1478,7 @@ export class TerrainView {
           .add(snowlight);
         const grooved = busy && !far ? this.snowDay.bounce(light, N, flatN, x.y, L, dist, bare, sunHere) : light, incident = round && busy ? shaped.select(light, grooved) : grooved; // that warm light belongs into shallow grooves
         const fromTown = spill(p, this.lamps).toVar(), snowy = float(1).toVar(), black = vec3(0).toVar();
-        If(this.lamps.greaterThan(0), () => { fromTown.addAssign(this.lampOnSnow(vec3(p.x, g.x, p.y), N, lampGlow(town.g).mul(k), far, skyHere)); });
+        If(this.lamps.greaterThan(0), () => { fromTown.addAssign(this.lampOnSnow(vec3(p.x, g.x, p.y), N, spill.lamps(p, lampGlow(town.g).mul(k)), far, skyHere)); });
         If(road.x.greaterThan(0.003), () => {
           snowy.assign(road.x.oneMinus());
           black.assign(this.asphalt.shade({ wp, up: flatN, white: road.y, wheel: road.z, lit, V, px, extra: fromTown, grain: scans.grain, dpx, dpy, open: press }).mul(road.x));

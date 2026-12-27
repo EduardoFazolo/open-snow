@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
-import { bring } from '../bring.js';
+import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
 import { chosen } from './lights.js';
 // The main roads of the villages are kept bare: black asphalt, wet from salt and melted snow (docs/VILLAGE.md). Where it shows and where it is painted white comes from src/snow/street.js, once a spot; here is
 // what light does on it. By day it is dark and mirrors a dull sky, at night every lamp stands in it as a long soft streak: that is nothing but the shine of a rough wet floor seen at a flat angle.
-const MOST = 18, HEAD = 4.96; // lamps and cars that shine in it at once; how high the lamps of the village hang (src/resort/lifts.js)
-const LAMP = [1, 0.62, 0.33], BEAM = [0.92, 0.96, 1], TAIL = [1, 0.05, 0.03];
+const MOST = 18; // lamps and cars that shine in it at once
+const BEAM = [0.92, 0.96, 1], TAIL = [1, 0.05, 0.03];
 
 // Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
 const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
@@ -19,7 +19,7 @@ export class Asphalt {
   /** t: the ground (terrain-view.js), noise: its cube of noise, streetAt, settsAt(place, metres a pixel): what street.js says. */
   constructor(t, ground, noise, streetAt, settsAt) {
     Object.assign(this, { t, ground, noise, streetAt, settsAt });
-    bring('/data/baked/lamps.f32', { optional: true }).then(b => b && (this.lamps = new Float32Array(b))).catch(() => {});
+    bringLamps().then(b => b && Object.assign(this, { lamps: b.points, posts: b.list })).catch(() => {});
   }
   /** v: what street.js painted, 0 snow to 1 where wheels run. While it snows the road turns white but for the wheel ways. */
   shown(v) {
@@ -36,7 +36,7 @@ export class Asphalt {
     const { x, z } = cam.position, e = cam.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, dx = -e[8] / l, dz = -e[10] / l;
     let n = 0;
     const put = (px, py, pz, c, s) => { if (n < MOST && s > 0.01) (this.at.array[n].set(px, py, pz, 0), this.tint.array[n++].set(c[0] * s, c[1] * s, c[2] * s, 0)); };
-    for (const [i, s] of chosen(this.lamps, x, z, dx, dz, 11)) { const a = this.lamps[3 * i], b = this.lamps[3 * i + 2]; put(a, this.ground.height(a, b) + HEAD, b, LAMP, 52 * s); }
+    for (const [i, s] of chosen(this.lamps, x, z, dx, dz, 11)) { const [a, y, b, kind] = head(this.posts[i], (u, v) => this.ground.height(u, v)); put(a, y, b, LAMPS[kind].hue, LAMPS[kind].streak * s); }
     // Cars: white towards whoever they come to, red to whoever they leave.
     const near = (this.cars?.() ?? []).filter(c => c.lit).map(c => ({ c, d: Math.hypot(c.x - x, c.z - z) })).filter(o => o.d < 90).sort((a, b) => a.d - b.d).slice(0, 4);
     for (const { c, d } of near) {

@@ -40,10 +40,12 @@ export class Solids {
     this.height = height;
     for (const o of list) {
       if (o.kind === FIR) continue; // the tree itself is solid
-      const [half, deep] = o.half ? [o.half, o.half] : spread(o);
-      this.add({ x: o.x, z: o.z, c: -cos(o.a), s: -sin(o.a), half, deep, high: o.high ?? tall(o), round: o.half ? true : !!KINDS[o.kind].round, y: null });
+      const [half, deep] = spread(o);
+      this.add({ x: o.x, z: o.z, c: -cos(o.a), s: -sin(o.a), half, deep, high: tall(o), round: !!KINDS[o.kind].round, y: null });
     }
   }
+  /** Something round and upright besides, a lamp post. */
+  post = (x, z, half, high) => this.add({ x, z, c: 1, s: 0, half, deep: half, high, round: true, y: null });
   add(o) {
     const r = hypot(o.half, o.deep) + 0.6;
     for (let i = floor((o.x - r) / CELL); i <= floor((o.x + r) / CELL); i++) for (let j = floor((o.z - r) / CELL); j <= floor((o.z + r) / CELL); j++) { const k = i * 65536 + j; this.cells.has(k) ? this.cells.get(k).push(o) : this.cells.set(k, [o]); }

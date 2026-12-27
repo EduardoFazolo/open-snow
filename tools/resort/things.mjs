@@ -1,4 +1,4 @@
-// Lays what stands along the streets (src/resort/thingfile.js says what there is): public/resort/things.bin. node tools/resort/things.mjs
+// Lays what stands along the streets (src/resort/thingfile.js says what there is): public/resort/things.bin, and which lamp is of which kind (src/resort/lampfile.js): public/resort/lamps.bin. node tools/resort/things.mjs
 // It needs no raw maps, only what is in the project: the streets of ways.bin and drive.bin, houses, lamps, doors, parked cars, posts. Again after ways.mjs, drive.mjs or a new bake of the houses. No dice: the same every time.
 // Every kind has its rule for where a real one stands; `room` says whether anything else has the place already. Nothing goes on a road, a pavement, a trodden path, before a door or a shop window, on a crossing or near a lift.
 import fs from 'node:fs';
@@ -8,6 +8,7 @@ import { Roads } from '../../src/people/cars.js';
 import { spacing, trade, wingOffset } from '../../src/resort/architecture.js';
 import { shop, BAYS } from '../../src/resort/shops.js';
 import { pack, spread, NAMES as K } from '../../src/resort/thingfile.js';
+import { HIGH, LOW } from '../../src/resort/lampfile.js';
 const { hypot, max, min, abs, floor, round, cos, sin, atan2, sign } = Math;
 const file = n => { const b = fs.readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, floats = n => new Float32Array(file(n)); // never .buffer alone: small files lie somewhere inside a shared one
 const meta = JSON.parse(fs.readFileSync('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), new Uint8Array(file('data/baked/control_4m.rgba'))), known = JSON.parse(fs.readFileSync('data/baked/resort.json'));
@@ -97,6 +98,16 @@ function behind(p, kind, size, rules) { const from = paved(p) ? p.half + 3.6 : p
 /** Between road and pavement, in the snow of the bank, clear of the wheels. */
 function verge(p, kind, a) { for (const d of [0.75, 0.95, 1.15]) { const [x, z] = off(p, p.half + d), o = { kind, size: 0, x, z, a, own: dice(x * 5 + z * 3) }; if (room(o, { road: 0.42, pave: 0.1 })) return o; } return null; }
 const each = (kind, gap, often, make) => { for (const p of main) { if (dice(p.id * 77 + p.side * 13 + p.i * 3.1 + kind * 1000) > often || !far(kind, p.x, p.z, gap)) continue; const o = make(p); if (o && far(kind, o.x, o.z, gap)) lay(o); } };
+
+// The lamps. Beside the main streets the high ones with an arm over the road, nowhere closer than 20 m; everywhere else the low ones. Where a pavement runs along a main street stands a low one between two high ones, too.
+const posted = triples(lamps, 3), tallAt = new Near([], 32), lampList = posted.map(([x, z]) => {
+  let best = 14, a = 0, busy = 0; for (let r = 8; r < 24 && best === 14; r += 8) lanes.any(x, z, r + 6, p => { const d = hypot(p[0] - x, p[1] - z) - p[2]; if (d < best) (best = d), (a = facing(p[0] - x, p[1] - z)), (busy = p[3].busy); return false; });
+  const kind = busy >= 0.74 && best < 5 && !tallAt.any(x, z, 20) ? HIGH : LOW; if (kind === HIGH) tallAt.add([x, z]); return { x, z, a, kind, size: 0, own: 0 };
+});
+let between = 0;
+for (const free of [13.5, 12.2, 11]) for (const p of main) { if (!paved(p) || lampAt.any(...off(p, p.half + 0.95), free) || !tallAt.any(p.x, p.z, 24)) continue; const o = verge(p, K.hydrant, facing(-p.nx, -p.nz)); if (o && !lampAt.any(o.x, o.z, 11)) lampAt.add([o.x, o.z]), laid.add([o.x, o.z, 0.3, -1]), lampList.push({ ...o, kind: LOW }), between++; }
+fs.writeFileSync('public/resort/lamps.bin', pack(lampList));
+console.log('lamps', lampList.length, 'high', lampList.filter(l => l.kind === HIGH).length, 'low ones between', between);
 
 // Signs first: they have the fewest places. "Give way" where a smaller road comes into a main one, on its right side, for whoever comes along it.
 for (const n of roads.nodes.values()) {

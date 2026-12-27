@@ -292,8 +292,8 @@ export class Resort {
     things(this, basic, this.things);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
     banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e));
-    avenue(this, basic, raw.lamps).catch(e => console.warn('Things along the avenue unavailable', e));
-    streetLights(this, basic, raw.lamps).catch(e => console.warn('Street lamps unavailable', e));
+    avenue(this, basic).catch(e => console.warn('Things along the avenue unavailable', e));
+    streetLights(this, basic).catch(e => console.warn('Street lamps unavailable', e));
   }
   #buildings(v, i) {
     const cores = stairWells(v, i);

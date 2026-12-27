@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, mrt, normalize, positionLocal, positionWorld, sin, smoothstep, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { bring } from '../bring.js';
+import { bringLamps, HIGH as TALL } from './lampfile.js';
 import { kinds } from '../trees/library.js';
 // What stands along the avenue in the reference walk (docs/VILLAGE.md): round wooden posts with a thick pale rope from one to the next, between the bank of the plough and the pavement (public/resort/posts.bin,
 // from tools/resort/ways.mjs), and what hangs there at Christmas: a star of small white-blue lamps on every second lamp post, firs wound with chains of cold white bulbs. Four calls, none where there is no pavement.
@@ -86,9 +87,8 @@ function starGeo() {
 }
 function stars(resort, basic, lamps) {
   const { t, ground } = resort, list = [];
-  for (let i = 0; i < lamps.length; i += 3) {
-    const x = lamps[i], z = lamps[i + 2];
-    if (ground.paved(x, z) < -4 || list.some(s => Math.hypot(s[0] - x, s[2] - z) < 38)) continue;
+  for (const { x, z, kind } of lamps) {
+    if (kind !== TALL || ground.paved(x, z) < -4 || list.some(s => Math.hypot(s[0] - x, s[2] - z) < 38)) continue;
     // Out over the road, across it: whoever drives or walks along sees them one behind the other.
     let dx = t.bareness(x + 0.5, z) - t.bareness(x - 0.5, z), dz = t.bareness(x, z + 0.5) - t.bareness(x, z - 0.5);
     const l = Math.hypot(dx, dz);
@@ -138,9 +138,9 @@ function chains(resort) {
   resort.bulbs = mesh; // only seen while the lamps burn (update in src/resort.js)
 }
 
-export async function avenue(resort, basic, lamps) {
-  const [bytes, points] = await Promise.all([bring('/resort/posts.bin', { optional: true }), lamps ?? bring('/data/baked/lamps.f32', { optional: true })]);
+export async function avenue(resort, basic) {
+  const [bytes, lamps] = await Promise.all([bring('/resort/posts.bin', { optional: true }), bringLamps()]);
   if (bytes?.byteLength) posts(resort, basic, new Float32Array(bytes));
-  if (points) stars(resort, basic, lamps ?? new Float32Array(points));
+  if (lamps) stars(resort, basic, lamps.list);
   chains(resort);
 }

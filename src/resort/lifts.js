@@ -1,9 +1,9 @@
 import { ownStation } from './summit.js';
-import { bring } from '../bring.js';
+import { bringLamps, LAMPS } from './lampfile.js';
 import { HALF, RAIL, canopy } from './terminal.js';
 import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
-import { attribute, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
+import { attribute, normalLocal, normalize, positionWorld, varying, vec3, step, mix } from 'three/tsl';
 import { paint, block, join, batch } from './details.js';
 
 const iron = [0.089, 0.107, 0.12],
@@ -408,34 +408,30 @@ export function hardware(resort, basic, ends) {
   resort.group.add(terminal);
 }
 
-export async function streetLights(resort, basic, points) {
-  if (!points) {
-    const bytes = await bring('/data/baked/lamps.f32', { optional: true });
-    if (!bytes) return;
-    points = new Float32Array(bytes);
-  }
-  const t = resort.t,
-    finish = attribute('finish', 'vec3');
-  const mat = basic(
-    t,
-    t.shade(
-      finish,
-      normalize(varying(normalLocal)),
-      positionWorld,
-      vec3(1, 0.535, 0.209).mul(step(0.8, finish.r)).mul(t.lamps).mul(9),
-    ),
-  );
-  const geo = join([
-    paint(new THREE.CylinderGeometry(0.047, 0.092, 5.45, 8).translate(0, 2.19, 0), iron),
-    paint(new THREE.CylinderGeometry(0.13, 0.18, 0.87, 8).translate(0, 0.24, 0), iron),
-    paint(new THREE.CylinderGeometry(0.23, 0.138, 0.41, 8).translate(0, 5.08, 0), [0.91, 0.84, 0.71]),
-    paint(new THREE.CylinderGeometry(0.078, 0.32, 0.19, 8).translate(0, 5.37, 0), iron),
-  ]);
-  const add = batch(resort, geo, mat, 670, points.length / 3);
-  for (let i = 0; i < points.length; i += 3)
-    add(points[i], resort.ground.height(points[i], points[i + 2]) - 0.12, points[i + 2], 1, 0);
-  // Fetch can complete after the initial population of nearby tiles.
-  if (resort.at) resort.batches.at(-1)({ x: resort.at.x, z: resort.at.y });
+// The two real kinds of street lamps (LAMPS in lampfile.js) on slim green posts: high ones with an arm and a warm orange lamp out over the road, low ones with a pair of white glass globes on curved arms.
+export async function streetLights(resort, basic) {
+  const { t, ground } = resort, lamps = await bringLamps();
+  if (!lamps) return;
+  resort.lamps = lamps.list;
+  const post = [0.021, 0.07, 0.04], finish = attribute('finish', 'vec3'), sink = 0.12;
+  const bar = (r0, r1, y0, y1, n = 8, rgb = post) => paint(new THREE.CylinderGeometry(r1, r0, y1 - y0, n).translate(0, (y0 + y1) / 2, 0), rgb);
+  const arm = (r, ...p) => paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map(q => new THREE.Vector3(...q))), 7, r, 6), post);
+  const ball = (r, y, z, rgb, sx = 1, sy = 1, sz = 1, part = Math.PI) => paint(new THREE.SphereGeometry(r, 12, 8, 0, 2 * Math.PI, Math.PI - part, part).scale(sx, sy, sz).translate(0, y, z), rgb);
+  const [H, L] = LAMPS, h = H.hang + sink, l = L.hang + sink, amber = [0.92, 0.72, 0.4], glass = [0.86, 0.93, 0.87];
+  const shapes = [
+    [bar(0.085, 0.05, 0, h + 0.1), bar(0.13, 0.12, 0, 1.0), bar(0.1, 0.1, 1.0, 1.05), bar(0.07, 0.07, 3.6, 3.66),
+      arm(0.034, [0, h - 0.35, 0], [0, h + 0.02, 0.12], [0, h + 0.2, 0.55], [0, h + 0.2, H.out - 0.2]),
+      ball(0.3, h + 0.08, H.out, post, 0.62, 0.5, 1.2), ball(0.24, h + 0.05, H.out, amber, 0.66, 0.62, 1.15, Math.PI / 2)],
+    [bar(0.075, 0.045, 0, l + 0.12), bar(0.12, 0.11, 0, 0.8), bar(0.09, 0.09, 0.8, 0.85), ball(0.06, l + 0.14, 0, post),
+      ...[-1, 1].flatMap(k => [arm(0.022, [0, l - 0.75, 0], [0, l - 0.72, k * 0.25], [0, l - 0.5, k * 0.45], [0, l - 0.2, k * 0.45]), paint(new THREE.CylinderGeometry(0.1, 0.05, 0.08, 8).translate(0, l - 0.19, k * 0.45), post), ball(0.19, l, k * 0.45, glass)])],
+  ];
+  // Glass is what is pale; the white of the globes is soft, the orange lamp is small and strong.
+  const light = mix(vec3(...H.hue).mul(8), vec3(...L.hue).mul(3.4), step(0.6, finish.b)).mul(step(0.8, finish.r)).mul(t.lamps);
+  const mat = basic(t, t.shade(finish, normalize(varying(normalLocal)), positionWorld, light));
+  const add = shapes.map((parts, kind) => batch(resort, join(parts), mat, 670, lamps.list.filter(q => q.kind === kind).length));
+  for (const { x, z, a, kind } of lamps.list) add[kind](x, ground.height(x, z) - sink, z, -Math.cos(a), -Math.sin(a)), resort.solids.post(x, z, LAMPS[kind].half, LAMPS[kind].high);
+  // They may come after the first list of near things was made.
+  if (resort.at) for (const fill of resort.batches.slice(-2)) fill({ x: resort.at.x, z: resort.at.y });
 }
 
 // Survey positions are the wheel centres. Lay a shallow, terrain-following

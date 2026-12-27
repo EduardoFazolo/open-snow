@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { Street, roads, out, loaded, onto } from '../src/people/street.js';
 import { Bodies } from '../src/people/bodies.js';
 
+import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, none, read, map, lamps, town, run } from './street.town.js';
 
 test('the ways are the edges of the streets, the street always on the same side', () => {
@@ -67,7 +68,7 @@ function half() {
   };
 }
 test('in the real village: many people, none in a house, and it costs little', { skip: !existsSync('data/baked/roads_4m.rg8') }, async () => {
-  const f = n => new Float32Array(read(n)), boxes = f('data/baked/buildings.box.f32'), l = f('data/baked/lamps.f32');
+  const f = n => new Float32Array(read(n)), boxes = f('data/baked/buildings.box.f32'), l = points(lampfile(read('public/resort/lamps.bin')));
   const from = performance.now(), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, l), took = performance.now() - from;
   const { Town } = await import('../src/people/town.js');
   const trees = f('data/baked/trees.f32'), cells = new Uint32Array(read('data/baked/trees.cells.u32')), bg = new Map();

@@ -8,12 +8,13 @@ import { Cars, Roads } from '../src/people/cars.js';
 import { Town } from '../src/people/town.js';
 import { trade } from '../src/resort/architecture.js';
 import { under, inside, pavements } from '../src/snow/ways.js';
+import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, none, read } from './street.town.js';
 
 const f = n => new Float32Array(read(n)), real = existsSync('data/baked/roads_4m.rg8');
 /** The village as people.js puts it together, on flat ground. */
 function village() {
-  const boxes = f('data/baked/buildings.box.f32'), lamps = f('data/baked/lamps.f32'), v = f('data/baked/buildings.v.f32'), meta = JSON.parse(readFileSync('data/baked/terrain.json')), bg = new Map(), panes = [];
+  const boxes = f('data/baked/buildings.box.f32'), lamps = points(lampfile(read('public/resort/lamps.bin'))), v = f('data/baked/buildings.v.f32'), meta = JSON.parse(readFileSync('data/baked/terrain.json')), bg = new Map(), panes = [];
   for (let i = 0; i < boxes.length; i += 6) { const q = Math.hypot(boxes[i + 3], boxes[i + 4]) + 16; for (let x = Math.floor((boxes[i] - q) / 40); x <= (boxes[i] + q) / 40; x++) for (let z = Math.floor((boxes[i + 1] - q) / 40); z <= (boxes[i + 1] + q) / 40; z++) { const k = x * 4096 + z; bg.has(k) ? bg.get(k).push(i) : bg.set(k, [i]); } }
   for (let a = 0; a < v.length; a += 10) {
     const c = v[a + 5], s = -v[a + 3], L = v[a + 16], n = Math.max(1, Math.round(L / 2.8));

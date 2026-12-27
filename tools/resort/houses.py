@@ -12,6 +12,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 sys.path.insert(0, str(Path(__file__).parent))
 import roofs
+from signs import seat, short
 from measure import footprints
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[3]); OX, OY = 952000, 6439000; UNIT = 2.75  # the looks count in storeys of this height, a house's own storey is stretched to it
 meta = json.loads((OUT/"terrain.json").read_text(encoding="utf8")); W, H = meta["width"], meta["height"]; hgt = np.memmap(OUT/"height_2m.f32", "<f4", "r", shape=(H, W))
@@ -197,7 +198,7 @@ for q in shops:
 for r in T:
     row = sorted((s, n) for s, n in r.get("signs", []) if n); k = len(row)
     for i, (s, n) in enumerate(row):
-        room = r["L"] / k; n = unicodedata.normalize("NFC", n)[:26]; w = min(.27 * len(n) + .3, room - .3, 6.5)
+        room = r["L"] / k; n = short(unicodedata.normalize("NFC", n)); w = min(.27 * len(n) + .3, room - .3, 6.5)
         if w < .9: continue
         s = float(np.clip(s, max(room * i, 0) + w / 2 + .1, room * (i + 1) - w / 2 - .1)); signs.append((n, r, s, w))
 print(dict(count), "signs", len(signs))
@@ -237,7 +238,7 @@ def raise_wall(r):
     fit = int(np.floor(((top - y0) * f + .06 - HEADS[h["style"]]) / UNIT)) + 1  # the first storey that does not fit under the eaves: it belongs to the gable, whole
     if not flat and fit > 0 and max(r["z"]) - top > 1: top = min(top, y0 + fit * st + .02 / f)
     if top < low + .15: low = top - .15
-    if top > y0 + .4: face([pt(0, low), pt(r["L"], low), pt(r["L"], top), pt(0, top)], 0, s, [uv(0, low), uv(r["L"], low), uv(r["L"], top), uv(0, top)], (SHOP if r.get("shop") else 0) + (BLANK if blank else 0) + (FLAT if flat else 0) + 8 + (16 if r.get("signs") else 0) + (32 if "Commerc" in str(h["pr"].get("usage_1")) + str(h["pr"].get("usage_2")) else 0) + 64 * sold(r))
+    if top > y0 + .4: face([pt(0, low), pt(r["L"], low), pt(r["L"], top), pt(0, top)], 0, s, [uv(0, low), uv(r["L"], low), uv(r["L"], top), uv(0, top)], (SHOP if r.get("shop") else 0) + (BLANK if blank else 0) + (FLAT if flat else 0) + 8 + (16 if r.get("signs") else 0) + (32 if r["x"] is None and not r["party"] and "Commerc" in str(h["pr"].get("usage_1")) + str(h["pr"].get("usage_2")) else 0) + 64 * sold(r))
     else: face([pt(0, low), pt(r["L"], low), pt(r["L"], top), pt(0, top)], 0, s, [(u + .01, max(v, 0) + .8) for u, v in (uv(0, low), uv(r["L"], low), uv(r["L"], top), uv(0, top))])
     if r["balcony"] and not blank:
         for fl in range(1, 30):
@@ -375,6 +376,7 @@ to = np.cumsum(~away) - 1; Is = Is[~away[Is].any(1)]; Vs[~away].tofile(OUT/"buil
 np.r_[B0[nb], np.array(info, "<f4")].astype("<f4").tofile(OUT/"buildings.box.f32")
 R["looks"] = [l for l in R["looks"] if float(np.float32(l[3])) in {float(V0[q[0], 9]) for i, q in enumerate(shells) if i not in drop}]
 R["houses"] = table + rest; R["flues"] = flues; R["signs"] = [[n, *(round(float(v), 2) for v in (*(r["a"] + r["t"] * s + r["o"] * .16), )), round(float(max(0, np.ceil((r["base"] - r["h"]["datum"] - .45 * r["h"]["storey"]) / r["h"]["storey"])) * r["h"]["storey"] + r["h"]["datum"] + 2.68 * r["h"]["storey"] / UNIT), 2), *(round(float(v), 4) for v in r["t"]), round(w, 2)] for n, r, s, w in signs]
+R["signs"], moved = seat(R["signs"], Vs[~away], to[Is], R["houses"]); print("names put right", moved)  # over their own panes, before rails, beside whatever stands in front
 (OUT/"resort.json").write_text(json.dumps(R, ensure_ascii=False), encoding="utf8")
 (OUT.parent.parent/"tools"/"resort"/"houses.json").write_text("[\n" + ",\n".join(json.dumps([h["key"], round(h["P"].centroid.x), round(h["P"].centroid.y), h["kind"], h["style"], h["n"], round(h["storey"], 2), round(h["high"], 1), h["pr"].get("materiaux_des_murs"), [q["name"] for q in h.get("has", []) if q["name"]]], ensure_ascii=False) for h in houses) + "\n]\n", encoding="utf8")
 print("corners", len(V0), "->", keep.sum() + len(V), "triangles", len(I0), "->", len(I1) + len(I), "flues", len(flues), "boxes", nb.sum() + len(info))

@@ -16,6 +16,7 @@ const curve = list => x => {
 export const MID = -0.029; // z of the neck, seen from the head
 
 // ---- the jacket
+const LEG_X = curve([[0, 0.92], [0.1, 0.88], [0.22, 0.84], [0.36, 0.83], [0.5, 0.86], [0.62, 0.93], [0.74, 1]]), LEG_Z = curve([[0, 0.84], [0.1, 0.82], [0.22, 0.8], [0.36, 0.8], [0.5, 0.84], [0.62, 0.92], [0.74, 1]]);
 /** The coat was cut for riding: wide pipes for sleeves, shoulders like a board, a collar one could put a foot in. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. */
 export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
   const shade = (i, k) => SH.setXYZ(i, SH.getX(i) * k, SH.getY(i) * k, SH.getZ(i) * k);
@@ -37,12 +38,15 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
       }
       y -= 0.34 * max(0, abs(z) - 0.075) * soft(y, 0.34, 0.5);
       if (y > 0.47) y = 0.47 + (y - 0.47) * 0.6;
-      if (y < 0) (y *= 0.78), (x = x * 1.08 + 0.006); // short enough and wide enough that a knee coming up does not come through
+      if (y < 0) (y *= 0.66), (x = x * 1.03 + 0.005); // short enough and wide enough that a knee coming up does not come through
     } else if (part === 5) { // the mask of a rider ends inside the closer collar
       const low = soft(-y, 0.075, 0.14);
       (x = (x + 0.02) * (1 - 0.3 * low) - 0.02), (z *= 1 - 0.3 * low);
-    } else if (part === 2 && bone !== 13) { // thighs, where the coat lies over them
-      const top = soft(y, 0.6, 0.74);
+    } else if (part === 2 && bone !== 13) {
+      // The rider's trousers are pipes of 25 cm. These end over the boot, not on the ground, and lie closer round shin and knee; their creases are half as deep.
+      const r = hypot(x, z) + 1e-4, even = min(r, 0.12 - 0.014 * soft(y, 0.04, 0.16) + 0.01 * soft(y, 0.3, 0.5)), calm = mix(r, even, 0.55 + 0.4 * (1 - soft(y, 0.3, 0.46))) / r;
+      (x *= calm * LEG_X(y)), (z *= calm * LEG_Z(y)), (y += 0.015 * (1 - soft(y, 0, 0.24)));
+      const top = soft(y, 0.6, 0.74); // thighs, where the coat lies over them
       (x = x * (1 - 0.2 * top) - 0.008 * top), (z *= 1 - 0.08 * top);
     }
     P.setXYZ(i, x, y, z);

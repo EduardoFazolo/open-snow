@@ -92,7 +92,7 @@ function ski({ lean = 0, bend = 0.4, turn = 0, wide = 0.13, still = 0, sway = 0,
     if (w.hips.clone().add(joint).distanceTo(ankle) < long) a = up;
     else b = up;
   }
-  w.chest.copy(face).multiply(new Q().setFromAxisAngle(Y, turn * 0.6)).multiply(new Q().setFromAxisAngle(X, angle * 0.32)).multiply(new Q().setFromAxisAngle(Z, -0.42 - 0.5 * bend + 0.36 * still));
+  w.chest.copy(face).multiply(new Q().setFromAxisAngle(Y, turn * 0.6)).multiply(new Q().setFromAxisAngle(X, angle * 0.32)).multiply(new Q().setFromAxisAngle(Z, -0.34 - 0.42 * bend + 0.28 * still));
   const at = new V(0, 0.45, 0).applyQuaternion(w.chest).add(w.hips);
   look(w.head, new V(cos(aside), -0.12, sin(aside)).normalize(), Y);
   for (let i = 0; i < 2; i++) {
@@ -107,7 +107,9 @@ function ski({ lean = 0, bend = 0.4, turn = 0, wide = 0.13, still = 0, sway = 0,
   // Boots and gloves are bones of their own; the rest follows as in the figure.
   const f = new Figure();
   for (const i of SEGMENTS) f.bones[i].position.copy(c.body[i].p), f.bones[i].quaternion.copy(c.body[i].q);
-  return fingers(bonesOf(f), 0.95);
+  const pose = fingers(bonesOf(f), 0.95), hem = pose[16].q, up = Y.clone().applyQuaternion(hem); // the coat hangs down from the hips; bent forward with them it stood off behind him like a bell
+  hem.premultiply(new Q().slerp(new Q().setFromUnitVectors(up, new V(0, up.y, up.z * 0.85).normalize()), 0.75));
+  return pose;
 }
 /** On the chair of a lift: the origin 0.66 m under the seat, the hips at 0.8. A skier's skis hang from his boots, his poles lie over his knees. */
 function seated(skis) {

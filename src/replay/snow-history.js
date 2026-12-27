@@ -97,6 +97,28 @@ struct V {
   let lod=log2(strip.pixel*112.0);
   let broken=textureSampleLevel(clods,tile,uv*0.159,lod-0.47);
   let slow=textureSampleLevel(clods,tile,uv*vec2f(0.13,0.051),max(0.0,lod-1.0));
+  if (strip.broken>0.0 && (v.path.y<=-80.0 || (v.path.y<0.0 && v.path.y>=-54.0))) {
+    // Seen from close by, an old cut in soft snow has two long even walls. Here and there one of them has come down: there it is wide and shallow, and what fell lies in the bottom in pieces.
+    // Torn alike all the way, the edge became a string of beads.
+    let own=vec2f(along,0.37*sign(x)+v.path.y*0.61);
+    let long=textureSampleLevel(clods,tile,own*vec2f(0.031,1.0),max(3.0,lod-2.4));
+    let mid=textureSampleLevel(clods,tile,own*vec2f(0.083,1.0)+0.31,max(2.0,lod-1.4));
+    let fell=smoothstep(0.58,0.76,0.72*long.w+0.28*mid.w);
+    let powder=v.path.y<=-80.0;
+    let size=select(0.42,1.0,powder); // on a bank wind and sun have packed it: the cut is narrow, and less comes down
+    let halfWidth=w*(0.72+0.50*mid.w+0.30*fell);
+    let gap=abs(x-sign(x)*v.path.x)-halfWidth+size*(0.030*(mid.z-0.5)+mix(0.006,0.075,fell)*(broken.z-0.5)+mix(0.003,0.030,fell)*(broken.y-0.5));
+    let aa=0.030*size+1.34*strip.pixel;
+    let core=1.0-smoothstep(-0.82*halfWidth-aa,size*(0.050+0.10*fell)+aa,gap);
+    let deep=select(0.75*clamp(v.profile.z*(0.46+0.72*v.path.z/max(strip.tracked,0.01))*smoothstep(0.0,0.19,v.end)*(0.48+0.62*slow.z),0.0,1.0),v.profile.z*((0.17+0.83*v.path.z)*(0.38+0.84*slow.w)),powder);
+    let weight=deep*smoothstep(0.0,0.07,v.path.x+w*1.32+0.24-abs(x)); // nothing left at the edge of the strip
+    let bits=smoothstep(0.10,0.42,broken.x);
+    let trough=core*weight*(1.0-0.30*fell-0.34*fell*bits*core);
+    let lip=1.0-smoothstep(0.0,0.24*size+aa,abs(gap-0.10*size));
+    let roll=lip*weight*mix(0.16+0.22*mid.w,0.10+0.95*bits*broken.w,fell)*strip.lumps*size;
+    let cover=min(1.0,trough+roll);
+    return vec4f(0.36*cover-0.31*trough+0.42*roll,0.5*cover-0.39*trough+0.10*roll,0.0,cover);
+  }
   if (v.path.y<=-80.0) {
     // A deep, continuous trough and a soft roll along either side.
     // Store depth beyond the red channel's range in the otherwise

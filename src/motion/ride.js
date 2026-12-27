@@ -321,9 +321,9 @@ export class Ride {
     for (let i = 0; i < 2; i++) {
       const k = i * 2 - 1, own = sin(time * 2.7 + k * 1.7) * (0.009 + 0.01 * wind) + 0.008 * sin(time * 5.3 + k * 1.1) * chill + calm * (air ? 0 : 1) * (0.03 * sin(time * 0.9 + k * 1.3 + sin(time * 0.47)) + 0.02 * s.puff * sin(time * 4.4 + 0.5 * k)), hang = mine[i ? 'arm1' : 'arm0'].x * loose, other = mine[i ? 'arm0' : 'arm1'].x * loose, free = 1 - grab * (i === kind.hand ? 1 : 0);
       const wind2 = stumble * sin(time * 11 + i * 2.4);
-      const out = 0.07 + 0.07 * chill + 0.13 * calm * (air ? 0 : 1) + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.06 * c + 0.15 * pressure * (0.5 + 0.5 * min(felt, 1.6)) + 0.17 * wave + 0.12 * brake + (i ? 0.1 * heel : 0.04 + 0.34 * heel) * wide - (i ? 0.13 : 0.02) * facing + (i ? 0.08 * swingLate : 0.1 * shove) + 0.07 * slide + 0.16 * abs(shift) * (1 - grab) + 0.1 * abs(against) + own + hang + 0.05 * abs(alive.b) * chill - 0.03 * rest * loose + onHeels * facing * (i ? -0.13 : -0.16) + sway * (0.05 * swung[i].u + 0.04 * k * swung[i].t);
+      const out = 0.07 + 0.2 * clamp(landed, 0, 1) + 0.07 * chill + 0.13 * calm * (air ? 0 : 1) + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.06 * c + 0.15 * pressure * (0.5 + 0.5 * min(felt, 1.6)) + 0.17 * wave + 0.12 * brake + (i ? 0.1 * heel : 0.04 + 0.34 * heel) * wide - (i ? 0.13 : 0.02) * facing + (i ? 0.08 * swingLate : 0.1 * shove) + 0.07 * slide + 0.16 * abs(shift) * (1 - grab) + 0.1 * abs(against) + own + hang + 0.05 * abs(alive.b) * chill - 0.03 * rest * loose + onHeels * facing * (i ? -0.13 : -0.16) + sway * (0.05 * swung[i].u + 0.04 * k * swung[i].t);
       const ahead = 0.15 + onHeels * facing * (i ? 0.07 : 0.2) - (i ? 0.07 : 0.08) * onToes * facing - sway * 0.1 * swung[i].t + 0.05 * calm - 0.4 * late * wide + (i ? 0.1 : 0.14) * facing + k * 0.3 * lateSpin + 0.035 * alive[i ? 'b' : 'a'] * chill + 0.05 * c + (i ? 0.04 * toe - 0.42 * heel * wide : 0.03 - 0.16 * heel * wide) + 0.07 * brake + 0.03 * k * transfer + spinning * k * 0.18 + k * (0.13 * shift - 0.3 * against) * (1 - grab) - 0.26 * r.charge * (1 - shove) + (i ? 0.02 * swingLate : 0.16 * shove) + 0.2 * wind2 + own + 0.9 * other * k + 0.4 * hang + 0.45 * sweep;
-      const lift = -0.46 + 0.1 * max(hit, 0) + facing * (0.06 + (i ? 0.03 * onHeels : 0.05 * onHeels + 0.05 * onToes)) - sway * 0.09 * swung[i].u + 0.055 * calm + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) * wide + 0.07 * c + 0.05 * pressure + 0.2 * wave + (i ? 0.06 : 0.1) * pop + (i ? 0.08 * swingLate : 0.12 * shove) + 0.12 * wind2 - 0.3 * sweep + 0.22 * legsLate * (i ? 0.6 : 1) + 0.05 * k * transfer + own + 0.8 * hang - 0.06 * rest * loose - (i ? 0.16 : 0) * heel - 0.7 * m.press * (i ? 0.5 : 1) + 0.03 * k * edge + (0.09 * abs(shift) + 0.12 * abs(against)) * (1 - grab) + 0.1 * slide * (i ? 0.6 : 1) - 0.05 * puff;
+      const lift = -0.46 + 0.1 * max(hit, 0) + 0.1 * clamp(landed, 0, 1) + facing * (0.06 + (i ? 0.03 * onHeels : 0.05 * onHeels + 0.05 * onToes)) - sway * 0.09 * swung[i].u + 0.055 * calm + 0.05 * chill + 0.03 * alive[i ? 'a' : 'b'] * chill + 0.16 * abs(late) * wide + 0.07 * c + 0.05 * pressure + 0.2 * wave + (i ? 0.06 : 0.1) * pop + (i ? 0.08 * swingLate : 0.12 * shove) + 0.12 * wind2 - 0.3 * sweep + 0.22 * legsLate * (i ? 0.6 : 1) + 0.05 * k * transfer + own + 0.8 * hang - 0.06 * rest * loose - (i ? 0.16 : 0) * heel - 0.7 * m.press * (i ? 0.5 : 1) + 0.03 * k * edge + (0.09 * abs(shift) + 0.12 * abs(against)) * (1 - grab) + 0.1 * slide * (i ? 0.6 : 1) - 0.05 * puff;
       w.wrist[i].copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
       v.set(ahead + 0.03, lift - 0.02, k * out * (0.62 + 0.38 * calm));
       if (m.aloft > 0.001) {
@@ -376,7 +376,7 @@ export class Ride {
       for (let i = 0; i < 2; i++) {
         const k = i * 2 - 1, held = i === kind.hand ? grab : 0;
         u.copy(eye).addScaledVector(gaze, FORE[i] + 0.05 * swung[i].t - 0.1 * r.charge).addScaledVector(pivot, k * (0.31 + 0.05 * pressure + 0.08 * m.aloft * (1 - abs(spinning))) + 0.05 * late)
-          .addScaledVector(up, DOWN[i] + 0.04 * swung[i].u - 0.1 * sweep + 0.05 * pressure - 0.09 * k * clamp(bank, -0.8, 0.8) + 0.06 * m.aloft + 0.3 * mine[i ? 'arm1' : 'arm0'].x * loose);
+          .addScaledVector(up, DOWN[i] + 0.04 * swung[i].u - 0.1 * sweep + 0.05 * pressure - 0.09 * k * clamp(bank, -0.8, 0.8) + 0.06 * m.aloft + 0.13 * clamp(landed, 0, 1) + 0.3 * mine[i ? 'arm1' : 'arm0'].x * loose);
         w.wrist[i].lerp(u, eyes * (1 - held) * (1 - 0.35 * stumble));
         w.elbow[i].lerp(v.copy(up).multiplyScalar(-0.8).addScaledVector(pivot, 0.75 * k).addScaledVector(gaze, -0.3), eyes * (1 - held));
       }
@@ -388,7 +388,8 @@ export class Ride {
         const k = i * 2 - 1;
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         let x = v.x + 0.08 * sign(bank || 1), z = v.z + 0.1 * k + 0.14, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
-        const high = v.y - snow, near = max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
+        const high = v.y - snow, over = max(smooth(abs(bank), 0.15, 0.4), i ? smooth(stumble, 0.6, 0.85) : 0), // crouched deep after a straight landing both shoulders are low as well: there nobody reaches for the snow
+          near = over * max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
         if (near < 0.01) continue;
         if (!i && spread > 0.01) {
           // On his heels beside him, as far out as the arm is long: on a steep slope the snow is close to his shoulder, and right under it the arm would fold up.

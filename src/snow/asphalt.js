@@ -1,19 +1,23 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
 import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
-import { chosen } from './lights.js';
+import { chosen, chosenPanes } from './lights.js';
 // The main roads of the villages are kept bare: black asphalt, wet from salt and melted snow (docs/VILLAGE.md). Where it shows and where it is painted white comes from src/snow/street.js, once a spot; here is
 // what light does on it. By day it is dark and mirrors a dull sky, at night every lamp stands in it as a long soft streak: that is nothing but the shine of a rough wet floor seen at a flat angle.
-const MOST = 18; // lamps and cars that shine in it at once
+const MOST = 18, PANES = 8; // lamps and cars that shine in it at once, and shops
+const HIGH = 1.1; // half as high as a shop window
 const BEAM = [0.92, 0.96, 1], TAIL = [1, 0.05, 0.03];
+const WHITE = [1.9, 1.95, 2.08], WARM = [1.9, 1, 0.45]; // how bright a square metre of shop window is, and of a restaurant's
 
 // Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
 const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
 
 export class Asphalt {
-  at = uniformArray(Array.from({ length: MOST }, () => new THREE.Vector4()));
-  tint = uniformArray(Array.from({ length: MOST }, () => new THREE.Vector4()));
+  at = uniformArray(Array.from({ length: MOST + PANES }, () => new THREE.Vector4())); // of a shop (from MOST on) w is half its width
+  tint = uniformArray(Array.from({ length: MOST + PANES }, () => new THREE.Vector4())); // and here the way it looks
   many = uniform(0, 'int');
+  open = uniform(0, 'int'); // so many shops
+  shops = null; // the lit ones of the villages: { at: [x, y, z, ...], out, half, warm } (src/resort/details.js)
   lamps = null;
   cars = null; // () => what drives and stands near him (src/people/cars.js)
   /** t: the ground (terrain-view.js), noise: its cube of noise, streetAt, settsAt(place, metres a pixel): what street.js says. */
@@ -32,7 +36,7 @@ export class Asphalt {
   }
   /** Once a picture. cam: the eye. */
   follow(cam) {
-    if (!this.lamps || this.t.lamps.value <= 0) return void (this.many.value = 0);
+    if (!this.lamps || this.t.lamps.value <= 0) return void (this.many.value = this.open.value = 0);
     const { x, z } = cam.position, e = cam.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, dx = -e[8] / l, dz = -e[10] / l;
     let n = 0;
     const put = (px, py, pz, c, s) => { if (n < MOST && s > 0.01) (this.at.array[n].set(px, py, pz, 0), this.tint.array[n++].set(c[0] * s, c[1] * s, c[2] * s, 0)); };
@@ -44,6 +48,13 @@ export class Asphalt {
       for (const w of [-0.62, 0.62]) put(c.x + fx * k - fz * w, c.y + (front ? 0.68 : 0.85), c.z + fz * k + fx * w, front ? BEAM : TAIL, (front ? 26 * Math.max(to, 0) ** 6 + 2 : c.brake > 0.3 ? 7 : 2.2) * fade);
     }
     this.many.value = n;
+    n = 0;
+    if (this.shops) for (const [i, s] of chosenPanes(this.shops, x, z, dx, dz, PANES)) {
+      const { at, out, half, warm } = this.shops, c = warm[i] ? WARM : WHITE;
+      this.at.array[MOST + n].set(at[3 * i], at[3 * i + 1], at[3 * i + 2], half[i]);
+      this.tint.array[MOST + n++].set(c[0] * s, c[1] * s, c[2] * s, out[i]);
+    }
+    this.open.value = n;
   }
   /** What one sees of it. wp: the place, up: the ground's own normal, white: how much paint, below 0 the stones of a pavement, wheel: 1 where tyres run, lit: how much sun arrives, extra: lamps and windows on it (light, not yet its colour), grain: a picture of small slopes. */
   shade({ wp, up, white: kind, wheel, lit, V, px, extra, grain, dpx, dpy, open }) {
@@ -81,6 +92,19 @@ export class Asphalt {
         Loop({ start: int(0), end: this.many, type: 'int', condition: '<' }, ({ i }) => {
           const to = this.at.element(i).xyz.sub(wp).toVar(), d2 = dot(to, to).toVar();
           seen.addAssign(this.tint.element(i).xyz.mul(t.lamps).mul(shine(to.div(d2.sqrt()), wet)).div(d2.max(1)));
+        });
+      });
+      // Shop windows are broad: the road shows that point of each which lies nearest to where the ray goes, and the broader it is, the thinner its light is spread.
+      If(this.open.greaterThan(0), () => {
+        const wet = rough.max(px.mul(0.4).min(0.3)).max(0.32).toVar(), a = wet.mul(wet);
+        Loop({ start: int(0), end: this.open, type: 'int', condition: '<' }, ({ i }) => {
+          const l = this.at.element(i.add(MOST)), c = this.tint.element(i.add(MOST)), out = vec3(sin(c.w), 0, cos(c.w)).toVar(), mid = l.xyz.sub(wp).toVar(), far = length(mid).toVar(), before = dot(mid, out).negate().toVar();
+          If(before.greaterThan(0), () => {
+            const miss = ray.mul(min(before.div(max(dot(ray, out).negate(), 0.02)), far.mul(3))).sub(mid).toVar(), u = dot(miss, vec3(out.z, 0, out.x.negate())).clamp(l.w.negate(), l.w), v = miss.y.clamp(-HIGH, HIGH);
+            const to = mid.add(vec3(out.z.mul(u), v, out.x.mul(u).negate())).toVar(), d2 = dot(to, to).max(1).toVar(), d = d2.sqrt();
+            const thin = a.div(a.add(l.w.div(d).mul(0.5))).mul(a.div(a.add(float(HIGH * 0.5).div(d))));
+            seen.addAssign(c.xyz.mul(t.lamps).mul(l.w.mul(4 * HIGH)).mul(before.div(far)).mul(smoothstep(0, 3, before)).mul(shine(to.div(d), wet)).mul(thin).div(d2));
+          });
         });
       });
       return base.mul(light).add(seen);

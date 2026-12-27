@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
-import { chosen } from '../src/snow/lights.js';
+import { chosen, chosenPanes } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
 
 const meta = { width: 1024, height: 512, step: 2, west: -300, north: 100 }, row = meta.width >> 2, top = row * (meta.height >> 2), across = (meta.width * 2) / CELL, first = (across * ((meta.height * 2) / CELL)) / 2;
@@ -70,6 +70,21 @@ test('the lamps that shine in the road fade in and out while one walks, none jum
     last = now;
   }
   assert.ok(most < 0.09, `a jump of ${most}`);
+});
+test('the shop windows that shine in the road fade too, also when one steps behind their wall', () => {
+  const all = { at: [], out: [] };
+  for (let i = 0; i < 40; i++) all.at.push(i % 2 ? 14 : -9, 0, -i * 7), all.out.push(i % 2 ? -Math.PI / 2 : Math.PI / 2); // both sides of a street, looking at each other
+  for (const way of [t => [2, -t, 0, -1], t => [30 - t / 4, -90, -1, 0]]) { // along it, and through the houses across it
+    let last = null, most = 0;
+    for (let t = 0; t < 240; t += 0.4) {
+      const [x, z, dx, dz] = way(t), now = new Map(chosenPanes(all, x, z, dx, dz, 8));
+      for (const i of now.keys()) assert.ok((x - all.at[3 * i]) * Math.sin(all.out[i]) > -4, 'seen from behind');
+      if (last) for (const k of new Set([...last.keys(), ...now.keys()])) most = Math.max(most, Math.abs((last.get(k) ?? 0) - (now.get(k) ?? 0)));
+      last = now;
+    }
+    assert.ok(most < 0.25, `a jump of ${most}`);
+
+  }
 });
 test('without the file there are no ways, and a file for another map is refused', () => {
   const map = under(lanes().buffer, null, meta);

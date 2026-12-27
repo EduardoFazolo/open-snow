@@ -2,6 +2,7 @@ import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
 import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
 import { inHall } from './halls.js';
+import { BAYS, shop as shopAt } from './shops.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -125,6 +126,7 @@ function stationShells(data, v) {
 }
 
 export function details(resort, v, basic, cores) {
+  const shining = (resort.t.asphalt.shops = { at: [], out: [], half: [], warm: [] });
   const looks = new Map([...(resort.data.houses ?? []), ...(resort.data.looks ?? []).map(([, , style, seed]) => [seed, style])]);
   const shells = stationShells(resort.data, v);
   const holes = new Map(); // walls that open into a hall (halls.js)
@@ -494,6 +496,11 @@ export function details(resort, v, basic, cores) {
     const recess = 0.38 + 0.47 * seed;
     if (!blank && L > 1.4 && (y < 2150 || family === TIMBER)) {
       if (shop && !(says & 16)) put(blind, L / 2, 2.52, 0, L - 0.1);
+      if (shop) for (let j = 0, n; j < count; j += n) { // each lit shop whole, for its light on the wet road (src/snow/asphalt.js)
+        n = Math.min(BAYS - ((j + wing) % BAYS), count - j);
+        const { lit, what } = shopAt(seed, j + wing, shop, wing), u = (j + n / 2) * bay;
+        if (lit) shining.at.push(x + c * u, y + 1.27 * up, z + s * u), shining.out.push(Math.atan2(-s, c)), shining.half.push((n * bay * 0.9) / 2), shining.warm.push(what === 3);
+      }
       for (let j = 0; j < count; j++) {
         const u = (j + 0.5) * bay;
         if (j === core) continue;

@@ -113,11 +113,11 @@ const relief = (at, look, dx, dy, px) => {
   // A line thinner than a pixel becomes as wide as one and as much fainter, or it would crawl.
   const mark = (off, wide) => { const w = px.mul(0.7).max(wide).toVar(); return d.sub(off).abs().sub(0.0004).max(0).div(w).pow(2).negate().exp().mul(float(wide).div(w)); };
   const seam = s.b.sub(0.5).abs().lessThan(0.12).select(float(1), float(0)), zip = step(0.75, s.b), dash = mix(along.x.mul(REPEAT / 0.0036).fract().sub(0.5).abs().smoothstep(0.12, 0.22).oneMinus(), 0.6, px.smoothstep(0.0006, 0.0014));
-  const groove = mark(0, 0.0015).mul(zip.oneMinus()).toVar(), thread = mark(0.005, 0.0006).mul(seam).add(mark(0, 0.0006).mul(seam.oneMinus()).mul(zip.oneMinus())).mul(dash).toVar();
+  const groove = mark(0, 0.0008).mul(zip.oneMinus()).toVar(), thread = mark(0.005, 0.0006).mul(seam).add(mark(0, 0.0006).mul(seam.oneMinus()).mul(zip.oneMinus())).mul(dash).toVar();
   const tape = d.smoothstep(0.0085, px.add(0.0095)).oneMinus().mul(zip).toVar(), teeth = d.smoothstep(0.002, px.add(0.003)).oneMinus().mul(zip).toVar();
   const pull = texture(crumple, vec2(along.x.mul(6), along.y.mul(1.3))).grad(vec2(dx.dot(dx).sqrt().mul(6), 0), vec2(0, dy.dot(dy).sqrt().mul(1.3))).r.sub(0.46).mul(d.div(-0.013).exp()).mul(look.z).mul(0.0014);
   const h = fold.add(worn).add(on.mul(pull.add(groove.mul(seam.mul(0.0009).add(0.0004)).negate()).add(thread.mul(-0.0004)).add(tape.mul(0.0012)).add(teeth.mul(0.0008)).add(s.a.mul(0.0022))));
-  return { h, dark: on.mul(groove.mul(0.6).add(thread.mul(0.22))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
+  return { h, dark: on.mul(groove.mul(0.5).add(thread.mul(0.2))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
 };
 const pixel = (dx, dy) => dx.dot(dx).max(dy.dot(dy)).sqrt().mul(REPEAT);
 /** The light on the folds, on top of the woven normal. */

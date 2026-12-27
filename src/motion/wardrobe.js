@@ -37,11 +37,11 @@ const SHELL_JACKET = {
 /** Trousers: side and inner seam, knee piece, seat seam, a pocket with a flap on the thigh. */
 const CARGO = { leg: { lines: [line(0.25, 0, 0.86), line(-0.25, 0, 0.86), { at: [[-0.25, 0.5], [0, 0.535], [0.25, 0.5]] }, { at: [[-0.25, 0.33], [0, 0.3], [0.25, 0.33]] }, ring(0.075), ring(0.2, 'seam')], patches: [{ turn: 0.25, y: 0.6, wide: 0.13, high: 0.15 }, { turn: 0.25, y: 0.665, wide: 0.14, high: 0.045 }] } };
 /** Gloves, laid flat: x across the hand in metres (thumb side positive), y along it, 0 at the wrist, the fingertips at -0.17. back and palm. */
-const FINGERS = [0.042, 0.0145, -0.0125, -0.04], flat = (kind, ...at) => ({ kind, at });
+const FINGERS = [0.0395, 0.0135, -0.0125, -0.0372], flat = (kind, ...at) => ({ kind, at });
 const GLOVE = {
   back: {
-    lines: [flat('seam', [-0.06, -0.091], [0.06, -0.091]), flat('stitch', [-0.05, -0.034], [0, -0.041], [0.05, -0.034]), ...FINGERS.flatMap(x => [flat('stitch', [x - 0.0085, -0.1], [x - 0.0075, -0.17]), flat('stitch', [x + 0.0085, -0.1], [x + 0.0075, -0.17]), flat('seam', [x - 0.013, -0.128], [x + 0.013, -0.128])])],
-    patches: [{ x: 0, y: -0.074, wide: 0.092, high: 0.02 }],
+    lines: [...[-0.1015, -0.08, -0.066, -0.0525].map(y => flat('stitch', [-0.046, y], [0.046, y])), ...FINGERS.flatMap(x => [flat('stitch', [x - 0.0085, -0.1], [x - 0.0075, -0.17]), flat('stitch', [x + 0.0085, -0.1], [x + 0.0075, -0.17]), flat('seam', [x - 0.013, -0.128], [x + 0.013, -0.128])])],
+    patches: [], // the padding is modelled
   },
   palm: {
     lines: [flat('seam', [0.018, -0.028], [0.027, -0.06], [0.047, -0.088]), flat('seam', [-0.06, -0.096], [0.06, -0.096]), ...FINGERS.map(x => flat('seam', [x - 0.014, -0.146], [x + 0.014, -0.146]))],
@@ -68,7 +68,7 @@ export const patternOf = (o, piece) => {
  *  thick: how far its hems, cuffs and collar stand out where it is turned in and sewn, metres */
 const fabric = o => ({ weave: 1, grain: 1.48, size: 1, rough: 0, fuzz: 0, folds: 1, quilt: 0, tubes: 0, crisp: 0.0016, sheen: 0.8, sewn: 1, thin: 0.5, stiff: 1, weight: 1, snow: 1, thick: 0.003, ...o });
 export const FABRICS = {
-  shell: fabric({ rough: 0.12, folds: 0.8, crisp: 0.0006, sheen: 0.2 }),
+  shell: fabric({ rough: 0.12, folds: 0.65, crisp: 0.0015, sheen: 0.35 }),
   twill: fabric({ weave: 2, grain: 2.25, rough: 0.13, fuzz: 0.05, folds: 1, crisp: 0.00095, sheen: 0.25, thin: 0.25, stiff: 0.35 }),
   leather: fabric({ weave: 3, sheen: 0.3, thin: 0, thick: 0.004 }),
   softshell: fabric({ rough: 0.12, folds: 0.8, crisp: 0.0006, sheen: 0.2 }),
@@ -127,12 +127,12 @@ const curve = (rows, y, none) => {
 const SECTION = { 3: ['trousers', 'legs'], 5: ['trousers', 'legs'], 13: ['trousers', 'seat'], 7: ['jacket', 'sleeves'], 9: ['jacket', 'sleeves'], 14: ['jacket', 'trunk'], 16: ['jacket', 'trunk'], 17: ['jacket', 'hood'] };
 /** Cuts the model: 12 numbers a corner, place first, bone at 9. The nets of the cloth go through here too. */
 export function cut(o, data) {
-  const cuts = { jacket: garment(o, 'jacket').cut, trousers: garment(o, 'trousers').cut }, { slim = 0.0035 } = garment(o, 'gloves');
+  const cuts = { jacket: garment(o, 'jacket').cut, trousers: garment(o, 'trousers').cut }, { slim = 0 } = garment(o, 'gloves');
   for (let j = 0; j < data.length; j += 12) {
     const bone = data[j + 9];
-    // Fingers were modelled as thick as sausages: slim is how far their skin goes in, metres, nothing where they meet the hand. The thumb belongs to the hand.
-    if (bone >= 11 && bone <= 25 && (bone < 13 || bone > 17)) {
-      const thin = slim * (bone > 17 ? soft(-data[j + 1], 0.108, 0.128) : 0.8 * soft(data[j], 0.052, 0.066)) + (bone < 13 && data[j + 6] < 0.25 && data[j + 7] < 0.25 ? 0.01 * soft(-data[j + 1], 0.086, 0.11) : 0); // the back of the hand ended in the air above the knuckles
+    // slim: how far the skin of the fingers goes in, metres, nothing where they meet the hand: thinner or thicker gloves than the modelled ones.
+    if (slim && bone >= 18 && bone <= 25) {
+      const thin = slim * soft(-data[j + 1], 0.1, 0.12);
       for (let k = 0; k < 3; k++) data[j + k] -= thin * data[j + 3 + k];
     }
     const to = SECTION[bone], s = to && cuts[to[0]][to[1]];

@@ -43,6 +43,7 @@ import {
   positionViewDirection,
   positionView, cameraProjectionMatrix, cameraViewMatrix, vec4,
   screenCoordinate,
+  faceDirection,
   frameId,
   normalMap as normalMapped,
   specularColor,
@@ -55,6 +56,7 @@ const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0);
 
 const PART = b => (b === 0 ? 0 : b === 1 || b === 2 ? 4 : b === 3 || b === 5 || b === 13 ? 2 : b === 15 ? 5 : b === 11 || b === 12 || b >= 18 ? 3 : 1); // of PARTS in wardrobe.js, by bone
+const HANDS = b => b === 11 || b === 12 || (b >= 18 && b <= 25);
 /** tips: fingers bend in the middle too (bones from TIP on, for the drawn rider only). outfit: from the wardrobe. thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
 export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   const g = new THREE.BufferGeometry();
@@ -136,7 +138,17 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       tile = Math.floor(u) + 4 * Math.floor(v);
     const scan = scans[tile],
       bone = data[j + 9];
-    if (
+    if (HANDS(bone) && data[j + 10] === bone) {
+      // Hand and fingers: across, tools/rider/glovebake.mjs has measured over the skin; the same size of weave on every side of them.
+      surface[11 * i] = (((v % 1) - 0.514) * 0.24) / 0.972 / 0.28;
+      surface[11 * i + 1] = sewn[j + 1] / 0.28;
+      surface[11 * i + 2] = 0.5;
+    } else if (HANDS(bone) && (tile === 9 || tile === 8)) {
+      // the strap is woven webbing: coarse, and no plastic
+      surface[11 * i] = Math.atan2(data[j + 2], data[j]) * 0.32;
+      surface[11 * i + 1] = data[j + 1] / 0.14;
+      surface[11 * i + 2] = 0.5;
+    } else if (
       scan &&
       ((tile === 0 && (bone === 11 || bone === 12 || (bone >= 18 && bone <= 25))) ||
         (tile === 1 && (bone === 3 || bone === 5)) ||
@@ -170,11 +182,14 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       surface.set([spot[0], spot[1], cloth * (data[j + 3] * (part === 17 ? spot[4] : x) + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 11 + 6);
     } else {
       // Everything else only needs to know which field of snow it lies in; the bottom of the board and the linings in none.
-      if (!lie(part, x, y, z, spot)) onNet(part, x, y, z, spot);
+      // Round a glove the snow is counted from the middle of the bent fingers, back and palm each on its own half: across the end of the count it would be smeared over a knuckle as white threads.
+      const hand = HANDS(part), palmSide = part === 11 || (part > 17 && part < 22) ? 1 : -1, bend = hand && y < -0.095 ? (1 - Math.cos(8.5 * (y + 0.095))) / 8.5 : 0;
+      const across = hand && y < -0.03 ? palmSide * (tile === 0 ? Math.min : Math.max)(palmSide * z - bend, tile === 0 ? -1e-4 : 1e-4) : z;
+      if (!lie(part, x, y, across, spot)) onNet(part, x, y, z, spot);
       const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
       surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
       // Hand and fingers, not the strap and the ball in the wrist: the palm is the side painted in its own field.
-      if (part === 11 || part === 12 || (part >= 18 && part <= 25)) if (y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
+      if (hand && y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
     }
   }
   closeSeams(index, surface, 11, 6);
@@ -409,7 +424,7 @@ export class Figure {
       this.interior = mesh.material.clone();
       this.interior.gloss = this.exterior.gloss;
 
-      this.interior.side = THREE.FrontSide;
+      this.interior.side = THREE.DoubleSide; // a fold that hangs over shows its inside: open, one saw the snow through his sleeve
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
       this.sleeve = uniform(0.2); // m: nearer to the lens than this a sleeve is cut off
@@ -418,7 +433,8 @@ export class Figure {
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
       // ahead 3: sleeves, gloves and, while it points his way, the board: so he sees himself riding. Legs without a trunk above them look severed.
       // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
-      const bone = varying(float(attribute('skinIndex', 'uvec4').x)),
+      // One number for a whole triangle: halfway between a hand (12) and its finger (25) there is no bone 17 that would have to be hidden.
+      const bone = varying(float(attribute('skinIndex', 'uvec4').x)).setInterpolation('flat'),
         gear = bone.lessThan(2.5).or(bone.greaterThan(28.5)),
         arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5)));
       // A hand that comes too close to the lens goes as a whole, thinning out, not torn to shreds where it crosses a line.
@@ -430,6 +446,7 @@ export class Figure {
         .lessThan(0.5)
         .or(this.ahead.greaterThan(1.5).and(arm))
         .or(this.ahead.greaterThan(2.5).and(gear).and(this.deck.greaterThan(grain)))
+        .and(faceDirection.greaterThan(0).or(arm.and(positionView.length().greaterThan(0.3))))
         .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)))
         .select(float(1), float(0));
       this.interior.alphaTest = 0.5;

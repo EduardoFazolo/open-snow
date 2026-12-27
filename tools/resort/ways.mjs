@@ -114,18 +114,21 @@ fs.writeFileSync('public/resort/posts.bin', new Float32Array(posts));
 // public/resort/banks.bin, twelve bytes each: x, z as floats, then its heading (256 to the turn; the road lies on its left), how broad and how high (50 to the metre), and a number of its own. Sorted into squares of 24 m. Read by src/resort/banks.js.
 const across = grid(segments, 24, ([a, b, c, d]) => hypot(c - a, d - b) / 2 + 6, ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2]), cars = []; for (let i = 0; i < things.length; i += 9) if (things[i] === 1 || things[i] === 7) cars.push([things[i + 1], things[i + 3]]);
 const carsAt = grid(cars, 24, () => 6, c => c), built = grid(houses, 60, h => 60 + max(h[3], h[4]), h => h), banks = [];
+// They are low and narrow (the reference walk: ankle to knee high, half a metre to a metre and a half across) and change along the way; only where roads meet and on roundabouts the plough pushes real heaps together.
+const meets = new Map(), knot = ([x, z]) => round(x) + ' ' + round(z); for (const r of roads) for (const e of [r.pts[0], r.pts.at(-1)]) meets.set(knot(e), [...(meets.get(knot(e)) ?? []), [e, r]]);
+const corners = grid([...meets.values()].filter(l => l.length > 2 && l.some(([, r]) => r.bare)).map(l => l[0][0]), 24, () => 17, c => c), heaped = (x, z, r) => r.ring || corners(x, z).some(c => hypot(c[0] - x, c[1] - z) < 17);
 let from = 0;
 for (const r of roads) if (++from && r.bare) for (const side of [-1, 1]) {
   const line = soft(r.pts, 1.15, 0); let next = 0;
   for (let i = 1; i < line.length - 1; i++) {
     if (i < next) continue;
     const [x, z] = line[i], dx = line[i + 1][0] - line[i - 1][0], dz = line[i + 1][1] - line[i - 1][1], L = hypot(dx, dz) || 1, nx = (-dz / L) * side, nz = (dx / L) * side, s = i * 1.15 + (side > 0 ? 500 : 0), seed = from * 37,
-      wide = (r.main ? 0.5 + 0.38 * wave(s / 11, seed) : 0.55 + 0.5 * wave(s / 11, seed)), off = r.wide / 2 + wide * 0.86 - 0.12, px = x + nx * off, pz = z + nz * off, near = built(px, pz).length > 0 || lampsAt(px, pz).length > 0;
+      big = heaped(x, z, r) && wave(s / 7, seed + 7000) > 0.62, wide = big ? 0.95 : 0.46 + 0.4 * wave(s / 8, seed), off = r.wide / 2 + max(wide * 0.86 - 0.12, 0.42), px = x + nx * off, pz = z + nz * off, near = built(px, pz).length > 0 || lampsAt(px, pz).length > 0;
     next = i + 2;
     if (!near || wall(px, pz) < wide + 0.25 || ground.surface(px, pz, 0) > 0.25 || carsAt(px, pz).some(c => hypot(c[0] - px, c[1] - pz) < 2.7) || wave(s / 17, seed + 9000) < 0.12 || stone(px, pz) < wide * 0.62 || ends.some(([a, b]) => { const u = (px - a[0]) * (a[0] - b[0]) + (pz - a[1]) * (a[1] - b[1]), d = hypot(px - a[0], pz - a[1]); return d < 7 && u > 0; })) continue; // where a pavement ends they walk on over the road's edge
     // Whatever else is driven or walked here keeps its way: other roads with their whole width, paths where they cross.
     if (across(px, pz).some(([ax, az, bx, bz, pairs, w]) => { const ex = bx - ax, ez = bz - az, l = ex * ex + ez * ez || 1, t = min(max(((px - ax) * ex + (pz - az) * ez) / l, 0), 1), d = hypot(px - ax - t * ex, pz - az - t * ez), along = abs(ex * dx + ez * dz) / Math.sqrt(l) / L; return pairs ? d < w / 2 + 0.3 + (along < 0.9 ? 0.9 : 0) : along < 0.8 && d < 1.5; })) continue;
-    banks.push({ x: px, z: pz, a: Math.atan2(dx * side, -dz * side) + (dice(s + seed) - 0.5) * 0.24, wide: wide * (0.9 + 0.25 * dice(s + seed + 1)), high: 0.3 + 0.6 * wave(s / 9, seed + 4000) ** 1.3 * (0.75 + 0.5 * dice(s + seed + 2)), own: dice(s + seed + 3) });
+    banks.push({ x: px, z: pz, a: Math.atan2(dx * side, -dz * side) + (dice(s + seed) - 0.5) * 0.24, wide: wide * (0.85 + 0.3 * dice(s + seed + 1)), high: big ? 0.6 + 0.4 * dice(s + seed + 2) : 0.13 + 0.26 * wave(s / 6, seed + 4000) ** 1.5 * (0.7 + 0.6 * dice(s + seed + 2)), own: dice(s + seed + 3) });
   }
 }
 const bytes = pack(segments, meta);

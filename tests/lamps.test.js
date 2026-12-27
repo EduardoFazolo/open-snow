@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { Lamps, MOST } from '../src/snow/lamps.js';
+import { chalets } from '../src/resort/farlamps.js';
 import { HIGH, LAMPS, LOW, REACH, head, level, read } from '../src/resort/lampfile.js';
 
 const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = existsSync('data/baked/lamps.f32');
@@ -53,4 +54,15 @@ test('the snow at the foot of a lamp is lit, not burnt, and the light ends softl
     assert.equal(level(kind, REACH), 0);
   }
   assert.ok(level(HIGH, 0) > 6 * level(HIGH, 12), 'the hood gathers the light: dark between the lamps');
+});
+test('a far window shines only on the wall of a real house, never up where only stations stand', { skip: !real }, () => {
+  const boxes = new Float32Array(file('data/baked/buildings.box.f32')), at = chalets(boxes, () => 1650);
+  assert.ok(at.length / 4 > 2000 && at.length / 4 < 8000);
+  assert.deepEqual(at, chalets(boxes, () => 1650));
+  assert.equal(chalets(boxes, () => 2300).length, 0);
+  for (let i = 0; i < at.length; i += 40) {
+    let near = false;
+    for (let k = 0; k < boxes.length && !near; k += 6) { const [x, z, a, w, d] = boxes.subarray(k, k + 5), c = Math.cos(a), s = Math.sin(a), u = Math.abs((at[i] - x) * c + (at[i + 2] - z) * s) - w, v = Math.abs((at[i + 2] - z) * c - (at[i] - x) * s) - d; near = Math.abs(Math.max(u, v) - 0.1) < 0.01; }
+    assert.ok(near, 'a window in the air');
+  }
 });

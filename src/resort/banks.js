@@ -1,10 +1,18 @@
 import * as THREE from 'three/webgpu';
-import { cameraPosition, cos, dot, float, floor, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
+import { cameraPosition, cos, dot, float, floor, fract, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { bring } from '../bring.js';
 import { read } from './bankfile.js';
 // The banks of old snow the plough leaves beside the bare roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
 // behind, set with broken clods. Where they lie: public/resort/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
 // world, so no two are the same. Two calls: fine near the eye, plain further off, none beyond REACH.
+// Everybody steps on them: boot prints a hand apart, some over one another. One print to a square of STEP metres, two such nets turned against each other; a print stays inside its square, so one look each is enough.
+const STEP = 0.42, DEEP = 0.06;
+const print = (p, seed) => {
+  const q = p.div(STEP), c = floor(q), a = fract(sin(dot(c, vec2(127.1, 311.7)).add(seed)).mul(43758.55)), b = fract(a.mul(57.31)), g = fract(a.mul(913.7)), w = a.mul(6.283), d = q.sub(c).sub(0.5).sub(vec2(b, g).sub(0.5).mul(0.24)).mul(STEP);
+  const x = dot(d, vec2(cos(w), sin(w))), y = dot(d, vec2(sin(w).negate(), cos(w))), r = length(vec2(x.div(0.145), y.div(0.062))); // 29 cm long, 12 wide
+  return smoothstep(1.3, 0.25, r).mul(g.mul(0.7).add(0.3)); // old prints: their edges have crumbled in
+};
+const trodden = p => print(p, 1).add(print(vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8))), 47)).mul(-DEEP);
 const FINE = 46, REACH = 135, TILE = 24, LONG = 1.7;
 /** A net over -1..1 along and -1..1 across (the road at -1), closest where the bank is steepest. */
 function net(along, across) {
@@ -30,18 +38,19 @@ export async function banks(resort, basic) {
     const far = smoothstep(REACH, REACH - 25, length(place.xz.sub(t.near.xz)));
     // How high it is at u along and v across, both in metres.
     const high = (u, v) => {
-      const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.36).add(31));
+      const w = place.xz.add(al.mul(u)).add(ac.mul(v)), n = t.noiseAt(vec3(w.x, 0, w.y).div(0.95).add(7)), m = t.noiseAt(vec3(w.x, 0, w.y).div(0.27).add(31));
       const e = u.div(long), s = v.div(form.x).add(n.sub(0.5).mul(0.5)), along = float(1).sub(pow(e.abs().min(1), 2.6)), front = smoothstep(-1.02, -0.34, s), back = smoothstep(1.05, -0.3, s);
       const body = along.mul(front).mul(back);
-      return body.mul(form.y).mul(n.mul(0.9).add(0.55)).add(m.sub(0.5).mul(0.24).mul(smoothstep(0.02, 0.3, body))).mul(far);
+      return body.mul(form.y).mul(n.mul(0.9).add(0.55)).add(m.sub(0.5).mul(0.22).mul(smoothstep(0.01, 0.2, body))).mul(far);
     };
     const u = positionLocal.x.mul(long), v = positionLocal.z.mul(form.x).mul(1.08), h = high(u, v).toVar(), e = 0.05, du = high(u.add(e), v).sub(h).div(e), dv = high(u, v.add(e)).sub(h).div(e);
     const on = al.mul(u).add(ac.mul(v)), pos = vec3(place.x.add(on.x), place.y.add(dot(on, form.zw)).add(h).sub(0.035), place.z.add(on.y));
     const lean = varying(form.zw.add(al.mul(du)).add(ac.mul(dv))), side = varying(v.div(form.x)), top = varying(h);
-    // Clods and crumbs in it, as far as a pixel is fine enough.
+    // Boot prints, clods and crumbs in it, as far as a pixel is fine enough.
     const px = length(positionWorld.sub(cameraPosition)).mul(length(t.pixR)), big = t.lumpAt(positionWorld.div(0.23).add(3)), small = t.lumpAt(positionWorld.div(0.075).add(17));
     const near = smoothstep(0.12, 0.03, px), close = smoothstep(0.04, 0.008, px), body = smoothstep(0.0, 0.10, top);
-    const slope = lean.add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.20).mul(close)).mul(body)), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+    const at = positionWorld.xz.add(small.yw.mul(0.022)).add(big.yw.mul(0.02)), d = 0.015, here = trodden(at), tread = vec2(trodden(at.add(vec2(d, 0))).sub(here), trodden(at.add(vec2(0, d))).sub(here)).div(d).mul(smoothstep(0.03, 0.01, px)).mul(smoothstep(0.0, 0.045, top)).mul(smoothstep(0.95, 0.35, length(lean))); // nobody stands on a steep side
+    const slope = lean.add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.3).mul(close)).mul(body)).add(tread), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     // Deep between the clods less sky arrives; at the foot towards the road hangs what the wheels threw there.
     const splash = smoothstep(-0.30, -0.95, side).mul(smoothstep(0.30, 0.75, t.noiseAt(positionWorld.div(0.6).add(50)).mul(0.6).add(big.x.mul(0.4)))).mul(body);
     const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.22).add(0.87), near.mul(body)));

@@ -6,7 +6,8 @@ import numpy as np
 from PIL import Image
 PLACES = ("avenue", "north", "middle", "second"); LUM = np.array([.2126, .7152, .0722])
 FILM = {"whole <25 25- 60- 120- >200": "11.3 53.1 24.9 9.3 1.4", "lower half 120 to 200": "17 to 22", "snow under an orange lamp": "250 208 144", "snow 5 m from it": "174 137 110", "snow 12 m from it": "118 100 102", "snow out of reach": "35 46 60", "high sky": "12 53 110", "sky at the ridge": "16 59 116",
-        "far snowy slope": "15 51 107", "forest on it": "nearly black", "asphalt dry-looking": "42 34 32", "asphalt wet": "55 51 44", "asphalt, orange streak": "216 191 124", "halo at 1 core": "134 104 49", "halo at 1.5": "94 68 42", "halo at 2": "58 48 47", "globe, outer part": "188 249 255", "pale facade lit": "102 70 54", "pale facade unlit": "70 66 80", "lit shop window": "236 237 227"}
+        "far snowy slope": "15 51 107", "forest on it": "nearly black", "asphalt dry-looking": "42 34 32", "asphalt wet": "55 51 44", "asphalt, orange streak": "216 191 124", "halo at 1 core": "134 104 49", "halo at 1.5": "94 68 42", "halo at 2": "58 48 47", "globe, outer part": "188 249 255", "pale facade lit": "102 70 54", "pale facade unlit": "70 66 80", "lit shop window": "236 237 227", "bank, rough 2 4 8 16 32 px": "7.3 12.1 16.7 18.0 19.9"}
+BANK = ("avenue", 650, 640, 760, 800) # trodden snow close by; how much its brightness changes over so many pixels of a picture 960 wide
 # Pale walls stand still in the same four views (FACE=1): place, left, top, right, bottom.
 WALLS = {"pale facade lit": [("avenue", 1440, 300, 1560, 390), ("avenue", 1190, 370, 1215, 410)], "pale facade unlit": [("middle", 10, 95, 110, 128), ("avenue", 40, 5, 110, 50)]}
 
@@ -46,6 +47,8 @@ def table(pre, hour):
     if "globes" in got: out["globe, outer part"] = say(part(got.pop("globes"), .4, .8))
     if "lit shop window" in got: out["lit shop window"] = say(part(got.pop("lit shop window"), .7, .95))
     for k, v in got.items(): out[k] = say(np.median(v, 0))
+    a = np.asarray(Image.open(f"shots/{pre}_{BANK[0]}_{hour}.png").convert("RGB").resize((960, 540), Image.LANCZOS)) @ LUM; l, t, r, b = (round(v * .6) for v in BANK[1:]); a = a[t:b, l:r]
+    out["bank, rough 2 4 8 16 32 px"] = " ".join(f"{(abs(a[:, d:] - a[:, :-d]).mean() + abs(a[d:] - a[:-d]).mean()) / 2:.1f}" for d in (2, 4, 8, 16, 32))
     return out
 
 if __name__ == "__main__":

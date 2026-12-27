@@ -372,7 +372,7 @@ export function deckSeen(cam, board) {
   const e = cam.matrixWorld.elements, long = Math.hypot(e[8], e[10]) || 1;
   seen.set(0, 0, 1).applyQuaternion(board.q);
   const along = Math.abs(seen.x * e[8] + seen.z * e[10]) / long;
-  return THREE.MathUtils.smoothstep(along, 0.6, 0.8) * THREE.MathUtils.smoothstep(seen.set(0, 1, 0).applyQuaternion(board.q).y, 0.2, 0.5);
+  return THREE.MathUtils.smoothstep(along, 0.67, 0.73) * THREE.MathUtils.smoothstep(seen.set(0, 1, 0).applyQuaternion(board.q).y, 0.3, 0.4);
 }
 export class Figure {
   root = new THREE.Group();

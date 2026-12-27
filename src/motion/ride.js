@@ -335,16 +335,20 @@ export class Ride {
       else v.multiplyScalar((0.36 + 0.18 * (1 - Math.exp((0.36 - long) / 0.18))) / long);
       w.wrist[i].add(v.applyQuaternion(back));
       if (laid > 0.001) {
-        // Laid down on his toes the front hand goes to the snow and the rear arm stretches back over the tail; on his heels both arms reach out over the board.
+        // Laid down on his toes the front hand goes to the snow and the rear arm stretches back over the tail; on his heels the front hand reaches down beside him for the snow and the rear arm lies out over the tail. Folded up before his belly, from behind he looked like a man without forearms.
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         w.wrist[i].lerp(u.set(i ? -0.16 : 0.1, i ? -0.16 : -0.5, i ? 0.28 : 0.05).add(v), 0.9 * tl * (1 - 0.6 * off));
-        w.wrist[i].lerp(u.set(i ? 0.37 : 0.31, i ? -0.1 : -0.1, i ? 0.06 : -0.27).add(v), 0.9 * hl * (1 - 0.6 * off));
+        w.wrist[i].lerp(u.set(i ? 0.33 : -0.24, i ? -0.04 : -0.36, i ? 0.27 : -0.16).add(v), 0.95 * hl * (1 - 0.6 * off));
         // On its way from one side to the other an arm swings round outside, never folded up in front of the chest.
         const near = w.wrist[i].distanceTo(v), short = max(0, 0.37 - near) * smooth(m.deep, 0.1, 0.6);
         w.wrist[i].add(u.set(0.15, -0.35, k).multiplyScalar(1.15 * short));
       }
       w.elbow[i].copy(elbow.set(-0.75, -0.75, k * (0.42 + 0.2 * pressure))).applyQuaternion(back);
-      if (laid > 0.001) w.elbow[i].lerp(u.set(i && tl > hl ? -0.35 : -0.45, i && tl > hl ? 0.1 : -0.85, k * (i && tl > hl ? 0.6 : 0.2)), 0.8 * laid);
+      if (laid > 0.001) {
+        if (tl >= hl) u.set(i ? -0.35 : -0.45, i ? 0.1 : -0.85, i ? 0.6 : -0.2);
+        else u.set(i ? 0.1 : -0.75, i ? -0.8 : 0.25, i ? 0.35 : 0.55);
+        w.elbow[i].lerp(u, 0.8 * laid);
+      }
       if (poke > 0.001 && i !== kind.hand) {
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         const quick = min(1, 2.5 * abs(spinning)); // turning, he draws it in and down: out wide it would come up beside his face
@@ -381,7 +385,7 @@ export class Ride {
       for (let i = 0; i < 2; i++) {
         const k = i * 2 - 1;
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
-        const x = v.x + 0.08 * sign(bank || 1), z = v.z + 0.1 * k + 0.14, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
+        const heels = i ? 0 : hl, x = v.x + 0.08 * sign(bank || 1) - 0.13 * heels, z = v.z + 0.1 * k + 0.14 - 0.1 * heels, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
         const high = v.y - snow, near = max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
         if (near < 0.01) continue;
         v.set(x, snow + 0.066 - 0.035 * m.soft + 0.01 * sin(time * 17 + i), z);

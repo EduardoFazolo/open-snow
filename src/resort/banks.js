@@ -50,10 +50,11 @@ export async function banks(resort, basic) {
     const px = length(positionWorld.sub(cameraPosition)).mul(length(t.pixR)), big = t.lumpAt(positionWorld.div(0.23).add(3)), small = t.lumpAt(positionWorld.div(0.075).add(17));
     const near = smoothstep(0.12, 0.03, px), close = smoothstep(0.04, 0.008, px), body = smoothstep(0.0, 0.10, top);
     const at = positionWorld.xz.add(small.yw.mul(0.022)).add(big.yw.mul(0.02)), d = 0.015, here = trodden(at), tread = vec2(trodden(at.add(vec2(d, 0))).sub(here), trodden(at.add(vec2(0, d))).sub(here)).div(d).mul(smoothstep(0.03, 0.01, px)).mul(smoothstep(0.0, 0.045, top)).mul(smoothstep(0.95, 0.35, length(lean))); // nobody stands on a steep side
-    const slope = lean.add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.3).mul(close)).mul(body)).add(tread), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
+    const torn = t.crumbs.sample(positionWorld.xz.div(1.6)).xyz.sub(0.502).toVar(); // broken snow, close by: crumbs and clods from 2 to 20 cm
+    const slope = lean.add(torn.xy.mul(1.3).mul(smoothstep(0.06, 0.02, px))).add(big.yw.mul(0.34).mul(near).add(small.yw.mul(0.3).mul(close)).mul(body)).add(tread), n = normalize(vec3(slope.x.negate(), 1, slope.y.negate()));
     // Deep between the clods less sky arrives; at the foot towards the road hangs what the wheels threw there.
     const splash = smoothstep(-0.30, -0.95, side).mul(smoothstep(0.30, 0.75, t.noiseAt(positionWorld.div(0.6).add(50)).mul(0.6).add(big.x.mul(0.4)))).mul(body);
-    const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.22).add(0.87), near.mul(body)));
+    const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.18).add(0.92), near.mul(body))).mul(torn.z.min(0).mul(0.45).mul(near).add(1));
     const mesh = Object.assign(new THREE.Mesh(g, basic(t, t.snowShade(n, positionWorld, tone), pos)), { isInstancedMesh: true, instanceMatrix: { usage: THREE.StaticDrawUsage, version: 0 }, instanceColor: null, morphTexture: null }); // as in src/people/crowd.js
     mesh.frustumCulled = false;
     mesh.count = 0;

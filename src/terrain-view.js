@@ -6,7 +6,7 @@ import { bringPicture } from './bring.js';
 import { graphics, halved, maps, smaller } from './graphics.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
-import { setts, streetSnow } from './snow/street.js';
+import { setts, streetSnow, trampled } from './snow/street.js';
 import { boxed, crossed, inside, pavements, trodden } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
@@ -1018,6 +1018,7 @@ export class TerrainView {
     this.paint = new SnowPaint();
     const streetAt = (w, px) => streetSnow({ w, px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) });
     const sprayed = dye(ground.jumps);
+    this.crumbs = scans.crumb; // torn snow in close-up: slopes and hollows
     this.asphalt = new Asphalt(this, ground, noise3, streetAt, (w, px) => setts({ w, px, area: this.area, lanes: texture(laneTex) }));
     /** How deep a place lies inside a road without snow, in metres; below 0 it is snow. */
     this.bareness = (x, z) => inside(lanes, meta, x, z).bare;
@@ -1033,6 +1034,8 @@ export class TerrainView {
         k = float(1).sub(smoothstep(0.47, 0.499, max(e.x, e.y))),
         g = ground3(p).toVar(),
         whole = mix(texture(rockTex, p.add(20000).div(40000)).level(0).r, texture(ctl, u).level(0).g, k).toVar(),
+        tread = streetAt(vec3(p.x, g.x, p.y), px).toVar(),
+        boots = trampled({ w: vec3(p.x, g.x, p.y), px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3), crumb: texture(scans.crumb), cs: sampler(scans.grain) }).toVar(),
         s = paintAt({
           p,
           g,
@@ -1050,11 +1053,11 @@ export class TerrainView {
           much: seam(p, whole, vec3(g.y.negate(), 1, g.z.negate()).normalize().y),
           whole,
           lay: heldFn({ lay: texture(stoneTex, p.add(20000).div(40000)).level(0), p: p }),
-          tread: streetAt(vec3(p.x, g.x, p.y), px),
+          tread: tread.z.greaterThan(1).select(tread, vec4(tread.xy.add(boots.xy), max(tread.z, boots.w.mul(0.45)), tread.w)),
         }).toVar(),
         n = s.element(0),
         q = s.element(3);
-      return { a: vec4(n.x, n.z, s.element(2).z, q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
+      return { a: vec4(n.x, n.z, s.element(2).z.mul(tread.z.greaterThan(1).select(1, boots.z)), q.w), b: vec4(q.x, q.y, s.element(2).y, q.z) };
     });
     // The trail, and how the board lying in it lowers it right now.
     const yields = (p, t) => (tracks.snow ? t : underFn({ p, t, a: tracks.lieAt, b: tracks.lie })),

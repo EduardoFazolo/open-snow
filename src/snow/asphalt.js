@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
 import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
 import { chosen, chosenPanes } from './lights.js';
 // The main roads of the villages are kept bare: black asphalt, wet from salt and melted snow (docs/VILLAGE.md). Where it shows and where it is painted white comes from src/snow/street.js, once a spot; here is
@@ -12,6 +12,7 @@ const WHITE = [1.9, 1.95, 2.08], WARM = [1.9, 1, 0.45]; // how bright a square m
 // Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
 const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
 
+const turned = v => vec2(v.x.mul(0.8).sub(v.y.mul(0.6)), v.x.mul(0.6).add(v.y.mul(0.8))).div(2.7);
 const GREY = vec3(0.3, 0.6, 0.1), SLAB = [vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222)]; // a grey stone and a sandy one
 
 export class Asphalt {
@@ -49,10 +50,10 @@ export class Asphalt {
       return out;
     })();
   }
-  /** Water stands in shallow places and in the ways of the wheels (pool); in between it is only damp, or dried up under a pale veil (salt). wheel: 1 where tyres run. */
-  wet(wp, wheel) {
+  /** Water stands in shallow places and in the ways of the wheels (pool); in between it is only damp, or dried up under a pale veil of salt and grit (salt): so the road is drawn out along the way one drives. wheel: 1 where tyres run. */
+  wet(wp, wheel, stones = 0) {
     const nz = (p, s) => this.noise.sample(p.div(24 * s)).level(0), broad = nz(wp, 6.1).toVar(), mid = nz(wp.add(5), 1.9).toVar(), small = nz(wp.add(9), 0.42).toVar();
-    const damp = broad.x.mul(0.42).add(mid.x.mul(0.40)).add(small.x.mul(0.18)).add(wheel.mul(0.08)).toVar();
+    const damp = broad.x.mul(0.36).add(mid.x.mul(0.30)).add(small.x.mul(0.18)).add(wheel.mul(0.16)).add(0.05).add(stones).toVar();
     return { broad, mid, small, pool: smoothstep(0.50, 0.60, damp).toVar(), salt: smoothstep(0.50, 0.37, damp).toVar() };
   }
   tar = (pool, salt) => mix(mix(vec3(0.050, 0.050, 0.052), vec3(0.135, 0.136, 0.138), salt), vec3(0.021, 0.022, 0.024), pool);
@@ -98,13 +99,14 @@ export class Asphalt {
     return Fn(() => {
       const white = kind.max(0), stone = smoothstep(0.05, 0.5, kind.negate()).toVar(), sett = vec4(0, 0, 0, 0.5).toVar();
       If(stone.greaterThan(0.01).and(px.lessThan(0.05)), () => { sett.assign(this.settsAt(wp, px)); });
-      const { broad, mid, small, pool, salt } = this.wet(wp, wheel), near = smoothstep(0.03, 0.004, px).toVar();
+      const gravel = grain.sample(turned(wp.xz)).grad(turned(dpx), turned(dpy)).xyz.toVar(); // the picture of snow grains four times as large: the coarse stones, 3 to 12 mm
+      const { broad, mid, small, pool, salt } = this.wet(wp, wheel, gravel.x.sub(0.5).mul(0.22)), near = smoothstep(0.03, 0.004, px).toVar();
       const stones = grain.sample(wp.xz.div(0.62)).grad(dpx.div(0.62), dpy.div(0.62)).xyz.toVar(); // the stones in the tar
       const tilt = stones.xy.sub(0.502).mul(mix(5, 1.6, stone)).mul(near).mul(pool.mul(-0.8).add(1)).add(sett.xy.mul(stone)).add(small.yw.sub(0.5).mul(0.05)).add(mid.yw.sub(0.5).mul(0.04)).add(broad.yw.sub(0.5).mul(0.04)).toVar();
       const n = normalize(up.sub(vec3(tilt.x, 0, tilt.y))).toVar(), rough = this.rough(pool, salt, white).toVar();
       // Frost breaks every road up here: seams filled with tar, a finger wide, in some stretches.
       const lie = nz(wp.add(71), 3.3), hair = nz(wp.add(33), 0.13).x.sub(0.5), seam = smoothstep(px.mul(0.7).add(0.013), 0.004, lie.x.sub(0.5).add(mid.x.sub(0.5).mul(0.10)).add(small.x.sub(0.5).mul(0.05)).abs().div(length(lie.yw.sub(0.5).mul(4.05)).max(0.35)).mul(3.3).add(hair.mul(0.02))).mul(smoothstep(0.02, 0.008, px)).mul(smoothstep(0.50, 0.60, broad.x)).mul(stone.oneMinus());
-      const black = this.tar(pool, salt).mul(stones.z.mul(2).sub(1).mul(near).mul(3).add(1).clamp(0.3, 2.6)).mul(seam.mul(-0.5).add(1));
+      const black = this.tar(pool, salt).mul(stones.z.mul(2).sub(1).mul(near).mul(3).add(gravel.x.add(gravel.y).sub(1.004).mul(mix(3.4, 1.5, pool))).add(1).clamp(0.3, 2.8)).mul(seam.mul(-0.5).add(1));
       const paved = this.paving(small, mid, broad, pool, salt, sett, stones.z.sub(0.5).mul(near).mul(1.2).add(1));
       const base = mix(mix(black, vec3(0.50, 0.51, 0.52), white.mul(0.9)), paved, stone);
       const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra.mul(mix(float(0.5), 1, stone))); // among the lamps of the film tar stays at 42 to 55 of 255, whatever the snow beside it does

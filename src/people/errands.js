@@ -44,7 +44,10 @@ export function crossings(lines, paved, road) {
     }
     done();
   }
-  return all.filter(c => c.ends.length === 2);
+  // A crossing found from one side only leads nowhere: the way must not know of it either, or the first who comes by there has nowhere to go.
+  const whole = all.filter(c => c.ends.length === 2);
+  for (const l of lines) l.zebra = l.zebra.filter(e => whole.includes(e.c));
+  return whole;
 }
 
 export class Errands {

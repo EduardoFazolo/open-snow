@@ -32,6 +32,8 @@ test('every crossing has two ends, on two sides of a road', { skip: !real }, () 
   const all = crossings(r.lines, paved, r.way);
   console.log('errands: crossings', all.length);
   assert.ok(all.length >= 12);
+  // No way may still know of a crossing that was dropped: whoever came by there stopped the whole village.
+  for (const l of r.lines) for (const e of l.zebra) assert.ok(all.includes(e.c) && e.c.ends.length === 2);
   for (const c of all) {
     assert.ok(c.half > 3 && c.half < 7, `${c.half}`);
     for (const e of c.ends) { const x = e.l.x[Math.round(e.s / e.l.step)] - c.x, z = e.l.z[Math.round(e.s / e.l.step)] - c.z; assert.ok((x * c.fx + z * c.fz) * e.side > c.half - 0.5 && Math.abs(x * c.fz - z * c.fx) < 3); }

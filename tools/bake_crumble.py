@@ -1,7 +1,7 @@
 """Ridden snow, broken by a hundred edges: python3 tools/bake_crumble.py [out.webp]
 What lies on a run at noon, measured against the reference film: lumps of 2 to 9 cm, soft and knobbly, frozen together in low heaps, hardly a gap between them.
 Every lump is laid down for itself on a square of 7.68 m that repeats, on top of what lies there already. Where little lies the whole field is sunk into the ground (src/snow/chop.js),
-so its highest lumps must look right alone too. The game lays the square down at two thirds of this size (5.12 m, and once turned at 4 m), which gave the lumps of the film.
+so its highest lumps must look right alone too. The game lays the square down smaller (3.3 m, and once turned at 2.6 m), which gave the crumbs of the film, and once larger and blurred for the clumps they lie in.
 Red, green: slope east and south, (value - 0.502) * 8. Blue: height, 0 .. 0.10 m."""
 import sys
 import numpy as np

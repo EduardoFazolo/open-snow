@@ -84,36 +84,44 @@ const crumbs = `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32
   let here=on*clamp(lies*clamp((old-0.5)*4.0,0.0,1.0)+smoothstep(0.76,1.0,old)*(0.5+0.5*hand)*(0.4+0.6*holds),0.0,1.0);
   if(here<0.03){return free;}
   // The same snow twice, turned and of another size, each in its own patches: no repeat to be found.
-  let which=textureSampleLevel(crumb,ss,p/11.0+0.21,4.0).z-0.5; let turned=which>0.0; let sink=select(0.043,0.034,turned)*pow(1.0-here,1.55);
-  let l0=log2(max(pm,1e-5)/0.00333)+0.1;
+  let which=textureSampleLevel(crumb,ss,p/11.0+0.21,4.0).z-0.5; let turned=which>0.0; let sink=select(0.0277,0.0221,turned)*pow(1.0-here,1.55);
+  let l0=log2(max(pm,1e-5)/0.00215)+0.35;
   let l1=max(l0,0.35);
-  var q=p; let whole=1.0-smoothstep(0.016,0.060,pm);
+  // The crumbs lie heaped in soft clumps of a foot or two: the same square once more, three times as large and without its crumbs.
+  let clump=crumbHeap(map,ss,p,max(4.4,log2(max(pm,1e-5)/0.0059))); let heap=clump.z;
+  let low=sink-0.45*heap;
+  var q=p; let whole=1.0-smoothstep(0.012,0.045,pm);
   if(pm<0.012){
     let look=view.xz/max(dot(view,slope),0.16)*(1.0-smoothstep(0.007,0.012,pm));
-    var top=0.030; var last=0.030; var was=0.0;
-    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-sink; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.006; }
+    var top=0.025; var last=0.025; var was=0.0;
+    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-low; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.005; }
     q=p+look*max(top,0.0);
   }
   // Read as sharp as the lens sees it: a grazing look must not smear them sideways. Never finer than the 4 mm light goes through snow.
-  let fx=dpx*max(0.85,0.0042/max(length(dpx),1e-6)); let fy=dpy*max(0.85,0.0042/max(length(dpy),1e-6));
+  let fx=dpx*max(1.05,0.0036/max(length(dpx),1e-6)); let fy=dpy*max(1.05,0.0036/max(length(dpy),1e-6));
   var g:vec3f;
-  if(turned){ let u=crumbTurn(q)/4.0+0.37; g=textureSampleGrad(map,ss,u,crumbTurn(fx)/4.0,crumbTurn(fy)/4.0).xyz; g=vec3f(g.x*0.28+g.y*0.96-0.62248,g.y*0.28-g.x*0.96+0.34136,g.z*0.052); }
-  else { g=textureSampleGrad(map,ss,q/5.12,fx/5.12,fy/5.12).xyz; g=vec3f(g.xy-0.502,g.z*0.0667); }
-  let h=g.z-sink; let own=max(h,0.0);
-  let shown=smoothstep(-0.003,0.004,h);
-  let tilt=g.xy*8.0*shown*(1.0+0.9*smoothstep(0.004,0.03,pm))-view.xz*0.16*shown*smoothstep(0.006,0.05,pm);
+  if(turned){ let u=crumbTurn(q)/SMALLER+0.37; g=textureSampleGrad(map,ss,u,crumbTurn(fx)/SMALLER,crumbTurn(fy)/SMALLER).xyz; g=vec3f(g.x*0.28+g.y*0.96-0.62248,g.y*0.28-g.x*0.96+0.34136,g.z*HIGH2); }
+  else { g=textureSampleGrad(map,ss,q/LARGER,fx/LARGER,fy/LARGER).xyz; g=vec3f(g.xy-0.502,g.z*HIGH1); }
+  let h=g.z-low; let own=max(h,0.0);
+  let shown=smoothstep(-0.002,0.003,h);
+  let tilt=(g.xy*8.0*(1.0+0.9*smoothstep(0.003,0.022,pm))+clump.xy)*shown-view.xz*0.16*shown*smoothstep(0.006,0.05,pm);
   let flat=max(length(sun.xz),0.001); let way=sun.xz/flat; let rise=sun.y/flat+dot(slope.xz,way)/max(slope.y,0.2);
   var dark=0.0;
-  if(whole>0.0){ let d0=max(0.005,pm*0.7);
-    for(var i=0;i<4;i++){ let d=d0*exp2(f32(i)*1.05); let o=crumbAt(map,ss,q+way*d,turned,max(l1-0.3,0.6)+f32(i)*0.3)-sink;
-      dark=max(dark,smoothstep(-0.004,0.006,o-own-rise*d)); } }
-  dark=mix(0.10*shown,dark,whole);
+  if(whole>0.0){ let d0=max(0.0036,pm*0.7);
+    for(var i=0;i<4;i++){ let d=d0*exp2(f32(i)*1.05); let o=crumbAt(map,ss,q+way*d,turned,max(l1-0.3,0.6)+f32(i)*0.3)-low+dot(clump.xy,way)*d;
+      dark=max(dark,smoothstep(-0.0028,0.0042,o-own-rise*d)); } }
+  // And the clumps throw a soft one over the hollow behind them.
+  let over=crumbHeap(map,ss,p+way*0.11,4.6).z-heap-rise*0.11;
+  dark=max(mix(0.10*shown,dark,whole),0.75*shown*smoothstep(-0.012,0.012,over));
   return vec4f(tilt,1.0-0.8*max(shown,dark),1.0-dark);
 }
+fn crumbHeap(map:texture_2d<f32>, ss:sampler, p:vec2f, l:f32)->vec3f{ let c=textureSampleLevel(map,ss,p.yx/9.0+0.13,l).xyz; return vec3f((c.yx-0.502)*8.0,(c.z-0.198)*0.117)*1.7; }
 fn crumbTurn(p:vec2f)->vec2f{return vec2f(0.28*p.x-0.96*p.y,0.96*p.x+0.28*p.y);}
 fn crumbAt(map:texture_2d<f32>, ss:sampler, p:vec2f, turned:bool, l:f32)->f32{
-  if(turned){return textureSampleLevel(map,ss,crumbTurn(p)/4.0+0.37,l+0.35).z*0.052;}
-  return textureSampleLevel(map,ss,p/5.12,l).z*0.0667;
-}`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`);
+  if(turned){return textureSampleLevel(map,ss,crumbTurn(p)/SMALLER+0.37,l+0.35).z*HIGH2;}
+  return textureSampleLevel(map,ss,p/LARGER,l).z*HIGH1;
+}`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`)
+  // How large the baked square of 7.68 m lies there, and how high: lumps of 0.5 to 4 cm, as in the film.
+  .replaceAll('LARGER', '3.3').replaceAll('SMALLER', '2.6').replaceAll('HIGH1', '0.043').replaceAll('HIGH2', '0.0339');
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */
 export const chop = wgslFn(fitted(lightNew ? crumbs : lumps));

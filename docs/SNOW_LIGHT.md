@@ -167,9 +167,10 @@ Server and browser never run while tracing or training runs. In all about 1 GB o
 
 ## D, broken snow after the reference film (26 December, evening)
 Measured on four pictures of the reference film (13:30, a run on the Crêtes side), by bands of brightness: darkest fifth 97 111 126, middle 171 to 188, brightest 230, the rider's shadow 86 110 134; green lies 0 to 1.8 over the mean of red and blue. The game had 150 161 176 in the dark, 204 in the middle, green 1 to 2 under it (lilac), and lumps strewn thin.
-- **The ground:** `crumbs` in `src/snow/chop.js`, tile `tools/bake_crumble.py` (drawn at two thirds of its baked size). Dense crumbs in low heaps; old tracks sweep clean bands through them (`strip.broken` in `src/replay/snow-history.js`). Near the eye one sees round each lump (five short steps along the look).
+- **The ground:** `crumbs` in `src/snow/chop.js`, tile `tools/bake_crumble.py`, laid down at 3.3 m and, turned, at 2.6 m, so the crumbs are 0.5 to 4 cm. At two thirds of its baked size they were one size too large and lay apart: popcorn, and on a phone gravel. The same tile once more at 9 m, without its crumbs, gives the soft clumps of 10 to 40 cm (`crumbHeap`): only both together look like the film; old tracks sweep clean bands through them (`strip.broken` in `src/replay/snow-history.js`). Near the eye one sees round each lump (five short steps along the look).
 - **Light:** `LEAK` 0.05 instead of 0.14: small shadows are as dark as in the film. `EVEN` 0.62 and the lower foot of `bent`: slopes a little turned away get darker. `OUT` 0.565. Small shadows end at 2.4 stops.
 - **Tint:** 1.4 % more green in the sun, a little more in the half shade, none in deep shade (there it turned the morning turquoise).
 - **Sharpness:** the lens is open 1/2000 s in the sun, as the action camera is, instead of 1/450.
 - **Now:** dark 139 154 167, middle 196 to 204, brightest 226, the rider's shadow 80 106 125, green +0.7 to +1.2.
-- **Not solved:** lumps lie a little too evenly and look like scales 6 to 12 m away; beyond 25 m the run is smoother than in the film; swept bands are too clean; at the foot of steep banks single lumps end the field like a strewn edge.
+- **Flicker** (piste, 1 cm steps): 2.38, without the switch 2.14; all of it is the snow right before the lens moving by, nothing in the middle or far.
+- **Not solved:** beyond 25 m the run is smoother than in the film; swept bands are too clean; at the foot of steep banks single lumps end the field like a strewn edge.

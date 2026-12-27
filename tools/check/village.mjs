@@ -1,13 +1,13 @@
 // The people in the village (src/people/street.js), seen by somebody who stands in the street. bash tools/turn.sh node tools/check/village.mjs <port> <prefix> [hours 9,13,17.5,21] [places] [film]
 // Pictures of set streets from eye height at each hour; places: names from below, or name=x:z:heading. film: instead of one picture eight in a row, 0.12 s apart, of the nearest who walk there, on one sheet a place.
-// FACE=1: never turned round towards the people, so that two versions show the same view. Beside each picture lies a .json: what is seen where, for tools/check/nightlook.py.
+// BIG=2: twice as sharp, as on his screen. FACE=1: never turned round towards the people, so that two versions show the same view. Beside each picture lies a .json: what is seen where, for tools/check/nightlook.py.
 // window or cross instead of film: the clock runs on until some stop at a shop or wait at a crossing, then eight pictures of them, 0.8 s apart (cross: 1.1).
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 mkdirSync('shots', { recursive: true });
 const [, , port = 5199, pre = 'village', hours = '9,13,17.5,21', list = 'avenue,north,middle,second', film] = process.argv;
 const PLACES = { avenue: [-6041, -305, 199], north: [-5921, -1100, 185], middle: [-5903, -729, 180], second: [-6005, -173, 180], square: [-6000, -27, 330], lifts: [-5850, -345, 90] };
-const b = await puppeteer.launch({ headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'], defaultViewport: { width: 1600, height: 900 } }), p = await b.newPage();
+const b = await puppeteer.launch({ headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1600,900'], defaultViewport: { width: 1600, height: 900, deviceScaleFactor: +(process.env.BIG ?? 1) } }), p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', String(e.stack ?? e).slice(0, 700)));
 p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 900)));
 await p.goto(`http://localhost:${port}/?test&scale=1${process.env.DAY ? '&day=' + process.env.DAY : ''}`);

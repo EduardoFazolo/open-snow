@@ -1,4 +1,4 @@
-import { wgslFn } from 'three/tsl';
+import { vec2, wgslFn } from 'three/tsl';
 import { CELL, FINE, ROOM } from './ways.js';
 // The snow in the streets: pressed firm and bright by cars and boots, two soft wheel ways where cars drive, a trodden path along the houses and to every door, on it the
 // shallow dents of boots. All of it is slope of the surface along the real roads (ways.js), never a painted tone, so light brings it out and shade hides it.
@@ -69,6 +69,7 @@ fn streetNoise(t: texture_3d<f32>, s: sampler, p: vec3<f32>) -> vec4<f32> { let 
 fn streetDice(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`);
 // Beside a pavement and a trodden path nobody keeps to the line: people let others by, dogs and children run there, and the shovel throws its snow there. Torn, lumpy snow full of old boot prints that run every
 // way, thinner and in patches further out, whole again some four metres away. For the painted maps alone. x, y: slope, z: how much light the hollows leave, w: how much of it is trampled.
+export const turned = v => vec2(v.x.mul(0.8).sub(v.y.mul(0.6)), v.x.mul(0.6).add(v.y.mul(0.8))).div(2.6); // where in the picture of torn snow a place lies, as below
 export const trampled = wgslFn(/* wgsl */ `fn trampled(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>, nt: texture_3d<f32>, ns: sampler, crumb: texture_2d<f32>, cs: sampler) -> vec4<f32> {
   let none = vec4<f32>(0.0, 0.0, 1.0, 0.0); let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x; if (px > 0.12 || q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return none; }
   let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u; if (many == 0u) { return none; }

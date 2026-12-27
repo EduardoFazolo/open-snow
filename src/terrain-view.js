@@ -6,7 +6,7 @@ import { bringPicture } from './bring.js';
 import { graphics, halved, maps, smaller } from './graphics.js';
 import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
-import { setts, streetSnow, trampled } from './snow/street.js';
+import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, inside, pavements, trodden } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
@@ -1291,11 +1291,19 @@ export class TerrainView {
                 ss: sampler(scans.grain),
                 life: this.snowDay.life.add(firm.mul(0.2)),
               }).toVar(),
-              sg = near.xyz;
+              sg = near.xyz.toVar(),
+              hollow = float(1).toVar();
+            // Trodden snow beside the ways of the villages (`trampled`): the maps hold its prints and clods, the crumbs too small for them come here, out of the same place in the same picture.
+            const torn = smoothstep(0.02, 0.25, firm).mul(smoothstep(1, 0.6, firm).mul(0.6).add(0.4)).mul(smoothstep(0.5, 0.1, road.x)).mul(smoothstep(0.016, 0.005, px)).toVar();
+            If(torn.greaterThan(0.01), () => {
+              const at = turned(p), fine = scans.crumb.sample(at).grad(turned(dpx), turned(dpy)).xyz.sub(scans.crumb.sample(at).level(2.7).xyz).toVar();
+              sg.addAssign(vec3(fine.x.mul(0.8).add(fine.y.mul(0.6)), 0, fine.y.mul(0.8).sub(fine.x.mul(0.6))).mul(torn.mul(2.4)));
+              hollow.assign(fine.z.min(0).mul(torn).mul(0.7).add(1));
+            });
             N.assign(normalize(n0.sub(sg.sub(n0.mul(dot(sg, n0))))));
             base.assign(mix(vec3(0.88, 0.905, 0.94), vec3(0.94, 0.95, 0.96), kept.b.x).mul(kept.b.y));
             roughAt.assign(mix(mix(0.72, 0.6, groomed), 0.52, firm));
-            x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)).mul(firm.oneMinus()), groomed, kept.a.z.mul(near.w), 0));
+            x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)).mul(firm.oneMinus()), groomed, kept.a.z.mul(near.w).mul(hollow), 0));
           }).Else(paintHere);
           // Beyond what the maps hold a road is still a dark line.
           If(kept.on.not().and(isWall.not()).and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1)).mul(k), q.w.sub(1), 0.35)); });

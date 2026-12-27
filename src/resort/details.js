@@ -96,7 +96,9 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
 
 // Identify surveyed station shells by point-in-polygon, using the baked
 // directed wall segments. Avoid adding apartment fittings across the cable.
-function stationShells(data, v) {
+// Not every outline is closed (a wall may be cut in two and its second half does not count as a wall): then a lift far off to the west would lie
+// "inside" too, and small houses in the village once stood there as halls of steel and glass. So the end of the lift must lie within the house's reach.
+export function stationShells(data, v) {
   const points = data.lifts
     .filter(l => l.mast > 7)
     .flatMap(l => [
@@ -105,7 +107,14 @@ function stationShells(data, v) {
     ]);
   const shells = new Map(),
     walls = [];
-  for (let i = 0; i < v.length; i += 10) if (v[i + 8] === 0 && v[i + 7] < 0 && v[i + 6] === 0) walls.push(i);
+  const reach = new Map(); // of each house: west, east, north, south
+  for (let i = 0; i < v.length; i += 10)
+    if (v[i + 8] === 0 && v[i + 7] < 0 && v[i + 6] === 0) {
+      walls.push(i);
+      let r = reach.get(v[i + 9]);
+      if (!r) reach.set(v[i + 9], (r = [1e9, -1e9, 1e9, -1e9]));
+      for (const k of [i, i + 10]) (r[0] = Math.min(r[0], v[k])), (r[1] = Math.max(r[1], v[k])), (r[2] = Math.min(r[2], v[k + 2])), (r[3] = Math.max(r[3], v[k + 2]));
+    }
   for (const [[x, y, z], q, hall] of points) {
     const inside = new Set();
     for (const i of walls) {
@@ -118,6 +127,8 @@ function stationShells(data, v) {
       }
     }
     for (const id of inside) {
+      const [west, east, north, south] = reach.get(id);
+      if (x < west || x > east || z < north || z > south) continue;
       if (!shells.has(id)) shells.set(id, []);
       shells.get(id).push([x, z, q[0] - x, q[2] - z, hall]);
     }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../tools/rider/headless.mjs';
 import * as THREE from 'three/webgpu';
-import { batch } from '../src/resort/details.js';
+import { batch, stationShells } from '../src/resort/details.js';
 
 test('a part laid out by hand is the matrix of three.js, with its light', () => {
   const resort = { group: new THREE.Group(), batches: [] }, put = batch(resort, new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 100, 400, true);
@@ -23,4 +23,12 @@ test('a part laid out by hand is the matrix of three.js, with its light', () => 
   assert.equal(mesh.count, 300);
   assert.equal(Buffer.compare(Buffer.from(mesh.instanceMatrix.array.slice(0, 4800).buffer), Buffer.from(Float32Array.from(want).buffer)), 0);
   assert.deepEqual(mesh.geometry.attributes.spill.array.slice(0, 600), Float32Array.from(lights));
+});
+
+test('only a house in which a lift ends is a station, even if its outline has a gap', () => {
+  const wall = (id, x, z, x2, z2, u = 0) => [[x, 0, z, 0, 0, 0, u, -1, 0, id], [x2, 0, z2, 0, 0, 0, u + 9, -1, 0, id]].flat();
+  const house = (id, x, z, gap) => [wall(id, x, z, x + 8, z), wall(id, x + 8, z, x + 8, z + 8, gap ? 0.01 : 0), wall(id, x + 8, z + 8, x, z + 8), wall(id, x, z + 8, x, z)].flat();
+  const v = [...house(0.25, 0, 0), ...house(0.5, 500, 0, true), ...house(0.75, 900, 0)];
+  const shells = stationShells({ lifts: [{ mast: 9, pts: [[4, 5, 4], [300, 50, 4], [700, 90, 4]] }] }, v);
+  assert.deepEqual([...shells.keys()], [0.25]);
 });

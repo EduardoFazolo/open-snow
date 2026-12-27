@@ -106,12 +106,19 @@ struct V {
     let fell=smoothstep(0.58,0.76,0.72*long.w+0.28*mid.w);
     let powder=v.path.y<=-80.0;
     let size=select(0.42,1.0,powder); // on a bank wind and sun have packed it: the cut is narrow, and less comes down
-    let halfWidth=w*(0.72+0.50*mid.w+0.30*fell);
-    let gap=abs(x-sign(x)*v.path.x)-halfWidth+size*(0.030*(mid.z-0.5)+mix(0.006,0.075,fell)*(broken.z-0.5)+mix(0.003,0.030,fell)*(broken.y-0.5));
+    // Nobody holds two skis at the same distance, or a line without a waver: ruled lines on a bank gave the picture away at once.
+    let skis=step(0.01,v.path.x);
+    let sway=0.050*sin(along*0.55+v.path.y*9.0)+0.022*sin(along*1.7+v.path.y*23.0);
+    let foot=sign(x-sway);
+    let beat=v.path.y*17.0+foot*1.9;
+    let apart=v.path.x+skis*(0.034*sin(along*0.83+beat)+0.018*sin(along*2.1+beat*2.7));
+    let carries=mix(1.0,0.62+0.38*sin(along*0.31+beat*1.3),skis); // now one of them bears him, now the other
+    let halfWidth=w*(0.72+0.50*mid.w+0.30*fell)*mix(1.0,0.75+0.25*carries,skis);
+    let gap=abs(x-sway-foot*apart)-halfWidth+size*(0.030*(mid.z-0.5)+mix(0.006,0.075,fell)*(broken.z-0.5)+mix(0.003,0.030,fell)*(broken.y-0.5));
     let aa=0.030*size+1.34*strip.pixel;
     let core=1.0-smoothstep(-0.82*halfWidth-aa,size*(0.050+0.10*fell)+aa,gap);
     let deep=select(0.75*clamp(v.profile.z*(0.46+0.72*v.path.z/max(strip.tracked,0.01))*smoothstep(0.0,0.19,v.end)*(0.48+0.62*slow.z),0.0,1.0),v.profile.z*((0.17+0.83*v.path.z)*(0.38+0.84*slow.w)),powder);
-    let weight=deep*smoothstep(0.0,0.07,v.path.x+w*1.32+0.24-abs(x)); // nothing left at the edge of the strip
+    let weight=deep*carries*smoothstep(0.0,0.07,v.path.x+w*1.32+0.24-abs(x)); // nothing left at the edge of the strip
     let bits=smoothstep(0.10,0.42,broken.x);
     let trough=core*weight*(1.0-0.30*fell-0.34*fell*bits*core);
     let lip=1.0-smoothstep(0.0,0.24*size+aa,abs(gap-0.10*size));

@@ -373,10 +373,12 @@ export class Ride {
       gaze.set(-sin(slip), 0, -cos(slip));
       gaze.addScaledVector(up, -up.dot(gaze)).normalize();
       pivot.crossVectors(gaze, up);
+      // The front hand leads. The rear one hangs beside his hip, mostly under the picture, and comes up when there is something to hold in balance: on his heels, braking, in the air, landing.
+      const busy = max(0.75 * onHeels, brake, m.aloft, clamp(landed, 0, 1), stumble);
       for (let i = 0; i < 2; i++) {
         const k = i * 2 - 1, held = i === kind.hand ? grab : 0;
-        u.copy(eye).addScaledVector(gaze, FORE[i] + 0.05 * swung[i].t - 0.1 * r.charge).addScaledVector(pivot, k * (0.31 + 0.05 * pressure + 0.08 * m.aloft * (1 - abs(spinning))) + 0.05 * late)
-          .addScaledVector(up, DOWN[i] + 0.04 * swung[i].u - 0.1 * sweep + 0.05 * pressure - 0.09 * k * clamp(bank, -0.8, 0.8) + 0.06 * m.aloft + 0.13 * clamp(landed, 0, 1) + 0.3 * mine[i ? 'arm1' : 'arm0'].x * loose);
+        u.copy(eye).addScaledVector(gaze, FORE[i] + (i ? 0.2 * busy : 0) + 0.05 * swung[i].t - 0.1 * r.charge).addScaledVector(pivot, k * (0.31 + 0.05 * pressure + 0.08 * m.aloft * (1 - abs(spinning))) + 0.05 * late)
+          .addScaledVector(up, DOWN[i] + (i ? 0.17 * busy : 0) + 0.04 * swung[i].u - 0.1 * sweep + 0.05 * pressure - 0.09 * k * clamp(bank, -0.8, 0.8) + 0.06 * m.aloft + 0.13 * clamp(landed, 0, 1) + 0.3 * mine[i ? 'arm1' : 'arm0'].x * loose);
         // Nobody rides with straight arms: what lies further off than a bent elbow reaches is pulled in, and the elbow hangs under the hand instead of right before the lens.
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         const far = u.distanceTo(v);
@@ -435,7 +437,7 @@ export class Ride {
 /** First person while riding: how far the lens sits along his way and above his eye (metres), and how much lower than his way it looks (radians). Read by #goggles in src/play.js. */
 export const EYE = { back: -0.25, up: 0.18, down: 0.17 };
 /** His own eyes: where the eye lies from the joint of the neck, seen from the head, and how far before and below it each hand rides, metres. */
-const OWN = new Vector3(0.18, 0.198, 0), FORE = [0.25, 0.22], DOWN = [-0.38, -0.36];
+const OWN = new Vector3(0.18, 0.198, 0), FORE = [0.33, 0.02], DOWN = [-0.37, -0.53];
 /** From shoulder to wrist as far as an arm reaches with a soft elbow, metres (stretched out: 0.57). */
 const SOFT = 0.43;
 /** A hand laid on the snow, front and rear, in a toe turn and on the heels: palm down, the fingers trail behind and a little outward. */

@@ -39,6 +39,8 @@ import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
 import { avenue } from './resort/avenue.js';
 import { banks } from './resort/banks.js';
+import { things } from './resort/things.js';
+import { FIR, Solids, read as readThings } from './resort/thingfile.js';
 import { rig } from './resort/rope.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
@@ -283,7 +285,11 @@ export class Resort {
     for (const h of this.halls) h.around = h.high = null; // only for building; the outlines of all neighbours hang on them
     if (this.halls.length) ground.floors = floors(this.halls); // last: everything that is set down by rule stands on the snow
     this.at = new THREE.Vector2(1e9, 0);
+    this.things = raw.things ? readThings(raw.things) : []; // what stands along the streets
+    this.firs = this.things.filter(o => o.kind === FIR);
+    this.solids = new Solids(this.things, (x, z) => ground.height(x, z));
     this.forest = new Forest(this);
+    things(this, basic, this.things);
     streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
     banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e));
     avenue(this, basic, raw.lamps).catch(e => console.warn('Things along the avenue unavailable', e));
@@ -806,6 +812,7 @@ export class Resort {
     });
     this.people?.night.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall')); // a groomer at work
     this.people?.cars?.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall'));
+    this.solids?.meet(p, (nx, nz, depth) => bounce(nx, nz, depth, 'wall'));
     // a net catches him: it gives, so it hurts less than half as much as a wall, and it drags at him
     this.props?.fences.hold(p, v, 1 / 120, (nx, nz, depth, soft) => {
       const before = hit;

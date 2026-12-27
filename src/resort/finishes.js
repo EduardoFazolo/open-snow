@@ -26,10 +26,10 @@ export function finishes() {
 }
 
 // Project in metres after instancing, so scaling a balcony doesn't stretch the grain.
-export function hardwareFinish(maps, rgb) {
-  const n = normalize(varying(normalLocal));
+export function hardwareFinish(maps, rgb, n = normalize(varying(normalLocal)), upright) {
   const p = positionWorld;
-  const uv = vec2(p.x.mul(n.z).sub(p.z.mul(n.x)).add(p.x.mul(n.y.abs())), p.y.negate().add(p.z.mul(n.y.abs())));
+  let uv = vec2(p.x.mul(n.z).sub(p.z.mul(n.x)).add(p.x.mul(n.y.abs())), p.y.negate().add(p.z.mul(n.y.abs())));
+  if (upright) uv = mix(uv, uv.yx, upright); // 1: the grain runs up and down
   const wood = step(rgb.b.mul(1.5), rgb.r);
   const concrete = step(0.38, rgb.r);
   const data = mix(
@@ -38,7 +38,7 @@ export function hardwareFinish(maps, rgb) {
     concrete,
   );
   const strength = step(rgb.r, 0.69);
-  const slope = data.xy.sub(0.502).mul(strength).mul(0.58);
+  const slope = (upright ? mix(data.xy, data.yx, upright) : data.xy).sub(0.502).mul(strength).mul(0.58);
   return {
     color: rgb.mul(mix(1, data.b.mul(2), strength)),
     normal: normalize(n.add(vec3(n.z.mul(slope.x), slope.y, n.x.negate().mul(slope.x)))),

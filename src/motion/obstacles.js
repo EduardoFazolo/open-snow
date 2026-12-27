@@ -16,6 +16,7 @@ export function obstacles(resort) {
       }
     }
     for (const i of resort.bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []) walls.push(b[i], b[i + 1], Math.cos(b[i + 2]), Math.sin(b[i + 2]), b[i + 3], b[i + 4], b[i + 5]);
+    for (const q of resort.solids?.near(x, z) ?? []) walls.push(q.x, q.z, q.c, q.s, q.half, q.deep, q.y + q.high);
     for (const q of resort.props?.fences.near(x, z) ?? []) {
       const L = Math.hypot(q.bx - q.ax, q.bz - q.az) || 1;
       walls.push((q.ax + q.bx) / 2, (q.az + q.bz) / 2, (q.bx - q.ax) / L, (q.bz - q.az) / L, L / 2, 0.06, q.top);

@@ -2,6 +2,7 @@
 import { bring } from '../bring.js';
 import { roads } from './street.js';
 import { mixed } from './build.js';
+import { spread } from '../resort/thingfile.js';
 
 const { cos, sin, abs, floor, hypot, atan2 } = Math;
 /** Half length and half width of what stands at the roads (public/resort/street.f32, src/resort/street.js), and how far its middle lies before its place. */
@@ -49,6 +50,7 @@ export class Town {
       if (kind === 1 || kind === 7) this.spots.push(...[-1, 1].map(k => ({ x: x + c * k * 3.1, z: z + s * k * 3.1, r: 0.3 })));
     }
     for (let i = 0; i < lamps.length; i += 3) put(lamps[i], lamps[i + 2], 1, 0, 0.2, 0.2);
+    for (const o of resort.things ?? []) { const [a, b] = spread(o); put(o.x, o.z, -cos(o.a), -sin(o.a), a, b); }
     for (const { p, saddles } of resort.masts) put(p[0], p[2], 1, 0, saddles ? 1.4 : 0.9, saddles ? 1.4 : 0.9);
     for (const l of data.lifts) for (const [x, , z] of [l.pts[0], l.pts.at(-1)]) {
       this.gates.push([x, z]);

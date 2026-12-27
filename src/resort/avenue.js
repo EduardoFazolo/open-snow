@@ -107,17 +107,17 @@ function stars(resort, basic, lamps) {
 
 /** Chains of bulbs round firs near the pavement. Only drawn while the lamps burn. */
 function chains(resort) {
-  const { t, ground, trees: T } = resort, info = resort.forest.I, lit = [];
+  const { t, ground, trees: T, firs } = resort, info = resort.forest.I, lit = [];
   for (let i = 0; i < T.length; i += 4) {
-    const d = ground.paved(T[i], T[i + 2]);
-    if (d < -7.5 || d > -0.8) continue;
+    const d = ground.paved(T[i], T[i + 2]), full = firs.some(f => Math.hypot(f.x - T[i], f.z - T[i + 2]) < 0.5); // the large one on the roundabout is full of them
+    if (!full && (d < -7.5 || d > -0.8)) continue;
     const k = kinds[Math.floor(info[i])], h = T[i + 3];
-    if (!k.evergreen || k.name === 'pine' || h < 3.5 || h > 17 || lit.some(o => Math.hypot(o.x - T[i], o.z - T[i + 2]) < 24)) continue;
-    lit.push({ x: T[i], y: T[i + 1], z: T[i + 2], h, r: ((k.reach * h) / k.H) * info[i + 1], foot: (k.foot * h) / k.H });
+    if (!k.evergreen || k.name === 'pine' || (!full && (h < 3.5 || h > 17 || lit.some(o => Math.hypot(o.x - T[i], o.z - T[i + 2]) < 24)))) continue;
+    lit.push({ x: T[i], y: T[i + 1], z: T[i + 2], h, r: ((k.reach * h) / k.H) * info[i + 1], foot: (k.foot * h) / k.H, many: full ? 110 : 26, gap: full ? 0.36 : 0.62 });
   }
   const at = [], spots = [];
   for (const o of lit) {
-    const turns = o.h / 0.62, first = Math.max(o.foot, 0.1 * o.h) + 0.1, high = 0.985 * o.h, n = Math.round(26 * o.h);
+    const turns = o.h / o.gap, first = Math.max(o.foot, 0.1 * o.h) + 0.1, high = 0.985 * o.h, n = Math.round(o.many * o.h);
     spots.push({ x: o.x, y: o.y + o.h / 2, z: o.z, span: o.h / 2 + 1 });
     for (let i = 0; i < n; i++) {
       // As many on each metre of the chain, so more below, where it is longer round.

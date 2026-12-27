@@ -4,7 +4,7 @@ import { PerspectiveCamera } from 'three/webgpu';
 import { Ground } from '../../src/ground.js';
 import { rig } from '../../src/resort/rope.js';
 const read = name => fs.readFileSync('data/baked/' + name);
-const ground = new Ground(JSON.parse(read('terrain.json')), new Float32Array(read('height_2m.f32').buffer));
+const ground = new Ground(JSON.parse(read('terrain.json')), new Float32Array(new Uint8Array(read('height_2m.f32')).buffer));
 const camera = new PerspectiveCamera(60, 1512 / 982, 0.1, 90000);
 camera.position.set(3300, ground.height(3300, 300) + 25, 300);
 camera.lookAt(-9000, 2300, 600);

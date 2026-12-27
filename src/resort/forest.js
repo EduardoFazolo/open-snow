@@ -85,6 +85,7 @@ export function crowds(resort) {
     return n;
   };
 }
+const FIR = kinds.findIndex(k => k.name === 'spruce_open'); // the tree on the roundabout (public/resort/things.bin)
 /** What stands where: puts every tree on the ground and says what it is, four numbers a tree (see src/trees/forest.js). */
 export function stand(resort) {
   const T = resort.trees,
@@ -106,7 +107,7 @@ export function stand(resort) {
       room = trim[i * 3 + 2],
       near = crowd(i),
       closed = Math.min(near / 3, 1),
-      k = kindAt(T[o], T[o + 2], T[o + 1], h, part(u * 211.3), v, near),
+      k = resort.firs?.some(f => Math.hypot(f.x - T[o], f.z - T[o + 2]) < 0.5) ? FIR : kindAt(T[o], T[o + 2], T[o + 1], h, part(u * 211.3), v, near),
       up = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
     info[o] = k + 0.9 * closed;
     info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);

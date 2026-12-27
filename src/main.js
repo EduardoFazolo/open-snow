@@ -77,7 +77,7 @@ const q = new URLSearchParams(location.search),
     return b && JSON.parse(new TextDecoder().decode(b));
   },
   none = new ArrayBuffer(0);
-let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways] =
+let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
   await Promise.all([
     json('terrain.json'),
     bin('height_2m.f32'),
@@ -101,6 +101,7 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bin('stone_shapes.bin', { optional: true }),
     json('resort.json'),
     bring('/resort/ways.bin', { optional: true }),
+    bring('/resort/things.bin', { optional: true }),
   ]);
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
@@ -360,6 +361,7 @@ const resort = new Resort(terrain, ground, {
   trees: new Float32Array(tr),
   cells: new Uint32Array(tc),
   resort: resortData,
+  things: thingData,
   halls: { halls, none: hallless },
   queue: q.get('queue') !== '0', // ?queue=0: nobody waits at the lifts, no gates, no signs
 });

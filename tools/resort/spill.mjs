@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { spacing, heads, occupied, trade as sells, wingOffset } from '../../src/resort/architecture.js';
 import { shop } from '../../src/resort/shops.js';
-const read = name => new Float32Array(fs.readFileSync('data/baked/' + name + '.f32').buffer);
+const read = name => new Float32Array(new Uint8Array(fs.readFileSync('data/baked/' + name + '.f32')).buffer); // never .buffer alone: node keeps small files inside a shared one
 const walls = read('buildings.v'),
   known = JSON.parse(fs.readFileSync('data/baked/resort.json')),
   looks = new Map([...(known.houses ?? []), ...known.looks.map(([, , style, seed]) => [seed, style])]);

@@ -47,8 +47,10 @@ test('the survey keeps its lamps; high ones hang over a main street, low ones st
 });
 test('the snow at the foot of a lamp is lit, not burnt, and the light ends softly', () => {
   for (const kind of [HIGH, LOW]) {
-    assert.ok(level(kind, 0) > 0.2 && level(kind, 0) < 0.7); // it was 1.06
+    const [least, most] = kind === HIGH ? [1.2, 2.2] : [0.08, 0.4]; // the reference walk: 250 208 144 under an orange lamp, a small pale pool at a globe
+    assert.ok(level(kind, 0) > least && level(kind, 0) < most, `${kind}: ${level(kind, 0)}`);
     for (let r = 0; r < REACH + 2; r += 0.5) assert.ok(level(kind, r) >= level(kind, r + 0.5));
     assert.equal(level(kind, REACH), 0);
   }
+  assert.ok(level(HIGH, 0) > 6 * level(HIGH, 12), 'the hood gathers the light: dark between the lamps');
 });

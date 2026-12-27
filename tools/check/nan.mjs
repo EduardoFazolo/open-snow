@@ -3,7 +3,7 @@
 import puppeteer from '../chrome.mjs';
 const [, , port, query = '&light=new&day=clear', only = ''] = process.argv;
 // x, z, compass, metres a second, hour
-const PLACES = { patch: [760, -60, 339, 11, 11.5, true], shade: [760, -60, 339, 11, 13.6], early: [-1806, 654, 120, 12, 8.8], edge: [-4231, 331, 350, 12, 11], late: [-4231, 331, 330, 12, 16.5], sun: [-4231, 331, 285, 12, 13], powder: [2440, 40, 200, 12, 12.2] };
+const PLACES = { patch: [760, -60, 339, 11, 11.5, true], shade: [760, -60, 339, 11, 13.6], early: [-1806, 654, 120, 12, 8.8], edge: [-4231, 331, 350, 12, 11], late: [-4231, 331, 330, 12, 16.5], sun: [-4231, 331, 285, 12, 13], powder: [2440, 40, 200, 12, 12.2], dusk: [-5560, -560, 262, 9, 17.6], night: [-5560, -560, 262, 9, 21], dark: [-3600, -900, 270, 9, 21] };
 const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=960,540'], defaultViewport: { width: 960, height: 540 } });
 const stop = setTimeout(() => (b.process()?.kill(), process.exit(2)), 170000);
 let bad = 0;
@@ -37,7 +37,7 @@ try {
         const w = T.width, h = T.height, d = await g.renderer.readRenderTargetPixelsAsync(T, 0, 0, w, h), row = d.length / h; let wrong = 0, black = 0;
         for (let k = 0; k < h; k += 2) for (let j = 0; j < w; j += 2) {
           const c = [0, 1, 2].map(q => (d instanceof Uint16Array ? half(d[k * row + j * 4 + q]) : d[k * row + j * 4 + q])), l = c[0] + c[1] + c[2];
-          if (!Number.isFinite(l) || Math.min(...c) < 0) wrong++; else if (l < 0.0005) black++;
+          if (!Number.isFinite(l) || Math.min(...c) < 0) wrong++; else if (l < (hour > 17 ? 0.00001 : 0.0005)) black++; // by night everything is a hundredth as bright
         }
         out.pictures++; if (wrong && !out.first) out.first = `${(i / 60).toFixed(1)} s`; out.wrong += wrong; out.black = Math.max(out.black, black);
       }

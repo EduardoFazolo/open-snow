@@ -151,7 +151,8 @@ fn bank(p:vec2f)->vec2f {
   let rim=lip*smoothstep(0.44,0.69,edge)*(1.0-smoothstep(0.952,0.985,field.x))*(0.76+0.24*stretch);
   let amount=strip.lumps*smoothstep(0.02,0.46,strip.tracked)*smoothstep(0.095,0.43,field.w);
   // A shallow fracture on the exposed face leaves a sharp crown
-  // above the debris and a soft toe below it.
+  // above the debris and a soft toe below it. Only in the films: the edge
+  // of a run is known every 4 m, and close by that crack was a staircase.
   let cut=field.x+0.11*(loads.w-0.5)+0.046*(drift.z-0.5)+0.009*(broken.y-0.5);
   let slide=slope*smoothstep(0.43,0.78,loads.z)*smoothstep(0.32,0.324,cut)*(1.0-smoothstep(0.36,0.51,cut));
   // Free riding: only a narrow band along the very edge, in separate heaps, and clean snow between them. The films keep the bank their lens drew.
@@ -194,5 +195,5 @@ fn bank(p:vec2f)->vec2f {
   let catchment=busy*turn*(0.13+1.06*spill);
   let churn=dust*busy*(0.07+1.11*broken.w)+catchment*(0.031*fines.x+0.035*chips.x+0.017*broken.x);
   let loose=rubble*(0.078+coarse*1.37)+0.15*rim+busy*0.003+churn*3.3;
-  return amount*vec2f(height-0.033*slide+churn,min(0.48,loose));
+  return amount*vec2f(height-0.033*slide*(1.0-strip.calm)+churn,min(0.48,loose));
 }`;

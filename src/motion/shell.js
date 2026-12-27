@@ -179,7 +179,9 @@ export function hang(figure) {
       const bent = cross(long.add(dv.div(TALL).mul(part)), round.add(du.div(net.w).mul(part))).normalize();
       normalLocal.assign(bent.mul(out));
       // The folds stand out for real, so the outline has them too.
-      const lift = texture(folds, where).depth(int(0)).level(2).dot(depth).sub(depth.dot(vec4(MEAN))).mul(1.7).max(-0.003).add(tube(net.y.mul(own.w)).mul(stuffed));
+      // Only what the corners can follow, a good centimetre apart: finer folds pulled single corners out, and the outline had teeth. A hem is sewn double and stays even.
+      const up = net.y.lessThan(30).select(net.y.mod(15), net.y.lessThan(56).select(net.y.sub(30).mod(13), net.y.sub(56))), hem = up.smoothstep(1.6, 2.5).mul(0.85).add(0.15);
+      const lift = texture(folds, where).depth(int(0)).level(3.6).dot(depth).sub(depth.dot(vec4(MEAN))).mul(1.7).max(-0.003).mul(hem).add(tube(net.y.mul(own.w)).mul(stuffed));
       positionLocal.addAssign(bent.mul(lift));
       if (builder.needsPreviousData()) positionPrevious.addAssign(bent.mul(lift));
     });

@@ -88,7 +88,7 @@ export class RideSnow {
       dig: sim(W.dig, this.P, this.H, this.T, this.K, D), move: sim(W.move, this.P), sort: sim(W.sort, this.P, this.L, this.Y, this.M, this.X), blocks: sim(W.blocks, this.M, this.B),
       toGrid: sim(W.toGrid, this.P, this.G, this.L), onGrid: sim(W.onGrid, this.G, this.V, this.B, this.H, this.Base), toGrains: sim(W.toGrains, this.P, this.V, this.L, this.H, this.Base),
       fly: sim(W.fly, this.P, this.Y, D), settle: sim(W.settle, this.P, this.H, D, this.X, this.U), shed: sim(W.shed, this.P, this.A, this.X), loose: calm(W.loose, this.P, this.Z, this.X, { buffer: this.Eye }, this.Y, this.Rag),
-      blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some), cast: sim(W.cast, dim, this.Cast.createView(), this.wrap, D),
+      blow0: sim(W.blow, this.A, airs[0], airs[1], this.wrap, D, some), blow1: sim(W.blow, this.A, airs[1], airs[0], this.wrap, D, some), dim0: sim(W.dim, airs[1], dim, this.wrap, this.Sun), dim1: sim(W.dim, airs[0], dim, this.wrap, this.Sun), some: calm(W.some, dim, some, this.wrap), cast: sim(W.cast, dim, this.Cast.createView(), this.wrap, D),
     };
     this.pictures(format, D, this.Q.createView(), airs, dim, [this.Lit.createView(), some, this.dots.createView()]);
   }

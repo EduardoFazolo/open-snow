@@ -211,6 +211,8 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
 
 // Keep the directional key and specular response. Substitute the snow's
 // directional skylight for the generic hemisphere diffuse irradiance.
+/** What the snow round him throws back up at him, as it lies in the sun (src/main.js, shadeRider). Without it the shaded side of a sleeve was thirty times darker than its lit side; over sunlit snow it is four to seven times. */
+export const fromSnow = uniform(new THREE.Color(0, 0, 0));
 class ShellMaterial extends THREE.MeshStandardNodeMaterial {
   setupModelViewProjection() {
     return cameraProjectionMatrix.mul(vec4(positionView.mul(tucked.div(positionView.length().max(0.05)).add(1)), 1)); // same spot of the picture, a little deeper
@@ -226,7 +228,7 @@ class ShellMaterial extends THREE.MeshStandardNodeMaterial {
     if (terrain?.skyLight) {
       const diffuse = model.indirectDiffuse.bind(model);
       model.indirectDiffuse = builder => {
-        builder.context.irradiance.assign(terrain.skyLight(normalWorld).mul(Math.PI));
+        builder.context.irradiance.assign(terrain.skyLight(normalWorld).add(fromSnow.mul(normalWorld.y.mul(-0.5).add(0.5))).mul(Math.PI));
         diffuse(builder);
       };
     }

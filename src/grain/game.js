@@ -131,7 +131,7 @@ export class GameSnow {
     if (!this.flies || !this.board) { if (this.shown) { this.picture.value = this.blank ??= new THREE.ExternalTexture(this.none); this.shown = null; } return; }
     const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(this.share).round(), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
-    snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, lightNew ? 0.88 : 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
+    snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, lightNew ? this.round : 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
     const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, Math.min(this.lit() * 4, 1)); // even a quarter of the sun is much brighter than the sky
     snow.skyC = [a.r, a.g, a.b].map((v, i) => mix(v, grey * [0.98, 1, 1.08][i], 0.65) * 1.957 * sky);
     if (lightNew) {
@@ -139,12 +139,14 @@ export class GameSnow {
       snow.sunC = snow.sunC.map(v => v * 0.8); // as bright as the sunlit snow beside it, not brighter
       // The same light the snow on the ground has in the shade, a little more of it because a cloud sees the whole sky, and whiter: light goes round between the grains.
       const s = [c.r, c.g, c.b], w = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, ground = [a.r, a.g, a.b].map((v, i) => mix(s[i], [0.58, 0.92, 1.4][i] * w, 0.94) * terrain.glowBack.value * 0.75 + v), all = 0.3 * ground[0] + 0.52 * ground[1] + 0.18 * ground[2];
-      snow.skyC = ground.map((v, i) => mix(v, all * [0.95, 1, 1.09][i], 0.8) * mix(this.inShade, this.inShade * this.behind, Math.min(this.lit() * 4, 1)));
+      snow.skyC = ground.map((v, i) => mix(v, all * this.pale[i], 0.8) * mix(this.inShade, this.inShade * this.behind, Math.min(this.lit() * 4, 1)));
     }
     const e = this.device.createCommandEncoder(), t = snow.air2(e, { eye: cam.position.toArray(), right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], w: size.x, h: size.y, tanY }, this.sun, this.board, depth, [P[10], P[14]]);
     this.device.queue.submit([e.finish()]);
     if (this.shown !== t) { this.shown = t; this.picture.value = new THREE.ExternalTexture(t); }
   }
+  round = 0.3; // how far the light of the sun loses its warmth between the grains: the eye of the camera is set to sunlit snow, so more of it turned the cloud baby blue
+  pale = [0.95, 1, 1.09];
   inShade = 2.2; // ?light=new: 1.79 is the brightness of shaded ground
   shady = 1.35; // the same when he rides in shade
   glow = 0.7; // light of the sky on it

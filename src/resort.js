@@ -262,6 +262,7 @@ export class Resort {
     this.boxes = raw.boxes;
     this.t = terrain;
     this.batches = [];
+    this.nightly = []; // only drawn while the lamps burn
     this.halls = raw.halls?.halls ?? [];
     if (this.halls.length) this.boxes = wallBoxes(this.boxes, this.halls);
     if (raw.queue !== false) openStation(this.boxes);
@@ -916,7 +917,7 @@ export class Resort {
     this.time += dt;
     this.#grow(cam);
     this.props.update(cam);
-    if (this.bulbs) this.bulbs.visible = this.t.lamps.value > 0.02;
+    for (const o of this.nightly) o.visible = this.t.lamps.value > 0.02;
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);
     const since = this.time - (this.drawn ?? this.time);
     this.people?.before(dt, cam, this.time); // who gets on the chairs of this picture

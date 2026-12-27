@@ -17,7 +17,7 @@ p.on('pageerror', e => {
   process.exit(1);
 });
 p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 400)));
-await p.goto(`http://localhost:${port}/?test&scale=0.85&hour=13${extra}`);
+await p.goto(`http://localhost:${port}/?test&scale=0.85${/hour=/.test(extra) ? '' : '&hour=13'}${extra}`);
 await p.waitForFunction('window.game?.ready', { timeout: 30000 });
 // from x,z to x,z, eye height, look at x,z and height over ground there, metres per frame
 const spots = {
@@ -28,12 +28,15 @@ const spots = {
   far: [-4231, 331, -4236, 270, 40, -5200, 5200, 1500],
   stones: [2303, 1330, 2303, 1300, 2.2, 2320, 1130, 6],
   village: [-5901, 78, -5901, 40, 1.7, -5895, -200, 3],
+  town: [-5200, -700, -5230, -704, 2.2, -5900, -780, 0], // the village from the runs above it: at night (`&hour=21`) its lamps
+  street: [-5905, -650, -5908, -615, 1.7, -5914, -560, 4], // down the avenue, its lamps coming nearer
   avenue: [-6044, -303, -6057, -265, 1.7, -6108, -114, 1], // a bare wet road
   // walls built from the laser points: gliding towards them, so the finer pictures take over on the way
   peak: [-2958, -1070, -3041, -1036, 2.2, -3097, -1013, 40],
   step: [2352, -40, 2352, 15, 2.2, 2334, -11, 1],
   pillars: [3215, 1235, 3170, 1223, 2.2, 3070, 1190, 60],
 };
+if (process.env.JS) await p.evaluate(process.env.JS); // JS='...' to compare with something switched off
 for (const [n, s] of Object.entries(spots)) {
   if (only && only !== 'all' && n !== only) continue;
   const r = await p.evaluate(

@@ -1,4 +1,5 @@
 import { ownStation } from './summit.js';
+import { farLamps } from './farlamps.js';
 import { bringLamps, LAMPS } from './lampfile.js';
 import { HALF, RAIL, canopy } from './terminal.js';
 import { lattice, plinth } from './towers.js';
@@ -430,6 +431,7 @@ export async function streetLights(resort, basic) {
   const mat = basic(t, t.shade(finish, normalize(varying(normalLocal)), positionWorld, light));
   const add = shapes.map((parts, kind) => batch(resort, join(parts), mat, 670, lamps.list.filter(q => q.kind === kind).length));
   for (const { x, z, a, kind } of lamps.list) add[kind](x, ground.height(x, z) - sink, z, -Math.cos(a), -Math.sin(a)), resort.solids.post(x, z, LAMPS[kind].half, LAMPS[kind].high);
+  farLamps(resort, lamps.list);
   // They may come after the first list of near things was made.
   if (resort.at) for (const fill of resort.batches.slice(-2)) fill({ x: resort.at.x, z: resort.at.y });
 }

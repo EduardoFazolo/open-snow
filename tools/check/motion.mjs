@@ -16,6 +16,7 @@ const S = {
   stones2: [3400, 1640, 180, 13],
   peak: [-2985, -1059, 248, 12.5],
   step: [2385, -11, 270, 13],
+  town: [-5200, -700, 262, 21], // at night, the village and its lamps before him
   pillars: [3200, 1232, 290, 13],
 };
 const b = await puppeteer.launch({

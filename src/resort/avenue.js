@@ -135,7 +135,7 @@ function chains(resort) {
   const mesh = many(new THREE.PlaneGeometry(2, 2), m, at.length / 4);
   Object.assign(mesh.userData, { spots, noCast: true });
   resort.group.add(mesh);
-  resort.bulbs = mesh; // only seen while the lamps burn (update in src/resort.js)
+  resort.nightly.push(mesh); // only seen while the lamps burn (update in src/resort.js)
 }
 
 export async function avenue(resort, basic) {

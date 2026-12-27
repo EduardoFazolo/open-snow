@@ -347,7 +347,8 @@ export class Ride {
       if (laid > 0.001) w.elbow[i].lerp(u.set(i && tl > hl ? -0.35 : -0.45, i && tl > hl ? 0.1 : -0.85, k * (i && tl > hl ? 0.6 : 0.2)), 0.8 * laid);
       if (poke > 0.001 && i !== kind.hand) {
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
-        w.wrist[i].lerp(u.set(...st.arm).addScaledVector(sky, 0.1).add(v), 0.96 * poke);
+        const quick = min(1, 2.5 * abs(spinning)); // turning, he draws it in and down: out wide it would come up beside his face
+        w.wrist[i].lerp(u.set(st.arm[0] + 0.1 * quick, st.arm[1] - 0.34 * quick, st.arm[2] * (1 - 0.15 * quick)).addScaledVector(sky, 0.1 * (1 - quick)).add(v), 0.96 * poke);
         w.elbow[i].lerp(u.set(-0.5, -0.7, 0.5 * k), poke);
       }
       w.hand[i].setFromAxisAngle(Y, k * 0.45 + own * 3).multiply(turn(Z, -0.14 + 0.1 * wave)).multiply(turn(X, k * (0.14 + 0.08 * wave)));

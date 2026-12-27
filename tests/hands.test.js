@@ -56,6 +56,10 @@ test('in a grab the free arm is out, soft and no salute', () => {
     }
   }
 });
+test('spinning with a grab the free hand stays well below the head', () => {
+  // Real heights: folded down to the board, the chest itself lies almost flat.
+  for (const [name, free] of [['spin', 0], ['corkgrab', 1]]) for (const s of of(name).filter(s => s.air && s.t > 1.3 && s.trunk < 60)) assert.ok(s.head - s.hand[free] > 0.2, `${name} ${s.t.toFixed(2)} s: only ${(100 * (s.head - s.hand[free])).toFixed(0)} cm below`);
+});
 test('with his own eyes both hands ride before him, as far apart as his shoulders and a little more', () => {
   for (const name of ['easy', 'land']) {
     const said = of(name, true).filter(s => s.t > 1.2 && !s.air), m = mean(said.map(s => s.apart));

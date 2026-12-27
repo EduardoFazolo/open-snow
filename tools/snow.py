@@ -3,6 +3,7 @@ blurring its shape, then does what the groomers do: finds the shelf each run fol
 wide, nearly level platform with a firm outer bank."""
 import json
 import numpy as np
+from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 HALF = dict(novice=13, easy=13, intermediate=14, advanced=12, expert=10); U = np.arange(-36, 37); DEEP = 1.5  # how much snow a groomer pushes out over the edge. 4 m made banks of 45 degrees the survey does not have; 1.3 to 1.8 fits the slope under the board in the reference film best (646 seconds, mean error 3.2 degrees against 4.1)
 
@@ -68,6 +69,24 @@ def skied(deck, slope, canopy, step=2):
     free = (nd.gaussian_filter(slope, 2) < 22) & (canopy < 2); near = deck > .5; out = deck.copy()
     for reach, much in ((14, 1.0), (14, .85), (14, .6), (12, .35)): near = nd.binary_dilation(near, np.ones((3, 3), bool) if reach == 12 else None, iterations=reach, mask=free | near); out = np.maximum(out, near * much)
     return nd.gaussian_filter(out, 2.5)
+
+def in_town(groomed, runs, streets, houses, west, north, step):
+    """`skied` lets the open ground beside a run be ridden far out, and it knew nothing of streets and houses: piste snow lay 50 m deep into the village, over a street, its parking bays and its footpath.
+    Nobody skis across a ploughed street or between houses: there, and in whatever is cut off from the runs by them, only what the map calls a run is one. Twice gives the same as once.
+    runs, streets: [(points in metres, half the width, whether it is an area)], houses: [(x, z, angle, half width, half depth)]."""
+    H, W = groomed.shape
+    def drawn(shapes, more):
+        im = Image.new("L", (W, H), 0); d = ImageDraw.Draw(im)
+        for pts, half, area in shapes:
+            q = [((x - west) / step - .5, (z - north) / step - .5) for x, z in pts]
+            if area: d.polygon(q, fill=1)
+            elif len(q) > 1: d.line(q, fill=1, width=max(1, round(2 * half / step)))
+        near = np.asarray(im, bool); return near if not more else nd.distance_transform_edt(~near) * step <= more
+    run = drawn(runs, 4); c = [(np.cos(a), np.sin(a)) for _, _, a, _, _ in houses]
+    box = [([(x + u * w * k - v * h * n, z + u * w * n + v * h * k) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 0, True) for (x, z, _, w, h), (k, n) in zip(houses, c)]
+    shut = (drawn(streets, 14) | drawn(box, 9)) & ~run; open_ = (groomed > .06) & ~shut
+    lab, n = nd.label(open_ | run); real = np.zeros(n + 1, bool); real[np.unique(lab[run])] = True; real[0] = False
+    left = np.maximum(nd.gaussian_filter((real[lab] & ~shut).astype(np.float32), 4 / step), run); return np.where(shut | (nd.distance_transform_edt(~shut) * step < 16), np.minimum(groomed, left), np.where(real[lab], groomed, 0))
 
 def fill_in(m, along=3, across=2):
     """Straight lines between the samples: rows a third of a metre apart, half a metre across."""

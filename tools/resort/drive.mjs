@@ -4,6 +4,7 @@
 // The file: [pieces], then for each piece [points, width, 1 both ways side by side | 0 one car wide, 0 both ways | 1 along | -1 back, km/h, how many cars take it 0..1], then all points x, z.
 import fs from 'node:fs';
 import { smooth, thin, winter } from './lines.mjs';
+import { fitted } from './measured.mjs';
 const raw = process.argv[2], { hypot, min } = Math;
 const lamps = new Float32Array(new Uint8Array(fs.readFileSync('data/baked/lamps.f32')).buffer), meta = JSON.parse(fs.readFileSync('data/baked/terrain.json'));
 const lit = new Set(); // squares of 150 m near a street lamp: villages
@@ -17,7 +18,8 @@ for (const f of JSON.parse(fs.readFileSync(raw + '/vector/troncon_de_route.json'
   for (const line of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) {
     const pts = line.map(c => [c[0] - 952000, 6439000 - c[1]]);
     if (!pts.every(q => inside(...q)) || (busy < 0.5 && !pts.some(([x, z]) => lit.has(`${Math.floor(x / 150)},${Math.floor(z / 150)}`)))) continue;
-    pieces.push({ head: [0, wide, +(wide >= 5 && !way), way, +p.vitesse_moyenne_vl || 15, busy], pts: thin(smooth(pts, 3, 6), 0.08) });
+    const [f] = fitted(pts, true), w = f.wide ?? wide; // where somebody measured the street the cars keep to its real lanes, and more of them come: it is a street of shops
+    pieces.push({ head: [0, w, +(w >= 5 && !way), way, +p.vitesse_moyenne_vl || 15, f.m ? 0.5 : busy], pts: thin(smooth(f.pts, 3, 6), 0.08) });
   }
 }
 const all = [pieces.length, ...pieces.flatMap(p => [p.pts.length, ...p.head.slice(1)]), ...pieces.flatMap(p => p.pts.flat())];

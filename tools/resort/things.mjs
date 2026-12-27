@@ -9,10 +9,11 @@ import { spacing, trade, wingOffset } from '../../src/resort/architecture.js';
 import { shop, BAYS } from '../../src/resort/shops.js';
 import { pack, spread, NAMES as K } from '../../src/resort/thingfile.js';
 import { HIGH, LOW } from '../../src/resort/lampfile.js';
+import { lampsOut, measured } from './measured.mjs';
 const { hypot, max, min, abs, floor, round, cos, sin, atan2, sign } = Math;
 const file = n => { const b = fs.readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, floats = n => new Float32Array(file(n)); // never .buffer alone: small files lie somewhere inside a shared one
 const meta = JSON.parse(fs.readFileSync('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), new Uint8Array(file('data/baked/control_4m.rgba'))), known = JSON.parse(fs.readFileSync('data/baked/resort.json'));
-const lamps = floats('data/baked/lamps.f32'), boxes = floats('data/baked/buildings.box.f32'), trees = floats('data/baked/trees.f32'), street = floats('public/resort/street.f32'), posts = floats('public/resort/posts.bin'), walls = floats('data/baked/buildings.v.f32');
+const lamps = lampsOut(floats('data/baked/lamps.f32')), boxes = floats('data/baked/buildings.box.f32'), trees = floats('data/baked/trees.f32'), street = floats('public/resort/street.f32'), posts = floats('public/resort/posts.bin'), walls = floats('data/baked/buildings.v.f32');
 const map = under(new ArrayBuffer((meta.width >> 2) * (meta.height >> 2) * 8), new Uint8Array(file('public/resort/ways.bin')), meta), roads = new Roads(file('public/resort/drive.bin'));
 const at = (x, z) => inside(map, meta, x, z), dice = n => { const v = sin(n * 127.1 + 311.7) * 43758.5453; return v - floor(v); }, wave = (s, seed) => { const i = floor(s), t = s - i, k = t * t * (3 - 2 * t); return dice(i + seed) * (1 - k) + dice(i + 1 + seed) * k; };
 
@@ -91,7 +92,10 @@ for (const q of shops) {
 }
 
 // Along the main streets, both sides, a place every two and a half metres.
-const main = roads.pieces.filter(e => e.busy >= 0.75).flatMap((e, id) => [-1, 1].flatMap(side => Array.from({ length: e.n }, (_, i) => { const o = Roads.spot(e, i * e.step, {}); return { e, id, side, i, s: i * e.step, x: o.x, z: o.z, dx: o.dx, dz: o.dz, nx: -o.dz * side, nz: o.dx * side, half: e.wide / 2 }; }))).filter(p => lampAt.any(p.x, p.z, 40));
+/** Metres from the middle of a road's lanes to where its asphalt ends; nx, nz: the way out. */
+const half = (e, x, z, nx, nz) => { const q = measured(x, z, 3); if (!q || q.m.ring && hypot(x - q.m.ring.x, z - q.m.ring.z) < q.m.ring.outer) return e.wide / 2; const k = q.dx * nz - q.dz * nx; return abs(k) < 0.7 ? e.wide / 2 : max(e.wide / 2, abs(q.m.edge(q.s, sign(k)) - q.o)); };
+const shown = new Set(roads.pieces.filter(e => { const i = e.n >> 1, q = measured(e.x[i], e.z[i], 3); return q && abs(q.dx * (e.x[i] - e.x[i - 1]) + q.dz * (e.z[i] - e.z[i - 1])) > 0.9 * e.step; })); // the measured streets are streets of shops too
+const main = roads.pieces.filter(e => e.busy >= 0.75 || shown.has(e)).flatMap((e, id) => [-1, 1].flatMap(side => Array.from({ length: e.n }, (_, i) => { const o = Roads.spot(e, i * e.step, {}); return { e, id, side, i, s: i * e.step, x: o.x, z: o.z, dx: o.dx, dz: o.dz, nx: -o.dz * side, nz: o.dx * side, half: half(e, o.x, o.z, -o.dz * side, o.dx * side) }; }))).filter(p => lampAt.any(p.x, p.z, 40));
 const off = (p, d) => [p.x + p.nx * d, p.z + p.nz * d], paved = p => { for (let d = p.half + 0.8; d < p.half + 6; d += 0.3) if (at(...off(p, d)).stone > 0.6) return true; return false; };
 /** Behind the pavement, or behind the plough's bank where there is none: the nearest free place that looks to the road. */
 function behind(p, kind, size, rules) { const from = paved(p) ? p.half + 3.6 : p.half + 1.7; for (let d = from; d < from + 4.6; d += 0.2) { const [x, z] = off(p, d), o = { kind, size, x, z, a: facing(-p.nx, -p.nz), own: dice(x * 5 + z * 3) }; if (room(o, rules)) return o; } return null; }
@@ -102,12 +106,15 @@ const each = (kind, gap, often, make) => { for (const p of main) { if (dice(p.id
 // The lamps. Beside the main streets the high ones with an arm over the road, nowhere closer than 20 m; everywhere else the low ones. Where a pavement runs along a main street stands a low one between two high ones, too.
 const posted = triples(lamps, 3), tallAt = new Near([], 32), lampList = posted.map(([x, z]) => {
   let best = 14, a = 0, busy = 0; for (let r = 8; r < 24 && best === 14; r += 8) lanes.any(x, z, r + 6, p => { const d = hypot(p[0] - x, p[1] - z) - p[2]; if (d < best) (best = d), (a = facing(p[0] - x, p[1] - z)), (busy = p[3].busy); return false; });
+  const own = measured(x, z); if (own) { const [u, v] = own.m.at(own.s, 0); (a = facing(u - x, v - z)), (busy = 1), (best = 0); }
   const kind = busy >= 0.74 && best < 5 && !tallAt.any(x, z, 20) ? HIGH : LOW; if (kind === HIGH) tallAt.add([x, z]); return { x, z, a, kind, size: 0, own: 0 };
 });
 let between = 0;
 for (const free of [13.5, 12.2, 11]) for (const p of main) { if (!paved(p) || lampAt.any(...off(p, p.half + 0.95), free) || !tallAt.any(p.x, p.z, 24)) continue; const o = verge(p, K.hydrant, facing(-p.nx, -p.nz)); if (o && !lampAt.any(o.x, o.z, 11)) lampAt.add([o.x, o.z]), laid.add([o.x, o.z, 0.3, -1]), lampList.push({ ...o, kind: LOW }), between++; }
+// Along the measured street each high post carries a pair of white globes too, half way up (the reference film, 3, 45, 60 and 75 s): a low lamp whose post stands inside the high one.
+let pairs = 0; for (const l of lampList.slice()) if (l.kind === HIGH && measured(l.x, l.z)) lampList.push({ ...l, kind: LOW }), pairs++;
 fs.writeFileSync('public/resort/lamps.bin', pack(lampList));
-console.log('lamps', lampList.length, 'high', lampList.filter(l => l.kind === HIGH).length, 'low ones between', between);
+console.log('lamps', lampList.length, 'high', lampList.filter(l => l.kind === HIGH).length, 'low ones between', between, 'globes on high posts', pairs);
 
 // Signs first: they have the fewest places. "Give way" where a smaller road comes into a main one, on its right side, for whoever comes along it.
 for (const n of roads.nodes.values()) {
@@ -137,7 +144,7 @@ let rows = 0; const boulders = new Map();
 for (const e of new Set(main.map(p => p.e))) for (const side of [-1, 1]) {
   const id = roads.pieces.indexOf(e); let run = [], next = 0; const end = () => { if (run.length > 2) run.forEach(lay), rows++, boulders.set(id * 2 + side, run.length); run = []; };
   for (let s = 3; s < e.long - 3; s += 0.25) {
-    if (s < next) continue; const o = Roads.spot(e, s, {}), p = { ...o, nx: -o.dz * side, nz: o.dx * side, half: e.wide / 2 };
+    if (s < next) continue; const o = Roads.spot(e, s, {}), p = { ...o, nx: -o.dz * side, nz: o.dx * side, half: half(e, o.x, o.z, -o.dz * side, o.dx * side) };
     if (wave(s / 26, id * 19 + side * 7 + 300) < 0.68 || run.length > 13 || !lampAt.any(p.x, p.z, 36)) { end(); if (run.length === 0 && s > next) next = s + 1; continue; }
     const size = 0.6 + 0.9 * dice(s * 7 + id) ** 1.7, away = (run.stone ??= paved(p)) ? 4.35 : 2.15, d = p.half + away + 0.25 * (dice(s + id * 3) - 0.5) + size * 0.2, [x, z] = off(p, d), b = { kind: K.boulder, x, z, a: dice(x * 9 + z) * 6.28, size, own: dice(x + z * 5) };
     if (wall(x, z) > 1.8 && room(b, { apart: 0.06, pave: 0.15, path: 0.2, open: 2.5 }) && !run.some(q => hypot(q.x - x, q.z - z) < (q.size + size) / 2 + 0.05)) { run.push(b); next = s + size + 0.2 + 0.7 * dice(s * 3 + 11); if (dice(s * 13 + id) > 0.93) next += 1.6; } else if (run.length && s > next + 1.5) { end(); }

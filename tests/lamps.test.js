@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { Lamps, MOST } from '../src/snow/lamps.js';
 import { chalets } from '../src/resort/farlamps.js';
+import { lampsOut } from '../tools/resort/measured.mjs';
 import { HIGH, LAMPS, LOW, REACH, head, level, read } from '../src/resort/lampfile.js';
 
 const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = existsSync('data/baked/lamps.f32');
@@ -39,10 +40,12 @@ test('every lamp that reaches snow served by single lamps is in the list', { ski
 test('the survey keeps its lamps; high ones hang over a main street, low ones stand between them', { skip: !real }, () => {
   const was = new Float32Array(file('data/baked/lamps.f32')), list = read(file('public/resort/lamps.bin')), n = was.length / 3, high = list.filter(l => l.kind === HIGH);
   assert.ok(list.length >= n && list.length < n + 200);
-  for (let i = 0; i < n; i++) assert.ok(list[i].x === was[3 * i] && list[i].z === was[3 * i + 2]);
+  const moved = lampsOut(was.slice()); // on the streets that were measured they stand where the asphalt ends (tools/resort/measured.mjs)
+  for (let i = 0; i < n; i++) assert.ok(list[i].x === moved[3 * i] && list[i].z === moved[3 * i + 2]);
   assert.ok(list.every(l => l.kind === HIGH || l.kind === LOW) && high.length > 200);
   high.forEach((l, i) => high.slice(0, i).forEach(o => assert.ok(Math.hypot(l.x - o.x, l.z - o.z) >= 19.9)));
-  list.slice(n).forEach((l, i) => { assert.equal(l.kind, LOW); list.slice(0, n + i).forEach(o => assert.ok(Math.hypot(l.x - o.x, l.z - o.z) > 10.9, 'two lamps side by side')); });
+  const pair = l => high.some(h => h.x === l.x && h.z === l.z); assert.ok(list.slice(n).filter(pair).length > 5); // globes half way up a high post
+  list.slice(n).forEach((l, i) => { assert.equal(l.kind, LOW); if (!pair(l)) list.slice(0, n + i).forEach(o => assert.ok(Math.hypot(l.x - o.x, l.z - o.z) > 10.9, 'two lamps side by side')); });
   const [x, y, z] = head({ x: 10, z: 20, a: Math.PI / 2, kind: HIGH }, () => 100);
   assert.ok(x > 11 && Math.abs(z - 20) < 1e-9 && y === 100 + LAMPS[HIGH].hang);
 });

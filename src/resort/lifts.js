@@ -419,11 +419,13 @@ export async function streetLights(resort, basic) {
   const arm = (r, ...p) => paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map(q => new THREE.Vector3(...q))), 7, r, 6), post);
   const ball = (r, y, z, rgb, sx = 1, sy = 1, sz = 1, part = Math.PI) => paint(new THREE.SphereGeometry(r, 12, 8, 0, 2 * Math.PI, Math.PI - part, part).scale(sx, sy, sz).translate(0, y, z), rgb);
   const [H, L] = LAMPS, h = H.hang + sink, l = L.hang + sink, amber = [0.92, 0.72, 0.4], glass = [0.86, 0.93, 0.87];
+  // Each stands in a square block of concrete that looks a foot out of the snow (the film of the reference walk, 60 s); snow lies on it and has blown up against it.
+  const F = H.half, grey = [0.235, 0.215, 0.19], snow = [0.76, 0.78, 0.8], foot = () => [block(2 * F, 1.0, 2 * F, 0, sink - 0.16, 0, grey), ball(F * 0.98, sink + 0.33, 0, snow, 1.02, 0.2, 1.02, Math.PI / 2), ball(0.52, sink - 0.07, 0, snow, 1, 0.3, 0.9, Math.PI / 2)];
   const shapes = [
-    [bar(0.085, 0.05, 0, h + 0.1), bar(0.13, 0.12, 0, 1.0), bar(0.1, 0.1, 1.0, 1.05), bar(0.07, 0.07, 3.6, 3.66),
+    [...foot(), bar(0.085, 0.05, 0, h + 0.1), bar(0.13, 0.12, 0, 1.0), bar(0.1, 0.1, 1.0, 1.05), bar(0.07, 0.07, 3.6, 3.66),
       arm(0.034, [0, h - 0.35, 0], [0, h + 0.02, 0.12], [0, h + 0.2, 0.55], [0, h + 0.2, H.out - 0.2]),
       ball(0.3, h + 0.08, H.out, post, 0.62, 0.5, 1.2), ball(0.24, h + 0.05, H.out, amber, 0.66, 0.62, 1.15, Math.PI / 2)],
-    [bar(0.075, 0.045, 0, l + 0.12), bar(0.12, 0.11, 0, 0.8), bar(0.09, 0.09, 0.8, 0.85), ball(0.06, l + 0.14, 0, post),
+    [...foot(), bar(0.075, 0.045, 0, l + 0.12), bar(0.12, 0.11, 0, 0.8), bar(0.09, 0.09, 0.8, 0.85), ball(0.06, l + 0.14, 0, post),
       ...[-1, 1].flatMap(k => [arm(0.022, [0, l - 0.75, 0], [0, l - 0.72, k * 0.25], [0, l - 0.5, k * 0.45], [0, l - 0.2, k * 0.45]), paint(new THREE.CylinderGeometry(0.1, 0.05, 0.08, 8).translate(0, l - 0.19, k * 0.45), post), ball(0.19, l, k * 0.45, glass)])],
   ];
   // Glass is what is pale; the white of the globes is soft, the orange lamp is small and strong.

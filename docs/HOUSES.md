@@ -7,7 +7,8 @@ Every house within reach of the laser flight of September 2021 has its own roof,
 2. `tools/resort/lidar.py data/baked/resort.json <laser> houses=<raw>/vector/batiment.json`: only the laser points round houses (IGN LiDAR HD), some 40 minutes, 2 GB, outside the repository.
 3. `tools/resort/measure.py <raw> <laser> <measured.json>`: the measurements. Finished squares are kept beside the file; 10 minutes with four processes.
 4. `tools/resort/houses.py <raw> <measured.json> data/baked`: the shells, in place, after `bake_resort.py` and `finish.py`. 15 seconds.
-5. `node tools/resort/doors.mjs`, `node tools/resort/ways.mjs <raw>`, `node tools/resort/spill.mjs`; then `tools/data.mjs put`.
+5. `tools/town_snow.py <raw>`: `bake_terrain.py` lets the open ground beside a run be ridden far out; this takes that piste snow off the streets and from between the houses again.
+6. `node tools/resort/doors.mjs`, `node tools/resort/ways.mjs <raw>`, `node tools/resort/drive.mjs <raw>`, `node tools/resort/things.mjs`, `node tools/resort/spill.mjs`; then `tools/data.mjs put`.
 
 ## How a roof is found (`tools/resort/roofs.py`)
 The highest point in every half metre of the footprint is fitted by the simplest roof that explains it: flat, one slope, two slopes, two slopes with hips or half hips, a valley. If that is not good enough, the footprint is cut along the directions of its

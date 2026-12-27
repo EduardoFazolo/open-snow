@@ -2,9 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS } from '../src/snow/ways.js';
+import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS, PAINT, TARRED, YARD } from '../src/snow/ways.js';
 import { chosen, chosenPanes } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
+import { read as lampsOf } from '../src/resort/lampfile.js';
+import { measured, STREETS } from '../tools/resort/measured.mjs';
 
 const meta = { width: 1024, height: 512, step: 2, west: -300, north: 100 }, row = meta.width >> 2, top = row * (meta.height >> 2), across = (meta.width * 2) / CELL, first = (across * ((meta.height * 2) / CELL)) / 2;
 /** As the ground reads them in src/snow/street.js. */
@@ -54,6 +56,33 @@ test('a pavement is swept, but no road; beside it people walk, over it none of t
   for (let o = 0; o < all.length; o += 5) if (inside(ways, real, all[o], all[o + 1]).stone > 0.1) on2++;
   for (let i = 0; i < things.length; i += 9) if ((things[i] === 1 || things[i] === 7) && inside(ways, real, things[i + 1], things[i + 3]).stone > -0.4) cars++;
   assert.deepEqual([on2, cars], [0, 0]);
+});
+test('a bay ends square and is asphalt, a white line is nothing to walk or drive on, a path of asphalt is swept like stones', () => {
+  const w = KINDS[YARD][1], map = under(lanes().buffer, pack([[-250, 300, 200, 300, KINDS[YARD][0], w, KINDS[YARD][2]], [-250, 500, 200, 500, ...KINDS[PAINT]], [-250, 700, 200, 700, ...KINDS[TARRED]]], meta), meta), on = pavements(map, meta);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 0.06, `${a} for ${b}`);
+  near(inside(map, meta, -100, 300).bare, w / 2);
+  near(inside(map, meta, 200.5, 300).bare, -0.5);
+  near(inside(map, meta, 200.5, 300 + w / 2 - 0.2).bare, -0.5); // a corner, not a round end
+  assert.deepEqual({ ...inside(map, meta, 0, 500) }, { bare: -99, way: -99, stone: -99, path: -99 });
+  near(inside(map, meta, 0, 700).stone, 1.25);
+  assert.ok(on(0, 700) && !on(0, 300));
+});
+test('the measured street: asphalt as wide as in the photo, no piste snow on it, cars in bays, lamps and posts beside them', { skip: !existsSync('data/baked/control_4m.rgba') }, () => {
+  const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(file('public/resort/ways.bin')), real), ctl = new Uint8Array(file('data/baked/control_4m.rgba'));
+  for (const m of STREETS) {
+    for (let s = 20; s < m.long - 20; s += 5) for (const side of [-1, 1]) {
+      if (s > m.open[0] - 6 && s < m.open[1] + 48) continue; // the open place and the roundabout
+      const e = Math.abs(m.edge(s, side)), at = o => inside(map, real, ...m.at(s, side * o));
+      assert.ok(at(e - 0.6).bare > 0, `${m.name} ${s} m: no asphalt ${e - 0.6} m out`);
+      assert.ok(at(e + 0.6).bare < 0, `${m.name} ${s} m: asphalt ${e + 0.6} m out`);
+      const [x, z] = m.at(s, side * 5), i = Math.floor((x - real.west) / 4), j = Math.floor((z - real.north) / 4);
+      assert.ok(ctl[4 * (j * (real.width >> 1) + i)] < 40, 'piste snow on a street');
+    }
+    const lamps = lampsOf(file('public/resort/lamps.bin')).filter(l => measured(l.x, l.z)?.m === m), posts = new Float32Array(file('public/resort/posts.bin')); let roped = 0;
+    assert.ok(lamps.length > 12 && lamps.every(l => inside(map, real, l.x, l.z).bare < -0.2), 'a lamp on the asphalt');
+    for (let i = 0; i < posts.length; i += 2) if (measured(posts[i], posts[i + 1])?.m === m) roped++, assert.ok(inside(map, real, posts[i], posts[i + 1]).stone < 0);
+    assert.ok(roped > 30);
+  }
 });
 test('the ground works out the same widths as the list', () => {
   const wgsl = readFileSync('src/snow/street.js', 'utf8').match(/fn streetWide\(kind: u32\) -> f32 \{(.*)\}/)[1].replace(/\/\*.*?\*\//, '').replace(/let k = f32\(kind\);/, 'const k = kind;').replace(/(\d)u\b/g, '$1');

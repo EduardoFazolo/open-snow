@@ -4,12 +4,12 @@ import { bring } from '../bring.js';
 import { pack, read } from './thingfile.js';
 export { pack, read };
 export const HIGH = 0, LOW = 1;
-/** hang: metres from the ground to the light, out: how far it hangs out over the road, high: the post, half: its half breadth. power, soft: how bright the snow gets and how broad the bright place at the foot is, tint: its colour there,
+/** hang: metres from the ground to the light, out: how far it hangs out over the road, high: the post, half: half the breadth of the concrete block it stands in. power, soft: how bright the snow gets and how broad the bright place at the foot is, tint: its colour there,
  *  beam: the hood gathers its light downwards, this share of it as the sixteenth power of the cosine; a globe shines evenly.
  *  streak: how strongly it stands in the wet road, hue: its colour in it, seen: how strong a point it is from far away (farlamps.js). */
 export const LAMPS = [
-  { hang: 7.6, out: 1.5, high: 8, half: 0.12, power: 116, soft: 12, beam: 0.81, tint: [1.12, 0.34, 0.03], streak: 34, hue: [1, 0.45, 0.11], seen: 2600 },
-  { hang: 3.45, out: 0, high: 3.4, half: 0.1, power: 2.8, soft: 8, beam: 0, tint: [0.74, 0.97, 0.86], streak: 16, hue: [0.86, 1, 0.9], seen: 300 },
+  { hang: 7.6, out: 1.5, high: 8, half: 0.21, power: 116, soft: 12, beam: 0.81, tint: [1.12, 0.34, 0.03], streak: 34, hue: [1, 0.45, 0.11], seen: 2600 },
+  { hang: 3.45, out: 0, high: 3.4, half: 0.21, power: 2.8, soft: 8, beam: 0, tint: [0.74, 0.97, 0.86], streak: 16, hue: [0.86, 1, 0.9], seen: 300 },
 ];
 export const REACH = 28; // so far a lamp lights the snow
 /** Its light on level snow at the distance r, as `oneLamp` in src/snow/lamps.js works it out. */

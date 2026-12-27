@@ -4,13 +4,15 @@
 export const CELL = 64, // metres a square
   ROOM = 8, // so far beyond its square a piece is kept: wider than half a road and its edge
   FINE = 2047 / (CELL + 2 * ROOM), // steps a metre
-  // What a piece can be: how many pairs of wheel ways (0: people walk), how wide the road is, and whether the plough and salt keep it bare. The ground works all of it out of the number (street.js):
-  // a table there is slow. Bare roads with two pairs have a white line in the middle. The second kind is a pavement of stone setts, swept clear; where it crosses a bare road it is a zebra crossing.
-  KINDS = [[0, 2, 0], [0, 2.5, 1], ...[3, 3.5, 4, 4.5].map(w => [1, w, 0]), ...[5, 6, 7].map(w => [2, w, 0]), ...[4, 5.5, 7].map(w => [1, w, 1]), ...[5.5, 6.5, 7.5, 8.5].map(w => [2, w, 1])];
+  // What a piece can be: how many pairs of wheel ways (0: people walk), how wide the road is, and what keeps it: 0 snow lies on it, 1 plough and salt keep it bare. The ground works all of it out of the number
+  // (street.js): a table there is slow. Bare roads with two pairs have a white line in the middle. The second kind is a pavement of stone setts, swept clear; where it crosses a bare road it is a zebra crossing.
+  // YARD: bare asphalt beside the lanes, with square ends (parking bays, a bus stop, a forecourt); PAINT: one white line on it; TARRED: a swept path of old asphalt. They come from tools/resort/measured.mjs.
+  YARD = 3, PAINT = 5, TARRED = 8,
+  KINDS = [[0, 2, 0], [0, 2.5, 1], [1, 3, 0], [0, 5.5, 2], [1, 4, 0], [0, 0.12, 4], [2, 5, 0], [2, 6, 0], [0, 2.5, 3], ...[4, 5.5, 7].map(w => [1, w, 1]), ...[5.5, 6.5, 7.5, 8.5].map(w => [2, w, 1])];
 const size = m => [Math.ceil((m.width * m.step) / CELL), Math.ceil((m.height * m.step) / CELL)];
 
-const kindOf = (pairs, wide, bare) => KINDS.reduce((best, [p, m, b], i) => (p !== pairs || b !== bare ? best : best < 0 || Math.abs(m - wide) < Math.abs(KINDS[best][1] - wide) ? i : best), -1);
-/** segments: [x, z, x, z, pairs, width in metres, 1 where the road is kept bare] */
+const kindOf = (pairs, wide, bare) => KINDS.reduce((best, [p, m, b], i) => (p !== pairs || b !== bare ? best : best < 0 || Math.abs(m - wide) - (bare ? 0 : 1e-6) < Math.abs(KINDS[best][1] - wide) ? i : best), -1); // half way: the wider one on snow
+/** segments: [x, z, x, z, pairs, width in metres, what keeps it: the third number in KINDS] */
 export function pack(segments, meta) {
   const [w, h] = size(meta), cells = Array.from({ length: w * h }, () => []);
   for (const [ax, az, bx, bz, pairs, wide, bare = 0] of segments) {
@@ -25,6 +27,7 @@ export function pack(segments, meta) {
         if (Math.abs(d[k]) > 1e-9) (t0 = Math.max(t0, Math.min(s, e))), (t1 = Math.min(t1, Math.max(s, e)));
         else if (p < 0 || p > q) t1 = -1;
       }
+      if (bare === 1 && !pairs) { const L = Math.hypot(...d); (t0 = Math.ceil(t0 * L - 1e-6) / L), t1 < 1 && (t1 = Math.floor(t1 * L) / L); } // the stripes of a crossing are counted from its beginning: cut at whole metres they go on in the next square
       if (t1 - t0 < 1e-6) continue;
       const at = (t, k) => Math.min(Math.max(Math.round((a[k] + t * d[k] - o[k]) * FINE), 0), 2047);
       cells[j * w + i].push([at(t0, 0) + 2048 * at(t0, 1) + 4194304 * (kind & 3), at(t1, 0) + 2048 * at(t1, 1) + 4194304 * (kind >> 2)]);
@@ -41,7 +44,7 @@ export function crossed(map, meta, x, z) {
   return i >= 0 && j >= 0 && i < w && j < h && map[2 * (meta.width >> 2) * (meta.height >> 2) + j * w + i] % 256 > 0;
 }
 const deep = { bare: -99, way: -99, stone: -99, path: -99 };
-/** How deep x, z lies inside a road that is kept bare (`bare`), inside a pavement (`stone`), inside a trodden path (`path`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
+/** How deep x, z lies inside a road or yard that is kept bare (`bare`), inside a pavement or swept path (`stone`), inside a trodden path (`path`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
 export function inside(map, meta, x, z) {
   deep.bare = deep.way = deep.stone = deep.path = -99;
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
@@ -51,12 +54,13 @@ export function inside(map, meta, x, z) {
   for (let k = 0; k < many; k++) {
     const a = map[first + 2 * k], b = map[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2);
     const ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
-    if (l < 4e-4) continue;
+    if (l < 4e-4 || kind === PAINT) continue;
     const t = Math.min(Math.max(((px - ax) * dx + (pz - az) * dz) / l, 0), 1);
-    const d = KINDS[kind][1] / 2 - Math.hypot(px - ax - t * dx, pz - az - t * dz);
+    let d = KINDS[kind][1] / 2 - Math.hypot(px - ax - t * dx, pz - az - t * dz);
+    if (kind === YARD) { const L = Math.sqrt(l), v = ((px - ax) * dx + (pz - az) * dz) / L; d = Math.min(KINDS[kind][1] / 2 - Math.abs((px - ax) * dz - (pz - az) * dx) / L, v, L - v); } // square ends
     if (d > deep.way) deep.way = d;
     if (kind === 0) deep.path = Math.max(deep.path, d);
-    else if (kind === 1) deep.stone = Math.max(deep.stone, d);
+    else if (kind === 1 || kind === TARRED) deep.stone = Math.max(deep.stone, d);
     else if (KINDS[kind][2] && d > deep.bare) deep.bare = d;
   }
   return deep;
@@ -89,7 +93,7 @@ export function boxed(map, meta) {
 /** Is any pavement in the square x, z lies in, or within ROOM metres of it? A function that has looked once. */
 export function pavements(map, meta) {
   const [w, h] = size(meta), row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), first = top + 2 * Math.ceil((w * h) / 2), has = new Set();
-  for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) if (map[at] >> 22 === 1 && map[at + 1] >> 22 === 0) { has.add(i); break; }
+  for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) { const kind = (map[at] >> 22) | ((map[at + 1] >> 22) << 2); if (kind === 1 || kind === TARRED) { has.add(i); break; } }
   return (x, z) => { const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL); return i >= 0 && j >= 0 && i < w && j < h && has.has(j * w + i); };
 }
 /** How deep a place lies in the path people trod behind the bank of a bare road, in metres, below 0 beside it; -99 far from any such road. */

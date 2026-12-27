@@ -340,7 +340,7 @@ export class Ride {
         // Laid down on his toes the front hand goes to the snow and the rear arm stretches back over the tail; on his heels the front hand reaches down beside him for the snow and the rear arm lies out over the tail. Folded up before his belly, from behind he looked like a man without forearms.
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         w.wrist[i].lerp(u.set(i ? -0.16 : 0.1, i ? -0.16 : -0.5, i ? 0.28 : 0.05).add(v), 0.9 * tl * (1 - 0.6 * off));
-        w.wrist[i].lerp(u.set(i ? 0.27 : -0.24, i ? -0.06 : -0.36, i ? 0.36 : -0.16).addScaledVector(s.up, i ? -0.09 : 0).add(v), 0.95 * spread * (1 - 0.6 * off));
+        w.wrist[i].lerp(u.set(i ? 0.3 : -0.24, i ? -0.04 : -0.36, i ? 0.4 : -0.16).addScaledVector(s.up, i ? -0.09 : 0).add(v), 0.95 * spread * (1 - 0.6 * off));
         // On its way from one side to the other an arm swings round outside, never folded up in front of the chest.
         const near = w.wrist[i].distanceTo(v), short = max(0, 0.37 - near) * smooth(m.deep, 0.1, 0.6);
         w.wrist[i].add(u.set(0.15, -0.35, k).multiplyScalar(1.15 * short));
@@ -348,7 +348,7 @@ export class Ride {
       w.elbow[i].copy(elbow.set(-0.75, -0.75, k * (0.42 + 0.2 * pressure))).applyQuaternion(back);
       if (laid > 0.001 || spread > 0.001) {
         if (tl >= spread) u.set(i ? -0.35 : -0.45, i ? 0.1 : -0.85, i ? 0.6 : -0.2);
-        else u.set(i ? 0.1 : -0.75, i ? -0.8 : 0.25, i ? 0.35 : 0.55);
+        else u.set(i ? -0.35 : -0.75, i ? 0.1 : 0.25, i ? 0.9 : 0.55); // the rear elbow stays clear of his back: pressed into it the sleeve tore open
         w.elbow[i].lerp(u, 0.8 * max(laid, spread));
       }
       if (poke > 0.001 && i !== kind.hand) {
@@ -390,10 +390,10 @@ export class Ride {
         let x = v.x + 0.08 * sign(bank || 1), z = v.z + 0.1 * k + 0.14, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
         const high = v.y - snow, near = max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
         if (near < 0.01) continue;
-        if (!i && hl > 0.01) {
+        if (!i && spread > 0.01) {
           // On his heels beside him, as far out as the arm is long: on a steep slope the snow is close to his shoulder, and right under it the arm would fold up.
-          const far = Math.sqrt(max(0.23 - (high - 0.066) ** 2, 0.02)) * hl;
-          (x -= 0.9 * far), (z -= 0.24 * hl + 0.3 * far);
+          const far = Math.sqrt(max(0.23 - (high - 0.066) ** 2, 0.02)) * spread;
+          (x -= 0.9 * far), (z -= 0.24 * spread + 0.3 * far);
           if (s.snow) snow = s.snow(x, z);
         }
         v.set(x, snow + 0.066 - 0.035 * m.soft + 0.01 * sin(time * 17 + i), z);

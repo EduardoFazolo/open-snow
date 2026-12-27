@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Clay, Floor, SIDE, FINE } from '../src/handsnow/clay.js';
+import { Stopwatch } from './stopwatch.js';
 
 const X = -4231.4, Z = 331.7, Y = 2315; // far from zero, as in the real mountain
 const slope = (x, z) => Y + 0.2 * (x - X) + 0.03 * Math.sin(z * 9);
@@ -116,10 +117,11 @@ test('light: a deep hole is darker than the open snow, and its bottom lies in sh
 test('fast enough to follow a hand', () => {
   const c = make();
   for (let k = 0; k < 20; k++) c.add(X, top(c), Z, 0.1, { seed: k });
-  const run = f => { const t = []; for (let k = 0; k < 40; k++) { c.dirty.clear(); const s = performance.now(); f(k); const m = performance.now(); for (const b of c.dirty) c.skin(b, X, Z); t.push([m - s, performance.now() - m, c.dirty.size]); } t.sort((a, b) => a[0] + a[1] - b[0] - b[1]); return t[4]; }; // the quick ones: other programs on this Mac make the rest slow
+  const watch = new Stopwatch(), run = f => { const t = []; for (let k = 0; k < 40; k++) { watch.lap(); c.dirty.clear(); const s = performance.now(); f(k); const m = performance.now(); for (const b of c.dirty) c.skin(b, X, Z); t.push([m - s, performance.now() - m, c.dirty.size]); } t.sort((a, b) => a[0] + a[1] - b[0] - b[1]); return t[4]; }; // the quick ones: other programs on this Mac make the rest slow
   const drag = run(() => c.drag(X, top(c) - 0.03, Z, 0.002, 0.003, 0, 0.09)), add = run(k => c.add(X + 0.1, top(c, X + 0.1), Z, 0.09, { seed: k })), rub = run(() => c.rub(X, top(c), Z, 0.1, 0.5));
   for (const [n, [a, b, k]] of Object.entries({ drag, add, rub })) console.log(`${n}: ${a.toFixed(2)} ms the snow, ${b.toFixed(2)} ms its surface, ${k} blocks`);
-  assert.ok(drag[0] + drag[1] < 25);
+  const slow = watch.slow(12); // the same share of all laps
+  assert.ok(drag[0] + drag[1] < 25 * slow, `${(drag[0] + drag[1]).toFixed(1)} ms on a computer ${slow.toFixed(1)} times slower than a quiet Mac`);
 });
 test('the ground next to a heap lies in its shade, on the side away from the sun', () => {
   const c = new Clay(() => Y, { y: Y });

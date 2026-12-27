@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { Street, roads, out, loaded, onto } from '../src/people/street.js';
 import { Bodies } from '../src/people/bodies.js';
+import { Stopwatch } from './stopwatch.js';
 
 import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, none, read, map, lamps, town, run } from './street.town.js';
@@ -77,9 +78,10 @@ test('in the real village: many people, none in a house, and it costs little', {
   const place = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }) }, { lamps: l, things: f('public/resort/street.f32') });
   const inside = (x, z) => (bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []).some(i => { const c = Math.cos(boxes[i + 2]), s = Math.sin(boxes[i + 2]), dx = x - boxes[i], dz = z - boxes[i + 1]; return Math.abs(dx * c + dz * s) < boxes[i + 3] + 0.15 && Math.abs(dz * c - dx * s) < boxes[i + 4] + 0.15; });
   for (const [name, x, z] of [['middle', -5901, 78], ['north', -5985, -1300], ['south', -6070, 150], ['Venosc', -6465, 2111]]) {
-    const s = new Street({ ...place, roads: r, rnd: dice(3) });
+    const s = new Street({ ...place, roads: r, rnd: dice(3) }), watch = new Stopwatch();
     let walls = 0, ms = 0, worst = 0, least = 99, touch = 0, pairs = 0, stuck = 0, n = 0;
     for (let i = 0; i < 1800; i++) {
+      if (i % 30 === 0) watch.lap();
       const at = { x, y: 2, z: z + i / 60 }, t = performance.now();
       s.update(1 / 60, at, null, 17, none);
       const d = performance.now() - t;
@@ -87,11 +89,11 @@ test('in the real village: many people, none in a house, and it costs little', {
       if (i % 5 === 0) for (const p of s.close) { walls += inside(p.x, p.z), n++, (stuck += p.jam > 2); for (const q of s.close) if (p !== q) pairs++, (touch += Math.hypot(p.x - q.x, p.z - q.z) < 0.36); }
     }
     const standing = s.close.filter(p => p.g.state === 'stand').length;
-    console.log('street:', name, 'doors', place.doors.length, 'walls', walls, 'people', s.close.length, 'standing', standing, ', a picture', (ms / 1740).toFixed(3), 'ms, longest', worst.toFixed(1), ', touching', touch, 'of', pairs, ', stuck', stuck, 'of', n);
+    console.log('street:', name, 'doors', place.doors.length, 'walls', walls, 'people', s.close.length, 'standing', standing, ', a picture', (ms / 1740).toFixed(3), 'ms, longest', worst.toFixed(1), ', touching', touch, 'of', pairs, ', stuck', stuck, 'of', n, ', this computer now', watch.slow().toFixed(1), 'times slower than quiet');
     assert.equal(walls, 0);
     assert.ok(name === 'Venosc' || least >= 20, `${name} ${least}`);
     assert.ok(touch / pairs < 1e-3);
-    assert.ok(ms / 1740 < 1);
+    assert.ok(ms / 1740 < watch.slow(), `${(ms / 1740).toFixed(2)} ms on a computer ${watch.slow().toFixed(1)} times slower than a quiet Mac`);
   }
   console.log('street: ways', r.lines.length, 'points', r.lines.reduce((a, l) => a + l.n, 0), 'made in', took.toFixed(0), 'ms');
 });

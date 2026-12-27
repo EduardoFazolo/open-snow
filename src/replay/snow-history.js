@@ -2,6 +2,7 @@ import { Banks, banks } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
 import { maps } from '../graphics.js';
+import { lightNew } from '../snowlight/on.js';
 
 const size = maps === 2 ? 3072 : 1536, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
@@ -22,7 +23,7 @@ export const fitted = code => {
   return out;
 };
 const header = /* wgsl */ `
-struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, a: f32, b: f32, c: f32 }
+struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, broken: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> strip: Strip;
 `;
 const paint =
@@ -48,6 +49,8 @@ const paint =
     }
   }
   let pile=bank(strip.origin+(p.xy-1.0)*strip.pixel);
+  // Free riding: green says how much broken snow lies here. 0.75 is what the ground itself holds (src/snow/chop.js), 0.5 swept clean, 1 thrown up at an edge.
+  if(strip.broken>0.0){return vec4f(0.36+min(0.0,pile.x)*10.0,min(1.0,0.75+pile.y),max(0.0,pile.x-max(0.0,pile.x-0.043)*0.88)/0.095,max(0.0,pile.x-0.043)*0.88/0.31);}
   // Boots and edges crush the loose top, leaving the compacted
   // body of the deposit below. Alpha is unchanged by later strokes.
   let body=max(0.0,pile.x-0.043)*0.88;
@@ -108,6 +111,28 @@ struct V {
     let roll=lip*weight*(0.17+0.54*broken.w+1.29*broken.x)*strip.lumps;
     let cover=min(1.0,trough+roll);
     return vec4f(0.36*cover-0.31*trough+0.42*roll,0.5*cover-0.39*trough+0.10*roll,0.0,cover);
+  }
+  if (strip.broken>0.0 && v.path.y>=0.0) {
+    // A run at noon is broken snow, and every track that is still to be seen swept it aside: a clean floor a little lower than its surroundings, the crumbs along its rim.
+    // Three in ten lie flat on the snow and sweep a hand's breadth or more, the others leave the line of their edge.
+    let one=fract(v.path.y*13.7); let two=fract(v.path.y*5.3);
+    let flatly=step(one,0.21); let skis=step(0.01,v.path.x);
+    let half=max(mix(0.012+0.012*two,mix(0.045+0.10*two*two,0.034+0.018*two,skis),flatly),min(0.24,(sweep-0.05)*0.5));
+    let q=abs(x-sign(x)*v.path.x*(1.0-smoothstep(0.07,0.21,half)));
+    let ragged=0.012*(broken.y-0.5)+(0.010+0.05*skid)*(broken.z-0.5)+half*0.35*(slow.z-0.5);
+    let aa=0.006+0.9*strip.pixel;
+    // Snow comes back between two turns: where he hardly pressed, the crumbs stay.
+    let hold=smoothstep(0.30,0.52,0.55*slow.w+0.30*slow.z+0.30*min(1.0,v.profile.z)+0.10*flatly-0.08);
+    let fade=smoothstep(0.0,0.19,v.end);
+    let clean=(1.0-smoothstep(-aa,aa,q-half-ragged))*hold*fade*mix(0.96,0.80+0.2*broken.w,skid);
+    let rim=0.030+0.030*broken.w+0.13*skid+0.02*flatly;
+    let beyond=(q-half-ragged)/rim;
+    let room=1.0-smoothstep(0.7,1.0,abs(x)/(v.path.x+sweep*1.32+0.24));
+    let side=mix(0.45,1.0,outer);
+    let thrown=smoothstep(-0.25,0.10,beyond)*(1.0-smoothstep(0.35,1.0,beyond))*hold*fade*room*side*(0.35+0.65*smoothstep(0.35,0.65,slow.z*0.5+broken.z*0.5))*min(1.0,0.35+0.5*v.profile.z+0.6*skid);
+    let floor=-(0.004+0.010*two+0.006*skid)-0.006*(1.0-smoothstep(0.0,0.018+aa,abs(q-half*0.86)))*outer;
+    let lay=thrown*(1.0-clean)*0.85; let cover=clean+lay;
+    return vec4f(0.36*cover+10.0*(floor*clean+0.006*lay),0.5*clean+(0.80+0.2*broken.w)*lay,0.0,cover);
   }
   // Riders break the same soft deposits, while hard crust resists them.
   // Use world coordinates for that layer, independent of ribbon orientation.
@@ -457,7 +482,7 @@ export class SnowHistory {
       state.scraped,
       state.tracked,
       this.calm, // 1 in free riding, 0 for the films
-      0,
+      lightNew ? this.calm : 0,
       0,
       0,
     ]);

@@ -18,7 +18,7 @@ export const lumpMap = Object.assign(new Texture(), {
   magFilter: NearestFilter,
 });
 if (typeof document !== 'undefined')
-  bringPicture('/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
+  bringPicture(lightNew ? '/scan/crumble.webp' : '/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
 
 // x, y: slope of the lumps east and south. w: how much sun gets past the lumps beside it.
 const lumps =
@@ -62,24 +62,58 @@ const lumps =
       dark=max(dark,smoothstep(0.0,0.004+0.16*d,o-own-rise*d)); } }
   return vec4f(tilt*shown*0.7,1.0,1.0-0.42*dark*(1.0-smoothstep(0.025,0.05,pm)));
 }`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`);
-// ?light=new: only how they lean and how much of the sun they hide from each other, both read a good centimetre wide, because light spreads that far in snow. What light makes of it
-// says the one rule in src/snowlight/rule.js. On average broken snow is 0.97 as bright as level snow, so what is finer than a pixel fades into plain ground.
-const soft = `  let l1=max(log2(max(length(dpx),length(dpy))/0.005)+0.3,0.35);
-  let g1=textureSampleLevel(map,ss,u1,l1).xyz; let g2=textureSampleLevel(map,ss,u2,l1+1.3).xyz;
-  let e1=g1.z*0.16-sink1; let e2=g2.z*0.064-sink2; let first=e1>=e2; let h=max(e1,e2); let own=max(h,0.0);
-  let shown=smoothstep(-0.004,0.005,h);
-  let tilt=select(((g2.xy-0.502)*8.0)*t,(g1.xy-0.502)*8.0,first)*shown*0.75;
-  let pm=sqrt(max(length(dpx)*length(dpy),1e-8)); let whole=1.0-smoothstep(0.004,0.028,pm); // how much of a lump a pixel still shows
+// ?light=new. A run at noon IS broken snow (tools/bake_crumble.py, measured against the reference film): it lies everywhere in low heaps, and the old tracks
+// (src/replay/snow-history.js, green) have swept it aside. Here is only said how thick it lies, how it leans and how much of the sun it hides; what light makes of it says
+// the one rule in src/snowlight/rule.js. Near the eye one sees round the lumps (`q`): their front covers what lies behind.
+const crumbs = `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32, day:vec4f, bare:f32, cut:f32, slope:vec3f, sun:vec3f, wide:texture_2d<f32>, middle:texture_2d<f32>, close:texture_2d<f32>, crumb:texture_2d<f32>, map:texture_2d<f32>, ss:sampler, much:f32, view:vec3f)->vec4f{
+  let free=vec4f(0.0,0.0,1.0,1.0);
+  let r=length(p-eye);
+  let on=smoothstep(0.03,0.16,groomed)*(1.0-bare)*(1.0-day.w)*smoothstep(0.08,0.36,day.x)*(1.0-smoothstep(110.0,190.0,r))*(1.0-smoothstep(0.002,0.012,abs(cut)))*much;
+  if(on<=0.01){return free;}
+  let pm=sqrt(max(length(dpx)*length(dpy),1e-8));
+  let q0=max(abs(p.x-eye.x),abs(p.y-eye.y)); let m1=smoothstep(8.0,14.5,q0); let m2=smoothstep(30.0,52.0,q0); var old=0.0;
+  if(m1<1.0){old+=textureSampleLevel(close,ss,p/SPAN0,max(log2(pm*96.0),0.0)).w*(1.0-m1);}
+  if(m1>0.0&&m2<1.0){old+=textureSampleLevel(middle,ss,p/SPAN1,max(log2(pm*27.4),0.0)).w*m1*(1.0-m2);}
+  if(m2>0.0){old+=textureSampleLevel(wide,ss,p/SPAN2,max(log2(pm*6.0),0.0)).w*m2;}
+  // How much lies here by itself: nearly everywhere, now thicker, now thinner, most at the edges of the run; on a steep bank it rolls down to the foot.
+  let patchy=smoothstep(-0.14,0.12,textureSampleLevel(crumb,ss,vec2f(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8)/23.0,4.3).z-0.5);
+  let hand=smoothstep(-0.13,0.13,textureSampleLevel(crumb,ss,p.yx/4.3,4.6).z-0.5);
+  let band=smoothstep(0.04,0.25,groomed)*(1.0-smoothstep(0.55,0.93,groomed));
+  let holds=smoothstep(0.78,0.90,slope.y);
+  let lies=clamp((0.42+0.45*patchy+0.35*hand+0.35*band)*holds,0.0,1.0);
+  let here=on*clamp(lies*clamp((old-0.5)*4.0,0.0,1.0)+smoothstep(0.76,1.0,old)*(0.5+0.5*hand)*(0.4+0.6*holds),0.0,1.0);
+  if(here<0.03){return free;}
+  // The same snow twice, turned and of another size, each in its own patches: no repeat to be found.
+  let which=textureSampleLevel(crumb,ss,p/11.0+0.21,4.0).z-0.5; let turned=which>0.0; let sink=select(0.043,0.034,turned)*pow(1.0-here,1.55);
+  let l0=log2(max(pm,1e-5)/0.00333)+0.1;
+  let l1=max(l0,0.35);
+  var q=p; let whole=1.0-smoothstep(0.016,0.060,pm);
+  if(pm<0.012){
+    let look=view.xz/max(dot(view,slope),0.16)*(1.0-smoothstep(0.007,0.012,pm));
+    var top=0.030; var last=0.030; var was=0.0;
+    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-sink; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.006; }
+    q=p+look*max(top,0.0);
+  }
+  // Read as sharp as the lens sees it: a grazing look must not smear them sideways. Never finer than the 4 mm light goes through snow.
+  let fx=dpx*max(0.85,0.0042/max(length(dpx),1e-6)); let fy=dpy*max(0.85,0.0042/max(length(dpy),1e-6));
+  var g:vec3f;
+  if(turned){ let u=crumbTurn(q)/4.0+0.37; g=textureSampleGrad(map,ss,u,crumbTurn(fx)/4.0,crumbTurn(fy)/4.0).xyz; g=vec3f(g.x*0.28+g.y*0.96-0.62248,g.y*0.28-g.x*0.96+0.34136,g.z*0.052); }
+  else { g=textureSampleGrad(map,ss,q/5.12,fx/5.12,fy/5.12).xyz; g=vec3f(g.xy-0.502,g.z*0.0667); }
+  let h=g.z-sink; let own=max(h,0.0);
+  let shown=smoothstep(-0.003,0.004,h);
+  let tilt=g.xy*8.0*shown*(1.0+0.9*smoothstep(0.004,0.03,pm))-view.xz*0.16*shown*smoothstep(0.006,0.05,pm);
   let flat=max(length(sun.xz),0.001); let way=sun.xz/flat; let rise=sun.y/flat+dot(slope.xz,way)/max(slope.y,0.2);
   var dark=0.0;
-  if(whole>0.0){ let d0=max(0.010,pm*0.8);
-    for(var i=0;i<4;i++){ let d=d0*exp2(f32(i)*1.15); let q=p+way*d; let l=max(l1-0.3,1.0)+f32(i)*0.3; var o=0.0;
-      if(i<2){o=textureSampleLevel(map,ss,t*q/3.1+0.37,l+1.3).z*0.064-sink2;}
-      if(i>0){o=max(o,textureSampleLevel(map,ss,q/7.68,l).z*0.16-sink1);}
-      dark=max(dark,smoothstep(-0.010,0.008,o-own-rise*d)); }
-    let none=smoothstep(-0.010,0.008,-rise*d0); dark=max(dark-none,0.0)/max(1.0-none,0.05); }
-  dark=mix(0.04*shown,dark,whole);
-  return vec4f(tilt*(0.35+0.65*whole),1.0-0.8*max(shown,dark),1.0-dark);
-}`;
+  if(whole>0.0){ let d0=max(0.005,pm*0.7);
+    for(var i=0;i<4;i++){ let d=d0*exp2(f32(i)*1.05); let o=crumbAt(map,ss,q+way*d,turned,max(l1-0.3,0.6)+f32(i)*0.3)-sink;
+      dark=max(dark,smoothstep(-0.004,0.006,o-own-rise*d)); } }
+  dark=mix(0.10*shown,dark,whole);
+  return vec4f(tilt,1.0-0.8*max(shown,dark),1.0-dark);
+}
+fn crumbTurn(p:vec2f)->vec2f{return vec2f(0.28*p.x-0.96*p.y,0.96*p.x+0.28*p.y);}
+fn crumbAt(map:texture_2d<f32>, ss:sampler, p:vec2f, turned:bool, l:f32)->f32{
+  if(turned){return textureSampleLevel(map,ss,crumbTurn(p)/4.0+0.37,l+0.35).z*0.052;}
+  return textureSampleLevel(map,ss,p/5.12,l).z*0.0667;
+}`.replace('SPAN0', `${closeSpan}.0`).replace('SPAN1', `${midSpan}.0`).replace('SPAN2', `${wideSpan}.0`);
 /** x, y, w as above. z: 1 on open ground, 0 in and beside lumps. */
-export const chop = wgslFn(fitted(lightNew ? lumps.slice(0, lumps.indexOf('  let s1=textureSampleGrad')) + soft : lumps));
+export const chop = wgslFn(fitted(lightNew ? crumbs : lumps));

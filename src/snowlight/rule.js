@@ -9,7 +9,7 @@ export const snowSun = wgslFn(`fn snowSun(nl:f32, level:f32, own:f32)->f32{
   return (sqrt(nl*nl+w*w)+nl)/(sqrt(l*l+w*w)+l)*l;
 }`);
 /** Share of the sun left in a small shadow: some always comes through and round. */
-export const LEAK = 0.14;
+export const LEAK = 0.05;
 /** The light of the sky as it falls into a small shadow. `skyLight` in src/terrain-view.js greys the sky for whole mountainsides; here it gets its own colour back. */
 export const bluer = wgslFn(`fn bluer(sky:vec3f, much:f32)->vec3f{
   let grey=dot(sky,vec3f(0.3,0.52,0.18))*vec3f(0.93,1.0,1.1);

@@ -90,11 +90,11 @@ const W = [], O = [];
 // the screen. Second: stops on the screen to light of the screen, with a soft foot and a soft end below white.
 const OUT = 0.6, // where sunlit snow lands, 1 is white
   HIGH = 0.42, // how many stops something large may rise above it at most
-  EVEN = 0.5, // slopes a little turned away from the sun: the share of their stops that is left
+  EVEN = 0.62, // slopes a little turned away from the sun: the share of their stops that is left
   TOE = 0.012, FROM = -9, TO = 6, N = 512;
 export const bent = b => {
   const over = at => -0.15 * Math.log1p(Math.exp(Math.min(60, (b + at) / -0.15))); // 0 above -at, below it one stop a stop, without a corner
-  return b > 0 ? HIGH * (1 - Math.exp(-b / HIGH)) + Math.max(b - 1.3, 0) * 0.35 : b * EVEN + over(0.5) * (0.95 - EVEN) - over(1.4) * 0.6 + over(3) * 0.85;
+  return b > 0 ? HIGH * (1 - Math.exp(-b / HIGH)) + Math.max(b - 1.3, 0) * 0.35 : b * EVEN + over(0.5) * (0.95 - EVEN) - over(1.4) * 0.25 + over(3) * 0.85;
 };
 export const shown = e => {
   let y = OUT * 2 ** e;
@@ -137,7 +137,7 @@ export class Camera {
       c = all.div(lum).toVar(), most = max(c.r, max(c.g, c.b)), least = c.r.min(c.g).min(c.b), full = most.sub(least).div(max(most, 1e-4)).toVar(), grey = smoothstep(0.62, 0.4, full), cloth = smoothstep(0.55, 0.8, full).mul(smoothstep(-0.1, 0.1, c.r.sub(c.b))).toVar(),
       own = mix(1, this.detail, grey.mul(smoothstep(-4, -2.2, base))),
       d = L.sub(large).mul(own).toVar(), // small shadows end softly: light goes round in every dent of real snow
-      e = curve(base, 0.25).add(select(d.lessThan(0), exp(d.div(1.5)).oneMinus().mul(-1.5), d)),
+      e = curve(base, 0.25).add(select(d.lessThan(0), exp(d.div(2.4)).oneMinus().mul(-2.4), d)),
       y = curve(e, 0.75).toVar();
     const room = float(0.98).div(most);
     y.assign(mix(y, exp(y.mul(-0.8).div(room)).oneMinus().mul(room), cloth)); // orange cloth in the sun is as bright as orange can be and stays orange; the sky and snow keep the paler colours of a bright picture

@@ -298,7 +298,9 @@ struct O { @builtin(position) at: vec4<f32>, @location(0) q: vec2<f32>, @locatio
   // A clod: broken outline, flat broken faces, one side in the sun.
   let at = vec3<f32>(o.q, o.k.y); let fine = vec3<f32>(3.7, 3.7, 1.0); let n1 = noise(at * vec3<f32>(1.5, 1.5, 1.0)); let n2 = noise(at * fine + 7.0); let a = o.c.a * smoothstep(0.80, 0.80 - o.k.z, sqrt(r) + 0.06 + (n1 - 0.5) * 1.25 + (n2 - 0.5) * 0.62); if (a < 0.01) { discard; }
   let turn = vec2<f32>(noise((at + vec3<f32>(0.22, 0.0, 0.0)) * fine + 7.0), noise((at + vec3<f32>(0.0, 0.22, 0.0)) * fine + 7.0)) - n2; let n = normalize(vec3<f32>(o.q * 0.95 - turn * 2.4, sqrt(max(1.0 - r, 0.0)) * 0.6 + 0.12));
-  let c = (o.sun * (0.78 * clamp((dot(n, o.s.xyz) + 0.1) / 1.1, 0.0, 1.0) + 0.55 * (o.s.w - 0.35)) + C.skyC.xyz * (0.58 + 0.20 * dot(n, o.up))) * 0.62; return vec4<f32>(c * a, a); }`;
+  // A lump of snow is no stone: where it is thin, at its torn edge, the light comes through, and its dark side is lit by the snow it flies over.
+  let thin = exp(-1.9 * sqrt(max(1.0 - r, 0.0)) * (0.7 + 0.6 * n1)); let through = (0.10 + 0.62 * thin) * (0.45 + 0.55 * o.s.w) * (1.0 - 0.5 * clamp(o.s.z, 0.0, 1.0));
+  let c = (o.sun * (0.78 * clamp((dot(n, o.s.xyz) + 0.1) / 1.1, 0.0, 1.0) + through) + C.skyC.xyz * (0.72 + 0.14 * dot(n, o.up))) * 0.62; return vec4<f32>(c * a, a); }`;
 // The tatters, for the game's picture: large and soft, so they are drawn into the half-size picture of the cloud. In full size they alone cost 2 ms.
 export const rags = deep => seen + deep + piece + /* wgsl */ `
 @group(1) @binding(0) var<storage, read> P: array<Grain>; @group(1) @binding(1) var<storage, read> Z: array<u32>;

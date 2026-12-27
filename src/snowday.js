@@ -127,6 +127,7 @@ export class SnowDay {
       ...this.closeArgs(),
       eye,
       calm: this.film.oneMinus(),
+      ...(lightNew ? { own: this.filmed.oneMinus() } : {}),
       iceMap: this.ice,
       sun: this.terrain.sunDir,
       n: normal,
@@ -140,7 +141,7 @@ export class SnowDay {
       crumb,
       ss,
     }).toVar();
-    const lumps = (this.lumps = chop({ p, dpx, dpy, eye: this.terrain.focus, groomed: surface.y, day: this.amount, bare: shut, cut: cut.x, slope, sun: this.terrain.sunDir, wide: this.far, middle: this.middle, close: this.near, crumb, map: texture(lumpMap), ss, much: this.chopped }).toVar()),
+    const lumps = (this.lumps = chop({ p, dpx, dpy, eye: this.terrain.focus, groomed: surface.y, day: this.amount, bare: shut, cut: cut.x, slope, sun: this.terrain.sunDir, wide: this.far, middle: this.middle, close: this.near, crumb, map: texture(lumpMap), ss, much: this.chopped, ...(lightNew ? { view: eye } : {}) }).toVar()),
       up = vec3(lumps.x, 0, lumps.y);
     this.glow(normal, slope, bare, changed.xyz.sub(up).add(slope.mul(slope.dot(up))).normalize(), changed.xyz);
     surface.z.mulAssign(changed.w);
@@ -319,10 +320,18 @@ const raised =
   return ((h-0.1)*mix(0.4,0.244,smoothstep(0.65,0.95,mask)*(1.0-smoothstep(0.17,0.32,h)))+lift-0.18*depth)*(1.0-amount.w)*max(smoothstep(0.025,0.24,mask),smoothstep(0.001,0.016,abs(h-0.1)))*(1.0-smoothstep(18.0,35.0,radius));
 }`);
 
+// Free riding in the new light: an old track is only a form, its light comes from the one rule. The broken snow it was cut through is laid on top (src/snow/chop.js).
+const plainTracks = `  if(own>0.0){
+    if(mid<1.0){let level=clamp(log2(pm*96.0),0.4,4.0); grad+=(textureSampleLevel(bed,ss,p/${closeSpan}.0,level).xy-0.502)*(1.15+0.2*level)*(1.0-mid);}
+    if(mid>0.0&&far<1.0){let level=clamp(log2(pm*27.4),0.0,4.0); grad+=(textureSampleLevel(middle,ss,p/${midSpan}.0,level).xy-0.502)*mid*(1.0-far)*(1.5+0.4*level);}
+    if(far>0.0){let level=clamp(log2(pm*6.0),0.0,4.0); grad+=(textureSampleLevel(distant,ss,p/${wideSpan}.0,level).xy-0.502)*far*(3.4+0.9*level);}
+    return vec3f(grad,1.0);
+  }
+`;
 // Both the cached terrain and its direct fallback feed the same live layer.
 // Its near/far mix depends on the eye and therefore cannot be cached in paint.
 const overlay =
-  wgslFn(`fn snowOverlay(calm:f32,eye:vec3f,iceMap:texture_2d<f32>,sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
+  wgslFn(`fn snowOverlay(calm:f32,${lightNew ? 'own:f32,' : ''}eye:vec3f,iceMap:texture_2d<f32>,sun:vec3f,detail:vec3f, chunks:texture_2d<f32>,p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cut: vec3<f32>, bare: f32, n: vec3<f32>, slope: vec3<f32>, groomed: f32, day: vec4<f32>, center: vec2<f32>, bed: texture_2d<f32>, middle: texture_2d<f32>, distant: texture_2d<f32>, crumb: texture_2d<f32>, ss: sampler) -> vec4<f32>{
   let e=abs(p-center);
   let r=max(e.x,e.y);
   if(r>=610.0 || bare>=0.99 || (groomed<0.025 && r>=235.0)){return vec4f(n,1.0);}
@@ -360,7 +369,7 @@ const overlay =
     let footprint=abs(dpx.x*dpy.y-dpx.y*dpy.x);
     let stretch=(dot(dpx,dpx)+dot(dpy,dpy))/max(footprint,1e-8);
     let graze=smoothstep(5.0,17.0,stretch);
-    drift=history(p,r,pm*(1.09+0.78*smoothstep(0.007,0.020,pm)),bed,middle,distant,crumb,day.y*(1.0-0.85*calm),ss,calm);
+    drift=history(p,r,pm*(1.09+0.78*smoothstep(0.007,0.020,pm)),bed,middle,distant,crumb,day.y*(1.0-0.85*calm),ss,calm${lightNew ? ',own' : ''});
     // Oblique sightlines merge narrow parallel cuts on the exposed face.
     let pitch=smoothstep(0.016,0.052,1.0-slope.y);
     drift=vec3f(drift.xy*(1.0-(0.24+0.30*pitch)*graze),drift.z);
@@ -411,12 +420,12 @@ const overlay =
   let tone=mix(drift.z,looseTone,bank)+0.092*(1.0-bank)*day.y*smoothstep(0.21,0.8,day.x);
   return mix(vec4f(normalize(mix(bent,worn,0.48*scatter)+sun*through*0.58),mix(1.0,tone,strength)*light),off,open);
 }
-fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler,calm:f32) -> vec3<f32>{
+fn history(p:vec2<f32>,r:f32,pm:f32,bed:texture_2d<f32>,middle:texture_2d<f32>,distant:texture_2d<f32>,crumb:texture_2d<f32>,lumps:f32,ss:sampler,calm:f32${lightNew ? ',own:f32' : ''}) -> vec3<f32>{
   let mid=smoothstep(6.5,15.5,r);
   let far=smoothstep(23.0,54.0,r);
   var grad=vec2f(0.0);
   var tone=0.0;
-  if (mid<1.0) {
+${lightNew ? plainTracks : ''}  if (mid<1.0) {
     let level=clamp(max(log2(pm*65.0),0.85*calm),0.0,4.0); // free riding: soft tracks, nothing in them finer than a hand
     let h=textureSampleLevel(bed,ss,p/${closeSpan}.0,level);
     // Everyday snow shows its splinters only on and beside clods. Everywhere else two reads less.

@@ -20,6 +20,7 @@ const half = new Quaternion(), relq = new Quaternion(), ONE = new Quaternion(), 
 const THIGH = 0.44, SHIN = 0.42, LEG = 0.852; // m: as long as a leg gets before the heel must come up
 const TOE = 0.137, HEEL = -0.137; // m from the middle of the sole: what a boot rolls over
 const HIPS = -0.2; // m behind the eyes
+const GRIP = new Quaternion(-0.62, 0.668, 0.408, 0.02).normalize(); // how the fist lies round the edge of the carried board
 
 export class Walk {
   /** Start walking. took: seconds since he reached for the board. stood: his two boots in the world, if he stands somewhere already. */
@@ -51,6 +52,7 @@ export class Walk {
     const soft = clamp((w.sink - 0.016) / 0.17, 0, 1), rest = 1 - act;
     w.ground.normal(w.pos.x, w.pos.z, normal);
     const up = -(normal.x * fx + normal.z * fz) / max(normal.y, 0.4); // metres up a metre, the way his hips look
+    const tread = spring(this, 'tread', act * (1 - run) * (1 - soft) * max(ahead, 0) * (1 - 0.7 * smooth(abs(up), 0.1, 0.4)), 4, dt); // strolling on firm ground: the hips over his feet, the leg that carries nearly straight
     const breath = sin(time * 1.81), stir = sin(time * 0.61 + sin(time * 0.23)); // standing he breathes, and shifts his weight now and then
 
     // ---- the soles
@@ -91,8 +93,8 @@ export class Walk {
     const lean = spring(this, 'lean', (ahead * speed - (this.pace ?? ahead * speed)) / max(dt, 1 / 240), 9, dt); // he leans into a start and back into a stop
     this.pace = ahead * speed;
     const a = 2 * PI * w.phase, bounce = act * lerp(-0.017 * cos(a - 0.35), 0.03 * cos(a - 5), run);
-    const tall = 0.932 - 0.007 * act - 0.075 * run - 0.035 * soft * act - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act), high = w.level - w.pos.y - w.sink;
-    local(ZERO, facing, HIPS + 0.03 * act + 0.03 * run + 0.05 * clamp(up, -0.6, 0.8), tall + high + bounce + 0.0025 * breath * rest, lerp(0.036, 0.022, run) * over + 0.012 * stir * rest, o.hips);
+    const tall = 0.932 - 0.007 * act + 0.035 * tread - 0.075 * run - 0.035 * soft * act - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act), high = w.level - w.pos.y - w.sink;
+    local(ZERO, facing, HIPS + 0.03 * act + 0.06 * tread + 0.03 * run + 0.05 * clamp(up, -0.6, 0.8), tall + high + bounce + 0.0025 * breath * rest, lerp(0.036, 0.022, run) * over + 0.012 * stir * rest, o.hips);
     // Where a leg would get too long the hips sink over it: a wide step, a steep slope.
     let low = 0;
     for (let i = 0; i < 2; i++) {
@@ -100,7 +102,8 @@ export class Walk {
       const dx = P.p.x - w.pos.x - o.hips.x + s * 0.113 * fz, dz = P.p.z - w.pos.z - o.hips.z - s * 0.113 * fx, flat = max(sqrt(dx * dx + dz * dz) - 0.03, 0);
       low = max(low, on * (o.hips.y + w.pos.y - P.p.y - 0.087 - sqrt(max(LEG ** 2 - flat * flat, 0.2))));
     }
-    o.hips.y -= spring(this, 'low', min(low, 0.16), 22, dt);
+    const sunk = spring(this, 'low', min(low, 0.16), 22, dt);
+    o.hips.y -= sunk;
     const tip = 0.04 * act + 0.14 * run + 0.2 * max(up, 0) * act - 0.08 * max(-up, 0) + clamp(0.012 * lean, -0.1, 0.14);
     o.pelvis.setFromAxisAngle(Y, yaw + 0.12 * off * rest + stride * lerp(0.1, 0.17, run)).multiply(turn(Z, -tip)).multiply(turn(X, over * lerp(0.06, 0.05, run) + 0.02 * stir * rest));
     o.chest
@@ -168,9 +171,9 @@ export class Walk {
     o.board.p.copy(CARRY.p);
     // Looking down at his feet he lets it slide back and holds it off a little, or it lies across the whole picture.
     const aside = spring(this, 'aside', smooth(-w.pitch, 0.35, 1), 7, dt), back = 0.24 * aside;
-    o.board.p.x += 0.02 * run - 0.035 * stride - back;
+    o.board.p.x += 0.02 * run + 0.06 * tread - 0.035 * stride - back;
     o.board.p.z += 0.03 * over + 0.03 * aside;
-    o.board.p.y += high + 0.8 * bounce - 0.02 * run - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) * 0.6;
+    o.board.p.y += high + 0.035 * tread - 0.7 * sunk + 0.8 * bounce - 0.02 * run - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) * 0.6;
     o.board.p.applyQuaternion(half.copy(facing).multiply(turn(Y, 0.42 * clamp(off, -1.3, 1.3)))); // with his shoulders
     o.board.q.copy(half).multiply(turn(Y, -0.05 * stride - 0.12 * aside)).multiply(turn(Z, 0.03 * stride - 0.14 * aside)).multiply(CARRY.q);
     if (lifted < 1) {
@@ -187,6 +190,10 @@ export class Walk {
     edge(o.board.p, o.board.q, o.wrist[1], -back * lifted); // the hand stays where it was
     o.elbow[1].set(-0.75, -0.1, 0.6).applyQuaternion(facing);
     o.curl[1] = 0.95;
+    // Once it hangs there the fist keeps hold of the edge, however the hips dip and the chest turns over a long step.
+    edge(board.p, board.q, o.hold[1].p, -back * lifted); // where the board really is
+    o.hold[1].q.copy(board.q).multiply(GRIP);
+    o.hold[1].firm = smooth(this.took, 0.85, 1.15);
     if (w.hands) reach(o, w, view);
     o.exact = 1;
     o.ease = 1;

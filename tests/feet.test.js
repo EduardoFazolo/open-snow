@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { go, MOVES } from '../tools/rider/feet.mjs';
-import { FOOT } from '../src/motion/skeleton.js';
+import { FOOT, SHIN, THIGH } from '../src/motion/skeleton.js';
 
 // Measured on the soles as they are drawn, against the world alone: what the walker thinks of his own feet does not count here.
 const soles = (name, deg) => {
@@ -46,4 +46,20 @@ test('he turns on the spot with steps, and only looks round without any', () => 
   const o = go('about face', 0);
   assert.ok(o.steps >= 3 && o.steps <= 8, `${o.steps} steps for half a turn`);
   assert.ok(o.apart < 0.45, 'his boots point where his hips do in the end');
+});
+
+test('strolling on firm ground he walks upright: the leg that carries is nearly straight under him and stays behind him', () => {
+  const up = new Vector3(), lean = q => (up.set(0, 1, 0).applyQuaternion(q), Math.atan2(-up.z, up.y));
+  let most = 0, behind = 0, n = 0;
+  go('walk', 0, 60, 1, (fig, w) => {
+    if (w.speed < 1.55) return;
+    for (let j = 0; j < 2; j++) {
+      if (w.feet[j * 2 - 1].off != null) continue;
+      const shin = lean(fig.world[SHIN + 2 * j].q), thigh = lean(fig.world[THIGH + 2 * j].q); // how far each leans ahead
+      if (Math.abs(0.42 * Math.sin(shin) + 0.44 * Math.sin(thigh)) < 0.04) (most += shin - thigh), n++; // the boot under his hip
+      behind = Math.max(behind, thigh);
+    }
+  });
+  assert.ok(n > 5 && most / n < 0.4, `a knee bent by ${(most / n).toFixed(2)} under him`);
+  assert.ok(behind > 0.1, `the thigh leans ahead by ${behind.toFixed(2)} at most`);
 });

@@ -398,13 +398,20 @@ const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
 const camWas = new THREE.Vector3();
 const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1) };
-let onRider = 1;
+let onRider = 1,
+  fromSnow = 0.2;
+shadeRider.up = new THREE.Vector3();
 function shadeRider(dt) {
   const p = play.at;
   shadeRider.n = ((shadeRider.n ?? 0) + 1) % 3;
   if (!shadeRider.n) shadeRider.lit = ground.sunny(p.x, p.y + 1, p.z, sky.key);
   onRider += ((shadeRider.lit ?? 1) - onRider) * (1 - Math.exp(-dt * 9));
   sunLight.intensity = 3.1 * onRider * clouds.through(dt);
+  if (!lightNew) return;
+  // Snow in the sun throws nine tenths of its light back up at him, by how it lies to the sun. With a fixed small share his side away from the sun went black.
+  const n = ground.normal(p.x, p.z, shadeRider.up),
+    back = 0.9 * Math.max(n.dot(sky.key), 0) * (0.25 + 0.75 * onRider);
+  fromSnow += (Math.min(back, 0.7) - fromSnow) * (1 - Math.exp(-dt * 3));
 }
 function probe() {
   const i = (eye.i = (eye.i + 1) % 9),
@@ -447,7 +454,7 @@ function relight(all) {
   }
   sunLight.color.copy(sky.snowSun).multiplyScalar(terrain.passing.value);
   fill.color.copy(sky.ambient).multiplyScalar(terrain.passing.value);
-  fill.groundColor.setRGB(0.19, 0.2, 0.22).multiply(sunLight.color).add(new THREE.Color().copy(fill.color).multiplyScalar(0.4));
+  fill.groundColor.setRGB(0.95, 1, 1.1).multiplyScalar(lightNew ? fromSnow : 0.2).multiply(sunLight.color).add(new THREE.Color().copy(fill.color).multiplyScalar(0.4));
 }
 relight(true);
 scene.add(sunLight, sunLight.target, fill);

@@ -94,7 +94,7 @@ const OUT = 0.565, // where sunlit snow lands, 1 is white
   TOE = 0.012, FROM = -9, TO = 6, N = 512;
 export const bent = b => {
   const over = at => -0.15 * Math.log1p(Math.exp(Math.min(60, (b + at) / -0.15))); // 0 above -at, below it one stop a stop, without a corner
-  return b > 0 ? HIGH * (1 - Math.exp(-b / HIGH)) + Math.max(b - 1.3, 0) * 0.35 : b * EVEN + over(0.5) * (0.95 - EVEN) - over(1.4) * 0.25 + over(3) * 0.85;
+  return b > 0 ? HIGH * (1 - Math.exp(-b / HIGH)) + Math.max(b - 1.3, 0) * 0.35 : b * EVEN + over(0.5) * (0.95 - EVEN) - over(1.4) * 0.25 + over(2.6) * 0.3; // snow in shade as deep as in the film; darker things, cloth and rock against the sun, keep their colour
 };
 export const shown = e => {
   let y = OUT * 2 ** e;

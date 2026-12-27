@@ -174,3 +174,7 @@ Measured on four pictures of the reference film (13:30, a run on the Crêtes sid
 - **Now:** dark 139 154 167, middle 196 to 204, brightest 226, the rider's shadow 80 106 125, green +0.7 to +1.2.
 - **Flicker** (piste, 1 cm steps): 2.38, without the switch 2.14; all of it is the snow right before the lens moving by, nothing in the middle or far.
 - **Not solved:** beyond 25 m the run is smoother than in the film; swept bands are too clean; at the foot of steep banks single lumps end the field like a strewn edge.
+
+**26 December, night (seen in our own films):** thrown snow was baby blue because the light of the sun on it had been made neutral (0.88); the camera is set to sunlit snow, which is warm, so neutral
+looks blue. `round` in `src/grain/game.js` is now 0.3. Lumps drew out into ribs like a zip where a thick edge faced the eye: the look past the lumps (`q` in `crumbs`) now knows only the lumps, not how thick
+they lie. Old tracks fade in and out over metres (`ends`, `far` in `src/replay/snow-history.js`). Shimmer on the run 7.95 before, 7.80 after.

@@ -10,6 +10,7 @@ import { AT, SEGMENTS, STANCE, BONES, BIND } from '../../src/motion/skeleton.js'
 import { Wish, Carrier, basis } from '../../src/motion/carrier.js';
 import { look } from '../../src/motion/ride.js';
 import { sit } from '../../src/motion/sit.js';
+import { tailor } from './people_head.mjs';
 const { geometry } = await import('../../src/figure.js');
 const { MeshoptSimplifier: M } = await import('three/addons/libs/meshopt_simplifier.module.js');
 await M.ready;
@@ -19,6 +20,7 @@ const NEAR = +(process.argv[2] ?? 4200), MID = 1100;
 
 // ---- the body as it is modelled
 const file = readFileSync('public/rider/shell.bin'), g = geometry(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), 'own'), { position: P, normal: N, uv: T, skinIndex: SI, skinWeight: SW, weave: WV, color: SH } = g.attributes;
+tailor(g.attributes); // a coat that fits, for near and far
 const count = P.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], shell = g.index.array.slice(0, headEnd);
 
 // ---- poses: 31 bones each, in the frame the body rides in
@@ -137,7 +139,7 @@ const skier = [
 
 // ---- what is worn and carried: skis and poles, modelled here, hung on the boots and the hands
 const own = { at: [], n: [], bone: [], kind: [], shade: [], index: [] };
-const KIND = { jacket: 0, trim: 1, trousers: 2, gloves: 3, boots: 4, helmet: 5, glass: 6, mask: 7, deck: 8, steel: 9, skin: 10 };
+const KIND = { jacket: 0, trim: 1, trousers: 2, gloves: 3, boots: 4, helmet: 5, glass: 6, mask: 7, deck: 8, steel: 9, skin: 10, hair: 11, scarf: 12, hood: 13 };
 function solid(rows, bone, kind, low = kind) {
   // rows of four corners each, joined to a bar; every face has its own corners, or it would look like soap
   const push = (a, b, c, d, k) => {

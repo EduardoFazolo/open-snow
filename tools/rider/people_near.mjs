@@ -6,10 +6,11 @@
 import { THREE, Figure, Walker } from './headless.mjs';
 import { folds } from '../../src/motion/sewn.js';
 import { SHEET } from '../../src/motion/cloth.js';
-import { bareHead } from './street.mjs';
+import { heads } from './people_head.mjs';
+import { PIECE } from '../../src/people/wear.js';
 const { Vector3: V, Matrix4: M4 } = THREE, { sin, cos, PI, abs, max, min, floor, exp, sqrt, hypot, round } = Math;
 export const REACH = 1.2, SHIFT = 0.127; // metres: the largest place a corner can have, and how far it can be from its place on the coarse body
-const BODY = 19000, GEAR = 1500, W = SHEET.width;
+const BODY = 12500, GEAR = 1500, W = SHEET.width;
 const soft = (x, a, b) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 
 /** He has stood still for a while: where his bones are and how the cloth hangs. */
@@ -57,18 +58,18 @@ export function near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND
     dark[i] = min(1.06, max(0.7, 1 + up * 40));
   }
   // The jacket was modelled with its sleeves set on like pipes. Shoulders: sleeve and coat both lie on one round shape there, from the collar out and down over the arm.
-  const chest = mats[14], home = chest.clone().invert(), a0 = new V(), a1 = new V(), round1 = new Float32Array(count), smooth = new Float32Array(3 * count), arms = [8, 10].map(b => [new V(0, 0.57, 0), new V(0, 0.3, 0)].map(q => q.applyMatrix4(mats[b]).applyMatrix4(home)));
+  const chest = mats[14], home = chest.clone().invert(), a0 = new V(), a1 = new V(), round1 = new Float32Array(count), smooth = new Float32Array(3 * count), arms = [8, 10].map(b => [new V(0, 0.545, b < 9 ? 0.024 : -0.024), new V(0, 0.3, b < 9 ? 0.004 : -0.004)].map(q => q.applyMatrix4(mats[b]).applyMatrix4(home)));
   const pipe = (q, a, b, r) => { const d = a1.subVectors(b, a), t = min(1, max(0, a0.subVectors(q, a).dot(d) / d.lengthSq())); return a0.addScaledVector(d, -t).length() - r; }, join = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - (h * h * k) / 4; };
-  const NECK = new V(0, 0.45, 0), GIRDLE = [-1, 1].map(s => new V(0, 0.432, 0.165 * s));
-  const shape = q => { const i = q.z < 0 ? 0 : 1; return join(join(pipe(q, ...arms[i], 0.077), pipe(q, NECK, GIRDLE[i], 0.088), 0.06), q.y > 0.4 ? (hypot(q.x * 1.38, (q.y - 0.4) * 1.5, q.z) - 0.2) * 0.8 : (hypot(q.x * 1.38, q.z) - 0.2) * 0.8, 0.06); };
+  const NECK = new V(0, 0.455, 0), GIRDLE = [-1, 1].map(s => new V(0, 0.402, 0.158 * s));
+  const shape = q => { const i = q.z < 0 ? 0 : 1; return join(join(pipe(q, ...arms[i], 0.064), pipe(q, NECK, GIRDLE[i], 0.076), 0.06), q.y > 0.38 ? (hypot(q.x * 1.3, (q.y - 0.38) * 1.6, q.z) - 0.182) * 0.8 : (hypot(q.x * 1.3, q.z) - 0.182) * 0.8, 0.045); };
   const slope = (q, out) => { const e = 0.002, f = [0, 0, 0], c = ['x', 'y', 'z']; c.forEach((k, j) => { q[k] += e; f[j] = shape(q); q[k] -= 2 * e; f[j] -= shape(q); q[k] += e; }); return out.set(...f).normalize(); };
   for (let i = 0; i < count; i++) {
     const b = SI.getX(i);
     if (![7, 8, 9, 10, 14, 16, 28].includes(b)) continue;
     v.fromArray(at, 3 * i).applyMatrix4(home);
-    const z = abs(v.z), much = soft(z, 0.095, 0.145) * soft(v.y, 0.33, 0.41);
+    const z = abs(v.z), much = soft(z, 0.09, 0.14) * soft(v.y, 0.31, 0.39);
     if (!much || v.y < 0.3) continue;
-    const q = v.clone(), out = NET.getZ(i) > 0 ? 0 : -0.012;
+    const q = v.clone(), out = (NET.getZ(i) > 0 ? 0 : -0.012) - 0.011 * (b >= 7 && b <= 10 ? soft(0.168 - z, 0, 0.02) : soft(z - 0.164, 0, 0.02)); // sleeve and coat meet in one seam: the one goes under where the other begins
     for (let k = 0; k < 6; k++) { const d = shape(q) - out; q.addScaledVector(slope(q, n), -d * 0.9); }
     slope(q, n).transformDirection(chest).multiplyScalar(Math.sign(NET.getZ(i)) || 1).toArray(smooth, 3 * i);
     round1[i] = much, (lift[i] *= 1 - 0.6 * much);
@@ -130,7 +131,9 @@ export function near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND
   const tris = [...thin(0, gearEnd, GEAR, 0.02), ...thin(gearEnd, shell.length, BODY, 0.02)];
 
   // ---- corners back in the frames of their bones
-  const no = new Map(), corners = [], index = [], back = new M4(), sum = new Float64Array(16), hat = new V(), eye = new V();
+  const no = new Map(), corners = [], index = [], back = new M4(), sum = new Float64Array(16), hangs = new Map();
+  for (let i = 0; i < count; i++) if (SI.getX(i) === 17) hangs.set(root(i), (hangs.get(root(i)) ?? 0) + 1);
+  const behind = i => (hangs.get(root(i)) ?? 0) > 60; // the hood and all that is sewn to it
   const add = c => corners.push(c) - 1;
   for (const i of tris) {
     if (!no.has(i)) {
@@ -139,19 +142,9 @@ export function near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND
       back.fromArray(sum).invert();
       const p = v.fromArray(at, 3 * i).applyMatrix4(back).toArray(), d = n.fromArray(normals, 3 * i).transformDirection(back).toArray(), kind = kinds[i], bone = SI.getX(i);
       const from = [P.getX(i) - p[0], P.getY(i) - p[1], P.getZ(i) - p[2]];
-      let h = p, head = 0;
-      if (bone === 15) h = bareHead(hat.set(...p), kind, KIND) === 1 || kind === KIND.steel ? hat.set(...p).multiplyScalar(0.45).toArray() : hat.toArray();
-      if (bone === 15 && kind === KIND.helmet) {
-        // wool lies close to the head, with a turned-up rim; `from` leads back to the wider one of the others
-        const q = eye.set(p[0] + 0.02, p[1] - 0.01, p[2]).normalize(), rim = 1 + 0.045 * soft(0.32 - q.y, 0, 0.06), l = rim / hypot(q.x / 0.126, q.y / (q.y > 0 ? 0.135 : 0.11), q.z / 0.101), f = [-0.02 + q.x * l, 0.01 + q.y * l, q.z * l];
-        for (let k = 0; k < 3; k++) from[k] = h[k] - f[k];
-        (h = f), (head = 1);
-      }
-      if (kind === KIND.mask) { // under the chin of a bare face it is his neck
-        const q = eye.set(p[0] + 0.012, p[1], p[2]), r = hypot(q.x / 0.1, q.y / 0.135, q.z / 0.08);
-        if (bone === 15) h = r > 0.86 ? q.multiplyScalar(0.86 / r).add(hat.set(-0.012, 0, 0)).toArray() : p;
-      }
-      no.set(i, add({ p, h, d, from, d0: [N.getX(i), N.getY(i), N.getZ(i)], b: [0, 1, 2, 3].map(k => SI.array[4 * i + k]), w: [0, 1, 2, 3].map(k => SW.array[4 * i + k]), kind, shade: min(1, SH.getX(i) * dark[i]), paint: 0, head }));
+      let h = p, head = 0, piece = behind(i) ? PIECE.away : 0;
+      if (bone === 15) (h = [-0.03, 0, -0.029]), (piece = PIECE.old); // whoever has no helmet has a head of their own, below
+      no.set(i, add({ p, h, d, from, d0: [N.getX(i), N.getY(i), N.getZ(i)], b: [0, 1, 2, 3].map(k => SI.array[4 * i + k]), w: [0, 1, 2, 3].map(k => SW.array[4 * i + k]), kind, shade: min(1, SH.getX(i) * dark[i]), paint: 0, head, piece }));
     }
     index.push(no.get(i));
   }
@@ -189,27 +182,13 @@ export function near({ M, g, count, shell, gearEnd, outside, posed, kindOf, KIND
     round8([[-1.03, 0.006], [-1.036, 0.03], [-1.04, 0.044], [-1.046, 0.044], [-1.044, 0.006]], bone, KIND.steel);
   }
 
-  // ---- a face, for those in a woollen hat: x ahead, y up, z to his right. In everybody else it is one single point.
-  const wide = 61, tall = 37, first = corners.length, hill = (y, z, y0, z0, a, b) => exp(-(((y - y0) / a) ** 2) - ((z - z0) / b) ** 2);
-  const skin = (a, y) => {
-    const chin = soft(-y, 0.045, 0.128), jaw = 1 - 0.3 * chin, r = sqrt(max(0.02, 1 - (max(0, abs(y) - 0.02) / 0.152) ** 2.4)), z0 = 0.079 * r * jaw * sin(a), s = abs(z0), front = max(0, cos(a));
-    const nose = 0.021 * soft(0.03 - y, 0, 0.055) * exp(-((z0 / (0.0075 + 0.05 * max(0, 0.012 - y) * 1.9)) ** 2)) * (y < -0.032 ? exp(-(((y + 0.032) / 0.0075) ** 2)) : 1);
-    const bump = nose + front * (-0.0085 * hill(y, s, 0.006, 0.031, 0.013, 0.018) + 0.004 * hill(y, s, 0.026, 0.03, 0.007, 0.025) + 0.004 * hill(y, s, -0.028, 0.044, 0.018, 0.018) + 0.0042 * hill(y, s, -0.062, 0, 0.005, 0.02) + 0.0045 * hill(y, s, -0.0735, 0, 0.005, 0.017) - 0.003 * hill(y, s, -0.0675, 0, 0.0022, 0.022) + 0.006 * hill(y, s, -0.104, 0, 0.012, 0.018) + 0.0035 * hill(y, s, 0.005, 0.031, 0.0065, 0.013));
-    return [-0.012 + (0.106 - 0.012 * chin) * r * cos(a) + bump, y, z0];
-  };
-  const place = (i, j) => { const u = (2 * i) / (wide - 1) - 1; return [u * (0.42 + 0.58 * u * u) * PI, 0.072 - (0.21 * j) / (tall - 1)]; };
-  const paint = ([, y, z], a) => { if (abs(a) > 1.75 + 1.5 * max(0, -y)) return 1; const s = abs(z), e = ((y - 0.005) / 0.0062) ** 2 + ((s - 0.031) / 0.0145) ** 2; return e < 1 ? (hypot(y - 0.005, s - 0.0305) < 0.0062 ? 3 : 4) : hypot((y - (0.0245 - 5 * (s - 0.034) ** 2)) / 0.0042, (s - 0.032) / 0.019) < 1 ? 1 : e < 1.9 && y > 0.005 ? 1 : ((y + 0.0675) / 0.0085) ** 2 + (z / 0.024) ** 2 < 1 ? 2 : 0; };
-  for (let j = 0; j < tall; j++) for (let i = 0; i < wide; i++) {
-    const [a, y] = place(i, j), p = skin(a, y), q = new V(...skin(a + 0.02, y)).sub(v.set(...skin(a - 0.02, y))), r = new V(...skin(a, y + 0.002)).sub(v.set(...skin(a, y - 0.002))), d = r.cross(q).normalize();
-    if (d.x * cos(a) + d.z * sin(a) < 0) d.negate();
-    add({ p: [-0.03, 0, 0], h: p, d: d.toArray(), from: [0, 0, 0], d0: d.toArray(), b: [15, 0, 0, 0], w: [1, 0, 0, 0], kind: KIND.skin, shade: 1 - 0.35 * soft(-y, 0.09, 0.14) - 0.25 * hill(y, abs(p[2]), 0.012, 0.028, 0.009, 0.02), paint: paint(p, a) });
-    if (i && j) { const o = first + j * wide + i; index.push(o, o - 1, o - wide - 1, o, o - wide - 1, o - wide); }
-  }
+  // ---- a head, hats, hood, hair and a scarf, for those without a helmet. In everybody else each is one single point.
+  heads({ add, index, KIND });
 
   // ---- numbers
   const total = corners.length, a = new Int16Array(8 * total), b = new Int8Array(12 * total), c = new Uint8Array(12 * total), far = q => round(32767 * min(1, max(-1, q / REACH))), unit = q => round(127 * min(1, max(-1, q)));
   corners.forEach((o, i) => {
-    a.set([...o.p.map(far), 0, ...o.h.map(far), 0], 8 * i);
+    a.set([...o.p.map(far), 0, ...o.h.map(far), o.piece ?? 0], 8 * i);
     b.set([...o.d.map(unit), 0, ...o.from.map(q => unit(q / SHIFT)), 0, ...o.d0.map(unit), 0], 12 * i);
     const w = o.w.map(q => round(255 * q));
     w[w.indexOf(max(...w))] += 255 - w.reduce((s, q) => s + q, 0);

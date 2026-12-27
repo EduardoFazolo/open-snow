@@ -5,6 +5,7 @@
 // Rows of one body: WALK poses round one pair of steps with skis or board, the same with empty hands, LOADED ways to stand with them, FREE ways without.
 import { writeFileSync } from 'node:fs';
 import { THREE, Figure, Walker } from './headless.mjs';
+import { dome, mask, MID } from './people_head.mjs';
 const { Vector3: V, Quaternion: Q } = THREE, { sin, cos, PI } = Math;
 export const WALK = 12, LOADED = 2, FREE = 4;
 const X = new V(1, 0, 0), Y = new V(0, 1, 0), Z = new V(0, 0, 1), FRAMES = 96, SPEED = 1.28;
@@ -64,9 +65,14 @@ const put = (o, i, x, y, z, ex, ey, ez, curl, turn) => (own(o.wrist[i].set(x, y,
 
 /** Without helmet and goggles: a woollen hat close to the head, and where the goggles were, a face (1). v: the place on the head, changed. */
 export function bareHead(v, kind, KIND) {
-  if (kind === KIND.helmet) v.set((v.x + 0.012) * 0.87 - 0.012, v.y > 0 ? v.y * 0.95 : v.y * 0.8, v.z * 0.84);
-  else if (kind === KIND.glass || (kind === KIND.steel && v.x > 0.055)) return v.setX(v.x + 0.012).multiplyScalar(1 / Math.hypot(v.x / 0.116, v.y / 0.15, v.z / 0.088)).setX(v.x - 0.012), 1;
-  else if (kind === KIND.steel) v.set(v.x * 0.84, v.y * 0.92, v.z * 0.82);
+  const set = p => v.set(p[0], p[1], p[2] + MID);
+  if (kind === KIND.helmet) set(dome(v.toArray()));
+  else if (kind === KIND.glass || (kind === KIND.steel && v.x > 0.055)) return set(mask(v.toArray())), 1;
+  else if (kind === KIND.steel) v.multiplyScalar(0.5), v.z += MID; // the strap: inside the head
+  else if (kind === KIND.mask) { // the scarf over the mouth: his cheeks and chin, below them the neck
+    const k = Math.min(1, Math.sqrt(1 - Math.min(0.55, (v.y / 0.135) ** 2)) / (Math.hypot((v.x + 0.012) / 0.098, v.z / 0.074) || 1));
+    v.set((v.x + 0.012) * k - 0.012, v.y, v.z * k + MID);
+  }
   return 0;
 }
 

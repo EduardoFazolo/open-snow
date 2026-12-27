@@ -5,13 +5,14 @@
 // The people in the village (street.js) are the same bodies in other poses, further down in the same maps (bodies.js): no drawing of their own.
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cos, cross, dot, exp, float, instancedDynamicBufferAttribute, instanceIndex, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
+  abs, atan, attribute, cameraPosition, cos, cross, dot, exp, float, instancedDynamicBufferAttribute, instanceIndex, int, ivec2, length, max, min, mix, mrt, normalize, positionGeometry, positionWorld, sin, smoothstep, step, texture,
   varying, vec2, vec3, vec4, vertexIndex,
 } from 'three/tsl';
 import { Dust, DUSTY } from './dust.js';
 import { Bodies } from './bodies.js';
 import { Near, FROM, MOST } from './near.js';
 import { broadOf, metres } from './build.js';
+import { PIECE, PLAIN, quilted, wear } from './wear.js';
 
 const NEAR = 24, MID = 130, SHADE = 150, // metres
   ROOM = [40, 130, 760], SIZE = 20, VILLAGE = 262, DARK = 60; // people at most, in full, thinner, as bars; numbers for each
@@ -21,11 +22,12 @@ const JACKETS = ['#1d2430', '#16181c', '#2c3e57', '#8f1f1c', '#c4481c', '#d9a514
   HELMETS = ['#15161a', '#d8d6cf', '#23262b', '#4a4f55', '#1c2f4d', '#7d1b1a', '#c7c4bc', '#0f1012'],
   HATS = ['#8d2f2a', '#20304d', '#d9d4c8', '#1a1b1e', '#c98a1f', '#5d6b52', '#7c7f86', '#a8476a', '#2f6f7c', '#3a2b26', '#e6e3dc', '#474c54'],
   SKINS = ['#d9a88c', '#c99478', '#e0b49b', '#8a5a43', '#b98368', '#d3a084'],
+  HAIR = ['#2a1c14', '#1a1411', '#4a3020', '#7a5534', '#a88455', '#6f6b66'],
   DECKS = ['#1f6fa8', '#c8c4ba', '#a32a22', '#20242a', '#d2a21a', '#2c7a5a', '#7b3a8c', '#e06a1e'];
 const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
   // three bytes in one number; the roots, or dark cloth would only have two or three shades to choose from
   packed = list => list.map(c => [1, 3, 5].reduce((a, i) => a * 256 + Math.round(255 * Math.sqrt(lin(parseInt(c.slice(i, i + 2), 16) / 255))), 0)),
-  [COATS, LEGS, HEADS, BOARDS, WOOL, FACES] = [JACKETS, TROUSERS, HELMETS, DECKS, HATS, SKINS].map(packed),
+  [COATS, LEGS, HEADS, BOARDS, WOOL, FACES, LOCKS] = [JACKETS, TROUSERS, HELMETS, DECKS, HATS, SKINS, HAIR].map(packed),
   colour = n => vec3(n.div(65536).floor(), n.div(256).floor().mod(256), n.mod(256)).div(255).pow(2);
 
 /** The far person: legs, coat, head, and what he stands on; x half width, y half height, z half depth, then the middle, then which colour. */
@@ -127,10 +129,17 @@ export class Crowd {
   /** The nearest: bones worked out in near.js, `move.w` says how much of the fine shape there is; 0: exactly where the coarse body is. */
   #close({ move, still, built, bare }, { reach, shift }) {
     const { map } = this.near, own = vec3(still.w.sign(), 1, 1), w = move.w, bones = attribute('bones', 'uvec4'), much = attribute('much', 'vec4'), look = attribute('look', 'vec4').mul(255), kind = look.x.add(0.5).floor(), row = int(instanceIndex);
-    const rest = vec4(mix(attribute('position', 'vec4').xyz, attribute('hat', 'vec4').xyz, bare).mul(reach).add(attribute('coarse', 'vec4').xyz.mul(shift).mul(w.oneMinus()).mul(mix(float(1), bare, look.w))), 1).toVar(), dir = mix(attribute('normal0', 'vec4').xyz, attribute('normal', 'vec4').xyz, w).toVar();
+    // What he wears (wear.js): still.y. A piece he does not have is one point; what the coarse body does not show grows as he comes near, and the hood behind him shrinks.
+    const other = attribute('hat', 'vec4'), piece = other.w.mul(32767).add(0.5).floor(), old = step(PIECE.old - 0.5, piece), away = step(PIECE.away - 0.5, piece).mul(old.oneMinus()), fresh = step(0.5, piece).mul(step(piece, PIECE.away - 0.5)), slot = int(piece.mod(16)).sub(1).max(0),
+      has = float(int(still.y.add(0.5)).shiftRight(slot).bitAnd(1)), soon = smoothstep(0, 0.45, w), worn = mix(float(1), has.mul(mix(float(1), soon, step(15.5, piece))), fresh.mul(bare)).mul(has.oneMinus().mul(away).mul(bare).mul(soon).oneMinus());
+    const point = mix(vec3(-0.03, 0, -0.029), vec3(-0.1, 0.35, 0), away), own0 = mix(attribute('position', 'vec4').xyz, other.xyz, bare).mul(reach).add(attribute('coarse', 'vec4').xyz.mul(shift).mul(w.oneMinus()).mul(mix(mix(float(1), bare, look.w), bare.oneMinus(), old)));
+    const rest = vec4(mix(point, own0, worn), 1).toVar(), dir = mix(attribute('normal0', 'vec4').xyz, attribute('normal', 'vec4').xyz, w).toVar();
+    // Stout or slim: cloth moves straight out from the middle of the limb it is on. Along its own folds seams, zip and hem would push through one another.
+    const off = length(rest.xz), thick = vec3(rest.x, 0, rest.z).div(off.max(0.02)).mul(smoothstep(0.02, 0.17, off).mul(0.75).add(0.25)).mul(mix(smoothstep(0.56, 0.42, rest.y.add(step(6.5, float(bones.x)).mul(step(float(bones.x), 10.5)).mul(0.09))), float(1), step(1.5, kind))); // least at the top, where sleeve and coat meet
     const lines = row => [0, 1, 2].map(k => ['x', 'y', 'z', 'w'].reduce((sum, c) => { const l = texture(map).load(ivec2(int(bones[c]).mul(3).add(k), row)).mul(much[c]); return sum ? sum.add(l) : l; }, null).toVar()), at = l => vec3(l[0].dot(rest), l[1].dot(rest), l[2].dot(rest));
     const now = lines(row), n = normalize(vec3(now[0].xyz.dot(dir), now[1].xyz.dot(dir), now[2].xyz.dot(dir))).mul(own).toVar();
-    return { at: built(at(now).mul(own), n, kind).toVar(), was: built(at(lines(row.add(MOST))).mul(own), n, kind), n, cover: null, kind, shade: look.y.div(255), paint: look.z };
+    const swell = mix(n, vec3(now[0].xyz.dot(thick), now[1].xyz.dot(thick), now[2].xyz.dot(thick)).mul(own), w).toVar();
+    return { at: built(at(now).mul(own), swell, kind).toVar(), was: built(at(lines(row.add(MOST))).mul(own), swell, kind), n, cover: null, kind, shade: look.y.div(255), paint: look.z, rest: rest.xyz };
   }
   #bar({ place, move, still, size, ski, wide, afoot, rest }) {
     const { t } = this, px = length(place.xyz.sub(cameraPosition)).mul(length(t.pixR)), half = attribute('half', 'vec3'), mid = attribute('mid', 'vec3'), drawn = max(half, px.mul(0.52)), share = half.div(drawn);
@@ -147,11 +156,13 @@ export class Crowd {
     const here = who.turned(shape.at).add(who.place.xyz), before = who.before(shape.was ?? shape.at).add(who.old.xyz);
     m.positionNode = here;
     // A face where the runs have goggles, and no scarf over the mouth: only for those in a hat.
-    const face = (fine ? is(10) : step(0.1, kind.fract())).add(is(7)).mul(who.bare), coat = colour(who.dress.x), dyed = coat.mul(is(0)).add(coat.mul(0.32).add(0.012).mul(is(1))).add(colour(who.dress.y).mul(is(2))).add(vec3(0.021, 0.022, 0.024).mul(is(3))).add(vec3(0.045, 0.043, 0.042).mul(is(4)))
-        .add(colour(who.dress.z).mul(is(5))).add(vec3(0.03, 0.034, 0.04).mul(is(6))).add(vec3(0.05, 0.048, 0.05).mul(is(7))).add(colour(who.dress.w).mul(is(8))).add(vec3(0.055, 0.058, 0.062).mul(is(9))), skin = colour(who.dress.w), at = k => step(abs(shape.paint.sub(k)), 0.5), // brows, lips, the dark and the white of the eye
-      dye = mix(dyed, fine ? mix(mix(mix(skin, skin.mul(0.16), at(1)), skin.mul(vec3(0.78, 0.5, 0.5)), at(2)), mix(vec3(0.03, 0.022, 0.017), vec3(0.5, 0.47, 0.44), at(4)), step(2.5, shape.paint)) : skin, face);
-    const n = normalize(varying(who.turned(shape.n))), glass = varying(is(6).mul(face.oneMinus()));
-    m.colorNode = t.shade(varying(dye.add(0.018).mul(worn.mul(0.75).add(0.25))), n, positionWorld, t.skyAt(normalize(vec3(n.x, n.y.max(0.12), n.z))).mul(glass).mul(0.3));
+    const face = (fine ? is(10) : step(0.1, kind.fract()).add(is(7))).mul(who.bare), coat = colour(who.dress.x), dyed = coat.mul(is(0)).add(coat.mul(0.32).add(0.012).mul(is(1))).add(colour(who.dress.y).mul(is(2))).add(vec3(0.021, 0.022, 0.024).mul(is(3))).add(vec3(0.045, 0.043, 0.042).mul(is(4)))
+        .add(colour(who.dress.z).mul(is(5))).add(vec3(0.03, 0.034, 0.04).mul(is(6))).add(vec3(0.05, 0.048, 0.05).mul(is(7))).add(colour(who.dress.w).mul(is(8))).add(vec3(0.055, 0.058, 0.062).mul(is(9))).add(fine ? colour(who.still.x).mul(is(11)).add(colour(who.move.z).mul(is(12))).add(coat.mul(is(13))) : 0),
+      // Under an orange street lamp the eye takes back much of the colour, most of all on a face; under a white one there is nothing to take back.
+      own = colour(who.dress.w), warm = t.lampOnLevel(who.place.xz).toVar(), orange = warm.z.div(warm.x.max(1e-4)).oneMinus().clamp(0, 1).mul(t.lamps.clamp(0, 1)), skin = mix(own, vec3(1.04, 0.97, 0.93).mul(dot(own, vec3(0.3, 0.6, 0.1))), orange.mul(0.8)), at = k => step(abs(shape.paint.sub(k)), 0.5), // lips, the dark and the white of the eye
+      dye = mix(dyed, fine ? mix(mix(mix(mix(skin, skin.mul(vec3(1, 0.76, 0.74)), shape.paint.sub(16).div(100).clamp(0, 1).mul(step(shape.paint, 120))), skin.mul(vec3(0.85, 0.58, 0.58)), at(2)), colour(who.still.x).mul(0.6), shape.paint.sub(128).div(100).clamp(0, 1)), mix(vec3(0.03, 0.022, 0.017), vec3(0.42, 0.4, 0.385), at(4)), step(2.5, shape.paint).mul(step(shape.paint, 4.5))) : skin, face);
+    const smooth = normalize(varying(who.turned(shape.n))), cloth = fine ? this.#cloth(varying(shape.rest), varying(kind), varying(who.still.y), smooth) : null, n = cloth ? cloth.n : smooth, glass = varying(is(6).mul(face.oneMinus()));
+    m.colorNode = t.shade(varying(dye.add(0.018).mul(worn.mul(0.75).add(0.25))).mul(cloth ? cloth.tone : 1), n, positionWorld, t.skyAt(normalize(vec3(n.x, n.y.max(0.12), n.z))).mul(glass).mul(0.3));
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(before)) });
     if (shape.cover) {
       // smaller than a pixel: drawn a pixel wide, and as faint as he is small
@@ -160,6 +171,16 @@ export class Crowd {
       m.depthWrite = false;
     }
     return this.#add(g, m, room, who, bars ? 2.1 : 2);
+  }
+  /** What cloth shows from close by, worked out where it lies on the body: ribs of a knitted hat, quilting, seams. All of it goes before it gets finer than a pixel. */
+  #cloth(at, kind, code, n) {
+    const { t } = this, worn = int(code.add(0.5)).toVar() /* on its way to the pixel a whole number loses a hair */, px = length(cameraPosition.sub(positionWorld)).mul(length(t.pixR)), is = k => step(k - 0.5, kind).mul(step(kind, k + 0.5)), seen = size => smoothstep(size * 0.5, size * 0.2, px);
+    const turn = atan(at.z.add(0.029), at.x.add(0.012)), rib = cos(turn.mul(64)), knit = is(5).mul(worn.bitAnd(1).toFloat()).mul(seen(0.009));
+    const coat = is(0).add(is(13)), quilt = coat.mul(worn.shiftRight(Math.log2(quilted)).bitAnd(1).toFloat()).mul(seen(0.075)), row = at.y.div(0.072).fract(), roll = row.sub(0.5), dent = smoothstep(0.42, 0.5, roll.abs());
+    // a weave, only felt, and the seam of the yoke across chest and back
+    const thread = sin(at.y.mul(1500)).mul(sin(at.x.add(at.z).mul(1500))).mul(0.05).mul(coat.add(is(2))).mul(seen(0.0055)), yoke = smoothstep(0.0035, 0.001, abs(at.y.sub(0.335))).mul(is(0)).mul(seen(0.01)).mul(quilt.oneMinus());
+    const tone = float(1).add(knit.mul(rib.mul(0.2).sub(0.12))).add(thread).mul(dent.mul(quilt).mul(-0.38).add(1)).mul(yoke.mul(-0.35).add(1));
+    return { n: normalize(n.add(vec3(0, roll.mul(quilt).mul(0.95), 0))), tone };
   }
   #shade(g, room, pose) {
     const { t } = this, who = this.#who(room), { at, corner } = pose(who), S = t.sunDir, p = who.turned(at).add(who.place.xyz),
@@ -234,6 +255,9 @@ export class Crowd {
       this.#write(this.fine, q.p, ground, since);
       near.pose(k, q, a, o, this.turn, this.village?.head.walk, since);
       a[o + 7] = q.w;
+      // The bones are worked out: these three numbers are free, and carry hair, what is worn, and the scarf.
+      const { look } = q.p;
+      (a[o + 8] = LOCKS[(look >> 5) % LOCKS.length]), (a[o + 9] = q.p.foot && !q.p.load ? wear(look, q.p.size < 0.9).code : PLAIN), (a[o + 6] = WOOL[((look >> 8) + 5) % WOOL.length]);
     });
     near.end();
     for (const l of lists) {
@@ -269,7 +293,7 @@ export class Crowd {
     a[o] = p.x, a[o + 1] = p.y, a[o + 2] = p.z, a[o + 3] = p.yaw;
     a[o + 4] = 0.25 * p.gone[0], a[o + 5] = 0.25 * p.gone[1], a[o + 6] = Math.min(p.phase * V.head.walk, V.head.walk - 0.001), a[o + 7] = 1;
     a[o + 8] = p.rest, a[o + 9] = Math.min(Math.max(0.5 + 1.4 * calm, 0), 1), a[o + 10] = p.size + 4 * (broad + (p.ski ? 16 : 0)), a[o + 11] = p.mirror * (1 + this.first + V.go[set] + 64 * (row + one + 64 * (row + two)));
-    a[o + 12] = coat ?? COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = p.load ? HEADS[(look >> 8) % HEADS.length] : WOOL[(look >> 8) % WOOL.length], a[o + 15] = p.load ? BOARDS[(look >> 12) % BOARDS.length] : FACES[(look >> 12) % FACES.length];
+    a[o + 12] = coat ?? COATS[look % COATS.length], a[o + 13] = LEGS[(look >> 4) % LEGS.length], a[o + 14] = p.load ? HEADS[(look >> 8) % HEADS.length] : [WOOL[(look >> 8) % WOOL.length], LOCKS[(look >> 5) % LOCKS.length], COATS[look % COATS.length]][wear(look, p.size < 0.9).hat], a[o + 15] = p.load ? BOARDS[(look >> 12) % BOARDS.length] : FACES[(look >> 12) % FACES.length];
     a[o + 16] = p.x - p.vx * since, a[o + 17] = p.y - p.vy * since, a[o + 18] = p.z - p.vz * since, a[o + 19] = p.yaw - p.spin * since;
   }
 }

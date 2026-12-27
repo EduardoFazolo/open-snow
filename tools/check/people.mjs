@@ -12,7 +12,7 @@ try {
   p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 600)));
   await p.evaluateOnNewDocument(() => { window.WebSocket = class { addEventListener() {} close() {} send() {} }; });
   await p.goto(`http://localhost:${port}/?test&scale=1${query}`);
-  await p.waitForFunction('window.game?.ready', { timeout: 90000 });
+  await p.waitForFunction('window.game?.ready', { timeout: 45000 });
   const n = await p.evaluate(async load => {
     // Everybody is chosen at 17 h and stands still from then on; the hours only change the light.
     const g = game, P = g.play, S = g.resort.people.street;
@@ -31,7 +31,7 @@ try {
     }
     return found.length;
   }, !!process.env.LOAD);
-  console.log('people found', n);
+  console.log('people found', n, await p.evaluate(async () => { const { wear } = await import('/src/people/wear.js').catch(() => ({})); return wear ? found.map(({ q }) => wear(q.look, q.size < 0.9)).map(w => w.hat + ':' + w.code.toString(2)).join(' ') : ''; }));
   for (const hour of hours.split(',').map(Number)) for (const i of who.split(',').map(Number)) {
     const jpg = await p.evaluate(async (hour, i, views, metres, road) => {
       const g = game, P = g.play, R = g.resort, S = R.people.street, E = g.cam, raf = () => new Promise(requestAnimationFrame), { q } = window.found[i % window.found.length];

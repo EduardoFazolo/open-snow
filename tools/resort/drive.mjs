@@ -18,8 +18,11 @@ for (const f of JSON.parse(fs.readFileSync(raw + '/vector/troncon_de_route.json'
   for (const line of f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates]) {
     const pts = line.map(c => [c[0] - 952000, 6439000 - c[1]]);
     if (!pts.every(q => inside(...q)) || (busy < 0.5 && !pts.some(([x, z]) => lit.has(`${Math.floor(x / 150)},${Math.floor(z / 150)}`)))) continue;
-    const [f] = fitted(pts, true), w = f.wide ?? wide; // where somebody measured the street the cars keep to its real lanes, and more of them come: it is a street of shops
-    pieces.push({ head: [0, w, +(w >= 5 && !way), way, +p.vitesse_moyenne_vl || 15, f.m ? 0.5 : busy], pts: thin(smooth(f.pts, 3, 6), 0.08) });
+    // On a small street without a pavement people walk at the edge of the road as the map has it: there the cars keep to the map's line and width as well, but for the ends, which stay with those of the other roads.
+    const [f] = fitted(pts, true), big = f.m?.walk || +p.importance <= 3 || kind.includes('Rond-point'), w = (big ? f.wide : 0) || wide;
+    if (!big) { const S = [0]; pts.forEach((q, i) => i && S.push(S[i - 1] + hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]))); const a = f.pts[0], b = f.pts.at(-1), z = pts.at(-1), near = d => Math.max(0, 1 - d / 15); f.pts = S.at(-1) < 30 ? f.pts : pts.map((q, i) => [0, 1].map(k => q[k] + (a[k] - pts[0][k]) * near(S[i]) + (b[k] - z[k]) * near(S.at(-1) - S[i]))); }
+    // where somebody measured the street the cars keep to its real lanes, and more of them come: it is a street of shops
+    pieces.push({ head: [0, w, +(w >= 5 && !way), way, +p.vitesse_moyenne_vl || 15, f.m?.walk ? 0.5 : busy], pts: thin(smooth(f.pts, 3, 6), 0.08) });
   }
 }
 const all = [pieces.length, ...pieces.flatMap(p => [p.pts.length, ...p.head.slice(1)]), ...pieces.flatMap(p => p.pts.flat())];

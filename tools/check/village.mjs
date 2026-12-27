@@ -1,6 +1,7 @@
 // The people in the village (src/people/street.js), seen by somebody who stands in the street. bash tools/turn.sh node tools/check/village.mjs <port> <prefix> [hours 9,13,17.5,21] [places] [film]
 // Pictures of set streets from eye height at each hour; places: names from below, or name=x:z:heading. film: instead of one picture eight in a row, 0.12 s apart, of the nearest who walk there, on one sheet a place.
 // BIG=2: twice as sharp, as on his screen. FACE=1: never turned round towards the people, so that two versions show the same view. Beside each picture lies a .json: what is seen where, for tools/check/nightlook.py.
+// SEAT=1: name=x:z:heading is exactly where he stands, never moved onto the nearest way: for two versions whose ways differ.
 // window or cross instead of film: the clock runs on until some stop at a shop or wait at a crossing, then eight pictures of them, 0.8 s apart (cross: 1.1).
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,13 +19,13 @@ let first = !film; // the first picture after loading still has the eye of the d
 for (const place of film ? list.split(',') : [list.split(',')[0], ...list.split(',')])
   for (const hour of first ? [+hours.split(',')[0]] : hours.split(',').map(Number)) {
     const [name, at] = place.includes('=') ? [place.split('=')[0], place.split('=')[1].split(':').map(Number)] : [place, PLACES[place]];
-    const out = await p.evaluate(async ([x, z, heading, up = 1.7, pitch = -3], hour, film, face) => {
+    const out = await p.evaluate(async ([x, z, heading, up = 1.7, pitch = -3], hour, film, face, seat) => {
       // Onto the nearest street, three steps in from its edge, and along it: near to the heading, or the other way if more people are there.
       const g = game, P = g.play, S = g.resort.people.street;
       let a = (heading * Math.PI) / 180, best = 1e9, on = null;
       for (const l of S.lines) for (let i = 0; i < l.n; i++) { const d = Math.hypot(l.x[i] - x, l.z[i] - z); if (d < best) (best = d), (on = S.spot(l, i * l.step, {})); }
       const way = Math.atan2(on.dx, -on.dz), back = Math.cos(way - a) < 0;
-      (x = on.x - 2.6 * on.dz), (z = on.z + 2.6 * on.dx), (a = back ? way + Math.PI : way);
+      if (!seat) (x = on.x - 2.6 * on.dz), (z = on.z + 2.6 * on.dx), (a = back ? way + Math.PI : way);
       let y = g.ground.height(x, z) + up;
       const e = (pitch * Math.PI) / 180, raf = () => new Promise(requestAnimationFrame);
       g.setHour(hour);
@@ -86,7 +87,7 @@ for (const place of film ? list.split(',') : [list.split(',')[0], ...list.split(
         if (shops) for (let i = 0; i < shops.half.length; i++) { const px = shops.at[3 * i], py = shops.at[3 * i + 1], pz = shops.at[3 * i + 2], d = Math.hypot(px - E.x, pz - E.z), q = d < 70 && Math.sin(shops.out[i]) * (E.x - px) + Math.cos(shops.out[i]) * (E.z - pz) > 0.3 * d && on(px, py, pz); if (q) seen.shops.push([...q.map(Math.round), +d.toFixed(1), +(1 / (low * d)).toFixed(1)]); }
       }
       return { seen, all: S.close.length, sheet: sheet?.toDataURL('image/jpeg', 0.9), standing: S.close.filter(p => p.g.state === 'stand').length, loaded: S.close.filter(p => p.load).length, nearest: Math.min(99, ...S.close.map(p => p.far)).toFixed(1) };
-    }, at, hour, film, process.env.FACE);
+    }, at, hour, film, process.env.FACE, process.env.SEAT);
     const file = `shots/${pre}_${name}_${String(hour).replace('.', '')}`;
     if (first) { first = false; continue; }
     if (out.sheet) (await import('node:fs')).writeFileSync(`${file}_film.jpg`, Buffer.from(out.sheet.split(',')[1], 'base64'));

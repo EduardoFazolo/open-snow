@@ -27,7 +27,7 @@ export function crossings(lines, paved, road) {
       const reach = k => { for (let t = 2; t < 12; t += 0.1) if (wide(k * t)) return t; return 0; }, a = reach(-1), b = reach(1);
       if (!a || !b) return;
       const x0 = mx + (ux * (b - a)) / 2, z0 = mz + (uz * (b - a)) / 2, half = (a + b) / 2 - KERB;
-      if (road(x0, z0) < 0.6) return;
+      if (road(x0, z0) < 0.45) return; // beside a strip of parked cars its middle is not the middle of the road
       let c = all.find(c => hypot(c.x - x0, c.z - z0) < 3);
       if (!c) all.push((c = { x: x0, z: z0, fx: ux, fz: uz, half, ends: [], busy: {} }));
       const side = c.fx * ux + c.fz * uz > 0 ? -1 : 1, end = { c, l, s: i * l.step, side };

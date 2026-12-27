@@ -112,6 +112,8 @@ export function onto(lines, paved, trod = () => -99) {
       (was = at), (by[i] = at - 0.8), (firm[i] = kind), (any = true);
     }
     if (!any) continue;
+    // One place alone is no path, only the corner of one that crosses: going there and back again is a hop.
+    for (let i = 0; i < n; i++) if (firm[i] && !firm[next(i - 1)] && !firm[next(i + 1)]) firm[i] = by[i] = 0;
     const back = [...by];
     for (const d of [1, -1]) {
       let v = 0;
@@ -442,7 +444,7 @@ export class Street {
     p.own = to(p.own, want, (want > p.own ? 1 : 2) * dt);
     // Aside: his own lane, round whoever comes, and always where it is free.
     const quick = min(0.2 + 0.28 * p.own + 1.3 * p.wary, max(2.1 - p.own, 0.3));
-    const mate = p.k && !p.file && g.members[p.k - 1], clear = mate && mate.l === p.l ? mate.t - o.base + 0.6 : 0; // giving way he does not press against who walks beside him
+    const mate = p.k && !p.file && g.members[p.k - 1], clear = mate && mate.l === p.l && !p.tight ? mate.t - o.base + 0.6 : 0; // giving way he does not press against who walks beside him; but beside a car he leaves his side to the car
     const aside = clamp(p.t + clamp((o.base + clamp(max(lane + p.dodge, clear), 0, o.wide) - p.t) * (1 - exp(-(1.6 + 2.5 * p.wary) * dt)), -quick * dt, quick * dt), o.base, o.base + o.wide);
     p.t = dt > 0 ? to(p.t, aside, min(hypot(p.gx, p.gz) > 0.1 ? 0.7 : 1.5, sqrt(max(4.4 - p.own * p.own, 0.25))) * dt) : aside; // where the strip shifts all at once, he only follows; ahead and aside together never faster than a hurried step
     p.dodge *= exp(-(p.wary > 0.1 ? 0.35 : 0.9) * dt), p.wary = max(p.wary - 0.7 * dt, 0);
@@ -453,12 +455,12 @@ export class Street {
     // On the inside of a bend the way is shorter than its line.
     const bend = p.bend ?? 1;
     const from = p.s, end = (p.l.n - 1) * p.l.step, by = (dir * pace * on * dt) / bend, q = this.#o;
-    let x, z;
-    for (const part of [1, 0]) {
-      // Round the outside of a sharp corner a step on the line is a long one for him: then a shorter one, or he would shoot round it.
+    let x, z, go = by;
+    for (const part of [1, 0, 0]) {
+      // Round the outside of a sharp corner a step on the line is a long one for him: then a shorter one, or he would shoot round it (and once more: across the corner itself it is not in proportion).
       const d = part ? 1 : hypot(x - p.x, z - p.z), most = 1.3 * max(p.own, 0.4) * dt;
       if (!part && (p.fresh || d <= most)) break;
-      p.s = from + (part ? by : (by * most) / d);
+      p.s = from + (go *= part ? 1 : most / d);
       if (!p.l.closed) p.s = clamp(p.s, 0, end);
       this.spot(p.l, p.s, q), (x = q.x - q.dz * p.t + p.gx), (z = q.z + q.dx * p.t + p.gz);
     }
@@ -503,7 +505,7 @@ export class Street {
   #meet(dt, me) {
     const c = this.close;
     for (const p of c) {
-      p.may = undefined;
+      (p.may = undefined), (p.tight = false);
       if (!p.l || p.g.state === 'stand') continue;
       const gx = sin(p.yaw), gz = -cos(p.yaw), o = this.spot(p.l, p.s, this.#o), ix = -o.dz, iz = o.dx, dodge = p.dodge;
       let stop = 9;
@@ -541,6 +543,7 @@ export class Street {
         const [now, nx, nz] = out(dx, dz), [soon] = out(dx + 0.7 * (p.vx - q.vx), dz + 0.7 * (p.vz - q.vz));
         // Touched already (it braked late): out by the nearer side, and no standing still, or both wait for each other, one inside the other.
         const b = dz * fx - dx * fz, aside = now < 0 ? (-fz * ix + fx * iz) * (b < 0 ? -1 : 1) : nx * ix + nz * iz;
+        if (now < 0.8) p.tight = true;
         if (now < 0.8 && (p.dodge - dodge) * aside < 0) p.dodge = dodge; // making room for others never leads him into it
         if (now < 0.8 && abs(aside) > 0.5 && hypot(q.vx, q.vz) > 0.3 && (aside > 0 ? o.base + o.wide - p.t : p.t - o.base) < 0.35) stop = 0; // no room on the other side: he stands and lets it pass
         if (now > 1.6 || (now > 0 && (soon > 0.4 || soon > now))) continue;

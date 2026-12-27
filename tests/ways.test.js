@@ -69,7 +69,7 @@ test('a bay ends square and is asphalt, a white line is nothing to walk or drive
 });
 test('the measured street: asphalt as wide as in the photo, no piste snow on it, cars in bays, lamps and posts beside them', { skip: !existsSync('data/baked/control_4m.rgba') }, () => {
   const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(file('public/resort/ways.bin')), real), ctl = new Uint8Array(file('data/baked/control_4m.rgba'));
-  for (const m of STREETS) {
+  for (const m of STREETS.filter(m => m.walk)) { // the one read by eye
     for (let s = 20; s < m.long - 20; s += 5) for (const side of [-1, 1]) {
       if (s > m.open[0] - 6 && s < m.open[1] + 48) continue; // the open place and the roundabout
       const e = Math.abs(m.edge(s, side)), at = o => inside(map, real, ...m.at(s, side * o));
@@ -164,4 +164,19 @@ test('the chip gets the same numbers in half the memory', () => {
   for (let i = 2 * w * h; i < map.length; i++) if (map[i] !== box.data[i - 2 * w * h]) wrong++;
   assert.equal(wrong, 0);
   assert.ok(box.data.length < 0.55 * map.length);
+});
+test('every door is reached: a way begins before it and goes on without a gap to the street', { skip: !existsSync('data/baked/terrain.json') }, () => {
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
+  const street = readFileSync('public/resort/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length)), lost = []; let doors = 0;
+  for (let i = 0; i < things.length; i += 9) {
+    if (things[i] !== 5) continue;
+    const x = things[i + 1] - things[i + 5] * 0.9, z = things[i + 3] + things[i + 4] * 0.9, seen = new Set(['0,0']), next = [[0, 0]]; let there = false; doors++;
+    while (next.length && !there) { // step by step over what is walked or driven, to a bare road or 8 m away
+      const [a, b] = next.pop(), d = inside(ways, real, x + a / 2, z + b / 2); if (d.way < (a || b ? 0 : -0.6)) continue;
+      if (d.bare > 0 || Math.hypot(a, b) > 16) there = true;
+      for (const [p, q] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${a + p},${b + q}`; if (!seen.has(k)) seen.add(k), next.push([a + p, b + q]); }
+    }
+    if (!there) lost.push([x.toFixed(0), z.toFixed(0)].join(' '));
+  }
+  assert.ok(doors > 500); assert.ok(lost.length <= 3, lost.join(', ')); // three have no street within 30 m, or lie beyond the map
 });

@@ -94,7 +94,7 @@ for (const q of shops) {
 // Along the main streets, both sides, a place every two and a half metres.
 /** Metres from the middle of a road's lanes to where its asphalt ends; nx, nz: the way out. */
 const half = (e, x, z, nx, nz) => { const q = measured(x, z, 3); if (!q || q.m.ring && hypot(x - q.m.ring.x, z - q.m.ring.z) < q.m.ring.outer) return e.wide / 2; const k = q.dx * nz - q.dz * nx; return abs(k) < 0.7 ? e.wide / 2 : max(e.wide / 2, abs(q.m.edge(q.s, sign(k)) - q.o)); };
-const shown = new Set(roads.pieces.filter(e => { const i = e.n >> 1, q = measured(e.x[i], e.z[i], 3); return q && abs(q.dx * (e.x[i] - e.x[i - 1]) + q.dz * (e.z[i] - e.z[i - 1])) > 0.9 * e.step; })); // the measured streets are streets of shops too
+const shown = new Set(roads.pieces.filter(e => { const i = e.n >> 1, q = measured(e.x[i], e.z[i], 3); return q?.m.walk && abs(q.dx * (e.x[i] - e.x[i - 1]) + q.dz * (e.z[i] - e.z[i - 1])) > 0.9 * e.step; })); // the measured streets are streets of shops too
 const main = roads.pieces.filter(e => e.busy >= 0.75 || shown.has(e)).flatMap((e, id) => [-1, 1].flatMap(side => Array.from({ length: e.n }, (_, i) => { const o = Roads.spot(e, i * e.step, {}); return { e, id, side, i, s: i * e.step, x: o.x, z: o.z, dx: o.dx, dz: o.dz, nx: -o.dz * side, nz: o.dx * side, half: half(e, o.x, o.z, -o.dz * side, o.dx * side) }; }))).filter(p => lampAt.any(p.x, p.z, 40));
 const off = (p, d) => [p.x + p.nx * d, p.z + p.nz * d], paved = p => { for (let d = p.half + 0.8; d < p.half + 6; d += 0.3) if (at(...off(p, d)).stone > 0.6) return true; return false; };
 /** Behind the pavement, or behind the plough's bank where there is none: the nearest free place that looks to the road. */
@@ -106,13 +106,13 @@ const each = (kind, gap, often, make) => { for (const p of main) { if (dice(p.id
 // The lamps. Beside the main streets the high ones with an arm over the road, nowhere closer than 20 m; everywhere else the low ones. Where a pavement runs along a main street stands a low one between two high ones, too.
 const posted = triples(lamps, 3), tallAt = new Near([], 32), lampList = posted.map(([x, z]) => {
   let best = 14, a = 0, busy = 0; for (let r = 8; r < 24 && best === 14; r += 8) lanes.any(x, z, r + 6, p => { const d = hypot(p[0] - x, p[1] - z) - p[2]; if (d < best) (best = d), (a = facing(p[0] - x, p[1] - z)), (busy = p[3].busy); return false; });
-  const own = measured(x, z); if (own) { const [u, v] = own.m.at(own.s, 0); (a = facing(u - x, v - z)), (busy = 1), (best = 0); }
+  const own = measured(x, z); if (own?.m.walk) { const [u, v] = own.m.at(own.s, 0); (a = facing(u - x, v - z)), (busy = 1), (best = 0); }
   const kind = busy >= 0.74 && best < 5 && !tallAt.any(x, z, 20) ? HIGH : LOW; if (kind === HIGH) tallAt.add([x, z]); return { x, z, a, kind, size: 0, own: 0 };
 });
 let between = 0;
 for (const free of [13.5, 12.2, 11]) for (const p of main) { if (!paved(p) || lampAt.any(...off(p, p.half + 0.95), free) || !tallAt.any(p.x, p.z, 24)) continue; const o = verge(p, K.hydrant, facing(-p.nx, -p.nz)); if (o && !lampAt.any(o.x, o.z, 11)) lampAt.add([o.x, o.z]), laid.add([o.x, o.z, 0.3, -1]), lampList.push({ ...o, kind: LOW }), between++; }
 // Along the measured street each high post carries a pair of white globes too, half way up (the reference film, 3, 45, 60 and 75 s): a low lamp whose post stands inside the high one.
-let pairs = 0; for (const l of lampList.slice()) if (l.kind === HIGH && measured(l.x, l.z)) lampList.push({ ...l, kind: LOW }), pairs++;
+let pairs = 0; for (const l of lampList.slice()) if (l.kind === HIGH && measured(l.x, l.z)?.m.walk) lampList.push({ ...l, kind: LOW }), pairs++;
 fs.writeFileSync('public/resort/lamps.bin', pack(lampList));
 console.log('lamps', lampList.length, 'high', lampList.filter(l => l.kind === HIGH).length, 'low ones between', between, 'globes on high posts', pairs);
 
@@ -123,7 +123,7 @@ for (const n of roads.nodes.values()) {
   for (const { e, dir } of n.out) {
     if (e.busy > big - 0.2 || e.long < 14 || e.way === dir || !far(K.give, n.x, n.z, 5)) continue; // way === dir: nobody comes out of there
     const w = max(...n.out.filter(o => o.e.busy === big).map(o => o.e.wide)) / 2;
-    find: for (let s = w + 2; s < w + 9; s += 0.8) { const q = Roads.spot(e, dir > 0 ? s : e.long - s, {}), dx = -q.dx * dir, dz = -q.dz * dir; for (let d = 0.6; d < 1.9; d += 0.25) { const x = q.x - dz * (e.wide / 2 + d), z = q.z + dx * (e.wide / 2 + d), o = { kind: K.give, x, z, a: facing(-dx, -dz), size: 0, own: dice(x + z) }; if (room(o, { road: 0.4 })) { lay(o); break find; } } }
+    find: for (let s = w + 2; s < w + 9; s += 0.8) { const q = Roads.spot(e, dir > 0 ? s : e.long - s, {}), dx = -q.dx * dir, dz = -q.dz * dir; for (let d = 0.6; d < 4.2; d += 0.25) { const x = q.x - dz * (e.wide / 2 + d), z = q.z + dx * (e.wide / 2 + d), o = { kind: K.give, x, z, a: facing(-dx, -dz), size: 0, own: dice(x + z) }; if (room(o, { road: 0.4 })) { lay(o); break find; } } }
   }
 }
 // The white direction signs at the junctions of the larger roads.

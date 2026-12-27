@@ -184,7 +184,7 @@ export class Ride {
     const laid = spring(m, 'laid', lie, lie > (m.channels.laid?.value ?? 0) ? 9 : 7, dt), tl = laid * smooth(bank, 0.05, 0.4), hl = laid * smooth(-bank, 0.05, 0.4);
     m.deep = max(laid, (m.deep ?? 0) - 1.1 * dt);
     // In every firm turn on his heels, slow ones too, the arms open: from behind, hands before the belly hide behind the elbows. Across a steep bank he leans with the hill: there only the edge tells.
-    const spread = air ? 0 : max(hl, 0.85 * max(smooth(-bank, 0.18, 0.5), smooth(-edge, 0.3, 0.75)) * smooth(speed, 2, 6) * (1 - brake) * (1 - slide) * (1 - min(1, stumble)) * (1 - min(1, 2 * r.charge)));
+    const spread = air ? 0 : max(hl, 0.85 * max(smooth(-bank, 0.18, 0.5), smooth(-edge, 0.05, 0.5)) * smooth(speed, 2, 6) * (1 - brake) * (1 - slide) * (1 - min(1, stumble)) * (1 - min(1, 2 * r.charge)));
     const off = bank * (r.roll || 0) * side < 0 ? rolls : 0, low = spring(m, 'low', lerp(0.18, bank > 0 ? 0.98 : 1.02, smooth(abs(bank), 0.25, 0.6) * (1 - off)), 8.5, dt); // he begins to rise as the board leaves its edge
     // Weight on the front foot to start a turn, on the rear one to finish it.
     const into = !air && held ? smooth(held, 0.45, 1.5) : 0;
@@ -339,15 +339,15 @@ export class Ride {
       if (laid > 0.001 || spread > 0.001) {
         // Laid down on his toes the front hand goes to the snow and the rear arm stretches back over the tail; on his heels the front hand reaches down beside him for the snow and the rear arm lies out over the tail. Folded up before his belly, from behind he looked like a man without forearms.
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
-        w.wrist[i].lerp(u.set(i ? -0.16 : 0.1, i ? -0.16 : -0.5, i ? 0.28 : 0.05).add(v), 0.9 * tl * (1 - 0.6 * off));
-        w.wrist[i].lerp(u.set(i ? 0.3 : -0.24, i ? -0.04 : -0.36, i ? 0.4 : -0.16).addScaledVector(s.up, i ? -0.09 : 0).add(v), 0.95 * spread * (1 - 0.6 * off));
+        w.wrist[i].lerp(u.set(i ? -0.16 : 0.2, i ? -0.16 : -0.38, i ? 0.28 : -0.24).add(v), 0.9 * tl * (1 - 0.6 * off));
+        w.wrist[i].lerp(u.set(i ? 0.3 : -0.4, i ? -0.04 : -0.18, i ? 0.4 : -0.14).addScaledVector(s.up, i ? -0.09 : -0.12).add(v), 0.95 * spread * (1 - 0.6 * off)); // the front one far enough out that from behind one sees its forearm beside the elbow: right under it the arm looked cut off
         // On its way from one side to the other an arm swings round outside, never folded up in front of the chest.
         const near = w.wrist[i].distanceTo(v), short = max(0, 0.37 - near) * smooth(m.deep, 0.1, 0.6);
         w.wrist[i].add(u.set(0.15, -0.35, k).multiplyScalar(1.15 * short));
       }
       w.elbow[i].copy(elbow.set(-0.75, -0.75, k * (0.42 + 0.2 * pressure))).applyQuaternion(back);
       if (laid > 0.001 || spread > 0.001) {
-        if (tl >= spread) u.set(i ? -0.35 : -0.45, i ? 0.1 : -0.85, i ? 0.6 : -0.2);
+        if (tl >= spread) u.set(i ? -0.35 : -0.5, i ? 0.1 : -0.35, i ? 0.6 : -0.6);
         else u.set(i ? -0.35 : -0.75, i ? 0.1 : 0.25, i ? 0.9 : 0.55); // the rear elbow stays clear of his back: pressed into it the sleeve tore open
         w.elbow[i].lerp(u, 0.8 * max(laid, spread));
       }
@@ -399,6 +399,11 @@ export class Ride {
           // On his heels beside him, as far out as the arm is long: on a steep slope the snow is close to his shoulder, and right under it the arm would fold up.
           const far = Math.sqrt(max(0.23 - (high - 0.066) ** 2, 0.02)) * spread;
           (x -= 0.9 * far), (z -= 0.24 * spread + 0.3 * far);
+          if (s.snow) snow = s.snow(x, z);
+        } else if (!i) {
+          // On his toes ahead of him, towards the nose: straight under the shoulder the forearm hid behind the elbow, and from behind the arm looked cut off there.
+          const far = Math.sqrt(max(0.23 - (high - 0.066) ** 2, 0.02)) * tl;
+          (x += 0.45 * far), (z -= 0.14 * tl + 0.55 * far);
           if (s.snow) snow = s.snow(x, z);
         }
         v.set(x, snow + 0.066 - 0.035 * m.soft + 0.01 * sin(time * 17 + i), z);

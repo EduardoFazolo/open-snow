@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { go, MOVES } from '../tools/rider/feet.mjs';
 import { FOOT, SHIN, THIGH } from '../src/motion/skeleton.js';
+import { Walker } from '../src/walker.js';
 
 // Measured on the soles as they are drawn, against the world alone: what the walker thinks of his own feet does not count here.
 const soles = (name, deg) => {
@@ -62,4 +63,9 @@ test('strolling on firm ground he walks upright: the leg that carries is nearly 
   });
   assert.ok(n > 5 && most / n < 0.4, `a knee bent by ${(most / n).toFixed(2)} under him`);
   assert.ok(behind > 0.1, `the thigh leans ahead by ${behind.toFixed(2)} at most`);
+});
+test('beside a street the snow is trodden and carries a boot, away from it he goes in, and it changes softly between', () => {
+  const at = beside => Walker.prototype.depthAt.call({ ground: { surface: () => 0, beside: () => beside } }, 3, 5);
+  assert.ok(at(1) <= 0.03 && at(99) > 0.085, `${at(1)} ${at(99)}`);
+  for (let d = 0, was = at(0); d < 12; d += 0.25) { const now = at(d); assert.ok(now >= was - 1e-9 && now - was < 0.01); was = now; }
 });

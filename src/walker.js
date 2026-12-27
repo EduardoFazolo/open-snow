@@ -73,7 +73,9 @@ export class Walker {
     const g = way ? 0.8 : this.ground.surface(x, z, 0),
       soft = 0.5 + 0.5 * Math.sin(x * 0.071 + Math.sin(z * 0.053) * 2) * Math.cos(z * 0.061),
       rock = this.ground.surface(x, z, 1);
-    return mix(mix(0.085, 0.2, soft), 0.016, g) * (1 - 0.8 * clamp(rock * 2 - 0.6, 0, 1));
+    // Beside a street or a path hundreds have walked before him: there it is trodden and hard, and only metres away he goes in.
+    const loose = mix(0.03, mix(0.085, 0.2, soft), smooth(this.ground.beside?.(x, z) ?? 99, 1.5, 8));
+    return mix(loose, 0.016, g) * (1 - 0.8 * clamp(rock * 2 - 0.6, 0, 1));
   }
   /** How fast he can go that way. rise: metres up a metre. */
   pace(rise, depth, run) {
@@ -347,7 +349,7 @@ export class Walker {
       z: f.z,
       heading: f.heading ?? this.yaw,
       depth: f.depth,
-      groomed: Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1)),
+      groomed: Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1), 0.7 * (1 - smooth(this.ground.beside?.(f.x, f.z) ?? 99, 1.5, 8))),
       bare: this.ground.ways?.(f.x, f.z) === 2,
       speed: this.speed,
       run: this.run,

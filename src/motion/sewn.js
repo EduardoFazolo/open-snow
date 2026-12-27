@@ -94,7 +94,9 @@ export const FAR = 0.04; // metres
 export const KINDS = { seam: 0.5, stitch: 0.25, zip: 1 };
 const SURE = 1 + 1e-9; // more than any rounding
 const bytes = new Uint8Array(W * H * 4);
-const [best, up, kind, on] = Array.from({ length: 4 }, () => new Float64Array(W)); // of one row: how far the next line is, which way it runs, what it is, what lies doubled
+const [best, up, sum, kind, on] = Array.from({ length: 5 }, () => new Float64Array(W)); // of one row: how far the next line is, which way the lines near by run and how much they weigh together, what it is, what lies doubled
+/** How much a line so far away (squared) has to say about which way the seams run here: nearly all of it is the nearest one's, only halfway between two do both speak. */
+export const near = d2 => { const d = sqrt(d2) + 0.002, q = d * d; return 1 / (q * q * d); };
 const dot = (o, best, up, kind, on) => { (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on); };
 export const seams = new THREE.DataTexture(bytes, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
 seams.minFilter = seams.magFilter = THREE.LinearFilter;
@@ -121,15 +123,19 @@ export function sew(outfit) {
     });
     rows.forEach((y, row) => {
       const g = girth(p, y);
-      best.fill(FAR), up.fill(0), kind.fill(0), on.fill(0);
+      best.fill(FAR), up.fill(0), sum.fill(0), kind.fill(0), on.fill(0);
       for (const l of sewn) {
         if (!(y > l.low && y < l.high)) continue;
         const { dt, columns, by } = l, ay = l.y0 - y, bx = l.wide * g, l2 = bx * bx + by * by || 1, steep = abs(by) / sqrt(l2);
         for (const i of columns) {
           const ax = dt[i] * g, s = min(1, max(0, -(ax * bx + ay * by) / l2)), dx = ax + bx * s, dy = ay + by * s;
-          if (dx * dx + dy * dy > best[i] * best[i] * SURE) continue; // surely further: spares the slow hypot
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= FAR * FAR) continue;
+          const w = near(d2);
+          (up[i] += w * steep), (sum[i] += w);
+          if (d2 > best[i] * best[i] * SURE) continue; // surely further: spares the slow hypot
           const d = hypot(dx, dy);
-          if (d < best[i]) (best[i] = d), (up[i] = steep), (kind[i] = l.kind);
+          if (d < best[i]) (best[i] = d), (kind[i] = l.kind);
         }
       }
       for (const q of flaps)
@@ -137,7 +143,7 @@ export function sew(outfit) {
           const a = q.across[i], b = y - q.y - (a / q.wide) * q.slant, d = min(q.wide / 2 - abs(a), q.high / 2 - abs(b));
           on[i] = max(on[i], min(1, max(0, 0.5 + d / 0.006)));
         }
-      for (let i = 0; i < W; i++) dot(4 * ((p.row * FINE + row) * W + i), best[i], up[i], kind[i], on[i]);
+      for (let i = 0; i < W; i++) dot(4 * ((p.row * FINE + row) * W + i), best[i], sum[i] ? up[i] / sum[i] : 0, kind[i], on[i]);
     });
   }
   for (const [side, column] of Object.entries(SIDES)) gloveSheet(glovesOf(outfit)[side], column);

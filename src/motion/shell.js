@@ -109,15 +109,17 @@ const relief = (at, look, dx, dy, px) => {
   const worn = c.r.sub(0.46).add(c.g.sub(0.13).mul(0.15)).mul(look.x).mul(sum.div(0.017).mul(0.75).add(0.14)).mul(far.mul(0.5).add(1));
   // The sewing lines. `spot` leads back to the net: ten columns round a sleeve and the hood, twelve to a repeat elsewhere.
   const row = at.y.mul(REPEAT / TALL).toVar(), around = step(30, row).mul(step(row, 56)).max(step(70, row)).mul(-2).add(12);
-  const s = texture(sewn.seams, vec2(at.x.mul(around).add(1.5), row).div(SIZE)).level(0).toVar(), d = s.r.mul(FAR).toVar(), along = s.g.greaterThan(0.7).select(at.yx, at).toVar();
+  const s = texture(sewn.seams, vec2(at.x.mul(around).add(1.5), row).div(SIZE)).level(0).toVar(), d = s.r.mul(FAR).toVar(), along = s.g.greaterThan(0.5).select(at.yx, at).toVar();
   // A line thinner than a pixel becomes as wide as one and as much fainter, or it would crawl.
   const mark = (off, wide) => { const w = px.mul(0.7).max(wide).toVar(); return d.sub(off).abs().sub(0.0004).max(0).div(w).pow(2).negate().exp().mul(float(wide).div(w)); };
-  const seam = s.b.sub(0.5).abs().lessThan(0.12).select(float(1), float(0)), zip = step(0.75, s.b), dash = mix(along.x.mul(REPEAT / 0.0036).fract().sub(0.5).abs().smoothstep(0.12, 0.22).oneMinus(), 0.6, px.smoothstep(0.0006, 0.0014));
-  const groove = mark(0, 0.0008).mul(zip.oneMinus()).toVar(), thread = mark(0.005, 0.0006).mul(seam).add(mark(0, 0.0006).mul(seam.oneMinus()).mul(zip.oneMinus())).mul(dash).toVar();
+  const seam = s.b.sub(0.5).abs().lessThan(0.12).select(float(1), float(0)), zip = step(0.75, s.b), dash = mix(along.x.mul(REPEAT / 0.0032).fract().sub(0.5).abs().smoothstep(0.32, 0.44).oneMinus(), 0.76, px.smoothstep(0.0006, 0.0014));
+  // A thread is a quarter of a millimetre thick and lies sunk in the cloth: drawn thicker and deeper, the stitches were a row of rivets.
+  const groove = mark(0, 0.0013).mul(zip.oneMinus()).toVar(), thread = mark(0.0042, 0.0003).mul(seam).add(mark(0, 0.0003).mul(seam.oneMinus()).mul(zip.oneMinus())).mul(dash).toVar();
   const tape = d.smoothstep(0.0085, px.add(0.0095)).oneMinus().mul(zip).toVar(), teeth = d.smoothstep(0.002, px.add(0.003)).oneMinus().mul(zip).toVar();
-  const pull = texture(crumple, vec2(along.x.mul(6), along.y.mul(1.3))).grad(vec2(dx.dot(dx).sqrt().mul(6), 0), vec2(0, dy.dot(dy).sqrt().mul(1.3))).r.sub(0.46).mul(d.div(-0.013).exp()).mul(look.z).mul(0.0014);
-  const h = fold.add(worn).add(on.mul(pull.add(groove.mul(seam.mul(0.0009).add(0.0004)).negate()).add(thread.mul(-0.0004)).add(tape.mul(0.0012)).add(teeth.mul(0.0008)).add(s.a.mul(0.0022))));
-  return { h, dark: on.mul(groove.mul(0.5).add(thread.mul(0.2))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
+  // The puckers beside a seam. Where two seams meet they fade out (`s.g` changes over a centimetre there), or they jumped from one to the other along a jagged line.
+  const pull = texture(crumple, vec2(along.x.mul(6), along.y.mul(2.6))).grad(vec2(dx.dot(dx).sqrt().mul(6), 0), vec2(0, dy.dot(dy).sqrt().mul(2.6))).r.sub(0.46).mul(d.div(-0.009).exp()).mul(s.g.sub(0.5).abs().smoothstep(0.04, 0.3)).mul(look.z).mul(0.0014);
+  const h = fold.add(worn).add(on.mul(pull.add(groove.mul(seam.mul(0.0005).add(0.0003)).negate()).add(thread.mul(-0.00015)).add(tape.mul(0.0012)).add(teeth.mul(0.0008)).add(s.a.mul(0.0022))));
+  return { h, dark: on.mul(groove.mul(seam.mul(0.14).add(0.16)).add(thread.mul(0.3))).min(0.7), zip: tape.mul(0.55).add(teeth.mul(0.3)).mul(on), worn, fold };
 };
 const pixel = (dx, dy) => dx.dot(dx).max(dy.dot(dy)).sqrt().mul(REPEAT);
 /** The light on the folds, on top of the woven normal. */

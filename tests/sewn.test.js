@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import '../tools/rider/headless.mjs';
 import { jacket, OUTFITS, outfit, patternOf, glovesOf } from '../src/motion/wardrobe.js';
 import { PIECES, SHEET, girth } from '../src/motion/cloth.js';
-import { sew, seams, FAR, KINDS } from '../src/motion/sewn.js';
+import { sew, seams, near, FAR, KINDS } from '../src/motion/sewn.js';
 import { dress, fabricAt } from '../src/motion/shell.js';
 
 const sheet = () => Buffer.from(seams.image.data);
@@ -43,12 +43,13 @@ function plainly(outfit) {
       const y = p.y0 + ((j + 0.5) / FINE - p.row - 1.5) * dy, g = girth(p, y), close = parts.filter(l => y > min(l[1], l[3]) - FAR && y < max(l[1], l[3]) + FAR);
       for (let i = 0; i < W; i++) {
         const turn = ((((i + 0.5) / FINE - 1.5) / p.U - 0.5 + (p.front === -1 ? 0.5 : 0)) % 1 + 1) % 1, o = 4 * (j * W + i);
-        let best = FAR, up = 0, kind = 0, on = 0;
+        let best = FAR, up = 0, sum = 0, kind = 0, on = 0;
         for (const [t0, y0, t1, y1, k] of close) {
           let dt = t0 - turn;
           dt -= Math.round(dt);
-          const ax = dt * g, ay = y0 - y, bx = (t1 - t0) * g, by = y1 - y0, l2 = bx * bx + by * by, s = min(1, max(0, -(ax * bx + ay * by) / (l2 || 1))), d = hypot(ax + bx * s, ay + by * s);
-          if (d < best) (best = d), (up = abs(by) / sqrt(l2 || 1)), (kind = k);
+          const ax = dt * g, ay = y0 - y, bx = (t1 - t0) * g, by = y1 - y0, l2 = bx * bx + by * by, s = min(1, max(0, -(ax * bx + ay * by) / (l2 || 1))), dx = ax + bx * s, dy = ay + by * s, d = hypot(dx, dy), d2 = dx * dx + dy * dy, w = d2 < FAR * FAR ? near(d2) : 0;
+          (up += w * (abs(by) / sqrt(l2 || 1))), (sum += w);
+          if (d < best) (best = d), (kind = k);
         }
         for (const q of patches) {
           let dt = turn - q.turn;
@@ -56,7 +57,7 @@ function plainly(outfit) {
           const a = dt * girth(p, q.y), b = y - q.y - (a / q.wide) * (q.slant ?? 0), d = min(q.wide / 2 - abs(a), q.high / 2 - abs(b));
           on = max(on, min(1, max(0, 0.5 + d / 0.006)));
         }
-        (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = 255 * up), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on);
+        (bytes[o] = (255 * best) / FAR), (bytes[o + 1] = sum ? 255 * (up / sum) : 0), (bytes[o + 2] = 255 * kind), (bytes[o + 3] = 255 * on);
       }
     }
   }

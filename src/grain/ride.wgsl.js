@@ -142,6 +142,13 @@ fn mark(p: vec2<f32>, r: f32) { let a = vec2<i32>(floor((p - r) / (TX * ${PATCH}
     let tipped = S.bAt.w - 2.0; let pace = length(S.bV.xyz); if (abs(e.x * S.bS.x + e.y * S.bS.y + e.z * S.bS.z) < S.bS.w + 0.05 && abs(dot(e, S.bT.xyz)) < S.bT.w && above > -1.5 && rnd(who * 13u + S.n.y * 31u) < 1.0 - exp(-S.zen.y * 1.1 * smoothstep(0.05, 0.5, abs(tipped)) * smoothstep(1.0, 4.0, pace) * pace * dt)) {
       let r = vec3<f32>(rnd(who * 3u + S.n.y), rnd(who * 5u + S.n.y), rnd(who * 7u + S.n.y)); p.air = 1e-4; p.x.y = max(p.x.y, most) + 0.01; p.dense = 0.0; p.lie = 0.0; p.moved += 0.1;
       p.d = S.bV.xyz * (0.35 + 0.4 * r.z) + S.bS.xyz * sign(tipped) * pace * abs(tipped) * (0.15 + 0.6 * r.x) + vec3<f32>(0.0, 0.35 + 0.24 * pace * r.y * r.y, 0.0); } }
+  // A landing tears the snow round the board out at once. Left to the push alone it came loose half a second later, when the blow was long over: a drop of five metres threw next to nothing.
+  if (S.zen.x > 0.1 && S.bAt.w > 0.5 && p.air == 0.0 && above > -4.0) { let out = dot(e, S.bS.xyz); let along = dot(e, S.bT.xyz); let wide = S.bS.w + 0.12 + 0.12 * min(S.zen.x, 1.5);
+    if (abs(out) < wide && abs(along) < S.bT.w + 0.25 && rnd(who * 17u + S.n.y * 29u) < 1.0 - exp(-4.5 * S.zen.x * S.zen.x * dt)) { let r = vec3<f32>(rnd(who * 3u + 1u), rnd(who * 5u + 2u), rnd(who * 11u + 3u)); let hard = min(S.zen.x, 1.6);
+      let on = S.bV.xyz - S.bN.xyz * min(dot(S.bV.xyz, S.bN.xyz), 0.0); let pace = length(on); let up = normalize(S.bN.xyz + vec3<f32>(0.0, 1.0, 0.0)); let side = select(-1.0, 1.0, out + 0.16 * (rnd(who * 19u) - 0.5) > 0.0);
+      p.air = 1e-4; p.x += up * 0.04; p.dense = 0.0; p.lie = 0.0; p.rest = 0.0; p.moved += 0.1; p.broken = max(p.broken, 0.6);
+      if (runs(who)) { p.d = on * (1.04 + 0.3 * r.x) + S.bS.xyz * (side * 0.12 * r.z + 0.10 * (r.z - 0.5)) * pace + up * (0.5 + (0.6 + 0.16 * pace) * r.y) * min(hard, 1.0); }
+      else { p.d = on * (0.50 + 0.42 * r.z) + S.bS.xyz * side * hard * (0.8 + 3.6 * r.x) + up * hard * (0.9 + 3.4 * r.y * r.y); } } }
   if (p.air == 0.0 && p.dense < 0.12 && above > 1.5 && gap > 0.25 + 1.5 * S.g.x) { p.air = 1e-4;
     // What leaves the board: a landing throws it out to both sides, a board that slides sideways throws it ahead, up into the air.
     let r = vec3<f32>(rnd(who + S.n.y * 7u), rnd(who * 3u + 5u), rnd(who * 5u + 11u)); let out = dot(e, S.bS.xyz); let slide = dot(S.bV.xyz, S.bS.xyz); let lead = step(0.0, out * slide) * S.zen.z * abs(slide);

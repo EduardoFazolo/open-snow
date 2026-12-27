@@ -51,5 +51,22 @@ export function lampSnow({ near, many, eye }, p, n, glow) {
   });
   return mix(sum, glow, away);
 }
+// A wall, a car, a person: here it matters whether they stand below the lamp or above it. The high one has a hood, over it all is dark; a globe shines to all sides.
+const oneOn = wgslFn(/* wgsl */ `fn oneLampOn(d: vec3<f32>, r2: f32, n: vec3<f32>, low: f32) -> vec2<f32> {
+  let d2 = max(r2 + d.y * d.y, 0.04); let long = sqrt(d2); let end = 1.0 - r2 / ${REACH * REACH}.0;
+  let much = (max(dot(n, d) / long + 0.06, 0.0) / 1.06 + 0.05) * end * end * mix(${LAMPS[0].power.toFixed(1)} * smoothstep(-0.12, 0.3, d.y / long), ${LAMPS[1].power.toFixed(1)}, low) / (d2 + mix(${LAMPS[0].soft.toFixed(1)}, ${LAMPS[1].soft.toFixed(1)}, low));
+  return vec2<f32>(1.0 - low, low) * much;
+}`);
+/** The same for whatever stands on the ground, and what the lit snow at its feet throws back up. glow: the light on level snow there, from the map. */
+export function lampThing({ near, many, eye }, p, n, glow) {
+  const away = smoothstep(eye.z, eye.w, distance(p.xz, eye.xy)).toVar(), sum = vec2(0).toVar();
+  If(away.lessThan(1), () => {
+    Loop({ start: uint(0), end: many, type: 'uint', condition: '<' }, ({ i }) => {
+      const l = near.element(i), d = l.xyz.sub(p).toVar(), r2 = dot(d.xz, d.xz).toVar();
+      If(r2.lessThan(REACH * REACH), () => { sum.addAssign(oneOn({ d, r2, n, low: l.w })); });
+    });
+  });
+  return mix(sum, glow.mul(n.y.mul(0.5).add(0.5)), away).add(glow.mul(n.y.mul(-0.22).add(0.22)));
+}
 /** The orange share from the glow map (g, 0 to 1), without a direction, for villages beyond the town map of src/resort/spill.js: measured against `lampSnow` on level snow. */
 export const lampGlow = g => g.mul(g).mul(g).mul(g).mul(0.45);

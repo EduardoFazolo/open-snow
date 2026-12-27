@@ -9,7 +9,7 @@ import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow } from './snow/street.js';
 import { boxed, crossed, inside, pavements } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
-import { Lamps, lampGlow, lampSnow } from './snow/lamps.js';
+import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
 import { bringLamps, LAMPS } from './resort/lampfile.js';
 import { noiseTexture } from './noise.js';
 import { SnowPaint } from './snow-paint.js';
@@ -453,8 +453,7 @@ const pictures = Object.fromEntries(
   }),
 );
 // Street lamps: a warm white, bright under each lamp and soon dark between two of them (the map reaches from one to the next, and lit evenly the whole village lay in beige).
-const LAMP = () => vec3(1.0, 0.68, 0.42),
-  pool = g => g.mul(g).mul(0.4);
+const pool = g => g.mul(g).mul(0.4);
 const posts = bringLamps();
 export class TerrainView {
   group = new THREE.Group();
@@ -551,7 +550,6 @@ export class TerrainView {
         .mul(this.lamps)
         .mul(smoothstep(0.495, 0.48, max(e.x, e.y)));
     };
-    this.lampLight = p => LAMP().mul(this.lampAt(p));
     // Orange and white apart, as src/snow/lamps.js says.
     const glowAt = p => spill.lamps(p, lampGlow(texture(roadTex, p.sub(this.area.xy).div(this.area.zw)).level(0).g)),
       // The eye sets its white between the warm lamps and the sky: among lamps the light of the sky looks bluer, so what they do not reach is blue and never brown.
@@ -559,8 +557,14 @@ export class TerrainView {
         const c = vec3(...LAMPS[0].tint).mul(s.x).add(vec3(...LAMPS[1].tint).mul(s.y)), all = s.x.add(s.y).toVar();
         return c.mul(1.4).add(sky.mul(vec3(-0.25, 0.02, 0.5)).mul(all.div(all.add(dot(sky, vec3(0.3, 0.6, 0.1)).mul(0.3)).max(1e-6))));
       };
-    /** Lamp light on snow at wp (its true height) that faces n: from where each lamp stands (src/snow/lamps.js). Things standing about keep the even light of `lampLight`. Only inside an `Fn`. */
+    /** Lamp light on snow at wp (its true height) that faces n: from where each lamp stands (src/snow/lamps.js). Only inside an `Fn`. */
     this.lampOnSnow = (wp, n, glow = glowAt(wp.xz), far, sky = this.skyLight(n).toVar()) => warm((far ? glow : lampSnow(this.posts, wp, n, glow)).mul(this.lamps).toVar(), sky);
+    /** The same on walls, cars, people and all that stands about. By day nothing of it is worked out. Only inside an `Fn`. */
+    this.lampOnThing = (wp, n) => {
+      const all = vec3(0).toVar();
+      If(this.lamps.greaterThan(0), () => { all.assign(warm(lampThing(this.posts, wp, n, glowAt(wp.xz)).mul(this.lamps).toVar(), this.skyLight(n).toVar())); });
+      return all;
+    };
     /** The same on level snow, for the shadows of people: worked out at every corner, so without the single lamps. */
     this.lampOnLevel = p => Fn(() => warm(glowAt(p).mul(this.lamps).toVar(), this.skyLight(vec3(0, 1, 0)).toVar()))();
     posts.then(b => b && (this.posts.hang(b.list, (x, z) => ground.height(x, z)), spill.lay(this.posts.all))).catch(e => console.warn('No lamp light on the snow', e));
@@ -944,7 +948,7 @@ export class TerrainView {
           .add(this.skyLight(n))
           .add(this.sunColor.mul(mix(mix(0.09, 0.05, this.snowDay.film), 0.16, lit)).mul(up.oneMinus().add(0.1))); // sunlit snow in front of a shaded wall lights it
       return this.haze(
-        albedo.mul(light.add(this.lampLight(wp.xz).mul(n.y.mul(-0.25).add(0.75)))).add(extra),
+        albedo.mul(light.add(this.lampOnThing(wp, n))).add(extra),
         wp,
       );
     });

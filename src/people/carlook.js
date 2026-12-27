@@ -213,12 +213,12 @@ export class CarLook {
       const salt = smoothstep(0.95, 0.2, at.y.add(sin(at.z.mul(3.1)).mul(0.05)).add(speck.mul(0.035))).mul(varying(dress.w)).mul(white.add(glass).oneMinus()).toVar();
       const base = mix(mix(own2, vec3(0.25, 0.246, 0.24), salt.mul(mix(float(0.22), float(0.5), skin1.mul(smoothstep(0.03, 0.15, shiny))))), vec3(0.86, 0.89, 0.93), white.mul(thick)).toVar();
       // What its lacquer mirrors: the sky, the mountains round the village, the lit snow at its feet.
-      const lit = t.sunlit(P.xz).toVar(), ground = t.ambient.add(t.sunColor.mul(t.sunDir.y.max(0)).mul(lit)).add(t.lampLight(P.xz)).mul(0.62).toVar();
+      const lit = t.sunlit(P.xz).toVar(), lamp = varying(t.lampOnLevel(P.xz)), ground = t.ambient.add(t.sunColor.mul(t.sunDir.y.max(0)).mul(lit)).add(lamp).mul(0.62).toVar();
       const world = d => { const e = texture(probe, vec2(atan(d.x, d.z.negate()).div(2 * PI).add(0.5), d.y.div(max(0.01, length(d.xz))).add(0.42))).level(0), hill = t.ambient.add(t.sunColor.mul(max(0, dot(e.rgb.mul(2).sub(1), t.sunDir)))).mul(e.a).mul(0.8); return mix(ground, mix(min(t.skyAt(vec3(d.x, d.y.max(0.02), d.z)), t.skyLight(vec3(0, 1, 0)).mul(2.6)), hill, smoothstep(0.03, 0.25, e.a)), smoothstep(-0.06, 0.05, d.y)); };
       const facing = max(dot(N, V.negate()), 0), mirror = float(0.045).add(pow(float(1).sub(facing), 5).mul(0.75)).add(is(k, METAL).mul(0.1)).mul(shiny).mul(salt.mul(0.75).oneMinus()).min(0.9).toVar();
       const toSun = max(dot(ray, t.sunDir), 0), spark = pow(toSun, mix(float(900), float(4000), glass)).mul(12).add(pow(toSun, 60).mul(mix(float(0.05), float(0.004), glass))).mul(shiny.min(1)).mul(salt.oneMinus()).mul(lit).mul(step(0.0001, dot(N, t.sunDir)));
       // Behind the panes: seats, who drives, and through the other side out again.
-      const post = step(at.z.add(car[2].y).abs(), 0.045).mul(step(car[1].x.mul(0.6), at.x.abs())).toVar(), room = inside(at, normalize(at.sub(eye)), car[4], car[2].y, car[1].x.mul(0.8), varying(dress.z.div(2).floor().sub(1).div(8))).toVar(), behind = room.xyz.mul(luminance(t.skyLight(vec3(0, 1, 0))).mul(0.7).add(ground.mul(0.35)).add(t.lampLight(P.xz).mul(0.5))).mul(room.w.oneMinus()).add(world(V).mul(room.w).mul(0.4)).mul(glass).mul(post.oneMinus()).mul(mirror.oneMinus());
+      const post = step(at.z.add(car[2].y).abs(), 0.045).mul(step(car[1].x.mul(0.6), at.x.abs())).toVar(), room = inside(at, normalize(at.sub(eye)), car[4], car[2].y, car[1].x.mul(0.8), varying(dress.z.div(2).floor().sub(1).div(8))).toVar(), behind = room.xyz.mul(luminance(t.skyLight(vec3(0, 1, 0))).mul(0.7).add(ground.mul(0.35)).add(lamp.mul(0.5))).mul(room.w.oneMinus()).add(world(V).mul(room.w).mul(0.4)).mul(glass).mul(post.oneMinus()).mul(mirror.oneMinus());
       // Its lamps: by day two bright strips, by night they shine; brake lights are seen at any hour.
       const day = luminance(t.skyLight(vec3(0, 1, 0))), on = varying(act.w).toVar(), night = on.mod(2), wink = step(1.5, on.mod(4)), drives = step(3.5, on), burn = varying(act.z);
       const glow = vec3(1, 0.95, 0.87).mul(lamps.x.mul(night).mul(day.mul(2).add(t.lamps.mul(22))).add(lamps.y.mul(drives).mul(day.mul(3).add(t.lamps.mul(2))))).add(vec3(1, 0.022, 0.012).mul(lamps.z).mul(night.mul(day.mul(0.4).add(t.lamps.mul(1.5))).add(burn.mul(day.mul(3).add(t.lamps.mul(5)))))).add(vec3(1, 0.3, 0.02).mul(lamps.w).mul(wink).mul(day.mul(3).add(t.lamps.mul(4))));
@@ -238,8 +238,8 @@ export class CarLook {
     /** How much of the way from the ground up to h, towards the sun, runs through a box of this half size: 0..1, soft at its edge. */
     const through = (half, from, to) => { const d = dir.negate(), a = p.add(d.mul(from)), v = d.mul(to.sub(from)), safe = vec2(v.x.abs().max(1e-3).mul(step(0, v.x).mul(2).sub(1)), v.y.abs().max(1e-3).mul(step(0, v.y).mul(2).sub(1))), t0 = half.negate().sub(a).div(safe), t1 = half.sub(a).div(safe), i = max(min(t0.x, t1.x), min(t0.y, t1.y)).max(0), o = min(max(t0.x, t1.x), max(t0.y, t1.y)).min(1); return smoothstep(0, 0.12, o.sub(i).mul(length(v))); };
     const cast = max(through(box.xy.sub(0.04), float(0.18), box.z), through(box.xy.mul(vec2(0.8, 0.62)), box.z, box.w)).mul(smoothstep(0.02, 0.09, S.y)), out = length(max(abs(p).sub(box.xy.sub(vec2(0.22, 0.3))), 0)), under = smoothstep(0.62, 0, out).pow(1.6).mul(0.86);
-    const lit = t.sunlit(positionWorld.xz), sunPart = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02)), lamp = varying(t.lampAt(place.xz)), share = sunPart.div(sunPart.add(lamp).max(1e-5));
-    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(vec3(1, 0.68, 0.42).mul(lamp).mul(1.5)).mul(vec3(0.8, 0.84, 0.9)).mul(under.mul(-0.9).add(1)), positionWorld), positionWorld);
+    const lit = t.sunlit(positionWorld.xz), sunPart = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02)), warm = varying(t.lampOnLevel(place.xz)), lamp = dot(warm, vec3(0.3, 0.6, 0.1)).max(0), share = sunPart.div(sunPart.add(lamp).max(1e-5));
+    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(warm).mul(vec3(0.8, 0.84, 0.9)).mul(under.mul(-0.9).add(1)), positionWorld), positionWorld);
     m.opacityNode = max(cast.mul(lit).mul(share).mul(0.9), under).mul(varying(smoothstep(FAR, FAR * 0.7, away)));
     m.mrtNode = mrt({ velocity: vec4(0) });
     return m;
@@ -257,7 +257,7 @@ export class CarLook {
     m.transparent = true;
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.006));
     const q = varying(o.xz), beam = x => { const z = q.y.negate().sub(2.1), side = q.x.sub(x), d = length(vec2(side, z)), a = atan(side, z.max(0.01)); return exp(a.mul(a).div(-0.17)).mul(smoothstep(0.2, 3.2, z)).div(d.mul(d).div(64).add(1)).mul(smoothstep(38, 20, d)); };
-    const light = beam(0.55).add(beam(-0.55)), red = exp(dot(q.sub(vec2(0, 3.0)), q.sub(vec2(0, 3.0))).div(-1.6)).mul(0.1), night = luminance(t.skyLight(vec3(0, 1, 0))).add(luminance(t.lampLight(positionWorld.xz))).add(luminance(t.sunColor).mul(t.sunDir.y.max(0))).max(0.0005);
+    const light = beam(0.55).add(beam(-0.55)), red = exp(dot(q.sub(vec2(0, 3.0)), q.sub(vec2(0, 3.0))).div(-1.6)).mul(0.1), night = luminance(t.skyLight(vec3(0, 1, 0))).add(luminance(varying(t.lampOnLevel(positionWorld.xz)))).add(luminance(t.sunColor).mul(t.sunDir.y.max(0))).max(0.0005);
     m.outputNode = vec4(vec3(1, 0.92, 0.78).mul(light).add(vec3(1, 0.05, 0.03).mul(red)).mul(t.lamps).mul(0.95).mul(varying(act.w.mod(2))).div(night), 1);
     m.mrtNode = mrt({ velocity: vec4(0) });
     return m;

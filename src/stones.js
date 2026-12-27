@@ -464,14 +464,14 @@ export class Stones {
       // All of it per pixel: most stones cover fewer pixels than they have corners.
       const day = t.sunlit(positionWorld.xz).toVar(), // is the snow round it in the sun?
         sun = day.mul(level > 1 ? t.castFor(positionWorld.add(t.sunDir.mul(0.6)), positionWorld) : t.cast(positionWorld)),
-        lamp = t.lampLight(positionWorld.xz),
+        lamp = t.lampOnThing(positionWorld, n),
         light = t.sunColor
           .mul(sun)
           .mul(max(dot(n, t.sunDir), 0))
           .mul(dust.oneMinus().mul(-0.36).add(1)) // broken rock shades itself, as on the walls
           .add(around)
           .add(t.sunColor.mul(mix(0.015, 0.2, day)).mul(n.y.mul(-0.5).add(0.6)).mul(dim)) // bright snow lights the shaded side from below
-          .add(lamp.mul(n.y.mul(-0.25).add(0.75)));
+          .add(lamp);
       if (level > 1) return vec4(t.haze(albedo.mul(light), positionWorld), 1);
       // Snow gets the very light the ground gives its own snow (mat.colorNode in terrain-view.js), or the drift shows as a patch.
       const wn = normalize(mix(n, bankN.xyz, bank)),

@@ -192,6 +192,7 @@ export class Player {
     this.q = p.q.clone();
     this.snowDay = game.terrain.snowDay.state;
     game.terrain.snowDay.player = this;
+    if (game.ground) game.ground.snow = null; // a film knows its own snow; `snow` in main.js gives it back
     if (ride.snowDay) game.terrain.snowDay.set(ride.snowDay);
     else if (ride.film && tracks.hour) game.terrain.snowDay.set(filmSnow(sample(tracks, 'hour', 0), ride.weather?.[0]?.ridden));
     game.sound.film = !!ride.film && ride.events.some(e => e.type === 'rustle'); // the film's own happenings are known: no invented gusts or passers-by

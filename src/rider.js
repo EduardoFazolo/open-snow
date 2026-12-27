@@ -67,6 +67,7 @@ export class Rider {
   // What the body feels. One shock warns, the next one throws; calm riding pays it back.
   g = 1; // the load in the legs, 1 = standing still
   sinking = 0; // how fast that changes
+  icy = 0; // how much ice he rides on, 0..1
   sink = null; // metres the board rides below untouched snow; null where nobody works it out (the films)
   strain = 0; // 0 fresh legs .. 1 nothing left
   stumble = 0; // a bad landing being saved, 1 = nearly down
@@ -219,10 +220,10 @@ export class Rider {
       rest = mix(mix(0.13, 0.25, ramp(v, 0.3, 2.5)), 0.12, ramp(v, 3, 15)),
       // On a groomed run the edge cuts a few centimetres in: board, body and groove agree, or he hovers over his own trail.
       firm = this.ground.surface(this.pos.x, this.pos.z, 0) * (1 - ramp(this.ground.surface(this.pos.x, this.pos.z, 1), 0.3, 0.7)),
-      cuts = firm * mix(0.004, 0.006 + 0.012 * Math.abs(Math.sin(this.edge)), ramp(v, 0.5, 4)),
+      cuts = firm * (1 - 0.7 * this.icy) * mix(0.004, 0.006 + 0.012 * Math.abs(Math.sin(this.edge)), ramp(v, 0.5, 4)),
       want = (soft * rest + cuts) * clamp(0.62 + 0.38 * this.g + 0.3 * this.skid, 0.6, 1.9);
     if (!up) this.sinking += 0.5 * soft * clamp(this.g - 1, 0, 3); // he drops into it, and it lets him up again
-    const w = mix(14, 8.5, soft);
+    const w = mix(14, 8.5, Math.min(soft, 1));
     this.sinking += ((want - this.sink) * w * w - this.sinking * 1.25 * w) * dt;
     this.sink = clamp(this.sink + this.sinking * dt, 0, 0.42);
   }
@@ -280,8 +281,13 @@ export class Rider {
 
   #ride(dt) {
     const { pos, vel, normal, input, ground } = this;
-    const way = ground.ways?.(pos.x, pos.z) ?? 0,
-      groomed = way ? 1 : ground.surface(pos.x, pos.z, 0),
+    // What the snow is like today; without it (films, tests of the ride) every run is the one of an ordinary morning. New snow makes a run soft, ice lets the edge go sooner.
+    const today = ground.snow?.at(pos.x, pos.z),
+      ice = (this.icy = today ? today.ice : 0),
+      slush = today && !today.bare ? today.wet : 0,
+      kind = ground.ways?.(pos.x, pos.z) ?? 0,
+      way = today && kind ? (today.bare > 0.5 ? 2 : 1) : kind,
+      groomed = (way ? 1 : ground.surface(pos.x, pos.z, 0)) * (today ? 1 - today.fresh : 1),
       ctl = this.crash > 0 ? 0 : 1,
       sure = 1 - 0.45 * this.stumble;
     this.forward(f);
@@ -333,7 +339,7 @@ export class Rider {
     const climb = input.steer * off < 0 ? 1 - 0.94 * hill * ramp(Math.abs(off), 1.0, 1.62) : 1;
     // A tilted sidecut bends into an arc; grip caps how tight that arc can be.
     const press = Math.max(G * normal.y, 0.5) * Math.min(this.load, 3);
-    const grip = press * mix(1.1, 1.32, groomed) * (0.62 + 0.85 * Math.abs(Math.sin(this.edge)));
+    const grip = press * mix(1.1, 1.32, groomed) * (0.62 + 0.85 * Math.abs(Math.sin(this.edge))) * (1 - 0.34 * ice);
     // Nose into the turn: tighter, and sliding. Nose out of it: the board pushes against the turn and holds a wide line.
     const into0 = Math.sin(drift) * Math.sign(this.edge) * ramp(Math.abs(this.edge), 0, 0.25),
       bent = 1 + (into0 > 0 ? 0.75 : 0.85) * into0;
@@ -360,12 +366,12 @@ export class Rider {
     if (speed > 0.02) {
       const steep = Math.sqrt(1 - normal.y * normal.y) / normal.y,
         mu = ctl
-          ? mix(0.05, 0.032, groomed) +
+          ? mix(0.05, 0.032, groomed) * (1 - 0.3 * ice) * (1 + 0.35 * slush) +
             (0.012 + 0.03 * ramp(speed, 12, 30)) * Math.abs(Math.sin(this.edge)) * (1 - 0.7 * this.flow) +
-            mix(clamp(1.25 * steep, 0.5, 1.25), clamp(1.7 * steep, 0.75, 1.7), press0) * brake
+            mix(clamp(1.25 * steep, 0.5, 1.25), clamp(1.7 * steep, 0.75, 1.7), press0) * brake * (1 - 0.3 * ice)
           : 0.55, // a sideways edge bites as hard as the slope asks
         // The same edge, turned by hand: hard snow lets it run on, deep snow takes hold of it.
-        slid = plough * clamp(1.7 * steep, 0.75, 1.7) * mix(1.35, 0.9, groomed) * (1 - brake),
+        slid = plough * clamp(1.7 * steep, 0.75, 1.7) * mix(1.35, 0.9, groomed) * (1 - brake) * (1 - 0.35 * ice),
         grind = way === 2 ? 0.24 : 0; // a base on wet tar
       const drag =
         (mu + slid + grind) * press +
@@ -458,6 +464,8 @@ export class Rider {
 
   /** Untracked snow, 0..1. Bare rock is never soft. */
   #soft(x, z) {
+    const today = this.ground.snow?.at(x, z);
+    if (today) return today.soft;
     if (this.ground.ways?.(x, z)) return 0;
     return (1 - this.ground.surface(x, z, 0)) * (1 - ramp(this.ground.surface(x, z, 1), 0.3, 0.7));
   }

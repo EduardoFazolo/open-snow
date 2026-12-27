@@ -70,7 +70,8 @@ import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
-import { under } from './snow/ways.js';
+import { inside, under } from './snow/ways.js';
+import { SnowState } from './snow/state.js';
 
 const q = new URLSearchParams(location.search),
   bin = (n, o) => bring(`/data/baked/${n}`, o),
@@ -543,11 +544,16 @@ if (newSnow) {
 const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
 scene.add(clouds.group);
 const snowfall = new Snowfall({ renderer, terrain, weather, cam, resort, shutter, balance, sky, depth: view.getTextureNode('depth') });
+const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
+window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
 // How high the eye is over the ground decides how much of a snowy day it sees: beside him all of it, from above enough of the mountain to choose a run.
 const snow = dt => {
   const up = replay.player ? 0 : Math.max(cam.position.y - ground.height(cam.position.x, cam.position.z), 0);
   weather.pace(dt, up);
   snowfall.pass(dt, replay.player ? 0 : weather.now.snowing, up, spray.gust);
+  ground.snow = replay.player ? null : snowState; // a film knows its own snow and never asks
+  if (!replay.player) snowState?.step(dt, { hour: day.hour, snowing: weather.now.snowing, day: weather.day, x: play.at.x, z: play.at.z });
+  terrain.ice.follow(ground.snow);
 };
 pipeline.outputColorTransform = false;
 if (lightNew) camera = new Camera(aa, newSnow?.picture); // ?light=new: the camera draws snow as an action camera does (src/snowlight/)
@@ -966,6 +972,7 @@ window.game = {
     resort.castShadows(renderer, sky.key, cam.position, true);
   },
   day,
+  snowState,
 };
 {
   // ?run=Name starts at the top of that run, facing down it. Otherwise the glacier.

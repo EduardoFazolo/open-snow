@@ -95,6 +95,7 @@ export class Ground {
     return tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
   }
   ways = null; // what lies underfoot in a village at x, z: 0 snow as anywhere, 1 snow pressed firm by cars and boots, 2 a road without any (src/snow/ways.js)
+  snow = null; // what kind of snow lies where, now (src/snow/state.js); nobody asks it in a film
   jumps = null; // the jumps of the snowpark, and whether a place lies on one of their lips (1) or landings (2) (src/resort/park.js)
   jump = null;
   floors = null; // the halls of the lifts, whose floors lie over the snow (src/resort/hallwork.js)

@@ -68,6 +68,9 @@ export class Walker {
   }
   /** How far a boot goes in: a firm piste barely gives, wind-packed snow takes a boot, deep powder the shin. */
   depthAt(x, z) {
+    // On a real day the snow itself knows. Even where it is firm a sole prints a finger's breadth, on ice next to nothing.
+    const snow = this.ground.snow?.at(x, z);
+    if (snow) return Math.min(Math.max(snow.loose, 0.016 * (1 - 0.8 * snow.ice) * (1 - snow.bare)), 0.45);
     const way = this.ground.ways?.(x, z);
     if (way === 2) return 0;
     const g = way ? 0.8 : this.ground.surface(x, z, 0),
@@ -340,7 +343,8 @@ export class Walker {
     return f.off == null ? 1 : clamp((this.cycle(s) - f.off) / (2 - f.off), 0, 1);
   }
   #emit(type, side) {
-    const f = this.feet[side];
+    const f = this.feet[side],
+      snow = this.ground.snow?.at(f.x, f.z);
     this.events.push({
       type,
       side,
@@ -349,8 +353,9 @@ export class Walker {
       z: f.z,
       heading: f.heading ?? this.yaw,
       depth: f.depth,
-      groomed: Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1), 0.7 * (1 - smooth(this.ground.beside?.(f.x, f.z) ?? 99, 1.5, 8))),
-      bare: this.ground.ways?.(f.x, f.z) === 2,
+      groomed: snow ? Math.max(snow.hard, snow.ice) * (1 - snow.fresh) : Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1), 0.7 * (1 - smooth(this.ground.beside?.(f.x, f.z) ?? 99, 1.5, 8))),
+      bare: snow ? snow.bare > 0.5 : this.ground.ways?.(f.x, f.z) === 2,
+      ice: snow?.ice ?? 0,
       speed: this.speed,
       run: this.run,
       force: clamp(0.3 + 0.24 * Math.min(this.speed, 1.6) + 0.1 * Math.max(this.speed - 1.6, 0), 0, 1),

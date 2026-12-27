@@ -901,13 +901,14 @@ export class Ragdoll {
       o = 4 * k;
     (plane[o] = -s.gx * l), (plane[o + 1] = l), (plane[o + 2] = -s.gz * l);
     plane[o + 3] = plane[o] * X + l * s.y + plane[o + 2] * Z;
-    const g = Math.min(Math.max(ground.surface(X, Z, 0), 0), 1),
+    const today = ground.snow?.at(X, Z), // new snow makes a run soft to fall on, on ice he slides on
+      g = Math.min(Math.max(ground.surface(X, Z, 0), 0), 1) * (today ? 1 - today.fresh : 1),
       rock = Math.min(Math.max(ground.surface(X, Z, 1), 0), 1),
       r = bare(rock);
     this.sink[k] = sinkLimit(g, rock) * (POINTS[k][0] === HEAD ? 0.5 : 1); // a face stays out of the snow
     this.soft[k] = (1 - g) * (1 - r);
     this.mat[k] = r > 0.6 ? 2 : g > 0.5 ? 1 : 0;
-    this.mu[k] = POINTS[k][6] + (0.6 - POINTS[k][6]) * r;
+    this.mu[k] = (POINTS[k][6] + (0.6 - POINTS[k][6]) * r) * (today ? 1 - 0.4 * today.ice : 1);
     // What the snow carries before it gives way: Pa at the top, and more per metre pressed.
     const hard = 1 + 60 * r;
     this.p1[k] = mix(1500, 26000, g) * hard * POINTS[k][5];

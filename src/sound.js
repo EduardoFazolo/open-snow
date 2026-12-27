@@ -179,8 +179,9 @@ export class Sound {
     }
     if (this.wasWalk !== undefined && this.wasWalk !== w) s.events.push({ type: 'strap', on: !w });
     this.wasWalk = w;
-    const way = this.ground.ways?.(p.x, p.z) ?? 0, tar = way === 2 && r.grounded && !w && !ride,
-      snow = way ? 1 : this.ground.surface(p.x, p.z, 0),
+    const today = this.ground.snow?.at(p.x, p.z), ice = today ? today.ice : 0, wet = today ? today.wet : 0, fresh = today ? today.fresh : 0, bare = today ? today.bare > 0.5 : null;
+    const way = this.ground.ways?.(p.x, p.z) ?? 0, tar = (bare ?? way === 2) && r.grounded && !w && !ride,
+      snow = (way ? 1 : this.ground.surface(p.x, p.z, 0)) * (1 - fresh),
       hour = this.day.hour,
       cold = sat((p.y - 1300) / 1900);
     Object.assign(s, {
@@ -220,6 +221,8 @@ export class Sound {
       snow * (0.6 * bumps(p.x / 1.5, p.z / 1.5) + 0.4 * bumps(p.x / 6.1, p.z / 6.1)) +
       (1 - snow) * 0.55 * bumps(p.x / 5.3 + 40, p.z / 5.3);
     s.hard = sat(0.12 + 0.45 * sat((10.5 - hour) / 2.5) + 0.35 * sat((hour - 15.2) / 1.5) + 0.35 * bumps(p.x / 34, p.z / 34));
+    s.hard = sat(s.hard + (1 - s.hard) * ice - 0.5 * wet); // ice is loud and dry, slush swallows it
+    s.icy = ice;
     s.patch = bumps(p.x / 13 + 7, p.z / 13); // some places are harder, some softer, a few seconds apart
     const cell = floor(p.x / 0.9) * 7919 + floor(p.z / 0.9),
       h = hash(cell, 3);

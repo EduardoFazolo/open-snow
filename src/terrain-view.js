@@ -9,6 +9,7 @@ import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, inside, pavements, trodden } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
+import { Ice } from './snow/ice.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
 import { dye } from './resort/dye.js';
 import { bringLamps, LAMPS } from './resort/lampfile.js';
@@ -1020,6 +1021,7 @@ export class TerrainView {
     const sprayed = dye(ground.jumps);
     this.crumbs = scans.crumb; // torn snow in close-up: slopes and hollows
     this.asphalt = new Asphalt(this, ground, noise3, streetAt, (w, px) => setts({ w, px, area: this.area, lanes: texture(laneTex) }));
+    this.ice = new Ice(this, noise3, sampler(noise3));
     /** How deep a place lies inside a road without snow, in metres; below 0 it is snow. */
     this.bareness = (x, z) => inside(lanes, meta, x, z).bare;
     ground.ways = (x, z) => { const { bare, way, stone } = inside(lanes, meta, x, z); return way < 0.15 || ground.surface(x, z, 0) > 0.3 ? 0 : (bare > 0.25 || stone > 0.1) && this.snowing.value < 0.5 ? 2 : 1; };
@@ -1256,7 +1258,7 @@ export class TerrainView {
           bare.assign(s.element(1).w);
           x.assign(s.element(2));
         };
-        if (far) { paintHere(); If(isWall.not().and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1)).mul(k), q.w.sub(1), 0.35)); }); }
+        if (far) { paintHere(); If(isWall.not().and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1), p).mul(k), q.w.sub(1), 0.35)); }); }
         else {
           const kept = this.paint.read(p, dpx, dpy);
           const byHand = worked && If(shaped, () => {
@@ -1273,7 +1275,7 @@ export class TerrainView {
           const orIf = (when, how) => (byHand ? byHand.ElseIf(when, how) : If(when, how));
           orIf(kept.on.and(isWall.not()), () => {
             firm.assign(kept.a.w.mul(-1000).clamp(0, 1)); // it shines a little and does not sparkle
-            road.assign(vec3(this.asphalt.shown(kept.a.w.mul(-1000).sub(1)), kept.b.x.mul(2).sub(1), smoothstep(0.66, 0.96, kept.a.w.mul(-1000).sub(1))));
+            road.assign(vec3(this.asphalt.shown(kept.a.w.mul(-1000).sub(1), p), kept.b.x.mul(2).sub(1), smoothstep(0.66, 0.96, kept.a.w.mul(-1000).sub(1))));
             const tiltY = sqrt(max(float(1).sub(dot(kept.a.xy, kept.a.xy)), 0.01)),
               n0 = vec3(kept.a.x, tiltY, kept.a.y).toVar(),
               groomed = kept.b.z,
@@ -1307,15 +1309,19 @@ export class TerrainView {
             x.assign(vec4(float(1).sub(kept.b.w.mul(0.6)).mul(firm.oneMinus()), groomed, kept.a.z.mul(near.w).mul(hollow), 0));
           }).Else(paintHere);
           // Beyond what the maps hold a road is still a dark line.
-          If(kept.on.not().and(isWall.not()).and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1)).mul(k), q.w.sub(1), 0.35)); });
+          If(kept.on.not().and(isWall.not()).and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1), p).mul(k), q.w.sub(1), 0.35)); });
         }
         // Ridden snow has its own rolling maps and follows the live trail and sun.
         const flatN = isWall.select(nw, normalize(vec3(g.y.negate(), 1, g.z.negate()))).toVar();
+        let icy = null; // scraped down to the ice (src/snow/ice.js)
         if (busy && far) this.snowDay.glow(N, flatN, bare);
         else if (busy) {
           // The hour's snow is a good deal greyer than white: a heap takes that tone too, and keeps its own shape.
           const own = N.toVar();
-          this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V, firm);
+          if (busy && !far) icy = (this.ice.at({ p, px, street: firm, where: smoothstep(0.15, 0.6, x.y).max(firm).mul(bare.oneMinus()).mul(shaped.select(0, 1)) }));
+          this.snowDay.apply(N, x, p, dpx, dpy, cut, bare, scans.crumb, sampler(scans.grain), flatN, V, icy ? firm.max(icy.on.mul(0.8)).max(pow(this.ice.cover(icy.today), 2).mul(0.85)) : firm);
+          if (icy) this.ice.bury({ ice: icy, p, px, N, flatN, base, surface: x, rough: roughAt, firm });
+          if (icy) this.ice.smooth({ ice: icy, p, px, N, flatN, base, surface: x, rough: roughAt });
           if (worked) If(shaped, () => { N.assign(own); });
         }
         if (close) {
@@ -1328,7 +1334,7 @@ export class TerrainView {
             cut.addAssign(c.mul(on));
           });
           If(dist.lessThan(9), () => {
-            const near1 = smoothstep(9, 2.5, dist).mul(whole).mul(firm.oneMinus()), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
+            const near1 = smoothstep(9, 2.5, dist).mul(whole).mul(firm.oneMinus()).mul(icy ? icy.on.mul(icy.dust.mul(0.7).oneMinus()).mul(0.9).oneMinus() : 1), grit = close.grit(near0, dpx, dpy, scans.grain).toVar();
             tilt.addAssign(vec3(grit.x, 0, grit.y).mul(near1));
             x.z.mulAssign(grit.z.mul(near1).mul(0.05).add(1));
             N.assign(normalize(N.sub(tilt).add(N.mul(dot(tilt, N)))));
@@ -1511,6 +1517,7 @@ export class TerrainView {
             .mul(x.z)
             .mul(exp(cut.x.min(0).mul(vec3(1.1, 0.8, 0.5))))
             .add(this.sunColor.mul(lit).mul(spec.add(spark).add(glow.mul(base))))
+            .add(icy ? this.ice.shine({ ice: icy, N, V, L, sun: this.sunColor, lit }) : vec3(0))
             .mul(snowy)
             .add(black),
           wp,

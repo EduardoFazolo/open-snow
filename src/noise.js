@@ -4,13 +4,18 @@ import * as THREE from 'three/webgpu';
 const S = 96,
   CELLS = 24;
 export const NOISE_PERIOD = CELLS;
+const lat = new Float32Array(CELLS ** 3);
+for (let i = 0, s = 1234567; i < lat.length; i++) {
+  s = (Math.imul(s, 1664525) + 1013904223) | 0;
+  lat[i] = (s >>> 8) / 16777216;
+}
+/** The value of the same noise without the graphics chip, for whoever must feel what is drawn. x, y, z in cells: `noise.sample(p / 24)` is noiseAt(p). */
+export function noiseAt(x, y, z) {
+  const wrap = v => ((v % CELLS) + CELLS) % CELLS, soft = t => t * t * t * (t * (t * 6 - 15) + 10), mx = (a, b, t) => a + (b - a) * t,
+    i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = soft(x - i), v = soft(y - j), w = soft(z - k), i0 = wrap(i), i1 = wrap(i + 1), j0 = wrap(j) * CELLS, j1 = wrap(j + 1) * CELLS, k0 = wrap(k) * CELLS * CELLS, k1 = wrap(k + 1) * CELLS * CELLS;
+  return mx(mx(mx(lat[k0 + j0 + i0], lat[k0 + j0 + i1], u), mx(lat[k0 + j1 + i0], lat[k0 + j1 + i1], u), v), mx(mx(lat[k1 + j0 + i0], lat[k1 + j0 + i1], u), mx(lat[k1 + j1 + i0], lat[k1 + j1 + i1], u), v), w);
+}
 export function noiseTexture() {
-  const lat = new Float32Array(CELLS ** 3);
-  let s = 1234567;
-  for (let i = 0; i < lat.length; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) | 0;
-    lat[i] = (s >>> 8) / 16777216;
-  }
   // The three directions share one row of numbers: cell, next cell, the soft step between them and its slope.
   const out = new Uint8Array(S ** 3 * 4),
     I = new Int32Array(S),

@@ -117,13 +117,16 @@ struct V {
     // Three in ten lie flat on the snow and sweep a hand's breadth or more, the others leave the line of their edge.
     let one=fract(v.path.y*13.7); let two=fract(v.path.y*5.3);
     let flatly=step(one,0.21); let skis=step(0.01,v.path.x);
-    let half=max(mix(0.012+0.012*two,mix(0.045+0.10*two*two,0.034+0.018*two,skis),flatly),min(0.24,(sweep-0.05)*0.5));
+    let half=max(mix(0.012+0.012*two,mix(0.045+0.10*two*two,0.034+0.018*two,skis),flatly),min(0.24,(sweep-0.05)*0.5))*(0.45+0.55*smoothstep(1.9,6.0,along)*smoothstep(0.0,0.2,v.profile.z));
     let q=abs(x-sign(x)*v.path.x*(1.0-smoothstep(0.07,0.21,half)));
     let ragged=0.012*(broken.y-0.5)+(0.010+0.05*skid)*(broken.z-0.5)+half*0.35*(slow.z-0.5);
     let aa=0.006+0.9*strip.pixel;
     // Snow comes back between two turns: where he hardly pressed, the crumbs stay.
-    let hold=smoothstep(0.30,0.52,0.55*slow.w+0.30*slow.z+0.30*min(1.0,v.profile.z)+0.10*flatly-0.08);
-    let fade=smoothstep(0.0,0.19,v.end);
+    // It comes back over metres, never at once: a track that ends like a cut strip of tape was laid by nobody.
+    let far=textureSampleLevel(clods,tile,uv*vec2f(0.13,0.051),max(5.5,lod-1.0));
+    let ends=smoothstep(1.9,5.0,along)*smoothstep(0.0,0.12,v.profile.z)*smoothstep(0.0,1.2,v.end);
+    let hold=smoothstep(0.24,0.56,0.55*mix(slow.w,far.w,0.7)+0.30*mix(slow.z,far.z,0.7)+0.30*min(1.0,v.profile.z)+0.10*flatly-0.08)*ends;
+    let fade=1.0;
     let clean=(1.0-smoothstep(-aa,aa,q-half-ragged))*hold*fade*mix(0.96,0.80+0.2*broken.w,skid);
     let rim=0.030+0.030*broken.w+0.13*skid+0.02*flatly;
     let beyond=(q-half-ragged)/rim;

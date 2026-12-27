@@ -90,11 +90,12 @@ const crumbs = `fn chopped(p:vec2f, dpx:vec2f, dpy:vec2f, eye:vec2f, groomed:f32
   // The crumbs lie heaped in soft clumps of a foot or two: the same square once more, three times as large and without its crumbs.
   let clump=crumbHeap(map,ss,p,max(4.4,log2(max(pm,1e-5)/0.0059))); let heap=clump.z;
   let low=sink-0.45*heap;
+  // Only the lumps themselves count here, not how thick they lie: a thick edge that faces the eye would draw them out into ribs like a zip.
   var q=p; let whole=1.0-smoothstep(0.012,0.045,pm);
   if(pm<0.012){
-    let look=view.xz/max(dot(view,slope),0.16)*(1.0-smoothstep(0.007,0.012,pm));
+    let look=view.xz/max(dot(view,slope),0.22)*(1.0-smoothstep(0.007,0.012,pm));
     var top=0.025; var last=0.025; var was=0.0;
-    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-low; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.005; }
+    for(var i=0;i<5;i++){ let h=crumbAt(map,ss,p+look*top,turned,l1)-0.004; if(h>=top){ let a=last-was; let b=h-top; top=mix(top,last,clamp(b/max(a+b,1e-5),0.0,1.0)); break; } last=top; was=h; top-=0.005; }
     q=p+look*max(top,0.0);
   }
   // Read as sharp as the lens sees it: a grazing look must not smear them sideways. Never finer than the 4 mm light goes through snow.

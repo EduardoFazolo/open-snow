@@ -38,9 +38,9 @@
     },
     "height_2m.f32": {
       "bytes": 288000000,
-      "packed": 236029411,
-      "sha256": "06552bd8088f96ab2e9b6f9aaa26d2a91365ca6780509a8ab61488cf5d714191",
-      "asset": "height_2m.f32.06552bd8088f.zst"
+      "packed": 235885487,
+      "sha256": "fcc2110870a352e78bb65a2204321313a2f15f71288777814642139914fbcc46",
+      "asset": "height_2m.f32.fcc2110870a3.zst"
     },
     "lanes_8m.f32": {
       "bytes": 36000000,
@@ -104,9 +104,9 @@
     },
     "tiles.bin": {
       "bytes": 4718520,
-      "packed": 2673684,
-      "sha256": "6a1985768b8fb9aee04476df9e59bb343ef25b52c9f80543407abe34d99630f2",
-      "asset": "tiles.bin.6a1985768b8f.zst"
+      "packed": 2672202,
+      "sha256": "43f68d88409610d09ced92c2ff097461c6a16d3922621e0fca4101c87d6a83c8",
+      "asset": "tiles.bin.43f68d884096.zst"
     },
     "stone_shapes.bin": {
       "bytes": 13382080,
@@ -116,9 +116,9 @@
     },
     "stones.bin": {
       "bytes": 3167977,
-      "packed": 2141189,
-      "sha256": "e083d26f57bdb9677683f39b84c31ff13e98b93b3a33bb8c6959cdf3e8a19981",
-      "asset": "stones.bin.e083d26f57bd.zst"
+      "packed": 2141127,
+      "sha256": "1e9ddd6bf5bf17b5f51d8621d60fd892f816b087404d978de7509da81eaf8e77",
+      "asset": "stones.bin.1e9ddd6bf5bf.zst"
     },
     "walls0.bin": {
       "bytes": 949779648,

@@ -18,6 +18,7 @@ const TITLE = 'Open Snow',
   PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
 export class UI {
   mode = 'title';
+  held = true; // the loading screen still stands before everything (src/opening/)
   tick = 0;
   constructor({ ground, resort, play, day, onStart }) {
     Object.assign(this, { ground, resort, play, day, onStart });
@@ -26,7 +27,7 @@ export class UI {
     el.innerHTML = `<div id="shade"></div><div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
       <div id="map" class="off"><canvas></canvas><div id="head"><strong>Les 2 Alpes</strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
-      <div id="title"><div id="mast"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
+      <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
     this.dial = $('dial').getContext('2d');
@@ -202,6 +203,10 @@ export class UI {
       this.marks.start(this.play.at.x, this.play.at.z);
     }
   }
+  /** The big word: the loading screen has it in the same place. */
+  get word() {
+    return this.$('mast').querySelector('h1');
+  }
   /** No flights for checks and for whoever does not like them. */
   get #plain() {
     return this.play.manual || new URLSearchParams(location.search).has('test') || matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -373,6 +378,7 @@ export class UI {
     this.$('go').textContent = paused ? 'Resume' : 'Ride';
     const h = this.$('mast').querySelector('h1');
     if (h.getAttribute('aria-label') !== word || paused) {
+      if (h.ariaLabel) this.$('mast').classList.remove('first'); // the very first time it stands there already
       h.setAttribute('aria-label', word);
       h.replaceChildren(...[...word].map((s, i) => {
         const e = Object.assign(document.createElement('span'), { textContent: s === ' ' ? '\u00a0' : s });
@@ -567,7 +573,7 @@ export class UI {
     }
   }
   update(dt) {
-    if (!this.el.classList.contains('ready')) this.el.classList.add('ready'); // the first picture is there
+    if (!this.held && !this.el.classList.contains('ready')) this.el.classList.add('ready'); // the first picture is there, and the loading screen lets go
     this.#legs();
     this.#map(dt);
     this.#air(dt);

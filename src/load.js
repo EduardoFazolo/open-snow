@@ -38,8 +38,8 @@ const pass = ms => new Promise(r => setTimeout(r, ms).unref?.()); // in the test
     known: the server's mark of a file (etag). Still the same: SAME and not one byte of it; otherwise the file, as always.
     into: { size, put(at, bytes) } takes the bytes as they come in place of one ArrayBuffer, beginning again at 0 if need be; put may return a promise: the download rests until then.
     With it load gives true, or null if the file is not there, is not that long or put throws, and never gives up on a bad line.
-    tell(true) when a file has failed several times in a row, tell(false) once everything moves again. */
-export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => {}, silence = SILENCE } = {}) {
+    tell(true) when a file has failed several times in a row, tell(false) once everything moves again. came(bytes, all): bytes that came in; all: how long a file is that has just begun. */
+export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => {}, came = () => {}, silence = SILENCE } = {}) {
   const stuck = new Set();
   let heard = 0; // when the last bytes of any file came
   const mark = (url, bad) => {
@@ -53,6 +53,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
       got = 0, // bytes of it that are here
       most = 0, // and the most there ever were: only going beyond that is progress
       resting = false, // into has its hands full: silence means nothing
+      begun1 = false, // its length has been told
       version = null; // which file they belong to; null: unknown, so never go on from them
     const full = () => into?.size ?? whole.byteLength;
     for (let failed = 0; ; ) {
@@ -103,6 +104,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
             whole = new ArrayBuffer(+size);
           }
         }
+        if (!begun1 && !parts) (begun1 = true), came(0, full());
         const next = pieces(r.body);
         for (;;) {
           const { done, value } = await next();
@@ -131,6 +133,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
             } else new Uint8Array(whole, got).set(value);
           }
           got += value.length;
+          came(value.length);
           heard = performance.now();
           if (failed && got > most) {
             failed = 0;

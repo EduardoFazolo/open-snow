@@ -82,7 +82,7 @@ export class Field {
     this.touched = new Map(); // squares of PIECE cells that anything has pressed: how much snow had come down (wind.js) when they were pressed, and when they were last buried
     this.turning = Infinity; // the row whose light is worked out anew, while the sun moves
   }
-  get bytes() { return this.plain ? (this.n / 2) ** 2 * 8 * 1.33 + this.points ** 2 * 16 : this.n ** 2 * (2 + 8 + 12 * 1.33) + this.m ** 2 * (8 + 8 + 10.6) + this.points ** 2 * 16; }
+  get bytes() { return this.plain ? (this.n / 2) ** 2 * 8 * 1.33 + this.points ** 2 * 16 : this.n ** 2 * (8 / this.own ** 2 + 8 + 12 * 1.33) + this.m ** 2 * (8 + 8 + 10.6) + this.points ** 2 * 16; }
   /** shape(p): height above the sea and slope of the mountain; wild(p): 1 where nobody grooms. Both for the game's own shader language. */
   over(shape, wild) {
     const corner = (this.corner = uniform(new THREE.Vector2())), wide = (this.wide = uniform(64, 'int')), N = this.points,

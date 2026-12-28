@@ -47,8 +47,9 @@ kbd.pad svg{display:block}
 #mast p{transition:opacity .8s}
 #glide{position:absolute;left:0;bottom:0;height:2.5px;width:1px;background:var(--snow);transform-origin:0 50%;transition:transform .55s var(--out);border-radius:2px;pointer-events:none}
 
-/* while the mountain loads only the word is there; then the picture comes up behind it and the rest slides in */
-#ui:not(.ready) #title button,#ui:not(.ready) #mast p,#ui:not(.ready) #glide,#ui:not(.ready) #clock,#ui:not(.ready) #shade{opacity:0;pointer-events:none}
+/* while the mountain loads its own screen is there (src/opening/), with the word in the same place; then the picture comes up behind it and the rest slides in */
+#mast.first h1 span{animation:none}
+#ui:not(.ready) #mast h1,#ui:not(.ready) #title button,#ui:not(.ready) #mast p,#ui:not(.ready) #glide,#ui:not(.ready) #clock,#ui:not(.ready) #shade{opacity:0;pointer-events:none}
 #ui.ready #title button,#ui.ready #mast p{animation:come 1.2s var(--out) backwards}
 #ui.ready #title button{animation-delay:.25s}
 @keyframes come{from{opacity:0;transform:translateY(18px)}}

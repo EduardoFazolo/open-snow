@@ -75,6 +75,7 @@ import { fromSnow } from './figure.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
+import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
 import { ahead } from './ahead.js';
@@ -114,6 +115,7 @@ let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi,
     bring('/resort/ways.bin', { optional: true }),
     bring('/resort/things.bin', { optional: true }),
   ]);
+opening.step('world');
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
   (await json('walls.json', { optional: true })
@@ -817,6 +819,7 @@ const spot = new THREE.Vector3();
 let landing = null,
   fell = false; // he was already falling in the last picture
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
+opening.fit(ui.word);
 const fps = showFps(ui, !q.has('test'));
 const his = () => wobble; // all thrown snow is that of src/wobble/throw.js: the older chips on top of it looked like torn paper
 play.rider.onLand = e => {
@@ -1078,6 +1081,7 @@ window.game = {
 const ghosts = (game.ghosts = new Ghosts({ terrain, ground, resort, play, day, ui, cam, scene, setHour: game.setHour })); // his old runs (src/ghost/)
 if (tracks.worked) tracks.worked.unsaved = () => ghosts.unsaved(); // the disk is full: one line for all of it
 const replay = (films = attachReplay(game, wake));
+opening.step('snow');
 await play.figure.load?.();
 await clouds.ready;
 if (q.get('warm') !== '0') {
@@ -1123,7 +1127,11 @@ if (graphics.unknown) {
   graphics.found(Math.min(...took));
 }
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
-const curtain = () => Object.assign(document.getElementById('load').style, { opacity: 0, pointerEvents: 'none' });
+const curtain = () => {
+  ui.held = false;
+  opening.fit(ui.word);
+  opening.end();
+};
 if (q.has('test')) curtain();
 if (q.has('test')) ui.show('ride');
 // With pictures in between (src/between.js): one is worked out from the last while the next real one is begun, then that is finished and shown.
@@ -1224,6 +1232,7 @@ if (!q.has('test')) {
   });
   // The first pictures of a running game make the graphics chip stop for a third of a second. That happens behind the loading screen: it goes once a
   // dozen pictures in a row came on time, or after a second and a half on a computer where they never do.
+  opening.step('calm');
   await new Promise(done => {
     let before = 0,
       calm = -1;

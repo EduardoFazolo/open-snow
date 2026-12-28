@@ -84,8 +84,8 @@ Pictures land in `shots/` (not in git).
   keeps the mountain going until he lands. `ui.show('ride')` jumps there at once (checks use it); after a click on `#go` wait for `!game.ui.sight.on`. Losing the mouse while riding is a pause, unless `play.hands.busy`.
   Key hints stay plain strings, `<kbd>A</kbd> carve <kbd>W</kbd> ...`: `lines()` in `src/ui.js` sets them one under the other.
 - The sun's disc is so bright that a cloud which hides 99 % still shows it as a hard dot: thick cloud must be shut entirely (`lay` in `src/clouds/clouds.js`).
-- Moving things must write true `velocity`, or the smoothing smears them. `.z` of the velocity target is the speed-blur weight (near things only).
-- The speed blur smears small flying things along the way of the ground behind them: crumbs of snow became fog. They write their own motion, with blur weight 0.
+- Moving things must write true `velocity`, or the smoothing smears them. Nothing is smeared by speed any more (28 Dec): the `.z` some materials still write is read by nobody.
+- How sharp the scene is drawn follows the frame rate (`src/pace.js`). Judge by the middle of many pictures, never by single ones: on a screen of 120 Hz, 95 pictures a second come as 8 and 17 ms by turns, and the long ones once kept the picture soft for minutes.
 - Judge pictures and films as sharp as they are seen (`deviceScaleFactor: 2`, as `clip.mjs` does). At half of that, thrown snow looks like fog or confetti.
 - The snow of `src/wobble/` gets its programs side by side before it is made (`src/ahead.js`: its constructor runs once for show against a chip that only listens). So a program is made in a constructor, never later, and a constructor there reads nothing back from the chip. `tests/ahead.test.js` and `warm.mjs` say so when one slips past.
 - The start rehearses one frame behind the loading screen (`src/warm.js`), so the first picture does not freeze. A new drawing pass can be made ready for the wrong target and then

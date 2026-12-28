@@ -12,7 +12,7 @@ import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
 import { hang, folded, worked, settle, through, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
-import { onGlove } from './motion/sewn.js';
+import { onGlove, ready as creased } from './motion/sewn.js';
 import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
@@ -257,6 +257,7 @@ async function build(figure) {
   const [bytes, thin, map, normalMap, finish, mirror, print, weave] = await Promise.all([
     ...['shell', 'thin'].map(name => bring(`/rider/${name}.bin`)),
     ...['dye', 'grain', 'finish', 'mirror', 'print', 'weave'].map(name => bringPicture(`/rider/${name}.png`, at => loader.loadAsync(at))),
+    creased(),
   ]);
   if (!maps) for (const t of [map, normalMap, finish, print, weave]) t.image = await smaller(t.image, 0.5);
   weave.wrapS = weave.wrapT = THREE.RepeatWrapping;

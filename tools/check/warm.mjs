@@ -2,6 +2,7 @@
 //   node tools/check/warm.mjs <port>                      40 s: title, first metres, on a run, beside houses, in the forest
 //   node tools/check/warm.mjs <port> oldsnow.html long    1 minute: the same and a film. After every change of a drawing pass, on both pages
 //   node tools/check/warm.mjs <port> index.html prove     1 minute: puts old faults back, one after the other, and fails unless each of them is caught
+//   node tools/check/warm.mjs <port> index.html kept      40 s: the programs that lie ready (src/programs.js, public/programs.bin) against a start that makes its own
 // The page is opened twice, with the rehearsal and without (?warm=0), and does exactly the same things. It fails when
 //   - a program is made more often than without the rehearsal, or the rehearsal misses one, so that a real picture has to wait for it (at the start, title, Ride, the first metres),
 //   - a program of the snow (src/wobble/) is made at once instead of side by side with the others before (src/ahead.js),
@@ -59,7 +60,7 @@ function listen() {
     D = GPUDevice.prototype,
     all = o => {
       const r = {};
-      for (const k in o) if (o[k] !== undefined && k !== 'module' && k !== 'layout' && k !== 'label') r[k] = o[k] && typeof o[k] === 'object' ? all(o[k]) : o[k];
+      for (const k of Object.keys(o).sort()) if (o[k] != null && k !== 'module' && k !== 'layout' && k !== 'label') r[k] = o[k] && typeof o[k] === 'object' ? all(o[k]) : o[k];
       return r;
     };
   wrap(D, 'createShaderModule', (o, d) => {
@@ -268,7 +269,7 @@ const browser = await puppeteer.launch({
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=1200,750'],
   defaultViewport: { width: 1200, height: 750 },
 });
-async function open(page, warm, fault) {
+async function open(page, warm, fault, kept) {
   const p = await browser.newPage(),
     said = [];
   p.on('pageerror', e => said.push(String(e.stack ?? e).slice(0, 400)));
@@ -287,7 +288,7 @@ async function open(page, warm, fault) {
       r.respond({ contentType: 'text/javascript', body: code.replace(from, to) });
     });
   }
-  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear${warm ? '' : '&warm=0'}${process.env.LEVEL ? '&level=' + process.env.LEVEL : ''}`);
+  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear${warm ? '' : '&warm=0'}${kept ? '&kept=1' : ''}${process.env.LEVEL ? '&level=' + process.env.LEVEL : ''}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 }).catch(() => said.push('the game never got ready'));
   const got = said.length && !fault ? null : await p.evaluate(tour, what).catch(e => (said.push(String(e).slice(0, 400)), null));
   await p.close();
@@ -299,8 +300,11 @@ const tally = l => l.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map());
 function compare(a, b) {
   const bad = [...a.said, ...b.said.map(s => 'without the rehearsal: ' + s)];
   if (!a.made || !b.made) return bad;
+  if (what === 'kept') for (const r of [a, b]) for (const l of Object.values(r.places)) l.draws = l.draws.map(d => d.replace(/^.*/, 'a draw')); // those that lay ready carry no names
   const had = tally(b.made.map(p => p.code)),
-    twice = [...tally(a.made.map(p => p.code))].filter(([c, n]) => n > Math.max(had.get(c) ?? 0, 1)),
+    // begun early and, not yet done, asked for at once: the very same program is then made a second time (src/programs.js)
+    hasty = p => what === 'kept' && p.ahead && !p.name && a.made.some(q => !q.ahead && q.all === p.all),
+    twice = [...tally(a.made.filter(p => !hasty(p)).map(p => p.code))].filter(([c, n]) => n > Math.max(had.get(c) ?? 0, 1)),
     // The sun's three pictures are made ready side by side, and three.js now and then throws a program away there and makes it again: behind the loading
     // screen, for the same drawing. Anything more than that means the rehearsal prepared the wrong thing.
     CHANCE = 3,
@@ -343,10 +347,10 @@ function compare(a, b) {
   return bad;
 }
 let failed = 0;
-const b = await open(page, false),
+const b = await open(page, what === 'kept'),
   count = r => `${r.made.length} programs, ${r.gone} of them before the loading screen goes, ${r.rode - r.gone} until he has ridden 50 pictures`;
 for (const [name, fault] of what === 'prove' ? Object.entries(FAULTS) : [[page]]) {
-  const a = await open(page, !process.env.SAME, fault), // SAME=1: two plain starts, to see what is only chance
+  const a = await open(page, !process.env.SAME, fault, what === 'kept'), // SAME=1: two plain starts, to see what is only chance
     bad = compare(a, b);
   for (const [n, x] of Object.entries(a.places ?? {}))
     for (const [how, f] of [

@@ -1,5 +1,5 @@
 // What this browser keeps of a start for the next one (Cache Storage: a file is there whole or not at all, also with two tabs at once). Everything in here may be gone, refused or full at any
-// time: then the answer is null and the game does what it did before. Needs nothing of the game (tests/kept.test.js).
+// time: then the answer is null and the game does what it did before. Needs nothing of the game (tests/packed.test.js, tests/programs.test.js).
 const NAME = 'open-snow',
   OPEN = 'open-snow.began', // there while a start is under way
   at = name => `/kept/${name}`; // no real address, only a name

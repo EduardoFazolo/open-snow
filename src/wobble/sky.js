@@ -1,4 +1,4 @@
-import { Job, picture, numbers } from './job.js';
+import { Job, Rects, RECT, picture, numbers } from './job.js';
 // The sky, worked out from how air scatters sunlight (after Sebastien Hillaire 2020; the port of world/sky.mjs of wobble-fx, MIT, see LICENSE).
 // Two small pictures: how bright the air is in every direction, and how much light the whole sky throws on a surface that faces any direction.
 const GROUND = 6360, TOP = 6460, SMALL = [5.802e-3, 13.558e-3, 33.1e-3], LARGE = 3.996e-3, OZONE = [0.65e-3, 1.881e-3, 0.085e-3], HIGH = 2.4; // HIGH: kilometres above the sea
@@ -42,13 +42,16 @@ export function sunlightThrough(up, dust) {
   }
   return sum.map(lost => Math.exp(-lost));
 }
+const ROWS = 64; // of the 256 of the sky are worked out in one picture
 export class WobbleSky {
+  row = 256; // how many of them are done
   constructor(device) {
     this.device = device;
     this.S = numbers(device, 96);
     this.bounced = picture(device, 32, 'rgba16float');
     [this.map, this.map0] = [0, 1].map(() => picture(device, [256, 256], 'rgba16float')); // what is seen, and what is being worked out: `show` hands it over
     [this.light, this.light0] = [0, 1].map(() => picture(device, 64, 'rgba16float'));
+    this.rects = new Rects(device);
     const smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const head = `@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {`;
     this.bouncing = new Job(device, 'wobble sky bounced', `${air}
@@ -67,9 +70,9 @@ export class WobbleSky {
           if (low > 0.0) { let p = p0 + way * low; second += left * through(p * 1.0001, sunWay) * max(0.0, dot(normalize(p), sunWay)) * 0.5 / PI; }
         }
         textureStore(out, id.xy, vec4<f32>(second / 48.0 / (1.0 - min(vec3<f32>(0.95), kept / 48.0)), 1.0)); }`, [this.S, this.bounced]);
-    this.scattering = new Job(device, 'wobble sky', `${air}${way}
+    this.scattering = new Job(device, 'wobble sky', `${air}${way}${RECT}
       @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(2) var bounced: texture_2d<f32>; @group(0) @binding(3) var smooth1: sampler;
-      ${head} let at = (vec2<f32>(id.xy) + 0.5) / 256.0; let way = wayOf(at); let sun = S.sun.xyz; let p0 = vec3<f32>(0.0, GROUND + ${HIGH}, 0.0); var left = vec3<f32>(1.0); var sum = vec3<f32>(0.0); var late = vec3<f32>(0.0);
+      ${head} let cell = id.xy + vec2<u32>(R.at); let at = (vec2<f32>(cell) + 0.5) / 256.0; let way = wayOf(at); let sun = S.sun.xyz; let p0 = vec3<f32>(0.0, GROUND + ${HIGH}, 0.0); var left = vec3<f32>(1.0); var sum = vec3<f32>(0.0); var late = vec3<f32>(0.0);
         let low = toBall(p0, way, GROUND); let far = select(toBall(p0, way, TOP), low, low > 0.0 && way.y < 0.0); let c = dot(way, sun); let bearing = normalize(S.sun.xz + 1e-5) * S.gone.x; let sunk = vec3<f32>(bearing.x, S.gone.y, bearing.y); let c2 = dot(way, sunk);
         for (var i = 0; i < 40; i++) {
           let a = f32(i) / 40.0; let b = f32(i + 1) / 40.0; let p = p0 + way * far * (a * a + b * b) * 0.5; let long1 = far * (b * b - a * a); let height = length(p) - GROUND; let k = airAt(height);
@@ -82,7 +85,7 @@ export class WobbleSky {
         let cloudy = S.strength.xyz * vec3<f32>(0.030, 0.0325, 0.0355) * (0.80 + 0.32 * max(0.0, way.y));
         let sum0 = sum; sum *= mix(vec3<f32>(1.05, 0.945, 1.03), vec3<f32>(1.12, 0.86, 1.04), 1.0 - smoothstep(0.03, 0.09, sun.y));
         sum = mix(sum0, sum, smoothstep(0.012, 0.05, sun.y)); // his rosy evening ends with the sun: what comes after it is blue
-        textureStore(out, id.xy, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), (1.0 - S.strength.w) * smoothstep(0.04, 0.16, sun.y) * step(9.0, S.strength.x))); }`, [this.S, this.map0, this.bounced, smooth]); // the last number: how clear a day it is (`skyColor` in look.js)
+        textureStore(out, cell, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), (1.0 - S.strength.w) * smoothstep(0.04, 0.16, sun.y) * step(9.0, S.strength.x))); }`, [this.S, this.map0, this.bounced, smooth], this.rects); // the last number: how clear a day it is (`skyColor` in look.js)
     this.gathering = new Job(device, 'wobble sky light', `${air}${way}${PLACES}
       @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(2) var sky: texture_2d<f32>; @group(0) @binding(3) var smooth1: sampler;
       ${head} let at = (vec2<f32>(id.xy) + 0.5) / 64.0; let facing = wayOf(at); let a = normalize(cross(facing, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(facing.y) < 0.9))); let b = cross(facing, a); var sum = vec3<f32>(0.0) + S.sun.w * 0.0;
@@ -99,19 +102,27 @@ export class WobbleSky {
     e.copyTextureToTexture({ texture: this.light0 }, { texture: this.light }, [64, 64]);
     this.device.queue.submit([e.finish()]);
   }
-  /** sun: direction [x, y, z]; the rest as in lights.js. tint: colour of the sky's own light, snow: how much of it the snow below throws back. gone: the sun that has set while the moon shines: { along: 1 on the moon's side, -1 across, up, bright, snow }. Returns the colour of the sunlight that reaches the snow. */
+  /** sun: direction [x, y, z]; the rest as in lights.js. tint: colour of the sky's own light, snow: how much of it the snow below throws back. gone: the sun that has set while the moon shines: { along: 1 on the moon's side, -1 across, up, bright, snow }. Returns the colour of the sunlight that reaches the snow. The pictures follow in `step`. */
   update(sun, { bright, dust, gray, dim, tint = [1, 1, 1], snow = 1 }, gone) {
     const { device } = this, color = sunlightThrough(Math.max(sun[1], -0.012), dust).map((left, i) => ((left * bright[i]) / Math.PI) * (1 - 0.97 * gray) * Math.min(1, Math.max(0, (sun[1] + 0.012) / 0.024))),
       flat = Math.max(0, sun[1]), below = color.map((c, i) => c * flat * 0.2 + bright[i] * [0.0015, 0.0021, 0.0033][i] * dim * (1 + 12 * gray) * snow + (gone?.snow[i] ?? 0));
     device.queue.writeBuffer(this.S, 0, new Float32Array([...sun, dust, ...bright, gray, ...below, 0, dim, 0, 0, 0, gone?.along ?? 0, gone?.up ?? 0, tint[1], tint[2], ...(gone?.bright ?? [0, 0, 0]), gone ? 1 : 0]));
-    const e = device.createCommandEncoder(), p = e.beginComputePass();
-    if (dust !== this.dust) { this.dust = dust; this.bouncing.run(p, 4, 4); }
-    this.scattering.run(p, 32, 32);
-    this.gathering.run(p, 8, 8);
-    p.end();
-    device.queue.submit([e.finish()]);
+    this.row = 0; this.dusty = dust !== this.dust; this.dust = dust;
     this.color = color;
     return color;
+  }
+  /** Once a picture: a quarter of the sky that is not seen yet (in one go it took 3 ms, again and again while the weather changes), with the last quarter how much light it throws. all: the whole of it now. True when it is done: then it can be measured, and shown. */
+  step(all) {
+    if (this.row >= 256) return false;
+    const { device, row } = this, rows = all ? 256 - row : ROWS, e = device.createCommandEncoder(), p = e.beginComputePass({ label: 'sky of the snow' });
+    if (this.dusty) { this.dusty = false; this.bouncing.run(p, 4, 4); }
+    this.scattering.over(p, [0, row, 256, rows]);
+    this.row += rows;
+    if (this.row >= 256) this.gathering.run(p, 8, 8);
+    p.end();
+    this.rects.send();
+    device.queue.submit([e.finish()]);
+    return this.row >= 256;
   }
 }
 

@@ -56,7 +56,8 @@ export class Throw {
   }
   /** Something heavy lands: a crown that opens outwards, torn into tongues, with clumps on it and dust below. */
   splash(at, radius, power, amount, V, sun, G) {
-    const { powder } = this, phase = rnd() * 6.283, tongue = a => Math.max(0.12, 0.6 + 0.26 * Math.sin(a * 5 + phase) + 0.2 * Math.sin(a * 9 + phase * 3.1) + 0.15 * Math.sin(a * 17 + phase * 1.7) + 0.1 * Math.sin(a * 31 + phase * 5.3)), toSun = Math.atan2(sun.z, sun.x), hill = (x, z) => -(G.x * x + G.z * z) / G.y;
+    const { powder } = this, phase = rnd() * 6.283, tongues = Float32Array.from({ length: 1024 }, (_, i) => { const a = (i / 1024) * 6.283; return Math.max(0.12, 0.6 + 0.26 * Math.sin(a * 5 + phase) + 0.2 * Math.sin(a * 9 + phase * 3.1) + 0.15 * Math.sin(a * 17 + phase * 1.7) + 0.1 * Math.sin(a * 31 + phase * 5.3)); }), tongue = a => tongues[Math.floor((a / 6.283) * 1024) & 1023], // worked out once and looked up: 17 000 grains ask for it in one picture
+      toSun = Math.atan2(sun.z, sun.x), hill = (x, z) => -(G.x * x + G.z * z) / G.y;
     const ring = (count, name, speed, gather, rise, spread, room, apart) => {
       for (let i = some(count * this.grains); i > 0; i--) {
         const a = rnd() * 6.283;

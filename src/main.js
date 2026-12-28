@@ -81,6 +81,7 @@ import { bin, json, mapFiles } from './maps.js';
 import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
+import { rehearse } from './rehearse.js';
 import { ahead } from './ahead.js';
 import { chip as able } from './wobble/job.js';
 import { early } from './programs.js';
@@ -734,6 +735,7 @@ function skipUnseen() {
     o.layers.mask = 0;
   }
 }
+let flight = null; // the recorder of src/flight.js, on localhost
 /** One picture. Its work comes in two halves (`first`, `second`), so that a picture in between fits evenly between them. */
 export function frame() {
   first();
@@ -780,6 +782,7 @@ function second() {
   terrain.mark(scene);
   picture();
   if (!wobble) snowfall.draw(play.ride);
+  flight?.seal();
   renderer.backend.device.queue.submit([]); // all of it goes now, in one (src/onesend.js)
 }
 // He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
@@ -805,7 +808,7 @@ play.rider.onLand = e => {
 // The day's weather: chosen on the title screen or with C, remembered for next time.
 const pickDay = (name, slowly) => {
   weather.choose(name, slowly);
-  relight(true);
+  relight(!slowly); // the sun stays where it is: laying down all shadows of the mountains anew took 90 ms at every press
   ui.$('weather').textContent = dayNames[weather.day];
 };
 ui.onWeather = () => {
@@ -1068,6 +1071,8 @@ if (q.get('warm') !== '0') {
   if (terrain.walls) terrain.walls.ready = false;
   stones.ready = false;
   play.figure.dress?.cloth.rehearse();
+  rehearse(ground, play.at);
+  newSnow?.rehearse?.(play.at);
   await tracks.worked?.prepare();
 }
 if (graphics.unknown && handheld) graphics.found(Infinity); // a phone never tries the full picture: its maps and programs alone would be too much for it
@@ -1143,6 +1148,17 @@ if (!q.has('test')) {
     speed.renew(fine);
     sharp(speed.share);
   };
+  if (/^(localhost|127\.|\[::1\])/.test(location.hostname) && q.get('flight') !== '0') {
+    const { people, forest } = resort, { snowDay } = terrain, { history } = snowDay;
+    flight = game.flight = new (await import('./flight.js')).Flight(game, {
+      'his ride': [play, 'update'], 'his body': [play.figure, 'update', 'updateWalk'], cloth: [play.figure.dress, 'update'], 'his hands': [play.hands, 'update', 'pass'], sound: [sound, 'update'], screens: [ui, 'update'],
+      'old runs': [ghosts, 'before', 'after'], 'lifts, houses': [resort, 'update'], poles: [resort.props, 'update'], people: [people, 'before', 'update'], 'people drawn': [people?.crowd, 'show'], 'near him': [resort, 'grow'],
+      'sky and sun': [terrain, 'light'], 'light of the snow': [newSnow, 'relight'], 'kind of snow': [snowState, 'step'], weather: [weather, 'pace'], clouds: [clouds, 'step', 'pass'], 'does the sun reach': [ground, 'sunny'],
+      'snow maps': [newSnow, 'step'], 'thrown snow': [newSnow?.throws, 'board', 'splash', 'wave', 'plough', 'kick'], 'air of the snow': [newSnow?.powder, 'step'], 'earlier riders': [history, 'draw'], 'banks of earlier riders': [history?.banks, 'paint'], 'ways of earlier riders': [history?.paths, 'collect', 'advance', 'trim'], 'day of the runs': [snowDay, 'follow'],
+      'shaped snow': [tracks.worked, 'pass'], 'ground paint': [terrain.paint, 'follow'], 'far ground': [terrain.far, 'choose', 'horizon'], 'rock walls': [terrain.walls, 'update'], trees: [forest, 'choose'], 'under trees': [forest, 'sink'], stones: [stones, 'choose'],
+      'pictures from the sun': [resort, 'castShadows'], 'what flies': [newSnow, 'air'], 'drawing': [renderer, 'render'], 'steps of the chip': [renderer, 'compute'], 'sent to the chip': [renderer.backend.device.queue, 'writeBuffer', 'writeTexture', 'submit'],
+    }, { snow: newSnow, fine: q.get('flight') === 'passes' });
+  }
   renderer.setAnimationLoop(t => {
     if (period) {
       if (t < due - 1.5) return; // the screen is ready, but he wants fewer pictures
@@ -1151,7 +1167,9 @@ if (!q.has('test')) {
     if (!ui.sight.flying) pace(t - last);
     const dt = Math.min(Math.max((t - last) / 1000, 0), 0.1);
     last = t;
+    flight?.begin(t);
     game.next(dt);
+    flight?.end();
     fps.tick(t);
   });
   // The first pictures of a running game make the graphics chip stop for a third of a second. That happens behind the loading screen: it goes once a

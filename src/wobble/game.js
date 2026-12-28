@@ -64,6 +64,7 @@ export class WobbleSnow {
     this.near = field({ size: NEAR.size, n: NEAR.n, m: NEAR.n / 2, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.wide, old: this.old.map });
     this.vast = field({ size: VAST.size, n: VAST.n, every: VAST.n / 256, move: VAST.n / 64, plain: true });
     this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));
+    this.throws = new Throw(this.powder, this.#height);
     { const { maps } = this.powder; this.layers.push((this.veils = new Veils(device, maps, this.wind)), (this.flakes = new Flakes(device, maps, this.wind))); }
     this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(this.near.light), ng: foreign(this.near.glow), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
     this.look.lumps = foreign(this.clods.heights);
@@ -120,17 +121,17 @@ export class WobbleSnow {
     const { sky, terrain } = this, film = terrain.snowDay.filmed.value > 0; if (film !== this.film) { this.film = film; this.was = null; this.fast = true; }
     const k = sky.key, snowing = terrain.snowing?.value ?? 0, own = sky.ambient, blue = film ? clamp((0.84 - own.r / Math.max(own.b, 1e-6)) / 0.42, 0, 1) : 1, now = [k.x, k.y, k.z, sky.elevation, sky.night, snowing, blue]; // a closed sky in a film: as grey from every side here too
     if (this.found) { this.#take(this.found); this.found = null; }
-    if (!this.asking && (!this.was || now.some((v, i) => Math.abs(v - this.was[i]) > (i === 3 ? 0.08 : i > 3 ? 0.01 : 0.0012)))) {
+    const far = much => !this.was || now.some((v, i) => Math.abs(v - this.was[i]) > much * (i === 3 ? 0.08 : i > 3 ? 0.01 : 0.0012)), leap = far(30); // leap: another day or hour at once, not on the way there
+    if (!this.asking && (leap || (this.air1.row >= 256 && far(1)))) {
       this.was = now;
       const day = between(daylight(clamp(sky.elevation, 0.5, 60)), lights.whiteout, snowing), kind = between(film ? { ...day, gray: 1 - blue } : day, lights.moon, sky.night), el = sky.elevation, tint = cool(el), moonlit = k.y !== sky.sun.y;
       // Once the sun is gone the moon takes its place, but what one sees by for half an hour more is the sun's last glow in the sky: as strong beside the moon as in the game.
       const rise = clamp((-5.5 - el) / 6.5, 0, 1), m = rise * rise * (3 - 2 * rise), glow = 0.038 * Math.min(1.3, sky.dusk), side = Math.sign(k.x * sky.sun.x + k.z * sky.sun.z) || 1,
         c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) })
           : this.air1.update([k.x, k.y, k.z], { ...kind, tint, snow: Math.min(1, shine(el) / 0.06) });
-      const next = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind };
-      if (!this.skyUp) this.#take(next);
-      this.#measure(next);
+      this.coming = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind };
     }
+    if (this.air1.step(leap)) { if (!this.skyUp) this.#take(this.coming); this.#measure(this.coming); } // made row by row, measured, and only then seen
     // Both kinds of light side by side: how bright flat snow is in the game, and how bright here. Trees, rock and people keep the game's light, and one camera sees all of it.
     const [r, g, b] = this.skyUp ?? this.look.sunColor.value.toArray().map(v => v * 0.2 + 1e-3), s = this.look.sunColor.value, flat = Math.max(k.y, 0), flat1 = Math.max(this.look.sun.value.y, 0), S = sky.snowSun, A = this.#ownSky(),
       his = 0.94 * lum(s.x * flat1 + r, s.y * flat1 + g, s.z * flat1 + b), ours = 0.93 * (lum(S.r, S.g, S.b) * flat + lum(A.r, A.g, A.b));
@@ -237,7 +238,7 @@ export class WobbleSnow {
       if (flat && Number.isFinite(now.a[0] + now.a[1] + now.a[2])) { const from = this.lay && this.lay.at.distanceTo(now.at) < 4 ? this.lay : now; pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S }); this.lay = now; } else this.lay = null;
     } else { this.body.rest(); this.lay = null; }
     for (const b of this.steps.splice(0, 8)) pushes.push(b); // what does not fit waits for the next picture
-    const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass(), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
+    const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass({ label: 'snow maps' }), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
     const h = this.history;
     if (h?.own.stale) { h.own.stale = false; this.near.anew = true; }
     if (h && h.levels[2].times !== this.seenTimes) { this.seenTimes = h.levels[2].times; this.wide.anew = true; }
@@ -251,12 +252,23 @@ export class WobbleSnow {
     const { corner, cell } = this.powder.now;
     this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / (BOX * cell), this.powder.started ? 1 : 0);
   }
+  #height = (x, z) => this.play.ground.height(x, z) + this.rise;
+  /** Behind the loading screen: the browser learns to throw snow before the first hard stop and the first landing. None of it reaches the graphics chip. */
+  rehearse({ x, z }) {
+    const { powder } = this, put = this.throws, V = (...a) => new THREE.Vector3(...a), G = V(0, 1, 0), kinds = [powder.grain, powder.clump].map(k => [k, k.next]), S = V(1, 0, 0), T = V(0, 0, -1), N = V(-0.5, 0.86, 0);
+    this.rise = 0;
+    const at = V(x, this.#height(x, z) - 0.1, z), vel = V(8, 0, 6), was = { at: at.clone().addScaledVector(vel, -1 / 60), T, S };
+    for (let i = 0; i < 40; i++) { put.board(was, { at, T, S, N }, vel, G, 1 / 60, 1, i % 2 ? 0.3 : 0); put.plough(at, vel, 0.3, 1 / 60, G); powder.lumps.length = 0; }
+    for (let i = 0; i < 3; i++) { put.splash(at, 0.34, 1, 0.2, vel, V(0.6, 0.5, 0.6), G); put.wave(at, vel, 1, 1, G); powder.lumps.length = 0; }
+    powder.pushes.length = 0;
+    for (const [k, next] of kinds) { k.next = next; k.fresh = 0; }
+  }
   /** Everything that flies, one picture on. */
   #air(e, dt, before, pushes) {
-    const { play, look, powder, terrain, sky } = this, { ground } = play, r = play.rider, now = this.last, rag = play.falling ? play.figure.ragdoll : null, at = rag ? rag.center : now ? now.at : play.at, height = (x, z) => ground.height(x, z) + this.rise, G = this.up3 ??= new THREE.Vector3();
+    const { play, look, powder, terrain, sky } = this, { ground } = play, r = play.rider, now = this.last, rag = play.falling ? play.figure.ragdoll : null, at = rag ? rag.center : now ? now.at : play.at, height = this.#height, G = this.up3 ??= new THREE.Vector3();
     ground.normal(at.x, at.z, G);
     this.rise = !Number.isFinite(at.x + at.z) ? 0 : rag ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
-    const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws ??= new Throw(powder, height), was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
+    const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws, was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
       vel = dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
     was.copy(at); put.high = play.first ? this.own : 1;
     vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground

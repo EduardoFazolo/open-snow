@@ -743,7 +743,7 @@ export class Resort {
       j = Math.floor((z - g.north) / 200);
     return i < 0 || j < 0 || i >= 90 || j >= 80 ? null : [this.cells[j * 90 + i], this.cells[j * 90 + i + 1]];
   }
-  #grow(p) {
+  grow(p) {
     // Riding on, the lists are filled one after the other, a few a picture: all at once was a jolt every 12 m. It begins after 9 m
     // now instead of 12 and what is left after 3 m comes at once, so nothing comes in later than it did. Somewhere else at once: all of them now.
     const way = Math.hypot(p.x - this.at.x, p.z - this.at.y);
@@ -939,7 +939,7 @@ export class Resort {
   update(dt, cam, eye) {
     this.time += dt;
     this.#look(eye);
-    this.#grow(cam);
+    this.grow(cam);
     this.props.update(cam);
     for (const o of this.nightly) o.visible = this.t.lamps.value > 0.02;
     this.eye = (this.eye ?? new THREE.Vector3()).copy(cam);

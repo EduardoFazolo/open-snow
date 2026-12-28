@@ -1,7 +1,7 @@
 // Worked snow in the game's ground: hands change it (clay.js), a second core makes its surface (clay-work.js), and here it becomes part of the ground's own
 // drawing. It is drawn in the ground's first step, as bare shape; the paint, light, air and shade are the ground's own, so there is no seam.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, varying, vec2, vec4 } from 'three/tsl';
+import { Fn, float, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, varying, vec2, vec4 } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { Clay, Floor, FINE, REACH, SIDE, SQUARE, B, tileOf } from './clay.js';
 import { Keep, STEP, WIDE as PLACE, install, used } from './keep.js';
@@ -29,7 +29,9 @@ export class WorkedSnow {
   from = uniform(new THREE.Vector3()); // the origin counted from the camera
   there = uniform(0); // 1: there is worked snow round him
   grainAt = uniform(new THREE.Vector3()); // the camera, counted from the corner of the 8 m it stands in
-  constructor(ground) {
+  /** own: added to the names under which the browser keeps it. wild(x, z): how much the wind has made of the snow there (src/wobble/drift.js). */
+  constructor(ground, own = '', wild) {
+    this.store = own;
     this.floor = new Floor((x, z) => ground.height(x, z));
     this.clay = new Clay(this.floor.height);
     this.bytes = new Uint8Array(MAP * MAP * 4);
@@ -39,11 +41,12 @@ export class WorkedSnow {
     this.material.vertexNode = cameraProjectionMatrix.mul(vec4(cameraViewMatrix.mul(vec4(at, 0)).xyz, 1));
     this.material.fragmentNode = vec4(fold({ n: normalize(n) }), l.x.add(3), l.y);
     this.mesh = this.#sheet().mesh;
-    this.worker = new Worker(new URL('./clay-work.js', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./clay-work.js', import.meta.url), { type: 'module', name: 'open-snow-shaped' + own });
     this.worker.onmessage = ({ data }) => { if (data.done) this.busy = false; this.#hear(data); };
     this.keep = new Keep({
       clay: this.clay,
       height: (x, z) => ground.height(x, z),
+      wild,
       send: (name, ...args) => { if (name === 'load') this.#middle(args[0]); this.work.push([name, args]); },
       settle: ids => { this.clay.settle(ids); this.work.push(['settle', [ids]]); },
       gone: t => this.#gone(t),
@@ -83,7 +86,7 @@ export class WorkedSnow {
     const out = (this.heights = instancedArray(POINTS * POINTS, 'float')), corner = (this.corner = uniform(new THREE.Vector2()));
     this.measure = Fn(() => {
       const i = int(instanceIndex), p = vec2(i.mod(POINTS), i.div(POINTS)).mul(FINE).add(corner);
-      out.element(instanceIndex).assign(terrain.snowDay.anchor(p, corner.add(1.6)).x);
+      out.element(instanceIndex).assign(terrain.snowDay.anchor(p, corner.add(1.6)).x.add(terrain.wobble ? terrain.wobble.look.rise(p, float(FINE), terrain.noise3) : 0));
     })().compute(POINTS * POINTS);
   }
   /** Behind the loading screen, once the ground has been drawn: the measuring runs once, and the two noises are made. */

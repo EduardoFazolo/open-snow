@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { bring } from '../bring.js';
-import { maps } from '../graphics.js';
+import { letGo, maps } from '../graphics.js';
 import { table } from './needles.js';
+import { fingers, DEEP } from './fingers.js';
 // Everything the forest is made of, as grown by tools/trees/build.py: boughs, their snow, trunks and the plan of each kind of tree.
 const at = '/trees/',
   raw = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' },
@@ -16,7 +17,7 @@ const [plan, shoots, bin, leafB, formB, barkB] = await Promise.all([
   blob('bark.webp'),
 ]);
 const picture = (image, colour, repeat) =>
-  Object.assign(new THREE.Texture(image), {
+  Object.assign(letGo(new THREE.Texture(image)), {
     colorSpace: colour ? THREE.SRGBColorSpace : THREE.NoColorSpace,
     magFilter: THREE.LinearFilter,
     minFilter: THREE.LinearMipmapLinearFilter,
@@ -85,3 +86,33 @@ export const thorns = {
   names: Object.keys(shoots),
   colours: Object.values(shoots).flatMap(s => [s.leaf.dark, s.leaf.light, s.bark].map(c => new THREE.Vector4(...c, 0))),
 };
+
+/** In place of round cushions, every tree carries rolls of snow along its bough and twigs (fingers.js). Called before the first shapes(), by whoever wants them.
+    The fourth number of a corner says how high the bough lies under it; 0 everywhere else, so forest.js knows them by it. */
+let laid = false;
+export function layFingers() {
+  if (laid) return;
+  laid = true;
+  const A = attributes, P0 = A.position.array, I0 = index.array, u = size / 32767, more = { position: [], normal: [], along: [], uv: [], what: [] }, idx = [], had = P0.length / 4, whole = (v, m) => Math.round(Math.min(Math.max(v, -1), 1) * m);
+  boughs.forEach((b, no) => {
+    const leaf = b.lod[2].leaf, cards = leaf[1] / 24;
+    if (no === boughs.length - 1 || cards % 1) return; // dead wood keeps its thin rolls
+    const at = v => [0, 1, 2].map(a => P0[v * 4 + a] * u), twigs = Array.from({ length: cards }, (_, c) => [1, 4, 7].map(i => at(leaf[2] + c * 9 + i))),
+      axis = Array.from({ length: 25 }, (_, i) => { const ring = Array.from({ length: 9 }, (_, c) => at(b.lod[0].solid[2] + i * 10 + c)); return [0, 1, 2].map(a => ring.reduce((sum, p) => sum + p[a] / 9, 0)); }); // the bark is 25 rings of 10 corners, the first one twice
+    for (const [name, heavy] of [['snow0', true], ['snow1', false]]) fingers({ species: b.species, L: b.L, axis, twigs, heavy, seed: no * 2 + +heavy + 11 }).forEach((m, l) => {
+      if (!m.I.length) return;
+      const corner = had + more.position.length / 4, first = I0.length + idx.length;
+      m.P.forEach((p, i) => {
+        more.position.push(...p.map(v => whole(v / size, 32767)), whole(m.bare[i] / size, 32767) || 1);
+        more.normal.push(...m.N[i].map(v => whole(v, 127)), 0); more.along.push(127, 0, 0, 0); more.uv.push(0, 0);
+        more.what.push(1, Math.round(Math.min(m.deep[i] / DEEP, 1) * 255), Math.round(Math.min(Math.max(p[2] / b.L, 0), 1) * 255), Math.round(Math.min(Math.max(0.62 + 0.38 * m.N[i][1], 0.2), 1) * 255));
+      });
+      for (const v of m.I) idx.push(v);
+      b.lod[l][name] = [first, m.I.length, corner];
+    });
+  });
+  const grown = (a, list) => { const out = new a.constructor(a.length + list.length); out.set(a); out.set(list, a.length); return out; };
+  for (const n in more) A[n].array = grown(A[n].array, more[n]), A[n].count = A[n].array.length / A[n].itemSize;
+  index.array = grown(I0, idx); index.count = index.array.length;
+  return { corners: more.position.length / 4, triangles: idx.length / 3 };
+}

@@ -62,6 +62,7 @@ function posts(resort, basic, all) {
   const mat = basic(t, what.greaterThan(1.5).select(t.snowShade(N, wp), t.shade(isRope.select(hemp, wood), Nr, wp, vec3(0))), pos), mesh = many(postGeo(), mat);
   mesh.userData.spots = [];
   resort.group.add(mesh);
+  resort.seldom.push(mesh);
   const fill = p => {
     let n = 0;
     mesh.userData.spots.length = 0;
@@ -72,7 +73,7 @@ function posts(resort, basic, all) {
       for (const i of o.own) A.array.set(a.subarray(4 * i, 4 * i + 4), 4 * n), B.array.set(b.subarray(4 * i, 4 * i + 4), 4 * n), n++;
     }
     mesh.count = n;
-    mesh.visible = n > 0;
+    mesh.visible = n > 0 || !!mesh.userData.held; // held: src/warm.js
     for (const q of [A, B]) { q.clearUpdateRanges(); q.addUpdateRange(0, 4 * n); q.needsUpdate = true; }
   };
   resort.batches.push(fill);

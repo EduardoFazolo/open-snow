@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { loader, part, pause } from '../src/load.js';
+import { loader, part, pause, SAME } from '../src/load.js';
 
 const FILE = Uint8Array.from({ length: 300000 }, (_, i) => (i * 7 + (i >> 8)) & 255),
   OTHER = FILE.map(v => v ^ 255);
@@ -144,6 +144,26 @@ test('a piece of a file is exactly that piece or an error', async () => {
   for (const bad of [busy, refuse, (q, s) => s.writeHead(206, headers).end('abc'), (q, s) => s.writeHead(200, { 'content-type': 'text/html' }).end('<h1>a long page</h1>')])
     await serve([bad], async ({ url }) => assert.rejects(part(url)(10, 20)));
 });
+
+test('bytes handed on as they come: whole, in order, after a cut from there, and an end when they cannot be taken', async () => {
+  const cut = (q, s, send) => send(FILE, { cut: 200000 }),
+    all = new Uint8Array(FILE.length),
+    into = { size: FILE.length, put: (at, b) => (all.set(b, at), new Promise(r => setTimeout(r, 1))) };
+  await serve([cut, whole], async ({ url, load, sent }) => {
+    assert.equal(await load(url, { optional: true, into }), true);
+    same(all);
+    assert.equal(sent(), FILE.length);
+    assert.equal(await load(url, { optional: true, into: { ...into, size: 5 } }), null);
+    assert.equal(await load(url, { optional: true, into: { ...into, put() { throw Error('no'); } } }), null);
+  });
+});
+
+test('a known file is not sent again, a changed one is', () =>
+  serve([(q, s) => s.writeHead(304).end(), whole], async ({ url, load, asked }) => {
+    assert.equal(await load(url, { known: 'W/"a"' }), SAME);
+    same(await load(url, { known: 'W/"b"' }));
+    assert.equal(asked.length, 2);
+  }));
 
 test('pauses grow and stay short enough to notice when the connection is back', () => {
   const p = [1, 2, 3, 4, 5, 6, 50].map(pause);

@@ -2,6 +2,7 @@
 //   bash tools/turn.sh node tools/check/budget.mjs <port>          under a minute on a quiet machine; part of every ship
 //   bash tools/turn.sh node tools/check/budget.mjs <port> list     also names the largest things on the graphics chip and in the download
 //   bash tools/turn.sh node tools/check/budget.mjs <port> write    puts today's numbers into budget.json: only with a good reason, in the same commit
+//   QUERY='&packed=1' before it: with the maps packed, as over a line (on localhost they come raw: src/packed/packed.js)
 // It fails when one of the exact numbers (memory of the graphics chip, download, public/) grows more than 1 %, or when the fast ride leaves memory behind.
 import puppeteer from '../chrome.mjs';
 import { count } from './chip.mjs';
@@ -74,6 +75,7 @@ async function weighIn() {
   });
   try {
     const p = await b.newPage(),
+      maybe = new Map(), // request -> file, not known yet whether it travels
       asked = new Map(); // file -> bytes, as large as it lies on the disk: what travels depends on the server
     let walls = 0;
     p.on('pageerror', e => bad.push('the page reports: ' + String(e).slice(0, 300)));
@@ -97,10 +99,16 @@ async function weighIn() {
         part = /bytes=(\d+)-(\d+)/.exec(r.headers().range ?? '');
       if (/walls\d*\.bin$/.test(path)) return (walls += part ? part[2] - part[1] + 1 : 0); // comes in while he rides, only what is near
       const at = ['public' + path, '.' + (path === '/' ? '/index.html' : path)].find(f => existsSync(f) && statSync(f).isFile());
-      if (at && !asked.has(at)) asked.set(at, statSync(at).size);
+      if (!at || asked.has(at)) return;
+      if (r.headers()['if-none-match']) return maybe.set(r, at); // only asks whether a raw map is still the one that was packed: src/packed/packed.js
+      asked.set(at, statSync(at).size);
+    });
+    p.on('response', r => {
+      const at = maybe.get(r.request());
+      if (at && r.status() !== 304) asked.set(at, statSync(at).size);
     });
     await p.evaluateOnNewDocument(count);
-    await p.goto(`http://localhost:${port}/?test&scale=0.77`, { timeout: 90000 });
+    await p.goto(`http://localhost:${port}/?test&scale=0.77${process.env.QUERY ?? ''}`, { timeout: 90000 });
     await p.waitForFunction('window.game?.ready', { timeout: 110000 });
     if (busy) throw Error('too busy');
     await p.evaluate(() => {

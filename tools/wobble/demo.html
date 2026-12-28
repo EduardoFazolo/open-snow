@@ -1,0 +1,17 @@
+<!doctype html><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><body style="margin:0"><canvas></canvas><script type="module">
+import * as T from 'three'; import {genLab} from './lab.mjs'; import {qualities} from './quality.mjs'; import {daylight, lights} from './world/lights.mjs';
+const c=document.querySelector('canvas'), lab=genLab(c,qualities.full), cam=new T.PerspectiveCamera(71,1,.02,20000);
+lab.ball.at.set(0,-60,0); lab.world.snowfall.value=0; lab.switches.set({sparkle:false,flakes:false,stream:false,powder:false});
+const off=()=>{lab.ball.at.set(0,-60,0); lab.world.uniforms.ballAt.value.set(0,-60,0,.3);}; off();
+// rel: sun azimuth minus view azimuth. Sun stands at turn; heading 0 = -z.
+window.shoot=async({x,z,up,head,pitch,lift,turn=-50,fov=71,w=2000,h=1240,layers={},steps=0,light,wind,snow,wait=0})=>{ // light: a name in lights.mjs; wind, snow: as its sliders; wait: pictures of 1/60 s before the photograph
+  off(); lab.switches.set(layers); lab.reset(); off(); lab.setLight(light?lights[light]:daylight(turn,lift)); lab.gust=wind??0; lab.world.gust.value=lab.gust; lab.world.snowfall.value=snow??0;
+  for(let i=0;i<wait;i++) {lab.step(); off();}
+  for(let i=0;i<steps;i++) {const a=head*Math.PI/180; lab.footprint(new T.Vector3(x+Math.sin(a)*(1+i*.6)+Math.cos(a)*.17*(i%2),0,z-Math.cos(a)*(1+i*.6)+Math.sin(a)*.17*(i%2)),new T.Vector3(Math.sin(a),0,-Math.cos(a)));}
+  for(let i=0;i<(steps?40:0);i++) {lab.step(); off();}
+  const a=head*Math.PI/180,e=pitch*Math.PI/180,y=lab.heights(x,z)+up;
+  cam.fov=fov; cam.aspect=w/h; cam.position.set(x,y,z); cam.lookAt(x+Math.sin(a)*Math.cos(e),y+Math.sin(e),z-Math.cos(a)*Math.cos(e));
+  lab.resize(w,h); lab.lens.blur=0; lab.draw(cam,new T.Vector3(x+Math.sin(a)*2,0,z-Math.cos(a)*2));
+  return c.toDataURL('image/png').slice(22);
+}; window.ready=true;
+</script>

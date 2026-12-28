@@ -118,8 +118,6 @@ const handOver = map => {
 };
 
 export class Tracks {
-  depth = instancedArray(N * N, 'float');
-  read = storage(this.depth.value, 'float', N * N).toReadOnly();
   jobs = [];
   snow = null; // the snow of grains makes his trail itself in free riding (src/grain/game.js); in films and saved rides it is still drawn here
   close = null; // finer snow round somebody who walks (src/grain/close.js)
@@ -128,8 +126,6 @@ export class Tracks {
   oz = null;
   lieAt = uniform(new THREE.Vector4(0, 0, 0, 1)); // the board in this picture: its middle, the way it points
   lie = uniform(new THREE.Vector4()); // how it leans along and across against the ground, how high its base is, and whether there is one
-  far = instancedArray(FAR_N * FAR_N, 'float');
-  farRead = storage(this.far.value, 'float', FAR_N * FAR_N).toReadOnly();
   farJobs = [];
   fx = null;
   fz = null;
@@ -146,7 +142,14 @@ export class Tracks {
   corner = uniform(new THREE.Vector2());
   origin = uniform(new THREE.Vector2());
   prior = uniform(new THREE.Vector2(1e6, 1e6));
-  constructor() {
+  /** drawn: false where another snow keeps the tracks (src/wobble/): then there are no maps (84 MB) and nothing is laid. */
+  constructor(drawn = true) {
+    this.drawn = drawn;
+    if (!drawn) return;
+    this.depth = instancedArray(N * N, 'float');
+    this.read = storage(this.depth.value, 'float', N * N).toReadOnly();
+    this.far = instancedArray(FAR_N * FAR_N, 'float');
+    this.farRead = storage(this.far.value, 'float', FAR_N * FAR_N).toReadOnly();
     const at = c => c.x.bitAnd(N - 1).add(c.y.bitAnd(N - 1).mul(N));
     const atF = c => c.x.bitAnd(FAR_N - 1).add(c.y.bitAnd(FAR_N - 1).mul(FAR_N));
     this.farPass = Fn(() => {
@@ -389,6 +392,7 @@ export class Tracks {
   }
   /** Send this frame's marks to the GPU. Costs nothing when nothing moved. */
   flush(renderer, x, z) {
+    if (!this.drawn) return void (this.jobs.length = this.farJobs.length = 0);
     this.#flushFar(renderer, x, z);
     const snap = v => Math.round(v / CELL / STEP) * STEP - N / 2,
       ox = snap(x),

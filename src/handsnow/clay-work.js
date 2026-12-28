@@ -1,6 +1,7 @@
 // The same snow a second time, on another core: it repeats every touch and makes the surface, the light in it and the shade on the ground round it.
 import { Clay, Floor, REACH, SQUARE, tileOf } from './clay.js';
-import { Shelf, later as soon, used } from './keep.js';
+import { Shelf, later as soon, openStore, used } from './keep.js';
+import { drift } from '../wobble/drift.js';
 
 const floor = new Floor(), clay = new Clay(floor.height), later = new Set(), columns = new Set(), old = new Set();
 let origin = null, tick = null, era = 0;
@@ -50,6 +51,9 @@ function rest() {
 const go = () => { if (tick === null && (later.size || columns.size)) tick = soon().then(rest); }; // whatever came in meanwhile goes first
 // What was shaped before, from the store and back into it (keep.js)
 const shelf = new Shelf(clay, floor, {
+  store: openStore(self.name || undefined),
+  older: self.name && self.name !== 'open-snow-shaped' ? openStore() : null, // what he shaped in the snow of before stands in this one too
+  rise: drift,
   say: (m, move) => postMessage(m, move),
   came(blocks) { for (const b of blocks ?? []) later.add(b), behind(b); for (const b of clay.dirty) later.add(b); clay.dirty.clear(); go(); },
   went(t) {

@@ -1,0 +1,282 @@
+import { NOISE, DITHER, WIND, SOAK } from './noise.js';
+import { RECT } from './job.js';
+// The snow as a map seen from above that travels with him: the port of drifts, field, tracks and light of wobble-fx (MIT, see LICENSE).
+// There the snow lies on a flat clearing; here on the mountain. Every cell belongs to a place in the world (its number, wrapped round), so moving on only the new edge is worked out.
+export const PUSHES = 10; // shapes pressed in at once
+export const HALF = 0.78; // half the length of the board, metres
+const AREA = `
+struct Area { cell: f32, n: i32, m: i32, step: i32, c0: vec2<i32>, wide: vec2<i32>, clod: vec4<f32>, sun: vec4<f32>, coarse: f32, a: f32, b: f32, c: f32 }
+@group(0) @binding(0) var<uniform> A: Area;
+fn wrap(c: vec2<i32>) -> vec2<i32> { return c & vec2<i32>(A.n - 1); }
+fn cellOf(c: vec2<i32>) -> u32 { let w = wrap(c); return u32(w.y * A.n + w.x); }
+fn inside(c: vec2<i32>) -> bool { let r = c - A.c0; return all(r >= vec2<i32>(0)) && all(r < A.wide); }
+fn uvIn(p: vec2<f32>) -> vec2<f32> { return (vec2<f32>(wrap(A.c0)) + p / A.cell) / f32(A.n); } // p: metres from the corner c0`;
+const TRACK = `
+struct Track { h: f32, packed: f32, loose: f32 }
+fn open1(v: vec2<u32>) -> Track { let k = unpack2x16unorm(v.y); return Track(bitcast<f32>(v.x), k.x, k.y); }
+fn shut1(t: Track) -> vec2<u32> { return vec2<u32>(bitcast<u32>(t.h), pack2x16unorm(clamp(vec2<f32>(t.packed, t.loose), vec2<f32>(0.0), vec2<f32>(1.0)))); }`;
+// The mountain between its stored points: heights and slopes every few cells, joined smoothly. Gives height and slope.
+const BASE = `
+fn baseAt(c: vec2<i32>) -> vec4<f32> { let n = A.n / A.step; let w = c & vec2<i32>(n - 1); return base[w.y * n + w.x]; }
+struct Bed { h: f32, slope: vec2<f32>, wild: f32 }
+fn bedAt(cell: vec2<i32>) -> Bed {
+  let k = f32(A.step) * A.cell; let g = vec2<i32>(floor(vec2<f32>(cell) / f32(A.step))); let f = (vec2<f32>(cell - g * A.step) + 0.5) / f32(A.step);
+  let a = baseAt(g); let b = baseAt(g + vec2<i32>(1, 0)); let c = baseAt(g + vec2<i32>(0, 1)); let d = baseAt(g + vec2<i32>(1, 1)); let w = f * f * (3.0 - 2.0 * f);
+  // Each corner's own plane, blended: exact at the corners in height and slope, and small numbers all the way.
+  let p = f * k; let pa = dot(a.yz, p); let pb = b.x - a.x + dot(b.yz, p - vec2<f32>(k, 0.0)); let pc = c.x - a.x + dot(c.yz, p - vec2<f32>(0.0, k)); let pd = d.x - a.x + dot(d.yz, p - vec2<f32>(k, k));
+  var o: Bed; o.h = a.x + mix(mix(pa, pb, w.x), mix(pc, pd, w.x), w.y); let dw = 6.0 * f * (1.0 - f) / k;
+  o.slope = mix(mix(a.yz, b.yz, w.x), mix(c.yz, d.yz, w.x), w.y) + vec2<f32>(mix(pb - pa, pd - pc, w.y) * dw.x, mix(pc - pa, pd - pb, w.x) * dw.y); o.wild = mix(mix(a.w, b.w, w.x), mix(c.w, d.w, w.x), w.y); return o;
+}`;
+const MAIN = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(vec2<i32>(id.xy) >= R.n)) { return; } let c = R.at + vec2<i32>(id.xy);';
+
+/** What the wind has made of untouched snow: soft waves, and hard sheets that end in a small step. Half as fine as the map. Only what is too small for the survey, so he stands where the ground is. */
+export const untouched = `${AREA}${RECT}${NOISE}${BASE}
+@group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
+@group(0) @binding(2) var out1: texture_storage_2d<rgba16float, write>;
+fn windward(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x * ${WIND[0]} + p.y * ${WIND[1]}, -p.x * ${WIND[1]} + p.y * ${WIND[0]}); }
+fn leaning(p: vec2<f32>, size: f32, lean: f32, seed: f32) -> f32 { let q = windward(p) / size * vec2<f32>(0.72, 1.0) + seed; return wbLayered(q - vec2<f32>(lean * wbLayered(q, 2), 0.0), 2); }
+fn ledges(p: vec2<f32>, height: f32) -> f32 {
+  let q = windward(p); let bend = vec2<f32>(wbLayered(q * 0.6 + 9.0, 2), wbLayered(q * 0.6 + 31.0, 2)); let level = height * 5.0 + 2.0 * wbLayered(q * vec2<f32>(0.26, 0.95) + 0.9 * bend, 2) + 0.30 * wbWave(q * vec2<f32>(0.9, 2.6) + 5.0);
+  let f = fract(level); let sheet = floor(level); let here = smoothstep(-0.1, 0.5, wbWave(q * vec2<f32>(0.4, 0.7) + sheet * 3.3)); return (smoothstep(0.62, 1.0, f) - smoothstep(0.0, 0.68, f)) * here;
+}
+// much: 1 where only the wind has been, less on groomed runs. Of his widest waves (6.4 m) only what the survey of the mountain cannot hold: the steep sheltered faces and the smaller half.
+// Soft mounds of a metre or three and as high as a hand, in fields of twenty metres with flatter snow between: what wind, skis and thaw make of every run. Never below the survey, so nothing that stands on it hangs in the air.
+fn mounds(p: vec2<f32>) -> f32 {
+  let bend = vec2<f32>(wbWave(p * 0.31 + 5.0), wbWave(p * 0.31 + 19.0)); let n = wbLayered(p / 3.4 + 0.6 * bend, 2); let here = 0.35 + 0.65 * smoothstep(-0.25, 0.40, wbLayered(p * 0.043 + 70.0, 2));
+  return (0.20 * smoothstep(-0.18, 0.46, n) + 0.030 * (0.6 + wbWave(p * 0.83 + 13.0))) * here;
+}
+fn drift(p: vec2<f32>, fine: f32, wild: f32) -> f32 { let much = mix(0.30, 1.0, max(wild, 0.0));
+  let carved = smoothstep(0.0, 0.6, wbLayered(p * 0.19 + 40.0, 2) + 0.60); let wide = leaning(p, 6.4, 0.55, 0.0); let waves = 0.17 * leaning(p, 2.3, 0.6, 20.0) * (0.4 + 0.6 * carved);
+  var h = (0.62 * (wide - 0.55 * wbLayered(windward(p) / 6.4 * vec2<f32>(0.72, 1.0), 1)) + waves + 0.060 * ledges(p, 0.62 * wide + waves) * smoothstep(0.20, 0.85, carved) * much) * much + mounds(p);
+  h *= clamp(1.0 + wild, 0.0, 1.0); // wild below 0: a street, down to -1 on bare asphalt. There lies no drift
+  if (fine > 0.0) { h += (0.0020 * wbLayered(p * 13.0, 3) + (0.010 * leaning(p, 0.75, 0.5, 60.0) + 0.010 * wbLayered(p * 1.3 + 7.0, 2)) * mix(0.6, 1.0, much)) * fine; }
+  return h;
+}
+${MAIN}
+  let gap = A.cell * 2.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * 2).wild, -1.0, 1.0); let fine = A.sun.w; let h = drift(p, fine, wild);
+  var o = vec4<f32>(h, (drift(p + vec2<f32>(gap, 0.0), fine, wild) - h) / gap, (drift(p + vec2<f32>(0.0, gap), fine, wild) - h) / gap, 0.0);
+  o.w = max(wild, 0.0); textureStore(out1, c & vec2<i32>(A.n / 2 - 1), o); }`;
+
+export const clear = `${AREA}${RECT}
+@group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
+${MAIN} tracks[cellOf(c)] = vec2<u32>(0u); }`;
+
+/** Earlier riders (src/replay/snow-history.js): how high their tracks and heaps stand at a cell, and how much broken snow lies there. The near map has a picture of its own for it, cell on cell; the wide one asks the picture of 512 m, for whatever is large enough to throw a shade.
+ * There the slopes stay out of it: the picture of the ground reads them itself, far finer. */
+export const oldNear = at => `@group(0) @binding(${at}) var old: texture_2d<f32>;
+fn oldAt(c: vec2<i32>) -> vec2<f32> { if (!inside(c)) { return vec2<f32>(0.0); } return textureLoad(old, wrap(c), 0).xy; }`;
+export const oldWide = at => `@group(0) @binding(${at}) var old: texture_2d<f32>;
+fn oldAt(c: vec2<i32>) -> vec2<f32> { let n = i32(round(512.0 / A.cell)); let o = textureSampleLevel(old, smooth1, (vec2<f32>(c & vec2<i32>(n - 1)) + 0.5) / f32(n), 0.0).zw; return vec2<f32>(o.x * 0.4 - 0.04, clamp(2.2 * (o.y - 0.5), 0.0, 1.0)); }`;
+
+/** What presses: his board from one place to the next, a boot, a ball. Everything counted from the corner c0. */
+export const pressing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
+struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot
+struct Pushes { all: array<Push, ${PUSHES}>, count: vec4<i32> }
+@group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> tracks: array<vec2<u32>>;
+@group(0) @binding(3) var<uniform> P: Pushes;
+@group(0) @binding(4) var small: texture_2d<f32>;
+@group(0) @binding(5) var smooth1: sampler;
+${old(6)}
+fn clip(a: f32, b: f32, m: f32, s: vec2<f32>) -> vec2<f32> {
+  let d = b - a; if (abs(d) < 1e-6) { return select(vec2<f32>(1.0, 0.0), s, abs(a) <= m); }
+  let x = (-m - a) / d; let y = (m - a) / d; return vec2<f32>(max(s.x, min(x, y)), min(s.y, max(x, y)));
+}
+fn onBoard(p: vec2<f32>, at: vec3<f32>, T: vec3<f32>, S: vec3<f32>) -> vec3<f32> { // along it, across it, and how high its base lies there
+  let det = T.x * S.z - T.z * S.x; let k = 1.0 / select(det, 0.15, abs(det) < 0.15); let d = p - at.xz; let u = (d.x * S.z - d.y * S.x) * k; let v = (T.x * d.y - T.z * d.x) * k; return vec3<f32>(u, v, at.y + u * T.y + v * S.y);
+}
+fn halfWide(u: f32) -> f32 { let e = min(abs(u) / ${HALF}, 1.0); return (0.124 + 0.024 * e * e) * sqrt(max(0.0, 1.0 - pow(e, 7.0))); }
+fn tips(u: f32) -> f32 { let e = max(0.0, abs(u) / ${HALF} - 0.74) / 0.26; return 0.075 * e * e; }
+fn sole(q: vec2<f32>) -> f32 {
+  let toe = length(vec2<f32>(q.x - 0.006 * (1.0 - q.y * 6.0), max(0.0, abs(q.y - 0.062) - 0.045))) - 0.048; let heel = length(vec2<f32>(q.x, max(0.0, abs(q.y + 0.098) - 0.018))) - 0.036;
+  return min(min(toe, heel), max(abs(q.x) - 0.027, abs(q.y + 0.03) - 0.06));
+}
+${MAIN}
+  if (!inside(c)) { return; }
+  let p = (vec2<f32>(c - A.c0) + 0.5) * A.cell; let w = (vec2<f32>(c) + 0.5) * A.cell; let bed = bedAt(c); let own = textureSampleLevel(small, smooth1, uvIn(p), 0.0);
+  let ground = bed.h + own.x + oldAt(c).x; let k = cellOf(c); var t = open1(tracks[k]); var height = ground + t.h; let fine = A.coarse < 0.5;
+  let rough = 0.30 + 1.15 * smoothstep(-0.5, 0.6, wbLayered(w * 3.6, 3)) + 0.30 * wbLayered(w * 11.0, 3);
+  for (var i = 0; i < min(P.count.x, ${PUSHES}); i++) {
+    let s = P.all[i];
+    if (s.a.w < 1.5) { // the board, all the way it went since the last picture: no steps and no teeth however fast he is
+      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); var r = clip(a.x, b.x, ${HALF} - 0.004, vec2<f32>(0.0, 1.0));
+      if (r.x > r.y) { continue; }
+      // Looked at every few centimetres of his way, then exactly at the moments when the board comes over this spot and leaves it: asked only now and then, the outline of the tail left teeth in the wall.
+      let ragged = select(0.0, 0.010 * wbLayered(w * 3.1, 3), fine); let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) * (r.y - r.x) / 0.03) + 3, 4, 28); let part = (r.y - r.x) / f32(looks); var near = r.x; var comes = 2.0; var goes = -1.0; var d = 1e3; var under = 1e6; // higher than any mountain: heights count from ZERO
+      var beside = vec3<f32>(0.0);
+      for (var j = 0; j < looks; j++) {
+        let t1 = r.x + (f32(j) + 0.5) * part; let q = mix(a, b, t1); let e = abs(q.y) - halfWide(q.x) - ragged; let y = q.z + tips(q.x);
+        if (e < d) { d = e; near = t1; } if (e < 0.0) { under = min(under, y); comes = min(comes, t1); goes = max(goes, t1); beside = vec3<f32>(0.0); } // what lay heaped before it the board has taken along
+        let side = sign(q.y); let lean = mix(s.aS.y, s.bS.y, t1); let deep = clamp(ground - y + e * 0.2 * side * lean, 0.0, 0.5); let outward = e / (0.012 + 0.54 * (0.05 + 0.35 * deep));
+        if (outward > 0.0 && outward < 6.0 && deep > 0.002) { let pile = outward * exp(1.0 - outward) * deep * (1.0 - smoothstep(0.26, 0.48, e)); beside += vec3<f32>(pile * clamp(1.0 + 2.5 * side * lean, 0.15, 2.6), pile * side, 0.0); }
+      }
+      var step1 = 0.5 * part;
+      for (var j = 0; j < 4; j++) { for (var k1 = -1; k1 <= 1; k1 += 2) { let t1 = clamp(near + f32(k1) * step1, r.x, r.y); let q = mix(a, b, t1); let e = abs(q.y) - halfWide(q.x) - ragged; if (e < d) { d = e; near = t1; } if (e < 0.0) { under = min(under, q.z + tips(q.x)); comes = min(comes, t1); goes = max(goes, t1); } } step1 *= 0.5; }
+      if (goes >= 0.0) { var lo = max(r.x, comes - part); var hi = min(r.y, goes + part);
+        for (var j = 0; j < 7; j++) { let t1 = 0.5 * (lo + comes); let q = mix(a, b, t1); if (abs(q.y) - halfWide(q.x) - ragged < 0.0) { comes = t1; under = min(under, q.z + tips(q.x)); } else { lo = t1; } let t2 = 0.5 * (hi + goes); let q2 = mix(a, b, t2); if (abs(q2.y) - halfWide(q2.x) - ragged < 0.0) { goes = t2; under = min(under, q2.z + tips(q2.x)); } else { hi = t2; } }
+      }
+      if (d < A.cell) {
+        if (under > 1e5) { let q = mix(a, b, near); under = q.z + tips(q.x); }
+        let cover = clamp(0.5 - d / A.cell, 0.0, 1.0); let floor1 = mix(select(max(ground, height), ground, fine), under, cover); // a cell at the edge keeps how much of it was cut: whole cells made a staircase, and a sun along the trail drew every step out into a tooth. Counted from the untouched snow it stays the same however often he presses there
+        if (cover > 0.0 && height > floor1) { t.packed = max(t.packed, 0.5 * smoothstep(0.0, 0.06, height - floor1) * cover); t.loose *= mix(1.0, 0.6, cover); height = floor1; }
+      }
+      // Part of what it pushes away is squeezed together. The rest piles up beside it: most on the side its base faces, and where it slides to.
+      if (beside.x > 0.0) {
+        let S = normalize(mix(s.aS.xyz, s.bS.xyz, near)); let along = length(s.go.xz); let across = max(0.0, beside.y * dot(s.go.xz, S.xz));
+        let more = min((along / ${(2 * HALF).toFixed(2)} * 0.30 * beside.x + across * 1.1) * s.much.x * max(0.0, rough), 0.6) * part * (1.0 - smoothstep(0.04, 0.24, height - ground));
+        height += more; t.loose = min(1.0, t.loose + more * 40.0);
+      }
+      continue;
+    }
+    if (s.a.w > 2.5) { // a boot: flat, with a tread, pressed straight down
+      let cs = cos(s.b.w); let sn = sin(s.b.w); let e = p - s.a.xz; var q = vec2<f32>(cs * e.x - sn * e.y, sn * e.x + cs * e.y); if (s.a.w > 3.5) { q.x = -q.x; }
+      let edge = sole(q) + 0.006 * wbWave(w * 13.0) + 0.0012 * wbWave(w * 41.0); let ahead = smoothstep(0.0, 0.16, q.y); let tread = 0.006 * smoothstep(0.0, 0.5, sin(q.y * 260.0 + 2.2 * abs(q.x) * 60.0)) * smoothstep(0.0, -0.010, edge); let floor1 = s.a.y + tread + 0.05 * q.y + 0.8 * dot(bed.slope, e); // on a hill the foot bends with it
+      if (edge < 0.0 && height > floor1) { t.packed = max(t.packed, smoothstep(0.0, 0.05, height - floor1)); height = mix(height, floor1, smoothstep(0.0, -0.016, edge)); }
+      else if (edge < 0.13 && edge > 0.0) {
+        let outward = edge / (0.026 + 0.022 * ahead); var ragged = 0.25 + 0.55 * min(1.7, rough * rough) + 0.7 * max(0.0, wbLayered(w * 34.0, 2)); ragged *= smoothstep(0.13, 0.035, edge + 0.03 * wbLayered(w * 9.0, 2));
+        height += (0.007 + 0.009 * ahead) * outward * exp(1.0 - outward) * ragged; t.loose = min(1.0, t.loose + 0.60 * exp(-outward * 0.7) * ragged);
+      }
+      continue;
+    }
+    let radius = s.much.y; let way = s.b.xz - s.a.xz; let along = clamp(dot(p - s.a.xz, way) / max(dot(way, way), 1e-9), 0.0, 1.0); let middle = mix(s.a.xyz, s.b.xyz, along); var d = distance(p, middle.xz); d += 0.06 * min(1.0, radius / 0.3) * wbLayered(w * 3.1, 3) * smoothstep(0.45, 0.95, d / radius);
+    let deep = max(0.0, ground - dot(bed.slope, p - middle.xz) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
+    if (d < radius) { let under = middle.y - sqrt(radius * radius - d * d); if (height > under) { t.packed = max(t.packed, 0.35 * smoothstep(0.0, 0.06, height - under)); t.loose *= 0.82; height = under; } }
+    let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54);
+    if (outward > 0.0 && outward < 6.0 && deep > 0.002) { let pile = outward * exp(1.0 - outward) * max(0.0, rough); let share = (deep * length(way) / (2.0 * mouth) * 0.17 + max(0.0, s.a.y - s.b.y + dot(bed.slope, way)) * 0.26) * s.much.x; height += pile * share; t.loose = min(1.0, t.loose + pile * share * 40.0); }
+  }
+  t.h = clamp(height - ground, -1.5, 1.0); tracks[k] = shut1(t); }`;
+
+export const LEAST_HOLD = 0.72; // the slope loose snow comes to rest on; everything else holds steeper
+/** Where snow is too steep to stand some slides to the next cell. How steep it can stand changes from place to place, so an edge breaks in pieces. The mountain's own slope counts only a little: untouched it never moves. */
+export const slumping = `${AREA}${RECT}${NOISE}${TRACK}
+@group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
+@group(0) @binding(3) var small: texture_2d<f32>;
+@group(0) @binding(4) var smooth1: sampler;
+fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
+${MAIN}
+  let here = look(c); let w = (vec2<f32>(c) + 0.5) * A.cell; var gained = 0.0; let slope = textureSampleLevel(small, smooth1, uvIn((vec2<f32>(c - A.c0) + 0.5) * A.cell), 0.0).yz;
+  // Nothing here ever holds less than ${LEAST_HOLD}: where no neighbour is that steep nothing can move, and the noise is not asked. The same to the bit.
+  var steep = false;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if (x == 0 && y == 0) { continue; } let o = vec2<f32>(f32(x), f32(y)); if (abs(look(c + vec2<i32>(x, y)).h - here.h + dot(slope, o) * A.cell) > ${LEAST_HOLD - 0.0001} * A.cell * length(o)) { steep = true; } } }
+  if (!steep) { let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(here); return; }
+  let holds = mix(0.8, 1.35, smoothstep(-0.4, 0.4, wbLayered(w * 3.5 + 9.0, 4)));
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if (x == 0 && y == 0) { continue; }
+    let o = vec2<i32>(x, y); let there = look(c + o); let gap = A.cell * length(vec2<f32>(o)); let drop = there.h - here.h + dot(slope, vec2<f32>(o)) * A.cell; let firm = max(here.packed, there.packed); let loose = smoothstep(0.15, 0.7, max(here.loose, there.loose)) * (1.0 - firm);
+    gained += sign(drop) * max(0.0, abs(drop) - mix(holds + 2.2 * firm * firm, ${LEAST_HOLD}, loose) * gap) * 0.12;
+  } }
+  var t = here; t.h += gained; t.loose = min(1.0, t.loose + abs(gained) * 90.0); let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(t); }`;
+export const settled = `${AREA}${RECT}
+@group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
+${MAIN} if (inside(c)) { let s = c & vec2<i32>(511); tracks[cellOf(c)] = spare[s.y * 512 + s.x]; } }`;
+
+/** Fresh snow and wind-blown snow settle in the hollows and wear down the rims. R.v.x: how much has come down since this piece was last looked at. Written beside the map first (`settled` brings it back): each cell asks others up to 18 cm upwind.
+ * On the wide map three cells are 37 cm: there the nearest ones count, and by as much less as they lie further off. */
+export const burying = `${AREA}${RECT}${NOISE}${TRACK}
+@group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
+@group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
+fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
+${MAIN}
+  if (!inside(c)) { return; } var t = look(c); let amount = clamp(R.v.x, 0.0, 1.0); let fine = A.coarse < 0.5; var around = 0.0; let far = select(1.0, 3.0, fine);
+  for (var i = 0; i < 8; i++) { let a = f32(i) * 0.785398; around += look(c + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * far))).h / 8.0; }
+  // Snow drops out of the wind right behind anything that blocks it.
+  var shelter = 0.0; let gap = select(1.0, 0.035 / A.cell, fine); for (var i = 1; i <= select(2, 5, fine); i++) { shelter = max(shelter, look(c - vec2<i32>(round(vec2<f32>(${WIND[0]}, ${WIND[1]}) * f32(i) * gap))).h - t.h); }
+  let fill = amount * (0.35 + 5.0 * smoothstep(0.0, 0.09, shelter)) * (1.0 + 0.6 * wbWave((vec2<f32>(c) + 0.5) * A.cell * 5.0));
+  t.h = mix(t.h, around, min(0.6, amount * select(0.09, 2.4, fine))); if (t.h < 0.0) { t.h += min(-t.h, fill * 0.085); } else { t.h -= min(t.h, amount * t.h * 0.55); }
+  t.packed = max(0.0, t.packed - amount * 1.4); t.loose = max(0.0, t.loose - amount * 1.5); let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(t); }`;
+
+/** Mountain, wind, tracks and crumbs together: how it leans, how far it stands off the mountain, how loose it is; and its height for the light. */
+export const composing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
+@group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> tracks: array<vec2<u32>>;
+@group(0) @binding(3) var small: texture_2d<f32>;
+@group(0) @binding(4) var smooth1: sampler;
+@group(0) @binding(5) var clods: texture_2d<f32>;
+@group(0) @binding(6) var detail: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(7) var height: texture_storage_2d<r32float, write>;
+${old(8)}
+var<private> rough: f32; var<private> lies: f32;
+fn added(c: vec2<i32>, p: vec2<f32>) -> f32 {
+  var t = Track(0.0, 0.0, 0.0); if (inside(c)) { t = open1(tracks[cellOf(c)]); } // beyond the edge nothing has happened yet; what is stored there belongs to the other side
+  let l1 = max(0.0, log2(A.cell / 0.001074)); let l2 = max(0.0, log2(A.cell / 0.00042));
+  let o = oldAt(c); lies = max(t.loose, o.y * (1.0 - smoothstep(0.0, 0.3, t.packed))) - A.coarse * t.packed; // on the wide map less than 0: his own track, for the picture (look.js)
+  return t.h + o.x + max(max(t.loose, 0.6 * lies), rough * (1.0 - t.packed)) * ((textureSampleLevel(clods, smooth1, p / 1.1 + A.clod.xy, l1).r - 0.14) * 0.032 + (textureSampleLevel(clods, smooth1, p / 0.43 + A.clod.zw, l2).r - 0.14) * 0.013);
+}
+${MAIN}
+  let p = (vec2<f32>(c - A.c0) + 0.5) * A.cell; let bed = bedAt(c); let own = textureSampleLevel(small, smooth1, uvIn(p), 0.0); let g = A.cell;
+  rough = 0.30 * smoothstep(0.12, 0.55, wbLayered((vec2<f32>(c) + 0.5) * g * 0.75 + 5.0, 2));
+  let l = added(c - vec2<i32>(1, 0), p - vec2<f32>(g, 0.0)); let r = added(c + vec2<i32>(1, 0), p + vec2<f32>(g, 0.0)); let d = added(c - vec2<i32>(0, 1), p - vec2<f32>(0.0, g)); let u = added(c + vec2<i32>(0, 1), p + vec2<f32>(0.0, g)); let here = added(c, p);
+  textureStore(detail, wrap(c), vec4<f32>(bed.slope + own.yz + vec2<f32>(r - l, u - d) / (2.0 * g), own.x + here, lies)); textureStore(height, wrap(c), vec4<f32>(bed.h + own.x + here, 0.0, 0.0, 0.0)); }`;
+const four = (from, at) => `0.25 * (textureLoad(${from}, ${at}, 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 0), 0) + textureLoad(${from}, ${at} + vec2<i32>(0, 1), 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 1), 0))`;
+export const shrinkShape = `${RECT}
+@group(0) @binding(0) var d0: texture_2d<f32>; @group(0) @binding(1) var h0: texture_2d<f32>; @group(0) @binding(2) var d1: texture_storage_2d<rgba16float, write>; @group(0) @binding(3) var h1: texture_storage_2d<r32float, write>;
+${MAIN} let w = c & (vec2<i32>(textureDimensions(d1)) - 1); let f = w * 2; textureStore(d1, w, ${four('d0', 'f')}); textureStore(h1, w, ${four('h0', 'f')}); }`;
+export const shrinkGlow = `${RECT}
+@group(0) @binding(0) var d0: texture_2d<f32>; @group(0) @binding(1) var d1: texture_storage_2d<rgba16float, write>;
+${MAIN} let w = c & (vec2<i32>(textureDimensions(d1)) - 1); let f = w * 2; textureStore(d1, w, ${four('d0', 'f')}); }`;
+
+const LIGHTCELL = 'let per = A.n / A.m; let p = (vec2<f32>(c * per - A.c0) + 0.5 * f32(per)) * A.cell; let to = c & vec2<i32>(A.m - 1);';
+/** From each spot walk towards the sun and see what is in the way: how open it is, how much snow the light would have to cross, how high the shade reaches, and how much sky is seen. */
+// out1.r is not the light itself but how far a spot lies under the edge of the shade, in halves of its soft rim (`OPEN` makes light of it, in the picture): the light itself, kept in cells, had steps on every steep wall.
+export const OPEN = 'fn wbOpen(r: f32) -> f32 { return 1.0 - smoothstep(-1.0, 1.0, r); }';
+export const lighting = `${AREA}${RECT}${DITHER}
+@group(0) @binding(1) var heights: texture_2d<f32>;
+@group(0) @binding(2) var smooth1: sampler;
+@group(0) @binding(3) var out1: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(4) var around: texture_2d<f32>; // the heights of the wide map: where the fine one ends, the way to the sun goes on in it
+fn heightAt(p: vec2<f32>, reach: f32) -> f32 { return textureSampleLevel(heights, smooth1, uvIn(p), max(0.0, log2(reach / A.cell))).r; }
+// A coarse copy read plainly has corners: a cut edge that lies across it threw a shade with teeth. Weighed over four cells each way it is round.
+fn softly(p: vec2<f32>, reach: f32) -> f32 {
+  let level = max(0.0, log2(reach / A.cell)); if (level < 0.5) { return heightAt(p, reach); } let l = min(floor(level + 0.5), f32(textureNumLevels(heights) - 1)); let n = f32(A.n) / exp2(l); let u = uvIn(p) * n - 0.5; let f = fract(u); let c = u - f;
+  let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0; let w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0; let w3 = f * f * f / 6.0; let w2 = 1.0 - w0 - w1 - w3; let g0 = w0 + w1; let g1 = w2 + w3; let a = (c - 0.5 + w1 / g0) / n; let b = (c + 1.5 + w3 / g1) / n;
+  return g0.y * (g0.x * textureSampleLevel(heights, smooth1, vec2<f32>(a.x, a.y), l).r + g1.x * textureSampleLevel(heights, smooth1, vec2<f32>(b.x, a.y), l).r) + g1.y * (g0.x * textureSampleLevel(heights, smooth1, vec2<f32>(a.x, b.y), l).r + g1.x * textureSampleLevel(heights, smooth1, vec2<f32>(b.x, b.y), l).r);
+}
+// How high the snow stands at q, t metres off towards the sun. Near the rim of the map its coarse copies already hold what belongs to its other end, and what comes into the map last would never see as far as the rest:
+// every new strip then began in the sun and ended in shade, ruler-straight lines all over a slope.
+fn towardSun(q: vec2<f32>, t: f32, reach: f32, most: vec2<f32>) -> vec2<f32> {
+  let rim = vec2<f32>(3.0 * A.cell + t * 0.22); if (all(q >= rim) && all(q <= most - rim)) { return vec2<f32>(softly(q, reach), 1.0); } if (A.c == 0.0) { return vec2<f32>(0.0); }
+  return vec2<f32>(textureSampleLevel(around, smooth1, vec2<f32>(A.a, A.b) + q * A.c, max(0.0, log2(reach * A.c * f32(textureDimensions(around).x)))).r - 0.012, 1.0); // it knows less of the smallest forms
+}
+${MAIN} ${LIGHTCELL}
+  let here = heightAt(p, 0.0); let flat1 = max(length(A.sun.xz), 1e-3); let toward = A.sun.xz / flat1; let climb = A.sun.y / flat1; let most = vec2<f32>(A.wide) * A.cell;
+  let unsure = 0.0005 + 0.018 * A.coarse; // the wide map knows the mountain only every half metre: where the sun grazes it, its own small errors threw ruler-straight shades
+  var under = -60.0; var snow = 0.0; var reaches = -1.0; var last = 0.0; var lastAt = 0.0; var squarely = 1.0; var outside = false; var t = A.cell * 1.2; var worstAt = t; var gap = 0.0;
+  for (var i = 0; i < 44; i++) {
+    let stride = max(A.cell * 0.8, t * 0.115); let high = towardSun(p + toward * t, t, t * 0.05, most); if (high.y == 0.0) { break; }
+    let over = high.x - (here + t * climb); reaches = max(reaches, over); let deep = (over - unsure) / (t * 0.012 + 0.0015); if (deep > under) { under = deep; worstAt = t; gap = stride; }
+    if (over < -0.001 && !outside) { let falls = (last - over) / (t - lastAt); squarely = falls / sqrt(1.0 + falls * falls); outside = true; }
+    last = over; lastAt = t; snow += stride * smoothstep(0.0, 0.006, over) * select(1.0, 40.0, outside); if (i == 0 && outside) { snow = 0.0; } t += stride;
+  }
+  // The steps are long by then, and an edge that runs nearly along the sun's way threw a shade like a saw: look closer round the place that stood highest.
+  for (var i = 0; i < 5; i++) { gap *= 0.5; for (var k = -1; k <= 1; k += 2) {
+    let t1 = max(A.cell * 1.2, worstAt + f32(k) * gap); let high = towardSun(p + toward * t1, t1, t1 * 0.03, most); if (high.y == 0.0) { continue; }
+    let over = high.x - (here + t1 * climb); reaches = max(reaches, over); let deep = (over - unsure) / (t1 * 0.012 + 0.0015); if (deep > under) { under = deep; worstAt = t1; }
+  } }
+  snow = (snow + ${SOAK}) / clamp(squarely, 0.004, 1.0) - ${SOAK};
+  var sky = 0.0; let turn = 0.5 * wbDither(vec2<f32>(to));
+  for (var i = 0; i < 8; i++) {
+    let angle = (f32(i) + turn) * 0.785398; let way = vec2<f32>(cos(angle), sin(angle)); var horizon = 0.0; var far = A.cell * 1.6;
+    for (var j = 0; j < 6; j++) { let rise = heightAt(clamp(p + way * far, vec2<f32>(0.0), most), far * 0.3) - here; horizon = max(horizon, rise / sqrt(rise * rise + far * far)); far *= 2.15; }
+    sky += 1.0 - horizon;
+  }
+  textureStore(out1, to, vec4<f32>(min(under, 60.0), min(snow, 100.0), max(0.0, reaches), sky / 8.0)); }`;
+/** Sunlight that lands on each spot, and what comes through thin snow from behind. Ice takes the red out of it on the way. */
+export const arriving = `${AREA}${RECT}
+@group(0) @binding(1) var detail: texture_2d<f32>;
+@group(0) @binding(2) var light1: texture_2d<f32>;
+@group(0) @binding(3) var smooth1: sampler;
+@group(0) @binding(4) var out1: texture_storage_2d<rgba16float, write>;
+${OPEN}
+${MAIN} ${LIGHTCELL}
+  let light = textureLoad(light1, to, 0); let slope = textureSampleLevel(detail, smooth1, uvIn(p), 0.0).xy; let up = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
+  let through = 0.0056 / (light.g + ${SOAK}) * exp(-light.g * vec3<f32>(9.0, 4.0, 0.0)) * smoothstep(0.0, 0.010, light.g);
+  textureStore(out1, to, vec4<f32>(vec3<f32>(max(0.0, dot(up, A.sun.xyz)) * wbOpen(light.r)) + through, light.a)); }`;
+/** Light wanders in the snow before it comes out: two blurs, 6 and 22 mm wide. */
+export const spreading = `${AREA}${RECT}
+@group(0) @binding(1) var arrived: texture_2d<f32>;
+@group(0) @binding(2) var smooth1: sampler;
+@group(0) @binding(3) var out1: texture_storage_2d<rgba16float, write>;
+fn soft(at: vec2<f32>, level: f32) -> vec4<f32> { let size = vec2<f32>(textureDimensions(arrived, i32(level))); let q = at * size - 0.5; let f = fract(q); let g = f * f * (3.0 - 2.0 * f); return textureSampleLevel(arrived, smooth1, (floor(q) + g + 0.5) / size, level); }
+${MAIN} ${LIGHTCELL}
+  let cell = A.cell * f32(per); let at = uvIn(p); textureStore(out1, to, soft(at, max(0.0, log2(0.006 / cell))) * 0.7 + soft(at, max(0.0, log2(0.022 / cell))) * 0.3); }`;

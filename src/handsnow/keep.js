@@ -1,11 +1,11 @@
 // Shaped snow stays. It is kept in places of 4 m (tileOf in clay.js): what is far from him is packed (pack.js), written into the browser's own store and let go everywhere, and it comes
 // back long before he does. `Keep` decides on the game's own core and never does any work there; `Shelf` packs, reads and writes on the second core, a few milliseconds at a time.
-import { B, SQUARE, tileAt, tileOf } from './clay.js';
+import { B, FINE, SIDE, SQUARE, tileAt, tileOf } from './clay.js';
 import { VERSION, pack, unpack } from './pack.js';
-import { VALUE, levels, values } from './steps.js';
+import { VALUE, level, levels, values } from './steps.js';
 
 const { abs, ceil, floor, hypot, max, min, round } = Math;
-const BB = B * B, MARKS = 8;
+const BB = B * B, MARKS = 8, NETS = 33;
 export const WIDE = 4.096, // a place
   STEP = 0.128, // height of a block: the middle of all numbers lies on a multiple of it, so blocks fit wherever it is
   NEAR = 60, // always there, whatever it costs
@@ -93,6 +93,42 @@ export function lift(place, n, cell = STEP / B) {
   return { blocks, fine: place.fine.map(higher), rough: place.rough.map(higher), marks: place.marks };
 }
 
+// ---- shaped on the same mountain while its snow had another look: there the ground lay lower or higher by what the wind makes of it (src/wobble/drift.js)
+/** How wild the snow is all over a place (0..1), as a net of numbers for the second core, which does not know the mountain. */
+export function netOf(t, wild) {
+  const [i, k] = tileAt(t), m = new Float32Array(NETS * NETS), s = WIDE / (NETS - 1);
+  for (let b = 0; b < NETS; b++) for (let a = 0; a < NETS; a++) m[a + NETS * b] = wild(i * WIDE + a * s, k * WIDE + b * s);
+  return m;
+}
+/** Reads the net at any place; outside it goes on as at its edge. */
+export function inNet(t, m) {
+  const [i, k] = tileAt(t), s = (NETS - 1) / WIDE, on = v => min(max(v, 0), NETS - 1.0001);
+  return (x, z) => {
+    const u = on((x - i * WIDE) * s), v = on((z - k * WIDE) * s), a = floor(u), b = floor(v), f = u - a, g = v - b, o = a + NETS * b;
+    return (m[o] * (1 - f) + m[o + 1] * f) * (1 - g) + (m[o + NETS] * (1 - f) + m[o + NETS + 1] * f) * g;
+  };
+}
+/** The same place on ground that lies by(x, z) metres higher. Every column goes up by as much as the ground right under it, so nothing is buried, nothing floats and no edge gapes; a drift is so wide that what
+    stands on it only leans by a hair. Step by step. */
+export function* risen(place, by, cell = STEP / B) {
+  const at = new Map(place.blocks.map(b => [`${b.i},${b.j},${b.k}`, b])), piles = new Map(), blocks = [], up = new Float32Array(BB), last = VALUE.length - 1;
+  for (const { i, j, k } of place.blocks) { const n = `${i},${k}`, p = piles.get(n); p ? ((p.lo = min(p.lo, j)), (p.hi = max(p.hi, j))) : piles.set(n, { i, k, lo: j, hi: j }); }
+  for (const { i, k, lo, hi } of piles.values()) {
+    let least = 1e9, most = -1e9;
+    for (let K = 0; K < B; K++) for (let I = 0; I < B; I++) { const v = (up[I + B * K] = by((i * B + I) * cell, (k * B + K) * cell) / cell); least = min(least, v); most = max(most, v); }
+    const pile = Array.from({ length: hi - lo + 1 }, (_, n) => at.get(`${i},${lo + n},${k}`)?.l), one = (I, y, K) => { const j = floor(y / B) - lo; return VALUE[j < 0 ? 0 : (pile[j]?.[I + B * (y - (j + lo) * B) + BB * K] ?? last)]; }; // below everything lies snow, above it air
+    for (let j = floor(lo + least / B); j <= floor(hi + (B - 1 + most) / B); j++) {
+      const l = new Uint8Array(BB * B);
+      for (let K = 0; K < B; K++) for (let I = 0; I < B; I++) for (let J = 0, u = up[I + B * K]; J < B; J++) { const y = j * B + J - u, Y = floor(y), f = y - Y; l[I + B * J + BB * K] = level(one(I, Y, K) * (1 - f) + one(I, Y + 1, K) * f); }
+      blocks.push({ i, j, k, l });
+    }
+    yield;
+  }
+  const higher = [];
+  for (const s of [...place.fine, ...place.rough]) { higher.push({ ...s, data: s.data.map((h, o) => h + by(s.i * SQUARE + (o % SIDE) * FINE, s.k * SQUARE + floor(o / SIDE) * FINE)) }); yield; }
+  return { blocks, fine: higher.slice(0, place.fine.length), rough: higher.slice(place.fine.length), marks: place.marks };
+}
+
 // ---- what both cores do in the same way
 /** Is there worked snow in a square of measured ground, or right beside it? */
 export function used(clay, i, k) {
@@ -138,10 +174,15 @@ export const later = (() => { // as soon as possible, but after whatever has com
 export class Shelf {
   jobs = [];
   epoch = 0; // one more each time everything is forgotten
-  /** say(message, buffers): to the game. came(blocks), went(place): the surface must follow. */
-  constructor(clay, ground, { store = openStore(), say, came = () => {}, went = () => {} }) { Object.assign(this, { clay, ground, store, say, came, went }); }
+  /** say(message, buffers): to the game. came(blocks), went(place): the surface must follow. older: what was shaped under the look of the snow before, only read; there the ground lay rise(x, z, wild) lower. */
+  constructor(clay, ground, { store = openStore(), older = null, rise = () => 0, say, came = () => {}, went = () => {} }) { Object.assign(this, { clay, ground, store, older, rise, say, came, went }); }
   get base() { return round(this.clay.y0 / STEP); }
-  open() { this.#job(async () => this.say({ places: await this.store.keys() })); }
+  open() {
+    this.#job(async () => {
+      const own = await this.store.keys(), has = new Set(own), older = this.older ? (await this.older.keys()).filter(n => !has.has(n)) : [];
+      this.say({ places: [...own, ...older], older });
+    });
+  }
   /** Copies a place as it is now, and packs and writes it in between other work. */
   save(t, marks) {
     const { clay } = this, base = this.base, list = [...(this.clay.tiles.get(t) ?? [])];
@@ -151,13 +192,13 @@ export class Shelf {
   }
   /** Tries once more to write down what found no room. */
   again() { this.#job(async () => this.say({ unsafe: await this.store.again() })); }
-  /** Brings a place back; marks: the survey under it today. */
-  load(t, marks) {
+  /** Brings a place back; marks: the survey under it today. net: it comes from the look before (`netOf`); the next `save` writes it into the store of this one. */
+  load(t, marks, net) {
     const { epoch } = this;
     this.#job(async () => {
       const { clay } = this;
       if (epoch !== this.epoch) return;
-      const bytes = await this.store.get(t).catch(() => null), version = bytes?.length > 4 ? new DataView(bytes.buffer, bytes.byteOffset).getInt32(0, true) : 0;
+      const bytes = await (net ? this.older : this.store).get(t).catch(() => null), version = bytes?.length > 4 ? new DataView(bytes.buffer, bytes.byteOffset).getInt32(0, true) : 0;
       let place = null, n = 0;
       if (!bytes || version > VERSION) return this.say({ here: t, at: null }); // cannot be read now, or belongs to a newer game: left alone
       try { place = await this.#slowly(unpack(bytes, clay)); } catch {} // damaged: as if it had never been
@@ -165,12 +206,17 @@ export class Shelf {
       if (place && !place.blocks.every(b => tileOf(b.i, b.k) === t)) place = null;
       if (place) n = moved(place.marks, marks, place.blocks);
       if (epoch !== this.epoch) return;
-      if (!place || n === null) { await this.store.delete(t); return this.say({ here: t, at: null }); }
+      if (!place || n === null) { if (!net) await this.store.delete(t); return this.say({ here: t, at: null }); }
       if (n) place = lift(place, n);
+      if (net) {
+        const wild = inNet(t, net);
+        place = await this.#slowly(risen(place, (x, z) => this.rise(x, z, wild(x, z))));
+        if (!place) return;
+      }
       const { blocks, fine, rough } = place, at = new Int32Array(3 * blocks.length), cells = new Float32Array(BB * B * blocks.length);
       for (const [q, b] of blocks.entries()) { at.set([b.i, b.j - this.base, b.k], 3 * q); values(b.l, clay.cell, cells.subarray(q * BB * B, (q + 1) * BB * B)); }
       const both = { at, cells, fine, rough };
-      const copy = { here: t, moved: n, ...both, cells: cells.slice() };
+      const copy = { here: t, moved: n || !!net, ...both, cells: cells.slice() };
       install(clay, this.ground, both);
       this.say(copy, [copy.cells.buffer]);
       this.came(clay.tiles.get(t));
@@ -181,7 +227,7 @@ export class Shelf {
   forget() {
     this.epoch++;
     for (const t of [...this.clay.tiles.keys()]) this.drop(t);
-    this.#job(async () => { await this.store.clear(); });
+    this.#job(async () => { await this.store.clear(); await this.older?.clear(); });
   }
   async #job(f) {
     this.jobs.push(f);
@@ -211,8 +257,8 @@ export class Keep {
   listed = false; // is it known what there is?
   now = 0;
   retry = Infinity;
-  /** send(name, ...args): to the Shelf, in order with all other work. settle(ids): on both cores. unsaved(): a place found no room in the store. */
-  constructor({ clay, height, send, settle, gone, unsaved = () => {} }) { Object.assign(this, { clay, height, send, settle, gone, unsaved }); }
+  /** send(name, ...args): to the Shelf, in order with all other work. settle(ids): on both cores. unsaved(): a place found no room in the store. wild(x, z): 0 on a groomed run to 1 where only the wind has been. */
+  constructor({ clay, height, wild = () => 0, send, settle, gone, unsaved = () => {} }) { Object.assign(this, { clay, height, wild, send, settle, gone, unsaved }); }
   /** Everything is there that a hand can reach from here. */
   ready(x, z, r) {
     if (!this.listed) return false;
@@ -247,7 +293,7 @@ export class Keep {
       else if (!t.dirty && !t.saving && d > (this.clay.blocks.size > FULL ? most : GO)) (last = t), (most = max(d, most));
     }
     if (last) { last.state = 'away'; this.send('drop', last.n); this.clay.remove(last.n); this.gone(last.n); this.next = 0; }
-    if (best && !coming) { this.send('load', best.n, marksOf(best.n, this.height)); best.state = 'coming'; }
+    if (best && !coming) { this.send('load', best.n, marksOf(best.n, this.height), best.older ? netOf(best.n, this.wild) : null); best.state = 'coming'; best.older = false; }
   }
   /** Comes to rest on both cores, a little each frame (ms), and is saved once all of it has. What hands change meanwhile waits for the next time. */
   #rest(t, ms) {
@@ -263,7 +309,7 @@ export class Keep {
   hurry() { for (const t of this.tiles.values()) if (t.dirty && t.state === 'here') { t.left = [...(t.left ?? []), ...t.touched]; t.touched.clear(); this.#rest(t, 1e9); } }
   /** News from the Shelf. True: a place has come back. */
   hear(m) {
-    if (m.places) { for (const n of m.places) if (!this.tiles.has(n)) this.tiles.set(n, { n, state: 'away', touched: new Set(), bytes: 0 }); else this.tiles.get(n).state = 'away'; this.listed = true; }
+    if (m.places) { for (const n of m.places) if (!this.tiles.has(n)) this.tiles.set(n, { n, state: 'away', touched: new Set(), bytes: 0 }); else this.tiles.get(n).state = 'away'; for (const n of m.older ?? []) this.tiles.get(n).older = true; this.listed = true; }
     if (m.kept !== undefined) { const t = this.tiles.get(m.kept); if (t) (t.saving = false), (t.bytes = m.bytes), (t.safe = m.safe); if (m.safe === false) (this.retry = min(this.retry, this.now + AGAIN)), this.unsaved(); }
     if (m.unsafe) { for (const t of this.tiles.values()) if (t.safe === false) t.safe = !m.unsafe.includes(t.n); if (m.unsafe.length) this.retry = this.now + AGAIN; }
     if (m.here === undefined) return false;

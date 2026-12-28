@@ -36,8 +36,8 @@ try {
         }
         const w = T.width, h = T.height, d = await g.renderer.readRenderTargetPixelsAsync(T, 0, 0, w, h), row = d.length / h; let wrong = 0, black = 0;
         for (let k = 0; k < h; k += 2) for (let j = 0; j < w; j += 2) {
-          const c = [0, 1, 2].map(q => (d instanceof Uint16Array ? half(d[k * row + j * 4 + q]) : d[k * row + j * 4 + q])), l = c[0] + c[1] + c[2];
-          if (!Number.isFinite(l) || Math.min(...c) < 0) wrong++; else if (l < (hour > 17 ? 0.00001 : 0.0005)) black++; // by night everything is a hundredth as bright
+          const [r1, g1, b1, c4] = [0, 1, 2, 3].map(q => (d instanceof Uint16Array ? half(d[k * row + j * 4 + q]) : d[k * row + j * 4 + q])), c = [r1, g1, b1], l = r1 + g1 + b1;
+          if (!Number.isFinite(l) || Math.min(...c) < 0) wrong++; else if (!(c4 < -0.5) && l < (hour > 17 ? 0.00001 : 0.0005)) black++; // a point that rests in this picture (src/taau.js) is empty on purpose; by night everything is a hundredth as bright
         }
         out.pictures++; if (wrong && !out.first) out.first = `${(i / 60).toFixed(1)} s`; out.wrong += wrong; out.black = Math.max(out.black, black);
       }

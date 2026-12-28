@@ -1,0 +1,239 @@
+import * as THREE from 'three/webgpu';
+import { Fn, instancedArray, instanceIndex, int, ivec2, vec2, vec4, uniform, float } from 'three/tsl';
+import { Job, picture, level, store, numbers } from './job.js';
+import * as W from './field.wgsl.js';
+export const ZERO = 2400; // metres above the sea that count as 0, so that small numbers stay exact
+const fract = v => v - Math.floor(v);
+/** The strips of `now` that `old` did not have. */
+const news = (old, now) => {
+  const [x0, z0, x1, z1] = now;
+  if (!old) return [[x0, z0, x1 - x0, z1 - z0]];
+  const [a0, b0, a1, b1] = old;
+  if (x0 >= a1 || x1 <= a0 || z0 >= b1 || z1 <= b0) return [[x0, z0, x1 - x0, z1 - z0]];
+  const out = [];
+  if (x0 < a0) out.push([x0, z0, a0 - x0, z1 - z0]);
+  if (x1 > a1) out.push([a1, z0, x1 - a1, z1 - z0]);
+  if (z0 < b0) out.push([x0, z0, x1 - x0, b0 - z0]);
+  if (z1 > b1) out.push([x0, b1, x1 - x0, z1 - b1]);
+  return out;
+};
+const join = (a, b) => (a ? (b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a) : b);
+
+const PIECE = 128, LEAST = 0.004; // cells; below it nothing is buried yet: many tiny steps cost as much as one
+/** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into.
+ * plain: only what the wind has made (`small`, half as fine, with smaller copies): no tracks, no light. For the snow far from him. */
+export class Field {
+  constructor(renderer, rects, clods, { size, n, m = n, every, move, snap = move, edge = 0, fine = false, outer, plain = false, old }) {
+    const device = renderer.backend.device, cell = size / n;
+    Object.assign(this, { renderer, device, size, n, m, every, move, snap, edge, fine, outer, plain, cell, per: n / m });
+    this.mips = Math.log2(move) + 1;
+    this.glowMips = Math.min(3, Math.log2(move / this.per) + 1);
+    this.A = numbers(device, 80);
+    this.a = new ArrayBuffer(80);
+    this.ai = new Int32Array(this.a);
+    this.af = new Float32Array(this.a);
+    this.points = n / every;
+    this.base = instancedArray(this.points ** 2, 'vec4');
+    renderer.backend.createStorageAttribute(this.base.value);
+    this.base.value.array = new Float32Array(0); // the graphics chip has its own now
+    const base = renderer.backend.get(this.base.value).buffer, smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }),
+      job = (name, things) => new Job(device, 'wobble ' + name, typeof W[name] === 'function' ? W[name](fine ? W.oldNear : W.oldWide) : W[name], things, rects), A = this.A;
+    this.old = old;
+    this.small = picture(device, n / 2, 'rgba16float', { mips: plain ? this.mips - 1 : 1 });
+    this.mid = new THREE.Vector2();
+    if (plain) {
+      this.untouched = job('untouched', [A, base, level(this.small, 0)]); this.shrinkGlow = job('shrinkGlow');
+      this.shapes = Array.from({ length: this.mips - 2 }, (_, l) => this.shrinkGlow.with([level(this.small, l), level(this.small, l + 1)]));
+      return;
+    }
+    this.tracks = store(device, n * n * 8);
+    this.detail = picture(device, n, 'rgba16float', { mips: this.mips });
+    this.height = picture(device, n, 'r32float', { mips: this.mips });
+    this.light = picture(device, m, 'rgba16float');
+    this.came = picture(device, m, 'rgba16float', { mips: this.glowMips });
+    this.glow = picture(device, m, 'rgba16float');
+    this.pushes = numbers(device, W.PUSHES * 128 + 16);
+    this.p = new ArrayBuffer(W.PUSHES * 128 + 16);
+    this.pf = new Float32Array(this.p);
+    this.pi = new Int32Array(this.p);
+    const own = this.small.createView(), into = t => level(t, 0);
+    this.untouched = job('untouched', [A, base, own]);
+    this.clear = job('clear', [A, this.tracks]);
+    this.pressing = job('pressing', [A, base, this.tracks, this.pushes, own, smooth, old]);
+    this.spare = store(device, 512 * 512 * 8);
+    this.settled = job('settled', [A, this.tracks, this.spare]);
+    this.burying = job('burying', [A, this.tracks, this.spare]);
+    if (fine) this.slumping = job('slumping', [A, this.tracks, this.spare, own, smooth]);
+    this.composing = job('composing', [A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), old]);
+    this.takes = map => { // the picture of earlier riders is there now
+      this.pressing.group = this.pressing.with([A, base, this.tracks, this.pushes, own, smooth, map]);
+      this.composing.group = this.composing.with([A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), map]);
+      this.anew = true;
+    };
+    this.shrinkShape = job('shrinkShape');
+    this.shapes = Array.from({ length: this.mips - 1 }, (_, l) => this.shrinkShape.with([level(this.detail, l), level(this.height, l), level(this.detail, l + 1), level(this.height, l + 1)]));
+    this.lighting = job('lighting', [A, this.height, smooth, into(this.light), (outer ?? this).height]);
+    this.arriving = job('arriving', [A, this.detail, this.light, smooth, into(this.came)]);
+    this.shrinkGlow = job('shrinkGlow');
+    this.glows = Array.from({ length: this.glowMips - 1 }, (_, l) => this.shrinkGlow.with([level(this.came, l), level(this.came, l + 1)]));
+    this.spreading = job('spreading', [A, this.came, smooth, into(this.glow)]);
+    this.slides = []; // boxes where snow still slides, newest first
+    this.touched = new Map(); // squares of PIECE cells that anything has pressed: how much snow had come down (wind.js) when they were pressed, and when they were last buried
+    this.turning = Infinity; // the row whose light is worked out anew, while the sun moves
+  }
+  get bytes() { return this.plain ? (this.n / 2) ** 2 * 8 * 1.33 + this.points ** 2 * 16 : this.n ** 2 * (2 + 8 + 12 * 1.33) + this.m ** 2 * (8 + 8 + 10.6) + this.points ** 2 * 16; }
+  /** shape(p): height above the sea and slope of the mountain; wild(p): 1 where nobody grooms. Both for the game's own shader language. */
+  over(shape, wild) {
+    const corner = (this.corner = uniform(new THREE.Vector2())), wide = (this.wide = uniform(64, 'int')), N = this.points,
+      make = count => Fn(() => {
+        const i = int(instanceIndex), c = ivec2(corner).add(ivec2(i.mod(wide), i.div(wide))).toVar(), p = vec2(c).mul(this.cell * this.every).toVar(), g = shape(p).toVar();
+        this.base.element(c.x.bitAnd(N - 1).add(c.y.bitAnd(N - 1).mul(N))).assign(vec4(g.x.sub(float(ZERO)), g.y, g.z, wild(p)));
+      })().compute(count);
+    this.strip = make(N * (this.snap / this.every));
+    this.whole = make(N * N);
+  }
+  #mountain(area) {
+    const N = this.points, k = this.snap / this.every;
+    for (const [x, z, w, h] of news(this.hasBase, area)) {
+      if (w === N && h === N) { this.corner.value.set(x, z); this.wide.value = N; this.renderer.compute(this.whole); }
+      else for (let i = 0; i < Math.min(w, h) / k; i++) { this.corner.value.set(x + (w < h ? k * i : 0), z + (w < h ? 0 : k * i)); this.wide.value = w < h ? k : N; this.renderer.compute(this.strip); }
+    }
+    this.hasBase = area;
+  }
+  /** Forget everything: he was set down somewhere else. */
+  reset() { this.hasBase = this.hasShape = this.hasLight = null; if (this.plain) return; this.slides.length = 0; this.touched.clear(); }
+  /** The same for a plain map, once a picture. */
+  stepPlain(pass, x, z) {
+    const { cell, n, move, snap, every, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2, shape = [mx - h + move, mz - h + move, mx + h - move, mz + h - move];
+    if (this.hasShape && this.hasShape.every((v, i) => v === shape[i])) return;
+    if (this.hasShape && (Math.abs(mx * cell - this.mid.x) > this.size * 0.4 || Math.abs(mz * cell - this.mid.y) > this.size * 0.4)) this.reset();
+    this.mid.set(mx * cell, mz * cell);
+    this.#mountain([mx - h, mz - h, mx + h, mz + h].map(v => v / every));
+    af[0] = cell; ai[1] = n; ai[2] = n; ai[3] = every; ai[4] = shape[0]; ai[5] = shape[1]; ai[6] = shape[2] - shape[0]; ai[7] = shape[3] - shape[1]; af[15] = 0; af[16] = 1;
+    this.device.queue.writeBuffer(this.A, 0, this.a);
+    const fresh = news(this.hasShape, shape).map(r => r.map(v => v / 2));
+    this.hasShape = shape;
+    for (const r of fresh) this.untouched.over(pass, r);
+    this.shapes.forEach((g, l) => { for (const r of fresh) this.shrinkGlow.over(pass, smaller(r, 2 ** (l + 1)), null, g); });
+  }
+  /** Let the snow that has come down fall into the tracks: the squares that wait longest, a few a picture. `due` counts all of it (wind.js). Where nothing has touched the snow there is nothing to fill. Gives the pieces that changed. */
+  bury(pass, due, cut) {
+    const { touched } = this, out = [], waiting = [];
+    for (const [key, t] of touched) {
+      const x = t.x * PIECE, z = t.z * PIECE, b = cut([x, z, x + PIECE, z + PIECE]);
+      if (b[2] <= b[0] || b[3] <= b[1] || t.last - t.from > 14) touched.delete(key); // left behind, or long since level
+      else if (due - t.last >= LEAST) waiting.push([t, b]);
+    }
+    waiting.sort((a, b) => a[0].last - b[0].last);
+    for (const [t, b] of waiting.slice(0, this.fine ? 4 : 2)) {
+      const r = [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+      this.burying.over(pass, r, [due - t.last]); this.settled.over(pass, r);
+      t.last = due; out.push(b);
+    }
+    return out;
+  }
+  #touch([x0, z0, x1, z1], due) {
+    for (let z = Math.floor(z0 / PIECE); z * PIECE < z1; z++) for (let x = Math.floor(x0 / PIECE); x * PIECE < x1; x++) {
+      const key = x + ' ' + z, t = this.touched.get(key);
+      if (t) t.from = due; else this.touched.set(key, { x, z, from: due, last: due });
+    }
+  }
+  /** The wide map shows his track only from 5 m on: it takes what pressed during three pictures in one go, sooner when it moves on. Gives nothing while it waits. */
+  #gathered(pushes, x, z) {
+    const { cell, snap } = this, all = (this.waiting ??= []);
+    for (const q of pushes) {
+      const last = all.at(-1);
+      if (q.kind === 1 && last?.kind === 1 && last.b === q.a && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < 2) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS });
+      else all.push({ ...q });
+    }
+    const still = this.hasShape && Math.floor(x / cell / snap + 0.5) * snap * cell === this.mid.x && Math.floor(z / cell / snap + 0.5) * snap * cell === this.mid.y;
+    if (all.length && still && (this.waited = (this.waited ?? 0) + 1) < 3 && all.length < W.PUSHES - 2) return null;
+    this.waited = 0; this.waiting = [];
+    return all;
+  }
+  /** Once a picture. due: all the snow that has come down (wind.js). x, z: where its middle belongs. pushes: what presses now, [{ kind, a, b, ... }] in the world. sun: the way to it. lean: how the mountain climbs along x and z there. */
+  step(pass, x, z, pushes, sun, dt, due = 0, lean = [0, 0]) {
+    if (!this.fine && !(pushes = this.#gathered(pushes, x, z))) return;
+    const { cell, n, m, move, snap, every, per, edge, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2;
+    if (this.hasShape && (Math.abs(mx * cell - this.mid.x) > this.size * 0.4 || Math.abs(mz * cell - this.mid.y) > this.size * 0.4)) this.reset();
+    this.mid.set(mx * cell, mz * cell);
+    const shape = [mx - h + move, mz - h + move, mx + h - move, mz + h - move], lit = shape.map((v, i) => (v + (i < 2 ? edge : -edge)) / per);
+    this.#mountain([mx - h, mz - h, mx + h, mz + h].map(v => v / every));
+    // the numbers every program asks
+    af[0] = cell; ai[1] = n; ai[2] = m; ai[3] = every; ai[4] = shape[0]; ai[5] = shape[1]; ai[6] = shape[2] - shape[0]; ai[7] = shape[3] - shape[1];
+    const X = shape[0] * cell, Z = shape[1] * cell;
+    af[8] = fract(X / 1.1); af[9] = fract(Z / 1.1); af[10] = fract(X / 0.43 + 0.3); af[11] = fract(Z / 0.43 + 0.3);
+    af.set([...sun, this.fine ? 1 : 0], 12);
+    af[16] = this.fine ? 0 : 1;
+    if (this.outer?.hasShape) { const { n: N, cell: C, hasShape: H } = this.outer, at = (c, mine) => (((c % N) + N) % N) / N + (mine - c * C) / (N * C); af[17] = at(H[0], X); af[18] = at(H[1], Z); af[19] = 1 / (N * C); } // where the wide map goes on; it has already stepped
+    this.device.queue.writeBuffer(this.A, 0, this.a);
+    const fresh = news(this.hasShape, shape), whole = !this.hasShape, anew = !whole && this.anew; // anew: earlier riders have left other tracks
+    this.anew = false;
+    for (const r of anew ? [rect0(shape)] : fresh) this.earlier?.(r);
+    for (const r of fresh) { this.untouched.over(pass, r.map(v => v / 2)); this.clear.over(pass, r); }
+    this.hasShape = shape;
+    const cut = ([x0, z0, x1, z1]) => [Math.max(x0, shape[0]), Math.max(z0, shape[1]), Math.min(x1, shape[2]), Math.min(z1, shape[3])], rect = b => [b[0], b[1], b[2] - b[0], b[3] - b[1]];
+    // what presses
+    let dirty = null;
+    const now = pushes.slice(0, W.PUSHES);
+    if (now.length) {
+      let box = null;
+      now.forEach((q, i) => {
+        const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
+        put(0, at(q.a), q.kind); put(4, q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
+        put(24, [q.b[0] - q.a[0], q.b[1] - q.a[1], q.b[2] - q.a[2]]); put(28, [q.much ?? 1, q.radius ?? 0, 0]);
+        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 2 ? q.radius * 4.4 + 0.03 : 0.36;
+        box = join(box, [Math.min(q.a[0], q.b[0]) - room, Math.min(q.a[2], q.b[2]) - room, Math.max(q.a[0], q.b[0]) + room, Math.max(q.a[2], q.b[2]) + room]);
+      });
+      this.pi[W.PUSHES * 32] = now.length;
+      this.device.queue.writeBuffer(this.pushes, 0, this.p);
+      dirty = cut([Math.floor(box[0] / cell), Math.floor(box[1] / cell), Math.ceil(box[2] / cell), Math.ceil(box[3] / cell)]);
+      if (dirty[2] > dirty[0] && dirty[3] > dirty[1]) { this.pressing.over(pass, rect(dirty)); this.#touch(dirty, due); } else dirty = null;
+    }
+    if (this.fine) {
+      if (dirty) this.slides.unshift({ box: dirty, left: 0.25 });
+      let slide = null;
+      // While time stands still (pause, the mountain from above) it rests as it lies, and goes on from there: otherwise it slid on for ever, in every picture.
+      if (dt > 0) for (const s of this.slides) { s.left -= dt; const all = join(slide, s.box); if (all[2] - all[0] <= 512 && all[3] - all[1] <= 512) slide = all; }
+      this.slides = this.slides.filter(s => s.left > 0).slice(0, 24);
+      if (slide) {
+        slide = cut(slide);
+        if (slide[2] > slide[0] && slide[3] > slide[1]) {
+          for (let i = 0; i < 2; i++) { this.slumping.over(pass, rect(slide)); this.settled.over(pass, rect(slide)); }
+          dirty = join(dirty, slide);
+        }
+      }
+    }
+    // the shape, and its smaller copies
+    const shapes = fresh.map(r => rect(cut([r[0] - 4, r[1] - 4, r[0] + r[2] + 4, r[1] + r[3] + 4]))); // the last rows from before looked at neighbours that were not there yet: without them seams run across the slope
+    const buried = this.bury(pass, due, cut);
+    for (const [x0, z0, x1, z1] of buried) shapes.push(rect(cut([x0 - 1, z0 - 1, x1 + 1, z1 + 1])));
+    if (dirty) shapes.push(rect(cut([dirty[0] - 1, dirty[1] - 1, dirty[2] + 1, dirty[3] + 1])));
+    if (anew) shapes.splice(0, shapes.length, rect(shape));
+    for (const r of shapes) this.composing.over(pass, r);
+    this.shapes.forEach((g, l) => { for (const r of shapes) this.shrinkShape.over(pass, smaller(r, 2 ** (l + 1)), null, g); });
+    // the light
+    const lights = anew ? [rect0(lit)] : news(this.hasLight, lit);
+    this.hasLight = lit;
+    const inLight = ([x0, z0, x1, z1]) => { const b = [Math.max(x0, lit[0]), Math.max(z0, lit[1]), Math.min(x1, lit[2]), Math.min(z1, lit[3])]; return [b[0], b[1], b[2] - b[0], b[3] - b[1]]; };
+    if (dirty) { // the shade it throws falls away from the sun; everywhere round it a little sky is gone
+      const near = (this.fine ? 0.35 : 1.2) / cell, flat = Math.hypot(sun[0], sun[2]) || 1e-3,
+        falls = (sun[1] - lean[0] * sun[0] - lean[1] * sun[2]) / flat, long = Math.min(0.35 / Math.max(falls, 0.05), 3) / cell, // where the mountain falls away from the sun the shade is longer: whatever of it lies outside this box would stay as it was
+        sx = (-sun[0] / flat) * long, sz = (-sun[2] / flat) * long;
+      lights.push(inLight([Math.floor((dirty[0] - near + Math.min(0, sx)) / per), Math.floor((dirty[1] - near + Math.min(0, sz)) / per), Math.ceil((dirty[2] + near + Math.max(0, sx)) / per), Math.ceil((dirty[3] + near + Math.max(0, sz)) / per)]));
+    }
+    if (buried.length) { if (this.turning === Infinity) this.turning = 0; else this.again = true; } // its light changes little by little: row by row, as when the sun moves
+    if (whole) { this.turning = Infinity; this.sun = sun; }
+    else {
+      const was = this.sun;
+      if (!was || was[0] * sun[0] + was[1] * sun[1] + was[2] * sun[2] < 0.999995) { this.sun = sun; if (this.turning === Infinity) this.turning = 0; else this.again = true; }
+      if (this.turning < lit[3] - lit[1]) { const rows = this.hurry ?? 24; lights.push(inLight([lit[0], lit[1] + this.turning, lit[2], lit[1] + this.turning + rows])); this.turning += rows; if (this.turning >= lit[3] - lit[1]) { this.turning = this.again ? 0 : Infinity; this.again = false; } }
+    }
+    for (const r of lights) this.lighting.over(pass, r);
+    for (const r of lights) this.arriving.over(pass, r);
+    this.glows.forEach((g, l) => { for (const r of lights) if (r[2] > 0 && r[3] > 0) this.shrinkGlow.over(pass, smaller(r, 2 ** (l + 1)), null, g); });
+    for (const r of lights) this.spreading.over(pass, r);
+  }
+}
+const rect0 = ([x0, z0, x1, z1]) => [x0, z0, x1 - x0, z1 - z0];
+const smaller = ([x, z, w, h], k) => { const a = Math.floor(x / k), b = Math.floor(z / k); return [a, b, Math.ceil((x + w) / k) - a, Math.ceil((z + h) / k) - b]; };

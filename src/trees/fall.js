@@ -56,6 +56,6 @@ export class Fall {
   update(gust) {
     this.gust.value = gust;
     const w = this.t.time.value - (this.last ?? -1e6);
-    if (this.mesh.visible && (w > 7 || w < 0)) this.mesh.visible = false;
+    if (this.mesh.visible && (w > 7 || w < 0)) this.mesh.visible = !!this.mesh.userData.held; // held: src/warm.js
   }
 }

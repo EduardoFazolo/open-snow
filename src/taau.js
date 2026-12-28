@@ -111,6 +111,9 @@ class TAAUNode extends Node {
    * @param {Camera} camera - The camera the scene is rendered with.
    */
   grow = 1;
+  /** Points of the ground that rest: they are not painted again in every picture (`resting` in src/terrain-view.js); what they showed before is still known here. */
+  rests = { on: uniform(0), beat: uniform(0, 'int'), calm: uniform(0.12), smooth: uniform(0.04) }; // how uneven a place may be to be painted in every second picture, and in every fourth
+  mayRest = true;
   inSquares = !/[?&]squares=0/.test(globalThis.location?.search ?? ''); // src/smooth.js: the same sums, a good third quicker
 
   constructor(beautyNode, depthNode, velocityNode, camera) {
@@ -353,7 +356,12 @@ class TAAUNode extends Node {
     // so we shrink the input-pixel-unit offset by the ratio of input to
     // output resolution.
 
-    const haltonOffset = _haltonOffsets[this._jitterIndex];
+    // Each quarter of the resting points has to see all 32 places of the jitter, so each walks through the row for itself; 13 apart, four pictures in a row still look at four quite different places.
+    const beat = this._jitterIndex & 3, haltonOffset = _haltonOffsets[((this._jitterIndex >> 2) + beat * 13) % 32];
+    this.rests.beat.value = beat;
+    if (this._was !== inputWidth * 1e5 + inputHeight) (this._was = inputWidth * 1e5 + inputHeight), (this._awake = 3); // a new size: nothing is known yet
+    this.rests.on.value = this.mayRest && this._awake <= 0 ? 1 : 0;
+    this._awake--;
     const jitterX = haltonOffset[0] - 0.5;
     const jitterY = haltonOffset[1] - 0.5;
 
@@ -382,7 +390,7 @@ class TAAUNode extends Node {
     // update jitter index
 
     this._jitterIndex++;
-    this._jitterIndex = this._jitterIndex % _haltonOffsets.length;
+    this._jitterIndex = this._jitterIndex % 128;
   }
 
   /**
@@ -555,7 +563,8 @@ class TAAUNode extends Node {
 
       // 9-tap Lanczos2 reconstruction and moment accumulation.
 
-      let centerColor, sampleMin, sampleMax;
+      let centerColor, centerLive;
+      const sampleMin = vec4(6e4).toVar(), sampleMax = vec4(-6e4).toVar(), taps = float(0).toVar(); // only taps that were painted count
       const sumColor = vec4(0).toVar();
       const sumWeight = float(0).toVar();
       const moment1 = vec4(0).toVar();
@@ -585,26 +594,22 @@ class TAAUNode extends Node {
 
         // FSR 2's Lanczos2ApproxSq, factored as (1 - d²) (1 - d² / 4)³.
         const taper = d2.mul(0.25).oneMinus().max(0);
-        const w = d2.oneMinus().mul(taper.pow2()).mul(taper);
+        const w0 = d2.oneMinus().mul(taper.pow2()).mul(taper);
 
         // Use safeHalfFloat() to prevent NaN, negative and infinite values from propagating.
         // The tap keeps its position for the weight, the read is clamped to the image.
-        const c = safeHalfFloat(this.beautyNode.load(tap.clamp(ivec2(0), ivec2(inputSize).sub(1))));
+        const raw = this.beautyNode.load(tap.clamp(ivec2(0), ivec2(inputSize).sub(1))).toVar(), live = raw.a.greaterThan(-0.5).toVar(), c = safeHalfFloat(raw).toVar(), w = live.select(w0, 0).toVar();
 
-        if (x === 0 && y === 0) {
-          centerColor = c;
-          sampleMin = c;
-          sampleMax = c;
-        } else {
-          sampleMin = sampleMin.min(c);
-          sampleMax = sampleMax.max(c);
-        }
-
-        sumColor.addAssign(c.mul(w));
-        sumWeight.addAssign(w);
-
-        moment1.addAssign(c);
-        moment2.addAssign(c.pow2());
+        if (x === 0 && y === 0) { centerColor = c; centerLive = live; }
+        If(live, () => {
+          sampleMin.assign(sampleMin.min(c));
+          sampleMax.assign(sampleMax.max(c));
+          sumColor.addAssign(c.mul(w));
+          sumWeight.addAssign(w);
+          moment1.addAssign(c);
+          moment2.addAssign(c.pow2());
+          taps.addAssign(1);
+        });
       }
 
       // Negative lobes can cancel the central lobe. Fall back to the closest
@@ -612,11 +617,11 @@ class TAAUNode extends Node {
 
       const hasCoverage = sumWeight.greaterThan(1e-5);
       const filtered = sumColor.div(sumWeight.max(1e-5)).clamp(sampleMin, sampleMax);
-      const currentColor = hasCoverage.select(filtered, centerColor);
+      const currentColor = hasCoverage.select(filtered, centerLive.select(centerColor, moment1.div(taps.max(1))));
 
       // variance clipping using the moments we just gathered
 
-      const N = float(offsets.length);
+      const N = taps.max(1);
       const mean = moment1.div(N);
       const motionFactor = uvNode.sub(historyUV).mul(inputSizeF).length().div(this.maxVelocityLength).saturate();
       const varianceGamma = mix(0.5, 1, motionFactor.oneMinus().pow2());
@@ -655,10 +660,13 @@ class TAAUNode extends Node {
       const currentWeight = sampleWeight.mul(this.currentFrameWeight).toVar();
       // In a turn each frame resamples the past again and softens it, so moving pixels lean on the new frame.
       currentWeight.assign(
-        hasValidHistory.select(currentWeight.add(motionFactor).add(moved.smoothstep(1, 16).mul(0.2)).saturate(), 1),
+        hasValidHistory.select(currentWeight.add(motionFactor.add(moved.smoothstep(1, 16).mul(0.2)).mul(centerLive.select(1, 0.35))).saturate(), 1), // a resting point leans less on its neighbours: the next picture paints it
       );
 
-      return flickerReduction(currentColor, lockedHistoryColor, currentWeight);
+      // How much fine detail lies here, kept in the fourth number: only even places may rest (`resting` in src/terrain-view.js). Something thinner than a point shows up only now and then, so it is remembered for a while.
+      const uneven = moment2.g.div(N).sub(mean.g.pow2()).max(0).sqrt().div(mean.g.max(1e-4)).min(4);
+      const known = historyNode.load(ivec2(historyUV.mul(vec2(historyNode.size())))).a.max(0).mul(0.94);
+      return vec4(flickerReduction(currentColor, lockedHistoryColor, currentWeight).rgb, hasValidHistory.select(uneven.max(known), uneven));
     });
 
     // materials

@@ -48,3 +48,18 @@ test('set down it becomes part of the shaped snow, as large as it was', () => {
     assert.ok(Math.abs(c.at(d[0] * r, s.radius * 0.9 + d[1] * r, d[2] * r)) < 0.009, `${d} ${c.at(d[0] * r, s.radius * 0.9 + d[1] * r, d[2] * r)}`);
   }
 });
+test('even: round to a few hundredths, however he rolls it, and still rough', () => {
+  for (const seed of [1, 7]) for (const weave of [0, 0.6]) {
+    const b = new Roll(0.055, seed);
+    b.even = 0.06;
+    const a = push(b, 4, weave).radius, s = push(b, 10, weave);
+    let low = 9, rough = 0;
+    for (const r of b.r) (low = Math.min(low, r)), (rough += (r / s.radius - 1) ** 2);
+    rough = Math.sqrt(rough / b.r.length);
+    assert.ok(a > 0.1 && a < 0.2, `4 m: ${a}`);
+    assert.ok(s.radius > 0.2 && s.radius < 0.42, `14 m: ${s.radius}`);
+    assert.ok(s.reach / s.radius < 1.09, `sticks out ${s.reach / s.radius}`);
+    assert.ok(low / s.radius > 0.92, `pit ${low / s.radius}`);
+    assert.ok(rough > 0.008, `smooth as glass ${rough}`);
+  }
+});

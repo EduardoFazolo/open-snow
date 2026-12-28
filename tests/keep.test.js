@@ -20,13 +20,13 @@ function measure(ground, x, z, r, height = hill) {
 }
 const memory = () => { const m = new Map(); return { m, async keys() { return [...m.keys()]; }, async get(k) { return m.get(k); }, async put(k, v) { m.set(k, v); return true; }, async delete(k) { m.delete(k); }, async clear() { m.clear(); } }; };
 /** Both cores of the game, without the game. */
-function world(store = memory(), height = hill) {
+function world(store = memory(), height = hill, { older, rise, wild, drawn = height } = {}) {
   const ground = new Floor(), ground2 = new Floor(), clay = new Clay(ground.height, { y: Y }), clay2 = new Clay(ground2.height, { y: Y }), w = { store, ground, ground2, clay, clay2, said: [] };
-  const shelf = (w.shelf = new Shelf(clay2, ground2, { store, say: m => { w.said.push(structuredClone(m)); } }));
+  const shelf = (w.shelf = new Shelf(clay2, ground2, { store, older, rise, say: m => { w.said.push(structuredClone(m)); } }));
   const both = (name, ...a) => { const r = clay[name](...a); clay2[name](...a); return r; };
-  w.keep = new Keep({ clay, height, send: (n, ...a) => shelf[n](...a), settle: ids => both('settle', ids), gone() {} });
+  w.keep = new Keep({ clay, height, wild, send: (n, ...a) => shelf[n](...a), settle: ids => both('settle', ids), gone() {} });
   w.do = (...a) => { const r = both(...a); for (const b of clay.dirty) w.keep.touch(b); clay.dirty.clear(); clay2.dirty.clear(); return r; };
-  w.know = (x, z, r = 1.6) => { for (const s of measure(ground, x, z, r, height)) ground2.put(s.i, s.k, s.data); };
+  w.know = (x, z, r = 1.6) => { for (const s of measure(ground, x, z, r, drawn)) ground2.put(s.i, s.k, s.data); };
   /** Time goes by while he stands at (x, z). */
   w.stay = async (x, z, seconds = 3) => {
     const resting = () => [...w.keep.tiles.values()].some(t => t.left); // it settles 0.4 ms of real time a step: on a busy computer that takes more steps
@@ -174,4 +174,30 @@ test('no store in this browser, or a full one: it lasts until the game is closed
   assert.equal(w.clay.blocks.size, 0);
   await w.stay(0, 0);
   assert.ok(same(was, cellsOf(w.clay)));
+});
+
+test('what was shaped under the look of the snow before stands on the drifts of this one: nothing sinks, nothing floats, and from then on it is kept here', async () => {
+  const rise = (x, z, wild) => wild * (0.12 + 0.1 * Math.sin(x * 1.3) + 0.05 * Math.cos(z * 1.1)), wild = x => 0.5 + 0.5 * Math.tanh(x - 11), drawn = (x, z) => hill(x, z) + rise(x, z, wild(x));
+  const before = memory(), a = world(before);
+  await a.stay(11, 5, 0.3);
+  heap(a, 11, 5, 9);
+  a.do('take', 11.35, hill(11.35, 5), 5, 0.12);
+  await a.stay(11, 5);
+  const was = new Map(before.m);
+  assert.ok(was.size > 0);
+  const own = memory(), b = world(own, hill, { older: before, rise, wild, drawn });
+  await b.stay(11, 5);
+  assert.ok(b.clay.blocks.size > 0, 'it is there');
+  let most = 0, seen = 0;
+  for (let x = 10.6; x < 11.6; x += 0.023) for (let z = 4.7; z < 5.3; z += 0.023) for (let y = hill(x, z) - 0.1; y < hill(x, z) + 0.5; y += 0.011) {
+    if (!a.clay.own(x, z) || Math.abs(a.clay.at(x, y, z)) > 0.008) continue; // the surface and what lies right under and over it
+    seen++;
+    most = Math.max(most, Math.abs(b.clay.at(x, y + rise(x, z, wild(x)), z) - a.clay.at(x, y, z)));
+  }
+  assert.ok(seen > 1000 && most < 0.004, `every column went up by its own ground: ${most} at ${seen} places`);
+  assert.deepEqual([...own.m.keys()].sort(), [...was.keys()].sort(), 'it is kept here now');
+  assert.deepEqual(new Map(before.m), was, 'and nothing was changed there');
+  const cells = cellsOf(b.clay), c = world(own, hill, { older: before, rise: () => assert.fail('only once'), wild, drawn });
+  await c.stay(11, 5);
+  assert.ok(same(cells, cellsOf(c.clay)), 'the next time exactly the same comes back');
 });

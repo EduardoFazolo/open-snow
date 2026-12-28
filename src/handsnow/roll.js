@@ -53,6 +53,7 @@ const place = new Float32Array(3 * V), tilt = new Float32Array(3 * V), light = n
 export class Roll {
   round = 0; // how often it has gone round
   changed = true;
+  even = 0; // above 0: nothing on it stands out or lies in by more than this share of its radius: round, with a rough crust (the snow of src/wobble/)
   constructor(r = 0.055, seed = 0) {
     this.seed = seed;
     this.r = new Float32Array(V);
@@ -126,7 +127,7 @@ export class Roll {
       const x = dirs[3 * i], y = dirs[3 * i + 1], z = dirs[3 * i + 2], c = x * dx + y * dy + z * dz;
       if (c < edge) {
         // the hollow sides of a drum fill up from their rim, with crumbs and under his hands
-        const low = (0.88 + this.grain[i]) * r - R[i];
+        const low = (this.even ? 1 + this.even * (4 * this.grain[i] - 0.3) : 0.88 + this.grain[i]) * r - R[i];
         if (low > 0) {
           let m = 0;
           for (let k = from[i]; k < from[i + 1]; k++) m += R[next[k]];
@@ -144,7 +145,16 @@ export class Roll {
       m /= from[i + 1] - from[i];
       R[i] += (m - R[i]) * min(part * 0.9, 0.4);
     }
+    if (this.even) this.#rounder(Math.min(angle * 5, 0.6));
     this.#seam();
+  }
+  /** What stands out is worn down, what lies in is filled: the more, the further it is from round. Small lumps stay. */
+  #rounder(much) {
+    const R = this.r, r = this.size.radius, e = this.even;
+    let was = 0, now = 0;
+    for (let i = 0; i < V; i++) if (share[i]) { was += share[i] * R[i] ** 3; const off = R[i] / r - 1; R[i] += (r * (1 + e * Math.tanh(off / e)) - R[i]) * much; now += share[i] * R[i] ** 3; }
+    const k = cbrt(was / now); // none of the snow is lost
+    for (let i = 0; i < V; i++) R[i] *= k;
   }
   #seam() {
     for (let k = 0; k < N; k++) for (const o of [k, k + N * M, N * k, N * k + M]) this.r[o] = this.r[same[o]];

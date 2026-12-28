@@ -1,0 +1,174 @@
+import { maps } from '../graphics.js'; // Low and Medium keep the near map in cells of 16 mm instead of 8, as wobble-fx does on a phone
+import * as THREE from 'three/webgpu';
+import { wgslFn, sampler, vec2, vec4 } from 'three/tsl';
+import { uniform } from '../shared.js';
+import { NOISE } from './noise.js';
+import { PLACES } from './sky.js';
+import { TILE } from './tiles.js';
+import { OPEN } from './field.wgsl.js';
+import { closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
+// How the snow looks at one point of the picture: the port of ground.mjs of wobble-fx (MIT, see LICENSE). Its colours are those of light.js there; `scale` brings them to the brightness of this game.
+const LARGE = TILE * 2.7, NONE = vec4(0), OPENLY = vec2(1);
+export const NEAR = { size: 16, n: maps < 2 ? 1024 : 2048, sure: [5.4, 6.0] }, WIDE = { size: 128, n: 1024, sure: [30, 50] }, VAST = { size: 512, n: 2048, sure: [130, 236] }; // VAST: only the shape of the drifts, on beyond the maps that have light and tracks
+const MIDDLE = 0.3702; // how high crystals lie on average, in their tile
+const skylight = `
+fn wbSkylight(facing: vec3<f32>, sun: vec3<f32>, t: texture_2d<f32>, s: sampler) -> vec3<f32> { return textureSampleLevel(t, s, wbSkyPlace(facing, sun), 0.0).rgb; }
+${PLACES}
+// How bright the snow glows on average where the sun meets the mountain this squarely. Small crumbs stand in a low sun, and light soaks through them: at 10 degrees twice as much comes back as from an even floor. Measured in the maps (tools/wobble/mean.mjs);
+// without it the snow beyond them was a dark lilac band with a sharp border.
+fn wbSoft(falls: f32) -> f32 { return 0.5 * (falls + sqrt(falls * falls + 0.0009)); }
+fn wbSoaks(falls: f32) -> vec3<f32> { let x = wbSoft(falls); let more = 0.4655 * (1.0 - exp(-pow(x / 0.1613, 1.5))) * exp(-max(0.0, x - 0.2823) / 0.2374); return vec3<f32>(x) + more * (1.0 + vec3<f32>(-0.19, 0.0, 0.20) * exp(-x / 0.15)); }`;
+// near: the place counted from the camera. slope: how the mountain leans there. lit: how much sun reaches it past mountains, trees and him.
+// own: snow that hands have shaped (src/handsnow/) brings its own direction and, in given, how much sun and sky it sees; w: 1 there. Elsewhere given.y is the sky it leaves to the ground beside it. ball: one he rolls, from the camera, with its radius. ice: how scraped ice leans, w: how much of it is bare (src/snow/ice.js).
+const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, s: sampler,
+  crystals: texture_2d<f32>, clods: texture_2d<f32>, nd: texture_2d<f32>, nl: texture_2d<f32>, ng: texture_2d<f32>, wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>) -> vec3<f32> {
+  let p = near.xz; let bare = 1.0 - 0.75 * ice.w; var lit = lit0; if (shadeAt.w > 0.0) { let c = (p - shadeAt.xy) * shadeAt.z; if (all(c > vec2<f32>(0.0)) && all(c < vec2<f32>(1.0))) { lit *= mix(1.0, textureSampleLevel(cast1, s, c, 0.0).r, shadeAt.w); } } // the cloud he throws up darkens the snow under it
+  let en = max(abs(p.x - mids.x), abs(p.y - mids.y)); let ew = max(abs(p.x - mids.z), abs(p.y - mids.w));
+  let kn = 1.0 - smoothstep(${NEAR.sure[0]}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew);
+  // The mountain itself with its drifts, where no map of light lies: open to the sun, and to as much sky as its own slope leaves.
+  var lean = slope; if (kw < 1.0) { let kf = 1.0 - smoothstep(${VAST.sure[0]}.0, ${VAST.sure[1]}.0, max(abs(p.x - vast.x), abs(p.y - vast.y))); if (kf > 0.0) { lean += kf * textureSampleGrad(fd, s, p / ${VAST.size}.0 + vast.zw, dx.xz / ${VAST.size}.0, dy.xz / ${VAST.size}.0).yz; } }
+  // Whoever rode here before him: beyond the near map their tracks, heaps and lumps come from pictures of their own, each coarser and wider.
+  var was = vec4<f32>(0.0); if (kn < 1.0 && en < 250.0 && off2.z > 0.0) { was = wbBefore(p, en, clamp(sqrt(max(length(dx.xz) * length(dy.xz), 1e-8)), 0.0001, 0.0045 * far + 0.003), off1, off2, s, o1, o2, o3) * bare; }
+  let mountain = lean; lean += was.xy;
+  let steep = atan(length(mountain)) / 3.14159; var detail = vec4<f32>(lean, 0.0, was.z); let up0 = normalize(vec3<f32>(-lean.x, 1.0, -lean.y)); var light = vec4<f32>(1.0, 0.0, 0.0, 0.972 * (1.0 - steep)); var glow = vec4<f32>(wbSoaks(dot(up0, sun)), 1.0 - steep);
+  if (kw > 0.0 && kn < 1.0) { let uv = p / ${WIDE.size}.0 + rings.zw; let gx = dx.xz / ${WIDE.size}.0; let gy = dy.xz / ${WIDE.size}.0; var d = textureSampleGrad(wd, s, uv, gx, gy); let free = 1.0 - smoothstep(0.0, 0.3, -d.w); d = vec4<f32>(d.xy + was.xy * free, d.z, max(max(d.w, 0.0), was.z * free)); was.w *= mix(1.0, free, kw); if (ice.w > 0.01) { d = mix(textureSampleLevel(wd, s, uv, 1.6), d, bare); } detail = mix(detail, d, kw); var l = textureSampleLevel(wl, s, uv, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kw); glow = mix(glow, textureSampleLevel(wg, s, uv, 0.0), kw); }
+  if (kn > 0.0) { let uv = p / ${NEAR.size}.0 + rings.xy; let gx = dx.xz / ${NEAR.size}.0; let gy = dy.xz / ${NEAR.size}.0; var d = textureSampleGrad(nd, s, uv, gx, gy); if (ice.w > 0.01) { d = mix(textureSampleLevel(nd, s, uv, 5.6), d, bare); } detail = mix(detail, d, kn); var l = textureSampleLevel(nl, s, uv, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kn); glow = mix(glow, textureSampleLevel(ng, s, uv, 0.0), kn); }
+  detail = vec4<f32>(detail.xy + ice.xy, detail.z, detail.w * bare); // skis have scraped it down to the ice: what stood on it is gone but for a breath, the mounds stay
+  if (own.w > 0.5) { let away1 = wbSoft(dot(own.xyz, sun)); detail = vec4<f32>(0.0, 0.0, 0.0, 0.42); light = vec4<f32>(given.x, 0.0, 0.0, 0.972 * pow(clamp(given.y, 0.0, 1.0), 1.7)); glow = vec4<f32>(vec3<f32>(away1 * given.x) + (1.0 - given.x) * vec3<f32>(0.012, 0.03, 0.06), given.y); } else { light.a *= given.y; }
+  if (ball.w > 0.0) { let to = ball.xyz - near; let apart = max(length(to), ball.w); light.a *= 1.0 - 0.92 * (ball.w / apart) * (ball.w / apart) * clamp(to.y / apart * 0.7 + 0.5, 0.0, 1.0); }
+  if (probe > 0.5) { let g = 0.35 * sunColor; if (probe < 1.5) { return g * light.r; } if (probe < 2.5) { return g * lit; } if (probe < 3.5) { return g * glow.rgb; } if (probe < 4.5) { return g * light.a; } return g * (0.5 + detail.z * 2.0); }
+  let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
+  // The crust from above, and from the side where the snow is steep, so it never stretches.
+  var sides = pow(abs(up), vec3<f32>(5.0)) * vec3<f32>(1.0, 1.6, 1.0); sides /= sides.x + sides.y + sides.z; var tip = vec3<f32>(0.0); var pits = 0.0; let rough = detail.w;
+  if (sides.y > 0.03) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
+  if (sides.x > 0.03) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
+  if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
+  let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far); let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
+  pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
+  let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let lands = mix(wbSoft(faces), max(0.0, faces), max(kn, kw)) * open1;
+  let soaked = glow.rgb * mix(vec3<f32>(0.60, 0.78, 1.38), vec3<f32>(1.0), min(1.0, open1 * 2.0)); // what soaks through to the shaded side has lost its red on the way
+  var arrives = mix(vec3<f32>(lands), soaked * lit, vec3<f32>(0.50, 0.56, 0.64)); arrives *= 0.90 + 1.25 * pow(max(0.0, dot(-view, sun)), 4.0); // snow throws light onward: it brightens towards the sun
+  light.a *= clamp(1.0 + was.w * (1.0 - kn), 0.55, 1.2);
+  let bounces = vec3<f32>(light.a) / (1.0 - vec3<f32>(0.68, 0.80, 0.91) * (1.0 - light.a)); // between snow walls light goes round many times, and each time a little red is lost first
+  let turns = smoothstep(0.15, 0.85, light.a) * select(1.0, 0.45, own.w > 0.5); // the picture of the sky has sunlit ground below: turned all the way to it, the sides of a heap in the shade were brown
+  let fromSky = wbSkylight(normalize(mix(vec3<f32>(0.0, 1.0, 0.0), fine, turns)), sun, sky, s) * bounces;
+  // Beside what hands have shaped lies snow in the same shade, no sunlit plain: a side sees half the sky and is darker than the top, one that hangs over darker still. Level it is 1, so there is no edge to the ground.
+  let form = select(1.0, 0.34 + 0.66 * pow(max(up.y, 0.0), 1.5) + 0.12 * min(up.y, 0.0), own.w > 0.5);
+  // The sky is brighter towards the sun and the sunlit mountains there, darker behind: mounds in the shade keep a light and a dark side. Only what stands out of the mountain counts, or whole slopes would turn dark.
+  let bare1 = vec3<f32>(-slope.x, 1.0, -slope.y) / sqrt(1.0 + dot(slope, slope)); let from1 = sun.xz / max(length(sun.xz), 1e-4); let side1 = select(clamp(1.0 + off2.w * dot(up.xz - bare1.xz, from1), 0.45, 1.7), 1.0, own.w > 0.5);
+  return (arrives * sunColor + fromSky * form * side1) * pits * vec3<f32>(0.91, 0.94, 0.97);
+}
+${OPEN}
+// x, y: slope of their snow. z: how much broken snow lies there. w: how much more or less of the sky it sees than the snow round it. Where many grooves share one point of the picture, each counts for more, or a run looked untouched from thirty metres on.
+fn wbBefore(p: vec2<f32>, e: f32, pm: f32, off1: vec4<f32>, off2: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>) -> vec4<f32> {
+  let mid = smoothstep(7.5, 15.5, e); let far = smoothstep(23.0, 54.0, e); var o = vec4<f32>(0.0);
+  if (mid < 1.0) { let u = p / ${closeSpan}.0 + off1.xy; let l = clamp(log2(pm * f32(textureDimensions(o1).x) / ${closeSpan}.0), 0.0, 4.0); let h = textureSampleLevel(o1, s, u, l); let r = textureSampleLevel(o1, s, u, min(4.0, l + 2.0)); o += wbTold(h, r, 1.0 + 0.35 * l, 1.0) * (1.0 - mid); }
+  if (mid > 0.0 && far < 1.0) { let u = p / ${midSpan}.0 + off1.zw; let l = clamp(log2(pm * f32(textureDimensions(o2).x) / ${midSpan}.0), 0.0, 4.0); let h = textureSampleLevel(o2, s, u, l); let r = textureSampleLevel(o2, s, u, min(4.0, l + 2.0)); o += wbTold(h, r, 1.6 + 0.5 * l, 1.6) * mid * (1.0 - far); }
+  if (far > 0.0) { let u = p / ${wideSpan}.0 + off2.xy; let l = clamp(log2(pm * f32(textureDimensions(o3).x) / ${wideSpan}.0), 0.0, 4.0); let h = textureSampleLevel(o3, s, u, l); let r = textureSampleLevel(o3, s, u, min(4.0, l + 2.0)); o += wbTold(h, r, 3.6 + 1.0 * l, 2.4) * far; }
+  return o * off2.z * (1.0 - smoothstep(132.0, 247.0, e));
+}
+fn wbTold(h: vec4<f32>, round1: vec4<f32>, tall: f32, deep: f32) -> vec4<f32> { return vec4<f32>((h.xy - 0.502) * tall, clamp(2.2 * (h.w - 0.5), 0.0, 1.0), clamp(deep * (2.0 * (h.z - round1.z) + 0.9 * (h.w - round1.w)), -0.4, 0.25)); }
+fn wbTurn(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y); }
+fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec3<f32> {
+  let q = wbTurn(p); let qx = wbTurn(dx); let qy = wbTurn(dy);
+  // Where one point of the picture covers a whole tile, all that is left of it is its middle: no need to look.
+  let short1 = min(length(dx), length(dy)); let mean = vec4<f32>(0.0, 0.0, ${MIDDLE}, 0.0); var lumps = vec2<f32>(0.0); var ice = mean; var more = mean;
+  if (short1 < 1.1) { lumps = textureSampleGrad(clods, s, p / 1.1 + a, dx / 1.1, dy / 1.1).xy * (0.085 + 0.42 * rough) * smoothstep(1.1, 0.7, short1); }
+  if (short1 < 0.41) { lumps += textureSampleGrad(clods, s, q / 0.41 + c, qx / 0.41, qy / 0.41).xy * (0.05 + 0.28 * rough) * smoothstep(0.41, 0.26, short1); }
+  if (short1 < ${TILE}) { ice = mix(mean, textureSampleGrad(crystals, s, p / ${TILE} + b, dx / ${TILE}, dy / ${TILE}), smoothstep(${TILE}, ${TILE * 0.6}, short1)); }
+  if (short1 < ${LARGE.toFixed(3)}) { more = mix(mean, textureSampleGrad(crystals, s, q / ${LARGE.toFixed(3)} + d, qx / ${LARGE.toFixed(3)}, qy / ${LARGE.toFixed(3)}), smoothstep(${LARGE.toFixed(3)}, ${(LARGE * 0.6).toFixed(3)}, short1)); }
+  let keep = clamp(sqrt(max(length(dx), length(dy)) / ${TILE} * 1024.0), 1.0, 2.6); // seen from further off crystals blur into an even surface; real snow stays grainy, so the smaller they get the more each one counts
+  return vec3<f32>(lumps - ice.xy * 0.46 * keep - more.xy * (0.10 + 0.30 * rough) * keep, mix(ice.z, more.z, 0.15 + 0.3 * rough));
+}
+${skylight}
+${NOISE}`);
+/** The same beyond every map and every crystal one could still see (from 900 m on): only slope, sun and sky. */
+const away = wgslFn(`fn wbAway(near: vec3<f32>, far: f32, slope: vec2<f32>, lit: f32, sun: vec3<f32>, sunColor: vec3<f32>, grain: f32, s: sampler, sky: texture_2d<f32>) -> vec3<f32> {
+  let steep = atan(length(slope)) / 3.14159; let up = normalize(vec3<f32>(-slope.x, 1.0, -slope.y)); let seen = 0.972 * (1.0 - steep); let square = dot(up, sun); let falls = wbSoft(square); let open1 = lit * smoothstep(0.10, 0.30, seen);
+  let soaked = wbSoaks(square) * mix(vec3<f32>(0.60, 0.78, 1.38), vec3<f32>(1.0), min(1.0, open1 * 2.0)); var arrives = mix(vec3<f32>(falls * open1), soaked * lit, vec3<f32>(0.50, 0.56, 0.64)); arrives *= 0.90 + 1.25 * pow(max(0.0, dot(near / far, sun)), 4.0);
+  let bounces = vec3<f32>(seen) / (1.0 - vec3<f32>(0.68, 0.80, 0.91) * (1.0 - seen)); let fromSky = wbSkylight(normalize(mix(vec3<f32>(0.0, 1.0, 0.0), up, smoothstep(0.15, 0.85, seen))), sun, sky, s) * bounces;
+  return (arrives * sunColor + fromSky) * mix(1.0, 0.50 + 0.84 * ${MIDDLE}, grain * 0.85 * 0.85) * vec3<f32>(0.91, 0.94, 0.97); }
+${skylight}`);
+const rise = wgslFn(`fn wbRise(p: vec2<f32>, gap: f32, mids: vec4<f32>, s: sampler, nd: texture_2d<f32>, wd: texture_2d<f32>) -> f32 {
+  let en = max(abs(p.x - mids.x), abs(p.y - mids.y)); let ew = max(abs(p.x - mids.z), abs(p.y - mids.w)); let kn = 1.0 - smoothstep(${NEAR.sure[0]}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew); var h = 0.0;
+  if (kw > 0.0 && kn < 1.0) { h = kw * textureSampleLevel(wd, s, p / ${WIDE.size}.0, max(0.0, log2(gap * ${WIDE.n / WIDE.size}.0))).z; }
+  if (kn > 0.0) { h = mix(h, textureSampleLevel(nd, s, p / ${NEAR.size}.0, max(0.0, log2(gap * NCELL))).z, kn); }
+  return h; }`.replace('NCELL', (NEAR.n / NEAR.size).toFixed(1)));
+// The mesh of the ground is far coarser than a cut edge: drawn alone it gave a steep wall teeth. From where it was hit the ray of the eye goes on, forwards or backwards, to where the snow really begins.
+// q: that place from the camera, m: how high the mesh lies off the mountain there, d: way of the ray, slope: of the mountain. Gives the metres to go along the ray.
+const hit = wgslFn(`fn wbHit(q: vec3<f32>, m: f32, d: vec3<f32>, slope: vec2<f32>, mids: vec4<f32>, rings: vec4<f32>, s: sampler, nd: texture_2d<f32>) -> f32 {
+  let en = max(abs(q.x - mids.x), abs(q.z - mids.y)); if (en > ${NEAR.sure[0]}) { return 0.0; }
+  let base = q.xz / ${NEAR.size}.0 + rings.xy; let way = d.xz / ${NEAR.size}.0; let level = clamp(log2(length(q) * 0.0011 * NCELL), 0.0, 4.0); let here = textureSampleLevel(nd, s, base, level); let e = here.xy - slope;
+  if (abs(here.z - m) < max(0.002, 0.0006 * length(q)) && dot(e, e) < 0.12) { return 0.0; }
+  let v = min(d.y - dot(slope, d.xz), -0.05); let flat1 = max(length(d.xz), 0.02); var b = -min(0.10 / -v, 0.22 / flat1); var a = b; var on = false; let fine = 0.8 / NCELL * exp2(level);
+  for (var k = 0; k < 36; k++) { let gap = m + v * b - textureSampleLevel(nd, s, base + way * b, level).z; if (gap <= 0.0) { on = true; break; } a = b; b += (fine + 0.35 * gap) / max(flat1, -v); }
+  if (!on || a == b) { return 0.0; }
+  for (var k = 0; k < 6; k++) { let c = 0.5 * (a + b); if (m + v * c > textureSampleLevel(nd, s, base + way * c, level).z) { a = c; } else { b = c; } }
+  return b * (1.0 - smoothstep(${NEAR.sure[0] - 0.6}, ${NEAR.sure[0]}, en)); }`.replaceAll('NCELL', (NEAR.n / NEAR.size).toFixed(1)));
+const fract = v => v - Math.floor(v);
+/** All numbers the look needs that change with the camera: where it stands in every tile, worked out exactly, because the mountain is kilometres wide. */
+export class Look {
+  mids = uniform(new THREE.Vector4()); // middles of both maps, counted from the camera
+  world = uniform(new THREE.Vector4()); // the same in the world, for the shape
+  rings = uniform(new THREE.Vector4());
+  vast = uniform(new THREE.Vector4()); // the same for the drifts further off
+  a11 = uniform(new THREE.Vector3());
+  a30 = uniform(new THREE.Vector3());
+  turned = [0, 1, 2].map(() => uniform(new THREE.Vector4()));
+  sun = uniform(new THREE.Vector3(0, 1, 0));
+  sunColor = uniform(new THREE.Vector3(1, 1, 1));
+  scale = uniform(1); // from its brightness to the game's
+  // Snow in shade is filled up: where the camera closes for slopes that face the sun, shade would sink to navy (55 77 122), and in wobble-fx it stays at 85 114 165. Snow takes these two instead of sunColor and scale: together they leave the sun as it is and give more of the sky.
+  sunHere = uniform(new THREE.Vector3(1, 1, 1));
+  filled = uniform(1);
+  tinted = uniform(new THREE.Vector3(1, 1, 1)); // in a film: from the light of this sky to that of the film's
+  level = this.filled.mul(this.tinted);
+  fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; }
+  grain = uniform(1);
+  probe = uniform(0); // to look for faults: 1 sun past the snow, 2 past everything else, 3 what soaks through, 4 sky seen, 5 height
+  shadeAt = uniform(new THREE.Vector4()); // corner of the cloud's shade from the camera, 1 / its size, how strong
+  ball = uniform(new THREE.Vector4()); // the ball he rolls, from the camera, and its radius (0: none): it hides sky from the snow round it
+  off1 = uniform(new THREE.Vector4()); off2 = uniform(new THREE.Vector4(0, 0, 1, 2)); // where the camera stands in the pictures of earlier riders; z: how much of them is seen; w: how much brighter the side of the sun is for whatever lies in the shade
+  constructor(maps) { this.maps = maps; } // { crystals, clods, nd, nl, ng, wd, wl, wg, sky, cast1, fd }: textures as nodes
+  follow(cam, near, wide, vast) {
+    const { x, y, z } = cam;
+    this.mids.value.set(near.x - x, near.y - z, wide.x - x, wide.y - z);
+    this.world.value.set(near.x, near.y, wide.x, wide.y);
+    this.rings.value.set(fract(x / NEAR.size), fract(z / NEAR.size), fract(x / WIDE.size), fract(z / WIDE.size));
+    const at = span => [fract(x / span), fract(z / span)]; this.off1.value.set(...at(closeSpan), ...at(midSpan)); this.off2.value.set(...at(wideSpan), this.off2.value.z, this.off2.value.w);
+    this.vast.value.set(vast.x - x, vast.y - z, fract(x / VAST.size), fract(z / VAST.size));
+    this.a11.value.set(fract(x / 1.1), fract(y / 1.1), fract(z / 1.1));
+    this.a30.value.set(fract(x / TILE), fract(y / TILE), fract(z / TILE));
+    [[x, z], [z, y], [x, y]].forEach(([a, b], i) => { const u = 0.8 * a - 0.6 * b, v = 0.6 * a + 0.8 * b; this.turned[i].value.set(fract(u / 0.41), fract(v / 0.41), fract(u / LARGE), fract(v / LARGE)); });
+  }
+  /** For the shape of the ground: how far the snow stands off the mountain at p. */
+  rise(p, gap, by) { return rise({ p, gap, mids: this.world, s: sampler(by), nd: this.maps.nd, wd: this.maps.wd }); }
+  /** How far the eye's ray goes on from the mesh to the snow. */
+  hit(near, m, way, slope, by) { return hit({ q: near, m, d: way, slope, mids: this.mids, rings: this.rings, s: sampler(by), nd: this.maps.nd }); }
+  /** For its colour. near3: the place from the camera; dx, dy: one point of the picture across and down. */
+  color({ near3, away: outside, far, dx, dy, slope, lit, world, own = NONE, given = OPENLY, ice = NONE, grain = this.grain, by }) {
+    const { maps, turned } = this;
+    if (outside) return away({ near: near3, far, slope, lit, sun: this.sun, sunColor: this.sunHere, grain: this.grain, s: sampler(by), sky: maps.sky }).mul(this.level);
+    return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, s: sampler(by), ...maps }).mul(this.level);
+  }
+}
+export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.38)); let y = min(vec3<f32>(1.0), 1.05 * x / (x + 0.42)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);
+/** The picture of the sky, mixed by hand from its four nearest points: the ground has no sampler to spare. */
+export const skyColor = wgslFn(`fn wbSkyColor(way: vec3<f32>, sun: vec3<f32>, t: texture_2d<f32>) -> vec3<f32> {
+  let q = wbSkyPlace2(way, sun) * 256.0 - 0.5; let f = fract(q); let a = vec2<i32>(floor(q));
+  return mix(mix(textureLoad(t, a, 0).rgb, textureLoad(t, a + vec2<i32>(1, 0), 0).rgb, f.x), mix(textureLoad(t, a + vec2<i32>(0, 1), 0).rgb, textureLoad(t, a + vec2<i32>(1, 1), 0).rgb, f.x), f.y); }
+${PLACES.replace('wbSkyPlace', 'wbSkyPlace2')}`);
+/** Thin cloud far up, combed into streaks by the wind; it glows with the light that passes through it (sky.mjs there). color: the sky behind it; much: 0 none. */
+export const streaks = wgslFn(`fn wbStreaks(color: vec3<f32>, way: vec3<f32>, sun: vec3<f32>, sunColor: vec3<f32>, much: f32, clock: f32) -> vec3<f32> {
+  if (much <= 0.0 || way.y < 0.02) { return color; }
+  let q = way.xz / (way.y + 0.10); let p = vec2<f32>(0.86 * q.x - 0.51 * q.y + clock * 0.002, 0.51 * q.x + 0.86 * q.y);
+  let bend = wbLayered(p * 0.55 + 3.0, 3); let bands = wbLayered(vec2<f32>(p.x * 0.42 + bend * 0.8, p.y * 1.9 + bend * 1.3), 5); let fine = wbLayered(vec2<f32>(p.x * 1.6 + bend * 2.0, p.y * 9.0), 4);
+  let cloud = smoothstep(0.02, 0.62, bands + 0.34 * fine) * smoothstep(0.02, 0.16, way.y) * much; let toward = max(0.0, dot(way, sun));
+  return mix(color, color * 0.82 + sunColor * (0.042 + 0.085 * pow(toward, 3.0) + 0.5 * pow(toward, 60.0) + 0.09 * smoothstep(0.09, 0.03, sun.y)), cloud * 0.75); }
+${NOISE}`);
+/** Ice in the air round the sun: a faint pillar over it and a soft glow. His ring at 22 degrees and its two bright spots are left out. */
+export const haze = wgslFn(`fn wbHaze(way: vec3<f32>, sun: vec3<f32>, sunColor: vec3<f32>, night: f32) -> vec3<f32> {
+  let apart = degrees(acos(clamp(dot(way, sun), -1.0, 1.0))); if (apart > 60.0) { return vec3<f32>(0.0); }
+  let here = normalize(way.xz + 1e-5); let there = normalize(sun.xz + 1e-5); let height = degrees(asin(clamp(way.y, -1.0, 1.0)) - asin(clamp(sun.y, -1.0, 1.0))); let around = degrees(acos(clamp(dot(here, there), -1.0, 1.0)));
+  let pillar = exp(-(around / 0.6) * (around / 0.6)) * exp(-abs(height) * 0.30) * smoothstep(-1.5, 1.0, height);
+  return (pillar * 0.10 + 0.018 * exp(-apart * 0.035) * smoothstep(60.0, 34.0, apart)) * mix(1.0, 0.18, night) * sunColor; }`);

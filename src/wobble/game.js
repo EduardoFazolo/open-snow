@@ -1,0 +1,305 @@
+import * as THREE from 'three/webgpu';
+import { texture, normalize, dot, smoothstep } from 'three/tsl';
+import { uniform } from '../shared.js';
+import { Rects, picture } from './job.js';
+import { crystals, clods } from './tiles.js';
+import { WobbleSky } from './sky.js';
+import { Field } from './field.js';
+import { Look, NEAR, WIDE, VAST, skyColor, haze, streaks } from './look.js';
+import { lights, usual, between, daylight, cool, shine } from './lights.js';
+import { Wind } from './wind.js';
+import { Flakes } from './flakes.js';
+import { Veils } from './veils.js';
+import { BOARD } from '../motion/skeleton.js';
+import { Glints } from './glints.js';
+import { Stars } from './stars.js';
+import { Glare } from './glare.js';
+import { Powder, BOX } from './powder.js';
+import { Throw } from './throw.js';
+import { drift } from './drift.js';
+// The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
+const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
+  lum = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+/** A colour with less of its own (much 1: all of it), as bright as before. */
+const paler = (v, much) => { const l = lum(...v); if (!(l > 1e-6)) return [0, 0, 0]; const w = v.map(x => (Math.max(x, 0) / l) ** much), k = l / lum(...w); return w.map(x => x * k); }; // no light at all: with the sun just gone it divided nothing by nothing, and the whole mountain was black
+const COLD = [0.84, 1, 1.24];
+/** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. */
+const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; return (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; };
+export class WobbleSnow {
+  share = 1;
+  wind = new Wind();
+  on = false;
+  layers = []; // what flies: see docs/WOBBLE.md
+  gust = 0.6; // metres a second, from wind.js
+  time = 0;
+  exposure = uniform(1); // what the camera makes of the game's light
+  balance = uniform(new THREE.Vector3(1, 1, 1)); // and what it takes for white
+  tints = [1, 1, 1];
+  whiter = 0.35;
+  lamplit = 2.2; // his curve against the game's own
+  night = uniform(0);
+  around = uniform(new THREE.Vector3()); // what the whole sky lights the air with, in the game's brightness
+  sunk = uniform(0); // how far the air before the mountains lies in the shade of the earth
+  combed = uniform(0); clock = uniform(0); // thin streaks of cloud far up: how much of them, and how long the wind has drawn at them
+  disc = uniform(1); // how much of the sun itself is seen: nothing through a closed cloud
+  corner = uniform(0.5); // how much darker the corners are
+  constructor(renderer) {
+    const device = renderer.backend.device;
+    Object.assign(this, { renderer, device });
+    this.rects = new Rects(device);
+    this.ice = crystals(device); this.clods = clods(device);
+    this.air1 = new WobbleSky(device);
+    const field = o => new Field(renderer, this.rects, this.clods.heights, o), nobody = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    device.queue.writeTexture({ texture: nobody }, new Uint8Array([128, 128, 26, 128]), {}, [1, 1]);
+    this.old = { map: picture(device, NEAR.n, 'rgba16float'), n: NEAR.n, span: NEAR.size, move: NEAR.n / 32 }; // the tracks of earlier riders, cell on cell with the near map
+    this.wide = field({ size: WIDE.size, n: WIDE.n, m: WIDE.n, every: 4, move: 16, snap: 32, edge: Math.round((10 * WIDE.n) / WIDE.size), fine: false, old: nobody });
+    this.near = field({ size: NEAR.size, n: NEAR.n, m: NEAR.n / 2, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.wide, old: this.old.map });
+    this.vast = field({ size: VAST.size, n: VAST.n, every: 8, move: 32, plain: true });
+    this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));
+    { const { maps } = this.powder; this.layers.push((this.veils = new Veils(device, maps, this.wind)), (this.flakes = new Flakes(device, maps, this.wind))); }
+    this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(this.near.light), ng: foreign(this.near.glow), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
+    this.look.lumps = foreign(this.clods.heights);
+    this.map = foreign(this.air1.map);
+    this.stars = new Stars(device, this); this.glints = new Glints(device, this); this.glare = new Glare(device);
+    this.layers.unshift(this.stars, this.glints); // on the snow, so under everything that flies
+    const none = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+    this.picture = texture(new THREE.ExternalTexture(none)); // what flies, over the finished picture
+    this.none = none;
+    this.up = device.createBuffer({ size: 256, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    globalThis.newSnow = this;
+  }
+  /** Somebody has been here before (src/replay/snow-history.js). far: their picture of 512 m, for the wide map. */
+  ridden(history, far) {
+    this.history = history; this.wide.takes(far);
+    this.near.earlier = r => history.shape(this.terrain.snowDay.state, r);
+  }
+  /** The colour of the sky, in the game's brightness. */
+  skyAt = d => skyColor({ way: d, sun: this.look.sun, t: this.map }).mul(this.look.scale);
+  /** The whole sky as the camera sees it, with the glow of ice in the air round the sun, and the sun itself. */
+  dome(d) {
+    const { look } = this, to = normalize(d).toVar(), sun = look.sunColor;
+    return streaks({ color: skyColor({ way: to, sun: look.sun, t: this.map }), way: to, sun: look.sun, sunColor: sun.mul(this.disc), much: this.combed, clock: this.clock }).add(haze({ way: to, sun: look.sun, sunColor: sun.mul(this.disc), night: this.night }))
+      .add(sun.mul(this.night.mul(-886).add(900)).mul(smoothstep(0.9999865, 0.9999925, dot(to, look.sun))).mul(this.disc)).mul(look.scale);
+  }
+  join(o) {
+    Object.assign(this, o);
+    const { terrain } = this, wild = p => { const c = terrain.ctlOf(p), street = terrain.firmAt(p).toVar(); return c.r.oneMinus().mul(c.g.oneMinus()).clamp(0, 1).mul(street.oneMinus()).sub(street); }; // as `wildAt`
+    for (const f of [this.near, this.wide, this.vast]) f.over(p => terrain.groundShape(p), wild);
+    this.relight();
+  }
+  /** He lands. impact: metres per second. */
+  land(impact) { this.hit = Math.max(this.hit ?? 0, impact); }
+  /** Something of his body strikes the snow. e: { point, force, speed, material }. */
+  blow(e) { if (e.material === 'powder' || e.material === 'piste') this.blows.push(e); }
+  blows = [];
+  get flies() { return this.layers.some(l => l.flies); }
+  left = 0;
+  was1 = new THREE.Vector3(1e9, 0, 0); // where he was when the light was measured
+  back = 1;
+  faced = 1; // how much less light the camera takes in where the slope faces the sun
+  fast = true; // nothing seen yet: at once
+  follow = 0.6; // how far the camera goes with the light: 0 not at all, 1 all the way
+  opens = -0.5; // and in the shade: there it stays as in the sun and rather closes a little. If it opened, the sunlit mountains over there burnt out to cream. What is missing the snow gets back alone (`fill`), as a camera of today does it
+  lift = 1.15; // how much of that it gets back
+  bright = 1;
+  usual = 0.36; // how much light his level floor throws back at his golden hour
+  pass(dt) { this.left += dt; }
+  /** The sun, the sky and what the camera makes of them. */
+  relight() {
+    const { sky, terrain } = this, film = terrain.snowDay.filmed.value > 0; if (film !== this.film) { this.film = film; this.was = null; this.fast = true; }
+    const k = sky.key, snowing = terrain.snowing?.value ?? 0, own = sky.ambient, blue = film ? clamp((0.84 - own.r / Math.max(own.b, 1e-6)) / 0.42, 0, 1) : 1, now = [k.x, k.y, k.z, sky.elevation, sky.night, snowing, blue]; // a closed sky in a film: as grey from every side here too
+    if (!this.was || now.some((v, i) => Math.abs(v - this.was[i]) > (i === 3 ? 0.08 : i > 3 ? 0.01 : 0.0012))) {
+      this.was = now;
+      const day = between(daylight(clamp(sky.elevation, 0.5, 60)), lights.whiteout, snowing), kind = (this.kind = between(film ? { ...day, gray: 1 - blue } : day, lights.moon, sky.night)), el = sky.elevation, tint = cool(el), moonlit = k.y !== sky.sun.y;
+      // Once the sun is gone the moon takes its place, but what one sees by for half an hour more is the sun's last glow in the sky: as strong beside the moon as in the game.
+      const rise = clamp((-5.5 - el) / 6.5, 0, 1), m = rise * rise * (3 - 2 * rise), glow = 0.038 * Math.min(1.3, sky.dusk), side = Math.sign(k.x * sky.sun.x + k.z * sky.sun.z) || 1,
+        c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) })
+          : this.air1.update([k.x, k.y, k.z], { ...kind, tint, snow: Math.min(1, shine(el) / 0.06) });
+      this.look.sun.value.set(k.x, k.y, k.z); this.look.sunColor.value.set(...c); this.night.value = sky.night; this.disc.value = 1 - kind.gray; this.combed.value = this.disc.value * (this.streaky ?? 1); this.clock.value = this.time ?? 0;
+      this.#measure();
+    }
+    // Both kinds of light side by side: how bright flat snow is in the game, and how bright here. Trees, rock and people keep the game's light, and one camera sees all of it.
+    const [r, g, b] = this.skyUp ?? this.look.sunColor.value.toArray().map(v => v * 0.2 + 1e-3), s = this.look.sunColor.value, flat = Math.max(k.y, 0), S = sky.snowSun, A = this.#ownSky(),
+      his = 0.94 * lum(s.x * flat + r, s.y * flat + g, s.z * flat + b), ours = 0.93 * (lum(S.r, S.g, S.b) * flat + lum(A.r, A.g, A.b));
+    this.look.scale.value = ours / Math.max(his, 1e-6);
+    this.around.value.set(r, g, b).multiplyScalar(this.look.scale.value); this.sunk.value = 0.9 * clamp((1.5 - sky.elevation) / 4, 0, 1);
+    // His exposure is chosen for a level floor under a low sun. Here the camera measures the open snow it has before it (nine places, in the sun or in shade): the more light that throws back, the less it takes in,
+    // never all the way: noon stays brighter than evening. Without it slopes that face the sun burnt out to a white sheet without grain or glitter.
+    const { x, z } = this.play.at; if (Math.abs(x - this.was1.x) + Math.abs(z - this.was1.z) > 30) this.fast = true; // set down somewhere else
+    const f = this.falls?.() ?? flat, m = [s.x * f + r, s.y * f + g, s.z * f + b], all = lum(...m), there = 0.94 * all, sunny = clamp((lum(s.x, s.y, s.z) * f) / Math.max(all, 1e-6), 0, 1), day = (1 - sky.night) * clamp((sky.elevation + 3) / 4, 0, 1),
+      more = this.usual / Math.max(there, 1e-6), clear = day * (1 - snowing), goal = clamp((more ** (more > 1 ? this.opens : this.follow) * this.bright) / this.kind.exposure, 0.2, Math.max(1, 3.2 / this.kind.exposure)) ** clear, back = (more > 1 ? more ** (0.9 - this.opens) : 1) ** (this.lift * clear),
+      white = this.whiter * (1 - sunny) * day * (1 - snowing), // while it snows all light is the same from everywhere, and his own exposure is right as it stands
+      gains = m.map(v => clamp(all / Math.max(v, 1e-6), 0.4, 2.5) ** white), full = this.look.filled.value / this.look.scale.value, [r1, g1, b1] = [s.x * f + r * full, s.y * f + g * full, s.z * f + b * full]; // a warm sun and a blue sky, one over the other, are pink: snow in the sun may be warm, never pink
+    gains[1] *= clamp(Math.sqrt(r1 * b1) / Math.max(g1, 1e-6), 0.9, 1.2) ** (sunny * clear);
+    const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
+    this.tints = gains.map(v => v * same);
+    this.was1.set(x, 0, z); this.there = there; this.his = his;
+    const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * 1.2);
+    if (Number.isFinite(goal + back)) { this.faced += (goal - this.faced) * near; this.back += (back - this.back) * near; ['x', 'y', 'z'].forEach((c, i) => (this.balance.value[c] += (this.tints[i] - this.balance.value[c]) * near)); }
+    this.look.fill(clamp(Math.max(1, this.faced ** -this.fills) * this.back, 1, 3.6));
+    // Everything that is not snow (rock, houses, cars, people) stands in the same light as the snow beside it. With the light of the game white cars were cream under this sun, and rock in shade shone brown out of blue snow.
+    const same1 = film ? 0 : this.shared * day * (1 - snowing), l = this.look.scale.value, up1 = this.look.filled.value;
+    terrain.sunColor.value.copy(S).lerp(this.tone.setRGB(...paler([s.x * l, s.y * l, s.z * l], this.calm)), same1); terrain.rockShade.value = 0.8 + (this.rocky - 0.8) * same1; terrain.rockTint.value.set(1.3 - 0.3 * same1, 1, 0.78 + 0.27 * same1); this.lent.copy(terrain.ambient.value.copy(A).lerp(this.tone.setRGB(...[r, g, b].map((v, i) => v * up1 * COLD[i] ** (this.cold * (1 - sunny)))), same1));
+    // With the sun down the lamps of the village are the light, and they were set for the camera of the game: hand over to it.
+    this.exposure.value = ((this.kind.exposure * this.faced) / this.look.scale.value) ** day * (this.lamplit * (1 - 0.36 * clamp((sky.elevation + 8) / 4.5, 0, 1)) * this.renderer.toneMappingExposure) ** (1 - day);
+    this.skyHere = this.skyUp; if (film) this.#filmed(S, A, blue, r, g, b); else this.look.tinted.value.set(1, 1, 1);
+  }
+  /** A real film knows its own weather, light and camera (src/replay/): there this snow lies in the light of the film, and the picture is drawn as it always was. blue: how blue its sky is; r, g, b: what the sky here throws on flat snow. */
+  #filmed(S, A, blue, r, g, b) {
+    const { look } = this, sky = [A.r, A.g, A.b], tint = [r, g, b].map((v, i) => clamp((sky[i] * (1 + (this.shady[i] - 1) * blue)) / Math.max(v, 1e-4), 1e-3, 50));
+    // His snow is a hair blue in itself and his camera takes that away again; the camera of the film does not.
+    look.scale.value = look.filled.value = 1; look.tinted.value.set(tint[0] * 1.01, tint[1], tint[2] * 0.97); look.sunColor.value.set(S.r, S.g, S.b); look.sunHere.value.set(S.r / tint[0], S.g / tint[1], S.b / tint[2]);
+    this.around.value.set(...sky); this.sunk.value = 0; this.skyHere = sky;
+  }
+  shady = [2.4, 1.7, 1.18]; // under a blue sky the camera of the films drew shade on snow lighter and greyer than the sky alone makes it; under a grey one there is nothing to change. Measured beside the films of the game
+  /** The air of a day when it snows, near the ground: in wobble-fx one sees 13 m, which nobody can ride in; here some 150, and from high above as far as in the game, or there would be no map. */
+  thick(air, up) { return air * (1 + (2 * (this.terrain.snowing?.value ?? 0)) / (1 + up / 25)); }
+  /** How much light the whole sky throws on flat snow: read back from its picture, a moment later. */
+  async #measure() {
+    if (this.up.mapState !== 'unmapped') return void (this.late = true);
+    this.late = false;
+    const e = this.device.createCommandEncoder();
+    e.copyTextureToBuffer({ texture: this.air1.light, origin: [32, 63] }, { buffer: this.up, bytesPerRow: 256 }, [1, 1]);
+    this.device.queue.submit([e.finish()]);
+    await this.up.mapAsync(GPUMapMode.READ);
+    const before = this.skyUp;
+    this.skyUp = [...new Uint16Array(this.up.getMappedRange(), 0, 3)].map(THREE.DataUtils.fromHalfFloat);
+    if (!before || before.some((v, i) => Math.abs(this.skyUp[i] / Math.max(v, 1e-6) - 1) > 0.12)) this.fast = true; // another hour or another day, not the slow way of the sun: the camera follows at once, or it kept the white of the blue sky from before and the first seconds of a snowing day were beige
+    this.up.unmap();
+    if (this.late) this.#measure(); // the light has changed again in the meantime: the first answer would stay for good
+  }
+  #board() {
+    const { p, q } = this.play.figure.world[BOARD], v = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(q), N = v(0, 1, 0), at = p.clone().addScaledVector(N, -0.012);
+    return { at, a: at.toArray(), T: v(0, 0, -1).toArray(), S: v(1, 0, 0).toArray(), q: q.clone() };
+  }
+  cold = 1.6; // how blue things in the shade are: snow brings its own blue along, tar and walls beside it turned brown
+  calm = 0.45; // how much of the sun's colour things take: snow mixes it with blue light from within and stays white, a white car has nothing to mix it with, and his curve makes every colour stronger
+  rocky = 0.22; // rock in shade was lifted, and warmly, for the darker curve of the game (rockShade, rockTint in src/terrain-view.js)
+  shared = 1; // how much of the light of the snow everything else gets (0: the light of the game)
+  tone = new THREE.Color(); lent = new THREE.Color(-1, -1, -1); mine = new THREE.Color();
+  /** The light of the game's own sky: the ground writes it now and then, in between it still holds what was lent to it. */
+  #ownSky() { const A = this.terrain.ambient.value; return A.equals(this.lent) ? this.mine : this.mine.copy(A); }
+  fills = 0.85; // how much of what the camera closes the shade gets back (1: all)
+  glows = 0.8; // his cloud throws more light back than snow does: right in the sun, in the shade it shone like a lamp
+  own = 1.7; // how much higher it flies while he looks through his own eyes
+  shows = 0.8; // how much thinner the cloud is between the camera and him
+  steps = []; // boots that come down, from play.js
+  few = 1; // how many single flakes glitter in the sun on a clear day, as in wobble-fx
+  step() {
+    const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1), s = play.strapping, before = this.last, pushes = [];
+    this.relight();
+    this.left = 0; this.fast = false;
+    if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
+    this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value, this.film ? 0 : this.kind.snowfall * this.few); this.gust = this.wind.gust;
+    this.on = (r.sink != null || r.stance === 'ride' || r.stance === 'still') && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
+    this.last = null;
+    if (this.on) {
+      const now = this.#board();
+      if (Number.isFinite(now.a[0] + now.a[1] + now.a[2] + now.q.x + now.q.w)) { // a place that is no number keeps the graphics chip counting for ever
+        this.last = now;
+        const from = before && before.at.distanceTo(now.at) < 4 ? before : now;
+        if (r.grounded && (from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S });
+      }
+    }
+    for (const b of this.steps.splice(0, 8)) pushes.push(b); // what does not fit waits for the next picture
+    const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass(), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
+    const h = this.history;
+    if (h?.own.stale) { h.own.stale = false; this.near.anew = true; }
+    if (h && h.levels[2].times !== this.seenTimes) { this.seenTimes = h.levels[2].times; this.wide.anew = true; }
+    if (Number.isFinite(x + z)) { this.vast.stepPlain(pass, x, z); this.wide.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); this.near.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); }
+    pass.end();
+    this.rects.send();
+    if (Number.isFinite(x + z)) this.#air(e, dt, before, pushes);
+    this.device.queue.submit([e.finish()]);
+    this.look.follow(this.cam.position, this.near.mid, this.wide.mid, this.vast.mid);
+    const { corner, cell } = this.powder.now;
+    this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / (BOX * cell), this.powder.started ? 1 : 0);
+  }
+  /** Everything that flies, one picture on. */
+  #air(e, dt, before, pushes) {
+    const { play, look, powder, terrain, sky } = this, { ground } = play, r = play.rider, now = this.last, rag = play.falling ? play.figure.ragdoll : null, at = rag ? rag.center : now ? now.at : play.at, height = (x, z) => ground.height(x, z) + this.rise, G = this.up3 ??= new THREE.Vector3();
+    ground.normal(at.x, at.z, G);
+    this.rise = rag || !Number.isFinite(at.x + at.z) ? 0 : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
+    const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws ??= new Throw(powder, height), was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
+      vel = dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
+    was.copy(at); put.high = play.first ? this.own : 1;
+    vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground
+    this.time += dt;
+    if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
+      const v = a => new THREE.Vector3(...a);
+      if (now && before && r.grounded && before.at.distanceTo(now.at) < 4) put.board({ at: before.at, T: v(before.T), S: v(before.S) }, { at: now.at, T: v(now.T), S: v(now.S), N: v(now.S).cross(v(now.T)) }, vel, G, dt, soft);
+      if (this.hit > 1.5 && (now || rag)) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.34, clamp(this.hit / 5, 0.3, 1.5), clamp(this.hit / 14, 0.05, 0.26) * soft, vel, sky.key, G); }
+      if (rag) { if (!this.fell) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.36, clamp(0.5 + vel.length() / 14, 0.4, 1.4), 0.2 * soft, vel.clone().multiplyScalar(0.5), sky.key, G); put.wave(p, vel, Math.min(1.4, 0.4 + vel.length() / 12) * soft, soft, G); } const p = at.clone(); p.y = Math.min(p.y, height(p.x, p.z) + 0.2); put.plough(p, vel, 0.3, dt, G); }
+      for (const e of this.blows) {
+        const hit = Math.min((e.force / 260) ** 0.6, 1.5), p = new THREE.Vector3(e.point.x, height(e.point.x, e.point.z), e.point.z);
+        if (hit > 0.35 && Number.isFinite(p.x + p.y + p.z)) put.wave(p, vel, hit * soft, soft, G);
+      }
+      for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare && now) put.plough(v([t.p.x, t.p.y + 0.02, t.p.z]), vel, 0.05 + 0.4 * t.deep, dt, G); // a glove in the snow
+      for (const p of pushes) if (p.kind > 2) put.kick(p.a[0], height(p.a[0], p.a[2]), p.a[2], Math.PI - p.turn);
+    }
+    if (this.rolls?.length) { const { a, radius } = this.rolls[0], { b } = this.rolls.at(-1); if (dt > 0) put.plough(new THREE.Vector3(...b), new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(Math.max(dt, 1 / 120)).clampLength(0, 8), radius, dt, G, 0.12); this.rolls.length = 0; }
+    const full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1); // how much of the light is the sun's
+    this.fell = !!rag; this.hit = 0; this.blows.length = 0;
+    this.o = { dt, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
+    powder.gust = this.gust;
+    for (const l of this.layers) l.step?.(e, this.o);
+  }
+  /** How far the snow under his board stands over the survey: he rides over the mounds one sees, the faster the more of them he goes straight through. Only what is drawn: the ride itself (src/rider.js) knows nothing of it. */
+  carries(at, r, dt) {
+    const { ground } = this.play, wild = wildAt(ground, at.x, at.z), dx = Math.sin(r.heading) * 0.55, dz = -Math.cos(r.heading) * 0.55, v = r.vel.length();
+    const goal = r.grounded ? (drift(at.x, at.z, wild) + drift(at.x + dx, at.z + dz, wild) + drift(at.x - dx, at.z - dz, wild)) / 3 : 0, far = !this.carried || this.carried.distanceTo(at) > 4;
+    this.carried = (this.carried ?? new THREE.Vector3()).copy(at); this.raised = far ? goal : this.raised + (goal - this.raised) * (1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 1.5) * dt));
+    return this.raised;
+  }
+  raised = 0; rise = 0;
+  /** The ground as somebody on foot meets it: the survey with the drifts of the wind on it, as it is drawn. */
+  onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + drift(x, z, wildAt(ground, x, z)) }); }
+  /** A ball that rolls from a to b, its middle in the world: it presses its groove and throws a little snow. */
+  roll(a, b, radius) {
+    if (![...a, ...b, radius].every(Number.isFinite)) return;
+    this.steps.push({ kind: 2, a, b, radius, much: 0.5 });
+    (this.way ??= []).push({ a, b, radius }); if (this.way.length > 90) this.way.shift();
+    (this.rolls ??= []).push({ a, b, radius });
+  }
+  /** Something pressed or dug into the snow: a hollow r wide and deep metres deep, along (ax, az). y: height of the snow. */
+  hollow(x, y, z, { ax = 0, az = 0, r = 0.09, depth = 0 }) {
+    if (depth < 0.004 || !Number.isFinite(x + y + z + ax + az + r + depth)) return;
+    const radius = Math.max((r * r + depth * depth) / (2 * depth), r); // part of a ball of this size
+    this.steps.push({ kind: 2, a: [x, y - depth + radius, z], b: [x + ax, y - depth + radius, z + az], radius: Math.min(radius, 0.6) });
+  }
+  /** A boot that comes down. y: how high its sole ends up. */
+  boot(x, y, z, turn, left) { this.steps.push({ kind: left ? 4 : 3, a: [x, y, z], b: [x, y, z], turn });
+    // He walks in the groove of the ball he pushes: it comes last, so it stays one groove, and his prints stand beside it.
+    const near = this.way?.filter(r => Math.hypot(r.b[0] - x, r.b[2] - z) < 0.34 + r.radius);
+    if (near?.length > 1) for (const [i, j] of [[0, near.length >> 1], [near.length >> 1, near.length - 1]]) this.steps.push({ kind: 2, a: near[i].a, b: near[j].b, radius: near[j].radius, much: 0 });
+  }
+  /** What flies, once the picture and its depth are finished: all layers into one picture that is laid over it. */
+  air() {
+    if (!this.o) return;
+    const { cam, renderer, device, view: scene } = this, has = t => renderer.backend.get(t).texture, depth = has(scene.renderTarget.depthTexture), light = !this.film && this.aa.getTextureNode && has(this.aa.getTextureNode().value); if (!depth) return;
+    const size = renderer.getDrawingBufferSize((this.size2 ??= new THREE.Vector2())).multiplyScalar(this.share).round(), w = Math.max(8, size.x), h = Math.max(8, size.y), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
+    const e = device.createCommandEncoder(), flying = this.layers.filter(l => l.flies),
+      eye = { eye: cam.position, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], tanX: tanY * cam.aspect, tanY, w, h, depth, P10: P[10], P14: P[14], mark: has(scene.renderTarget.textures[0]), shutter: this.shutter.value };
+    let some = []; // what is to be seen from here: from high up there may be nothing, and then no empty picture is drawn
+    if (flying.length) {
+      const pass = e.beginComputePass({ label: 'air seen' });
+      some = flying.filter(l => l.seen?.(pass, this.o, eye) !== false);
+      pass.end();
+    }
+    if (some.length) {
+      if (this.drawn?.width !== w || this.drawn?.height !== h) {
+        this.drawn?.destroy(); this.close?.destroy();
+        const t = format => device.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+        this.drawn = t('rgba16float'); this.close = t('depth32float');
+      }
+      const r = e.beginRenderPass({ label: 'air drawn', colorAttachments: [{ view: this.drawn.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }], depthStencilAttachment: { view: this.close.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
+      for (const l of some) l.paint?.(r, this.o, eye);
+      r.end();
+    }
+    if (light) this.glare.step(e, { light, flying: some.length ? this.drawn : null, sunColor: this.look.sunColor.value, o: this.o, view: eye, sun: (this.clear?.() ?? 1) * this.disc.value });
+    device.queue.submit([e.finish()]);
+    const now = some.length ? this.drawn : null;
+    if (this.shown !== now) { this.shown = now; this.picture.value = now ? new THREE.ExternalTexture(now) : (this.blank ??= new THREE.ExternalTexture(this.none)); }
+  }
+  get bytes() { return this.near.bytes + this.wide.bytes + this.vast.bytes + this.glare.bytes + this.layers.reduce((n, l) => n + (l.bytes ?? 0), 0); }
+}

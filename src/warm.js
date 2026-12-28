@@ -3,6 +3,21 @@
 // and target. The game itself knows best: one frame is rehearsed, with every "draw" turned into "get ready to draw exactly this".
 const STUCK = 15000; // milliseconds without a single program finished: something is broken
 
+// Some hide themselves in every picture while they have nothing to show, or count none: `userData.held` asks them to stay for the rehearsal.
+const hold = o => {
+    o.visible = o.userData.held = true;
+    if (o.count === undefined) return;
+    let own = o.count; // what it counts meanwhile
+    Object.defineProperty(o, 'count', { get: () => own || 2, set: v => (own = v), configurable: true, enumerable: true });
+    o.userData.held = () => own;
+  },
+  free = (o, seen) => {
+    const { held } = o.userData;
+    if (held) o.visible = seen;
+    if (held?.call) Object.defineProperty(o, 'count', { value: held(), writable: true, configurable: true, enumerable: true });
+    delete o.userData.held;
+  };
+
 /** Everything the title and the first seconds of riding need. When it fails in any way, what it made is thrown away and the game starts as it did without it.
     place: puts the camera where the first picture is taken from. kernels: objects whose own compute passes are wanted.
     hidden: things that are not in the first picture, but in one of the next. */
@@ -58,10 +73,10 @@ export async function warm(game, place, kernels, hidden) {
         failed(e); // the frame round it goes on: it has things of the mountain in its hands and must put them back
       }
     };
-    hidden = hidden.filter(o => !o.visible);
-    for (const o of hidden) o.visible = true;
+    hidden = hidden.map(o => [o, o.visible]);
+    for (const [o] of hidden) hold(o);
     game.frame();
-    for (const o of hidden.splice(0)) o.visible = false;
+    for (const o of hidden.splice(0)) free(...o);
     for (const job of jobs) await job; // some ask for more on the way
     delete renderer.render;
     if (fault) return;
@@ -96,7 +111,7 @@ export async function warm(game, place, kernels, hidden) {
   clearTimeout(timer);
   for (const k of makers) delete device[k];
   delete renderer.render;
-  for (const o of hidden) o.visible = false;
+  for (const o of hidden) Array.isArray(o) && free(...o);
   cam.position.copy(was.position); // no trace of the rehearsal: the eye measures the light from where the camera was
   cam.quaternion.copy(was.quaternion);
   cam.updateMatrixWorld();

@@ -117,6 +117,11 @@ export class Ice {
       firm.mulAssign(cover.oneMinus());
     });
   }
+  /** The same on the snow of src/wobble/, which already knows what light it sends back: here it takes the colour of ice or slush. where: how much of a run or street this is. */
+  tint({ ice: { today, on, dust, deep }, where }) {
+    const slick = on.mul(dust.mul(0.65).oneMinus()), ice = mix(vec3(0.56, 0.68, 0.82), vec3(0.42, 0.56, 0.74), smoothstep(0.35, 0.75, deep)) /* strong, because light on snow is squeezed hard on its way into the picture */, slush = today.z.mul(where).mul(this.cover(today).oneMinus()).min(1);
+    return mix(vec3(1), ice, slick.mul(0.92)).mul(vec3(0.40, 0.33, 0.25).mul(slush).oneMinus());
+  }
   /** The sun and the sky in it. */
   shine({ ice: { on, dust }, N, V, L, sun, lit }) {
     const out = vec3(0).toVar();

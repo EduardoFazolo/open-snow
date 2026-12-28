@@ -56,8 +56,11 @@ const powder = bad.length
         flying = [g.powder.mesh, g.powder.shade, g.spray.mesh],
         S = globalThis.newSnow, // the snow the board itself throws: it only moves in pictures that are drawn
         blank = function () {
-          this.flies = false;
+          const { layers } = this; // the snow of the trial (src/wobble/): without its layers nothing flies
+          if (layers) this.layers = [];
+          else this.flies = false;
           Object.getPrototypeOf(this).air.call(this);
+          if (layers) this.layers = layers;
         },
         look = async () => {
           for (let i = 0; i < 9; i++) {
@@ -77,31 +80,34 @@ const powder = bad.length
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
       try {
-        g.powder.clear();
-        P.start(-4231, 331, 6.1, 15);
-        for (let i = 0; i < 106; i++) {
-          Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
-          g.sim(1 / 60);
-          if (i > 45) {
-            await new Promise(requestAnimationFrame);
-            g.frame();
+        // Twice: where the dust curls is chance, and one throw alone gave 7 to 11 for the same snow.
+        for (let turn = 0; turn < 2; turn++) {
+          g.powder.clear();
+          P.start(-4231, 331, 6.1, 15);
+          for (let i = 0; i < 106; i++) {
+            Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
+            g.sim(1 / 60);
+            if (i > 45) {
+              await new Promise(requestAnimationFrame);
+              g.frame();
+            }
+            if (i !== 85 && i !== 95 && i !== 105) continue;
+            const on = await look(),
+              was = flying.map(m => m.visible);
+            for (const m of flying) m.visible = false;
+            if (S) S.air = blank;
+            const off = await look();
+            if (S) delete S.air;
+            flying.forEach((m, k) => (m.visible = was[k]));
+            let n = 0;
+            for (let k = 0; k < on.length; k += 4) n += Math.max(...[0, 1, 2].map(c => Math.abs(on[k + c] - off[k + c]))) > 9;
+            sum += (400 * n) / on.length / 3;
           }
-          if (i !== 85 && i !== 95 && i !== 105) continue;
-          const on = await look(),
-            was = flying.map(m => m.visible);
-          for (const m of flying) m.visible = false;
-          if (S) S.air = blank;
-          const off = await look();
-          if (S) delete S.air;
-          flying.forEach((m, k) => (m.visible = was[k]));
-          let n = 0;
-          for (let k = 0; k < on.length; k += 4) n += Math.max(...[0, 1, 2].map(c => Math.abs(on[k + c] - off[k + c]))) > 9;
-          sum += (400 * n) / on.length / 3;
         }
       } finally {
         Math.random = dice;
       }
-      return +sum.toFixed(1);
+      return +(sum / 2).toFixed(1);
     });
 if (powder !== null && powder < LEAST)
   bad.push(

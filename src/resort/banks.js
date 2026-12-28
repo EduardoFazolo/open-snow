@@ -64,6 +64,7 @@ export async function banks(resort, basic) {
     mesh.count = 0;
     mesh.userData.spots = [];
     resort.group.add(mesh);
+    resort.seldom.push(mesh);
     return { mesh, a, b, room, n: 0 };
   };
   const nearest = make(net(56, 26), 90, true), fine = make(net(24, 14), 420), plain = make(net(7, 5), 1300);

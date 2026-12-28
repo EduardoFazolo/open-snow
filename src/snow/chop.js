@@ -2,12 +2,12 @@ import { wgslFn } from 'three/tsl';
 import { NearestFilter, NoColorSpace, RepeatWrapping, LinearMipmapLinearFilter, Texture, ImageBitmapLoader } from 'three/webgpu';
 import { bringPicture } from '../bring.js';
 import { lightNew } from '../snowlight/on.js';
-import { maps, smaller } from '../graphics.js';
+import { letGo, maps, smaller } from '../graphics.js';
 import { closeSpan, midSpan, wideSpan, fitted } from '../replay/snow-history.js';
 // Broken snow on a ridden run: lumps of every size with a true height (tools/bake_chop.py lays each one down for itself). Free riding only.
 // How much of it lies somewhere is told by sinking the whole field into the ground: where little lies only the highest lumps look out, each still whole and in its
 // own shape. Fading them instead would turn them into flat stains.
-export const lumpMap = Object.assign(new Texture(), {
+export const lumpMap = Object.assign(letGo(new Texture()), {
   wrapS: RepeatWrapping,
   wrapT: RepeatWrapping,
   flipY: false,

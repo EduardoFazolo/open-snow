@@ -10,6 +10,7 @@ import { Roll } from './roll.js';
 import { Crumbs, lumpMaterial } from './look.js';
 import { KINDS, Trim } from './trim.js';
 import { tileOf } from './clay.js';
+import { openStore } from './keep.js';
 import { TrimLook } from './trim-look.js';
 import { HAND, CHEST, HEAD, BELLY } from '../motion/skeleton.js';
 
@@ -59,7 +60,7 @@ export class Hands {
     Object.assign(this, { ground, walker, figure, tracks });
     this.snow = tracks.worked ?? null;
     this.roll = new Rolling(this);
-    if (this.snow) this.trim = new Trim({ clay: this.snow.clay, ready: (x, z) => this.snow.ready(x, z, 0.3), floor: (x, z) => this.floor(x, z), height: (x, z) => ground.height(x, z) });
+    if (this.snow) this.trim = new Trim({ clay: this.snow.clay, ready: (x, z) => this.snow.ready(x, z, 0.3), floor: (x, z) => this.floor(x, z), height: (x, z) => ground.height(x, z), store: openStore('open-snow-things' + this.snow.store), older: this.snow.store ? openStore('open-snow-things') : null });
   }
   /** Once the world can be drawn. */
   join(terrain, forest) {
@@ -113,8 +114,13 @@ export class Hands {
     }
     return this.ground.height(x, z) + h;
   }
-  dig(x, z, o) {
+  /** Pressed into the ground's own map, whichever snow lies there. */
+  mark(x, z, o) {
     this.tracks.close?.hand(x, z, o);
+    this.tracks.wobble?.hollow(x, this.ground.height(x, z), z, o);
+  }
+  dig(x, z, o) {
+    this.mark(x, z, o);
     this.digs.push({ x, z, ax: 0, az: 0, depth: 0, pile: 0, ...o });
     if (this.digs.length > 120) this.digs.shift();
   }
@@ -884,7 +890,7 @@ export class Hands {
       y3.copy(this.turnOut(b.set(-0.35, 0, -1), b)).addScaledVector(z3, -b.dot(z3)).normalize();
       x3.crossVectors(y3, z3);
       this.board = { p: k, q: new THREE.Quaternion().setFromRotationMatrix(m4.makeBasis(x3, y3, z3)), on: new Glide() };
-      this.tracks.close?.hand(k.x - 0.13 * x3.x, k.z - 0.13 * x3.z, { ax: 0.26 * x3.x, az: 0.26 * x3.z, r: 0.03, depth: 0.05, crumbs: 0.3 });
+      this.mark(k.x - 0.13 * x3.x, k.z - 0.13 * x3.z, { ax: 0.26 * x3.x, az: 0.26 * x3.z, r: 0.03, depth: 0.05, crumbs: 0.3 });
     }
     const B = this.board;
     if (!B) return;
@@ -926,6 +932,7 @@ export class Hands {
     this.place();
   }
   place() {
+    this.#beneath();
     for (const p of this.held ? [this.held, ...this.pieces] : this.pieces) {
       p.mesh.position.copy(p.pos);
       p.mesh.quaternion.copy(p.q);
@@ -933,6 +940,13 @@ export class Hands {
       // his own shadow on it: chest, belly and head between it and the sun
       if (p === this.held || p.v || p.pos.distanceTo(this.walker.pos) < 3) p.mesh.userData.sun = this.#sun(p);
     }
+  }
+  /** The nearest large ball hides sky from the snow round it. */
+  #beneath() {
+    const at = this.tracks.wobble?.look.ball.value;
+    if (!at) return;
+    const e = this.tracks.wobble.cam?.position, p = this.roll.ball ?? this.pieces.findLast(p => p.r > 0.07 && p.pos.distanceToSquared(this.walker.pos) < 16);
+    p && e ? at.set(p.pos.x - e.x, p.pos.y - e.y, p.pos.z - e.z, p.r) : at.set(0, 0, 0, 0);
   }
   #sun(p) {
     const L = this.terrain.sunDir.value, F = this.figure.world;

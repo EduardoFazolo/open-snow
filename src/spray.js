@@ -400,7 +400,7 @@ export class Spray {
       this.blow += dt;
       const g = (this.gust = Math.max(0, 0.45 + 0.55 * Math.sin(this.blow * 0.23) + 0.35 * Math.sin(this.blow * 0.61 + 2))),
         c = this.eye;
-      this.airy = Math.min((this.airy ?? 0) + (c ? g * 15 : 0) * dt, 5);
+      this.airy = Math.min((this.airy ?? 0) + (c && !this.calm ? g * 15 : 0) * dt, 5);
       while (this.airy >= 1) {
         this.airy--;
         const a = Math.atan2(r.vel.x, -r.vel.z) + (R() - 0.5) * 3.2,

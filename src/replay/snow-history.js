@@ -1,12 +1,12 @@
-import { Banks, banks } from './snow-banks.js';
+import { Banks, banks, surveyed } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
 import { maps } from '../graphics.js';
 import { lightNew } from '../snowlight/on.js';
 
-const size = maps === 2 ? 3072 : 1536, // weak machines keep them half as fine (src/graphics.js)
+const full1 = maps === 2 ? 3072 : 1536, size = full1, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
-  block = 1 << (levels - 1);
+  HOP = maps === 2 ? 64 : 32; // points the maps move on at a time: 0.67, 2.3 and 10.7 m, less than what their rims leave free (the ground reads them 15.5, 54 and 247 m out). A multiple of 16, for the smaller copies. In steps of 16 the many short jobs cost more than what they painted
 export const closeSpan = 32,
   midSpan = 112,
   wideSpan = 512;
@@ -23,7 +23,7 @@ export const fitted = code => {
   return out;
 };
 const header = /* wgsl */ `
-struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, broken: f32, b: f32, c: f32 }
+struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, broken: f32, kept: f32, c: f32 }
 @group(0) @binding(0) var<uniform> strip: Strip;
 `;
 const paint =
@@ -35,7 +35,7 @@ const paint =
   return vec4f(f32((i<<1u)&2u)*2.0-1.0,f32(i&2u)*2.0-1.0,0,1);
 }
 @fragment fn groom(@builtin(position) p:vec4f) -> @location(0) vec4f {
-  var h=0.0;
+  var h=0.0; LUMPS
   if (strip.pixel<0.02) {
     let t=(strip.origin+(p.xy-1.0)*strip.pixel-strip.west)/8.0-0.5;
     let i=vec2i(floor(t))+LANES;
@@ -54,6 +54,7 @@ const paint =
   // Boots and edges crush the loose top, leaving the compacted
   // body of the deposit below. Alpha is unchanged by later strokes.
   let body=max(0.0,pile.x-0.043)*0.88;
+  LAID
   return vec4f(0.36+(h+min(0.0,pile.x))*10.0,0.5+pile.y,max(0.0,pile.x-body)/0.095,body/0.31);
 }
 struct V {
@@ -81,7 +82,8 @@ struct V {
 }
 @group(0) @binding(2) var clods: texture_2d<f32>;
 @group(0) @binding(3) var tile: sampler;
-@fragment fn cut(v:V)->@location(0) vec4f {
+@fragment fn cut(v:V)->@location(0) vec4f { return clamp(stroke1(v),vec4f(0.0),vec4f(1.0)); } // a picture of whole numbers does it by itself, a finer one does not
+fn stroke1(v:V)->vec4f {
   let x=v.profile.x;
   // The sweep of a braking board controls how much it scrapes.
   // Only the edge bites into a packed run, even in a wide skid.
@@ -268,12 +270,12 @@ const finish =
 fn heightAt(i:vec2i)->f32 {
   let a=textureLoad(src,i,0);
   // Broken snow lies two or three centimetres thick on the packed ground: where a track swept it aside it ends in a little wall, one side in the sun, the other in shade.
-  return (a.x-0.36)*0.1-0.21*max(0.0,0.498-a.y)+a.z*0.095+a.w*0.31+strip.broken*0.06*clamp(a.y-0.5,0.0,0.3);
+  return ((a.x-0.36)*0.1-0.21*max(0.0,0.498-a.y)+a.z*0.095+a.w*0.31+strip.broken*0.06*clamp(a.y-0.5,0.0,0.3))*strip.kept;
 }
 @compute @workgroup_size(8,8) fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1;
   let dh=vec2f(heightAt(i+vec2i(1,0))-heightAt(i-vec2i(1,0)),heightAt(i+vec2i(0,1))-heightAt(i-vec2i(0,1)));
-  let h=vec2f((heightAt(i)+0.04)*2.5,textureLoad(src,i,0).y);
+  let h=vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept));
   textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(0.502+dh*(0.5/strip.pixel),h));
 }
 @compute @workgroup_size(8,8) fn down(@builtin(global_invocation_id) id:vec3u){
@@ -285,6 +287,37 @@ fn heightAt(i:vec2i)->f32 {
   let m=(textureLoad(src,q,0)+textureLoad(src,q+vec2i(1,0),0)+textureLoad(src,q+vec2i(0,1),0)+textureLoad(src,q+1,0))*0.25;
   textureStore(dst,i,m);
 }`;
+
+// Under the snow of wobble-fx (src/wobble/) a track is real shape: the finest map holds heights in metres, and the snow of that map is made on top of it. x: height, y: how much broken snow lies there, z: how much of the groomer's work is left.
+const shape = finish.replace('rgba8unorm,write', 'rgba16float,write').replace(/fn gradient\([\s\S]*?\n}/, `fn gradient(@builtin(global_invocation_id) id:vec3u){
+  let i=vec2i(id.xy)+1; let green=mix(0.5,textureLoad(src,i,0).y,strip.kept);
+  textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(heightAt(i),clamp(2.2*(green-0.5),0.0,1.0),clamp(2.2*(0.5-green),0.0,1.0),0.0));
+}`);
+// Broken lumps on a run, laid down before anybody rides: every track that comes after sweeps them aside. Where they lie: as in src/snow/chop.js, along the edges of the run, in heaps with clean snow between, hardly any on a steep bank.
+const lumps = {
+  // Along the edge of a run the heaps stood one behind the other at the same distance, and from sixty metres on it was a dashed line round the whole mountain. They lie in stretches of ten to forty metres with nothing between, the lip of a shoulder is a soft roll,
+  // and the coarse pictures, which make every slope steeper than it is, get them lower.
+  edges: code => [
+    ['let few=strip.calm*smoothstep(0.40,0.54,broken.w+0.35*(drift.w-0.5));', 'let there=smoothstep(0.44,0.62,0.62*loads.z+0.38*drift.z); let few=strip.calm*there*smoothstep(0.34,0.60,broken.w+0.35*(drift.w-0.5));'],
+    ['-bend+0.48*(broken.z-0.5)', '-bend+0.34*(drift.z-0.5)+0.10*(broken.z-0.5)'],
+    ['rim*(0.235+0.094*broken.z)', 'rim*(0.030+0.13*smoothstep(0.35,0.75,drift.w)+0.03*broken.z)'],
+    ['return amount*vec2f(height-', 'return amount*vec2f(height*(1.0-0.55*smoothstep(0.04,0.2,strip.pixel))-'],
+  ].reduce((all, [was, now]) => { if (!all.includes(was)) throw new Error('snow-banks.js has changed: ' + was); return all.replace(was, now); }, code),
+  LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel);',
+  LAID: 'return vec4f(0.36+(h+min(0.0,pile.x))*10.0,min(1.0,0.5+pile.y+laid.y),(max(0.0,pile.x-body)+laid.x)/0.095,body/0.31);',
+  more: `
+@group(0) @binding(6) var chopped:texture_2d<f32>;
+fn lumped(p:vec2f)->vec2f{
+  let at=(p-2.0*floor(strip.origin*0.5)+4.0)/SURVEY; let field=textureSampleLevel(survey,tile,at,0.0);
+  let on=smoothstep(0.03,0.16,field.x)*smoothstep(0.05,0.45,strip.tracked)*smoothstep(0.095,0.43,field.w)*step(0.01,strip.lumps); if(on<=0.01){return vec2f(0.0);}
+  let q=vec2f(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8); let wide=textureSampleLevel(clods,tile,q/170.0,0.0); let some=textureSampleLevel(clods,tile,p.yx/61.0,0.0);
+  let patchy=smoothstep(0.40,0.66,wide.z); let hand=smoothstep(0.46,0.66,some.z); let band=smoothstep(0.04,0.25,field.x)*(1.0-smoothstep(0.55,0.93,field.x)); let holds=1.0-smoothstep(0.48,0.75,field.y*1.16); let heap=hand*(0.35+0.65*patchy);
+  let edge=on*clamp(band*holds*(0.10*patchy+0.65*heap),0.0,1.0); let fine=on*clamp((0.50*heap+0.25*band*heap)*(0.25+0.75*holds),0.0,1.0); if(max(edge,fine)<0.03){return vec2f(0.0);}
+  let k1=1.0-edge; let k2=1.0-fine; let sink1=0.062*k1*k1+0.004*k1; let sink2=0.026*k2*k2+0.0012*k2; let t=mat2x2f(0.28,0.96,-0.96,0.28); let texels=f32(textureDimensions(chopped).x);
+  let h1=textureSampleLevel(chopped,tile,p/7.68,max(0.0,log2(strip.pixel*texels/7.68))).z*0.16-sink1; let h2=textureSampleLevel(chopped,tile,t*p/3.1+0.37,max(0.0,log2(strip.pixel*texels/3.1))).z*0.064-sink2; let much=max(edge,fine); let bed=0.062*much*much*smoothstep(0.08,0.45,field.x); let h=max(max(h1,h2),0.0)*smoothstep(0.10,0.35,much);
+  return vec2f(h+bed,0.28*smoothstep(0.0,0.012,h)+0.2*smoothstep(0.0,0.03,bed));
+}`,
+};
 
 export function snowMap() {
   return Object.assign(new THREE.StorageTexture(size, size), {
@@ -310,9 +343,12 @@ export function strips(level, x, z) {
   if (b !== z) rects.push([Math.max(x, a), z < b ? z : b + size, size - Math.abs(x - a), Math.abs(z - b)]);
   return rects;
 }
+/** What fits none of the pictures it could pass through, in pieces of a quarter of the map at most. */
+export const bands = ([x, z, w, h]) => (w <= HOP * 2 || h <= size / 4 ? [[x, z, w, h]] : Array.from({ length: Math.ceil((h * 4) / size) }, (_, k) => [x, z + (k * size) / 4, w, Math.min(size / 4, h - (k * size) / 4)]));
 
 export class SnowHistory {
-  constructor(renderer, ground, lanes, bed, near, middle, far, lifts) {
+  /** own: { map, n, span, move, lumps }: the map of the snow of wobble-fx, painted when that snow asks for a strip. */
+  constructor(renderer, ground, lanes, bed, near, middle, far, lifts, own) {
     this.paths = new SnowPaths(ground, lanes.numbers, lifts);
     const backend = renderer.backend,
       device = (this.device = backend.device);
@@ -329,29 +365,32 @@ export class SnowHistory {
       buffer: (this.settings = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })),
     };
     // A moving edge is only one or two blocks wide. Give it a matching
-    // render target so tile GPUs needn't load and store a full 3072² image.
-    const scratch = (w, h) =>
+    // render target so tile GPUs needn't load and store a large image.
+    // Whatever is larger is drawn in bands of a quarter of the map: a picture as large as all of it would lie there unused nearly always.
+    const scratch = (w, h, format = 'rgba8unorm') =>
       device
         .createTexture({
           size: [w + 2, h + 2],
-          format: 'rgba8unorm',
+          format,
           usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
         })
         .createView();
-    this.scratch = [scratch(size, size), scratch(block * 2, size), scratch(size, block * 2)];
-    const module = device.createShaderModule({ code: paint.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`) });
-    const pipeline = (vertex, fragment, buffers, blend) =>
+    this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
+    const module = device.createShaderModule({
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '') + (own ? lumps.more.replace('SURVEY', `${surveyed}.0`) : ''),
+    });
+    const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({
         layout: 'auto',
         vertex: { module, entryPoint: vertex, buffers },
-        fragment: { module, entryPoint: fragment, targets: [{ format: 'rgba8unorm', blend }] },
+        fragment: { module, entryPoint: fragment, targets: [{ format, blend }] },
         primitive: { topology: 'triangle-strip' },
       });
     this.groom = pipeline('quad', 'groom', []);
 
     // Premultiplied alpha applies h' = (1-coverage)*h + profile in rider order.
     const color = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' };
-    this.ribbon = pipeline(
+    const strokes = [
       'ribbon',
       'cut',
       [
@@ -362,7 +401,8 @@ export class SnowHistory {
         },
       ],
       { color, alpha: { srcFactor: 'zero', dstFactor: 'one' } },
-    );
+    ];
+    this.ribbon = pipeline(...strokes);
     const brush = view(bed).createView();
     const tile = device.createSampler({
       addressModeU: 'repeat',
@@ -372,20 +412,20 @@ export class SnowHistory {
       mipmapFilter: 'linear',
     });
     this.banks = new Banks(device, ground, lanes.numbers);
-    this.base = bind(
-      this.groom,
-      unif,
-      view(lanes).createView(),
-      brush,
-      tile,
-      this.banks.texture.createView(),
-      this.banks.blocks.createView(),
-    );
+    const beds = groom => bind(groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView(), this.banks.blocks.createView(), own && view(own.lumps).createView());
+    this.base = beds(this.groom);
     this.coat = bind(this.ribbon, unif, null, brush, tile);
     const code = device.createShaderModule({ code: finish });
     this.reduce = ['gradient', 'down'].map(entryPoint =>
       device.createComputePipeline({ layout: 'auto', compute: { module: code, entryPoint } }),
     );
+    if (own) {
+      const fine = 'rgba16float', groom = pipeline('quad', 'groom', [], undefined, fine), ribbon = pipeline(...strokes, fine), make = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: shape }), entryPoint: 'gradient' } }), { n, move } = own;
+      const targets = [[move * 2, n], [n, move * 2], [n, n / 4]].map(([w, h]) => { const v = scratch(w, h, fine); return { w, h, view: v, gradient: bind(make, unif, v, own.map.createView()) }; });
+      const beds2 = () => { this.lumpy = view(own.lumps); return Object.assign(this.own, { base: beds(groom) }); };
+      this.own = { pixel: own.span / n, n, groups: [], targets, groom, ribbon, make, coat: bind(ribbon, unif, null, brush, tile), stale: true, fresh: () => { if (!this.lumpy || (own.lumps.image && !this.sure)) { this.sure = !!own.lumps.image; beds2(); this.base = beds(this.groom); return true; } } };
+      this.own.fresh();
+    }
     this.levels = [near, middle, far].map((tex, i) => {
       const gpu = view(tex);
       const mips = Array.from({ length: levels }, (_, m) => gpu.createView({ baseMipLevel: m, mipLevelCount: 1 }));
@@ -405,13 +445,13 @@ export class SnowHistory {
 
     let updated = false;
     for (const level of this.levels) {
-      const center = v => Math.round(v / (level.pixel * block)) * block - size / 2;
+      const center = v => Math.round(v / (level.pixel * HOP)) * HOP - size / 2;
       const i = center(x),
         j = center(z);
       // The two wider maps have an unused border of at least 2 m. Stagger
       // their edge updates within it. Seeks always repaint immediately.
       const delta = Math.max(Math.abs(i - level.x), Math.abs(j - level.z));
-      if (updated && level.x != null && delta === block && !level.deferred) {
+      if (updated && level.x != null && delta === HOP && !level.deferred) {
         level.deferred = true;
         continue;
       }
@@ -422,13 +462,14 @@ export class SnowHistory {
         if (!Number.isNaN(level.x) || level.bands.i !== i || level.bands.j !== j)
           Object.assign(level, { x: NaN, bands: Object.assign([0, 1, 2, 3], { i, j }) });
         this.draw(level, state, i, j + (level.bands.shift() * size) / 4, size, size / 4);
-        if (!level.bands.length) Object.assign(level, { x: i, z: j });
+        if (!level.bands.length) Object.assign(level, { x: i, z: j, times: (level.times ?? 0) + 1 });
         continue;
       }
       if (Number.isNaN(level.x)) level.x = null; // now somebody looks: all of it
       level.deferred = false;
       for (const rect of strips(level, i, j)) {
-        this.draw(level, state, ...rect);
+        if (rect[2] === size && rect[3] === size) level.times = (level.times ?? 0) + 1; // how often all of it was made anew
+        for (const band of bands(rect)) this.draw(level, state, ...band);
         updated = true;
       }
     }
@@ -436,8 +477,19 @@ export class SnowHistory {
       this.paths.trim(x, z, wideSpan / 2);
     }
   }
+  /** All of it anew, at the next chance. */
+  again() {
+    for (const level of this.levels) level.x = level.vertical = level.horizontal = null;
+    if (this.own) this.own.stale = true;
+  }
+  /** One strip of the map of the snow of wobble-fx: cells of the world. */
+  shape(state, [x, z, w, h]) {
+    const { own } = this, most = own.n / 4;
+    if (w > own.targets[0].w && h > most) for (let k = 0; k < h; k += most) this.draw(own, state, x, z + k, w, Math.min(most, h - k));
+    else this.draw(own, state, x, z, w, h);
+  }
   draw(level, state, x, z, w, h) {
-    const { pixel, groups } = level;
+    const { pixel, groups } = level, size = level.n ?? full1, own = level.targets?.find(t => w <= t.w && h <= t.h);
     // Bounds include one full segment and its widest stop plus the gutter.
     const margin = 5;
     const left = x * pixel - margin,
@@ -517,7 +569,7 @@ export class SnowHistory {
       state.tracked,
       this.calm, // 1 in free riding, 0 for the films
       lightNew ? this.calm : 0,
-      0,
+      1 - (this.buried ?? 0), // new snow has filled them (src/snow/state.js), only under the snow of wobble-fx; elsewhere the ground's paint does it
       0,
     ]);
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);
@@ -530,25 +582,25 @@ export class SnowHistory {
     }
     if (end) device.queue.writeBuffer(this.vertex, 0, this.data, 0, end);
     const cmd = device.createCommandEncoder();
-    const target = w <= block * 2 ? 1 : h <= block * 2 ? 2 : 0;
-    const pass = cmd.beginRenderPass({ colorAttachments: [{ view: this.scratch[target], loadOp: 'clear', storeOp: 'store' }] });
+    const target = w <= HOP * 2 ? 1 : h <= HOP * 2 ? 2 : 0;
+    const pass = cmd.beginRenderPass({ colorAttachments: [{ view: own ? own.view : this.scratch[target], loadOp: 'clear', storeOp: 'store' }] });
     pass.setViewport(0, 0, w + 2, h + 2, 0, 1);
     pass.setScissorRect(0, 0, w + 2, h + 2);
-    pass.setPipeline(this.groom);
-    pass.setBindGroup(0, this.base);
+    pass.setPipeline(own ? level.groom : this.groom);
+    pass.setBindGroup(0, own ? level.base : this.base);
     pass.draw(3);
     if (end) {
-      pass.setPipeline(this.ribbon);
-      pass.setBindGroup(0, this.coat);
+      pass.setPipeline(own ? level.ribbon : this.ribbon);
+      pass.setBindGroup(0, own ? level.coat : this.coat);
       pass.setVertexBuffer(0, this.vertex);
       pass.draw(10, end / STRIDE);
     }
     pass.end();
     const cs = cmd.beginComputePass();
-    cs.setPipeline(this.reduce[0]);
-    cs.setBindGroup(0, level.gradient[target]);
+    cs.setPipeline(own ? level.make : this.reduce[0]);
+    cs.setBindGroup(0, own ? own.gradient : level.gradient[target]);
     cs.dispatchWorkgroups(w / 8, h / 8);
-    cs.setPipeline(this.reduce[1]);
+    if (groups.length) cs.setPipeline(this.reduce[1]);
     groups.forEach((group, i) => {
       cs.setBindGroup(0, group);
       cs.dispatchWorkgroups(Math.ceil(w / (16 << i)), Math.ceil(h / (16 << i)));

@@ -1,8 +1,9 @@
-import { decodeRide, sample } from './format.js';
+import { sample } from './format.js';
+import { long } from './long.js';
 import { SnowAhead } from './snow-ahead.js';
 import { Choice } from './choice.js';
 import { everyday } from '../snow/everyday.js';
-import { saveRide, loadRide, listRides, exportRide, importRide } from './store.js';
+import { saveRidden, ridden, loadRide, listRides, exportRide, importRide } from './store.js';
 const REST = 100; // ms the pointer stays on a film before it is loaded: who only crosses the list loads nothing
 const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 const css = `
@@ -106,9 +107,8 @@ export function menu(game, replay) {
           .filter(Boolean)
           .join('  ·  ');
         button.append(detail);
-        const load = row.built
-          ? async () => decodeRide(await (await fetch(`/films/${row.id}.firn`)).arrayBuffer())
-          : () => loadRide(row.id);
+        const raw = async () => (await fetch(`/films/${row.id}.firn`)).arrayBuffer(),
+          load = row.built ? async () => long('read', await raw()) : () => loadRide(row.id);
         if (film) {
           button.onpointerenter = () => {
             clearTimeout(resting);
@@ -130,7 +130,7 @@ export function menu(game, replay) {
         });
         const download = document.createElement('button');
         download.textContent = 'Export';
-        download.onclick = attempt(async () => exportRide(await load()));
+        download.onclick = attempt(async () => exportRide(row.built ? await raw() : row.id));
         item.append(button, download);
         list.append(item);
       }
@@ -146,7 +146,8 @@ export function menu(game, replay) {
     document.exitPointerLock?.();
     library.hidden = false;
     bar.hidden = true;
-    status.textContent = '';
+    status.textContent = late || (saving ? 'Saving…' : '');
+    late = '';
     run = ui.piste(play.at.x, play.at.z)?.name || '';
     form.hidden = !replay.recorder.duration;
     name.value = run || 'Les 2 Alpes';
@@ -159,10 +160,24 @@ export function menu(game, replay) {
     ui.show(previous || 'title');
   };
   $('watch').onclick = attempt(() =>
-    choice.pick('own', () => fetched(() => replay.recorder.snapshot({ name: name.value, run }))),
+    choice.pick('own', () => fetched(() => ridden(replay.recorder, { name: name.value, run }))),
   );
+  let saving, // the ride that is being saved: a second press on Save is not a second ride
+    late = ''; // it could not be saved, and he had left the list
   form.onsubmit = attempt(async () => {
-    await saveRide(replay.recorder.snapshot({ name: name.value.trim() || run || 'Les 2 Alpes', run }));
+    const as = name.value.trim() || run || 'Les 2 Alpes',
+      what = as + '\n' + replay.recorder.frames;
+    if (saving === what) return;
+    saving = what;
+    status.textContent = 'Saving…';
+    try {
+      await saveRidden(replay.recorder, { name: as, run });
+    } catch (error) {
+      if (library.hidden) late = error.message;
+      throw error;
+    } finally {
+      if (saving === what) saving = null;
+    }
     await refresh();
     status.textContent = 'Ride saved.';
   });

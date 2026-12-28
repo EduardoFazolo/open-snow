@@ -52,9 +52,10 @@ export function gatework(resort, basic) {
     mesh.visible = false;
     mesh.userData.spots = ranges;
     resort.group.add(mesh);
+    resort.seldom.push(mesh);
     resort.batches.push(p => {
       const near = ranges.filter(o => Math.hypot(o.x - p.x, o.z - p.z) < FAR);
-      mesh.visible = near.length > 0;
+      mesh.visible = near.length > 0 || !!mesh.userData.held; // held: src/warm.js
       mesh.userData.spots = near;
       if (near.length) mesh.geometry.setDrawRange(near[0].from, near.at(-1).to - near[0].from);
     });

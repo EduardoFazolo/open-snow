@@ -5,6 +5,9 @@ const PAUSE = [500, 1000, 2000, 4000, 5000], // ms after the first failure in a 
   WORRY = 3, // failures in a row before the player is told
   ENOUGH = 8; // failures in a row before a file the game can do without is left out (about 20 s)
 
+/** What load gives back when the server says that the file still is the known one. */
+export const SAME = Symbol('same');
+
 /** Growing pause after the nth failure in a row, in ms. */
 export const pause = n => PAUSE[Math.min(n, PAUSE.length) - 1];
 
@@ -32,6 +35,9 @@ function pieces(body) {
 const pass = ms => new Promise(r => setTimeout(r, ms).unref?.()); // in the tests, where no file ever comes, it must not keep node awake
 
 /** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
+    known: the server's mark of a file (etag). Still the same: SAME and not one byte of it; otherwise the file, as always.
+    into: { size, put(at, bytes) } takes the bytes as they come in place of one ArrayBuffer, beginning again at 0 if need be; put may return a promise: the download rests until then.
+    With it load gives true, or null if the file is not there, is not that long or put throws, and never gives up on a bad line.
     tell(true) when a file has failed several times in a row, tell(false) once everything moves again. */
 export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => {}, silence = SILENCE } = {}) {
   const stuck = new Set();
@@ -42,33 +48,42 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
     else stuck.delete(url);
     if (stuck.size > 0 !== was) tell(!was);
   };
-  return async function load(url, { optional = false } = {}) {
+  return async function load(url, { optional = false, known = null, into = null } = {}) {
     let whole = null, // the file, filled from the front
       got = 0, // bytes of it that are here
       most = 0, // and the most there ever were: only going beyond that is progress
+      resting = false, // into has its hands full: silence means nothing
       version = null; // which file they belong to; null: unknown, so never go on from them
+    const full = () => into?.size ?? whole.byteLength;
     for (let failed = 0; ; ) {
       const stop = new AbortController(),
         begun = performance.now(),
-        watch = setInterval(() => performance.now() - Math.max(heard, begun) > silence * (failed + 1) && stop.abort(), silence / 20);
+        watch = setInterval(() => !resting && performance.now() - Math.max(heard, begun) > silence * (failed + 1) && stop.abort(), silence / 20);
       watch.unref?.(); // in the tests it must not keep node awake
       try {
         const headers = {};
         if (got && version) {
           headers.Range = `bytes=${got}-`;
           if (!version.startsWith('W/') && version.includes('"')) headers['If-Range'] = version; // not allowed with a weak mark: then only the check below counts
-        } else got = 0;
+        } else {
+          got = 0;
+          if (known) headers['If-None-Match'] = known;
+        }
         const r = await get(url, { headers, signal: stop.signal });
         if (optional && (r.status === 404 || r.status === 410 || (r.ok && page(r)))) {
           stop.abort();
           mark(url, false);
           return null;
         }
+        if (known && r.status === 304) {
+          mark(url, false);
+          return SAME;
+        }
         if (r.status === 416) got = 0; // shorter than what is here: another file
         if (!r.ok || page(r)) throw Error(`${url} ${r.status}`);
         let parts = null; // only when the server does not say how long the file is
         if (r.status === 206) {
-          if (r.headers.get('content-range') !== `bytes ${got}-${whole.byteLength - 1}/${whole.byteLength}` || stamp(r) !== version) {
+          if (r.headers.get('content-range') !== `bytes ${got}-${full() - 1}/${full()}` || stamp(r) !== version) {
             got = 0;
             throw Error(`${url} has changed`);
           }
@@ -76,7 +91,13 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
           got = 0; // the first time, a changed file, or a server that cannot send a part
           const size = r.headers.has('content-encoding') ? null : r.headers.get('content-length'); // packed: the length is not that of the file
           version = size === null ? null : stamp(r);
-          if (size === null) parts = [];
+          if (into && size !== null && +size !== into.size) {
+            stop.abort();
+            mark(url, false);
+            return null;
+          }
+          if (into);
+          else if (size === null) parts = [];
           else if (whole?.byteLength !== +size) {
             whole = null; // let go of the old one first
             whole = new ArrayBuffer(+size);
@@ -88,11 +109,26 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
           if (done) break;
           if (parts) parts.push(value.slice());
           else {
-            if (got + value.length > whole.byteLength) {
+            if (got + value.length > full()) {
               got = 0;
               throw Error(`${url} is longer than announced`);
             }
-            new Uint8Array(whole, got).set(value);
+            if (into) {
+              let room;
+              try {
+                room = into.put(got, value);
+              } catch (e) {
+                console.warn(`${url}: ${e.message}`); // a fault of ours: asking for the file again would go on for ever
+                stop.abort();
+                mark(url, false);
+                return null;
+              }
+              if (room) {
+                resting = true;
+                await room;
+                resting = false;
+              }
+            } else new Uint8Array(whole, got).set(value);
           }
           got += value.length;
           heard = performance.now();
@@ -102,14 +138,14 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
           }
         }
         if (parts) return await new Blob(parts).arrayBuffer();
-        if (got < whole.byteLength) throw Error(`${url} was cut`);
+        if (got < full()) throw Error(`${url} was cut`);
         mark(url, false);
-        return whole;
+        return into ? true : whole;
       } catch (e) {
         stop.abort(); // whatever is still coming
         most = Math.max(most, got);
         failed++;
-        if (optional && failed >= ENOUGH) {
+        if (optional && !into && failed >= ENOUGH) {
           mark(url, false);
           return null;
         }

@@ -329,7 +329,7 @@ export class Player {
       w.follow(dt);
       p.figure.updateWalk(w, dt, t);
     } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
-    if (this.game.terrain.snowDay.busy && this.view !== false) this.hands.pose(t, p, tracks);
+    if ((this.game.terrain.snowDay.busy || this.game.terrain.wobble) && this.view !== false) this.hands.pose(t, p, tracks);
   }
   /** In a film the head is known to the centimetre. The camera sat on top of the helmet, as its shadow shows. */
   measured(t) {

@@ -4,10 +4,17 @@ import { kinds } from '../trees/library.js';
 const mapI = await bring('/trees/species.png').then(b => createImageBitmap(new Blob([b], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
 const W = mapI.width,
   H = mapI.height,
-  ctx = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
-ctx.drawImage(mapI, 0, 0);
-const map = ctx.getImageData(0, 0, W, H).data,
+  map = new Uint8Array(W * H), // one number a point: the picture is grey, and four times as much would stay here for ever
   no = Object.fromEntries(kinds.map((k, i) => [k.name, i]));
+{
+  const canvas = new OffscreenCanvas(W, H),
+    ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(mapI, 0, 0);
+  mapI.close?.();
+  const { data } = ctx.getImageData(0, 0, W, H);
+  for (let i = 0; i < map.length; i++) map[i] = data[i * 4];
+  canvas.width = canvas.height = 1; // its room goes now, not when the browser next cleans up
+}
 // Shares of spruce, larch, pine, broad-leaved. A "pure" stand on the official map means three quarters or more of that tree.
 const SHARE = {
   1: [0.05, 0.03, 0, 0.92],
@@ -25,7 +32,7 @@ const SHARE = {
 export function kindAt(x, z, y, h, u, v, crowd = 0) {
   const i = Math.min(Math.max(Math.floor((x + 9000) / 8), 0), W - 1),
     j = Math.min(Math.max(Math.floor((z + 8000) / 8), 0), H - 1);
-  let s = SHARE[map[(j * W + i) * 4] >> 4];
+  let s = SHARE[map[j * W + i] >> 4];
   if (!s) {
     // open ground: single trees follow the height above the sea
     const up = Math.min(Math.max((y - 1350) / 500, 0), 1);

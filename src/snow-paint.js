@@ -126,8 +126,9 @@ export class SnowPaint {
   }
   /** Read the maps. dpx, dpy: the ground one pixel covers. on: whether they hold this spot finely enough.
       Seen at a flat angle a pixel is long and thin. The map is chosen for its short side and read four times along the long one:
-      choosing by the long side alone would wash every ski track out of the run. */
-  read(p, dpx, dpy) {
+      choosing by the long side alone would wash every ski track out of the run.
+      brief: true where only `on` and what is not snow are of use. Two looks into the coarser map then answer for plain snow, and all ten are taken only where something else may lie. */
+  read(p, dpx, dpy, brief = null) {
     const la = dot(dpx, dpx).toVar(),
       lb = dot(dpy, dpy).toVar(),
       long = la.greaterThan(lb).select(dpx, dpy).toVar(),
@@ -167,10 +168,14 @@ export class SnowPaint {
                 .depth(l)
                 .level(0),
             l1 = l0.add(1).toVar();
-          for (const o of [-0.36, -0.12, 0.12, 0.36])
-            a.addAssign(mix(one(this.a, 1, l0, o), one(this.a, 0.5, l1, o), f).mul(0.25));
-          b.assign(mix(one(this.b, 1, l0, 0), one(this.b, 0.5, l1, 0), f));
-          on.assign(a.w.lessThan(0.002));
+          const all = () => {
+            for (const o of [-0.36, -0.12, 0.12, 0.36])
+              a.addAssign(mix(one(this.a, 1, l0, o), one(this.a, 0.5, l1, o), f).mul(0.25));
+            b.assign(mix(one(this.b, 1, l0, 0), one(this.b, 0.5, l1, 0), f));
+            on.assign(a.w.lessThan(0.002));
+          };
+          if (!brief) return all();
+          If(brief.and(max(abs(one(this.a, 0.5, l1, -0.25).w), abs(one(this.a, 0.5, l1, 0.25).w)).lessThan(1e-6)), () => { on.assign(true); }).Else(all);
         },
       );
     });

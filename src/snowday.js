@@ -210,7 +210,8 @@ export class SnowDay {
   follow(p, gently) {
     if (this.clock && !this.player) this.live(p);
     this.outside();
-    if (!this.busy) return;
+    if (!this.busy && !this.under && !(this.terrain.wobble && this.history)) return this.whose();
+    const first = !this.history;
     this.history ??= new SnowHistory(
       this.renderer,
       this.ground,
@@ -220,18 +221,20 @@ export class SnowDay {
       this.middle.value,
       this.far.value,
       this.lifts,
+      this.terrain.wobble && { ...this.terrain.wobble.old, lumps: lumpMap },
     );
+    if (first) this.terrain.wobble?.ridden(this.history, this.renderer.backend.get(this.far.value).texture);
     const fences = this.history.paths.setFences(this.player?.ride.props?.things),
       crowd = this.history.paths.crowd(this.player?.ride.film ? null : this.traffic, this.state.tracked);
     const quiet = this.player?.ride.film ? 0 : 1;
     if (fences || crowd || quiet !== this.history.calm) {
       this.history.calm = quiet;
-      for (const level of this.history.levels) level.x = level.vertical = level.horizontal = null;
+      this.history.again();
     }
-    this.filmed.value = this.player?.ride.film ? 1 : 0;
-    this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
-    this.life.value = (this.clock || this.player) && !this.film.value ? 1 : 0; // only a film seen through its own helmet camera keeps the hard, busy snow that lens drew
+    this.whose();
+    if (this.history.own?.fresh()) this.history.again(); // the picture of the lumps has come in
     this.history.follow(p, this.state, gently);
+    if (this.terrain.wobble) return; // the snow of wobble-fx does the rest (src/wobble/field.js)
     const eye = this.cam.position;
     const clearance = eye.y - this.ground.height(eye.x, eye.z);
     const weight = this.player ? 1 - THREE.MathUtils.smoothstep(clearance, 0.77, 1.08) : 0; // the last centimetres are for the films: he lies in them
@@ -245,6 +248,19 @@ export class SnowDay {
       this.close ??= new CloseSnow(this.renderer, this.near.value, this.bed.value, this.chunks.value, this.pieces.data);
       this.close.draw(detail, this.state, this.player, this.terrain.sunDir.value);
     }
+  }
+  /** How far new snow has filled the tracks of earlier riders, in steps of a tenth: each step lays them down anew. */
+  bury(state) {
+    const x = state ? 1 - Math.exp(-Math.max(state.onSlopes - 0.002, 0) / 0.034) : 0, step = Math.round(x * x * 10) / 10;
+    if (!this.history || step === (this.history.buried ?? 0)) return;
+    this.history.buried = step;
+    this.history.again();
+  }
+  /** Does he ride himself, or is it a film? */
+  whose() {
+    this.filmed.value = this.player?.ride.film ? 1 : 0;
+    this.film.value = this.player?.ride.film && this.player.game.play.first ? 1 : 0;
+    this.life.value = (this.terrain.wobble ? this.filmed.value : this.clock || this.player) && !this.film.value ? 1 : 0; // only a film seen through its own helmet camera keeps the hard, busy snow that lens drew
   }
   /** A film is as cut up as its helmet camera drew it. Seen from outside, from higher up and with softer eyes, the same tracks would be a weave: half of them stay. */
   outside() {
@@ -265,28 +281,34 @@ export class SnowDay {
     this.state = next;
     this.amount.value.fromArray(parts);
     this.used.value = next.tracked;
-    const busy = next.fresh < 1 && next.tracked > 0;
+    const ridden = next.fresh < 1 && next.tracked > 0, busy = !this.terrain.wobble && ridden;
     this.busy = busy;
+    this.under = !busy && ridden; // the tracks of earlier riders lie in the snow of wobble-fx as true shape: only their maps are needed, not this paint
     if (!busy) {
       refine(this.terrain, false);
       this.pieces?.mesh.removeFromParent();
     }
-    if (busy) this.#maps();
-    if (busy && this.history && parts.slice(0, 3).some((v, i) => v !== this.painted[i]))
+    if (ridden) this.#maps();
+    if (ridden && this.history && parts.slice(0, 3).some((v, i) => v !== this.painted[i])) {
       this.history.levels.forEach(level => (level.x = null));
-    if (busy) this.painted = parts;
+      if (this.history.own) this.history.own.stale = true;
+    }
+    if (ridden) this.painted = parts;
     this.switchSurface?.(busy);
   }
   /** The maps of a ridden day, made once, when something first asks for them. */
   #maps() {
-    if (this.near) return;
+    if (this.near) return this;
     this.bed.value = clods();
     this.chunks = texture(closeMap());
     this.ice = texture(crystals());
     this.near = texture(snowMap());
     this.middle = texture(snowMap());
     this.far = texture(snowMap());
+    return this;
   }
+  /** Their pictures of the tracks, for whoever draws them another way (src/wobble/look.js). */
+  get old() { const { near, middle, far } = this.#maps(); return { o1: near, o2: middle, o3: far }; }
   height(p, radius, ctl, u, ss) {
     this.#maps(); // the snow in his hands may ask before the first ridden hour, or after a start whose rehearsal broke off: without them its program is broken for good
     return raised({

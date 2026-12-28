@@ -171,6 +171,7 @@ export function things(resort, basic, list) {
   mesh.userData.street = true;
   const spots = (mesh.userData.spots = []);
   resort.group.add(mesh);
+  resort.seldom.push(mesh);
 
   const fill = p => {
     const near = [...tiles.values()].map(o => [hypot(o.x - p.x, o.z - p.z), o]).sort((a, b) => a[0] - b[0]);

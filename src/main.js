@@ -1,3 +1,5 @@
+import { squeeze } from './wobble/look.js';
+import { speck } from './wobble/glare.js';
 import * as THREE from 'three/webgpu';
 import {
   abs,
@@ -50,11 +52,14 @@ import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
 import { Tracks } from './tracks.js';
 import { attachReplay } from './replay/index.js';
+import { Between } from './between.js';
 import { lens, through } from './replay/lens.js';
 import { Play } from './play.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
 import { settings } from './settings.js';
+import { page } from './ui/pages.js';
+import { showFps } from './ui/fps.js';
 import { follow } from './ui/choices.js';
 import { Ghosts } from './ghost/ghosts.js';
 import { Resort, whereabouts } from './resort.js';
@@ -72,6 +77,7 @@ import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
+import { ahead } from './ahead.js';
 import { inside, under } from './snow/ways.js';
 import { SnowState } from './snow/state.js';
 
@@ -137,8 +143,9 @@ if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey ro
 ground.pack().around(new Uint16Array(peak)); // from here on two bytes a height
 h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
+const wobble = q.get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of wobble-fx (src/wobble/); ?wobble=0: the game's own, to compare
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
-  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 40));
+  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, wobble ? 48 : 40));
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
   depth: false, // only the finished picture is drawn there
@@ -160,18 +167,20 @@ const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
 const CLOUD = 9, // metres each way that the shadow of flying snow reaches
   cloudScene = new THREE.Scene();
-const newSnow = location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
-const tracks = new Tracks(),
+const newSnow = wobble ? await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow) : location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
+const tracks = new Tracks(!wobble), // the snow of wobble-fx keeps every track itself, also in films
   caster = new THREE.RenderTarget(1024, 1024, {
     depthBuffer: false,
     magFilter: THREE.LinearFilter,
     minFilter: THREE.LinearMipmapLinearFilter,
     generateMipmaps: true,
   });
-if (newSnow && !q.has('oldtrack')) tracks.snow = newSnow; // the ground shows what this snow does, instead of drawing a trail
-if (newSnow) tracks.close = new (await import('./grain/close.js')).CloseSnow(tracks);
-if (newSnow) tracks.worked = new (await import('./handsnow/worked.js')).WorkedSnow(ground); // snow that hands have shaped
-const day = new DayTime(+(q.get('hour') ?? 10.5)),
+if (wobble) tracks.wobble = newSnow;
+if (newSnow && !wobble && !q.has('oldtrack')) tracks.snow = newSnow; // the ground shows what this snow does, instead of drawing a trail
+if (newSnow && !wobble) tracks.close = new (await import('./grain/close.js')).CloseSnow(tracks);
+if (newSnow && q.get('hands') !== '0') tracks.worked = new (await import('./handsnow/worked.js')).WorkedSnow(ground, wobble ? '-drifts' : '', wobble ? newSnow.onFoot(ground).wild : undefined); // snow that hands have shaped (?hands=0: without, to measure what it costs); each look keeps its own in the browser's store, because the drifts of the new one lie at other heights; what was shaped before comes along (`risen` in keep.js)
+const day = new DayTime(+(q.get('hour') ?? (wobble ? 15 : 10.5))), // it begins in the low sun of the afternoon: every mound and track has a light and a dark side
+ 
   sky = new Sky().at(day.hour),
   terrain = new TerrainView(
     cam,
@@ -328,6 +337,7 @@ dome.material.colorNode = Fn(() => {
   const heavy = sky.uSunColor
     .mul(through.mul(pow(max(s, 0), 6).mul(0.95).add(0.34)).add(pow(max(s, 0), 40).mul(through).mul(1.4)))
     .add(terrain.ambient.mul(mix(float(0.5), float(0.86), through)));
+  const whole = () => {
   const usual = mix(mix(clear, lit, cloud), mix(heavy, base, smoothstep(0.3, 0.03, up).mul(0.55)), veiled).add(
     veiled
       .mul(0.93)
@@ -356,6 +366,11 @@ dome.material.colorNode = Fn(() => {
     .mul(terrain.snowDay.life)
     .mul(weather.snowing.oneMinus());
   return weather.heaven(d, base, cloudMap, usual.mul(raised(10).mul(weather.glow).mul(veiled).mul(1.2).add(1)).add(halo)).add(burnt);
+  };
+  if (!wobble) return whole();
+  const seen1 = newSnow.dome(d).add(vec3(0.85, 0.92, 1).mul(star).mul(sky.uStars).mul(newSnow.night).mul(smoothstep(0, 0.2, up))).toVar();
+  If(terrain.snowDay.filmed.greaterThan(0), () => void seen1.assign(whole())); // a real film has its own sky
+  return seen1;
 })();
 dome.material.mrtNode = mrt({ velocity: terrain.velocity(positionWorld) });
 dome.frustumCulled = false;
@@ -405,7 +420,7 @@ const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
 const camWas = new THREE.Vector3();
-const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1) };
+const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1), sun: new Float32Array(9).fill(0.3), falls: 0.3, n: new THREE.Vector3() }; // falls: how squarely the sun meets the snow before him, 0 where none reaches it
 let onRider = 1,
   snowBack = 0.2;
 shadeRider.up = new THREE.Vector3();
@@ -430,9 +445,12 @@ function probe() {
     z = cam.position.z - Math.cos(a) * r,
     open = ground.sunny(x, ground.height(x, z) + 1, z, sky.key, 12);
   eye.lit[i] = open * (0.5 + 0.5 * clouds.here);
+  eye.sun[i] = eye.lit[i] * Math.max(0, ground.normal(x, z, eye.n).dot(sky.key));
   let s = 0;
+  eye.falls = 0;
   eye.lit.forEach((v, n) => {
     s += (v * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
+    eye.falls += (eye.sun[n] * [1.4, 1.2, 0.7][Math.floor(n / 3)]) / 9.9;
   });
   eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night) * THREE.MathUtils.smoothstep(sky.elevation, -4, 1); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
@@ -501,7 +519,9 @@ function castShadow() {
   sunLight.target.position.copy(p);
   terrain.rider.value.set(p.x, p.z);
   const L = sky.key,
+    went = terrain.riderWent.value.set(p.x, p.y + 1.9, p.z).sub(terrain.riderEye.value),
     eye = terrain.riderEye.value.set(p.x, p.y + 1.9, p.z);
+  if (went.lengthSq() > 25) went.set(0, 0, 0); // set down somewhere else
   let reach = 200;
   for (let t = 1; t < 200; t += Math.max(0.5, t * 0.05))
     if (ground.height(eye.x - L.x * t, eye.z - L.z * t) > eye.y - L.y * t) {
@@ -541,23 +561,27 @@ const aa =
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
 if (newSnow) {
-  newSnow.join({ terrain, play, cam, sky, view, lit: () => onRider * clouds.here });
+  newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });
   aa.then = () => newSnow.air();
+  if (wobble && aa.rests && q.get('rest') !== '0') terrain.resting(aa); // half the ground rests in every picture
 }
 // Real clouds, on days that ask for them.
 const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
 scene.add(clouds.group);
 const snowfall = new Snowfall({ renderer, terrain, weather, cam, resort, shutter, balance, sky, depth: view.getTextureNode('depth') });
 const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
+if (wobble) newSnow.flakes.rooms = () => snowfall.inside(cam.position, play.ride);
 window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
 // How high the eye is over the ground decides how much of a snowy day it sees: beside him all of it, from above enough of the mountain to choose a run.
 const snow = dt => {
   const up = replay.player ? 0 : Math.max(cam.position.y - ground.height(cam.position.x, cam.position.z), 0);
   weather.pace(dt, up);
-  snowfall.pass(dt, replay.player ? 0 : weather.now.snowing, up, spray.gust);
+  if (wobble && !replay.player) terrain.airToday = newSnow.thick(terrain.airToday, up);
+  if (!wobble) snowfall.pass(dt, replay.player ? 0 : weather.now.snowing, up, spray.gust); // the new snow has its own flakes (src/wobble/flakes.js)
   ground.snow = replay.player ? null : snowState; // a film knows its own snow and never asks
   if (!replay.player) snowState?.step(dt, { hour: day.hour, snowing: weather.now.snowing, day: weather.day, x: play.at.x, z: play.at.z });
   terrain.ice.follow(ground.snow);
+  if (wobble) terrain.snowDay.bury(ground.snow);
 };
 pipeline.outputColorTransform = false;
 if (lightNew) camera = new Camera(aa, newSnow?.picture); // ?light=new: the camera draws snow as an action camera does (src/snowlight/)
@@ -568,7 +592,7 @@ lens.changed = () => {
   onLens();
 };
 // Enlarging without softness: the four points round each one count with a curve that keeps edges steep (Catmull-Rom, in five smooth readings).
-const enlarge = Fn(([p]) => {
+const enlargeOf = aa => Fn(([p]) => {
   const n = vec2(aa.size()),
     at = p.mul(n),
     m = at.sub(0.5).floor().add(0.5).toVar(),
@@ -596,8 +620,8 @@ const enlarge = Fn(([p]) => {
 });
 const motion = view.getTextureNode('velocity');
 // A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
-const seen = Fn(() => {
-  const p = through().toVar(),
+const seenOf = (aa, motion, flying, from = p => p, mixed) => Fn(() => {
+  const enlarge = enlargeOf(aa), p = from(through()).toVar(),
     here = motion.sample(p).toVar(),
     own = here.z,
     raw = here.xy.mul(vec2(0.5, -0.5)).mul(shutter),
@@ -629,6 +653,7 @@ const seen = Fn(() => {
         .max(0),
     );
   }
+  mixed?.(through(), sum);
   If(len.greaterThan(0.0018), () => {
     for (let i = 0; i < 4; i++) {
       const o = v.mul(float(i).add(jit).add(0.5).div(4).sub(0.5)),
@@ -641,11 +666,12 @@ const seen = Fn(() => {
     }
   });
   if (newSnow) {
-    const air1 = newSnow.picture.sample(p).toVar(); // what flies lies over the finished picture
+    const air1 = flying(p).toVar(); // what flies lies over the finished picture
     return vec4(sum.div(n).mul(air1.a.oneMinus()).add(air1.rgb), 1);
   }
   return vec4(sum.div(n), 1);
 })();
+const seen = seenOf(aa, motion, newSnow && (p => newSnow.picture.sample(p)));
 const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
   exposed = own => own
@@ -666,16 +692,32 @@ const drawn = Fn(([light]) => {
   const noise = h(1.7).add(h(3.1)).sub(1);
   return vec4(weather.film(g).add(noise.mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l)))), 1);
 });
+// The camera of wobble-fx: a little light round what is bright, darker corners, and its curve from light to picture.
+const drawnThere = Fn(([light]) => {
+  const dyed = smoothstep(0.55, 0.95, light.r.sub(light.b).div(light.r.max(1e-4))), cloth = mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), dyed.mul(0.1)).mul(dyed.mul(-0.3).add(1)); // red and orange cloth burnt out like plastic under this steep curve
+  const o = screenUV.sub(0.5).mul(vec2(0.9, 1)), c = squeeze({ c: cloth.mul(newSnow.exposure).mul(newSnow.balance).mul(dot(o, o).mul(-newSnow.corner.value).add(1)) }).toVar(), l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return vec4(mix(vec3(l), c, ache.mul(0.4).oneMinus()).add(speck({ pixel: screenCoordinate.xy })), 1);
+});
 const pictured = both => Fn(() => {
   const own = seen.rgb.toVar(), light = exposed(own).toVar(), c = camera.draw(through(), own, light).toVar(), l = dot(c, vec3(0.2126, 0.7152, 0.0722)).toVar(),
     h = k => fract(sin(dot(floor(screenCoordinate.xy.div(1.5)).add(tick.mul(k)), vec2(12.9898, 78.233))).mul(43758.5453)),
     out = mix(vec3(l), c, ache.mul(0.4).oneMinus()).add(h(1.7).add(h(3.1)).sub(1).mul(mix(0.02, 0.007, smoothstep(0.05, 0.7, l))));
   return vec4(both ? mix(drawn(light).rgb, out, camera.on) : out, 1);
 })();
-pipeline.outputNode = drawn(exposed(seen.rgb));
+pipeline.outputNode = wobble ? drawnThere(seen.rgb.add(newSnow.glare.over(through()))) : drawn(exposed(seen.rgb));
+// Every second picture may be worked out from the last one (src/between.js).
+const between = wobble ? new Between({ renderer, aa, view, shade: caster.texture, shadeOf: terrain.shadowMat, flying: () => newSnow.picture.value, figure: () => play.figure }) : null;
+if (between) between.pipeline = Object.assign(new THREE.RenderPipeline(renderer, drawnThere(seenOf(between.picture, between.moved, () => between.air.sample(between.fly(through())), p => between.from(p), (p, own) => between.mixed(p, own)).rgb.add(newSnow.glare.over(through())))), { outputColorTransform: false });
+if (between) {
+  settings.define({ 'graphics.between': false });
+  page('Graphics', 3, [{ name: 'graphics.between', label: 'Pictures in between', kind: 'switch', hint: 'Every second picture is worked out from the one before instead of drawn: up to twice the FPS' }]);
+  settings.on('graphics.between', v => (between.on = q.has('between') ? q.get('between') !== '0' : v && !q.has('test')));
+}
+let filming = null; // the real films keep their own camera: made when the first one runs
 // ?light=new: three finished programs, because one with both curves in it costs a millisecond more all day. Only dusk and thick air need both.
 const pictures = camera && [pipeline, ...[true, false].map(both => Object.assign(new THREE.RenderPipeline(renderer, pictured(both)), { outputColorTransform: false }))],
   picture = () => {
+    if (wobble && terrain.snowDay.filmed.value) return (filming ??= Object.assign(new THREE.RenderPipeline(renderer, drawn(exposed(seen.rgb))), { outputColorTransform: false })).render();
     if (!camera) return pipeline.render();
     if (Object.hasOwn(renderer, 'render')) for (const p of pictures) p.render(); // the rehearsal (src/warm.js) makes all three
     else pictures[camera.on.value === 0 ? 0 : camera.on.value < 1 ? 1 : 2].render();
@@ -715,14 +757,19 @@ const sides = new THREE.Frustum(),
 function skipUnseen() {
   sides.setFromProjectionMatrix(wide.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), THREE.WebGPUCoordinateSystem, cam.reversedDepth);
   for (const o of resort.group.children) {
-    if (!o.visible) continue;
+    if (!o.visible || o.userData.held) continue; // held: src/warm.js
     const spots = whereabouts(o);
     if ((!o.isInstancedMesh && !spots) || (o.userData.seen = (o.userData.seen ?? 0) + 1) < 4) continue;
     if (o.count !== 0 && (!spots || spots.some(t => sides.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))))) continue;
     o.layers.mask = 0;
   }
 }
+/** One picture. Its work comes in two halves (`first`, `second`), so that a picture in between fits evenly between them. */
 export function frame() {
+  first();
+  second();
+}
+function first() {
   if (replay.busy) return;
   tick.value = (tick.value + 1) % 61;
   terrain.tick.value = tick.value;
@@ -754,12 +801,15 @@ export function frame() {
     away ? spot : undefined, // from up there nobody sees the marks of earlier riders: they are laid where he stands
   );
   terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
+}
+function second() {
+  if (replay.busy) return;
   dome.position.copy(cam.position);
   dome.updateMatrixWorld();
   terrain.camera(cam);
   terrain.mark(scene);
   picture();
-  snowfall.draw(play.ride);
+  if (!wobble) snowfall.draw(play.ride);
   renderer.backend.device.queue.submit([]); // all of it goes now, in one (src/onesend.js)
 }
 // He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
@@ -767,10 +817,12 @@ const spot = new THREE.Vector3();
 let landing = null,
   fell = false; // he was already falling in the last picture
 const ui = new UI({ ground, resort, play, day, onStart: () => window.dispatchEvent(new Event('open-snow-start')) });
+const fps = showFps(ui, !q.has('test'));
+const his = () => wobble; // all thrown snow is that of src/wobble/throw.js: the older chips on top of it looked like torn paper
 play.rider.onLand = e => {
-  spray.burst(play.rider, e.impact, e.soft);
+  if (!his()) spray.burst(play.rider, e.impact, e.soft);
   newSnow?.land(e.impact);
-  if (!newSnow?.on) powder.burst(play.rider, e.impact, e.soft); // the new snow bursts by itself; both together were a fog he vanished in
+  if (!newSnow?.on && !his()) powder.burst(play.rider, e.impact, e.soft); // the new snow bursts by itself; both together were a fog he vanished in
   play.landed(e);
   const t = Math.round(Math.abs(e.spin) / 180) * 180,
     a = [];
@@ -795,7 +847,8 @@ settings.define({ 'weather.day': EVERYDAY }).inherit('open-snow-day', d => days[
 pickDay(q.get('day') ?? settings.get('weather.day'));
 const sound = new Sound({ play, ground, resort, day, spray });
 play.heard = e => {
-  (play.rider.sink == null ? spray : powder).throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
+  if (his()) newSnow.blow(e);
+  else (play.rider.sink == null ? spray : powder).throwUp(e, play.rider.vel, 1 - ground.surface(e.point.x, e.point.z, 0));
   sound.contact(e);
 };
 play.flicked = (e, k) => sound.pole(e, k);
@@ -867,6 +920,7 @@ graphics.on('people', step => resort.people?.crowd.reach({ low: 0.4, medium: 0.6
 window.game = {
   graphics,
   shutter,
+  between,
   lens,
   view,
   sharp: sharpness, size, resize, pipeline, aa, glare, camera,
@@ -918,13 +972,14 @@ window.game = {
     powder.eye = play.first ? cam : null;
     powder.head = play.figure.eye((powder.head ??= new THREE.Vector3()));
     // The new snow flies only from the board, and he has just come off it: the moment he goes down throws its own cloud.
-    if (newSnow && play.falling && !fell && play.rider.sink != null) powder.burst(play.rider, 3 + 0.4 * play.rider.vel.length(), 1 - ground.surface(play.at.x, play.at.z, 0));
+    if (newSnow && !his() && play.falling && !fell && play.rider.sink != null) powder.burst(play.rider, 3 + 0.4 * play.rider.vel.length(), 1 - ground.surface(play.at.x, play.at.z, 0));
     fell = play.falling;
-    if (play.falling) powder.lie(play.figure.ragdoll.center);
-    if (play.falling && play.figure.ragdoll.slide.speed > 1)
+    if (play.falling && !his()) powder.lie(play.figure.ragdoll.center);
+    if (play.falling && !his() && play.figure.ragdoll.slide.speed > 1)
       (play.rider.sink == null ? spray : powder).plough(play.figure.ragdoll.slide, play.rider.vel, dt, 1 - ground.surface(play.at.x, play.at.z, 0));
-    for (const e of play.steps) spray.kick(e, play.walker);
-    if (!spray.off && dt > 0) for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare) spray.brush(t, play.rider.vel, dt, 1 - ground.surface(t.p.x, t.p.z, 0));
+    if (!his()) for (const e of play.steps) spray.kick(e, play.walker);
+    if ((spray.calm = his())) spray.off = true;
+    else if (!spray.off && dt > 0) for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare) spray.brush(t, play.rider.vel, dt, 1 - ground.surface(t.p.x, t.p.z, 0));
     if (!play.walking && !play.ride && !play.falling && play.rider.grounded) play.hands.rideInto(play.rider.pos, play.rider.vel);
     else play.hands.rode = null;
     play.hands.pass(dt, play.figure.obstacles, play.at);
@@ -1038,11 +1093,12 @@ if (q.get('warm') !== '0') {
   root.visible = !(trace.visible = false);
   for (const m of play.hands.things?.meshes ?? []) m.visible = false;
   if (play.figure.inner) scene.add(play.figure.inner);
+  await resort.laid;
   await warm(
     game,
     () => idle(0),
-    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow],
-    [...(resort.hallMesh ? [resort.hallMesh] : []), ...resort.nightly, resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, ...ghosts.meshes, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
+    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow, newSnow?.near, newSnow?.wide, newSnow?.vast],
+    [...(resort.hallMesh ? [resort.hallMesh] : []), ...resort.nightly, ...resort.seldom, resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, ...ghosts.meshes, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;
@@ -1070,13 +1126,40 @@ if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fl
 const curtain = () => Object.assign(document.getElementById('load').style, { opacity: 0, pointerEvents: 'none' });
 if (q.has('test')) curtain();
 if (q.has('test')) ui.show('ride');
+// With pictures in between (src/between.js): one is worked out from the last while the next real one is begun, then that is finished and shown.
+let half = 0, // 0: nothing begun, 1: a real picture is half done, 2: it is shown
+  since = 0;
+/** The next picture he sees, dt seconds after the last one. */
+game.next = dt => {
+  const doubled = between?.on && !replay.player;
+  if (half === 1) {
+    second();
+    between.took(cam, play.at, since, shutter.value);
+    half = doubled ? 2 : 0;
+    if (half) game.sim((since = dt));
+    else between.ready = false;
+    return;
+  }
+  if (half === 2) between.draw(cam, play.at, since, shutter);
+  half = 0;
+  game.sim(dt);
+  if (!doubled) return frame();
+  shutter.value *= dt / Math.max(since + dt, 1e-4); // it stays open as long as before, and he goes twice as far from one real picture to the next
+  since += dt;
+  first();
+  half = 1;
+};
 if (!q.has('test')) {
   // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
   let { steps } = fine;
   const
     // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
     sharp = s => sharpness(s * (lens.now ? 1.4 : 1));
-  onLens = () => level >= 0 && sharp(steps[level]);
+  onLens = () => {
+    if (level < 0) return;
+    if (between?.on) level = Math.min(level, fine.first); // a film has no pictures in between to carry the finest step
+    sharp(steps[level]);
+  };
   let level = q.has('scale') ? -1 : fine.first,
     /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
     quick = 0,
@@ -1134,9 +1217,10 @@ if (!q.has('test')) {
       due = Math.max(due + period, t);
     }
     if (!ui.sight.flying) pace(t - last);
-    game.sim(Math.min(Math.max((t - last) / 1000, 0), 0.1));
+    const dt = Math.min(Math.max((t - last) / 1000, 0), 0.1);
     last = t;
-    frame();
+    game.next(dt);
+    fps.tick(t);
   });
   // The first pictures of a running game make the graphics chip stop for a third of a second. That happens behind the loading screen: it goes once a
   // dozen pictures in a row came on time, or after a second and a half on a computer where they never do.

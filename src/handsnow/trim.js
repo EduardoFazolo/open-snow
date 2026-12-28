@@ -19,8 +19,8 @@ export class Trim {
   did = 0; // one more with every change: draw again
   moving = false;
   /** clay: distances to the snow. ready(x, z): may one ask there? floor(x, z): height of everything that lies there. height(x, z): the survey. */
-  constructor({ clay, ready, floor, height, store = openStore('open-snow-things') }) {
-    Object.assign(this, { clay, ready, floor, height, store });
+  constructor({ clay, ready, floor, height, store = openStore('open-snow-things'), older = null }) {
+    Object.assign(this, { clay, ready, floor, height, store, older }); // older: where they lay in the snow of before, read until something is kept here
   }
   /** Another thing out of his pocket: stone, twig, carrot, nothing. */
   next() {
@@ -128,11 +128,11 @@ export class Trim {
   #changed() { this.did++; this.late = 1; }
   #save() { return this.store.put(0, this.list.filter(t => !t.v).map(t => [t.kind, t.x, t.y - this.height(t.x, t.z), t.z, ...t.d, t.turn, t.size, t.worked, !!t.lies])).then(ok => { if (ok === false) this.unsaved?.(), this.late > 0 || (this.late = 60); }).catch(() => {}); } // no room: once more in a minute
   async load() {
-    const old = await this.store.get(0).catch(() => null);
+    const old = (await this.store.get(0).catch(() => null)) ?? (await this.older?.get(0).catch(() => null)); // heights count from the snow, so they go up with it
     for (const [kind, x, y, z, a, b, c, turn, size, worked, lies] of old ?? []) if (KINDS[kind] && abs(x + y + z) < 1e6) this.list.push({ kind, x, y: y + this.height(x, z), z, d: [a, b, c], turn, size, worked, lies, v: null, spin: 0, open: 1 });
     this.did++;
   }
-  forget() { this.list = []; this.did++; this.late = 0; return this.store.clear(); }
+  forget() { this.list = []; this.did++; this.late = 0; this.older?.clear(); return this.store.clear(); }
 }
 /** On flat snow it leans, first away from him. */
 function lean(n, turn) { const k = clamp(turn, -1.2, 1.2); return norm(n.x + sin(k) * 0.7, n.y * cos(k), n.z + sin(k) * 0.7); }

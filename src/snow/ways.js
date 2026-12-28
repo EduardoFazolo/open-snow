@@ -65,6 +65,22 @@ export function inside(map, meta, x, z) {
   }
   return deep;
 }
+/** How much of a place is street, 0..1: 1 on bare asphalt and swept stone, 0.75 on snow pressed firm, fading out over three metres beside it. No drift of the wind lies there (src/wobble/). The same in both languages. */
+export function firm(map, meta, x, z) {
+  const { way, bare, stone } = inside(map, meta, x, z), s = d => { const t = Math.min(Math.max((d + 3) / 3.3, 0), 1); return t * t * (3 - 2 * t); };
+  return Math.max(0.75 * s(way), s(bare), s(stone));
+}
+export const firmCode = `fn wayFirm(p: vec2<f32>, area: vec4<f32>, lanes: texture_2d<f32>) -> f32 {
+  let q = p - area.xy; if (q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return 0.0; } let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x;
+  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u; if (many == 0u) { return 0.0; }
+  let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = (across * u32(ceil(area.w / ${CELL}.0)) + 1u) / 2u + (head >> 8u); var out = 0.0;
+  for (var i = 0u; i < many; i++) {
+    let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u);
+    let ab = at.zw - at.xy; let l = dot(ab, ab); if (l < 4e-4 || kind == ${PAINT}u) { continue; } let d = o - at.xy;
+    let deep = 0.5 * wayWide(kind) - length(d - ab * clamp(dot(d, ab) / l, 0.0, 1.0)); out = max(out, smoothstep(-3.0, 0.3, deep) * select(0.75, 1.0, kind == 1u || kind == 3u || kind > 7u)); }
+  return out;
+}
+fn wayWide(kind: u32) -> f32 { var w = array<f32, ${KINDS.length}>(${KINDS.map(k => k[1].toFixed(2))}); return w[min(kind, ${KINDS.length - 1}u)]; }`;
 /** lanes: the bytes of lanes_8m.f32, given away. Comes back with the ways in extra rows below: the squares, two a point (256 times which piece is their first, and
  *  how many), then the pieces. All are whole numbers below 2^24, which these floats hold exactly. Without a file only empty squares. */
 export function under(lanes, bytes, meta) {

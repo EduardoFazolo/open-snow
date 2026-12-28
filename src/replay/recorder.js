@@ -206,6 +206,31 @@ export class Recorder {
     for (let c = 3; c < BODY; c++) out[at + 1 + c] = turns[i * (BODY - 3) + c - 3] / 32767;
   };
   static stride = stride;
+  /** All that is kept, as it is now: what is ridden afterwards does not change it. Packed pages are never written again, so they are not copied. Plain data, for a worker. */
+  state() {
+    const { frames, time, capacity, count, falls } = this,
+      n = Math.min(count, this.events.length);
+    return {
+      frames,
+      time,
+      capacity,
+      count,
+      falls,
+      pages: this.pages.slice(),
+      live: this.live.slice(),
+      fallen: this.fallen.map(({ spots, turns }) => ({ spots: spots.slice(), turns: turns.slice() })),
+      kinds: this.kinds.slice(0, n),
+      events: this.events.slice(0, n),
+      times: this.times.slice(0, n),
+    };
+  }
+  static from({ kinds, events, times, ...state }) {
+    const r = Object.assign(new Recorder(), state);
+    kinds.forEach((kind, i) => (r.kinds[i] = kind));
+    events.forEach((e, i) => (r.events[i] = e));
+    r.times.set(times);
+    return r;
+  }
   get duration() {
     return Math.max(0, Math.min(this.capacity, this.frames) - 1) / HZ;
   }

@@ -186,6 +186,16 @@ lit: uniform(V3()), // a flake as the finished picture shows it, by the sky
     u.lit.value.set(...show(light));
     u.lamp.value.set(...show(light.map((v, i) => v + [0.055, 0.041, 0.028][i])));
   }
+  /** The rooms round the eye where none falls. ride: the lift he is in. */
+  inside(e, ride) {
+    let own = null;
+    if (ride?.room && ride.matrix) {
+      const k = ride.room,
+        m = ride.matrix.elements;
+      own = { at: [m[12], m[13] + (k.floor + k.ceiling) / 2, m[14]], axis: [m[0], m[2]], half: [k.w, (k.ceiling - k.floor) / 2 + 0.1, k.l] };
+    }
+    return rooms(e, own, this.resort.halls ?? []);
+  }
   /** Over the finished picture. ride: the lift he is in. */
   draw(ride) {
     if (!this.mesh.visible) return;
@@ -212,13 +222,7 @@ lit: uniform(V3()), // a flake as the finished picture shows it, by the sky
       u.homes[i].value.set(wrap(gone.x - e.x, box) / box, wrap(-e.y, box) / box, wrap(gone.z - e.z, box) / box);
       u.falls[i].value = wrap(gone.y, box * STEPS) / box;
     });
-    let own = null;
-    if (ride?.room && ride.matrix) {
-      const k = ride.room,
-        m = ride.matrix.elements;
-      own = { at: [m[12], m[13] + (k.floor + k.ceiling) / 2, m[14]], axis: [m[0], m[2]], half: [k.w, (k.ceiling - k.floor) / 2 + 0.1, k.l] };
-    }
-    const list = rooms(e, own, this.resort.halls ?? []);
+    const list = this.inside(e, ride);
     u.rooms.forEach((r, i) => {
       const q = list[i];
       if (!q) return r.half.value.set(0, 0, 0);

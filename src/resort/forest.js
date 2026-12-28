@@ -1,7 +1,10 @@
 import { Forest as Trees } from '../trees/forest.js';
-import { kinds } from '../trees/library.js';
+import { kinds, layFingers } from '../trees/library.js';
 import { pruning } from './trees.js';
 import { kindAt } from './species.js';
+import * as THREE from 'three/webgpu';
+import { texture } from 'three/tsl';
+import { lies } from '../trees/lying.js';
 // The forest of Les 2 Alpes: where every tree stands, what it is and how it keeps clear of rock and walls. How trees look and are drawn is in src/trees/,
 // which knows nothing of this place.
 const WALL = Math.tan((55 * Math.PI) / 180), LEDGE = Math.tan((48 * Math.PI) / 180);
@@ -121,7 +124,12 @@ export class Forest extends Trees {
   constructor(resort) {
     const T = resort.trees,
       g = resort.ground,
-      { info, moved } = stand(resort);
+      { info, moved } = stand(resort), snow = globalThis.newSnow;
+    if (snow?.look && resort.t.noise3 && new URLSearchParams(location.search).get('wobtrees') !== '0') { // snow on trees is that of wobble-fx, in the light of the ground (src/wobble/). ?wobtrees=0: without, to compare
+      layFingers();
+      for (let o = 0; o < info.length; o += 4) info[o + 3] = 0.8 + 0.32 * part(info[o + 2] * 913.7); // every tree is laden, whatever its kind; how much altogether: `laden`
+      resort.t.lies = lies({ laden: +(new URLSearchParams(location.search).get('laden') ?? 0.85), look: snow.look, by: resort.t.noise3, heights: texture(Object.assign(new THREE.ExternalTexture(snow.clods.heights), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })) });
+    }
     super({ trees: T, info, cells: { west: g.west, north: g.north, size: 200, at: (x, z) => resort.cellAt(x, z) }, normal: (x, z, out) => g.normal(x, z, out) }, resort.t, resort.group);
     this.moved = moved;
   }

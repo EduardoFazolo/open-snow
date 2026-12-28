@@ -61,8 +61,9 @@ export class Play {
         out.material = 'rock';
         return true;
       });
-    this.walker = new Walker(ground);
-    this.hands = new Hands({ ground, walker: this.walker, figure: this.figure, tracks }); // snow he takes in his hands
+    const afoot = (this.afoot = tracks.wobble?.onFoot(ground) ?? ground); // he stands on the drifts one sees
+    this.walker = new Walker(afoot);
+    this.hands = new Hands({ ground: afoot, walker: this.walker, figure: this.figure, tracks }); // snow he takes in his hands
     this.walking = false;
     this.steps = [];
     this.tracks = tracks;
@@ -333,7 +334,7 @@ export class Play {
   }
   footprint(e, speed) {
     if (e.bare) return; // no print in tar
-    if (e.type === 'step') this.tracks.boot(e);
+    if (e.type === 'step') { this.tracks.boot(e); this.tracks.wobble?.boot?.(e.x, this.afoot.height(e.x, e.z) - e.depth, e.z, Math.PI - e.heading, e.side < 0); }
     else if (e.depth > 0.075) {
       const L = 0.13 + speed * 0.13;
       this.tracks.add(
@@ -683,6 +684,8 @@ export class Play {
   /** film: { head: { p, q }, state, t, mount }, where a film shows how the body really was. */
   replayPose(dt, film) {
     this.#pose(this.q);
+    const snow = this.tracks.wobble; // in his own saved rides he rides over the mounds as he did; in a real film the lens is known to the centimetre
+    if (snow) this.at.y += film ? (snow.raised = 0) : snow.carries(this.at, this.rider, dt);
     if (film) return this.figure.pose({ board: { p: this.at, q: this.q }, ...film }, dt);
     this.figure.seat = this.ride?.lift.kind ?? null;
     this.figure.bar = this.resort?.bar ?? null;
@@ -735,6 +738,7 @@ export class Play {
     if (this.ready && !this.strapping && !(r.input.steer || r.input.tuck || r.input.jump)) {
       this.acc = 0;
       this.at.copy(r.pos);
+      if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt);
       this.q.copy(this.curQ);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#camera(dt);
@@ -757,6 +761,7 @@ export class Play {
     const t = this.acc / DT;
     this.at.lerpVectors(this.prev, r.pos, t);
     this.q.slerpQuaternions(this.prevQ, this.curQ, t);
+    if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt); // over the mounds one sees
     if (
       r.grounded &&
       !r.crash &&

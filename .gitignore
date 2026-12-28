@@ -8,6 +8,8 @@ data/baked/*
 !data/baked/walls.json
 !data/baked/trees.cells.u32
 !data/baked/buildings.box.f32
+# the same maps packed for the way to the page: tools/pack.mjs
+data/packed/
 .DS_Store
 __pycache__/
 .ruff_cache/

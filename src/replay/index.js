@@ -1,6 +1,7 @@
 import { Recorder } from './recorder.js';
 import { Player, Snow } from './player.js';
 import { menu } from './menu.js';
+import { ridden } from './store.js';
 
 export function attachReplay(game, wake) {
   const { play, day, sound, ui } = game;
@@ -9,9 +10,11 @@ export function attachReplay(game, wake) {
   const replay = (game.replay = {
     recorder,
     player: null,
-    restore: null,
+    restore: null, // his own tracks, laid again after a film
+    coming: null, // the ride they are laid from, while it is still being laid out
     start(ride) {
       if (this.player) this.player.stop();
+      this.coming = null;
       this.restore = null;
       this.player = new Player(ride, game, wake);
       play.replaying = true;
@@ -21,17 +24,21 @@ export function attachReplay(game, wake) {
       this.player.stop();
       this.player = null;
       if (recorder.duration) {
-        const ride = recorder.snapshot();
-        this.restore = new Snow(ride, play, game.renderer);
-        this.restore.seek(ride.duration);
+        const mine = (this.coming = ridden(recorder));
+        mine.then(ride => {
+          if (this.coming !== mine) return; // another film has begun
+          this.restore = new Snow(ride, play, game.renderer);
+          this.restore.seek(ride.duration);
+        }).catch(error => console.error(error)).finally(() => this.coming === mine && (this.coming = null));
       }
       play.replaying = false;
       controls.hide();
     },
     get busy() {
-      return !!(this.player?.seeking || this.restore);
+      return !!(this.player?.seeking || this.restore || this.coming);
     },
     update(dt) {
+      if (this.coming) return this.quiet(dt);
       if (this.restore) {
         if (!this.restore.advance(this.restore.ride.duration, true)) return this.quiet(dt);
         this.restore = null;

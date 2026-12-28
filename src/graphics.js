@@ -133,6 +133,18 @@ export const smaller = async (image, by) => {
   image.close?.();
   return small;
 };
+/** For an unpacked picture only the graphics chip reads: once the chip has it, the page lets go of its own copy. One picture for each map, never shared by two.
+    three.js calls `onUpdate` right after it has really sent it, in the rehearsal too (unlike onAfterRender). In its place stay its size, from which three.js
+    counts how often it can be halved, and `complete: false`: asked to send it once more, three.js warns and leaves alone what the chip has, never an empty picture. */
+export const letGo = map => {
+  map.onUpdate = () => {
+    const { image } = map;
+    if (!image.close) return;
+    map.image = { width: image.width, height: image.height, complete: false };
+    image.close();
+  };
+  return map;
+};
 
 const own = () => settings.set('graphics.level', 'own'),
   row = (k, label, choices, hint) => ({ name: 'graphics.' + k, label, kind: 'choice', choices, hint, tried: k === 'limit' ? undefined : own }),

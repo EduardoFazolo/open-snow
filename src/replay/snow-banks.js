@@ -3,6 +3,7 @@ import { pieces } from '../snow/lumps.js';
 // The outer map spans 512 m. Leave two samples on each side for the
 // gradient gutter and interpolation across strip boundaries.
 const side = 260;
+export const surveyed = 2 * side; // metres its picture spans
 // The signed distance across a lane is linear on a straight piste.
 // Its second difference measures how tightly the lane turns. At a
 // junction reject discontinuities in the along-lane coordinate.

@@ -4,6 +4,7 @@
 //   node tools/check/warm.mjs <port> index.html prove     1 minute: puts old faults back, one after the other, and fails unless each of them is caught
 // The page is opened twice, with the rehearsal and without (?warm=0), and does exactly the same things. It fails when
 //   - a program is made more often than without the rehearsal, or the rehearsal misses one, so that a real picture has to wait for it (at the start, title, Ride, the first metres),
+//   - a program of the snow (src/wobble/) is made at once instead of side by side with the others before (src/ahead.js),
 //   - the chip is told to draw anything else: another program, target, blending, depth or stencil rule, corner list, picture or number of pieces,
 //   - the finished picture differs. Both pictures of every place land in shots/warm_*.png: look at them too.
 import puppeteer from '../chrome.mjs';
@@ -22,6 +23,8 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
     // the shared material of a shadow picture gives the shape back before its program is made
     'the shadow made twice': ['/src/warm.js', /if \(over\) scene\.traverse\([^;]*\);/, ''],
     // rock walls come in after the start: without this their programs stop the picture right after the Ride button
+    // a program of the snow that is only made when somebody looks closely
+    'the lone program': ['/src/wobble/stars.js', /this\.bound = compute\(device, 'stars bound', bound\);/, "setTimeout(() => (this.bound = compute(device, 'stars bound', bound)));"],
     'the late rock walls': ['/src/main.js', /terrain\.walls\.ready = true/, ''],
   };
 
@@ -67,7 +70,7 @@ function listen() {
   for (const k of ['createRenderPipeline', 'createRenderPipelineAsync', 'createComputePipeline', 'createComputePipelineAsync'])
     wrap(D, k, (o, d) => {
       const code = [d.vertex, d.fragment, d.compute].map(s => (s ? ids.get(s.module) : '-')).join(' '),
-        r = { name: (d.label ?? '').replace(/_\d+$/, ''), code, all: code + ' ' + JSON.stringify(all(d)), ahead: k.endsWith('Async'), draws: k.includes('Render') };
+        r = { name: (d.label ?? '').replace(/_\d+$/, ''), code, all: code + ' ' + JSON.stringify(all(d)), ahead: k.endsWith('Async'), draws: k.includes('Render'), snow: !k.endsWith('Async') && /\/src\/wobble\//.test(new Error().stack) };
       W.made.push(r);
       const p = o(d);
       if (p.then) p.then(q => ids.set(q, r), () => {});
@@ -155,6 +158,8 @@ async function tour(far) {
       };
     },
     flying = [g.powder.mesh, g.powder.shade, g.powder.glass, g.spray.mesh],
+    air = globalThis.newSnow?.layers ? globalThis.newSnow : null,
+    airs = air?.layers,
     big = g.renderer.domElement,
     small = new OffscreenCanvas(240, 150).getContext('2d', { willReadFrequently: true }),
     full = new OffscreenCanvas(big.width, big.height),
@@ -165,7 +170,7 @@ async function tour(far) {
       const draws = W.log;
       W.log = null;
       // how many pieces of snow are in the air is chance, from one start to the next
-      if (riding) return (out.places[name] = { draws: draws.map(d => d.replace(/(drawIndexed \d+|draw \d+),([2-9]|\d\d+),/, '$1,many,')) });
+      if (riding) return (out.places[name] = { draws: draws.map(d => d.replace(/(drawIndexed \d+|draw \d+),([2-9]|\d\d+)(?=,|$)/, '$1,many')) });
       small.drawImage(big, 0, 0, 240, 150);
       full.getContext('2d').drawImage(big, 0, 0);
       const file = new Uint8Array(await (await full.convertToBlob({ type: 'image/png' })).arrayBuffer());
@@ -194,9 +199,11 @@ async function tour(far) {
       for (let i = 0; i < least + 68 && (i < least || g.terrain.tick.value !== 60); i++) {
         await raf();
         for (const o of flying) o.visible = false;
+        if (air) (air.fast = true), (air.layers = []); // the trial (src/wobble/): its camera has got used to the light, and nothing flies
         g.frame();
       }
       await look(name);
+      if (air) air.layers = airs;
       P.paused = false;
     };
   // walls of rock come in over the network: wait for all of them, however long it takes
@@ -302,6 +309,9 @@ function compare(a, b) {
   // the rehearsal asks for its programs ahead; what is made at once after that, the first real picture was missing
   const missed = a.made.slice(a.made.findLastIndex(p => p.ahead) + 1, a.gone).filter(p => p.draws && !/^mipmap/.test(p.name));
   if (missed.length) bad.push(`${missed.length} programs were missed by the rehearsal and made by the first real picture: ${names(missed)}`);
+  // the snow gets its programs side by side before it is made (src/ahead.js): one made at once, now or later, slipped past that and stops the page
+  const lone = a.made.filter(p => p.snow);
+  if (lone.length) bad.push(`${lone.length} programs of the snow were not asked for ahead: ${names(lone)}`);
   const late = a.made.slice(a.gone, a.rode);
   if (late.length) bad.push(`${late.length} programs made after the loading screen: ${names(late)}`);
   for (const n in b.places) {

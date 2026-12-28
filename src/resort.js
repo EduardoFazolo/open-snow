@@ -270,6 +270,7 @@ export class Resort {
     this.t = terrain;
     this.batches = [];
     this.nightly = []; // only drawn while the lamps burn
+    this.seldom = []; // only drawn near by: their programs are made behind the loading screen (src/warm.js)
     this.halls = raw.halls?.halls ?? [];
     if (this.halls.length) this.boxes = wallBoxes(this.boxes, this.halls);
     if (raw.queue !== false) openStation(this.boxes);
@@ -298,10 +299,13 @@ export class Resort {
     this.solids = new Solids(this.things, (x, z) => ground.height(x, z));
     this.forest = new Forest(this);
     things(this, basic, this.things);
-    streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
-    banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e));
-    avenue(this, basic).catch(e => console.warn('Things along the avenue unavailable', e));
-    streetLights(this, basic).catch(e => console.warn('Street lamps unavailable', e));
+    // They fetch their lists first. The rehearsal behind the loading screen waits for them (src/main.js), or it would not know them.
+    this.laid = Promise.all([
+      streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e)),
+      banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e)),
+      avenue(this, basic).catch(e => console.warn('Things along the avenue unavailable', e)),
+      streetLights(this, basic).catch(e => console.warn('Street lamps unavailable', e)),
+    ]);
   }
   #buildings(v, i) {
     const cores = stairWells(v, i);
@@ -411,7 +415,7 @@ export class Resort {
     const first = new THREE.Mesh(g, bare);
     Object.assign(first, { frustumCulled: false, renderOrder: -0.4 }); // before the trees too
     first.userData.noCast = true;
-    this.group.add(first);
+    this.group.add((this.wallsFirst = first));
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;
     // Once the chip has its own copy of the corners, ours (45 MB) is let go. The rehearsed start (warm.js) comes by here too without having sent anything,
@@ -899,7 +903,7 @@ export class Resort {
       ball = (this.ball ??= new THREE.Sphere()),
       idle = o => {
         const spots = o.visible && whereabouts(o);
-        if (!o.visible || (!o.isInstancedMesh && !spots) || (o.userData.shaded = (o.userData.shaded ?? 0) + 1) < 4) return false; // the chip has to have seen it once
+        if (!o.visible || o.userData.held || (!o.isInstancedMesh && !spots) || (o.userData.shaded = (o.userData.shaded ?? 0) + 1) < 4) return false; // the chip has to have seen it once
         return o.count === 0 || (!!spots && !spots.some(t => box.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))));
       };
     kids.forEach(o => {

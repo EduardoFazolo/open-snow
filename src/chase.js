@@ -254,6 +254,7 @@ export class Chase {
   }
   update(play, dt, lens) {
     if (play.ride?.matrix) return this.#cabin(play, dt, lens);
+    const snow = play.afoot ?? this.ground; // the snow one sees: with the mounds of the wind on it, or they hide his board from behind
     // While he tumbles he is where his hips are, on the board where the board is. The view passes from one to the other, it does not jump.
     if (play.fresh) this.hop.setScalar(0);
     this.hop.multiplyScalar(Math.exp(-5 * dt));
@@ -295,7 +296,7 @@ export class Chase {
       .addScaledVector(d, -(4.05 - 0.3 * pace + 0.7 * fell - 0.75 * show))
       .addScaledVector(side, lead * 0.62 + 1.1 * this.round * show);
     goal.y += 1.62 - 0.22 * pace + high * (1 - 0.8 * show) - 0.45 * show - 0.13 * press + 0.55 * fell + 1.5 * over;
-    goal.y = Math.max(goal.y, ground.height(goal.x, goal.z) + 0.7);
+    goal.y = Math.max(goal.y, snow.height(goal.x, goal.z) + 0.7);
     goal.sub(at);
     // Off a steep drop the hill behind him is high: come nearer instead of staying up there.
     {
@@ -351,12 +352,12 @@ export class Chase {
           line = at.y + 1 + (c.y - at.y - 1) * t;
         low = Math.max(
           low,
-          (ground.height(x, z) + 0.4 + 1.8 * Math.min(ground.surface(x, z, 1) * 1.6, 1) - line) / Math.max(t, 0.6),
+          (snow.height(x, z) + 0.4 + 1.8 * Math.min(ground.surface(x, z, 1) * 1.6, 1) - line) / Math.max(t, 0.6),
         );
       }
       this.lift += (low - this.lift) * (anew ? 1 : ease(low > this.lift ? 13 : 2.2, dt));
       c.y += this.lift;
-      c.y = Math.max(c.y, ground.height(c.x, c.z) + 0.4 + 0.5 * ground.surface(c.x, c.z, 1));
+      c.y = Math.max(c.y, snow.height(c.x, c.z) + 0.4 + 0.5 * ground.surface(c.x, c.z, 1));
     }
     // In a long flight the eye goes to the snow that is coming.
     const land = r.landing;

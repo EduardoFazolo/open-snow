@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, cameraPosition, float, instancedDynamicBufferAttribute, length, max, mix, modelWorldMatrix, mrt, normalGeometry, normalize, dot, positionGeometry, positionWorld, smoothstep, uniform, varying, vec3, vec4 } from 'three/tsl';
 import { crumb } from './lump.js';
+import { thingColor } from '../wobble/thing.js';
 
 const WHITE = vec3(0.88, 0.89, 0.905);
 /** Light on snow with normal n at wp. open: how much sky it sees, sun: how much of the sun gets there. */
@@ -31,6 +32,10 @@ export function lumpMaterial(t) {
     sun = varying(sunAt(t, positionWorld)),
     open = varying(attribute('open', 'float').mul(smoothstep(-0.15, 0.9, positionWorld.y.sub(foot.x).div(foot.y)).mul(0.6).add(0.4)));
   m.colorNode = Fn(() => {
+    if (t.wobble) { // the snow of src/wobble/: the crust turns with the ball
+      const col = i => modelWorldMatrix.element(i).xyz, big = length(col(0)), axes = [0, 1, 2].map(i => normalize(col(i))), up = normalize(normalGeometry), n = normalize(modelWorldMatrix.mul(vec4(up, 0)).xyz);
+      return t.haze(thingColor(t.wobble.look, { p: positionGeometry.mul(big), up, axes, view: cameraPosition.sub(positionWorld), thick: float(0.02), open, sunny: sun.mul(own), rough: 0.34, by: t.noise3 }).add(t.lampOnThing(positionWorld, n).mul(0.93)), positionWorld);
+    }
     const p = positionGeometry, d = length(positionWorld.sub(cameraPosition)),
       grain = t.slopeAt(p.mul(62)).mul(0.3)
         .add(t.slopeAt(p.mul(190).add(3.7)).mul(0.34).mul(smoothstep(3.2, 0.9, d)))
@@ -65,7 +70,7 @@ export class Crumbs {
     };
     const shape = turned(mix(positionGeometry, attribute('other', 'vec3'), a.mul(5.3).sin().mul(0.5).add(0.5))), wp = shape.mul(A.w).add(A.xyz), n = varying(normalize(shape)), at = varying(A.xyz), sun = varying(sunAt(t, A.xyz).mul(t.riderShade(A.xyz).oneMinus()));
     m.positionNode = wp;
-    m.colorNode = Fn(() => lit(t, normalize(n.sub(t.slopeAt(positionWorld.sub(at).mul(420).add(at.mul(9))).mul(0.16))), positionWorld, n.y.mul(0.35).add(0.65), sun))();
+    m.colorNode = t.wobble ? Fn(() => t.haze(thingColor(t.wobble.look, { p: positionWorld.sub(at).add(at.mul(9).fract()), up: normalize(n), view: cameraPosition.sub(positionWorld), thick: varying(A.w), open: n.y.mul(0.2).add(0.8), sunny: sun, by: t.noise3 }), positionWorld))() : Fn(() => lit(t, normalize(n.sub(t.slopeAt(positionWorld.sub(at).mul(420).add(at.mul(9))).mul(0.16))), positionWorld, n.y.mul(0.35).add(0.65), sun))();
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(wp.sub(B.xyz))) });
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false;

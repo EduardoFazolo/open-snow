@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { bankField, turnAt } from '../src/replay/snow-banks.js';
 import assert from 'node:assert/strict';
-import { SnowHistory, snowMap, strips, closeSpan, midSpan, wideSpan } from '../src/replay/snow-history.js';
+import { SnowHistory, snowMap, strips, bands, closeSpan, midSpan, wideSpan } from '../src/replay/snow-history.js';
 import { SnowPaths, STRIDE } from '../src/replay/snow-paths.js';
 
 test('the two new strips cover exactly the part of the window that moved, including negative world positions', () => {
@@ -18,6 +18,22 @@ test('the two new strips cover exactly the part of the window that moved, includ
     [-n + 16, n - 48, n - 16, 32],
   ]);
   assert.deepEqual(strips(level, 0, -16), [[0, -16, n, n]]);
+});
+
+test('whatever is drawn fits its picture: a quarter of the map or a moving edge, and the bands cover all of it once', () => {
+  const n = snowMap().image.width;
+  for (const rect of [[-n, -16, n, n], [48, -48, 16, n], [48, -48, 32, n], [48, -48, 48, n], [48, -48, 128, n], [48, -48, 144, n], [0, 32, n - 16, 32], [0, 32, n - 800, 800], [0, 32, 800, n - 16]]) {
+    const all = bands(rect);
+    let z = rect[1];
+    for (const [x, top, w, h] of all) {
+      assert.deepEqual([x, top, w], [rect[0], z, rect[2]]);
+      assert.ok(w <= 128 || h <= n / 4);
+      assert.equal(h % 16, 0); // or its coarser steps would not meet
+      z += h;
+    }
+    assert.equal(z, rect[1] + rect[3]);
+    assert.equal(all.length, rect[2] <= 128 ? 1 : Math.ceil((rect[3] * 4) / n));
+  }
 });
 
 test('the same tracks cross strip boundaries after a seek, in time order and with fewer riders in the morning', () => {
@@ -96,13 +112,14 @@ test('overlapping updates can wait one frame inside the unused border, but a see
     history.follow({ x, z: 0 }, {});
     return drawn.splice(0);
   };
-  assert.deepEqual(go(0), [0, 1, 2]);
-  assert.deepEqual(go(0.35), [0]);
-  assert.deepEqual(go(0.35), [1]);
-  assert.deepEqual(go(0.35), []);
-  assert.deepEqual(go(1.6), [0, 1]);
-  assert.deepEqual(go(1.6), [2]);
-  assert.deepEqual(go(-1000), [0, 1, 2]);
+  const all = [0, 1, 2].flatMap(level => Array(4).fill(level)); // in four bands each
+  assert.deepEqual(go(0), all);
+  assert.deepEqual(go(1.2), [0]);
+  assert.deepEqual(go(1.2), [1]);
+  assert.deepEqual(go(1.2), []);
+  assert.deepEqual(go(6), [0, 0, 0, 0, 1]); // 4.8 m in one picture: too wide for a moving edge
+  assert.deepEqual(go(6), [2]);
+  assert.deepEqual(go(-1000), all);
   assert.deepEqual(go(-1000), []);
 });
 

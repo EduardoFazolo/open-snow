@@ -1,5 +1,5 @@
 // One picture is some twenty pieces of work for the graphics chip (snow maps, shadows, the scene, smoothing, what flies ...), and each used to be sent by itself. On Windows every
-// sending costs Chrome's graphics process about 0.4 ms, 10 of the 13 ms it had for a picture: it was what held the whole game up, not the chip (GTX 1070, tools/wobble/chrome.mjs).
+// sending costs Chrome's graphics process about 0.4 ms, 10 of the 13 ms it had for a picture: it was what held the whole game up, not the chip (GTX 1070).
 // So the pieces wait here and go together, at the latest when the running piece of script ends (before that the browser never shows a picture),
 // or when somebody says `queue.submit([])`: a finished picture does, so whoever reads it right afterwards finds it.
 //

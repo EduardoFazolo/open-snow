@@ -36,6 +36,7 @@ import {
 import { clipAABB, flickerReduction, sampleCurrentDepth } from 'three/addons/tsl/utils/TAAUtils.js';
 import { haltonSequence } from 'three/addons/math/Halton.js';
 import { Reprojection } from 'three/addons/utils/Reprojection.js';
+import { Squares } from './smooth.js';
 
 // Reads the previous picture with a Catmull-Rom curve instead of a plain average. A plain average softens the image a little on
 // every frame of movement, and forty frames later the mountains are gone.
@@ -110,6 +111,7 @@ class TAAUNode extends Node {
    * @param {Camera} camera - The camera the scene is rendered with.
    */
   grow = 1;
+  inSquares = !/[?&]squares=0/.test(globalThis.location?.search ?? ''); // src/smooth.js: the same sums, a good third quicker
 
   constructor(beautyNode, depthNode, velocityNode, camera) {
     super('vec4');
@@ -234,6 +236,7 @@ class TAAUNode extends Node {
      */
     this._resolveRenderTarget = new RenderTarget(1, 1, { depthBuffer: false, type: HalfFloatType });
     this._resolveRenderTarget.texture.name = 'TAAU / Resolve';
+    this._historyRenderTarget.texture.isStorageTexture = this._resolveRenderTarget.texture.isStorageTexture = true; // src/smooth.js writes to them
 
     /**
      * Material used for the resolve step.
@@ -439,11 +442,14 @@ class TAAUNode extends Node {
 
     // resolve
 
-    renderer.setRenderTarget(this._resolveRenderTarget);
-    _quadMesh.material = this._resolveMaterial;
-    _quadMesh.name = 'TAAU';
-    _quadMesh.render(renderer);
-    renderer.setRenderTarget(null);
+    if (this.inSquares && !this._squares && Squares.can(renderer, this.camera)) this._squares = new Squares(renderer);
+    if (!this.inSquares || !this._squares?.run(this)) {
+      renderer.setRenderTarget(this._resolveRenderTarget);
+      _quadMesh.material = this._resolveMaterial;
+      _quadMesh.name = 'TAAU';
+      _quadMesh.render(renderer);
+      renderer.setRenderTarget(null);
+    }
 
     // store the depth and camera matrices for the next frame
 
@@ -495,6 +501,7 @@ class TAAUNode extends Node {
     // The same samples supply the moments for variance clipping and the
     // color bounds for deringing.
 
+    // The same sums stand in src/smooth.js, which is what usually runs: change both together.
     const resolve = Fn(() => {
       const uvNode = uv();
       const inputSize = this.beautyNode.size(); // ivec2

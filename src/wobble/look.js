@@ -131,12 +131,12 @@ fn wbCrumbs(view: vec3<f32>, lean: vec2<f32>, p: vec2<f32>, world: vec2<f32>, dx
   // Where little lies the whole field is sunk into the ground: the highest crumbs still look out, each with its own outline.
   // Far off they run together into one even white: the slopes behind are calm.
   let calm = 1.0 - 0.72 * smoothstep(1.5, 4.5, k); let some = clamp(much * (1.15 + 1.1 * big.z), 0.0, 1.0); let low = 0.5 * (1.0 - some) * (1.0 - some); let lies = smoothstep(low - 0.02, low + 0.05, h.z); let a = (h.xy - 0.502) * mix(5.0, 10.5, off) * lies * calm;
-  let far1 = u * vec2<f32>(exp2(-m), 1.0) / 8.0; let block = textureSampleLevel(t, s, far1, max(0.0, log2(pm * 192.0))).xyz; let b2 = (block.xy - 0.502) * 13.0 * off * calm;
+  let far1 = u * vec2<f32>(exp2(-m), 1.0) / 8.0; let block = textureSampleLevel(t, s, far1, max(0.0, log2(pm * 192.0))).xyz; let b2 = (block.xy - 0.502) * 5.0 * off * calm;
   let large = smoothstep(0.24, 0.40, block.z + 0.12 * much) * smoothstep(0.1, 0.5, much) * (1.0 - 0.85 * smoothstep(1.2, 2.6, e1));
   // Every lump throws its shadow: does the snow a little way towards the sun stand higher than the light passes there? One look for the small ones, one for the large.
   let flat1 = max(length(sun.xz), 0.001); let way = sun.xz / flat1; let climbs = sun.y / flat1; let turned = vec2<f32>(c.x * way.x + c.y * way.y, c.x * way.y - c.y * way.x);
   let step1 = 0.009 * exp2(k0 + next.z); let there = textureSampleLevel(t, s, (u * vec2<f32>(exp2(-m), 1.0) + turned * step1) * size, max(0.0, log2(1536.0 * pm * size))).z; let there2 = textureSampleLevel(t, s, far1 + turned * 0.0056, max(0.0, log2(pm * 192.0))).z;
-  *hidden = lies * calm * max(smoothstep(0.0, 0.5, (there - h.z) * mix(3.3, 6.0, off) - climbs), off * large * smoothstep(0.0, 0.5, (there2 - block.z) * 2.6 - climbs));
+  *hidden = lies * calm * max(smoothstep(0.0, 0.5, (there - h.z) * mix(3.3, 6.0, off) - climbs), 0.45 * off * large * smoothstep(0.0, 0.5, (there2 - block.z) * 2.6 - climbs));
   let sum = a + b2 * (0.45 + 0.55 * large) * lies; return vec4<f32>(c.x * sum.x - c.y * sum.y, c.y * sum.x + c.x * sum.y, clamp(h.z * 1.6 + 0.5 * large, 0.0, 1.0), lies * min(1.0, 2.5 * some));
 }
 // Close by the pieces are real shapes (pieces in src/replay/snow-history.js), but in cells of 8 mm: alone they are soft as plaster. Here the same lumps at the same place, as sharp as they were made. What the map already shows of the lump that stands highest is taken off again,

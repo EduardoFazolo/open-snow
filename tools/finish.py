@@ -1,5 +1,5 @@
 """Last step of the bake: hand-made places, then the game's own files.  usage: finish.py <fresh bake> <data/baked>
-Order: bake_terrain, bake_resort, bake_roads, bake_lanes (all into the fresh folder), then this, then tools/resort/houses.py (docs/HOUSES.md), or the houses fall back to boxes."""
+Order: bake_terrain, bake_resort, bake_roads, bake_lanes (all into the fresh folder), then this, then tools/resort/houses.py (docs/HOUSES.md), or the houses fall back to boxes. Last of all, after walls and stones: tools/bury.py."""
 import json, sys, shutil
 from pathlib import Path
 import numpy as np

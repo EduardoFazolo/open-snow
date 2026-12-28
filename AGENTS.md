@@ -108,7 +108,7 @@ Pictures land in `shots/` (not in git).
 - `three` has no 16-bit integer texture: heights are two bytes in an RG texture.
 - After any change of `height_2m.f32`, the maps made against it must follow, in this order: `bake_crags.py`, `bake_stone.py` and `bake_tiles.py` (3 minutes, may run together),
   `bake_walls.py` for the squares that changed (docs/WALLS.md; hours for all of them), then `tools/check/wall_own.py data/baked apply` on those squares (without it planks and white teeth come back),
-  `bake_stones.py` with its photos (docs/STONES.md), `trim_stones.mjs`, then `tools/data.mjs put`. `tools/check/ground_shift.py` and `stands.py` prove the result.
+  `bake_stones.py` with its photos (docs/STONES.md), then `bury.py data/baked` once (winter snow hides summer paths, stream beds and the marks of the scan; it changes nothing under the things before it), `bake_tiles.py` again, `trim_stones.mjs`, `tools/replay/demo.mjs`, then `tools/data.mjs put`. `tools/check/ground_shift.py` and `stands.py` prove the result.
   Otherwise cliffs and far ground stand on the old surface. `resort.json` and `buildings.*` belong to one run of `bake_resort.py`: always ship them together.
 - The groomer (`tools/snow.py`) once levelled every run into a terrace: banks of 2 to 4 m and snow hung 60 m over cliffs, none of it in the survey or the films. Rule: on even ground it follows the
   slope, only tracks cut into a hill are levelled, added snow is never steeper than the ground round it nor deeper than 2.6 m. `tests/snow.test.js` and `snow.faults()` in the bake stop anything else.

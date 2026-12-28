@@ -136,7 +136,7 @@ export class Look {
   level = this.filled.mul(this.tinted);
   fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; }
   grain = uniform(1);
-  wet = uniform(0.8); // how strongly snow shines towards a low sun
+  wet = uniform(1.3); // how strongly snow shines towards a low sun
   probe = uniform(0); // to look for faults: 1 sun past the snow, 2 past everything else, 3 what soaks through, 4 sky seen, 5 height
   shadeAt = uniform(new THREE.Vector4()); // corner of the cloud's shade from the camera, 1 / its size, how strong
   ball = uniform(new THREE.Vector4()); // the ball he rolls, from the camera, and its radius (0: none): it hides sky from the snow round it

@@ -8,7 +8,7 @@ test('every level names every choice, ultra is the full one', () => {
   const keys = Object.keys(LEVELS.ultra);
   for (const n of ORDER) assert.deepEqual(Object.keys(LEVELS[n]), keys);
   for (const k of keys) if (k !== 'limit') assert.equal(LEVELS.ultra[k], 'ultra');
-  assert.deepEqual(SHARP.ultra, { canvas: 2, smooth: 1.5, most: Infinity, steps: [0.7, 0.77, 0.85, 1], first: 2 });
+  assert.deepEqual(SHARP.ultra, { canvas: 2, smooth: 1.5, most: Infinity, steps: [0.77, 0.85, 1], first: 1 });
 });
 test('automatic: measured once, then it stays', () => {
   const g = fresh({ guess: 'medium' });

@@ -36,6 +36,7 @@ import {
   uniform,
 } from 'three/tsl';
 import { graphics, maps, SHARP } from './graphics.js';
+import { Pace } from './pace.js';
 import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
 import { park } from './resort/park.js';
@@ -1132,51 +1133,23 @@ game.next = dt => {
   half = 1;
 };
 if (!q.has('test')) {
-  // Resolution follows the real frame rate, in a few firm steps so it never flickers between two.
-  let { steps } = fine;
-  const
-    // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
-    sharp = s => sharpness(s * (lens.now ? 1.4 : 1));
+  // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
+  const sharp = s => sharpness(s * (lens.now ? 1.4 : 1)),
+    speed = q.has('scale') ? null : new Pace(fine);
+  game.speed = speed;
+  let tired = false;
   onLens = () => {
-    if (level < 0) return;
-    if (between?.on) level = Math.min(level, fine.first); // a film has no pictures in between to carry the finest step
-    sharp(steps[level]);
+    if (!speed) return;
+    if (between?.on) speed.level = Math.min(speed.level, fine.first); // a film has no pictures in between to carry the finest step
+    sharp(speed.share);
   };
-  let level = q.has('scale') ? -1 : fine.first,
-    /* never softer than this: a sharp mountain is worth more than a few frames */ slow = 0,
-    quick = 0,
-    wait = 3,
-    best = 20,
-    top = steps.length - 1,
-    tired = false;
   const pace = ms => {
-    if (level < 0 || document.hidden || ms > 250 || ms < 2) return;
-    best = Math.min(best * 1.0004, Math.max(ms, 6));
-    if ((wait -= ms / 1000) > 0) return;
-    const goal = Math.max(12.5, best * 1.2, period * 1.2);
-    slow = ms > goal ? slow + 1 : Math.max(slow - 0.25, 0);
-    quick = ms < goal ? quick + 1 : Math.max(quick - 6, 0);
-    if (slow > 30 && size.smooth > fine.smooth) {
-      onFoot(false);
-      tired = true; // tried once, too much for this computer now
-      slow = quick = 0;
-      wait = 1.5;
-    } else if (slow > 30 && level > 0) {
-      top = Math.max(level - 1, 0);
-      level--;
-      sharp(steps[level]);
-      slow = quick = 0;
-      wait = 1.5;
-    } else if (quick > 1800 && level < Math.min(top + (quick > 6000 ? 1 : 0), steps.length - 1)) {
-      level++;
-      sharp(steps[level]);
-      slow = quick = 0;
-      wait = 4;
-    } else if (quick > 600 && level >= steps.length - 2 && newSnow && play.walking && fine === SHARP.ultra && size.smooth < 2 && !tired) {
-      onFoot(true);
-      slow = quick = 0;
-      wait = 1;
-    }
+    if (!speed || document.hidden) return;
+    const now = speed.took(ms, { period, other: size.smooth > fine.smooth });
+    if (now === 'other') (onFoot(false), (tired = true)); // tried once, too much for this computer now
+    else if (now === 'spare') {
+      if (newSnow && play.walking && fine === SHARP.ultra && size.smooth < 2 && !tired) onFoot(true);
+    } else if (now) sharp(speed.share);
   };
   let last = performance.now(),
     period = 0, // milliseconds a picture has at least, when he set a limit
@@ -1184,14 +1157,10 @@ if (!q.has('test')) {
   graphics.on('limit', n => (period = n ? 1000 / n : 0));
   // Another sharpness begins in the middle again.
   size.renewed = () => {
-    ({ steps } = fine);
-    if (level < 0) return;
-    top = steps.length - 1;
-    level = fine.first;
-    slow = quick = 0;
-    wait = 3;
+    if (!speed) return;
+    speed.renew(fine);
     tired = false;
-    sharp(steps[level]);
+    sharp(speed.share);
   };
   renderer.setAnimationLoop(t => {
     if (period) {

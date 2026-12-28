@@ -27,14 +27,16 @@ test('changing edge never snaps the rider sideways', t => {
   let last = null,
     worst = 0,
     slip = 0,
-    turn = 0;
+    turn = 0,
+    air = 0;
   for (let i = 0; i < 8 / DT; i++) {
     r.input.steer = Math.floor((i * DT) / 1.4) % 2 ? 0.9 : -0.9;
     was.copy(r.vel);
     const h = r.heading;
     r.step(DT);
-    if (!r.grounded) {
-      last = null;
+    if (!r.grounded) air = 0.1;
+    if ((air -= DT) > 0) {
+      last = null; // nothing brakes him by itself any more: at 70 km/h he flies off humps, and a landing is no change of edge
       continue;
     }
     r.forward(f);

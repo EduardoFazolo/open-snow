@@ -362,7 +362,7 @@ export class Rider {
       );
     if (speed > 0.02) {
       const steep = Math.sqrt(1 - normal.y * normal.y) / normal.y,
-        // A hard stop takes some 4 m/s2 off him on any slope he can stand on, as measured on real runs: 50 m from 72 km/h. A little more in deep snow, less on ice, and the heap before the board helps.
+        // A hard stop takes some 4 m/s2 off him on any slope he can stand on, about what a good rider manages: 50 m from 72 km/h (chosen by feel and by what edges can hold, there are no films of it). A little more in deep snow, less on ice, and the heap before the board helps.
         holds = (Math.min(steep, 1.05) + mix(0.38, 0.25, groomed) + 0.6 * Math.min(this.heap, 0.2)) * (1 - 0.3 * ice),
         mu = ctl
           ? mix(0.05, 0.032, groomed) * (1 - 0.3 * ice) * (1 + 0.35 * slush) +

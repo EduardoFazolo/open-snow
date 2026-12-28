@@ -18,7 +18,7 @@ export const SHARP = {
   low: { canvas: 1, smooth: 0.9, most: 1.7e6, steps: [0.56, 0.64, 0.74], first: 1 },
   medium: { canvas: 1.5, smooth: 1, most: 3.7e6, steps: [0.6, 0.67, 0.77], first: 1 },
   high: { canvas: 2, smooth: 1.25, most: 8.3e6, steps: [0.7, 0.77, 0.85, 1], first: 1 },
-  ultra: { canvas: 2, smooth: 1.5, most: Infinity, steps: [0.7, 0.77, 0.85, 1], first: 2 },
+  ultra: { canvas: 2, smooth: 1.5, most: Infinity, steps: [0.77, 0.85, 1], first: 1 },
 };
 const KEYS = Object.keys(LEVELS.ultra),
   WORDS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },

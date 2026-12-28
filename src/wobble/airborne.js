@@ -10,7 +10,8 @@ export const wrap = (x, m) => ((x % m) + m) % m;
 export const cells = (x, y) => [Math.floor(x), Math.floor(y), x - Math.floor(x), y - Math.floor(y)];
 export const HEAD = 15; // rows of four numbers that both begin with
 export const STEPS = 32; // speeds come in steps of 1/32, so that a box of air repeats after 32 of its widths and nothing grows for ever
-export const SHUTTER = 1 / 90;
+export const SHUTTER = 1 / 600; // short: at 1/90, as in the demo, flakes before the lens were smears a hand long while he rides
+export const SOFT = 0.002; // how much the lens blurs what is nearer than he is; 0.008 in the demo: white blobs before the picture
 export const air = (rows, more) => `${NOISE}
 struct Air { eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, back: vec4<f32>, view: vec4<f32>, sun: vec4<f32>, sunC: vec4<f32>, skyC: vec4<f32>, rings: vec4<f32>, went: vec4<f32>, lens: vec4<f32>, home: vec4<f32>, swirl: array<vec4<f32>, 3>, ${more}: array<vec4<f32>, ${rows}> }
 @group(0) @binding(0) var<uniform> A: Air;

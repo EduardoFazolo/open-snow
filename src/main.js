@@ -163,7 +163,8 @@ inSlices(renderer.backend.device);
 oneSend(renderer.backend.device);
 lean(renderer);
 document.body.append(renderer.domElement);
-const shutter = uniform(0.5),
+const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak
+  shutter = uniform(0.5),
   balance = uniform(new THREE.Color(1, 1, 1));
 const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
@@ -620,18 +621,10 @@ const enlargeOf = aa => Fn(([p]) => {
     .div(k[0].add(k[1]).add(k[2]).add(k[3]).add(k[4]))
     .max(0);
 });
-const motion = view.getTextureNode('velocity');
-// A camera's shutter stays open while the world rushes past. Whatever keeps pace with the lens, like the rider, stays sharp.
-const seenOf = (aa, motion, flying, from = p => p, mixed) => Fn(() => {
+// Nothing is smeared by speed: a picture every hundredth of a second needs no streaks, and they rubbed the grain off the snow (half of the finest detail before him at 70 km/h).
+const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
   const enlarge = enlargeOf(aa), p = from(through()).toVar(),
-    here = motion.sample(p).toVar(),
-    own = here.z,
-    raw = here.xy.mul(vec2(0.5, -0.5)).mul(shutter),
-    len = raw.length().mul(own),
-    v = raw.mul(min(len, 0.03).div(max(len, 1e-6))).toVar(),
-    jit = fract(fract(dot(screenCoordinate.xy.add(tick.mul(5.588)), vec2(0.06711056, 0.00583715))).mul(52.9829189)).sub(0.5),
-    sum = (newSnow ? enlarge(p) : aa.sample(p).rgb).toVar(),
-    n = float(1).toVar();
+    sum = (newSnow ? enlarge(p) : aa.sample(p).rgb).toVar();
   // Bring back the fine edges the smoothing takes away, never beyond what the neighbours allow, so nothing gets a halo.
   // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
   {
@@ -649,31 +642,20 @@ const seenOf = (aa, motion, flying, from = p => p, mixed) => Fn(() => {
         .add(
           sum
             .sub(min(a, most).add(min(b, most)).add(min(c, most)).add(min(d, most)).mul(0.25))
-            .mul(mix(float(0.85), float(0.25), smoothstep(0.002, 0.016, here.xy.length()))),
+            .mul(0.85),
         )
         .clamp(low.sub(min(room, low.mul(0.08))), high.add(room))
         .max(0),
     );
   }
   mixed?.(through(), sum);
-  If(len.greaterThan(0.0018), () => {
-    for (let i = 0; i < 4; i++) {
-      const o = v.mul(float(i).add(jit).add(0.5).div(4).sub(0.5)),
-        q = p.add(o),
-        tap = motion.sample(q),
-        there = tap.xy.mul(vec2(0.5, -0.5)).mul(shutter).length().mul(tap.z),
-        k = smoothstep(len.mul(0.25), len.mul(0.7), there);
-      sum.addAssign(aa.sample(q).rgb.mul(k));
-      n.addAssign(k);
-    }
-  });
   if (newSnow) {
     const air1 = flying(p).toVar(); // what flies lies over the finished picture
-    return vec4(sum.div(n).mul(air1.a.oneMinus()).add(air1.rgb), 1);
+    return vec4(sum.mul(air1.a.oneMinus()).add(air1.rgb), 1);
   }
-  return vec4(sum.div(n), 1);
+  return vec4(sum, 1);
 })();
-const seen = seenOf(aa, motion, newSnow && (p => newSnow.picture.sample(p)));
+const seen = seenOf(aa, newSnow && (p => newSnow.picture.sample(p)));
 const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
   exposed = own => own
@@ -709,7 +691,7 @@ const pictured = both => Fn(() => {
 pipeline.outputNode = wobble ? drawnThere(seen.rgb.add(newSnow.glare.over(through()))) : drawn(exposed(seen.rgb));
 // Every second picture may be worked out from the last one (src/between.js).
 const between = wobble ? new Between({ renderer, aa, view, shade: caster.texture, shadeOf: terrain.shadowMat, flying: () => newSnow.picture.value, figure: () => play.figure }) : null;
-if (between) between.pipeline = Object.assign(new THREE.RenderPipeline(renderer, drawnThere(seenOf(between.picture, between.moved, () => between.air.sample(between.fly(through())), p => between.from(p), (p, own) => between.mixed(p, own)).rgb.add(newSnow.glare.over(through())))), { outputColorTransform: false });
+if (between) between.pipeline = Object.assign(new THREE.RenderPipeline(renderer, drawnThere(seenOf(between.picture, () => between.air.sample(between.fly(through())), p => between.from(p), (p, own) => between.mixed(p, own)).rgb.add(newSnow.glare.over(through())))), { outputColorTransform: false });
 if (between) {
   settings.define({ 'graphics.between': false });
   page('Graphics', 3, [{ name: 'graphics.between', label: 'Pictures in between', kind: 'switch', hint: 'Every second picture is worked out from the one before instead of drawn: up to twice the FPS' }]);
@@ -994,15 +976,7 @@ window.game = {
     air.update(dt, spray.gust);
     air.mesh.visible = !(play.first && play.ride?.room) && !weather.now.snowing; // no flakes in the cabin
     snow(dt);
-    // In full sun a camera needs only a moment, and the snow under you stays crisp; in mist and dusk it stays open longer.
-    const open =
-      1 /
-      (170 +
-        (lightNew ? 1300 : 280) *
-          (weather.day !== 'misty' && !weather.now.snowing
-            ? Math.min(1, Math.max(0, (sky.elevation - 2) / 10)) * (1 - 0.6 * Math.min(1, Math.max(0, (eye.gain - 1) / 1.1)))
-            : 0));
-    shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
+    shutter.value = Math.min(SHUTTER / Math.max(dt, 1 / 240), 1.2); // only what flies draws a line, and a short one
     resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
     resort.update(dt, cam.position, cam);
     {

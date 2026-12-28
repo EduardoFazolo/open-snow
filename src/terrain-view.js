@@ -460,6 +460,7 @@ const handOver = t => {
   return t;
 };
 
+const FINER = 0.7; // the grain of the snow is read as if the picture had this much smaller points: the lens is shaken from picture to picture, and the smoothing adds up what each one saw
 const FAR = 900; // metres before the camera, from where the ground is painted by its lighter program (see `color`)
 // Unpacked beside the game, not by it: an <img> is unpacked at the moment it goes to the graphics chip, and everything waits.
 // Asked for right here, while the map is still loading, so that they are there for the first picture.
@@ -1604,7 +1605,7 @@ export class TerrainView {
           if (skips) If(snowShare.lessThan(0.998), before); else before();
           If(snowShare.greaterThan(0.002), () => {
             const kind = !far ? this.ice.at({ p, px, street: this.firmAt(p).mul(0.8), where: smoothstep(0.15, 0.6, this.ctlOf(p).x).mul(isWall.select(0, 1)).toVar() }) : null, where1 = kind ? smoothstep(0.15, 0.6, this.ctlOf(p).x) : null, slick = kind ? kind.on.mul(kind.dust.mul(0.65).oneMinus()).toVar() : null, scraped = kind ? vec2(kind.streak.add(kind.edge.mul(0.035))).toVar() : null; // down to the ice to the ice, glazed, soaked (src/snow/ice.js)
-            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on) } : {}), near3, away: far, far: dist, dx: foot1x, dy: foot1y, slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
+            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on) } : {}), near3, away: far, far: dist, dx: foot1x.mul(FINER), dy: foot1y.mul(FINER), slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
             const snow = worked && !far ? vec3(0).toVar() : look();
             if (worked && !far) If(worked.there.greaterThan(0), () => { // what hands have shaped, or the shade and the walls it puts before the snow beside it. Asked only while there is any: else it cost every picture of a ride 0.4 ms
               const beside = vec2(1).toVar();

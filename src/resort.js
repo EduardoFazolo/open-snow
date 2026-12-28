@@ -172,6 +172,7 @@ const around = paths => {
   const p = paths.flatMap(q => q.p), X = p.map(v => v.x), Z = p.map(v => v.z);
   return [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)];
 };
+const STRETCHES = 32;
 /** Metres along the line at a second. */
 export function placeAt(line, t, len) {
   const { when } = line,
@@ -929,8 +930,10 @@ export class Resort {
     }
     this.drawn = this.time;
   }
-  update(dt, cam) {
+  /** cam: where the eye is. eye: the camera itself, when it already looks where it will in this picture: then cars far behind it are left out. */
+  update(dt, cam, eye) {
     this.time += dt;
+    this.#look(eye);
     this.#grow(cam);
     this.props.update(cam);
     for (const o of this.nightly) o.visible = this.t.lamps.value > 0.02;
@@ -1132,6 +1135,29 @@ export class Resort {
     return ((this.rooms ??= {})[kind] ??= new OwnCabin(this, basic, kind, this.mark));
   }
   pair = {};
+  /** Which way the eye looks over the ground, or 0 0: looking steeply down it also sees what lies behind it. */
+  look = new THREE.Vector3();
+  #look(eye) {
+    if (eye) eye.getWorldDirection(this.look);
+    if (!eye || Math.abs(this.look.y) > 0.6) this.look.set(0, 0, 0);
+  }
+  /** The rectangles in which the cars of a strand are at each part of their way: whole stretches of a long lift lie too far off to be drawn, and there no car is worked out. x z x z each. */
+  #stretches(l, k, longer) {
+    const kept = (l.stretches ??= []);
+    if (kept[k]?.when === l.when) return kept[k].box; // a film may run its lift at another speed
+    const box = new Float32Array(4 * STRETCHES),
+      path = l.paths[k],
+      { len } = l.paths[0],
+      p = new THREE.Vector3(),
+      at = t => (this.along(path, k ? (len - placeAt(l, t, len)) * longer : placeAt(l, t, len), p), p);
+    for (let i = 0; i < STRETCHES; i++) {
+      let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+      for (let j = 0; j <= 16; j++) at((Math.min(i + j / 16, STRETCHES - 1e-6) / STRETCHES) * l.T), (x0 = Math.min(x0, p.x)), (x1 = Math.max(x1, p.x)), (z0 = Math.min(z0, p.z)), (z1 = Math.max(z1, p.z));
+      box.set([x0 - 20, z0 - 20, x1 + 20, z1 + 20], 4 * i); // 20 m to spare for the bends between
+    }
+    kept[k] = { when: l.when, box };
+    return box;
+  }
   #carriers(cam, since) {
     this.gone = since > 0;
     const q = (this.q ??= new THREE.Vector3());
@@ -1156,7 +1182,15 @@ export class Resort {
       for (let k = 0; k < 2; k++) {
         const lag = k || !l.day || !l.lag ? 0 : l.lag * Math.min(Math.max(1 - (this.film - (l.day.leave ?? 1e9)) / 240, 0), 1),
           first = (((clock + l.phase[l.shuttle ? 0 : k] + lag) % l.every) + l.every) % l.every;
+        const pieces = l.shuttle ? null : this.#stretches(l, k, longer);
         for (let at = first; at < (l.shuttle ? l.every : l.T); at += l.every) {
+          if (pieces) {
+            const o = 4 * Math.floor((at / l.T) * STRETCHES);
+            const off2 = Math.max(pieces[o] - cam.x, 0, cam.x - pieces[o + 2]) ** 2 + Math.max(pieces[o + 1] - cam.z, 0, cam.z - pieces[o + 3]) ** 2,
+              { x, z } = this.look;
+            // Behind him nobody sees them. Nearer than 1 km they still throw their shadow ahead and people get on and off.
+            if (off2 > 3200 ** 2 || (off2 > 1000 ** 2 && x * ((x > 0 ? pieces[o + 2] : pieces[o]) - cam.x) + z * ((z > 0 ? pieces[o + 3] : pieces[o + 1]) - cam.z) < 0)) continue;
+          }
           const s = l.shuttle ? shuttled(l, at, len) : placeAt(l, at, len),
             mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.shown;
           let y = this.along(l.paths[k], k ? (len - s) * longer : s, q);

@@ -3,7 +3,7 @@ import { settings } from '../settings.js';
 settings.define({ 'ride.units': 'kmh' }); // or 'mph': then miles and feet too
 const { round } = Math,
   miles = () => settings.get('ride.units') === 'mph',
-  spaced = n => n.toLocaleString('en').replaceAll(',', '\u00a0');
+  spaced = n => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0'); // whole numbers. Not `toLocaleString`: asked the first time it stands still for 10 ms, in the middle of the ride
 export const paced = v => round(v * (miles() ? 2.236936 : 3.6)), // from metres a second
   pace = () => (miles() ? 'mph' : 'km/h'),
   up = m => round(miles() ? m / 0.3048 : m),

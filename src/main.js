@@ -44,6 +44,7 @@ import { Ground } from './ground.js';
 import { Sky } from './sky.js';
 import { inSlices } from './slices.js';
 import { oneSend } from './onesend.js';
+import { lean } from './lean.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
@@ -151,6 +152,7 @@ await renderer.init();
 graphics.slim = renderer.hasFeature('texture-formats-tier1');
 inSlices(renderer.backend.device);
 oneSend(renderer.backend.device);
+lean(renderer);
 document.body.append(renderer.domElement);
 const shutter = uniform(0.5),
   balance = uniform(new THREE.Color(1, 1, 1));
@@ -944,7 +946,7 @@ window.game = {
             : 0));
     shutter.value = Math.min(open / Math.max(dt, 1 / 240), 1.2) * (play.walking ? 0.35 : 1);
     resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
-    resort.update(dt, cam.position);
+    resort.update(dt, cam.position, cam);
     {
       const r = play.rider,
         x = Math.min(Math.max((r.strain - 0.55) / 0.4, 0), 1) * (play.walking || play.ride ? 0 : 1),

@@ -9,6 +9,9 @@ const CURVE = 14800000,
   RINGS = 110,
   NEAR = 40,
   GROW = 1.066;
+/** How far out each ring lies, and how much the earth has bent away there, with 6 m to spare. */
+const FAR = Float64Array.from({ length: RINGS }, (_, k) => NEAR * GROW ** k),
+  LOW = FAR.map(d => 6 + (d * d) / CURVE);
 
 export class FarTiles {
   /** Four numbers per tile to draw: corner x, corner z, step, how far its skirt hangs down. */
@@ -48,8 +51,8 @@ export class FarTiles {
         sz = -Math.cos(a);
       let top = -9;
       for (let k = 0; k < RINGS; k++) {
-        const d = NEAR * GROW ** k;
-        top = Math.max(top, (height(x + sx * d, z + sz * d) - 6 - (d * d) / CURVE - y) / d);
+        const d = FAR[k];
+        top = Math.max(top, (height(x + sx * d, z + sz * d) - LOW[k] - y) / d);
         this.rise[r * RINGS + k] = top;
       }
     }

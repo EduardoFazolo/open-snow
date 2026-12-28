@@ -2,7 +2,7 @@ import { NOISE, DITHER, WIND, SOAK } from './noise.js';
 import { RECT } from './job.js';
 // The snow as a map seen from above that travels with him: the port of drifts, field, tracks and light of wobble-fx (MIT, see LICENSE).
 // There the snow lies on a flat clearing; here on the mountain. Every cell belongs to a place in the world (its number, wrapped round), so moving on only the new edge is worked out.
-export const PUSHES = 10; // shapes pressed in at once
+export const PUSHES = 32; // shapes pressed in at once: a body that falls needs nineteen
 export const HALF = 0.78; // half the length of the board, metres
 const AREA = `
 struct Area { cell: f32, n: i32, m: i32, step: i32, c0: vec2<i32>, wide: vec2<i32>, clod: vec4<f32>, sun: vec4<f32>, coarse: f32, a: f32, b: f32, c: f32 }
@@ -29,8 +29,8 @@ fn bedAt(cell: vec2<i32>) -> Bed {
 }`;
 const MAIN = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(vec2<i32>(id.xy) >= R.n)) { return; } let c = R.at + vec2<i32>(id.xy);';
 
-/** What the wind has made of untouched snow: soft waves, and hard sheets that end in a small step. Half as fine as the map. Only what is too small for the survey, so he stands where the ground is. */
-export const untouched = `${AREA}${RECT}${NOISE}${BASE}
+/** What the wind has made of untouched snow: soft waves, and hard sheets that end in a small step. own: cells of the map to one of these, 1 or 2. Only what is too small for the survey, so he stands where the ground is. */
+export const untouched = own => `${AREA}${RECT}${NOISE}${BASE}
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var out1: texture_storage_2d<rgba16float, write>;
 fn windward(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x * ${WIND[0]} + p.y * ${WIND[1]}, -p.x * ${WIND[1]} + p.y * ${WIND[0]}); }
@@ -49,13 +49,13 @@ fn drift(p: vec2<f32>, fine: f32, wild: f32) -> f32 { let much = mix(0.30, 1.0, 
   let carved = smoothstep(0.0, 0.6, wbLayered(p * 0.19 + 40.0, 2) + 0.60); let wide = leaning(p, 6.4, 0.55, 0.0); let waves = 0.17 * leaning(p, 2.3, 0.6, 20.0) * (0.4 + 0.6 * carved);
   var h = (0.62 * (wide - 0.55 * wbLayered(windward(p) / 6.4 * vec2<f32>(0.72, 1.0), 1)) + waves + 0.060 * ledges(p, 0.62 * wide + waves) * smoothstep(0.20, 0.85, carved) * much) * much + mounds(p);
   h *= clamp(1.0 + wild, 0.0, 1.0); // wild below 0: a street, down to -1 on bare asphalt. There lies no drift
-  if (fine > 0.0) { h += (0.0020 * wbLayered(p * 13.0, 3) + (0.010 * leaning(p, 0.75, 0.5, 60.0) + 0.010 * wbLayered(p * 1.3 + 7.0, 2)) * mix(0.6, 1.0, much)) * fine; }
+  if (fine > 0.0) { h += (0.010 * leaning(p, 0.75, 0.5, 60.0) + 0.010 * wbLayered(p * 1.3 + 7.0, 2)) * mix(0.6, 1.0, much); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
   return h;
 }
 ${MAIN}
-  let gap = A.cell * 2.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * 2).wild, -1.0, 1.0); let fine = A.sun.w; let h = drift(p, fine, wild);
+  let gap = A.cell * ${own}.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * ${own}).wild, -1.0, 1.0); let fine = A.sun.w; let h = drift(p, fine, wild);
   var o = vec4<f32>(h, (drift(p + vec2<f32>(gap, 0.0), fine, wild) - h) / gap, (drift(p + vec2<f32>(0.0, gap), fine, wild) - h) / gap, 0.0);
-  o.w = max(wild, 0.0); textureStore(out1, c & vec2<i32>(A.n / 2 - 1), o); }`;
+  o.w = max(wild, 0.0); textureStore(out1, c & vec2<i32>(A.n / ${own} - 1), o); }`;
 
 export const clear = `${AREA}${RECT}
 @group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
@@ -70,7 +70,7 @@ fn oldAt(c: vec2<i32>) -> vec2<f32> { let n = i32(round(512.0 / A.cell)); let o 
 
 /** What presses: his board from one place to the next, a boot, a ball. Everything counted from the corner c0. */
 export const pressing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
-struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot
+struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot, 5 a bar with round ends, both of which go from a and aT to b and bT
 struct Pushes { all: array<Push, ${PUSHES}>, count: vec4<i32> }
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> tracks: array<vec2<u32>>;
@@ -128,6 +128,24 @@ ${MAIN}
       }
       continue;
     }
+    if (s.a.w > 4.5) { // an arm, a leg, his back: the whole sheet it swept since the last picture in one piece, so no ridge is left between one picture and the next
+      let radius = s.much.y; let go = s.go.xz; let bar = 0.5 * (s.aT.xz + s.bT.xz - s.a.xz - s.b.xz); let e = p - 0.5 * (s.a.xz + s.b.xz) + 0.5 * go; let turn1 = bar.x * go.y - bar.y * go.x;
+      var u = 0.5; var t1 = 1.0; if (abs(turn1) > 1e-5) { u = clamp((e.x * go.y - e.y * go.x) / turn1, 0.0, 1.0); t1 = clamp((bar.x * e.y - bar.y * e.x) / turn1, 0.0, 1.0); }
+      var middle = vec3<f32>(0.0);
+      for (var j = 0; j < 4; j++) {
+        let f = mix(s.a.xyz, s.aT.xyz, u); let to = mix(s.b.xyz, s.bT.xyz, u) - f; t1 = select(clamp(dot(p - f.xz, to.xz) / dot(to.xz, to.xz), 0.0, 1.0), 1.0, dot(to.xz, to.xz) < 1e-8);
+        let g = mix(s.a.xyz, s.b.xyz, t1); let on = mix(s.aT.xyz, s.bT.xyz, t1) - g; u = select(clamp(dot(p - g.xz, on.xz) / dot(on.xz, on.xz), 0.0, 1.0), 0.5, dot(on.xz, on.xz) < 1e-8); middle = g + on * u;
+      }
+      let off = p - middle.xz; var d = length(off); if (d > radius * 3.4 + 0.06) { continue; } d += 0.35 * radius * wbLayered(w * 3.1, 3) * smoothstep(0.45, 0.95, d / radius);
+      let deep = max(0.0, ground - dot(bed.slope, off) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
+      if (d < radius) { let under = middle.y - sqrt(radius * radius - d * d); if (height > under) { t.packed = max(t.packed, 0.35 * smoothstep(0.0, 0.06, height - under)); t.loose *= 0.82; height = under; } }
+      let far = length(go); let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54); // it shoves up what lies before and beside it, never what it has just left behind
+      if (outward > 0.0 && outward < 6.0 && deep > 0.002 && far > 0.002) {
+        let pile = outward * exp(1.0 - outward) * max(0.0, rough) * smoothstep(-0.25, 0.6, dot(off, go) / (length(off) * far + 1e-6)) * (1.0 - smoothstep(0.02, 0.16, height - ground)); let share = min(deep * far / (2.0 * mouth) * 0.17 * s.much.x, 0.05);
+        height += pile * share; t.loose = min(1.0, t.loose + pile * share * 40.0);
+      }
+      continue;
+    }
     if (s.a.w > 2.5) { // a boot: flat, with a tread, pressed straight down
       let cs = cos(s.b.w); let sn = sin(s.b.w); let e = p - s.a.xz; var q = vec2<f32>(cs * e.x - sn * e.y, sn * e.x + cs * e.y); if (s.a.w > 3.5) { q.x = -q.x; }
       let edge = sole(q) + 0.006 * wbWave(w * 13.0) + 0.0012 * wbWave(w * 41.0); let ahead = smoothstep(0.0, 0.16, q.y); let tread = 0.006 * smoothstep(0.0, 0.5, sin(q.y * 260.0 + 2.2 * abs(q.x) * 60.0)) * smoothstep(0.0, -0.010, edge); let floor1 = s.a.y + tread + 0.05 * q.y + 0.8 * dot(bed.slope, e); // on a hill the foot bends with it
@@ -138,7 +156,7 @@ ${MAIN}
       }
       continue;
     }
-    let radius = s.much.y; let way = s.b.xz - s.a.xz; let along = clamp(dot(p - s.a.xz, way) / max(dot(way, way), 1e-9), 0.0, 1.0); let middle = mix(s.a.xyz, s.b.xyz, along); var d = distance(p, middle.xz); d += 0.06 * min(1.0, radius / 0.3) * wbLayered(w * 3.1, 3) * smoothstep(0.45, 0.95, d / radius);
+    let radius = s.much.y; let way = s.b.xz - s.a.xz; let along = clamp(dot(p - s.a.xz, way) / max(dot(way, way), 1e-9), 0.0, 1.0); let middle = mix(s.a.xyz, s.b.xyz, along); var d = distance(p, middle.xz); if (d > radius * select(1.1, 4.4, s.much.x > 0.0) + 0.08) { continue; } d += 0.06 * min(1.0, radius / 0.3) * wbLayered(w * 3.1, 3) * smoothstep(0.45, 0.95, d / radius);
     let deep = max(0.0, ground - dot(bed.slope, p - middle.xz) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
     if (d < radius) { let under = middle.y - sqrt(radius * radius - d * d); if (height > under) { t.packed = max(t.packed, 0.35 * smoothstep(0.0, 0.06, height - under)); t.loose *= 0.82; height = under; } }
     let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54);
@@ -178,10 +196,10 @@ export const burying = `${AREA}${RECT}${NOISE}${TRACK}
 @group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
 fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
 ${MAIN}
-  if (!inside(c)) { return; } var t = look(c); let amount = clamp(R.v.x, 0.0, 1.0); let fine = A.coarse < 0.5; var around = 0.0; let far = select(1.0, 3.0, fine);
+  if (!inside(c)) { return; } var t = look(c); let amount = clamp(R.v.x, 0.0, 1.0); let fine = A.coarse < 0.5; var around = 0.0; let step1 = round(0.125 / A.cell); let far = select(step1, 3.0, fine);
   for (var i = 0; i < 8; i++) { let a = f32(i) * 0.785398; around += look(c + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * far))).h / 8.0; }
   // Snow drops out of the wind right behind anything that blocks it.
-  var shelter = 0.0; let gap = select(1.0, 0.035 / A.cell, fine); for (var i = 1; i <= select(2, 5, fine); i++) { shelter = max(shelter, look(c - vec2<i32>(round(vec2<f32>(${WIND[0]}, ${WIND[1]}) * f32(i) * gap))).h - t.h); }
+  var shelter = 0.0; let gap = select(step1, 0.035 / A.cell, fine); for (var i = 1; i <= select(2, 5, fine); i++) { shelter = max(shelter, look(c - vec2<i32>(round(vec2<f32>(${WIND[0]}, ${WIND[1]}) * f32(i) * gap))).h - t.h); }
   let fill = amount * (0.35 + 5.0 * smoothstep(0.0, 0.09, shelter)) * (1.0 + 0.6 * wbWave((vec2<f32>(c) + 0.5) * A.cell * 5.0));
   t.h = mix(t.h, around, min(0.6, amount * select(0.09, 2.4, fine))); if (t.h < 0.0) { t.h += min(-t.h, fill * 0.085); } else { t.h -= min(t.h, amount * t.h * 0.55); }
   t.packed = max(0.0, t.packed - amount * 1.4); t.loose = max(0.0, t.loose - amount * 1.5); let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(t); }`;

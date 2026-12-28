@@ -33,13 +33,14 @@ export class Field {
     this.ai = new Int32Array(this.a);
     this.af = new Float32Array(this.a);
     this.points = n / every;
+    this.own = fine || plain ? 2 : 1; // the drifts of the wide map are as fine as it is: half as fine, the ledges of the wind were a blur in it and stood up sharp only a few metres before him
     this.base = instancedArray(this.points ** 2, 'vec4');
     renderer.backend.createStorageAttribute(this.base.value);
     this.base.value.array = new Float32Array(0); // the graphics chip has its own now
     const base = renderer.backend.get(this.base.value).buffer, smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }),
-      job = (name, things) => new Job(device, 'wobble ' + name, typeof W[name] === 'function' ? W[name](fine ? W.oldNear : W.oldWide) : W[name], things, rects), A = this.A;
+      job = (name, things) => new Job(device, 'wobble ' + name, name === 'untouched' ? W.untouched(this.own) : typeof W[name] === 'function' ? W[name](fine ? W.oldNear : W.oldWide) : W[name], things, rects), A = this.A;
     this.old = old;
-    this.small = picture(device, n / 2, 'rgba16float', { mips: plain ? this.mips - 1 : 1 });
+    this.small = picture(device, n / this.own, 'rgba16float', { mips: plain ? this.mips - 1 : 1 });
     this.mid = new THREE.Vector2();
     if (plain) {
       this.untouched = job('untouched', [A, base, level(this.small, 0)]); this.shrinkGlow = job('shrinkGlow');
@@ -142,12 +143,13 @@ export class Field {
   #gathered(pushes, x, z) {
     const { cell, snap } = this, all = (this.waiting ??= []);
     for (const q of pushes) {
+      if (q.small) continue; // an arm is thinner than two of its cells
       const last = all.at(-1);
       if (q.kind === 1 && last?.kind === 1 && last.b === q.a && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < 2) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS });
       else all.push({ ...q });
     }
     const still = this.hasShape && Math.floor(x / cell / snap + 0.5) * snap * cell === this.mid.x && Math.floor(z / cell / snap + 0.5) * snap * cell === this.mid.y;
-    if (all.length && still && (this.waited = (this.waited ?? 0) + 1) < 3 && all.length < W.PUSHES - 2) return null;
+    if (all.length && still && (this.waited = (this.waited ?? 0) + 1) < 3 && all.length < W.PUSHES - 12) return null;
     this.waited = 0; this.waiting = [];
     return all;
   }
@@ -163,14 +165,14 @@ export class Field {
     af[0] = cell; ai[1] = n; ai[2] = m; ai[3] = every; ai[4] = shape[0]; ai[5] = shape[1]; ai[6] = shape[2] - shape[0]; ai[7] = shape[3] - shape[1];
     const X = shape[0] * cell, Z = shape[1] * cell;
     af[8] = fract(X / 1.1); af[9] = fract(Z / 1.1); af[10] = fract(X / 0.43 + 0.3); af[11] = fract(Z / 0.43 + 0.3);
-    af.set([...sun, this.fine ? 1 : 0], 12);
+    af.set([...sun, this.fine ? 1 : 0.5], 12);
     af[16] = this.fine ? 0 : 1;
     if (this.outer?.hasShape) { const { n: N, cell: C, hasShape: H } = this.outer, at = (c, mine) => (((c % N) + N) % N) / N + (mine - c * C) / (N * C); af[17] = at(H[0], X); af[18] = at(H[1], Z); af[19] = 1 / (N * C); } // where the wide map goes on; it has already stepped
     this.device.queue.writeBuffer(this.A, 0, this.a);
     const fresh = news(this.hasShape, shape), whole = !this.hasShape, anew = !whole && this.anew; // anew: earlier riders have left other tracks
     this.anew = false;
     for (const r of anew ? [rect0(shape)] : fresh) this.earlier?.(r);
-    for (const r of fresh) { this.untouched.over(pass, r.map(v => v / 2)); this.clear.over(pass, r); }
+    for (const r of fresh) { this.untouched.over(pass, r.map(v => v / this.own)); this.clear.over(pass, r); }
     this.hasShape = shape;
     const cut = ([x0, z0, x1, z1]) => [Math.max(x0, shape[0]), Math.max(z0, shape[1]), Math.min(x1, shape[2]), Math.min(z1, shape[3])], rect = b => [b[0], b[1], b[2] - b[0], b[3] - b[1]];
     // what presses
@@ -180,10 +182,10 @@ export class Field {
       let box = null;
       now.forEach((q, i) => {
         const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
-        put(0, at(q.a), q.kind); put(4, q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
-        put(24, [q.b[0] - q.a[0], q.b[1] - q.a[1], q.b[2] - q.a[2]]); put(28, [q.much ?? 1, q.radius ?? 0, 0]);
-        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 2 ? q.radius * 4.4 + 0.03 : 0.36;
-        box = join(box, [Math.min(q.a[0], q.b[0]) - room, Math.min(q.a[2], q.b[2]) - room, Math.max(q.a[0], q.b[0]) + room, Math.max(q.a[2], q.b[2]) + room]);
+        const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
+        put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, 0]);
+        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
+        box = join(box, [Math.min(...xs) - room, Math.min(...zs) - room, Math.max(...xs) + room, Math.max(...zs) + room]);
       });
       this.pi[W.PUSHES * 32] = now.length;
       this.device.queue.writeBuffer(this.pushes, 0, this.p);

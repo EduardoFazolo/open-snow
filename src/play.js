@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
-import { Figure, shoulderAhead, deckSeen } from './figure.js';
+import { Figure, shoulderAhead, deckSeen, pastCollar } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
 import { EYE } from './motion/ride.js';
 import { obstacles } from './motion/obstacles.js';
@@ -62,6 +62,7 @@ export class Play {
         return true;
       });
     const afoot = (this.afoot = tracks.wobble?.onFoot(ground) ?? ground); // he stands on the drifts one sees
+    this.figure.lies = tracks.wobble?.lying(ground) ?? null; // and falls on them
     this.walker = new Walker(afoot);
     this.hands = new Hands({ ground: afoot, walker: this.walker, figure: this.figure, tracks }); // snow he takes in his hands
     this.walking = false;
@@ -184,6 +185,7 @@ export class Play {
       return;
     }
     this.falling = false;
+    this.tracks.wobble?.stood(b.center.x, b.center.z);
     r.place(b.center.x, b.center.z, b.heading, 0);
     r.vel.copy(b.velocity);
     r.strain = 0.35;
@@ -206,6 +208,7 @@ export class Play {
   peer = 0; // how much he looks at his boots
   boot = V();
   own = 0; // how much the picture is that of his helmet camera while riding
+  past = new THREE.Vector3(); goal = new THREE.Vector3(); // m: how far it has gone past his collar while he looks down
   lead = 0; // m: how far that camera has gone forward, so that his own shoulders stay out of the picture
   tumble = 0; // how much of the first-person view is his head in a fall
   headed = new THREE.Quaternion();
@@ -954,11 +957,14 @@ export class Play {
     this.own += (rides - this.own) * ease(rides ? 3 : 9, dt);
     const h = Math.atan2(this.gaze.x, -this.gaze.z) - this.yaw,
       way = Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch,
-      p = clamp(way - EYE.down * this.own, -1.4, 0.6);
-    const level = clamp((way + 0.75) / 0.5, 0, 1),
+      p = clamp(way - EYE.down * this.own - 1.3 * Math.max(0, -1 - this.pitch), -1.75, 0.6); // right down he sees his own boots, as everybody does: the chin goes to the chest
+    const level = (this.level = clamp((way + 0.75) / 0.5, 0, 1)),
       fore = (0.24 + (EYE.back - 0.24) * this.own) * level + this.lead,
       much = this.swings;
-    if (this.figure.ahead) this.figure.ahead.value = this.pitch > -0.42 ? (this.own > 0.02 ? 3 : 1) : 0;
+    if (this.figure.ahead) {
+      const whole = (this.figure.whole.value = clamp((-0.3 - this.pitch) / 0.14, 0, 1)); // looking down at himself he is all there
+      this.figure.ahead.value = whole < 1 ? (this.own > 0.02 ? 3 : 1) : 0;
+    }
     cam.position.copy(this.eyes);
     cam.position.x += Math.sin(h) * fore;
     cam.position.z -= Math.cos(h) * fore;
@@ -1002,9 +1008,13 @@ export class Play {
       hide = figure.hide;
     cam.updateMatrixWorld();
     const need = [0, 1].map(k => shoulderAhead(cam, chest, k)),
-      goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need), 0, 0.62) : 0,
+      goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need), 0, 0.62) * this.level : 0, // looking down at himself he is whole, and the lens stays where his eyes are
       go = (goal - this.lead) * ease(goal > this.lead ? 16 : 3, dt);
     this.lead += go;
+    const down = figure.ahead && figure.ahead.value !== 1 ? figure.whole.value : 0; // looking down: past his open collar
+    if (down > 0 && !this.strapping) pastCollar(cam, figure.world, h, this.goal).multiplyScalar(down); else this.goal.setScalar(0);
+    this.past.lerp(this.goal, ease(18, dt));
+    cam.position.add(this.past);
     cam.position.x += Math.sin(h) * go;
     cam.position.z -= Math.cos(h) * go;
     const rides = this.own > 0.5;

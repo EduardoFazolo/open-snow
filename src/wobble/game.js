@@ -16,6 +16,8 @@ import { Stars } from './stars.js';
 import { Glare } from './glare.js';
 import { Powder, BOX } from './powder.js';
 import { Throw } from './throw.js';
+import { Body } from './body.js';
+import { PUSHES } from './field.wgsl.js';
 import { drift } from './drift.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
 const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
@@ -52,9 +54,9 @@ export class WobbleSnow {
     const field = o => new Field(renderer, this.rects, this.clods.heights, o), nobody = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: nobody }, new Uint8Array([128, 128, 26, 128]), {}, [1, 1]);
     this.old = { map: picture(device, NEAR.n, 'rgba16float'), n: NEAR.n, span: NEAR.size, move: NEAR.n / 32 }; // the tracks of earlier riders, cell on cell with the near map
-    this.wide = field({ size: WIDE.size, n: WIDE.n, m: WIDE.n, every: 4, move: 16, snap: 32, edge: Math.round((10 * WIDE.n) / WIDE.size), fine: false, old: nobody });
+    this.wide = field({ size: WIDE.size, n: WIDE.n, m: 1024, every: WIDE.n / 256, move: WIDE.n / 64, snap: WIDE.n / 32, edge: Math.round((10 * WIDE.n) / WIDE.size), fine: false, old: nobody });
     this.near = field({ size: NEAR.size, n: NEAR.n, m: NEAR.n / 2, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.wide, old: this.old.map });
-    this.vast = field({ size: VAST.size, n: VAST.n, every: 8, move: 32, plain: true });
+    this.vast = field({ size: VAST.size, n: VAST.n, every: VAST.n / 256, move: VAST.n / 64, plain: true });
     this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));
     { const { maps } = this.powder; this.layers.push((this.veils = new Veils(device, maps, this.wind)), (this.flakes = new Flakes(device, maps, this.wind))); }
     this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(this.near.light), ng: foreign(this.near.glow), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
@@ -184,6 +186,7 @@ export class WobbleSnow {
   own = 1.7; // how much higher it flies while he looks through his own eyes
   shows = 0.8; // how much thinner the cloud is between the camera and him
   steps = []; // boots that come down, from play.js
+  body = new Body(); // his own, while he falls
   few = 1; // how many single flakes glitter in the sun on a clear day, as in wobble-fx
   step() {
     const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1), s = play.strapping, before = this.last, pushes = [];
@@ -201,6 +204,11 @@ export class WobbleSnow {
         if (r.grounded && (from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S });
       }
     }
+    if (play.falling && this.lies) { // he lies in the snow, or tumbles through it
+      const world = play.figure.world, now = this.#board(), flat = now.q.w === now.q.w && new THREE.Vector3(0, 1, 0).applyQuaternion(now.q).y > 0.5;
+      pushes.push(...this.body.presses(world, (x, z) => this.lies.top(x, z), PUSHES - 9));
+      if (flat && Number.isFinite(now.a[0] + now.a[1] + now.a[2])) { const from = this.lay && this.lay.at.distanceTo(now.at) < 4 ? this.lay : now; pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S }); this.lay = now; } else this.lay = null;
+    } else { this.body.rest(); this.lay = null; }
     for (const b of this.steps.splice(0, 8)) pushes.push(b); // what does not fit waits for the next picture
     const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass(), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
     const h = this.history;
@@ -219,7 +227,7 @@ export class WobbleSnow {
   #air(e, dt, before, pushes) {
     const { play, look, powder, terrain, sky } = this, { ground } = play, r = play.rider, now = this.last, rag = play.falling ? play.figure.ragdoll : null, at = rag ? rag.center : now ? now.at : play.at, height = (x, z) => ground.height(x, z) + this.rise, G = this.up3 ??= new THREE.Vector3();
     ground.normal(at.x, at.z, G);
-    this.rise = rag || !Number.isFinite(at.x + at.z) ? 0 : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
+    this.rise = !Number.isFinite(at.x + at.z) ? 0 : rag ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
     const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws ??= new Throw(powder, height), was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
       vel = dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
     was.copy(at); put.high = play.first ? this.own : 1;
@@ -254,6 +262,24 @@ export class WobbleSnow {
   raised = 0; rise = 0;
   /** The ground as somebody on foot meets it: the survey with the drifts of the wind on it, as it is drawn. */
   onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + drift(x, z, wildAt(ground, x, z)) }); }
+  /** He stands again: on the same height as he lay, and from there on over the mounds. */
+  stood(x, z) { const { ground } = this.play, y = ground.height(x, z); this.raised = this.lies.height(x, z) - y; (this.carried ??= new THREE.Vector3()).set(x, y, z); }
+  /** The ground as a body that falls meets it: the snow one sees, and on a run it gives a little. The drifts are dear to work out (7 us), so they are kept, every 10 cm of the six metres round him. */
+  lying(ground) {
+    const N = 64, CELL = 0.1, kept = new Float32Array(N * N), who = new Float64Array(N * N).fill(NaN), at = (i, j) => {
+      const o = (j & (N - 1)) * N + (i & (N - 1)), k = i * 4194304 + j;
+      if (who[o] !== k) { const x = i * CELL, z = j * CELL, wild = wildAt(ground, x, z); who[o] = k; kept[o] = drift(x, z, wild) - 0.04 * ground.surface(x, z, 0) * (1 - ground.surface(x, z, 1)) * clamp(1 + wild, 0, 1); }
+      return kept[o];
+    }, over = [0, 0, 0], look = (x, z) => {
+      const u = x / CELL, w = z / CELL, i = Math.floor(u), j = Math.floor(w), f = u - i, g = w - j, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+      over[0] = (a + (b - a) * f) * (1 - g) + (c + (d - c) * f) * g; over[1] = ((b - a) * (1 - g) + (d - c) * g) / CELL; over[2] = ((c - a) * (1 - f) + (d - b) * f) / CELL; return over;
+    };
+    return (this.lies = Object.assign(Object.create(ground), {
+      sample(x, z) { const s = ground.sample(x, z); if (Number.isFinite(x + z)) { const [y, gx, gz] = look(x, z); s.y += y; s.gx += gx; s.gz += gz; } return s; },
+      height: (x, z) => ground.height(x, z) + (Number.isFinite(x + z) ? look(x, z)[0] : 0),
+      top: (x, z) => ground.height(x, z) + look(x, z)[0] + 0.04, // the snow itself
+    }));
+  }
   /** A ball that rolls from a to b, its middle in the world: it presses its groove and throws a little snow. */
   roll(a, b, radius) {
     if (![...a, ...b, radius].every(Number.isFinite)) return;

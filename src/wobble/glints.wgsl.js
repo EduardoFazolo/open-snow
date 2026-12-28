@@ -55,7 +55,9 @@ var<workgroup> outside1: bool;
   let view = -place / far; var slope = vec2<f32>(0.0); if (k > 0.5) { slope = textureSampleLevel(nearD, smooth1, nearUv(p), 1.0).xy; } else { slope = textureSampleLevel(wideD, smooth1, wideUv(p), 0.0).xy; }
   let up = normalize(vec3<f32>(-slope.x, 1.0, -slope.y)); let aim = normalize(E.sun.xyz + view); var lined = 0.0;
   for (var i = 0; i < 5; i++) { let around = 6.2831853 * wbRandom(&seed); let upward = wbRandom(&seed) * 2.0 - 1.0; let side = sqrt(1.0 - upward * upward) * vec2<f32>(cos(around), sin(around)); lined = max(lined, dot(normalize(up * 1.35 + vec3<f32>(side.x, upward, side.y)), aim)); }
-  let flash = smoothstep(EXACT, 1.0, lined); if (flash <= 0.0) { return; }
+  // In the shining band towards a low sun (wbGloss in look.js) far more of them catch it: there it glitters along the whole crest.
+  let band = pow(max(0.0, dot(up, aim)), 60.0) * (1.0 - smoothstep(0.35, 0.75, dot(view, aim))); let exact = EXACT - 0.030 * band;
+  let flash = smoothstep(exact, 1.0, lined); if (flash <= 0.0) { return; }
   // Only in the sun. Tips of crystals still catch it just inside the edge of a shadow.
   var light = vec4<f32>(0.0); var close = 0.0; if (k > 0.5) { light = textureSampleLevel(nearL, smooth1, nearUv(p), 0.0); close = textureSampleLevel(nearG, smooth1, nearUv(p), 0.0).g; } else { light = textureSampleLevel(wideL, smooth1, wideUv(p), 0.0); close = textureSampleLevel(wideG, smooth1, wideUv(p), 0.0).g; }
   let lit = max(wbOpen(light.r), 0.6 * (1.0 - smoothstep(0.002, 0.014, light.b)) * smoothstep(0.02, 0.10, close)) * sunny * wide;
@@ -63,7 +65,7 @@ var<workgroup> outside1: bool;
   let luck = wbRandom(&seed); let strength = (0.030 + 0.10 * luck + 0.9 * pow(luck, 6.0) + 5.0 * pow(luck, 18.0)) * clamp(3.2 / far, 0.25, 1.0);
   let point = 1.7 * E.back.w / 1850.0; let disc = max(point * (0.8 + 0.9 * pow(luck, 6.0)), discOf(far)); let area = disc / point;
   var color = E.sunC.rgb * vec3<f32>(0.215, 0.275, 0.36) * POWER * strength * flash * lit / (0.35 + 0.65 * area * area);
-  let prism = wbRandom(&seed) < 0.28; if (prism) { color *= mix(vec3<f32>(1.0), 2.1 * rainbow(fract(wbRandom(&seed) + (1.0 - lined) / (1.0 - EXACT))), 0.62); } // some light goes through the ice instead of bouncing off, and splits into colours
+  let prism = wbRandom(&seed) < 0.28; if (prism) { color *= mix(vec3<f32>(1.0), 2.1 * rainbow(fract(wbRandom(&seed) + (1.0 - lined) / (1.0 - exact))), 0.62); } // some light goes through the ice instead of bouncing off, and splits into colours
   // At speed the ones close by cross the picture so fast that nobody could follow them: a new crowd every picture is only flicker. They fade the further they come from picture to picture, and what is left is a short dash; the ones that stay in sight stay as bright as ever.
   let then = place + E.was.xyz; let z0 = -dot(then, E.was2.xyz); let half1 = E.view.xy * 0.5; let pb = b.xy / b.z * half1; var pa = pb;
   if (z0 > 0.05 && E.sunC.w > 0.0) { let up0 = cross(E.was2.xyz, E.was1.xyz); pa = mix(pb, vec2<f32>(dot(then, E.was1.xyz) / E.right.w, dot(then, up0) / E.up.w) / z0 * half1, E.sunC.w * 0.12); }

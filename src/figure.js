@@ -1,7 +1,7 @@
 import { maps, smaller } from './graphics.js';
 import * as THREE from 'three/webgpu';
 import { bring, bringPicture } from './bring.js';
-import { BONES, TIP, SHIN, THIGH, BELLY, BIND, BOARD, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
+import { BONES, TIP, SHIN, THIGH, BELLY, BIND, BOARD, PELVIS, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
 import { Carrier, Wish, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
 import { Walk } from './motion/walk.js';
@@ -382,6 +382,22 @@ export function shoulderAhead(cam, chest, side) {
   const high = Math.tan((cam.fov * Math.PI) / 360), size = 0.15; // the ball of the shoulder, with its padding
   return -seen.z - Math.max((Math.abs(seen.x) - size) / (high * cam.aspect), (Math.abs(seen.y) - size) / high, -size);
 }
+/** His own eyes, looking down at himself: how far the lens must go which way (into `out`, level, metres) until the collar is out of the picture. It lies open without the head in it, and nobody ever sees his own. */
+export function pastCollar(cam, world, h, out) {
+  const { q, p } = world[14], fov = Math.tan((cam.fov * Math.PI) / 360), wide = fov * cam.aspect, size = 0.2;
+  seen.copy(AT.neck).applyQuaternion(q).add(p);
+  out.copy(seen).sub(world[PELVIS].p).setY(0); // on from his back, over his head; upright he looks out over his toes
+  out.x += Math.sin(h) * 0.25; out.z -= Math.cos(h) * 0.25;
+  out.normalize();
+  const c = seen.applyMatrix4(cam.matrixWorldInverse), e = cam.matrixWorld.elements, dot = i => out.x * e[i] + out.z * e[i + 2], ux = dot(0), uy = dot(4), uz = dot(8);
+  let least = 0.75;
+  // Four edges and the lens itself: the first of them he passes will do.
+  for (const [at, step] of [[c.x - size - wide * -c.z, -ux - wide * uz], [-c.x - size - wide * -c.z, ux - wide * uz], [c.y - size - fov * -c.z, -uy - fov * uz], [-c.y - size - fov * -c.z, uy - fov * uz], [c.z - 0.05, -uz]]) {
+    if (at >= 0) return out.setScalar(0);
+    if (step > 1e-3) least = Math.min(least, -at / step);
+  }
+  return out.multiplyScalar(least);
+}
 /** 0..1: the board shows in his own picture as long as it lies under him and points the way he looks, not when he spins above it. */
 export function deckSeen(cam, board) {
   const e = cam.matrixWorld.elements, long = Math.hypot(e[8], e[10]) || 1;
@@ -413,6 +429,7 @@ export class Figure {
   hide = [1, 1, 1]; // 0..1, his own eyes: how much of each arm and of the board is gone from the picture (src/play.js, #goggles)
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
+  lies = null; // the ground a fall ends on, if it is another than the one he rides on: the snow with its drifts (`lying` in src/wobble/game.js)
   obstacles = null; // (x, y, z, radius, out) => boolean, out: { nx, ny, nz, depth, material }
   /** bare: only the bones, no body to draw (src/ghost/body.js). */
   constructor(bare) {
@@ -427,6 +444,7 @@ export class Figure {
       this.interior.side = THREE.DoubleSide; // a fold that hangs over shows its inside: open, one saw the snow through his sleeve
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
+      this.whole = uniform(0); // 0..1: how much of legs and trunk is there while `ahead` leaves them out
       this.sleeve = uniform(0.2); // m: nearer to the lens than this a sleeve is cut off
       this.deck = uniform(0); // 0..1: how much of the board he sees, looking ahead
       this.close = uniform(new THREE.Vector2()); // 0..1 for each hand: how much of it is gone
@@ -444,6 +462,7 @@ export class Figure {
         grain = screenCoordinate.xy.add(float(frameId.mod(64)).mul(5.588238)).dot(vec2(0.06711056, 0.00583715)).fract().mul(52.9829189).fract();
       this.interior.opacityNode = this.ahead
         .lessThan(0.5)
+        .or(this.whole.greaterThan(grain))
         .or(this.ahead.greaterThan(1.5).and(arm))
         .or(this.ahead.greaterThan(2.5).and(gear).and(this.deck.greaterThan(grain)))
         .and(faceDirection.greaterThan(0).or(arm.and(positionView.length().greaterThan(0.3))))
@@ -477,6 +496,8 @@ export class Figure {
       const inner = (this.inner = new THREE.SkinnedMesh(mesh.geometry, this.interior));
       inner.frustumCulled = inner.visible = false;
       inner.bind(mesh.skeleton, mesh.bindMatrix);
+      // The program keeps asking the first thing it was made for where the body stands: with a place of its own, he was drawn kilometres away from his own eyes.
+      Object.assign(inner, { bindMatrix: mesh.bindMatrix, bindMatrixInverse: mesh.bindMatrixInverse, updateMatrixWorld() {} });
     });
   }
   load() {
@@ -618,7 +639,7 @@ export class Figure {
     const f = this.ragdoll;
     f.onContact = c => this.onContact?.(c);
     f.obstacles = this.obstacles;
-    f.begin(this.ground, this.world, this.past, this.pastDt, e);
+    f.begin(this.lies ?? this.ground, this.world, this.past, this.pastDt, e);
   }
   /** A knock that is not a fall: a branch, a shoulder against a trunk. { part, impulse (N s, world), point }. The body gives and catches itself. */
   knock({ part = 'shoulder', impulse, point }) {
@@ -735,7 +756,7 @@ export class Figure {
         this.grip[i] *= Math.exp(-10 * dt);
       }
       this.#bindings();
-      this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip, this.root, this.ground);
+      this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip, this.root, this.lies ?? this.ground);
       this.frameP.copy(f.center);
       if (done) {
         f.rise();

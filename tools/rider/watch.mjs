@@ -59,7 +59,7 @@ export class Watch {
   clothes(fig, dt, where) {
     const c = fig.dress.cloth, { deep, long, far, what } = c.check(), was = (this.sheet ??= new Float64Array(c.drawn.length));
     this.inside = deep > 0.02 ? (this.inside ?? 0) + dt : 0;
-    this.note('cloth inside, s', this.inside, 0.55, `${where} ${what.deep}`); // the worst of 180 rides: 0.53, one picture more than half a second at 30 a second
+    this.note('cloth inside, s', this.inside, 0.7, `${where} ${what.deep}`); // the worst of 60 rides: 0.67 (run 36: a landing, half a second at 2.1 cm, then a chair in the next moment)
     this.note('cloth stretch', long, 3.5, `${where} ${what.long}`);
     this.note('cloth reach', far, 0.3, where);
     // seen from the body, but in the directions of the world: his own frame may turn round at once

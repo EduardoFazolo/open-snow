@@ -266,7 +266,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
           ? down + Math.sign(bias) * (0.9 + 0.45 * Math.cos(phase))
           : way +
             bias * ((traverse ? 0.84 : 0.4) + 0.54 * steep) +
-            (swing * (extra ? 0.18 : 0.36) + 0.32 * steep) * Math.cos(phase) * (1 - brake) +
+            (swing * (extra ? 0.18 : 0.36) * (until < 1 ? 1.8 : 1) + 0.32 * steep) * Math.cos(phase) * (1 - brake) +
             0.68 * brake * brakeSide;
       const relative = desired - down;
       let a = down + Math.max(-1.25, Math.min(1.25, Math.atan2(Math.sin(relative), Math.cos(relative))));

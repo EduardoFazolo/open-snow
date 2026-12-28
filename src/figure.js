@@ -961,6 +961,7 @@ export class Figure {
   #sag(r, p, dt, air) {
     if (!this.sagV) {
       this.sagV = r.vel.clone();
+      this.falls = 0;
       this.sag.set(0, 0, 0);
       (this.sagP ??= new THREE.Vector3()).copy(p);
     }

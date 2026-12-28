@@ -153,7 +153,9 @@ fn stroke1(v:V)->vec4f {
     // Three in ten lie flat on the snow and sweep a hand's breadth or more, the others leave the line of their edge.
     let one=fract(v.path.y*13.7); let two=fract(v.path.y*5.3);
     let flatly=step(one,0.25); let skis=step(0.01,v.path.x);
-    let half=max(mix(0.014+0.022*two,mix(0.04+0.075*two,0.034+0.022*two,skis),flatly),min(0.20,(sweep-0.05)*0.5)*(0.3+0.7*flatly))*(0.45+0.55*smoothstep(1.9,6.0,along)*smoothstep(0.0,0.2,v.profile.z));
+    let true1=max(mix(0.014+0.022*two,mix(0.04+0.075*two,0.034+0.022*two,skis),flatly),min(0.20,(sweep-0.05)*0.5)*(0.3+0.7*flatly))*(0.45+0.55*smoothstep(1.9,6.0,along)*smoothstep(0.0,0.2,v.profile.z));
+    // In the wider maps such a line is thinner than a cell. It is drawn as wide as one can be seen, or ten metres on every track is gone and the run is evenly rough like plaster.
+    let half=max(true1,min(1.5*strip.pixel,0.11)*smoothstep(0.012,0.03,strip.pixel));
     let q=abs(x-sign(x)*v.path.x*(1.0-smoothstep(0.07,0.21,half)));
     let ragged=0.012*(broken.y-0.5)+(0.004+0.05*skid)*(broken.z-0.5)+half*0.35*(slow.w-0.5);
     // The broken snow thins out towards the swept floor over a few centimetres. As a little wall, torn by the hand's breadth, its edge was a row of beads.
@@ -179,7 +181,7 @@ fn stroke1(v:V)->vec4f {
     let thrown=smoothstep(-0.25,0.10,beyond)*(1.0-smoothstep(0.35,1.0,beyond))*stays*room*side*(0.35+0.65*smoothstep(0.35,0.65,slow.w*0.6+broken.y*0.4))*min(1.0,0.35+0.5*v.profile.z+0.6*skid);
     let floor=-(0.0005+0.002*two+0.003*skid)-0.0015*(1.0-smoothstep(0.0,0.018+aa,abs(q-half*0.86)))*outer+0.0024*torn;
     let lay=thrown*(1.0-clean)*0.85; let cover=clean+lay;
-    return vec4f(0.36*cover+10.0*(floor*clean+0.001*lay),0.5*clean+(0.84+0.16*broken.w)*lay,0.0,cover);
+    return vec4f(0.36*cover+10.0*(floor*clean+0.001*lay),0.5*clean+(0.68+0.16*broken.w)*lay,0.0,cover);
   }
   // Riders break the same soft deposits, while hard crust resists them.
   // Use world coordinates for that layer, independent of ribbon orientation.
@@ -300,25 +302,30 @@ fn heightAt(i:vec2i)->f32 {
   textureStore(dst,i,m);
 }`;
 
+const lie = `// The broken snow itself, piece by piece and as high as it really lies (tools/bake_crumble.py): lumps of 2 to 9 cm wherever the run is broken, and in heaps blocks of twice that size. They are heights like every other snow here,
+// so they stand out from the side, throw shade, and the board planes them away. Where little lies, all of it is sunk into the ground and only the highest look out.
+// The map covers 16 m and the picture is laid once and twice into it, counted in whole cells: the paint beyond this map (wbCrumbs in src/wobble/look.js) finds every lump at the same place, and close by wbPieces there draws the same lumps sharp: whoever changes a number here changes it there.
+@group(0) @binding(3) var lumps1: texture_2d<f32>;
+@group(0) @binding(4) var tile1: sampler;
+fn pieces(c:vec2i,p:vec2f,much:f32)->f32{
+  if(strip.broken<=0.0||much<0.02){return 0.0;}
+  let at=(vec2f(c)+0.5)*strip.pixel/16.0; let fine=log2(f32(textureDimensions(lumps1).x)*strip.pixel/16.0);
+  let wide=textureSampleLevel(lumps1,tile1,p/64.0,5.0).z; let some=clamp(much*(1.05+1.9*wide),0.0,1.0); let rest=1.0-some;
+  let heaps=smoothstep(0.19,0.28,textureSampleLevel(lumps1,tile1,p/25.6+0.4,5.0).z+0.10*(much-0.6));
+  let small=textureSampleLevel(lumps1,tile1,at*4.0,max(0.0,fine+2.0)).z-0.05-0.62*rest*sqrt(rest); let tiny=textureSampleLevel(lumps1,tile1,at.yx*2.0+0.13,max(0.0,fine+1.0)).z-0.08-0.40*(1.0-some*heaps);
+  let large=textureSampleLevel(lumps1,tile1,at+0.31,max(0.0,fine)).z-0.24-0.60*(1.0-some*smoothstep(0.70,1.0,heaps));
+  // Between the heaps lies what is left of them: crumbs of one to three centimetres, strewn thinly over the packed snow.
+  let few=1.0-smoothstep(0.02,0.30,much); let strewn=textureSampleLevel(lumps1,tile1,at.yx*7.0+0.57,max(0.0,fine+2.8)).z-0.09-0.27*few;
+  return max(0.0,max(max(small*0.058,tiny*0.092),max(large*0.14,strewn*0.040)));
+}`;
+// In the three wider maps the same pieces lie at the same place: as heights only, their lean is drawn sharper than any map (wbPieces in src/wobble/look.js). So he sees the real snow far beyond the near map, and nothing turns into something else as he comes.
+const wider = finish.replace('vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))', 'vec2f((heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,clamp(2.2*(mix(0.5,textureLoad(src,i,0).y,strip.kept)-0.5),0.0,1.0))*strip.kept+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))') + lie;
 // Under the snow of wobble-fx (src/wobble/) a track is real shape: the finest map holds heights in metres, and the snow of that map is made on top of it. x: height, y: how much broken snow lies there, z: how much of the groomer's work is left.
 const shape = finish.replace('rgba8unorm,write', 'rgba16float,write').replace(/fn gradient\([\s\S]*?\n}/, `fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1; let green=mix(0.5,textureLoad(src,i,0).y,strip.kept);
   let much=clamp(2.2*(green-0.5),0.0,1.0); textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,much)*strip.kept,much,clamp(2.2*(0.5-green),0.0,1.0),0.0));
 }
-// The broken snow itself, piece by piece and as high as it really lies (tools/bake_crumble.py): lumps of 2 to 9 cm wherever the run is broken, and in heaps blocks of twice that size. They are heights like every other snow here,
-// so they stand out from the side, throw shade, and the board planes them away. Where little lies, all of it is sunk into the ground and only the highest look out.
-// The map covers 16 m and the picture is laid once and twice into it, counted in whole cells: the paint beyond this map (wbCrumbs in src/wobble/look.js) finds every lump at the same place.
-@group(0) @binding(3) var lumps1: texture_2d<f32>;
-@group(0) @binding(4) var tile1: sampler;
-fn pieces(c:vec2i,p:vec2f,much:f32)->f32{
-  if(strip.broken<=0.0||much<0.02){return 0.0;}
-  let at=(vec2f(c)+0.5)/vec2f(textureDimensions(dst)); let fine=log2(f32(textureDimensions(lumps1).x)/f32(textureDimensions(dst).x));
-  let wide=textureSampleLevel(lumps1,tile1,p/61.0,5.0).z; let some=clamp(much*(1.05+1.9*wide),0.0,1.0); let rest=1.0-some;
-  let heaps=smoothstep(0.19,0.28,textureSampleLevel(lumps1,tile1,p/23.0+0.4,5.0).z+0.10*(much-0.6));
-  let small=textureSampleLevel(lumps1,tile1,at*3.0,max(0.0,fine+1.6)).z-0.05-0.62*rest*sqrt(rest); let tiny=textureSampleLevel(lumps1,tile1,at.yx*2.0+0.13,max(0.0,fine+1.0)).z-0.08-0.40*(1.0-some*heaps);
-  let large=textureSampleLevel(lumps1,tile1,at+0.31,max(0.0,fine)).z-0.20-0.60*(1.0-some*smoothstep(0.55,1.0,heaps));
-  return max(0.0,max(max(small*0.100,tiny*0.115),large*0.17));
-}`);
+${lie}`);
 // Broken lumps on a run, laid down before anybody rides: every track that comes after sweeps them aside. Where they lie: as in src/snow/chop.js, along the edges of the run, in heaps with clean snow between, hardly any on a steep bank.
 const lumps = {
   // Along the edge of a run the heaps stood one behind the other at the same distance, and from sixty metres on it was a dashed line round the whole mountain. They lie in stretches of ten to forty metres with nothing between, the lip of a shoulder is a soft roll,
@@ -331,12 +338,29 @@ const lumps = {
   ].reduce((all, [was, now]) => { if (!all.includes(was)) throw new Error('snow-banks.js has changed: ' + was); return all.replace(was, now); }, code),
   // Every hour more of the groomer's work is ridden to crumbs, first here, then there; they roll off a steep bank.
   BROKEN: `let here=strip.origin+(p.xy-1.0)*strip.pixel; let place=textureSampleLevel(survey,tile,(here-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY,0.0);
-    let wide=textureSampleLevel(clods,tile,here.yx/47.0,0.0); let hand=textureSampleLevel(clods,tile,here/9.0,1.0); let thick=smoothstep(0.0,0.75,strip.broken*2.0-0.55*wide.w-0.20*hand.w)*smoothstep(0.03,0.30,place.x)*(1.0-smoothstep(0.55,0.95,place.y*1.16));
-    let lies=thick*(0.85+0.5*hand.z); let body1=max(0.0,pile.x-0.043)*0.88;
-    return vec4f(0.36+(h*(1.0-thick)*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(0.25*lies+pile.y+0.5*laid.y,0.48*edge.z)),max(max(0.0,pile.x-body1)+laid.x,edge.y)/0.095,(body1+edge.x)/0.31);`,
+    let wide=textureSampleLevel(clods,tile,here.yx/47.0,0.0); let hand=textureSampleLevel(clods,tile,here/9.0,1.0); let thick=smoothstep(0.0,0.75,strip.broken*2.0-0.55*wide.w-0.20*hand.w)*smoothstep(0.22,1.0,place.x+0.30*(hand.w-0.5)+0.25*(wide.z-0.5))*(1.0-smoothstep(0.55,0.95,place.y*1.16));
+    let far2=textureSampleLevel(clods,tile,vec2f(here.x*0.8-here.y*0.6,here.x*0.6+here.y*0.8)/131.0,0.0); let stretch=0.52+0.62*smoothstep(0.36,0.62,0.45*far2.w+0.35*wide.z+0.20*hand.z);
+    let before=older(here)*smoothstep(0.02,0.25,strip.broken)*smoothstep(0.02,0.2,place.x); let lies=thick*stretch*(0.75+0.5*hand.z)*(1.0-0.90*before.x+0.45*before.y); let body1=max(0.0,pile.x-0.043)*0.88;
+    return vec4f(0.36+(h*(1.0-thick)*(1.0-edge.w)+min(0.0,pile.x)-0.004*before.x+0.003*before.y)*10.0,min(1.0,0.5+max(0.25*lies+(pile.y+0.5*laid.y)*(1.0-0.6*before.x),0.48*edge.z)),max(max(0.0,pile.x-body1)+laid.x,edge.y)/0.095,(body1+edge.x)/0.31);`,
   LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel); let edge=torn(strip.origin+(p.xy-1.0)*strip.pixel);',
   LAID: 'return vec4f(0.36+(h*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(pile.y+laid.y,0.48*edge.z)),max(max(0.0,pile.x-body)+laid.x,edge.y)/0.095,(body+edge.x)/0.31);',
+  // The hundreds who rode here since the morning. The last few are laid down one by one, with their turns (snow-paths.js); of all before them there is this: swept lines and smears that follow the run, bend as people swing, cross each other and fade.
+  // Without them the broken snow lay evenly between the last tracks, and ten metres on a run looked like plaster. x: how clean it is swept, y: what was thrown up beside it. Nobody has to remember them, and in the wide maps a line stays as wide as one can see.
   more: `
+fn older(p:vec2f)->vec2f{
+  let t=(p-strip.west)/8.0-0.5; let i=vec2i(floor(t))+LANES; let f=fract(t);
+  let a=textureLoad(lanes,i,0).x; let b=textureLoad(lanes,i+vec2i(1,0),0).x; let c=textureLoad(lanes,i+vec2i(0,1),0).x; let d=textureLoad(lanes,i+vec2i(1),0).x;
+  if(abs(a)>60.0||max(max(a,b),max(c,d))-min(min(a,b),min(c,d))>13.0){return vec2f(0.0);}
+  let lane=mix(mix(a,b,f.x),mix(c,d,f.x),f.y); let torn1=textureSampleLevel(clods,tile,p*0.77,max(1.0,log2(strip.pixel*300.0))); let thin=textureSampleLevel(clods,tile,p/13.0,2.0); var all=vec2f(0.0);
+  for(var k=0;k<3;k++){
+    let g=f32(k); let bend=textureSampleLevel(clods,tile,p.yx/(29.0+11.0*g)+0.37*g,3.0); let there=textureSampleLevel(clods,tile,p/(23.0+7.0*g)+0.61*g,2.0);
+    let line=lane*(1.0+0.06*g)+(5.0+2.5*g)*(bend.z-0.5)+(3.0+2.0*g)*(bend.w-0.5)+17.0*g; let wide=0.42+0.17*g; let n=floor(line/wide); let r1=fract(sin(n*12.9898+g*78.233)*43758.5453); let r2=fract(r1*57.31); let r3=fract(r2*91.7);
+    let from1=(n+0.3+0.4*r1)*wide-line; let true1=mix(0.018,0.13,r2*r2); let half=max(true1,min(1.2*strip.pixel,0.16)); let aa=0.008+0.7*strip.pixel; let q=abs(from1)-half+0.030*(torn1.z-0.5)+0.016*(torn1.y-0.5);
+    let shows=smoothstep(0.35,0.62,0.55*there.z+0.45*thin.w+0.35*(r3-0.5))*mix(0.45,1.0,r3)*sqrt(min(1.0,(true1+0.02)/half));
+    let swept=(1.0-smoothstep(-aa,aa,q))*shows; let side=(smoothstep(-0.5*aa,aa,q)*(1.0-smoothstep(0.02+aa,0.07+aa,q)))*shows; all=vec2f(max(all.x,swept),max(all.y*(1.0-swept),side*(1.0-swept)));
+  }
+  return all;
+}
 @group(0) @binding(6) var chopped:texture_2d<f32>;
 fn lumped(p:vec2f)->vec2f{
   let at=(p-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY; let field=textureSampleLevel(survey,tile,at,0.0);
@@ -408,7 +432,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', own ? lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) : '').replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('TRACES', own ? 'if(v.path.y<=-200.0){return trace(v);}' : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces : ''),
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', own ? lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) : '').replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('TRACES', own ? 'if(v.path.y<=-200.0){return trace(v);}' : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({
@@ -446,7 +470,7 @@ export class SnowHistory {
     const beds = groom => bind(groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView(), this.banks.blocks.createView(), own && view(own.lumps).createView());
     this.base = beds(this.groom);
     this.coat = bind(this.ribbon, unif, null, brush, tile);
-    const code = device.createShaderModule({ code: finish });
+    const code = device.createShaderModule({ code: own ? wider : finish });
     this.reduce = ['gradient', 'down'].map(entryPoint =>
       device.createComputePipeline({ layout: 'auto', compute: { module: code, entryPoint } }),
     );
@@ -454,7 +478,7 @@ export class SnowHistory {
       const fine = 'rgba16float', groom = pipeline('quad', 'groom', [], undefined, fine), ribbon = pipeline(...strokes, fine), make = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: shape }), entryPoint: 'gradient' } }), { n, move } = own; let lumpy = view(own.lumps).createView();
       const targets = [[move * 2, n], [n, move * 2], [n, n / 4]].map(([w, h]) => { const v = scratch(w, h, fine); return { w, h, view: v, get gradient() { return (this.kept ??= bind(make, unif, v, own.map.createView(), lumpy, tile)); } }; });
       const beds2 = () => { this.lumpy = view(own.lumps); lumpy = this.lumpy.createView(); for (const t of targets) t.kept = null; return Object.assign(this.own, { base: beds(groom) }); };
-      this.own = { pixel: own.span / n, n, groups: [], targets, groom, ribbon, make, coat: bind(ribbon, unif, null, brush, tile), stale: true, fresh: () => { if (!this.lumpy || (own.lumps.image && !this.sure)) { this.sure = !!own.lumps.image; beds2(); this.base = beds(this.groom); return true; } } };
+      this.own = { pixel: own.span / n, n, groups: [], targets, groom, ribbon, make, coat: bind(ribbon, unif, null, brush, tile), stale: true, fresh: () => { if (!this.lumpy || (own.lumps.image && !this.sure)) { this.sure = !!own.lumps.image; beds2(); this.base = beds(this.groom); this.dress?.(); return true; } } };
       this.own.fresh();
     }
     this.levels = [near, middle, far].map((tex, i) => {
@@ -462,10 +486,11 @@ export class SnowHistory {
       const mips = Array.from({ length: levels }, (_, m) => gpu.createView({ baseMipLevel: m, mipLevelCount: 1 }));
       return {
         pixel: [closeSpan, midSpan, wideSpan][i] / size,
-        gradient: this.scratch.map(v => bind(this.reduce[0], unif, v, mips[0])),
+        gradient: null, dress: () => this.scratch.map(v => bind(this.reduce[0], unif, v, mips[0], own && this.lumpy.createView(), own && tile)),
         groups: mips.slice(1).map((v, m) => bind(this.reduce[1], unif, mips[m], v)),
       };
     });
+    (this.dress = () => { for (const l of this.levels) l.gradient = l.dress(); })();
   }
   /** gently: nobody looks at this place yet, so the three maps are made band by band, one a picture. */
   follow({ x, z }, state, gently) {

@@ -172,10 +172,13 @@ export class Look {
   }
 }
 export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>, by: vec4<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(by.x)); let y = min(vec3<f32>(1.0), by.z * x / (x + by.y)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);
+const RICH = 0.55; // how much more colour the sky of a clear day has, for the eye only (what it throws on the snow stays): a camera and an eye see it so, and worked out from air alone it was grey beside the films, and with the colour alone violet: a little green (measured on his film: green 0.4 to 0.5 of blue). By day the far edge of it is pale, not peach
 /** The picture of the sky, mixed by hand from its four nearest points: the ground has no sampler to spare. */
 export const skyColor = wgslFn(`fn wbSkyColor(way: vec3<f32>, sun: vec3<f32>, t: texture_2d<f32>) -> vec3<f32> {
   let q = wbSkyPlace2(way, sun) * 256.0 - 0.5; let f = fract(q); let a = vec2<i32>(floor(q));
-  return mix(mix(textureLoad(t, a, 0).rgb, textureLoad(t, a + vec2<i32>(1, 0), 0).rgb, f.x), mix(textureLoad(t, a + vec2<i32>(0, 1), 0).rgb, textureLoad(t, a + vec2<i32>(1, 1), 0).rgb, f.x), f.y); }
+  let c = mix(mix(textureLoad(t, a, 0), textureLoad(t, a + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(t, a + vec2<i32>(0, 1), 0), textureLoad(t, a + vec2<i32>(1, 1), 0), f.x), f.y);
+  let grey = vec3<f32>(dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722))); let blue = smoothstep(0.02, 0.5, 1.0 - c.r / max(c.b, 1e-9));
+  return max(c.rgb * 0.2, mix(grey, c.rgb, mix(1.0, mix(0.35, ${1 + RICH}, blue), c.a))) * mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 1.0, 1.10), vec3<f32>(1.05, 1.16, 0.98), blue), c.a); }
 ${PLACES.replace('wbSkyPlace', 'wbSkyPlace2')}`);
 /** Thin cloud far up, combed into streaks by the wind; it glows with the light that passes through it (sky.mjs there). color: the sky behind it; much: 0 none. */
 export const streaks = wgslFn(`fn wbStreaks(color: vec3<f32>, way: vec3<f32>, sun: vec3<f32>, sunColor: vec3<f32>, much: f32, clock: f32) -> vec3<f32> {

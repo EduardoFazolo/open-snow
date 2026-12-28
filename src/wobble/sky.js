@@ -82,7 +82,7 @@ export class WobbleSky {
         let cloudy = S.strength.xyz * vec3<f32>(0.030, 0.0325, 0.0355) * (0.80 + 0.32 * max(0.0, way.y));
         let sum0 = sum; sum *= mix(vec3<f32>(1.05, 0.945, 1.03), vec3<f32>(1.12, 0.86, 1.04), 1.0 - smoothstep(0.03, 0.09, sun.y));
         sum = mix(sum0, sum, smoothstep(0.012, 0.05, sun.y)); // his rosy evening ends with the sun: what comes after it is blue
-        textureStore(out, id.xy, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), 1.0)); }`, [this.S, this.map, this.bounced, smooth]);
+        textureStore(out, id.xy, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), (1.0 - S.strength.w) * smoothstep(0.04, 0.16, sun.y) * step(9.0, S.strength.x))); }`, [this.S, this.map, this.bounced, smooth]); // the last number: how clear a day it is (`skyColor` in look.js)
     this.gathering = new Job(device, 'wobble sky light', `${air}${way}${PLACES}
       @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(2) var sky: texture_2d<f32>; @group(0) @binding(3) var smooth1: sampler;
       ${head} let at = (vec2<f32>(id.xy) + 0.5) / 64.0; let facing = wayOf(at); let a = normalize(cross(facing, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(facing.y) < 0.9))); let b = cross(facing, a); var sum = vec3<f32>(0.0) + S.sun.w * 0.0;

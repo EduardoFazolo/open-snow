@@ -15,6 +15,7 @@
     "predev": "node tools/data.mjs need",
     "dev": "vite",
     "maps": "node tools/data.mjs get",
+    "pretest": "node tools/data.mjs need",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

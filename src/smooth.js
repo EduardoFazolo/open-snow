@@ -6,6 +6,8 @@ import { Matrix4 } from 'three/webgpu';
 const PHASES = 32;
 /** How large the squares are: dots each way, points of the scene (its own and one more on each side), and dots of the past (its own, those of the points round it, and three more on each side). The first serves scenes painted in up to 0.6 of the screen's dots each way, the second any. */
 const kinds = [{ dots: 16, side: 12, past: 28 }, { dots: 8, side: 10, past: 18 }], kindFor = share => (Math.ceil(15 * share - 1e-6) + 3 <= kinds[0].side ? 0 : 1);
+/** The memory one square needs on the chip, in bytes. Every chip allows 16384; without half-size numbers (many cards of before 2019) the large square needs 25792, and a program that asks for too much draws nothing at all. */
+export const room = (half, { side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 12, sizes = kinds;
 export const code = (half, { dots, side, past } = kinds[1]) => `${half ? 'enable f16;' : ''}
 struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: vec2<f32>, limits: vec4<f32>, tune: vec4<f32>, doubt: vec4<f32>, edges: vec4<f32>, curve: array<vec4<f32>, ${4 * PHASES + 4}> }
 @group(0) @binding(0) var<uniform> E: Eye; // still: from where something is to be seen now to where it was; seen: from where it was to be seen to how far off that is now; limits: how quickly it is forgotten while it grows, depth that is another thing, depth that is an edge, -
@@ -207,9 +209,9 @@ export class Squares {
     this.kept = [];
   }
   /** Makes the programs, one for each size of a square; f changes their text (for measuring). */
-  change(f = t => t) {
-    const { device } = this, half = device.features.has('shader-f16'), layout = device.createPipelineLayout({ bindGroupLayouts: [this.frame] });
-    this.pipes = kinds.map(kind => device.createComputePipeline({ label: `smoothing ${kind.dots}`, layout, compute: { module: device.createShaderModule({ label: 'smoothing', code: f(code(half, kind)) }), entryPoint: 'main' } }));
+  change(f = t => t, half = this.device.features.has('shader-f16'), most = this.device.limits.maxComputeWorkgroupStorageSize) {
+    const { device } = this, layout = device.createPipelineLayout({ bindGroupLayouts: [this.frame] });
+    this.pipes = kinds.map(kind => room(half, kind) <= most && device.createComputePipeline({ label: `smoothing ${kind.dots}`, layout, compute: { module: device.createShaderModule({ label: 'smoothing', code: f(code(half, kind)) }), entryPoint: 'main' } }));
   }
   /** taau: the node of src/taau.js, its history and its aim already changed places. */
   run(taau) {
@@ -233,7 +235,7 @@ export class Squares {
       group = { things, made: device.createBindGroup({ layout: this.frame, entries: [{ buffer: this.numbers }, moved.createView(), only(depth), colour.createView(), only(depthWas), before.createView(), this.sampler, aim.createView()].map((resource, binding) => ({ binding, resource })) }) };
       this.kept = [...this.kept.slice(-3), group]; // the two pictures change places every time
     }
-    const n = kindFor(colour.width / aim.width), { dots } = kinds[n], e = device.createCommandEncoder({ label: 'smoothing' }), pass = e.beginComputePass({ label: 'smoothing' });
+    const n = this.pipes[0] ? kindFor(colour.width / aim.width) : 1, { dots } = kinds[n], e = device.createCommandEncoder({ label: 'smoothing' }), pass = e.beginComputePass({ label: 'smoothing' });
     pass.setPipeline(this.pipes[n]); pass.setBindGroup(0, group.made); pass.dispatchWorkgroups(Math.ceil(aim.width / dots), Math.ceil(aim.height / dots)); pass.end();
     device.queue.submit([e.finish()]);
     return true;

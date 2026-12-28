@@ -155,7 +155,7 @@ const renderer = new THREE.WebGPURenderer({
   depth: false, // only the finished picture is drawn there
   reversedDepthBuffer: true,
   powerPreference: 'high-performance',
-  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: textures },
+  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: textures, maxComputeWorkgroupStorageSize: Math.min(chip?.limits.maxComputeWorkgroupStorageSize ?? 16384, 32768) },
 });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;

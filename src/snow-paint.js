@@ -94,39 +94,29 @@ export class SnowPaint {
     const near = this.ways(x, z);
     this.upClose.value = near ? 1000 : 1;
     // Fast, with few pictures a second, he needs more new strips at once than `most`: a map left behind shows its straight edge before him for one picture.
-    let need = 0;
-    this.level.forEach((s, l) => {
-      const step = FINEST * 2 ** l * STRIP, far = v => Math.round(v / step) * STRIP - N / 2, d = s.left ? 0 : (Math.abs(far(x) - s.x) + Math.abs(far(z) - s.z)) / STRIP;
-      if (d <= PARTS / 2) need += d;
+    const now = this.level.map((s, l) => {
+      const step = FINEST * 2 ** l * STRIP, x1 = Math.round(x / step) * STRIP - N / 2, z1 = Math.round(z / step) * STRIP - N / 2;
+      return { x: x1, z: z1, dx: s.x === null ? 1e9 : (x1 - s.x) / STRIP, dz: s.x === null ? 1e9 : (z1 - s.z) / STRIP };
     });
-    most = Math.min(Math.max(most, need), MAX);
+    const way = o => Math.abs(o.dx) + Math.abs(o.dz);
+    most = Math.min(Math.max(most, now.reduce((sum, o) => sum + (way(o) <= PARTS / 2 ? way(o) : 0), 0)), MAX);
     let n = 0;
-    for (let l = LEVELS - 1; l >= 0; l--) {
-      const s = this.level[l],
-        cell = FINEST * 2 ** l,
-        snap = v => Math.round(v / cell / STRIP) * STRIP - N / 2,
-        ox = snap(x),
-        oz = snap(z);
-      if (s.x === null || Math.abs(ox - s.x) > N / 2 || Math.abs(oz - s.z) > N / 2) {
-        s.x = ox;
-        s.z = oz;
-        s.left = PARTS;
-        s.over = false;
-      }
-      if (s.left) {
-        while (s.left && n < most) jobs[n++].set(s.x, s.z + --s.left * STRIP, l, 1);
-      } else {
-        const dx = (ox - s.x) / STRIP,
-          dz = (oz - s.z) / STRIP;
-        if (n + Math.abs(dx) + Math.abs(dz) <= Math.max(most, 1)) {
-          s.x = ox;
-          s.z = oz;
-          for (let k = 0; k < Math.abs(dx); k++) jobs[n++].set(dx > 0 ? ox + N - (k + 1) * STRIP : ox + k * STRIP, oz, l, 0);
-          for (let k = 0; k < Math.abs(dz); k++) jobs[n++].set(ox, dz > 0 ? oz + N - (k + 1) * STRIP : oz + k * STRIP, l, 1);
-        } else if (Math.abs(dx) + Math.abs(dz) > most) ((s.left = PARTS), (s.over = false), (s.x = ox), (s.z = oz));
-      }
+    for (let l = LEVELS - 1; l >= 0; l--) { // first every map goes with him, one that is still being filled too: finished where he was when that began, it showed other ground for one picture
+      const s = this.level[l], { x: ox, z: oz, dx, dz } = now[l];
+      if (way(now[l]) > PARTS / 2) { Object.assign(s, { x: ox, z: oz, left: PARTS, over: false }); continue; }
+      const rows = s.left ? Math.max(dz, 0) : Math.abs(dz); // it is filled from its far end down to row 0: what comes in new there is filled with the rest
+      if (n + Math.abs(dx) + rows > most) continue;
+      s.x = ox;
+      s.z = oz;
+      for (let k = 0; k < Math.abs(dx); k++) jobs[n++].set(dx > 0 ? ox + N - (k + 1) * STRIP : ox + k * STRIP, oz, l, 0);
+      for (let k = 0; k < rows; k++) jobs[n++].set(ox, dz > 0 ? oz + N - (k + 1) * STRIP : oz + k * STRIP, l, 1);
+      if (s.left) s.left = Math.min(Math.max(s.left - dz, 0), PARTS);
+    }
+    for (let l = LEVELS - 1; l >= 0; l--) { // what is left of this picture's work fills them, the coarse ones first
+      const s = this.level[l], cell = FINEST * 2 ** l, behind = s.x !== now[l].x || s.z !== now[l].z;
+      while (s.left && n < most) jobs[n++].set(s.x, s.z + --s.left * STRIP, l, 1);
       if (!s.left) s.over = false;
-      this.mid.array[l].set((s.x + N / 2) * cell, (s.z + N / 2) * cell, s.left && !s.over ? -1 : (N / 2 - 2) * cell, cell);
+      this.mid.array[l].set((s.x + N / 2) * cell, (s.z + N / 2) * cell, (s.left && !s.over) || behind ? -1 : (N / 2 - 2) * cell, cell);
     }
     let full = LEVELS;
     while (full > 0 && this.mid.array[full - 1].z > 0) full--;

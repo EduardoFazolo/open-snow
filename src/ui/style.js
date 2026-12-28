@@ -30,9 +30,9 @@ kbd.pad svg{display:block}
 #title{position:absolute;left:5.2vw;right:5.2vw;bottom:6.4vh;display:flex;flex-wrap:wrap;align-items:baseline;gap:.4em clamp(22px,2.7vw,46px);pointer-events:none}
 #title.off{transform:translateY(26px)}
 #mast{flex:0 0 100%;margin-bottom:clamp(16px,3.4vh,40px)}
-#mast h1{margin:0;font-weight:800;font-size:clamp(58px,10.6vw,176px);line-height:.86;letter-spacing:-.035em;text-transform:uppercase;display:flex;margin-left:-.055em;overflow:hidden;padding:.04em 0 .02em}
+#mast h1{margin:0;font-weight:800;font-size:clamp(58px,10.6vw,176px);line-height:.86;letter-spacing:-.035em;text-transform:uppercase;display:flex;margin-left:-.055em;clip-path:inset(-40px -40px -18px);padding:.04em 0 .02em}
 #mast h1 span{display:inline-block;animation:rise 1.5s var(--out) both;animation-delay:calc(var(--i)*55ms + .25s)}
-@keyframes rise{from{transform:translateY(104%)}}
+@keyframes rise{from{transform:translateY(140%)}}
 #mast p{margin:.9em 0 0;font-size:clamp(15px,1.25vw,19px);font-weight:400;letter-spacing:.01em;opacity:.94}
 #mast p b{font-weight:700;letter-spacing:.09em;text-transform:uppercase;font-size:.86em;margin-right:.7em}
 #title.paused #mast h1{font-size:clamp(34px,4.6vw,76px);line-height:.95}

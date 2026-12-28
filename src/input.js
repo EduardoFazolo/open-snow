@@ -249,7 +249,7 @@ export class Input {
   value(action, device) {
     let v = 0;
     if (device !== 'pad') for (const k of this.bound(action)) if (this.keys.has(k) || this.tapped.has(k)) v = 1;
-    if (device !== 'keys') v = Math.max(v, this.tapped.has('@' + action) ? 1 : (this.glass[action] ?? 0));
+    if (device !== 'keys') v = Math.max(v, this.glass[action] || (this.tapped.has('@' + action) ? 1 : 0)); // over already, but pressed since the last picture
     if (device !== 'keys' && this.pad) for (const p of this.bound(action, 'pad')) if (!this.#mute[slot(p)]) v = Math.max(v, this.at(p));
     return v;
   }

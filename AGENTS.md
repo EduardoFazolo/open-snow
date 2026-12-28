@@ -25,7 +25,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Snow in the hands | `src/handsnow/`, `src/motion/handle.js` |
 | People and cars | `src/people/`, `public/people/`, `tools/rider/people.mjs` |
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `public/resort/`, `tools/resort/` |
-| Screens and music | `src/ui.js`, `src/ui/`, `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
+| Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |
 

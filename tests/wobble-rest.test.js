@@ -31,3 +31,16 @@ test('sliding snow rests while time stands still, and afterwards slides exactly 
   assert.ok(one.filter(w => w.includes('slumping')).length > 15);
   assert.deepEqual(ride(300), one);
 });
+
+test('the wall beside a stop slides too, however large the bank before the board: else it is a staircase of single cells', () => {
+  const { done, pass, device } = chip(), rects = new Rects(device), renderer = { compute() {}, backend: { device, createStorageAttribute() {}, get: () => ({ buffer: new GPUBuffer({}) }) } };
+  const f = new Field(renderer, rects, null, { size: 16, n: 2048, m: 1024, every: 8, move: 32, fine: true });
+  Object.assign(f, { corner: { value: new THREE.Vector2() }, wide: { value: 0 } });
+  const lies = { aT: [1, 0, 0], aS: [0, 0, 1], bT: [1, 0, 0], bS: [0, 0, 1] };
+  for (let i = 0; i < 10; i++) {
+    done.length = 0; const way = { a: [0, 2400, i * 0.1], b: [0, 2400, i * 0.1 + 0.1], ...lies };
+    f.step(pass, 0, 0, [{ kind: 6, ...way, much: 0.45, was: 0.45, radius: 1 }, { kind: 1, ...way }], [0.6, 0.8, 0], 1 / 60); rects.send();
+    assert.ok(done.includes('pressing') || done.includes('wobble pressing'));
+    assert.ok(done.some(s => s.endsWith('slumping')), 'picture ' + i);
+  }
+});

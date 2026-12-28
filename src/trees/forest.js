@@ -1,3 +1,4 @@
+import { WIND } from '../wobble/noise.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, clamp, Return, Discard, wgslFn, storage, instanceIndex, positionGeometry, attribute, varying,
@@ -926,10 +927,11 @@ export class Forest {
     m.vertexNode = vec4(n.x, n.y.negate(), 0.5, 1);
     m.colorNode = Fn(() => {
       const d = at.sub(a.xy), r = max(length(d).sub(a.z), 0), way = normalize(d.add(1e-4)), rag = t.noiseAt(vec3(at.mul(3.2), a.x)).sub(0.5), rag2 = t.noiseAt(vec3(at.mul(13), a.y)).sub(0.5),
-        w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).add(1),
+        w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).sub(dot(way, vec2(...WIND)).mul(0.32)).add(1), // deeper down the hill, and on the side the wind comes from
+        along = dot(d, vec2(...WIND)).sub(a.z), beside = d.x.mul(WIND[1]).sub(d.y.mul(WIND[0])).div(a.z.add(along.max(0).mul(0.12)).add(0.24)), tail = smoothstep(0.1, 0.75, along).mul(smoothstep(2.9, 0.9, along)).mul(exp(beside.mul(beside).negate())).mul(rag.mul(0.6).add(1)).mul(0.10), // behind it a soft drift
         lip = exp(r.sub(w.mul(2.1)).div(w.mul(0.8)).pow(2).negate()).mul(0.045).mul(rag.mul(2).add(1)),
         pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(under).mul(green.mul(0.75).add(0.25)),
-        down = hole.mul(b.x).mul(green.mul(0.15).add(0.65)).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(rag2.add(0.5).mul(0.02).mul(under));
+        down = hole.mul(b.x).mul(green.mul(0.15).add(0.65)).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(tail).add(rag2.add(0.5).mul(0.02).mul(under));
       return vec4(down, up, 0, // colours are cut off below 0, so down and up are kept apart
         hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
     })();

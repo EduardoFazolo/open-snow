@@ -1,18 +1,22 @@
 // What stands in calm snow, and the few who walked or rode there days ago. Nothing is strewn: a line of footprints leads from the run to a pylon, a snow gun or a hut, because somebody had to look after it; an old ski
-// track cuts through where one run lies below another. All follows from where runs, lifts, poles and houses are; it is worked out for
+// track cuts through where one run lies below another. Round whatever stands in the wind a bowl is blown free, and behind it lies a soft drift. All follows from where runs, lifts, poles and houses are; it is worked out for
 // a square when the marks of earlier riders are (src/replay/snow-paths.js), and drawn under them as strokes of the same list (src/replay/snow-history.js).
+import { WIND } from '../wobble/noise.js';
 const CELL = 24, STEP = 2, STRIDE = 16, { floor, hypot, atan2, sin, cos, sqrt, min, max, ceil, PI } = Math;
-/** What a stroke is, told by its seed: below -200 footprints, below -300 an old ski track. */
-export const PRINTS = 200, TRACK = 300;
+/** What a stroke is, told by its seed: below -200 footprints, below -300 an old ski track, below -400 a hollow. */
+export const PRINTS = 200, TRACK = 300, HOLLOW = 400;
 const dice = (x, z, k) => { let h = Math.imul(floor(x * 8) ^ (k * 7919), 0x5bd1e995) ^ Math.imul(floor(z * 8), 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+// thing: half its breadth on the ground, how deep the bowl
+const KINDS = { mast: [0.55, 0.30], pole: [0.04, 0.13], lance: [0.12, 0.17], gun: [0.55, 0.22], disc: [0.05, 0.12] };
 
 export class Traces {
   cells = new Map(); // square: what stands there
-  constructor(ground, { masts = [], things = [], boxes = [] }) {
+  constructor(ground, { masts = [], poles = [], things = [], boxes = [] }) {
     this.ground = ground;
     const put = (x, z, kind, size = 0) => { const key = floor(z / CELL) * 65536 + floor(x / CELL), o = [x, z, kind, size]; this.cells.has(key) ? this.cells.get(key).push(o) : this.cells.set(key, [o]); };
     for (const m of masts) put(m.p[0], m.p[2], 'mast');
-    for (const t of things) if (t.type === 'gun' || t.type === 'lance') put(t.x, t.z, t.type);
+    for (const p of poles) put(p[0], p[2], 'pole');
+    for (const t of things) if (KINDS[t.type]) put(t.x, t.z, t.type);
     for (let i = 0; i < boxes.length; i += 6) put(boxes[i], boxes[i + 1], 'house', max(boxes[i + 3], boxes[i + 4]));
   }
   /** Snow nobody grooms, clears or drives on, and no rock. */
@@ -23,10 +27,18 @@ export class Traces {
     let house = false;
     for (const [x, z, kind, size] of this.cells.get(j * 65536 + i) ?? []) {
       const chance = dice(x, z, 1);
+      if (KINDS[kind]) this.#hollow(out, x, z, KINDS[kind]);
       if (kind === 'mast' ? chance < 0.4 : kind === 'gun' || kind === 'lance' ? chance < 0.16 : kind === 'house' && !house && chance < 0.3) { this.#walk(out, x, z, kind === 'house' ? size + 0.6 : 0.9); house ||= kind === 'house'; }
     }
     if (dice(i, j, 5) < 0.07) this.#shortcut(out, (i + dice(i, j, 6)) * CELL, (j + dice(i, j, 7)) * CELL, dice(i, j, 8));
     return out;
+  }
+  #hollow(out, x, z, [r, deep]) {
+    const { ground } = this, wild = 1 - min(1, max(0, (ground.surface(x, z, 0) - 0.55) / 0.3));
+    if (wild < 0.1 || ground.surface(x, z, 1) > 0.4 || (ground.firm?.(x, z) ?? 0) > 0.3) return; // the machine drives there, or there is no snow to blow away
+    const own = 0.75 + 0.5 * dice(x, z, 2), way = atan2(WIND[1], WIND[0]) + 0.5 * (dice(x, z, 3) - 0.5), n = r > 0.3 ? 3 : 2, before = r > 0.3 ? 1.7 : 1, seed = -HOLLOW - 60 * dice(x, z, 4), wide = r > 0.3 ? 1.1 : 0.55, c = cos(way), s = sin(way), data = new Float32Array(n * STRIDE);
+    for (let k = 0; k < n; k++) { const a = k * STEP - before, b = a + STEP; data.set([x + c * a, z + s * a, way, wide, x + c * b, z + s * b, way, wide, r, r, deep * own * wild, deep * own * wild, 0, seed, before, k], k * STRIDE); }
+    out.push(data);
   }
   /** From something that stands in calm snow to the nearest run, the way anybody would go. */
   #walk(out, x, z, off) {
@@ -88,7 +100,14 @@ export class Traces {
 export const traces = /* wgsl */ `
 fn sunk(cover:f32,deep:f32,up:f32)->vec4f{ return vec4f(cover*max(0.0,0.36-10.0*deep),cover*(0.5-max(0.0,deep-0.036)/0.21),up/0.095,cover); }
 fn trace(v:V)->vec4f{
-  let x=v.profile.x; let along=v.path.w; let seed=-v.path.y; let p=strip.origin+(v.clip.xy-1.0)*strip.pixel;
+  let x=v.profile.x; let along=v.path.w; let seed=-v.path.y; let p=strip.origin+(v.clip.xy-1.0)*strip.pixel; let far=1.0-smoothstep(0.12,0.40,strip.pixel);
+  if(seed>=${HOLLOW}.0){
+    // Wind digs before and beside a thing and lays down behind it what it carries. y: along the wind, 0 where the thing stands.
+    let y=along-v.path.z; let r0=v.profile.z; let deep=v.profile.w; let size=0.17+0.42*sqrt(r0); let bend=wbWave(p*1.7+seed); let d=length(vec2f(x*(1.0+0.12*bend),y-0.10*size)); let r=max(0.0,d-r0)/(size*(1.0+0.22*bend));
+    let ahead=0.5-0.5*y/max(d,0.02); let bowl=exp(-r*r)*mix(0.12,1.0,smoothstep(0.08,0.62,ahead)); let long=1.0+2.4*sqrt(r0); let w=0.13+0.85*r0+0.10*y; let t=max(0.0,y-r0*0.8)/long;
+    let tail=smoothstep(0.0,0.30,t)*(1.0-smoothstep(0.35,1.25,t))*exp(-x*x/(w*w)*0.9)*(1.0+0.25*bend); let lip=exp(-(r-1.75)*(r-1.75)*3.0)*smoothstep(0.45,0.9,ahead)*0.12;
+    let ends=smoothstep(0.0,0.25,along); return sunk(bowl*ends*far,deep,(tail*0.46+lip)*deep*ends*far);
+  }
   if(seed>=${TRACK}.0){
     // Sun and wind have laid the walls down: a shallow valley, here and there drifted shut.
     let e=(x+0.05*wbWave(vec2f(along*0.35,seed)))/(0.15+0.04*wbWave(vec2f(along*0.23,seed+9.0))); let left=smoothstep(-0.45,0.15,wbWave(vec2f(along*0.11,seed+31.0))); let s=exp(-e*e)*v.profile.z*left;

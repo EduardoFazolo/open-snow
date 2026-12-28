@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Traces, PRINTS, TRACK } from '../src/snow/traces.js';
+import { Traces, PRINTS, TRACK, HOLLOW } from '../src/snow/traces.js';
 // A run 40 m wide along z = 0 and another along z = 90, calm snow between and beyond, all of it falling towards larger z.
 const run = z => Math.max(0, Math.min(1, (22 - Math.min(Math.abs(z), Math.abs(z - 90))) / 4));
 const ground = { surface: (x, z, k) => (k === 0 ? run(z) : 0), sample: (x, z) => ({ y: -0.3 * z, gx: 0, gz: -0.3 }), firm: () => 0 };
 const all = (t, reach = 60) => { const out = []; for (let j = -8; j <= 12; j++) for (let i = -reach; i <= reach; i++) out.push(...t.at(i, j)); return out; };
-const kind = d => (d[13] <= -TRACK ? 'track' : d[13] <= -PRINTS ? 'prints' : 'none');
+const kind = d => (d[13] <= -HOLLOW ? 'hollow' : d[13] <= -TRACK ? 'track' : d[13] <= -PRINTS ? 'prints' : 'none');
 const masts = Array.from({ length: 60 }, (_, i) => ({ p: [i * 47 - 1400, 0, 45] }));
 
 test('footprints lead from what stands there to the run, and nobody walked where nothing stands', () => {
@@ -22,4 +22,10 @@ test('an old ski track goes down from one run to the next, and there are few of 
   const lines = all(new Traces(ground, {})).filter(d => kind(d) === 'track');
   assert.ok(lines.length > 0 && lines.length < 30, `${lines.length} tracks in 2.9 km`);
   for (const d of lines) assert.ok(run(d[1]) < 0.6 && d[1] < 45 && d[d.length - 11] > 60);
+});
+
+test('the wind digs only where no machine drives, and the marks are the same each time', () => {
+  const t = new Traces(ground, { poles: [[5, 0, 40], [5, 0, 0]] }), a = all(t);
+  assert.equal(a.filter(d => kind(d) === 'hollow').length, 1);
+  assert.deepEqual(all(t), a);
 });

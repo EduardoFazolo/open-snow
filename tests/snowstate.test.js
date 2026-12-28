@@ -139,6 +139,7 @@ test('a groomed run on an ordinary morning rides to the last digit as without al
   assert.ok(slick.v > 0.97 * firm.v, 'ice does not brake');
   assert.ok(new Vector3(...firm.at).distanceTo(new Vector3(...slick.at)) > 0.3);
 });
+const YARD = 1.25; // ms, on a quick core of an M3 Pro
 test('always numbers in their range, quick, and no more memory after an hour', { skip }, () => {
   const s = on(10.5, [-4000, 0], 'misty'), q = 1 / 60; let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let i = 0; i < 20000; i++) {
@@ -157,10 +158,11 @@ test('always numbers in their range, quick, and no more memory after an hour', {
     const [x, z] = way(i); s.step(q, { hour: 10.5 + (i * q) / 3600, snowing: 1, day: 'snowing', x, z }); if (i % 30 === 0) s.clear(x, z, 4, 'plough');
   }
   const each = best(steps), after = heap(); let sum = 0;
-  for (let k = 0; k < 30; k++) { const t = performance.now(); for (let i = 0; i < 10000; i++) sum += s.at(way(n)[0] - 300 + ((i + k) * 7) % 600, -300 + (i * 13) % 599).loose; asks.push((performance.now() - t) / 10); }
-  const ask = best(asks);
-  console.log(`step ${each.toFixed(4)} ms, at ${ask.toFixed(2)} us, ${((after.arrayBuffers - before.arrayBuffers) / 1e6).toFixed(2)} MB more in lists`);
-  assert.ok(sum > 0 && each < 0.02, `step takes ${each} ms`);
+  const yards = []; // how fast this core is right now: beside ten other test files it is one of the slow ones, two to three times slower
+  for (let k = 0; k < 30; k++) { const t0 = performance.now(); for (let i = 0; i < 100000; i++) sum += Math.sin(i + k) + 1; yards.push(performance.now() - t0); const t = performance.now(); for (let i = 0; i < 10000; i++) sum += s.at(way(n)[0] - 300 + ((i + k) * 7) % 600, -300 + (i * 13) % 599).loose; asks.push((performance.now() - t) / 10); }
+  const slow = Math.max(1, best(yards) / YARD), ask = best(asks) / slow;
+  console.log(`step ${each.toFixed(4)} ms, at ${ask.toFixed(2)} us (core ${best(yards).toFixed(2)} ms), ${((after.arrayBuffers - before.arrayBuffers) / 1e6).toFixed(2)} MB more in lists`);
+  assert.ok(sum > 0 && each < 0.02 * slow, `step takes ${each} ms`);
   assert.ok(ask < 3, `at takes ${ask} us`);
   assert.ok(after.arrayBuffers - before.arrayBuffers < 1e5 && after.heapUsed - before.heapUsed < 2e7);
   assert.equal(s.field.data.length, 65536);

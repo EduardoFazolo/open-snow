@@ -1021,6 +1021,7 @@ window.game = {
   play.update(0);
 }
 const ghosts = (game.ghosts = new Ghosts({ terrain, ground, resort, play, day, ui, cam, scene, setHour: game.setHour })); // his old runs (src/ghost/)
+if (tracks.worked) tracks.worked.unsaved = () => ghosts.unsaved(); // the disk is full: one line for all of it
 const replay = (films = attachReplay(game, wake));
 await play.figure.load?.();
 await clouds.ready;

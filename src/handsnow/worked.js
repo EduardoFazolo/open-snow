@@ -47,6 +47,7 @@ export class WorkedSnow {
       send: (name, ...args) => { if (name === 'load') this.#middle(args[0]); this.work.push([name, args]); },
       settle: ids => { this.clay.settle(ids); this.work.push(['settle', [ids]]); },
       gone: t => this.#gone(t),
+      unsaved: () => this.unsaved?.(),
     });
     this.work.push(['open', []]);
     globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) return; while (this.slow) this.#on(1e9); this.keep.hurry(); this.#send(); });

@@ -4,7 +4,10 @@ const open = () =>
   (database ??= new Promise((resolve, reject) => {
     const req = indexedDB.open('open-snow-runs', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('runs', { keyPath: 'id' });
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      database = null; // the next one tries again
+      reject(req.error);
+    };
     req.onsuccess = () => resolve(req.result);
   }));
 /** Without a store (a private window) the runs live until the page closes. */
@@ -21,5 +24,6 @@ async function go(mode, action, otherwise) {
   }
 }
 export const all = () => go('readonly', s => s.getAll(), []);
-export const keep = run => go('readwrite', s => s.put(run));
+/** True: it is written down and will be there tomorrow. */
+export const keep = async run => (await go('readwrite', s => s.put(run))) !== undefined;
 export const drop = ids => ids.length && go('readwrite', s => void ids.forEach(id => s.delete(id)));

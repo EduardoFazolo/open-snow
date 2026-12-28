@@ -73,6 +73,7 @@ const own = {
   open: () => shelf.open(),
   save: (...a) => shelf.save(...a),
   load: (...a) => shelf.load(...a),
+  again: () => shelf.again(),
   drop: (...a) => shelf.drop(...a),
   forget(n) { shelf.forget(); for (const l of [floor.squares, later, columns, old]) l.clear(); floor.last = null; era = n; },
 };

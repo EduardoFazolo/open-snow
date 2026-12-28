@@ -6,7 +6,7 @@ import { Rider } from '../src/rider.js';
 import { hills } from '../tools/rider/headless.mjs';
 import { put, take, most } from '../src/ghost/pack.js';
 import { Writer, Way } from '../src/ghost/run.js';
-import { best, pick, lines, spare, KEPT } from '../src/ghost/pick.js';
+import { best, pick, lines, spare, KEPT, NEAR } from '../src/ghost/pick.js';
 
 test('whole numbers come back as they were', () => {
   const kinds = [i => i * 200 + (i % 3), i => Math.round(1e5 * Math.sin(i / 9)), () => 0, i => (i % 50 === 0 ? 2 ** 30 : -5), i => (i % 2 ? -1 : 1)];
@@ -113,4 +113,36 @@ test('the oldest go, the best of a beginning and the chosen one stay', () => {
   assert.equal(gone.length, 8);
   assert.ok(!gone.includes('r3') && !gone.includes('r5') && gone.includes('r0'));
   assert.deepEqual(spare(runs.slice(0, 20)), []);
+});
+/** As it was before: every run against every place. */
+function plainSpare(runs, chosen) {
+  const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) <= NEAR,
+    list = [...runs].sort((a, b) => b.date - a.date),
+    stay = new Set([...list.slice(0, KEPT).map(r => r.id), chosen]),
+    places = [];
+  for (const r of list) if (!places.some(p => near(p, r))) places.push(r);
+  for (const p of places) stay.add(best(list, p)?.id);
+  return list.filter(r => !stay.has(r.id)).map(r => r.id);
+}
+test('with any number of runs the same ones go as when each is held against each', () => {
+  let s = 11;
+  const R = () => (s = (s * 16807) % 2147483647) / 2147483647,
+    odd = [NaN, Infinity, -Infinity, undefined, null, 1e300, -1e300, 2 ** 53, '12', 'x', -0],
+    some = list => list[Math.floor(R() * list.length)],
+    // right on the border of a place or of a square, a hair to either side, and anywhere
+    spot = wide => some([() => R() * wide - wide / 2, () => (Math.round(R() * 40) - 20) * 25, () => (Math.round(R() * 40) - 20) * 32, () => (Math.round(R() * 20) - 10) * 25 * (1 + (R() - 0.5) * 1e-15), () => (Math.round(R() * 40) - 20) * 32 - 1e-13, () => 4e6 + Math.round(R() * 9) * 12.5])();
+  for (let round = 0; round < 600; round++) {
+    const wide = some([60, 400, 3000, 20000]),
+      bad = round % 3 === 0,
+      runs = Array.from({ length: Math.floor(R() * 260) }, (_, i) => ({
+        id: 'r' + (bad && R() < 0.02 ? 1 : i),
+        date: bad && R() < 0.05 ? some(odd) : Math.floor(R() * (round % 2 ? 40 : 1e9)),
+        x: bad && R() < 0.05 ? some(odd) : spot(wide),
+        z: bad && R() < 0.05 ? some(odd) : spot(wide),
+        time: bad && R() < 0.05 ? some(odd) : Math.floor(R() * 20),
+        drop: bad && R() < 0.05 ? some(odd) : 100 + Math.floor(R() * 9) * 50,
+      })),
+      chosen = R() < 0.5 ? some(runs)?.id : '';
+    assert.deepEqual(spare(runs, chosen), plainSpare(runs, chosen), `store ${round}`);
+  }
 });

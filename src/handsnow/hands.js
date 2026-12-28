@@ -77,6 +77,7 @@ export class Hands {
     this.things = new TrimLook(terrain);
     this.group.add(...this.things.meshes);
     this.trim.load();
+    this.trim.unsaved = () => this.snow.unsaved?.();
     this.snow.forgot = () => this.trim.forget();
   }
   /** He stands still for this. */

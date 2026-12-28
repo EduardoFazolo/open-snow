@@ -11,6 +11,7 @@ export const WIDE = 4.096, // a place
   NEAR = 60, // always there, whatever it costs
   COME = 150, GO = 170, // there as long as there is room for it: standing snow must not appear before his eyes
   ROOM = 900, FULL = 1400, // blocks. A snowman has some 400
+  AGAIN = 60, // seconds until what found no room in the store is tried again
   REST = 1, OFTEN = 15; // seconds: saved once his hands have been still that long, and now and then while they work
 
 // ---- the store
@@ -46,6 +47,11 @@ export function openStore(name = 'open-snow-shaped') {
     async get(k) { return memory.get(k) ?? (await ask('readonly', s => s.get(k))); },
     /** True: it is written down and will be there tomorrow. */
     async put(k, bytes) { try { await ask('readwrite', s => s.put(bytes, k)); memory.delete(k); return true; } catch { memory.set(k, bytes); return false; } },
+    /** What found no room before, one after another until one finds none again. Returns those that are still only in main memory. */
+    async again() {
+      for (const [k, bytes] of memory) try { await ask('readwrite', s => s.put(bytes, k)); memory.delete(k); } catch { break; }
+      return [...memory.keys()];
+    },
     async delete(k) { memory.delete(k); await ask('readwrite', s => s.delete(k)).catch(() => {}); },
     async clear() { memory.clear(); await ask('readwrite', s => s.clear()).catch(() => {}); },
   };
@@ -143,6 +149,8 @@ export class Shelf {
     const place = { ...squaresOf(list, this.ground, clay), marks, blocks: list.map(b => ({ i: b.i, j: b.j + base, k: b.k, l: levels(b.f, clay.cell) })) };
     this.#job(async () => { const bytes = await this.#slowly(pack(place, clay)); if (!bytes) return; this.say({ kept: t, bytes: bytes.length, safe: await this.store.put(t, bytes) }); });
   }
+  /** Tries once more to write down what found no room. */
+  again() { this.#job(async () => this.say({ unsafe: await this.store.again() })); }
   /** Brings a place back; marks: the survey under it today. */
   load(t, marks) {
     const { epoch } = this;
@@ -202,8 +210,9 @@ export class Keep {
   tiles = new Map(); // place -> { state: 'away' | 'coming' | 'here', touched: blocks not yet saved, since, last, saving }
   listed = false; // is it known what there is?
   now = 0;
-  /** send(name, ...args): to the Shelf, in order with all other work. settle(ids): on both cores. */
-  constructor({ clay, height, send, settle, gone }) { Object.assign(this, { clay, height, send, settle, gone }); }
+  retry = Infinity;
+  /** send(name, ...args): to the Shelf, in order with all other work. settle(ids): on both cores. unsaved(): a place found no room in the store. */
+  constructor({ clay, height, send, settle, gone, unsaved = () => {} }) { Object.assign(this, { clay, height, send, settle, gone, unsaved }); }
   /** Everything is there that a hand can reach from here. */
   ready(x, z, r) {
     if (!this.listed) return false;
@@ -226,6 +235,7 @@ export class Keep {
   /** Every frame. */
   step(dt, x, z) {
     this.now += dt;
+    if (this.now > this.retry) (this.retry = Infinity), this.send('again');
     for (const t of this.tiles.values()) if (t.dirty && !t.saving && t.state === 'here' && (t.left || this.now - t.last > REST || this.now - t.since > OFTEN)) { this.#rest(t, 0.4); break; }
     if (!this.listed || (this.now < (this.next ?? 0) && hypot(x - this.x, z - this.z) < 4)) return;
     this.next = this.now + 0.5; this.x = x; this.z = z;
@@ -254,7 +264,8 @@ export class Keep {
   /** News from the Shelf. True: a place has come back. */
   hear(m) {
     if (m.places) { for (const n of m.places) if (!this.tiles.has(n)) this.tiles.set(n, { n, state: 'away', touched: new Set(), bytes: 0 }); else this.tiles.get(n).state = 'away'; this.listed = true; }
-    if (m.kept !== undefined) { const t = this.tiles.get(m.kept); if (t) (t.saving = false), (t.bytes = m.bytes), (t.safe = m.safe); }
+    if (m.kept !== undefined) { const t = this.tiles.get(m.kept); if (t) (t.saving = false), (t.bytes = m.bytes), (t.safe = m.safe); if (m.safe === false) (this.retry = min(this.retry, this.now + AGAIN)), this.unsaved(); }
+    if (m.unsafe) { for (const t of this.tiles.values()) if (t.safe === false) t.safe = !m.unsafe.includes(t.n); if (m.unsafe.length) this.retry = this.now + AGAIN; }
     if (m.here === undefined) return false;
     const t = this.tiles.get(m.here);
     if (!t) return false;
@@ -264,5 +275,5 @@ export class Keep {
     if (m.moved) (t.dirty = true), (t.since = t.last = this.now);
     return true;
   }
-  forget() { this.tiles.clear(); this.next = 0; }
+  forget() { this.tiles.clear(); this.next = 0; this.retry = Infinity; }
 }

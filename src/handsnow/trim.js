@@ -126,7 +126,7 @@ export class Trim {
   }
   // ---- it is still there tomorrow
   #changed() { this.did++; this.late = 1; }
-  #save() { return this.store.put(0, this.list.filter(t => !t.v).map(t => [t.kind, t.x, t.y - this.height(t.x, t.z), t.z, ...t.d, t.turn, t.size, t.worked, !!t.lies])).catch?.(() => {}); }
+  #save() { return this.store.put(0, this.list.filter(t => !t.v).map(t => [t.kind, t.x, t.y - this.height(t.x, t.z), t.z, ...t.d, t.turn, t.size, t.worked, !!t.lies])).then(ok => { if (ok === false) this.unsaved?.(), this.late > 0 || (this.late = 60); }).catch(() => {}); } // no room: once more in a minute
   async load() {
     const old = await this.store.get(0).catch(() => null);
     for (const [kind, x, y, z, a, b, c, turn, size, worked, lies] of old ?? []) if (KINDS[kind] && abs(x + y + z) < 1e6) this.list.push({ kind, x, y: y + this.height(x, z), z, d: [a, b, c], turn, size, worked, lies, v: null, spin: 0, open: 1 });

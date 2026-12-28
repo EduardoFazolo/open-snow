@@ -1,5 +1,8 @@
 import { encodeRide, decodeRide } from './format.js';
 
+/** What the browser says about a full disk has no words in it at all. */
+const plain = error =>
+  error?.name === 'QuotaExceededError' ? Error('No room left to save this ride. Make some room on the disk, then try again.') : error?.message ? error : Error('The saved rides cannot be reached.');
 let database;
 function open() {
   return (database ??= new Promise((resolve, reject) => {
@@ -8,7 +11,10 @@ function open() {
       req.result.createObjectStore('index', { keyPath: 'id' });
       req.result.createObjectStore('rides');
     };
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      database = null; // the next one tries again
+      reject(plain(req.error));
+    };
     req.onsuccess = () => resolve(req.result);
   }));
 }
@@ -18,7 +24,7 @@ async function transaction(write, action) {
     const tx = db.transaction(['index', 'rides'], write ? 'readwrite' : 'readonly');
     const result = action(tx.objectStore('index'), tx.objectStore('rides'));
     tx.oncomplete = () => resolve(result?.result);
-    tx.onabort = () => reject(tx.error);
+    tx.onabort = () => reject(plain(tx.error));
   });
 }
 export async function saveRide(ride) {

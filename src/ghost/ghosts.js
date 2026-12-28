@@ -18,6 +18,7 @@ page('Ride', 2, [
 ]);
 const REST = 20, // seconds he stands before the run is over
   MINUTE = 60,
+  UNSAVED = 'No room left on the disk. New runs and shaped snow stay only while the game is open; it keeps trying to save them.',
   FAR = 700, // metres: nobody sees a ghost from further away
   { min, max, hypot, exp } = Math,
   soft = (a, b, x) => ((x = min(max((x - a) / (b - a), 0), 1)), x * x * (3 - 2 * x)),
@@ -30,6 +31,8 @@ export class Ghosts {
   #was = new Vector3(); // where he was in the last picture
   #out = {};
   #names = new Map();
+  #lost = new Set(); // runs that found no room in the store
+  #told = 0; // 1: he must hear of it, 2: he has
   constructor({ terrain, ground, resort, play, day, ui, cam, scene, setHour }) {
     Object.assign(this, { terrain, ground, play, day, ui, cam, setHour });
     this.line = new Line(terrain);
@@ -45,7 +48,7 @@ export class Ghosts {
     const box = (id, css) => ui.el.appendChild(Object.assign(document.createElement('div'), { id, style: css }));
     this.dip = box('dip', 'position:absolute;inset:0;background:#dfe9f5;opacity:0;pointer-events:none;transition:none');
     ui.el.prepend(this.dip);
-    this.hint = box('hint', 'position:absolute;left:0;right:0;bottom:12vh;text-align:center;font-weight:600;font-size:15px;opacity:0;pointer-events:none;transition:none');
+    this.hint = box('hint', 'position:absolute;left:0;right:0;bottom:12vh;max-width:34em;margin:0 auto;text-align:center;font-weight:600;font-size:15px;opacity:0;pointer-events:none;transition:none');
     this.hint.setAttribute('role', 'status');
     addEventListener('keydown', e => {
       if (e.code !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -89,13 +92,35 @@ export class Ghosts {
     settings.set('ghost.show', 'both');
     this.say('Your last run rides with you. What you see of it: Settings, Ride.', 6500);
   }
-  say(words, long) {
-    if (!settings.get('ride.hints')) return;
+  say(words, long, always) {
+    if (!always && !settings.get('ride.hints')) return;
     this.hint.textContent = words;
     this.hint.animate([{ opacity: 0 }, { opacity: 0.95, offset: 0.08 }, { opacity: 0.95, offset: 0.85 }, { opacity: 0 }], { duration: long });
   }
+  /** Something of his could not be saved: said once, when he is there to see it. */
+  unsaved() {
+    this.#told ||= 1;
+  }
+  async #keep(run) {
+    if (await keep(run)) return this.#lost.delete(run.id);
+    if (!this.#lost.size) this.again = MINUTE;
+    this.#lost.add(run.id);
+    this.unsaved();
+    return false;
+  }
+  /** What found no room before, one after another until one finds none again. Nothing is ever deleted to make room. */
+  async #retry() {
+    this.again = MINUTE;
+    for (const id of [...this.#lost]) {
+      const run = this.runs.find(r => r.id === id);
+      if (!run) this.#lost.delete(id); // forgotten meanwhile, or the one he is on, which is saved again by itself
+      else if (!(await this.#keep(run))) return;
+    }
+  }
   /** After the ride has moved on. */
   after(dt) {
+    if (this.#told === 1) this.#told = 2, this.say(UNSAVED, 9000, true);
+    if (this.#lost.size && (this.again -= dt) <= 0) this.#retry();
     const { play } = this,
       { rider: r, at } = play;
     if (play.walking || play.ride) {
@@ -173,14 +198,14 @@ export class Ghosts {
   }
   save() {
     const run = this.#run();
-    if (run) keep(run);
+    if (run) this.#keep(run);
   }
   end() {
     const run = this.#run();
     if (this.state === 'on') this.state = 'wait';
     if (!run) return;
     this.runs.push(run);
-    keep(run);
+    this.#keep(run);
     this.#tidy();
   }
   #tidy() {

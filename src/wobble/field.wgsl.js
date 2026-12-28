@@ -120,7 +120,7 @@ ${MAIN}
       let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); var r = clip(a.x, b.x, ${HALF} - 0.004, vec2<f32>(0.0, 1.0));
       if (r.x > r.y) { continue; }
       // Looked at every few centimetres of his way, then exactly at the moments when the board comes over this spot and leaves it: asked only now and then, the outline of the tail left teeth in the wall.
-      let ragged = select(0.0, 0.010 * wbLayered(w * 3.1, 3), fine); let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) * (r.y - r.x) / 0.03) + 3, 4, 28); let part = (r.y - r.x) / f32(looks); var near = r.x; var comes = 2.0; var goes = -1.0; var d = 1e3; var under = 1e6; // higher than any mountain: heights count from ZERO
+      let ragged = select(0.0, 0.012 + 0.022 * wbLayered(w * 2.3, 4), fine); let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) * (r.y - r.x) / 0.03) + 3, 4, 28); let part = (r.y - r.x) / f32(looks); var near = r.x; var comes = 2.0; var goes = -1.0; var d = 1e3; var under = 1e6; // higher than any mountain: heights count from ZERO
       var beside = vec3<f32>(0.0);
       for (var j = 0; j < looks; j++) {
         let t1 = r.x + (f32(j) + 0.5) * part; let q = mix(a, b, t1); let e = abs(q.y) - halfWide(q.x) - ragged; let y = q.z + tips(q.x);

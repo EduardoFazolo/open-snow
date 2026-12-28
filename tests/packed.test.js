@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { back, forth, open, ruled } from '../src/packed/codec.js';
 import { crew, packed, worth } from '../src/packed/packed.js';
+import { shelf } from '../src/kept.js';
 import { loader, part } from '../src/load.js';
 import { mark, pack } from '../tools/pack.mjs';
 
@@ -98,7 +99,7 @@ async function world(run, { odd = () => false, make = () => here(), prepared = t
     wait = async () => {};
   console.warn = t => said.push(t);
   /** A page of its own each time: it reads the index anew. */
-  const visit = () => packed({ load: loader({ get, wait }), hands: crew(make, 2, wait), wait, piece: u => part(u, get) });
+  const visit = (keep = shelf({ caches: null })) => packed({ keep, load: loader({ get, wait }), hands: crew(make, 2, wait), wait, piece: u => part(u, get) });
   try {
     await run({ from, to, raw, took, visit, again, said });
   } finally {
@@ -111,6 +112,103 @@ async function world(run, { odd = () => false, make = () => here(), prepared = t
 const same = (b, file) => assert.ok(b && Buffer.from(b).equals(Buffer.from(file)), 'not the same bytes');
 const RAW = '/data/baked/height.f32',
   packedName = to => readdirSync(to).find(f => f.startsWith('height'));
+
+
+/** Cache Storage as browsers have it: a file is there once all of it came, or not at all. full: so many bytes fit, then it refuses. */
+const cupboard = (full = Infinity) => {
+  const all = new Map(),
+    path = r => new URL(r.url ?? r, 'http://x').pathname,
+    box = {
+      async match(u) { const f = all.get(path(u)); return f && new Response(f.bytes, { headers: f.headers }); },
+      async put(u, r) {
+        const parts = [];
+        let n = 0;
+        for await (const p of r.body) if ((n += p.length) > full) throw Error('QuotaExceededError'); else parts.push(p.slice());
+        all.set(path(u), { bytes: Buffer.concat(parts), headers: [...r.headers] });
+      },
+      async delete(u) { return all.delete(path(u)); },
+      async keys() { return [...all.keys()].map(k => ({ url: 'http://x' + k })); },
+    };
+  return { all, caches: { open: async () => box }, storage: { estimate: async () => ({ quota: 1e10, usage: 0 }) } };
+};
+const PK = took => Object.entries(took).filter(([k]) => k.endsWith('.pk')).reduce((n, [, v]) => n + v, 0);
+const settled = () => new Promise(r => setTimeout(r, 60)); // nobody waits for the disk
+
+test('what came once is not fetched again, and it is the same bit for bit', () =>
+  world(async ({ raw, took, visit }) => {
+    const c = cupboard(), first = visit(shelf(c));
+    same(await first(RAW), raw['height.f32']);
+    await settled();
+    assert.equal(c.all.size, 1);
+    const line = PK(took);
+    assert.ok(line > 0);
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    assert.equal(PK(took), line, 'it came over the line again');
+  }));
+
+test('after a new bake nothing kept is used, and the old one is thrown away', () =>
+  world(async ({ from, raw, visit, again }) => {
+    const c = cupboard();
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    await settled();
+    const [old] = c.all.keys(), baked = heights(1000, 2600, 5);
+    writeFileSync(join(from, 'height.f32'), baked);
+    same(await visit(shelf(c))(RAW), baked); // not packed yet: the raw one
+    await again();
+    same(await visit(shelf(c))(RAW), baked);
+    await settled();
+    assert.deepEqual([c.all.size, c.all.has(old)], [1, false]);
+  }));
+
+test('a kept file that is spoiled or too short is fetched again and written over', () =>
+  world(async ({ raw, took, visit }) => {
+    const c = cupboard();
+    await visit(shelf(c))(RAW);
+    await settled();
+    const [f] = c.all.values(), good = Buffer.from(f.bytes), line = PK(took);
+    f.bytes = good.subarray(0, 5000);
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    await settled();
+    assert.ok(PK(took) > line);
+    assert.ok([...c.all.values()][0].bytes.equals(good), 'the short one is still there');
+    const [g] = c.all.values(), before = PK(took);
+    g.bytes = Buffer.from(good);
+    g.bytes[good.length >> 1] ^= 255;
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    assert.ok(PK(took) > before && PK(took) < before + good.length, 'only the spoiled piece comes again');
+  }));
+
+test('a download that is cut and never comes back leaves nothing half in the store', async () => {
+  const c = cupboard(), s = shelf(c), r = await s.room('/data/packed/a.pk', 100);
+  await r.put(0, new Uint8Array(60));
+  assert.equal(await r.end(false), false);
+  assert.equal(c.all.size, 0);
+  const q = await s.room('/data/packed/a.pk', 100);
+  await q.put(0, new Uint8Array(60));
+  assert.equal(await q.end(true), false, 'too short');
+  assert.equal(c.all.size, 0);
+});
+
+test('a store that is refused, broken or full only means that the maps come over the line', () =>
+  world(async ({ raw, visit }) => {
+    const broken = { caches: { open: async () => { throw Error('SecurityError'); } }, storage: cupboard().storage },
+      small = { ...cupboard(), storage: { estimate: async () => ({ quota: 1000, usage: 900 }) } },
+      full = cupboard(70000);
+    for (const o of [{ caches: undefined, storage: undefined }, broken, small, full]) same(await visit(shelf(o))(RAW), raw['height.f32']);
+    await settled();
+    assert.deepEqual([small.all.size, full.all.size], [0, 0]);
+  }));
+
+test('two tabs at once', () =>
+  world(async ({ raw, took, visit }) => {
+    const c = cupboard(), [a, b] = await Promise.all([visit(shelf(c))(RAW), visit(shelf(c))(RAW)]);
+    same(a, raw['height.f32']);
+    same(b, raw['height.f32']);
+    await settled();
+    const line = PK(took);
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    assert.deepEqual([c.all.size, PK(took)], [1, line]);
+  }));
 
 test('the packed maps come back bit for bit, and not one byte of the raw ones travels', () =>
   world(async ({ raw, took, visit }) => {

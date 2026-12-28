@@ -16,7 +16,7 @@ const page = r => /text\/html/.test(r.headers.get('content-type') ?? ''), // an 
 
 /** Reads a body piece by piece, always into the same quarter of a megabyte: loose pieces would pile up in memory until the browser cleans up.
     A piece is only good until the next one is asked for. */
-function pieces(body) {
+export function pieces(body) {
   let reader,
     cup = new ArrayBuffer(1 << 18);
   try {
@@ -37,7 +37,8 @@ const pass = ms => new Promise(r => setTimeout(r, ms).unref?.()); // in the test
 /** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
     known: the server's mark of a file (etag). Still the same: SAME and not one byte of it; otherwise the file, as always.
     into: { size, put(at, bytes) } takes the bytes as they come in place of one ArrayBuffer, beginning again at 0 if need be; put may return a promise: the download rests until then.
-    With it load gives true, or null if the file is not there, is not that long or put throws, and never gives up on a bad line.
+    fresh: the browser need not keep it as well.
+    With into load gives true, or null if the file is not there, is not that long or put throws, and never gives up on a bad line.
     tell(true) when a file has failed several times in a row, tell(false) once everything moves again. came(bytes, all): bytes that came in; all: how long a file is that has just begun. */
 export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => {}, came = () => {}, silence = SILENCE } = {}) {
   const stuck = new Set();
@@ -48,7 +49,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
     else stuck.delete(url);
     if (stuck.size > 0 !== was) tell(!was);
   };
-  return async function load(url, { optional = false, known = null, into = null } = {}) {
+  return async function load(url, { optional = false, known = null, into = null, fresh = false } = {}) {
     let whole = null, // the file, filled from the front
       got = 0, // bytes of it that are here
       most = 0, // and the most there ever were: only going beyond that is progress
@@ -70,7 +71,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
           got = 0;
           if (known) headers['If-None-Match'] = known;
         }
-        const r = await get(url, { headers, signal: stop.signal });
+        const r = await get(url, { headers, signal: stop.signal, ...(fresh && { cache: 'no-store' }) });
         if (optional && (r.status === 404 || r.status === 410 || (r.ok && page(r)))) {
           stop.abort();
           mark(url, false);

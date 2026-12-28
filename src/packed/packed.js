@@ -2,11 +2,13 @@
 // data/packed/ is made by tools/data.mjs from data/baked/ on each machine and lies in no repository. Its index names for each map the packed file and the mark (size and time) of the raw file
 // it was made from. The server is asked first whether the raw file still carries that mark: a new bake, a missing index or a missing packed file, and the raw file is taken as before.
 // Needs nothing from the game (tests/packed.test.js).
-import { part, pause, SAME } from './../load.js';
+import { part, pause, pieces, SAME } from './../load.js';
+import { shelf } from '../kept.js';
 
 export const VERSION = 1, // of codec.js: raise it when the bytes change, then everything is packed anew
   MAPS = '/data/baked/',
-  INDEX = '/data/packed/index.json';
+  PACKED = '/data/packed/',
+  INDEX = PACKED + 'index.json';
 /** Over a line packed, on the machine itself raw: the disk is quicker than any unpacking (all maps there after 1.4 s in place of 1.8). ?packed=1 and ?packed=0 say otherwise, to compare. */
 export const worth = ({ hostname = 'localhost', search = '' } = {}) => {
   const said = /[?&]packed=([01])\b/.exec(search)?.[1];
@@ -102,21 +104,24 @@ export function crew(make = () => new Worker(new URL('./worker.js', import.meta.
   };
 }
 
-/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in data/baked. load: from loader() in load.js. */
-export function packed({ load, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
+/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in data/baked. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
+    a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. */
+export function packed({ load, keep = shelf(), hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
   let index = null;
   const read = async () => {
     try {
       const b = await load(INDEX, { optional: true }),
         i = b && JSON.parse(new TextDecoder().decode(b));
-      return i?.version === VERSION ? i.files : {};
+      if (i?.version !== VERSION) return {};
+      keep.tidy(Object.values(i.files).map(f => PACKED + f.file)); // first the old ones go, then there is room
+      return i.files;
     } catch {
       return {}; // half written or not ours: raw files
     }
   };
   /** The raw file out of its packed one, or null when that is not there or cannot be read. */
   async function unpack(f) {
-    const url = `/data/packed/${f.file}`,
+    const url = PACKED + f.file,
       size = f.parts.reduce((a, b) => a + b, 0),
       out = new Uint8Array(f.bytes),
       open = [];
@@ -160,9 +165,24 @@ export function packed({ load, hands = crew(), wait = ms => new Promise(r => set
         return hands.room();
       },
     };
-    if (!(await load(url, { optional: true, into }))) return null;
-    await Promise.all(open);
-    return out.buffer;
+    const here = await keep.get(url, size);
+    if (here) {
+      try {
+        const next = pieces(here);
+        let at = 0;
+        for (let p; !(p = await next()).done; at += p.value.length) await into.put(at, p.value);
+        if (at === size) return await Promise.all(open), out.buffer;
+      } catch (e) {
+        console.warn(`${f.file}: ${e.message}`);
+      }
+      open.length = 0; // kept badly: fetched again, and written over
+    }
+    const room = await keep.room(url, size),
+      both = room && { size, put: (at, bytes) => { const a = room.put(at, bytes), b = into.put(at, bytes); return a || b ? Promise.all([a, b]) : null; } }; // prettier-ignore
+    const came = await load(url, { optional: true, into: both ?? into, fresh: !!room });
+    const whole = came && (await Promise.all(open).then(() => true, e => (room?.end(false), Promise.reject(e)))); // prettier-ignore
+    room?.end(whole); // nobody waits for the disk
+    return whole ? out.buffer : null;
   }
   return async function bring(url, options = {}) {
     const f = (await (index ??= read()))[url.slice(MAPS.length)];

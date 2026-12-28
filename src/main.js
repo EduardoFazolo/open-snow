@@ -77,46 +77,46 @@ import { fromSnow } from './figure.js';
 import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
+import { bin, json, mapFiles } from './maps.js';
 import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
 import { ahead } from './ahead.js';
+import { early } from './programs.js';
+import { begin, done } from './kept.js';
 import { inside, under } from './snow/ways.js';
 import { SnowState } from './snow/state.js';
 
 const q = new URLSearchParams(location.search),
-  bin = (n, o) => bring(`/data/baked/${n}`, o),
-  json = async (n, o) => {
-    const b = await bin(n, o);
-    return b && JSON.parse(new TextDecoder().decode(b));
-  },
   none = new ArrayBuffer(0);
+// The maps come in (src/maps.js), and meanwhile the graphics chip begins: it can make programs beside all else.
+// The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
+const wobble = q.get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of wobble-fx (src/wobble/); ?wobble=0: the game's own, to compare
+const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
+  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, wobble ? 48 : 40)),
+  most = (name, want) => Math.min(want, chip?.limits[name] ?? want); // a phone's chip may allow less: asked for more than it has, it gives nothing at all
+const renderer = new THREE.WebGPURenderer({
+  antialias: false,
+  depth: false, // only the finished picture is drawn there
+  reversedDepthBuffer: true,
+  powerPreference: 'high-performance',
+  requiredLimits: { maxTextureDimension2D: most('maxTextureDimension2D', 16384), maxBufferSize: most('maxBufferSize', 1 << 30), maxSampledTexturesPerShaderStage: textures, maxComputeWorkgroupStorageSize: Math.min(chip?.limits.maxComputeWorkgroupStorageSize ?? 16384, 32768) },
+});
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 0.5;
+await renderer.init();
+graphics.slim = renderer.hasFeature('texture-formats-tier1');
+inSlices(renderer.backend.device);
+oneSend(renderer.backend.device);
+lean(renderer);
+finer(renderer);
+// What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.
+const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
+  programs = keeps ? early(renderer.backend.device, await begin()) : null;
+const newSnow = wobble ? await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow) : location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
-  await Promise.all([
-    json('terrain.json'),
-    bin('height_2m.f32'),
-    bin('control_4m.rgba'),
-    bin('far_25m.u16'),
-    bin('peak_10m.u16'),
-    bin('cover_20m.rgba'),
-    bin('tiles.bin'),
-    bin('rock_10m.r8'),
-    bin('stone_20m.rgba'),
-    bin('crags.r8'),
-    bin('crags.idx'),
-    bin('buildings.v.f32'),
-    bin('buildings.i.u32'),
-    bin('buildings.box.f32'),
-    bin('trees.f32'),
-    bin('trees.cells.u32'),
-    bin('lanes_8m.f32'),
-    bin('roads_4m.rg8'),
-    bin('stones.bin', { optional: true }),
-    bin('stone_shapes.bin', { optional: true }),
-    json('resort.json'),
-    bring('/resort/ways.bin', { optional: true }),
-    bring('/resort/things.bin', { optional: true }),
-  ]);
+  await mapFiles();
+programs?.rest();
 opening.step('world');
 const walls = // ?walls=0: without, to compare
   q.get('walls') !== '0' &&
@@ -146,26 +146,6 @@ moveIn(halls);
 if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
 ground.pack().around(new Uint16Array(peak)); // from here on two bytes a height
 h = null;
-// The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
-const wobble = q.get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of wobble-fx (src/wobble/); ?wobble=0: the game's own, to compare
-const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
-  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, wobble ? 48 : 40)),
-  most = (name, want) => Math.min(want, chip?.limits[name] ?? want); // a phone's chip may allow less: asked for more than it has, it gives nothing at all
-const renderer = new THREE.WebGPURenderer({
-  antialias: false,
-  depth: false, // only the finished picture is drawn there
-  reversedDepthBuffer: true,
-  powerPreference: 'high-performance',
-  requiredLimits: { maxTextureDimension2D: most('maxTextureDimension2D', 16384), maxBufferSize: most('maxBufferSize', 1 << 30), maxSampledTexturesPerShaderStage: textures, maxComputeWorkgroupStorageSize: Math.min(chip?.limits.maxComputeWorkgroupStorageSize ?? 16384, 32768) },
-});
-renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 0.5;
-await renderer.init();
-graphics.slim = renderer.hasFeature('texture-formats-tier1');
-inSlices(renderer.backend.device);
-oneSend(renderer.backend.device);
-lean(renderer);
-finer(renderer);
 document.body.append(renderer.domElement);
 const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak
   shutter = uniform(0.5),
@@ -174,7 +154,6 @@ const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
 const CLOUD = 9, // metres each way that the shadow of flying snow reaches
   cloudScene = new THREE.Scene();
-const newSnow = wobble ? await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow) : location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
 const tracks = new Tracks(!wobble), // the snow of wobble-fx keeps every track itself, also in films
   caster = new THREE.RenderTarget(1024, 1024, {
     depthBuffer: false,
@@ -1103,6 +1082,7 @@ if (graphics.unknown) {
   graphics.try(null);
   graphics.found(Math.min(...took));
 }
+if (programs) done(programs.end()); // behind the loading screen: writing it down takes a moment, the first time
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 const curtain = () => {
   ui.held = false;

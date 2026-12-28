@@ -25,7 +25,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Snow in the hands | `src/handsnow/`, `src/motion/handle.js` |
 | People and cars | `src/people/`, `public/people/`, `tools/rider/people.mjs` |
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `public/resort/`, `tools/resort/` |
-| Screens and music | `src/ui.js`, `src/ui/`, `src/sound/score.js`, `public/audio/ui/` |
+| Screens and music | `src/ui.js`, `src/ui/`, `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |
 
@@ -71,6 +71,7 @@ Pictures land in `shots/` (not in git).
   `src/onesend.js`: a picture goes to the chip in one sending, in the order it was asked for; whoever reads the canvas in the same step calls `device.queue.submit([])` first, or it is still black. `src/lean.js` asks three.js's questions about every drawn thing in a shorter way (only with version 188): nobody may shift, turn or repeat a map by its own matrix (`texture.repeat`, `offset`).
   Houses are drawn twice: first how far away every wall is, then the paint of what is really seen; both materials carry `invariant`, or they flicker. The smoothing over time runs in squares (`src/smooth.js`); the same sums stand in `resolve` of `src/taau.js` (`?squares=0`): change both together.
 - `wgslFn` calls the FIRST function in its code: helpers stand after it. The other way round the whole ground became a flat white sheet, without an error.
+- Two skinned meshes that share a material share its program, and that reads `bindMatrixInverse` from whichever was made first: give both the same matrix objects (`inner` in `src/figure.js`), or one is drawn nowhere, without an error.
 - In first person only the new thrown snow is drawn (`newSnow`, `own` in `src/grain/game.js` says how much more of it he sees); the older puffs of `src/snow/powder.js` right before the lens looked like yellow fur.
 - `snowDay.apply` leaves something behind for `pale` (`this.tone`). Called inside an `If` it is lost outside, without an error, and all groomed snow turns a third too dark. Shaped snow goes through the same steps as the ground (`apply`, `pale`) and only takes its own direction back.
 - A see-through material that shows both sides is drawn twice by three.js, back and front, with a program for each. Flat sheets (shadows, nets, spray, light) say `forceSinglePass: true`; `warm.mjs` reports "made 2 times" otherwise.

@@ -62,7 +62,10 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   if (sides.y > 0.03) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
   if (sides.x > 0.03) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
   if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
-  let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far); let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
+  let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far);
+  // Packed snow is planed smooth, and a crumb is small already: the tufts of calm snow lay over both like hair.
+  tip *= (1.0 - 0.62 * run) * (1.0 - 0.92 * crumbs); pits = mix(pits, 0.5, max(0.55 * run, 0.9 * crumbs));
+  let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
   pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
   let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let meets = dot(up, sun); let whole = mix(wbSoft(meets), max(0.0, meets), max(kn, kw));
   // Light runs a centimetre through loose snow before it comes out again: the tufts of calm snow never fall apart into lit and unlit spots, as hard crumbs do.
@@ -148,6 +151,8 @@ fn wbPieces(q: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>, much: f32, known: f32, s
   var u = u1; var h = h1; var tall = 0.058; var per = 8.91; var soft = ${(Math.log2(1536 / NEAR.n) + 2.7).toFixed(2)}; var l = l1; var turned = false; var tile = 0.25;
   if (a2 >= a1 && a2 >= a3) { u = u2; h = h2; tall = 0.092; per = 7.07; soft -= 1.0; l = l2; turned = true; tile = 0.125; } else if (a3 > a1) { u = u3; h = h3; tall = 0.040; per = 10.8; soft += 0.8; l = l3; turned = true; tile = 0.4375; }
   let coarse = textureSampleLevel(t, s, u, max(max(0.0, l), soft)).xyz; var lean = (h.xy - 0.502 - (coarse.xy - 0.502) * known) * per; if (turned) { lean = lean.yx; }
+  // A torn block is rough itself: right before his eyes the picture of the large ones is too soft to say so.
+  let rough1 = known * smoothstep(0.0030, 0.0012, pm); if (rough1 > 0.0) { let r = textureSampleLevel(t, s, q * 1.25 + 0.29, max(0.0, log2(pm * 1920.0))).xy - 0.502; lean += rough1 * r * select(1.6, 3.4, tall > 0.06); }
   let flat1 = max(length(sun.xz), 0.001); var way = sun.xz / flat1; if (turned) { way = way.yx; } let step1 = max(0.008, 1.5 * pm); let there = textureSampleLevel(t, s, u + way * step1 * tile, max(0.0, l)).z;
   let on = smoothstep(-0.0005, 0.0015, high); *hidden = 0.85 * smoothstep(0.0, 0.35, (there - h.z) * tall / step1 - sun.y / flat1);
   return vec4<f32>(lean * on, clamp(0.35 + 0.5 * (h.z - coarse.z) * tall / 0.006 + 0.25, 0.0, 1.0), on);

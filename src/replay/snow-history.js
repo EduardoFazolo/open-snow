@@ -339,8 +339,8 @@ const lumps = {
   // Every hour more of the groomer's work is ridden to crumbs, first here, then there; they roll off a steep bank.
   BROKEN: `let here=strip.origin+(p.xy-1.0)*strip.pixel; let place=textureSampleLevel(survey,tile,(here-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY,0.0);
     let wide=textureSampleLevel(clods,tile,here.yx/47.0,0.0); let hand=textureSampleLevel(clods,tile,here/9.0,1.0); let thick=smoothstep(0.0,0.75,strip.broken*2.0-0.55*wide.w-0.20*hand.w)*smoothstep(0.22,1.0,place.x+0.30*(hand.w-0.5)+0.25*(wide.z-0.5))*(1.0-smoothstep(0.55,0.95,place.y*1.16));
-    let far2=textureSampleLevel(clods,tile,vec2f(here.x*0.8-here.y*0.6,here.x*0.6+here.y*0.8)/131.0,0.0); let stretch=0.52+0.62*smoothstep(0.36,0.62,0.45*far2.w+0.35*wide.z+0.20*hand.z);
-    let before=older(here)*smoothstep(0.02,0.25,strip.broken)*smoothstep(0.02,0.2,place.x); let lies=thick*stretch*(0.75+0.5*hand.z)*(1.0-0.90*before.x+0.45*before.y); let body1=max(0.0,pile.x-0.043)*0.88;
+    let far2=textureSampleLevel(clods,tile,vec2f(here.x*0.8-here.y*0.6,here.x*0.6+here.y*0.8)/131.0,0.0); let stretch=0.34+0.82*smoothstep(0.38,0.62,0.45*far2.w+0.35*wide.z+0.20*hand.z);
+    let before=older(here)*smoothstep(0.02,0.25,strip.broken)*smoothstep(0.30,0.62,place.x); let lies=thick*stretch*(0.75+0.5*hand.z)*(1.0-0.90*before.x+0.45*before.y); let body1=max(0.0,pile.x-0.043)*0.88;
     return vec4f(0.36+(h*(1.0-thick)*(1.0-edge.w)+min(0.0,pile.x)-0.004*before.x+0.003*before.y)*10.0,min(1.0,0.5+max(0.25*lies+(pile.y+0.5*laid.y)*(1.0-0.6*before.x),0.48*edge.z)),max(max(0.0,pile.x-body1)+laid.x,edge.y)/0.095,(body1+edge.x)/0.31);`,
   LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel); let edge=torn(strip.origin+(p.xy-1.0)*strip.pixel);',
   LAID: 'return vec4f(0.36+(h*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(pile.y+laid.y,0.48*edge.z)),max(max(0.0,pile.x-body)+laid.x,edge.y)/0.095,(body+edge.x)/0.31);',
@@ -351,6 +351,8 @@ fn older(p:vec2f)->vec2f{
   let t=(p-strip.west)/8.0-0.5; let i=vec2i(floor(t))+LANES; let f=fract(t);
   let a=textureLoad(lanes,i,0).x; let b=textureLoad(lanes,i+vec2i(1,0),0).x; let c=textureLoad(lanes,i+vec2i(0,1),0).x; let d=textureLoad(lanes,i+vec2i(1),0).x;
   if(abs(a)>60.0||max(max(a,b),max(c,d))-min(min(a,b),min(c,d))>13.0){return vec2f(0.0);}
+  // Where the way across the run does not grow by a metre a metre (beside a run, where two meet, in its tightest bends) its lines would bend like the lines of a map.
+  let true2=length(vec2f(mix(b-a,d-c,f.y),mix(c-a,d-b,f.x)))*0.125; let sure=smoothstep(0.62,0.86,true2)*(1.0-smoothstep(1.14,1.38,true2)); if(sure<=0.0){return vec2f(0.0);}
   let lane=mix(mix(a,b,f.x),mix(c,d,f.x),f.y); let torn1=textureSampleLevel(clods,tile,p*0.77,max(1.0,log2(strip.pixel*300.0))); let thin=textureSampleLevel(clods,tile,p/13.0,2.0); var all=vec2f(0.0);
   for(var k=0;k<3;k++){
     let g=f32(k); let bend=textureSampleLevel(clods,tile,p.yx/(29.0+11.0*g)+0.37*g,3.0); let there=textureSampleLevel(clods,tile,p/(23.0+7.0*g)+0.61*g,2.0);
@@ -359,7 +361,7 @@ fn older(p:vec2f)->vec2f{
     let shows=smoothstep(0.35,0.62,0.55*there.z+0.45*thin.w+0.35*(r3-0.5))*mix(0.45,1.0,r3)*sqrt(min(1.0,(true1+0.02)/half));
     let swept=(1.0-smoothstep(-aa,aa,q))*shows; let side=(smoothstep(-0.5*aa,aa,q)*(1.0-smoothstep(0.02+aa,0.07+aa,q)))*shows; all=vec2f(max(all.x,swept),max(all.y*(1.0-swept),side*(1.0-swept)));
   }
-  return all;
+  return all*sure;
 }
 @group(0) @binding(6) var chopped:texture_2d<f32>;
 fn lumped(p:vec2f)->vec2f{

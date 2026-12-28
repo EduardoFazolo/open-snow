@@ -34,7 +34,7 @@ const DOT = 'struct Dot { ab: vec4<f32>, color: vec4<f32>, more: vec4<f32> }'; /
 export const choose = `${EYE}${NOISE}${MAPS}${RAINBOW}${OPEN}${DOT}
 struct Draw { corners: u32, count: atomic<u32>, first: u32, base: u32 }
 @group(0) @binding(12) var<storage, read_write> dots: array<Dot>; @group(0) @binding(13) var<storage, read_write> todo: Draw;
-const ACROSS = 320; const EXACT = 0.9922; const POWER = 95.0; // how well a face has to line up, and how bright it flashes
+const ACROSS = 320; const EXACT = 0.9945; const POWER = 95.0; // how well a face has to line up, and how bright it flashes
 // Each group is a block of 8 x 8 squares; one of them finds out whether any of the block can be in the picture at all.
 var<workgroup> outside1: bool;
 @compute @workgroup_size(64) fn main(@builtin(workgroup_id) id: vec3<u32>, @builtin(local_invocation_index) nr: u32) {

@@ -23,10 +23,12 @@ struct Bed { h: f32, slope: vec2<f32>, wild: f32 }
 fn bedAt(cell: vec2<i32>) -> Bed {
   let k = f32(A.step) * A.cell; let g = vec2<i32>(floor(vec2<f32>(cell) / f32(A.step))); let f = (vec2<f32>(cell - g * A.step) + 0.5) / f32(A.step);
   let a = baseAt(g); let b = baseAt(g + vec2<i32>(1, 0)); let c = baseAt(g + vec2<i32>(0, 1)); let d = baseAt(g + vec2<i32>(1, 1)); let w = f * f * (3.0 - 2.0 * f);
-  // Each corner's own plane, blended: exact at the corners in height and slope, and small numbers all the way.
-  let p = f * k; let pa = dot(a.yz, p); let pb = b.x - a.x + dot(b.yz, p - vec2<f32>(k, 0.0)); let pc = c.x - a.x + dot(c.yz, p - vec2<f32>(0.0, k)); let pd = d.x - a.x + dot(d.yz, p - vec2<f32>(k, k));
-  var o: Bed; o.h = a.x + mix(mix(pa, pb, w.x), mix(pc, pd, w.x), w.y); let dw = 6.0 * f * (1.0 - f) / k;
-  o.slope = mix(mix(a.yz, b.yz, w.x), mix(c.yz, d.yz, w.x), w.y) + vec2<f32>(mix(pb - pa, pd - pc, w.y) * dw.x, mix(pc - pa, pd - pb, w.x) * dw.y); o.wild = mix(mix(a.w, b.w, w.x), mix(c.w, d.w, w.x), w.y); return o;
+  // Height: a curve through the corners that leaves each of them with its slope. Lean: straight from corner to corner. It once came from the corners' planes laid over each other: on any ground that bends it swung to and fro
+  // from one stored point to the next, and wherever the sun grazed there were thin parallel lines a hand apart.
+  let v = 1.0 - f; let p0 = f * v * v * k; let p1 = -f * f * v * k; let hb = b.x - a.x; let hc = c.x - a.x; let hd = d.x - a.x; let bend = (hd - hb - hc) / k;
+  let low = w.x * hb + p0.x * a.y + p1.x * b.y; let high = mix(hc, hd, w.x) + p0.x * c.y + p1.x * d.y; let both = (p0.x + p1.x) / k * bend;
+  var o: Bed; o.h = a.x + mix(low, high, w.y) + p0.y * (mix(a.z, b.z, w.x) + both) + p1.y * (mix(c.z, d.z, w.x) + both);
+  o.slope = mix(mix(a.yz, b.yz, f.x), mix(c.yz, d.yz, f.x), f.y); o.wild = mix(mix(a.w, b.w, w.x), mix(c.w, d.w, w.x), w.y); return o;
 }`;
 const MAIN = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(vec2<i32>(id.xy) >= R.n)) { return; } let c = R.at + vec2<i32>(id.xy);';
 
@@ -43,7 +45,7 @@ fn mounds(p: vec2<f32>) -> f32 {
 // Deep snow is calm: areas metres across with nothing on them but wide swells. In other places the wind has laid it into soft pillows a step wide and twice as long, a hand high, with round dents between: no crease and no edge anywhere.
 fn calm(p: vec2<f32>) -> f32 {
   let few = smoothstep(-0.10, 0.42, wbWave(p * 0.071 + 51.0)); var h = 0.18 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.11 * wbWave(p / 2.9 + 27.0);
-  if (few > 0.0) { let q = windward(p); let bend = 0.55 * wbWave(p / 3.7 + 11.0); h += few * (0.125 * smoothstep(-0.50, 0.62, wbWave(vec2<f32>(q.x / 2.3 + bend, q.y / 1.05 + 1.6 * bend) + 83.0)) - 0.085 * smoothstep(0.16, 0.85, wbWave(p / 0.92 + 61.0))); } return h;
+  if (few > 0.0) { let q = windward(p); let bend = 0.55 * wbWave(p / 3.7 + 11.0); h += few * (0.125 * smoothstep(-0.50, 0.62, wbWave(vec2<f32>(q.x / 2.3 + bend, q.y / 1.05 + 1.6 * bend) + 83.0))); } return h;
 }
 // Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres. Gives 0 to 1.
 fn ribs(q: vec2<f32>, apart: f32) -> f32 {
@@ -56,7 +58,7 @@ fn ribs(q: vec2<f32>, apart: f32) -> f32 {
 // wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
 fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
   var h = 0.0; if (much < 1.0) { h += (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
-  if (blows > 0.0) { let where1 = blows * smoothstep(-0.12, 0.35, wbWave(p * 0.037 + 9.0)); if (where1 > 0.0) { let q = windward(p) + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.115 * ribs(q, 1.25) + 0.026 * ribs(q + 40.0, 0.47)); } }
+  if (blows > 0.0) { let q0 = windward(p); let where1 = blows * smoothstep(0.02, 0.62, wbWave(q0 * vec2<f32>(0.030, 0.105) + 9.0)); if (where1 > 0.0) { let q = q0 + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.135 * ribs(q, 1.45) + 0.010 * ribs(q + 40.0, 0.47)); } }
   h *= clamp(1.0 + wild, 0.0, 1.0);
   if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
   return h;

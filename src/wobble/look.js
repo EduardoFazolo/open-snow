@@ -139,7 +139,7 @@ export class Look {
   filled = uniform(1);
   tinted = uniform(new THREE.Vector3(1, 1, 1)); // in a film: from the light of this sky to that of the film's
   level = this.filled.mul(this.tinted);
-  fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; this.velvet.value.w = this.pale * Math.min(1, Math.max(0, (3 - much) / 1.4)); }
+  fill(much, [r, g, b] = [1, 1, 1]) { this.tinted.value.set(r, g, b); const { x, y, z } = this.sunColor.value; this.sunHere.value.set(x / r, y / g, z / b).divideScalar(much); this.filled.value = this.scale.value * much; this.velvet.value.w = this.pale * Math.min(1, Math.max(0, (3 - much) / 1.4)); }
   grain = uniform(1);
   velvet = uniform(new THREE.Vector4(0.3, 0.2, 0.65, 0)); // the skin of calm snow: its tufts, large and small; how much each answers to the sky by its tilt; w: how pale the shade is, from `fill`
   pale = 1.1;

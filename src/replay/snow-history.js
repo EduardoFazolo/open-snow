@@ -46,6 +46,8 @@ const paint =
       // Rib remnants are short and very shallow once the run has seen traffic.
       let ribs=textureSampleLevel(clods,tile,(strip.origin+(p.xy-1.0)*strip.pixel)/9.0,1.0);
       h=0.00125*cos(139.63*lane+2.5*ribs.z)*smoothstep(0.22,0.74,ribs.w)*(1.0-0.82*strip.tracked);
+      // Only where the machine really was: the lanes are known sixty metres to both sides of a run, and thin parallel lines ran through all the deep snow beside it.
+      h*=smoothstep(0.35,0.80,textureSampleLevel(survey,tile,(strip.origin+(p.xy-1.0)*strip.pixel-2.0*floor(strip.origin*0.5)+4.0)/SURVEY,0.0).x);
     }
   }
   let pile=bank(strip.origin+(p.xy-1.0)*strip.pixel);
@@ -377,7 +379,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '') + (own ? lumps.more.replace('SURVEY', `${surveyed}.0`) : ''),
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('SURVEY', `${surveyed}.0`) + (own ? lumps.more.replace('SURVEY', `${surveyed}.0`) : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({

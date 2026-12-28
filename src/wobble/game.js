@@ -39,7 +39,8 @@ export class WobbleSnow {
   balance = uniform(new THREE.Vector3(1, 1, 1)); // and what it takes for white
   tints = [1, 1, 1];
   whiter = 0.35;
-  cool = 0.9; // red to blue in sunlit snow, after the camera
+  cool = 0.94; // red to blue in sunlit snow, after the camera
+  softer = 0.2; // how much of its blue snow in shade loses by day
   lamplit = 2.2; // his curve against the game's own
   night = uniform(0);
   around = uniform(new THREE.Vector3()); // what the whole sky lights the air with, in the game's brightness
@@ -145,13 +146,14 @@ export class WobbleSnow {
     this.was1.set(x, 0, z); this.there = there; this.his = his;
     const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * 1.2);
     if (Number.isFinite(goal + back)) { this.faced += (goal - this.faced) * near; this.back += (back - this.back) * near; ['x', 'y', 'z'].forEach((c, i) => (this.balance.value[c] += (this.tints[i] - this.balance.value[c]) * near)); }
-    this.look.fill(clamp(Math.max(1, this.faced ** -this.fills) * this.back, 1, 3.6));
+    const sky1 = [r, g, b], grey = paler(sky1, 1 - this.softer * clear); // snow in shade: a camera, and the eye that has got used to the snow, see less of the blue than there is
+    this.look.fill(clamp(Math.max(1, this.faced ** -this.fills) * this.back, 1, 3.6), film ? undefined : grey.map((v, i) => clamp(v / Math.max(sky1[i], 1e-6), 0.6, 1.6)));
     // Everything that is not snow (rock, houses, cars, people) stands in the same light as the snow beside it. With the light of the game white cars were cream under this sun, and rock in shade shone brown out of blue snow.
     const same1 = film ? 0 : this.shared * day * (1 - snowing), l = this.look.scale.value, up1 = this.look.filled.value;
-    terrain.sunColor.value.copy(S).lerp(this.tone.setRGB(...paler([s.x * l, s.y * l, s.z * l], this.calm)), same1); terrain.rockShade.value = 0.8 + (this.rocky - 0.8) * same1; terrain.rockTint.value.set(1.3 - 0.3 * same1, 1, 0.78 + 0.27 * same1); this.lent.copy(terrain.ambient.value.copy(A).lerp(this.tone.setRGB(...[r, g, b].map((v, i) => v * up1 * COLD[i] ** (this.cold * (1 - sunny)))), same1));
+    terrain.sunColor.value.copy(S).lerp(this.tone.setRGB(...paler([s.x * l, s.y * l, s.z * l], this.calm)), same1); terrain.rockShade.value = 0.8 + (this.rocky - 0.8) * same1; terrain.rockTint.value.set(1.3 - 0.3 * same1, 1, 0.78 + 0.27 * same1); this.lent.copy(terrain.ambient.value.copy(A).lerp(this.tone.setRGB(...[r, g, b].map((v, i) => v * up1 * this.look.tinted.value.getComponent(i) * COLD[i] ** (this.cold * (1 - sunny)))), same1));
     // With the sun down the lamps of the village are the light, and they were set for the camera of the game: hand over to it.
     this.exposure.value = ((this.kind.exposure * this.faced) / this.look.scale.value) ** day * (this.lamplit * (1 - 0.36 * clamp((sky.elevation + 8) / 4.5, 0, 1)) * this.renderer.toneMappingExposure) ** (1 - day);
-    this.skyHere = this.skyUp; if (film) this.#filmed(S, A, blue, r, g, b); else this.look.tinted.value.set(1, 1, 1);
+    this.skyHere = this.skyUp; if (film) this.#filmed(S, A, blue, r, g, b);
   }
   /** A real film knows its own weather, light and camera (src/replay/): there this snow lies in the light of the film, and the picture is drawn as it always was. blue: how blue its sky is; r, g, b: what the sky here throws on flat snow. */
   #filmed(S, A, blue, r, g, b) {

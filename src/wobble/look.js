@@ -60,7 +60,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   var arrives = mix(vec3<f32>(lands), soaked * lit, vec3<f32>(0.50, 0.56, 0.64)); arrives *= 0.90 - 0.14 * pow(max(0.0, dot(-view, sun)), 4.0); // towards the sun it is the shine below that brightens it, not a wash over everything
   light.a *= clamp(1.0 + was.w * (1.0 - kn), 0.55, 1.2);
   let bounces = vec3<f32>(light.a) / (1.0 - vec3<f32>(0.68, 0.80, 0.91) * (1.0 - light.a)); // between snow walls light goes round many times, and each time a little red is lost first
-  let turns = smoothstep(0.15, 0.85, light.a) * select(1.0, 0.45, own.w > 0.5); // the picture of the sky has sunlit ground below: turned all the way to it, the sides of a heap in the shade were brown
+  let turns = smoothstep(0.15, 0.85, light.a) * select(mix(0.5, 1.0, lit), 0.45, own.w > 0.5); // the picture of the sky has sunlit ground below: turned all the way to it, the sides of a heap or of a footprint in the shade were brown
   let fromSky = wbSkylight(normalize(mix(vec3<f32>(0.0, 1.0, 0.0), fine, turns)), sun, sky, s) * bounces;
   // Beside what hands have shaped lies snow in the same shade, no sunlit plain: a side sees half the sky and is darker than the top, one that hangs over darker still. Level it is 1, so there is no edge to the ground.
   let form = select(1.0, 0.34 + 0.66 * pow(max(up.y, 0.0), 1.5) + 0.12 * min(up.y, 0.0), own.w > 0.5);

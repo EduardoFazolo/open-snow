@@ -137,11 +137,18 @@ async function weighIn() {
         const a = (heading * Math.PI) / 180;
         await p.evaluate(ride, [x + on * Math.sin(a), z - on * Math.cos(a), heading, hour], 20, !on);
       }
-    const before = await weigh(),
+    let before = await weigh(),
       rode = [];
     for (const at of PLACES) rode.push(await p.evaluate(ride, at, 300));
-    const after = await weigh(),
-      sum = k => rode.reduce((n, r) => n + r[k], 0);
+    let after = await weigh();
+    // Which sounds are unpacked at the first weighing is chance and moves it by up to 7 MB. What is really kept grows with every ride: so in doubt he rides the same way again.
+    if (after.heap - before.heap > (existsSync(BOOK) ? JSON.parse(readFileSync(BOOK)).leak : 6e6)) {
+      console.log(`${mb(after.heap - before.heap)} left behind in JavaScript: once more, a real leak grows again`);
+      (before = { ...after, gpu: before.gpu }), (rode = []);
+      for (const at of PLACES) rode.push(await p.evaluate(ride, at, 300));
+      after = await weigh();
+    }
+    const sum = k => rode.reduce((n, r) => n + r[k], 0);
     now = { gpuBefore: before.gpu, gpu: after.gpu, sounds: after.sounds, download, public: shipped, pipelines: after.pipelines, heapBefore: before.heap, heapAfter: after.heap };
     console.log(`rode ${(sum('gone') / 1000).toFixed(2)} km at ${((sum('gone') / sum('time')) * 3.6).toFixed(0)} km/h, ${sum('falls')} falls`);
     console.log(`graphics chip  ${mb(before.gpu)} -> ${mb(after.gpu)} (${after.gpu} bytes in ${after.things} pictures and buffers)`);

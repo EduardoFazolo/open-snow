@@ -327,7 +327,11 @@ export class Chase {
       }
       this.swing = anew ? this.way : this.swing + (this.way - this.swing) * ease(this.way ? 2.6 : 1.1, dt);
     }
+    // The board goes up and down over the mounds, the lens glides: one sees his legs work.
+    const mound = 0.85 * (play.tracks?.wobble?.bumps.over ?? 0);
+    if (play.knocked) this.knock(0.13 * play.knocked);
     cam.position.copy(this.offset).applyAxisAngle(UP, this.swing).add(at);
+    cam.position.y -= mound;
     this.step += (this.aside(at, cam.position, side) - this.step) * ease(13, dt);
     cam.position.addScaledVector(side, this.step);
     const way = this.open(head, cam.position);
@@ -364,7 +368,7 @@ export class Chase {
     this.seek +=
       ((land && land.time < 3 && play.yaw * play.yaw < 0.04 ? 0.42 * clamp((r.air - 0.25) / 0.5, 0, 1) : 0) - this.seek) *
       ease(2.6, dt);
-    aim.set(at.x + d.x * 7, at.y + 1.5 - 0.6 * Math.abs(lead) - 0.9 * over + d.y * 6 + this.thrown * much * 0.97, at.z + d.z * 7);
+    aim.set(at.x + d.x * 7, at.y - mound + 1.5 - 0.6 * Math.abs(lead) - 0.9 * over + d.y * 6 + this.thrown * much * 0.97, at.z + d.z * 7);
     if (land) {
       const L = Math.hypot(land.x - at.x, land.z - at.z) || 1,
         k = 7 / Math.max(L, 7);

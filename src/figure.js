@@ -977,7 +977,13 @@ export class Figure {
       const hit = clamp(axis2.subVectors(r.vel, this.sagV).dot(n3.copy(Y).applyQuaternion(face)), 0, 9);
       this.landed = THREE.MathUtils.smoothstep(hit, 0.8, 2.6);
       this.since = 0;
-      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y -= 0.85 * Math.min(hit, 5.5);
+      this.falls = 0.85 * Math.min(hit, 5.5);
+    }
+    // In the picture of the touchdown the board itself has still come down most of the way. The hips take over only what it has stopped short of, the rest in the next picture: all at once he dropped twice as fast for one picture.
+    if (this.falls > 0) {
+      const down = -axis.dot(n3.copy(Y).applyQuaternion(face)) / h, now = this.since > 0 ? this.falls : clamp(this.falls - Math.max(0, down + r.vel.dot(n3)), 0, this.falls);
+      for (const o of [this.carrier.hips.speed, this.carrier.hips.lead]) o.y -= now;
+      this.falls -= now;
     }
     this.since = (this.since ?? 9) + dt;
     const soft = air ? 0 : (this.landed ?? 0) * (1 - THREE.MathUtils.smoothstep(this.since, 0.6, 1.2)), w = 7.5 - 1.3 * soft, damp = 2 * w * (1 - 0.42 * soft);

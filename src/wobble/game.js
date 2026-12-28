@@ -19,12 +19,13 @@ import { Throw } from './throw.js';
 import { Body } from './body.js';
 import { PUSHES, REST } from './field.wgsl.js';
 import { drift, reached, REACH } from './drift.js';
+import { Bumps } from './bumps.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
 const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
   lum = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** A colour with less of its own (much 1: all of it), as bright as before. */
 const paler = (v, much) => { const l = lum(...v); if (!(l > 1e-6)) return [0, 0, 0]; const w = v.map(x => (Math.max(x, 0) / l) ** much), k = l / lum(...w); return w.map(x => x * k); }; // no light at all: with the sun just gone it divided nothing by nothing, and the whole mountain was black
-const COLD = [0.84, 1, 1.24];
+const COLD = [0.84, 1, 1.24], NOSE = new THREE.Vector3(), ACROSS = new THREE.Vector3(1, 0, 0), TIP = new THREE.Quaternion();
 /** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. Above 1: how hard the wind blows there. */
 const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; const own = (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; if (own < 0.9) return own;
   const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h, (a + b + c + d) / 4, Math.hypot(a - b, c - d) / (2 * REACH)); };
@@ -268,14 +269,16 @@ export class WobbleSnow {
     powder.gust = this.gust;
     for (const l of this.layers) l.step?.(e, this.o);
   }
-  /** How far the snow under his board stands over the survey: he rides over the mounds one sees, the faster the more of them he goes straight through. Only what is drawn: the ride itself (src/rider.js) knows nothing of it. */
-  carries(at, r, dt) {
-    const { ground } = this.play, wild = wildAt(ground, at.x, at.z), dx = Math.sin(r.heading) * 0.55, dz = -Math.cos(r.heading) * 0.55, v = r.vel.length();
-    const goal = r.grounded ? (drift(at.x, at.z, wild) + drift(at.x + dx, at.z + dz, wild) + drift(at.x - dx, at.z - dz, wild)) / 3 : 0, far = !this.carried || this.carried.distanceTo(at) > 4;
-    this.carried = (this.carried ?? new THREE.Vector3()).copy(at); this.raised = far ? goal : this.raised + (goal - this.raised) * (1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 1.5) * dt));
+  /** How far the snow under his board stands over the survey: he rides over the mounds one sees, the faster the more of them he goes straight through. The board tips over them too (q: how it lies, turned here). Only what is drawn: the ride itself (src/rider.js) knows nothing of it. */
+  carries(at, r, dt, q) {
+    const { ground } = this.play, wild = wildAt(ground, at.x, at.z), nose = NOSE.set(0, 0, -1).applyQuaternion(q), v = r.vel.length(), dx = nose.x * 0.55, dz = nose.z * 0.55, on = r.grounded && !r.flip;
+    const mid = on ? drift(at.x, at.z, wild) : 0, fore = on ? drift(at.x + dx, at.z + dz, wild) : 0, back = on ? drift(at.x - dx, at.z - dz, wild) : 0, goal = (mid + fore + back) / 3, tip = Math.atan((fore - back) / 1.1);
+    const far = !this.carried || this.carried.distanceTo(at) > 4, was = this.raised, k = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 1.5) * dt), k2 = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 8) * dt);
+    this.carried = (this.carried ?? new THREE.Vector3()).copy(at); this.raised += (goal - this.raised) * k; this.tips += (tip - this.tips) * k2;
+    q.multiply(TIP.setFromAxisAngle(ACROSS, this.tips)); this.bumps.step(dt, this.raised, far || !r.grounded, r, ground, this.look.used.value);
     return this.raised;
   }
-  raised = 0; rise = 0;
+  raised = 0; rise = 0; tips = 0; bumps = new Bumps();
   /** The ground as somebody on foot meets it: the survey with the drifts of the wind on it, as it is drawn. */
   onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + drift(x, z, wildAt(ground, x, z)) }); }
   /** He stands again: on the same height as he lay, and from there on over the mounds. */

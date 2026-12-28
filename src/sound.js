@@ -227,8 +227,12 @@ export class Sound {
     s.patch = bumps(p.x / 13 + 7, p.z / 13); // some places are harder, some softer, a few seconds apart
     const cell = floor(p.x / 0.9) * 7919 + floor(p.z / 0.9),
       h = hash(cell, 3);
-    s.jolt =
-      cell !== this.cell && r.grounded
+    const bumps1 = play.tracks.wobble?.bumps;
+    s.jolt = bumps1
+      ? r.grounded
+        ? Math.max(bumps1.heard() * (0.35 + 0.65 * snow), sat((r.load - 1.7) / 1.2) * 0.8 * (cell !== this.cell))
+        : 0
+      : cell !== this.cell && r.grounded
         ? max(snow * sat((h - 0.84) / 0.16) * (0.4 + 0.6 * s.hard), sat((r.load - 1.7) / 1.2) * 0.8)
         : 0;
     this.cell = cell;

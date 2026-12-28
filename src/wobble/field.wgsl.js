@@ -1,5 +1,6 @@
 import { NOISE, DITHER, WIND, SOAK } from './noise.js';
 import { RECT } from './job.js';
+import { RUNS } from './drift.js';
 // The snow as a map seen from above that travels with him: the port of drifts, field, tracks and light of wobble-fx (MIT, see LICENSE).
 // There the snow lies on a flat clearing; here on the mountain. Every cell belongs to a place in the world (its number, wrapped round), so moving on only the new edge is worked out.
 export const PUSHES = 32; // shapes pressed in at once: a body that falls needs nineteen
@@ -57,7 +58,7 @@ fn ribs(q: vec2<f32>, apart: f32) -> f32 {
 }
 // wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
 fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
-  var h = 0.0; if (much < 1.0) { h += 0.35 * (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
+  var h = 0.0; if (much < 1.0) { h += ${RUNS} * (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
   if (blows > 0.0) { let q0 = windward(p); let where1 = blows * smoothstep(0.08, 0.66, wbWave(q0 * vec2<f32>(0.030, 0.105) + 9.0)); if (where1 > 0.0) { let q = q0 + vec2<f32>(0.0, 1.3 * wbWave(p * 0.030 + 33.0)); h += where1 * (0.135 * ribs(q, 1.45) + 0.010 * ribs(q + 40.0, 0.47)); } }
   h *= clamp(1.0 + wild, 0.0, 1.0);
   if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him

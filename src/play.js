@@ -11,7 +11,7 @@ import { urge } from './motion/fall.js';
 import { Chase } from './chase.js';
 import { Input } from './input.js';
 import { settings } from './settings.js';
-import { recoil } from './recoil.js';
+import { Neck, recoil } from './recoil.js';
 import { Rumble, TOUCH } from './rumble.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
@@ -124,6 +124,7 @@ export class Play {
   /** What the hands feel the whole time: the pull of a pressed turn, the grain of hard snow under the edge, a board that slides. Straight on: nothing. */
   #tremble(dt) {
     if (!this.motors.on) return;
+    if (this.knocked) this.rumble(0.42 * this.knocked, 0.16 * this.knocked, 40 + 40 * this.knocked);
     const r = this.rider,
       v = r.vel.length(),
       on = r.grounded && !this.ride && !this.walking && !this.falling,
@@ -202,8 +203,13 @@ export class Play {
   shake = 0;
   swings = 1; // how much the camera shakes and swings, 0..1: the player's choice (src/ui/choices.js)
   jolt = 0;
+  /** How hard the snow has just knocked against the board, 0..1 (src/wobble/bumps.js). */
+  get knocked() {
+    return this.falling || this.ride || this.walking ? 0 : (this.tracks.wobble?.bumps.knock ?? 0);
+  }
   joltV = 0;
   eyes = V();
+  neck = new Neck();
   peers = 0;
   peer = 0; // how much he looks at his boots
   boot = V();
@@ -221,6 +227,7 @@ export class Play {
   toggleView() {
     if (this.walking) return void (this.behind = !this.behind);
     this.first = !this.first;
+    this.neck.fresh();
     this.figure.headless(this.first);
     this.fresh = true;
     this.gaze.copy(this.dir);
@@ -611,6 +618,7 @@ export class Play {
     if (!on) this.begun = { x, z, heading };
     this.falling = false;
     this.fresh = true;
+    this.neck.fresh();
     this.#pose(this.curQ);
     this.prevQ.copy(this.curQ);
     this.prev.copy(this.rider.pos);
@@ -689,7 +697,7 @@ export class Play {
   replayPose(dt, film) {
     this.#pose(this.q);
     const snow = this.tracks.wobble; // in his own saved rides he rides over the mounds as he did; in a real film the lens is known to the centimetre
-    if (snow) this.at.y += film ? (snow.raised = 0) : snow.carries(this.at, this.rider, dt);
+    if (snow) this.at.y += film ? (snow.raised = 0) : snow.carries(this.at, this.rider, dt, this.q);
     if (film) return this.figure.pose({ board: { p: this.at, q: this.q }, ...film }, dt);
     this.figure.seat = this.ride?.lift.kind ?? null;
     this.figure.bar = this.resort?.bar ?? null;
@@ -742,8 +750,8 @@ export class Play {
     if (this.ready && !this.strapping && !(r.input.steer || r.input.tuck || r.input.jump)) {
       this.acc = 0;
       this.at.copy(r.pos);
-      if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt);
       this.q.copy(this.curQ);
+      if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt, this.q);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#camera(dt);
       return;
@@ -765,7 +773,7 @@ export class Play {
     const t = this.acc / DT;
     this.at.lerpVectors(this.prev, r.pos, t);
     this.q.slerpQuaternions(this.prevQ, this.curQ, t);
-    if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt); // over the mounds one sees
+    if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt, this.q); // over the mounds one sees
     if (
       r.grounded &&
       !r.crash &&
@@ -937,6 +945,7 @@ export class Play {
       this.pitch *= 1 - ease(1.6, dt);
     }
     this.figure.eye(this.eyes);
+    this.neck.hold(this.eyes, this.at, dt, !!this.ride || this.falling);
     const want = speed > 1.5 && !this.ride ? r.vel.clone().normalize() : r.forward(V()),
       turn = r.forward(V());
     if (turn.dot(want) < 0) turn.negate();
@@ -951,7 +960,7 @@ export class Play {
     this.shake += (rough - this.shake) * ease(8, dt);
     const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.g - 1, 0) * 0.45, 2.4) : 0;
     this.wasAir = !r.grounded;
-    recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55);
+    recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55 + this.knocked * 1.1);
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
     // Riding, the lens sits on his helmet and looks a little down: sleeves, gloves and board come into the lower edge. On a chair, falling or at the straps it does not.
     const rides = this.ride || this.falling || this.strapping ? 0 : 1;

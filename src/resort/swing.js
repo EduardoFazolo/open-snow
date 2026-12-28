@@ -5,6 +5,7 @@ import {
   cameraPosition,
   instancedDynamicBufferAttribute,
   length,
+  mrt,
   positionGeometry,
   positionWorld,
   smoothstep,
@@ -13,6 +14,7 @@ import {
   varying,
   vec2,
   vec3,
+  vec4,
 } from 'three/tsl';
 
 const ROOM = 90,
@@ -92,6 +94,7 @@ export class CarrierShadows {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.012));
     m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
+    m.mrtNode = mrt({ velocity: vec4(0) }); // the snow it lies on keeps its own motion
     const q = uv(),
       size = varying(A.w.div(SIZE)),
       soft = varying(G.w.mul(0.0093)).div(size).max(2.6).log2(),

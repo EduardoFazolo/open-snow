@@ -770,6 +770,7 @@ export class Props {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.02)); // a touch nearer, or the coarser snow far away swallows it
     m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
+    m.mrtNode = mrt({ velocity: vec4(0) }); // the snow it lies on keeps its own motion
     const across = abs(q.x.sub(0.5)).mul(2);
     m.opacityNode = strong
       .mul(t.sunlit(positionWorld.xz))

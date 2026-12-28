@@ -347,7 +347,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
       path[n - STRIDE + 8] *= 0.45;
       if (n >= 2 * STRIDE) path[n - 2 * STRIDE + 9] = path[n - STRIDE + 8];
     }
-    strokes.push(path.subarray(0, n));
+    strokes.push(path.slice(0, n)); // only what is used: a part of the long list would keep all of it in memory
   }
   return strokes;
 }

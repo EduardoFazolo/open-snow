@@ -87,9 +87,9 @@ for (const [name, frames, seconds] of [['ten minutes', 36000], ['a full ring, in
     assert.equal(gone, 5, 'and every worker went home');
     assert.deepEqual(said, []);
   }));
-test('the films in the game open as before, opaque tracks too', () => quiet(async said => {
+test('the film in the game opens as before, opaque tracks too', () => quiet(async said => {
   crew.make = thread;
-  for (const id of ['r3', 'r9']) {
+  for (const id of ['demo']) {
     const file = new Uint8Array(readFileSync(new URL(`../public/films/${id}.firn`, import.meta.url))).buffer;
     assert.deepEqual(await long('read', file), decodeRide(file));
   }

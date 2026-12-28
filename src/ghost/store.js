@@ -1,7 +1,8 @@
 // The runs in the browser's own store: one record a run, its numbers and its packed bytes together (some 15 KB for five minutes).
+import { carriedOver } from '../moved.js';
 let database;
 const open = () =>
-  (database ??= new Promise((resolve, reject) => {
+  (database ??= carriedOver().then(() => new Promise((resolve, reject) => {
     const req = indexedDB.open('open-snow-runs', 1);
     req.onupgradeneeded = () => req.result.createObjectStore('runs', { keyPath: 'id' });
     req.onerror = () => {
@@ -9,7 +10,7 @@ const open = () =>
       reject(req.error);
     };
     req.onsuccess = () => resolve(req.result);
-  }));
+  })));
 /** Without a store (a private window) the runs live until the page closes. */
 async function go(mode, action, otherwise) {
   try {

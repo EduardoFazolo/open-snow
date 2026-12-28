@@ -15,7 +15,7 @@ for (const [n, port] of Object.entries({ old: a, new: c })) {
   await p.waitForFunction('window.game?.ready', { timeout: 40000 });
   await p.evaluate(async id => {
     const { decodeRide } = await import('/src/replay/format.js'),
-      r = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer());
+      r = decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer());
     game.ui.show('ride');
     game.play.manual = true;
     window.from = r.source.from_ ?? 0;

@@ -1,6 +1,6 @@
 # What Steep sounds like when you move through it
 
-Astra, 25 December 2026. I heard the [full 5:48 ride](https://www.youtube.com/watch?v=W7SqRPrPFig) and selected passages of [a longer session](https://www.youtube.com/watch?v=_3MmxYMUWfM) and [speed riding](https://www.youtube.com/watch?v=YB7ueZvA0lo). I checked the picture for the actions below. The longer session has audible lobby music despite its title. I excluded that music from the comparison. Times are approximate. The long recording has gaps and its picture and sound drift by several seconds.
+25 December 2026. I heard the [full 5:48 ride](https://www.youtube.com/watch?v=W7SqRPrPFig) and selected passages of [a longer session](https://www.youtube.com/watch?v=_3MmxYMUWfM) and [speed riding](https://www.youtube.com/watch?v=YB7ueZvA0lo). I checked the picture for the actions below. The longer session has audible lobby music despite its title. I excluded that music from the comparison. Times are approximate. The long recording has gaps and its picture and sound drift by several seconds.
 
 ## From the board to the map and back
 

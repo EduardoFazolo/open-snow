@@ -16,7 +16,8 @@ FPS = 60000 / 1001
 W, H = 1280, 720
 # What differs between films. rate: records (and pictures) a second; everything is put on the 59.94 clock when it is loaded, so an index means the same moment in every film.
 # file: ending of the film to read, lag and dt: frames of 59.94. Anything not named here is as in film 0009.
-FILM = json.loads((Path(__file__).parent / 'films.json').read_text())
+OWN = Path(__file__).parent / 'films.json'  # {name: {...}}, yours alone: not in git
+FILM = json.loads(OWN.read_text()) if OWN.exists() else {}
 LENS = dict(F=530.6, k1=-.1793, k2=.0425, cx=640 - 4.2, cy=360 - 2.8)
 AXES = R.from_matrix([[0, 0, 1.], [1, 0, 0], [0, 1, 0]]); MOUNT = AXES * R.from_rotvec([.0036, .0050, .0036])  # picture axes (right, down, ahead) to body
 LAG, DT = 59.45, .42  # frames

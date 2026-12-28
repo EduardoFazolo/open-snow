@@ -2,7 +2,7 @@
 //   ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port> [film]      pictures land in shots/props_*.png
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
-const [, , port, film = 'r9m'] = process.argv;
+const [, , port, film = 'demo'] = process.argv;
 mkdirSync('shots', { recursive: true });
 const b = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -94,7 +94,7 @@ for (const i of [1, 2]) {
 
 // 3. Cost, on and off in turns: other programs then disturb both alike.
 for (const [name, x, z, up, heading] of [
-  ['terrace, 40 m away', -4355, -296, 2, 330],
+  ['the restaurant, 40 m away', -4355, -296, 2, 330],
   ['whole slope, as in the film', -4336, 17, 2, 350],
 ]) {
   await p.evaluate(

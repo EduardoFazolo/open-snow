@@ -13,7 +13,7 @@ await p.goto(`http://localhost:${port}/?test&scale=1`);
 await p.waitForFunction('window.game?.ready', { timeout: 90000 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 await p.evaluate(async () => {
-  const { decodeRide } = await import('/src/replay/format.js'), r = decodeRide(await (await fetch('/films/r3.firn')).arrayBuffer()), g = game;
+  const { decodeRide } = await import('/src/replay/format.js'), r = decodeRide(await (await fetch('/films/demo.firn')).arrayBuffer()), g = game;
   g.ui.show('ride');
   g.play.manual = true;
   g.replay.start(r);

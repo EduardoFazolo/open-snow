@@ -1,3 +1,4 @@
+import { carriedOver } from '../moved.js';
 import { jobs, filed } from './long-work.js';
 import { long } from './long.js';
 
@@ -6,7 +7,7 @@ const plain = error =>
   error?.name === 'QuotaExceededError' ? Error('No room left to save this ride. Make some room on the disk, then try again.') : error?.message ? error : Error('The saved rides cannot be reached.');
 let database;
 function open() {
-  return (database ??= new Promise((resolve, reject) => {
+  return (database ??= carriedOver().then(() => new Promise((resolve, reject) => {
     const req = indexedDB.open('open-snow-rides', 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore('index', { keyPath: 'id' });
@@ -17,7 +18,7 @@ function open() {
       reject(plain(req.error));
     };
     req.onsuccess = () => resolve(req.result);
-  }));
+  })));
 }
 async function transaction(write, action, now) {
   const db = await open();

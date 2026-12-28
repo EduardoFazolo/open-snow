@@ -12,7 +12,7 @@ p.on('pageerror', e => bad(e.stack ?? e)); p.on('console', m => m.type() === 'er
 await p.goto(`http://localhost:${port}/?test&scale=1.4`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 const outside = !!process.env.OUTSIDE; // OUTSIDE=1: the same moments seen from behind the rider
-const t0 = await p.evaluate(async (id, first) => { const { decodeRide } = await import('/src/replay/format.js'); const r = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()); game.ui.show('ride'); game.play.manual = true; if (first) await eval(`(async()=>{${first}})()`); game.replay.start(r); return r.source.from_; }, id, first);
+const t0 = await p.evaluate(async (id, first) => { const { decodeRide } = await import('/src/replay/format.js'); const r = decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer()); game.ui.show('ride'); game.play.manual = true; if (first) await eval(`(async()=>{${first}})()`); game.replay.start(r); return r.source.from_; }, id, first);
 for (const t of list.split(',').map(Number)) {
   await p.evaluate(async (t, outside) => {
     game.replay.player.view = outside ? false : null;

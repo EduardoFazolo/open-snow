@@ -13,5 +13,5 @@ bash tools/turn.sh node tools/check/smoke.mjs $port
 bash tools/turn.sh node tools/check/warm.mjs $port
 bash tools/turn.sh node tools/check/budget.mjs $port
 git push origin HEAD:main
-if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes): tell the lead"; fi
+if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes)"; fi
 echo "shipped $(git rev-parse --short HEAD)"

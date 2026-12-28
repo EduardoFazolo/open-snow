@@ -1,11 +1,21 @@
 {
   "name": "open-snow",
+  "version": "0.1.0",
+  "description": "An Open Source snow resort experience: snowboarding in the real Les 2 Alpes, in the browser",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/EduardoFazolo/open-snow.git"
+  },
+  "engines": {
+    "node": ">=22.15"
+  },
   "scripts": {
+    "predev": "node tools/data.mjs need",
     "dev": "vite",
-    "build": "vite build",
-    "test": "node --test tests/"
+    "maps": "node tools/data.mjs get",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "three": "^0.188.0"

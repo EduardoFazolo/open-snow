@@ -134,7 +134,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const before = old && readGround(old),
     ground = readGround(folder);
   for (const name of args) {
-    const file = `public/films/${name}.firn`,
+    const file = `public/films/own/${name}.firn`,
       ride = decodeRide(new Uint8Array(fs.readFileSync(file)));
     if (before) {
       if (ride.tracks.snow) throw Error(`${name} already knows its ground, ${ride.source.ground}`);

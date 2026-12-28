@@ -1,6 +1,6 @@
 # What makes riding in Steep feel right
 
-Studied on 24 December 2026: what players see and hear, and what people wrote. Two people studied it separately (Astra: load meter, camera, sound, crashes. Feel lane: turns, jumps, speed, and a second check of the meter).
+Studied on 24 December 2026: what players see and hear, and what people wrote. Done twice, separately: once the load meter, camera, sound and crashes, once turns, jumps, speed and the meter again.
 
 **Measured** = read from video frames or sound. **Said** = a developer or player wrote it. **Guess** = our reading of it.
 

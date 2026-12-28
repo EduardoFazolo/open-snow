@@ -2,6 +2,7 @@
  * What the player has chosen, kept in this browser: one flat list of names and values ('sound.music': 0.8).
  * Whoever owns a choice declares it once with `define`; whoever depends on it listens with `on`. Nothing in here knows the game.
  */
+import { movedSettings } from './moved.js';
 const KEY = 'open-snow-settings';
 export class Settings {
   #standard = new Map();
@@ -9,6 +10,7 @@ export class Settings {
   #own;
   constructor(store = globalThis.localStorage) {
     this.store = store;
+    if (store && store === globalThis.localStorage) movedSettings(store);
     try {
       this.#own = new Map(Object.entries(JSON.parse(store?.getItem(KEY) ?? '{}')));
     } catch {

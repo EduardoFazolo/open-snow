@@ -26,7 +26,7 @@ await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 await p.evaluate(
   async (id, t) => {
     const { decodeRide } = await import('/src/replay/format.js');
-    const r = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()),
+    const r = decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer()),
       g = game;
     g.play.manual = true;
     g.replay.start(r);

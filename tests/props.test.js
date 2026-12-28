@@ -3,14 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { decodeRide } from '../src/replay/format.js';
 import { along, kinds } from '../src/resort/props.js';
-const lists = fs.readdirSync('tools/replay/props').map(f => JSON.parse(fs.readFileSync('tools/replay/props/' + f)));
-test('a film carries exactly the things that were placed for it', () => {
-  for (const l of lists) {
-    const ride = decodeRide(new Uint8Array(fs.readFileSync(`public/films/${l.ride}.firn`)));
-    assert.deepEqual(ride.props.things, l.things);
-    assert.deepEqual(ride.source.moved ?? [0, 0], l.move);
-  }
-});
+const read = f => decodeRide(new Uint8Array(fs.readFileSync(f))), own = 'public/films/own/'; // his own films only lie in his own checkout
+const lists = ['public/films/demo.firn', ...(fs.existsSync(own) ? fs.readdirSync(own).filter(f => f.endsWith('.firn')).map(f => own + f) : [])].map(f => read(f).props).filter(Boolean); // prettier-ignore
 test('every thing has a model and a place inside its area', () => {
   for (const { things, clear } of lists)
     for (const o of things) {

@@ -8,7 +8,7 @@ const p = await b.newPage(); p.on('pageerror', e => { console.log('ERR', String(
 await p.goto(`http://localhost:${port}/lab.html`);
 const r = await p.evaluate(async (id, from, to) => {
   const [{ GameAudio }, { fresh }, { decodeRide, sample, stances }] = await Promise.all([import('/src/sound/engine.js'), import('/src/sound/scenes.js'), import('/src/replay/format.js')]);
-  const ride = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()), T = ride.tracks, rate = 48000, lead = 3, secs = to - from, real = new OfflineAudioContext(2, rate * (secs + lead), rate); let now = 0;
+  const ride = decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer()), T = ride.tracks, rate = 48000, lead = 3, secs = to - from, real = new OfflineAudioContext(2, rate * (secs + lead), rate); let now = 0;
   const ctx = new Proxy(real, { get(o, k) { if (k === 'currentTime') return now; if (k === 'resume') return async () => {}; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } }), a = new GameAudio({ context: ctx });
   let seed = 4242; Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647; a.setVolume('music', 0); await a.start(); a.diary = []; await a.bank.load(Object.keys(a.bank.takes));
   const film = !!ride.film && ride.events.some(e => e.type === 'rustle');

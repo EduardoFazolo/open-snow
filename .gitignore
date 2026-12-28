@@ -10,6 +10,10 @@ data/baked/*
 !data/baked/buildings.box.f32
 # the same maps packed for the way to the page: tools/pack.mjs
 data/packed/
+# films of your own, solved from your own camera: src/replay/menu.js
+public/films/own/
+# notes for the agents of one checkout only
+CLAUDE.local.md
 .DS_Store
 __pycache__/
 .ruff_cache/

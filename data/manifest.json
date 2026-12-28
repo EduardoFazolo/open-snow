@@ -2,116 +2,139 @@
   "files": {
     "buildings.i.u32": {
       "bytes": 5698608,
+      "packed": 2135849,
       "sha256": "3b26aacff1982c0bac102c0bd03d8b3fb839ab6773bf58eebd1d7ae7b7d4cde4",
       "asset": "buildings.i.u32.3b26aacff198.zst"
     },
     "buildings.v.f32": {
       "bytes": 35898880,
+      "packed": 5489909,
       "sha256": "1a0c67d35d6d285ceb69296fd3cbaea4d88807b73fa85e05cafce671c96b309c",
       "asset": "buildings.v.f32.1a0c67d35d6d.zst"
     },
     "control_4m.rgba": {
       "bytes": 72000000,
+      "packed": 18038313,
       "sha256": "b52167452801036cddefddfc3bd3a47c17a1c0efb88928a764e46a67adcadb3b",
       "asset": "control_4m.rgba.b52167452801.zst"
     },
     "cover_20m.rgba": {
       "bytes": 16000000,
+      "packed": 9717205,
       "sha256": "27c0615d18ef8863b7ed552efc57dd70b2aa9cc6ffc0b74217a8d114f5b463b4",
       "asset": "cover_20m.rgba.27c0615d18ef.zst"
     },
     "far_25m.f32": {
       "bytes": 64000000,
+      "packed": 56061991,
       "sha256": "0a48b721f0f89689445a98260ea7bac1af9ee4e4c0ba97db58d2993ab0a75f55",
       "asset": "far_25m.f32.0a48b721f0f8.zst"
     },
     "far_25m.u16": {
       "bytes": 32000000,
+      "packed": 28461053,
       "sha256": "9fcb4b00b4d6e326a190375ac113429e4fc9d4da1debfa31a33d7689c51079b3",
       "asset": "far_25m.u16.9fcb4b00b4d6.zst"
     },
     "height_2m.f32": {
       "bytes": 288000000,
+      "packed": 236029411,
       "sha256": "06552bd8088f96ab2e9b6f9aaa26d2a91365ca6780509a8ab61488cf5d714191",
       "asset": "height_2m.f32.06552bd8088f.zst"
     },
     "lanes_8m.f32": {
       "bytes": 36000000,
+      "packed": 1408372,
       "sha256": "f2c036a48ddacd4a9cf58079af4ab0f7fca43ce1090d08b87e553df916dfb322",
       "asset": "lanes_8m.f32.f2c036a48dda.zst"
     },
     "peak_10m.u16": {
       "bytes": 32000000,
+      "packed": 28694973,
       "sha256": "b407b9baf8bff1616d7d88efd2d20dcf69ca189fc973b0a7f4a557855d16fb75",
       "asset": "peak_10m.u16.b407b9baf8bf.zst"
     },
     "roads_4m.rg8": {
       "bytes": 36000000,
+      "packed": 405946,
       "sha256": "5a25fa96486616ad690797965621aefe0b2c5b8e2aa202a39a8adeb97a81a62c",
       "asset": "roads_4m.rg8.5a25fa964866.zst"
     },
     "trees.f32": {
       "bytes": 7633104,
+      "packed": 4922929,
       "sha256": "7306125c0163e1abfcbb8a7d9b5efd53e21c89328086b6d18453f2a705c7bff3",
       "asset": "trees.f32.7306125c0163.zst"
     },
     "crags.r8": {
       "bytes": 120963840,
+      "packed": 77432578,
       "sha256": "d2e1501d3a8536e49879e5dfc326c808210c3185f5d3b4bf774650321d348661",
       "asset": "crags.r8.d2e1501d3a85.zst"
     },
     "rock_10m.r8": {
       "bytes": 16000000,
+      "packed": 5754872,
       "sha256": "5ce0c8f8cadd074b539426496b263d2b8e2fe6430ba746ca27485b9b4eb1708a",
       "asset": "rock_10m.r8.5ce0c8f8cadd.zst"
     },
     "rock_20m.rgba": {
       "bytes": 16000000,
+      "packed": 1207679,
       "sha256": "9dde607c82aaab99654497331c3730c37b2423505d1c5e23368a4762799a39bd",
       "asset": "rock_20m.rgba.9dde607c82aa.zst"
     },
     "rock_4m.r8": {
       "bytes": 18000000,
+      "packed": 6889976,
       "sha256": "ce9da5646f19b2e09e3d30cc07e6a1c74c5ab6acad8135f4c290fc777fe1a4b7",
       "asset": "rock_4m.r8.ce9da5646f19.zst"
     },
     "rock_layers_20m.rgba": {
       "bytes": 16000000,
+      "packed": 4441283,
       "sha256": "e8bbab11e1316c922f5a598c03d8caaecba6d4324e7e070c41d23bb0c32da07e",
       "asset": "rock_layers_20m.rgba.e8bbab11e131.zst"
     },
     "stone_20m.rgba": {
       "bytes": 16000000,
+      "packed": 4726132,
       "sha256": "3dbab76d23834965aa0d1a4cd505732348a887620ec44d8e8a488d41c2e53584",
       "asset": "stone_20m.rgba.3dbab76d2383.zst"
     },
     "tiles.bin": {
       "bytes": 4718520,
+      "packed": 2673684,
       "sha256": "6a1985768b8fb9aee04476df9e59bb343ef25b52c9f80543407abe34d99630f2",
       "asset": "tiles.bin.6a1985768b8f.zst"
     },
     "stone_shapes.bin": {
       "bytes": 13382080,
+      "packed": 9420788,
       "sha256": "8ab0e5ab2f8dcd62187a9d941b1a6dd2706488782dbf44cfe364d24db59131e2",
       "asset": "stone_shapes.bin.8ab0e5ab2f8d.zst"
     },
     "stones.bin": {
       "bytes": 3167977,
+      "packed": 2141189,
       "sha256": "e083d26f57bdb9677683f39b84c31ff13e98b93b3a33bb8c6959cdf3e8a19981",
       "asset": "stones.bin.e083d26f57bd.zst"
     },
     "walls0.bin": {
       "bytes": 949779648,
+      "packed": 243814886,
       "sha256": "f97c748681356f3fb497819d32bdb358f1474dd0ed9d668fc03e758e5e3aeda3",
       "asset": "walls0.bin.f97c74868135.zst"
     },
     "walls1.bin": {
       "bytes": 948555136,
+      "packed": 266583523,
       "sha256": "77c254a26573224cd9f9b85c4cd92fe2254ba248c899a26fcabab6be323c89ea",
       "asset": "walls1.bin.77c254a26573.zst"
     },
     "walls2.bin": {
       "bytes": 108229888,
+      "packed": 34435170,
       "sha256": "237e3f2d6724f02242527646295e91cf8cdc74651802486c7e6a0248be9d9dd1",
       "asset": "walls2.bin.237e3f2d6724.zst"
     }

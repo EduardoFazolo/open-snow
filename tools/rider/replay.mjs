@@ -16,7 +16,7 @@ try {
     const { decodeRide } = await import('/src/replay/format.js'), g = game, raf = () => new Promise(requestAnimationFrame);
     g.ui.show('ride');
     g.play.manual = true;
-    g.replay.start(decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()));
+    g.replay.start(decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer()));
     const q = g.replay.player;
     q.view = view === 'first';
     q.paused = false;

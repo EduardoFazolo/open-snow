@@ -33,7 +33,7 @@ const [off, up, on] = [a, b, c].map(Number),
 const ground = readGround(folder);
 const lift = JSON.parse(fs.readFileSync(`${folder}/resort.json`)).lifts.find(l => l.name === name && l.heads),
   { paths, ends, ride: climb } = rig(lift, ground),
-  file = `public/films/${id}.firn`,
+  file = `public/films/own/${id}.firn`,
   ride = decodeRide(new Uint8Array(fs.readFileSync(file))),
   T = ride.tracks,
   from = ride.source.from_ ?? 0,

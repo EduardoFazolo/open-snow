@@ -1,7 +1,7 @@
 // What stands along a film: from pixels in several frames to places on the map, and into the ride file.
 //   node tools/replay/places.mjs tools/replay/props/<film>.json [--write]
 // The list holds (pixels are those of a 1280 x 720 picture, times are seconds of the film):
-//   ride    public/films/<ride>.firn
+//   ride    public/films/own/<ride>.firn
 //   drift   { second: [x, z] } metres to add to the path at certain seconds, found the same way
 //   move    [x, z] metres to add to the solved path, found from `marks`; the ride remembers it, so it is never added twice
 //   sight   [x, z] metres the solved path is still off here, judged by `marks`: used for the sight lines only, the ride's path is left alone
@@ -21,7 +21,7 @@ import { decodeRide, encodeRide } from '../../src/replay/format.js';
 import { STILL, readGround, remember, settle, tilt } from './settle.mjs';
 const file = process.argv[2],
   list = JSON.parse(fs.readFileSync(file)),
-  firn = `public/films/${list.ride}.firn`;
+  firn = `public/films/own/${list.ride}.firn`;
 const ground = readGround();
 const { lifts } = JSON.parse(fs.readFileSync('data/baked/resort.json'));
 const ride = decodeRide(new Uint8Array(fs.readFileSync(firn))),

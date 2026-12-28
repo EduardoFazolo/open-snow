@@ -6,7 +6,7 @@ const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Appli
 const p = await b.newPage(), bad = m => { console.log('ERR', String(m).slice(0, 900)); setTimeout(() => process.exit(1), 500); };
 p.on('pageerror', e => bad(e.stack ?? e)); p.on('console', m => m.type() === 'error' && bad(m.text()));
 await p.goto(`http://localhost:${port}/?test&scale=1.4`); await p.waitForFunction('window.game?.ready', { timeout: 60000 }); await p.addStyleTag({ content: '#ui{opacity:0!important}' });
-const t0 = await p.evaluate(async id => { const { decodeRide } = await import('/src/replay/format.js'); const r = decodeRide(await (await fetch(`/films/${id}.firn`)).arrayBuffer()); game.ui.show('ride'); game.play.manual = true; game.replay.start(r); return r.source.from_; }, id);
+const t0 = await p.evaluate(async id => { const { decodeRide } = await import('/src/replay/format.js'); const r = decodeRide(await (await fetch(`/films/own/${id}.firn`)).arrayBuffer()); game.ui.show('ride'); game.play.manual = true; game.replay.start(r); return r.source.from_; }, id);
 await p.evaluate(async (t, n) => { const g = game, raf = () => new Promise(requestAnimationFrame), q = g.replay.player; q.seek(Math.max(t - 0.5, 0)); for (let i = 0; i < 4000 && q.seeking; i++) { await raf(); g.sim(1 / 60); } g.terrain.light(g.sky, g.renderer, true); for (let i = 0; i < 30 - n; i++) { await raf(); g.sim(1 / 60); g.frame(); } }, a - t0, Math.round(60 / fps));
 const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', String(fps), '-i', '-', '-c:v', 'libx264', '-crf', '14', '-pix_fmt', 'yuv420p', out], { stdio: ['pipe', 'inherit', 'inherit'] });
 for (let i = 0; i < (z - a) * fps; i++) {

@@ -9,7 +9,7 @@ const args = process.argv.slice(2),
   at = args.indexOf('--ground'),
   ground = readGround(at < 0 ? undefined : args.splice(at, 2)[1]);
 for (const name of args) {
-  const file = `public/films/${name}.firn`,
+  const file = `public/films/own/${name}.firn`,
     ride = decodeRide(new Uint8Array(fs.readFileSync(file))),
     { hz, slope } = JSON.parse(fs.readFileSync(`tools/replay/feet_${name}.json`)),
     T = ride.tracks,

@@ -40,7 +40,7 @@ How many of 255 levels one stop (twice the light) makes on the picture, both cur
 | 230 | 16 | 11 | 48 |
 
 So the same small shadow shows half as strongly in the game or less, while large slopes keep on changing where the film holds them near white. That is "broad grey gradients, little grain". Middle of the sunlit snow in the
-pictures: game 174 (run, 13.9 h), 178 (powder, 13.9 h), 212 (evening); film 217 and 229 (`docs/gallery/track.webp`). The reference films keep snow at 160 to 200 (docs/SNOW_LOOK.md): **the lead decides** how far we go towards the film.
+pictures: game 174 (run, 13.9 h), 178 (powder, 13.9 h), 212 (evening); film 217 and 229 (`docs/gallery/track.webp`). The reference films keep snow at 160 to 200 : how far the game goes towards the film is a choice.
 
 ## B0, done 26 December: the camera of `?light=new` (`src/snowlight/camera.js`)
 Large light and shade are told apart from small relief (a guided filter over the logarithm of the light, at an eighth of the picture). The large part is pressed together, small relief keeps its strength: some 60 levels a stop on lit snow, where

@@ -46,7 +46,7 @@ def contacts(f, stances, bands, speed, t0):
 
 
 if __name__ == '__main__':
-    id = sys.argv[1]; path = root / f'public/films/{id}.firn'; ride = read(path); name = ride['source']['film']; t0 = ride['source']['from_']
+    id = sys.argv[1]; path = root / f'public/films/own/{id}.firn'; ride = read(path); name = ride['source']['film']; t0 = ride['source']['from_']
     small, full = (film.FILMS / (name + e) for e in ('.LRF', '.MP4'))
     bands = loud(small if small.exists() else full); sp = np.array(ride['tracks']['speed']['values']); hz = ride['tracks']['speed']['hz']
     stances = json.loads((here / f'moments_{id}.json').read_text())['stances']

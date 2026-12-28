@@ -2,6 +2,7 @@
 // back long before he does. `Keep` decides on the game's own core and never does any work there; `Shelf` packs, reads and writes on the second core, a few milliseconds at a time.
 import { B, FINE, SIDE, SQUARE, tileAt, tileOf } from './clay.js';
 import { VERSION, pack, unpack } from './pack.js';
+import { carriedOver } from '../moved.js';
 import { VALUE, level, levels, values } from './steps.js';
 
 const { abs, ceil, floor, hypot, max, min, round } = Math;
@@ -19,7 +20,7 @@ export const WIDE = 4.096, // a place
 export function openStore(name = 'open-snow-shaped') {
   const memory = new Map();
   let db = null, opening = null;
-  const open = () => (opening ??= new Promise(done => {
+  const open = () => (opening ??= carriedOver().then(() => new Promise(done => {
     const none = () => { clearTimeout(late); done(null); }, late = setTimeout(none, 4000);
     try {
       const r = indexedDB.open(name, 1);
@@ -32,7 +33,7 @@ export function openStore(name = 'open-snow-shaped') {
         done(db);
       };
     } catch { none(); }
-  }));
+  })));
   const ask = async (mode, how) => {
     const d = await open();
     if (!d) throw Error('no store');

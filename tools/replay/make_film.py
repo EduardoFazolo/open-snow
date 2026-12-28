@@ -61,6 +61,6 @@ ride = dict(name=title, run=run, date=day.isoformat(), film=True, duration=n / 6
 if bp.exists():
     from snow_audio import add_snow
     add_snow(ride, B, film.FILMS / (name + f.end))
-root = here.parents[2]; out = root / f'public/films/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
+root = here.parents[2]; out = root / f'public/films/own/{id}.firn'; js = "import('%s/src/replay/format.js').then(async m=>{const fs=await import('node:fs');const r=JSON.parse(fs.readFileSync(0));const b=new Uint8Array(m.encodeRide(r));fs.writeFileSync('%s',b);const d=m.decodeRide(b);console.log('reads back:',d.duration.toFixed(1),'s,',Object.keys(d.tracks).length,'tracks')})" % (root.as_uri(), out.as_posix())
 subprocess.run(['node', '--input-type=module', '-e', js], input=json.dumps(ride).encode(), check=True, cwd=root)
 jump = np.linalg.norm(np.diff(eye, axis=0), axis=1) * 60; print(out.name, out.stat().st_size, 'bytes | ride length m', round(float((sp * (~lift & (st > 0)))[:-1].sum() / 60)), 'top km/h', round(float(sp[~lift].max() * 3.6), 1), '| fastest eye m/s', jump.max().round(1), 'at', t[jump.argmax()].round(1)); print('seconds in each stance', {s: round(float((st == j).sum() / 60), 1) for j, s in enumerate(STANCES) if (st == j).any()})

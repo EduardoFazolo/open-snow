@@ -7,7 +7,7 @@
 import { settings } from './settings.js';
 import { BUTTONS, PLACES, called, layout, place, read, signs, slot, stick } from './pads.js';
 /** in: where an action counts: ride, air, lift, walk, hands, or all. Two actions may share a key only if they never count at the same time, or if they do so here.
-    The pad follows docs/HELPERS.md. One line an action. mouse: what the mouse does for it anyway. fixed: it cannot be laid anywhere else, or nobody would find the way out. */
+    One line an action. mouse: what the mouse does for it anyway. fixed: it cannot be laid anywhere else, or nobody would find the way out. */
 export const ACTIONS = {
   left: { in: 'ride', name: 'Carve left', keys: ['KeyA'], pad: ['a0-'] },
   right: { in: 'ride', name: 'Carve right', keys: ['KeyD'], pad: ['a0+'] },

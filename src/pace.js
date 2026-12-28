@@ -15,9 +15,8 @@ export class Pace {
     this.#again(3);
   }
   get share() { return this.steps[this.level]; }
-  /** One picture that took ms. period: how long one has to take at least, when he set a limit; other: something else can be given up first.
-      Answers 'other', 'down', 'up', 'spare' (nothing left to raise here, and still room) or nothing. */
-  took(ms, { period = 0, other = false } = {}) {
+  /** One picture that took ms. period: how long one has to take at least, when he set a limit. Answers 'down', 'up' or nothing. */
+  took(ms, { period = 0 } = {}) {
     if (ms > 250 || ms < 2) return;
     this.best = Math.min(this.best * 1.0004, Math.max(ms, 6));
     if ((this.wait -= ms / 1000) > 0) return;
@@ -28,11 +27,12 @@ export class Pace {
     this.slow = this.mean > goal ? this.slow + 1 : Math.max(this.slow - 1, 0);
     this.quick = this.mean < room ? this.quick + 1 : Math.max(this.quick - 2, 0);
     if (this.since > HELD) this.patience = AT_ONCE;
-    if (this.slow > 90 && (other || this.level > 0)) {
+    if (this.slow > 90 && this.level > 0) {
       if (this.since < HELD) this.patience = Math.min(this.patience * 2, AT_MOST);
       this.since = NaN; // it did not go up to here, it fell
       this.#again(1.5);
-      return other ? 'other' : (this.level--, 'down');
+      this.level--;
+      return 'down';
     }
     if (this.quick > this.patience && this.level < this.steps.length - 1) {
       this.level++;
@@ -40,7 +40,6 @@ export class Pace {
       this.#again(1.5);
       return 'up';
     }
-    if (this.quick > AT_ONCE && this.level >= this.steps.length - 2) return 'spare';
   }
   /** Right after a change everything is new: `wait` seconds do not count. */
   #again(wait) { Object.assign(this, { slow: 0, quick: 0, mean: 0, wait }); }

@@ -1,5 +1,5 @@
 // Adapted from three.js r188 examples/jsm/tsl/display/TAAUNode.js (MIT, three.js authors).
-// Changed: the thin-feature lock is partial, so history that no longer matches fades within a few frames; what travels with the camera keeps its history.
+// Changed: what it does with the past is our own (src/smooth.js). Here stands what is round it: the shaking of the lens, the two pictures that change places, and the depth of the last picture.
 import {
   HalfFloatType,
   Vector2,
@@ -11,63 +11,10 @@ import {
   NodeUpdateType,
   Matrix4,
 } from 'three/webgpu';
-import {
-  float,
-  Fn,
-  If,
-  texture,
-  uniform,
-  uv,
-  vec2,
-  vec4,
-  luminance,
-  convertToTexture,
-  passTexture,
-  velocity,
-  ivec2,
-  mix,
-  context,
-  OnBeforeRenderPipeline,
-  OnAfterRenderPipeline,
-  safeHalfFloat,
-  projectionDepth,
-  getViewPosition,
-} from 'three/tsl';
-import { clipAABB, flickerReduction, sampleCurrentDepth } from 'three/addons/tsl/utils/TAAUtils.js';
+import { uniform, uv, texture, context, velocity, convertToTexture, passTexture, OnBeforeRenderPipeline, OnAfterRenderPipeline } from 'three/tsl';
 import { haltonSequence } from 'three/addons/math/Halton.js';
 import { Reprojection } from 'three/addons/utils/Reprojection.js';
 import { Squares } from './smooth.js';
-
-// Reads the previous picture with a Catmull-Rom curve instead of a plain average. A plain average softens the image a little on
-// every frame of movement, and forty frames later the mountains are gone.
-const crispSample = (tex, at) => {
-  const size = vec2(tex.size()),
-    p = at.mul(size),
-    c = p.sub(0.5).floor().add(0.5).toVar(),
-    f = p.sub(c).toVar();
-  const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)),
-    w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1),
-    w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)),
-    w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
-  const mid = w1.add(w2).toVar(),
-    a = c.sub(1).div(size).toVar(),
-    b = c.add(w2.div(mid)).div(size).toVar(),
-    d = c.add(2).div(size).toVar();
-  const parts = [
-    [b.x, a.y, mid.x.mul(w0.y)],
-    [a.x, b.y, w0.x.mul(mid.y)],
-    [b.x, b.y, mid.x.mul(mid.y)],
-    [d.x, b.y, w3.x.mul(mid.y)],
-    [b.x, d.y, mid.x.mul(w3.y)],
-  ];
-  let sum = vec4(0),
-    all = float(0);
-  for (const [x, y, w] of parts) {
-    sum = sum.add(tex.sample(vec2(x, y)).mul(w));
-    all = all.add(w);
-  }
-  return sum.div(all).max(0);
-};
 
 const _quadMesh = /*@__PURE__*/ new QuadMesh();
 const _size = /*@__PURE__*/ new Vector2();
@@ -83,10 +30,7 @@ let _rendererState;
  * (beauty, depth, velocity) are expected to be rendered at a lower resolution
  * than the renderer's drawing buffer — typically by lowering the upstream
  * pass's resolution via {@link PassNode#setResolutionScale} — and the resolve
- * pass reconstructs an output-resolution image using a 9-tap Lanczos2
- * filter over the jittered input samples. The result
- * is an alternative to FSR2/3 that does anti-aliasing and upscaling in a
- * single pass.
+ * pass (src/smooth.js) puts the past right by them.
  *
  * References:
  * - Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014, {@link https://advances.realtimerendering.com/s2014/}
@@ -114,7 +58,11 @@ class TAAUNode extends Node {
   /** Points of the ground that rest: they are not painted again in every picture (`resting` in src/terrain-view.js); what they showed before is still known here. */
   rests = { on: uniform(0), beat: uniform(0, 'int'), calm: uniform(0.12), smooth: uniform(0.04) }; // how uneven a place may be to be painted in every second picture, and in every fourth
   mayRest = true;
-  inSquares = !/[?&]squares=0/.test(globalThis.location?.search ?? ''); // src/smooth.js: the same sums, a good third quicker
+  tune = [-0.5, 2, 4, 1]; // how steep the past is read; how narrow a point counts; how much is known at most; how far beyond its neighbours a place may lie, in spreads
+  fades = 6; // how quickly what was seen of a place is forgotten while it grows, coming nearer
+  young = 12; // four times the pictures that must be known of a dot before the curve that keeps everything reads it: over an edge just laid bare it draws combs
+  edges = [0.5, 2.5]; // how far, in dots, two things must move apart before their border is treated as one, and from where on nothing beyond the neighbours is believed there
+  doubt = [3, 5, 0.7, 0.004]; // from where to where a common error counts as a change, how much is forgotten then, and what is nothing
 
   constructor(beautyNode, depthNode, velocityNode, camera) {
     super('vec4');
@@ -183,25 +131,6 @@ class TAAUNode extends Node {
     this.edgeDepthDiff = 0.001;
 
     /**
-     * The history becomes invalid as the pixel length of the velocity approaches this value.
-     *
-     * @type {number}
-     * @default 128
-     */
-    this.maxVelocityLength = 480; // a turning camera must not throw away everything already learned
-
-    /**
-     * Baseline weight applied to the current frame in the resolve. Lower
-     * values produce smoother results with longer accumulation but slower
-     * convergence on disoccluded regions; the motion factor is added on
-     * top, so fast-moving pixels still respond quickly.
-     *
-     * @type {number}
-     * @default 0.025
-     */
-    this.currentFrameWeight = 0.05;
-
-    /**
      * The jitter index selects the current camera offset value.
      *
      * @private
@@ -239,16 +168,7 @@ class TAAUNode extends Node {
      */
     this._resolveRenderTarget = new RenderTarget(1, 1, { depthBuffer: false, type: HalfFloatType });
     this._resolveRenderTarget.texture.name = 'TAAU / Resolve';
-    this._historyRenderTarget.texture.isStorageTexture = this._resolveRenderTarget.texture.isStorageTexture = true; // src/smooth.js writes to them
-
-    /**
-     * Material used for the resolve step.
-     *
-     * @private
-     * @type {NodeMaterial}
-     */
-    this._resolveMaterial = new NodeMaterial();
-    this._resolveMaterial.name = 'TAAU.resolve';
+    this._historyRenderTarget.texture.isStorageTexture = this._resolveRenderTarget.texture.isStorageTexture = true; // it writes to them
 
     /**
      * Material used to seed the history render target on resize. It
@@ -416,10 +336,8 @@ class TAAUNode extends Node {
 
     //
 
-    const needsRestart =
-      this._reprojection.needsHistoryReset() ||
-      this._historyRenderTarget.width !== outputWidth ||
-      this._historyRenderTarget.height !== outputHeight;
+    // Another sharpness of the scene is no new beginning: the past is kept in dots of the screen, and only those count here.
+    const needsRestart = this._historyRenderTarget.width !== outputWidth || this._historyRenderTarget.height !== outputHeight;
 
     this.setSize(outputWidth, outputHeight);
 
@@ -450,14 +368,7 @@ class TAAUNode extends Node {
 
     // resolve
 
-    if (this.inSquares && !this._squares && Squares.can(renderer, this.camera)) this._squares = new Squares(renderer);
-    if (!this.inSquares || !this._squares?.run(this)) {
-      renderer.setRenderTarget(this._resolveRenderTarget);
-      _quadMesh.material = this._resolveMaterial;
-      _quadMesh.name = 'TAAU';
-      _quadMesh.render(renderer);
-      renderer.setRenderTarget(null);
-    }
+    (this._squares ??= new Squares(renderer)).run(this);
 
     // store the depth and camera matrices for the next frame
 
@@ -499,182 +410,9 @@ class TAAUNode extends Node {
       });
     }
 
-    const historyNode = this._historyTextureNode;
-
-    // --- TAAU resolve ---
-    //
-    // For each output pixel, we map its position into input-pixel space,
-    // find the closest jittered input sample, and reconstruct the current
-    // color as a weighted sum of the 3×3 neighborhood around that sample.
-    // The same samples supply the moments for variance clipping and the
-    // color bounds for deringing.
-
-    // The same sums stand in src/smooth.js, which is what usually runs: change both together.
-    const resolve = Fn(() => {
-      const uvNode = uv();
-      const inputSize = this.beautyNode.size(); // ivec2
-      const inputSizeF = vec2(inputSize);
-
-      // output pixel center in input-pixel coordinates
-
-      const pIn = uvNode.mul(inputSizeF);
-
-      // the input sample at integer texel (m, n) was rendered at world
-      // position (m + 0.5 + jitter). Solving for the closest tap gives:
-
-      const closestTapF = pIn.sub(vec2(0.5).add(this._jitterOffset)).round();
-      const closestTap = ivec2(closestTapF);
-
-      // depth dilation around the closest input tap
-
-      const currentDepth = sampleCurrentDepth(this.depthNode, closestTapF, this._cameraNearFar);
-      const closestDepth = currentDepth.get('closestDepth');
-      const closestPositionTexel = currentDepth.get('closestPositionTexel');
-      const farthestDepth = currentDepth.get('farthestDepth');
-
-      // reproject using the velocity sampled at the dilated depth tap
-
-      const historyUV = this._reprojection.getHistoryUV(uvNode, closestPositionTexel).toConst();
-      const previousDepth = this._reprojection.getPreviousDepth(historyUV, this._cameraNearFar);
-
-      // history validity
-
-      const isValidUV = historyUV.greaterThanEqual(0).all().and(historyUV.lessThanEqual(1).all());
-      const isEdge = farthestDepth.sub(closestDepth).greaterThan(this.edgeDepthDiff);
-      // The depth before is worked out for a world that stands still. The rider keeps pace with the camera instead: at 20 m/s that made him a third of a metre
-      // wrong in every frame, and he never had any history: hard steps all along his outline. So a point is also the same one when it kept its distance to
-      // the camera. A limb may come or go by 4 % of the distance in a frame, 16 cm at 4 m.
-      // Only for what really moves by itself: its way across the picture differs from what the camera alone gives. Still snow and rock never keep a false past.
-      // Asked only where the plain depth says no: that is a few pixels in a hundred.
-      const rawBefore = this._reprojection.previousDepthNode.sample(historyUV).r.toVar();
-      const isDisocclusion = closestDepth.sub(previousDepth).greaterThan(this.depthThreshold).toVar();
-      If(isDisocclusion, () => {
-        const texelUV = vec2(closestPositionTexel).add(0.5).div(inputSizeF);
-        const depthNow = projectionDepth(this.depthNode.load(closestPositionTexel).r, this._cameraNearFar.x, this._cameraNearFar.y);
-        const placeNow = this._reprojection.cameraWorldMatrix.mul(vec4(getViewPosition(texelUV, depthNow, this._reprojection.cameraProjectionMatrixInverse), 1));
-        const placeWas = this._reprojection.previousCameraProjectionMatrix.mul(this._reprojection.previousCameraViewMatrix.mul(vec4(placeNow.xyz, 1)));
-        const stillUV = placeWas.xy.div(placeWas.w).mul(vec2(0.5, -0.5)).add(0.5);
-        const ownMotion = texelUV.sub(stillUV).sub(uvNode.sub(historyUV)).mul(inputSizeF).length().greaterThan(1.5);
-        const depthKept = builder.renderer.reversedDepthBuffer ? rawBefore.oneMinus() : rawBefore;
-        isDisocclusion.assign(ownMotion.not().or(closestDepth.sub(depthKept).greaterThan(closestDepth.oneMinus().mul(0.04).max(this.depthThreshold))));
-      });
-      const still = uvNode.sub(historyUV).mul(inputSizeF).length().lessThan(0.35);
-      const hasValidHistory = isValidUV.and(isEdge.and(still).or(isDisocclusion.not()));
-
-      // 9-tap Lanczos2 reconstruction and moment accumulation.
-
-      let centerColor, centerLive;
-      const sampleMin = vec4(6e4).toVar(), sampleMax = vec4(-6e4).toVar(), taps = float(0).toVar(); // only taps that were painted count
-      const sumColor = vec4(0).toVar();
-      const sumWeight = float(0).toVar();
-      const moment1 = vec4(0).toVar();
-      const moment2 = vec4(0).toVar();
-
-      // size the kernel in output pixels while the history is valid (FSR 2)
-
-      const kernelScale = hasValidHistory.select(vec2(historyNode.size()).div(inputSizeF).min(1.99), vec2(1)).toConst();
-
-      const offsets = [
-        [0, 0],
-        [-1, -1],
-        [0, -1],
-        [1, -1],
-        [-1, 0],
-        [1, 0],
-        [-1, 1],
-        [0, 1],
-        [1, 1],
-      ];
-
-      for (const [x, y] of offsets) {
-        const tap = closestTap.add(ivec2(x, y));
-        const tapCenter = vec2(tap).add(vec2(0.5).add(this._jitterOffset));
-        const delta = pIn.sub(tapCenter).mul(kernelScale);
-        const d2 = delta.dot(delta);
-
-        // FSR 2's Lanczos2ApproxSq, factored as (1 - d²) (1 - d² / 4)³.
-        const taper = d2.mul(0.25).oneMinus().max(0);
-        const w0 = d2.oneMinus().mul(taper.pow2()).mul(taper);
-
-        // Use safeHalfFloat() to prevent NaN, negative and infinite values from propagating.
-        // The tap keeps its position for the weight, the read is clamped to the image.
-        const raw = this.beautyNode.load(tap.clamp(ivec2(0), ivec2(inputSize).sub(1))).toVar(), live = raw.a.greaterThan(-0.5).toVar(), c = safeHalfFloat(raw).toVar(), w = live.select(w0, 0).toVar();
-
-        if (x === 0 && y === 0) { centerColor = c; centerLive = live; }
-        If(live, () => {
-          sampleMin.assign(sampleMin.min(c));
-          sampleMax.assign(sampleMax.max(c));
-          sumColor.addAssign(c.mul(w));
-          sumWeight.addAssign(w);
-          moment1.addAssign(c);
-          moment2.addAssign(c.pow2());
-          taps.addAssign(1);
-        });
-      }
-
-      // Negative lobes can cancel the central lobe. Fall back to the closest
-      // sample for motion blending and bound ringing by the local color range.
-
-      const hasCoverage = sumWeight.greaterThan(1e-5);
-      const filtered = sumColor.div(sumWeight.max(1e-5)).clamp(sampleMin, sampleMax);
-      const currentColor = hasCoverage.select(filtered, centerLive.select(centerColor, moment1.div(taps.max(1))));
-
-      // variance clipping using the moments we just gathered
-
-      const N = taps.max(1);
-      const mean = moment1.div(N);
-      const motionFactor = uvNode.sub(historyUV).mul(inputSizeF).length().div(this.maxVelocityLength).saturate();
-      const varianceGamma = mix(0.5, 1, motionFactor.oneMinus().pow2());
-      const variance = moment2.div(N).sub(mean.pow2()).max(0).sqrt().mul(varianceGamma);
-      const minColor = mean.sub(variance);
-      const maxColor = mean.add(variance);
-
-      const historyColor = safeHalfFloat(crispSample(historyNode, historyUV));
-      const clippedHistoryColor = clipAABB(mean.clamp(minColor, maxColor), historyColor, minColor, maxColor);
-
-      // Current weight. Under TAAU a single input frame covers less of
-      // the output grid, so the baseline current weight is lower than
-      // in standard TRAA to give the accumulator more frames to fill
-      // in sub-pixel detail. Motion still biases toward the current
-      // frame to keep disoccluded and fast-moving pixels responsive.
-
-      const currentLuma = luminance(currentColor.rgb);
-      const meanLuma = luminance(mean.rgb).toConst();
-      const thinFeature = currentLuma.sub(meanLuma).abs().div(meanLuma).smoothstep(0, 0.2);
-
-      // Gate the lock by a two-sided depth change check. The
-      // existing `isDisocclusion` is one-sided (only fires when
-      // the scene moves farther), but new geometry appearing
-      // closer also makes the history stale.
-      const isDepthChanged = closestDepth.sub(previousDepth).abs().greaterThan(this.depthThreshold);
-      const canLock = isValidUV.and(isDepthChanged.not());
-      // Only a nearly still picture may keep unclipped history: in a turn the lock smears old rock over new.
-      const moved = uvNode.sub(historyUV).mul(inputSizeF).length().toConst();
-      const lock = canLock.select(thinFeature.mul(0.4).mul(moved.smoothstep(0.3, 3).oneMinus()), float(0));
-      const lockedHistoryColor = mix(clippedHistoryColor, historyColor, lock);
-
-      // Scale coverage by the pixel area ratio and reject nonpositive sums.
-
-      const sampleWeight = hasCoverage.select(sumWeight.mul(kernelScale.x.mul(kernelScale.y)), 0);
-
-      const currentWeight = sampleWeight.mul(this.currentFrameWeight).toVar();
-      // In a turn each frame resamples the past again and softens it, so moving pixels lean on the new frame.
-      currentWeight.assign(
-        hasValidHistory.select(currentWeight.add(motionFactor.add(moved.smoothstep(1, 16).mul(0.2)).mul(centerLive.select(1, 0.35))).saturate(), 1), // a resting point leans less on its neighbours: the next picture paints it
-      );
-
-      // How much fine detail lies here, kept in the fourth number: only even places may rest (`resting` in src/terrain-view.js). Something thinner than a point shows up only now and then, so it is remembered for a while.
-      const uneven = moment2.g.div(N).sub(mean.g.pow2()).max(0).sqrt().div(mean.g.max(1e-4)).min(4);
-      const known = historyNode.load(ivec2(historyUV.mul(vec2(historyNode.size())))).a.max(0).mul(0.94);
-      return vec4(flickerReduction(currentColor, lockedHistoryColor, currentWeight).rgb, hasValidHistory.select(uneven.max(known), uneven));
-    });
-
     // materials
 
     const sharedContext = context(builder.getSharedContext());
-
-    this._resolveMaterial.contextNode = sharedContext;
-    this._resolveMaterial.fragmentNode = resolve();
 
     this._seedMaterial.contextNode = sharedContext;
     this._seedMaterial.fragmentNode = this.beautyNode.sample(uv());
@@ -694,7 +432,6 @@ class TAAUNode extends Node {
 
     this._reprojection.dispose();
 
-    this._resolveMaterial.dispose();
     this._seedMaterial.dispose();
   }
 }

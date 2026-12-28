@@ -48,6 +48,7 @@ import { Sky } from './sky.js';
 import { inSlices } from './slices.js';
 import { oneSend } from './onesend.js';
 import { lean } from './lean.js';
+import { finer } from './finer.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
@@ -163,6 +164,7 @@ graphics.slim = renderer.hasFeature('texture-formats-tier1');
 inSlices(renderer.backend.device);
 oneSend(renderer.backend.device);
 lean(renderer);
+finer(renderer);
 document.body.append(renderer.domElement);
 const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak
   shutter = uniform(0.5),
@@ -549,7 +551,7 @@ const tick = uniform(0),
 // Spray, blown snow and clouds write "no motion of my own" with no weight. three.js does not blend extra outputs unless told to: without this every flake
 // wiped out the motion of the mountain behind it, and the smoothing tore the distance to shreds while riding.
 view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
-// The last step of the picture is drawn at every point the screen has (2 on this Mac), the smoothing before it at 1.5, the scene itself at a share of that.
+// The last step of the picture is drawn at every point the screen has (2 on this Mac), and so is what the smoothing knows; the scene itself is painted in half as many each way, and each picture fills in others.
 // Otherwise the browser stretches the finished picture, and that is soft.
 // How much of that a weaker machine gets: `SHARP` in src/graphics.js.
 let fine = SHARP[graphics.get('sharp')];
@@ -558,6 +560,7 @@ const sharpness = s => {
   size.scene = s;
   view.setResolutionScale(s * size.share);
   terrain.shape.setResolutionScale(s * size.share);
+  terrain.finer = Math.min((s * size.share) / (size.grow ?? size.share), 1); // the ground is read as finely as the finished picture shows it
 };
 sharpness(size.scene);
 const aa =
@@ -591,8 +594,10 @@ pipeline.outputColorTransform = false;
 if (lightNew) camera = new Camera(aa, newSnow?.picture); // ?light=new: the camera draws snow as an action camera does (src/snowlight/)
 // Through the film lens the middle of the drawn picture is shown half as large again: smooth it at that size, or all far things turn soft.
 let onLens = () => {};
+/** How many dots the smoothing knows, each way, against those of the screen. The film lens enlarges the middle and needs more. */
+const spread = () => { size.grow = aa.grow = lens.now ? Math.min(size.share * 1.5, 1.125) : size.share; whole.value = aa.grow === 1 ? 1 : 0; };
 lens.changed = () => {
-  aa.grow = size.share * (lens.now ? 1.5 : 1);
+  spread();
   onLens();
 };
 // Enlarging without softness: the four points round each one count with a curve that keeps edges steep (Catmull-Rom, in five smooth readings).
@@ -623,9 +628,11 @@ const enlargeOf = aa => Fn(([p]) => {
     .max(0);
 });
 // Nothing is smeared by speed: a picture every hundredth of a second needs no streaks, and they rubbed the grain off the snow (half of the finest detail before him at 70 km/h).
+const whole = uniform(0), crisp = uniform(0.5);
 const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
-  const enlarge = enlargeOf(aa), p = from(through()).toVar(),
-    sum = (newSnow ? enlarge(p) : aa.sample(p).rgb).toVar();
+  const enlarge = enlargeOf(aa), p = from(through()).toVar(), sum = vec3(0).toVar();
+  if (newSnow) If(whole.greaterThan(0.5), () => sum.assign(aa.sample(p).rgb)).Else(() => sum.assign(enlarge(p))); // `whole`: the smoothing knows every dot of the screen, there is nothing to enlarge
+  else sum.assign(aa.sample(p).rgb);
   // Bring back the fine edges the smoothing takes away, never beyond what the neighbours allow, so nothing gets a halo.
   // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
   {
@@ -643,7 +650,7 @@ const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
         .add(
           sum
             .sub(min(a, most).add(min(b, most)).add(min(c, most)).add(min(d, most)).mul(0.25))
-            .mul(0.85),
+            .mul(mix(0.85, crisp, whole)),
         )
         .clamp(low.sub(min(room, low.mul(0.08))), high.add(room))
         .max(0),
@@ -710,10 +717,10 @@ const pictures = camera && [pipeline, ...[true, false].map(both => Object.assign
 const resize = () => {
   const ratio = Math.min(devicePixelRatio, size.canvas);
   size.share = Math.min(ratio, size.smooth, Math.sqrt(fine.most / (innerWidth * innerHeight))) / ratio;
-  aa.grow = size.share * (lens.now ? 1.5 : 1);
-  glare.setResolutionScale(0.5 * size.share);
+  spread();
+  glare.setResolutionScale(0.5 * Math.min(size.share, 0.75)); // light and flying powder are soft: three quarters of the screen's points each way are enough for them
   if (camera) camera.share = size.share;
-  if (newSnow) newSnow.share = size.share * size.flying;
+  if (newSnow) newSnow.share = Math.min(size.share, 0.75) * size.flying;
   renderer.setPixelRatio(ratio);
   sharpness(size.scene);
   renderer.setSize(innerWidth, innerHeight);
@@ -722,13 +729,6 @@ const resize = () => {
 };
 size.flying = 1;
 addEventListener('resize', resize);
-// On foot he looks closely at the snow: when there is time to spare (see pace), smooth at every point of the screen.
-const onFoot = close => {
-  const s = newSnow && play.walking && close ? 2 : fine.smooth;
-  if (size.smooth === s) return;
-  size.smooth = s;
-  resize();
-};
 resize();
 
 let castHour = day.hour,
@@ -900,10 +900,11 @@ graphics.on('clouds', step => {
 });
 graphics.on('powder', step => {
   size.flying = { low: 0.5, medium: 0.7, ultra: 1 }[step];
-  if (newSnow) newSnow.share = size.share * size.flying;
+  if (newSnow) newSnow.share = Math.min(size.share, 0.75) * size.flying;
 });
 graphics.on('people', step => resort.people?.crowd.reach({ low: 0.4, medium: 0.65, ultra: 1 }[step]));
 window.game = {
+  crisp,
   graphics,
   shutter,
   between,
@@ -951,7 +952,6 @@ window.game = {
       watch();
     } else ghosts.hide();
     sound.update(real);
-    if (size.smooth > fine.smooth && !play.walking && !size.held) onFoot(false);
     if (dt > 0) spray.camVel.value.copy(cam.position).sub(camWas).divideScalar(Math.max(dt, 0.004)).clampLength(0, 45);
     camWas.copy(cam.position);
     spray.off = play.walking || !!play.ride || play.falling;
@@ -1134,10 +1134,9 @@ game.next = dt => {
 };
 if (!q.has('test')) {
   // The film lens takes in far more than it shows sharply in the middle: it needs a finer picture to start from.
-  const sharp = s => sharpness(s * (lens.now ? 1.4 : 1)),
+  const sharp = s => sharpness(s * (lens.now ? 1.2 : 1)),
     speed = q.has('scale') ? null : new Pace(fine);
   game.speed = speed;
-  let tired = false;
   onLens = () => {
     if (!speed) return;
     if (between?.on) speed.level = Math.min(speed.level, fine.first); // a film has no pictures in between to carry the finest step
@@ -1145,11 +1144,7 @@ if (!q.has('test')) {
   };
   const pace = ms => {
     if (!speed || document.hidden) return;
-    const now = speed.took(ms, { period, other: size.smooth > fine.smooth });
-    if (now === 'other') (onFoot(false), (tired = true)); // tried once, too much for this computer now
-    else if (now === 'spare') {
-      if (newSnow && play.walking && fine === SHARP.ultra && size.smooth < 2 && !tired) onFoot(true);
-    } else if (now) sharp(speed.share);
+    if (speed.took(ms, { period })) sharp(speed.share);
   };
   let last = performance.now(),
     period = 0, // milliseconds a picture has at least, when he set a limit
@@ -1159,7 +1154,6 @@ if (!q.has('test')) {
   size.renewed = () => {
     if (!speed) return;
     speed.renew(fine);
-    tired = false;
     sharp(speed.share);
   };
   renderer.setAnimationLoop(t => {

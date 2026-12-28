@@ -460,7 +460,7 @@ const handOver = t => {
   return t;
 };
 
-const FINER = 0.7; // the grain of the snow is read as if the picture had this much smaller points: the lens is shaken from picture to picture, and the smoothing adds up what each one saw
+const CRISP = 0.7; // the grain of the snow is read as if the picture had this much smaller points: the lens is shaken from picture to picture, and the smoothing adds up what each one saw
 const FAR = 900; // metres before the camera, from where the ground is painted by its lighter program (see `color`)
 // Unpacked beside the game, not by it: an <img> is unpacked at the moment it goes to the graphics chip, and everything waits.
 // Asked for right here, while the map is still loading, so that they are there for the first picture.
@@ -1605,7 +1605,7 @@ export class TerrainView {
           if (skips) If(snowShare.lessThan(0.998), before); else before();
           If(snowShare.greaterThan(0.002), () => {
             const kind = !far ? this.ice.at({ p, px, street: this.firmAt(p).mul(0.8), where: smoothstep(0.15, 0.6, this.ctlOf(p).x).mul(isWall.select(0, 1)).toVar() }) : null, where1 = kind ? smoothstep(0.15, 0.6, this.ctlOf(p).x) : null, slick = kind ? kind.on.mul(kind.dust.mul(0.65).oneMinus()).toVar() : null, scraped = kind ? vec2(kind.streak.add(kind.edge.mul(0.035))).toVar() : null; // down to the ice to the ice, glazed, soaked (src/snow/ice.js)
-            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on) } : {}), near3, away: far, far: dist, dx: foot1x.mul(FINER), dy: foot1y.mul(FINER), slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
+            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on) } : {}), near3, away: far, far: dist, dx: foot1x.mul(CRISP), dy: foot1y.mul(CRISP), slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
             const snow = worked && !far ? vec3(0).toVar() : look();
             if (worked && !far) If(worked.there.greaterThan(0), () => { // what hands have shaped, or the shade and the walls it puts before the snow beside it. Asked only while there is any: else it cost every picture of a ride 0.4 ms
               const beside = vec2(1).toVar();
@@ -1708,7 +1708,7 @@ export class TerrainView {
         at.lessThan(0).any().or(at.greaterThan(1).any()).discard();
         const d = old.load(ivec2(at.mul(vec2(size)))).r, u = back.mul(vec4(at.x.mul(2).sub(1), float(1).sub(at.y.mul(2)), d, 1)), gap = abs(u.z.div(u.w).sub(v.z));
         d.lessThanEqual(0).or(gap.greaterThan(v.z.negate().mul(0.03).add(0.05))).discard();
-        const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.toVar();
+        const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.fract().div(0.98).pow2().toVar();
         rough.greaterThan(aa.rests.calm).or(rough.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
         return vec3(0);
       })();
@@ -1830,7 +1830,7 @@ export class TerrainView {
       this.focus.value.x,
       this.focus.value.y,
       REACH,
-      this.pixU.value.length(),
+      this.point,
       this.fault,
       this.least,
     );
@@ -1840,13 +1840,15 @@ export class TerrainView {
     this.farList.addUpdateRange(0, n * 4);
     this.farList.needsUpdate = true;
   }
-  /** World size of one rendered pixel at a distance of one metre, across and up. */
+  finer = 1;
+  /** World size of one point of the finished picture at a distance of one metre, across and up: the scene is painted in larger points, but the smoothing lays many pictures over each other, and what one of them reads too finely the others fill in. */
   lens(cam, rows) {
     this.asphalt.follow(cam);
     const s = (2 * Math.tan((cam.fov * Math.PI) / 360)) / rows,
       m = cam.matrixWorld;
-    this.pixR.value.setFromMatrixColumn(m, 0).multiplyScalar(s);
-    this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s);
+    this.point = s;
+    this.pixR.value.setFromMatrixColumn(m, 0).multiplyScalar(s * this.finer);
+    this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s * this.finer);
   }
   /** marks: where the marks of earlier riders are wanted, if that is somewhere else (the camera is up over the mountain, he stands down there). */
   follow(p, marks = p, gently = marks !== p) {

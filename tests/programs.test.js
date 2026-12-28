@@ -81,18 +81,22 @@ const box = () => {
   };
 };
 test('kept from start to start, but not after one that never came to its end', async () => {
-  const { store, caches } = box();
-  assert.equal(await begin(store, caches), null);
-  await done({ programs: ['a'], codes: [] }, store, caches);
-  assert.deepEqual((await begin(store, caches)).programs, ['a']);
-  assert.equal(await begin(store, caches), null, 'the last one hung');
-  await done(null, store, caches);
-  assert.deepEqual((await begin(store, caches)).programs, ['a']);
+  const { store, caches } = box(), given = async maps => 'those of the game for ' + maps;
+  assert.equal(await begin(2, store, caches), null, 'no file with the game');
+  await done(null, 2, store, caches);
+  assert.equal(await begin(2, store, caches, given), 'those of the game for 2');
+  await done({ programs: ['a'], codes: [] }, 2, store, caches);
+  assert.deepEqual((await begin(2, store, caches)).programs, ['a']);
+  assert.equal(await begin(2, store, caches, given), null, 'the last one hung');
+  await done(null, 2, store, caches);
+  assert.deepEqual((await begin(2, store, caches)).programs, ['a']);
+  await done(null, 2, store, caches);
+  assert.equal(await begin(1, store, caches, given), 'those of the game for 1', 'smaller maps, other programs');
 });
 test('a browser that keeps nothing only means that nothing is there', async () => {
   const no = () => { throw Error('SecurityError'); };
   for (const o of [{}, { store: { getItem: no, setItem: no, removeItem: no }, caches: { open: no } }, { store: box().store, caches: { open: async () => ({ match: no, put: no }) } }]) {
-    assert.equal(await begin(o.store ?? null, o.caches ?? null), null);
-    await done({ programs: [] }, o.store ?? null, o.caches ?? null);
+    assert.equal(await begin(2, o.store ?? null, o.caches ?? null), null);
+    await done({ programs: [] }, 2, o.store ?? null, o.caches ?? null);
   }
 });

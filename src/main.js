@@ -90,6 +90,7 @@ import { SnowState } from './snow/state.js';
 
 const q = new URLSearchParams(location.search),
   none = new ArrayBuffer(0);
+let files = mapFiles();
 // The maps come in (src/maps.js), and meanwhile the graphics chip begins: it can make programs beside all else.
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const wobble = q.get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of wobble-fx (src/wobble/); ?wobble=0: the game's own, to compare
@@ -115,10 +116,11 @@ lean(renderer);
 finer(renderer);
 // What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.
 const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
-  programs = keeps ? early(renderer.backend.device, await begin()) : null;
+  programs = keeps ? early(renderer.backend.device, await begin(maps)) : null;
 const newSnow = wobble ? await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow) : location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
-  await mapFiles();
+  await files;
+files = null; // it would hold on to all of them
 programs?.rest();
 opening.step('world');
 const walls = // ?walls=0: without, to compare
@@ -1085,7 +1087,7 @@ if (graphics.unknown) {
   graphics.try(null);
   graphics.found(Math.min(...took));
 }
-if (programs) done(programs.end()); // behind the loading screen: writing it down takes a moment, the first time
+if (programs) done(programs.end(), maps); // behind the loading screen: writing it down takes a moment, the first time
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 const curtain = () => {
   ui.held = false;

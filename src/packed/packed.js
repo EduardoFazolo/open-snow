@@ -105,8 +105,8 @@ export function crew(make = () => new Worker(new URL('./worker.js', import.meta.
 }
 
 /** Returns bring(url, options) -> ArrayBuffer like load, for the maps in data/baked. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
-    a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. */
-export function packed({ load, keep = shelf(), hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
+    a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. came: as in loader. */
+export function packed({ load, keep = shelf(), came = () => {}, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
   let index = null;
   const read = async () => {
     try {
@@ -170,7 +170,8 @@ export function packed({ load, keep = shelf(), hands = crew(), wait = ms => new 
       try {
         const next = pieces(here);
         let at = 0;
-        for (let p; !(p = await next()).done; at += p.value.length) await into.put(at, p.value);
+        came(0, size);
+        for (let p; !(p = await next()).done; at += p.value.length) came(p.value.length), await into.put(at, p.value);
         if (at === size) return await Promise.all(open), out.buffer;
       } catch (e) {
         console.warn(`${f.file}: ${e.message}`);
@@ -179,8 +180,8 @@ export function packed({ load, keep = shelf(), hands = crew(), wait = ms => new 
     }
     const room = await keep.room(url, size),
       both = room && { size, put: (at, bytes) => { const a = room.put(at, bytes), b = into.put(at, bytes); return a || b ? Promise.all([a, b]) : null; } }; // prettier-ignore
-    const came = await load(url, { optional: true, into: both ?? into, fresh: !!room });
-    const whole = came && (await Promise.all(open).then(() => true, e => (room?.end(false), Promise.reject(e)))); // prettier-ignore
+    const there = await load(url, { optional: true, into: both ?? into, fresh: !!room });
+    const whole = there && (await Promise.all(open).then(() => true, e => (room?.end(false), Promise.reject(e)))); // prettier-ignore
     room?.end(whole); // nobody waits for the disk
     return whole ? out.buffer : null;
   }

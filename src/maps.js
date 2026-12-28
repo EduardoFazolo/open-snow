@@ -1,38 +1,45 @@
 // The map files the start needs. index.html runs this before the game's own code, which is some 280 files and a second of sums: the maps come in meanwhile.
 import { bring } from './bring.js';
+import { worth } from './packed/packed.js';
 
 export const bin = (n, o) => bring(`/data/baked/${n}`, o),
   json = async (n, o) => {
     const b = await bin(n, o);
     return b && JSON.parse(new TextDecoder().decode(b));
   };
+// Over a line the three largest begin at once, two thirds of it all. The others wait until the game's own code is here, or it would share the line with them and come last: the chip could not
+// begin with its programs meanwhile (src/programs.js).
+let go;
+const code = worth(globalThis.location) ? new Promise(done => (go = done)) : null,
+  then = f => (code ? code.then(f) : f());
 let files = Promise.all([
   json('terrain.json'),
   bin('height_2m.f32'),
   bin('control_4m.rgba'),
-  bin('far_25m.u16'),
-  bin('peak_10m.u16'),
-  bin('cover_20m.rgba'),
-  bin('tiles.bin'),
-  bin('rock_10m.r8'),
-  bin('stone_20m.rgba'),
+  then(() => bin('far_25m.u16')),
+  then(() => bin('peak_10m.u16')),
+  then(() => bin('cover_20m.rgba')),
+  then(() => bin('tiles.bin')),
+  then(() => bin('rock_10m.r8')),
+  then(() => bin('stone_20m.rgba')),
   bin('crags.r8'),
-  bin('crags.idx'),
-  bin('buildings.v.f32'),
-  bin('buildings.i.u32'),
-  bin('buildings.box.f32'),
-  bin('trees.f32'),
-  bin('trees.cells.u32'),
-  bin('lanes_8m.f32'),
-  bin('roads_4m.rg8'),
-  bin('stones.bin', { optional: true }),
-  bin('stone_shapes.bin', { optional: true }),
-  json('resort.json'),
-  bring('/resort/ways.bin', { optional: true }),
-  bring('/resort/things.bin', { optional: true }),
+  then(() => bin('crags.idx')),
+  then(() => bin('buildings.v.f32')),
+  then(() => bin('buildings.i.u32')),
+  then(() => bin('buildings.box.f32')),
+  then(() => bin('trees.f32')),
+  then(() => bin('trees.cells.u32')),
+  then(() => bin('lanes_8m.f32')),
+  then(() => bin('roads_4m.rg8')),
+  then(() => bin('stones.bin', { optional: true })),
+  then(() => bin('stone_shapes.bin', { optional: true })),
+  then(() => json('resort.json')),
+  then(() => bring('/resort/ways.bin', { optional: true })),
+  then(() => bring('/resort/things.bin', { optional: true })),
 ]);
 /** All of them, once: whoever takes them lets go of what he no longer needs. */
 export function mapFiles() {
+  go?.();
   const all = files;
   files = null;
   return all;

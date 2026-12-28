@@ -4,7 +4,7 @@ import { MAPS, packed, worth } from './packed/packed.js';
 import { came, stuck } from './opening/opening.js';
 
 const load = loader({ tell: stuck, came }),
-  maps = globalThis.Worker && globalThis.DecompressionStream && worth(globalThis.location) ? packed({ load }) : load;
+  maps = globalThis.Worker && globalThis.DecompressionStream && worth(globalThis.location) ? packed({ load, came }) : load;
 
 /** bring(url, { optional }) -> ArrayBuffer, see loader in load.js. The large maps come packed where that is possible. */
 export const bring = (url, options) => (url.startsWith(MAPS) ? maps : load)(url, options);

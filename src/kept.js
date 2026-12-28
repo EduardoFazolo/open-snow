@@ -24,22 +24,31 @@ export async function keep(name, what, caches = globalThis.caches) {
   }
 }
 
-/** The programs of the last start (src/programs.js). Only when it came to its end: a program that hangs the chip must not be asked for again and again by every start after it. */
-export async function begin(store = globalThis.localStorage, caches = globalThis.caches) {
+/** Those of a first visit: public/programs.bin, made by tools/programs.mjs. */
+const given = async maps => {
+  const r = await fetch('/programs.bin'), { codes, sizes } = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();
+  return { codes, ...(sizes[maps] ?? sizes[2]) };
+};
+
+/** The programs of the last start (src/programs.js), on a first visit those that came with the game. maps: how large the maps are kept (src/graphics.js), the longest
+    programs differ by that. Only when it came to its end: a program that hangs the chip must not be asked for again and again by every start after it. */
+export async function begin(maps, store = globalThis.localStorage, caches = globalThis.caches, first = given) {
   try {
     const cut = store.getItem(OPEN);
     store.setItem(OPEN, '1');
-    return cut ? null : await kept('programs', caches);
+    if (cut) return null;
+    const last = await kept('programs', caches);
+    return last?.maps === maps ? last : await first(maps);
   } catch {
-    return null; // a private window
+    return null; // a private window, or no such file
   }
 }
 /** The start is through. what: from `end` in programs.js; null: nothing new. */
-export async function done(what, store = globalThis.localStorage, caches = globalThis.caches) {
+export async function done(what, maps, store = globalThis.localStorage, caches = globalThis.caches) {
   try {
     store.removeItem(OPEN);
   } catch {}
-  if (what) await keep('programs', what, caches);
+  if (what) await keep('programs', { ...what, maps }, caches);
 }
 
 /** Large files whose name changes with every version (src/packed/packed.js), kept as they came: whole or not at all. */

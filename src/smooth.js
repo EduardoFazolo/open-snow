@@ -149,7 +149,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) til
   if (holds <= 0.0 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { // seen for the first time: nothing but the points painted now
     var sum = vec3<f32>(0.0); var weight = 0.0;
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = mid + y * SIDE + x; let c = vec4<f32>(shown[o]); let off = from1 - vec2<f32>(f32(x), f32(y)); let d2 = dot(off, off); let taper = max(1.0 - d2 * 0.25, 0.0); let w = select(1.0 - d2, select(0.0, taper, (shownDepth[o] >= line) == before_), outline) * taper * taper * taper * c.a; sum += c.rgb * w; weight += w; } }
-    var now = vec3<f32>(shown[mid].rgb); if (weight > 0.00001) { now = clamp(sum / weight, max(lo.rgb, vec3<f32>(0.0)), hi.rgb); } textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(now), 1.0 + sqrt(lo.a) * 0.98)); return;
+    var now = vec3<f32>(shown[mid].rgb); if (weight <= 0.00001 && shown[mid].a < 0.5) { now = vec3<f32>(pastOf(was * wide, wide, origin, true).rgb); /* everything here rests: the picture so far is all there is, or a black dot flashes up */ } else if (weight > 0.00001) { now = clamp(sum / weight, max(lo.rgb, vec3<f32>(0.0)), hi.rgb); } textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(now), 1.0 + sqrt(lo.a) * 0.98)); return;
   }
   // What is known of this place: the picture so far, moved here. It is put right by what the points painted now say it should have shown there: not by laying their coarse colours over it.
   let old = pastOf(was * wide, wide, origin, outline); let note = max(old.a, 0.0); let unevenWas = fract(note) / 0.98; let uneven = max(lo.a, unevenWas * unevenWas * 0.94);

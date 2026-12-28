@@ -57,6 +57,7 @@ export class Sound {
       this.go = true;
       void this.audio.start();
     });
+    globalThis.document?.addEventListener?.('visibilitychange', () => this.audio.leave(document.hidden));
     this.ends = resort.data.lifts.flatMap(l => [l.pts[0], l.pts.at(-1)]);
   }
   /** Some part of the rider met some part of the mountain. */

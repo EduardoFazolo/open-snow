@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { spring } from './body.js';
 import { MOST } from './motion/cork.js';
+import { recoil } from './recoil.js';
 // The camera that rides behind. It follows where you are going, not where the board points, a good half second later: first the
 // rider swings across the picture, then the view comes round. It sinks with him when he is pressed down, looks for the landing
 // while he flies, and never enters a house, a trunk or the snow.
@@ -310,10 +311,8 @@ export class Chase {
       this.thrown = this.throwV = this.rolled = this.rollV = this.seek = this.round = 0;
       play.fresh = false;
     } else this.offset.lerp(goal, ease(6, dt));
-    this.throwV -= (this.thrown * 130 + this.throwV * 15) * dt;
-    this.thrown += this.throwV * dt;
-    this.rollV -= (this.rolled * 60 + this.rollV * 8) * dt;
-    this.rolled += this.rollV * dt;
+    recoil(this, 'thrown', 'throwV', 130, 15, dt);
+    recoil(this, 'rolled', 'rollV', 60, 8, dt);
     // Walls and trunks: come closer at once, go back slowly. Too close, look over his head.
     head.copy(at);
     head.y += 1.35;

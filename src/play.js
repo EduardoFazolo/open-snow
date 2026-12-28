@@ -11,6 +11,7 @@ import { urge } from './motion/fall.js';
 import { Chase } from './chase.js';
 import { Input } from './input.js';
 import { settings } from './settings.js';
+import { recoil } from './recoil.js';
 import { Rumble, TOUCH } from './rumble.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
@@ -941,8 +942,7 @@ export class Play {
     this.shake += (rough - this.shake) * ease(8, dt);
     const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.g - 1, 0) * 0.45, 2.4) : 0;
     this.wasAir = !r.grounded;
-    this.joltV += hit * 0.55 - (this.jolt * 210 + this.joltV * 19) * dt;
-    this.jolt += this.joltV * dt;
+    recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55);
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
     // Riding, the lens sits on his helmet and looks a little down: sleeves, gloves and board come into the lower edge. On a chair, falling or at the straps it does not.
     const rides = this.ride || this.falling || this.strapping ? 0 : 1;

@@ -166,7 +166,7 @@ export class GameAudio {
   }
   /** Built during the title, silent until the first click lets it speak. */
   async start() {
-    if (this.ctx) return void (this.asleep || this.ctx.resume?.());
+    if (this.ctx) return void (this.away ? (this.woke = true) : this.asleep || this.ctx.resume?.());
     const Ctx = this.options.context ? null : globalThis.AudioContext;
     if (!this.options.context && !Ctx) return;
     const shape = { crisp: -3, body: -1, sweet: -6, ...this.options.shape },
@@ -401,8 +401,15 @@ export class GameAudio {
     // Nothing at all to be heard: the whole engine rests until he wants it back.
     clearTimeout(this.resting);
     if (this.options.context) return;
-    if (v > 0) this.asleep && ((this.asleep = false), this.ctx.resume());
+    if (v > 0) this.asleep && ((this.asleep = false), this.away ? (this.woke = true) : this.ctx.resume());
     else this.resting = setTimeout(() => ((this.asleep = true), this.ctx.suspend()), 600);
+  }
+  /** Nobody looks at the page: a hidden page draws no pictures, so nothing would tell the sounds of the ride to stop. All of it rests until he is back, then goes on if it was running. */
+  leave(away) {
+    if (!this.ctx || this.options.context || !!this.away === away) return;
+    this.away = away;
+    if (away) (this.woke = this.ctx.state === 'running'), this.ctx.suspend();
+    else if (this.woke && !this.asleep) this.ctx.resume();
   }
   /** Quickly but without a click, and all the way: setTargetAtTime alone never arrives at 0. */
   #turn(param, v, t) {

@@ -57,6 +57,24 @@ It was made on a MacBook Pro with an M3 Pro, where the full picture runs at abou
 
 Controllers work too, and every key can be changed in **Settings, Controls**.
 
+## To do
+
+Currently, this repo is closer to SnowSlop than OpenSnow, there's a lot here to get done:
+
+- [ ] Much smarter default graphics selection and more options of lowering graphics (like using non realistic but still pretty snow in slower machines)
+- [ ] Separate map only VS "game mode" (map only should be extremely fast and easy so anyone going to a ski resort and just needing a map can use it instead of having to load a full game they won't play)
+- [ ] The website and host it online without going bankrupt
+- [ ] Aim for steady 60fps on mobile
+- [ ] Faster loading
+- [ ] Resort Creation Pipeline
+- [ ] Volumetric Clouds
+- [ ] ADD SKIS
+- [ ] Add some other sports (skydive, wingsuit, paragliding, etc)
+- [ ] MMO mode / private mode and all that comes with it: invite links, layered lobbies, and so on. I think we can aim for hundreds of simultaneous players in the same mountain? Who knows.
+- [ ] VR mode (and optional camera body track?)
+
+My goal is to have a full lightweight (somehow) simulation of what it is to be in a ski resort, feeling less gamey and more realistic and the feeling of being in the snow, as well as helping people never get lost at resorts again. Feel free to fork and copy and yank whatever the hell you want, or to contribute if you'd like to help this improve!
+
 ## Contribute
 
 - **You know the place.** Something is wrong or missing: a run, a shop, a lift, the way light falls at four in the afternoon? [Open an issue](https://github.com/EduardoFazolo/open-snow/issues) and say where (the map shows heights and names).

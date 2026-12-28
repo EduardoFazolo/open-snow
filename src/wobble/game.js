@@ -39,6 +39,7 @@ export class WobbleSnow {
   balance = uniform(new THREE.Vector3(1, 1, 1)); // and what it takes for white
   tints = [1, 1, 1];
   whiter = 0.35;
+  cool = 0.9; // red to blue in sunlit snow, after the camera
   lamplit = 2.2; // his curve against the game's own
   night = uniform(0);
   around = uniform(new THREE.Vector3()); // what the whole sky lights the air with, in the game's brightness
@@ -138,7 +139,7 @@ export class WobbleSnow {
       white = this.whiter * (1 - sunny) * day * (1 - snowing), // while it snows all light is the same from everywhere, and his own exposure is right as it stands
       gains = m.map(v => clamp(all / Math.max(v, 1e-6), 0.4, 2.5) ** white), full = this.look.filled.value / this.look.scale.value, [r1, g1, b1] = [s.x * f + r * full, s.y * f + g * full, s.z * f + b * full]; // a warm sun and a blue sky, one over the other, are pink: snow in the sun may be warm, never pink
     gains[1] *= clamp(Math.sqrt(r1 * b1) / Math.max(g1, 1e-6), 0.9, 1.2) ** (sunny * clear);
-    [0.945, 0.98, 1.09].forEach((v, i) => (gains[i] *= v ** (sunny * clear))); // a camera out in the snow makes sunlit snow a hair cool, not cream
+    const warm = (clamp(this.cool / ((this.red = (m[0] * gains[0]) / Math.max(m[2] * gains[2], 1e-6))), 0.6, 1) ** (sunny * clear)) ** 0.5; gains[0] *= warm; gains[2] /= warm; gains[1] *= 0.965 ** (sunny * clear); // a camera out in the snow makes sunlit snow a hair cool, not cream; the colour of a low sun stays seen
     const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
     this.tints = gains.map(v => v * same);
     this.was1.set(x, 0, z); this.there = there; this.his = his;

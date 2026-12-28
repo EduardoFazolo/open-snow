@@ -17,10 +17,11 @@ export function mounds(x, z) {
   const n = layered(x / 3.4 + 0.6 * wave(x * 0.31 + 5, z * 0.31 + 5), z / 3.4 + 0.6 * wave(x * 0.31 + 19, z * 0.31 + 19), 2), here = 0.35 + 0.65 * smooth(-0.25, 0.4, layered(x * 0.043 + 70, z * 0.043 + 70, 2));
   return (0.2 * smooth(-0.18, 0.46, n) + 0.03 * (0.6 + wave(x * 0.83 + 13, z * 0.83 + 13))) * here;
 }
-/** Calm deep snow: wide swells, here and there a few round dents and cushions. */
+/** Calm deep snow: wide swells, and in places soft pillows with round dents between (`calm` there). */
 function calm(x, z) {
-  const few = smooth(0.02, 0.5, wave(x * 0.095 + 51, z * 0.095 + 51)), h = 0.16 + 0.34 * wave(x / 7.3 + 3, z / 7.3 + 3) + 0.09 * wave(x / 3.1 + 27, z / 3.1 + 27);
-  return few > 0 ? h + few * (0.055 * smooth(0.1, 0.85, wave(x / 1.25 + 83, z / 1.25 + 83)) - 0.075 * smooth(0.22, 0.9, wave(x / 0.95 + 61, z / 0.95 + 61))) : h;
+  const few = smooth(-0.1, 0.42, wave(x * 0.071 + 51, z * 0.071 + 51)), h = 0.18 + 0.34 * wave(x / 7.3 + 3, z / 7.3 + 3) + 0.11 * wave(x / 2.9 + 27, z / 2.9 + 27); if (few <= 0) return h;
+  const a = x * WIND[0] + z * WIND[1], b = -x * WIND[1] + z * WIND[0], bend = 0.55 * wave(x / 3.7 + 11, z / 3.7 + 11);
+  return h + few * (0.125 * smooth(-0.5, 0.62, wave(a / 2.3 + bend + 83, b / 1.05 + 1.6 * bend + 83)) - 0.085 * smooth(0.16, 0.85, wave(x / 0.92 + 61, z / 0.92 + 61)));
 }
 /** Long ribs along the wind (`ribs` there), 0 to 1. */
 function ribs(a, b, apart) {
@@ -37,6 +38,6 @@ export const reached = (high, round, steep) => smooth(1850, 2200, high) * smooth
 /** Metres the untouched snow lies above the survey at x, z. wild: 1 where only the wind has been (above it: how hard it blows there), 0 on a groomed run, down to -1 on bare asphalt. */
 export function drift(x, z, wild0) {
   const wild = Math.min(wild0, 1), much = Math.max(wild, 0), blows = Math.max(wild0 - 1, 0); let h = (much < 1 ? (1 - much) * mounds(x, z) : 0) + (much > 0 ? much * calm(x, z) : 0);
-  if (blows > 0) { const where = blows * smooth(-0.12, 0.35, wave(x * 0.037 + 9, z * 0.037 + 9)); if (where > 0) { const a = x * WIND[0] + z * WIND[1], b = -x * WIND[1] + z * WIND[0] + 1.1 * wave(x * 0.085 + 33, z * 0.085 + 33); h += where * (0.085 * ribs(a, b, 1.15) + 0.03 * ribs(a + 40, b + 40, 0.47)); } }
+  if (blows > 0) { const where = blows * smooth(-0.12, 0.35, wave(x * 0.037 + 9, z * 0.037 + 9)); if (where > 0) { const a = x * WIND[0] + z * WIND[1], b = -x * WIND[1] + z * WIND[0] + 1.1 * wave(x * 0.085 + 33, z * 0.085 + 33); h += where * (0.115 * ribs(a, b, 1.25) + 0.026 * ribs(a + 40, b + 40, 0.47)); } }
   return h * Math.min(1 + wild, 1) + 0.002 * layered(x * 13, z * 13, 3) + 0.008 * layered(x * 1.3 + 7, z * 1.3 + 7, 2);
 }

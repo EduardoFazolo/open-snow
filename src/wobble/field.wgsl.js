@@ -40,10 +40,10 @@ fn mounds(p: vec2<f32>) -> f32 {
   let bend = vec2<f32>(wbWave(p * 0.31 + 5.0), wbWave(p * 0.31 + 19.0)); let n = wbLayered(p / 3.4 + 0.6 * bend, 2); let here = 0.35 + 0.65 * smoothstep(-0.25, 0.40, wbLayered(p * 0.043 + 70.0, 2));
   return (0.20 * smoothstep(-0.18, 0.46, n) + 0.030 * (0.6 + wbWave(p * 0.83 + 13.0))) * here;
 }
-// Deep snow is calm: areas metres across with nothing on them. A few round dents and cushions as wide as a hip, close together in some places, none at all in most.
+// Deep snow is calm: areas metres across with nothing on them but wide swells. In other places the wind has laid it into soft pillows a step wide and twice as long, a hand high, with round dents between: no crease and no edge anywhere.
 fn calm(p: vec2<f32>) -> f32 {
-  let few = smoothstep(0.02, 0.50, wbWave(p * 0.095 + 51.0)); var h = 0.16 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.09 * wbWave(p / 3.1 + 27.0);
-  if (few > 0.0) { h += few * (0.055 * smoothstep(0.10, 0.85, wbWave(p / 1.25 + 83.0)) - 0.075 * smoothstep(0.22, 0.90, wbWave(p / 0.95 + 61.0))); } return h;
+  let few = smoothstep(-0.10, 0.42, wbWave(p * 0.071 + 51.0)); var h = 0.18 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.11 * wbWave(p / 2.9 + 27.0);
+  if (few > 0.0) { let q = windward(p); let bend = 0.55 * wbWave(p / 3.7 + 11.0); h += few * (0.125 * smoothstep(-0.50, 0.62, wbWave(vec2<f32>(q.x / 2.3 + bend, q.y / 1.05 + 1.6 * bend) + 83.0)) - 0.085 * smoothstep(0.16, 0.85, wbWave(p / 0.92 + 61.0))); } return h;
 }
 // Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres. Gives 0 to 1.
 fn ribs(q: vec2<f32>, apart: f32) -> f32 {
@@ -56,7 +56,7 @@ fn ribs(q: vec2<f32>, apart: f32) -> f32 {
 // wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
 fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
   var h = 0.0; if (much < 1.0) { h += (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
-  if (blows > 0.0) { let where1 = blows * smoothstep(-0.12, 0.35, wbWave(p * 0.037 + 9.0)); if (where1 > 0.0) { let q = windward(p) + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.085 * ribs(q, 1.15) + 0.030 * ribs(q + 40.0, 0.47)); } }
+  if (blows > 0.0) { let where1 = blows * smoothstep(-0.12, 0.35, wbWave(p * 0.037 + 9.0)); if (where1 > 0.0) { let q = windward(p) + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.115 * ribs(q, 1.25) + 0.026 * ribs(q + 40.0, 0.47)); } }
   h *= clamp(1.0 + wild, 0.0, 1.0);
   if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
   return h;

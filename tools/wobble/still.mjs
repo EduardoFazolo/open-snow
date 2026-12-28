@@ -26,7 +26,7 @@ try {
       const el = g.renderer.domElement, c = new OffscreenCanvas(el.width, el.height); c.getContext('2d').drawImage(el, 0, 0);
       const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); let t = ''; for (let j = 0; j < u.length; j += 32768) t += String.fromCharCode(...u.subarray(j, j + 32768));
       await g.renderer.backend.device.queue.onSubmittedWorkDone(); const k = g.sky.key;
-      return [btoa(t), `${el.width}x${el.height} high ${g.ground.height(x, z).toFixed(0)} groomed ${g.ground.surface(x, z, 0).toFixed(2)} sun ${g.sky.elevation.toFixed(1)} from ${((Math.atan2(k.x, -k.z) * 180) / Math.PI).toFixed(0)} exposure ${N?.exposure.value.toFixed(3)} filled ${(N?.look.filled.value / N?.look.scale.value).toFixed(2)} faced ${N?.faced.toFixed(2)} there ${N?.there.toFixed(2)}`];
+      return [btoa(t), `${el.width}x${el.height} high ${g.ground.height(x, z).toFixed(0)} groomed ${g.ground.surface(x, z, 0).toFixed(2)} sun ${g.sky.elevation.toFixed(1)} from ${((Math.atan2(k.x, -k.z) * 180) / Math.PI).toFixed(0)} exposure ${N?.exposure.value.toFixed(3)} filled ${(N?.look.filled.value / N?.look.scale.value).toFixed(2)} faced ${N?.faced.toFixed(2)} there ${N?.there.toFixed(2)} red ${N?.red?.toFixed(3)}`];
     }, n, way.slice(at + 1), +FRAMES);
     const file = `shots/${pre}_${name}${ways === 'now=' ? '' : '_' + way.slice(0, at)}.png`; writeFileSync(file, Buffer.from(data, 'base64')); console.log(file, told);
   }

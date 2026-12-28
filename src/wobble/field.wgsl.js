@@ -128,22 +128,26 @@ ${MAIN}
       }
       continue;
     }
-    if (s.a.w > 4.5) { // an arm, a leg, his back: the whole sheet it swept since the last picture in one piece, so no ridge is left between one picture and the next
-      let radius = s.much.y; let go = s.go.xz; let bar = 0.5 * (s.aT.xz + s.bT.xz - s.a.xz - s.b.xz); let e = p - 0.5 * (s.a.xz + s.b.xz) + 0.5 * go; let turn1 = bar.x * go.y - bar.y * go.x;
-      var u = 0.5; var t1 = 1.0; if (abs(turn1) > 1e-5) { u = clamp((e.x * go.y - e.y * go.x) / turn1, 0.0, 1.0); t1 = clamp((bar.x * e.y - bar.y * e.x) / turn1, 0.0, 1.0); }
-      var middle = vec3<f32>(0.0);
-      for (var j = 0; j < 4; j++) {
-        let f = mix(s.a.xyz, s.aT.xyz, u); let to = mix(s.b.xyz, s.bT.xyz, u) - f; t1 = select(clamp(dot(p - f.xz, to.xz) / dot(to.xz, to.xz), 0.0, 1.0), 1.0, dot(to.xz, to.xz) < 1e-8);
-        let g = mix(s.a.xyz, s.b.xyz, t1); let on = mix(s.aT.xyz, s.bT.xyz, t1) - g; u = select(clamp(dot(p - g.xz, on.xz) / dot(on.xz, on.xz), 0.0, 1.0), 0.5, dot(on.xz, on.xz) < 1e-8); middle = g + on * u;
+    if (s.a.w > 4.5) { // an arm, a leg, his back: all it swept since the last picture, in pieces of a few centimetres. In one piece, what it shoves aside lay in heaps as far apart as he comes in a picture, and a leg that trails behind left a step at each: the furrow had ribs like a tyre
+      let radius = s.much.y; let room = radius * 3.4 + 0.06; if (any(p < min(min(s.a.xz, s.b.xz), min(s.aT.xz, s.bT.xz)) - room) || any(p > max(max(s.a.xz, s.b.xz), max(s.aT.xz, s.bT.xz)) + room)) { continue; }
+      let looks = clamp(i32(max(length(s.b.xz - s.a.xz), length(s.bT.xz - s.aT.xz)) / 0.04) + 1, 1, 40); let ragged = 0.35 * radius * wbLayered(w * 3.1, 3);
+      var under = 1e6; var free = 1e3; var heap = 0.0; var g = s.a.xyz; var gT = s.aT.xyz;
+      for (var j = 1; j <= looks; j++) {
+        let f = g; let fT = gT; let part = f32(j) / f32(looks); g = mix(s.a.xyz, s.b.xyz, part); gT = mix(s.aT.xyz, s.bT.xyz, part);
+        let go = 0.5 * (g + gT - f - fT); let bar = 0.5 * (fT + gT - f - g); let e = p - 0.5 * (f.xz + fT.xz) + 0.5 * bar.xz; let turn1 = bar.x * go.z - bar.z * go.x;
+        var u = 0.5; var t1 = 1.0; var middle = g; if (abs(turn1) > 1e-6) { u = clamp((e.x * go.z - e.y * go.x) / turn1, 0.0, 1.0); t1 = clamp((bar.x * e.y - bar.z * e.x) / turn1, 0.0, 1.0); } // exact where it swept over this spot; else the nearest point, along the way and along the bar in turns
+        for (var k1 = 0; k1 < 3; k1++) {
+          let from1 = mix(f, g, t1); let on = mix(fT, gT, t1) - from1; let l1 = dot(on.xz, on.xz); if (l1 > 1e-8) { u = clamp(dot(p - from1.xz, on.xz) / l1, 0.0, 1.0); }
+          let start = mix(f, fT, u); let to = mix(g, gT, u) - start; let l2 = dot(to.xz, to.xz); if (l2 > 1e-8) { t1 = clamp(dot(p - start.xz, to.xz) / l2, 0.0, 1.0); } middle = start + to * t1;
+        }
+        let off = p - middle.xz; let bare1 = length(off); let d = bare1 + ragged * smoothstep(0.45, 0.95, bare1 / radius);
+        let deep = max(0.0, ground - dot(bed.slope, off) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
+        if (d < radius) { under = min(under, middle.y - sqrt(radius * radius - d * d)); }
+        let far = length(go.xz); let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54); free = min(free, outward);
+        if (outward > 0.0 && outward < 6.0 && deep > 0.002 && far > 1e-4) { heap += outward * exp(1.0 - outward) * smoothstep(-0.25, 0.6, dot(off, go.xz) / (bare1 * far + 1e-6)) * deep * far / (2.0 * mouth); } // it shoves up what lies before and beside it, never what it has just left behind
       }
-      let off = p - middle.xz; var d = length(off); if (d > radius * 3.4 + 0.06) { continue; } d += 0.35 * radius * wbLayered(w * 3.1, 3) * smoothstep(0.45, 0.95, d / radius);
-      let deep = max(0.0, ground - dot(bed.slope, off) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
-      if (d < radius) { let under = middle.y - sqrt(radius * radius - d * d); if (height > under) { t.packed = max(t.packed, 0.35 * smoothstep(0.0, 0.06, height - under)); t.loose *= 0.82; height = under; } }
-      let far = length(go); let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54); // it shoves up what lies before and beside it, never what it has just left behind
-      if (outward > 0.0 && outward < 6.0 && deep > 0.002 && far > 0.002) {
-        let pile = outward * exp(1.0 - outward) * max(0.0, rough) * smoothstep(-0.25, 0.6, dot(off, go) / (length(off) * far + 1e-6)) * (1.0 - smoothstep(0.02, 0.16, height - ground)); let share = min(deep * far / (2.0 * mouth) * 0.17 * s.much.x, 0.05);
-        height += pile * share; t.loose = min(1.0, t.loose + pile * share * 40.0);
-      }
+      if (height > under) { t.packed = max(t.packed, 0.35 * smoothstep(0.0, 0.06, height - under)); t.loose *= 0.82; height = under; }
+      if (free > 0.0 && heap > 0.0) { let more = min(heap * 0.17 * s.much.x, 0.05) * max(0.0, rough) * (1.0 - smoothstep(0.02, 0.16, height - ground)); height += more; t.loose = min(1.0, t.loose + more * 40.0); }
       continue;
     }
     if (s.a.w > 2.5) { // a boot: flat, with a tread, pressed straight down

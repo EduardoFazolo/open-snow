@@ -45,7 +45,7 @@ fn mounds(p: vec2<f32>) -> f32 {
 // Deep snow is calm: areas metres across with nothing on them but wide swells. In other places the wind has laid it into soft pillows a step wide and twice as long, a hand high, with round dents between: no crease and no edge anywhere.
 fn calm(p: vec2<f32>) -> f32 {
   let few = smoothstep(-0.10, 0.42, wbWave(p * 0.071 + 51.0)); var h = 0.18 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.11 * wbWave(p / 2.9 + 27.0);
-  if (few > 0.0) { let q = windward(p); let bend = 0.55 * wbWave(p / 3.7 + 11.0); h += few * (0.125 * smoothstep(-0.50, 0.62, wbWave(vec2<f32>(q.x / 2.3 + bend, q.y / 1.05 + 1.6 * bend) + 83.0))); } return h;
+  if (few > 0.0) { let q = windward(p); h += few * 0.13 * smoothstep(-0.62, 0.70, wbWave(q / vec2<f32>(3.4, 1.8) + 83.0) + 0.22 * wbWave(q / vec2<f32>(1.5, 1.1) + 40.0)); } return h;
 }
 // Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres, nearly straight: with twice the step between pieces it wandered by 40 cm, and seen lengthwise that was a zigzag. Gives 0 to 1.
 fn ribs(q: vec2<f32>, apart: f32) -> f32 {

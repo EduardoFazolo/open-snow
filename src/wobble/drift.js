@@ -20,8 +20,8 @@ export function mounds(x, z) {
 /** Calm deep snow: wide swells, and in places soft pillows with round dents between (`calm` there). */
 function calm(x, z) {
   const few = smooth(-0.1, 0.42, wave(x * 0.071 + 51, z * 0.071 + 51)), h = 0.18 + 0.34 * wave(x / 7.3 + 3, z / 7.3 + 3) + 0.11 * wave(x / 2.9 + 27, z / 2.9 + 27); if (few <= 0) return h;
-  const a = x * WIND[0] + z * WIND[1], b = -x * WIND[1] + z * WIND[0], bend = 0.55 * wave(x / 3.7 + 11, z / 3.7 + 11);
-  return h + few * (0.125 * smooth(-0.5, 0.62, wave(a / 2.3 + bend + 83, b / 1.05 + 1.6 * bend + 83)));
+  const a = x * WIND[0] + z * WIND[1], b = -x * WIND[1] + z * WIND[0];
+  return h + few * 0.13 * smooth(-0.62, 0.7, wave(a / 3.4 + 83, b / 1.8 + 83) + 0.22 * wave(a / 1.5 + 40, b / 1.1 + 40));
 }
 /** Long ribs along the wind (`ribs` there), 0 to 1. */
 function ribs(a, b, apart) {

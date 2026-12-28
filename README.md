@@ -67,4 +67,6 @@ If you use a coding agent, it will find `AGENTS.md` by itself.
 
 ## Credits
 
+**Special thanks** to [dxu](https://github.com/dxu/wobble-fx) ([@wobsobby](https://x.com/wobsobby)): the snow you ride on is a port of their wobble-fx. If you like it, [sponsor them](https://github.com/sponsors/dxu). And to [three.js](https://threejs.org), which draws all of it.
+
 The mountain is built on the work of IGN, the OpenStreetMap contributors, BRGM and GLIMS; the look of the snow is a port of [wobble-fx](https://github.com/dxu/wobble-fx). Everything and everybody is named in [CREDITS.md](CREDITS.md).

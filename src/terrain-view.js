@@ -10,6 +10,7 @@ import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, firm, firmCode, inside, walks } from './snow/ways.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Ice } from './snow/ice.js';
+import { lumpMap } from './snow/chop.js';
 import { heaped } from './wobble/thing.js';
 import { Lamps, lampGlow, lampSnow, lampThing } from './snow/lamps.js';
 import { dye } from './resort/dye.js';
@@ -1108,7 +1109,7 @@ export class TerrainView {
     // cut off at its border they left a scratch all along it.
     const planed = (p, cut) => (tracks.snow ? smoothstep(-0.025, -0.004, cut) : smoothstep(-0.14, 0, cut).mul(clearFn({ p, a: tracks.lieAt, b: tracks.lie })));
     const wob = (this.wobble = tracks.wobble), wobMark = property('float', 'wbMark'); // the snow of wobble-fx (src/wobble/)
-    if (wob) Object.assign(wob.look.maps, this.snowDay.old);
+    if (wob) Object.assign(wob.look.maps, this.snowDay.old, { heap: texture(lumpMap) });
     this.snowDay.anchor = (p, eye) => { // eye: compute steps have no camera and must name it
       if (wob) return vec2(ground3(p).x.add(wellFn(p, eye).x), texture(ctl, uvOf(p)).level(0).r);
       const cut = tracks.snow ? tracks.snow.dent(p, scans.grain) : trodden(p).x;
@@ -1605,7 +1606,7 @@ export class TerrainView {
           if (skips) If(snowShare.lessThan(0.998), before); else before();
           If(snowShare.greaterThan(0.002), () => {
             const kind = !far ? this.ice.at({ p, px, street: this.firmAt(p).mul(0.8), where: smoothstep(0.15, 0.6, this.ctlOf(p).x).mul(isWall.select(0, 1)).toVar() }) : null, where1 = kind ? smoothstep(0.15, 0.6, this.ctlOf(p).x) : null, slick = kind ? kind.on.mul(kind.dust.mul(0.65).oneMinus()).toVar() : null, scraped = kind ? vec2(kind.streak.add(kind.edge.mul(0.035))).toVar() : null; // down to the ice to the ice, glazed, soaked (src/snow/ice.js)
-            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on) } : {}), near3, away: far, far: dist, dx: foot1x.mul(CRISP), dy: foot1y.mul(CRISP), slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
+            const look = (more = {}) => wob.look.color({ ...(kind ? { grain: wob.look.grain.mul(slick.mul(0.9).oneMinus()), ice: vec4(scraped, 0, kind.on), run: where1.mul(this.firmAt(p).oneMinus()) } : {}), near3, away: far, far: dist, dx: foot1x.mul(CRISP), dy: foot1y.mul(CRISP), slope: isWall.select(nw.xz.negate().div(nw.y.max(0.2)), g.yz.add(well.yz)), lit: open1, world: p, by: scans.grain, ...more });
             const snow = worked && !far ? vec3(0).toVar() : look();
             if (worked && !far) If(worked.there.greaterThan(0), () => { // what hands have shaped, or the shade and the walls it puts before the snow beside it. Asked only while there is any: else it cost every picture of a ride 0.4 ms
               const beside = vec2(1).toVar();

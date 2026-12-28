@@ -57,7 +57,7 @@ fn ribs(q: vec2<f32>, apart: f32) -> f32 {
 }
 // wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
 fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
-  var h = 0.0; if (much < 1.0) { h += (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
+  var h = 0.0; if (much < 1.0) { h += 0.35 * (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
   if (blows > 0.0) { let q0 = windward(p); let where1 = blows * smoothstep(0.08, 0.66, wbWave(q0 * vec2<f32>(0.030, 0.105) + 9.0)); if (where1 > 0.0) { let q = q0 + vec2<f32>(0.0, 1.3 * wbWave(p * 0.030 + 33.0)); h += where1 * (0.135 * ribs(q, 1.45) + 0.010 * ribs(q + 40.0, 0.47)); } }
   h *= clamp(1.0 + wild, 0.0, 1.0);
   if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
@@ -257,16 +257,17 @@ export const composing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
 @group(0) @binding(6) var detail: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var height: texture_storage_2d<r32float, write>;
 ${old(8)}
-var<private> rough: f32; var<private> lies: f32;
+var<private> rough: f32; var<private> lies: f32; var<private> heaped: f32;
 fn added(c: vec2<i32>, p: vec2<f32>) -> f32 {
   var t = Track(0.0, 0.0, 0.0); if (inside(c)) { t = open1(tracks[cellOf(c)]); } // beyond the edge nothing has happened yet; what is stored there belongs to the other side
   let l1 = max(0.0, log2(A.cell / 0.001074)); let l2 = max(0.0, log2(A.cell / 0.00042));
   let o = oldAt(c); lies = max(t.loose, o.y * (1.0 - smoothstep(0.0, 0.3, t.packed))) - A.coarse * t.packed; // on the wide map less than 0: his own track, for the picture (look.js)
-  return t.h + o.x + max(max(t.loose, 0.6 * lies), rough * (1.0 - t.packed)) * ((textureSampleLevel(clods, smooth1, p / 1.1 + A.clod.xy, l1).r - 0.14) * 0.032 + (textureSampleLevel(clods, smooth1, p / 0.43 + A.clod.zw, l2).r - 0.14) * 0.013);
+  return t.h + o.x + max(max(t.loose, heaped * lies), rough * (1.0 - t.packed)) * ((textureSampleLevel(clods, smooth1, p / 1.1 + A.clod.xy, l1).r - 0.14) * 0.032 + (textureSampleLevel(clods, smooth1, p / 0.43 + A.clod.zw, l2).r - 0.14) * 0.013);
 }
 ${MAIN}
   let p = (vec2<f32>(c - A.c0) + 0.5) * A.cell; let bed = bedAt(c); let own = textureSampleLevel(small, smooth1, uvIn(p), 0.0); let g = A.cell;
-  rough = 0.30 * smoothstep(0.12, 0.55, wbLayered((vec2<f32>(c) + 0.5) * g * 0.75 + 5.0, 2));
+  heaped = mix(0.08, 0.6, clamp(bed.wild * 2.0, 0.0, 1.0)); // on a run the crumbs come point by point (wbCrumbs in look.js)
+  rough = mix(0.3, 1.0, clamp(bed.wild * 2.0, 0.0, 1.0)) * 0.30 * smoothstep(0.12, 0.55, wbLayered((vec2<f32>(c) + 0.5) * g * 0.75 + 5.0, 2));
   let l = added(c - vec2<i32>(1, 0), p - vec2<f32>(g, 0.0)); let r = added(c + vec2<i32>(1, 0), p + vec2<f32>(g, 0.0)); let d = added(c - vec2<i32>(0, 1), p - vec2<f32>(0.0, g)); let u = added(c + vec2<i32>(0, 1), p + vec2<f32>(0.0, g)); let here = added(c, p);
   textureStore(detail, wrap(c), vec4<f32>(bed.slope + own.yz + vec2<f32>(r - l, u - d) / (2.0 * g), own.x + here, lies)); textureStore(height, wrap(c), vec4<f32>(bed.h + own.x + here, 0.0, 0.0, 0.0)); }`;
 const four = (from, at) => `0.25 * (textureLoad(${from}, ${at}, 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 0), 0) + textureLoad(${from}, ${at} + vec2<i32>(0, 1), 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 1), 0))`;

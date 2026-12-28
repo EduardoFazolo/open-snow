@@ -234,6 +234,7 @@ export class WobbleSnow {
     this.rects.send();
     if (Number.isFinite(x + z)) this.#air(e, dt, before, pushes);
     this.device.queue.submit([e.finish()]);
+    const day1 = this.terrain.snowDay, state = day1.state; this.look.used.value = this.film ? 0 : clamp((state.tracked - 0.1) / 0.4, 0, 1) * (1 - state.fresh) * (1 - (h?.buried ?? 0));
     this.look.follow(this.cam.position, this.near.mid, this.wide.mid, this.vast.mid);
     const { corner, cell } = this.powder.now;
     this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / (BOX * cell), this.powder.started ? 1 : 0);

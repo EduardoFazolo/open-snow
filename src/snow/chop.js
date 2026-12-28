@@ -7,6 +7,7 @@ import { closeSpan, midSpan, wideSpan, fitted } from '../replay/snow-history.js'
 // Broken snow on a ridden run: lumps of every size with a true height (tools/bake_chop.py lays each one down for itself). Free riding only.
 // How much of it lies somewhere is told by sinking the whole field into the ground: where little lies only the highest lumps look out, each still whole and in its
 // own shape. Fading them instead would turn them into flat stains.
+const wobbles = typeof location !== 'undefined' && new URLSearchParams(location.search).get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of src/wobble/ lays the crumbs, the one before it the lumps
 export const lumpMap = Object.assign(letGo(new Texture()), {
   wrapS: RepeatWrapping,
   wrapT: RepeatWrapping,
@@ -18,7 +19,7 @@ export const lumpMap = Object.assign(letGo(new Texture()), {
   magFilter: NearestFilter,
 });
 if (typeof document !== 'undefined')
-  bringPicture(lightNew ? '/scan/crumble.webp' : '/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
+  bringPicture(lightNew || wobbles ? '/scan/crumble.webp' : '/scan/chop.webp', at => new ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(lumpMap, { image, needsUpdate: true }));
 
 // x, y: slope of the lumps east and south. w: how much sun gets past the lumps beside it.
 const lumps =

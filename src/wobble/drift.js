@@ -37,7 +37,7 @@ export const REACH = 48;
 export const reached = (high, round, steep) => smooth(1850, 2200, high) * smooth(-0.6, 2.2, high - round) * (1 - smooth(0.42, 0.7, steep));
 /** Metres the untouched snow lies above the survey at x, z. wild: 1 where only the wind has been (above it: how hard it blows there), 0 on a groomed run, down to -1 on bare asphalt. */
 export function drift(x, z, wild0) {
-  const wild = Math.min(wild0, 1), much = Math.max(wild, 0), blows = Math.max(wild0 - 1, 0); let h = (much < 1 ? (1 - much) * mounds(x, z) : 0) + (much > 0 ? much * calm(x, z) : 0);
+  const wild = Math.min(wild0, 1), much = Math.max(wild, 0), blows = Math.max(wild0 - 1, 0); let h = (much < 1 ? 0.35 * (1 - much) * mounds(x, z) : 0) + (much > 0 ? much * calm(x, z) : 0);
   if (blows > 0) { const a = x * WIND[0] + z * WIND[1], b0 = -x * WIND[1] + z * WIND[0], where = blows * smooth(0.08, 0.66, wave(a * 0.03 + 9, b0 * 0.105 + 9)); if (where > 0) { const b = b0 + 1.3 * wave(x * 0.03 + 33, z * 0.03 + 33); h += where * (0.135 * ribs(a, b, 1.45) + 0.01 * ribs(a + 40, b + 40, 0.47)); } }
   return h * Math.min(1 + wild, 1) + 0.002 * layered(x * 13, z * 13, 3) + 0.008 * layered(x * 1.3 + 7, z * 1.3 + 7, 2);
 }

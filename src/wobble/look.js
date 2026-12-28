@@ -59,12 +59,13 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
   // The crust from above, and from the side where the snow is steep, so it never stretches.
   var sides = pow(abs(up), vec3<f32>(5.0)) * vec3<f32>(1.0, 1.6, 1.0); sides /= sides.x + sides.y + sides.z; var tip = vec3<f32>(0.0); var pits = 0.0; let rough = detail.w;
-  if (sides.y > 0.03) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
-  if (sides.x > 0.03) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
-  if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
+  // Packed snow is planed smooth, and a crumb is small already: the tufts of calm snow lay over both like hair. Where next to nothing of them is left they are not worked out.
+  let tufts = (1.0 - 0.62 * run) * (1.0 - 0.92 * crumbs); let least = select(9.0, 0.03, tufts > 0.12);
+  if (sides.y > least) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
+  if (sides.x > least) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
+  if (sides.z > least) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
   let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far);
-  // Packed snow is planed smooth, and a crumb is small already: the tufts of calm snow lay over both like hair.
-  tip *= (1.0 - 0.62 * run) * (1.0 - 0.92 * crumbs); pits = mix(pits, 0.5, max(0.55 * run, 0.9 * crumbs));
+  tip *= tufts; pits = mix(pits, 0.5, max(0.55 * run, 0.9 * crumbs));
   let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
   pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
   let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let meets = dot(up, sun); let whole = mix(wbSoft(meets), max(0.0, meets), max(kn, kw));

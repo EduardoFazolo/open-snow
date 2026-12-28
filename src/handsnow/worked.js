@@ -1,7 +1,8 @@
 // Worked snow in the game's ground: hands change it (clay.js), a second core makes its surface (clay-work.js), and here it becomes part of the ground's own
 // drawing. It is drawn in the ground's first step, as bare shape; the paint, light, air and shade are the ground's own, so there is no seam.
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, uniform, varying, vec2, vec4 } from 'three/tsl';
+import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, varying, vec2, vec4 } from 'three/tsl';
+import { uniform } from '../shared.js';
 import { Clay, Floor, FINE, REACH, SIDE, SQUARE, B, tileOf } from './clay.js';
 import { Keep, STEP, WIDE as PLACE, install, used } from './keep.js';
 import { fold } from '../walls.js';

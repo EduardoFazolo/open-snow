@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, Loop, Return, Discard, wgslFn, storage, uniform, uniformArray, instanceIndex, positionGeometry, attribute, varying,
+  Fn, If, Loop, Return, Discard, wgslFn, storage, instanceIndex, positionGeometry, attribute, varying,
   positionWorld, cameraPosition, texture, vec2, vec3, vec4, float, uint, sin, cos, atan, asin, mix, smoothstep, step, normalize,
   dot, cross, length, max, min, abs, floor, fract, sqrt, pow, exp, log2, mrt, screenCoordinate, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, vertexIndex, atomicAdd, atomicStore, atomicLoad, mat3, mat4, output, bool,
 } from 'three/tsl';
+import { uniform, uniformArray } from '../shared.js';
 import { Fall } from './fall.js';
 import { Litter } from './litter.js';
 import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS, thorns } from './library.js';

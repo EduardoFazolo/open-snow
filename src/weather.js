@@ -28,7 +28,6 @@ import {
   smoothstep,
   sqrt,
   texture,
-  uniform,
   varying,
   Break,
   vec2,
@@ -39,6 +38,7 @@ import {
   wgslFn,
   sampler,
 } from 'three/tsl';
+import { uniform } from './shared.js';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
 // are, how much sun comes through, and banks of cloud in the valleys. Films bring their own, measured from the picture.
 const PUFFS = 24,

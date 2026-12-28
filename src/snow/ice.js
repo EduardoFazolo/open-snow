@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { If, dot, float, max, mix, normalize, pow, reflect, smoothstep, storage, struct, uniform, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { If, dot, float, max, mix, normalize, pow, reflect, smoothstep, storage, struct, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { uniform } from '../shared.js';
 // The kinds of snow in the picture: where skis have scraped a steep run down to the ice, where sun and frost have glazed a slope, where wheels have polished a street.
 // What lies where is worked out elsewhere, square by square of 8 m (`field` in src/snow/state.js); here is only how it looks. Nothing is kept
 // and nothing is painted ahead: how early a spot is scraped bare lies in the noise, so ice grows out of its first patches and new snow closes it from the edges.

@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { uniform, texture3D, cameraPosition, vec3, vec4, float, mix, exp, length, dot } from 'three/tsl';
+import { texture3D, cameraPosition, vec3, vec4, float, mix, exp, length, dot } from 'three/tsl';
+import { uniform } from '../shared.js';
 import { noiseTexture } from '../noise.js';
 /** The light and weather a forest stands in, in its simplest form: one sun, an even sky, thin haze, no shadows. A game hands over its own object with the
     same names instead. Positions are in metres, y up. wp: place in the world, p: vec2(x, z), n: a direction of length 1. */

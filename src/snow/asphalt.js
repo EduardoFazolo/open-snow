@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
+import { uniform, uniformArray } from '../shared.js';
 import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
 import { noiseAt } from '../noise.js';
 import { chosen, chosenPanes } from './lights.js';

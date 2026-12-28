@@ -1,5 +1,6 @@
 import { Vector4 } from 'three/webgpu';
-import { If, Loop, distance, dot, mix, smoothstep, uint, uniform, uniformArray, vec2, wgslFn } from 'three/tsl';
+import { If, Loop, distance, dot, mix, smoothstep, uint, vec2, wgslFn } from 'three/tsl';
+import { uniform, uniformArray } from '../shared.js';
 import { LAMPS, REACH, head } from '../resort/lampfile.js';
 // The light of the street lamps on the snow. It comes from where the lantern hangs: the slopes of wheel ways, paths, dents and heaps turn towards it or away from it, most of
 // all where it comes in flat between two lamps. A map of light could not do that: it says how much, never from where.

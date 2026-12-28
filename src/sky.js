@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { Fn, wgslFn, uniform, textureStore, instanceIndex, uvec2, vec4 } from 'three/tsl';
+import { Fn, wgslFn, textureStore, instanceIndex, uvec2, vec4 } from 'three/tsl';
+import { uniform } from './shared.js';
 import { sunAt } from './daytime.js';
 // Atmosphere (Rayleigh, Mie, ozone). The panorama is solved on the GPU, cheap enough to redo while the sun
 // moves; the few numbers the lights need are solved on the CPU with the same constants.

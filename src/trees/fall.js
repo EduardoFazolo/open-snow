@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { Fn, mrt, uniform, uniformArray, instanceIndex, positionGeometry, cameraProjectionMatrix, cameraViewMatrix, cameraPosition, varying, vec2, vec3, vec4, float, uint, fract, sin, cos, exp, max, min, mix, step, smoothstep, length, dot, normalize, pow, select } from 'three/tsl';
+import { Fn, mrt, instanceIndex, positionGeometry, cameraProjectionMatrix, cameraViewMatrix, cameraPosition, varying, vec2, vec3, vec4, float, uint, fract, sin, cos, exp, max, min, mix, step, smoothstep, length, dot, normalize, pow, select } from 'three/tsl';
+import { uniform, uniformArray } from '../shared.js';
 // Snow let go by a tree: lumps that drop straight, and the powder that hangs behind them, drifts off and lights up against the sun.
 // Every flake's whole way is worked out from its number and the time since the tree was touched, so nothing has to be kept or moved about.
 const SLOTS = 12, EACH = 640, WIND = [0.88, -0.48];

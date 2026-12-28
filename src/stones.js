@@ -6,8 +6,6 @@ import {
   Return,
   Discard,
   storage,
-  uniform,
-  uniformArray,
   instanceIndex,
   positionGeometry,
   attribute,
@@ -41,8 +39,8 @@ import {
   sampler,
   atomicAdd,
   atomicStore,
-  atomicMin,
-} from 'three/tsl';
+  atomicMin, uniform as ownUniform } from 'three/tsl';
+import { uniform, uniformArray } from './shared.js';
 import { StoneField } from './stone-field.js';
 import { maps, halved } from './graphics.js';
 // The stones of the real mountain, chosen and drawn by the graphics chip. Every shape is one measured surface (tools/bake_stone_shapes.py):
@@ -285,7 +283,7 @@ export class Stones {
       SHAPES = this.kinds,
       cast = level === 3,
       room = cast ? CASTS : ROOM[level],
-      which = uniform(0, 'uint').onObjectUpdate(({ object }) => object.userData.shape),
+      which = ownUniform(0, 'uint').onObjectUpdate(({ object }) => object.userData.shape),
       id = storage(this.lists[level], 'uint', room * SHAPES)
         .toReadOnly()
         .element(instanceIndex.add(which.mul(room))),

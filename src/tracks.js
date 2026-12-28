@@ -4,8 +4,6 @@ import {
   wgslFn,
   storage,
   instancedArray,
-  uniform,
-  uniformArray,
   instanceIndex,
   If,
   int,
@@ -14,6 +12,7 @@ import {
   float,
   smoothstep,
 } from 'three/tsl';
+import { uniform, uniformArray } from './shared.js';
 import { maps } from './graphics.js';
 // Snow that remembers. A 41 m window of depth at 2 cm, kept on the GPU and wrapped around the player.
 // Boards and boots press into it, and the surface mesh, its normals and its shading all read the same numbers.

@@ -36,7 +36,6 @@ import {
   Fn,
   wgslFn,
   texture,
-  uniform,
   ivec3,
   vec2,
   vec3,
@@ -71,7 +70,9 @@ import {
   sin,
   screenCoordinate,
   select,
+  uniform as ownUniform,
 } from 'three/tsl';
+import { uniform } from './shared.js';
 
 const PALE = new THREE.Color(),
   BANDS = 200,
@@ -970,8 +971,8 @@ export class TerrainView {
       return vec4(a.xy.div(a.w).sub(b.xy.div(b.w)), smoothstep(75, 14, length(wp.sub(cameraPosition))), 1);
     };
 
-    const lod = uniform(1).onObjectUpdate(({ object }) => object.userData.step),
-      at = uniform(new THREE.Vector2()).onObjectUpdate(({ object }, u) => u.value.set(object.position.x, object.position.z));
+    const lod = ownUniform(1).onObjectUpdate(({ object }) => object.userData.step),
+      at = ownUniform(new THREE.Vector2()).onObjectUpdate(({ object }, u) => u.value.set(object.position.x, object.position.z));
     const slopeAt = (p, y, pm) =>
         slopeFn({
           p,

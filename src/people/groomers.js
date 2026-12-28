@@ -4,9 +4,8 @@
 // By day there is nothing: no machine, no drawing, no work.
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, attribute, cameraPosition, cross, dot, exp, float, fract, fwidth, length, luminance, max, min, mix, mrt, normalize, normalWorld, positionGeometry, positionWorld, pow, sin, smoothstep, step, uniform,
-  varying, vec2, vec3, vec4,
-} from 'three/tsl';
+  abs, atan, attribute, cameraPosition, cross, dot, exp, float, fract, fwidth, length, luminance, max, min, mix, mrt, normalize, normalWorld, positionGeometry, positionWorld, pow, sin, smoothstep, step,   varying, vec2, vec3, vec4, uniform as ownUniform } from 'three/tsl';
+import { uniform } from '../shared.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paint } from '../resort/details.js';
 
@@ -234,7 +233,7 @@ export class Groomers {
     return g.setIndex(idx);
   }
   #materials() {
-    const t = this.terrain, each = (v, k) => uniform(v).onObjectUpdate(({ object }, u) => (typeof v === 'number' ? object.userData.own[k] : void u.value.copy(object.userData.own[k]))),
+    const t = this.terrain, each = (v, k) => ownUniform(v).onObjectUpdate(({ object }, u) => (typeof v === 'number' ? object.userData.own[k] : void u.value.copy(object.userData.own[k]))),
       place = each(new THREE.Matrix4(), 'place'), was = each(new THREE.Matrix4(), 'was'), run = each(0, 'run'), lit = each(0, 'lit'), phase = each(0, 'phase');
     this.time = uniform(0);
 

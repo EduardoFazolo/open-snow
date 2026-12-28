@@ -3,8 +3,6 @@ import {
   Fn,
   If,
   wgslFn,
-  uniform,
-  uniformArray,
   instanceIndex,
   textureStore,
   texture,
@@ -26,6 +24,7 @@ import {
   sqrt,
   smoothstep,
 } from 'three/tsl';
+import { uniform, uniformArray } from './shared.js';
 import { maps } from './graphics.js';
 // The look of untouched snow does not depend on where you stand, so it is painted once per spot, not once per pixel per frame.
 // Eight square maps lie nested around the rider, each twice as wide as the one inside. When the rider moves on, only the strip of

@@ -3,7 +3,8 @@ import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-cl
 import { SnowHistory, snowMap, fitted, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
-import { If, float, max, mix, smoothstep, texture, uniform, vec3, wgslFn as plain } from 'three/tsl';
+import { If, float, max, mix, smoothstep, texture, vec3, wgslFn as plain } from 'three/tsl';
+import { uniform } from './shared.js';
 import { glow } from './snow/glow.js';
 import { chop, lumpMap } from './snow/chop.js';
 import { lightNew } from './snowlight/on.js';

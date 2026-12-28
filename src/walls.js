@@ -3,7 +3,8 @@
 import * as THREE from 'three/webgpu';
 import { weights, slopes } from './ground.js';
 import { pause } from './load.js';
-import { Fn, If, attribute, cameraPosition, fwidth, mix, smoothstep, positionGeometry, storage, texture, uniform, varying, varyingProperty, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { Fn, If, attribute, cameraPosition, fwidth, mix, smoothstep, positionGeometry, storage, texture, varying, varyingProperty, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { uniform } from './shared.js';
 
 const SLOTS = 2048, // pictures held on the graphics chip at once
   SPAN = 512, // metres of the map that says where walls take over; it wraps round

@@ -1,8 +1,10 @@
-import { Banks, banks, surveyed } from './snow-banks.js';
+import { Banks, banks, surveyed, spare } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
 import { maps } from '../graphics.js';
 import { lightNew } from '../snowlight/on.js';
+import { rim } from '../snow/rim.js';
+import { NOISE } from '../wobble/noise.js';
 
 const full1 = maps === 2 ? 3072 : 1536, size = full1, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
@@ -47,7 +49,7 @@ const paint =
       let ribs=textureSampleLevel(clods,tile,(strip.origin+(p.xy-1.0)*strip.pixel)/9.0,1.0);
       h=0.00125*cos(139.63*lane+2.5*ribs.z)*smoothstep(0.22,0.74,ribs.w)*(1.0-0.82*strip.tracked);
       // Only where the machine really was: the lanes are known sixty metres to both sides of a run, and thin parallel lines ran through all the deep snow beside it.
-      h*=smoothstep(0.35,0.80,textureSampleLevel(survey,tile,(strip.origin+(p.xy-1.0)*strip.pixel-2.0*floor(strip.origin*0.5)+4.0)/SURVEY,0.0).x);
+      h*=smoothstep(0.35,0.80,textureSampleLevel(survey,tile,(strip.origin+(p.xy-1.0)*strip.pixel-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY,0.0).x);
     }
   }
   let pile=bank(strip.origin+(p.xy-1.0)*strip.pixel);
@@ -305,12 +307,12 @@ const lumps = {
     ['rim*(0.235+0.094*broken.z)', 'rim*(0.030+0.13*smoothstep(0.35,0.75,drift.w)+0.03*broken.z)'],
     ['return amount*vec2f(height-', 'return amount*vec2f(height*(1.0-0.55*smoothstep(0.04,0.2,strip.pixel))-'],
   ].reduce((all, [was, now]) => { if (!all.includes(was)) throw new Error('snow-banks.js has changed: ' + was); return all.replace(was, now); }, code),
-  LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel);',
-  LAID: 'return vec4f(0.36+(h+min(0.0,pile.x))*10.0,min(1.0,0.5+pile.y+laid.y),(max(0.0,pile.x-body)+laid.x)/0.095,body/0.31);',
+  LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel); let edge=torn(strip.origin+(p.xy-1.0)*strip.pixel);',
+  LAID: 'return vec4f(0.36+(h*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(pile.y+laid.y,0.48*edge.z)),max(max(0.0,pile.x-body)+laid.x,edge.y)/0.095,(body+edge.x)/0.31);',
   more: `
 @group(0) @binding(6) var chopped:texture_2d<f32>;
 fn lumped(p:vec2f)->vec2f{
-  let at=(p-2.0*floor(strip.origin*0.5)+4.0)/SURVEY; let field=textureSampleLevel(survey,tile,at,0.0);
+  let at=(p-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY; let field=textureSampleLevel(survey,tile,at,0.0);
   let on=smoothstep(0.03,0.16,field.x)*smoothstep(0.05,0.45,strip.tracked)*smoothstep(0.095,0.43,field.w)*step(0.01,strip.lumps); if(on<=0.01){return vec2f(0.0);}
   let q=vec2f(p.x*0.8-p.y*0.6,p.x*0.6+p.y*0.8); let wide=textureSampleLevel(clods,tile,q/170.0,0.0); let some=textureSampleLevel(clods,tile,p.yx/61.0,0.0);
   let patchy=smoothstep(0.40,0.66,wide.z); let hand=smoothstep(0.46,0.66,some.z); let band=smoothstep(0.04,0.25,field.x)*(1.0-smoothstep(0.55,0.93,field.x)); let holds=1.0-smoothstep(0.48,0.75,field.y*1.16); let heap=hand*(0.35+0.65*patchy);
@@ -379,7 +381,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('SURVEY', `${surveyed}.0`) + (own ? lumps.more.replace('SURVEY', `${surveyed}.0`) : ''),
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({

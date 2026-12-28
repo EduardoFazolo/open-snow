@@ -1,8 +1,10 @@
 import { pieces } from '../snow/lumps.js';
 // Sample the survey at its native 2 m spacing, once per incoming strip.
 // The outer map spans 512 m. Leave two samples on each side for the
-// gradient gutter and interpolation across strip boundaries.
-const side = 260;
+// gradient gutter and interpolation across strip boundaries, and three
+// more for the torn edge of a run, which looks round it (src/snow/rim.js).
+const more = 3, side = 260 + 2 * more;
+export const spare = 4 + 2 * more; // metres its picture begins before the strip
 export const surveyed = 2 * side; // metres its picture spans
 // The signed distance across a lane is linear on a straight piste.
 // Its second difference measures how tightly the lane turns. At a
@@ -22,11 +24,11 @@ export function turnAt(lanes, k, stride) {
   return inside * Math.max(0, Math.min(1, (Math.abs(bend) - 1.1) / 2.6));
 }
 
-export function bankField(g, data, x, z, w, h, lanes) {
-  const left = Math.floor(x / 2) - 2;
-  const top = Math.floor(z / 2) - 2;
-  const width = Math.ceil(w / 2) + 4;
-  const height = Math.ceil(h / 2) + 4;
+export function bankField(g, data, x, z, w, h, lanes, more = 0) {
+  const left = Math.floor(x / 2) - 2 - more;
+  const top = Math.floor(z / 2) - 2 - more;
+  const width = Math.ceil(w / 2) + 4 + 2 * more;
+  const height = Math.ceil(h / 2) + 4 + 2 * more;
   const grid = g.at ? (i, j) => g.at(i, j) : (i, j) => g.data[j * g.w + i]; // in the game the heights are packed, see Ground.pack
   let k = 0;
   for (let j = top; j < top + height; j++) {
@@ -117,7 +119,7 @@ export class Banks {
     });
   }
   paint(x, z, w, h) {
-    const size = bankField(this.ground, this.data, x, z, w, h, this.lanes);
+    const size = bankField(this.ground, this.data, x, z, w, h, this.lanes, more);
     this.device.queue.writeTexture({ texture: this.texture }, this.data, { bytesPerRow: size.width * 4 }, size);
   }
 }
@@ -126,7 +128,7 @@ export const banks = /* wgsl */ `
 @group(0) @binding(4) var survey:texture_2d<f32>;
 @group(0) @binding(5) var blocks:texture_2d<f32>;
 fn bank(p:vec2f)->vec2f {
-  let at=(p-2.0*floor(strip.origin*0.5)+4.0)/${2 * side}.0;
+  let at=(p-2.0*floor(strip.origin*0.5)+${spare}.0)/${surveyed}.0;
   let field=textureSampleLevel(survey,tile,at,0.0);
   if(field.x<0.018 || field.w<0.095){return vec2f(0.0);}
   let pitch=field.y*1.16;

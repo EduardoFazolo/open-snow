@@ -132,7 +132,7 @@ export class Flow {
       alive: true, phase: rnd() * 2 * PI, off: 0, lane: 0.8 * (2 * rnd() - 1), dodge: 0, wary: 0, swing: 0, big: 0, gx: 0, gz: 0, // gx, gz: what is still missing to the line of the next run
       pace: (small ? 0.6 : 0.72) + 0.4 * rnd(), beat: (small ? 4.4 : 3.9) + 2 * rnd(), wide: 0.42 + 0.3 * rnd(), // seconds for a pair of turns, how far they point across
       deep: 0.45 + 0.65 * rnd() ** 1.6, // only a few lay themselves right down into a turn
-      lazy: rnd(), state: 'ride', wait: 0, rest: 0, sits: false, seat: null, vx: 0, vy: 0, vz: 0, owed: 0, yaw: 0, hard: 0, spin: 0, turn: 1, fresh: true,
+      lazy: rnd(), state: 'ride', wait: 0, rest: 0, sits: false, seat: null, vx: 0, vy: 0, vz: 0, owed: 0, yaw: 0, hard: 0, spin: 0, turn: 1, fresh: true, gone: undefined, // gone: the slope under him (crowd.js), or he keeps that of whoever he takes the place of and stands crooked
     }, is);
   }
   #speed(p, o) {

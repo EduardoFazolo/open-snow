@@ -1,5 +1,6 @@
 import { pellets, crystals } from './replay/snow-pellets.js';
 import { CloseSnow, closeMap, refine, patch, snap, span } from './replay/snow-close.js';
+import { Traces } from './snow/traces.js';
 import { SnowHistory, snowMap, fitted, closeSpan, midSpan, wideSpan } from './replay/snow-history.js';
 import { everyday } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
@@ -223,6 +224,7 @@ export class SnowDay {
       this.lifts,
       this.terrain.wobble && { ...this.terrain.wobble.old, lumps: lumpMap },
     );
+    if (first && this.terrain.wobble && this.resort) this.history.paths.traces = new Traces(this.ground, { masts: this.resort.masts, boxes: this.resort.boxes, ...this.resort.props?.rule });
     if (first) this.terrain.wobble?.ridden(this.history, this.renderer.backend.get(this.far.value).texture);
     const fences = this.history.paths.setFences(this.player?.ride.props?.things),
       crowd = this.history.paths.crowd(this.player?.ride.film ? null : this.traffic, this.state.tracked);

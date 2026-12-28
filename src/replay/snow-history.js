@@ -5,6 +5,7 @@ import { maps } from '../graphics.js';
 import { lightNew } from '../snowlight/on.js';
 import { rim } from '../snow/rim.js';
 import { NOISE } from '../wobble/noise.js';
+import { traces } from '../snow/traces.js';
 
 const full1 = maps === 2 ? 3072 : 1536, size = full1, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
@@ -86,7 +87,7 @@ struct V {
 }
 @group(0) @binding(2) var clods: texture_2d<f32>;
 @group(0) @binding(3) var tile: sampler;
-@fragment fn cut(v:V)->@location(0) vec4f { return clamp(stroke1(v),vec4f(0.0),vec4f(1.0)); } // a picture of whole numbers does it by itself, a finer one does not
+@fragment fn cut(v:V)->@location(0) vec4f { TRACES return clamp(stroke1(v),vec4f(0.0),vec4f(1.0)); } // a picture of whole numbers does it by itself, a finer one does not
 fn stroke1(v:V)->vec4f {
   let x=v.profile.x;
   // The sweep of a braking board controls how much it scrapes.
@@ -381,7 +382,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) : ''),
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('TRACES', own ? 'if(v.path.y<=-200.0){return trace(v);}' : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({

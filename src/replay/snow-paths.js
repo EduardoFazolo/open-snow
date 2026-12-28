@@ -6,6 +6,7 @@ const STEP = 2,
 export const CELL = 24,
   RANGE = 72;
 export const STRIDE = 16;
+const OLD = 200; // a seed below this belongs to the marks of days ago: they were there first
 
 function generator(seed) {
   return () => {
@@ -400,6 +401,7 @@ export class SnowPaths {
       const use = this.traffic?.at(i, j) ?? 1,
         until = this.traffic ? this.until * use : 1;
       const paths = this.ground.ahead?.take(key, i, j, until, this.things) ?? this.strokes(i, j, until);
+      if (this.traffic && this.traces) paths.unshift(...this.traces.at(i, j)); // free riding: older than anybody of today (src/snow/traces.js)
       cell = paths.map(data => {
         let left = Infinity,
           top = Infinity,
@@ -411,7 +413,7 @@ export class SnowPaths {
           top = Math.min(top, data[k + 1]);
           bottom = Math.max(bottom, data[k + 1]);
         }
-        return { left, top, right, bottom, data, age: data[14] };
+        return { left, top, right, bottom, data, age: data[13] < -OLD ? 0 : data[14] };
       });
       this.cells.set(key, cell);
     }

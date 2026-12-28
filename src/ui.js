@@ -11,6 +11,7 @@ import { css } from './ui/style.js';
 import { Focus, key } from './ui/focus.js';
 import { hint } from './ui/glyphs.js';
 import { controls, shown } from './ui/controls.js';
+import { Touch } from './ui/touch.js';
 import { KINDS } from './handsnow/trim.js';
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
@@ -48,6 +49,7 @@ export class UI {
     controls(input);
     this.focus = new Focus(input, { moved: () => this.voice?.play('move') });
     input.onLost = () => this.#unplugged();
+    this.touch = new Touch(this, act => this.#do(act));
     for (const name of ['controls.keys', 'controls.pad', 'controls.signs']) settings.on(name, () => (this.heldWas = null), false);
     this.#menu();
     this.#hands();
@@ -110,6 +112,7 @@ export class UI {
       flying = mode === 'ride' && sight.on,
       riding = mode === 'ride' && !flying;
     this.#signs();
+    this.touch.update(dt);
     input.menu = !riding && mode !== 'map';
     if (riding || flying || mode === 'map') focus.leave();
     if (!input.pad) return;
@@ -141,14 +144,15 @@ export class UI {
   /** What he holds now, in the hints: keys, letters or the signs of a PlayStation pad. */
   #signs() {
     const { input } = this.play,
-      held = input.by === 'pad' ? shown(input) : 'keys';
+      held = input.by === 'pad' ? shown(input) : input.by;
     if (held === this.heldWas) return;
     this.heldWas = held;
     this.tipWas = null;
     this.tick = 1; // the hints of the ride at once, not at their next turn
     this.el.dataset.by = input.by;
-    if (held === 'keys' && this.mouse === MIDDLE) this.mouse = null;
-    this.$('head').querySelector('span').textContent = held === 'keys' ? 'Click anywhere to drop in' : 'Point the middle at a place to drop in';
+    if (input.by !== 'pad' && this.mouse === MIDDLE) this.mouse = null;
+    this.$('head').querySelector('span').textContent = { keys: 'Click anywhere to drop in', touch: 'Tap anywhere to drop in' }[held] ?? 'Point the middle at a place to drop in';
+    if (held === 'touch') return void this.$('keys').replaceChildren(); // nobody has a key there
     this.$('keys').replaceChildren(
       ...this.#lines(
         held === 'keys'
@@ -435,6 +439,7 @@ export class UI {
     const box = this.$('map'),
       s = this.sight;
     let down = null;
+    this.#fingers(box, s);
     box.addEventListener('contextmenu', e => e.preventDefault());
     box.addEventListener(
       'wheel',
@@ -447,11 +452,13 @@ export class UI {
       { passive: false },
     );
     box.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') return;
       down = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: 0, turn: e.button === 2 || e.shiftKey };
       s.slide[0] = s.slide[1] = 0;
       box.setPointerCapture(e.pointerId);
     });
     box.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
       this.mouse = { x: e.clientX, y: e.clientY };
       if (!down) return;
       const dx = e.clientX - down.x,
@@ -466,6 +473,7 @@ export class UI {
       Object.assign(down, { x: e.clientX, y: e.clientY, t: e.timeStamp });
     });
     const up = e => {
+      if (e.pointerType === 'touch') return;
       box.classList.remove('turning');
       if (down && down.moved <= 5 && e.type === 'pointerup' && !down.turn && this.marks.spot && !s.flying) this.drop(this.marks.spot.x, this.marks.spot.z);
       else if (down && e.timeStamp - down.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
@@ -473,7 +481,54 @@ export class UI {
     };
     box.addEventListener('pointerup', up);
     box.addEventListener('pointercancel', up);
-    box.addEventListener('pointerleave', () => (this.mouse = null));
+    box.addEventListener('pointerleave', e => e.pointerType !== 'touch' && (this.mouse = null));
+  }
+  /** Fingers on the mountain: one pulls it along, two bring it closer and turn it. A tap drops him in; while a finger rests there the name of the run stands beside it. */
+  #fingers(box, s) {
+    const all = new Map();
+    let moved = 0;
+    const two = () => {
+      const [a, b] = all.values();
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, far: Math.max(Math.hypot(b.x - a.x, b.y - a.y), 1), turn: Math.atan2(b.y - a.y, b.x - a.x) };
+    };
+    box.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      box.setPointerCapture(e.pointerId);
+      if (!all.size) moved = 0;
+      all.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+      s.slide[0] = s.slide[1] = 0;
+      this.wish = false;
+      this.mouse = all.size === 1 ? { x: e.clientX, y: e.clientY } : null;
+      if (all.size > 1) moved = 99;
+    });
+    box.addEventListener('pointermove', e => {
+      const f = all.get(e.pointerId);
+      if (!f) return;
+      const was = all.size === 2 && two(), dx = e.clientX - f.x, dy = e.clientY - f.y, dt = (e.timeStamp - f.t) / 1000;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (all.size === 1 && moved <= 14) return; // a thumb never lies quite still
+      Object.assign(f, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+      this.mouse = null;
+      if (all.size === 1) return s.drag(dx, dy, innerHeight, dt);
+      if (!was) return;
+      const now = two(), turned = now.turn - was.turn;
+      s.drag(now.x - was.x, now.y - was.y, innerHeight, 0);
+      s.zoom(now.far / was.far, s.pick((now.x / innerWidth) * 2 - 1, 1 - (now.y / innerHeight) * 2));
+      s.turn(-Math.atan2(Math.sin(turned), Math.cos(turned)), 0); // the mountain turns with the fingers
+    });
+    const up = e => {
+      const f = all.get(e.pointerId);
+      if (!f) return;
+      all.delete(e.pointerId);
+      if (all.size) return;
+      if (e.type === 'pointerup' && moved <= 14 && !s.flying) this.wish = true; // the next picture knows what lies there
+      else {
+        this.mouse = null;
+        if (e.timeStamp - f.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
+      }
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
   }
   #index() {
     this.pg = new Map();
@@ -521,6 +576,11 @@ export class UI {
     this.marks.draw(dt, { mouse: this.hit && m, hit: this.hit, show: this.shown, you: this.play.at, far });
     const { spot } = this.marks,
       card = this.$('spot');
+    if (this.wish) {
+      this.wish = false;
+      this.mouse = null;
+      if (on && spot && !s.flying) return this.drop(spot.x, spot.z);
+    }
     card.classList.toggle('on', !!spot);
     this.$('map').style.cursor = m && !spot && !s.flying ? 'default' : '';
     if (!spot) return;
@@ -608,7 +668,7 @@ export class UI {
     const near = !l && !(this.play.walking && this.play.input.by === 'pad') && this.play.nearLift, // on foot that button is a snowball
       H = this.play.hands,
       where = l ? 'lift' : !this.play.walking || near ? 'ride' : H.mode === 'free' && !H.held ? 'walk' : 'hands',
-      tip = !settings.get('ride.hints') ? '' : l
+      tip = !settings.get('ride.hints') || this.touch.on ? '' : l
         ? `<kbd>Space</kbd> skip the ride, <kbd>F</kbd> to get off`
         : near
           ? `<kbd>F</kbd> Ride ${near.name || 'the lift'}`

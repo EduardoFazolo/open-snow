@@ -35,7 +35,7 @@ import {
   screenCoordinate,
   uniform,
 } from 'three/tsl';
-import { graphics, maps, SHARP } from './graphics.js';
+import { graphics, handheld, maps, SHARP } from './graphics.js';
 import { Pace } from './pace.js';
 import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
@@ -149,13 +149,14 @@ h = null;
 // The ground reads many maps: about 30 textures, and a few more with the ridden snow of film replays. The M3 Pro allows 48.
 const wobble = q.get('wobble') !== '0' && !location.pathname.includes('oldsnow'); // the snow of wobble-fx (src/wobble/); ?wobble=0: the game's own, to compare
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
-  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, wobble ? 48 : 40));
+  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, wobble ? 48 : 40)),
+  most = (name, want) => Math.min(want, chip?.limits[name] ?? want); // a phone's chip may allow less: asked for more than it has, it gives nothing at all
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
   depth: false, // only the finished picture is drawn there
   reversedDepthBuffer: true,
   powerPreference: 'high-performance',
-  requiredLimits: { maxTextureDimension2D: 16384, maxBufferSize: 1 << 30, maxSampledTexturesPerShaderStage: textures, maxComputeWorkgroupStorageSize: Math.min(chip?.limits.maxComputeWorkgroupStorageSize ?? 16384, 32768) },
+  requiredLimits: { maxTextureDimension2D: most('maxTextureDimension2D', 16384), maxBufferSize: most('maxBufferSize', 1 << 30), maxSampledTexturesPerShaderStage: textures, maxComputeWorkgroupStorageSize: Math.min(chip?.limits.maxComputeWorkgroupStorageSize ?? 16384, 32768) },
 });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
@@ -1085,6 +1086,7 @@ if (q.get('warm') !== '0') {
   play.figure.dress?.cloth.rehearse();
   await tracks.worked?.prepare();
 }
+if (graphics.unknown && handheld) graphics.found(Infinity); // a phone never tries the full picture: its maps and programs alone would be too much for it
 if (graphics.unknown) {
   // The first start on this computer: how long does the full picture take here? The quickest of some, for other programs may be busy.
   const took = [];

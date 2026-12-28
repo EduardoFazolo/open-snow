@@ -41,8 +41,17 @@ export class Rumble {
       })?.catch?.(() => {});
     } else m.pulse?.(clamp(Math.max(s, w * 0.6) * k), ms)?.catch?.(() => {}); // an older Firefox: one motor
   }
+  #buzzed = 0;
+  /** A phone knows only on and off: a blow is a short tick, and small ones stay away. */
+  #buzz(strong) {
+    const now = globalThis.performance?.now() ?? 0;
+    if (!(this.level > 0) || strong < 0.25 || now - this.#buzzed < 140 || !globalThis.navigator?.userActivation?.hasBeenActive) return;
+    this.#buzzed = now;
+    navigator.vibrate?.(Math.round(6 + 26 * clamp(strong * this.level)));
+  }
   /** A blow. */
   hit(strong, weak, ms) {
+    if (this.input.by === 'touch') return this.#buzz(strong);
     if (!this.on || Math.max(strong, weak) < LEAST) return;
     const S = this.#sent;
     this.#send(Math.max(strong, S[0]), Math.max(weak, S[1]), S[2], S[3], ms);

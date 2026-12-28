@@ -68,8 +68,9 @@ export function clash(a, b, device) {
 export class Input {
   keys = new Set(); // held down now, as KeyboardEvent.code
   tapped = new Set(); // pressed since the last picture
+  glass = {}; // what his fingers want on a touch screen, action by action, 0 to 1 (src/ui/touch.js)
   pad = null; // the Gamepad that was moved last
-  by = 'keys'; // what he plays with just now: 'keys' or 'pad'
+  by = 'keys'; // what he plays with just now: 'keys', 'pad' or 'touch'
   signs = 'xbox'; // whose signs that pad carries: 'xbox' or 'ps'
   onLost = null; // called when the pad he plays with is gone
   #next = new Set();
@@ -81,6 +82,7 @@ export class Input {
   #mute = new Uint8Array(PLACES); // pressed for a menu: nothing to the game until it is let go
   #known = []; // by index: how each pad lies
   #touched = 0; // when the pad was last moved
+  #tipped = -1e9; // when the glass was last touched
   #timer = null;
   #menu = false;
   #catch = null;
@@ -91,7 +93,9 @@ export class Input {
       if (!e.repeat) this.#next.add(e.code), (this.by = 'keys');
     });
     target.addEventListener?.('keyup', e => this.keys.delete(e.code));
-    target.addEventListener?.('mousedown', () => (this.by = 'keys'));
+    target.addEventListener?.('pointerdown', e => e.pointerType === 'touch' && ((this.by = 'touch'), (this.#tipped = performance.now())), true);
+    target.addEventListener?.('pointerup', e => e.pointerType === 'touch' && (this.#tipped = performance.now()), true);
+    target.addEventListener?.('mousedown', () => performance.now() - this.#tipped > 1200 && (this.by = 'keys')); // a browser plays the mouse after every tap
     target.addEventListener?.('mousemove', e => {
       if (this.by === 'pad' && Math.abs(e.movementX) + Math.abs(e.movementY) > 4 && performance.now() - this.#touched > 600) this.by = 'keys'; // not when the table shakes
     });
@@ -102,6 +106,12 @@ export class Input {
     this.keys.clear();
     this.tapped.clear();
     this.#next.clear();
+    this.glass = {};
+  }
+  /** A finger on the glass wants this action so far, 0 to 1. A tap counts even when it is over before the next picture. */
+  press(action, v) {
+    if (v > DOWN && !(this.glass[action] > DOWN)) this.#next.add('@' + action);
+    this.glass[action] = v;
   }
   /** Where an action lies: device 'keys' or 'pad'. */
   bound(action, device = 'keys') {
@@ -239,6 +249,7 @@ export class Input {
   value(action, device) {
     let v = 0;
     if (device !== 'pad') for (const k of this.bound(action)) if (this.keys.has(k) || this.tapped.has(k)) v = 1;
+    if (device !== 'keys') v = Math.max(v, this.tapped.has('@' + action) ? 1 : (this.glass[action] ?? 0));
     if (device !== 'keys' && this.pad) for (const p of this.bound(action, 'pad')) if (!this.#mute[slot(p)]) v = Math.max(v, this.at(p));
     return v;
   }
@@ -248,6 +259,7 @@ export class Input {
   /** Pressed just now, true for one picture. */
   hit(action, device) {
     if (device !== 'pad') for (const k of this.bound(action)) if (this.tapped.has(k)) return true;
+    if (device !== 'keys' && this.tapped.has('@' + action)) return true;
     if (device !== 'keys' && this.pad) for (const p of this.bound(action, 'pad')) if (this.#fresh[slot(p)] && !this.#mute[slot(p)]) return true;
     return false;
   }

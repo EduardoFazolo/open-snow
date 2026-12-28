@@ -78,7 +78,7 @@ export class Play {
     addEventListener('keydown', e => {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     });
-    dom.addEventListener('click', () => !this.replaying && dom.requestPointerLock?.());
+    dom.addEventListener('click', e => !this.replaying && e.pointerType !== 'touch' && dom.requestPointerLock?.());
     // On foot the buttons are his hands. The very first click only catches the mouse.
     dom.addEventListener('mousedown', e => {
       if (!this.walking || document.pointerLockElement !== dom) return;

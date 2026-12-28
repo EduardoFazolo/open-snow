@@ -20,6 +20,10 @@ export const SHARP = {
   high: { canvas: 2, smooth: 1.6, most: 8.3e6, steps: [0.5, 0.56, 0.6], first: 1 },
   ultra: { canvas: 2, smooth: 2, most: Infinity, steps: [0.5, 0.56, 0.6], first: 1 },
 };
+/** A phone or a tablet: fingers on glass, little memory, a small chip. */
+export const handheld = !!globalThis.document && (navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)));
+// Three dots of its screen lie in one point of the page: with a single one of ours in their place he would be made of small squares.
+if (handheld) Object.assign(SHARP.low, { canvas: 2, smooth: 2 }), Object.assign(SHARP.medium, { canvas: 2, smooth: 2 });
 const KEYS = Object.keys(LEVELS.ultra),
   WORDS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },
   NUMBER = { low: 0, medium: 1, ultra: 2 },
@@ -109,7 +113,7 @@ export const graphics = new Graphics(settings, {
   // The checks compare with yesterday's pictures: always the full one, unless they name a level.
   fixed: LEVELS[chosen] ? chosen : q.has('test') ? 'ultra' : null,
   // Before the first measurement: on Apple's chips the full maps, elsewhere the smaller ones, which fit everywhere.
-  guess: !globalThis.document || /Mac/.test(navigator.platform) ? 'ultra' : 'medium',
+  guess: handheld ? 'low' : !globalThis.document || /Mac/.test(navigator.platform) ? 'ultra' : 'medium',
 });
 /** How fine the large maps are kept: 2 full, 1 and 0 smaller. Fixed for as long as the page is open. */
 export const maps = graphics.maps;

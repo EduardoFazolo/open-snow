@@ -47,8 +47,8 @@ export class WobbleSky {
     this.device = device;
     this.S = numbers(device, 96);
     this.bounced = picture(device, 32, 'rgba16float');
-    this.map = picture(device, [256, 256], 'rgba16float');
-    this.light = picture(device, 64, 'rgba16float');
+    [this.map, this.map0] = [0, 1].map(() => picture(device, [256, 256], 'rgba16float')); // what is seen, and what is being worked out: `show` hands it over
+    [this.light, this.light0] = [0, 1].map(() => picture(device, 64, 'rgba16float'));
     const smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const head = `@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {`;
     this.bouncing = new Job(device, 'wobble sky bounced', `${air}
@@ -82,7 +82,7 @@ export class WobbleSky {
         let cloudy = S.strength.xyz * vec3<f32>(0.030, 0.0325, 0.0355) * (0.80 + 0.32 * max(0.0, way.y));
         let sum0 = sum; sum *= mix(vec3<f32>(1.05, 0.945, 1.03), vec3<f32>(1.12, 0.86, 1.04), 1.0 - smoothstep(0.03, 0.09, sun.y));
         sum = mix(sum0, sum, smoothstep(0.012, 0.05, sun.y)); // his rosy evening ends with the sun: what comes after it is blue
-        textureStore(out, id.xy, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), (1.0 - S.strength.w) * smoothstep(0.04, 0.16, sun.y) * step(9.0, S.strength.x))); }`, [this.S, this.map, this.bounced, smooth]); // the last number: how clear a day it is (`skyColor` in look.js)
+        textureStore(out, id.xy, vec4<f32>(mix(cooled(sum) * S.strength.xyz * S.more.x + cooled(late) * S.its.xyz, cloudy, S.strength.w), (1.0 - S.strength.w) * smoothstep(0.04, 0.16, sun.y) * step(9.0, S.strength.x))); }`, [this.S, this.map0, this.bounced, smooth]); // the last number: how clear a day it is (`skyColor` in look.js)
     this.gathering = new Job(device, 'wobble sky light', `${air}${way}${PLACES}
       @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>; @group(0) @binding(2) var sky: texture_2d<f32>; @group(0) @binding(3) var smooth1: sampler;
       ${head} let at = (vec2<f32>(id.xy) + 0.5) / 64.0; let facing = wayOf(at); let a = normalize(cross(facing, select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(facing.y) < 0.9))); let b = cross(facing, a); var sum = vec3<f32>(0.0) + S.sun.w * 0.0;
@@ -90,7 +90,14 @@ export class WobbleSky {
           let t = (f32(i) + 0.5) / 160.0; let r = sqrt(t); let angle = f32(i) * 2.39996; let way = a * cos(angle) * r + b * sin(angle) * r + facing * sqrt(1.0 - t);
           if (way.y > 0.0) { sum += textureSampleLevel(sky, smooth1, wbSkyPlace(way, S.sun.xyz), 0.0).rgb; } else { sum += S.snow.rgb; }
         }
-        textureStore(out, id.xy, vec4<f32>(sum / 160.0, 1.0)); }`, [this.S, this.light, this.map, smooth]);
+        textureStore(out, id.xy, vec4<f32>(sum / 160.0, 1.0)); }`, [this.S, this.light0, this.map0, smooth]);
+  }
+  /** The sky worked out last is the one that is seen from now on. */
+  show() {
+    const e = this.device.createCommandEncoder();
+    e.copyTextureToTexture({ texture: this.map0 }, { texture: this.map }, [256, 256]);
+    e.copyTextureToTexture({ texture: this.light0 }, { texture: this.light }, [64, 64]);
+    this.device.queue.submit([e.finish()]);
   }
   /** sun: direction [x, y, z]; the rest as in lights.js. tint: colour of the sky's own light, snow: how much of it the snow below throws back. gone: the sun that has set while the moon shines: { along: 1 on the moon's side, -1 across, up, bright, snow }. Returns the colour of the sunlight that reaches the snow. */
   update(sun, { bright, dust, gray, dim, tint = [1, 1, 1], snow = 1 }, gone) {

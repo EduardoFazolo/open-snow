@@ -687,7 +687,7 @@ const drawn = Fn(([light]) => {
 // The camera of wobble-fx: a little light round what is bright, darker corners, and its curve from light to picture.
 const drawnThere = Fn(([light]) => {
   const dyed = smoothstep(0.55, 0.95, light.r.sub(light.b).div(light.r.max(1e-4))), cloth = mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), dyed.mul(0.1)).mul(dyed.mul(-0.3).add(1)); // red and orange cloth burnt out like plastic under this steep curve
-  const o = screenUV.sub(0.5).mul(vec2(0.9, 1)), c = squeeze({ c: cloth.mul(newSnow.exposure).mul(newSnow.balance).mul(dot(o, o).mul(-newSnow.corner.value).add(1)) }).toVar(), l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  const o = screenUV.sub(0.5).mul(vec2(0.9, 1)), c = squeeze({ c: cloth.mul(newSnow.exposure).mul(newSnow.balance).mul(dot(o, o).mul(-newSnow.corner.value).add(1)), by: newSnow.curve }).toVar(), l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return vec4(mix(vec3(l), c, ache.mul(0.4).oneMinus()).add(speck({ pixel: screenCoordinate.xy })), 1);
 });
 const pictured = both => Fn(() => {

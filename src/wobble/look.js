@@ -53,7 +53,9 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
   let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far); let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
   pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
-  let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let lands = mix(wbSoft(faces), max(0.0, faces), max(kn, kw)) * open1;
+  let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let meets = dot(up, sun); let whole = mix(wbSoft(meets), max(0.0, meets), max(kn, kw));
+  // Light runs a centimetre through loose snow before it comes out again: the tufts of calm snow never fall apart into lit and unlit spots, as hard crumbs do.
+  let tuft = whole * (1.0 + tanh(0.8 * (faces - meets) / (whole + 0.16))); let lands = mix(tuft, mix(wbSoft(faces), max(0.0, faces), max(kn, kw)), smoothstep(0.15, 0.6, rough)) * open1;
   let soaked = glow.rgb * mix(vec3<f32>(0.60, 0.78, 1.38), vec3<f32>(1.0), min(1.0, open1 * 2.0)); // what soaks through to the shaded side has lost its red on the way
   var arrives = mix(vec3<f32>(lands), soaked * lit, vec3<f32>(0.50, 0.56, 0.64)); arrives *= 0.90 - 0.14 * pow(max(0.0, dot(-view, sun)), 4.0); // towards the sun it is the shine below that brightens it, not a wash over everything
   light.a *= clamp(1.0 + was.w * (1.0 - kn), 0.55, 1.2);
@@ -169,7 +171,7 @@ export class Look {
     return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, velvet: this.velvet, wet: this.wet, s: sampler(by), ...maps }).mul(this.level);
   }
 }
-export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.38)); let y = min(vec3<f32>(1.0), 1.05 * x / (x + 0.42)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);
+export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>, by: vec4<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(by.x)); let y = min(vec3<f32>(1.0), by.z * x / (x + by.y)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);
 /** The picture of the sky, mixed by hand from its four nearest points: the ground has no sampler to spare. */
 export const skyColor = wgslFn(`fn wbSkyColor(way: vec3<f32>, sun: vec3<f32>, t: texture_2d<f32>) -> vec3<f32> {
   let q = wbSkyPlace2(way, sun) * 256.0 - 0.5; let f = fract(q); let a = vec2<i32>(floor(q));

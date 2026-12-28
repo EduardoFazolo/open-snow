@@ -46,6 +46,7 @@ export class WobbleSnow {
   combed = uniform(0); clock = uniform(0); // thin streaks of cloud far up: how much of them, and how long the wind has drawn at them
   disc = uniform(1); // how much of the sun itself is seen: nothing through a closed cloud
   corner = uniform(0.5); // how much darker the corners are
+  curve = uniform(new THREE.Vector4(1.25, 0.42, 1.05, 0)); // from light to picture: how steep, where it bends, how high it reaches
   constructor(renderer) {
     const device = renderer.backend.device;
     Object.assign(this, { renderer, device });
@@ -107,7 +108,7 @@ export class WobbleSnow {
   follow = 0.6; // how far the camera goes with the light: 0 not at all, 1 all the way
   opens = -0.5; // and in the shade: there it stays as in the sun and rather closes a little. If it opened, the sunlit mountains over there burnt out to cream. What is missing the snow gets back alone (`fill`), as a camera of today does it
   lift = 1.15; // how much of that it gets back
-  bright = 1;
+  bright = 0.52; // as a camera out there is set: sunlit snow lies at three quarters of what the picture can show, so its forms and its grain are seen and only its crests glow. Measured beside a real film; at 1 all of it lay close under white
   usual = 0.36; // how much light his level floor throws back at his golden hour
   pass(dt) { this.left += dt; }
   /** The sun, the sky and what the camera makes of them. */
@@ -137,6 +138,7 @@ export class WobbleSnow {
       white = this.whiter * (1 - sunny) * day * (1 - snowing), // while it snows all light is the same from everywhere, and his own exposure is right as it stands
       gains = m.map(v => clamp(all / Math.max(v, 1e-6), 0.4, 2.5) ** white), full = this.look.filled.value / this.look.scale.value, [r1, g1, b1] = [s.x * f + r * full, s.y * f + g * full, s.z * f + b * full]; // a warm sun and a blue sky, one over the other, are pink: snow in the sun may be warm, never pink
     gains[1] *= clamp(Math.sqrt(r1 * b1) / Math.max(g1, 1e-6), 0.9, 1.2) ** (sunny * clear);
+    [0.945, 0.98, 1.09].forEach((v, i) => (gains[i] *= v ** (sunny * clear))); // a camera out in the snow makes sunlit snow a hair cool, not cream
     const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
     this.tints = gains.map(v => v * same);
     this.was1.set(x, 0, z); this.there = there; this.his = his;

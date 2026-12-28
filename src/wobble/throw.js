@@ -8,8 +8,8 @@ export class Throw {
   high = 1; // how much higher it flies: through his own eyes the low part of it lies under the picture
   /** powder: what carries it. height(x, z): the snow, metres above the sea. */
   constructor(powder, height) { Object.assign(this, { powder, height }); }
-  /** One picture's worth of the board's way. was, now: { at, T, S, N } as vectors, V: his speed, G: straight away from the mountain, soft: how much loose snow lies there (0..1). */
-  board(was, now, V, G, dt, soft) {
+  /** One picture's worth of the board's way. was, now: { at, T, S, N } as vectors, V: his speed, G: straight away from the mountain, soft: how much loose snow lies there (0..1), bank: how high the snow stands that he shoves before him. */
+  board(was, now, V, G, dt, soft, bank = 0) {
     const { powder } = this, fast = V.length();
     if (!(dt > 0) || fast < 0.4) return;
     const { N, S, T } = now, o = G.clone().multiplyScalar(N.dot(G)).sub(N), tilt = o.length(), across = V.dot(S), along = Math.abs(V.dot(T));
@@ -19,6 +19,7 @@ export class Throw {
       stir = Math.min(9, Math.abs(across) + along * (0.05 + 0.6 * tilt)), low = side * EDGE;
     const edge = (u, k) => { const a = (p, t, s) => p.clone().addScaledVector(t, u).addScaledVector(s, low); return a(was.at, was.T, was.S).lerp(a(now.at, now.T, now.S), k); };
     const above = (p, by) => { p.y = Math.max(p.y, this.height(p.x, p.z) + by); return p; }; // a board that lies deep throws over the edge of its own groove: dust that began under the snow was gone at once
+    if (bank > 0.05) this.#tumbles(edge, slides, V, G, dt, bank);
     let deep = 0;
     const depths = [-0.55, -0.2, 0.15, 0.5].map(u => { const p = edge(u, 1), d = clamp(this.height(p.x, p.z) - p.y, 0, 0.3); deep += d / 4; return d; });
     if (deep < 0.004) return;
@@ -42,6 +43,16 @@ export class Throw {
     const least = powder.now.cell * 1.9;
     if (much > 0.02) for (const u of [-0.5, 0, 0.5]) powder.push(above(edge(u, 0).addScaledVector(out, 0.1).addScaledVector(G, 0.06), 0.04), above(edge(u, 1).addScaledVector(out, 0.1).addScaledVector(G, 0.06), 0.04), Math.max(0.17, least), V.clone().multiplyScalar(goes + 0.02).addScaledVector(out, f * 0.42).addScaledVector(G, f * 0.3 * low1), 0.5, Math.min(0.5, dt * much * pace * 3.2 * haze * this.dust));
     if (fast > 3) powder.push(was.at.clone().addScaledVector(G, 0.9), now.at.clone().addScaledVector(G, 0.9), Math.max(0.42, least), V.clone().multiplyScalar(0.3), 0, 0);
+  }
+  /** The bank he shoves runs over: pieces break off its top and roll and fly on ahead of him, the more the faster he slides. */
+  #tumbles(edge, slides, V, G, dt, bank) {
+    const { powder } = this, fast = slides.length(), much = (bank / 0.35) * Math.min(1.5, fast / 7), D = slides.clone().divideScalar(Math.max(fast, 1e-3));
+    if (much < 0.03) return;
+    const top = () => { const p = edge(-HALF * 1.1 + 2.2 * HALF * rnd(), rnd()).addScaledVector(D, 0.16 + bank * (0.3 + 0.8 * rnd())); p.y = this.height(p.x, p.z) + bank * (0.55 + 0.4 * rnd()); return p; },
+      way = (on, up) => V.clone().multiplyScalar(0.84 + 0.12 * rnd()).addScaledVector(D, on * (0.2 + rnd() ** 1.5)).addScaledVector(G, up * (0.15 + rnd() ** 1.4) * this.high).add(new V3((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8));
+    for (const [name, n, on, up] of [['clump', 420, 1.3 + 0.16 * fast, 0.9 + 0.17 * fast], ['grain', 17000, 1 + 0.3 * fast, 0.8 + 0.26 * fast]])
+      for (let i = some(n * much * dt * this.grains); i > 0; i--) { const p = top(), v = way(on, up); powder.throw(name, p.x, p.y, p.z, v.x, v.y, v.z); }
+    for (let i = some(30 * much * dt * this.dust); i > 0; i--) powder.lump(top(), way(0.8 + 0.25 * fast, 0.7 + 0.24 * fast), 0.06 + 0.1 * rnd(), 0.5 + 0.5 * rnd());
   }
   /** Something heavy lands: a crown that opens outwards, torn into tongues, with clumps on it and dust below. */
   splash(at, radius, power, amount, V, sun, G) {

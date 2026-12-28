@@ -4,6 +4,7 @@ import { RECT } from './job.js';
 // There the snow lies on a flat clearing; here on the mountain. Every cell belongs to a place in the world (its number, wrapped round), so moving on only the new edge is worked out.
 export const PUSHES = 32; // shapes pressed in at once: a body that falls needs nineteen
 export const HALF = 0.78; // half the length of the board, metres
+export const REST = 0.74; // how steep shoved snow comes to rest, counted from the level
 const AREA = `
 struct Area { cell: f32, n: i32, m: i32, step: i32, c0: vec2<i32>, wide: vec2<i32>, clod: vec4<f32>, sun: vec4<f32>, coarse: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(0) var<uniform> A: Area;
@@ -70,7 +71,7 @@ fn oldAt(c: vec2<i32>) -> vec2<f32> { let n = i32(round(512.0 / A.cell)); let o 
 
 /** What presses: his board from one place to the next, a boot, a ball. Everything counted from the corner c0. */
 export const pressing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
-struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot, 5 a bar with round ends, both of which go from a and aT to b and bT
+struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot, 5 a bar with round ends, both of which go from a and aT to b and bT, 6 the bank a board lying across shoves before it (much: how high now, to which side, how high before)
 struct Pushes { all: array<Push, ${PUSHES}>, count: vec4<i32> }
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> tracks: array<vec2<u32>>;
@@ -87,6 +88,13 @@ fn onBoard(p: vec2<f32>, at: vec3<f32>, T: vec3<f32>, S: vec3<f32>) -> vec3<f32>
 }
 fn halfWide(u: f32) -> f32 { let e = min(abs(u) / ${HALF}, 1.0); return (0.124 + 0.024 * e * e) * sqrt(max(0.0, 1.0 - pow(e, 7.0))); }
 fn tips(u: f32) -> f32 { let e = max(0.0, abs(u) / ${HALF} - 0.74) / 0.26; return 0.075 * e * e; }
+// The bank before a board that slides to one side: how high it stands at q (seen from the board), and how much of it leans back on the board there and may not stand higher. Once the board is past, neither counts any more.
+fn shoved(q: vec3<f32>, high: f32, side: f32, falls: vec2<f32>) -> vec2<f32> {
+  let e = q.y * side - halfWide(min(abs(q.x), ${HALF} * 0.8)); let gone = 4.0 * max(0.0, -0.04 - e); if (gone > 0.8) { return vec2<f32>(0.0, 1e3); }
+  let far = length(vec2<f32>(max(0.0, abs(q.x) - ${HALF} + 0.22 + 0.4 * high), max(0.0, e - 0.35 * high)) * falls); // from the ridge
+  let h = high - sqrt(far * far + 0.0025) + 0.05; let foot = 0.03 + 0.16 * high; let bank = select(max(h, 0.0), (h + foot) * (h + foot) / (4.0 * foot), abs(h) < foot);
+  return vec2<f32>(max(0.0, bank - gone), 0.6 * high + 1.1 * max(e, -0.04) + 1.6 * max(0.0, abs(q.x) - ${HALF}) + gone);
+}
 fn sole(q: vec2<f32>) -> f32 {
   let toe = length(vec2<f32>(q.x - 0.006 * (1.0 - q.y * 6.0), max(0.0, abs(q.y - 0.062) - 0.045))) - 0.048; let heel = length(vec2<f32>(q.x, max(0.0, abs(q.y + 0.098) - 0.018))) - 0.036;
   return min(min(toe, heel), max(abs(q.x) - 0.027, abs(q.y + 0.03) - 0.06));
@@ -126,6 +134,26 @@ ${MAIN}
         let more = min((along / ${(2 * HALF).toFixed(2)} * 0.30 * beside.x + across * 1.1) * s.much.x * max(0.0, rough), 0.6) * part * (1.0 - smoothstep(0.04, 0.24, height - ground));
         height += more; t.loose = min(1.0, t.loose + more * 40.0);
       }
+      continue;
+    }
+    if (s.a.w > 5.5) { // What he shoves before him while he brakes: highest right before the board, running out ahead and past both tips as steep as loose snow lies. It only ever adds to what is there: as the board goes on, the same snow stands higher, and past the tips it stays as a wall on both sides
+      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); let side = s.much.y; let most = max(s.much.x, s.much.z); let F = normalize(s.bS.xz) * side; let T = normalize(s.bT.xz) * sign(b.x);
+      let falls = clamp(vec2<f32>(${REST} + dot(bed.slope, T), ${REST} + dot(bed.slope, F)), vec2<f32>(0.30), vec2<f32>(0.95)); // down the hill it runs out far, against the hill it stands steep: loose snow knows only the level
+      let room = most * vec2<f32>(1.25) / falls + 0.15;
+      if (min(abs(a.x), abs(b.x)) > ${HALF} + room.x || max(a.y * side, b.y * side) < -0.3 || min(a.y * side, b.y * side) > 0.15 + room.y + 0.4 * most) { continue; }
+      let torn = clamp(0.88 + 0.30 * wbLayered(w * 1.9 + 5.0, 3), 0.5, 1.25); let lumps = select(0.3, 1.0 * abs(wbLayered(w * 2.6, 2)) + 0.38 * abs(wbLayered(w * 7.0 + 3.0, 2)), fine); // round pieces with creases between them
+      let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) / 0.07) + 1, 1, 16); var bank = 0.0; var lid = 1e3; var most1 = 1.0; var least1 = 1.0;
+      for (var j = 0; j <= looks; j++) { let t1 = f32(j) / f32(looks); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, falls); if (h.x > bank) { bank = h.x; most1 = t1; } if (h.y < lid) { lid = h.y; least1 = t1; } }
+      var step1 = 0.5 / f32(looks); // then the very moment it stood highest here: every few centimetres only, there were ribs along the wall
+      for (var j = 0; j < 4; j++) { for (var k1 = -1; k1 <= 1; k1 += 2) {
+        let t1 = clamp(most1 + f32(k1) * step1, 0.0, 1.0); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, falls); if (h.x > bank) { bank = h.x; most1 = t1; }
+        if (lid < 1e2) { let t2 = clamp(least1 + f32(k1) * step1, 0.0, 1.0); let h2 = shoved(mix(a, b, t2), mix(s.much.z, s.much.x, t2) * torn, side, falls); if (h2.y < lid) { lid = h2.y; least1 = t2; } }
+      } step1 *= 0.5; }
+      if (bank > 0.0) {
+        let more = lumps * min(0.09, 0.45 * bank); let before = height; height = max(height, ground + bank + more);
+        if (height > before + 0.001) { t.loose = max(t.loose, 0.62 * smoothstep(0.0, 0.05, bank)); t.packed *= 0.4; }
+      }
+      if (fine && lid < 1e2 && height > ground) { height = min(height, ground + max(0.0, lid + lumps * min(0.09, 0.45 * max(lid, 0.0)))); }
       continue;
     }
     if (s.a.w > 4.5) { // an arm, a leg, his back: all it swept since the last picture, in pieces of a few centimetres. In one piece, what it shoves aside lay in heaps as far apart as he comes in a picture, and a leg that trails behind left a step at each: the furrow had ribs like a tyre

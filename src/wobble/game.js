@@ -17,7 +17,7 @@ import { Glare } from './glare.js';
 import { Powder, BOX } from './powder.js';
 import { Throw } from './throw.js';
 import { Body } from './body.js';
-import { PUSHES } from './field.wgsl.js';
+import { PUSHES, REST } from './field.wgsl.js';
 import { drift } from './drift.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
 const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
@@ -185,6 +185,7 @@ export class WobbleSnow {
   glows = 0.8; // his cloud throws more light back than snow does: right in the sun, in the shade it shone like a lamp
   own = 1.7; // how much higher it flies while he looks through his own eyes
   shows = 0.8; // how much thinner the cloud is between the camera and him
+  shoves = 1.7; // how much of the snow he shoves before him in a stop is seen: loose it takes more room than where it lay
   steps = []; // boots that come down, from play.js
   body = new Body(); // his own, while he falls
   few = 1; // how many single flakes glitter in the sun on a clear day, as in wobble-fx
@@ -201,7 +202,12 @@ export class WobbleSnow {
       if (Number.isFinite(now.a[0] + now.a[1] + now.a[2] + now.q.x + now.q.w)) { // a place that is no number keeps the graphics chip counting for ever
         this.last = now;
         const from = before && before.at.distanceTo(now.at) < 4 ? before : now;
-        if (r.grounded && (from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S });
+        // What he shoves before him while the board lies across (r.heap, src/rider.js): first the bank, then the board that clears its own place in it. It stays where he comes to rest.
+        const S = new THREE.Vector3(...now.S), goes = new THREE.Vector3().subVectors(now.at, from.at).dot(S), side = Math.abs(goes) > 0.002 ? Math.sign(goes) : this.bank?.side ?? 0,
+          up = play.ground.normal(now.at.x, now.at.z, (this.up5 ??= new THREE.Vector3())), rests = clamp(REST - ((up.x * S.x + up.z * S.z) * side) / up.y, 0.3, 0.95), high = r.grounded ? Math.sqrt(((r.heap ?? 0) * this.shoves) / (0.26 + 0.5 / rests)) : 0; // so much snow, lying as steep as it can
+        if (high > 0.04 && side && goes) { const was = this.bank?.side === side ? this.bank.high : high; pushes.push({ kind: 6, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: high, radius: side, was }); this.bank = { high, side, rest: 0.8 }; }
+        else if (this.bank && (this.bank.rest -= dt) < 0) this.bank = null;
+        if (r.grounded && (this.bank || from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: this.bank ? clamp(1 - high / 0.12, 0, 1) : 1 }); // the bank is what he shoves aside: a rim of the board's own on top of it stood there in ribs
       }
     }
     if (play.falling && this.lies) { // he lies in the snow, or tumbles through it
@@ -235,7 +241,7 @@ export class WobbleSnow {
     this.time += dt;
     if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
       const v = a => new THREE.Vector3(...a);
-      if (now && before && r.grounded && before.at.distanceTo(now.at) < 4) put.board({ at: before.at, T: v(before.T), S: v(before.S) }, { at: now.at, T: v(now.T), S: v(now.S), N: v(now.S).cross(v(now.T)) }, vel, G, dt, soft);
+      if (now && before && r.grounded && before.at.distanceTo(now.at) < 4) put.board({ at: before.at, T: v(before.T), S: v(before.S) }, { at: now.at, T: v(now.T), S: v(now.S), N: v(now.S).cross(v(now.T)) }, vel, G, dt, soft, this.bank?.rest === 0.8 ? this.bank.high : 0);
       if (this.hit > 1.5 && (now || rag)) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.34, clamp(this.hit / 5, 0.3, 1.5), clamp(this.hit / 14, 0.05, 0.26) * soft, vel, sky.key, G); }
       if (rag) { if (!this.fell) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.36, clamp(0.5 + vel.length() / 14, 0.4, 1.4), 0.2 * soft, vel.clone().multiplyScalar(0.5), sky.key, G); put.wave(p, vel, Math.min(1.4, 0.4 + vel.length() / 12) * soft, soft, G); } const p = at.clone(); p.y = Math.min(p.y, height(p.x, p.z) + 0.2); put.plough(p, vel, 0.3, dt, G); }
       for (const e of this.blows) {
@@ -243,7 +249,7 @@ export class WobbleSnow {
         if (hit > 0.35 && Number.isFinite(p.x + p.y + p.z)) put.wave(p, vel, hit * soft, soft, G);
       }
       for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare && now) put.plough(v([t.p.x, t.p.y + 0.02, t.p.z]), vel, 0.05 + 0.4 * t.deep, dt, G); // a glove in the snow
-      for (const p of pushes) if (p.kind > 2) put.kick(p.a[0], height(p.a[0], p.a[2]), p.a[2], Math.PI - p.turn);
+      for (const p of pushes) if (p.kind === 3 || p.kind === 4) put.kick(p.a[0], height(p.a[0], p.a[2]), p.a[2], Math.PI - p.turn);
     }
     if (this.rolls?.length) { const { a, radius } = this.rolls[0], { b } = this.rolls.at(-1); if (dt > 0) put.plough(new THREE.Vector3(...b), new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(Math.max(dt, 1 / 120)).clampLength(0, 8), radius, dt, G, 0.12); this.rolls.length = 0; }
     const full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1); // how much of the light is the sun's

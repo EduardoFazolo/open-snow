@@ -139,13 +139,14 @@ export class Field {
       if (t) t.from = due; else this.touched.set(key, { x, z, from: due, last: due });
     }
   }
+  tall = 0.35; // how high what is being shoved about can stand: so far its shade reaches
   /** The wide map shows his track only from 5 m on: it takes what pressed during three pictures in one go, sooner when it moves on. Gives nothing while it waits. */
   #gathered(pushes, x, z) {
     const { cell, snap } = this, all = (this.waiting ??= []);
     for (const q of pushes) {
       if (q.small) continue; // an arm is thinner than two of its cells
-      const last = all.at(-1);
-      if (q.kind === 1 && last?.kind === 1 && last.b === q.a && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < 2) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS });
+      const before = q.kind === 1 || q.kind === 6 ? all.slice(-2).find(o => o.kind === q.kind) : null, last = before?.b === q.a ? before : null;
+      if (last && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < 2) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }) });
       else all.push({ ...q });
     }
     const still = this.hasShape && Math.floor(x / cell / snap + 0.5) * snap * cell === this.mid.x && Math.floor(z / cell / snap + 0.5) * snap * cell === this.mid.y;
@@ -183,10 +184,11 @@ export class Field {
       now.forEach((q, i) => {
         const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
         const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
-        put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, 0]);
-        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
+        put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, q.was ?? 0]);
+        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 6 ? W.HALF + Math.max(q.much, q.was) * 3 + 0.3 : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
         box = join(box, [Math.min(...xs) - room, Math.min(...zs) - room, Math.max(...xs) + room, Math.max(...zs) + room]);
       });
+      for (const q of now) if (q.kind === 6) this.tall = Math.max(this.tall, q.much + 0.3);
       this.pi[W.PUSHES * 32] = now.length;
       this.device.queue.writeBuffer(this.pushes, 0, this.p);
       dirty = cut([Math.floor(box[0] / cell), Math.floor(box[1] / cell), Math.ceil(box[2] / cell), Math.ceil(box[3] / cell)]);
@@ -219,11 +221,12 @@ export class Field {
     this.hasLight = lit;
     const inLight = ([x0, z0, x1, z1]) => { const b = [Math.max(x0, lit[0]), Math.max(z0, lit[1]), Math.min(x1, lit[2]), Math.min(z1, lit[3])]; return [b[0], b[1], b[2] - b[0], b[3] - b[1]]; };
     if (dirty) { // the shade it throws falls away from the sun; everywhere round it a little sky is gone
-      const near = (this.fine ? 0.35 : 1.2) / cell, flat = Math.hypot(sun[0], sun[2]) || 1e-3,
-        falls = (sun[1] - lean[0] * sun[0] - lean[1] * sun[2]) / flat, long = Math.min(0.35 / Math.max(falls, 0.05), 3) / cell, // where the mountain falls away from the sun the shade is longer: whatever of it lies outside this box would stay as it was
+      const near = (this.fine ? this.tall : 1.2) / cell, flat = Math.hypot(sun[0], sun[2]) || 1e-3,
+        falls = (sun[1] - lean[0] * sun[0] - lean[1] * sun[2]) / flat, long = Math.min(this.tall / Math.max(falls, 0.05), 9 * this.tall) / cell, // where the mountain falls away from the sun the shade is longer: whatever of it lies outside this box would stay as it was
         sx = (-sun[0] / flat) * long, sz = (-sun[2] / flat) * long;
       lights.push(inLight([Math.floor((dirty[0] - near + Math.min(0, sx)) / per), Math.floor((dirty[1] - near + Math.min(0, sz)) / per), Math.ceil((dirty[2] + near + Math.max(0, sx)) / per), Math.ceil((dirty[3] + near + Math.max(0, sz)) / per)]));
     }
+    if (!dirty) this.tall = 0.35;
     if (buried.length) { if (this.turning === Infinity) this.turning = 0; else this.again = true; } // its light changes little by little: row by row, as when the sun moves
     if (whole) { this.turning = Infinity; this.sun = sun; }
     else {

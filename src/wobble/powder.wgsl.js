@@ -150,12 +150,12 @@ fn scatters(c: f32, g: f32) -> f32 { return (1.0 - g * g) / pow(1.0 + g * g - 2.
   let full = max(A.cell * 0.7, (end - t) / A.deep.z); let c = dot(ray, A.sun); let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(ray, toHim / max(apart, 0.001))) / 0.8; let part = 1.0 - abs(A.keep.zw * 2.0 - 1.0); let sunshine = mix(A.sunC.rgb, vec3<f32>(dot(A.sunC.rgb, vec3<f32>(0.33))), 0.30);
   var bounces = array<vec2<f32>, 4>(); { var b = 1.0; var s = 0.25; for (var k = 0; k < 4; k++) { bounces[k] = vec2<f32>(b, s * min(5.5, mix(scatters(c, 0.74 * b), scatters(c, -0.2 * b), 0.24))); b *= 0.42; s *= 0.62; } } // light that goes from grain to grain: each bounce is dimmer, but gets deeper and spreads wider
   { let more = mix(2.1, 1.0, smoothstep(-0.2, 0.75, c)); for (var k = 1; k < 4; k++) { bounces[k].y *= more; } } // seen from the side or with the sun behind him, a cloud of snow is nearly as bright as the slope it came from: with his four bounces alone it was a lilac smoke before sunny snow (0.18 further down: what the sunny slope under it throws back)
-  var light = vec3<f32>(0.0); var clear = 1.0; t += full * wbDither(vec2<f32>(id.xy) + A.live.w);
+  var light = vec3<f32>(0.0); var clear = 1.0; t += full * select(1.0, 0.35, t < 0.6) * 0.25 * (f32(((id.x & 1u) * 2u) ^ ((id.y & 1u) * 3u)) + wbDither(vec2<f32>(id.xy >> vec2<u32>(1u)) + A.live.w)); // any two by two points start a quarter of a step apart, so their mean (see lay) is always the same: started by the pattern alone, a cloud before a dark glove had a weave
   for (var i = 0; i < 110; i++) { if (t >= end || clear <= 0.015) { break; }
     let p = A.eye.xyz + ray * t; let q = g0 + w * t; let u = q / A.n; let room = min(q, A.n - q) * A.cell; let here = textureSampleLevel(dust, smooth1, u, 0.0).r * smoothstep(0.0, 0.55, min(room.x, room.z)) * smoothstep(0.0, 0.4, (A.n.y - q.y) * A.cell)
       * (1.0 - A.him.w * exp(-beside * beside * t * t) * (1.0 - smoothstep(apart - 0.8, apart, t))) * smoothstep(0.1, 0.7, t); // between the eye and him it is thinner, or he vanishes in his own cloud; right before the lens there is none: a few steps through it left a weave in the picture
-    var stride = full * 2.0;
-    if (here > 0.004) { stride = full;
+    let close = full * mix(0.35, 1.0, smoothstep(0.4, 1.8, t)); var stride = close * mix(1.0, 2.0, step(1.2, t)); // near the lens every step shows
+    if (here > 0.004) { stride = close;
       let a = p + 0.43 + textureSampleLevel(one, smooth1, u, 0.0).xyz; let b = p + textureSampleLevel(two, smooth1, u, 0.0).xyz; let shape = 0.40 + (dot(part, vec2<f32>(bumps(a), bumps(b))) - 0.40) / length(part);
       let left = clamp(0.5 + (shape - 0.40) * 3.3, 0.04, 1.0); let dense = clamp((here - (1.0 - left) * 0.80) / left, 0.0, 4.0) * smoothstep(0.0, 0.10, here); // the middle survives, the thin edges tear
       if (dense > 0.002) {

@@ -103,9 +103,9 @@ export function trodden(map, meta, x, z) {
   return behind(bare, path);
 }
 /** What the ground is asked about pavements (`paved`: the `stone` of `inside`, -99 far from any) and trodden paths (`trod`: `trodden`), for whoever asks a million times at the start (src/people/street.js).
- *  The same numbers to the last digit: every square is unpacked once, and for every tile of 8 m only the pieces are kept that could be the deepest somewhere in it, one or two instead of all. */
+ *  The same numbers to the last digit: a square is unpacked when somebody comes into it, and for every tile of 8 m only the pieces are kept that could be the deepest somewhere in it, one or two instead of all. */
 export function walks(map, meta) {
-  const [w, h] = size(meta), top = 2 * (meta.width >> 2) * (meta.height >> 2), SIDE = 8, ROW = CELL / SIDE, REACH = SIDE * Math.SQRT1_2 + 1e-3, squares = [], N = 7, nothing = new Float64Array(0);
+  const [w, h] = size(meta), top = 2 * (meta.width >> 2) * (meta.height >> 2), SIDE = 8, ROW = CELL / SIDE, REACH = SIDE * Math.SQRT1_2 + 1e-3, squares = new Map(), MOST = 24, N = 7, nothing = new Float64Array(0);
   let px = 0, pz = 0;
   /** The deepest of these pieces at x, z: seven numbers each; as in `inside`, but the slow exact length is only taken where the piece can still win. */
   const deepest = (s, x, z) => {
@@ -143,7 +143,10 @@ export function walks(map, meta) {
     const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
     if (i < 0 || j < 0 || i >= w || j >= h) return null;
     (px = x - meta.west - i * CELL + ROOM), (pz = z - meta.north - j * CELL + ROOM);
-    const s = (squares[j * w + i] ??= unpack(j * w + i)), u = Math.min(Math.floor((px - ROOM) / SIDE), ROW - 1), v = Math.min(Math.floor((pz - ROOM) / SIDE), ROW - 1);
+    const cell = j * w + i;
+    let s = squares.get(cell);
+    if (!s) { if (squares.size >= MOST) squares.clear(); squares.set(cell, (s = unpack(cell))); } // who asks goes along a street: a few squares are enough, all of them would keep 17 MB for good
+    const u = Math.min(Math.floor((px - ROOM) / SIDE), ROW - 1), v = Math.min(Math.floor((pz - ROOM) / SIDE), ROW - 1);
     return (s.tiles[v * ROW + u] ??= s.all.map(p => few(p, ROOM + (u + 0.5) * SIDE, ROOM + (v + 0.5) * SIDE)));
   };
   return {

@@ -43,6 +43,7 @@ import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
 import { Sky } from './sky.js';
 import { inSlices } from './slices.js';
+import { oneSend } from './onesend.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
@@ -149,6 +150,7 @@ renderer.toneMappingExposure = 0.5;
 await renderer.init();
 graphics.slim = renderer.hasFeature('texture-formats-tier1');
 inSlices(renderer.backend.device);
+oneSend(renderer.backend.device);
 document.body.append(renderer.domElement);
 const shutter = uniform(0.5),
   balance = uniform(new THREE.Color(1, 1, 1));
@@ -756,6 +758,7 @@ export function frame() {
   terrain.mark(scene);
   picture();
   snowfall.draw(play.ride);
+  renderer.backend.device.queue.submit([]); // all of it goes now, in one (src/onesend.js)
 }
 // He is about to stand somewhere else: the helpers work out the marks of earlier riders there while the camera is still coming down.
 const spot = new THREE.Vector3();

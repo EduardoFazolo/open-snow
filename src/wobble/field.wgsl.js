@@ -125,6 +125,7 @@ ${MAIN}
       }
       if (d < A.cell) {
         if (under > 1e5) { let q = mix(a, b, near); under = q.z + tips(q.x); }
+        if (d < 0.0 && r.x <= 0.0) { let q = a - (b - a) * (A.cell / max(length(b.xy - a.xy), A.cell)); d = min(d, abs(q.y) - halfWide(q.x) - ragged); } // it lay under the board already in the last picture: where the board leaves it right now it is no cell at the edge. Taken for one it kept a little of its height, a faint line across the floor for every picture
         let cover = clamp(0.5 - d / A.cell, 0.0, 1.0); let floor1 = mix(select(max(ground, height), ground, fine), under, cover); // a cell at the edge keeps how much of it was cut: whole cells made a staircase, and a sun along the trail drew every step out into a tooth. Counted from the untouched snow it stays the same however often he presses there
         if (cover > 0.0 && height > floor1) { t.packed = max(t.packed, 0.5 * smoothstep(0.0, 0.06, height - floor1) * cover); t.loose *= mix(1.0, 0.6, cover); height = floor1; }
       }

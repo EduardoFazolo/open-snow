@@ -181,21 +181,23 @@ export class Field {
     const now = pushes.slice(0, W.PUSHES);
     if (now.length) {
       let box = null;
+      this.steep = null; // what the board itself cut: only there snow slides afterwards. The bank before him already lies as steep as it can, and its box is too large to slide in one go: with it in the way nothing slid at all, and the wall beside a stop was a staircase of single cells, ribbed like a tyre
       now.forEach((q, i) => {
         const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
         const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
         put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, q.was ?? 0]);
         const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 6 ? W.HALF + Math.max(q.much, q.was) * 3 + 0.3 : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
-        box = join(box, [Math.min(...xs) - room, Math.min(...zs) - room, Math.max(...xs) + room, Math.max(...zs) + room]);
+        const mine = [Math.min(...xs) - room, Math.min(...zs) - room, Math.max(...xs) + room, Math.max(...zs) + room]; box = join(box, mine); if (q.kind !== 6) this.steep = join(this.steep, mine);
       });
       for (const q of now) if (q.kind === 6) this.tall = Math.max(this.tall, q.much + 0.3);
       this.pi[W.PUSHES * 32] = now.length;
       this.device.queue.writeBuffer(this.pushes, 0, this.p);
-      dirty = cut([Math.floor(box[0] / cell), Math.floor(box[1] / cell), Math.ceil(box[2] / cell), Math.ceil(box[3] / cell)]);
+      const cells = b => cut([Math.floor(b[0] / cell), Math.floor(b[1] / cell), Math.ceil(b[2] / cell), Math.ceil(b[3] / cell)]);
+      dirty = cells(box); this.steep &&= cells(this.steep);
       if (dirty[2] > dirty[0] && dirty[3] > dirty[1]) { this.pressing.over(pass, rect(dirty)); this.#touch(dirty, due); } else dirty = null;
     }
     if (this.fine) {
-      if (dirty) this.slides.unshift({ box: dirty, left: 0.25 });
+      if (dirty && this.steep) this.slides.unshift({ box: this.steep, left: 0.25 });
       let slide = null;
       // While time stands still (pause, the mountain from above) it rests as it lies, and goes on from there: otherwise it slid on for ever, in every picture.
       if (dt > 0) for (const s of this.slides) { s.left -= dt; const all = join(slide, s.box); if (all[2] - all[0] <= 512 && all[3] - all[1] <= 512) slide = all; }

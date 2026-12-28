@@ -27,7 +27,7 @@ export function came(bytes, all = 0) {
 }
 
 /** Nothing comes through any more, or it does again. */
-export const stuck = yes => note && (note.querySelector('i').textContent = yes ? 'The mountain is not coming through. Still trying, please check your connection.' : 'An Open Source snow resort experience');
+export const stuck = yes => note && (note.querySelector('i').textContent = yes ? 'Waiting for the connection. Still trying.' : 'An Open Source snow resort experience');
 
 /** The word stands where the title will have it. */
 export function fit(title) {

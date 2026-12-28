@@ -3,8 +3,8 @@
 const HOURS = [[0, 8.4], [0.16, 9], [0.42, 9.42], [0.62, 9.62], [1, 10]], // how far the start is, and what hour it is then
   // where the sun stands in the picture, hour by hour: across and up, -1 to 1
   SUN = [[8.4, -0.46, -0.0589], [9, -0.3345, 0.0882], [9.2, -0.294, 0.1316], [9.4, -0.2538, 0.1725], [9.6, -0.2138, 0.2113], [9.8, -0.1739, 0.2481], [10, -0.134, 0.2831]],
-  // the way up: what stands beside the line, from the village to the top
-  STOPS = [[0, 1650, 'Les 2 Alpes'], [0.36, 2600, 'Toura'], [0.7, 3200, 'Glacier du Mont de Lans'], [1, 3568, 'Dôme de la Lauze']];
+  // the way up: what stands beside the line. True for every mountain on earth: no name of a place belongs here
+  STOPS = [[0, 'Base'], [0.36, 'Mid-mountain'], [0.7, 'Ridge'], [1, 'Summit']];
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)),
   along = (list, x, k = 1) => {
     let i = 1;
@@ -141,7 +141,7 @@ function write() {
   line.fillRect(x - 9, y - 9, 18, 18);
   line.fillStyle = '#fff';
   line.beginPath(), line.arc(x, y, 3.2, 0, 7), line.fill();
-  STOPS.forEach(([p, , name], i) => {
+  STOPS.forEach(([p, name], i) => {
     const on = clamp((shown - p + 0.02) * 30), sx = 7 + p * (wide - 14);
     if (i && i < STOPS.length - 1) (line.fillStyle = `rgba(255,255,255,${0.45 + 0.55 * on})`), line.beginPath(), line.arc(sx, y, 2.4, 0, 7), line.fill();
     line.fillStyle = `rgba(255,255,255,${0.42 + 0.5 * on})`;
@@ -149,13 +149,13 @@ function write() {
     line.textAlign = i === STOPS.length - 1 ? 'right' : i ? 'center' : 'left';
     if (wide > 620 || i === 0 || i === STOPS.length - 1) line.fillText(name, i === STOPS.length - 1 ? wide - 5 : i ? sx : 5, y + 14 + big);
   });
-  // His height, above the point that climbs.
-  const metres = `${Math.round(along(STOPS, shown)).toLocaleString('en')} m`;
+  // How far it is, above the point that climbs.
+  const told = `${Math.round(shown * 100)} %`;
   line.font = `600 ${big}px ${font}`;
   line.textAlign = 'center';
   line.fillStyle = '#fff';
-  const half = line.measureText('0,000 m').width / 2;
-  line.fillText(metres, clamp(x, half + 5, wide - half - 5), y - 15);
+  const half = line.measureText('100 %').width / 2;
+  line.fillText(told, clamp(x, half + 5, wide - half - 5), y - 15);
 }
 
 onmessage = ({ data: m }) => {

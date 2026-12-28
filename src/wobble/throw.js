@@ -34,7 +34,7 @@ export class Throw {
       }
     };
     one('grain', 15000, 0.74, 0.62);
-    one('clump', 260, 0.56, 0.62);
+    one('clump', 420, 0.62, 0.7);
     for (let i = some(56 * much * Math.min(stir, 5) * haze * dt * this.dust); i > 0; i--) {
       const p = above(edge(-HALF + 2 * HALF * rnd(), rnd()).addScaledVector(out, 0.08).addScaledVector(G, 0.05), 0.03), way = V.clone().multiplyScalar(goes).addScaledVector(out, f * (0.18 + 0.46 * rnd())).addScaledVector(G, f * low1 * (0.14 + 0.62 * rnd() ** 1.6));
       powder.lump(p, way, 0.06 + 0.09 * rnd(), skid * (0.5 + 0.5 * rnd()));

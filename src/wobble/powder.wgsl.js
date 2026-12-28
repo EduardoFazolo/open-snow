@@ -122,7 +122,7 @@ export const lighting = `${AIR}${MAPS(1, 3)}${SHADE(4)}${T3(6, 'dust')}${SMOOTH(
 fn dustAlong(g: vec3<f32>, way: vec3<f32>, far: f32) -> f32 { var sum = 0.0; var stride = A.cell * 1.4; var t = stride * 0.55; let w = wayGrid(way);
   for (var i = 0; i < 18; i++) { let c = g + w * t; if (t > far || !within(c)) { break; } sum += textureSampleLevel(dust, smooth1, c / A.n, 0.0).r * stride; t += stride; stride *= 1.12; } return sum; }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let g = (vec3<f32>(id) + 0.5) * 2.0; if (any(g > A.n)) { return; }
-  textureStore(out1, vec3<i32>(id), vec4<f32>(0.0, exp(-dustAlong(g, A.sun, 5.0) * ${THICK} * 1.05), exp(-dustAlong(g, vec3<f32>(0.0, 1.0, 0.0), 2.5) * ${THICK} * 0.16), pastSnow(toWorld(g)))); }`;
+  textureStore(out1, vec3<i32>(id), vec4<f32>(0.0, exp(-dustAlong(g, A.sun, 5.0) * ${THICK} * 1.8), exp(-dustAlong(g, vec3<f32>(0.0, 1.0, 0.0), 2.5) * ${THICK} * 0.16), pastSnow(toWorld(g)))); }`;
 /** How much sun gets past the cloud to the snow under it. */
 export const cast = `${AIR}${MAPS(1, 3)}${T3(4, 'lit')}${SMOOTH(5)}@group(0) @binding(6) var out1: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = vec2<f32>(id.xy) + 0.5; if (any(q > A.n.xz)) { return; } let p = A.corner.xz + q * A.cell; let g = toGrid(vec3<f32>(p.x, snowHeight(p, 0.12), p.y)) + vec3<f32>(0.0, 0.8, 0.0);
@@ -157,11 +157,11 @@ fn scatters(c: f32, g: f32) -> f32 { return (1.0 - g * g) / pow(1.0 + g * g - 2.
     let close = full * mix(0.35, 1.0, smoothstep(0.4, 1.8, t)); var stride = close * mix(1.0, 2.0, step(1.2, t)); // near the lens every step shows
     if (here > 0.004) { stride = close;
       let a = p + 0.43 + textureSampleLevel(one, smooth1, u, 0.0).xyz; let b = p + textureSampleLevel(two, smooth1, u, 0.0).xyz; let shape = 0.40 + (dot(part, vec2<f32>(bumps(a), bumps(b))) - 0.40) / length(part);
-      let left = clamp(0.5 + (shape - 0.40) * 3.3, 0.04, 1.0); let dense = clamp((here - (1.0 - left) * 0.80) / left, 0.0, 4.0) * smoothstep(0.0, 0.10, here); // the middle survives, the thin edges tear
+      let left = clamp(0.5 + (shape - 0.40) * 5.2, 0.03, 1.0); let dense = clamp((here - (1.0 - left) * 0.80 * (1.0 + 0.9 * min(here, 2.2))) / left, 0.0, 4.0) * smoothstep(0.0, 0.10, here); // thin edges tear, and the thick middle has folds one sees into: left whole it was a fog without any form
       if (dense > 0.002) {
-        let cell = textureSampleLevel(lit, smooth1, u, 0.0); let folds = max(0.0, bumps(select(b, a, part.x > part.y) + A.sun * 0.07) - 0.30) * min(1.0, here) * 2.4; let through = log(max(1e-4, cell.g)) - folds * ${THICK} * 0.22;
+        let cell = textureSampleLevel(lit, smooth1, u, 0.0); let folds = max(0.0, bumps(select(b, a, part.x > part.y) + A.sun * 0.07) - 0.30) * min(1.0, here) * 2.4; let through = log(max(1e-4, cell.g)) - folds * ${THICK} * 0.42;
         var sum = 0.0; for (var k = 0; k < 4; k++) { sum += bounces[k].y * exp(through * bounces[k].x); }
-        let kept = exp(-dense * ${THICK} * stride); light += clear * (1.0 - kept) * (sunshine * (sum + 0.18) * cell.a + A.skyC.rgb * mix(1.10, 1.75, cell.b) * A.live.z); clear *= kept;
+        let kept = exp(-dense * ${THICK} * stride); light += clear * (1.0 - kept) * (sunshine * vec3<f32>(1.16, 1.25, 1.40) * (sum * 1.22 + 0.09) * cell.a + A.skyC.rgb * vec3<f32>(1.26, 1.18, 1.08) * mix(0.70, 1.75, cell.b) * (1.0 - 0.55 * min(1.0, folds)) * A.live.z); clear *= kept;
       } }
     t += stride; }
   textureStore(out1, at, vec4<f32>(light, clear)); }`;
@@ -203,7 +203,7 @@ fn flown(s: vec3<f32>, v: vec3<f32>, age: f32, heavy: f32, fall: f32, sail: f32)
   let flash = pow(abs(sin(A.sunC.w * (4.0 + 9.0 * luck) + luck * 60.0)), 24.0) * step(0.72, fract(luck * 13.7)) * 9.0 * A.deep.w; let behind = dot(normalize(v.xz + 1e-4), normalize(A.sun.xz)); let thin = smoothstep(0.1, 1.1, age); // one in a few catches the sun on a flat face
   let g1 = 0.66; let toward = dot(normalize(now - A.eye.xyz), A.sun); let phase = min(1.1, (1.0 - g1 * g1) / pow(1.0 + g1 * g1 - 2.0 * g1 * toward, 1.5) * 0.105 + 0.07);
   var light = A.sunC.rgb * mix(vec3<f32>(0.92, 0.95, 1.05), vec3<f32>(1.04, 0.87, 0.64), 0.38) * phase * pastSnow(now) + A.skyC.rgb * 1.05; light = mix(A.skyC.rgb * 1.15, light, mix(mix(0.34, 1.0, smoothstep(-0.7, 0.6, behind)), 1.0, thin)) * (1.0 + flash);
-  let fade = smoothstep(life, life * 0.55, age) * smoothstep(0.0, 0.02, above) * smoothstep(0.12, 0.5, b.z); var color = vec4<f32>(light * vec3<f32>(0.95, 0.97, 1.0) * 1.15, 0.35) * min(1.0, cover * 2.6) * fade * (0.16 + 1.9 * pow(fract(luck * 57.31), 4.0));
+  let fade = smoothstep(life, life * 0.55, age) * smoothstep(0.0, 0.02, above) * smoothstep(0.12, 0.5, b.z); var color = vec4<f32>(light * vec3<f32>(0.95, 0.97, 1.0) * 1.15, 0.35) * min(1.0, cover * 3.6) * fade * (0.20 + 2.5 * pow(fract(luck * 57.31), 3.0));
   out1[id.x] = Grain(vec4<f32>(pa, pb), vec4<f32>(disc * 0.6, 1.0, 0.0, 0.0), color); }`;
 export const drawGrains = `${AIR}
 struct Grain { ab: vec4<f32>, how: vec4<f32>, color: vec4<f32> }
@@ -221,7 +221,7 @@ fn path(s: vec3<f32>, v: vec3<f32>, t: f32) -> vec3<f32> { return s + v * t * 0.
   if (id.x >= arrayLength(&start)) { return; } let s = start[id.x]; let v = thrown[id.x]; out1[id.x].middle = vec4<f32>(0.0); let age = A.sunC.w - s.w; let luck = v.w; if (age <= 0.0 || age > 60.0 || distance(s.xz, A.eye.xz) > 45.0) { return; }
   var landed = -1.0; var t = 0.0;
   for (var i = 1; i <= 18; i++) { let next = f32(i) * 0.085; let p = path(s.xyz, v.xyz, next); if (p.y < snowHeight(p.xz, 0.01) && v.y - 8.6 * next < 0.0) { var low = t; var high = next; for (var j = 0; j < 5; j++) { let m = (low + high) * 0.5; let q = path(s.xyz, v.xyz, m); if (q.y < snowHeight(q.xz, 0.01)) { high = m; } else { low = m; } } landed = high; break; } t = next; }
-  if (landed < 0.0 && age > 1.5) { return; } let fly = select(age, min(age, landed), landed > 0.0); var size = 0.0018 + 0.020 * pow(fract(luck * 17.3), 6.0); var middle = path(s.xyz, v.xyz, fly); size *= smoothstep(0.2, 2.0, distance(A.eye.xyz, middle));
+  if (landed < 0.0 && age > 1.5) { return; } let fly = select(age, min(age, landed), landed > 0.0); var size = 0.0022 + 0.012 * pow(fract(luck * 17.3), 4.0); var middle = path(s.xyz, v.xyz, fly); size *= smoothstep(0.2, 2.0, distance(A.eye.xyz, middle));
   if (landed > 0.0 && age >= landed) { middle.y = snowHeight(middle.xz, 0.01) - size * 0.15; } let spin = fly * (6.0 + 16.0 * fract(luck * 3.1)) + luck * 40.0; let axis = normalize(vec3<f32>(fract(luck * 5.3), fract(luck * 9.7), fract(luck * 2.9)) - 0.49);
   out1[id.x] = Clump(vec4<f32>(middle, size), vec4<f32>(axis, spin), vec4<f32>(luck, select(1.0, smoothstep(landed + 0.1, landed, age), landed > 0.0), pastSnow(middle + vec3<f32>(0.0, 0.008, 0.0)), 1.0)); }`;
 export const drawClumps = `${AIR}${SEEN}${EYES.replace(/fn swirl1[^\n]*/, '')}

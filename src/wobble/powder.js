@@ -4,7 +4,7 @@ import { ZERO } from './field.js';
 import * as W from './powder.wgsl.js';
 // Snow in the air (see powder.wgsl.js): a cloud of the finest dust that real air carries, bright grains, and clumps that fall and lie. Port of powder/ of wobble-fx (MIT, see LICENSE).
 // Written for a rider: the box of air grows with his speed and stays behind him, for he crosses it in half a second.
-const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, N = [96, 36, 96], CELLS = [0.07, 0.088, 0.11, 0.138, 0.172], FROM = [0, 4, 8, 12, 17], GRAINS = 60000, CLUMPS = 2400, HOME = 128;
+const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, N = [96, 36, 96], CELLS = [0.07, 0.088, 0.11, 0.138, 0.172], FROM = [0, 4, 8, 12, 17], GRAINS = 60000, CLUMPS = 3600, HOME = 128;
 export const BOX = N[0];
 const TURN = 0.75; // seconds until a copy of the noise starts over
 const ids = new WeakMap();

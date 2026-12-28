@@ -307,3 +307,16 @@ test('settling the stones the quick way leaves the very same numbers as the plai
     for (const k of ['at', 'form']) assert.equal(Buffer.compare(Buffer.from(a[k].buffer), Buffer.from(b[k].buffer)), 0, k);
   }
 });
+
+test('which shapes lie near: none is missing, and on a groomed run mostly none is there', () => {
+  let named = 0, there = 0;
+  for (let k = 0; k < 60; k++) {
+    const q = 4 * Math.floor((k / 60) * real.n), x = real.at[q] + 40 * Math.sin(k), z = real.at[q + 2] + 40 * Math.cos(k), r = k % 2 ? 29 : 159, any = real.around(x, z, r);
+    let must = 0;
+    for (let i = 0; i < real.n; i++) if (Math.hypot(real.at[4 * i] - x, real.at[4 * i + 2] - z) < r) must |= 1 << ((Math.floor(real.form[4 * i + 3] / 1024) % 256) % shapes.n);
+    assert.equal(must & ~any, 0, `a shape is missing at ${x} ${z}`);
+    named += any > 0, there += must > 0;
+  }
+  assert.ok(there > 30 && named >= there);
+  assert.equal(real.around(1e6, -1e6, 10) >>> shapes.n, 0, 'off the map: no crash');
+});

@@ -1026,6 +1026,7 @@ await play.figure.load?.();
 await clouds.ready;
 if (q.get('warm') !== '0') {
   // ?warm=0: without, to compare
+  stones.ready = true;
   if (terrain.walls) terrain.walls.ready = true; // rock walls come in one by one, the first right after the start
   // The shadow of snow in his hands has a tiny program of its own; the rehearsal would mix it up with the one of his body.
   const { trace } = play.hands,
@@ -1044,6 +1045,7 @@ if (q.get('warm') !== '0') {
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;
+  stones.ready = false;
   play.figure.dress?.cloth.rehearse();
   await tracks.worked?.prepare();
 }

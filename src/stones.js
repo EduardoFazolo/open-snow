@@ -50,7 +50,9 @@ const ROOM = [128, 1536, 8192], // most stones of one shape per model
   CASTS = 2048,
   GRID = [128, 32, 8, 16], // near, middle, far, and the one that throws the shadow
   FARTHEST = 2600,
-  BAND = 0.16;
+  BAND = 0.16,
+  NEARLY = [15, 110].map(m => m * 1.18 * (1 + BAND)), // no stone is drawn as the near or the middle model further off than this (#ranges)
+  AGAIN = 8; // metres he goes before it is asked again which shapes lie near
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 
 /** The game's own ground (cubic B-spline over the 2 m map), so banked snow meets it exactly. */
@@ -161,6 +163,7 @@ export class Stones {
         m.frustumCulled = false;
         m.userData.shape = k;
         m.matrixAutoUpdate = false;
+        if (l < 2) this.close[l].push(m);
         if (l === 3) {
           m.visible = false;
           m.userData.cast = true;
@@ -168,6 +171,17 @@ export class Stones {
           this.casters.push(m);
         } else this.group.add(m);
       }
+  }
+  close = [[], []]; // the near and the middle model of every shape
+  ready = false; // true behind the loading screen: there all are shown, so that their programs are made
+  /** Which shapes lie near: 24 meshes are handed to the chip in every picture, and mostly there is no such stone. */
+  #near(p) {
+    if (this.ready || (this.was && this.was.distanceToSquared(p) < AGAIN ** 2)) return;
+    this.was = (this.was ?? new THREE.Vector3()).copy(p);
+    this.close.forEach((meshes, l) => {
+      const any = this.field.around(p.x, p.z, NEARLY[l] + AGAIN);
+      for (const m of meshes) m.visible = !!((any >> m.userData.shape) & 1);
+    });
   }
   /** The maps of all shapes: direction of the surface, open sky, where snow lies. */
   #skin(S) {
@@ -511,6 +525,7 @@ export class Stones {
       this.planes.array[i].set(p.normal.x, p.normal.y, p.normal.z, p.constant);
     }
     this.eye.value.copy(cam.position);
+    this.#near(cam.position);
     this.#strip(cam.position.z, FARTHEST, this.pick);
     renderer.compute((this.steps ??= [this.zero, this.pick, this.clamp])); // one pass for all three
   }

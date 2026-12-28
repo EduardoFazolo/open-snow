@@ -126,6 +126,20 @@ export class StoneField {
     }
     this.found = { stone: 0, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 1, z: 0 }, depth: 0, speed: 0 };
   }
+  /** Which shapes lie within r metres (or a little further), one bit each. */
+  around(x, z, r) {
+    if (!this.has) {
+      this.has = new Uint32Array(this.cells); // the same for every cell
+      for (let c = 0; c < this.cells; c++) for (let i = this.start[c]; i < this.start[c + 1]; i++) this.has[c] |= 1 << ((Math.floor(this.form[4 * i + 3] / 1024) % 256) % this.shapes.n);
+    }
+    const cell = (v, n) => Math.min(Math.max(Math.floor(v / CELL), 0), n - 1),
+      rows = this.cells / NX,
+      i1 = cell(x + r - WEST, NX),
+      j1 = cell(z + r - NORTH, rows);
+    let any = 0;
+    for (let j = cell(z - r - NORTH, rows); j <= j1; j++) for (let i = cell(x - r - WEST, NX); i <= i1; i++) any |= this.has[j * NX + i];
+    return any;
+  }
   /** What stands less than this above the snow is pushed under it, so no thin splinters lie round a stone. d: height over the ground, t: trim, metres.
       Higher up nothing changes. The graphics chip does the same (stones.js). */
   static cut(d, t) {

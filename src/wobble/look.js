@@ -139,7 +139,7 @@ export class Look {
   level = this.filled.mul(this.tinted);
   fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; this.velvet.value.w = this.pale * Math.min(1, Math.max(0, (3 - much) / 1.4)); }
   grain = uniform(1);
-  velvet = uniform(new THREE.Vector4(0.3, 0.2, 0.9, 0)); // the skin of calm snow: its tufts, large and small; how much each answers to the sky by its tilt; w: how pale the shade is, from `fill`
+  velvet = uniform(new THREE.Vector4(0.3, 0.2, 0.65, 0)); // the skin of calm snow: its tufts, large and small; how much each answers to the sky by its tilt; w: how pale the shade is, from `fill`
   pale = 1.1;
   wet = uniform(1.3); // how strongly snow shines towards a low sun
   probe = uniform(0); // to look for faults: 1 sun past the snow, 2 past everything else, 3 what soaks through, 4 sky seen, 5 height

@@ -426,6 +426,7 @@ export class Figure {
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
+  thrown = false; // head over heels, seen by himself: an arm whose shoulder would show is left out as well, or it looks severed
   hide = [1, 1, 1]; // 0..1, his own eyes: how much of each arm and of the board is gone from the picture (src/play.js, #goggles)
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
@@ -481,7 +482,7 @@ export class Figure {
             const o = this.world[11 + i];
             axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
             let gone = 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy);
-            if (this.ahead.value === 3) gone = Math.max(gone, this.hide[i]);
+            if (this.ahead.value === 3 || this.thrown) gone = Math.max(gone, this.hide[i]);
             this.close.value.setComponent(i, gone);
           }
         this.deck.value = 1 - this.hide[2];

@@ -407,6 +407,7 @@ export class Play {
     }
     this.acc = 0;
     this.hands.walkInto(w);
+    this.figure.thrown = false;
     if (this.figure.ahead) this.figure.ahead.value = this.hands.knees.v > 0.25 || this.hands.bow.v > 0.25 ? 2 : 0; // bent over his work he sees sleeves and gloves, not the inside of his collar
     this.figure.updateWalk(w, dt, this.time);
     this.hands.settle(dt);
@@ -962,8 +963,10 @@ export class Play {
       fore = (0.24 + (EYE.back - 0.24) * this.own) * level + this.lead,
       much = this.swings;
     if (this.figure.ahead) {
-      const whole = (this.figure.whole.value = clamp((-0.3 - this.pitch) / 0.14, 0, 1)); // looking down at himself he is all there
-      this.figure.ahead.value = whole < 1 ? (this.own > 0.02 ? 3 : 1) : 0;
+      const rolls = clamp((this.tumble - 0.3) / 0.16, 0, 1), // head over heels the lens is thrown about inside his jacket: only sleeves and gloves fly past, as in a helmet camera
+        whole = (this.figure.whole.value = clamp((-0.3 - this.pitch) / 0.14, 0, 1) * (1 - rolls)); // looking down at himself he is all there
+      this.figure.thrown = rolls > 0;
+      this.figure.ahead.value = whole < 1 ? (rolls > 0 ? 2 : this.own > 0.02 ? 3 : 1) : 0;
     }
     cam.position.copy(this.eyes);
     cam.position.x += Math.sin(h) * fore;
@@ -1017,7 +1020,7 @@ export class Play {
     cam.position.add(this.past);
     cam.position.x += Math.sin(h) * go;
     cam.position.z -= Math.cos(h) * go;
-    const rides = this.own > 0.5;
+    const rides = this.own > 0.5 || figure.thrown;
     for (let k = 0; k < 3; k++) {
       const was = hide[k] > 0.5,
         gone = !rides || (k < 2 ? need[k] - go > (was ? 0.01 : 0.06) : deckSeen(cam, figure.world[BOARD]) < (was ? 0.6 : 0.3));

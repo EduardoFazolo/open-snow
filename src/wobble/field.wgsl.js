@@ -30,31 +30,39 @@ fn bedAt(cell: vec2<i32>) -> Bed {
 }`;
 const MAIN = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(vec2<i32>(id.xy) >= R.n)) { return; } let c = R.at + vec2<i32>(id.xy);';
 
-/** What the wind has made of untouched snow: soft waves, and hard sheets that end in a small step. own: cells of the map to one of these, 1 or 2. Only what is too small for the survey, so he stands where the ground is. */
+/** What lies on untouched snow: wide calm swells, here and there a few round soft forms, and long ribs only where the wind really blows (`reached`). own: cells of the map to one of these, 1 or 2. The same sums stand in drift.js: change both. */
 export const untouched = own => `${AREA}${RECT}${NOISE}${BASE}
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var out1: texture_storage_2d<rgba16float, write>;
 fn windward(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(p.x * ${WIND[0]} + p.y * ${WIND[1]}, -p.x * ${WIND[1]} + p.y * ${WIND[0]}); }
-fn leaning(p: vec2<f32>, size: f32, lean: f32, seed: f32) -> f32 { let q = windward(p) / size * vec2<f32>(0.72, 1.0) + seed; return wbLayered(q - vec2<f32>(lean * wbLayered(q, 2), 0.0), 2); }
-fn ledges(p: vec2<f32>, height: f32) -> f32 {
-  let q = windward(p); let bend = vec2<f32>(wbLayered(q * 0.6 + 9.0, 2), wbLayered(q * 0.6 + 31.0, 2)); let level = height * 5.0 + 2.0 * wbLayered(q * vec2<f32>(0.26, 0.95) + 0.9 * bend, 2) + 0.30 * wbWave(q * vec2<f32>(0.9, 2.6) + 5.0);
-  let f = fract(level); let sheet = floor(level); let here = smoothstep(-0.1, 0.5, wbWave(q * vec2<f32>(0.4, 0.7) + sheet * 3.3)); return (smoothstep(0.62, 1.0, f) - smoothstep(0.0, 0.68, f)) * here;
-}
-// much: 1 where only the wind has been, less on groomed runs. Of his widest waves (6.4 m) only what the survey of the mountain cannot hold: the steep sheltered faces and the smaller half.
 // Soft mounds of a metre or three and as high as a hand, in fields of twenty metres with flatter snow between: what wind, skis and thaw make of every run. Never below the survey, so nothing that stands on it hangs in the air.
 fn mounds(p: vec2<f32>) -> f32 {
   let bend = vec2<f32>(wbWave(p * 0.31 + 5.0), wbWave(p * 0.31 + 19.0)); let n = wbLayered(p / 3.4 + 0.6 * bend, 2); let here = 0.35 + 0.65 * smoothstep(-0.25, 0.40, wbLayered(p * 0.043 + 70.0, 2));
   return (0.20 * smoothstep(-0.18, 0.46, n) + 0.030 * (0.6 + wbWave(p * 0.83 + 13.0))) * here;
 }
-fn drift(p: vec2<f32>, fine: f32, wild: f32) -> f32 { let much = mix(0.30, 1.0, max(wild, 0.0));
-  let carved = smoothstep(0.0, 0.6, wbLayered(p * 0.19 + 40.0, 2) + 0.60); let wide = leaning(p, 6.4, 0.55, 0.0); let waves = 0.17 * leaning(p, 2.3, 0.6, 20.0) * (0.4 + 0.6 * carved);
-  var h = (0.62 * (wide - 0.55 * wbLayered(windward(p) / 6.4 * vec2<f32>(0.72, 1.0), 1)) + waves + 0.060 * ledges(p, 0.62 * wide + waves) * smoothstep(0.20, 0.85, carved) * much) * much + mounds(p);
-  h *= clamp(1.0 + wild, 0.0, 1.0); // wild below 0: a street, down to -1 on bare asphalt. There lies no drift
-  if (fine > 0.0) { h += (0.010 * leaning(p, 0.75, 0.5, 60.0) + 0.010 * wbLayered(p * 1.3 + 7.0, 2)) * mix(0.6, 1.0, much); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
+// Deep snow is calm: areas metres across with nothing on them. A few round dents and cushions as wide as a hip, close together in some places, none at all in most.
+fn calm(p: vec2<f32>) -> f32 {
+  let few = smoothstep(0.02, 0.50, wbWave(p * 0.095 + 51.0)); var h = 0.16 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.09 * wbWave(p / 3.1 + 27.0);
+  if (few > 0.0) { h += few * (0.055 * smoothstep(0.10, 0.85, wbWave(p / 1.25 + 83.0)) - 0.075 * smoothstep(0.22, 0.90, wbWave(p / 0.95 + 61.0))); } return h;
+}
+// Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres. Gives 0 to 1.
+fn ribs(q: vec2<f32>, apart: f32) -> f32 {
+  let g = q / (apart * vec2<f32>(7.0, 2.2)); let c0 = vec2<i32>(floor(g)); let f = fract(g); let turn = 6.2831853 * fract(q.y / apart); var sum = vec2<f32>(0.0);
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let o = vec2<i32>(x, y); var s = wbSeed(c0 + o); let mx = wbRandom(&s); let my = wbRandom(&s); let d = vec2<f32>(o) + vec2<f32>(mx, my) - f; let k = max(0.0, 1.0 - dot(d, d) / 1.7); let out = 3.6 * (wbRandom(&s) - 0.5); sum += k * k * vec2<f32>(cos(out), sin(out));
+  } }
+  let strong = length(sum); if (strong < 1e-4) { return 0.0; } let angle = turn + atan2(sum.y, sum.x); let up = 0.5 + 0.5 * cos(angle + 0.45 * sin(angle)); return min(1.0, strong / 0.9) * up * (0.45 + 0.55 * up);
+}
+// wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
+fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
+  var h = 0.0; if (much < 1.0) { h += (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
+  if (blows > 0.0) { let where1 = blows * smoothstep(-0.12, 0.35, wbWave(p * 0.037 + 9.0)); if (where1 > 0.0) { let q = windward(p) + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.085 * ribs(q, 1.15) + 0.030 * ribs(q + 40.0, 0.47)); } }
+  h *= clamp(1.0 + wild, 0.0, 1.0);
+  if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
   return h;
 }
 ${MAIN}
-  let gap = A.cell * ${own}.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * ${own}).wild, -1.0, 1.0); let fine = A.sun.w; let h = drift(p, fine, wild);
+  let gap = A.cell * ${own}.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * ${own}).wild, -1.0, 2.0); let fine = A.sun.w; let h = drift(p, fine, wild);
   var o = vec4<f32>(h, (drift(p + vec2<f32>(gap, 0.0), fine, wild) - h) / gap, (drift(p + vec2<f32>(0.0, gap), fine, wild) - h) / gap, 0.0);
   o.w = max(wild, 0.0); textureStore(out1, c & vec2<i32>(A.n / ${own} - 1), o); }`;
 

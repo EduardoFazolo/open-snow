@@ -84,9 +84,9 @@ export function crystals(device) {
   device.queue.onSubmittedWorkDone().then(() => [...gone, depth].forEach(x => x.destroy()));
   return t;
 }
-/** Clumps of a few millimetres to a few centimetres heaped on each other: how high they are, and how they tip the surface. */
+/** Clumps of a few millimetres to a few centimetres heaped on each other: how high they are, and how they tip the surface. In the last two numbers the skin of snow nobody has touched: flakes that have settled into soft round tufts, no block and no crease among them. */
 export function clods(device) {
-  const heights = picture(device, CELLS, 'r16float', { mips: MIPS, draw: true }), slopes = picture(device, CELLS, 'rg16float', { mips: MIPS, draw: true }),
+  const heights = picture(device, CELLS, 'r16float', { mips: MIPS, draw: true }), slopes = picture(device, CELLS, 'rgba16float', { mips: MIPS, draw: true }),
     module = device.createShaderModule({ code: `${NOISE}
       fn pile(q: vec2<f32>, across: i32, salt: i32) -> f32 {
         let p = q * f32(across); let cell = vec2<i32>(floor(p)); var top = 0.0;
@@ -101,17 +101,26 @@ export function clods(device) {
         return top;
       }
       fn heap(p: vec2<f32>) -> f32 { return 0.62 * pile(p, 22, 0) + 0.34 * pile(p + 0.37, 47, 91) + 0.19 * pile(p + 0.11, 103, 517) + 0.10 * pile(p, 219, 41); }
+      fn tufts(q: vec2<f32>, across: i32, salt: i32) -> f32 {
+        let p = q * f32(across); let cell = vec2<i32>(floor(p)); var free = 1.0;
+        for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+          let c = cell + vec2<i32>(x, y); var seed = wbSeed((c % across + across) % across + salt); let mx = wbRandom(&seed); let my = wbRandom(&seed); let r0 = 0.55 + 0.45 * wbRandom(&seed); let d = p - vec2<f32>(c) - vec2<f32>(mx, my); let k = max(0.0, 1.0 - dot(d, d) / (r0 * r0));
+          free *= 1.0 - (0.25 + 0.6 * wbRandom(&seed)) * k * k;
+        } }
+        return (1.0 - free) / f32(across);
+      }
+      fn skin(p: vec2<f32>) -> f32 { return 0.30 * tufts(p, 17, 7) + 0.60 * tufts(p + 0.21, 41, 29) + 0.95 * tufts(p + 0.43, 83, 311) + 1.05 * tufts(p + 0.67, 167, 733) + 0.80 * tufts(p, 331, 97); }
       struct Two { @location(0) high: vec4<f32>, @location(1) lean: vec4<f32> }
       @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0); }
       @fragment fn fs(@builtin(position) at: vec4<f32>) -> Two { let p = at.xy / ${CELLS}.0; let gap = 1.0 / ${CELLS}.0; let here = heap(p); var o: Two; o.high = vec4<f32>(here);
-        o.lean = vec4<f32>(vec2<f32>(heap(p + vec2<f32>(gap, 0.0)), heap(p + vec2<f32>(0.0, gap))) - here, 0.0, 1.0) * ${CELLS}.0 / 1.1 * 0.03; return o; }` }),
-    pipe = device.createRenderPipeline({ label: 'clods', layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'r16float' }, { format: 'rg16float' }] } }),
+        o.lean = vec4<f32>(vec2<f32>(heap(p + vec2<f32>(gap, 0.0)), heap(p + vec2<f32>(0.0, gap))) - here, vec2<f32>(skin(p + vec2<f32>(gap, 0.0)), skin(p + vec2<f32>(0.0, gap))) - skin(p)) * ${CELLS}.0 * vec4<f32>(vec2<f32>(0.03 / 1.1), vec2<f32>(1.0)); return o; }` }),
+    pipe = device.createRenderPipeline({ label: 'clods', layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'r16float' }, { format: 'rgba16float' }] } }),
     e = device.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [heights, slopes].map(t => ({ view: level(t, 0), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
   p.setPipeline(pipe);
   p.draw(3);
   p.end();
   device.queue.submit([e.finish()]);
   shrink(device, heights, 'r16float', MIPS);
-  shrink(device, slopes, 'rg16float', MIPS);
+  shrink(device, slopes, 'rgba16float', MIPS);
   return { heights, slopes };
 }

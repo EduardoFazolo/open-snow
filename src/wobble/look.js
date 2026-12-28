@@ -19,11 +19,13 @@ ${PLACES}
 fn wbSoft(falls: f32) -> f32 { return 0.5 * (falls + sqrt(falls * falls + 0.0009)); }
 fn wbSoaks(falls: f32) -> vec3<f32> { let x = wbSoft(falls); let more = 0.4655 * (1.0 - exp(-pow(x / 0.1613, 1.5))) * exp(-max(0.0, x - 0.2823) / 0.2374); return vec3<f32>(x) + more * (1.0 + vec3<f32>(-0.19, 0.0, 0.20) * exp(-x / 0.15)); }`;
 // How much of the sun rough ice mirrors into the eye (GGX), in the measure of the light that falls on it. n: where the snow faces, v: to the eye, l: to the sun, a2: how rough.
-const GLOSS = `fn wbGloss(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32) -> f32 { let h = normalize(v + l + vec3<f32>(0.0, 1e-5, 0.0)); let nh = max(0.0, dot(n, h)); let nl = max(0.0, dot(n, l)); let nv = max(0.05, dot(n, v)); let b = nh * nh * (a2 - 1.0) + 1.0;
+// Shade beside sunny snow is pale and full of light: what the sun sends into the snow comes out again next to it, and the slopes round about shine into it. much: 0 where the whole picture lies in the shade and the camera has opened already.
+const GLOSS = `fn wbPale(much: f32) -> vec3<f32> { return vec3<f32>(1.0) + much * vec3<f32>(1.95, 1.12, 0.50); }
+fn wbGloss(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32) -> f32 { let h = normalize(v + l + vec3<f32>(0.0, 1e-5, 0.0)); let nh = max(0.0, dot(n, h)); let nl = max(0.0, dot(n, l)); let nv = max(0.05, dot(n, v)); let b = nh * nh * (a2 - 1.0) + 1.0;
   return a2 / (b * b) * (0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0)) * 0.5 * nl / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-4); }`;
 // near: the place counted from the camera. slope: how the mountain leans there. lit: how much sun reaches it past mountains, trees and him.
 // own: snow that hands have shaped (src/handsnow/) brings its own direction and, in given, how much sun and sky it sees; w: 1 there. Elsewhere given.y is the sky it leaves to the ground beside it. ball: one he rolls, from the camera, with its radius. ice: how scraped ice leans, w: how much of it is bare (src/snow/ice.js).
-const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, wet: f32, s: sampler,
+const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, velvet: vec4<f32>, wet: f32, s: sampler,
   crystals: texture_2d<f32>, clods: texture_2d<f32>, nd: texture_2d<f32>, nl: texture_2d<f32>, ng: texture_2d<f32>, wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>) -> vec3<f32> {
   let p = near.xz; let bare = 1.0 - 0.75 * ice.w; var lit = lit0; if (shadeAt.w > 0.0) { let c = (p - shadeAt.xy) * shadeAt.z; if (all(c > vec2<f32>(0.0)) && all(c < vec2<f32>(1.0))) { lit *= mix(1.0, textureSampleLevel(cast1, s, c, 0.0).r, shadeAt.w); } } // the cloud he throws up darkens the snow under it
   let en = max(abs(p.x - mids.x), abs(p.y - mids.y)); let ew = max(abs(p.x - mids.z), abs(p.y - mids.w));
@@ -46,9 +48,9 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
   // The crust from above, and from the side where the snow is steep, so it never stretches.
   var sides = pow(abs(up), vec3<f32>(5.0)) * vec3<f32>(1.0, 1.6, 1.0); sides /= sides.x + sides.y + sides.z; var tip = vec3<f32>(0.0); var pits = 0.0; let rough = detail.w;
-  if (sides.y > 0.03) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
-  if (sides.x > 0.03) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
-  if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
+  if (sides.y > 0.03) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
+  if (sides.x > 0.03) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
+  if (sides.z > 0.03) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
   let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far); let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
   pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
   let open1 = light.r * lit * smoothstep(0.10, 0.30, light.a); let faces = dot(fine, sun); let lands = mix(wbSoft(faces), max(0.0, faces), max(kn, kw)) * open1;
@@ -61,11 +63,12 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   // Beside what hands have shaped lies snow in the same shade, no sunlit plain: a side sees half the sky and is darker than the top, one that hangs over darker still. Level it is 1, so there is no edge to the ground.
   let form = select(1.0, 0.34 + 0.66 * pow(max(up.y, 0.0), 1.5) + 0.12 * min(up.y, 0.0), own.w > 0.5);
   // The sky is brighter towards the sun and the sunlit mountains there, darker behind: mounds in the shade keep a light and a dark side. Only what stands out of the mountain counts, or whole slopes would turn dark.
-  let bare1 = vec3<f32>(-slope.x, 1.0, -slope.y) / sqrt(1.0 + dot(slope, slope)); let from1 = sun.xz / max(length(sun.xz), 1e-4); let side1 = select(clamp(1.0 + off2.w * dot(up.xz - bare1.xz, from1), 0.45, 1.7), 1.0, own.w > 0.5);
+  let bare1 = vec3<f32>(-slope.x, 1.0, -slope.y) / sqrt(1.0 + dot(slope, slope)); let from1 = sun.xz / max(length(sun.xz), 1e-4); let side1 = select(clamp(1.0 + off2.w * dot(up.xz - bare1.xz, from1), 0.45, 1.7) * exp(clamp(velvet.z * dot(fine - up, vec3<f32>(0.51 * from1.x, 0.86, 0.51 * from1.y)), -0.7, 0.5)), 1.0, own.w > 0.5); // and so does every tuft of the skin by its own tilt: in the shade too no spot is smooth
   // The wet shine: every crystal is ice, and seen flat towards a low sun ice mirrors. One wide soft band that follows the forms, and close by the crystals break it into points. Where the wind has packed the snow it shines more, broken snow hardly.
   let packed = mix(1.0, 0.55 + 0.9 * smoothstep(-0.35, 0.5, wbLayered(world * 0.13 + 5.0, 2)), smoothstep(700.0, 300.0, far)) * (1.0 - 0.75 * rough); let point = sqrt(length(dx) * length(dy)); let single = smoothstep(0.006, 0.0015, point);
   let gloss = wet * open1 * packed * (wbGloss(normalize(mix(up, fine, 0.25)), view, sun, 0.15 + 0.05 * smoothstep(40.0, 600.0, far)) * (1.0 - 0.35 * single) + 0.55 * single * wbGloss(fine, view, sun, 0.035));
-  return (arrives * sunColor + fromSky * form * side1) * pits * vec3<f32>(0.91, 0.94, 0.97) + gloss * sunColor;
+  let pale1 = mix(wbPale(velvet.w), vec3<f32>(1.0), smoothstep(0.0, 0.22, wbSoft(dot(up, sun)) * open1));
+  return (arrives * sunColor + fromSky * form * side1 * pale1) * pits * vec3<f32>(0.91, 0.94, 0.97) + gloss * sunColor;
 }
 ${GLOSS}
 ${OPEN}
@@ -79,12 +82,12 @@ fn wbBefore(p: vec2<f32>, e: f32, pm: f32, off1: vec4<f32>, off2: vec4<f32>, s: 
 }
 fn wbTold(h: vec4<f32>, round1: vec4<f32>, tall: f32, deep: f32) -> vec4<f32> { return vec4<f32>((h.xy - 0.502) * tall, clamp(2.2 * (h.w - 0.5), 0.0, 1.0), clamp(deep * (2.0 * (h.z - round1.z) + 0.9 * (h.w - round1.w)), -0.4, 0.25)); }
 fn wbTurn(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y); }
-fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec3<f32> {
+fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, velvet: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec3<f32> {
   let q = wbTurn(p); let qx = wbTurn(dx); let qy = wbTurn(dy);
   // Where one point of the picture covers a whole tile, all that is left of it is its middle: no need to look.
   let short1 = min(length(dx), length(dy)); let mean = vec4<f32>(0.0, 0.0, ${MIDDLE}, 0.0); var lumps = vec2<f32>(0.0); var ice = mean; var more = mean;
-  if (short1 < 1.1) { lumps = textureSampleGrad(clods, s, p / 1.1 + a, dx / 1.1, dy / 1.1).xy * (0.085 + 0.42 * rough) * smoothstep(1.1, 0.7, short1); }
-  if (short1 < 0.41) { lumps += textureSampleGrad(clods, s, q / 0.41 + c, qx / 0.41, qy / 0.41).xy * (0.05 + 0.28 * rough) * smoothstep(0.41, 0.26, short1); }
+  if (short1 < 1.1) { let t = textureSampleGrad(clods, s, p / 1.1 + a, dx / 1.1, dy / 1.1); lumps = (t.xy * 0.47 * rough + t.zw * velvet.x * (1.0 - 0.6 * rough)) * smoothstep(1.1, 0.7, short1); }
+  if (short1 < 0.41) { let t = textureSampleGrad(clods, s, q / 0.41 + c, qx / 0.41, qy / 0.41); lumps += (t.xy * 0.31 * rough + t.zw * velvet.y * (1.0 - 0.6 * rough)) * smoothstep(0.41, 0.26, short1); }
   if (short1 < ${TILE}) { ice = mix(mean, textureSampleGrad(crystals, s, p / ${TILE} + b, dx / ${TILE}, dy / ${TILE}), smoothstep(${TILE}, ${TILE * 0.6}, short1)); }
   if (short1 < ${LARGE.toFixed(3)}) { more = mix(mean, textureSampleGrad(crystals, s, q / ${LARGE.toFixed(3)} + d, qx / ${LARGE.toFixed(3)}, qy / ${LARGE.toFixed(3)}), smoothstep(${LARGE.toFixed(3)}, ${(LARGE * 0.6).toFixed(3)}, short1)); }
   let keep = clamp(sqrt(max(length(dx), length(dy)) / ${TILE} * 1024.0), 1.0, 2.6); // seen from further off crystals blur into an even surface; real snow stays grainy, so the smaller they get the more each one counts
@@ -93,11 +96,11 @@ fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>,
 ${skylight}
 ${NOISE}`);
 /** The same beyond every map and every crystal one could still see (from 900 m on): only slope, sun and sky. */
-const away = wgslFn(`fn wbAway(near: vec3<f32>, far: f32, slope: vec2<f32>, lit: f32, sun: vec3<f32>, sunColor: vec3<f32>, grain: f32, wet: f32, s: sampler, sky: texture_2d<f32>) -> vec3<f32> {
+const away = wgslFn(`fn wbAway(near: vec3<f32>, far: f32, slope: vec2<f32>, lit: f32, sun: vec3<f32>, sunColor: vec3<f32>, grain: f32, wet: f32, pale: f32, s: sampler, sky: texture_2d<f32>) -> vec3<f32> {
   let steep = atan(length(slope)) / 3.14159; let up = normalize(vec3<f32>(-slope.x, 1.0, -slope.y)); let seen = 0.972 * (1.0 - steep); let square = dot(up, sun); let falls = wbSoft(square); let open1 = lit * smoothstep(0.10, 0.30, seen);
   let soaked = wbSoaks(square) * mix(vec3<f32>(0.60, 0.78, 1.38), vec3<f32>(1.0), min(1.0, open1 * 2.0)); var arrives = mix(vec3<f32>(falls * open1), soaked * lit, vec3<f32>(0.50, 0.56, 0.64)); arrives *= 0.90 - 0.14 * pow(max(0.0, dot(near / far, sun)), 4.0);
   let bounces = vec3<f32>(seen) / (1.0 - vec3<f32>(0.68, 0.80, 0.91) * (1.0 - seen)); let fromSky = wbSkylight(normalize(mix(vec3<f32>(0.0, 1.0, 0.0), up, smoothstep(0.15, 0.85, seen))), sun, sky, s) * bounces;
-  return (arrives * sunColor + fromSky) * mix(1.0, 0.50 + 0.84 * ${MIDDLE}, grain * 0.85 * 0.85) * vec3<f32>(0.91, 0.94, 0.97) + wet * open1 * wbGloss(up, -near / far, sun, 0.20) * sunColor; }
+  return (arrives * sunColor + fromSky * mix(wbPale(pale), vec3<f32>(1.0), smoothstep(0.0, 0.22, falls * open1))) * mix(1.0, 0.50 + 0.84 * ${MIDDLE}, grain * 0.85 * 0.85) * vec3<f32>(0.91, 0.94, 0.97) + wet * open1 * wbGloss(up, -near / far, sun, 0.20) * sunColor; }
 ${GLOSS}
 ${skylight}`);
 const rise = wgslFn(`fn wbRise(p: vec2<f32>, gap: f32, mids: vec4<f32>, s: sampler, nd: texture_2d<f32>, wd: texture_2d<f32>) -> f32 {
@@ -134,8 +137,10 @@ export class Look {
   filled = uniform(1);
   tinted = uniform(new THREE.Vector3(1, 1, 1)); // in a film: from the light of this sky to that of the film's
   level = this.filled.mul(this.tinted);
-  fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; }
+  fill(much) { this.sunHere.value.copy(this.sunColor.value).divideScalar(much); this.filled.value = this.scale.value * much; this.velvet.value.w = this.pale * Math.min(1, Math.max(0, (3 - much) / 1.4)); }
   grain = uniform(1);
+  velvet = uniform(new THREE.Vector4(0.3, 0.2, 0.9, 0)); // the skin of calm snow: its tufts, large and small; how much each answers to the sky by its tilt; w: how pale the shade is, from `fill`
+  pale = 1.1;
   wet = uniform(1.3); // how strongly snow shines towards a low sun
   probe = uniform(0); // to look for faults: 1 sun past the snow, 2 past everything else, 3 what soaks through, 4 sky seen, 5 height
   shadeAt = uniform(new THREE.Vector4()); // corner of the cloud's shade from the camera, 1 / its size, how strong
@@ -160,8 +165,8 @@ export class Look {
   /** For its colour. near3: the place from the camera; dx, dy: one point of the picture across and down. */
   color({ near3, away: outside, far, dx, dy, slope, lit, world, own = NONE, given = OPENLY, ice = NONE, grain = this.grain, by }) {
     const { maps, turned } = this;
-    if (outside) return away({ near: near3, far, slope, lit, sun: this.sun, sunColor: this.sunHere, grain: this.grain, wet: this.wet, s: sampler(by), sky: maps.sky }).mul(this.level);
-    return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, wet: this.wet, s: sampler(by), ...maps }).mul(this.level);
+    if (outside) return away({ near: near3, far, slope, lit, sun: this.sun, sunColor: this.sunHere, grain: this.grain, wet: this.wet, pale: this.velvet.w, s: sampler(by), sky: maps.sky }).mul(this.level);
+    return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, velvet: this.velvet, wet: this.wet, s: sampler(by), ...maps }).mul(this.level);
   }
 }
 export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.38)); let y = min(vec3<f32>(1.0), 1.05 * x / (x + 0.42)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);

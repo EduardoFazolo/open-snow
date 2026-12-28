@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { texture, normalize, dot, smoothstep } from 'three/tsl';
+import { texture, normalize, dot, smoothstep, vec2, length } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { Rects, picture } from './job.js';
 import { crystals, clods } from './tiles.js';
@@ -18,15 +18,16 @@ import { Powder, BOX } from './powder.js';
 import { Throw } from './throw.js';
 import { Body } from './body.js';
 import { PUSHES, REST } from './field.wgsl.js';
-import { drift } from './drift.js';
+import { drift, reached, REACH } from './drift.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
 const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
   lum = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** A colour with less of its own (much 1: all of it), as bright as before. */
 const paler = (v, much) => { const l = lum(...v); if (!(l > 1e-6)) return [0, 0, 0]; const w = v.map(x => (Math.max(x, 0) / l) ** much), k = l / lum(...w); return w.map(x => x * k); }; // no light at all: with the sun just gone it divided nothing by nothing, and the whole mountain was black
 const COLD = [0.84, 1, 1.24];
-/** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. */
-const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; return (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; };
+/** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. Above 1: how hard the wind blows there. */
+const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; const own = (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; if (own < 0.9) return own;
+  const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h, (a + b + c + d) / 4, Math.hypot(a - b, c - d) / (2 * REACH)); };
 export class WobbleSnow {
   share = 1;
   wind = new Wind();
@@ -85,7 +86,10 @@ export class WobbleSnow {
   }
   join(o) {
     Object.assign(this, o);
-    const { terrain } = this, wild = p => { const c = terrain.ctlOf(p), street = terrain.firmAt(p).toVar(); return c.r.oneMinus().mul(c.g.oneMinus()).clamp(0, 1).mul(street.oneMinus()).sub(street); }; // as `wildAt`
+    const { terrain } = this, wild = p => { // as `wildAt`
+      const c = terrain.ctlOf(p), street = terrain.firmAt(p).toVar(), own = c.r.oneMinus().mul(c.g.oneMinus()).clamp(0, 1).mul(street.oneMinus()).sub(street).toVar(), at = (x, z) => terrain.groundShape(p.add(vec2(x, z))).x.toVar(), h = at(0, 0), a = at(REACH, 0), b = at(-REACH, 0), d = at(0, REACH), e = at(0, -REACH), steep = length(vec2(a.sub(b), d.sub(e))).div(2 * REACH);
+      return own.add(smoothstep(0.9, 1, own).mul(smoothstep(1850, 2200, h)).mul(smoothstep(-0.6, 2.2, h.sub(a.add(b).add(d).add(e).div(4)))).mul(smoothstep(0.42, 0.7, steep).oneMinus()));
+    };
     for (const f of [this.near, this.wide, this.vast]) f.over(p => terrain.groundShape(p), wild);
     this.relight();
   }

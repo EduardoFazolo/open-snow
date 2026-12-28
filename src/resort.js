@@ -166,6 +166,11 @@ function ran(stops = [], t) {
   }
   return t - lost;
 }
+/** The rectangle all ropes of a line lie in: x z x z. */
+const around = paths => {
+  const p = paths.flatMap(q => q.p), X = p.map(v => v.x), Z = p.map(v => v.z);
+  return [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)];
+};
 /** Metres along the line at a second. */
 export function placeAt(line, t, len) {
   const { when } = line,
@@ -1126,8 +1131,14 @@ export class Resort {
       off = own?.line.day?.leave != null && this.film > own.line.day.leave;
     if (own && !off && (own.room || own.line.list.startsWith('chair'))) this.#hold(own);
     else this.own?.hide();
-    for (const l of this.lines) {
+    for (let i = 0; i < this.lines.length; i++) {
+      const l = this.lines[i],
+        [x0, z0, x1, z1] = (l.box ??= around(l.paths));
+      // Of a line that ends further off nothing is drawn: then its cars need not be worked out one by one.
+      if (Math.max(x0 - cam.x, 0, cam.x - x1) ** 2 + Math.max(z0 - cam.z, 0, cam.z - z1) ** 2 > 3200 ** 2) continue;
       const len = l.paths[0].len,
+        seats = chairWidth(l.seats),
+        longer = l.paths[0].soft ? l.paths[1].len / len : 1,
         clock = l.day ? ran(l.day.stops, this.film ?? 0) : this.time,
         still = l.day && this.film != null && ran(l.day.stops, this.film) === ran(l.day.stops, this.film - 0.05),
         big = l.list === 'big';
@@ -1135,6 +1146,13 @@ export class Resort {
         const lag = k || !l.day || !l.lag ? 0 : l.lag * Math.min(Math.max(1 - (this.film - (l.day.leave ?? 1e9)) / 240, 0), 1),
           first = (((clock + l.phase[l.shuttle ? 0 : k] + lag) % l.every) + l.every) % l.every;
         for (let at = first; at < (l.shuttle ? l.every : l.T); at += l.every) {
+          const s = l.shuttle ? shuttled(l, at, len) : placeAt(l, at, len),
+            mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.shown;
+          let y = this.along(l.paths[k], k ? (len - s) * longer : s, q);
+          // the rider's own chair stands in for the one that would hang there
+          if (mine) q.setFromMatrixPosition(this.own.matrix);
+          const d = q.distanceToSquared(cam);
+          if (d > 3200 ** 2) continue;
           // every car keeps its number all the way round, and with it what it is
           const number = Math.round((clock + l.phase[k] + lag - at) / l.every),
             list = l.mix ? l.mix[number % MIX ? 1 : 0] : l.list,
@@ -1142,16 +1160,8 @@ export class Resort {
             room = near.a.array.length / 8,
             cabin = list === 'cabin' || (l.mix && list !== 'red'),
             kind = big ? 2 : cabin ? 1 : 0,
-            wide = big ? 3.64 : cabin ? 2.1 : chairWidth(l.seats);
-          const s = l.shuttle ? shuttled(l, at, len) : placeAt(l, at, len),
-            place = k ? (len - s) * (l.paths[0].soft ? l.paths[1].len / len : 1) : s;
-          // the rider's own chair stands in for the one that would hang there
-          const mine = own?.line === l && !k && !off && Math.abs(at - own.at) < l.every / 2 && this.own?.shown;
-          let y = this.along(l.paths[k], place, q);
-          if (mine) q.setFromMatrixPosition(this.own.matrix);
-          const d = q.distanceToSquared(cam);
-          if (d > 3200 ** 2) continue;
-          this.swing.add(q, y, wide, big ? 3.64 : cabin ? 2.1 : 0.6, kind, cam, (this.lines.indexOf(l) * 2 + k) * 100000 + number);
+            wide = big ? 3.64 : cabin ? 2.1 : seats;
+          this.swing.add(q, y, wide, big ? 3.64 : cabin ? 2.1 : 0.6, kind, cam, (i * 2 + k) * 100000 + number);
           if (!kind && !k && !l.day) this.people?.riders.sit(l, number, s, q, y, d, mine, this.way, still ? 0 : l.pace(s));
           if (mine) continue;
           // Just got off: the chair moves on through the place where his head still is. From inside it is only bars across the picture.
@@ -1184,6 +1194,13 @@ export class Resort {
       }
     }
     this.swing.end();
-    for (const key in this.cars) if (this.cars[key].mesh.count) this.cars[key].a.needsUpdate = true; // an empty list need not be sent
+    for (const key in this.cars) {
+      // Only what is in the list is sent, and nothing of an empty one.
+      const { mesh, a } = this.cars[key];
+      if (!mesh.count) continue;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, mesh.count * 8);
+      a.needsUpdate = true;
+    }
   }
 }

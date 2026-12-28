@@ -96,8 +96,58 @@ export function pavements(map, meta) {
   for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) { const kind = (map[at] >> 22) | ((map[at + 1] >> 22) << 2); if (kind === 1 || kind === TARRED) { has.add(i); break; } }
   return (x, z) => { const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL); return i >= 0 && j >= 0 && i < w && j < h && has.has(j * w + i); };
 }
+const behind = (bare, path) => (bare < -7 ? -99 : bare > -0.2 ? Math.min(path, -1) : path);
 /** How deep a place lies in the path people trod behind the bank of a bare road, in metres, below 0 beside it; -99 far from any such road. */
 export function trodden(map, meta, x, z) {
   const { bare, path } = inside(map, meta, x, z);
-  return bare < -7 ? -99 : bare > -0.2 ? Math.min(path, -1) : path;
+  return behind(bare, path);
+}
+/** What the ground is asked about pavements (`paved`: the `stone` of `inside`, -99 far from any) and trodden paths (`trod`: `trodden`), for whoever asks a million times at the start (src/people/street.js).
+ *  The same numbers to the last digit: every square is unpacked once, and for every tile of 8 m only the pieces are kept that could be the deepest somewhere in it, one or two instead of all. */
+export function walks(map, meta) {
+  const [w, h] = size(meta), top = 2 * (meta.width >> 2) * (meta.height >> 2), SIDE = 8, ROW = CELL / SIDE, REACH = SIDE * Math.SQRT1_2 + 1e-3, squares = [], N = 7, nothing = new Float64Array(0);
+  let px = 0, pz = 0;
+  /** The deepest of these pieces at x, z: seven numbers each; as in `inside`, but the slow exact length is only taken where the piece can still win. */
+  const deepest = (s, x, z) => {
+    let best = -99;
+    for (let k = 0; k < s.length; k += N) {
+      const u = x - s[k], v = z - s[k + 1], dx = s[k + 2], dz = s[k + 3], l = s[k + 4], half = s[k + 5];
+      let d;
+      if (s[k + 6]) { const L = Math.sqrt(l), on = (u * dx + v * dz) / L; d = Math.min(half - Math.abs(u * dz - v * dx) / L, on, L - on); }
+      else {
+        const t = Math.min(Math.max((u * dx + v * dz) / l, 0), 1), a = u - t * dx, b = v - t * dz, r = half - best + 1e-6;
+        if (r <= 0 || a * a + b * b > r * r) continue;
+        d = half - Math.hypot(a, b);
+      }
+      if (d > best) best = d;
+    }
+    return best;
+  };
+  const unpack = cell => {
+    const head = map[top + cell], first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256), stone = [], path = [], bare = [];
+    for (let k = 0; k < head % 256; k++) {
+      const a = map[first + 2 * k], b = map[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
+      if (l < 4e-4 || kind === PAINT) continue;
+      (kind === 0 ? path : kind === 1 || kind === TARRED ? stone : KINDS[kind][2] ? bare : null)?.push(ax, az, dx, dz, l, KINDS[kind][1] / 2, +(kind === YARD));
+    }
+    return { all: [stone, path, bare], tiles: [] };
+  };
+  const few = (s, x, z) => { // one step further on no depth changes by more than that step
+    if (!s.length) return nothing;
+    const least = deepest(s, x, z) - 2 * REACH, out = [];
+    for (let k = 0; k < s.length; k += N) { const p = s.slice(k, k + N); if (deepest(p, x, z) >= least) out.push(...p); }
+    return Float64Array.from(out);
+  };
+  /** The pieces round x, z: pavements, paths, bare roads. px, pz: where that lies in its square. */
+  const at = (x, z) => {
+    const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
+    if (i < 0 || j < 0 || i >= w || j >= h) return null;
+    (px = x - meta.west - i * CELL + ROOM), (pz = z - meta.north - j * CELL + ROOM);
+    const s = (squares[j * w + i] ??= unpack(j * w + i)), u = Math.min(Math.floor((px - ROOM) / SIDE), ROW - 1), v = Math.min(Math.floor((pz - ROOM) / SIDE), ROW - 1);
+    return (s.tiles[v * ROW + u] ??= s.all.map(p => few(p, ROOM + (u + 0.5) * SIDE, ROOM + (v + 0.5) * SIDE)));
+  };
+  return {
+    paved: (x, z) => { const t = at(x, z); return t ? deepest(t[0], px, pz) : -99; },
+    trod: (x, z) => { const t = at(x, z), bare = t ? deepest(t[2], px, pz) : -99; return bare < -7 ? -99 : behind(bare, deepest(t[1], px, pz)); },
+  };
 }

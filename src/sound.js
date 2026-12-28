@@ -235,6 +235,7 @@ export class Sound {
       : cell !== this.cell && r.grounded
         ? max(snow * sat((h - 0.84) / 0.16) * (0.4 + 0.6 * s.hard), sat((r.load - 1.7) / 1.2) * 0.8)
         : 0;
+    s.heave = r.grounded && bumps1 ? bumps1.rose() : 0;
     this.cell = cell;
     // Everything placed is sent relative to the ears, in world axes.
     c.getWorldDirection((this.f ??= new Vector3()));

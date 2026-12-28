@@ -18,6 +18,7 @@ const base = () => ({
   hard: 0.2,
   rough: 0,
   jolt: 0,
+  heave: 0,
   altitude: 2300,
   hour: 13,
   trees: 0,

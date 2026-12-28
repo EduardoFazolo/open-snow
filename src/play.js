@@ -124,6 +124,7 @@ export class Play {
   /** What the hands feel the whole time: the pull of a pressed turn, the grain of hard snow under the edge, a board that slides. Straight on: nothing. */
   #tremble(dt) {
     if (!this.motors.on) return;
+    if (this.heaved) this.rumble(0.30 * this.heaved, 0.06 * this.heaved, 120 + 80 * this.heaved);
     if (this.knocked) this.rumble(0.42 * this.knocked, 0.16 * this.knocked, 40 + 40 * this.knocked);
     const r = this.rider,
       v = r.vel.length(),
@@ -206,6 +207,10 @@ export class Play {
   /** How hard the snow has just knocked against the board, 0..1 (src/wobble/bumps.js). */
   get knocked() {
     return this.falling || this.ride || this.walking ? 0 : (this.tracks.wobble?.bumps.knock ?? 0);
+  }
+  /** A rounded rise has just pressed his legs together, 0..1. */
+  get heaved() {
+    return this.falling || this.ride || this.walking ? 0 : (this.tracks.wobble?.bumps.heave ?? 0);
   }
   joltV = 0;
   eyes = V();
@@ -960,7 +965,7 @@ export class Play {
     this.shake += (rough - this.shake) * ease(8, dt);
     const hit = r.grounded && this.wasAir ? Math.min(Math.max(r.g - 1, 0) * 0.45, 2.4) : 0;
     this.wasAir = !r.grounded;
-    recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55 + this.knocked * 1.1);
+    recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55 + this.knocked * 1.1 + this.heaved * 1.7);
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
     // Riding, the lens sits on his helmet and looks a little down: sleeves, gloves and board come into the lower edge. On a chair, falling or at the straps it does not.
     const rides = this.ride || this.falling || this.strapping ? 0 : 1;

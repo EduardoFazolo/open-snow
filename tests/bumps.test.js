@@ -31,3 +31,10 @@ test('in the air and after being set down elsewhere nothing knocks', () => {
   b.step(1 / 60, 5, false, r, run, 0);
   assert.ok(Math.abs(b.over) < 0.01);
 });
+test('a rounded rise presses once, a flat run and a turn never', () => {
+  for (const fps of [30, 60, 120]) {
+    const b = new Bumps(), r = { pos: { x: 0, z: 0 }, vel: { length: () => 14 }, skid: 0, load: 1 }, got = [];
+    for (let t = 0; t < 12; t += 1 / fps) { r.load = 1 + (t % 4 > 2 && t % 4 < 2.6 ? 1.1 * Math.sin(((t % 4) - 2) / 0.6 * Math.PI) : 0); b.step(1 / fps, 0, false, r, run, 0); if (b.heave) got.push(t % 4); }
+    assert.equal(got.length, 3, `${fps}: ${got}`); assert.ok(got.every(t => t > 2.2 && t < 2.6), `${fps}: ${got}`);
+  }
+});

@@ -1130,7 +1130,10 @@ export class GameAudio {
         this.braking = 0;
       }
       if ((s.jolt ?? 0) > 0.2 && this.#ready('bump', 0.22 + random() * 0.9))
-        this.shot('bump', 'bump', { ...b, level: sat(s.jolt) * (0.35 + 0.65 * speedy), force: sat(s.jolt) });
+        this.shot('bump', 'bump', { ...b, level: 1.6 * sat(s.jolt) * (0.35 + 0.65 * speedy), force: sat(s.jolt) });
+      // Over a rounded rise the snow is pressed together under him: one short cushioned whump below the glide, which goes on.
+      if ((s.heave ?? 0) > 0 && this.#ready('heave', 0.7))
+        this.shot('land_powder', 'land_powder', { ...b, level: (0.18 + 0.46 * sat(s.heave)) * (0.4 + 0.6 * speedy), force: 0.65 + 0.35 * sat(s.heave), rate: 0.8, cut: 520, rise: 0.04, long: 0.9 });
     }
     if (abs(this.roll) > 1.5 && this.#ready('jacket', 0.45 + random() * 0.4))
       this.shot('jacket', 'jacket', {

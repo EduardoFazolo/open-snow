@@ -20,6 +20,7 @@ import {
   smoothstep,
   instancedDynamicBufferAttribute,
   sin,
+  context,
   cos,
   dot,
   reflect,
@@ -402,6 +403,14 @@ export class Resort {
       })();
     const m = basic(t, color);
     m.side = THREE.DoubleSide;
+    // The paint of a wall is dear, and walls stand one behind the other: so first only how far away they are, then only what is really seen is painted.
+    // Both must come to exactly the same depth, on every chip: `invariant`.
+    const bare = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide, colorWrite: false });
+    m.contextNode = bare.contextNode = context({ invariant: true });
+    const first = new THREE.Mesh(g, bare);
+    Object.assign(first, { frustumCulled: false, renderOrder: -0.4 }); // before the trees too
+    first.userData.noCast = true;
+    this.group.add(first);
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;
     // Once the chip has its own copy of the corners, ours (45 MB) is let go. The rehearsed start (warm.js) comes by here too without having sent anything,

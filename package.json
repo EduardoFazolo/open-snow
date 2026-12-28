@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "An Open Source snow resort experience: snowboarding in the real Les 2 Alpes, in the browser",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",

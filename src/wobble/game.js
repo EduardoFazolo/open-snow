@@ -242,7 +242,9 @@ export class WobbleSnow {
     const h = this.history;
     if (h?.own.stale) { h.own.stale = false; this.near.anew = true; }
     if (h && h.levels[2].times !== this.seenTimes) { this.seenTimes = h.levels[2].times; this.wide.anew = true; }
+    const lay = this.wide.mid.x + this.wide.mid.y + this.vast.mid.x + this.vast.mid.y;
     if (Number.isFinite(x + z)) { this.vast.stepPlain(pass, x, z); this.wide.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); this.near.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); }
+    this.moves = lay !== this.wide.mid.x + this.wide.mid.y + this.vast.mid.x + this.vast.mid.y; // one of the two wide maps went on: whatever else can wait a picture does (first() in src/main.js)
     pass.end();
     this.rects.send();
     if (Number.isFinite(x + z)) this.#air(e, dt, before, pushes);

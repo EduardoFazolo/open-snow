@@ -848,9 +848,9 @@ export class Resort {
   }
   /** Redraw the sun's view of trees, roofs and pylons when the camera has moved far enough. The picture always lies on the
       same grid of the ground, so a redraw gives the very same shadows and nobody can see it happen. */
-  castShadows(renderer, sun, cam, force, moved) {
+  castShadows(renderer, sun, cam, force, moved, busy) {
     // Three pictures seen from the sun: near, middle, wide. One a frame at most: a redraw of all three was the longest hitch while riding.
-    // `moved`: the sun has gone on a little, all three are due, each in its turn. `force`: all of them now.
+    // `moved`: the sun has gone on a little, all three are due, each in its turn. `force`: all of them now. `busy`: the chip has other work in this picture, only what cannot wait.
     const t = this.t,
       due = (this.due ??= [false, false, false]),
       off = [this.sat0, this.sat, this.sat2].map(p => (p ? p.distanceTo(cam) : Infinity)),
@@ -864,6 +864,7 @@ export class Resort {
     if (force || off[0] > 40) return [1, 0, 2].forEach(k => (force || k < 2 || off[2] > 90) && draw(k)); // somewhere else at once
     // The finest first when it runs out of room; else the middle one goes before it, and the wide one waits for both.
     if (off[0] > 4.9) draw(0);
+    else if (busy && off[1] < 25 && off[2] < 95) return;
     else if (due[1] || off[1] > 22) draw(1);
     else if (due[0] || off[0] > 4.3) draw(0);
     else if (due[2] || off[2] > 90) draw(2);

@@ -3,6 +3,7 @@
 import { Vector3 } from 'three';
 import { edgeAt, houses, within } from './halls.js';
 import { replaced } from './summit.js';
+import { anyNear, gun, mast } from '../people/spots.js';
 
 const { sin, cos, atan2, hypot, abs, min, max, floor, sign, PI } = Math;
 const CHAIR = 0.72, FOOT = 0.75, // metres from file to file, on skis and on foot
@@ -24,8 +25,8 @@ export function standable(resort) {
       const c = cos(b[i + 2]), s = sin(b[i + 2]), dx = x - b[i], dz = z - b[i + 1];
       if (abs(dx * c + dz * s) < b[i + 3] + r && abs(dz * c - dx * s) < b[i + 4] + r) return false;
     }
-    if (resort.masts?.some(m => (m.p[0] - x) ** 2 + (m.p[2] - z) ** 2 < 1.7)) return false;
-    if (resort.props?.guns.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < 2)) return false;
+    if (resort.masts && anyNear(resort.masts, mast, x, z, 1.7)) return false;
+    if (resort.props && anyNear(resort.props.guns, gun, x, z, 2)) return false;
     const c = resort.cellAt(x, z);
     if (c) for (let k = c[0]; k < c[1]; k++) if ((T[4 * k] - x) ** 2 + (T[4 * k + 2] - z) ** 2 < 1) return false;
     return true;

@@ -9,6 +9,7 @@ import { Street } from './street.js';
 import { Town, parked } from './town.js';
 import { Cars, Roads, KINDS } from './cars.js';
 import { CarLook } from './carlook.js';
+import { anyNear, gun, mast } from './spots.js';
 
 export class People {
   on = true;
@@ -52,8 +53,7 @@ export class People {
       const b = resort.boxes, cc = Math.cos(b[i + 2]), s = Math.sin(b[i + 2]), dx = x - b[i], dz = z - b[i + 1];
       if (Math.abs(dx * cc + dz * s) < b[i + 3] + 1.6 && Math.abs(dz * cc - dx * s) < b[i + 4] + 1.6) return false;
     }
-    if (resort.masts.some(m => (m.p[0] - x) ** 2 + (m.p[2] - z) ** 2 < 9)) return false;
-    return !resort.props.guns.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < 7);
+    return !anyNear(resort.masts, mast, x, z, 9) && !anyNear(resort.props.guns, gun, x, z, 7);
   }
   sees = (x, y, z, r) => this.sides.intersectsSphere((this.ball.center.set(x, y, z), (this.ball.radius = r), this.ball));
   /** Somebody (place p, speed v) runs into one of them: push(nx, nz, depth) puts him out again. Both give way, the other one staggers aside and loses speed. */

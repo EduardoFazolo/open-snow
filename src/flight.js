@@ -1,6 +1,6 @@
 // The flight recorder: keeps the last minutes of pictures and names what was different in the late ones. On localhost only (?flight=0 without), never in a check with ?test.
 // F9 saves it as a file, `game.flight.tell()` in the console names the causes at once, tools/check/flight.mjs reads a saved one. ?flight=passes also times every pass of the chip.
-// It only writes numbers into lists made at the start: 0.02 ms a picture, and nothing for the garbage collector to pick up.
+// It only writes numbers into lists made at the start: less than 0.1 ms a picture. What runs hundreds of times in one is counted, never timed: to ask the clock twice for every small upload cost more than all the rest.
 const KEEP = 30000, // pictures: four minutes at 120 a second
   RING = 6, // answers of the chip that may be on their way
   PASSES = 120;
@@ -79,13 +79,16 @@ export class Flight {
       finally { const took = performance.now() - from; me.#data[me.#row + k] += took - me.#stack[d]; me.#stack[--me.#deep] += took; }
     };
   }
-  #count(o, name, k, much) {
+  #count(o, name, k) {
     const f = o[name], me = this;
-    o[name] = function () { me.#data[me.#row + k] += much ? much(arguments) : 1; return f.apply(this, arguments); };
+    o[name] = function () { me.#data[me.#row + k]++; return f.apply(this, arguments); };
   }
   #listen(device) {
-    const { queue } = device, size = (data, n) => n * (ArrayBuffer.isView(data) ? data.BYTES_PER_ELEMENT ?? 1 : 1);
-    this.#count(queue, 'writeBuffer', F.bytes, a => (a[4] === undefined ? a[2].byteLength - (a[3] ?? 0) : size(a[2], a[4])));
+    const { queue } = device, write = queue.writeBuffer, own = this;
+    queue.writeBuffer = function (to, at, data, from = 0, n) {
+      own.#data[own.#row + F.bytes] += n === undefined ? data.byteLength - from * (data.BYTES_PER_ELEMENT ?? 1) : n * (data.BYTES_PER_ELEMENT ?? 1);
+      return n === undefined ? write.call(this, to, at, data, from) : write.call(this, to, at, data, from, n);
+    };
     this.#count(queue, 'writeTexture', F['maps sent']);
     this.#count(device, 'createBuffer', F.buffers);
     this.#count(device, 'createTexture', F.textures);

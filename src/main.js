@@ -758,7 +758,7 @@ function first() {
   cam.updateMatrixWorld();
   resort.frame();
   for (const o of resort.group.children) o.layers.mask = 1;
-  resort.castShadows(renderer, sky.key, cam.position, false, moved);
+  resort.castShadows(renderer, sky.key, cam.position, false, moved, newSnow?.moves);
   skipUnseen();
   castShadow();
   resort.forest.choose(renderer, cam);
@@ -1156,7 +1156,7 @@ if (!q.has('test')) {
       'sky and sun': [terrain, 'light'], 'light of the snow': [newSnow, 'relight'], 'kind of snow': [snowState, 'step'], weather: [weather, 'pace'], clouds: [clouds, 'step', 'pass'], 'does the sun reach': [ground, 'sunny'],
       'snow maps': [newSnow, 'step'], 'thrown snow': [newSnow?.throws, 'board', 'splash', 'wave', 'plough', 'kick'], 'air of the snow': [newSnow?.powder, 'step'], 'earlier riders': [history, 'draw'], 'banks of earlier riders': [history?.banks, 'paint'], 'ways of earlier riders': [history?.paths, 'collect', 'advance', 'trim'], 'day of the runs': [snowDay, 'follow'],
       'shaped snow': [tracks.worked, 'pass'], 'ground paint': [terrain.paint, 'follow'], 'far ground': [terrain.far, 'choose', 'horizon'], 'rock walls': [terrain.walls, 'update'], trees: [forest, 'choose'], 'under trees': [forest, 'sink'], stones: [stones, 'choose'],
-      'pictures from the sun': [resort, 'castShadows'], 'what flies': [newSnow, 'air'], 'drawing': [renderer, 'render'], 'steps of the chip': [renderer, 'compute'], 'sent to the chip': [renderer.backend.device.queue, 'writeBuffer', 'writeTexture', 'submit'],
+      'pictures from the sun': [resort, 'castShadows'], 'what flies': [newSnow, 'air'], 'drawing': [renderer, 'render'], 'steps of the chip': [renderer, 'compute'], 'sent to the chip': [renderer.backend.device.queue, 'submit', ...(q.get('flight') === 'passes' ? ['writeBuffer', 'writeTexture'] : [])], // some 230 small ones a picture: to look at the clock twice for each took a quarter of a millisecond
     }, { snow: newSnow, fine: q.get('flight') === 'passes' });
   }
   renderer.setAnimationLoop(t => {

@@ -83,10 +83,14 @@ export const folds = () => {
   return finish(t);
 };
 /** Crumple, 0.3 m a side: what cloth remembers of having been worn and stuffed in a bag. Large: soft and long. Small: a few sharp ones, in groups. */
-export const crumple = () => finish(new THREE.DataTexture(Uint8Array.from(drawn(512, [
-  [{ many: 40, angle: 0, stray: PI, long: [0.3, 0.8], thin: [0.03, 0.06], seed: 5 }, { many: 50, angle: 0, stray: PI, long: [0.12, 0.3], thin: [0.014, 0.024], seed: 6 }],
-  [{ many: 170, angle: 0, stray: PI, long: [0.06, 0.2], thin: [0.006, 0.011], seed: 7 }],
-]), byte), 512, 512, THREE.RGBAFormat, THREE.UnsignedByteType));
+export const crumple = () => {
+  const h = drawn(512, [
+    [{ many: 40, angle: 0, stray: PI, long: [0.3, 0.8], thin: [0.03, 0.06], seed: 5 }, { many: 50, angle: 0, stray: PI, long: [0.12, 0.3], thin: [0.014, 0.024], seed: 6 }],
+    [{ many: 170, angle: 0, stray: PI, long: [0.06, 0.2], thin: [0.006, 0.011], seed: 7 }],
+  ]), all = new Uint8Array(h.length);
+  for (let i = 0; i < all.length; i++) all[i] = byte(h[i]); // `Uint8Array.from` with a function takes a tenth of a second more
+  return finish(new THREE.DataTexture(all, 512, 512, THREE.RGBAFormat, THREE.UnsignedByteType));
+};
 
 // The sewing lines, drawn on the nets: how far the next one is, which way it runs, what it is, and what lies doubled.
 const FINE = 16, W = SHEET.width * FINE, H = SHEET.height * FINE;

@@ -63,7 +63,8 @@ export class Rider {
   driftSide = 0; // the edge he brakes on with the second stick, while it is pulled
   tweak = 0; // in the air: nose (1) or tail (-1) pushed out
   lean = 0; // m/s2 to the right, bending the flight
-  scrub = 0;
+  bites = 0; // how far the edge he brakes on has taken hold, 0..1: a board needs a third of a second to come round and set
+  heap = 0; // square metres: the snow he shoves before a board that lies across his way, cut through from the side
   // What the body feels. One shock warns, the next one throws; calm riding pays it back.
   g = 1; // the load in the legs, 1 = standing still
   sinking = 0; // how fast that changes
@@ -86,7 +87,6 @@ export class Rider {
   spent = false;
   since = 0;
   deepest = 0;
-  cruise = 4.2; // m/s. An easy pace with no key held. Letting it run (W) has no limit but the hill and the air
   // slide, slideBrake, tweak: the second stick (right is 1; down is slideBrake on snow, and -1 of tweak in the air)
   input = { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0, grab: '', slide: 0, slideBrake: 0, tweak: 0 };
   onLand = null;
@@ -126,7 +126,8 @@ export class Rider {
       tweak: 0,
       lean: 0,
       load: 1,
-      scrub: 0,
+      bites: 0,
+      heap: 0,
       g: 1,
       strain: 0,
       stumble: 0,
@@ -312,15 +313,11 @@ export class Rider {
     const drift = this.drift,
       across = Math.abs(Math.sin(drift)),
       plough = across * across * across; // a few degrees cost nothing, 45 a third, 75 nearly all of it
-    // Nobody points a board straight down a run and waits. Unless told to let it run, the rider keeps checking speed.
-    this.scrub = mix(
-      this.scrub,
-      input.tuck > 0.05 ? 0 : clamp((speed - this.cruise) / 3.0, 0, 1) * (1 - ramp(chosen, 0, 0.3)), // sliding, he does it himself
-      ease(input.tuck > 0.05 || chosen > 0.05 ? 6 : 0.75, dt), // he leans into it, nobody slams the board across for no reason
-    );
+    // Nothing slows him but the hill, the air and himself: with no key held he stands up in the wind and lets it run.
+    this.bites = mix(this.bites, press0, ease(press0 > this.bites ? 5 : 9, dt));
     // Going straight he folds up small against the wind, a turn opens him again.
     this.low = mix(this.low, input.tuck * ctl * (1 - 0.85 * Math.abs(input.steer)) * (input.jump ? 0.6 : 1), ease(2.2, dt));
-    const brake = Math.max(press0, this.scrub * 0.9 * ctl),
+    const brake = this.bites * ctl,
       along = vel.dot(f),
       side = vel.dot(right);
     // Rolling from edge to edge takes time, and a body at speed has weight: it answers at once and arrives half a second later.
@@ -365,13 +362,15 @@ export class Rider {
       );
     if (speed > 0.02) {
       const steep = Math.sqrt(1 - normal.y * normal.y) / normal.y,
+        // A hard stop takes some 4 m/s2 off him on any slope he can stand on, as measured on real runs: 50 m from 72 km/h. A little more in deep snow, less on ice, and the heap before the board helps.
+        holds = (Math.min(steep, 1.05) + mix(0.38, 0.25, groomed) + 0.6 * Math.min(this.heap, 0.2)) * (1 - 0.3 * ice),
         mu = ctl
           ? mix(0.05, 0.032, groomed) * (1 - 0.3 * ice) * (1 + 0.35 * slush) +
             (0.012 + 0.03 * ramp(speed, 12, 30)) * Math.abs(Math.sin(this.edge)) * (1 - 0.7 * this.flow) +
-            mix(clamp(1.25 * steep, 0.5, 1.25), clamp(1.7 * steep, 0.75, 1.7), press0) * brake * (1 - 0.3 * ice)
+            holds * brake
           : 0.55, // a sideways edge bites as hard as the slope asks
         // The same edge, turned by hand: hard snow lets it run on, deep snow takes hold of it.
-        slid = plough * clamp(1.7 * steep, 0.75, 1.7) * mix(1.35, 0.9, groomed) * (1 - brake) * (1 - 0.35 * ice),
+        slid = plough * holds * (1 - brake),
         grind = way === 2 ? 0.24 : 0; // a base on wet tar
       const drag =
         (mu + slid + grind) * press +
@@ -379,14 +378,19 @@ export class Rider {
         (mix(0.0042, 0.0023, this.low) + 0.0012 * (1 - groomed)) * speed * speed +
         (1 - groomed) * 0.01 * speed +
         // A board across the way ploughs. The faster, the more snow it has to throw.
-        Math.max(press0, plough) * mix(0.017, 0.013, groomed) * speed * speed;
+        Math.max(brake, plough) * mix(0.0035, 0.0012, groomed) * speed * speed;
       a.addScaledVector(vel, -Math.min(drag, speed / dt) / speed);
     }
     if (input.tuck > 0.05 && ctl && speed < 2.6) a.addScaledVector(f, 1.9 * (1 - speed / 2.6) + clamp(G * f.y, 0, 1.2) + 0.6);
+    // What he scrapes off he shoves before him, until it runs over the top and round both ends of the board. Once the board points along again it stays where it lies.
+    {
+      const lies = Math.abs(Math.sin(this.slip)) * ctl, across = ramp(lies, 0.45, 0.9), full = mix(0.17, 0.085, groomed) * (1 - 0.7 * ice);
+      this.heap += (across * full - this.heap) * (1 - Math.exp(-(across * full > this.heap ? (speed * dt) / mix(2.2, 3.4, groomed) : 7 * dt * (1 - across))));
+    }
     this.skid = mix(this.skid, clamp(Math.abs(side) / 4 + Math.max(brake, across * Math.sqrt(across)) * Math.min(speed / 6, 1), 0, 1), ease(12, dt));
     if (brake < 0.05 && Math.abs(this.edge) > 0.08) this.slipSide = Math.sign(this.edge);
     if (across > 0.15) this.slipSide = Math.sign(drift);
-    this.skew = mix(this.skew, brake * Math.min(speed / 3, 1) * 1.22 * this.slipSide * (1 - ramp(across, 0, 0.9)), ease(5.5, dt));
+    this.skew = mix(this.skew, brake * Math.min(speed / 3, 1) * 1.22 * this.slipSide * (1 - ramp(across, 0, 0.9)), ease(9, dt));
     this.slip = clamp(this.skew + drift, -SHIFTY, SHIFTY);
     // Right across the way at high speed every lump takes hold of the edge: it wears him and makes him wobble, it does not throw him.
     if (across > 0.8) {

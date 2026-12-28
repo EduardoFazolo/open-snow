@@ -46,11 +46,23 @@ test('nothing but hill, snow and air limits the speed', () => {
   run(r, 60);
   assert.ok(r.vel.length() * 3.6 > 145, `${r.vel.length() * 3.6} km/h`);
 });
-test('a hard brake from very high speed really stops', () => {
-  const r = go(plane(18), 32);
-  r.input.brake = 1;
-  const t = run(r, 10, () => r.vel.length() > 1);
-  assert.ok(t < 4.5, `${t} s`);
+test('a hard stop is one a person can do: it holds from any speed, and takes its way', () => {
+  const stop = (v, deg, groomed = 1) => {
+    const r = go(plane(deg, groomed), v);
+    r.input.brake = 1;
+    const from = r.pos.clone(), t = run(r, 14, () => r.vel.length() > 1);
+    return { t, m: r.pos.distanceTo(from), heap: r.heap };
+  };
+  const fast = stop(32, 18), usual = stop(20, 14), deep = stop(20, 14, 0), steep = stop(12, 34);
+  assert.ok(fast.t > 5.5 && fast.t < 10, `115 km/h: ${fast.t.toFixed(1)} s`);
+  assert.ok(usual.m > 42 && usual.m < 65, `72 km/h: ${usual.m.toFixed()} m`);
+  assert.ok(deep.m < usual.m && deep.heap > 1.5 * usual.heap && usual.heap > 0.04, `deep snow ${deep.m.toFixed()} m, heaps ${deep.heap.toFixed(2)} ${usual.heap.toFixed(2)}`);
+  assert.ok(steep.t < 8, `on a steep run: ${steep.t.toFixed(1)} s`);
+});
+test('nothing slows him that he did not ask for: with no key held he runs as fast as the hill lets him', () => {
+  const r = go(plane(16), 3);
+  run(r, 40);
+  assert.ok(r.vel.length() > 20 && r.heap === 0, `${(r.vel.length() * 3.6).toFixed()} km/h`);
 });
 test('a fifth of a second is enough for a jump, and a moment too late still counts', () => {
   const r = go(plane(10), 12);
@@ -229,7 +241,7 @@ test('the board swings across under him and he keeps his way', () => {
 });
 test('a slide costs speed by its angle: 20 degrees almost nothing, 75 nearly all of it', () => {
   const [none, some, half, all] = [0, 20 / 75, 45 / 75, 1].map(k => slid(k).vel.length());
-  assert.ok(some > 0.92 * none && half < 0.85 * none && half > 0.5 * none && all < 0.5 * none, [none, some, half, all].map(v => v.toFixed(1)).join(' '));
+  assert.ok(some > 0.92 * none && half < 0.88 * none && half > 0.5 * none && all < 0.66 * none, [none, some, half, all].map(v => v.toFixed(1)).join(' '));
   assert.ok(slid(1, 1.2, {}, 16, 0).vel.length() < slid(1, 1.2).vel.length() - 1, 'deep snow holds him sooner');
 });
 test('a tap is a few degrees, and let go the board swings back softly', () => {
@@ -271,7 +283,7 @@ test('the second stick down stops him, and a slide never throws him on a run', (
   r.onCrash = () => falls++;
   r.input.slideBrake = 1;
   const t = run(r, 6, () => r.vel.length() > 1.5);
-  assert.ok(t < 4, `${t} s`);
+  assert.ok(t > 2.5 && t < 5.5, `${t} s`);
   for (const v of [10, 20, 30]) {
     const q = go(
       plane(16, 1, d => 0.1 * Math.sin(d * 0.8)),

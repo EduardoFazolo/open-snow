@@ -6,7 +6,7 @@ import { crystals, clods } from './tiles.js';
 import { WobbleSky } from './sky.js';
 import { Field } from './field.js';
 import { Look, NEAR, WIDE, VAST, skyColor, haze, streaks } from './look.js';
-import { lights, usual, between, daylight, cool, shine } from './lights.js';
+import { lights, usual, between, daylight, cool, shine, dusk } from './lights.js';
 import { Wind } from './wind.js';
 import { Flakes } from './flakes.js';
 import { Veils } from './veils.js';
@@ -42,6 +42,7 @@ export class WobbleSnow {
   whiter = 0.35;
   cool = 0.94; // red to blue in sunlit snow, after the camera
   softer = 0.2; // how much of its blue snow in shade loses by day
+  steady = 1; // round sunset: what brings the camera onto its curve
   lamplit = 2.2; // his curve against the game's own
   night = uniform(0);
   around = uniform(new THREE.Vector3()); // what the whole sky lights the air with, in the game's brightness
@@ -154,6 +155,10 @@ export class WobbleSnow {
     terrain.sunColor.value.copy(S).lerp(this.tone.setRGB(...paler([s.x * l, s.y * l, s.z * l], this.calm)), same1); terrain.rockShade.value = 0.8 + (this.rocky - 0.8) * same1; terrain.rockTint.value.set(1.3 - 0.3 * same1, 1, 0.78 + 0.27 * same1); this.lent.copy(terrain.ambient.value.copy(A).lerp(this.tone.setRGB(...[r, g, b].map((v, i) => v * up1 * this.look.tinted.value.getComponent(i) * COLD[i] ** (this.cold * (1 - sunny)))), same1));
     // With the sun down the lamps of the village are the light, and they were set for the camera of the game: hand over to it.
     this.exposure.value = ((this.kind.exposure * this.faced) / this.look.scale.value) ** day * (this.lamplit * (1 - 0.36 * clamp((sky.elevation + 8) / 4.5, 0, 1)) * this.renderer.toneMappingExposure) ** (1 - day);
+    // Between the two, for the half hour round sunset, the picture first went grey and then white, brighter than noon. There the camera holds the open snow before it to one curve that only falls (`dusk` in lights.js).
+    const lit = this.look.scale.value, open = this.look.filled.value, [held, much] = film ? [1, 0] : dusk(sky.elevation);
+    this.seen = 0.94 * this.exposure.value * lum(s.x * f * lit + r * open, s.y * f * lit + g * open, s.z * f * lit + b * open);
+    this.steady += ((held / Math.max(this.seen, 1e-6)) ** (much * (1 - sunny)) - this.steady) * near; this.exposure.value *= this.steady;
     this.skyHere = this.skyUp; if (film) this.#filmed(S, A, blue, r, g, b);
   }
   /** A real film knows its own weather, light and camera (src/replay/): there this snow lies in the light of the film, and the picture is drawn as it always was. blue: how blue its sky is; r, g, b: what the sky here throws on flat snow. */

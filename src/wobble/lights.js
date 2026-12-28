@@ -16,6 +16,9 @@ const along = (list, el, how = v => v, back = v => v) => {
 };
 export const cool = el => [1, ...along(COOL, el)];
 export const shine = el => along(SHINE, el, Math.log, Math.exp)[0];
+// How bright the camera draws open snow round sunset (light after the exposure), and how far it is held to that: nothing by day and at night.
+const DUSK = [[5, 0.25, 0], [3, 0.21, 1], [0.8, 0.19, 1], [-1, 0.185, 1], [-1.9, 0.165, 1], [-2.8, 0.088, 1], [-3.7, 0.075, 1], [-4.6, 0.069, 1], [-5.6, 0.06, 1], [-6.5, 0.052, 1], [-8.4, 0.033, 0]];
+export const dusk = el => along(DUSK, el);
 export function between(a, b, t) {
   const mix = (x, y) => x + (y - x) * t;
   return Object.fromEntries(Object.keys(b).map(key => [key, Array.isArray(b[key]) ? b[key].map((v, i) => mix(a[key][i], v)) : mix(a[key], b[key])]));

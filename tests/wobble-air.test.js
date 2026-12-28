@@ -24,3 +24,9 @@ test('from high up no empty picture of the air is drawn, and it is back as soon 
   assert.notEqual(snow.picture.value, shown); // nothing old stays over the picture
   assert.deepEqual(look(2), ['wobble flakes', 'pass air drawn', 'wobble flakes drawn 600']);
 });
+
+test('from the last sun into the night the camera only ever draws the snow darker, and by day it keeps out of it', async () => {
+  const { dusk } = await import('../src/wobble/lights.js');
+  for (const el of [60, 20, 5, -8.4, -30]) assert.equal(dusk(el)[1], 0, `${el}`);
+  for (let el = 5; el > -8.4; el -= 0.1) assert.ok(dusk(el - 0.1)[0] <= dusk(el)[0], el.toFixed(1));
+});

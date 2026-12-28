@@ -46,7 +46,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   detail = vec4<f32>(detail.xy + ice.xy, detail.z, detail.w * bare); // skis have scraped it down to the ice: what stood on it is gone but for a breath, the mounds stay
   // A ridden run is broken snow, swept aside by every track (src/replay/snow-history.js says how much lies where; beyond its maps the run as a whole does). Crumbs are shape and nothing else: they lean, and between them there is less sky.
   let broken = run * mix(clamp(detail.w, 0.0, 1.0), 0.5 * used, smoothstep(120.0, 240.0, en)) * (1.0 - own.w); var crumbs = 0.0; var hidden = 0.0;
-  if (broken > 0.02) { let c = wbCrumbs(p, world, dx.xz, dy.xz, broken, crumbsAt, sun, 1.0 - kn, &hidden, heap, s); crumbs = c.w; detail = vec4<f32>(detail.xy + c.xy, detail.z, detail.w * (1.0 - 0.85 * run)); light.a *= 1.0 + 0.8 * c.w * (c.z - 0.6); }
+  if (broken > 0.02) { let c = wbCrumbs(near / far, mountain, p, world, dx, dy, broken, crumbsAt, sun, 1.0 - kn, &hidden, heap, s); crumbs = c.w; detail = vec4<f32>(detail.xy + c.xy, detail.z, detail.w * (1.0 - 0.85 * run)); light.a *= 1.0 + 0.8 * c.w * (c.z - 0.6); }
   if (own.w > 0.5) { let away1 = wbSoft(dot(own.xyz, sun)); detail = vec4<f32>(0.0, 0.0, 0.0, 0.42); light = vec4<f32>(given.x, 0.0, 0.0, 0.972 * pow(clamp(given.y, 0.0, 1.0), 1.7)); glow = vec4<f32>(vec3<f32>(away1 * given.x) + (1.0 - given.x) * vec3<f32>(0.012, 0.03, 0.06), given.y); } else { light.a *= given.y; }
   if (ball.w > 0.0) { let to = ball.xyz - near; let apart = max(length(to), ball.w); light.a *= 1.0 - 0.92 * (ball.w / apart) * (ball.w / apart) * clamp(to.y / apart * 0.7 + 0.5, 0.0, 1.0); }
   if (probe > 0.5) { let g = 0.35 * sunColor; if (probe < 1.5) { return g * light.r; } if (probe < 2.5) { return g * lit; } if (probe < 3.5) { return g * glow.rgb; } if (probe < 4.5) { return g * light.a; } return g * (0.5 + detail.z * 2.0); }
@@ -93,24 +93,28 @@ fn wbBefore(p: vec2<f32>, e: f32, pm: f32, off1: vec4<f32>, off2: vec4<f32>, s: 
 }
 fn wbTold(h: vec4<f32>, round1: vec4<f32>, tall: f32, deep: f32) -> vec4<f32> { return vec4<f32>((h.xy - 0.502) * tall, clamp(2.2 * (h.w - 0.5), 0.0, 1.0), clamp(deep * (2.0 * (h.z - round1.z) + 0.9 * (h.w - round1.w)), -0.4, 0.25)); }
 // x, y: how the crumbs lean (rise per metre), z: how high this spot lies among them (0 to 1), w: how much of it is broken snow. Two layings of one picture: crumbs of half a centimetre to three, and where much lies pieces of two to nine.
-// Crumbs stand up: from the side one still sees them round, where a flat picture of them would shrink to streaks. So the further they lie, the larger they are laid (always as fine as one still sees) and the longer along his line of sight, in steps, in sixteen directions fixed to the ground: nothing swims as he rides.
-fn wbCrumbs(p: vec2<f32>, world: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, much: f32, at: vec2<f32>, sun: vec3<f32>, off: f32, hidden: ptr<function, f32>, t: texture_2d<f32>, s: sampler) -> vec4<f32> {
-  let long1 = max(length(dx), length(dy)); let short1 = max(min(length(dx), length(dy)), 1e-5);
-  let e1 = clamp(log2(long1 / short1 * 0.9), 0.0, 3.6) * smoothstep(0.0, 0.6, off); let e0 = floor(e1); let pm = sqrt(short1 * max(short1, long1 * exp2(-e1))); let k = clamp(log2(pm / 0.0045), 0.0, 6.0); let k0 = floor(k);
-  let big = textureSampleLevel(t, s, (p + at) / 8.0, max(0.0, log2(pm * 192.0))).xyz; let a1 = atan2(p.y, p.x) / 0.3926991 + 32.0; let a0 = floor(a1);
+// Crumbs stand up: from the side one still sees them round, where a flat picture of them would shrink to streaks. So the further they lie, the larger they are laid (always as fine as one still sees) and the longer the way they are seen shortened, in steps, in sixteen directions fixed to the ground: nothing swims as he rides.
+fn wbCrumbs(view: vec3<f32>, lean: vec2<f32>, p: vec2<f32>, world: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>, much: f32, at: vec2<f32>, sun: vec3<f32>, off: f32, hidden: ptr<function, f32>, t: texture_2d<f32>, s: sampler) -> vec4<f32> {
+  // How a round dot of the screen lies on the slope, long and short way: from the way the eye turns from dot to dot and the slope itself, so no edge of a triangle shows.
+  let n = normalize(vec3<f32>(-lean.x, 1.0, -lean.y)); let square = min(dot(view, n), -0.03); let rx = dx - view * dot(view, dx); let ry = dy - view * dot(view, dy); let gx = (rx - view * (dot(n, rx) / square)).xz; let gy = (ry - view * (dot(n, ry) / square)).xz;
+  let q = vec3<f32>(gx.x * gx.x + gy.x * gy.x, gx.x * gx.y + gy.x * gy.y, gx.y * gx.y + gy.y * gy.y); let half1 = 0.5 * (q.x + q.z); let apart = sqrt(0.25 * (q.x - q.z) * (q.x - q.z) + q.y * q.y); let long1 = sqrt(half1 + apart); let short1 = sqrt(max(half1 - apart, 1e-10));
+  var turn1 = 0.5 * atan2(2.0 * q.y, q.x - q.z); if (cos(turn1) * p.x + sin(turn1) * p.y < 0.0) { turn1 += 3.14159265; }
+  let e1 = clamp(log2(long1 / short1 * 0.55), 0.0, 3.4) * smoothstep(0.0, 0.6, off); let e0 = floor(e1); let pm = sqrt(short1 * max(short1, long1 * exp2(-e1))); let k = clamp(log2(pm / 0.0045), 0.0, 6.0); let k0 = floor(k);
+  let big = textureSampleLevel(t, s, (p + at) / 8.0, max(0.0, log2(pm * 192.0))).xyz; let a1 = turn1 / 0.3926991 + 32.0; let a0 = floor(a1);
   // Where one step passes into the next, heap after heap goes over, each as a whole and the highest last: two layings faded into each other are soft, and cost twice.
   let next = step(vec3<f32>(0.1 + 0.8 * smoothstep(0.06, 0.36, big.z)), vec3<f32>(smoothstep(0.35, 0.65, e1 - e0), select(smoothstep(0.35, 0.65, a1 - a0), 0.0, e1 < 0.5), smoothstep(0.35, 0.65, k - k0)));
   let m = e0 + next.x; var c = vec2<f32>(1.0, 0.0); var u = p + at; if (m > 0.5) { let r = (a0 + next.y) * 0.3926991; c = vec2<f32>(cos(r), sin(r)); u = vec2<f32>(c.x * world.x + c.y * world.y, c.x * world.y - c.y * world.x); }
   let size = 1.0 / (${CRUMBS} * exp2(k0 + next.z)); let h = textureSampleLevel(t, s, u * vec2<f32>(exp2(-m), 1.0) * size, max(0.0, log2(1536.0 * pm * size))).xyz;
   // Where little lies the whole field is sunk into the ground: the highest crumbs still look out, each with its own outline.
   // Far off they run together into one even white: the slopes behind are calm.
-  let calm = 1.0 - 0.6 * smoothstep(1.5, 4.5, k); let some = clamp(much * (1.15 + 1.1 * big.z), 0.0, 1.0); let low = 0.5 * (1.0 - some) * (1.0 - some); let lies = smoothstep(low - 0.02, low + 0.05, h.z); let a = (h.xy - 0.502) * mix(5.0, 14.5, off) * lies * calm;
-  let large = smoothstep(0.24, 0.40, big.z + 0.12 * much) * smoothstep(0.1, 0.5, much) * (1.0 - 0.85 * smoothstep(1.2, 2.6, e1));
+  let calm = 1.0 - 0.72 * smoothstep(1.5, 4.5, k); let some = clamp(much * (1.15 + 1.1 * big.z), 0.0, 1.0); let low = 0.5 * (1.0 - some) * (1.0 - some); let lies = smoothstep(low - 0.02, low + 0.05, h.z); let a = (h.xy - 0.502) * mix(5.0, 14.5, off) * lies * calm;
+  let far1 = u * vec2<f32>(exp2(-m), 1.0) / 8.0; let block = textureSampleLevel(t, s, far1, max(0.0, log2(pm * 192.0))).xyz; let b2 = (block.xy - 0.502) * 13.0 * off * calm;
+  let large = smoothstep(0.24, 0.40, block.z + 0.12 * much) * smoothstep(0.1, 0.5, much) * (1.0 - 0.85 * smoothstep(1.2, 2.6, e1));
   // Every lump throws its shadow: does the snow a little way towards the sun stand higher than the light passes there? One look for the small ones, one for the large.
   let flat1 = max(length(sun.xz), 0.001); let way = sun.xz / flat1; let climbs = sun.y / flat1; let turned = vec2<f32>(c.x * way.x + c.y * way.y, c.x * way.y - c.y * way.x);
-  let step1 = 0.009 * exp2(k0 + next.z); let there = textureSampleLevel(t, s, (u * vec2<f32>(exp2(-m), 1.0) + turned * step1) * size, max(0.0, log2(1536.0 * pm * size))).z; let there2 = textureSampleLevel(t, s, (p + at + way * 0.045) / 8.0, max(0.0, log2(pm * 192.0))).z;
-  *hidden = lies * calm * max(smoothstep(0.0, 0.5, (there - h.z) * mix(3.3, 6.0, off) - climbs), off * large * smoothstep(0.0, 0.5, (there2 - big.z) * 2.6 - climbs));
-  return vec4<f32>(vec2<f32>(c.x * a.x - c.y * a.y, c.y * a.x + c.x * a.y) + (big.xy - 0.502) * 13.0 * off * calm * (0.45 + 0.55 * large) * lies, clamp(h.z * 1.6 + 0.5 * large, 0.0, 1.0), lies * min(1.0, 2.5 * some));
+  let step1 = 0.009 * exp2(k0 + next.z); let there = textureSampleLevel(t, s, (u * vec2<f32>(exp2(-m), 1.0) + turned * step1) * size, max(0.0, log2(1536.0 * pm * size))).z; let there2 = textureSampleLevel(t, s, far1 + turned * 0.0056, max(0.0, log2(pm * 192.0))).z;
+  *hidden = lies * calm * max(smoothstep(0.0, 0.5, (there - h.z) * mix(3.3, 6.0, off) - climbs), off * large * smoothstep(0.0, 0.5, (there2 - block.z) * 2.6 - climbs));
+  let sum = a + b2 * (0.45 + 0.55 * large) * lies; return vec4<f32>(c.x * sum.x - c.y * sum.y, c.y * sum.x + c.x * sum.y, clamp(h.z * 1.6 + 0.5 * large, 0.0, 1.0), lies * min(1.0, 2.5 * some));
 }
 fn wbTurn(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y); }
 fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, velvet: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec3<f32> {

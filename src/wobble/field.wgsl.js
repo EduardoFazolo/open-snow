@@ -47,18 +47,18 @@ fn calm(p: vec2<f32>) -> f32 {
   let few = smoothstep(-0.10, 0.42, wbWave(p * 0.071 + 51.0)); var h = 0.18 + 0.34 * wbWave(p / 7.3 + 3.0) + 0.11 * wbWave(p / 2.9 + 27.0);
   if (few > 0.0) { let q = windward(p); let bend = 0.55 * wbWave(p / 3.7 + 11.0); h += few * (0.125 * smoothstep(-0.50, 0.62, wbWave(vec2<f32>(q.x / 2.3 + bend, q.y / 1.05 + 1.6 * bend) + 83.0))); } return h;
 }
-// Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres. Gives 0 to 1.
+// Ribs along the wind: waves of one width from many small pieces, each a little out of step with the next. Where two pieces do not agree a rib forks or dies out; elsewhere it runs on for many metres, nearly straight: with twice the step between pieces it wandered by 40 cm, and seen lengthwise that was a zigzag. Gives 0 to 1.
 fn ribs(q: vec2<f32>, apart: f32) -> f32 {
-  let g = q / (apart * vec2<f32>(7.0, 2.2)); let c0 = vec2<i32>(floor(g)); let f = fract(g); let turn = 6.2831853 * fract(q.y / apart); var sum = vec2<f32>(0.0);
+  let g = q / (apart * vec2<f32>(11.0, 2.2)); let c0 = vec2<i32>(floor(g)); let f = fract(g); let turn = 6.2831853 * fract(q.y / apart); var sum = vec2<f32>(0.0);
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    let o = vec2<i32>(x, y); var s = wbSeed(c0 + o); let mx = wbRandom(&s); let my = wbRandom(&s); let d = vec2<f32>(o) + vec2<f32>(mx, my) - f; let k = max(0.0, 1.0 - dot(d, d) / 1.7); let out = 3.6 * (wbRandom(&s) - 0.5); sum += k * k * vec2<f32>(cos(out), sin(out));
+    let o = vec2<i32>(x, y); var s = wbSeed(c0 + o); let mx = wbRandom(&s); let my = wbRandom(&s); let d = vec2<f32>(o) + vec2<f32>(mx, my) - f; let k = max(0.0, 1.0 - dot(d, d) / 1.7); let out = 1.7 * (wbRandom(&s) - 0.5); sum += k * k * vec2<f32>(cos(out), sin(out));
   } }
   let strong = length(sum); if (strong < 1e-4) { return 0.0; } let angle = turn + atan2(sum.y, sum.x); let up = 0.5 + 0.5 * cos(angle + 0.45 * sin(angle)); return min(1.0, strong / 0.9) * up * (0.45 + 0.55 * up);
 }
 // wild: 1 where only the wind has been, 0 a groomed run, below 0 a street, down to -1 on bare asphalt: there lies no drift. What it is above 1 says how hard the wind blows there.
 fn drift(p: vec2<f32>, fine: f32, wild0: f32) -> f32 { let wild = min(wild0, 1.0); let much = max(wild, 0.0); let blows = max(wild0 - 1.0, 0.0);
   var h = 0.0; if (much < 1.0) { h += (1.0 - much) * mounds(p); } if (much > 0.0) { h += much * calm(p); }
-  if (blows > 0.0) { let q0 = windward(p); let where1 = blows * smoothstep(0.02, 0.62, wbWave(q0 * vec2<f32>(0.030, 0.105) + 9.0)); if (where1 > 0.0) { let q = q0 + vec2<f32>(0.0, 1.1 * wbWave(p * 0.085 + 33.0)); h += where1 * (0.135 * ribs(q, 1.45) + 0.010 * ribs(q + 40.0, 0.47)); } }
+  if (blows > 0.0) { let q0 = windward(p); let where1 = blows * smoothstep(0.08, 0.66, wbWave(q0 * vec2<f32>(0.030, 0.105) + 9.0)); if (where1 > 0.0) { let q = q0 + vec2<f32>(0.0, 1.3 * wbWave(p * 0.030 + 33.0)); h += where1 * (0.135 * ribs(q, 1.45) + 0.010 * ribs(q + 40.0, 0.47)); } }
   h *= clamp(1.0 + wild, 0.0, 1.0);
   if (fine > 0.0) { h += 0.008 * wbLayered(p * 1.3 + 7.0, 2); } if (fine > 0.75) { h += 0.0020 * wbLayered(p * 13.0, 3); } // the wide map holds all but the smallest of it: what only the near one knew came up out of nothing six metres before him
   return h;

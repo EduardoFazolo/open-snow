@@ -1,5 +1,5 @@
 // Where does the game drop pictures? Plays its busiest moments by itself, with the game's own loop and real time, and lets the flight recorder (src/flight.js) say why.
-//   ALONE=1 bash tools/turn.sh node tools/check/drops.mjs <port> [forest,village,slope,stops,falls,eyes,weather,hour,walk] ['&query']      half a minute for some three of them
+//   ALONE=1 bash tools/turn.sh node tools/check/drops.mjs <port> [forest,village,slope,stops,falls,eyes,weather,hour,sharp,walk] ['&query']      half a minute for some three of them
 // Pictures come on the beat of the screen, as he sees them; how evenly the chip and the page work stands beside it. FREE=1: as fast as they can (then the page waits for the chip in odd places). PASSES=1: every pass of the chip by itself.
 // W, H, DPR: the window (1920 x 1080). WORST=8: so many late pictures told one by one. JSON=<file>: the numbers. KEEP=<prefix>: the flights themselves.
 import puppeteer from '../chrome.mjs';
@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { blame } from '../../src/flight.js';
 import { dear, words } from './flight.mjs';
 import { riding } from './way.mjs';
-const [, , port, which = 'forest,village,slope,stops,falls,eyes,weather,hour,walk', query = ''] = process.argv, { env } = process, wait = ms => new Promise(r => setTimeout(r, ms)), told = [];
+const [, , port, which = 'forest,village,slope,stops,falls,eyes,weather,hour,sharp,walk', query = ''] = process.argv, { env } = process, wait = ms => new Promise(r => setTimeout(r, ms)), told = [];
 const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-precise-memory-info', '--disable-dawn-features=timestamp_quantization', ...(!env.FREE ? [] : ['--disable-frame-rate-limit', '--disable-gpu-vsync'])], defaultViewport: { width: +(env.W ?? 1920), height: +(env.H ?? 1080), deviceScaleFactor: +(env.DPR ?? 1) } });
 let bad = 0;
 try {
@@ -58,6 +58,7 @@ try {
     },
     weather: async () => { await drop('slope'); await scene('weather changes (C), 80 km/h', async () => { const over = p.evaluate(() => RIDE('slope', 80, 400)); for (let i = 0; i < 4; i++) { await wait(2600); await key('KeyC'); } await over; await wait(1500); }); },
     hour: async () => { await drop('slope'); await scene('the hour runs (E), 80 km/h', async () => { const over = p.evaluate(() => RIDE('slope', 80, 300)); await wait(1000); await p.keyboard.down('KeyE'); await wait(5000); await p.keyboard.up('KeyE'); await over; }); await p.evaluate(() => game.setHour(11)); },
+    sharp: async () => { await drop('slope'); await scene('sharpness goes down and up, 80 km/h', async () => { const over = p.evaluate(() => RIDE('slope', 80, 200)); for (const s of [0.5, 0.56, 0.6, 0.56, 0.5, 0.56]) { await wait(1100); await p.evaluate(s => requestAnimationFrame(() => game.sharp(s)), s); } await over; }); },
     walk: async () => {
       await p.evaluate(() => { const P = game.play; P.start(-6041, -305, (199 * Math.PI) / 180, 0); if (!P.walking) P.toggleWalk(); P.walker.place(-6041, -305, (199 * Math.PI) / 180); });
       await wait(3000);

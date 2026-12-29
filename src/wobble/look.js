@@ -40,7 +40,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   // The mountain itself with its drifts, where no map of light lies: open to the sun, and to as much sky as its own slope leaves.
   var lean = slope; if (kw < 1.0) { let kf = 1.0 - smoothstep(${VAST.sure[0]}.0, ${VAST.sure[1]}.0, max(abs(p.x - vast.x), abs(p.y - vast.y))); if (kf > 0.0) { lean += kf * textureSampleGrad(fd, s, p / ${VAST.size}.0 + vast.zw, dx.xz / ${VAST.size}.0, dy.xz / ${VAST.size}.0).yz; } }
   // Beyond the near map the ground is drawn level where hundreds have ridden, and the pictures of earlier riders know how high every piece and every rim stands: from there on the eye's way goes down into them, so they hide each other and throw shade as close by.
-  var q = p; var shade2 = 0.0; let seen2 = smoothstep(5.4, 6.6, en) * (1.0 - smoothstep(26.0, 38.0, en)) * run * off2.z * (1.0 - own.w); if (seen2 > 0.02) { let m = wbMeets(p, near / far, lean, sun, en, km, seen2, min(length(dx), length(dy)), off1, s, o1, o2); q = m.xy; shade2 = m.z * (1.0 - kn); }
+  var q = p; var shade2 = 0.0; let seen2 = smoothstep(5.4, 6.6, en) * (1.0 - smoothstep(26.0, 38.0, en)) * run * off2.z * (1.0 - own.w); if (seen2 > 0.02) { let m = wbMeets(p, near / far, lean, sun, en, seen2, min(length(dx), length(dy)), off1, s, o1, o2); q = m.xy; shade2 = m.z * (1.0 - kn); }
   // Whoever rode here before him: beyond the near map their tracks, heaps and lumps come from pictures of their own, each coarser and wider.
   var was = vec4<f32>(0.0); if (kn < 1.0 && en < 250.0 && off2.z > 0.0) { was = wbBefore(q, en, clamp(sqrt(max(length(dx.xz) * length(dy.xz), 1e-8)), 0.0001, 0.0045 * far + 0.003), off1, off2, s, o1, o2, o3, km < 1.0) * bare; }
   let mountain = lean; lean += was.xy;
@@ -60,7 +60,8 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
     if (real > 0.0) { var h2 = 0.0; let c2 = wbPieces(q + crumbsAt, dx, dy, broken, kn, sun, &h2, heap, s); c = mix(c, c2, real); h1 = mix(h1, h2, real); }
     hidden = h1; crumbs = c.w; detail = vec4<f32>(detail.xy + c.xy, detail.z, detail.w * (1.0 - 0.85 * run)); light.a *= 1.0 + 0.8 * c.w * (c.z - 0.6); }
   if (own.w > 0.5) { let away1 = wbSoft(dot(own.xyz, sun)); detail = vec4<f32>(0.0, 0.0, 0.0, 0.42); light = vec4<f32>(given.x, 0.0, 0.0, 0.972 * pow(clamp(given.y, 0.0, 1.0), 1.7)); glow = vec4<f32>(vec3<f32>(away1 * given.x) + (1.0 - given.x) * vec3<f32>(0.012, 0.03, 0.06), given.y); } else { light.a *= given.y; }
-  light.r *= 1.0 - 0.95 * shade2; glow = vec4<f32>(glow.rgb * (1.0 - 0.72 * shade2), glow.a);
+  // Between the pieces of a ridden run less light soaks in than into an even slope. The maps round him know that from their own small shade; what lies further out, where most of that shade is finer than any map, loses the same share as a whole: snow gets finer as he comes nearer, never darker.
+  light.r *= 1.0 - 0.95 * shade2; glow = vec4<f32>(glow.rgb * (1.0 - 0.72 * shade2) * (1.0 - run * (1.0 - own.w) * (1.0 - max(kn, km)) * 0.12), glow.a);
   if (ball.w > 0.0) { let to = ball.xyz - near; let apart = max(length(to), ball.w); light.a *= 1.0 - 0.92 * (ball.w / apart) * (ball.w / apart) * clamp(to.y / apart * 0.7 + 0.5, 0.0, 1.0); }
   if (probe > 0.5) { let g = 0.35 * sunColor; if (probe < 1.5) { return g * light.r; } if (probe < 2.5) { return g * lit; } if (probe < 3.5) { return g * glow.rgb; } if (probe < 4.5) { return g * light.a; } return g * (0.5 + detail.z * 2.0); }
   let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
@@ -113,12 +114,12 @@ fn wbStands(q: vec2<f32>, far: f32, wide: f32, off1: vec4<f32>, s: sampler, o1: 
   var h = 0.0; if (far < 1.0) { h = (1.0 - far) * textureSampleLevel(o1, s, q / ${closeSpan}.0 + off1.xy, max(0.0, log2(wide * f32(textureDimensions(o1).x) / ${closeSpan}.0))).z; }
   if (far > 0.0) { h += far * textureSampleLevel(o2, s, q / ${midSpan}.0 + off1.zw, max(0.0, log2(wide * f32(textureDimensions(o2).x) / ${midSpan}.0))).z; } return h * 0.4 - ${LOW};
 }
-// x, y: where the way of the eye meets their snow. z: how far that place lies in the shade of what stands towards the sun.
-fn wbMeets(p: vec2<f32>, view: vec3<f32>, lean: vec2<f32>, sun: vec3<f32>, e: f32, known: f32, much: f32, pm: f32, off1: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>) -> vec3<f32> {
+// x, y: where the way of the eye meets their snow. z: how far that place lies in the shade of what stands towards the sun, by one rule at every distance; the coarser heights (far) have lost half their steepness, so the sun counts as half as high for them.
+fn wbMeets(p: vec2<f32>, view: vec3<f32>, lean: vec2<f32>, sun: vec3<f32>, e: f32, much: f32, pm: f32, off1: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>) -> vec3<f32> {
   let flat1 = max(length(view.xz), 1e-3); let d = view.xz / flat1; let fall = max(0.03, dot(lean, d) - view.y / flat1); let far = smoothstep(12.0, 15.2, e); let high = 0.07; let step1 = min(0.11 / fall, 1.6) / 16.0; var t = -high / fall; var last = 0.0; var h = 0.0;
   for (var i = 0; i < 17; i++) { h = much * wbStands(p + d * t, far, step1 * 0.3, off1, s, o1, o2); let over = -t * fall - h; if (over <= 0.0) { if (i > 0) { t -= step1 * over / min(-1e-5, over - last); } break; } last = over; t += step1; }
-  let q = p + d * t; let here = -t * fall; let flat2 = max(length(sun.xz), 1e-3); let way = sun.xz / flat2; let climb = sun.y / flat2 - dot(lean, way); var shade = 0.0; var far2 = max(mix(0.03, 0.022, known), 1.5 * pm);
-  for (var i = 0; i < 3; i++) { let over = much * wbStands(q + way * far2, far, far2 * 0.35, off1, s, o1, o2) - here - far2 * climb; shade = max(shade, smoothstep(0.0, mix(0.004 + 0.10 * far2, 0.002 + 0.03 * far2, known), over)); far2 *= mix(2.4, 1.9, known); }
+  let q = p + d * t; let here = -t * fall; let flat2 = max(length(sun.xz), 1e-3); let way = sun.xz / flat2; let climb = sun.y / flat2 - dot(lean, way); var shade = 0.0; var far2 = max(0.022, 1.5 * pm);
+  for (var i = 0; i < 3; i++) { let over = much * wbStands(q + way * far2, far, far2 * 0.35, off1, s, o1, o2) - here - far2 * climb * (1.0 - 0.5 * far); shade = max(shade, smoothstep(0.0, 0.002 + 0.03 * far2, over)); far2 *= 1.9; }
   return vec3<f32>(q, shade * much);
 }
 fn wbTold(h: vec4<f32>, round1: vec4<f32>, tall: f32, deep: f32) -> vec4<f32> { return vec4<f32>((h.xy - 0.502) * tall, clamp(2.2 * (h.w - 0.5), 0.0, 1.0), clamp(deep * (2.0 * (h.z - round1.z) + 0.9 * (h.w - round1.w)), -0.4, 0.25)); }

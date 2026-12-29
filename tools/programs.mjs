@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 const [, , port, what] = process.argv,
   FILE = 'public/programs.bin',
-  LEVELS = { 2: 'ultra', 1: 'medium', 0: 'low' }, // with the full maps, with those a computer other than a Mac begins with, and with a phone's (src/graphics.js)
+  LEVELS = { 2: 'ultra', 1: 'medium', 0: 'low', '0p': 'low&smooth=plain' }, // with the full maps, with those a computer other than a Mac begins with, with the smallest, and as a phone paints them (`sort` in src/main.js)
   codes = [],
   sizes = {},
   words = (list, codes) => list.map(p => p.replace(/"code\$":(\d+)/g, (_, i) => codes[i])),
@@ -21,8 +21,8 @@ for (const [maps, level] of Object.entries(LEVELS)) {
       const get = window.fetch;
       window.fetch = (a, ...o) => (a === '/programs.bin' ? Promise.reject(Error('not now')) : get(a, ...o));
     });
-    // the smallest maps are a phone's, and its chip reads no 32-bit numbers smoothly: those programs are others (src/wobble/job.js)
-    if (maps === '0') await p.evaluateOnNewDocument(() => {
+    // a phone's chip reads no 32-bit numbers smoothly: those programs are others (src/wobble/job.js)
+    if (maps === '0p') await p.evaluateOnNewDocument(() => {
       const P = GPUAdapter.prototype, all = Object.getOwnPropertyDescriptor(P, 'features').get, ask = P.requestDevice, less = l => new Set([...l].filter(n => n !== 'float32-filterable'));
       Object.defineProperty(P, 'features', { get() { return less(all.call(this)); } });
       P.requestDevice = function (d = {}) { return ask.call(this, { ...d, requiredFeatures: [...less(d.requiredFeatures ?? [])] }); };

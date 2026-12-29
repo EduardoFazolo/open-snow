@@ -122,7 +122,8 @@ lean(renderer);
 finer(renderer);
 // What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.
 const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
-  programs = keeps ? early(renderer.backend.device, await begin(maps)) : null;
+  sort = maps + (fourLooks ? '' : 'p'), // the size of the maps and the looks a point are what most programs differ by: with the wrong list a phone made a hundred of them for nobody
+  programs = keeps ? early(renderer.backend.device, await begin(sort)) : null;
 const newSnow = wobble ? await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow) : location.pathname.includes('oldsnow') ? null : new (await import('./grain/game.js')).GameSnow(renderer); // oldsnow.html: the drawn snow from before, to compare
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
   await files;
@@ -1103,7 +1104,7 @@ if (graphics.unknown) {
   graphics.try(null);
   graphics.found(Math.min(...took));
 }
-if (programs) done(programs.end(), maps); // behind the loading screen: writing it down takes a moment, the first time
+if (programs) done(programs.end(), sort); // behind the loading screen: writing it down takes a moment, the first time
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 const curtain = () => {
   ui.held = false;

@@ -59,10 +59,10 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   if (ball.w > 0.0) { let to = ball.xyz - near; let apart = max(length(to), ball.w); light.a *= 1.0 - 0.92 * (ball.w / apart) * (ball.w / apart) * clamp(to.y / apart * 0.7 + 0.5, 0.0, 1.0); }
   if (probe > 0.5) { let g = 0.35 * sunColor; if (probe < 1.5) { return g * light.r; } if (probe < 2.5) { return g * lit; } if (probe < 3.5) { return g * glow.rgb; } if (probe < 4.5) { return g * light.a; } return g * (0.5 + detail.z * 2.0); }
   let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
-  // The crust from above, and from the side where the snow is steep, so it never stretches.
-  var sides = pow(abs(up), vec3<f32>(5.0)) * vec3<f32>(1.0, 1.6, 1.0); sides /= sides.x + sides.y + sides.z; var tip = vec3<f32>(0.0); var pits = 0.0; let rough = detail.w;
+  // The crust from above, and from the side where the snow is steep, so it never stretches. A side that counts for less than a tenth is left out, and the others fade in from there: two crusts laid over each other are softer than one, and on every slope of 35 degrees each point was worked out twice.
+  var sides = pow(abs(up), vec3<f32>(5.0)) * vec3<f32>(1.0, 1.6, 1.0); sides /= sides.x + sides.y + sides.z; sides = max(sides - 0.10, vec3<f32>(0.0)); sides /= sides.x + sides.y + sides.z; var tip = vec3<f32>(0.0); var pits = 0.0; let rough = detail.w;
   // Packed snow is planed smooth, and a crumb is small already: the tufts of calm snow lay over both like hair. Where next to nothing of them is left they are not worked out.
-  let tufts = (1.0 - 0.62 * run) * (1.0 - 0.92 * crumbs); let least = select(9.0, 0.03, tufts > 0.12);
+  let tufts = (1.0 - 0.62 * run) * (1.0 - 0.92 * crumbs); let least = select(9.0, 0.0, tufts > 0.12);
   if (sides.y > least) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
   if (sides.x > least) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
   if (sides.z > least) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }

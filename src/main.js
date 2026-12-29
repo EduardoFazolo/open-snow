@@ -1088,7 +1088,7 @@ if (q.get('warm') !== '0') {
   await warm(
     game,
     () => idle(0),
-    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow, newSnow?.near, newSnow?.wide, newSnow?.vast],
+    [tracks, tracks.close, terrain.paint, resort.forest, stones, newSnow, newSnow?.near, newSnow?.mid, newSnow?.wide, newSnow?.vast],
     [...(resort.hallMesh ? [resort.hallMesh] : []), ...resort.nightly, ...resort.seldom, resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, spray.mesh, wake.mesh, powder.mesh, powder.glass, powder.shade, ...ghosts.meshes, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : []), snowfall.mesh],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again

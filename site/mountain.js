@@ -221,7 +221,7 @@ function reveal() {
 function hear(m) {
   m.on('pick', t => (t || chosen) && choose(t));
   if (only.length) m.only?.(only);
-  map = m;
+  window.living = map = m; // for the checks
   if (chosen) m.show(chosen);
 }
 async function alive(view) {

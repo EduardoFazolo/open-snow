@@ -1,5 +1,5 @@
 // The website with real keys, mouse and thumb, on a phone, a wide and a tall screen side by side: does everything one can do work, and pictures of every state.
-//   bash tools/turn.sh node tools/check/site.mjs <port> <prefix> [home,map] [phone,wide,tall]      about half a minute. MORE=5: as if five more mountains were ready. FONT=1: as on a device without Avenir
+//   bash tools/turn.sh node tools/check/site.mjs <port> <prefix> [home,map,flat,hands] [phone,wide,tall]      about half a minute. MORE=5: as if five more mountains were ready. FONT=1: as on a device without Avenir
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, readFileSync } from 'node:fs';
 const [, , port, pre = 'site', pages = 'home,map', sizes = 'phone,wide,tall'] = process.argv,
@@ -99,8 +99,9 @@ const cut = async size => {
   await p.browserContext().close();
 };
 /** The page round the map: the numbers, a run by its name, by its colour and by a finger on the map, the hour, the sheet or the column, the way into the game. */
-const mapPage = async size => {
+const mapPage = async (size, flat) => {
   const p = await page(size), at = `http://localhost:${port}/map.html?m=${id}`, phone = size !== 'wide'; // prettier-ignore
+  if (flat) await p.evaluateOnNewDocument(() => { const own = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? null : own.call(this, k, ...a); }; }); // prettier-ignore
   await p.goto(at + '&hour=15', { waitUntil: 'load' });
   const quick = await p.evaluate(() => new Promise(r => { new PerformanceObserver(l => r(Math.round(l.getEntries()[0].startTime))).observe({ type: 'largest-contentful-paint', buffered: true }); setTimeout(() => r(-1), 1500); })); // prettier-ignore
   console.log(`${size}: the mountain stands after ${quick} ms`);
@@ -110,10 +111,18 @@ const mapPage = async size => {
   await p.must('nothing is wider than the screen', () => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#side').scrollWidth <= innerWidth);
   await p.must('its name and four numbers', () => document.querySelector('h1').textContent.length > 2 && document.querySelectorAll('header .four div').length === 4);
   await p.must('the map is free for a finger', () => document.elementFromPoint(innerWidth * 0.6, innerHeight * 0.3).tagName === 'CANVAS');
-  // a run by its place on the map: where it lies is worked out from the picture's own camera
-  const about = JSON.parse(readFileSync(`public/maps/${id}/map.json`, 'utf8')), still = JSON.parse(readFileSync(`public/maps/${id}/still.json`, 'utf8')), kind = size === 'wide' ? 'map' : 'maptall', { m, seen } = still[kind], [pw, ph] = kind === 'map' ? [1440, 900] : [540, 1170]; // prettier-ignore
-  const { width: W, height: H } = SIZE[size], s = Math.max(W / pw, H / ph), // prettier-ignore
-    spots = about.runs.flatMap((r, k) => { const i = r.pts.length >> 1, [x, y, z] = r.pts[i], w = m[3] * x + m[7] * y + m[11] * z + m[15], X = W / 2 + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w / 2) * pw * s, Y = H / 2 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w / 2) * ph * s; return r.name && r.len > 900 && seen[k][i] === '1' && X > (phone ? 30 : 640) && X < W - 30 && Y > 130 && Y < H * 0.65 ? [[X, Y, r.name]] : []; }); // prettier-ignore
+  // a run by its place on the map: the living map says itself where it lies, the still picture has its own camera
+  const { width: W, height: H } = SIZE[size], free = ([X, Y]) => X > (phone ? 30 : 640) && X < W - 30 && Y > 130 && Y < H * 0.65; // prettier-ignore
+  let spots;
+  if (flat) {
+    const about = JSON.parse(readFileSync(`public/maps/${id}/map.json`, 'utf8')), still = JSON.parse(readFileSync(`public/maps/${id}/still.json`, 'utf8')), kind = size === 'wide' ? 'map' : 'maptall', { m, seen } = still[kind], [pw, ph] = kind === 'map' ? [1440, 900] : [540, 1170], s = Math.max(W / pw, H / ph); // prettier-ignore
+    spots = about.runs.flatMap((r, k) => { const i = r.pts.length >> 1, [x, y, z] = r.pts[i], w = m[3] * x + m[7] * y + m[11] * z + m[15], X = W / 2 + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w / 2) * pw * s, Y = H / 2 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w / 2) * ph * s; return r.name && r.len > 900 && seen[k]?.[i] === '1' ? [[X, Y, r.name]] : []; }).filter(free); // prettier-ignore
+  } else {
+    await p.waitForFunction(() => document.body.classList.contains('living'), { timeout: 20000 });
+    await wait(2600);
+    await p.shot('living');
+    spots = (await p.evaluate(() => window.living.about.runs.flatMap(r => { const [x, y, z] = r.pts[r.pts.length >> 1], o = [0, 0], { eye } = window.living; return r.name && r.level !== 'free' && r.len > 900 && eye.put(x, y, z, o) && eye.sees(x, y + 4, z) ? [[...o, r.name]] : []; }))).filter(free); // prettier-ignore
+  }
   if (!spots.length) p.note('no run lies in the free part of the picture');
   else {
     const [x, y] = spots[0];
@@ -157,11 +166,14 @@ const mapPage = async size => {
   await p.must('Escape closes it', () => document.querySelector('#one').hidden);
   await p.evaluate(() => document.querySelector('#side').scrollTo(0, 0));
   await wait(500);
-  await p.tap('#ring');
-  await wait(600);
-  await p.keyboard.press('ArrowLeft');
-  await p.must('the hour goes back by the key', () => document.querySelector('#ring b').textContent === '14:45');
-  await p.shot('hour');
+  if (!flat) {
+    // a picture has one hour only
+    await p.tap('#ring');
+    await wait(600);
+    await p.keyboard.press('ArrowLeft');
+    await p.must('the hour goes back by the key', () => document.querySelector('#ring b').textContent === '14:45');
+    await p.shot('hour');
+  }
   if (!phone) {
     await p.tap('#put');
     await wait(900);
@@ -174,6 +186,77 @@ const mapPage = async size => {
   await p.goto(at + '&run=' + encodeURIComponent('Jandri'), { waitUntil: 'load' });
   await wait(1500);
   await p.must('a run has an address of its own', () => document.querySelector('#one h2')?.textContent === 'Jandri');
+  await p.browserContext().close();
+};
+/** Hands on the living map: a push, a wheel or two fingers, a turn; it goes where the hand goes, glides out, and every picture comes in time. */
+const hands = async size => {
+  const p = await page(size), phone = size !== 'wide', { width: W, height: H } = SIZE[size], x0 = phone ? W / 2 : W * 0.65, y0 = H * 0.4; // prettier-ignore
+  await p.goto(`http://localhost:${port}/map.html?m=${id}&hour=15`, { waitUntil: 'load' });
+  await p.waitForFunction(() => document.body.classList.contains('living'), { timeout: 25000 });
+  await wait(2600);
+  const eye = () => p.evaluate(() => ({ ...window.living.eye.now })), // prettier-ignore
+    watch = () => p.evaluate(() => { const g = (window.gaps = []); let t0 = performance.now(); const f = t => (g.push(t - t0), (t0 = t), window.gaps === g && requestAnimationFrame(f)); requestAnimationFrame(f); }), // prettier-ignore
+    told = async what => { const g = await p.evaluate(() => { const g = window.gaps.slice(2); window.gaps = null; return g; }); g.sort((a, b) => a - b); console.log(`${size}: ${what}: ${g.length} pictures, the middle one ${g[g.length >> 1]?.toFixed(1)} ms, the longest ${g.at(-1)?.toFixed(0)} ms`); }, // prettier-ignore
+    glide = async () => wait(900);
+  const a = await eye();
+  await watch();
+  if (phone) {
+    await p.touchscreen.touchStart(x0, y0);
+    for (let i = 1; i <= 20; i++) await p.touchscreen.touchMove(x0 - i * 6, y0 + i * 3), await wait(12);
+    await p.touchscreen.touchEnd();
+  } else {
+    await p.mouse.move(x0, y0);
+    await p.mouse.down();
+    for (let i = 1; i <= 20; i++) await p.mouse.move(x0 - i * 12, y0 + i * 5), await wait(12);
+    await p.mouse.up();
+  }
+  await glide();
+  await told('a push');
+  const b = await eye();
+  if (Math.hypot(b.x - a.x, b.z - a.z) < 300) p.note('NOT: a push moves the map');
+  await watch();
+  if (phone) {
+    const c = await p.createCDPSession(), two = (type, s, dy = 0, turn = 0) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [-1, 1].map((k, id) => ({ id, x: x0 + Math.cos(turn) * k * s, y: y0 + dy + Math.sin(turn) * k * s })) }); // prettier-ignore
+    await two('touchStart', 40);
+    for (let i = 1; i <= 24; i++) await two('touchMove', 40 + i * 5), await wait(12);
+    await two('touchEnd');
+    await glide();
+    await told('two fingers apart');
+    const z = await eye();
+    if (z.d > b.d * 0.6) p.note(`NOT: two fingers bring it near (${b.d.toFixed()} -> ${z.d.toFixed()})`);
+    await p.shot('pinched');
+    await watch();
+    await two('touchStart', 80);
+    for (let i = 1; i <= 24; i++) await two('touchMove', 80, 0, i * 0.03), await wait(12);
+    await two('touchEnd');
+    await glide();
+    await told('two fingers turned');
+    const t = await eye();
+    if (Math.abs(t.a - z.a) < 0.3) p.note(`NOT: two fingers turn it (${z.a.toFixed(2)} -> ${t.a.toFixed(2)})`);
+    await two('touchStart', 60);
+    for (let i = 1; i <= 24; i++) await two('touchMove', 60, -i * 5), await wait(12);
+    await two('touchEnd');
+    await glide();
+    const l = await eye();
+    if (Math.abs(l.p - t.p) < 0.08) p.note(`NOT: two fingers pushed up tilt it (${t.p.toFixed(2)} -> ${l.p.toFixed(2)})`);
+    await p.shot('tilted');
+  } else {
+    for (let i = 0; i < 14; i++) await p.mouse.wheel({ deltaY: -120 }), await wait(30);
+    await glide();
+    await told('the wheel');
+    const z = await eye();
+    if (z.d > b.d * 0.6) p.note(`NOT: the wheel brings it near (${b.d.toFixed()} -> ${z.d.toFixed()})`);
+    await wait(1500);
+    await p.shot('near');
+    await p.mouse.move(x0, y0);
+    await p.mouse.down({ button: 'right' });
+    for (let i = 1; i <= 20; i++) await p.mouse.move(x0 - i * 12, y0 - i * 5), await wait(12);
+    await p.mouse.up({ button: 'right' });
+    await glide();
+    const t = await eye();
+    if (Math.abs(t.a - z.a) < 0.3) p.note(`NOT: the right button turns it (${z.a.toFixed(2)} -> ${t.a.toFixed(2)})`);
+    await p.shot('turned');
+  }
   await p.browserContext().close();
 };
 /** A mountain nobody has made, and a line that is gone. */
@@ -195,6 +278,8 @@ const mapCut = async () => {
 };
 const jobs = [];
 for (const s of sizes.split(',')) if (pages.includes('map')) jobs.push(mapPage(s).catch(e => bad.push(`${s}: ${e.stack}`)));
+for (const s of sizes.split(',')) if (pages.includes('flat')) jobs.push(mapPage(s, true).catch(e => bad.push(`${s} flat: ${e.stack}`)));
+for (const s of sizes.split(',')) if (pages.includes('hands')) await hands(s).catch(e => bad.push(`${s} hands: ${e.stack}`));
 if (pages.includes('map')) jobs.push(mapCut().catch(e => bad.push('mapcut: ' + e.stack)));
 for (const s of sizes.split(',')) if (pages.includes('home')) jobs.push(home(s).catch(e => bad.push(`${s}: ${e.stack}`)));
 if (pages.includes('home')) jobs.push(cut('phone').catch(e => bad.push('cut: ' + e.stack)));

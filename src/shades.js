@@ -7,6 +7,7 @@
 //
 // The four numbers: x how much of the sun things keep away; y how much of all light (under a boot, under a car); z a quarter where a shadow is or just was: there the snow is painted in every picture, and up to 1 the more it changed there since the last one: there the smoothing (src/smooth.js) lets go of what it knew, for a shadow does not run along with the snow it lies on; w the rider's own shadow.
 import * as THREE from 'three/webgpu';
+import { looks } from './looks.js';
 import { Fn, ivec2, max, min, screenCoordinate, texture, vec4 } from 'three/tsl';
 
 /** How much of a stripe of this half width is seen from `x` beside its middle, through a round blur of half width s: exact for thin things too, which only get fainter. */
@@ -16,7 +17,8 @@ export const blurred = way => way.max(0).mul(0.0047);
 
 export class Shades {
   scene = new THREE.Scene();
-  target = new THREE.RenderTarget(1, 1, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  // Asked at four places inside of each point where the scene is (src/looks.js): the shadow of a ski pole is thinner than a point, and with one look it was a row of dashes.
+  target = new THREE.RenderTarget(1, 1, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, samples: looks.many ? 4 : 0 });
   constructor(spot) {
     this.spot = spot;
     this.seen = texture(this.target.texture);

@@ -127,7 +127,6 @@ export class WobbleSnow {
   blows = [];
   get flies() { return this.layers.some(l => l.flies); }
   left = 0;
-  was1 = new THREE.Vector3(1e9, 0, 0); // where he was when the light was measured
   back = 1;
   faced = 1; // how much less light the camera takes in where the slope faces the sun
   fast = true; // nothing seen yet: at once
@@ -162,7 +161,7 @@ export class WobbleSnow {
     this.around.value.set(r, g, b).multiplyScalar(this.look.scale.value); this.sunk.value = 0.9 * clamp((1.5 - sky.elevation) / 4, 0, 1);
     // His exposure is chosen for a level floor under a low sun. Here the camera measures the open snow it has before it (nine places, in the sun or in shade): the more light that throws back, the less it takes in,
     // never all the way: noon stays brighter than evening. Without it slopes that face the sun burnt out to a white sheet without grain or glitter.
-    const { x, z } = this.play.at; if (Math.abs(x - this.was1.x) + Math.abs(z - this.was1.z) > 30) this.fast = true; // set down somewhere else
+    if (this.cut?.()) this.fast = true; // set down somewhere else. On the way there from the map the eye flies, and gets used to the new light as it goes: all at once was a flash in the first picture of the flight
     const f = this.falls?.() ?? flat, m = [s.x * f + r, s.y * f + g, s.z * f + b], all = lum(...m), there = 0.94 * all, sunny = clamp((lum(s.x, s.y, s.z) * f) / Math.max(all, 1e-6), 0, 1), day = (1 - sky.night) * clamp((sky.elevation + 3) / 4, 0, 1),
       more = this.usual / Math.max(there, 1e-6), clear = day * (1 - snowing), goal = clamp((more ** (more > 1 ? this.opens : this.follow) * this.bright) / this.kind.exposure, 0.2, Math.max(1, 3.2 / this.kind.exposure)) ** clear, back = (more > 1 ? more ** (0.9 - this.opens) : 1) ** (this.lift * clear),
       white = this.whiter * (1 - sunny) * day * (1 - snowing), // while it snows all light is the same from everywhere, and his own exposure is right as it stands
@@ -171,7 +170,7 @@ export class WobbleSnow {
     const warm = (clamp(this.cool / ((this.red = (m[0] * gains[0]) / Math.max(m[2] * gains[2], 1e-6))), 0.6, 1) ** (sunny * clear)) ** 0.5; gains[0] *= warm; gains[2] /= warm; gains[1] *= 0.965 ** (sunny * clear); // a camera out in the snow makes sunlit snow a hair cool, not cream; the colour of a low sun stays seen
     const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
     this.tints = gains.map(v => v * same);
-    this.was1.set(x, 0, z); this.there = there; this.his = his;
+    this.there = there; this.his = his;
     const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * (1.2 + 50 * this.hurry)); this.hurry *= Math.exp(-Math.min(this.left, 0.1) * 2);
     if (Number.isFinite(goal + back)) { this.faced += (goal - this.faced) * near; this.back += (back - this.back) * near; ['x', 'y', 'z'].forEach((c, i) => (this.balance.value[c] += (this.tints[i] - this.balance.value[c]) * near)); }
     const sky1 = [r, g, b], grey = paler(sky1, 1 - this.softer * clear); // snow in shade: a camera, and the eye that has got used to the snow, see less of the blue than there is

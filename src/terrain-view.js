@@ -8,6 +8,7 @@ import { N, CELL, FAR_N, FAR_CELL, underFn, clearFn } from './tracks.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, firm, firmCode, inside, walks } from './snow/ways.js';
+import { looks } from './looks.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Ice } from './snow/ice.js';
 import { lumpMap } from './snow/chop.js';
@@ -45,6 +46,7 @@ import {
   vec3,
   vec4,
   float,
+  floatBitsToUint,
   varyingProperty,
   positionGeometry,
   cameraPosition,
@@ -1703,8 +1705,9 @@ export class TerrainView {
         this.shades.here().z.greaterThan(0).discard(); // a shadow that moves is painted in every picture, there and where it was a moment ago
         const v = eye.mul(vec4(spot, 1)).toVar(), c = lens.mul(v).toVar(), at = c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5).toVar();
         at.lessThan(0).any().or(at.greaterThan(1).any()).discard();
-        const d = old.load(ivec2(at.mul(vec2(size)))).r, u = back.mul(vec4(at.x.mul(2).sub(1), float(1).sub(at.y.mul(2)), d, 1)), gap = abs(u.z.div(u.w).sub(v.z));
+        const d = old.load(ivec2(at.mul(vec2(size)))).r.toVar(), u = back.mul(vec4(at.x.mul(2).sub(1), float(1).sub(at.y.mul(2)), d, 1)), gap = abs(u.z.div(u.w).sub(v.z));
         d.lessThanEqual(0).or(gap.greaterThan(v.z.negate().mul(0.03).add(0.05))).discard();
+        if (looks.many) floatBitsToUint(d).bitAnd(1).equal(1).discard(); // something that moves by itself stood there (src/looks.js), and has gone on
         const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.abs().fract().div(0.98).pow2().toVar();
         rough.greaterThan(aa.rests.calm).or(rough.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
         return vec3(0);

@@ -23,6 +23,12 @@ const _jitterMatrix = /*@__PURE__*/ new Matrix4();
 
 let _rendererState;
 
+/** How much the light changed from one picture to the next, 0..1: the sky's by itself, for in the shade there is no other, the sun's beside both. */
+export const changed = ([sunWas, skyWas], [sun, sky]) => {
+  const most = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))), shade = Math.max(...skyWas, ...sky, 1e-9);
+  return Math.max(most(skyWas, sky) / shade, most(sunWas, sun) / (shade + Math.max(...sunWas, ...sun)));
+};
+
 /**
  * A special node that performs Temporal Anti-Aliasing Upscaling (TAAU).
  *
@@ -65,6 +71,8 @@ class TAAUNode extends Node {
   tune = [-0.5, 2, 4, 1]; // how steep the past is read; how narrow a point counts; how much is known at most; how far beyond its neighbours a place may lie, in spreads
   fades = 6; // how quickly what was seen of a place is forgotten while it grows, coming nearer
   young = 12; // four times the pictures that must be known of a dot before the curve that keeps everything reads it: over an edge just laid bare it draws combs
+  lit = null; // () => the light of the sun and of the sky, two colours
+  gone = 0; // how much of what was known is let go in this picture, 0..1
   edges = [0.5, 2.5]; // how far, in dots, two things must move apart before their border is treated as one, and from where on nothing beyond the neighbours is believed there
   doubt = [3, 5, 0.7, 0.004]; // from where to where a common error counts as a change, how much is forgotten then, and what is nothing
 
@@ -284,6 +292,12 @@ class TAAUNode extends Node {
     const beat = this._jitterIndex & 3, haltonOffset = _haltonOffsets[((this._jitterIndex >> 2) + beat * 13) % 32];
     this.rests.beat.value = beat;
     if (this._was !== inputWidth * 1e5 + inputHeight) (this._was = inputWidth * 1e5 + inputHeight), (this._awake = 3); // a new size: nothing is known yet
+    // The light itself changed (another weather, a long picture while it glides, somebody set down elsewhere): a point that rested, or lay at an edge, kept the old one for some pictures, and a
+    // far slope stood full of little squares. So nobody rests then, and the more it changed the more of what was known is let go.
+    const lit = this.lit?.().map(c => c.toArray()), step = lit && this._lit ? changed(this._lit, lit) : 0;
+    this._lit = lit;
+    if (step > 0.01) this._awake = 3;
+    this.gone = Math.min(1, Math.max(0, (step - 0.02) / 0.06));
     this.rests.on.value = this.mayRest && this._awake <= 0 ? 1 : 0;
     this._awake--;
     const jitterX = haltonOffset[0] - 0.5;

@@ -454,6 +454,14 @@ function probe() {
   });
   eye.goal = 1 + (1 - s) * 1.1 * (1 - sky.night) * THREE.MathUtils.smoothstep(sky.elevation, -4, 1); // a camera filled with shaded snow still shows it light: the film keeps snow at 160 to 200 of 255
 }
+/** Set down somewhere else, not flown there: his eye has the light of that place at once, or it glides through the first seconds. */
+const cut = { at: new THREE.Vector3(1e9, 0, 0), now: false };
+function settle(dt) {
+  cut.now = !ui.sight.on && cam.position.distanceToSquared(cut.at) > 30 * 30;
+  cut.at.copy(cam.position);
+  for (let i = cut.now ? 9 : 1; i > 0; i--) probe();
+  eye.gain = cut.now ? eye.goal : eye.gain + (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
+}
 let skyWas = null;
 let camera = null, // the one of ?light=new, below
   films = null;
@@ -560,7 +568,7 @@ const sharpness = s => {
   terrain.finer = Math.min((s * size.share) / (size.grow ?? size.share), 1); // the ground is read as finely as the finished picture shows it
 };
 sharpness(size.scene);
-const looks = fourLooks ? new Looks(renderer, view) : null, depthOf = looks ? looks.depth : view.getTextureNode('depth'); // one look a point, for everybody but the smoothing
+const looks = fourLooks ? new Looks(renderer, view, terrain.viewProj, terrain.prevViewProj) : null, depthOf = looks ? looks.depth : view.getTextureNode('depth'); // one look a point, for everybody but the smoothing
 view.deep = looks ? looks.flat.depthTexture : view.getTexture('depth');
 const aa =
   q.get('aa') === '0'
@@ -568,9 +576,10 @@ const aa =
     : taau(view.getTextureNode('output'), depthOf, view.getTextureNode('velocity'), cam);
 aa.looks = looks;
 aa.shades = terrain.shades.target.texture;
+aa.lit = () => [terrain.sunColor.value, terrain.ambient.value];
 if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
 if (newSnow) {
-  newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });
+  newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls, cut: () => cut.now });
   aa.then = () => newSnow.air();
   if (wobble && aa.rests && q.get('rest') !== '0') terrain.resting(aa); // half the ground rests in every picture
 }
@@ -885,8 +894,7 @@ function aloft(dt) {
   ghosts.aloft();
   day.held = play.input.axis('earlier', 'later');
   day.update(dt);
-  probe();
-  eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
+  settle(dt);
   relight(false);
 }
 // What he chose on the page Graphics. Everything here takes effect in the next picture.
@@ -995,9 +1003,8 @@ window.game = {
     day.held = play.input.axis('earlier', 'later');
     if (!replay.player) day.update(dt);
     replay.record(dt);
-    probe();
+    settle(dt);
     shadeRider(dt);
-    eye.gain += (eye.goal - eye.gain) * (1 - Math.exp(-dt * 0.9));
     relight(false);
     replay.player?.grade(balance.value);
   },

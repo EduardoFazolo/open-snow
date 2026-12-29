@@ -7,15 +7,22 @@ import { FINER } from './finer.js';
 // Everybody else goes on reading one look a point. This step, right after the scene, hands them that of the nearest thing, and marks the points in which the four are not the same (`edges`):
 // only there the smoothing (src/smooth.js) asks for all of them. docs/HOW.md, "Four looks a point".
 const code = `
-@group(0) @binding(0) var colour: texture_multisampled_2d<f32>; @group(0) @binding(1) var moved: texture_multisampled_2d<f32>; @group(0) @binding(2) var depth: texture_depth_multisampled_2d;
+@group(0) @binding(0) var colour: texture_multisampled_2d<f32>; @group(0) @binding(1) var moved: texture_multisampled_2d<f32>; @group(0) @binding(2) var depth: texture_depth_multisampled_2d; @group(0) @binding(3) var<uniform> still: mat4x4<f32>; // from where a resting point is to be seen now to where it was a picture ago
 @vertex fn vert(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 struct Out { @location(0) colour: vec4<f32>, @location(1) moved: vec4<f32>, @location(2) edge: f32, @builtin(frag_depth) depth: f32 }
+// Does what lies there move by itself? Its written motion is then not the one that follows from its depth and the two views.
+fn goes(told: vec2<f32>, at: vec2<f32>, d: f32) -> bool {
+  let size = vec2<f32>(textureDimensions(depth)); let uv = at / size; let w = still * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0); let way = uv - (w.xy / w.w * vec2<f32>(0.5, -0.5) + 0.5);
+  let go = told * vec2<f32>(0.5, -0.5); return d > 0.0 && length((go - way) * size) >= 0.15 + 0.01 * length(go * size);
+}
 @fragment fn frag(@builtin(position) at: vec4<f32>) -> Out {
   let q = vec2<i32>(at.xy); var a = textureLoad(colour, q, 0); var near = textureLoad(depth, q, 0); var all4 = near; var s = 0; var low = near; var most = a; var least = a;
   for (var i = 1; i < 4; i++) { let c = textureLoad(colour, q, i); let d = textureLoad(depth, q, i); all4 += d; low = min(low, d); most = max(most, c); least = min(least, c); if (d > near) { near = d; s = i; } }
   let edge = most.a - least.a > 0.5 || (any(most != least) && near > low * 1.03) || any(most.rgb - least.rgb > (most.rgb + least.rgb) * 0.02 + 0.002); // the small triangles of a jacket differ by a breath: that is no edge
-  if (!edge) { return Out(a, textureLoad(moved, q, 0), 0.0, all4 * 0.25); } // so deep is it in the middle, where it was painted
-  return Out(textureLoad(colour, q, s), textureLoad(moved, q, s), 1.0, near); // what stands in front speaks for the point: a thin pole is never missed
+  // The last two bits of the depth, less than a hair's breadth, say what the smoothing has to know of this point, now and in the next picture: 1 something in it moves by itself, 2 an edge runs through it.
+  if (!edge) { let go = textureLoad(moved, q, 0); let deep = all4 * 0.25; return Out(a, go, 0.0, bitcast<f32>((bitcast<u32>(deep) & ~3u) | select(0u, 1u, goes(go.xy, at.xy, deep)))); } // so deep is it in the middle, where it was painted
+  var some = false; for (var i = 0; i < 4; i++) { some = some || goes(textureLoad(moved, q, i).xy, at.xy, textureLoad(depth, q, i)); }
+  return Out(textureLoad(colour, q, s), textureLoad(moved, q, s), 1.0, bitcast<f32>((bitcast<u32>(near) & ~3u) | select(2u, 3u, some))); // what stands in front speaks for the point: a thin pole is never missed
 }`;
 /** many: the scene has four looks a point. Known before the first program is written. */
 export const looks = { many: false };
@@ -41,9 +48,9 @@ export function above0(value) {
   return seen(way => v.add(dx.mul(way.x)).add(dy.mul(way.y)).greaterThan(0)).many.greaterThan(0);
 }
 export class Looks {
-  /** view: the pass that paints the scene, with four samples. */
-  constructor(renderer, view) {
-    Object.assign(this, { renderer, view });
+  /** view: the pass that paints the scene, with four samples. now, was: how the world is laid on the picture, and how it was a picture ago (`viewProj` in src/terrain-view.js): what moves otherwise moves by itself. */
+  constructor(renderer, view, now, was) {
+    Object.assign(this, { renderer, view, now, was, still: new THREE.Matrix4(), numbers: new Float32Array(16) });
     view.renderTarget.resolveColorBuffer = false; // the mean of four looks is of use to nobody
     view.renderTarget.storeMultisampledStencilBuffer = false; // nor are the marks of the ground, once the picture is painted
     this.flat = new THREE.RenderTarget(1, 1, { count: 0, depthTexture: new THREE.DepthTexture() });
@@ -63,9 +70,12 @@ export class Looks {
       const module = device.createShaderModule({ label: 'four looks', code });
       return device.createRenderPipeline({ label: 'four looks', layout: 'auto', vertex: { module, entryPoint: 'vert' }, fragment: { module, entryPoint: 'frag', targets: [{ format: colour.texture.format }, { format: moved.texture.format }, { format: 'r8unorm' }] }, depthStencil: { format: own.format, depthWriteEnabled: true, depthCompare: 'always' }, primitive: { topology: 'triangle-list' } });
     })();
+    this.room ??= device.createBuffer({ label: 'four looks', size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.numbers.set(this.still.copy(this.now.value).invert().premultiply(this.was.value).elements); // in double precision: these are kilometres
+    device.queue.writeBuffer(this.room, 0, this.numbers);
     if (this.of !== colour.msaaTexture || this.deep !== deep || this.own !== own) {
       Object.assign(this, { of: colour.msaaTexture, deep, own, moved4: moved.msaaTexture });
-      this.group = device.createBindGroup({ layout: this.pipe.getBindGroupLayout(0), entries: [colour.msaaTexture.createView(), moved.msaaTexture.createView(), deep.createView({ aspect: 'depth-only' })].map((resource, binding) => ({ binding, resource })) });
+      this.group = device.createBindGroup({ layout: this.pipe.getBindGroupLayout(0), entries: [colour.msaaTexture.createView(), moved.msaaTexture.createView(), deep.createView({ aspect: 'depth-only' }), { buffer: this.room }].map((resource, binding) => ({ binding, resource })) });
     }
     const clear = t => ({ view: t.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }), e = device.createCommandEncoder({ label: 'four looks' });
     const pass = e.beginRenderPass({ label: 'four looks', colorAttachments: [clear(colour.texture), clear(moved.texture), clear(this.edges)], depthStencilAttachment: { view: own.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 0 } });

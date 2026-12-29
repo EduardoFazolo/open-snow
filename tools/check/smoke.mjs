@@ -2,7 +2,7 @@
 import puppeteer from '../chrome.mjs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   port = process.argv[2] ?? 5173,
-  LEAST = 8, // per cent of the picture: a hard stop changes 19, riding straight 2
+  LEAST = 6, // per cent of the picture: a hard stop changes 7.7 to 8.4 since thrown snow is pieces and no cloud (it was 19 as a cloud), riding straight 2
   bad = [];
 const b = await puppeteer.launch({
   executablePath: CHROME,

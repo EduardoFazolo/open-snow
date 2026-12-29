@@ -6,6 +6,7 @@
 #
 # A tile is one file: five numbers, the heights, a picture. The heights say only what the next coarser tile did not know: the page takes that tile, makes it twice as fine with a smooth
 # curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
+# Behind the picture, in tiles of level 7: the trees and houses that stand there (near.py). The finest pictures show the ground without them, all coarser ones have them painted on it.
 import json, pathlib, struct, sys, zlib
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
@@ -13,6 +14,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 from lib import FINEST, H, Land, M, N, ROOT, span, tiles
+from near import near
 
 QUALITY = 60
 GAMMA = 2.2
@@ -141,7 +143,7 @@ def colours(land, work, have):
         now = {}
         for x, y in sorted(have[level], key=lambda t: (t[1] >> 1, t[0])):
             four = [small.get((2 * x + i, 2 * y + j)) for j in (0, 1) for i in (0, 1)]
-            c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None else painted(level, x, y)
+            c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None and level < 7 else painted(level, x, y)
             now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
             f = BytesIO()
             Image.fromarray((np.clip(c, 0, 1) ** (1 / GAMMA) * 255 + 0.5).astype("u1")).save(f, "WEBP", quality=QUALITY, method=6)
@@ -158,12 +160,13 @@ def main():
     have = tiles(land)
     low = heights(land, have)
     seen = colours(land, work, have)
+    standing = near(land)
     index = {}
     for level, x, y in low:
         data, large, q, lo, hi = low[level, x, y]
         d = to / "t" / str(level)
         d.mkdir(parents=True, exist_ok=True)
-        (d / f"{x}_{y}.bin").write_bytes(struct.pack("<IIff", len(data), large, q, lo) + data + seen[level, x, y])
+        (d / f"{x}_{y}.bin").write_bytes(struct.pack("<IIff", len(data), large, q, lo) + data + seen[level, x, y] + (standing.get((x, y), b"") if level == 7 else b""))
         index.setdefault(level, []).append([x, y, int(np.floor(lo)), int(np.ceil(hi))])
     (to / "tiles.json").write_text(json.dumps(index, separators=(",", ":")))
     print("all", sum(f.stat().st_size for f in (to / "t").rglob("*.bin")) / 1e6, "MB")

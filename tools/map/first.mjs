@@ -27,8 +27,8 @@ for (const name of Object.keys(shapes)) pack(name, bare);
 const browser = await puppeteer.launch({ headless: true, args: ['--use-angle=metal', '--mute-audio'] });
 try {
   for (const [name, viewport] of Object.entries(shapes)) {
-    const page = await browser.newPage();
-    page.on('pageerror', e => console.log('page:', e.message));
+    const page = await browser.newPage(), told = new Set();
+    page.on('pageerror', e => !told.has(e.message) && told.add(e.message) && console.log('page:', e.message));
     page.on('console', m => m.type() === 'error' && console.log('console:', m.text()));
     await page.setViewport(viewport);
     await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0`);

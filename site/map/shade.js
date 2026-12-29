@@ -82,7 +82,7 @@ export class Shade {
     gl.uniform1i(u.uUp, 1);
     gl.uniform1f(u.uN, n);
     gl.uniform4f(u.uWay, sx, sz, down, 0);
-    if (up) bind(gl, 1, up.t[0]);
+    bind(gl, 1, up?.t[0] ?? null);
     const turns = Math.min(Math.ceil(Math.log2(Math.max(4200 / down, 2))), Math.log2(n)) + 1;
     for (let k = 0; k < turns; k++) {
       const far = k ? 2 ** (k - 1) : 1, last = k === turns - 1; // prettier-ignore

@@ -43,9 +43,27 @@ function leans(h, cell) {
     [n, a] = [m, b];
   }
 }
+/** What stands on a tile (tools/map/near.py): its trees, four bytes each, one quarter of the tile after the other; and the corners and triangles of its houses. */
+async function standing(bytes) {
+  const b = await unpack(bytes), d = new DataView(b.buffer, b.byteOffset), [n0, n1, n2, n3, nv, ni] = Array.from({ length: 6 }, (_, i) => d.getUint32(i * 4, true)), n = n0 + n1 + n2 + n3; // prettier-ignore
+  let at = 32;
+  const trees = new Uint8Array(n * 4), corners = new Uint16Array(nv * 4), sides = new Uint16Array(ni); // prettier-ignore
+  for (let c = 0; c < 4; c++) for (let i = 0; i < n; i++) trees[i * 4 + c] = b[at++];
+  const sums = (out, step, first, many) => {
+    for (let i = 0, v = 0; i < many; i++) out[first + i * step] = v = (v + b[at + i] + b[at + many + i] * 256) & 65535;
+    at += many * 2;
+  };
+  for (let c = 0; c < 3; c++) sums(corners, 4, c, nv);
+  for (let i = 0; i < nv; i++) corners[i * 4 + 3] = b[at + i] | (b[at + nv + i] << 8);
+  at += nv * 2;
+  sums(sides, 1, 0, ni);
+  return { trees, quarters: [n0, n1, n2, n3], corners, sides };
+}
 async function open(key, bytes, parent) {
   const [l, x, y] = key.split('/').map(Number), d = new DataView(bytes), long = d.getUint32(0, true), many = d.getUint32(4, true), q = d.getFloat32(8, true); // prettier-ignore
-  const picture = createImageBitmap(new Blob([new Uint8Array(bytes, 16 + long)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const size = 8 + d.getUint32(20 + long, true), after = 16 + long + size; // the picture says itself how long it is; what stands on the land follows
+  const near = after < bytes.byteLength ? standing(new Uint8Array(bytes, after)) : null;
+  const picture = createImageBitmap(new Blob([new Uint8Array(bytes, 16 + long, size)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const got = await unpack(new Uint8Array(bytes, 16, long)), n = W * W, small = new Int8Array(got.buffer, got.byteOffset, n), large = new DataView(got.buffer, got.byteOffset + n, many * 2); // prettier-ignore
   const h = parent ? finer(await parent, x & 1, y & 1) : new Float32Array(n);
   let lo = Infinity, hi = -Infinity; // prettier-ignore
@@ -57,7 +75,7 @@ async function open(key, bytes, parent) {
   }
   const by = Math.max(hi - lo, 1) / 65535, v = new Uint16Array(n); // prettier-ignore
   for (let i = 0; i < n; i++) v[i] = (h[i] - lo) / by + 0.5;
-  return { out: { v, lo, by }, lean: leans(h, ROOT / 2 ** l / H), picture: await picture };
+  return { out: { v, lo, by }, lean: leans(h, ROOT / 2 ** l / H), picture: await picture, near: await near };
 }
 onmessage = ({ data: { key, url, bytes, drop } }) => {
   if (drop) return void told.delete(drop);
@@ -65,9 +83,9 @@ onmessage = ({ data: { key, url, bytes, drop } }) => {
     all = (async () => (bytes ??= await (await fetch(url, { priority: 'high' }).then(r => (r.ok ? r : Promise.reject(new Error(r.status))))).arrayBuffer()))().then(b => open(key, b, up && told.get(up)));
   told.set(key, all.then(a => a.out)); // stands here before its children ask
   all.then(
-    ({ out, lean, picture }) => {
+    ({ out, lean, picture, near }) => {
       const v = out.v.slice();
-      postMessage({ key, v, lo: out.lo, by: out.by, lean, picture }, [v.buffer, picture, ...lean.map(a => a.buffer)]);
+      postMessage({ key, v, lo: out.lo, by: out.by, lean, picture, near }, [v.buffer, picture, ...lean.map(a => a.buffer), ...(near ? [near.trees.buffer, near.corners.buffer, near.sides.buffer] : [])]);
     },
     e => {
       told.delete(key);

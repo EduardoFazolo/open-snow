@@ -45,7 +45,7 @@ try {
       const sh = v(L.sunHere);
       out.push({ el, moon: sky.key === sky.moon || Math.abs(sky.key.y - sky.sun.y) > 1e-4 ? 1 : 0, night: sky.night, sun: sh.map((c, i) => c * level[i]), shines: smooth(0, 0.12, 0.3 * sh[0] + 0.6 * sh[1] + 0.1 * sh[2]), pale: L.velvet.value.w, wet: L.wet.value, grain: L.grain.value,
         light: v(t.sunColor), ambient: v(t.ambient), rockShade: v(t.rockShade), rockTint: v(t.rockTint), gold: v(t.gold), mist: v(t.mist), air: v(t.air), dims: v(t.dims), back: v(t.back), beyond: v(t.beyond), glowBack: v(t.glowBack), dawn: v(t.dawn), dusk: v(t.dusk), skyLean: v(t.skyLean), life: v(t.snowDay.life), sea: v(t.sea), lamps: v(t.lamps),
-        around: v(W.around), sunk: v(W.sunk), camera: v(W.balance).map((c, i) => c * W.exposure.value * [0.95, 0.92, 0.96][i]), curve: v(W.curve), corner: v(W.corner), dome, fall });
+        around: v(W.around), sunk: v(W.sunk), camera: v(W.balance).map((c, i) => c * W.exposure.value * [0.926, 0.869, 0.907][i]), curve: v(W.curve), corner: v(W.corner), dome, fall });
     }
     return out;
   }, HEIGHTS, SKY, FALL);

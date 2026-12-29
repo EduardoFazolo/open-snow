@@ -8,12 +8,13 @@ import { Eye } from './eye.js';
 import { Light } from './light.js';
 import { HEAVEN, LAND } from './look.js';
 import { Marks } from './marks.js';
+import { Near } from './near.js';
 import { Shade } from './shade.js';
 import { Tiles } from './tiles.js';
 const { ceil, exp, hypot, max, min, round } = Math,
   unpack = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()),
   bytes = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); }, // prettier-ignore
-  light = () => (light.book ??= bytes(new URL('./light.bin', import.meta.url)).then(unpack));
+  lightBook = () => (lightBook.now ??= bytes(new URL('./light.bin', import.meta.url)).then(unpack));
 /** The first parcel: which tiles there are, and the ones the first view needs, coarse ones first. They are used as they come in. */
 async function parcel(url, head, tile) {
   const r = await fetch(url, { priority: 'high' });
@@ -51,22 +52,24 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
   sheet.setAttribute('aria-hidden', 'true');
   sheet.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
   canvas.after(sheet);
+  const near = new Near(gl, small ? 1536 : 2048, () => { due = true; wake(); }); // prettier-ignore
   const mesh = tile(gl, grid),
     sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-  let tiles, about, lit, book, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
-  const wake = () => { if (!frame && !closed) frame = requestAnimationFrame(tick); }; // prettier-ignore
+  let tiles, about, lit, book, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
+  const wake = () => { if (!frame && !closed && set) frame = requestAnimationFrame(tick); }; // prettier-ignore
   const begun = new Promise((yes, no) => {
     parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, told => {
       tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '' });
       if (sharp) tiles.sharp = [sharp.TEXTURE_MAX_ANISOTROPY_EXT, min(small ? 4 : 8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))];
       tiles.wake = wake;
+      tiles.near = near;
       tiles.still = true;
       about = told.about;
       yes();
     }, (key, b) => tiles.give(key, b)).then(() => { tiles.parcel = true; wake(); }, no); // prettier-ignore
   });
   const written = fetch(`${base}map.json`).then(r => r.json()); // names and lines come a moment after the land
-  book = new Light(gl, await light(), await begun.then(() => about));
+  book = new Light(gl, await lightBook(), await begun.then(() => about));
   const eye = new Eye(canvas, (x, z) => tiles.height(x, z), [about.box[0] + 600, about.box[1] + 600, about.box[2] - 600, about.box[3] - 600]),
     marks = new Marks(gl, sheet, eye);
   const size = () => {
@@ -82,7 +85,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
   const watch = new ResizeObserver(size);
   watch.observe(canvas);
   size();
-  const names = ['Paint', 'Lean', 'H', 'PPaint', 'PLean', 'PH', 'S0', 'S1', 'S2', 'Dome', 'Fall'];
+  const names = ['Paint', 'Lean', 'H', 'PPaint', 'PLean', 'PH'];
   function camera(u) {
     gl.uniform3fv(u.uCamera, lit.camera);
     gl.uniform4fv(u.uCurve, lit.curve);
@@ -91,14 +94,8 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     gl.uniform3fv(u.uTo, lit.sunTo);
     gl.uniform3fv(u.uSun, lit.sun);
   }
-  function draw(now) {
-    const list = tiles.choose({ x: eye.x, y: eye.y, z: eye.z, planes: eye.planes, dot: (2 * eye.t) / canvas.height, fine: small ? 1.35 : canvas.width > eye.w * 1.5 ? 1.45 : 1 }, now);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    let u = land.use(), moving = false; // prettier-ignore
-    names.forEach((n, i) => gl.uniform1i(u[`u${n}`], i));
+  /** All a program must know to light something: the sun, the sky, the air and who stands in whose shade. */
+  function light(u) {
     camera(u);
     gl.uniformMatrix4fv(u.uView, false, eye.view);
     gl.uniform1f(u.uEyeY, eye.y);
@@ -113,6 +110,19 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     shade.maps.forEach((m, i) => bind(gl, 6 + i, m.t?.[0] ?? null));
     bind(gl, 9, book.dome);
     bind(gl, 10, book.fall);
+    for (const [n, i] of [['S0', 6], ['S1', 7], ['S2', 8], ['Dome', 9], ['Fall', 10]]) gl.uniform1i(u[`u${n}`], i);
+    gl.uniform1f(u.uLamps, lit.lamps);
+    near.told(u, eye, 11);
+  }
+  function draw(now) {
+    const list = tiles.choose({ x: eye.x, y: eye.y, z: eye.z, planes: eye.planes, dot: (2 * eye.t) / canvas.height, fine: small ? 1.35 : canvas.width > eye.w * 1.5 ? 1.45 : 1 }, now);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    let u = land.use(), moving = false; // prettier-ignore
+    names.forEach((n, i) => gl.uniform1i(u[`u${n}`], i));
+    light(u);
     gl.bindVertexArray(mesh.array);
     for (const t of list) {
       const k = min((now - t.born) / 420, 1), up = t.up ?? t; // prettier-ignore
@@ -129,6 +139,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
       gl.uniform4f(u.uPHS, up.lo, up.by, t.x & 1, t.y & 1);
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
+    if (near.draw(list, eye, (2 * eye.t) / canvas.height, now, light, small ? 7 : 5)) moving = true;
     u = heaven.use();
     camera(u);
     gl.uniform1i(u.uDome, 9);
@@ -164,6 +175,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
       shadeAt = now;
       sunny = false;
     } else if (shade.maps[1].done !== tiles.news) again = true;
+    if (near.cast(tiles, eye, lit.sunTo, tiles.stood)) due = true;
     if (tiles.news !== seen) (seen = tiles.news), (due = true); // prettier-ignore
     if (moved || due || busy) {
       due = false;
@@ -230,6 +242,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     },
     wake,
   };
+  set = true;
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!closed) say('lost'); }); // prettier-ignore
   wake();
   return map;

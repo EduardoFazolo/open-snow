@@ -3,6 +3,7 @@ import { CELLS, CURVE, EXTRA, ROOT, WIDE, texture } from './gl.js';
 const LEVELS = 16;
 export class Tiles {
   news = 0; // counts every tile that comes in
+  stood = 0; // and every one with trees or houses on it
   all = new Map();
   busy = 0;
   clock = 0;
@@ -53,6 +54,7 @@ export class Tiles {
       gl.generateMipmap(gl.TEXTURE_2D);
       if (this.sharp) gl.texParameterf(gl.TEXTURE_2D, this.sharp[0], this.sharp[1]);
       o.picture.close();
+      if (o.near) this.near?.put(t, o.near), this.stood++;
       Object.assign(t, { v: o.v, lo: o.lo, by: o.by, state: 2, used: this.clock });
       this.news++;
     }
@@ -60,6 +62,7 @@ export class Tiles {
   }
   #drop(t) {
     for (const k of ['high', 'lean', 'paint']) this.gl.deleteTexture(t[k]), (t[k] = null);
+    this.near?.drop(t);
     t.v = null;
     t.state = 0;
     t.born = 0;
@@ -117,6 +120,10 @@ export class Tiles {
     const free = have.filter(t => t.l > 3 && t.used < this.clock - 60 && !t.kids?.some(k => k.state)).sort((a, b) => a.used - b.used);
     for (const t of free.slice(0, have.length - this.most)) this.#drop(t);
   }
+  /** The tiles that have trees or houses on them. */
+  standing() {
+    return [...this.all.values()].filter(t => t.stand);
+  }
   /** The tiles that tell the land of a square at cells this large, coarse ones first. */
   over(x, z, size, cell) {
     const out = [], visit = t => { // prettier-ignore
@@ -129,14 +136,15 @@ export class Tiles {
   }
   /** How high the land stands here, as finely as it is known by now. */
   height(x, z) {
-    let t = this.near && x >= this.near.x0 && z >= this.near.z0 && x < this.near.x0 + this.near.span && z < this.near.z0 + this.near.span && this.near.state === 2 ? this.near : this.root;
+    const p = this.last;
+    let t = p && x >= p.x0 && z >= p.z0 && x < p.x0 + p.span && z < p.z0 + p.span && p.state === 2 ? p : this.root;
     if (t.state !== 2) return 0;
     for (;;) {
       const k = t.kids?.[(x >= t.x0 + t.span / 2) + (z >= t.z0 + t.span / 2) * 2];
       if (!k || k.state !== 2) break;
       t = k;
     }
-    this.near = t;
+    this.last = t;
     const u = Math.min(Math.max(((x - t.x0) / t.span) * CELLS, -2), CELLS + 2) + EXTRA, w = Math.min(Math.max(((z - t.z0) / t.span) * CELLS, -2), CELLS + 2) + EXTRA, i = Math.floor(u), j = Math.floor(w), f = u - i, g = w - j, o = j * WIDE + i, { v } = t; // prettier-ignore
     return t.lo + t.by * ((v[o] * (1 - f) + v[o + 1] * f) * (1 - g) + (v[o + WIDE] * (1 - f) + v[o + WIDE + 1] * f) * g);
   }

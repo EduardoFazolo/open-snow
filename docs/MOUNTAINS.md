@@ -83,6 +83,7 @@ The bakes read plain files, so another country only needs another way to fetch t
 - **The packed maps and the release** (`tools/data.mjs`, `tools/pack.mjs`, `src/packed/`) know one folder, `data/baked`. A second mountain comes unpacked, some 800 MB if it is as large and as complete as the first one.
 - **The outer maps have a fixed size:** 40 km at 10 m and 100 km at 25 m round the origin. The near map may be smaller or larger, but it must lie inside the 40 km, and beyond 18 x 16 km nobody has tried it: the page keeps all of it in memory.
 - **`public/programs.bin`** holds the programs of the graphics chip as the first mountain asks for them. Another mountain's few numbers in them differ, so its first start takes some seconds longer; the browser keeps them after that.
+- **Many checks know only the first mountain:** the seats of `views.mjs`, `same.mjs`, `shots.mjs`, the rides of `tools/feel/` and the film in `public/films/` are places and runs of Les 2 Alpes. `other.mjs` is the one that works everywhere.
 - **Things built by hand** (`built.js`) are code and need somebody who looks at photographs. Most stations no longer need it: the general halls follow the lift.
 - **The southern half of the globe:** the sun is right, but the date is fixed in December, so it is summer there (`sunAt` in `src/daytime.js`).
 - **The rules were measured on one real mountain.** Snow depth, rock, stones and grooming follow general rules, but no second real place has tried them yet. Expect to grade them on photographs of the new one, and to change the rule, never the place.

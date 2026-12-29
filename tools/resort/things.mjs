@@ -1,4 +1,4 @@
-// Lays what stands along the streets (src/resort/thingfile.js says what there is): mountains/les-2-alpes/town/things.bin, and which lamp is of which kind (src/resort/lampfile.js): mountains/les-2-alpes/town/lamps.bin. node tools/resort/things.mjs
+// Lays what stands along the streets (src/resort/thingfile.js says what there is): town/things.bin, and which lamp is of which kind (src/resort/lampfile.js): town/lamps.bin. node tools/resort/things.mjs
 // It needs no raw maps, only what is in the project: the streets of ways.bin and drive.bin, houses, lamps, doors, parked cars, posts. Again after ways.mjs, drive.mjs or a new bake of the houses. No dice: the same every time.
 // Every kind has its rule for where a real one stands; `room` says whether anything else has the place already. Nothing goes on a road, a pavement, a trodden path, before a door or a shop window, on a crossing or near a lift.
 import fs from 'node:fs';
@@ -10,11 +10,12 @@ import { shop, BAYS } from '../../src/resort/shops.js';
 import { pack, spread, NAMES as K } from '../../src/resort/thingfile.js';
 import { HIGH, LOW } from '../../src/resort/lampfile.js';
 import { lampsOut, measured } from './measured.mjs';
+import { baked, inTown } from '../mountain/here.mjs';
 const { hypot, max, min, abs, floor, round, cos, sin, atan2, sign } = Math;
 const file = n => { const b = fs.readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, floats = n => new Float32Array(file(n)); // never .buffer alone: small files lie somewhere inside a shared one
-const meta = JSON.parse(fs.readFileSync('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), new Uint8Array(file('data/baked/control_4m.rgba'))), known = JSON.parse(fs.readFileSync('data/baked/resort.json'));
-const lamps = lampsOut(floats('data/baked/lamps.f32')), boxes = floats('data/baked/buildings.box.f32'), trees = floats('data/baked/trees.f32'), street = floats('mountains/les-2-alpes/town/street.f32'), posts = floats('mountains/les-2-alpes/town/posts.bin'), walls = floats('data/baked/buildings.v.f32');
-const map = under(new ArrayBuffer((meta.width >> 2) * (meta.height >> 2) * 8), new Uint8Array(file('mountains/les-2-alpes/town/ways.bin')), meta), roads = new Roads(file('mountains/les-2-alpes/town/drive.bin'));
+const meta = JSON.parse(fs.readFileSync(baked('terrain.json'))), ground = new Ground(meta, floats(baked('height_2m.f32')), new Uint8Array(file(baked('control_4m.rgba')))), known = JSON.parse(fs.readFileSync(baked('resort.json')));
+const lamps = lampsOut(floats(baked('lamps.f32'))), boxes = floats(baked('buildings.box.f32')), trees = floats(baked('trees.f32')), street = floats(inTown('street.f32')), posts = floats(inTown('posts.bin')), walls = floats(baked('buildings.v.f32'));
+const map = under(new ArrayBuffer((meta.width >> 2) * (meta.height >> 2) * 8), new Uint8Array(file(inTown('ways.bin'))), meta), roads = new Roads(file(inTown('drive.bin')));
 const at = (x, z) => inside(map, meta, x, z), dice = n => { const v = sin(n * 127.1 + 311.7) * 43758.5453; return v - floor(v); }, wave = (s, seed) => { const i = floor(s), t = s - i, k = t * t * (3 - 2 * t); return dice(i + seed) * (1 - k) + dice(i + 1 + seed) * k; };
 
 /** Points in squares: near(x, z, r) gives those within r. */
@@ -113,7 +114,7 @@ let between = 0;
 for (const free of [13.5, 12.2, 11]) for (const p of main) { if (!paved(p) || lampAt.any(...off(p, p.half + 0.95), free) || !tallAt.any(p.x, p.z, 24)) continue; const o = verge(p, K.hydrant, facing(-p.nx, -p.nz)); if (o && !lampAt.any(o.x, o.z, 11)) lampAt.add([o.x, o.z]), laid.add([o.x, o.z, 0.3, -1]), lampList.push({ ...o, kind: LOW }), between++; }
 // Along the measured street each high post carries a pair of white globes too, half way up (the reference film, 3, 45, 60 and 75 s): a low lamp whose post stands inside the high one.
 let pairs = 0; for (const l of lampList.slice()) if (l.kind === HIGH && measured(l.x, l.z)?.m.walk) lampList.push({ ...l, kind: LOW }), pairs++;
-fs.writeFileSync('mountains/les-2-alpes/town/lamps.bin', pack(lampList));
+fs.writeFileSync(inTown('lamps.bin'), pack(lampList));
 console.log('lamps', lampList.length, 'high', lampList.filter(l => l.kind === HIGH).length, 'low ones between', between, 'globes on high posts', pairs);
 
 // Signs first: they have the fewest places. "Give way" where a smaller road comes into a main one, on its right side, for whoever comes along it.
@@ -152,5 +153,5 @@ for (const e of new Set(main.map(p => p.e))) for (const side of [-1, 1]) {
   end();
 }
 list.sort((a, b) => floor(a.x / 24) * 4096 + floor(a.z / 24) - floor(b.x / 24) * 4096 - floor(b.z / 24));
-fs.writeFileSync('mountains/les-2-alpes/town/things.bin', pack(list));
+fs.writeFileSync(inTown('things.bin'), pack(list));
 console.log(Object.entries(K).map(([n, k]) => `${n} ${list.filter(o => o.kind === k).length}`).join(', '), '; restaurants', shops.filter(q => q.what === 3).length, 'terraces', terraces, 'rows of boulders', rows, 'roundabouts', rings.length, 'file', 12 * list.length);

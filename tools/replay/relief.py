@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 import numpy as np
-B = Path(__file__).resolve().parents[2] / 'data/baked'
+import sys; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
+B = Path(__file__).resolve().parents[2] / here.M['maps']['at'].strip('/')
 _m = json.loads((B / 'terrain.json').read_text())
 near = np.asarray(np.memmap(B / 'height_2m.f32', '<f4', 'r', shape=(_m['height'], _m['width'])))
 peak = np.asarray(np.memmap(B / 'peak_10m.u16', '<u2', 'r', shape=(4000, 4000)))
@@ -28,14 +29,14 @@ def flat(a, u, v):
 
 def ground(x, z, grid=None):
     """Height of the ridden surface, exactly as in src/ground.js."""
-    x, z = np.asarray(x, float), np.asarray(z, float); return spline(near if grid is None else grid, (x + 9000) / 2 - .5, (z + 8000) / 2 - .5)
+    x, z = np.asarray(x, float), np.asarray(z, float); return spline(near if grid is None else grid, (x - here.WEST) / 2 - .5, (z - here.NORTH) / 2 - .5)
 
 
 def height(x, z):
-    out = np.empty(np.shape(x)); m = np.maximum(np.maximum(-8990 - x, x - 8990), np.maximum(-7990 - z, z - 7990)); a = m < 0; b = ~a & (np.maximum(abs(x), abs(z)) < 19900); c = ~a & ~b
-    out[a] = flat(near, (x[a] + 9000) / 2 - .5, (z[a] + 8000) / 2 - .5)
-    if b.any(): out[b] = flat(peak, (x[b] + 20000) / 10 - .5, (z[b] + 20000) / 10 - .5) * .06 + 600
-    if c.any(): out[c] = flat(far, (x[c] + 50000) / 25 - .5, (z[c] + 50000) / 25 - .5) * .075 - 10
+    out = np.empty(np.shape(x)); m = np.maximum(np.maximum(here.WEST + 10 - x, x - here.WEST - here.W * 2 + 10), np.maximum(here.NORTH + 10 - z, z - here.NORTH - here.H * 2 + 10)); a = m < 0; b = ~a & (np.maximum(abs(x), abs(z)) < 19900); c = ~a & ~b
+    out[a] = flat(near, (x[a] - here.WEST) / 2 - .5, (z[a] - here.NORTH) / 2 - .5)
+    if b.any(): out[b] = flat(peak, (x[b] + 20000) / 10 - .5, (z[b] + 20000) / 10 - .5) * here.WIDE1 + here.WIDE0
+    if c.any(): out[c] = flat(far, (x[c] + 50000) / 25 - .5, (z[c] + 50000) / 25 - .5) * here.FAR1 + here.FAR0
     return out
 
 

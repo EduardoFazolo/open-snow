@@ -59,7 +59,7 @@ const PLACES = [
     [-4700, 900, 270, 13],
   ],
   files = d => readdirSync(d, { withFileTypes: true }).flatMap(f => (f.isDirectory() ? files(join(d, f.name)) : f.name === '.DS_Store' ? [] : [join(d, f.name)])),
-  shipped = files('public').reduce((n, f) => n + statSync(f).size, 0);
+  shipped = ['public', ...JSON.parse(readFileSync('mountains/index.json')).map(m => 'mountains/' + m)].flatMap(d => files(d)).reduce((n, f) => n + statSync(f).size, 0);
 
 /** Opens the game once and weighs it. Null when the machine was too busy to start it properly. */
 async function weighIn() {
@@ -154,7 +154,7 @@ async function weighIn() {
     console.log(`graphics chip  ${mb(before.gpu)} -> ${mb(after.gpu)} (${after.gpu} bytes in ${after.things} pictures and buffers)`);
     console.log(`JavaScript     ${mb(before.heap)} -> ${mb(after.heap)} (objects alone ${mb(before.objects)} -> ${mb(after.objects)}), and sounds ${mb(before.sounds)} -> ${mb(after.sounds)}`);
     console.log(`download       ${mb(download)} (${download} bytes, ${parts} files) and ${mb(walls)} of rock walls on the way`);
-    console.log(`public/        ${mb(shipped)} (${shipped} bytes)`);
+    console.log(`public/ and mountains/ ${mb(shipped)} (${shipped} bytes)`);
     console.log(`programs       ${after.pipelines}`);
     console.log(`took           ${((Date.now() - begun) / 1000).toFixed(0)} s`);
     if (what === 'list') {
@@ -188,7 +188,7 @@ if (measured && what === 'write' && !bad.length) {
   console.log(`written to ${BOOK}`);
 } else if (measured && existsSync(BOOK)) {
   const was = JSON.parse(readFileSync(BOOK)),
-    NAMES = { gpu: 'the memory of the graphics chip', download: 'what the page downloads', public: 'the folder public/' };
+    NAMES = { gpu: 'the memory of the graphics chip', download: 'what the page downloads', public: 'what lies in public/ and mountains/' };
   for (const [k, name] of Object.entries(NAMES))
     if (now[k] > was[k] * GROWTH) bad.push(`${name} has grown from ${mb(was[k])} to ${mb(now[k])} (${mb(now[k] - was[k])} more, 1 % is allowed)`);
   const left = now.heapAfter - now.heapBefore, // the same version differs by up to 2 MB

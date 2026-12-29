@@ -21,9 +21,8 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).parent)); import snow
 
-RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
-X0, X1, Y0, Y1, T, M, CELL = 943000, 961000, 6431000, 6447000, 2000, 128, 32
-W2, H2 = (X1 - X0) // 2, (Y1 - Y0) // 2; WEST, NORTH = X0 - 952000, 6439000 - Y1
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import FILES, H as H2, HIGH, LOW, NORTH, OX, OY, T, W as W2, WEST, X0, X1, Y0, Y1
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); M, CELL = 128, 32
 BOULDER, LEDGE, SCREE = 0, 1, 2
 EYE8 = np.ones((3, 3))
 
@@ -79,7 +78,7 @@ def split(field, least, share, reach, allowed):
     if not n: return tops, 0
     d, (iy, ix) = nd.distance_transform_edt(tops == 0, return_indices=True); own = tops[iy, ix]; top = np.zeros(n + 1, np.float32); r, c = np.nonzero(tops); np.maximum.at(top, tops[r, c], f[r, c]); return np.where((d < reach) & (f > share * top[own]), own, 0), n
 
-def inside(p, x, y): return (p[:, 0] >= x - 952000) & (p[:, 0] < x - 952000 + T) & (p[:, 1] >= 6439000 - y - T) & (p[:, 1] < 6439000 - y)
+def inside(p, x, y): return (p[:, 0] >= x - OX) & (p[:, 0] < x - OX + T) & (p[:, 1] >= OY - y - T) & (p[:, 1] < OY - y)
 
 PHOTOS = Path(sys.argv[5]) if len(sys.argv) > 5 else None; seen = None
 def plain(raw, y, x, r):
@@ -99,12 +98,12 @@ def sure(at, L, W, yaw):
     shade = lum < .6 * med; return med > .2 and shade[rim].mean() > .09 and shade[rim].mean() > 1.5 * shade[far].mean() and lum[q < 1].std() / med > .21 and edge[rim].mean() / med > .42 and edge[rim].mean() > 1.15 * edge[far].mean() and green[q < 1].mean() < .02 and nd.gaussian_filter(lum, 6)[far].std() / med < .22
 
 def tile(xy):
-    x, y = xy; raw = window("mnt", x, y, 1); raw[(raw < 300) | (raw > 4500)] = np.nan; hole = ~np.isfinite(raw)
+    x, y = xy; raw = window("mnt", x, y, 1); raw[(raw < LOW) | (raw > HIGH)] = np.nan; hole = ~np.isfinite(raw)
     if hole.any(): raw = raw[tuple(nd.distance_transform_edt(hole, return_distances=False, return_indices=True))]
     can = np.nan_to_num(window("mnh", x, y, 2)); can = np.where((can > 0) & (can < 80), can, 0).repeat(2, 0).repeat(2, 1); rgb = np.nan_to_num(window("ortho", x, y, 1)) / np.float32(255)
     game2 = part(np.memmap(OUT/"height_2m.f32", "<f4", "r", shape=(H2, W2)), x, y, 2, M // 2).astype(np.float32); game = spline(game2)
     ctl = part(np.memmap(OUT/"control_4m.rgba", "u1", "r", shape=(H2 // 2, W2 // 2, 4)), x, y, 4, M // 4).repeat(4, 0).repeat(4, 1) / 255.; road = part(np.memmap(OUT/"roads_4m.rg8", "u1", "r", shape=(H2 // 2, W2 // 2, 2)), x, y, 4, M // 4)[..., 0].repeat(4, 0).repeat(4, 1) / 255.
-    size = raw.shape[0]; ox, oz = x - 952000 - M, 6439000 - y - T - M  # world place of the window's corner
+    size = raw.shape[0]; ox, oz = x - OX - M, OY - y - T - M  # world place of the window's corner
     # Never here: groomed runs, roads, houses, lift stations and pylons. A few metres of margin round each.
     shut = nd.maximum_filter((ctl[..., 0] > .10) | (road > .08), 7)
     town = np.zeros((size, size), bool)
@@ -180,10 +179,10 @@ def pack(a):
     u[:, 6] = yaw + 256 * seed; u[:, 7] = np.round(a[:, 9] * 31).astype(int) + 32 * np.round(a[:, 10] * 7).astype(int) + 256 * a[:, 7].astype(int) + 1024 * np.round(a[:, 8] / .08).astype(int); return count, u
 
 if __name__ == "__main__":
-    tiles = [(x, y) for x in range(X0, X1, T) for y in range(Y0, Y1, T)]
+    tiles = list(FILES)
     if len(sys.argv) > 4 and sys.argv[4] != "all": tiles = [tuple(map(int, t.split("_"))) for t in sys.argv[4].split(",")]
     with ProcessPoolExecutor(int(sys.argv[3]) if len(sys.argv) > 3 else 4) as ex: R = list(ex.map(tile, tiles))
     np.save(OUT/"stones.candidates.npy", np.concatenate([r[1] for r in R])); a = np.concatenate([r[0] for r in R]); count, u = pack(a)
     for k, name in enumerate(("boulders", "ledges", "scree")): s = a[a[:, 7] == k]; print(f"{name:9}{len(s):7}  length m", np.percentile(s[:, 4], [5, 50, 95, 100]).round(1) if len(s) else "", " height", np.percentile(s[:, 2] - s[:, 3], [5, 50, 95, 100]).round(1) if len(s) else "")
-    f = OUT/("stones.bin" if len(tiles) == 72 else "stones.test.bin"); f.write_bytes(np.array([0x53544F4E, len(u), len(count), 0], "<u4").tobytes() + count.tobytes() + u.tobytes())
+    f = OUT/("stones.bin" if len(tiles) == len(FILES) else "stones.test.bin"); f.write_bytes(np.array([0x53544F4E, len(u), len(count), 0], "<u4").tobytes() + count.tobytes() + u.tobytes())
     print(f.name, round(f.stat().st_size / 1e6, 2), "MB; most stones in one cell", count.max())

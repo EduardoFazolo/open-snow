@@ -4,6 +4,7 @@ The squares of the photo are kept in the temporary folder. Beside the picture it
 import sys,json,math,subprocess,os,tempfile
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','mountain')); from here import LAYERS,OX,OY,PICTURE as W
 RAW=sys.argv.pop(1)+'/vector/troncon_de_route.json'; AIR=os.path.join(tempfile.gettempdir(),'aerial'); os.makedirs(AIR,exist_ok=True)
 out,name,a,b=sys.argv[1:5]; half=float(sys.argv[5]) if len(sys.argv)>5 else 16; pm=float(sys.argv[6]) if len(sys.argv)>6 else 6
 a,b=[tuple(map(float,v.split(','))) for v in (a,b)]
@@ -13,7 +14,7 @@ for f in json.load(open(RAW)):
     if name not in str(p.get('nom_voie_ban_gauche')) and name not in str(p.get('nom_collaboratif_gauche')): continue
     g=f['geometry']
     for l in (g['coordinates'] if g['type']=='MultiLineString' else [g['coordinates']]):
-        q=[(c[0]-952000,6439000-c[1]) for c in l]
+        q=[(c[0]-OX,OY-c[1]) for c in l]
         for u,v in zip(q,q[1:]): 
             u=tuple(round(c,1) for c in u); v=tuple(round(c,1) for c in v); d=math.dist(u,v); G.setdefault(u,{})[v]=d; G.setdefault(v,{})[u]=d
 s=min(G,key=lambda p:math.dist(p,a)); e=min(G,key=lambda p:math.dist(p,b))
@@ -35,14 +36,13 @@ d=at(np.clip(t+3,0,L))-at(np.clip(t-3,0,L)); d/=np.maximum(np.hypot(d[:,0],d[:,1
 nx,nz=-d[:,1],d[:,0]  # to the right of the way
 o=np.arange(-half,half,1/pm)
 X=c[:,0][None]+o[:,None]*nx[None]; Z=c[:,1][None]+o[:,None]*nz[None]
-W="https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:2154"
 img=np.zeros(X.shape+(3,),np.uint8); T=200
 tx=np.floor(X/T).astype(int); tz=np.floor(Z/T).astype(int)
 for i,j in sorted(set(zip(tx.ravel(),tz.ravel()))):
     f=f'{AIR}/t_{i}_{j}.jpg'
     if not os.path.exists(f):
-        E0=952000+i*T; N1=6439000-j*T
-        subprocess.run(['curl','-sS','--fail','-g','-m','60','-A','Mozilla/5.0',f'{W}&LAYERS=HR.ORTHOIMAGERY.ORTHOPHOTOS&BBOX={E0},{N1-T},{E0+T},{N1}&WIDTH=1000&HEIGHT=1000&FORMAT=image/jpeg','-o',f],check=True)
+        E0=OX+i*T; N1=OY-j*T
+        subprocess.run(['curl','-sS','--fail','-g','-m','60','-A','Mozilla/5.0',f'{W}&LAYERS={LAYERS["photo"]}&BBOX={E0},{N1-T},{E0+T},{N1}&WIDTH=1000&HEIGHT=1000&FORMAT=image/jpeg','-o',f],check=True)
     m=(tx==i)&(tz==j); A=np.asarray(Image.open(f).convert('RGB')); img[m]=A[np.clip(((Z[m]-j*T)*5).astype(int),0,999),np.clip(((X[m]-i*T)*5).astype(int),0,999)]
 # rows of 160 m
 R=float(sys.argv[7]) if len(sys.argv)>7 else 160; R=int(R); n=math.ceil(L/R); h=len(o); F=ImageFont.truetype('/System/Library/Fonts/HelveticaNeue.ttc',15)

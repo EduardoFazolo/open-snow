@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import roofs
 from signs import seat, short
 from measure import footprints
-RAW, OUT = Path(sys.argv[1]), Path(sys.argv[3]); OX, OY = 952000, 6439000; UNIT = 2.75  # the looks count in storeys of this height, a house's own storey is stretched to it
+from here import CRS, HERE, OX, OY, S as SURVEY, belt
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[3]); HOUSES = SURVEY.get("houses", {}); INSIDE = HOUSES.get("within", [-1e9, -1e9, 1e9, 1e9]); UNIT = 2.75  # the looks count in storeys of this height, a house's own storey is stretched to it
 meta = json.loads((OUT/"terrain.json").read_text(encoding="utf8")); W, H = meta["width"], meta["height"]; hgt = np.memmap(OUT/"height_2m.f32", "<f4", "r", shape=(H, W))
 def ground(x, z): return nd.map_coordinates(hgt, [(np.atleast_1d(z) - meta["north"]) / 2 - .5, (np.atleast_1d(x) - meta["west"]) / 2 - .5], order=3, prefilter=False, mode="nearest")
 F = footprints(RAW); M = json.loads(Path(sys.argv[2]).read_text(encoding="utf8")); P_ = [P for _, P, _ in F]; tree = STRtree(P_)
@@ -40,7 +41,7 @@ def guess(P, pr):
 houses, drop, dropbox, why = [], set(), set(), Counter()
 for (key, P, pr) in F:
     m = M.get(key); c = P.centroid
-    if c.y < -3700 or c.x > 4000: why["villages down in other valleys"] += 1; continue  # nobody rides there: their old shells stay, the download is dear
+    if not (INSIDE[0] <= c.x <= INSIDE[2] and INSIDE[1] <= c.y <= INSIDE[3]): why["villages down in other valleys"] += 1; continue  # nobody rides there: their old shells stay, the download is dear
     if key not in M: why["laser not asked"] += 1; continue
     if len(wheel.query(P, "intersects")): why["station"] += 1; continue
     if len(hand.query(P, "intersects")): why["by hand"] += 1; continue
@@ -144,7 +145,7 @@ for h in houses:
     h["storey"] = float(np.clip(rise / n, 2.45, 3.3)); h["n"] = n; h["main"] = main; h["high"] = max(p["top"] for p in h["L"]) - h["datum"]
 
 # --- what kind of house ----------------------------------------------------------------------------------------------------------------------------------------
-osm = json.loads((RAW/"vector"/"osm_houses.json").read_text(encoding="utf8"))["elements"]; from pyproj import Transformer; to = Transformer.from_crs(4326, 2154, always_xy=True); places = []
+osm = json.loads((RAW/"vector"/"osm_houses.json").read_text(encoding="utf8"))["elements"]; from pyproj import Transformer; to = Transformer.from_crs(4326, CRS, always_xy=True); places = []
 for e in osm:
     t = e.get("tags", {}); c = e if "lat" in e else e.get("center")
     if not c: continue
@@ -158,8 +159,8 @@ def pick(k, *n): u = (int("".join(c for c in k if c.isdigit())[-7:]) * 7919 % 10
 kinds = Counter()
 for h in houses:
     pr, k = h["pr"], h["key"]; wall = (pr.get("materiaux_des_murs") or "00").ljust(2, "0"); a = sum(p["P"].area for p in h["L"]); has = {q["kind"] for q in h.get("has", [])}; pitched = sum(p["P"].area for p in h["L"] if p["kind"] != "flat") > .5 * a; flats = pr.get("nombre_de_logements") or 0; year = int((pr.get("date_d_apparition") or "0")[:4]); alt = h["datum"]; x = h["P"].centroid.x
-    old_place = x > -5600 and alt < 1200 or alt < 1350  # Venosc, Mont-de-Lans and the hamlets, not the resort of the sixties
-    if alt > 1950 and not flats: kind, s = "hut", HUT
+    old_place = alt < HOUSES.get("old_below", 0)  # the old villages and hamlets down there, not the resort
+    if alt > belt(1950) and not flats: kind, s = "hut", HUT
     elif pr.get("nature") in ("Chapelle", "Eglise", "Église") or "chapel" in has and "Religieux" in str(pr.get("usage_1")): kind, s = "chapel", STONE
     elif a < 45 or pr.get("usage_1") == "Annexe" or (pr.get("construction_legere") and a < 90): kind, s = "shed", pick(k, CHALET, PANEL, HUT if alt > 1500 else CHALET)
     elif h["n"] >= 5 or (h["n"] >= 4 and (a > 260 or flats > 9)) or flats > 24:
@@ -365,7 +366,7 @@ for i, q in enumerate(shells):
     if i in drop: continue
     w = V0[q]; s = float(w[0, 9]); m = (w[:, 8] == 0) & (w[:, 7] < 0)
     if s in special or not m.any(): continue
-    a = w[m][:, [0, 2]]; j = np.flatnonzero(m)[0]; floor = w[j, 1] - w[j, 7]; hh = w[min(j + 2, len(w) - 1), 7]; rest.append([s, HUT if floor > 1950 else same(s, MultiPolygon([]).area if len(a) < 6 else float(Polygon(a[::2]).minimum_rotated_rectangle.area), hh), 0])
+    a = w[m][:, [0, 2]]; j = np.flatnonzero(m)[0]; floor = w[j, 1] - w[j, 7]; hh = w[min(j + 2, len(w) - 1), 7]; rest.append([s, HUT if floor > belt(1950) else same(s, MultiPolygon([]).area if len(a) < 6 else float(Polygon(a[::2]).minimum_rotated_rectangle.area), hh), 0])
 if R.get("houses"): old_rest = {t[0]: t for t in R["houses"] if len(t) == 3}; rest = [old_rest.get(t[0], t) for t in rest]
 # Faces of a balcony nobody sees stay out (4.7 MB): the slab's back at the wall and both ends of the handrail, where the side rail stands. src/resort/details.js counts on it: slab 5 faces, rail 4.
 Vs = np.r_[V0[keep], V].astype("<f4"); Is = np.r_[I1, I + keep.sum()]; away = np.zeros(len(Vs), bool); K = Vs[:, 8]; j = 0
@@ -378,5 +379,5 @@ R["looks"] = [l for l in R["looks"] if float(np.float32(l[3])) in {float(V0[q[0]
 R["houses"] = table + rest; R["flues"] = flues; R["signs"] = [[n, *(round(float(v), 2) for v in (*(r["a"] + r["t"] * s + r["o"] * .16), )), round(float(max(0, np.ceil((r["base"] - r["h"]["datum"] - .45 * r["h"]["storey"]) / r["h"]["storey"])) * r["h"]["storey"] + r["h"]["datum"] + 2.68 * r["h"]["storey"] / UNIT), 2), *(round(float(v), 4) for v in r["t"]), round(w, 2)] for n, r, s, w in signs]
 R["signs"], moved = seat(R["signs"], Vs[~away], to[Is], R["houses"]); print("names put right", moved)  # over their own panes, before rails, beside whatever stands in front
 (OUT/"resort.json").write_text(json.dumps(R, ensure_ascii=False), encoding="utf8")
-(OUT.parent.parent/"tools"/"resort"/"houses.json").write_text("[\n" + ",\n".join(json.dumps([h["key"], round(h["P"].centroid.x), round(h["P"].centroid.y), h["kind"], h["style"], h["n"], round(h["storey"], 2), round(h["high"], 1), h["pr"].get("materiaux_des_murs"), [q["name"] for q in h.get("has", []) if q["name"]]], ensure_ascii=False) for h in houses) + "\n]\n", encoding="utf8")
+(HERE/"survey"/"houses.json").write_text("[\n" + ",\n".join(json.dumps([h["key"], round(h["P"].centroid.x), round(h["P"].centroid.y), h["kind"], h["style"], h["n"], round(h["storey"], 2), round(h["high"], 1), h["pr"].get("materiaux_des_murs"), [q["name"] for q in h.get("has", []) if q["name"]]], ensure_ascii=False) for h in houses) + "\n]\n", encoding="utf8")
 print("corners", len(V0), "->", keep.sum() + len(V), "triangles", len(I0), "->", len(I1) + len(I), "flues", len(flues), "boxes", nb.sum() + len(info))

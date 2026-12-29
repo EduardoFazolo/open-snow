@@ -7,11 +7,12 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 import wall_edges as W
+import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
 D, most = Path(sys.argv[1]), int(sys.argv[3]) if len(sys.argv) > 3 else 8
-H = np.memmap(D / "height_2m.f32", "<f4", "r").reshape(8000, 9000)
+H = np.memmap(D / "height_2m.f32", "<f4", "r").reshape(here.H, here.W)
 
 def high(x, z):
-    u, v = (x + 9000) / 2 - .5, (z + 8000) / 2 - .5; i, j = np.floor(u).astype(int).clip(0, 8998), np.floor(v).astype(int).clip(0, 7998); a, b = u - i, v - j
+    u, v = (x - here.WEST) / 2 - .5, (z - here.NORTH) / 2 - .5; i, j = np.floor(u).astype(int).clip(0, here.W - 2), np.floor(v).astype(int).clip(0, here.H - 2); a, b = u - i, v - j
     return (H[j, i] * (1 - a) + H[j, i + 1] * a) * (1 - b) + (H[j + 1, i] * (1 - a) + H[j + 1, i + 1] * a) * b
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import OX, OY
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); m = json.loads((OUT/"terrain.json").read_text()); W, H = m["width"], m["height"]
 hgt = np.fromfile(OUT/"height_2m.f32", "<f4").reshape(H, W); mask = Image.new("L", (W, H), 0); d = ImageDraw.Draw(mask); houses = np.fromfile(OUT/"houses.f32", "<f4").reshape(-1, 2)  # whole houses, not the parts their roofs are cut into
 from scipy.spatial import cKDTree
@@ -13,7 +14,7 @@ for f in json.loads((RAW/"vector"/"troncon_de_route.json").read_text()):
     if not any(k in kind for k in ("chaussée", "Rond-point", "Bretelle")): continue
     g = f["geometry"]
     for line in (g["coordinates"] if g["type"] == "MultiLineString" else [g["coordinates"]]):
-        q = np.array([(c[0] - 952000, 6439000 - c[1]) for c in line]); wide = float(p.get("largeur_de_chaussee") or 4.5); n += 1
+        q = np.array([(c[0] - OX, OY - c[1]) for c in line]); wide = float(p.get("largeur_de_chaussee") or 4.5); n += 1
         d.line([((x - m["west"]) / 2, (z - m["north"]) / 2) for x, z in q], fill=255, width=max(2, round(wide / 2)), joint="curve")
         L = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
         for t in np.arange(12, L[-1], 27.0):

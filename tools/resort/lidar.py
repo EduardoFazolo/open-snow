@@ -6,7 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np, requests, laspy
 from laspy import copc
-OX, OY, HALF = 952000, 6439000, 20
+sys.path.insert(0, str(Path(__file__).parents[1]/"mountain")); from here import CRS, LAYERS, OX, OY, WFS
+HALF = 20
 src, out = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 lifts = [l for l in json.loads(src.read_text())["lifts"] if l["kind"] not in ("funicular", "magic_carpet")]
 want = {}  # tile -> little squares along the lines
@@ -59,9 +60,9 @@ class Far(io.RawIOBase):
         for a, b in runs: s.fetch(a, b - a)
         return len(runs), sum(b - a for a, b in runs) / 1e6
 def url(tx, ty):
-    q = dict(SERVICE="WFS", VERSION="2.0.0", REQUEST="GetFeature", TYPENAMES="IGNF_LIDAR-HD_METADONNEE:metadata", OUTPUTFORMAT="application/json", SRSNAME="EPSG:2154", COUNT=4,
-             BBOX=f"{tx*1000+400},{ty*1000-600},{tx*1000+600},{ty*1000-400},EPSG:2154")
-    for f in get("https://data.geopf.fr/wfs/ows", params=q).json()["features"]:
+    q = dict(SERVICE="WFS", VERSION="2.0.0", REQUEST="GetFeature", TYPENAMES=LAYERS["laser"], OUTPUTFORMAT="application/json", SRSNAME=f"EPSG:{CRS}", COUNT=4,
+             BBOX=f"{tx*1000+400},{ty*1000-600},{tx*1000+600},{ty*1000-400},EPSG:{CRS}")
+    for f in get(WFS, params=q).json()["features"]:
         p = f["properties"]
         if p["coordonnees_nw"] == f"{tx:04d}-{ty:04d}": return p["url_npl"], p["date_debut_acquisition"]
     return None, None

@@ -8,7 +8,7 @@ const { abs, cos, sin, hypot, max, min } = Math, read = STREETS.filter(m => !m.w
 const file = readFileSync('data/baked/buildings.box.f32'), boxes = new Float32Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 const inHouse = (x, z) => { for (let i = 0; i < boxes.length; i += 6) { const dx = x - boxes[i], dz = z - boxes[i + 1], c = cos(boxes[i + 2]), s = sin(boxes[i + 2]); if (abs(dx * c + dz * s) < boxes[i + 3] && abs(dz * c - dx * s) < boxes[i + 4]) return true; } return false; };
 
-test('the file is small and holds many streets', () => { assert.ok(statSync('tools/resort/streets.json').size < 3e5); assert.ok(read.length > 200); });
+test('the file is small and holds many streets', () => { assert.ok(statSync('mountains/les-2-alpes/survey/streets.json').size < 3e5); assert.ok(read.length > 200); });
 test('lanes follow one another and are as wide as lanes are', () => {
   for (const m of read) { let last = -1; for (const [a, b, l, r] of m.lanes) { assert.ok(a >= last - 0.2 && b > a && b < m.long + 0.3, name(m)); assert.ok(r - l > 2.3 && r - l < 13 && l < 0 && r > 0, `${name(m)}: ${l} ${r}`); last = b; } }
 });

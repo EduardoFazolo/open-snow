@@ -6,23 +6,25 @@ import sys
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import H, NORTH, W, WEST, WIDE
 RAW, D = Path(sys.argv[1])/"peaks", Path(sys.argv[2]); ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 def mosaic(kind, n):
     a = np.zeros((8 * n, 8 * n), np.float32)
-    for i, x in enumerate(range(932000, 972000, 5000)):
-        for j, y in enumerate(range(6419000, 6459000, 5000)): a[(7 - j) * n:(8 - j) * n, i * n:(i + 1) * n] = np.fromfile(RAW/f"{kind}_{x}_{y}.bil", "<f4").reshape(n, n)
+    for i, x in enumerate(range(WIDE[0], WIDE[2], 5000)):
+        for j, y in enumerate(range(WIDE[1], WIDE[3], 5000)): a[(7 - j) * n:(8 - j) * n, i * n:(i + 1) * n] = np.fromfile(RAW/f"{kind}_{x}_{y}.bil", "<f4").reshape(n, n)
     return a
 shrink = lambda a, k: a.reshape(a.shape[0] // k, k, a.shape[1] // k, k).mean((1, 3))
 g, p = mosaic("ground", 1000), mosaic("plain", 1000); ok = (g > 100) & (g < 4900); k = np.where(ok, np.clip(nd.gaussian_filter(ok.astype(np.float32), 6) * 2 - 1, 0, 1), 0); a = (np.where(ok, g, 0) * k + p * (1 - k)).astype(np.float32); del g, p, ok, k
 gy, gx = np.gradient(nd.gaussian_filter(a, .6), 5); steep = np.degrees(np.arctan(np.hypot(gx, gy))); del gx, gy; hollow = nd.gaussian_filter(a, 2.5) - a; del a
 rock = shrink(ss(40, 55, steep - 2.2 * np.clip(hollow, -4, 4)), 2); del steep, hollow
 # Where both are known, the 1 m laser decides how much the coarse rule should say.
-near = np.fromfile(D/"rock_4m.r8", np.uint8).reshape(4000, 4500)[:, :].astype(np.float32) / 255; ctl = np.memmap(D/"control_4m.rgba", "u1", "r+", shape=(4000, 4500, 4)); free = (ctl[..., 0] < 5) & (ctl[..., 2] < 5)
-n20, f20 = shrink(near[:, :], 5), shrink(free.astype(np.float32), 5) > .98; r20 = shrink(rock, 2)[600:1400, 550:1450]; m = f20
+I0, J0 = (WEST + 20000) // 20, (NORTH + 20000) // 20; inner = np.s_[J0:J0 + H // 10, I0:I0 + W // 10]  # the near map in the 20 m cells of the wide one
+near = np.fromfile(D/"rock_4m.r8", np.uint8).reshape(H // 2, W // 2)[:, :].astype(np.float32) / 255; ctl = np.memmap(D/"control_4m.rgba", "u1", "r+", shape=(H // 2, W // 2, 4)); free = (ctl[..., 0] < 5) & (ctl[..., 2] < 5)
+n20, f20 = shrink(near[:, :], 5), shrink(free.astype(np.float32), 5) > .98; r20 = shrink(rock, 2)[inner]; m = f20
 q = np.linspace(0, 1, 401); A, B = np.quantile(r20[m], q), np.quantile(n20[m], q); print("rock share, same ground: 1 m laser %.3f, 5 m rule %.3f, agreement %.2f" % (n20[m].mean(), r20[m].mean(), np.corrcoef(n20[m], r20[m])[0, 1]))
-u, i = np.unique(A, return_index=True); rock = np.interp(rock, u, B[i]).astype(np.float32); print("after matching %.3f; all mountains %.3f" % (shrink(rock, 2)[600:1400, 550:1450][m].mean(), rock.mean()))
+u, i = np.unique(A, return_index=True); rock = np.interp(rock, u, B[i]).astype(np.float32); print("after matching %.3f; all mountains %.3f" % (shrink(rock, 2)[inner][m].mean(), rock.mean()))
 (np.clip(rock, 0, 1) * 255).round().astype(np.uint8).tofile(D/"rock_10m.r8")
-ctl[..., 1] = np.fromfile(D/"rock_4m.r8", np.uint8).reshape(4000, 4500); ctl.flush()
+ctl[..., 1] = np.fromfile(D/"rock_4m.r8", np.uint8).reshape(H // 2, W // 2); ctl.flush()
 r, l = (np.fromfile(D/f"{f}_20m.rgba", np.uint8).reshape(2000, 2000, 4) for f in ("rock", "rock_layers")); first, second, part = r[..., 0] >> 4, r[..., 0] & 15, r[..., 1] / 255.
 #          granite gneiss amphib schist shale limest dolom sandst
 lay = np.array([.10, .45, .30, .65, .95, 1.0, .55, .85] + [.4] * 8); tone = np.array([1.06, 1.0, .98, .98, .84, .94, 1.08, .78] + [1.] * 8); mixed = lambda t: t[first] * part + t[second] * (1 - part)

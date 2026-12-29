@@ -39,7 +39,7 @@ After the ground has changed (`height_2m.f32`), `node tools/replay/settle.mjs <f
 direction of the camera (read off the far ridges in the film).
 
 ## Walls
-Above 1950 m buildings are timber huts, and those the survey calls industrial are lift halls of glass and steel. `tools/resort/looks.json` holds the few that neither can know.
+Above 1950 m buildings are timber huts, and those the survey calls industrial are lift halls of glass and steel. `mountains/les-2-alpes/survey/looks.json` holds the few that neither can know.
 Ridges run the way the laser saw the roof fall.
 
 Check: `ALONE=1 bash tools/turn.sh node tools/check/props.mjs <port>` (cost on and off, a moving person, everyday resort after a film).

@@ -7,7 +7,7 @@ Attribution: "IGN, LiDAR HD". Lines, seats, ride times and capacities: OpenStree
 1. `python3 tools/resort/lidar.py data/baked/resort.json <points folder>` fetches only strips along the lifts (about 630 MB kept). The server
    allows about one request a second; the tool joins requests and waits its turn. Needs `laspy[lazrs] numpy requests`.
    The numbering of lifts comes from the map file, so use a `resort.json` whose inner points are still the map's (any version before this one).
-2. `python3 tools/resort/pylons.py <that resort.json> <points folder> tools/resort/pylons.json table.md views` finds pylons, rope heights, sag and spacing, and draws a side view
+2. `python3 tools/resort/pylons.py <that resort.json> <points folder> mountains/les-2-alpes/survey/pylons.json table.md views` finds pylons, rope heights, sag and spacing, and draws a side view
    of every lift to check by eye. Takes about 15 s.
 3. `bake_terrain`, `bake_resort`, `bake_roads`, `bake_lanes`, `finish` as before. The bake reads `pylons.json` only; the points are not needed.
 
@@ -103,11 +103,11 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Gratings and thin rails on the pylons throw no shadow (`airy` in `src/resort/lifts.js`): as solid shadows they drew separate dark fingers across the slope. Slats and nets are drawn by how much of a pixel they cover.
 - `mountains/les-2-alpes/built/plaza.js` holds what stands in the middle of film r9 and is built by hand: the restaurant with its sun deck, the gondola hall and garage behind it, the terminal, the lower
   station of Thuit Crêtes, the white station behind the restaurant and three huts. Sizes come from the film (829 to 945 s) and the survey. The survey's own shells there are listed under
-  `gone` in `tools/resort/looks.json` and sink into the ground at load; they are not deleted, because other lists count on their order. The slanted roof comes from the laser (`great`).
+  `gone` in `mountains/les-2-alpes/survey/looks.json` and sink into the ground at load; they are not deleted, because other lists count on their order. The slanted roof comes from the laser (`great`).
 - Six ropes of the big gondola lie side by side: each takes 0.4 of a single rope's darkness (`bundle` in `src/resort.js`), or they add up to a dark band.
 - Far chairs and cabins (over 150 m, the big gondola over 420 m) are a few bars, each kept a pixel thick and faded by its true thickness (`bars` in `src/resort/lifts.js`). In the
   shadow picture they keep their true size: there the camera is the sun, and thickening by distance once threw stripes tens of metres long.
-- Roof terraces with railings come from `rail` in `tools/resort/looks.json`.
+- Roof terraces with railings come from `rail` in `mountains/les-2-alpes/survey/looks.json`.
 
 ## The rider's own chair
 - `src/resort/seat.js` draws the chair somebody sits in: side tubes, arms, back rest, safety bar with clamps and foot rests, measured in film r9 at 125 to 342 s. It replaces the

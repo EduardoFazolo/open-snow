@@ -8,7 +8,7 @@ import json, sys
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
-STONES, NX, CELL = (-9000, -8000), 563, 32  # the grid of stones.bin, src/stone-field.js
+CELL = 32  # metres of the grid of stones.bin, src/stone-field.js
 WIDE, MOST, STEP, M = 2.2, .9, 1000, 40  # cells of the blur, the most snow it moves (m), rows at a time and the rows they share
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 
@@ -35,7 +35,7 @@ def stands(D, T):
     for l in R["lifts"]:
         for x, _, z in (l["pts"][0], l["pts"][-1]): j, i = cell(np.array(x), np.array(z)); hard[max(j - 8, 0):j + 9, max(i - 8, 0):i + 9] = True  # stations and their yards
     b = (D / "stones.bin").read_bytes(); n_, cells = np.frombuffer(b, "<u4", 4)[1:3]; at = np.repeat(np.arange(cells), np.frombuffer(b, "<u2", cells, 16)); s = np.frombuffer(b, "<u2", n_ * 8, 16 + cells * 2).reshape(-1, 8)
-    hard[cell(STONES[0] + at % NX * CELL + s[:, 0] / 2047, STONES[1] + at // NX * CELL + s[:, 1] / 2047)] = True
+    NX = -(-W * 2 // CELL); hard[cell(w + at % NX * CELL + s[:, 0] / 2047, n + at // NX * CELL + s[:, 1] / 2047)] = True
     return hard
 
 if __name__ == "__main__":

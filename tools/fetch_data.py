@@ -1,4 +1,4 @@
-"""Download the real Les 2 Alpes source data. Resumable: finished files are skipped.
+"""Download the real source data of a mountain in France (its box: `survey` in mountain.json). Resumable: finished files are skipped.
 
 Terrain, tree heights, aerial photos, buildings: IGN (Licence Ouverte / Etalab 2.0).
 Pistes, lifts, peaks: OpenStreetMap contributors (ODbL).
@@ -12,11 +12,8 @@ from pathlib import Path
 import numpy as np
 
 RAW = Path(sys.argv[1])
-X0, X1, Y0, Y1, T = 943000, 961000, 6431000, 6447000, 2000
-WMS = "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:2154"
-WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json&SRSNAME=EPSG:2154"
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import CRS, FAR, FILES, LAYERS, OUTLINE as WFS, PICTURE as WMS, T, X0, X1, Y0, Y1
 BIL = "image/x-bil;bits=32"
-LIDAR = "IGNF_LIDAR-HD_{}_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
 
 def get(url):
     # curl verifies against the macOS trust store; Python's own CA bundle rejects this network's certificate.
@@ -46,24 +43,34 @@ def vector(path, layer):
     if path.exists(): return "skip"
     feats, n = [], 0
     while True:
-        d = json.loads(get(f"{WFS}&TYPENAMES={layer}&COUNT=5000&STARTINDEX={n}&BBOX={X0},{Y0},{X1},{Y1},EPSG:2154"))
+        d = json.loads(get(f"{WFS}&TYPENAMES={layer}&COUNT=5000&STARTINDEX={n}&BBOX={X0},{Y0},{X1},{Y1},EPSG:{CRS}"))
         feats += d["features"]; n += 5000
         if len(d["features"]) < 5000: break
     path.write_text(json.dumps(feats))
     return f"ok {len(feats)}"
 
+def openmap(path, asks): # runs, lifts and summits, and the shops of the houses, from OpenStreetMap (Overpass)
+    if path.exists(): return "skip"
+    from pyproj import Transformer
+    t = Transformer.from_crs(CRS, 4326, always_xy=True); c = [t.transform(x, y) for x in (X0, X1) for y in (Y0, Y1)]; lon, lat = zip(*c)
+    q = f"[out:json][timeout:180][bbox:{min(lat):.4f},{min(lon):.4f},{max(lat):.4f},{max(lon):.4f}];({asks[0]});out {asks[1]};"
+    r = subprocess.run(["curl", "-sS", "--fail", "-m", "300", "-A", "map-reader/1.0", "-H", "Accept: application/json", "--data-urlencode", "data=" + q, "https://overpass-api.de/api/interpreter"], capture_output=True, check=True)
+    path.write_bytes(r.stdout); return f"ok {len(json.loads(r.stdout)['elements'])}"
+
 jobs = []
-for x in range(X0, X1, T):
-    for y in range(Y0, Y1, T):
-        b, k = (x, y, x + T, y + T), f"{x}_{y}"
-        jobs += [(ground, RAW/"mnt"/f"{k}.bil", LIDAR.format("MNT"), b),
-                 (grid, RAW/"mnh"/f"{k}.bil", LIDAR.format("MNH"), b, 1000, 1000, BIL),
-                 (grid, RAW/"ortho"/f"{k}.jpg", "HR.ORTHOIMAGERY.ORTHOPHOTOS", b, 2000, 2000, "image/jpeg")]
-for x in range(902000, 1002000, 25000):
-    for y in range(6389000, 6489000, 25000):
-        jobs.append((grid, RAW/"far"/f"{x}_{y}.bil", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", (x, y, x + 25000, y + 25000), 1000, 1000, BIL))
-for n in ("batiment", "troncon_de_route", "zone_de_vegetation", "plan_d_eau", "troncon_hydrographique"):
-    jobs.append((vector, RAW/"vector"/f"{n}.json", f"BDTOPO_V3:{n}"))
+for x, y in FILES:
+    b, k = (x, y, x + T, y + T), f"{x}_{y}"
+    jobs += [(ground, RAW/"mnt"/f"{k}.bil", LAYERS["ground"], b),
+             (grid, RAW/"mnh"/f"{k}.bil", LAYERS["canopy"], b, 1000, 1000, BIL),
+             (grid, RAW/"ortho"/f"{k}.jpg", LAYERS["photo"], b, 2000, 2000, "image/jpeg")]
+for x in range(FAR[0], FAR[2], 25000):
+    for y in range(FAR[1], FAR[3], 25000):
+        jobs.append((grid, RAW/"far"/f"{x}_{y}.bil", LAYERS["plain"], (x, y, x + 25000, y + 25000), 1000, 1000, BIL))
+for n in ("batiment", "troncon_de_route", "zone_de_vegetation", "plan_d_eau", "troncon_hydrographique"):  # houses, roads, woods, lakes, streams
+    jobs.append((vector, RAW/"vector"/f"{n}.json", f"{LAYERS['outlines']}:{n}"))
+
+jobs += [(openmap, RAW/"vector"/"osm_ski.json", ('way["piste:type"];way["aerialway"];way["railway"="funicular"];node["natural"~"peak|saddle"];', "tags geom")),
+         (openmap, RAW/"vector"/"osm_houses.json", ("".join(f'nwr["{k}"];' for k in ("shop", "amenity", "tourism", "building")), "tags center geom"))]
 
 if len(sys.argv) > 2: jobs = [j for j in jobs if j[1].parent.name in sys.argv[2].split(",")]
 for j in jobs: j[1].parent.mkdir(parents=True, exist_ok=True)

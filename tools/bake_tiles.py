@@ -6,9 +6,10 @@ import sys
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import FAR0, FAR1, WIDE0, WIDE1
 D = Path(sys.argv[1]); HALF, Q, STEPS = 49152, 32, [512, 256, 128, 64, 32, 16, 8, 4]
 u16 = lambda f, k, o: np.fromfile(D/f, "<u2").reshape(4000, 4000).astype(np.float32) * k + o
-peak, far = u16("peak_10m.u16", .06, 600), u16("far_25m.u16", .075, -10)
+peak, far = u16("peak_10m.u16", WIDE1, WIDE0), u16("far_25m.u16", FAR1, FAR0)
 import json; T = json.loads((D/"terrain.json").read_text()); near = np.memmap(D/"height_2m.f32", "<f4", "r", shape=(T["height"], T["width"]))
 ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 def curve(c, x, z, x0, z0, cell): # the same cubic curve as the game's groundFn

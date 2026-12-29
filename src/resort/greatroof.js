@@ -1,4 +1,4 @@
-// The few buildings whose whole shape is one great slanted roof over a glass hall. Corners come from the laser (tools/resort/looks.json, great).
+// The few buildings whose whole shape is one great slanted roof over a glass hall. Corners come from the laser (`great` in survey/looks.json of the mountain).
 import * as THREE from 'three/webgpu';
 import { abs, attribute, fract, mix, mx_noise_float, normalGeometry, normalize, positionWorld, smoothstep, step, uv, varying, vec3 } from 'three/tsl'; // prettier-ignore
 

@@ -8,7 +8,8 @@ from scipy import ndimage as nd
 from shapely import contains_xy
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import split
-RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); OX, OY = 952000, 6439000; X0, Y1 = 943000, 6447000
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import CRS, FILES, LOW, OX, OY, X0, Y0, belt, by_hand
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 meta = json.loads((OUT/"terrain.json").read_text()); W, H = meta["width"], meta["height"]
 hgt = np.fromfile(OUT/"height_2m.f32", "<f4").reshape(H, W); ctl = np.fromfile(OUT/"control_4m.rgba", np.uint8).reshape(H // 2, W // 2, 4)
 def ground(x, z): return float(nd.map_coordinates(hgt, [[(z - meta["north"]) / 2 - .5], [(x - meta["west"]) / 2 - .5]], order=1, mode="nearest")[0])
@@ -29,13 +30,13 @@ TILES = {}
 def roof(P):
     """Altitudes of the roof inside a footprint with where they are, or None if nothing stood there in 2021."""
     x0, z0, x1, z1 = P.bounds; X, Z = np.meshgrid(np.arange(np.floor(x0 / 2) * 2 + 1, x1 + 1, 2), np.arange(np.floor(z0 / 2) * 2 + 1, z1 + 1, 2)); Q = P.buffer(-.8); m = contains_xy(Q if Q.area > 24 else P, X, Z); X, Z = X[m], Z[m]; A = np.full(len(X), np.nan); up = np.zeros(len(X))
-    ex, ey = (X + OX).astype(int), np.floor(OY - Z).astype(int); tx, ty = X0 + (ex - X0) // 2000 * 2000, 6431000 + (ey - 6431000) // 2000 * 2000
+    ex, ey = (X + OX).astype(int), np.floor(OY - Z).astype(int); tx, ty = X0 + (ex - X0) // 2000 * 2000, Y0 + (ey - Y0) // 2000 * 2000
     for k in set(zip(tx.tolist(), ty.tolist())):
         if k not in TILES:
             f = [RAW/n/f"{k[0]}_{k[1]}.bil" for n in ("mnt", "mnh")]; TILES[k] = (np.memmap(f[0], "<f4", "r", shape=(2000, 2000)), np.memmap(f[1], "<f4", "r", shape=(1000, 1000))) if f[0].exists() and f[1].exists() else None
         if TILES[k] is None: continue
         i = (tx == k[0]) & (ty == k[1]); r, c = ((k[1] + 2000 - (OY - Z[i])) / 2).astype(int), ((X[i] + OX - k[0]) / 2).astype(int); up[i] = TILES[k][1][r, c]; A[i] = up[i] + TILES[k][0][r * 2, c * 2]
-    ok = np.isfinite(A) & (A > 300); there = ok & (up > 1.5); return (X[there], Z[there], A[there]) if ok.sum() > 2 and there.sum() > .6 * ok.sum() else None
+    ok = np.isfinite(A) & (A > LOW); there = ok & (up > 1.5); return (X[there], Z[there], A[there]) if ok.sum() > 2 and there.sum() > .6 * ok.sum() else None
 def steps(P, deep=0):
     """Cut a big footprint where its roof really steps up or down. A pitched roof has no such line and stays whole."""
     q = roof(P) if P.area > 300 or deep else None
@@ -52,7 +53,7 @@ def steps(P, deep=0):
             if gain > best[0]: best = (gain, (u * c, np.array([-u[1], u[0]])))
     if best[0] < .45: return [P]
     o, n = best[1]; parts = [g for g in split(P, LineString([o - n * 3e4, o + n * 3e4])).geoms if g.area > 12]; return [w for g in parts for w in steps(g, deep + 1)] if len(parts) > 1 and min(g.area for g in parts) > 30 else [P]
-seen_looks = json.loads((Path(__file__).parent/"resort"/"looks.json").read_text()); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; by_hand = [p for w in seen_looks for p in w.get("gone", [])]; gone = []; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # by_hand: shells built by hand in src/resort/plaza.js; looks: how a building looks where neither rule nor survey can know
+seen_looks = by_hand("looks.json", []); great = [w["great"] for w in seen_looks if "great" in w]; rails = [dict(pts=w["rail"], y=w["y"]) for w in seen_looks if "rail" in w]; taken = [p for w in seen_looks for p in w.get("gone", [])]; gone = []; seen_looks = [w for w in seen_looks if "x" in w]; looks = []  # taken: shells built by hand (built.js in the mountain's folder); looks: how a building looks where neither rule nor survey can know
 def under(P):
     """The lowest point of a great roof over this footprint, if most of it lies under one: nothing below may stick out through it."""
     for G in great:
@@ -105,19 +106,19 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
                     p, q, w = (int(k) for k in t[i:i + 3]); cr = (c[q][0] - c[p][0]) * (c[w][1] - c[p][1]) - (c[q][1] - c[p][1]) * (c[w][0] - c[p][0]); I.extend([b + p, b + w, b + q] if cr > 0 else [b + p, b + q, b + w])
             box = P.minimum_rotated_rectangle; q = np.array(box.exterior.coords); e1 = q[1] - q[0]; e2 = q[2] - q[1]; mid = q[:4].mean(0)
             look = next((w["style"] for w in seen_looks if np.hypot(mid[0] - w["x"], mid[1] - w["z"]) < w.get("reach", 1.5)), 7 if floor > 1950 and (pr.get("nature") or "").startswith("Industriel") else None)
-            if any(np.hypot(mid[0] - x, mid[1] - z) < 1 for x, z in by_hand): gone.append(float(np.float32(s)))
+            if any(np.hypot(mid[0] - x, mid[1] - z) < 1 for x, z in taken): gone.append(float(np.float32(s)))
             if look is not None: looks.append([round(float(mid[0]), 1), round(float(mid[1]), 1), look, float(np.float32(s))])
             info.append([*mid, float(np.arctan2(e1[1], e1[0])), float(np.hypot(*e1) / 2), float(np.hypot(*e2) / 2), top])
 np.array(whole, "<f4").tofile(OUT/"houses.f32"); np.array(V, "<f4").tofile(OUT/"buildings.v.f32"); np.array(I, "<u4").tofile(OUT/"buildings.i.u32"); np.array(info, "<f4").tofile(OUT/"buildings.box.f32")
 print("ridges across the long side", turned, "; buildings with a look of their own", len(looks)); print("roof height from the laser on", seen[0], "of", seen[2], "shells,", seen[1], "extra steps; the map was off by (5, 25, 50, 75, 95 %)", np.percentile(off, [5, 25, 50, 75, 95]).round(1), "m, over 3 m on", int((np.abs(off) > 3).sum()))
 print("buildings", len(info), "gabled", gabled, "tris", len(I) // 3)
 
-to = Transformer.from_crs(4326, 2154, always_xy=True); osm = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
+to = Transformer.from_crs(4326, CRS, always_xy=True); osm = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
 def line(e): a, b = to.transform([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]]); return [[round(x - OX, 1), round(OY - y, 1)] for x, y in zip(a, b)]
 # True pylons, rope heights and sag from the laser (tools/resort/pylons.py). What was built after the 2021 flight keeps its map line, on masts of the usual measured height.
-laser = json.loads((Path(__file__).parent/"resort"/"pylons.json").read_text())
+laser = by_hand("pylons.json", [])
 def usual(*names):
-    h = [t["high"] - 2 for r in laser if r.get("heavy") and kinds.get(r["at"]) in names for t in r["towers"] if t["y"]]; return round(float(np.median(h)), 1)
+    h = [t["high"] - 2 for r in laser if r.get("heavy") and kinds.get(r["at"]) in names for t in r["towers"] if t["y"]]; return round(float(np.median(h)), 1) if h else 14 if "gondola" in names else 11  # no laser: as high as they usually are
 kinds = dict(enumerate(e["tags"].get("aerialway") for e in osm if e["type"] == "way" and e.get("tags", {}) and (e["tags"].get("aerialway") or ("funicular" if e["tags"].get("railway") == "funicular" else None)) not in (None, "station")))
 tall = dict(gondola=usual("gondola"), mixed_lift=usual("mixed_lift", "gondola"), chair_lift=usual("chair_lift"), cable_car=28); print("usual masts", tall)
 def hang(p, r):
@@ -157,12 +158,12 @@ for e in osm:
 def tile(xy):
     x, y = xy; m = np.fromfile(RAW/"mnh"/f"{x}_{y}.bil", "<f4").reshape(1000, 1000); m = np.where((m > 0) & (m < 45), m, 0); s = nd.gaussian_filter(m, 0.7)
     r, c = np.nonzero((s == nd.maximum_filter(s, 3)) & (m > 3.0)); return np.stack([x + (c + .5) * 2 - OX, OY - (y + 2000 - (r + .5) * 2), m[r, c]], 1)
-with ThreadPoolExecutor(6) as ex: T = np.concatenate(list(ex.map(tile, [(x, y) for x in range(943000, 961000, 2000) for y in range(6431000, 6447000, 2000)])))
+with ThreadPoolExecutor(6) as ex: T = np.concatenate(list(ex.map(tile, FILES)))
 B = np.array(info); from scipy.spatial import cKDTree
 near = cKDTree(B[:, :2]).query(T[:, :2], k=4, distance_upper_bound=40); ok = np.ones(len(T), bool)
 for d, i in zip(near[0].T, near[1].T):
     v = i < len(B); b = B[np.where(v, i, 0)]; dx, dz = T[:, 0] - b[:, 0], T[:, 1] - b[:, 1]; c, s = np.cos(b[:, 2]), np.sin(b[:, 2]); ok &= ~(v & (abs(dx * c + dz * s) < b[:, 3] + 1.5) & (abs(-dx * s + dz * c) < b[:, 4] + 1.5))
 gr = ctl[np.clip(((T[:, 1] - meta["north"]) / 4).astype(int), 0, H // 2 - 1), np.clip(((T[:, 0] - meta["west"]) / 4).astype(int), 0, W // 2 - 1), 0]; ok &= gr < 70; T = T[ok]
-y = nd.map_coordinates(hgt, [(T[:, 1] - meta["north"]) / 2 - .5, (T[:, 0] - meta["west"]) / 2 - .5], order=1, mode="nearest"); ok = y < 2450; T, y = T[ok], y[ok]
-cell = ((T[:, 1] - meta["north"]) // 200).astype(int) * 90 + ((T[:, 0] - meta["west"]) // 200).astype(int); o = np.argsort(cell, kind="stable"); np.stack([T[o, 0], y[o], T[o, 1], T[o, 2]], 1).astype("<f4").tofile(OUT/"trees.f32")
-np.searchsorted(cell[o], np.arange(90 * 80 + 1)).astype("<u4").tofile(OUT/"trees.cells.u32"); print("trees", len(o), "height p50/p95", np.percentile(T[:, 2], [50, 95]).round(1))
+y = nd.map_coordinates(hgt, [(T[:, 1] - meta["north"]) / 2 - .5, (T[:, 0] - meta["west"]) / 2 - .5], order=1, mode="nearest"); ok = y < belt(2450); T, y = T[ok], y[ok]
+NX = -(-W // 100); cell = ((T[:, 1] - meta["north"]) // 200).astype(int) * NX + ((T[:, 0] - meta["west"]) // 200).astype(int); o = np.argsort(cell, kind="stable"); np.stack([T[o, 0], y[o], T[o, 1], T[o, 2]], 1).astype("<f4").tofile(OUT/"trees.f32")
+np.searchsorted(cell[o], np.arange(NX * -(-H // 100) + 1)).astype("<u4").tofile(OUT/"trees.cells.u32"); print("trees", len(o), "height p50/p95", np.percentile(T[:, 2], [50, 95]).round(1))

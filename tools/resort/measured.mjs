@@ -1,42 +1,13 @@
 // Streets measured one by one, because the road map knows them only as a thin line: how wide the lanes really are, where cars park beside them, where one walks and crosses. Used by ways.mjs, drive.mjs and things.mjs.
-// Every street of every village is read by `readstreets.py` out of the road map, the national aerial photo and the open map: streets.json, entries in the same terms as below, with gaps where the photo shows nothing clearly.
-// There the general rule of ways.mjs stands. `bare`: 1 the plough and salt keep it black, 0 pressed snow. The one entry here was read by eye: the measure for the reader, and in use for that street (`walk`: also its shops and lamps).
+// Every street of every village is read by `readstreets.py` out of the road map, the national aerial photo and the open map: survey/streets.json in the mountain's folder, entries in the same terms as survey/byeye.mjs, with gaps where the photo shows nothing clearly.
+// There the general rule of ways.mjs stands. `bare`: 1 the plough and salt keep it black, 0 pressed snow. byeye.mjs holds the few that were read by eye: the measure for the reader, and in use for those streets (`walk`: also their shops and lamps).
 // By eye: `strip.py` rolls the street out straight from the national aerial photo (20 cm a point, the same open service as the heights) with a ruler beside it; what is painted and paved is read off there and
 // held against the reference walk (docs/VILLAGE.md). s: metres along the street from its beginning, o: metres to the right of its line in the road map, below 0 to the left.
-import fs from 'node:fs';
+import { existsSync } from 'node:fs';
+import { byHand, own } from '../mountain/here.mjs';
 const { hypot, max, min, abs, floor, round, sign, ceil } = Math;
+const eye = new URL('survey/byeye.mjs', own), BY_EYE = existsSync(eye) ? (await import(eye)).default : [];
 const dice = n => { const v = Math.sin(n * 91.7 + 47.3) * 24634.6345; return v - floor(v); };
-
-const BY_EYE = [
-  {
-    walk: true, bare: 1,
-    name: 'Rue des Vikings', // from Sport 2000 past the Hôtel Les Mélèzes and the roundabout to the avenue: the street of the reference walk
-    line: [[-5945.7,171],[-5934,163.3],[-5926.2,157.1],[-5914.5,140.9],[-5909.5,127.8],[-5908.9,125.9],[-5906.2,108.1],[-5903.9,82.2],[-5904.5,68.2],[-5904.7,66.2],[-5909.7,51],[-5910.4,49.2],[-5913.8,41.9],[-5914.8,40.2],[-5919.5,33.7],[-5925.8,26],[-5927.2,24.5],[-5934.8,18],[-5952,7.9],[-5975.6,-3],[-5997.8,-12.3],[-5999.5,-13.3],[-6004.4,-16.7],[-6011.3,-23.9],[-6013.1,-24.6],[-6014.9,-25.5],[-6016.5,-26.7],[-6017.7,-28.3],[-6018.7,-30.1],[-6019.7,-33.9],[-6018.7,-37.7],[-6016.7,-41.1],[-6029.4,-56.5],[-6042.9,-73.9],[-6057.4,-90.5],[-6072.5,-106.4],[-6074,-107.8],[-6078.6,-111.6]], // prettier-ignore
-    // The driven lanes: from where to where, between which edges. In `open` two one-way arms run over one large area.
-    lanes: [[0, 60, -3.9, 2.6], [60, 226, -3.1, 3.1], [286, 312, -4.2, 4.2], [312, 384, -4.9, 1.9]],
-    middle: [[0, 0], [10, -0.65], [52, -0.65], [66, 0], [306, 0], [322, -1.5], [370, -1.5], [382, 0]],
-    open: [222, 266],
-    ring: { x: -6011, z: -34, was: 10, island: 5, outer: 12 },
-    // Asphalt beside the lanes, out to there (a fourth number: and at its end out to there).
-    yards: [[0, 63, -9.6], [62, 77, -8], [76, 227, -8.7], [226, 247, -8.5], [246, 264, -8.5, -6.4], [262, 290, -6.4, -4.4], [317, 373, -7.4], [0, 84, 5.9], [83, 227, 8.3], [226, 263, 8.6, 13.6], [311, 369, 4.3]],
-    // Parking bays: from, to, their inner and outer end, how wide one is along the street, how far it leans along it for each metre outwards. The last number: they stand along the street.
-    bays: [[3.6, 19.5, -4, -9.4, 2.55, -0.5], [31, 62.5, -4, -9.4, 2.55, -0.5], [76.1, 180, -3.2, -8.6, 3.25, -0.4], [180, 226, -3.4, -8.6, 2.5, 0], [84, 115, 3.3, 8.2, 2.6, 0.45], [148, 180, 3.3, 8.2, 2.6, 0.45], [199, 224, 3.3, 8.2, 2.6, 0.45], [24, 62, 3.4, 5.8, 5.5, 0, 1], [319, 372, -5.1, -7.4, 5.5, 0, 1], [313, 367, 2.1, 4.3, 5.5, 0, 1]],
-    crosses: [[63, 76, -3.4, -7.9], [181.5, 197.5, 3.4, 8.2]], // boxes with a cross: keep clear
-    zigzag: [[132, 146, 3.6, 6.6, 2]], // the bus stop
-    // Other white lines, and broad stripes of a hatched area: s, o, s, o, how broad.
-    lines: [[235, 1.8, 238.6, 4.6, 0.4], [239, 2.2, 246.6, 7.4, 0.4], [243, 3.2, 251, 8.6, 0.4], [247.5, 5.2, 253, 9, 0.4], [254.2, 3.6, 260, 3.2, 0.12], [260, 3.2, 260, 8.4, 0.12], [260, 8.4, 254.2, 3.6, 0.12], [256, 4, 260, 6.4, 0.4], [257.6, 4, 260, 5, 0.4]],
-    zebra: [[125.5, -3.1, 125.5, 8.6], [229, -5, 229, 9], [231.5, -5.4, 249.5, -7], [298, -6, 298, 7.2]],
-    // Where one walks: 'tar' an old asphalt path, 'stone' setts. s, o of its middle.
-    paths: [
-      ['tar', [[82, 10.35], [226, 10.35], [231, 11.4]]], ['tar', [[125.5, 8.4], [125.5, 10.4]]], ['tar', [[229, 8.8], [229, 11]]],
-      ['stone', [[231, 11.4], [241, 13.4], [251, 15.4], [262, 17.6]]],
-      ['stone', [[296, 8], [310, 7.4], [320, 6.9], [340, 5.85], [350, 5.75], [360, 5.85], [370, 6.6], [379, 8.8]]],
-      ['tar', [[319, -9.3], [371, -9.3]]],
-    ],
-    posts: [[86, 122, 8.55], [129, 178, 8.55], [198, 224, 8.55]], // wooden posts with a rope, at the outer end of the bays
-    taken: 0.3, // so many of the bays have a car in them
-  },
-];
 
 function ready(m) {
   // Every half metre: the line drawn soft over 6 m, and what is right of it, exactly as in strip.py.
@@ -56,7 +27,7 @@ function ready(m) {
   m.edge = (s, side) => [...m.lanes.map(l => [l[0], l[1], l[side > 0 ? 3 : 2]]), ...m.yards].reduce((a, [s0, s1, o, to = o]) => { const v = o + ((to - o) * (s - s0)) / (s1 - s0); return s >= s0 && s <= s1 && v * side > a * side ? v : a; }, side * 2);
   return m;
 }
-const NONE = { lanes: [], yards: [], bays: [], crosses: [], zigzag: [], lines: [], zebra: [], paths: [], posts: [], taken: 0.3 }, list = new URL('./streets.json', import.meta.url);
+const NONE = { lanes: [], yards: [], bays: [], crosses: [], zigzag: [], lines: [], zebra: [], paths: [], posts: [], taken: 0.3 };
 /** The middle of the lanes along a street that was read: straight from one stretch to the next, and at its ends where the road map has it, with the other roads there. */
 const middle = (lanes, L) => [[0, 0], ...lanes.flatMap(([a, b, l, r]) => { const k = min(6, (b - a) / 2); return [[a + k, (l + r) / 2], [b - k, (l + r) / 2]]; }).filter(q => q[0] > 8 && q[0] < L - 8), [L, 0]];
 BY_EYE.forEach(ready);
@@ -70,7 +41,7 @@ const free = m => {
 const square = (a, u, b, v) => (abs(b - a) < 0.25 * (v - u) ? [(a + b) / 2, u, (a + b) / 2, v] : [a, u, b, v]);
 /** It ends with the asphalt; ways.mjs leads it on to the pavement, where there is one. (Its ends are round: 0.6 m short of the edge they reach a little over it.) */
 const within = (m, [a, u, b, v]) => { const l = m.lane((a + b) / 2), edge = k => max(k * l[k < 0 ? 2 : 3], ...m.yards.filter(([p, q, o]) => a > p && a < q && o * k > 0).map(y => y[2] * k)) - 0.6; return l ? [a, max(u, -edge(-1)), b, min(v, edge(1))] : [a, u, b, v]; };
-const READ = (fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : []).map(e => { const lanes = (e.lanes ?? []).map((l, i, all) => (l.length > 3 ? l : [all[i - 1].at(-3), ...l])), m = ready({ ...NONE, ...e, lanes, middle: [[0, 0]] }); // three numbers: it goes on where the last one ended
+const READ = byHand('streets.json', []).map(e => { const lanes = (e.lanes ?? []).map((l, i, all) => (l.length > 3 ? l : [all[i - 1].at(-3), ...l])), m = ready({ ...NONE, ...e, lanes, middle: [[0, 0]] }); // three numbers: it goes on where the last one ended
    m.middle = middle(m.lanes, m.long); m.zebra = m.zebra.map(z => within(m, square(...z))); return free(m); });
 export const STREETS = [...BY_EYE, ...READ];
 

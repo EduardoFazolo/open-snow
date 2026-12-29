@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 from scipy import ndimage as nd
 from scipy.optimize import least_squares
+import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
 BAKED, WIDE = Path("data/baked"), 2400
 smooth = lambda t: (lambda q: q * q * (3 - 2 * q))(np.clip(t, 0, 1))
 
@@ -18,8 +19,8 @@ class Land:  # heights as the game draws them: B-spline values at the grid point
         k = np.array([1, 4, 1], np.float32) / 6
         f = lambda a: nd.convolve1d(nd.convolve1d(a, k, 0, mode="nearest"), k, 1, mode="nearest")
         u = lambda name, unit, low: np.fromfile(BAKED / name, "<u2").reshape(4000, 4000).astype(np.float32) * unit + low
-        self.near = f(np.fromfile(BAKED / "height_2m.f32", "<f4").reshape(8000, 9000))
-        self.peak, self.far = f(u("peak_10m.u16", 0.06, 600)), f(u("far_25m.u16", 0.075, -10))
+        self.near = f(np.fromfile(BAKED / "height_2m.f32", "<f4").reshape(here.H, here.W))
+        self.peak, self.far = f(u("peak_10m.u16", here.WIDE1, here.WIDE0)), f(u("far_25m.u16", here.FAR1, here.FAR0))
 
     @staticmethod
     def read(a, u, v):
@@ -30,14 +31,14 @@ class Land:  # heights as the game draws them: B-spline values at the grid point
         return (a[p] * (1 - s) + a[p + 1] * s) * (1 - t) + (a[p + w] * (1 - s) + a[p + w + 1] * s) * t
 
     def __call__(self, x, z):
-        k = smooth((np.minimum(np.minimum(x + 9000, 9000 - x), np.minimum(z + 8000, 8000 - z)) - 20) / 580)
+        k = smooth((np.minimum(np.minimum(x - here.WEST, here.X1 - here.OX - x), np.minimum(z - here.NORTH, here.OY - here.Y0 - z)) - 20) / 580)
         m = 1 - smooth((np.maximum(abs(x), abs(z)) - 18800) / 1000)
         h = np.zeros(x.shape, np.float32)
         for w, a, half, cell in ((m * (1 - k), self.peak, 20000, 10), ((1 - m) * (1 - k), self.far, 50000, 25)):
             q = w > 0
             h[q] += w[q] * self.read(a, (x[q] + half) / cell, (z[q] + half) / cell)
         q = k > 0
-        h[q] += k[q] * self.read(self.near, (x[q] + 9000) / 2, (z[q] + 8000) / 2)
+        h[q] += k[q] * self.read(self.near, (x[q] - here.WEST) / 2, (z[q] - here.NORTH) / 2)
         return h
 
     def skyline(self, x, y, z, az, start=25.0, reach=62000.0):  # highest angle in each direction, and how far away it is
@@ -128,7 +129,7 @@ def solve(photo, out, spec):
     land = Land()
     if "lat" in spec:
         spec["east"], spec["north"] = lambert(spec["lat"], spec["lon"])
-    x0, z0 = spec["east"] - 952000, 6439000 - spec["north"]
+    x0, z0 = spec["east"] - here.OX, here.OY - spec["north"]
     look = math.atan2(spec["look"][0] - spec["east"], spec["look"][1] - spec["north"])
     free, up = spec.get("free", 30), spec.get("up", 2)
     f0 = spec["f35"] / 36 if spec["f35"] else 0.8
@@ -159,7 +160,7 @@ def solve(photo, out, spec):
         spots = [(x0 + a, z0 + b) for a in np.arange(-reach, reach + 1, gap) for b in np.arange(-reach, reach + 1, gap)]
         us, vs, tries = u[::12], v[::12], []
         for x, z in spots:
-            t = math.atan2(spec["look"][0] - 952000 - x, z - 6439000 + spec["look"][1])
+            t = math.atan2(spec["look"][0] - here.OX - x, z - here.OY + spec["look"][1])
             gg = np.arange(t - pad, t + pad, 0.0015 if f0 < 2 else 0.0006)
             ee, _ = land.skyline(x, height(x, z) + up, z, gg, 2500.0)
             for size in (0.97, 1, 1.03):
@@ -172,7 +173,7 @@ def solve(photo, out, spec):
         tries.sort()
         print("standpoints, pixels:", [(round(a, 1), round(b), round(c)) for a, b, c in tries[:1] + [q for q in tries if math.hypot(q[1] - tries[0][1], q[2] - tries[0][2]) > 2.5 * gap][:3]], file=sys.stderr)
         _, x0, z0 = tries[0]
-        look = math.atan2(spec["look"][0] - 952000 - x0, z0 - 6439000 + spec["look"][1])
+        look = math.atan2(spec["look"][0] - here.OX - x0, z0 - here.OY + spec["look"][1])
         grid = np.arange(look - pad, look + pad, 0.0004)
         free = max(free, gap)
     y0 = height(x0, z0) + up

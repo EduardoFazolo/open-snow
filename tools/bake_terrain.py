@@ -1,6 +1,6 @@
-"""Raw IGN tiles -> the game's winter terrain.
+"""Raw survey tiles -> the game's winter terrain.
 
-World axes: x = east, z = south, y = up, metres. Origin = Lambert-93 (952000, 6439000).
+World axes: x = east, z = south, y = up, metres. Origin: `survey` in mountain.json.
 One height grid feeds both physics and rendering, so they cannot disagree.
 """
 import json, sys
@@ -10,10 +10,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 
-RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True)
-X0, X1, Y0, Y1, T, S = 943000, 961000, 6431000, 6447000, 2000, 2
-W, H, N = (X1 - X0) // S, (Y1 - Y0) // S, T // S
-ORIGIN = (952000, 6439000)
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import CRS, FILES, H, HIGH, LOW, ORIGIN, T, W, X0, Y1, belt, by_hand
+RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2]); OUT.mkdir(parents=True, exist_ok=True); S = 2; N = T // S
 
 ground = np.empty((H, W), np.float32); canopy = np.empty((H, W), np.float32)
 photo = np.empty((H, W, 3), np.uint8)
@@ -22,14 +20,14 @@ def load(xy):
     x, y = xy; k = f"{x}_{y}"
     r, c = (Y1 - y - T) // S, (x - X0) // S; sl = (slice(r, r + N), slice(c, c + N))
     a = np.fromfile(RAW/"mnt"/f"{k}.bil", "<f4").reshape(T, T)
-    a = np.where((a > 300) & (a < 4500), a, np.nan)
+    a = np.where((a > LOW) & (a < HIGH), a, np.nan)
     ground[sl] = a.reshape(N, 2, N, 2).mean((1, 3))
     m = np.fromfile(RAW/"mnh"/f"{k}.bil", "<f4").reshape(N, N)
     canopy[sl] = np.where((m > 0) & (m < 80), m, 0)
     photo[sl] = np.asarray(Image.open(RAW/"ortho"/f"{k}.jpg").convert("RGB").resize((N, N), Image.BOX))
 
 with ThreadPoolExecutor(6) as ex:
-    list(ex.map(load, [(x, y) for x in range(X0, X1, T) for y in range(Y0, Y1, T)]))
+    list(ex.map(load, FILES))
 hole = ~np.isfinite(ground)
 print(f"holes {hole.mean():.6%}")
 if hole.any():
@@ -38,9 +36,9 @@ if hole.any():
 
 def px(p): return ((p["lon"], p["lat"]))
 from pyproj import Transformer
-to_l93 = Transformer.from_crs(4326, 2154, always_xy=True)
+to_l93 = Transformer.from_crs(4326, CRS, always_xy=True)
 osm = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
-fixes = json.loads((Path(__file__).parent/"run_fixes.json").read_text())  # runs traced by hand where OSM leaves the real track
+fixes = by_hand("run_fixes.json", {})  # runs traced by hand where OSM leaves the real track
 mask = Image.new("L", (W, H), 0); draw = ImageDraw.Draw(mask); runs = []
 for e in osm:
     t = e.get("tags", {})
@@ -63,7 +61,7 @@ height, deck, lines = snow.groom(ground, off, runs, X0 - ORIGIN[0], -(Y1 - ORIGI
 
 rgb = photo.astype(np.float32) / 255
 bright = rgb.mean(2); sat = rgb.max(2) - rgb.min(2)
-glacier = nd.gaussian_filter(((bright > 0.72) & (sat < 0.12) & (ground > 2700)).astype(np.float32), 4)
+glacier = nd.gaussian_filter(((bright > 0.72) & (sat < 0.12) & (ground > belt(2700))).astype(np.float32), 4)
 rock = np.clip((slope - 40) / 16, 0, 1) * (1 - groomed)
 trees = np.clip(canopy / 30, 0, 1)
 # A crevasse wall a few metres high is ice and snow, not rock. Only sizeable cliffs inside the glacier outline stay bare.
@@ -75,8 +73,6 @@ height.tofile(OUT/"height_2m.f32")
 half = np.clip(ctl, 0, 1).reshape(H // 2, 2, W // 2, 2, 4).mean((1, 3)); (half * 255).round().astype(np.uint8).tofile(OUT/"control_4m.rgba")
 (OUT/"terrain.json").write_text(json.dumps(dict(width=W, height=H, step=S, origin_l93=ORIGIN,
     west=X0 - ORIGIN[0], north=-(Y1 - ORIGIN[1]), min=float(height.min()), max=float(height.max()))))
-for name, lon, lat in [("village", 6.1236, 45.007), ("glacier", 6.23, 45.003)]:
-    a, b = to_l93.transform(lon, lat); print(name, "game height", round(float(height[int((Y1 - b) / S), int((a - X0) / S)]), 1))
 print("grid", W, H, "range", height.min(), height.max(), "pistes", npiste, "snow depth pct", np.percentile(height - ground, [1, 50, 99]).round(2))
 
 hy, hx = np.gradient(height, S); n = np.sqrt(1 + hx**2 + hy**2)

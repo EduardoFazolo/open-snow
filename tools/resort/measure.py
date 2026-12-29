@@ -8,8 +8,9 @@ from scipy import ndimage as nd
 from shapely import contains_xy
 from shapely.geometry import MultiPoint, Point, Polygon
 sys.path.insert(0, str(Path(__file__).parent))
-import roofs
-OX, OY = 952000, 6439000; HELD = {}
+sys.path.insert(0, str(Path(__file__).parents[1]/"mountain")); import roofs
+from here import OX, OY
+HELD = {}
 def footprints(raw):
     out = []
     for f in json.loads((Path(raw)/"vector"/"batiment.json").read_text(encoding="utf8")):

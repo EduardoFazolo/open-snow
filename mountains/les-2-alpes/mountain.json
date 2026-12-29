@@ -44,5 +44,25 @@
     { "at": [-3996, 851], "within": 25, "rails": 13 },
     { "at": [-4616, -490], "within": 12, "rails": 8, "lift": "Crêtes", "end": 0, "wheel": [-4617.7735, 2152.09, -492.4515] }
   ],
-  "replaced": [[-4616, -488.3], [-4606.4, -494.4]]
+  "replaced": [[-4616, -488.3], [-4606.4, -494.4]],
+
+  "survey": {
+    "crs": 2154,
+    "origin": [952000, 6439000],
+    "near": [943000, 6431000, 961000, 6447000],
+    "heights": [300, 4500],
+    "wms": "https://data.geopf.fr/wms-r/wms",
+    "wfs": "https://data.geopf.fr/wfs/ows",
+    "layers": {
+      "ground": "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93",
+      "canopy": "IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93",
+      "plain": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
+      "photo": "HR.ORTHOIMAGERY.ORTHOPHOTOS",
+      "outlines": "BDTOPO_V3",
+      "laser": "IGNF_LIDAR-HD_METADONNEE:metadata"
+    },
+    "geology": ["038", "005", "073"],
+    "ice": { "box": [5.95, 44.8, 6.55, 45.25], "outlines": 859 },
+    "houses": { "within": [-9999, -3700, 4000, 9999], "old_below": 1350 }
+  }
 }

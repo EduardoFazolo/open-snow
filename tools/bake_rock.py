@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
-src, out = Path(sys.argv[1]), Path(sys.argv[2]); X0, Y1, N, K = 932000, 6459000, 2000, 4; S = N * K; BOX = (930000, 6417000, 974000, 6461000)
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import S as SURVEY, WIDE
+src, out = Path(sys.argv[1]), Path(sys.argv[2]); X0, Y1, N, K = WIDE[0], WIDE[3], 2000, 4; S = N * K; BOX = (WIDE[0] - 2000, WIDE[1] - 2000, WIDE[2] + 2000, WIDE[3] + 2000)
 KINDS = ["granite", "gneiss", "amphibolite", "schist", "shale", "limestone", "dolomite", "sandstone"]; SCREE, MORAINE, ICE, WATER = 8, 9, 10, 11
 RULES = [(ICE, "glaciers et neves"), (WATER, "reseau hydro"), (MORAINE, "glaciers? rocheux|glacier rocheux|moraine|glaciaire|alluvion|cones? torrentiel|dejection stabil|tourb|palustre|depots de versants|tufs, travertins"),
     (SCREE, "eboulis|ecroulement|coulees de materiel|terrains glisses|formations glissees|cones mixtes"),
@@ -51,7 +52,7 @@ def lambert(lon, lat): # WGS84 to Lambert-93
 share = lambda m: m.reshape(N, K, N, K).mean((1, 3), dtype=np.float32)
 # 1. the map, every unit drawn large to small so that islands stay on top
 units, rings, dips = [], [], []
-for d in ("038", "005", "073"):
+for d in SURVEY["geology"]:
     for a, rs in layer(d, "S_FGEOL"):
         key = (d, a["CODE"].split(".")[0]); k = next((i for i, u in enumerate(units) if u[0] == key), None)
         if k is None: k = len(units); units.append([key, kind(d, a), a["NOTATION"], a["DESCR"]])
@@ -68,7 +69,7 @@ if len(sys.argv) > 3: Path(sys.argv[3]).write_text("\n".join(f"{(KINDS + ['SCREE
 ice = Image.new("L", (S, S)); under = Image.new("L", (S, S)); snow = Image.new("L", (S, S))
 for f in json.loads((src/"glims.json").read_text())["features"]:
     q = f["properties"]
-    if q["subm_id"] != 859: continue
+    if q["subm_id"] != SURVEY["ice"]["outlines"]: continue
     g = f["geometry"]; polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]; pen = ImageDraw.Draw(ice if q["line_type"] == "glac_bound" else under)
     for poly in polys:
         for i, r in enumerate(poly): c = np.array(r)[:, :2]; pen.polygon(px(lambert(c[:, 0], c[:, 1])), fill=0 if i else 255)

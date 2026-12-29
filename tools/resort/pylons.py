@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
+sys.path.insert(0, str(Path(__file__).parents[1]/"mountain")); from here import OX, OY
 src, folder, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 table = Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None
 views = Path(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] else None
@@ -27,7 +28,7 @@ def leg_points(a, b, wide):
     """Points beside the line a-b as (s along, d to the right looking up the line, altitude, height over the bare ground, class)."""
     u = (b - a) / np.hypot(*(b - a)); n = np.array([-u[1], u[0]]); L = np.hypot(*(b - a)); ks = set()
     for t in np.linspace(-20, L + 20, int(L / 20) + 3):
-        for o in (-wide, wide): p = a + u * t + n * o; ks.add((int((p[0] + 952000) // 1000), int((6439000 - p[1]) // 1000) + 1))
+        for o in (-wide, wide): p = a + u * t + n * o; ks.add((int((p[0] + OX) // 1000), int((OY - p[1]) // 1000) + 1))
     got = [t for t in map(tile, sorted(ks)) if t is not None]
     if not got: return None, u, n, L
     P = []

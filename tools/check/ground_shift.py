@@ -6,14 +6,15 @@ from functools import lru_cache
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
+import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
 MNT = Path(sys.argv[1])
 def one(f):
     d = np.load(f); k = d["c"] == 2; x, y, z = (d[n][k].astype(np.float64) for n in "xyz")
     if len(x) > 400000: s = np.random.default_rng(1).choice(len(x), 400000, replace=False); x, y, z = x[s], y[s], z[s]
     A, B, n = np.zeros((3, 3)), np.zeros(3), 0; keep = []
-    for X in np.unique(np.floor((x + 9000) / 2000)).astype(int) * 2000 - 9000: # the map squares start at x -9000, z -8000
-        for Z in np.unique(np.floor(z / 2000)).astype(int) * 2000:
-            m = (x > X + 6) & (x < X + 1994) & (z > Z + 6) & (z < Z + 1994); g = MNT / f"{952000 + X}_{6439000 - Z - 2000}.bil"
+    for X in np.unique(np.floor((x - here.WEST) / 2000)).astype(int) * 2000 + here.WEST: # the squares of the near map
+        for Z in np.unique(np.floor((z - here.NORTH) / 2000)).astype(int) * 2000 + here.NORTH:
+            m = (x > X + 6) & (x < X + 1994) & (z > Z + 6) & (z < Z + 1994); g = MNT / f"{here.OX + X}_{here.OY - Z - 2000}.bil"
             if m.sum() < 500 or not g.exists(): continue
             i0, i1, j0, j1 = int(x[m].min() - X) - 5, int(x[m].max() - X) + 6, int(z[m].min() - Z) - 5, int(z[m].max() - Z) + 6; i0, j0 = max(i0, 0), max(j0, 0)
             h = np.asarray(np.memmap(g, "<f4", "r", shape=(2000, 2000))[j0:j1, i0:i1], np.float64); q = nd.gaussian_filter(h, 1); gz, gx = np.gradient(q); rough = np.abs(h - q)

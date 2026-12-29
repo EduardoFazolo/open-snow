@@ -1,0 +1,10 @@
+{
+  "why": "tools/finish.py. heaps: where riders of the Crêtes chair stand up; edge and height from the film at 343 and 346 s. shells: surveyed houses that built/summit.js builds by hand, looked for between the corners of `around`. boxes: what one bumps into there: in place of the surveyed box nearest to `for`, or one more. turn: across, along",
+  "heaps": [{ "x": -3969.5, "z": 795.7, "dx": 51, "dz": 106, "x0": 0.9, "x1": 5.4, "z0": 5.1, "z1": 8.9, "top": 2410.1 }],
+  "around": [-4030, 770, -3930, 880],
+  "shells": [[-3991.4, 841.1], [-4001.6, 850.4], [-3972.8, 815.5], [-3970, 795.9], [-3956.3, 792.5]],
+  "boxes": [
+    { "for": [-3991.4, 841.1], "at": [-3989.9, 841.6], "turn": [-13.6, 5.8], "half": [6.6, 3.3], "top": 2413 },
+    { "at": [-3956.3, 853.4], "turn": [8, 38], "half": [3.6, 2.3], "top": 2413 }
+  ]
+}

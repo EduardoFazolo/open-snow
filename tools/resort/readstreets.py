@@ -1,18 +1,18 @@
-"""Reads every street of every village by itself out of open data and writes tools/resort/streets.json, in the terms of STREETS in measured.mjs: lanes, asphalt beside them, parking bays, zebra crossings, paths, bare or not.
+"""Reads every street of every village by itself out of open data and writes survey/streets.json of the mountain, in the terms of STREETS in measured.mjs: lanes, asphalt beside them, parking bays, zebra crossings, paths, bare or not.
 uv run --no-project --with numpy --with scipy --with pillow python tools/resort/readstreets.py <raw maps> [--air <folder for the photo>] [--look <folder> [name ...]] [--only <name>]
 Sources: the national road map and houses (<raw>/vector, `python tools/fetch_data.py <raw> vector`), the national aerial photo (20 cm a point, as in strip.py, one square after the other, kept in --air, outside the repo)
 and OpenStreetMap (one request, kept in <raw>/osm.json). Which area: data/baked/terrain.json and lamps.f32, nothing else; no name and no place stands in here.
 How: the pieces of the road map are joined to streets, each street is rolled out straight, and along it is found what the photo shows clearly. What shadows, trees or roofs hide is left out: there the general rule of ways.mjs stands.
 s: metres along the street, o: metres to its right (left below 0). --look draws the finding over the photo; such pictures stay out of git."""
-import json,math,os,subprocess,time,argparse,collections,multiprocessing
+import json,math,os,subprocess,sys,time,argparse,collections,multiprocessing
 from functools import lru_cache
 import numpy as np
 from scipy import ndimage as nd
 from scipy.signal import find_peaks
 from PIL import Image,ImageDraw
 PM=5; HALF=16; T=200; STEP=1/PM # points a metre, metres to each side, metres of a square of the photo
-WMS="https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:2154"
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.join(HERE,'..','..')
+sys.path.insert(0,os.path.join(HERE,'..','mountain')); from here import HERE as MOUNTAIN,LAYERS,PICTURE as WMS
 
 # ---------------------------------------------------------------- the sources
 def lonlat(E,N):
@@ -38,7 +38,7 @@ class Air:
     def fetch(self,i,j):
         f=os.path.join(self.f,f't_{i}_{j}.jpg')
         if not os.path.exists(f):
-            E0,N1=self.o[0]+i*T,self.o[1]-j*T; url=f'{WMS}&LAYERS=HR.ORTHOIMAGERY.ORTHOPHOTOS&BBOX={E0},{N1-T},{E0+T},{N1}&WIDTH={T*PM}&HEIGHT={T*PM}&FORMAT=image/jpeg'
+            E0,N1=self.o[0]+i*T,self.o[1]-j*T; url=f'{WMS}&LAYERS={LAYERS["photo"]}&BBOX={E0},{N1-T},{E0+T},{N1}&WIDTH={T*PM}&HEIGHT={T*PM}&FORMAT=image/jpeg'
             for k in range(5):
                 if subprocess.run(['curl','-sS','--fail','-g','-m','60','-A','Mozilla/5.0',url,'-o',f+'.part']).returncode==0: break
                 time.sleep(2*2**k)
@@ -477,7 +477,7 @@ def one(q):
     return e
 def one2(q): return q[0],one(q)
 def main():
-    A=argparse.ArgumentParser(); A.add_argument('raw'); A.add_argument('--air'); A.add_argument('--look'); A.add_argument('--only',nargs='*'); A.add_argument('--jobs',type=int,default=6); A.add_argument('--out',default=os.path.join(HERE,'streets.json')); a=A.parse_args(); t0=time.time()
+    A=argparse.ArgumentParser(); A.add_argument('raw'); A.add_argument('--air'); A.add_argument('--look'); A.add_argument('--only',nargs='*'); A.add_argument('--jobs',type=int,default=6); A.add_argument('--out',default=str(MOUNTAIN/'survey'/'streets.json')); a=A.parse_args(); t0=time.time()
     P,ctx=setup(a.raw,a.air); W=[w for w in streets(P) if w.L>25]; print(len(W),'streets',round(sum(w.L for w in W)/1000,1),'km',flush=True)
     todo=[(i,w) for i,w in enumerate(W) if not a.only or str(i) in a.only or w.name in a.only]; a.look and os.makedirs(a.look,exist_ok=True)
     if a.only or a.jobs<2: work.update(ctx,look=a.look); out=[one(q) for q in todo]

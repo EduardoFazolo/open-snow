@@ -29,7 +29,7 @@ Boards, undersides and snow edges of the eaves are drawn only within 512 m, balc
 - A gable starts at a storey line, and its windows are cut into it: two surfaces close together flicker through each other. The same for walls of parts that overlap by a few centimetres (`hair` in `walls`).
 - New kinds of face: 9 the snow edge of an eave (gets gutter, snow lip, ice), 11 a storey of windows in a gable. Both become ordinary at load.
 - `resort.json`: `houses` (seed, look), `flues` (chimneys), `signs` (names over shops, `src/resort/signs.js`). The seed is chosen so that the shader's own dice give the wanted plaster, wood and stone foot.
-- `tools/resort/houses.json` is the table to read: id, x, z, kind, look, storeys, height of a storey, height, material code, names.
+- `mountains/les-2-alpes/survey/houses.json` is the table to read: id, x, z, kind, look, storeys, height of a storey, height, material code, names.
 - Names (`tools/resort/signs.py`): the height follows the floor of the shop itself, never above the foot of the sill over it. Under a balcony the name hangs on the edge of its slab, before the rail. Where a part of the house stands before the wall, it moves aside, a little lower, or gets narrower, in that order.
   At most 30 letters, whole words: brackets and what follows a dash go first. `python tools/check/names.py` looks at each from the street: 75 of 202 were at least half hidden before, 4 are now.
 - The mark 32 only stands on outer walls that begin at most 1.9 m over the snow: a wall on top of a lower roof of the same house had shop windows a storey too high (Le Windsor).

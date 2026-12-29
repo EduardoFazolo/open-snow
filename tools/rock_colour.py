@@ -6,15 +6,16 @@ from multiprocessing import Pool
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mountain")); from here import H, W, WIDE, X0, Y1
 baked, raw, extra, solid = sys.argv[1:5]; K = ["granite", "gneiss", "amphibolite", "schist", "shale", "limestone", "dolomite", "sandstone"]; SNOW, Y = 99, np.array([.2126, .7152, .0722], np.float32)
 def one(f):
     m = re.search(r"(\d{6})_(\d{7})\.jpg", f); x, y = int(m[1]), int(m[2]); a = np.asarray(Image.open(f).convert("RGB"), np.float32) / 255
     a = np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4).reshape(1000, 2, 1000, 2, 3).mean((1, 3)) # linear light, 2 m cells
     if os.path.basename(f).startswith("o_"): h = np.fromfile(f"{extra}/h_{x}_{y}.bil", "<f4").reshape(1000, 1000)
-    else: h = np.array(np.memmap(baked + "/height_2m.f32", "<f4", "r", shape=(8000, 9000))[(6447000 - y - 2000) // 2:(6447000 - y) // 2, (x - 943000) // 2:(x - 943000) // 2 + 1000])
+    else: h = np.array(np.memmap(baked + "/height_2m.f32", "<f4", "r", shape=(H, W))[(Y1 - y - 2000) // 2:(Y1 - y) // 2, (x - X0) // 2:(x - X0) // 2 + 1000])
     if not (h > 100).all(): return None
     gz, gx = np.gradient(nd.gaussian_filter(h, 1), 2); l = np.sqrt(1 + gx ** 2 + gz ** 2); n = np.stack([-gx / l, 1 / l, -gz / l], -1); slope = np.degrees(np.arccos(n[..., 1]))
-    J, I = slice((6459000 - y - 2000) // 20, (6459000 - y) // 20), slice((x - 932000) // 20, (x - 932000) // 20 + 100); up = lambda q: np.repeat(np.repeat(np.array(q[J, I]), 10, 0), 10, 1); grid = lambda name: np.memmap(f"{baked}/{name}", np.uint8, "r", shape=(2000, 2000, 4))
+    J, I = slice((WIDE[3] - y - 2000) // 20, (WIDE[3] - y) // 20), slice((x - WIDE[0]) // 20, (x - WIDE[0]) // 20 + 100); up = lambda q: np.repeat(np.repeat(np.array(q[J, I]), 10, 0), 10, 1); grid = lambda name: np.memmap(f"{baked}/{name}", np.uint8, "r", shape=(2000, 2000, 4))
     R, wood, sure = up(grid("rock_20m.rgba")), up(grid("cover_20m.rgba"))[..., 0], up(np.load(solid, mmap_mode="r")); L = a @ Y; mn, mx = a.min(-1), a.max(-1)
     plants = (a[..., 1] > 1.03 * a[..., 0]) & (a[..., 1] > 1.1 * a[..., 2]); snow = nd.binary_dilation((L > .5) | ((L > .3) & (mn / mx > .86)), iterations=2)
     rock = (slope > 45) & ~snow & ~plants & (wood < 20) & (sure > 240) & (R[..., 2] < 30) & (R[..., 3] < 10) & (R[..., 1] > 235)

@@ -1,10 +1,11 @@
-// The front doors and the trodden steps before them, set again on the walls of a new bake of the houses. Everything else in mountains/les-2-alpes/town/street.f32 stays where it is,
+// The front doors and the trodden steps before them, set again on the walls of a new bake of the houses. Everything else in town/street.f32 stays where it is,
 // unless a house now stands on it. node tools/resort/doors.mjs     then ways.mjs and spill.mjs. (streets.mjs would throw all of the street's things anew.)
 import fs from 'node:fs';
 import { Ground } from '../../src/ground.js';
 import { spacing } from '../../src/resort/architecture.js';
-const read = n => fs.readFileSync('data/baked/' + n), floats = b => new Float32Array(new Uint8Array(b).buffer);
-const g = new Ground(JSON.parse(read('terrain.json')), floats(read('height_2m.f32'))), mask = read('roads_4m.rg8'), boxes = floats(read('buildings.box.f32')), v = floats(read('buildings.v.f32')), was = floats(fs.readFileSync('mountains/les-2-alpes/town/street.f32')), town = JSON.parse(read('resort.json'));
+import { baked, inTown } from '../mountain/here.mjs';
+const read = n => fs.readFileSync(baked(n)), floats = b => new Float32Array(new Uint8Array(b).buffer);
+const g = new Ground(JSON.parse(read('terrain.json')), floats(read('height_2m.f32'))), mask = read('roads_4m.rg8'), boxes = floats(read('buildings.box.f32')), v = floats(read('buildings.v.f32')), was = floats(fs.readFileSync(inTown('street.f32'))), town = JSON.parse(read('resort.json'));
 const looks = new Map([...town.houses, ...town.looks.map(([, , s, seed]) => [seed, s])]), gone = new Set((town.gone ?? []).map(Math.fround));
 const road = (x, z) => { const u = (x - g.west) / 4 - 0.5, w = (z - g.north) / 4 - 0.5, i = Math.floor(u), j = Math.floor(w), t = u - i, r = w - j, k = (i + j * g.cw) * 2, row = a => mask[a] * (1 - t) + mask[a + 2] * t; return (row(k) * (1 - r) + row(k + 2 * g.cw) * r) / 255; };
 const cells = new Map(); for (let i = 0; i < boxes.length; i += 6) { const r = Math.hypot(boxes[i + 3], boxes[i + 4]) + 3; for (let a = Math.floor((boxes[i] - r) / 20); a <= (boxes[i] + r) / 20; a++) for (let b = Math.floor((boxes[i + 1] - r) / 20); b <= (boxes[i + 1] + r) / 20; b++) { const k = a * 65536 + b; cells.has(k) ? cells.get(k).push(i) : cells.set(k, [i]); } }
@@ -38,5 +39,5 @@ for (let i = 0; i < was.length; i += 9) {
   if (clearance(x, z) < (was[i] === 0 ? 0.4 : 1) || steps.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 1.6)) { moved++; continue; }
   list.push(...was.subarray(i, i + 9));
 }
-fs.writeFileSync('mountains/les-2-alpes/town/street.f32', new Float32Array(list));
+fs.writeFileSync(inTown('street.f32'), new Float32Array(list));
 console.log('doors', old, '->', doors.size, 'things', was.length / 9, '->', list.length / 9, 'taken away', moved);

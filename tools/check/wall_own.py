@@ -11,11 +11,12 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
+import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
 D = Path(sys.argv[1]); I = json.loads((D / "walls.json").read_text()); N, SQ, T = I["n"], I["square"], I["touch"]; ST = I["starts"]; ONE = 32 + N * N * 2; PRE = SQ * SQ + T * T * 2; HALF = I["cube"] / 2 + .3
 KEYS = {(int(s[0]), int(s[1])): s for s in I["squares"]}; g = (np.arange(N) + .5 - N / 2) * .25
 ASKEW, GAIN, NEAR, SOME, STEP, SCRAP = .65, .08, .6, 7, .6, 60
-H = np.memmap(D / "height_2m.f32", "<f4", "r").reshape(8000, 9000)
-def high(x, z): u, v = (x + 9000) / 2 - .5, (z + 8000) / 2 - .5; i, j = u.astype(int), v.astype(int); a, b = u - i, v - j; return (H[j, i] * (1 - a) + H[j, i + 1] * a) * (1 - b) + (H[j + 1, i] * (1 - a) + H[j + 1, i + 1] * a) * b
+H = np.memmap(D / "height_2m.f32", "<f4", "r").reshape(here.H, here.W)
+def high(x, z): u, v = (x - here.WEST) / 2 - .5, (z - here.NORTH) / 2 - .5; i, j = u.astype(int), v.astype(int); a, b = u - i, v - j; return (H[j, i] * (1 - a) + H[j, i + 1] * a) * (1 - b) + (H[j + 1, i] * (1 - a) + H[j + 1, i + 1] * a) * b
 
 def where(s): at = int(s[3]); k = max(i for i, b in enumerate(ST) if b <= at); return k, at - ST[k] + PRE
 def pictures(s, mid=None):

@@ -4,8 +4,9 @@ kilometres times the turn. Counted: 4 m cells with rock where it is squeezed or 
 as heldFn in src/terrain-view.js holds them still."""
 import sys
 import numpy as np
-D = sys.argv[1] + "/"; C = np.memmap(D + "control_4m.rgba", "u1", "r").reshape(4000, 4500, 4)[..., 1]; S = np.memmap(D + "stone_20m.rgba", "u1", "r").reshape(2000, 2000, 4)
-i, j = np.nonzero(C[8:-8, 8:-8] > 10); some = np.random.default_rng(1).choice(len(i), 400000); x, z = (j[some] + 8.5) * 4 - 9000, (i[some] + 8.5) * 4 - 8000
+import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
+D = sys.argv[1] + "/"; C = np.memmap(D + "control_4m.rgba", "u1", "r").reshape(here.H // 2, here.W // 2, 4)[..., 1]; S = np.memmap(D + "stone_20m.rgba", "u1", "r").reshape(2000, 2000, 4)
+i, j = np.nonzero(C[8:-8, 8:-8] > 10); some = np.random.default_rng(1).choice(len(i), 400000); x, z = (j[some] + 8.5) * 4 + here.WEST, (i[some] + 8.5) * 4 + here.NORTH
 def lay(x, z):
     u, v = (x + 20000) / 20 - .5, (z + 20000) / 20 - .5; a, b = u.astype(int), v.astype(int); s, t = (u - a)[:, None], (v - b)[:, None]; q = lambda k, l: S[l, k].astype(float) / 255
     return (q(a, b) * (1 - s) + q(a + 1, b) * s) * (1 - t) + (q(a, b + 1) * (1 - s) + q(a + 1, b + 1) * s) * t

@@ -2,15 +2,15 @@
 import fs from 'node:fs';
 import { spacing, heads, occupied, trade as sells, wingOffset } from '../../src/resort/architecture.js';
 import { shop } from '../../src/resort/shops.js';
-const read = name => new Float32Array(new Uint8Array(fs.readFileSync('data/baked/' + name + '.f32')).buffer); // never .buffer alone: node keeps small files inside a shared one
+import { baked, inTown, mountain } from '../mountain/here.mjs';
+const read = name => new Float32Array(new Uint8Array(fs.readFileSync(baked(name + '.f32'))).buffer); // never .buffer alone: node keeps small files inside a shared one
 const walls = read('buildings.v'),
-  known = JSON.parse(fs.readFileSync('data/baked/resort.json')),
+  known = JSON.parse(fs.readFileSync(baked('resort.json'))),
   looks = new Map([...(known.houses ?? []), ...known.looks.map(([, , style, seed]) => [seed, style])]);
 const W = 1024,
   H = 2048,
   STEP = 1.5,
-  west = -6656,
-  north = -2048;
+  [west, north] = mountain.village.lit; // its corner
 const pixels = new Float32Array(W * H * 2);
 function pool(x, z, c, s, width, depth, power, white = 0) {
   const r = Math.ceil((2.5 * Math.max(width, depth)) / STEP);
@@ -60,6 +60,6 @@ for (let i = 0; i < walls.length; i += 10) {
     }
 }
 fs.writeFileSync(
-  'mountains/les-2-alpes/town/spill.rg8',
+  inTown('spill.rg8'),
   Uint8Array.from(pixels, x => Math.round(255 * (1 - Math.exp(-x)))),
 );

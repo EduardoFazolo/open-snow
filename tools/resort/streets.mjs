@@ -1,7 +1,8 @@
 // Sample the plough mask once offline. Only store transforms next to buildings.
 import fs from 'node:fs';
 import { Ground } from '../../src/ground.js';
-const read = n => fs.readFileSync('data/baked/' + n);
+import { baked, inTown } from '../mountain/here.mjs';
+const read = n => fs.readFileSync(baked(n));
 const floats = n => new Float32Array(new Uint8Array(read(n + '.f32')).buffer); // never .buffer alone: node keeps small files inside a shared one
 const g = new Ground(JSON.parse(read('terrain.json')), floats('height_2m'));
 const mask = read('roads_4m.rg8'),
@@ -97,5 +98,5 @@ for (let i = 0; i < lamps.length; i += 3) {
     occupied.push([A, B]);
   }
 }
-fs.writeFileSync('mountains/les-2-alpes/town/street.f32', new Float32Array(list));
+fs.writeFileSync(inTown('street.f32'), new Float32Array(list));
 console.log(doors.size, list.length / 9);

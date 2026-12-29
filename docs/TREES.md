@@ -26,7 +26,7 @@ Before, every tree had the same bowl with a rim, whatever its kind. Test: `tests
 
 **From below** a cushion shows the needles it rests on: a thick piece of bough out of the picture of the twigs (`TUFT`), laid on mirrored, with a little snow in its gaps. One coarse noise that parted snow from needles looked like printed camouflage cloth.
 
-**Use it elsewhere.** `src/trees/` knows nothing of this game. It needs `src/noise.js`, the files in `public/trees/` (not `species.png`) and three.js with WebGPU and
+**Use it elsewhere.** `src/trees/` knows nothing of this game. It needs `src/noise.js`, the files in `public/trees/` and three.js with WebGPU and
 reversed depth. `standOf([{ x, z, kind: 'spruce_tall', height: 18 }, ...])` makes a stand, `plainAir()` a sun and a sky, `new Forest(stand, air, scene)` the forest;
 call `choose(renderer, camera)` before every picture. `trees.html` is the smallest working example: an empty scene with a flat floor
 (`node tools/check/alone.mjs <port> <prefix>` photographs it and lists what else it loads). What belongs to Les 2 Alpes, where trees stand, which species, cliffs, walls,

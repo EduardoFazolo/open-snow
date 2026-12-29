@@ -8,6 +8,8 @@ Where people can contribute with their experiences and learn the resorts before 
 
 The first resort is Les 2 Alpes in the French Alps, at its real size: every slope, run, lift, house and tree stands where the national laser survey and the open map say it stands. You ride it in the browser. There is no score and no timer.
 
+Every mountain is one folder of data. [How to make a new one](docs/MOUNTAINS.md).
+
 |  |  |
 |---|---|
 | ![Thrown snow](docs/pictures/powder.jpg) | ![The village at dusk](docs/pictures/village.jpg) |

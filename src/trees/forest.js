@@ -1,4 +1,5 @@
 import { WIND } from '../wobble/noise.js';
+import { footOf } from './foot.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, clamp, Return, Discard, wgslFn, storage, instanceIndex, positionGeometry, attribute, varying,
@@ -51,6 +52,9 @@ const TAU = Math.PI * 2,
   MELT = 0.054, // over this share of that distance both shapes are drawn and melt into each other. Twice as long looks the same, and one bough in four is drawn twice
   CARDS = 200000,
   REACH = 5200, // metres, for the tallest. A tree is drawn until it is two dots tall: 400 times its height, never less than 2560 m. Dark forest ground must never lie there without its trees
+  WIDER = 1.8, // so much wider is the second look round for how thick the forest stands
+  TUFT = { at: vec2(0.8144, 0.482), size: vec2(0.025, 0.13), often: vec2(5.6, 3.2) }, // where in the picture of the twigs a bough is thick with needles, and how many of that go into a metre
+  BARK = vec3(1.18, 0.98, 0.69), // the colour of old bark, at brightness 1 (GREY)
   reachOf = h => h.mul(400).clamp(2560, REACH),
   BAND = 7, // metres over which a whole tree melts into its picture: drawn twice as well
   SIDES = 12,
@@ -60,6 +64,8 @@ const TAU = Math.PI * 2,
   SPOTS = 31, // so many brushed trees are remembered at once (a bough names its own in five bits, 0 is none)
   LADEN = 0.85, // the same where the snow of wobble-fx lies (lying.js)
   leafDots = maps ? vec2(4096, 2048) : vec2(2048, 1024),
+  GREY = vec3(0.3, 0.55, 0.15),
+  NEEDLE = 0.1, // in the pictures of far trees needles have at least this much loose snow, and wood none: so one can tell them apart, however bent the trunk
   FULL = 0.3; // snow load of the trees in the pictures. A tree that carries less loses some of it, clump by clump.
 const grainOf = (k, wide = 1) => fract(fract(dot((wide > 1 ? floor(screenCoordinate.xy.div(wide)) : screenCoordinate.xy).add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189)); // wide: so many points share a lot
 const turn = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
@@ -86,6 +92,9 @@ const evenly = (a, b) => log2(dot(a, a).mul(dot(b, b)).max(1)).mul(0.25);
     group   where its meshes go. Call choose(renderer, camera) once a frame before drawing. */
 export class Forest {
   lod = uniform(1);
+  stay = uniform(1); // how far off a tree keeps its boughs before its picture takes over
+  more = 1; // by how much further that may be where few trees stand (src/main.js)
+  least = 0; // and how far it reaches in the thickest forest
   zoom = uniform(1);
   planes = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4()));
   eye = uniform(new THREE.Vector3());
@@ -127,7 +136,7 @@ export class Forest {
     this.plan = storage(this.recs, 'vec4', records.length / 4).toReadOnly(); // one for all: asked for twice in a shader it would count as two of the eight lists allowed
     this.kind = uniformArray(kinds.flatMap(k => [
       new THREE.Vector4(k.H, k.first, k.reach, k.foot),
-      new THREE.Vector4(k.shape, k.dense, k.dust, k.bark),
+      new THREE.Vector4(k.shape, k.dense, air.lies ? k.r0 : k.dust, k.bark), // with the snow of wobble-fx #dust gives every kind the same: there the third number is how thick the trunk is
       new THREE.Vector4(k.reach * 1.32, k.top * 0.53, k.count, k.top * 0.5),
       new THREE.Vector4(...k.far, k.tone),
     ]));
@@ -228,7 +237,7 @@ export class Forest {
   /** Distance at which this tree starts to melt into its picture. Every tree has its own, so no ring ever shows. */
   #switch(u, h) {
     // The picture is 256 dots high. It takes over as soon as the tree is no taller than that on the screen: small trees early, tall ones late.
-    return this.lod.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42))).add(2.5);
+    return this.stay.mul(this.zoom).mul(fract(u.mul(7.31)).mul(12).add(h.mul(3.3).clamp(30, 42))).add(2.5);
   }
   #pick() {
     const { n } = this,
@@ -476,7 +485,7 @@ export class Forest {
       const plain = c.rgb.mul(0.92).mul(back.mul(-0.2).add(1));
       if (wob) { // loose snow dusts the needles wherever it can hold on
         const up = n.y.mul(back.mul(-2).add(1)), loose = smoothstep(0.2, 0.72, patch1.mul(0.85).add(0.36).add(up.mul(0.25))).mul(0.62 / 0.8).mul(dust);
-        lies = max(lies.mul(smoothstep(-0.1, 0.55, up).mul(0.55).add(0.08)), loose).mul((wob.twigs ?? bare).mul(wob.film ? -0.7 : -0.4).add(1)); // hanging sprays stay green, and bare twigs brown
+        lies = max(lies.mul(smoothstep(-0.1, 0.55, up).mul(0.55).add(0.08)), loose).mul((wob.twigs ?? bare).mul(-0.4).add(1)); // hanging sprays stay green, and bare twigs brown
       }
       if (wob) return { cover, albedo: plain, plain, n, snow: lies, thin: float(0.6), wood: bare, gaps: null };
       return { cover, albedo: mix(c.rgb.mul(0.92).mul(back.mul(-0.2).add(1)), vec3(0.8, 0.84, 0.9), lies), n, snow: lies, thin: float(0.6), wood: bare };
@@ -491,8 +500,6 @@ export class Forest {
       If(max(length(qx), length(qy)).lessThan(0.03), () => { skin.assign(mix(skin, vec3(grey).mul(vec3(2.0, 2.25, 1.6)), smoothstep(0.54, 0.7, this.t.noiseAt(q.mul(vec3(8, 4, 8)).add(17))).mul(step(0.5, what.y)).mul(0.6))); });
       const wind = dot(n0, vec3(-0.822, 0.46, -0.548)), patch = this.t.noiseAt(q.mul(vec3(14, 3, 14))).sub(0.5).mul(0.62).add(bk.a.sub(0.5).mul(old.select(float(-0.7), float(-2.1)))).add(this.t.noiseAt(q.mul(70)).sub(0.5).mul(0.5)).add(-0.19);
       stuck.assign(smoothstep(0.4, 0.66, wind.mul(0.52).add(patch).add(max(n0.y, 0).mul(0.45))).mul(step(0.5, what.y)).mul(0.95).mul(step(barkNo, 1.5).mul(0.55).add(0.45)));
-      const splash = smoothstep(0.1, -0.1, q.y.add(0.62).sub(this.t.noiseAt(q.mul(vec3(11, 7, 11)).add(31)).mul(0.3)).sub(this.t.noiseAt(q.mul(41).add(3)).mul(0.14)).sub(wind.mul(0.05))).mul(step(0.5, what.y));
-      stuck.assign(max(stuck, splash.mul(0.96)));
       n.assign(normalize(n0.add(side.mul(hx.sub(bk.a).mul(4.5).mul(stuck.oneMinus())))));
     }).Else(() => {
       if (wob?.film) return;
@@ -522,11 +529,15 @@ export class Forest {
       skin.assign(bare.greaterThan(0.5).select(vec3(0.11, 0.07, 0.042), vec3(0.036, 0.055, 0.024)));
     });
     if (wob) {
-      // From below one sees the needles the snow rests on.
-      const under = smoothstep(-0.2, -0.7, n0.y).mul(snow).toVar();
-      If(under.greaterThan(0.01), () => { under.mulAssign(smoothstep(0.42, 0.6, this.t.noiseAt(q.mul(vec3(34, 20, 34)))).mul(0.6).add(0.12)); }); // in tufts, with snow between them
+      // From below one sees the needles the snow rests on: a thick piece of bough out of the picture of the twigs, laid on mirrored, with a little snow in the gaps between them. (Patches of one green and one white looked like camouflage cloth.)
+      const under = smoothstep(-0.1, -0.5, n0.y).mul(snow).toVar();
+      If(under.greaterThan(0.01), () => {
+        const flat = x => x.xz.add(x.y.mul(vec2(0.7, -0.5))), at = flat(q).add(this.t.slopeAt(q.mul(3)).xz.mul(0.05)).mul(TUFT.often), piece = texture(leaf, at.mul(0.5).fract().sub(0.5).abs().mul(2).mul(TUFT.size).add(TUFT.at)).grad(flat(qx).mul(TUFT.often).mul(TUFT.size), flat(qy).mul(TUFT.often).mul(TUFT.size)).toVar();
+        skin.assign(mix(skin, mix(mix(vec3(0.016, 0.022, 0.012), piece.rgb.mul(1.5), piece.a), vec3(0.13, 0.09, 0.055), bare), under));
+        under.mulAssign(mix(smoothstep(0.35, 0.75, this.t.noiseAt(q.mul(vec3(15, 9, 15)))).mul(piece.a.oneMinus()).mul(-0.75).add(0.97), smoothstep(0.42, 0.6, this.t.noiseAt(q.mul(vec3(34, 20, 34)))).mul(0.6).add(0.12), bare));
+      });
+      skin.assign(mix(skin, mix(vec3(0.05, 0.066, 0.04), vec3(0.13, 0.09, 0.055), bare), crumbs.mul(0.6).mul(under.oneMinus())));
       under.assign(max(under, crumbs.mul(0.6)));
-      skin.assign(mix(skin, mix(vec3(0.05, 0.066, 0.04), vec3(0.13, 0.09, 0.055), bare), under));
       return { cover: float(1), albedo: skin, plain: skin, n, snow: s.mul(under.oneMinus()), thin: float(0), wood: snow.oneMinus(), gaps, depth: mix(float(0.03), what.y.mul(0.12), snow), solid: snow };
     }
     // light that reaches the underside of a cushion has come through snow: it is blue
@@ -543,25 +554,26 @@ export class Forest {
   }
   /** Light on needles, bark and snow. s.gloss: less shine where single needles are too far to be seen (they shade each other). sun: how much of it arrives, sky: how open the place is. */
   #light(s, wp, sun, sky, air, field) { // field: how much of the open snow round the tree lies in the sun
-    const t = this.t, L = t.sunDir, D = normalize(wp.sub(cameraPosition)), nl = dot(s.n, L), toward = max(dot(D, L), 0),
-      wrap = mix(float(0.22), float(0.3), s.snow), diff = max(nl.add(wrap).div(wrap.add(1)), 0),
+    const t = this.t, L = t.sunDir, D = normalize(wp.sub(cameraPosition)), nl = dot(s.n, L), firmly = s.firmly ?? s.n, over = x => (s.spread ? x.add(sqrt(x.mul(x).add(s.spread.mul(0.64)))).mul(0.5) : max(x, 0)), // spread: how far apart the many needles in one dot face; the mean of what each of them gets, not what their mean direction would get
+      toward = max(dot(D, L), 0),
+      white = s.loose ? s.snow.add(s.loose).min(1) : s.snow, wrap = mix(float(0.22), float(0.3), white), diff = over(nl.add(wrap)).div(wrap.add(1)),
       // light that comes through: a glow at the thin rims of snow, a green shine through needles against the sun
-      through = mix(toward.pow(5).mul(0.55).add(max(nl.negate(), 0).mul(0.16)), toward.pow(4).mul(0.5).add(max(nl.negate(), 0).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), s.snow).mul(s.wood.mul(s.snow.oneMinus()).oneMinus()),
-      h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(s.snow.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(s.snow.oneMinus()),
-      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.5).add(0.62).mul(s.snow.mul(-0.55).add(1))));
+      through = mix(toward.pow(5).mul(0.55).add(over(nl.negate()).mul(0.16)), toward.pow(4).mul(0.5).add(over(nl.negate()).mul(0.3)).mul(s.thin.mul(0.85).add(0.15)), white).mul(s.wood.mul(white.oneMinus()).oneMinus()),
+      h = normalize(L.sub(D)), shine = pow(max(dot(s.n, h), 0), 18).mul(max(nl, 0)).mul(white.oneMinus()).mul(0.055), rim = pow(float(1).sub(abs(dot(D, s.n))), 4).mul(0.06).add(s.wood.mul(-0.012).add(0.024)).mul(white.oneMinus()),
+      sk = t.skyLight(s.n).add(t.skyLight(vec3(0, 1, 0)).mul(s.n.y.mul(-0.5).add(0.62).mul(white.mul(-0.55).add(1))));
     const real = s.albedo
-      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky).mul(s.snow.max(s.wood).mul(-0.45).add(1.45))).add(t.sunColor.mul(t.sunDir.y.max(0)).mul(field).mul(0.42).mul(s.n.y.mul(-0.5).add(0.62)).mul(sky.mul(0.7).add(0.3))).add(air.lamp))
+      .mul(t.sunColor.mul(sun).mul(diff.add(through)).add(sk.mul(sky).mul(white.max(s.wood).mul(-0.45).add(1.45))).add(t.sunColor.mul(t.sunDir.y.max(0)).mul(field).mul(0.42).mul(s.n.y.mul(-0.5).add(0.62)).mul(sky.mul(0.7).add(0.3))).add(air.lamp))
       .add(t.sunColor.mul(sun).mul(shine).add(sk.mul(rim).mul(sky)).mul(s.gloss ?? 1))
       .mul(air.pass).add(air.add);
     if (!t.lies || s.snow.value === 0) return real;
     // Snow takes the light of wobble-fx; needles and wood keep the game's. Here s.albedo is only what is not snow.
     return Fn(() => {
-      const c = real.toVar();
+      const c = real.toVar(), view = D.negate(), up = firmly, lay = (white, much) => c.assign(mix(c, white.add(air.lamp.mul(0.9)).mul(air.pass).add(air.add), much));
+      if (s.loose) If(s.loose.greaterThan(0.004), () => { lay(t.lies.dusted({ up: s.n, view, open: sky, sunny: sun, above: s.above, spread: s.spread }), s.loose); }); // the picture of a whole tree has both kinds
       If(s.snow.greaterThan(0.004), () => {
-        const view = D.negate(), up = s.n, white = s.gaps
+        lay(s.gaps
           ? t.lies.lying({ up, view, thick: max(s.depth.mul(1.3), 0.014), open: clamp(up.y.mul(0.5).add(0.45), 0.2, 0.95).mul(mix(float(0.6), float(1), smoothstep(0, 0.05, s.depth))).mul(s.room ?? sky), sunny: sun, gaps: s.gaps })
-          : t.lies.dusted({ up, view, open: sky, sunny: sun, above: s.above });
-        c.assign(mix(c, white.add(air.lamp.mul(0.9)).mul(air.pass).add(air.add), s.snow));
+          : t.lies.dusted({ up, view, open: sky, sunny: sun, above: s.above, spread: float(0) }), s.snow);
       });
       return c;
     })();
@@ -817,14 +829,15 @@ export class Forest {
       const s = Fn(() => {
         const x = this.#surface(isLeaf, N, U, W, q, bark, dust, To.negate(), float(0), this.t.lies && { still: q, film: true, twigs: varying(step(0.5, this.kind.element(k.mul(4).add(3)).w)) });
         if (isLeaf) Discard(x.cover.lessThan(grainOf(float(3)).mul(0.86).add(0.08)));
-        return mat4of(x, R, Up, Z, op);
+        return mat4of(x, R, Up, Z, op, isLeaf);
       });
       const r = s().toVar();
       m.colorNode = r.element(0);
       m.mrtNode = mrt({ second: r.element(1) });
       return m;
     };
-    const mat4of = (x, R, Up, Z, op) => mat4(vec4(x.plain ? mix(x.plain, vec3(0.88, 0.905, 0.94), x.snow) : x.albedo, 1), vec4(dot(x.n, R).mul(0.5).add(0.5), dot(x.n, Up).mul(0.5).add(0.5), Z.mul(0.5).add(0.5).clamp(0, 1), op.mul(0.8).add(0.2)), vec4(0), vec4(0));
+    const mat4of = (x, R, Up, Z, op, isLeaf) => mat4(vec4(x.plain ? vec3(dot(x.plain, GREY), ...(isLeaf ? [x.snow.mul(1 - NEEDLE).add(NEEDLE), 0] : [0, x.snow])) : x.albedo, 1), // where snow lies as in wobble-fx: how bright needles and wood are, loose snow among the needles, thick snow. Each is lit as on the model
+      vec4(dot(x.n, R).mul(0.5).add(0.5), dot(x.n, Up).mul(0.5).add(0.5), Z.mul(0.5).add(0.5).clamp(0, 1), op.mul(0.8).add(0.2)), vec4(0), vec4(0));
     const ml = mat(true), ms = mat(false);
     this.sets = kinds.map((k, i) => {
       const stage = new THREE.Scene();
@@ -904,7 +917,7 @@ export class Forest {
     const air = this.#air(instanceIndex.add(NEAR_MAX)), from = this.#switch(I.z, T.w), three = varying(vec4(smoothstep(from, from.add(BAND), d).mul(smoothstep(reachOf(T.w), reachOf(T.w).mul(0.86), d)), this.#sun(air.sunny, wp, T.w).mul(fract(I.x).mul(smoothstep(620, 860, d)).mul(-0.6).add(1)), this.#rush(d), fract(I.x).div(0.9))), fade = three.x, shade = three.y, rush = three.z, field = air.field, R = varying(right), Up = varying(up), To = varying(to), size = varying(vec4(K.x, K2.w, K.z.mul(I.y), K.w)), shape = varying(K1.xy);
     m.colorNode = Fn(() => {
       const grain = grainOf(t.tick.mul(5.588)).toVar(), lot = looks.many ? grainOf(t.tick.mul(5.588), 2).toVar() : grain /* points of one square of two look at the same picture, or there would be no slope between them */, x = look(mix(lot, float(0.5), rush), mix(fract(lot.mul(7.13)), float(0.5), rush)), full = log2(max(x.px, 1)).min(6).mul(0.1).add(1.05).toVar(), whole = looks.many ? null : x.a(),
-        here = (a, g) => a.mul(full).greaterThanEqual(mix(fract(g.mul(5.31).add(0.37)).mul(0.72).add(0.14), float(0.34), rush)).and(g.lessThan(fade)),
+        here = (a, g) => a.mul(full).greaterThanEqual(mix(fract(g.mul(5.31).add(0.37)).mul(0.29).add(0.285), float(0.38), rush)).and(g.lessThan(fade)),
         once = looks.many ? x.once(lot) : null, lx = once?.dFdx().toVar(), ly = once?.dFdy().toVar(),
         keep = (looks.many ? seen((way, turn) => { const g = fract(grain.add(turn)).toVar(); return here(once.add(lx.mul(way.x)).add(ly.mul(way.y)), g); }).many.greaterThan(0) : here(whole.a, grain)).toVar(), c = vec4(0, 0, 0, 1).toVar();
       Discard(keep.not());
@@ -912,45 +925,60 @@ export class Forest {
         const a = whole ?? x.a(), w = max(a.a, 0.02), alb = a.rgb.div(w).toVar() /* most of a tree's picture is empty: its colour is read only where one of the looks sees it */, v = x.b().div(w).toVar(), nx = v.x.mul(2).sub(1), ny = v.y.mul(2).sub(1), nz = sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02)), n = normalize(R.mul(nx).add(Up.mul(ny)).add(To.mul(nz))),
           p = R.mul(at.x.mul(H.x).mul(wide)).add(Up.mul(at.y.mul(H.y))).add(To.mul(v.z.mul(2).sub(1).mul(H.x))).add(vec3(0, size.y, 0)), own = inside({ p, l: t.sunDir, size, shape, sun: shade }).toVar(), open = v.w.sub(0.2).div(0.8), snow = smoothstep(0.34, 0.66, dot(alb, vec3(0.3, 0.4, 0.3))).toVar();
         const look4 = this.kind.element(uint(no).mul(4).add(3)).toVar(), plain = look4.xyz,
-          tint = this.#tint(u, look4.w), shed = float(0).toVar(),
-          // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
-          share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(this.full).min(1)), far = smoothstep(1.2, 2.6, x.px).toVar();
+          tint = this.#tint(u, look4.w), far = smoothstep(1.2, 2.6, x.px).toVar();
+        if (t.lies) { // a tree that carries less than the one in the picture: its loose snow thins, and bough after bough has lost its cushion
+          const held = load.div(this.full).min(1), holds = held.mul(1.7).sub(0.15).clamp(0, 1).toVar(), loose = alb.y.sub(NEEDLE).max(0).div(1 - NEEDLE).mul(held).toVar(), firm = alb.z.toVar();
+          If(firm.greaterThan(0.004).and(holds.lessThan(1)), () => { firm.mulAssign(mix(smoothstep(-0.12, 0.12, holds.sub(t.noiseAt(p.mul(1.6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5))), holds, far)); });
+          // facing: many needles share one dot, and the mean of their directions always points at the eye. So that part of it is held small, and what is missing to a whole length says how far they are spread.
+          // firmly: the same for cushions, which lie on boughs and so look up. The pictures are taken level with the tree, but one looks up at its top: snow that faces away from the eye lies hidden there behind the needles that carry it.
+          const side = R.mul(nx).add(Up.mul(ny)).toVar(), firmly = normalize(side.add(To.mul(nz.mul(0.4))).add(vec3(0, 0.3, 0))).toVar(), eyeward = normalize(cameraPosition.sub(positionWorld)), away = dot(firmly, eyeward), lum = dot(plain, GREY), facing = side.add(To.mul(nz.min(0.2))).toVar();
+          firm.mulAssign(smoothstep(-0.08, 0.1, away)); const bared = alb.z.sub(firm).toVar(); loose.addAssign(bared.mul(held).mul(0.25)); // where a cushion is gone one sees the needles that carried it
+          const bark = smoothstep(NEEDLE * 0.7, NEEDLE * 0.2, alb.y).mul(smoothstep(0.75, 0.45, alb.z)).mul(step(look4.w, 1.5)).toVar(); // wood is brown and not green
+          c.rgb.assign(this.#light({ albedo: mix(plain.div(lum).mul(tint), BARK.mul(mix(tint, vec3(1), 0.7)), bark).mul(alb.x.add(lum.mul(bared))), n: facing, spread: float(1).sub(dot(facing, facing)).max(0).div(3), firmly, snow: firm, loose, above: t.lies.above(normalize(facing.add(vec3(0, 0.3, 0)))), thin: float(0.6), wood: step(0.5, look4.w), gloss: far.mul(-0.85).add(1), gaps: mix(float(0.55), float(0.3702), t.lies.look.grain), depth: float(0.03) },
+            positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)), own.y.mul(open).mul(this.#stand(three.w, p.y.div(size.x))), air, field));
+          return;
+        }
+        // Far off, snow and needles share one dot. Take them apart, leave as much snow as this tree carries, and colour only the needles.
+        const shed = float(0).toVar(), share = dot(alb.sub(plain), vec3(0.3, 0.4, 0.3)).div(dot(vec3(0.88).sub(plain), vec3(0.3, 0.4, 0.3))).clamp(0, 1).mul(load.div(this.full).min(1));
         // clump by clump, where a clump can still be seen
         If(far.lessThan(0.99).and(snow.greaterThan(0.01)), () => { shed.assign(smoothstep(-0.05, 0.05, t.noiseAt(p.mul(6).add(u.mul(300))).sub(0.5).mul(1.9).add(0.5).sub(load.div(this.full)).sub(0.02)).mul(snow).mul(0.92)); });
         alb.assign(mix(mix(alb, plain, shed).mul(mix(tint, vec3(1), snow.mul(shed.oneMinus()))), mix(plain.mul(tint), vec3(0.88, 0.905, 0.94), share), far));
         snow.assign(mix(snow.mul(shed.oneMinus()), share, far));
-        if (t.lies) alb.assign(mix(alb, plain.mul(tint), snow));
-        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(0.5, look4.w), gloss: far.mul(-0.85).add(1), ...(t.lies && { gaps: float(0.42), depth: float(0.05) }) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open).mul(this.#stand(three.w, p.y.div(size.x))).mul(mix(float(1), float(0.69), far.mul(snow.oneMinus()))), air, field)); // 0.69: no lift for needles too far to be seen singly
+        c.rgb.assign(this.#light({ albedo: alb, n, snow, thin: float(0.4), wood: step(0.5, look4.w), gloss: far.mul(-0.85).add(1) }, positionWorld, shade.mul(own.x).mul(open.mul(0.5).add(0.5)).mul(0.76), own.y.mul(open).mul(this.#stand(three.w, p.y.div(size.x))).mul(mix(float(1), float(0.69), far.mul(snow.oneMinus()))), air, field)); // 0.69: no lift for needles too far to be seen singly
       });
       return c;
     })();
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
     return new THREE.Mesh(geo, m);
   }
-  /** Snow sinks round a warm trunk, clumps fall from the crown and pit the surface, and the crown shades it all. Drawn from above for the ground. */
+  /** The snow at the feet of the trees (what each gets: foot.js), and the pits of clumps that fell from the crown. Drawn from above for the ground. */
   #wells() {
     const t = this.t, MAX = 220, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2), side = 9;
     g.setAttribute('position', q.attributes.position);
     g.setIndex(q.index);
     this.wa = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
     this.wb = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
+    this.wc = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4);
     g.setAttribute('wa', this.wa);
     g.setAttribute('wb', this.wb);
+    g.setAttribute('wc', this.wc);
     g.instanceCount = 0;
     this.wellGeo = g;
     this.wellMax = MAX;
-    const A = attribute('wa', 'vec4'), B = attribute('wb', 'vec4'), p = A.xy.add(positionGeometry.xy.mul(side)), n = p.sub(t.wellAt).div(32), at = varying(p), a = varying(A), b = varying(B);
+    const A = attribute('wa', 'vec4'), B = attribute('wb', 'vec4'), C = attribute('wc', 'vec4'), p = A.xy.add(positionGeometry.xy.mul(side)), n = p.sub(t.wellAt).div(32), at = varying(p), a = varying(A), b = varying(B), e = varying(C); // where, trunk, crown | gap, hollow, mound, wind | which way it leans, shade, how wide it stands in the wind
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide });
     m.vertexNode = vec4(n.x, n.y.negate(), 0.5, 1);
     m.colorNode = Fn(() => {
-      const d = at.sub(a.xy), r = max(length(d).sub(a.z), 0), way = normalize(d.add(1e-4)), rag = t.noiseAt(vec3(at.mul(3.2), a.x)).sub(0.5), rag2 = t.noiseAt(vec3(at.mul(13), a.y)).sub(0.5),
-        w = b.x.mul(rag.mul(1.1).add(1.55)), hole = exp(r.div(w).pow(2).negate()), under = smoothstep(a.w.mul(1.05), a.w.mul(0.45), r), green = step(0.5, b.y), lee = dot(way, b.zw).mul(0.55).sub(dot(way, vec2(...WIND)).mul(0.32)).add(1), // deeper down the hill, and on the side the wind comes from
-        along = dot(d, vec2(...WIND)).sub(a.z), beside = d.x.mul(WIND[1]).sub(d.y.mul(WIND[0])).div(a.z.add(along.max(0).mul(0.12)).add(0.24)), tail = smoothstep(0.1, 0.75, along).mul(smoothstep(2.9, 0.9, along)).mul(exp(beside.mul(beside).negate())).mul(rag.mul(0.6).add(1)).mul(0.10), // behind it a soft drift
-        lip = exp(r.sub(w.mul(2.1)).div(w.mul(0.8)).pow(2).negate()).mul(0.045).mul(rag.mul(2).add(1)),
-        pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(under).mul(green.mul(0.75).add(0.25)),
-        down = hole.mul(b.x).mul(green.mul(0.15).add(0.65)).mul(lee).add(under.mul(0.05).mul(green)).add(pits), up = lip.add(tail).add(rag2.add(0.5).mul(0.02).mul(under));
+      const d = at.sub(a.xy), far = length(d), r = max(far.sub(a.z), 0), way = d.div(far.max(1e-3)), rag = t.noiseAt(vec3(at.mul(3.2), a.x)).sub(0.5), rag2 = t.noiseAt(vec3(at.mul(13), a.y)).sub(0.5), rag3 = t.noiseAt(vec3(at.mul(1.1), a.x.add(9))).sub(0.5), wind = vec2(...WIND),
+        bell = x => exp(x.mul(x).negate()), lean = dot(way, e.xy), // e.xy: down the hill, as long as the ramp is high
+        gap = bell(r.div(rag.mul(0.12).add(0.13))), under = smoothstep(1.02, 0.3, far.div(a.w).add(rag3.mul(0.5)).add(rag.mul(0.12))), // the edge of the hollow follows the boughs, and those are not even
+        along = dot(d, wind).sub(a.z), beside = d.x.mul(wind.y).sub(d.y.mul(wind.x)).div(e.w.mul(0.7).add(along.max(0).mul(0.12))), tail = smoothstep(0.1, 0.75, along).mul(smoothstep(e.w.mul(5).add(0.9), e.w.mul(1.5), along)).mul(bell(beside)).mul(rag.mul(0.6).add(1)).mul(e.w.mul(0.1).add(0.09)).mul(b.w), // behind it a soft drift
+        scoop = bell(far.sub(e.w).div(e.w.mul(0.55))).mul(max(dot(way, wind).negate().mul(1.25).sub(0.25), 0)).mul(rag.mul(0.8).add(1)).mul(0.13).mul(b.w),
+        leans = bell(r.div(rag3.mul(0.3).add(0.62))).mul(gap.mul(-0.5).add(1)).mul(lean), // snow against the uphill side, and less of it below
+        pits = smoothstep(0.1, 0.3, t.noiseAt(vec3(at.mul(7.5), a.x.add(5))).sub(0.44)).mul(0.055).mul(smoothstep(1.05, 0.45, far.div(a.w))).mul(e.z.mul(0.75).add(0.25)),
+        down = gap.mul(b.x).add(under.mul(b.y).mul(lean.mul(0.5).add(1))).add(max(leans, 0).mul(0.6)).add(scoop).add(pits), up = max(leans.negate(), 0).add(bell(far.div(a.w.mul(rag3.mul(0.4).add(0.95)).add(0.2))).mul(b.z).mul(rag.mul(0.35).add(1))).add(tail).add(rag2.add(0.5).mul(0.02).mul(under));
       return vec4(down, up, 0, // colours are cut off below 0, so down and up are kept apart
-        hole.mul(0.55).add(under.mul(green.mul(0.42).add(0.08))));
+        gap.mul(0.4).add(under.mul(e.z).mul(0.5)));
     })();
     const deep = (this.deep = new THREE.RenderTarget(1024, 1024, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false })), stamps = new THREE.Mesh(g, m);
     stamps.frustumCulled = false;
@@ -974,8 +1002,11 @@ export class Forest {
       if (n >= this.wellMax) return;
       const o = k * 4, kd = kinds[I[o] | 0], s = T[o + 3] / kd.H;
       this.normal(T[o], T[o + 2], N);
-      this.wa.array.set([T[o], T[o + 2], kd.r0 * s * 1.35, Math.min(kd.reach * s * I[o + 1], 7)], n * 4);
-      this.wb.array.set([Math.min(0.24 + 0.022 * T[o + 3], 0.62), kd.evergreen ? 1 : 0, N.x, N.z], n * 4);
+      const trunk = kd.r0 * s * 1.35, crown = Math.min(kd.reach * s * I[o + 1], 7), flat = Math.hypot(N.x, N.z) || 1,
+        f = footOf({ height: T[o + 3], crown, low: kd.foot * s, trunk, roof: kd.roof ?? (kd.evergreen ? 1 : 0.2), load: I[o + 3] * Math.min(this.laden.value ?? 1, 1), loose: this.t.looseAt?.(T[o], T[o + 2]), steep: flat / Math.max(N.y, 0.2), shelter: Math.min((I[o] % 1) / 0.9, 1), luck: I[o + 2] });
+      this.wa.array.set([T[o], T[o + 2], trunk, crown], n * 4);
+      this.wb.array.set([f.gap, f.under, f.mound, f.blown], n * 4);
+      this.wc.array.set([(N.x / flat) * f.ramp, (N.z / flat) * f.ramp, f.shade, f.wide], n * 4);
       n++;
     });
     this.wellGeo.instanceCount = n;
@@ -984,7 +1015,7 @@ export class Forest {
       this.normal(T[o], T[o + 2], N);
       add({ x: T[o], y: T[o + 1], z: T[o + 2], reach: Math.min(kd.reach * s * I[o + 1], 4), nx: N.x / N.y, nz: N.z / N.y, r: kd.r0 * s * 1.35, chance: I[o + 2], species: kd.species, snow: I[o + 3], evergreen: kd.evergreen });
     }));
-    this.wa.needsUpdate = this.wb.needsUpdate = true;
+    this.wa.needsUpdate = this.wb.needsUpdate = this.wc.needsUpdate = true;
     const a = renderer.getClearAlpha(), c = renderer.getClearColor(new THREE.Color()), cam = (this.flat ??= new THREE.OrthographicCamera());
     renderer.setClearColor(0, 0);
     renderer.setRenderTarget(this.deep);
@@ -1022,11 +1053,15 @@ export class Forest {
     // Thick forest gets a shorter reach for full models. It eases there, so nothing jumps.
     if ((this.wait -= 1) <= 0) {
       this.wait = 12;
-      let k = 0;
-      this.around(cam.position.x, cam.position.z, 62, () => { k++; });
-      this.want = Math.min(this.far, Math.max(this.thick, Math.sqrt(78 / Math.max(k, 1))));
+      let k = 0, wide = 0;
+      const { x, z } = cam.position;
+      this.around(x, z, 62 * WIDER, (i, T) => { wide++; if ((T[i * 4] - x) ** 2 + (T[i * 4 + 2] - z) ** 2 < 62 * 62) k++; });
+      const room = Math.sqrt(78 / Math.max(k, 1));
+      this.want = Math.min(this.far, Math.max(this.thick, room));
+      this.hold = Math.max(this.want, this.least, Math.min(this.far * this.more, room, WIDER * Math.sqrt(78 / Math.max(wide, 1)))); // a tree that stands alone keeps its boughs much further: there one would see it change
     }
     this.lod.value += (this.want - this.lod.value) * 0.03;
+    this.stay.value += ((this.hold ?? this.want) - this.stay.value) * 0.03;
     const B = this.balls, P = this.planes.array, out = this.blocks.array, { x, y, z } = cam.position;
     let seen = 0;
     for (let b = 0; b < B.length; b += 4) {
@@ -1042,7 +1077,7 @@ export class Forest {
     // Even an empty draw costs the chip time. Only shapes that some near tree in view can be using are offered at all.
     const W = this.wanted.fill(0), T = this.T, I = this.I, scale = this.lod.value * this.zoom.value;
     let close = 0, real = false; // real: a tree with needles stands within reach
-    this.around(x, z, scale * 54 + 2.5 + BAND + 1, i => {
+    this.around(x, z, this.stay.value * this.zoom.value * 54 + 2.5 + BAND + 1, i => {
       close++;
       const o = i * 4, h = T[o + 3], low = T[o + 1];
       for (let k = 0; k < 4; k++) if (P[k].x * T[o] + P[k].y * (low + h / 2) + P[k].z * T[o + 2] + P[k].w <= -(h * 0.62 + 0.5)) return;

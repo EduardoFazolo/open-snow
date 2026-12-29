@@ -299,6 +299,7 @@ export class Resort {
     this.things = raw.things ? readThings(raw.things) : []; // what stands along the streets
     this.firs = this.things.filter(o => o.kind === FIR);
     this.solids = new Solids(this.things, (x, z) => ground.height(x, z));
+    this.t.looseAt = (x, z) => ground.snow?.at(x, z)?.loose; // how deep the loose snow lies: for the feet of the trees
     this.forest = new Forest(this);
     things(this, basic, this.things);
     // They fetch their lists first. The rehearsal behind the loading screen waits for them (src/main.js), or it would not know them.

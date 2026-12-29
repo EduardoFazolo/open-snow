@@ -893,7 +893,7 @@ graphics.on('sharp', step => {
   size.renewed?.();
 });
 graphics.on('shadows', step => terrain.castDots(step) && resort.castShadows(renderer, sky.key, cam.position, true));
-graphics.on('trees', step => ([resort.forest.far, resort.forest.thick] = { low: [0.7, 0.48], medium: [0.8, 0.52], high: [0.9, 0.56], ultra: [1, 0.6] }[step]));
+graphics.on('trees', step => ([resort.forest.far, resort.forest.thick, resort.forest.more, resort.forest.least] = { low: [0.7, 0.48, 1, 0], medium: [0.8, 0.52, 1, 0], high: [0.9, 0.56, 2, 0.6], ultra: [1, 0.6, 2.4, 0.8] }[step]));
 graphics.on('ground', step => ([terrain.fault, terrain.least] = { low: [1.4, 6], medium: [1.1, 4.5], high: [0.9, 3.5], ultra: [0.8, 3] }[step]));
 graphics.on('clouds', step => {
   clouds.off = step === 'off';

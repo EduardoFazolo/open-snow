@@ -13,8 +13,8 @@ const lying = wgslFn(`fn wtLying(up: vec3<f32>, view: vec3<f32>, thick: f32, ope
 }
 ${PLACES.replace('wbSkyPlace', 'wtSkyPlace')}`);
 // Loose snow among needles takes the light as they do: from both sides, and against the sun it lights up (less than there: our crowns shade themselves more coarsely).
-const dusted = wgslFn(`fn wtDusted(up: vec3<f32>, view: vec3<f32>, open: f32, sunny: f32, sun: vec3<f32>, sunColor: vec3<f32>, above: vec3<f32>) -> vec3<f32> {
-  let toward = max(0.0, dot(-view, sun)); let around = abs(dot(up, sun)) * 0.32 + 0.34 * toward * toward * toward;
+const dusted = wgslFn(`fn wtDusted(up: vec3<f32>, view: vec3<f32>, open: f32, sunny: f32, sun: vec3<f32>, sunColor: vec3<f32>, above: vec3<f32>, spread: f32) -> vec3<f32> {
+  let toward = max(0.0, dot(-view, sun)); let around = sqrt(dot(up, sun) * dot(up, sun) + spread * 0.64) * 0.32 + 0.34 * toward * toward * toward;
   return vec3<f32>(0.78, 0.82, 0.88) * (sunColor * (sunny * around + max(sun.y, 0.0) * 0.07 * (0.5 - 0.5 * up.y) * open) + above * 1.7 * open); }`);
 // The sky over a corner of a twig: worked out per corner, there are far fewer of them than dots.
 const above = wgslFn(`fn wtAbove(up: vec3<f32>, sun: vec3<f32>, sky: texture_2d<f32>, s: sampler) -> vec3<f32> { return textureSampleLevel(sky, s, wtSkyPlace2(up, sun), 0.0).rgb; }

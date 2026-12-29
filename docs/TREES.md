@@ -10,7 +10,21 @@
 
 **How it works.** A tree is a trunk plus up to 250 boughs out of a library of 17. The graphics chip gives each bough its own detail by its own distance (5 steps).
 Beyond 60 to 86 m a tree is one picture out of 24, taken at start-up from the very same model, with surface direction and depth kept.
+Where few trees stand they keep their boughs up to 2.4 times further off (`stay`, `more`, `least` in `forest.js`; the numbers of each level in `src/main.js`): there one sees a single tree change.
 Snow is a real volume settled on each bough, heavy or light. Every tree has its own load; higher up they carry more.
+
+**The picture must look like the model.** With the snow of wobble-fx it does not hold colours but what lies there: how bright needles and wood are, how much loose snow, how much thick snow (`mat4of`), and `#card` lights each by the model's own rules (`#light`).
+The trap was the averaging. Hundreds of needles share one dot, and the mean of all that can be seen always points at the eye: lit by it, every far tree turned bright with the sun behind the eye and lost its form, a pale skin over the woods. So the part of the direction
+that points at the eye is held small, and what is missing to a whole length says how far the needles are spread (`spread`): the light is the mean of what each gets, not what their mean direction would get. Cushions of snow lie on boughs, so they are tipped towards the sky.
+What is wood the picture says itself: needles have at least a tenth of loose snow there, wood none (`NEEDLE`). Guessed from a straight trunk in the middle, every bent pine got a green one.
+`node tools/check/alike.mjs <port> <prefix> [kinds] [hour] [front,side,back]` puts model and picture side by side at the place where one becomes the other, for every kind.
+
+**The foot of a tree (`src/trees/foot.js`, drawn by `#wells` in `forest.js`).** Photographs show that the round hollow is the exception. What a tree is and where it stands decides, in plain numbers: boughs that come down to the snow keep it off and leave a hollow under them;
+a trunk that is bare below stands in the snow with a gap no wider than a hand; on a slope snow leans against the uphill side and the trunk shows lower down on the other; small laden trees stand on a mound of what fell off them; where no wood stops the wind it scoops one side
+and leaves a tail on the other. The numbers come from the species (`foot`, `reach`, `evergreen`, or `roof` where a crown shuts out more or less of the sky than that says), the load of the tree, the loose snow of the place (`air.looseAt`, may be missing), the slope and how closed the wood is.
+Before, every tree had the same bowl with a rim, whatever its kind. Test: `tests/foot.test.js`.
+
+**From below** a cushion shows the needles it rests on: a thick piece of bough out of the picture of the twigs (`TUFT`), laid on mirrored, with a little snow in its gaps. One coarse noise that parted snow from needles looked like printed camouflage cloth.
 
 **Use it elsewhere.** `src/trees/` knows nothing of this game. It needs `src/noise.js`, the files in `public/trees/` (not `species.png`) and three.js with WebGPU and
 reversed depth. `standOf([{ x, z, kind: 'spruce_tall', height: 18 }, ...])` makes a stand, `plainAir()` a sun and a sky, `new Forest(stand, air, scene)` the forest;
@@ -41,5 +55,5 @@ A rebuild on another machine moves a few twigs in the picture (chance numbers at
 were drawn again with the new recipe and laid over the old ones dot for dot, `forest.bin` and `form.webp` stayed.
 
 **For other lanes.** `forest.shake(index, force 0..1, heading)` makes a tree shudder and drop its snow. `forest.touch(position, radius)` says which trunk or boughs a body
-touches: `{ index, trunk, depth, nx, nz }`. Snow wells round trunks are drawn by `forest.sink` into `terrain.wells`.
+touches: `{ index, trunk, depth, nx, nz }`. The snow round their feet is drawn by `forest.sink` into `terrain.wells`.
 Pictures: `node tools/check/tree.mjs <prefix> <port> spruce_tall:3,larch_mid:-1` (metres from the crown, negative: from the trunk); `SHAKE=0.9` runs into it.

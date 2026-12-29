@@ -1243,12 +1243,14 @@ export class TerrainView {
           wide3 = isWall.select(length(foot1x).mul(length(foot1y)).max(1e-8).sqrt(), 0).toVar(),
           px = max(length(dpx), length(dpy)).max(wide3);
         const wide = p.add(20000).div(40000),
-          cover = texture(coverTex, wide).toVar(),
+          // How fine to read is said by the slope and never left to the chip: it compares the dots side by side, and along a crest the one beside it is a mountain kilometres away. It then took the mean of the whole map, and every crest had dark dashes.
+          fine = (map, at, metres) => texture(map, at).grad(dpx.div(metres), dpy.div(metres)),
+          cover = fine(coverTex, wide, 40000).toVar(),
           known = smoothstep(19900, 19000, max(abs(p.x), abs(p.y))),
           open = mix(float(0.92), cover.g, known);
         cover.x.mulAssign(max(smoothstep(0.499, 0.4999, max(e.x, e.y)), smoothstep(1900, 2600, dist))); // painted woods: only from where the real trees end, or a strip 500 m wide lay dark between them
-        const ctlAt = texture(ctl, u).toVar(),
-          town = texture(roadTex, u).toVar(),
+        const ctlAt = fine(ctl, u, this.area.zw).toVar(),
+          town = fine(roadTex, u, this.area.zw).toVar(),
           well = far ? vec4(0) : wellFn(p).toVar(),
           fresh = tracks.snow && !far ? { cut: tracks.snow.cut(p, dpx, dpy, scans.grain).toVar(), shade: tracks.snow.shade(p, dpx, dpy, scans.grain).toVar() } : null, // the snow the board cuts itself (src/grain/)
           close = far ? null : tracks.close, // somebody walks: 3 mm cells round the feet (src/grain/close.js)

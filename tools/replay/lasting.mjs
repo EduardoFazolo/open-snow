@@ -17,7 +17,7 @@ for (const film of FILMS) {
     all.push(o.type === 'terrace' ? { ...o, people: 0 } : o);
   }
 }
-const out = process.argv[2] ?? new URL('../../src/replay/lasting.json', import.meta.url);
+const out = process.argv[2] ?? new URL('../../mountains/les-2-alpes/built/lasting.json', import.meta.url);
 writeFileSync(out, '[\n' + all.map(o => '  ' + JSON.stringify(o)).join(',\n') + '\n]\n');
 const count = {};
 for (const o of all) count[o.type] = (count[o.type] ?? 0) + 1;

@@ -3,7 +3,7 @@
 | What | Source | Licence |
 |---|---|---|
 | Where every tree stands and how tall it is | IGN LiDAR HD | Etalab 2.0 |
-| What kind of tree grows where (`public/trees/species.png`) | IGN BD Forêt v2, `LANDCOVER.FORESTINVENTORY.V2:formation_vegetale`, data.geopf.fr | Etalab 2.0 |
+| What kind of tree grows where (`mountains/les-2-alpes/species.png`) | IGN BD Forêt v2, `LANDCOVER.FORESTINVENTORY.V2:formation_vegetale`, data.geopf.fr | Etalab 2.0 |
 | Bark (`public/trees/bark.webp`) | upper half: Poly Haven `fir_tree_01`; lower half (larch, pine): grown by `cracked()` in `build.py`, only its fine grain comes from `pine_tree_01` | CC0 1.0 |
 | Needle and wood colours | measured from the twig scans of the same two models | CC0 1.0 |
 | Twigs, boughs, snow, trunks (`leaf`, `form`, `forest.*`) | grown by `tools/trees/build.py` | ours |

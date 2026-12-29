@@ -2,7 +2,7 @@
 // cabin, and where the sign with the lift's name hangs. Numbers alone (tests/queue.test.js); src/resort/gatework.js and hallwork.js draw them, src/people/queue.js fills them.
 import { Vector3 } from 'three';
 import { edgeAt, houses, within } from './halls.js';
-import { replaced } from './summit.js';
+import { replaced } from './own.js';
 import { anyNear, gun, mast } from '../people/spots.js';
 
 const { sin, cos, atan2, hypot, abs, min, max, floor, sign, PI } = Math;
@@ -33,9 +33,9 @@ export function standable(resort) {
   };
 }
 
-/** The survey's box round the bottom station of Crêtes stands where the hand-built one is open below: he and all others go through under it. */
+/** The survey's box round a station built by hand stands where that one is open below: he and all others go through under it. */
 export function openStation(boxes) {
-  for (let i = 0; i < boxes.length; i += 6) if (hypot(boxes[i] - replaced[0][0], boxes[i + 1] - replaced[0][1]) < 3 && min(boxes[i + 3], boxes[i + 4]) > 4) boxes[i] = 1e7;
+  for (let i = 0; i < boxes.length; i += 6) if (replaced.some(([x, z]) => hypot(boxes[i] - x, boxes[i + 1] - z) < 3) && min(boxes[i + 3], boxes[i + 4]) > 4) boxes[i] = 1e7;
 }
 /** Posts between the files and a rope along both sides, and a sign over the way in. */
 function lanes(slot, files, rows, faces) {

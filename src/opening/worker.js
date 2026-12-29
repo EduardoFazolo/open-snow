@@ -1,4 +1,4 @@
-// The loading screen's picture, drawn beside the game's own work (docs/HOW.md, "The loading screen"): dawn over the real slope below the Tête de la Toura. The further the
+// The loading screen's picture, drawn beside the game's own work (docs/HOW.md, "The loading screen"): dawn over a real slope. The further the
 // start is, the later the hour: the sun comes out behind the peak, and its light runs down the snow, over every point when it really reaches it (when.png, tools/opening/).
 const HOURS = [[0, 8.4], [0.16, 9], [0.42, 9.42], [0.62, 9.62], [1, 10]], // how far the start is, and what hour it is then
   // where the sun stands in the picture, hour by hour: across and up, -1 to 1

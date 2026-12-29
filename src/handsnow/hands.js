@@ -3,6 +3,7 @@
 // This file knows the person and the ground. What snow does under a hand is in clay.js, how it becomes part of the ground in worked.js; a ball that flies is
 // a lump.js of its own, looked at with look.js.
 // Places marked "own" are counted from his boots: forward, up, to the right.
+import { shelf } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { Lump } from './lump.js';
 import { Rolling, HEAVY } from './rolling.js';
@@ -60,7 +61,7 @@ export class Hands {
     Object.assign(this, { ground, walker, figure, tracks });
     this.snow = tracks.worked ?? null;
     this.roll = new Rolling(this);
-    if (this.snow) this.trim = new Trim({ clay: this.snow.clay, ready: (x, z) => this.snow.ready(x, z, 0.3), floor: (x, z) => this.floor(x, z), height: (x, z) => ground.height(x, z), store: openStore('open-snow-things' + this.snow.store), older: this.snow.store ? openStore('open-snow-things') : null });
+    if (this.snow) this.trim = new Trim({ clay: this.snow.clay, ready: (x, z) => this.snow.ready(x, z, 0.3), floor: (x, z) => this.floor(x, z), height: (x, z) => ground.height(x, z), store: openStore(shelf('open-snow-things' + this.snow.store)), older: this.snow.store ? openStore(shelf('open-snow-things')) : null });
   }
   /** Once the world can be drawn. */
   join(terrain, forest) {

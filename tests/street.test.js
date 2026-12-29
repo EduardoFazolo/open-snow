@@ -69,13 +69,13 @@ function half() {
   };
 }
 test('in the real village: many people, none in a house, and it costs little', { skip: !existsSync('data/baked/roads_4m.rg8') }, async () => {
-  const f = n => new Float32Array(read(n)), boxes = f('data/baked/buildings.box.f32'), l = points(lampfile(read('public/resort/lamps.bin')));
+  const f = n => new Float32Array(read(n)), boxes = f('data/baked/buildings.box.f32'), l = points(lampfile(read('mountains/les-2-alpes/town/lamps.bin')));
   const from = performance.now(), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, l), took = performance.now() - from;
   const { Town } = await import('../src/people/town.js');
   const trees = f('data/baked/trees.f32'), cells = new Uint32Array(read('data/baked/trees.cells.u32')), bg = new Map();
   for (let i = 0; i < boxes.length; i += 6) { const q = Math.hypot(boxes[i + 3], boxes[i + 4]) + 16; for (let x = Math.floor((boxes[i] - q) / 40); x <= (boxes[i] + q) / 40; x++) for (let z = Math.floor((boxes[i + 1] - q) / 40); z <= (boxes[i + 1] + q) / 40; z++) { const k = x * 4096 + z; bg.has(k) ? bg.get(k).push(i) : bg.set(k, [i]); } }
   const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees, bg, masts: [], cellAt: (x, z) => { const i = Math.floor((x + 9000) / 200), j = Math.floor((z + 8000) / 200); return i < 0 || j < 0 || i >= 90 || j >= 80 ? null : [cells[j * 90 + i], cells[j * 90 + i + 1]]; } };
-  const place = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }) }, { lamps: l, things: f('public/resort/street.f32') });
+  const place = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }) }, { lamps: l, things: f('mountains/les-2-alpes/town/street.f32') });
   const inside = (x, z) => (bg.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40)) ?? []).some(i => { const c = Math.cos(boxes[i + 2]), s = Math.sin(boxes[i + 2]), dx = x - boxes[i], dz = z - boxes[i + 1]; return Math.abs(dx * c + dz * s) < boxes[i + 3] + 0.15 && Math.abs(dz * c - dx * s) < boxes[i + 4] + 0.15; });
   for (const [name, x, z] of [['middle', -5901, 78], ['north', -5985, -1300], ['south', -6070, 150], ['Venosc', -6465, 2111]]) {
     const s = new Street({ ...place, roads: r, rnd: dice(3) }), watch = new Stopwatch();

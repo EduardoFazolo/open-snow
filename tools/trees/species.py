@@ -1,6 +1,6 @@
 """What really grows where: IGN BD Foret v2 (open licence Etalab 2.0) -> one small picture, 8 m a pixel, on the axes of the game's map.
   curl the layer LANDCOVER.FORESTINVENTORY.V2:formation_vegetale for BBOX 943000,6431000,961000,6447000 (EPSG:2154) as json, then
-  python species.py <file.json> public/trees/species.png
+  python species.py <file.json> mountains/les-2-alpes/species.png
 Grey level = class * 16: 0 open ground or heath, 1 broad-leaved, 2 larch, 3 spruce and fir (also "one conifer, not a pine": larch has a class of its own), 4 mountain and stone pine, 5 mixed conifers,
 6 mostly broad-leaved with conifers, 7 mostly conifers with broad-leaved, 8 open broad-leaved, 9 open mixed, 10 open conifers."""
 import json, sys

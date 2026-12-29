@@ -1,8 +1,10 @@
 // The map files the start needs. index.html runs this before the game's own code, which is some 280 files and a second of sums: the maps come in meanwhile.
-import { bring } from './bring.js';
+import { bring, bringOwn } from './bring.js';
+import { mountain } from './mountain.js';
 import { worth } from './packed/packed.js';
 
-export const bin = (n, o) => bring(`/data/baked/${n}`, o),
+const { at, files: there } = mountain.maps; // there: the maps this mountain has, if not all
+export const bin = (n, o) => (there && !there.includes(n) ? Promise.resolve(null) : bring(at + n, o)),
   json = async (n, o) => {
     const b = await bin(n, o);
     return b && JSON.parse(new TextDecoder().decode(b));
@@ -34,8 +36,8 @@ let files = Promise.all([
   then(() => bin('stones.bin', { optional: true })),
   then(() => bin('stone_shapes.bin', { optional: true })),
   then(() => json('resort.json')),
-  then(() => bring('/resort/ways.bin', { optional: true })),
-  then(() => bring('/resort/things.bin', { optional: true })),
+  then(() => bringOwn('town/ways.bin')),
+  then(() => bringOwn('town/things.bin')),
 ]);
 /** All of them, once: whoever takes them lets go of what he no longer needs. */
 export function mapFiles() {

@@ -1,3 +1,4 @@
+import { belt } from '../mountain.js';
 import { Forest as Trees } from '../trees/forest.js';
 import { kinds, layFingers } from '../trees/library.js';
 import { pruning } from './trees.js';
@@ -5,7 +6,7 @@ import { kindAt } from './species.js';
 import * as THREE from 'three/webgpu';
 import { texture } from 'three/tsl';
 import { lies } from '../trees/lying.js';
-// The forest of Les 2 Alpes: where every tree stands, what it is and how it keeps clear of rock and walls. How trees look and are drawn is in src/trees/,
+// The forest of the mountain: where every tree stands, what it is and how it keeps clear of rock and walls. How trees look and are drawn is in src/trees/,
 // which knows nothing of this place.
 const WALL = Math.tan((55 * Math.PI) / 180), LEDGE = Math.tan((48 * Math.PI) / 180);
 /** Which squares of 1.6 m have a tree: one bit each. */
@@ -88,7 +89,7 @@ export function crowds(resort) {
     return n;
   };
 }
-const FIR = kinds.findIndex(k => k.name === 'spruce_open'); // the tree on the roundabout (public/resort/things.bin)
+const FIR = kinds.findIndex(k => k.name === 'spruce_open'); // the tree on the roundabout (town/things.bin)
 /** What stands where: puts every tree on the ground and says what it is, four numbers a tree (see src/trees/forest.js). */
 export function stand(resort) {
   const T = resort.trees,
@@ -110,8 +111,8 @@ export function stand(resort) {
       room = trim[i * 3 + 2],
       near = crowd(i),
       closed = Math.min(near / 3, 1),
-      k = resort.firs?.some(f => Math.hypot(f.x - T[o], f.z - T[o + 2]) < 0.5) ? FIR : kindAt(T[o], T[o + 2], T[o + 1], h, part(u * 211.3), v, near),
-      up = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
+      k = resort.firs?.some(f => Math.hypot(f.x - T[o], f.z - T[o + 2]) < 0.5) ? FIR : kindAt(T[o] - resort.ground.west, T[o + 2] - resort.ground.north, T[o + 1], h, part(u * 211.3), v, near),
+      up = Math.min(Math.max((T[o + 1] - belt(1150)) / 750, 0), 1); // the higher it stands, the more snow it carries
     info[o] = k + 0.9 * closed;
     info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);
     info[o + 2] = u;

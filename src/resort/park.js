@@ -1,14 +1,13 @@
-// The snowpark of the winter, Freestyle Land above Toura. Its mounds are real and stand in the survey of the ground (ramps of 10 to 16 m,
+// The snowpark of the winter. Its mounds are real and stand in the survey of the ground (ramps of 10 to 16 m,
 // landings of 25 to 32 degrees, some 75 m apart); a survey from the air only rounds off what a park is ridden for: the lips.
 // So nothing is invented here but the last metres: each line is walked down, every mound that has a landing behind it is found from the
 // ground itself, and its ramp gets the even curve and the clean edge that the machines give it every evening. (The park on the glacier is
 // ridden in summer: its tables lie under the snow of the winter as the survey has them.)
 // Numbers only: tests/park.test.js, tools/check/park.mjs.
+import { mountain } from '../mountain.js';
 
-/** Lines of the park as they are ridden, down the hill: x, z. */
-export const LINES = [
-  { name: 'Freestyle Land', wide: 8, pts: [[-1880, 1935], [-1960, 1560]] },
-];
+/** Lines of the park as they are ridden, down the hill: { name, wide, pts: [[x, z], ...] }. */
+export const LINES = mountain.park ?? [];
 const DEG = Math.PI / 180,
   LEAST = 16 * DEG, // a lip flatter than this only makes him light
   MOST = 27 * DEG,

@@ -1,5 +1,10 @@
 // Real clouds: a field of water drops 33 km wide that repeats, lit by the sun through its own depth, and walked through by every look into the sky.
 // After Schneider and Vos (Guerrilla, "Nubis" 2015 to 2023), Hillaire (Frostbite 2016) and Wrenninge (light that goes round many times).
+import { belt, mountain, wgsl } from '../mountain.js';
+const HIGH = mountain.maps.wide.map(wgsl), // where the wide map's heights begin, and one step of them
+  at2 = p => `vec2<f32>(${p.map(wgsl).join(', ')})`,
+  { clear = [[0, 0], [1, 0]] } = mountain, // a line along the runs, x and z of its corners: no cloud of the mountains hangs over it. Without one, round the middle of the maps
+  away = clear.slice(1).map((p, i) => `off(at, ${at2(clear[i])}, ${at2(p)})`).reduce((a, b) => `min(${a}, ${b})`);
 export const SX = 384, // cells of the field, across
   SY = 64, // and up
   NOISE = 128,
@@ -50,7 +55,7 @@ export const smaller = /* wgsl */ `
 /** The mountains as the wind feels them, over the 40 km of land. r: rounded height, some 700 m wide. g: the country round it, 6 km wide. */
 export const crest = `
 @group(0) @binding(0) var peak: texture_2d<f32>; @group(0) @binding(1) var out: texture_storage_2d<rgba16float, write>;
-fn high(p: vec2<f32>) -> f32 { let c = textureLoad(peak, vec2<i32>(clamp((p + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0; return (c.x + c.y * 256.0) * 0.06 + 600.0; }
+fn high(p: vec2<f32>) -> f32 { let c = textureLoad(peak, vec2<i32>(clamp((p + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0; return (c.x + c.y * 256.0) * ${HIGH[1]} + ${HIGH[0]}; }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = (vec2<f32>(id.xy) + 0.5) / ${SX}.0 * 40000.0 - 20000.0; var a = 0.0; var b = 0.0; var w = 0.0;
   for (var y = -4; y < 5; y++) { for (var x = -4; x < 5; x++) { let o = vec2<f32>(f32(x), f32(y)); let k = exp(-dot(o, o) / 9.0); a += high(p + o * 115.0) * k; b += high(p + o * 850.0) * k; w += k; } }
@@ -68,11 +73,11 @@ fn hung(u: vec3<f32>) -> f32 {
   let lean = (N(vec3<f32>(u.x * 8.0, u.y * 1.7 + s, u.z * 8.0)).rgb - vec3<f32>(0.5, 0.45, 0.45)) * 0.045; let ux = u.x + lean.x; let uz = u.z + lean.z;
   let big = N(vec3<f32>(ux * 2.0, s + 0.37, uz * 3.0)).r; let mid = N(vec3<f32>(ux * 5.0, s + 0.71, uz * 7.0)).r; let lump = N(vec3<f32>(u.x * 13.0, u.y * 1.3 + s, u.z * 17.0)).r; let fine = N(vec3<f32>(u.x * 31.0, u.y * 2.6 + s, u.z * 37.0)).r;
   // not on the runs, or he rides in fog; and none at the edge of the land, where the field begins again
-  let clear = smoothstep(900.0, 2600.0, min(min(off(at, vec2<f32>(2900.0, 40.0), vec2<f32>(-3300.0, 700.0)), off(at, vec2<f32>(-3300.0, 700.0), vec2<f32>(-5045.0, -1709.0))), off(at, vec2<f32>(-5045.0, -1709.0), vec2<f32>(-7600.0, -1450.0)))) * smoothstep(20000.0, 17500.0, max(abs(at.x), abs(at.y)));
-  let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = 2350.0 + 1100.0 * big;
+  let clear = smoothstep(900.0, 2600.0, ${away}) * smoothstep(20000.0, 17500.0, max(abs(at.x), abs(at.y)));
+  let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = ${wgsl(belt(2350))} + 1100.0 * big;
   let heart = mix(level, c.r + 90.0, 0.6) + (lump - 0.5) * 500.0; let thick = (sat(there * 4.0) * (180.0 + 700.0 * mid) + 120.0 * sat(there * 8.0)) * clear + (lump - 0.5) * 700.0 * sat(there * 6.0) + (fine - 0.5) * 300.0 * sat(there * 6.0);
   let dy = y - heart; let bank = sat((thick - abs(dy) * select(1.0, 1.5, dy < 0.0)) / 760.0) * clear;
-  let rag = N(vec3<f32>(u.x * 3.0, s + 0.23, u.z * 8.0)).r * 0.6 + mid * 0.4; let up = 3500.0 + 700.0 * (big - 0.5); let shred = 0.42 * sat((rag - 0.56 + 0.1 * F.kind.x) * 5.0) * sat(1.0 - abs(y - up) / 260.0) * clear;
+  let rag = N(vec3<f32>(u.x * 3.0, s + 0.23, u.z * 8.0)).r * 0.6 + mid * 0.4; let up = ${wgsl(belt(3500))} + 700.0 * (big - 0.5); let shred = 0.42 * sat((rag - 0.56 + 0.1 * F.kind.x) * 5.0) * sat(1.0 - abs(y - up) / 260.0) * clear;
   return max(bank, shred);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
@@ -137,7 +142,7 @@ export const land = frame + /* wgsl */ `
 @group(1) @binding(0) var<uniform> first: vec4<u32>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
   let id = vec2<u32>(id0.x, id0.y + first.x * 8u); let at = (vec2<f32>(id) + 0.5) / ${LAND}.0 * 40000.0 - 20000.0; let c = textureLoad(peak, vec2<i32>(clamp((at + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0;
-  let y = (c.x + c.y * 256.0) * 0.06 + 600.0; let up = max(F.layer.x + 1.0 - y, 0.0) / max(F.sun.y, 0.05); let p = vec3<f32>(at.x, y, at.y) + F.sun.xyz * up; let h = (p.y - F.layer.x) / F.layer.y;
+  let y = (c.x + c.y * 256.0) * ${HIGH[1]} + ${HIGH[0]}; let up = max(F.layer.x + 1.0 - y, 0.0) / max(F.sun.y, 0.05); let p = vec3<f32>(at.x, y, at.y) + F.sun.xyz * up; let h = (p.y - F.layer.x) / F.layer.y;
   let g = 1.0 - textureSampleLevel(field, s, vec3<f32>((p.x - F.wind.x) / F.layer.z, clamp(h, 0.008, 0.992), (p.z - F.wind.y) / F.layer.z), 0.0).g;
   textureStore(out, id, vec4<f32>(select(0.05 + 0.95 * exp(-g * g * 22.0), 1.0, h > 1.0), 0.0, 0.0, 1.0)); }`;
 

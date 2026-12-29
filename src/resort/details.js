@@ -1,3 +1,4 @@
+import { belt } from '../mountain.js';
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
 import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
@@ -449,7 +450,7 @@ export function details(resort, v, basic, cores) {
     const put = (fn, u, h, d, w = 1, b = 1, k = 1, light = 0) =>
       fn(x + c * u - s * d, y + h * up, z + s * u + c * d, c, s, w, b, k, light);
     const hole = holes.get(a);
-    if (hole || (shells.has(seed) && (H < 12 || y > 2300))) {
+    if (hole || (shells.has(seed) && (H < 12 || y > belt(2300)))) {
       const loading = (shells.get(seed) ?? []).some(([px, pz, dx, dz, hall]) => {
         if (hall) return false; // it has its own opening
         const dot = dz * c - dx * s;
@@ -503,9 +504,9 @@ export function details(resort, v, basic, cores) {
         if (d < (hut?.d ?? 19) && (b - pz) * c - (a - px) * s > 0) hut = { d, px, pz, c, s };
       }
     }
-    const core = count >= 6 && H > 8 && y < 1950 && !shells.has(seed) && (!known || (!blank && !shop && family !== STONE && v[a + 48] !== 4)) ? Math.floor(count * (0.32 + 0.36 * seed)) : -1;
+    const core = count >= 6 && H > 8 && y < belt(1950) && !shells.has(seed) && (!known || (!blank && !shop && family !== STONE && v[a + 48] !== 4)) ? Math.floor(count * (0.32 + 0.36 * seed)) : -1;
     const recess = 0.38 + 0.47 * seed;
-    if (!blank && L > 1.4 && (y < 2150 || family === TIMBER)) {
+    if (!blank && L > 1.4 && (y < belt(2150) || family === TIMBER)) {
       if (shop && !(says & 16)) put(blind, L / 2, 2.52, 0, L - 0.1);
       if (shop) for (let j = 0, n; j < count; j += n) { // each lit shop whole, for its light on the wet road (src/snow/asphalt.js)
         n = Math.min(BAYS - ((j + wing) % BAYS), count - j);
@@ -526,7 +527,7 @@ export function details(resort, v, basic, cores) {
               put(shutter, u + k * (width * 0.5 + 0.133 * bay), f * 2.75 + (low + high) * 0.5, 0, bay * 0.2, ((high - low) * up) / 1.49);
         }
       }
-      for (let j = 0; j < L && y < 2150; j += 2.2) {
+      for (let j = 0; j < L && y < belt(2150); j += 2.2) {
         const u = Math.min(L, j + 1.1),
           low = (d) => resort.ground.height(x + c * (u + d), z + s * (u + d)),
           h = (low(0) - y) / up;

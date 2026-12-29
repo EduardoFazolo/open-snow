@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, cameraPosition, exp, float, instanceIndex, int, ivec2, length, log, max, mrt, normalize, positionGeometry, sampler, screenCoordinate, screenUV, step, texture, uniform, vec2, vec4, wgslFn } from 'three/tsl';
 import * as W from './clouds.wgsl.js';
+import { belt } from '../mountain.js';
 // Real clouds: a body of water drops over the mountains, to look at, to stand under and to fly through. A day of src/weather.js asks for them with `real`; on all other days nothing here
 // runs. The high ice cloud stays the painted one of src/main.js.
 const { SX, SY, NOISE, GROUP, LAND } = W,
@@ -13,11 +14,11 @@ const { SX, SY, NOISE, GROUP, LAND } = W,
   TURNS = { 1: [0], 2: [0, 3, 1, 2], 3: [0, 4, 8, 2, 3, 7, 1, 5, 6], 4: [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12] }; // which point of a square has its turn: far from the last one each time
 /** Skies to choose from. base and tall in metres above the sea, cover 0..1, flat: 0 heaped, 1 a layer, thick: drops per metre, torn: how deep the edges are cut, grow: how high they pile. */
 export const skies = {
-  torn: { name: 'Torn cloud on the mountains', base: 1500, tall: 2900, cover: 0.52, flat: 0, thick: 0.045, torn: 0.9, soft: 0.75, glow: 1.3, grow: 1, hung: 1, wide: 40000 },
-  fair: { name: 'Fair weather', base: 3300, tall: 1900, cover: 0.52, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.1 },
-  sea: { name: 'Sea of clouds', base: 1000, tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.5, soft: 0.7, grow: 1, silk: 0.4, glow: 1.45 },
-  broken: { name: 'Broken deck', base: 3300, tall: 900, cover: 0.62, flat: 1, thick: 0.04, torn: 0.9, soft: 0.28, grow: 1 },
-  towers: { name: 'Towers', base: 2700, tall: 4200, cover: 0.5, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.9 },
+  torn: { name: 'Torn cloud on the mountains', base: belt(1500), tall: 2900, cover: 0.52, flat: 0, thick: 0.045, torn: 0.9, soft: 0.75, glow: 1.3, grow: 1, hung: 1, wide: 40000 },
+  fair: { name: 'Fair weather', base: belt(3300), tall: 1900, cover: 0.52, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.1 },
+  sea: { name: 'Sea of clouds', base: belt(1000), tall: 900, cover: 0.92, flat: 1, thick: 0.045, torn: 0.5, soft: 0.7, grow: 1, silk: 0.4, glow: 1.45 },
+  broken: { name: 'Broken deck', base: belt(3300), tall: 900, cover: 0.62, flat: 1, thick: 0.04, torn: 0.9, soft: 0.28, grow: 1 },
+  towers: { name: 'Towers', base: belt(2700), tall: 4200, cover: 0.5, flat: 0, thick: 0.05, torn: 0.95, soft: 0.2, grow: 1.9 },
 };
 const shadeFn = wgslFn('fn cloudShadeOnLand(t: texture_2d<f32>, s: sampler, p: vec2<f32>) -> f32 { return mix(textureSampleLevel(t, s, clamp((p + 20000.0) / 40000.0, vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).r, 1.0, smoothstep(17500.0, 19700.0, max(abs(p.x), abs(p.y)))); } // no streaks beyond the land');
 export class Clouds {

@@ -1,4 +1,4 @@
-// The station of a chairlift with detachable grips, as the laser survey cut it open at both ends of Crêtes (the two are the same make) and as film r9 shows it
+// The station of a chairlift with detachable grips, as the laser survey cut one open at both its ends and as a film shows it
 // at 336 to 343 s and 1024 to 1040 s: a flat crest under snow, dark glass round the shoulders, a white sill, and a shallow keel under the machinery.
 // Metres from the rope: x across (the hangers run at 3.6), y up, z along, the rope arriving at the -z end. Shared by the hand-built stations and the everyday ones.
 import * as THREE from 'three/webgpu';

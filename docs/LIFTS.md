@@ -101,7 +101,7 @@ Kept as on the map, with masts of the usual measured height, because the laser c
 - Ropes thinner than a pixel are drawn one pixel wide, dark, and with a steady share of that pixel (about half up to 220 m, a seventh at 1300 m). Making them fainter by their true
   thickness lost them, and a blind test saw chairs floating. Far chairs keep at least 0.6 of their thin bars up to 300 m.
 - Gratings and thin rails on the pylons throw no shadow (`airy` in `src/resort/lifts.js`): as solid shadows they drew separate dark fingers across the slope. Slats and nets are drawn by how much of a pixel they cover.
-- `src/resort/plaza.js` holds what stands in the middle of film r9 and is built by hand: the restaurant with its sun deck, the gondola hall and garage behind it, the terminal, the lower
+- `mountains/les-2-alpes/built/plaza.js` holds what stands in the middle of film r9 and is built by hand: the restaurant with its sun deck, the gondola hall and garage behind it, the terminal, the lower
   station of Thuit Crêtes, the white station behind the restaurant and three huts. Sizes come from the film (829 to 945 s) and the survey. The survey's own shells there are listed under
   `gone` in `tools/resort/looks.json` and sink into the ground at load; they are not deleted, because other lists count on their order. The slanted roof comes from the laser (`great`).
 - Six ropes of the big gondola lie side by side: each takes 0.4 of a single rope's darkness (`bundle` in `src/resort.js`), or they add up to a dark band.

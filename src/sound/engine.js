@@ -1,3 +1,4 @@
+import { belt } from '../mountain.js';
 import { FilmSnow } from './film-snow.js';
 import { Bank, Weave } from './bank.js';
 import { Space } from './space.js';
@@ -115,7 +116,7 @@ const LIFE = {
   chough: [[70, 240], [70, 190], 30, c => c.day * c.calm * (1 - c.village * 0.7)],
   raven: [[120, 340], [70, 190], 25, c => c.day * c.calm * 0.8],
   dog_far: [[60, 190], [70, 180], 0, c => c.village * 0.7],
-  avalanche_blast_far: [[240, 700], [400, 700], 60, c => (c.hour > 7.5 && c.hour < 10.5 ? 1 : 0) * ramp(1700, 2300, c.high)],
+  avalanche_blast_far: [[240, 700], [400, 700], 60, c => (c.hour > 7.5 && c.hour < 10.5 ? 1 : 0) * ramp(belt(1700), belt(2300), c.high)],
   shovel: [[22, 70], [14, 60], 0, c => c.village * c.day * 0.8],
   flag_flap: [[40, 120], [18, 40], 7, c => c.village * c.day * ramp(0.45, 0.8, c.gust)],
   rope_tick: [[18, 55], [7, 26], 4, c => max(c.village, c.lift) * (0.25 + c.gust)],
@@ -1246,7 +1247,7 @@ export class GameAudio {
       day = sat(min(h - 6.2, 19.5 - h) / 1.4),
       night = 1 - sat(min(h - 5.4, 21 - h) / 1.6),
       evening = ramp(16.6, 18, h) * (1 - ramp(21.4, 22.6, h)),
-      high = s.altitude ?? 2200,
+      high = s.altitude ?? belt(2200),
       trees = sat((s.trees ?? 0) * 1.6),
       town = sat(s.village ?? 0),
       v = s.wind ?? s.speed ?? 0,
@@ -1256,7 +1257,7 @@ export class GameAudio {
       inside = s.lifted === 'cabin' ? 1 : 0,
       chair = s.lifted === 'chair' ? 1 : 0;
     const calm = 1 - ramp(0.1, 0.55, fast),
-      up = ramp(1500, 2700, high),
+      up = ramp(belt(1500), belt(2700), high),
       c = (this.c = {
         day,
         night,
@@ -1318,9 +1319,9 @@ export class GameAudio {
     this.#texture('wind_ridge', wind * open * (0.1 + 0.9 * gust) * (0.35 + 0.65 * up), 0, now, 0.8, 0.94 + 0.1 * gust);
     this.#texture('wind_drift', wind * open * gust * gust * calm * (0.3 + 0.7 * up), 0, now, 0.5);
     const bed = (0.25 + 0.75 * calm) * (1 - 0.8 * night) * still;
-    this.#texture('air_summit', bed * ramp(2300, 2950, high), 0, now, 1.4);
-    this.#texture('air_slope', bed * (1 - ramp(2300, 2950, high)) * (1 - 0.6 * trees) * (1 - 0.7 * town), 0, now, 1.4);
-    this.#texture('air_valley', bed * (1 - ramp(1700, 2300, high)) * (1 - 0.5 * town), 0, now, 1.4);
+    this.#texture('air_summit', bed * ramp(belt(2300), belt(2950), high), 0, now, 1.4);
+    this.#texture('air_slope', bed * (1 - ramp(belt(2300), belt(2950), high)) * (1 - 0.6 * trees) * (1 - 0.7 * town), 0, now, 1.4);
+    this.#texture('air_valley', bed * (1 - ramp(belt(1700), belt(2300), high)) * (1 - 0.5 * town), 0, now, 1.4);
     this.#texture('air_night', night * (0.3 + 0.7 * calm) * (1 - 0.35 * town), 0, now, 1.4);
     this.#texture('forest_day', trees * (0.35 + 0.65 * calm) * (0.45 + 0.55 * day), 0, now, 0.9);
     this.#texture('forest_wind', trees * (0.25 + 0.75 * gust) * (1 - 0.35 * fast), 0, now, 0.9);

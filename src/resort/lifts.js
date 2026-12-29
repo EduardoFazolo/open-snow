@@ -1,4 +1,4 @@
-import { ownStation } from './summit.js';
+import { ownStation } from './own.js';
 import { farLamps, farWindows } from './farlamps.js';
 import { bringLamps, LAMPS } from './lampfile.js';
 import { HALF, RAIL, canopy } from './terminal.js';

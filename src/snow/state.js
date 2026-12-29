@@ -2,6 +2,7 @@
 // No map of depths is kept. New snow is a running total for each way a place is used (left alone, a run, a salted road, trodden), and whoever clears a square only
 // notes how high the total stood then. Sun, frost and use follow from the hour, so any hour can be turned to at once; only what falls and settles needs time to pass.
 import { sunAt } from '../daytime.js';
+import { belt } from '../mountain.js';
 import { blackIce } from './asphalt.js';
 const N = 128, CELL = 8, // the squares round him that remember what their place is like
   SQUARE = 4, SLOTS = 1 << 14, // the squares that were cleared, and how many of them are kept
@@ -16,15 +17,16 @@ const N = 128, CELL = 8, // the squares round him that remember what their place
   HOW = { plough: 0, salt: 1, groom: 2, tread: 3 },
   LASTS = [8, 8, 5, 12], // hours until what they did no longer shows
   F = { sun: 0, wind: 5, busy: 6, home: 7, tilt: 8, high: 9, run: 10, rock: 11, trees: 12, ice: 13, bare: 14, stone: 15, way: 16, path: 17 }, WIDE = 18,
-  HIGH = 14; // metres in a step of the height that a square remembers
+  [VILLAGE, ...COLD] = [1650, 1650, 2200].map(belt), STORMY = [1850, 2700].map(belt), MORE = [1700, 3200].map(belt), // heights: half a degree by day; where snow stays loose; where the wind blows; where more of it falls
+  LOW = Math.max(0, Math.floor(belt(500))), HIGH = 14; // metres where the heights begin that a square remembers, and in a step of them
 const { sin, cos, min, max, abs, exp, floor, sqrt, hypot, PI } = Math,
   sat = v => (v < 0 ? 0 : v > 1 ? 1 : v),
   mix = (a, b, t) => a + (b - a) * t,
   ramp = (x, a, b) => ((x = sat((x - a) / (b - a))), x * x * (3 - 2 * x));
-/** The air over the snow in degrees: its lowest at seven, its highest at two; 6.5 degrees less every 1000 m. */
+/** The air over the snow in degrees: its lowest at seven, its highest at two; 6.5 degrees less every 1000 m, and as much colder as the woods end lower. */
 export const air = (y, hour, sunny) => {
   const h = hour < 7 ? hour + 24 : hour, c = h < 14 ? -cos((PI * (h - 7)) / 7) : 2 * (1 - (h - 14) / 17) ** 2 - 1; // under a clear sky most of the warmth is gone by nine in the evening
-  return 0.5 - 0.0065 * (y - 1650) - 3 * (1 - sunny) + 3.7 * (0.4 + 0.6 * sunny) * c;
+  return 0.5 - 0.0065 * (y - VILLAGE) - 3 * (1 - sunny) + 3.7 * (0.4 + 0.6 * sunny) * c;
 };
 
 export class SnowState {
@@ -202,7 +204,7 @@ export class SnowState {
     // The wind comes from the north-west. What stands up into it is blown bare, what lies behind or below something is filled. High up it blows, in the valley hardly.
     const far = 48, w = this.#low(x - far, z - far), e = this.#low(x + far, z + far), n = this.#low(x + far, z - far), q = this.#low(x - far, z + far), m = this.#low(x, z),
       shelter = 0.5 * ((w + e) / 2 - m) + 0.5 * ((n + q) / 2 - m) + 0.1 * (w - e) / 2;
-    p[F.wind] = 0.5 + 0.5 * max(-1, min(1, shelter / 8)) * ramp(y, 1850, 2700);
+    p[F.wind] = 0.5 + 0.5 * max(-1, min(1, shelter / 8)) * ramp(y, ...STORMY);
     p[F.busy] = this.traffic ? this.traffic.at(floor(x / 24), floor(z / 24)) : 0.4;
     let near = 32;
     const B = this.houses, list = this.#houses.get(floor(x / 40) * 4096 + floor(z / 40));
@@ -212,7 +214,7 @@ export class SnowState {
     }
     p[F.home] = near / 32;
     p[F.tilt] = min(tilt / 2, 1);
-    p[F.high] = sat((y - 500) / (HIGH * 255));
+    p[F.high] = sat((y - LOW) / (HIGH * 255));
   }
   /** ... and by what lies on it to the metre. */
   #here(x, z, p) {
@@ -238,18 +240,18 @@ export class SnowState {
     let open = 1;
     for (let t = 24; t < far && open > 0; t = t * 1.13 + 5) {
       const h = y + 1.5 + sun.rise * t, u = x + sun.dx * t, v = z + sun.dz * t;
-      if (h > 4100) break;
+      if (h > ground.over) break;
       let ridge;
       if (u > ground.west && v > ground.north && u < ground.west + ground.w * ground.step && v < ground.north + ground.h * ground.step) ridge = this.#low(u, v);
       else if (!ground.beyond || max(abs(u), abs(v)) >= 20000) break;
-      else ridge = ground.beyond[floor((v + 20000) / 80) * 500 + floor((u + 20000) / 80)] * 0.06 + 600;
+      else ridge = ground.beyond[floor((v + 20000) / 80) * 500 + floor((u + 20000) / 80)] * ground.wide[1] + ground.wide[0];
       open = min(open, 0.5 + (h - ridge) / (4 + 0.04 * t));
     }
     return ramp(open, 0, 1);
   }
   /** The rule. odd, patch: two slow and fast numbers of the place, 0 to 1, so that no slope is the same all over. */
   #judge(p, odd, patch, out, x = NaN, z = 0) {
-    const { hour, sunny } = this, L = this.#lies, m = this.#marks, y = p[F.high] * HIGH * 255 + 500, tilt = p[F.tilt] * 2, g = p[F.run], tree = p[F.trees];
+    const { hour, sunny } = this, L = this.#lies, m = this.#marks, y = p[F.high] * HIGH * 255 + LOW, tilt = p[F.tilt] * 2, g = p[F.run], tree = p[F.trees];
     // Sun and frost. Snow follows the sun by most of an hour, and at night it is colder than the air over it.
     const t = air(y, hour, sunny), s = (hour - 0.75 - HOURS[0]) / 1.5, k = min(max(floor(s), 0), 3),
       sun = sunny * (s < 0 ? p[0] * max(1 + s, 0) : s > 4 ? p[4] * max(5 - s, 0) : mix(p[k], p[k + 1], s - k)),
@@ -257,12 +259,12 @@ export class SnowState {
       melts = ramp(best, 2.5, 5.5) * (1 - p[F.ice]),
       frozen = hour > 12 ? ramp(hour, 16.2, 18.5) : 1 - ramp(hour, 8.7, 10.5), // skis and sun have broken the night's ice by half past ten
       wet = ramp(t - 3 + 9 * sun * (1 - 0.7 * tree), 2.5, 7) * ramp(hour, 10.5, 12.5) * (1 - p[F.ice]);
-    const wind = 2 * p[F.wind] - 1, scour = max(-wind, 0) * (1 - tree) * (1 - g), lee = max(wind, 0), more = mix(1, 1.4, ramp(y, 1700, 3200)), blown = more * (1 - 0.8 * scour) * (1 + 0.5 * lee) * (1 - 0.35 * tree) * (1 - 0.6 * ramp(tilt, 0.9, 1.6));
+    const wind = 2 * p[F.wind] - 1, scour = max(-wind, 0) * (1 - tree) * (1 - g), lee = max(wind, 0), more = mix(1, 1.4, ramp(y, ...MORE)), blown = more * (1 - 0.8 * scour) * (1 + 0.5 * lee) * (1 - 0.35 * tree) * (1 - 0.6 * ramp(tilt, 0.9, 1.6));
     // Snow nobody works.
     const beside = max(p[F.path], 1 - ramp(p[F.home] * 32, 1.2, 5)), // trodden: beside streets and round houses
       crust = ramp(best, 4, 8) * (1 - 0.6 * lee) * (1 - p[F.ice]),
       stone = 1 - 0.8 * sat(p[F.rock] * 2 - 0.6),
-      calm = mix(0.115, DEEP + 0.01, ramp(y, 1650, 2200)) * (1 - 0.88 * scour) * (1 + 0.55 * lee) * (1 - 0.6 * crust) * (1 - 0.15 * tree),
+      calm = mix(0.115, DEEP + 0.01, ramp(y, ...COLD)) * (1 - 0.88 * scour) * (1 + 0.55 * lee) * (1 - 0.6 * crust) * (1 - 0.15 * tree),
       newWild = mix(L[WILD] * blown, L[FOOT] * more, beside) * stone,
       wild = mix(calm * (0.74 + 0.52 * odd), 0.01 + 0.025 * odd, beside) * stone + newWild,
       wildIce = max(0.4 * crust * frozen, 0.3 * scour, 0.35 * beside * melts * frozen) * (1 - ramp(newWild, 0, 0.08)),
@@ -340,7 +342,7 @@ export class SnowState {
     if (o < 0) return;
     for (let k = 0; k < WIDE; k++) p[k] = this.#cells[o + k] / 255;
     this.#cleared((i + 0.5) * CELL, (j + 0.5) * CELL);
-    const s = this.#judge(p, 0.5, 0.5, this.#cell), a = 255 * sqrt(min(s.new / THICK, 1)) + 0.5, b = 255 * s.ice + 0.5, c = 255 * s.wet + 0.5, e = 255 * s.ribs + 0.5, y = p[F.high] * HIGH * 255 + 500, f = 255 * sqrt(min((mix(1, 1.4, ramp(y, 1700, 3200)) * this.#onRoad(i, j)) / THICK, 1)) + 0.5;
+    const s = this.#judge(p, 0.5, 0.5, this.#cell), a = 255 * sqrt(min(s.new / THICK, 1)) + 0.5, b = 255 * s.ice + 0.5, c = 255 * s.wet + 0.5, e = 255 * s.ribs + 0.5, y = p[F.high] * HIGH * 255 + LOW, f = 255 * sqrt(min((mix(1, 1.4, ramp(y, ...MORE)) * this.#onRoad(i, j)) / THICK, 1)) + 0.5;
     const g = 255 * this.#frost + 0.5;
     if (this.field.more[q] !== (f | 0) || this.field.more[q + 3] !== (g | 0)) (this.field.more[q] = f), (this.field.more[q + 3] = g), (this.#dirty = true);
     if (d[q] === (a | 0) && d[q + 1] === (b | 0) && d[q + 2] === (c | 0) && d[q + 3] === (e | 0)) return;

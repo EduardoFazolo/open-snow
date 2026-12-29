@@ -8,7 +8,7 @@ Building shells, canopy positions, the height field, roads and the simplified Av
 
 The existing Resort constructor and update, ride, collision and shadow interfaces are unchanged. It reads the ten-float building vertices, indices, collision rectangles, lidar crowns, spatial offsets and resort JSON. Supply fresh vertex buffers per constructor because the detail pass edits them in place. Lamps use raw.lamps when supplied or /data/baked/lamps.f32 otherwise. The new street instances load from /resort/street.f32 through Vite's public directory. No main.js edits are needed.
 
-Regenerate public/resort/street.f32 with `node tools/resort/streets.mjs` from the project root after rebaking roads or buildings. Each record has nine little-endian floats for model ID, world x/y/z, cosine, sine and three scales. The generator samples roads_4m.rg8 at lamp positions to find kerbs, rejects steep or obstructed parking sites and casts rays out from wall bays to select paths to the road. Furniture is decorative and has no extra collision shapes.
+Regenerate mountains/les-2-alpes/town/street.f32 with `node tools/resort/streets.mjs` from the project root after rebaking roads or buildings. Each record has nine little-endian floats for model ID, world x/y/z, cosine, sine and three scales. The generator samples roads_4m.rg8 at lamp positions to find kerbs, rejects steep or obstructed parking sites and casts rays out from wall bays to select paths to the road. Furniture is decorative and has no extra collision shapes.
 
 ## Scanned finishes
 
@@ -26,7 +26,7 @@ Save the 1k JPG diffuse and OpenGL normal files as `<asset_id>_diff.jpg` and `<a
 
 ## Village light on terrain
 
-Run `node tools/resort/spill.mjs` after changing the building or lamp bake or the window layout. The original procedural light map in `public/resort/spill.rg8` contains 1024 × 2048 pairs of bytes: the warm light of rooms, restaurants and lamps, and the white light of the shops along the avenue (`src/resort/shops.js`). Each texel covers 1.5 metres, starting at world x −6656, z −2048 and increasing towards positive x and z. The outer border is black. The bake uses the three lowest floors, the same occupancy function as the façades and a narrow pool under each surveyed lamp. It approximates indirect light without testing occlusion.
+Run `node tools/resort/spill.mjs` after changing the building or lamp bake or the window layout. The original procedural light map in `mountains/les-2-alpes/town/spill.rg8` contains 1024 × 2048 pairs of bytes: the warm light of rooms, restaurants and lamps, and the white light of the shops along the avenue (`src/resort/shops.js`). Each texel covers 1.5 metres, starting at world x −6656, z −2048 and increasing towards positive x and z. The outer border is black. The bake uses the three lowest floors, the same occupancy function as the façades and a narrow pool under each surveyed lamp. It approximates indirect light without testing occlusion.
 
 The existing terrain constructor already calls villageSpill() and adds its result to the terrain light using the dusk multiplier. The RG8 texture uses linear filtering. The bake feathers the rear and outside boundaries of each pool. Wall offsets and building occupancy thresholds must agree in architecture.js, facade.js and the spill bake.
 

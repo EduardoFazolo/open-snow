@@ -1,3 +1,5 @@
+import { overview } from './lay.js';
+import { mountain } from './mountain.js';
 import { Vector3 } from 'three';
 import { LEVEL } from './ui/level.js';
 import { Sight } from './ui/sight.js';
@@ -26,9 +28,10 @@ export class UI {
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
     el.innerHTML = `<div id="shade"></div><div id="where"><i style="background:#fff"></i></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
-      <div id="map" class="off"><canvas></canvas><div id="head"><strong>Les 2 Alpes</strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
+      <div id="map" class="off"><canvas></canvas><div id="head"><strong></strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
       <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
+    el.querySelector('#head strong').textContent = mountain.name;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
     this.dial = $('dial').getContext('2d');
@@ -223,10 +226,10 @@ export class UI {
     }
     return Math.min(Math.max(this.play.cam.position.distanceTo(this.play.at), 3), 12);
   }
-  /** The view of the mountain that opens over him, still looking the way he looks. From the title: all of the resort, from the south. */
+  /** The view of the mountain that opens over him, still looking the way he looks. From the title: all of the resort. */
   #over() {
     const { at, dir } = this.play;
-    if (this.whole) return { x: -1900, z: 500, d: 7200, a: -0.35 };
+    if (this.whole) return { ...(mountain.overview ?? overview(this.ground, this.resort.data)) };
     return { x: at.x + dir.x * 350, z: at.z + dir.z * 350, d: 2100, a: Math.atan2(dir.x, -dir.z) };
   }
   #home = null; // the ride's own view, to come back to
@@ -393,8 +396,8 @@ export class UI {
     this.$('mast').querySelector('p').innerHTML = paused && this.lost
       ? '<b>The pad is gone.</b>Plug it in again, or go on with the keys.'
       : paused
-      ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${high(t.drop)} down` : 'Les 2 Alpes'}`
-      : '<b>Les 2 Alpes</b>From the Dôme de la Lauze to the village. No score, no timer. Go where you like.';
+      ? `<b>${high(p.y)}</b>${t.m > 30 ? `${metres(t.m)} ridden, ${high(t.drop)} down` : mountain.name}`
+      : `<b>${mountain.name}</b>${mountain.about ?? ''} No score, no timer. Go where you like.`;
     requestAnimationFrame(() => this.#point(this.$('go')));
   }
   /** One line glides from word to word. */

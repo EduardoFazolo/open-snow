@@ -97,5 +97,5 @@ for (let i = 0; i < lamps.length; i += 3) {
     occupied.push([A, B]);
   }
 }
-fs.writeFileSync('public/resort/street.f32', new Float32Array(list));
+fs.writeFileSync('mountains/les-2-alpes/town/street.f32', new Float32Array(list));
 console.log(doors.size, list.length / 9);

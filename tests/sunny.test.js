@@ -10,7 +10,7 @@ test('a mountain beyond the edge of the map puts the rider in shade, and only be
     g = flat();
   for (let j = 2200; j < 2240; j++) peak.fill((1800 - 600) / 0.06, j * 4000, (j + 1) * 4000); // 800 m high, two kilometres south of the edge
   assert.equal(g.sunny(256, 1001, 256, south(0.3)), 1, 'without the land outside nobody knows it');
-  g.around(peak);
+  g.around(peak, { wide: [600, 0.06], top: 4100 });
   assert.equal(g.sunny(256, 1001, 256, south(0.3)), 0);
   assert.equal(g.sunny(256, 1001, 256, south(0.6)), 1, 'a high sun comes over it');
   assert.equal(g.sunny(256, 1001, 256, { x: 0, y: 0.3, z: -0.95 }), 1, 'from the other side nothing stands in the way');

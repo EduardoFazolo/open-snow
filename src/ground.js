@@ -1,4 +1,4 @@
-// The real Les 2 Alpes surface on the CPU. The terrain shader evaluates the same cubic
+// The surface of the mountain on the CPU. The terrain shader evaluates the same cubic
 // B-spline over the same numbers, so what you see is what you ride.
 export class Ground {
   constructor(meta, heights, control) {
@@ -147,9 +147,12 @@ export class Ground {
   height(x, z) {
     return this.sample(x, z).y;
   }
+  over = Infinity; // above every summit
   beyond = null; // the land outside this map, a number every 80 m, 40 km each way: only for `sunny`
-  /** peak: the wide map, 4000 by 4000, a height every 10 m. Half a megabyte is kept of it: between the middle and the top of each piece. */
-  around(peak) {
+  /** peak: the wide map, 4000 by 4000, a height every 10 m. Half a megabyte is kept of it: between the middle and the top of each piece.
+      wide, top: how high its numbers begin and how much one step is, and a height no summit reaches (src/mountain.js, maps). */
+  around(peak, { wide, top: over }) {
+    Object.assign(this, { wide, over });
     const n = 500,
       out = new Uint16Array(n * n);
     for (let j = 0; j < n; j++)
@@ -180,11 +183,11 @@ export class Ground {
       const h = y + rise * t,
         px = x + dx * t,
         pz = z + dz * t;
-      if (h > 4100) break; // above every summit
+      if (h > this.over) break;
       let ridge;
       if (px > this.west + 8 && pz > this.north + 8 && px < east && pz < south) ridge = this.height(px, pz);
       else if (!this.beyond || Math.max(Math.abs(px), Math.abs(pz)) >= 20000) break;
-      else ridge = this.beyond[Math.floor((pz + 20000) / 80) * 500 + Math.floor((px + 20000) / 80)] * 0.06 + 600 - (t * t) / 14.8e6;
+      else ridge = this.beyond[Math.floor((pz + 20000) / 80) * 500 + Math.floor((px + 20000) / 80)] * this.wide[1] + this.wide[0] - (t * t) / 14.8e6;
       open = Math.min(open, 0.5 + (h - ridge) / (0.6 + 0.012 * t));
     }
     open = Math.max(open, 0);

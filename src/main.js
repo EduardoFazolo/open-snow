@@ -81,6 +81,8 @@ import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { bin, json, mapFiles } from './maps.js';
+import { mountain } from './mountain.js';
+import { summit, title } from './lay.js';
 import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
@@ -135,7 +137,7 @@ const walls = // ?walls=0: without, to compare
   (await json('walls.json', { optional: true })
     .then(index => {
       if (!index) return null;
-      const files = index.starts.map((_, i) => part(`/data/baked/walls${i}.bin`));
+      const files = index.starts.map((_, i) => part(`${mountain.maps.at}walls${i}.bin`));
       return [
         index,
         (from, to) => {
@@ -147,7 +149,7 @@ const walls = // ?walls=0: without, to compare
     })
     .catch(() => null));
 const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
-  stoneField = new StoneField(q.get('stones') === '0' ? none : (st ?? none), ss); // ?stones=0: without, to compare
+  stoneField = new StoneField(q.get('stones') === '0' ? none : (st ?? none), ss, meta, mountain.maps.stones); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
 leaveIslands(ground, resortData); // no groomer gets close to a pylon
@@ -156,7 +158,7 @@ const { halls, none: hallless } =
 digOut(halls, ground);
 moveIn(halls);
 if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
-ground.pack().around(new Uint16Array(peak)); // from here on two bytes a height
+ground.pack().around(new Uint16Array(peak), mountain.maps); // from here on two bytes a height
 h = null;
 document.body.append(renderer.domElement);
 const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak
@@ -857,13 +859,15 @@ play.onSkip = s => {
   relight(true);
   ui.say(`${Math.max(1, Math.round(s / 60))} min later`);
 };
-// Title view: a slow drift high over the village, the whole mountain behind it and the valley of the Vénéon full of mist.
+// Title view: a slow drift high over the valley, the whole mountain behind it.
 let drift = 0;
+const over = mountain.title ?? title(ground, resortData);
 function idle(dt) {
+  const { from, to, sway, turn } = over;
   drift += dt * 0.012;
   const s = Math.sin(drift);
-  cam.position.set(-7500 + s * 330, 2790 + 50 * Math.cos(drift * 0.7), -1420 - s * 520);
-  cam.lookAt(-2300, 1480, 900 + s * 160);
+  cam.position.set(from[0] + s * sway[0], from[1] + sway[1] * Math.cos(drift * 0.7), from[2] - s * sway[2]);
+  cam.lookAt(to[0], to[1], to[2] + s * turn);
 }
 /** Is the camera out of his head just now? Then he has one. */
 function watch() {
@@ -1049,8 +1053,8 @@ window.game = {
     const e = resort.exit(resort.data.lifts.find(l => l.name === q.get('lift')));
     play.start(e.x, e.z, e.back, 0);
   } else {
-    const n = ground.normal(2440, 40, new THREE.Vector3());
-    play.start(2440, 40, Math.atan2(n.x, -n.z), 4);
+    const [x, z] = mountain.start ?? summit(ground, resort.data), n = ground.normal(x, z, new THREE.Vector3());
+    play.start(x, z, Math.atan2(n.x, -n.z), 4);
   }
   play.update(0);
 }

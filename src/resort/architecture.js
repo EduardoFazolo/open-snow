@@ -1,3 +1,4 @@
+import { mountain } from '../mountain.js';
 import { shop } from './shops.js';
 // Which look a house has stands in resort.json (houses: seed, look), written by tools/resort/houses.py from what survey, laser and map know of it.
 // 0: plaster below, wood above; 1: wood; 2, 3, 5: blocks in concrete with bands of wood, posts of wood, dark panels; 4: plaster with a wooden top storey;
@@ -24,23 +25,8 @@ export function wingOffset(x, z) {
   return (Math.round(x * 13 + z * 29) & 127) + 1;
 }
 
-// Surveyed avenue centreline, simplified in local terrain coordinates.
-const avenue = [
-  [-6088, -1652],
-  [-5940, -1367],
-  [-5901, -1236],
-  [-5903, -1186],
-  [-5950, -961],
-  [-5934, -876],
-  [-5897, -741],
-  [-5907, -603],
-  [-5916, -555],
-  [-6061, -243],
-  [-6120, -33],
-  [-6102, 38],
-  [-6060, 126],
-  [-6063, 199],
-];
+// The middle of the street with the shops, from north to south, if the survey only knows that there are shops and not where.
+const { avenue = [] } = mountain.village ?? {};
 /** What is sold behind the ground floor of a wall. 0: no shop. Else 1 + a digit to the base of 5 for each shop from the left (src/resort/shops.js): 0 nobody knows, 1 skis, 2 clothes, 3 food and presents, 4 restaurant.
  *  says: what tools/resort/houses.py wrote there. 1: the map knows a shop here (what it sells: from 64 on), 32: the survey calls the house commercial, then its side to the avenue is taken for shops. */
 export function trade(says, L, H, x, z, nx) {

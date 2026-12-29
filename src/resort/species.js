@@ -1,12 +1,14 @@
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
+import { belt } from '../mountain.js';
 import { kinds } from '../trees/library.js';
-// What really grows where in Les 2 Alpes: the official forest map, and which of our trees stands for it at a given height and in a given crowd.
-const mapI = await bring('/trees/species.png').then(b => createImageBitmap(new Blob([b], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-const W = mapI.width,
-  H = mapI.height,
+// What really grows where: a map of the forest if the mountain has one (species.png in its folder, 8 m a point from the corner of the near map), and which of our trees stands for it at a given
+// height and in a given crowd. Without a map the height above the sea alone decides.
+const mapI = await bringOwn('species.png').then(b => b && createImageBitmap(new Blob([b], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+const W = mapI?.width ?? 1,
+  H = mapI?.height ?? 1,
   map = new Uint8Array(W * H), // one number a point: the picture is grey, and four times as much would stay here for ever
   no = Object.fromEntries(kinds.map((k, i) => [k.name, i]));
-{
+if (mapI) {
   const canvas = new OffscreenCanvas(W, H),
     ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(mapI, 0, 0);
@@ -28,18 +30,18 @@ const SHARE = {
   9: [0.3, 0.22, 0.08, 0.4],
   10: [0.34, 0.36, 0.28, 0.02],
 };
-/** The kind of tree for a place, a height above the sea and a height of its own. u, v: two random numbers of that tree. crowd: neighbours of its size. */
+/** The kind of tree for a place (x and z counted from the corner of the near map), a height above the sea and a height of its own. u, v: two random numbers of that tree. crowd: neighbours of its size. */
 export function kindAt(x, z, y, h, u, v, crowd = 0) {
-  const i = Math.min(Math.max(Math.floor((x + 9000) / 8), 0), W - 1),
-    j = Math.min(Math.max(Math.floor((z + 8000) / 8), 0), H - 1);
+  const i = Math.min(Math.max(Math.floor(x / 8), 0), W - 1),
+    j = Math.min(Math.max(Math.floor(z / 8), 0), H - 1);
   let s = SHARE[map[j * W + i] >> 4];
   if (!s) {
     // open ground: single trees follow the height above the sea
-    const up = Math.min(Math.max((y - 1350) / 500, 0), 1);
+    const up = Math.min(Math.max((y - belt(1350)) / 500, 0), 1);
     s = [0.36 - 0.1 * up, 0.16 + 0.3 * up, 0.04 + 0.22 * up, 0.44 * (1 - up)];
   }
   s = [...s];
-  if (y > 1850) s[3] *= Math.max(0, 1 - (y - 1850) / 200);
+  if (y > belt(1850)) s[3] *= Math.max(0, 1 - (y - belt(1850)) / 200);
   let t = u * (s[0] + s[1] + s[2] + s[3]),
     k = 0;
   while (k < 3 && (t -= s[k]) > 0) k++;
@@ -50,7 +52,7 @@ export function kindAt(x, z, y, h, u, v, crowd = 0) {
   if (h < 17 && crowd < 0.5 && v > 0.12) return no.spruce_open; // alone in the light it keeps its boughs down to the snow and grows broad
   if (h < 7.4) return no.spruce_young;
   if (v < 0.09) return no.spruce_storm;
-  const high = Math.min(Math.max((y - 1350) / 450, 0), 1); // the higher, the narrower and the more loaded
+  const high = Math.min(Math.max((y - belt(1350)) / 450, 0), 1); // the higher, the narrower and the more loaded
   if (h > 12 && crowd > 3) return no.spruce_stand;
   if (h > 14.5) return no[v < 0.2 + 0.5 * high ? 'spruce_slim' : 'spruce_tall'];
   return no[v < 0.36 - 0.2 * high ? 'spruce_green' : v < 0.68 ? 'spruce_b' : 'spruce_mid'];

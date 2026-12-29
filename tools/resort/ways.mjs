@@ -1,6 +1,6 @@
-// Where cars drive and people walk in the snow of the streets: public/resort/ways.bin, read by src/snow/street.js. node tools/resort/ways.mjs <raw>
+// Where cars drive and people walk in the snow of the streets: mountains/les-2-alpes/town/ways.bin, read by src/snow/street.js. node tools/resort/ways.mjs <raw>
 // <raw>/vector/troncon_de_route.json: the real roads with their widths (IGN BD TOPO, `python3 tools/fetch_data.py <raw> vector`). The paths follow the house
-// walls and lead out of every door of public/resort/street.f32. Run it again after streets.mjs or a new bake of the houses.
+// walls and lead out of every door of mountains/les-2-alpes/town/street.f32. Run it again after streets.mjs or a new bake of the houses.
 import fs from 'node:fs';
 import { Ground } from '../../src/ground.js';
 import { pack, under, inside } from '../../src/snow/ways.js';
@@ -8,7 +8,7 @@ import { smooth as soft, thin, winter } from './lines.mjs';
 import { STREETS, fitted, lampsOut, lay, measured, parkedIn, reach } from './measured.mjs';
 const raw = process.argv[2], { hypot, max, min, abs, floor, round, cos, sin, sign } = Math;
 const read = n => fs.readFileSync(n), floats = n => new Float32Array(new Uint8Array(read(n)).buffer);
-const meta = JSON.parse(read('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), read('data/baked/control_4m.rgba')), lamps = lampsOut(floats('data/baked/lamps.f32')), boxes = floats('data/baked/buildings.box.f32'); let things = floats('public/resort/street.f32');
+const meta = JSON.parse(read('data/baked/terrain.json')), ground = new Ground(meta, floats('data/baked/height_2m.f32'), read('data/baked/control_4m.rgba')), lamps = lampsOut(floats('data/baked/lamps.f32')), boxes = floats('data/baked/buildings.box.f32'); let things = floats('mountains/les-2-alpes/town/street.f32');
 
 const grid = (list, size, reach, xz) => { const m = new Map(); list.forEach((v, i) => { const [x, z] = xz(v), r = reach(v); for (let a = floor((x - r) / size); a <= floor((x + r) / size); a++) for (let b = floor((z - r) / size); b <= floor((z + r) / size); b++) { const k = a * 65536 + b; m.has(k) ? m.get(k).push(v) : m.set(k, [v]); } }); return (x, z) => m.get(floor(x / size) * 65536 + floor(z / size)) ?? []; };
 const houses = []; for (let i = 0; i < boxes.length; i += 6) houses.push([...boxes.subarray(i, i + 5)]);
@@ -90,7 +90,7 @@ const main2 = [], before = grid(paved.flat(), 12, () => 6, p => p); for (const m
   }
 }
 const pavedAt = grid(paved.flat(), 12, () => 6, p => p), stone = (x, z) => pavedAt(x, z).reduce((m, p) => min(m, hypot(p[0] - x, p[1] - z)), 9) - PAVE / 2; // metres from the edge of the nearest pavement
-// What stood there makes room: cars park between road and pavement, half on the snow, never on a crossing; benches, signs and racks go behind it. (public/resort/street.f32 is changed in place; a second run finds nothing left to move.)
+// What stood there makes room: cars park between road and pavement, half on the snow, never on a crossing; benches, signs and racks go behind it. (mountains/les-2-alpes/town/street.f32 is changed in place; a second run finds nothing left to move.)
 // In the measured streets they stand in the bays that are painted there: those the list has already, then as many more as are missing.
 { const old = []; for (let i = 0; i < things.length; i += 9) if ((things[i] === 1 || things[i] === 7) && measured(things[i + 1], things[i + 3])) old.push(i);
   const more = []; let k = 0; for (const [x, z, c, s, kind] of STREETS.flatMap(parkedIn)) { if (wall(x, z) < 1.6 || stone(x, z) < 0.5) continue; const row = [kind, x, ground.height(x, z), z, c, s, 1, 1, 1]; k < old.length ? things.set(row, old[k]) : more.push(...row); k++; }
@@ -131,7 +131,7 @@ for (let i = 0; i < things.length; i += 9) {
   if (!to) continue;
   const L = hypot(to[0] - x, to[1] - z), k = 1 - (to[2] * 0.3) / L, out = min(3, L * 0.4), way = [[x - s * 0.7, z + c * 0.7], [x - s * out, z + c * out], [x + (to[0] - x) * k, z + (to[1] - z) * k]]; put(soft(way, 0.9, 3), 0, 2); doors++;
 }
-// Round posts with a rope from one to the next, between the bank and the pavement (docs/VILLAGE.md): in stretches, none before a crossing, a door's path, a parked car or a lamp. public/resort/posts.bin: x, z as floats, in order;
+// Round posts with a rope from one to the next, between the bank and the pavement (docs/VILLAGE.md): in stretches, none before a crossing, a door's path, a parked car or a lamp. mountains/les-2-alpes/town/posts.bin: x, z as floats, in order;
 // two that stand less than 3.1 m apart have the rope between them (src/resort/avenue.js).
 const posts = []; paved.forEach((part, id) => {
   if (main2.includes(part)) return; // below
@@ -150,7 +150,7 @@ for (const m of STREETS) for (const [s0, s1, o] of m.posts) for (let s = s0; s <
   posts.push(x, z);
 }
 // What the plough leaves beside a bare road: a bank of old, lumpy snow, one lump every two metres or so; none where a road or a door's path comes in, before a wall, on a run or where a car stands.
-// public/resort/banks.bin, twelve bytes each: x, z as floats, then its heading (256 to the turn; the road lies on its left), how broad and how high (50 to the metre), and a number of its own. Sorted into squares of 24 m. Read by src/resort/banks.js.
+// mountains/les-2-alpes/town/banks.bin, twelve bytes each: x, z as floats, then its heading (256 to the turn; the road lies on its left), how broad and how high (50 to the metre), and a number of its own. Sorted into squares of 24 m. Read by src/resort/banks.js.
 const across = grid(segments, 24, ([a, b, c, d]) => hypot(c - a, d - b) / 2 + 6, ([a, b, c, d]) => [(a + c) / 2, (b + d) / 2]), cars = []; for (let i = 0; i < things.length; i += 9) if (things[i] === 1 || things[i] === 7) cars.push([things[i + 1], things[i + 3], things[i + 4], things[i + 5]]);
 // How far a place is from a car's outline: 4.5 m long, 1.9 wide. A bank runs on before the noses of parked cars, close up to them.
 const bumper = (c, x, z) => { const X = x - c[0], Z = z - c[1], a = abs(X * c[2] + Z * c[3]) - 2.25, b = abs(X * c[3] - Z * c[2]) - 0.95; return max(a, b) < 0 ? max(a, b) : hypot(max(a, 0), max(b, 0)); };
@@ -175,15 +175,15 @@ for (const r of roads) if (++from && r.bare && !r.arm) for (const side of [-1, 1
   }
 }
 const bytes = pack(segments, meta);
-fs.writeFileSync('public/resort/ways.bin', bytes);
+fs.writeFileSync('mountains/les-2-alpes/town/ways.bin', bytes);
 // Last look, as the game sees it: none on a road, none beyond the map.
 const map = under(new ArrayBuffer((meta.width >> 2) * (meta.height >> 2) * 8), bytes.buffer, meta), lie = banks.filter(b => { const { bare } = inside(map, meta, b.x, b.z); return bare < -0.05 && bare > -3; }), square = b => floor(b.x / 24) * 4096 + floor(b.z / 24);
 for (let i = posts.length - 2; i >= 0; i -= 2) { const { bare, stone } = inside(map, meta, posts[i], posts[i + 1]); if (bare > -0.22 || stone > -0.02) posts.splice(i, 2); }
-fs.writeFileSync('public/resort/posts.bin', new Float32Array(posts));
+fs.writeFileSync('mountains/les-2-alpes/town/posts.bin', new Float32Array(posts));
 for (let i = 0; i < things.length; i += 9) if (isCar(i) && inside(map, meta, ...from5(i)).stone > -0.42) things[i + 1] += 1e5;
-fs.writeFileSync('public/resort/street.f32', things);
+fs.writeFileSync('mountains/les-2-alpes/town/street.f32', things);
 lie.sort((a, b) => square(a) - square(b));
 const heaps = new DataView(new ArrayBuffer(12 * lie.length));
 lie.forEach((b, i) => { heaps.setFloat32(12 * i, b.x, true); heaps.setFloat32(12 * i + 4, b.z, true); [((b.a / (2 * Math.PI)) * 256 + 512) & 255, min(round(b.wide * 50), 255), min(round(b.high * 50), 255), floor(b.own * 256)].forEach((v, k) => heaps.setUint8(12 * i + 8 + k, v)); });
-fs.writeFileSync('public/resort/banks.bin', new Uint8Array(heaps.buffer));
+fs.writeFileSync('mountains/les-2-alpes/town/banks.bin', new Uint8Array(heaps.buffer));
 console.log('roads', roads.length, 'walks', walks, 'm, doors', doors, 'pieces', segments.length, 'file', bytes.length, 'pavement', round(stones), 'm, zebra crossings', zebra.length, 'posts', posts.length / 2, 'things moved', moved, 'bare km', (segments.filter(s => s[6] && s[4]).reduce((a, s) => a + hypot(s[2] - s[0], s[3] - s[1]), 0) / 1000).toFixed(1), 'lumps of the plough', lie.length);

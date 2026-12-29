@@ -1,5 +1,5 @@
 import { hardwareFinish } from './finishes.js';
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
 import * as THREE from 'three/webgpu';
 import {
   smoothstep,
@@ -59,7 +59,7 @@ function heap() {
   return g;
 }
 export async function streetFurniture(resort, basic) {
-  const bytes = await bring('/resort/street.f32', { optional: true });
+  const bytes = await bringOwn('town/street.f32');
   if (!bytes) return;
   const data = new Float32Array(bytes);
   const t = resort.t,

@@ -1,11 +1,12 @@
 // The trail of yesterday is still there today: the knots of trail.js go into the browser's own store, a block at a time (12 KB, some 1 km of turns), and come back behind the loading screen.
+import { shelf } from '../mountain.js';
 import { openStore } from '../handsnow/keep.js';
 import { BLOCK } from './trail.js';
 const OFTEN = 12, // seconds between two savings while he rides
   NIGHT = 6; // hours away after which the groomers have been out: he closed the game in the evening and comes back in the morning
 export class TrailStore {
   #store; #seen = 0; #wiped = 0; #left = OFTEN; #busy = false; #ready = false;
-  constructor(trail, store = openStore('open-snow-trail')) { this.trail = trail; this.#store = store; }
+  constructor(trail, store = openStore(shelf('open-snow-trail'))) { this.trail = trail; this.#store = store; }
   /** What was written down last time. Gives how many knots came back. now: the clock on the wall, milliseconds. */
   async load(now = Date.now()) {
     let have = 0;

@@ -1,9 +1,10 @@
 // The runs in the browser's own store: one record a run, its numbers and its packed bytes together (some 15 KB for five minutes).
 import { carriedOver } from '../moved.js';
+import { shelf } from '../mountain.js';
 let database;
 const open = () =>
   (database ??= carriedOver().then(() => new Promise((resolve, reject) => {
-    const req = indexedDB.open('open-snow-runs', 1);
+    const req = indexedDB.open(shelf('open-snow-runs'), 1);
     req.onupgradeneeded = () => req.result.createObjectStore('runs', { keyPath: 'id' });
     req.onerror = () => {
       database = null; // the next one tries again

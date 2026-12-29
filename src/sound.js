@@ -1,3 +1,4 @@
+import { belt, mountain } from './mountain.js';
 import { Vector3 } from 'three';
 import { GameAudio } from './sound/engine.js';
 // Listens to the game for the sound engine: physics, the snow under the board, the wind that moves the spray, the real
@@ -89,7 +90,7 @@ export class Sound {
     let v = 1e9,
       l = 1e9;
     for (let i = 0; i < b.length; i += 6) v = min(v, (b[i] - p.x) ** 2 + (b[i + 1] - p.z) ** 2);
-    s.village = p.y < 1900 ? max(0, 1 - max(sqrt(v) - 12, 0) / 190) : max(0, 1 - sqrt(v) / 45) * 0.35;
+    s.village = p.y < belt(1900) ? max(0, 1 - max(sqrt(v) - 12, 0) / 190) : max(0, 1 - sqrt(v) / 45) * 0.35;
     const add = (kind, x, y, z, reach) => {
       const d = hypot(x - o.x, y - o.y, z - o.z);
       if (d < reach) this.places.push({ kind, wx: x, wy: y, wz: z, d, level: 1 - d / reach });
@@ -99,7 +100,7 @@ export class Sound {
       l = min(l, (e[0] - p.x) ** 2 + (e[2] - p.z) ** 2);
       if (abs(e[0] - o.x) < 90 && abs(e[2] - o.z) < 90) add('station', e[0], e[1] + 3, e[2], 85);
     }
-    add('bell', -5930, 1672, -80, 1700);
+    if (mountain.village?.bell) add('bell', ...mountain.village.bell, 1700);
     this.places.sort((a, c) => a.d - c.d);
     s.sources = this.places;
     s.lift = max(0, 1 - sqrt(l) / 70);
@@ -184,7 +185,7 @@ export class Sound {
     const way = this.ground.ways?.(p.x, p.z) ?? 0, tar = (bare ?? way === 2) && r.grounded && !w && !ride,
       snow = (way ? 1 : this.ground.surface(p.x, p.z, 0)) * (1 - fresh),
       hour = this.day.hour,
-      cold = sat((p.y - 1300) / 1900);
+      cold = sat((p.y - belt(1300)) / 1900);
     Object.assign(s, {
       speed,
       edge: r.edge,

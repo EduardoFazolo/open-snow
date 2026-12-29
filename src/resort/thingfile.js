@@ -1,4 +1,4 @@
-// What stands along the streets of the villages besides posts, cars and benches (docs/VILLAGE.md): public/resort/things.bin, twelve bytes each, laid by tools/resort/things.mjs. Numbers only, no three.js.
+// What stands along the streets of the villages besides posts, cars and benches (docs/VILLAGE.md): town/things.bin, twelve bytes each, laid by tools/resort/things.mjs. Numbers only, no three.js.
 // x, z as floats, then which way its front looks (256 to the turn), what it is, its size (50 to the metre) and a number of its own.
 const BYTES = 12, CELL = 8, { floor, hypot, sin, cos, abs, min, max, sign, PI } = Math;
 /** half: half its length across the front, deep: half its depth, high: metres; round: half is its radius; thin: too slight to stop a rider. For a boulder the size is its breadth, for a wall its length. */

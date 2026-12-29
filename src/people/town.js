@@ -1,5 +1,5 @@
 // What the village is made of, for the people who walk in it (street.js): where nothing stands in the way, the doors, and where one stands about.
-import { bring } from '../bring.js';
+import { bring, bringOwn } from '../bring.js';
 import { roads } from './street.js';
 import { mixed } from './build.js';
 import { spread } from '../resort/thingfile.js';
@@ -7,12 +7,12 @@ import { bringLamps } from '../resort/lampfile.js';
 import { read } from '../resort/bankfile.js';
 
 const { cos, sin, abs, floor, hypot, atan2 } = Math;
-/** Half length and half width of what stands at the roads (public/resort/street.f32, src/resort/street.js), and how far its middle lies before its place. */
+/** Half length and half width of what stands at the roads (town/street.f32, src/resort/street.js), and how far its middle lies before its place. */
 const THINGS = [[0.98, 0.98, 0], [2.12, 0.93, 0], [0.88, 0.3, 0], [0.12, 0.12, 0], [1.05, 0.22, 0], [1, 0.62, 0.5], null, [2.12, 0.93, 0]], BODY = 0.3, CELL = 8;
 
 /** What the streets need besides the resort, or null if a part of it is missing. map: the road map, two bytes a cell; it can be let go afterwards. */
 export async function villageMaps(map, { cw: w, ch: h, west, north }) {
-  const [bodies, lamps, things, drive, banks] = await Promise.all([bring('/people/street.bin', { optional: true }), bringLamps(), ...['/resort/street.f32', '/resort/drive.bin', '/resort/banks.bin'].map(f => bring(f, { optional: true }))]);
+  const [bodies, lamps, things, drive, banks] = await Promise.all([bring('/people/street.bin', { optional: true }), bringLamps(), ...['street.f32', 'drive.bin', 'banks.bin'].map(f => bringOwn('town/' + f))]);
   if (!bodies || !lamps || !map) return null;
   const at = lamps.points;
   return { bodies, drive, lamps: at, things: things && new Float32Array(things), banks: banks && read(banks), roads: roads({ data: map, w, h, west, north }, at) };

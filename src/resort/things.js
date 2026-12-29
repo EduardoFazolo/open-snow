@@ -1,9 +1,10 @@
+import { mountain } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { attribute, dot, length, mix, normalize, positionWorld, smoothstep, step, texture, varying, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hardwareFinish } from './finishes.js';
 import { FIR, NAMES as K } from './thingfile.js';
-// Draws what stands along the streets (public/resort/things.bin, thingfile.js): wooden boxes for rubbish, baskets, bins, hydrants, parking meters, signs, boulders, the board walls and closed parasols of terraces.
+// Draws what stands along the streets (town/things.bin, thingfile.js): wooden boxes for rubbish, baskets, bins, hydrants, parking meters, signs, boulders, the board walls and closed parasols of terraces.
 // All of it is one drawing call: each kind is made once out of a few numbers, and whatever stands near him is written into one list of corners, a square of 24 m at a time. Nothing further than REACH, nothing at all outside villages.
 const TILE = 24, REACH = 170, CORNERS = 65000, ORDER = 210000;
 const FINE = 0, PLAIN = 1, STONE = 2, SNOW = 3; // how a part takes light: with the grain of its stuff, plain paint, rock, snow
@@ -114,7 +115,8 @@ export function shapes() {
 }
 
 // The words on the signs: what such boards say in any village up here.
-const WORDS = ['Centre', 'Office de Tourisme', 'Télécabine', 'Venosc', 'Parking', 'Patinoire', 'Église', 'La Poste', 'Piscine', 'Médecins', 'Garderie', 'Gare routière', 'Mairie', 'Jardin des neiges', 'Toutes directions', 'P'], ROWS = WORDS.length / 2;
+const { words: WORDS = ['Information', 'P'] } = mountain.village ?? {}, // on the signposts; an even number, the last one is the sign of a car park
+  ROWS = WORDS.length / 2;
 function letters() {
   const W = 256, H = 36, c = Object.assign(document.createElement('canvas'), { width: 2 * W, height: ROWS * H }), k = c.getContext('2d', { willReadFrequently: true });
   Object.assign(k, { fillStyle: '#fff', textBaseline: 'middle' });

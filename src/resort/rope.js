@@ -1,5 +1,6 @@
 import { Vector3 } from 'three/webgpu';
-import { SADDLE, measured, tall } from './towers.js';
+import { mountain } from '../mountain.js';
+import { SADDLE } from './towers.js';
 
 /** sag: part of the span length, or the measured dip of every span in metres. */
 function path(at, sag) {
@@ -22,8 +23,10 @@ function path(at, sag) {
   return { p, d, len: d.at(-1) };
 }
 
-/** Lifts whose chairs climb on the left rope, seen from the bottom. Checked in films; all others are taken to climb on the right. */
-const climbsLeft = new Set(['Crêtes', 'Belle Étoile']);
+/** What is known of single lifts besides the survey (`lifts` in mountain.json). left: seen from the bottom the chairs climb on the left rope; all others are taken to climb on the right.
+    pylons: round ones built after the laser flew, x, z and metres from the ground to the rope. towers: lattice ones measured one by one, near: where the survey has one, foot: the middle of
+    its four feet, top: where the ropes would meet if the saddle did not round them off. */
+const known = l => mountain.lifts[l.name] ?? {};
 export function rig(l, ground) {
   if (['funicular', 'magic_carpet'].includes(l.kind))
     return {
@@ -90,13 +93,13 @@ function guessed(l, ground, heavy, gauge, big) {
   // Ends that hang in a hall (src/resort/halls.js) have their height from there.
   l.into?.forEach((e, i) => e && Object.assign(points.at(-i), { h: e.rope - points.at(-i).p[1], fixed: true }));
   for (const m of points) {
-    const known = tall[l.name]?.find(([x, z]) => Math.hypot(m.p[0] - x, m.p[2] - z) < 1);
-    if (known) ((m.h = known[2]), (m.fixed = true));
+    const own = known(l).pylons?.find(([x, z]) => Math.hypot(m.p[0] - x, m.p[2] - z) < 1);
+    if (own) ((m.h = own[2]), (m.fixed = true));
     m.center = new Vector3(...m.p);
     m.center.y += m.h;
   }
   if (big)
-    for (const t of measured[l.name] ?? []) {
+    for (const t of known(l).towers ?? []) {
       const m = points.find(q => Math.hypot(q.p[0] - t.near[0], q.p[2] - t.near[1]) < 3);
       if (!m) continue;
       m.p = [t.foot[0], ground.height(...t.foot), t.foot[1]];
@@ -238,6 +241,6 @@ function finish(l, ground, { points, sag }, heavy, gauge, big) {
     fast = heavy && l.kind !== 'cable_car' && (speed ? speed > 3.2 : l.kind !== 'chair_lift' || parseInt(l.seats) >= 6);
   for (const m of [...points, ...ends]) m.modern = fast;
   // up[0]: the strand that climbs, up[1]: the one that comes down.
-  const up = climbsLeft.has(l.name) ? [1, 0] : [0, 1];
+  const up = known(l).left ? [1, 0] : [0, 1];
   return { paths, turns, ends, masts: points.slice(1, -1), ride: paths[up[0]], up, gauge, heavy, big };
 }

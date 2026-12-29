@@ -1,8 +1,5 @@
 // The stones of the real mountain as plain numbers: where they stand, what shape they have, what you hit. No drawing here.
 const CELL = 32,
-  NX = 563,
-  WEST = -9000,
-  NORTH = -8000,
   WIDEST = 9, // no stone reaches further than this from its middle
   FLAT = [0.45, 0.95, 0.75], // how much of its slope a stone of each kind takes on
   ROUND = Array.from({ length: 8 }, (_, e) => [Math.cos(e * 0.7854), Math.sin(e * 0.7854)]).flat(); // eight places along its foot
@@ -93,14 +90,17 @@ export class StoneShapes {
 /** The stones as arrays. at: x, top, z, turn (256 steps) + 256 * open sky (0 to 255) + 65536 * trim (cm, see trimOf). form: length, width, height from top to buried bottom,
     look (tone + 32 warmth + 256 kind + 1024 seed + 262144 lean). kind: 0 boulder, 1 block of a broken cliff, 2 scree. */
 export class StoneField {
-  constructor(buffer, shapes) {
+  /** meta: terrain.json, whose corner the cells are counted from. low: the height the stones are counted from (`stones` under maps in mountain.json). */
+  constructor(buffer, shapes, meta, low = 0) {
+    Object.assign(this, { west: meta.west, north: meta.north, across: Math.ceil((meta.width * meta.step) / CELL) }); // cells in a row
     // Without the files in data/baked the mountain simply has no loose stones.
     this.shapes = shapes instanceof StoneShapes ? shapes : new StoneShapes(shapes ?? new ArrayBuffer(0));
     const head = new Uint32Array(buffer.byteLength > 16 ? buffer.slice(0, 16) : 16),
       ok = head[0] === 0x53544f4e && this.shapes.n > 0;
     this.n = ok ? head[1] : 0;
     this.cells = ok ? head[2] : 0;
-    const count = ok ? new Uint16Array(buffer, 16, this.cells) : [],
+    const { west, north, across } = this,
+      count = ok ? new Uint16Array(buffer, 16, this.cells) : [],
       u = ok ? new Uint16Array(buffer, 16 + this.cells * 2, this.n * 8) : [];
     this.at = new Float32Array(Math.max(this.n, 1) * 4);
     this.form = new Float32Array(Math.max(this.n, 1) * 4);
@@ -113,9 +113,9 @@ export class StoneField {
       for (; i < this.start[c + 1]; i++) {
         const o = i * 8,
           q = i * 4;
-        this.at[q] = WEST + (c % NX) * CELL + u[o] / 2047;
-        this.at[q + 1] = 700 + u[o + 2] * 0.05;
-        this.at[q + 2] = NORTH + Math.floor(c / NX) * CELL + u[o + 1] / 2047;
+        this.at[q] = west + (c % across) * CELL + u[o] / 2047;
+        this.at[q + 1] = low + u[o + 2] * 0.05;
+        this.at[q + 2] = north + Math.floor(c / across) * CELL + u[o + 1] / 2047;
         this.at[q + 3] = (u[o + 6] & 255) + 255 * 256;
         this.form[q] = u[o + 4] / 100;
         this.form[q + 1] = u[o + 5] / 100;
@@ -132,12 +132,13 @@ export class StoneField {
       this.has = new Uint32Array(this.cells); // the same for every cell
       for (let c = 0; c < this.cells; c++) for (let i = this.start[c]; i < this.start[c + 1]; i++) this.has[c] |= 1 << ((Math.floor(this.form[4 * i + 3] / 1024) % 256) % this.shapes.n);
     }
-    const cell = (v, n) => Math.min(Math.max(Math.floor(v / CELL), 0), n - 1),
-      rows = this.cells / NX,
-      i1 = cell(x + r - WEST, NX),
-      j1 = cell(z + r - NORTH, rows);
+    const { west, north, across } = this,
+      cell = (v, n) => Math.min(Math.max(Math.floor(v / CELL), 0), n - 1),
+      rows = this.cells / across,
+      i1 = cell(x + r - west, across),
+      j1 = cell(z + r - north, rows);
     let any = 0;
-    for (let j = cell(z - r - NORTH, rows); j <= j1; j++) for (let i = cell(x - r - WEST, NX); i <= i1; i++) any |= this.has[j * NX + i];
+    for (let j = cell(z - r - north, rows); j <= j1; j++) for (let i = cell(x - r - west, across); i <= i1; i++) any |= this.has[j * across + i];
     return any;
   }
   /** What stands less than this above the snow is pushed under it, so no thin splinters lie round a stone. d: height over the ground, t: trim, metres.
@@ -309,13 +310,14 @@ export class StoneField {
       The answer is one shared object: read it before the next call. Nothing is allocated. */
   hit(p, v, r) {
     if (!this.n) return null;
-    const x = p.x - WEST,
-      z = p.z - NORTH,
+    const { across } = this,
+      x = p.x - this.west,
+      z = p.z - this.north,
       reach = WIDEST + r,
       i0 = Math.max(Math.floor((x - reach) / CELL), 0),
-      i1 = Math.min(Math.floor((x + reach) / CELL), NX - 1),
+      i1 = Math.min(Math.floor((x + reach) / CELL), across - 1),
       j0 = Math.max(Math.floor((z - reach) / CELL), 0),
-      j1 = Math.min(Math.floor((z + reach) / CELL), this.cells / NX - 1),
+      j1 = Math.min(Math.floor((z + reach) / CELL), this.cells / across - 1),
       A = this.at,
       F = this.form,
       S = this.shapes;
@@ -323,7 +325,7 @@ export class StoneField {
       hit = null;
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
-        const c = j * NX + i;
+        const c = j * across + i;
         for (let k = this.start[c], e = this.start[c + 1]; k < e; k++) {
           const q = k * 4,
             dx = p.x - A[q],

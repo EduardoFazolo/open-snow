@@ -1,6 +1,6 @@
 // Cabins one can look into and out of. The shell is the one all cabins of that kind hang on the rope with; only the rider's own has a room inside: benches, floor,
 // rails, lamps and real panes. Axes as for the chair: the rope is the origin, y up, -z ahead.
-// The great one after the cabin of the new Jandri (three ropes, 24 seats and 8 places to stand, 3.63 x 3.64 m, 2.49 m high), from the lift company's drawings.
+// The great one after the cabin of a new three-rope lift (24 seats and 8 places to stand, 3.63 x 3.64 m, 2.49 m high), from the lift company's drawings.
 import * as THREE from 'three/webgpu';
 import {
   Fn, abs, attribute, cameraPosition, cameraProjectionMatrix, dot, float, highpModelViewMatrix, max, min, mix, mrt, mx_noise_float, normalGeometry, normalWorldGeometry, normalize,

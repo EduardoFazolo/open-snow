@@ -34,11 +34,12 @@ const print = b => createHash('sha256').update(new Uint8Array(b)).digest('hex').
 /** The ground as the game rides it: with the hollows round the stones, as in src/main.js. A folder without stones takes those of data/baked. */
 export function readGround(folder = 'data/baked') {
   const heights = bytes(`${folder}/height_2m.f32`),
-    ground = new Ground(JSON.parse(fs.readFileSync(`${folder}/terrain.json`)), new Float32Array(heights)),
+    meta = JSON.parse(fs.readFileSync(`${folder}/terrain.json`)),
+    ground = new Ground(meta, new Float32Array(heights)),
     name = print(heights),
     from = fs.existsSync(`${folder}/stones.bin`) ? folder : 'data/baked',
     stones = bytes(`${from}/stones.bin`);
-  new StoneField(stones, bytes(`${from}/stone_shapes.bin`)).carve(ground);
+  new StoneField(stones, bytes(`${from}/stone_shapes.bin`), meta, mountain.maps.stones).carve(ground);
   console.log(`ground ${name} from ${folder}, stones ${print(stones)} from ${from}`);
   return Object.assign(ground, { name });
 }

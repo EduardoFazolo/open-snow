@@ -1,3 +1,4 @@
+import { mountain } from '../mountain.js';
 import { sample } from './format.js';
 import { long } from './long.js';
 import { SnowAhead } from './snow-ahead.js';
@@ -87,11 +88,11 @@ export function menu(game, replay) {
     ride => replay.start(ride),
   );
   let next, resting; // the film on which the pointer rests is made ready before it is clicked
-  let built; // the film that comes along, and whatever lies in public/films/own/ (its own index.json, never in git)
+  let built; // the film that comes along, and whatever lies in public/films/own/ (its own index.json, never in git): the folders stand in mountain.json
   const listed = at => fetch(`${at}/index.json`).then(r => (r.ok ? r.json() : [])).then(l => l.map(f => ({ ...f, at }))).catch(() => []); // prettier-ignore
   const refresh = async () => {
     const rows = await listRides();
-    built ??= (await Promise.all(['/films/own', '/films'].map(listed))).flat();
+    built ??= (await Promise.all((mountain.films ?? []).map(listed))).flat();
     rows.push(...built.map(f => ({ ...f, film: true, built: true })));
     for (const film of [false, true]) {
       const list = $(film ? 'films' : 'rides');
@@ -149,7 +150,7 @@ export function menu(game, replay) {
     late = '';
     run = ui.piste(play.at.x, play.at.z)?.name || '';
     form.hidden = !replay.recorder.duration;
-    name.value = run || 'Les 2 Alpes';
+    name.value = run || mountain.name;
     await refresh();
   });
   $('replays').onclick = open;
@@ -164,7 +165,7 @@ export function menu(game, replay) {
   let saving, // the ride that is being saved: a second press on Save is not a second ride
     late = ''; // it could not be saved, and he had left the list
   form.onsubmit = attempt(async () => {
-    const as = name.value.trim() || run || 'Les 2 Alpes',
+    const as = name.value.trim() || run || mountain.name,
       what = as + '\n' + replay.recorder.frames;
     if (saving === what) return;
     saving = what;

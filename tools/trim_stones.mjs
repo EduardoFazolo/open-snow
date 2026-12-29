@@ -92,8 +92,9 @@ if (process.argv[1].endsWith('trim_stones.mjs')) {
     head = new Uint32Array(file, 0, 4),
     end = 16 + head[2] * 2 + head[1] * 16;
   head[3] = 0; // as if untrimmed
-  const field = new StoneField(file, new StoneShapes(read('stone_shapes.bin'))),
-    ground = new Ground(JSON.parse(readFileSync(`${dir}/terrain.json`)), new Float32Array(read('height_2m.f32')), new Uint8Array(read('control_4m.rgba')));
+  const meta = JSON.parse(readFileSync(`${dir}/terrain.json`)),
+    field = new StoneField(file, new StoneShapes(read('stone_shapes.bin')), meta, mountain.maps.stones),
+    ground = new Ground(meta, new Float32Array(read('height_2m.f32')), new Uint8Array(read('control_4m.rgba')));
   field.carve(ground);
   field.settle(ground, null);
   const trim = new Uint8Array(field.n),

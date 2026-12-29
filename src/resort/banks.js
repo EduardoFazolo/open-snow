@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, cos, dot, float, floor, fract, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
 import { above0 } from '../looks.js';
 import { read } from './bankfile.js';
 // The banks of old snow the plough leaves beside the bare roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
-// behind, set with broken clods. Where they lie: public/resort/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
+// behind, set with broken clods. Where they lie: town/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
 // world, so no two are the same. Two calls: fine near the eye, plain further off, none beyond REACH.
 // Everybody steps on them: boot prints a hand apart, some over one another. One print to a square of STEP metres, two such nets turned against each other; a print stays inside its square, so one look each is enough.
 const STEP = 0.42, DEEP = 0.06;
@@ -26,7 +26,7 @@ function net(along, across) {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setIndex(index);
 }
 export async function banks(resort, basic) {
-  const bytes = await bring('/resort/banks.bin', { optional: true });
+  const bytes = await bringOwn('town/banks.bin');
   if (!bytes) return;
   const all = read(bytes), { t, ground } = resort, tiles = new Map();
   for (let o = 0; o < all.length; o += 5) {

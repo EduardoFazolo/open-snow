@@ -1,10 +1,10 @@
 // Top of the Crêtes chairlift, 2400 m. Built by hand from a helmet film
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
-import { canopy } from './terminal.js';
-import { above0 } from '../looks.js';
+import { canopy } from '../../../src/resort/terminal.js';
+import { above0 } from '../../../src/looks.js';
 import { plaza } from './plaza.js';
-import { lettering } from './lettering.js';
+import { lettering } from '../../../src/resort/lettering.js';
 import {
   Fn,
   cameraPosition,
@@ -1132,17 +1132,3 @@ export function summit(resort, basic) {
 }
 /** The two ends of the Crêtes chairlift. Middle of the roof, the way it looks along the rope (from the arriving end on), height of the rope. */
 const BOTTOM = { x: -4615.46, z: -488.02, to: [-0.4627, -0.8863], rope: 2152.09 };
-/** Lift ends drawn here, so the general lift code leaves them alone. */
-export const ownStation = p =>
-  Math.hypot(p[0] + 3972, p[2] - 791) < 25 ||
-  Math.hypot(p[0] + 3996, p[2] - 851) < 25 ||
-  Math.hypot(p[0] + 4616, p[2] + 490) < 12;
-/** Metres of rail past the wheel there. */
-export const railsPast = p => (p[2] < 0 ? 8 : 13);
-/** Where the wheel really hangs under a roof whose laser section is known; the survey line ends 0.3 m beside it and half a metre too high. */
-export const wheels = [{ lift: 'Crêtes', end: 0, at: [BOTTOM.x + 5 * BOTTOM.to[0], BOTTOM.rope, BOTTOM.z + 5 * BOTTOM.to[1]] }];
-/** Middles of surveyed shells that are built by hand here and not yet in the bake's own list (tools/resort/looks.json has them for the next one). */
-export const replaced = [
-  [-4616, -488.3],
-  [-4606.4, -494.4],
-];

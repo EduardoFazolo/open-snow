@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
+import { mountain } from '../mountain.js';
 import { texture, vec2, vec3 } from 'three/tsl';
 import { REACH, level } from './lampfile.js';
 
-const W = 1024, H = 2048, WEST = -6656, NORTH = -2048, // a value every 1.5 m
+const W = 1024, H = 2048, [WEST, NORTH] = mountain.village?.lit ?? [0, 0], // a value every 1.5 m from this corner
   ROWS = W / 2, MOST = 2.4; // below it the same town once more, a value every 3 m, lying on its side: what the street lamps give, orange and white, as the root of a share of MOST
 /** The light out of the windows on the ground of the village (tools/resort/spill.mjs): the warm one of rooms and restaurants, and the white one of the shops. Call once while making the ground's material. The border is black, so clamping
     outside the town is safe. */
@@ -11,9 +12,10 @@ export function villageSpill() {
   const map = new THREE.DataTexture(new Uint8Array(W * (H + ROWS) * 2), W, H + ROWS, THREE.RGFormat);
   map.magFilter = map.minFilter = THREE.LinearFilter;
   map.needsUpdate = true;
-  bring('/resort/spill.rg8', { optional: true })
+  bringOwn('town/spill.rg8')
     .then(bytes => {
-      if (bytes?.byteLength !== W * H * 2) throw new Error('Invalid village spill map');
+      if (!bytes) return; // no town: black
+      if (bytes.byteLength !== W * H * 2) throw new Error('Invalid village spill map');
       map.image.data.set(new Uint8Array(bytes));
       map.needsUpdate = true;
     })

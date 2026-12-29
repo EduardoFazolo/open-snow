@@ -1,3 +1,4 @@
+import { belt } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, min, mix, mrt, normalize, positionLocal, sin, smoothstep, uv, varying, vec3, vec4 } from 'three/tsl';
 import { head, LAMPS } from './lampfile.js';
@@ -25,7 +26,7 @@ export function farLamps(resort, list) {
   resort.nightly.push(mesh);
 }
 
-const HOUSE = [40, 700], HIGHEST = 2150, SEEN = 1800; // square metres of ground; above that stand only huts and stations, dark by night; how strong a window is from far, a lamp has 2600
+const HOUSE = [40, 700], HIGHEST = belt(2150), SEEN = 1800; // square metres of ground; above that stand only huts and stations, dark by night; how strong a window is from far, a lamp has 2600
 /** The lit windows of the chalets: thinner than a pixel from far they would fade away, but in truth they are what one sees of a slope with houses at dusk: far, small, warm lights in the blue (docs/VILLAGE.md). [x, y, z, where it looks] each. boxes: x, z, turn, half width, half depth, ... of every house. */
 export function chalets(boxes, height) {
   const at = [], dice = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };

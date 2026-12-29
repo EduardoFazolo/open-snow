@@ -1,5 +1,5 @@
 // The cars that drive through the villages. Only numbers, like street.js: nothing here draws (carlook.js does) or knows how a car looks.
-// They drive on the real roads (public/resort/drive.bin, tools/resort/drive.mjs): on the right, as fast as people really go there, slower through bends, the right way down a one-way street, more of them where the
+// They drive on the real roads (town/drive.bin, tools/resort/drive.mjs): on the right, as fast as people really go there, slower through bends, the right way down a one-way street, more of them where the
 // map says a road matters more. Each has its way laid out before it as a line of points; what stands or walks near that line it drives round, or it waits. Some pull in at the side for a while with their
 // hazard lights on, some come home at the end of a small road and put their lights out.
 const { sin, cos, atan2, abs, min, max, hypot, sign, round, floor, sqrt, exp, PI } = Math;

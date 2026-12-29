@@ -2,7 +2,7 @@
 // keeps its shape; only the wall the cabins come through gets an opening. This part is numbers alone (tests/halls.test.js), hallwork.js draws them.
 // Axes of a hall: v out along the rope, u across it, both in metres from the wheel's place on the map; heights are the world's own.
 import { KINDS } from './cabin.js';
-import { ownStation } from './summit.js';
+import { ownStation } from './own.js';
 
 const CABINS = ['gondola', 'cable_car', 'mixed_lift'],
   WALL = 0.3, // wall and lining together
@@ -134,7 +134,7 @@ function fit(l, end, house, ground, gauge, shared, others) {
     if (s) [ua, ub] = [Math.max(ua, s[0]), Math.min(ub, s[1])];
   }
   [ua, ub] = [ua + WALL, ub - WALL];
-  // A corner of the outline that juts in beside the room has a post as thick as a hand is long: it stood in the wall of La Meije I as a bright slit.
+  // A corner of the outline that juts in beside the room has a post as thick as a hand is long: it stood in a wall as a bright slit.
   for (const { u, v } of walls)
     if (v > rear - 0.3 && v < front - 0.3) {
       if (u > ub && u < ub + 0.5) ub = Math.max(u - 0.5, mid + half - WALL);
@@ -329,7 +329,7 @@ export function plan(lifts, v, ground, gone = []) {
   for (const h of halls) {
     h.around = near.filter(o => o !== h.house && o.walls.some(w => Math.hypot(w.x - h.p[0], w.z - h.p[1]) < 60));
     delete h.near;
-    // A low house right under the ropes (at Venosc the survey has a shed before the front): the cabins go through it, in by one wall and out by the other.
+    // A low house right under the ropes (the survey has a shed before the front): the cabins go through it, in by one wall and out by the other.
     const lane = h.gauge + h.w + AIR,
       uv = (x, z) => [(x - h.p[0]) * h.side[0] + (z - h.p[1]) * h.side[1], (x - h.p[0]) * h.out[0] + (z - h.p[1]) * h.out[1]];
     h.passes = h.around.flatMap(o =>

@@ -1,4 +1,5 @@
 // The page sky.html: the game with a camera that flies among the clouds, to try every sky. The game itself does not load this.
+import { belt, mountain } from '../mountain.js';
 import { skies } from './clouds.js';
 import { days } from '../weather.js';
 const css = `
@@ -89,6 +90,6 @@ export function fly(game) {
       $('[data-k=hour]').value = day.hour;
     }
   };
-  at.place(-2500, 3900, 4200, 2.15, 0.02);
+  at.place(...(mountain.fly ?? [0, belt(3900), 4200, 2.15, 0.02]));
   game.fly = at;
 }

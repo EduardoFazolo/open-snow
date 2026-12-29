@@ -10,7 +10,7 @@ import { HIGH, LAMPS, LOW, REACH, head, level, read } from '../src/resort/lampfi
 const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = existsSync('data/baked/lamps.f32');
 
 test('every lamp that reaches snow served by single lamps is in the list', { skip: !real }, () => {
-  const list = read(file('public/resort/lamps.bin')), L = new Lamps();
+  const list = read(file('mountains/les-2-alpes/town/lamps.bin')), L = new Lamps();
   L.hang(list, () => 1650);
   assert.equal(L.all.length, list.length);
   let was = null;
@@ -38,7 +38,7 @@ test('every lamp that reaches snow served by single lamps is in the list', { ski
   assert.equal(L.many.value, 0);
 });
 test('the survey keeps its lamps; high ones hang over a main street, low ones stand between them', { skip: !real }, () => {
-  const was = new Float32Array(file('data/baked/lamps.f32')), list = read(file('public/resort/lamps.bin')), n = was.length / 3, high = list.filter(l => l.kind === HIGH);
+  const was = new Float32Array(file('data/baked/lamps.f32')), list = read(file('mountains/les-2-alpes/town/lamps.bin')), n = was.length / 3, high = list.filter(l => l.kind === HIGH);
   assert.ok(list.length >= n && list.length < n + 200);
   const moved = lampsOut(was.slice()); // on the streets that were measured they stand where the asphalt ends (tools/resort/measured.mjs)
   for (let i = 0; i < n; i++) assert.ok(list[i].x === moved[3 * i] && list[i].z === moved[3 * i + 2]);

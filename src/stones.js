@@ -511,9 +511,10 @@ export class Stones {
   }
   /** Stones lie sorted from north to south, so only the strip within reach is looked at. */
   #strip(z, reach, pass) {
-    const row = v => Math.min(Math.max(Math.floor((v + 8000) / 32), 0), this.field.cells / 563) * 563,
+    const { north, across, cells } = this.field,
+      row = v => Math.min(Math.max(Math.floor((v - north) / 32), 0), cells / across) * across,
       a = this.field.start[row(z - reach)],
-      b = this.field.start[Math.min(row(z + reach) + 563, this.field.cells)];
+      b = this.field.start[Math.min(row(z + reach) + across, cells)];
     this.first.value = a;
     pass.count = Math.max(b - a, 1);
   }

@@ -1,3 +1,4 @@
+import { belt } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { texture, normalize, dot, smoothstep, vec2, length } from 'three/tsl';
 import { uniform } from '../shared.js';
@@ -34,7 +35,7 @@ const paler = (v, much) => { const l = lum(...v); if (!(l > 1e-6)) return [0, 0,
 const COLD = [0.84, 1, 1.24], NOSE = new THREE.Vector3(), ACROSS = new THREE.Vector3(1, 0, 0), TIP = new THREE.Quaternion();
 /** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. Above 1: how hard the wind blows there. */
 const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; const own = (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; if (own < 0.9) return own;
-  const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h, (a + b + c + d) / 4, Math.hypot(a - b, c - d) / (2 * REACH)); };
+  const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h - belt(0), (a + b + c + d) / 4 - belt(0), Math.hypot(a - b, c - d) / (2 * REACH)); };
 export class WobbleSnow {
   share = 1;
   wind = new Wind();
@@ -103,7 +104,7 @@ export class WobbleSnow {
     Object.assign(this, o);
     const { terrain } = this, wild = p => { // as `wildAt`
       const c = terrain.ctlOf(p), street = terrain.firmAt(p).toVar(), own = c.r.oneMinus().mul(c.g.oneMinus()).clamp(0, 1).mul(street.oneMinus()).sub(street).toVar(), at = (x, z) => terrain.groundShape(p.add(vec2(x, z))).x.toVar(), h = at(0, 0), a = at(REACH, 0), b = at(-REACH, 0), d = at(0, REACH), e = at(0, -REACH), steep = length(vec2(a.sub(b), d.sub(e))).div(2 * REACH);
-      return own.add(smoothstep(0.9, 1, own).mul(smoothstep(1850, 2200, h)).mul(smoothstep(-0.6, 2.2, h.sub(a.add(b).add(d).add(e).div(4)))).mul(smoothstep(0.42, 0.7, steep).oneMinus()));
+      return own.add(smoothstep(0.9, 1, own).mul(smoothstep(belt(1850), belt(2200), h)).mul(smoothstep(-0.6, 2.2, h.sub(a.add(b).add(d).add(e).div(4)))).mul(smoothstep(0.42, 0.7, steep).oneMinus()));
     };
     for (const f of [this.near, this.mid, this.wide, this.vast]) f?.over(p => terrain.groundShape(p), wild);
     const { ground } = this.play; this.trail = new Trail({ height: (x, z) => ground.height(x, z), groomed: (x, z) => ground.surface(x, z, 0) }); this.shelf = new TrailStore(this.trail);

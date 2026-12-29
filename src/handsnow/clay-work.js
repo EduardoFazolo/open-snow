@@ -52,7 +52,7 @@ const go = () => { if (tick === null && (later.size || columns.size)) tick = soo
 // What was shaped before, from the store and back into it (keep.js)
 const shelf = new Shelf(clay, floor, {
   store: openStore(self.name || undefined),
-  older: self.name && self.name !== 'open-snow-shaped' ? openStore() : null, // what he shaped in the snow of before stands in this one too
+  older: self.name.endsWith('-drifts') ? openStore() : null, // what he shaped in the snow of before stands in this one too
   rise: drift,
   say: (m, move) => postMessage(m, move),
   came(blocks) { for (const b of blocks ?? []) later.add(b), behind(b); for (const b of clay.dirty) later.add(b); clay.dirty.clear(); go(); },

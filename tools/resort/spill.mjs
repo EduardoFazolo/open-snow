@@ -60,6 +60,6 @@ for (let i = 0; i < walls.length; i += 10) {
     }
 }
 fs.writeFileSync(
-  'public/resort/spill.rg8',
+  'mountains/les-2-alpes/town/spill.rg8',
   Uint8Array.from(pixels, x => Math.round(255 * (1 - Math.exp(-x)))),
 );

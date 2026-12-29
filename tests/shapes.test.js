@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-globalThis.fetch = async u => new Response(readFileSync(new URL('../public' + u, import.meta.url)));
+globalThis.fetch = async u => new Response(readFileSync(new URL((u.startsWith('/mountains/') ? '..' : '../public') + u, import.meta.url)));
 globalThis.createImageBitmap = async () => ({ width: 1024, height: 1024 });
 const THREE = await import('three/webgpu'), measure = THREE.BufferGeometry.prototype.computeBoundingSphere;
 

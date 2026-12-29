@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { atan, attribute, cameraPosition, cos, dot, exp, float, instancedBufferAttribute, length, max, mix, mrt, normalize, positionLocal, positionWorld, sin, smoothstep, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
 import { bringLamps, HIGH as TALL } from './lampfile.js';
 import { kinds } from '../trees/library.js';
-// What stands along the avenue in the reference walk (docs/VILLAGE.md): round wooden posts with a thick pale rope from one to the next, between the bank of the plough and the pavement (public/resort/posts.bin,
+// What stands along the avenue in the reference walk (docs/VILLAGE.md): round wooden posts with a thick pale rope from one to the next, between the bank of the plough and the pavement (town/posts.bin,
 // from tools/resort/ways.mjs), and what hangs there at Christmas: a star of small white-blue lamps on every second lamp post, firs wound with chains of cold white bulbs. Four calls, none where there is no pavement.
 const TILE = 24, REACH = 150, HIGH = 0.9, HOLE = 0.72;
 const COLD = [0.62, 0.8, 1];
@@ -148,7 +148,7 @@ function chains(resort) {
 }
 
 export async function avenue(resort, basic) {
-  const [bytes, lamps] = await Promise.all([bring('/resort/posts.bin', { optional: true }), bringLamps()]);
+  const [bytes, lamps] = await Promise.all([bringOwn('town/posts.bin'), bringLamps()]);
   if (bytes?.byteLength) posts(resort, basic, new Float32Array(bytes));
   if (lamps) stars(resort, basic, lamps.list);
   chains(resort);

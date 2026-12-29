@@ -25,8 +25,8 @@ test('the ground says in numbers how deep a place lies in a pavement or a trodde
   assert.equal(ground.trod(500, 900), -99), assert.equal(ground.paved(500, 900), -99), assert.equal(ground.trod(-1e5, 0), -99), assert.equal(ground.paved(-1e5, 0), -99);
 });
 test('asked quickly the ways lie where they lie asked slowly, to the last digit, and thousands of their points on trodden paths', { skip: !real }, () => {
-  const meta = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('public/resort/ways.bin')), meta), quick = walks(map, meta), rnd = dice(4), stone = (x, z) => inside(map, meta, x, z).stone;
-  const { lines } = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: meta.west, north: meta.north }, points(lampfile(read('public/resort/lamps.bin')))), copy = () => lines.map(l => ({ ...l, x: l.x.slice(), z: l.z.slice() }));
+  const meta = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('mountains/les-2-alpes/town/ways.bin')), meta), quick = walks(map, meta), rnd = dice(4), stone = (x, z) => inside(map, meta, x, z).stone;
+  const { lines } = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: meta.west, north: meta.north }, points(lampfile(read('mountains/les-2-alpes/town/lamps.bin')))), copy = () => lines.map(l => ({ ...l, x: l.x.slice(), z: l.z.slice() }));
   let wrong = 0, found = 0;
   for (let i = 0; i < 1e5; i++) {
     const l = lines[i % lines.length], j = (i * 7919) % l.n, x = l.x[j] + 40 * (rnd() - 0.5), z = l.z[j] + 40 * (rnd() - 0.5), t = trodden(map, meta, x, z);

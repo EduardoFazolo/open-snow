@@ -50,8 +50,8 @@ test('a pavement is swept, but no road; beside it people walk, over it none of t
   assert.ok(Math.abs(d.stone - 1.25) < 0.06 && Math.abs(d.bare + 2.85) < 0.06 && Math.abs(d.way - 1.25) < 0.06);
   assert.ok(on(0, 306) && !on(500, 306) && !on(-1e5, 0));
   if (!existsSync('data/baked/terrain.json')) return;
-  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
-  const file = readFileSync('public/resort/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), street = readFileSync('public/resort/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length));
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin')).buffer, real);
+  const file = readFileSync('mountains/les-2-alpes/town/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), street = readFileSync('mountains/les-2-alpes/town/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length));
   let on2 = 0, cars = 0;
   for (let o = 0; o < all.length; o += 5) if (inside(ways, real, all[o], all[o + 1]).stone > 0.1) on2++;
   for (let i = 0; i < things.length; i += 9) if ((things[i] === 1 || things[i] === 7) && inside(ways, real, things[i + 1], things[i + 3]).stone > -0.4) cars++;
@@ -68,7 +68,7 @@ test('a bay ends square and is asphalt, a white line is nothing to walk or drive
   assert.ok(on(0, 700) && !on(0, 300));
 });
 test('the measured street: asphalt as wide as in the photo, no piste snow on it, cars in bays, lamps and posts beside them', { skip: !existsSync('data/baked/control_4m.rgba') }, () => {
-  const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(file('public/resort/ways.bin')), real), ctl = new Uint8Array(file('data/baked/control_4m.rgba'));
+  const file = n => { const b = readFileSync(n); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(file('mountains/les-2-alpes/town/ways.bin')), real), ctl = new Uint8Array(file('data/baked/control_4m.rgba'));
   for (const m of STREETS.filter(m => m.walk)) { // the one read by eye
     for (let s = 20; s < m.long - 20; s += 5) for (const side of [-1, 1]) {
       if (s > m.open[0] - 6 && s < m.open[1] + 48) continue; // the open place and the roundabout
@@ -78,7 +78,7 @@ test('the measured street: asphalt as wide as in the photo, no piste snow on it,
       const [x, z] = m.at(s, side * 5), i = Math.floor((x - real.west) / 4), j = Math.floor((z - real.north) / 4);
       assert.ok(ctl[4 * (j * (real.width >> 1) + i)] < 40, 'piste snow on a street');
     }
-    const lamps = lampsOf(file('public/resort/lamps.bin')).filter(l => measured(l.x, l.z)?.m === m), posts = new Float32Array(file('public/resort/posts.bin')); let roped = 0;
+    const lamps = lampsOf(file('mountains/les-2-alpes/town/lamps.bin')).filter(l => measured(l.x, l.z)?.m === m), posts = new Float32Array(file('mountains/les-2-alpes/town/posts.bin')); let roped = 0;
     assert.ok(lamps.length > 12 && lamps.every(l => inside(map, real, l.x, l.z).bare < -0.2), 'a lamp on the asphalt');
     for (let i = 0; i < posts.length; i += 2) if (measured(posts[i], posts[i + 1])?.m === m) roped++, assert.ok(inside(map, real, posts[i], posts[i + 1]).stone < 0);
     assert.ok(roped > 30);
@@ -121,14 +121,14 @@ test('without the file there are no ways, and a file for another map is refused'
   assert.throws(() => under(lanes().buffer, pack([[0, 200, 30, 200, 1, 4]], meta).slice(0, -6), meta));
 });
 test('the real ways fit the real map', { skip: !existsSync('data/baked/terrain.json') }, () => {
-  const real = JSON.parse(readFileSync('data/baked/terrain.json')), file = new Uint8Array(readFileSync('public/resort/ways.bin'));
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), file = new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin'));
   const map = under(new ArrayBuffer(2 * real.width * real.height / 4), file.buffer, real);
   assert.ok(map.length * 4 - (real.width * real.height) / 2 < 7e5, 'more than 0.7 MB on the graphics chip');
   assert.ok(map.every(v => v >= 0 && v < 2 ** 24 && Number.isInteger(v)));
 });
 test('the banks of the plough lie beside the bare roads, never on one', { skip: !existsSync('data/baked/terrain.json') }, () => {
-  const real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
-  const file = readFileSync('public/resort/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin')).buffer, real);
+  const file = readFileSync('mountains/les-2-alpes/town/banks.bin'), all = readBanks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
   assert.ok(all.length / 5 > 20000 && file.length < 4.5e5);
   let on = 0, wrong = 0;
   for (let o = 0; o < all.length; o += 5) {
@@ -142,7 +142,7 @@ test('the banks of the plough lie beside the bare roads, never on one', { skip: 
   assert.ok(wrong < all.length / 5 / 100, `${wrong} the wrong way round`);
 });
 test('the posts stand in rows beside a pavement, none on it, on a road or on a crossing', { skip: !existsSync('data/baked/terrain.json') }, () => {
-  const real = JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, map = under(new ArrayBuffer(2 * real.width * real.height / 4), f('public/resort/ways.bin'), real), p = new Float32Array(f('public/resort/posts.bin'));
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }, map = under(new ArrayBuffer(2 * real.width * real.height / 4), f('mountains/les-2-alpes/town/ways.bin'), real), p = new Float32Array(f('mountains/les-2-alpes/town/posts.bin'));
   assert.ok(p.length / 2 > 400);
   let roped = 0;
   for (let i = 0; i < p.length; i += 2) {
@@ -155,7 +155,7 @@ test('the posts stand in rows beside a pavement, none on it, on a road or on a c
 });
 test('the chip gets the same numbers in half the memory', () => {
   const real = JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
-  const map = under(f('data/baked/lanes_8m.f32'), new Uint8Array(f('public/resort/ways.bin')), real), box = boxed(map, real), w = real.width >> 2, h = real.height >> 2;
+  const map = under(f('data/baked/lanes_8m.f32'), new Uint8Array(f('mountains/les-2-alpes/town/ways.bin')), real), box = boxed(map, real), w = real.width >> 2, h = real.height >> 2;
   let wrong = 0;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const x = Math.min(Math.max(i - box.x, 0), box.width - 1), y = Math.min(Math.max(j - box.z + box.rows, box.rows), box.height - 1), a = 2 * (j * w + i), b = 2 * (y * box.width + x);
@@ -166,8 +166,8 @@ test('the chip gets the same numbers in half the memory', () => {
   assert.ok(box.data.length < 0.55 * map.length);
 });
 test('every door is reached: a way begins before it and goes on without a gap to the street', { skip: !existsSync('data/baked/terrain.json') }, () => {
-  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('public/resort/ways.bin')).buffer, real);
-  const street = readFileSync('public/resort/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length)), lost = []; let doors = 0;
+  const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin')).buffer, real);
+  const street = readFileSync('mountains/les-2-alpes/town/street.f32'), things = new Float32Array(street.buffer.slice(street.byteOffset, street.byteOffset + street.length)), lost = []; let doors = 0;
   for (let i = 0; i < things.length; i += 9) {
     if (things[i] !== 5) continue;
     const x = things[i + 1] - things[i + 5] * 0.9, z = things[i + 3] + things[i + 4] * 0.9, seen = new Set(['0,0']), next = [[0, 0]]; let there = false; doors++;

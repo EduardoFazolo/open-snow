@@ -22,7 +22,7 @@ test('shops look out on the avenue, not away from it', () => {
   assert.ok(street(-5890, -700, -1) && !street(-5890, -700, 1) && !street(-5700, -700, -1));
 });
 test('the light on the snow: white before shops, warm elsewhere, black at the border', () => {
-  const map = readFileSync('public/resort/spill.rg8'), W = 1024, H = 2048, at = (x, z) => 2 * (Math.floor((x + 6656) / 1.5) + W * Math.floor((z + 2048) / 1.5));
+  const map = readFileSync('mountains/les-2-alpes/town/spill.rg8'), W = 1024, H = 2048, at = (x, z) => 2 * (Math.floor((x + 6656) / 1.5) + W * Math.floor((z + 2048) / 1.5));
   assert.equal(map.length, W * H * 2);
   let warm = 0, white = 0;
   for (let i = 0; i < map.length; i += 2) (warm += map[i] > 60), (white += map[i + 1] > 60);

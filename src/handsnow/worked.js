@@ -1,5 +1,6 @@
 // Worked snow in the game's ground: hands change it (clay.js), a second core makes its surface (clay-work.js), and here it becomes part of the ground's own
 // drawing. It is drawn in the ground's first step, as bare shape; the paint, light, air and shade are the ground's own, so there is no seam.
+import { shelf } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { Fn, float, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, varying, vec2, vec4 } from 'three/tsl';
 import { uniform } from '../shared.js';
@@ -41,7 +42,7 @@ export class WorkedSnow {
     this.material.vertexNode = cameraProjectionMatrix.mul(vec4(cameraViewMatrix.mul(vec4(at, 0)).xyz, 1));
     this.material.fragmentNode = vec4(fold({ n: normalize(n) }), l.x.add(3), l.y);
     this.mesh = this.#sheet().mesh;
-    this.worker = new Worker(new URL('./clay-work.js', import.meta.url), { type: 'module', name: 'open-snow-shaped' + own });
+    this.worker = new Worker(new URL('./clay-work.js', import.meta.url), { type: 'module', name: shelf('open-snow-shaped' + own) });
     this.worker.onmessage = ({ data }) => { if (data.done) this.busy = false; this.#hear(data); };
     this.keep = new Keep({
       clay: this.clay,

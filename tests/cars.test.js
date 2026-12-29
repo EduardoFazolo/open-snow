@@ -50,7 +50,7 @@ test('a car stops for somebody in the road and goes on when the way is free', ()
   assert.ok(!cars.list.includes(c) || c.x > me.x + 5, `${c.x} ${me.x}`);
 });
 test('three minutes in the real village: nobody touches, jumps or spins', () => {
-  const roads = new Roads(new Uint8Array(readFileSync('public/resort/drive.bin')).buffer), s = new Float32Array(new Uint8Array(readFileSync('public/resort/street.f32')).buffer), parked = [];
+  const roads = new Roads(new Uint8Array(readFileSync('mountains/les-2-alpes/town/drive.bin')).buffer), s = new Float32Array(new Uint8Array(readFileSync('mountains/les-2-alpes/town/street.f32')).buffer), parked = [];
   for (let i = 0; i < s.length; i += 9) if (s[i] === 1 || s[i] === 7) parked.push({ x: s[i + 1], y: 0, z: s[i + 3], yaw: Math.atan2(s[i + 4], -s[i + 5]), half: 2.1, still: true, vx: 0, vz: 0 });
   const cars = new Cars({ roads, height: () => 0, parked, rnd: dice() }), eye = { x: -5903, y: 0, z: -900 }, dt = 1 / 30;
   let n = 0, touch = 0, jump = 0, spin = 0, fast = 0;

@@ -10,6 +10,7 @@ const dir = new URL('../data/baked/', import.meta.url),
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
   };
 const shapes = new StoneShapes(read('stone_shapes.bin'));
+const meta = JSON.parse(fs.readFileSync(new URL('terrain.json', dir)));
 const still = { x: 0, y: 0, z: 0 };
 /** A field with chosen stones only: [x, top, z, turn, length, width, height, kind]. */
 function made(...list) {
@@ -25,7 +26,7 @@ function made(...list) {
     const m = (v, o) => Math.round((((v + o) % 32) + 0) * 2047);
     u.set([m(s[0], 9000), m(s[2], 8000), (s[1] - 700) / 0.05, s[6] * 100, s[4] * 100, s[5] * 100, (s[3] / Math.PI) * 128, 256 * s[7]], i * 8);
   });
-  return new StoneField(b, shapes);
+  return new StoneField(b, shapes, meta, 700);
 }
 test('the map of directions folds and unfolds', () => {
   for (const d of [[0, 1, 0], [0.6, 0.64, 0.48], [-0.6, -0.64, 0.48], [0.6, -0.8, 0], [-0.36, 0.48, -0.8]]) {
@@ -134,12 +135,12 @@ test('hit finds stones across cell borders', () => {
 });
 test('a missing file means no stones, not a crash', () => {
   for (const b of [new ArrayBuffer(0), new TextEncoder().encode('<!doctype html><p>not found, sorry').buffer]) {
-    const s = new StoneField(b, shapes);
+    const s = new StoneField(b, shapes, meta, 700);
     assert.equal(s.n, 0);
     assert.equal(s.hit({ x: 0, y: 0, z: 0 }, still, 1), null);
   }
 });
-const real = new StoneField(read('stones.bin'), shapes);
+const real = new StoneField(read('stones.bin'), shapes, meta, 700);
 let ground;
 test('the real stones: on the map, in order, none on groomed runs', () => {
   const g = (ground = new Ground(JSON.parse(fs.readFileSync(new URL('terrain.json', dir))), new Float32Array(read('height_2m.f32')), new Uint8Array(read('control_4m.rgba'))));
@@ -300,8 +301,8 @@ test('settling the stones the quick way leaves the very same numbers as the plai
     },
     flat = { sample: () => ({ y: 1500, gx: 0, gz: 0 }), height: () => 1500 };
   for (const [on, sky] of [[ground, null], [hill, cover], [flat, cover]]) {
-    const a = new StoneField(read('stones.bin'), shapes),
-      b = new StoneField(read('stones.bin'), shapes);
+    const a = new StoneField(read('stones.bin'), shapes, meta, 700),
+      b = new StoneField(read('stones.bin'), shapes, meta, 700);
     a.settle(on, sky);
     plain.settle.call(b, on, sky);
     for (const k of ['at', 'form']) assert.equal(Buffer.compare(Buffer.from(a[k].buffer), Buffer.from(b[k].buffer)), 0, k);

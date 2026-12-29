@@ -77,7 +77,9 @@ import {
   output,
   property, uniform as ownUniform } from 'three/tsl';
 import { uniform } from './shared.js';
+import { belt, mountain, wgsl } from './mountain.js';
 
+const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top) }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -106,8 +108,8 @@ fn splu(tex: texture_2d<f32>, uv: vec2<f32>, cell: f32, low: f32, unit: f32) -> 
   }
   return vec3<f32>(o.x * unit + low, o.yz * unit / cell);
 }
-fn peaks(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p + 20000.0) / 10.0, 10.0, 600.0, 0.06); }
-fn skyline(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p + 50000.0) / 25.0, 25.0, -10.0, 0.075); }
+fn peaks(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p + 20000.0) / 10.0, 10.0, ${LAND.wide[0]}, ${LAND.wide[1]}); }
+fn skyline(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p + 50000.0) / 25.0, 25.0, ${LAND.far[0]}, ${LAND.far[1]}); }
 fn massif(p: vec2<f32>) -> f32 { return 1.0 - smoothstep(18800.0, 19800.0, max(abs(p.x), abs(p.y))); }
 `;
 const spline =
@@ -229,7 +231,7 @@ const surfaceFn =
     let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4)));
     if (wood <= 0.0) { return mat4x4<f32>(vec4<f32>(nS, 0.7), vec4<f32>(0.91, 0.93, 0.95, 0.0), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
     // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of this function).
-    if (px >= 2.2) { let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
+    if (px >= 2.2) { let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
       return mat4x4<f32>(vec4<f32>(nS, mix(mix(0.72, 0.6, groomed), 0.9, far9)), vec4<f32>(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung9 * 0.55), far9), far9), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); } }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
@@ -280,7 +282,7 @@ const surfaceFn =
   // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
   // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
   let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))); let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
-  let hung = smoothstep(1300.0, 2200.0, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
+  let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
   return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(mix(a2, 0.5 * tread.w, step(0.02, road9)), 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * (firm + road9),  1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));
@@ -404,21 +406,22 @@ const topsFn = wgslFn(`fn topsOf(at: vec2<f32>, tex: texture_2d<f32>) -> f32 {
   for (var y = -3; y < c + 3; y++) { for (var x = -3; x < c + 3; x++) { top = max(top, textureLoad(tex, clamp(a + vec2<i32>(x, y), vec2<i32>(0), end), 0).r); } } return top;
 }`);
 const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: texture_2d<f32>, sun: vec3<f32>) -> f32 {
-  let p0 = vec2<f32>(id) * 20.0 - 19990.0; let y0 = two(textureLoad(peak, vec2<i32>((p0 + 20000.0) / 10.0), 0)) * 0.06 + 603.0; let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 30.0;
+  let p0 = vec2<f32>(id) * 20.0 - 19990.0; let y0 = two(textureLoad(peak, vec2<i32>((p0 + 20000.0) / 10.0), 0)) * ${LAND.wide[1]} + ${wgsl(mountain.maps.wide[0] + 3)}; let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 30.0;
   for (var i = 0; i < 120; i++) {
-    let p = p0 + dir * t; let y = y0 + rise * t; if (y > 4100.0 || max(abs(p.x), abs(p.y)) > 49900.0) { break; } var h = 0.0;
-    if (max(abs(p.x), abs(p.y)) < 19980.0) { h = two(textureLoad(peak, vec2<i32>((p + 20000.0) / 10.0), 0)) * 0.06 + 600.0; } else { h = two(textureLoad(far, vec2<i32>((p + 50000.0) / 25.0), 0)) * 0.075 - 10.0; }
+    let p = p0 + dir * t; let y = y0 + rise * t; if (y > ${LAND.top} || max(abs(p.x), abs(p.y)) > 49900.0) { break; } var h = 0.0;
+    if (max(abs(p.x), abs(p.y)) < 19980.0) { h = two(textureLoad(peak, vec2<i32>((p + 20000.0) / 10.0), 0)) * ${LAND.wide[1]} + ${LAND.wide[0]}; } else { h = two(textureLoad(far, vec2<i32>((p + 50000.0) / 25.0), 0)) * ${LAND.far[1]} ${LAND.far[0][0] === '-' ? '-' : '+'} ${LAND.far[0].replace('-', '')}; }
     open = min(open, 0.5 + (y - h + t * t / 14800000.0) / (6.0 + t * 0.012)); if (open <= 0.0) { break; } t += max(12.0, t * 0.035);
   }
   return smoothstep(0.0, 1.0, open);
 }
 ${whole}`);
-const shadowFn = wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, peak: texture_2d<f32>, sun: vec3<f32>) -> f32 {
+/** meta: terrain.json, where the near map lies in the wide one. */
+const shadowFn = meta => wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, peak: texture_2d<f32>, sun: vec3<f32>) -> f32 {
   let size = vec2<i32>(textureDimensions(tex) / 68u * 64u); let p0 = vec2<f32>(id) * 2.0 + 1.0; let y0 = tiled(tex, vec2<i32>(p0)) + 0.6;
   let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 6.0;
   for (var i = 0; i < 190; i++) {
-    let q = vec2<i32>(p0 + dir * t * 0.5); let y = y0 + rise * t; if (y > 4100.0) { break; } var h = 0.0;
-    if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { let w = vec2<i32>((vec2<f32>(q) * 2.0 + vec2<f32>(11000.0, 12000.0)) / 10.0); if (any(w < vec2<i32>(0)) || any(w > vec2<i32>(3999))) { break; } h = two(textureLoad(peak, w, 0)) * 0.06 + 600.0; } else { h = tiled(tex, q); }
+    let q = vec2<i32>(p0 + dir * t * 0.5); let y = y0 + rise * t; if (y > ${LAND.top}) { break; } var h = 0.0;
+    if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) { let w = vec2<i32>((vec2<f32>(q) * 2.0 + vec2<f32>(${wgsl(20000 + meta.west)}, ${wgsl(20000 + meta.north)})) / 10.0); if (any(w < vec2<i32>(0)) || any(w > vec2<i32>(3999))) { break; } h = two(textureLoad(peak, w, 0)) * ${LAND.wide[1]} + ${LAND.wide[0]}; } else { h = tiled(tex, q); }
     open = min(open, 0.5 + (y - h) / (0.6 + t * 0.012)); if (open <= 0.0) { break; }
     t += max(3.0, t * 0.032);
   }
@@ -631,12 +634,13 @@ export class TerrainView {
     const slim = graphics.slim ? { format: THREE.RedFormat, type: THREE.UnsignedByteType } : {};
     this.shadowTex = Object.assign(new THREE.StorageTexture(sw, sh), slim);
     Object.assign(this.shadowTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
+    const lit = shadowFn(meta);
     this.shadowPass = Fn(() => {
       const id = uvec2(instanceIndex.mod(sw), instanceIndex.div(sw).add(this.band));
       textureStore(
         this.shadowTex,
         id,
-        vec4(shadowFn({ id: maps === 2 ? id : id.mul(2), tex: texture(this.heightTex), peak: texture(this.peakTex), sun: this.sunDir }), 0, 0, 1),
+        vec4(lit({ id: maps === 2 ? id : id.mul(2), tex: texture(this.heightTex), peak: texture(this.peakTex), sun: this.sunDir }), 0, 0, 1),
       ).toWriteOnly();
     })().compute(sw * (sh / BANDS));
     // The same for every mountain around, 20 m at a time.
@@ -879,15 +883,15 @@ export class TerrainView {
           .mul(this.air)
           .mul(this.dims),
       );
-      const low = float(1290 - 2.2 * 170),
+      const low = float(belt(1290) - 2.2 * 170),
         a1 = max(a, low),
         b1 = max(wp.y, low),
         lie = this.noiseAt(vec3(wp.x.div(1500).add(this.time.div(260)), wp.y.div(420).sub(this.time.div(900)), wp.z.div(1500))),
         swell = float(0).toVar(), // how the top of the cloud sea heaves where this look goes through it
         crest = float(0).toVar(), // and which sides of it face the sun
         small = float(0).toVar(); // free riding: lumps of 100 to 200 m on top, which also tear its edge
-      If(this.sea.greaterThan(0).and(a.greaterThan(1350)).and(wp.y.lessThan(1560)), () => {
-        const q = eye.xz.add(v.xz.mul(a.sub(1300).div(a.sub(wp.y).max(a.sub(1300))))).add(this.time.mul(1.6)).toVar(),
+      If(this.sea.greaterThan(0).and(a.greaterThan(belt(1350))).and(wp.y.lessThan(belt(1560))), () => {
+        const q = eye.xz.add(v.xz.mul(a.sub(belt(1300)).div(a.sub(wp.y).max(a.sub(belt(1300)))))).add(this.time.mul(1.6)).toVar(),
           at = o => this.noiseAt(vec3(q.x.add(o.x).div(1700), 0.31, q.y.add(o.y).div(1700))).mul(0.62).add(this.noiseAt(vec3(q.x.add(o.x).div(560), 0.77, q.y.add(o.y).div(560))).mul(0.38)),
           here = at(vec2(0)).toVar();
         small.assign(this.noiseAt(vec3(q.x.div(210), 0.53, q.y.div(210))).sub(0.5).mul(this.snowDay.life));
@@ -896,9 +900,9 @@ export class TerrainView {
       });
       const m = exp(
           d
-            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(1560, 1300, wp.y.add(small.mul(260)))).add(1)))
+            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(belt(1560), belt(1300), wp.y.add(small.mul(260)))).add(1)))
             .mul(-9e-4)
-            .mul(exp(a1.sub(1290).div(-170)))
+            .mul(exp(a1.sub(belt(1290)).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
             .mul(smoothstep(0.3, 0.66, lie).mul(1.35).add(0.25)),
         ).toVar();
@@ -1776,9 +1780,9 @@ export class TerrainView {
       const i = ((x - A) / 2) | 0,
         j = ((z - B) / 2) | 0;
       if (i > 300 && j > 300 && i < W - 300 && j < H - 300) return ground.at(i, j);
-      const m = Math.max(Math.abs(x), Math.abs(z));
-      if (m < 19900) return peak[(((z + 20000) / 10) | 0) * 4000 + (((x + 20000) / 10) | 0)] * 0.06 + 600;
-      return m < 49900 ? far[(((z + 50000) / 25) | 0) * 4000 + (((x + 50000) / 25) | 0)] * 0.075 - 10 : -999;
+      const m = Math.max(Math.abs(x), Math.abs(z)), { wide, far: wider } = mountain.maps;
+      if (m < 19900) return peak[(((z + 20000) / 10) | 0) * 4000 + (((x + 20000) / 10) | 0)] * wide[1] + wide[0];
+      return m < 49900 ? far[(((z + 50000) / 25) | 0) * 4000 + (((x + 50000) / 25) | 0)] * wider[1] + wider[0] : -999;
     };
   }
   rings = [];

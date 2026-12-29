@@ -16,7 +16,7 @@ ramp(-3969.5, 795.7, 51, 106, .9, 5.4, 5.1, 8.9, 2410.1)  # where riders of the 
 s = nd.spline_filter(a, 3, output=np.float64, mode="mirror"); s = np.clip(s, a - 2.5, a + 2.5); print("sharpening, 1st to 99th percentile", np.percentile(s[::7, ::7] - a[::7, ::7], [1, 99]).round(2), "m"); s.astype("<f4").tofile(out/"height_2m.f32")
 co = np.fromfile(new/"control_4m.rgba", np.uint8).reshape(H//2, W//2, 4)
 co.tofile(out/"control_4m.rgba")
-own = [(-3991.4, 841.1), (-4001.6, 850.4), (-3972.8, 815.5), (-3970, 795.9), (-3956.3, 792.5)]  # surveyed shells that src/resort/summit.js builds by hand
+own = [(-3991.4, 841.1), (-4001.6, 850.4), (-3972.8, 815.5), (-3970, 795.9), (-3956.3, 792.5)]  # surveyed shells that mountains/les-2-alpes/built/summit.js builds by hand
 V = np.fromfile(new/"buildings.v.f32", "<f4").reshape(-1, 10); I = np.fromfile(new/"buildings.i.u32", "<u4").reshape(-1, 3); near = (V[:, 0] > -4030) & (V[:, 0] < -3930) & (V[:, 2] > 770) & (V[:, 2] < 880); drop = np.zeros(len(V), bool); gone = 0
 for k in np.unique(V[near, 9]):
     m = near & (V[:, 9] == k); e = V[m][:, [0, 2]]; mid = (e.min(0) + e.max(0)) / 2

@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 
-// Cylindrical terrain probe from the village. Store normal and snow cover
+// Cylindrical terrain probe from the middle of the village, x y z. Store normal and snow cover
 // instead of radiance so the slopes can be relit at the current sun angle.
-export function panorama(g) {
+export function panorama(g, [X, Y, Z]) {
   const W = 1536,
     H = 384,
     pixels = new Uint8Array(W * H * 4);
@@ -12,13 +12,13 @@ export function panorama(g) {
       dz = -Math.cos(a);
     let row = 0;
     for (let d = 42; d < 13600; d += 2 + d * 0.006) {
-      const x = -5910 + d * dx,
-        z = -462 + d * dz;
+      const x = X + d * dx,
+        z = Z + d * dz;
       const u = Math.floor((x - g.west) / g.step),
         v = Math.floor((z - g.north) / g.step);
       if (u < 1 || u >= g.w - 1 || v < 1 || v >= g.h - 1) break;
       const h = g.at(u, v),
-        limit = Math.min(H, Math.round(H * (0.42 + (h - 1675) / d)));
+        limit = Math.min(H, Math.round(H * (0.42 + (h - Y) / d)));
       if (limit <= row) continue;
       const nx = g.at(u - 1, v) - g.at(u + 1, v),
         nz = g.at(u, v - 1) - g.at(u, v + 1),

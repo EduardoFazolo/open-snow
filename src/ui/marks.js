@@ -1,5 +1,6 @@
 // What is written on the mountain while it is seen from above: the runs in their own colours, the lifts, the names of the peaks, where he is and the way he came.
 // Drawn flat over the picture, but every point asks the ground whether it can be seen from here, so a line goes behind a ridge as a real one would.
+import { mountain } from '../mountain.js';
 import { Matrix4 } from 'three';
 import { LEVEL } from './level.js';
 import { settings } from '../settings.js';
@@ -9,7 +10,6 @@ const { abs, exp, hypot, max, min, round, sin, cos, PI } = Math,
   soft = (a, b, x) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x)),
   FONT = '"Avenir Next",Avenir,system-ui,sans-serif',
   STEP = 36, // metres between two points of a line
-  TALL = 4000, // no ground is higher
   SLICES = 8; // a point asks again after so many pictures
 /** Points along a line of [x, z] at an even distance, with their height over the ground. */
 function even(pts, ground, up) {
@@ -65,12 +65,9 @@ export class Marks {
     const names = new Map();
     for (const l of lines) if (l.piste?.name && l.n > (names.get(l.piste.name)?.n ?? 5)) names.set(l.piste.name, l);
     this.names = [
-      ...['Les 2 Alpes', 'Venosc', 'La Grave'].map((name, i) => {
-        const [x, z] = [[-5950, 0], [-6465, 2112], [8006, -4781]][i];
-        return { name, x, z, y: ground.height(x, z) + 20, kind: 'village', rank: 1e5 - i };
-      }),
+      ...mountain.places.map(([name, x, z], i) => ({ name, x, z, y: ground.height(x, z) + 20, kind: 'village', rank: 1e5 - i })),
       ...(ground.jumps ?? []).slice(0, 1).map(j => ({ name: 'Snowpark', x: j.x, z: j.z, y: ground.height(j.x, j.z) + 4, kind: 'park', rank: 9e4 })),
-      ...data.peaks.map(p => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
+      ...(data.peaks ?? []).map(p => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
       ...[...names.values()].map(l => {
         const o = (l.at + (l.n >> 1)) * 3;
         return { name: l.piste.name, x: P[o], y: P[o + 1], z: P[o + 2], kind: 'run', rank: l.n / 1000, color: l.color };
@@ -99,7 +96,7 @@ export class Marks {
     for (let s = 40; s < L; s = s * 1.32 + 10) {
       const k = s / L,
         h = y + dy * k;
-      if (h > TALL) return true;
+      if (h > mountain.maps.top) return true;
       if (ground.height(x + dx * k, z + dz * k) > h + 8) return false;
     }
     return true;

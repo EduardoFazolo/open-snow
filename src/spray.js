@@ -1,3 +1,4 @@
+import { belt } from './mountain.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
@@ -406,7 +407,7 @@ export class Spray {
           x = r.pos.x + Math.sin(a) * d,
           z = r.pos.z - Math.cos(a) * d,
           high = ground.height(x, z);
-        if (high < 1750 || ground.surface(x, z, 2) > 0.2) continue;
+        if (high < belt(1750) || ground.surface(x, z, 2) > 0.2) continue;
         const w = (2.6 + 3.8 * g) * (0.7 + R() * 0.6);
         this.#spawn(
           SMOKE,

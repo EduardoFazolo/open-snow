@@ -1,4 +1,4 @@
-// The lines along which snow is driven and trodden down (public/resort/ways.bin, made by tools/resort/ways.mjs), sorted into squares so that the ground only
+// The lines along which snow is driven and trodden down (town/ways.bin, made by tools/resort/ways.mjs), sorted into squares so that the ground only
 // asks for the few near it. Numbers only, no three.js. In the file: how many pieces lie in each square, one byte a square, then the pieces, six bytes each.
 // They get no map of their own, the ground reads as many as it may already: they lie in extra rows below the lanes of the runs (lanes_8m.f32), see `under`.
 export const CELL = 64, // metres a square

@@ -3,8 +3,9 @@
 //   props.show({ things, clear })   what a film or a place brings along; inside `clear` [x0, z0, x1, z1] only those stand, nothing placed by rule
 //   props.show(null)                back to the everyday resort, whose poles and guns follow a few simple rules (see everyday)
 //   props.at(seconds)               the clock the people move by
+import { belt } from '../mountain.js';
 import * as THREE from 'three/webgpu';
-import LASTING from '../replay/lasting.json' with { type: 'json' };
+import { built } from './own.js';
 import { blurred, stripe } from '../shades.js';
 import { thin } from '../thin.js';
 import {
@@ -695,7 +696,7 @@ export class Props {
             z = q[1] + (dz * walked) / L + (dx / L) * side * 18.5,
             g = ground.sample(x, z),
             slope = Math.hypot(g.gx, g.gz);
-          if (g.y > 2750 || slope > 0.62 || ground.surface(x, z, 1) > 0.15 || ground.surface(x, z, 2) > 0.12 || !free(x, z, 13))
+          if (g.y > belt(2750) || slope > 0.62 || ground.surface(x, z, 1) > 0.15 || ground.surface(x, z, 2) > 0.12 || !free(x, z, 13))
             continue;
           put(x, z);
           const fan = things.length % 6 === 0 && slope < 0.33;
@@ -821,7 +822,8 @@ export class Props {
   }
   /** Take on a list of things. */
   show(list) {
-    // Free riding has what both films show standing there all winter; a gun or lance placed by rule makes room for a real one. Films bring their own list.
+    const LASTING = built.lasting ?? [];
+    // Free riding has what the mountain's films show standing there all winter; a gun or lance placed by rule makes room for a real one. Films bring their own list.
     const real = list ? [] : LASTING.filter(o => o.type === 'gun' || o.type === 'lance'),
       crowded = o => (o.type === 'gun' || o.type === 'lance') && real.some(q => Math.hypot(q.x - o.x, q.z - o.z) < 40);
     list ??= { things: LASTING };

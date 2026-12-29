@@ -4,11 +4,11 @@ import { Ground } from '../src/ground.js';
 import { digOut, moveIn, plan } from '../src/resort/halls.js';
 import { floors, wallBoxes } from '../src/resort/hallwork.js';
 import { rig } from '../src/resort/rope.js';
-import { wheels } from '../src/resort/summit.js';
+import { wheels } from '../src/resort/own.js';
 import { entrances, openStation, standable, stations } from '../src/resort/gates.js';
 
 // the game's own modules ask for their pictures at once
-globalThis.fetch = async u => new Response(readFileSync(new URL('../public' + u, import.meta.url)));
+globalThis.fetch = async u => new Response(readFileSync(new URL((u.startsWith('/mountains/') ? '..' : '../public') + u, import.meta.url)));
 globalThis.createImageBitmap = async () => ({ width: 8, height: 8 });
 globalThis.OffscreenCanvas = class {
   getContext = () => ({ drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) });
@@ -30,7 +30,7 @@ export async function world() {
     const r = Math.hypot(boxes[i + 3], boxes[i + 4]) + 16;
     for (let x = Math.floor((boxes[i] - r) / 40); x <= (boxes[i] + r) / 40; x++) for (let z = Math.floor((boxes[i + 1] - r) / 40); z <= (boxes[i + 1] + r) / 40; z++) { const k = x * 4096 + z; bg.has(k) ? bg.get(k).push(i) : bg.set(k, [i]); } // prettier-ignore
   }
-  for (const { lift, end, at } of wheels) {
+  for (const { lift, end, wheel: at } of wheels) {
     const l = data.lifts.find(l => l.name === lift);
     if (l?.heads) [l.pts[end], l.heads[end]] = [[at[0], l.pts[end][1], at[2]], at];
   }

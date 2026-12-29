@@ -15,16 +15,16 @@ import { dice, none, read } from './street.town.js';
 const f = n => new Float32Array(read(n)), real = existsSync('data/baked/roads_4m.rg8');
 /** The village as people.js puts it together, on flat ground. */
 function village() {
-  const boxes = f('data/baked/buildings.box.f32'), lamps = points(lampfile(read('public/resort/lamps.bin'))), v = f('data/baked/buildings.v.f32'), meta = JSON.parse(readFileSync('data/baked/terrain.json')), bg = new Map(), panes = [];
+  const boxes = f('data/baked/buildings.box.f32'), lamps = points(lampfile(read('mountains/les-2-alpes/town/lamps.bin'))), v = f('data/baked/buildings.v.f32'), meta = JSON.parse(readFileSync('data/baked/terrain.json')), bg = new Map(), panes = [];
   for (let i = 0; i < boxes.length; i += 6) { const q = Math.hypot(boxes[i + 3], boxes[i + 4]) + 16; for (let x = Math.floor((boxes[i] - q) / 40); x <= (boxes[i] + q) / 40; x++) for (let z = Math.floor((boxes[i + 1] - q) / 40); z <= (boxes[i + 1] + q) / 40; z++) { const k = x * 4096 + z; bg.has(k) ? bg.get(k).push(i) : bg.set(k, [i]); } }
   for (let a = 0; a < v.length; a += 10) {
     const c = v[a + 5], s = -v[a + 3], L = v[a + 16], n = Math.max(1, Math.round(L / 2.8));
     if (v[a + 8] !== 0 || v[a + 6] !== 0 || v[a + 7] >= 0 || !trade(v[a + 4], L, v[a + 27], v[a] + c * L * 0.5, v[a + 2] + s * L * 0.5, -s)) continue;
     for (let j = 0; j < n; j++) { const u = ((j + 0.5) * L) / n; panes.push({ x: v[a] + c * u, z: v[a + 2] + s * u, dx: -s, dz: c }); }
   }
-  const lanes = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('public/resort/ways.bin')), meta), near = pavements(lanes, meta), paved = (x, z) => (near(x, z) ? inside(lanes, meta, x, z).stone : -99);
-  const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees: [], bg, masts: [], panes, cellAt: () => null, t: { bareness: (x, z) => inside(lanes, meta, x, z).bare } }, things = f('public/resort/street.f32');
-  const town = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }), paved, trod: (x, z) => trodden(lanes, meta, x, z) }, { lamps, things, banks: bankfile(read('public/resort/banks.bin')) }), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, lamps);
+  const lanes = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('mountains/les-2-alpes/town/ways.bin')), meta), near = pavements(lanes, meta), paved = (x, z) => (near(x, z) ? inside(lanes, meta, x, z).stone : -99);
+  const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees: [], bg, masts: [], panes, cellAt: () => null, t: { bareness: (x, z) => inside(lanes, meta, x, z).bare } }, things = f('mountains/les-2-alpes/town/street.f32');
+  const town = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }), paved, trod: (x, z) => trodden(lanes, meta, x, z) }, { lamps, things, banks: bankfile(read('mountains/les-2-alpes/town/banks.bin')) }), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, lamps);
   return { town, roads: r, paved, things };
 }
 test('every crossing has two ends, on two sides of a road', { skip: !real }, () => {
@@ -43,7 +43,7 @@ test('every crossing has two ends, on two sides of a road', { skip: !real }, () 
 test('they look into shops and cross where the crossing is; cars wait for them, and nobody is run over', { skip: !real }, () => {
   const v = village(), s = new Street({ ...v.town, roads: v.roads, rnd: dice(5) }), parked = [];
   for (let i = 0; i < v.things.length; i += 9) if (v.things[i] === 1 || v.things[i] === 7) parked.push({ x: v.things[i + 1], y: 0, z: v.things[i + 3], yaw: Math.atan2(v.things[i + 4], -v.things[i + 5]), half: 2.1, still: true, vx: 0, vz: 0 });
-  const cars = new Cars({ roads: new Roads(read('public/resort/drive.bin')), height: () => 0, free: v.town.free, parked, rnd: dice(9) }), eye = { x: -6050, y: 2, z: -240 }, dt = 1 / 30;
+  const cars = new Cars({ roads: new Roads(read('mountains/les-2-alpes/town/drive.bin')), height: () => 0, free: v.town.free, parked, rnd: dice(9) }), eye = { x: -6050, y: 2, z: -240 }, dt = 1 / 30;
   s.comes = (x, z) => cars.comes(x, z), s.errands.lets = c => cars.lets(c), s.cars = () => cars.list;
   let looks = 0, over = 0, waited = 0, most = 0, hit = 0, jump = 0, held = 0, turn = 0, first = 0, n = 0, stood = 0, astray = 0, long = 0;
   const last = new Map(), was = new Map(), since = new Map();
@@ -77,7 +77,7 @@ test('they look into shops and cross where the crossing is; cars wait for them, 
   assert.ok(most < 50);
 });
 test('nobody wades through the bank the plough left: beside a bare road they take the path behind it', { skip: !real }, () => {
-  const v = village(), s = new Street({ ...v.town, roads: v.roads, rnd: dice(3) }), all = bankfile(read('public/resort/banks.bin')), cells = new Map();
+  const v = village(), s = new Street({ ...v.town, roads: v.roads, rnd: dice(3) }), all = bankfile(read('mountains/les-2-alpes/town/banks.bin')), cells = new Map();
   for (let o = 0; o < all.length; o += 5) { const k = Math.floor(all[o] / 8) * 8192 + Math.floor(all[o + 1] / 8); cells.has(k) ? cells.get(k).push(o) : cells.set(k, [o]); }
   // In the middle of one that reaches over the ankle.
   const wades = (x, z) => [-1, 0, 1].some(i => [-1, 0, 1].some(j => (cells.get((Math.floor(x / 8) + i) * 8192 + Math.floor(z / 8) + j) ?? []).some(o => { const a = all[o + 2], dx = x - all[o], dz = z - all[o + 1]; return all[o + 4] > 0.2 && Math.abs(dx * Math.sin(a) - dz * Math.cos(a)) < 0.8 && Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) < 0.4 * all[o + 3]; })));

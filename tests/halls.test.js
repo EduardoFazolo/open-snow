@@ -10,7 +10,7 @@ import { rig } from '../src/resort/rope.js';
 import { Walker } from '../src/walker.js';
 
 // the game's own modules ask for their pictures at once
-globalThis.fetch = async u => new Response(readFileSync(new URL('../public' + u, import.meta.url)));
+globalThis.fetch = async u => new Response(readFileSync(new URL((u.startsWith('/mountains/') ? '..' : '../public') + u, import.meta.url)));
 globalThis.createImageBitmap = async () => ({ width: 8, height: 8 });
 globalThis.OffscreenCanvas = class {
   getContext = () => ({ drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) });

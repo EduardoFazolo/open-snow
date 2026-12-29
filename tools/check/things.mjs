@@ -1,4 +1,4 @@
-// What stands along the streets (public/resort/things.bin), from close by. bash tools/turn.sh node tools/check/things.mjs <port> <prefix> [kinds box,boulder] [hours 11,21] [nth 0]
+// What stands along the streets (mountains/les-2-alpes/town/things.bin), from close by. bash tools/turn.sh node tools/check/things.mjs <port> <prefix> [kinds box,boulder] [hours 11,21] [nth 0]
 // kinds: names of src/resort/thingfile.js, `lamp0` and `lamp1` (the two kinds of lamps), or name=x:z:heading[:up[:pitch]]. One picture each, from the street, as sharp as one sees it. cost (ALONE=1): the same streets with and without all of it.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';

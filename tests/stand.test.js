@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-globalThis.fetch = async u => new Response(readFileSync(new URL('../public' + u, import.meta.url)));
+globalThis.fetch = async u => new Response(readFileSync(new URL((u.startsWith('/mountains/') ? '..' : '../public') + u, import.meta.url)));
 globalThis.createImageBitmap = async () => ({ width: 2250, height: 2000 });
 // a forest map with every kind of stand, and open ground between them
 globalThis.OffscreenCanvas = class {
@@ -63,7 +63,7 @@ function plainly(resort) {
       room = trim[i * 3 + 2],
       near = crowd(resort, i),
       closed = Math.min(near / 3, 1),
-      k = kindAt(T[o], T[o + 2], T[o + 1], h, (u * 211.3) % 1, v, near),
+      k = kindAt(T[o] + 9000, T[o + 2] + 8000, T[o + 1], h, (u * 211.3) % 1, v, near),
       high = Math.min(Math.max((T[o + 1] - 1150) / 750, 0), 1); // the higher it stands, the more snow it carries
     info[o] = k + 0.9 * closed;
     info[o + 1] = (0.88 + 0.26 * w) * (room ? Math.min(1, Math.max(room / ((kinds[k].reach * h) / kinds[k].H), 0.2)) : 1);

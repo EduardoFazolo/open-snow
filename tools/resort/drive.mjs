@@ -1,4 +1,4 @@
-// The real roads as cars see them: public/resort/drive.bin, read by src/people/cars.js. node tools/resort/drive.mjs <raw>
+// The real roads as cars see them: mountains/les-2-alpes/town/drive.bin, read by src/people/cars.js. node tools/resort/drive.mjs <raw>
 // <raw>/vector/troncon_de_route.json (IGN BD TOPO, `python3 tools/fetch_data.py <raw> vector`) knows of every piece of road how wide it is, which way one may drive, how fast people really go there and how
 // much it matters. Pieces end where roads meet, so pieces with an end in the same place are joined there.
 // The file: [pieces], then for each piece [points, width, 1 both ways side by side | 0 one car wide, 0 both ways | 1 along | -1 back, km/h, how many cars take it 0..1], then all points x, z.
@@ -26,6 +26,6 @@ for (const f of JSON.parse(fs.readFileSync(raw + '/vector/troncon_de_route.json'
   }
 }
 const all = [pieces.length, ...pieces.flatMap(p => [p.pts.length, ...p.head.slice(1)]), ...pieces.flatMap(p => p.pts.flat())];
-fs.writeFileSync('public/resort/drive.bin', new Uint8Array(Float32Array.from(all).buffer));
+fs.writeFileSync('mountains/les-2-alpes/town/drive.bin', new Uint8Array(Float32Array.from(all).buffer));
 const long = p => p.pts.reduce((a, q, i) => a + (i ? hypot(q[0] - p.pts[i - 1][0], q[1] - p.pts[i - 1][1]) : 0), 0), km = f => (pieces.filter(f).reduce((a, p) => a + long(p), 0) / 1000).toFixed(1);
 console.log('pieces', pieces.length, 'km', km(() => 1), 'two lanes', km(p => p.head[2]), 'one way', km(p => p.head[3]), 'narrower than 3.5 m', km(p => p.head[1] < 3.5), 'file', 4 * all.length, 'shortest', min(...pieces.map(long)).toFixed(1));

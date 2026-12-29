@@ -1,6 +1,6 @@
-// The street lamps of the villages and their two real kinds (docs/VILLAGE.md, "Light"): public/resort/lamps.bin, twelve bytes each like things.bin, laid by tools/resort/things.mjs. First all of the survey (data/baked/lamps.f32) in
+// The street lamps of the villages and their two real kinds (docs/VILLAGE.md, "Light"): town/lamps.bin, twelve bytes each like things.bin, laid by tools/resort/things.mjs. First all of the survey (data/baked/lamps.f32) in
 // its order, then the low ones it puts between the high ones of the avenue. Whatever has to do with lamps asks here: posts, their light on snow and on the wet road, stars, walkers. Numbers only.
-import { bring } from '../bring.js';
+import { bringOwn } from '../bring.js';
 import { pack, read } from './thingfile.js';
 export { pack, read };
 export const HIGH = 0, LOW = 1;
@@ -21,5 +21,5 @@ export function level(kind, r) {
 export const head = ({ x, z, a, kind }, height) => [x + LAMPS[kind].out * Math.sin(a), height(x, z) + LAMPS[kind].hang, z - LAMPS[kind].out * Math.cos(a), kind];
 let once;
 /** { list: [{ x, z, a, kind }], points: [x, 0, z, ...] } or null; asked for once, whoever comes first. a: the arm looks along sin a, -cos a. */
-export const bringLamps = () => (once ??= bring('/resort/lamps.bin', { optional: true }).then(b => { const list = b && read(b); return list && { list, points: points(list) }; }));
+export const bringLamps = () => (once ??= bringOwn('town/lamps.bin').then(b => { const list = b && read(b); return list && { list, points: points(list) }; }));
 export const points = list => Float32Array.from(list.flatMap(l => [l.x, 0, l.z]));

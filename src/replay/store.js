@@ -1,4 +1,5 @@
 import { carriedOver } from '../moved.js';
+import { shelf } from '../mountain.js';
 import { jobs, filed } from './long-work.js';
 import { long } from './long.js';
 
@@ -8,7 +9,7 @@ const plain = error =>
 let database;
 function open() {
   return (database ??= carriedOver().then(() => new Promise((resolve, reject) => {
-    const req = indexedDB.open('open-snow-rides', 1);
+    const req = indexedDB.open(shelf('open-snow-rides'), 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore('index', { keyPath: 'id' });
       req.result.createObjectStore('rides');

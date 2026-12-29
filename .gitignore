@@ -21,3 +21,5 @@ shots/
 node_modules/
 dist/
 *.part
+# a mountain made of plain sums: tools/mountain/example.mjs
+mountains/example/

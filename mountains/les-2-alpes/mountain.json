@@ -1,0 +1,48 @@
+{
+  "name": "Les 2 Alpes",
+  "about": "From the Dôme de la Lauze to the village.",
+  "latitude": 45.007,
+  "longitude": 6.124,
+  "hours": 1,
+  "grid": { "parallel": 46.5, "meridian": 3 },
+  "treeline": 2000,
+  "shelf": "",
+  "maps": { "at": "/data/baked/", "wide": [600, 0.06], "far": [-10, 0.075], "top": 4100, "stones": 700 },
+  "own": ["species.png", "town/ways.bin", "town/things.bin", "town/street.f32", "town/banks.bin", "town/drive.bin", "town/posts.bin", "town/lamps.bin", "town/spill.rg8"],
+  "films": ["/films/own", "/films"],
+  "built": true,
+
+  "start": [2440, 40],
+  "title": { "from": [-7500, 2790, -1420], "to": [-2300, 1480, 900], "sway": [330, 50, 520], "turn": 160 },
+  "overview": { "x": -1900, "z": 500, "d": 7200, "a": -0.35 },
+  "fly": [-2500, 3900, 4200, 2.15, 0.02],
+  "clear": [[2900, 40], [-3300, 700], [-5045, -1709], [-7600, -1450]],
+  "places": [["Les 2 Alpes", -5950, 0], ["Venosc", -6465, 2112], ["La Grave", 8006, -4781]],
+  "park": [{ "name": "Freestyle Land", "wide": 8, "pts": [[-1880, 1935], [-1960, 1560]] }],
+
+  "village": {
+    "middle": [-5910, 1675, -462],
+    "bell": [-5930, 1672, -80],
+    "lit": [-6656, -2048],
+    "avenue": [
+      [-6088, -1652], [-5940, -1367], [-5901, -1236], [-5903, -1186], [-5950, -961], [-5934, -876], [-5897, -741],
+      [-5907, -603], [-5916, -555], [-6061, -243], [-6120, -33], [-6102, 38], [-6060, 126], [-6063, 199]
+    ],
+    "words": [
+      "Centre", "Office de Tourisme", "Télécabine", "Venosc", "Parking", "Patinoire", "Église", "La Poste",
+      "Piscine", "Médecins", "Garderie", "Gare routière", "Mairie", "Jardin des neiges", "Toutes directions", "P"
+    ]
+  },
+
+  "lifts": {
+    "Crêtes": { "left": true },
+    "Belle Étoile": { "left": true, "cabin": "BELLE ÉTOILE", "pylons": [[-4656.7, -510.4, 21.8], [-4540.4, -462, 24]] },
+    "Jandri I": { "towers": [{ "near": [-4218.8, 119.1], "foot": [-4215.5, 117.75], "top": [-4225, 2343.3, 114.6] }] }
+  },
+  "stations": [
+    { "at": [-3972, 791], "within": 25, "rails": 13 },
+    { "at": [-3996, 851], "within": 25, "rails": 13 },
+    { "at": [-4616, -490], "within": 12, "rails": 8, "lift": "Crêtes", "end": 0, "wheel": [-4617.7735, 2152.09, -492.4515] }
+  ],
+  "replaced": [[-4616, -488.3], [-4606.4, -494.4]]
+}

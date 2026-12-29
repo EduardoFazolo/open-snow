@@ -31,6 +31,17 @@ export const stuck = yes => ((down = yes), say());
 let down = false, usual = 'An Open Source snow resort experience';
 const say = () => note && (note.querySelector('i').textContent = down ? 'Waiting for the connection. Still trying.' : usual);
 
+/** Nothing more comes: the picture stands still, and this is why. */
+export function stop(why) {
+  if (!note) return;
+  const p = Object.assign(document.createElement('p'), { textContent: why }), box = document.createElement('div');
+  box.append(p);
+  worker?.postMessage({ stop: true });
+  note.classList.remove('over');
+  note.replaceChildren(box);
+  Object.assign(note.style, { opacity: 1, pointerEvents: '' });
+}
+
 /** The graphics chip was taken away: nothing is drawn any more, and only a new page gets it back. Once by itself, then he is told. */
 export function lost(store = globalThis.sessionStorage) {
   try {
@@ -38,13 +49,7 @@ export function lost(store = globalThis.sessionStorage) {
     store.setItem(KEY + '.lost', Date.now());
     if (!(Date.now() - last < 600000)) return location.reload();
   } catch {}
-  if (!note) return;
-  const p = Object.assign(document.createElement('p'), { textContent: 'The graphics chip stopped. Reload to try again.' }), box = document.createElement('div');
-  box.append(p);
-  worker?.postMessage({ stop: true });
-  note.classList.remove('over');
-  note.replaceChildren(box);
-  Object.assign(note.style, { opacity: 1, pointerEvents: '' });
+  stop('The graphics chip stopped. Reload to try again.');
 }
 
 /** The word stands where the title will have it. */

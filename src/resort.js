@@ -1,3 +1,5 @@
+import { houses } from './lay.js';
+import { mountain } from './mountain.js';
 import { stairWells } from './resort/stairs.js';
 import { Traffic } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
@@ -35,7 +37,7 @@ import {
   abs,
 } from 'three/tsl';
 import { driftNormal, trail } from './resort/roof.js';
-import { ownStation, railsPast, replaced, summit, wheels } from './resort/summit.js';
+import { built, ownStation, railsPast, replaced, wheels } from './resort/own.js';
 import { panorama } from './resort/panorama.js';
 import { streetFurniture } from './resort/street.js';
 import { avenue } from './resort/avenue.js';
@@ -113,7 +115,7 @@ function shellsAt(v, places) {
   return [...found].filter(([, m]) => places.some(([x, z]) => Math.hypot(m[0] / m[2] - x, m[1] / m[2] - z) < 1)).map(([s]) => s);
 }
 
-/** Open station at the top of Crêtes, measured in the film from 339 to 346 s: chairs brake over 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m. */
+/** An open station, measured in a film: chairs brake over 13 m to 0.75 m/s, 9 m past the wheel, and turn at 13 m. */
 const OPEN = [0.75, 1.3];
 /** Where a chair is at which second. Detachable grips let go of the rope: the chair brakes to walking pace in the station and speeds up again on the way out,
     so in there the chairs follow each other a few metres apart. when[i]: seconds at i metres. */
@@ -242,7 +244,7 @@ export function lineOf(l, lineRig, halls = [], housed = new Set()) {
   line.n = Math.max(1, Math.floor((line.T * speed) / gap));
   // One rope, two kinds: every fifth is a cabin, chairs with red cushions between them (counted in film r9 at 1016 to 1040 s).
   if (l.kind === 'mixed_lift') {
-    line.mix = [l.name === 'Belle Étoile' ? 'belle' : 'black', 'red'];
+    line.mix = [mountain.lifts[l.name]?.cabin ? 'named' : 'black', 'red'];
     line.n = MIX * Math.max(1, Math.round(line.n / MIX));
   }
   if (shuttle) {
@@ -286,7 +288,7 @@ export class Resort {
     this.#lifts();
     this.#boxGrid();
     this.props = new Props(this, basic);
-    summit(this, basic);
+    built.build?.(this, basic);
     greatRoofs(this, basic);
     roofRails(this, basic);
     if (raw.queue !== false) this.gates = entrances(this, near, { placeAt, shuttled }); // where one waits at the lifts, for src/people/queue.js too
@@ -330,7 +332,7 @@ export class Resort {
     g.setAttribute('kind', at(2, 8));
     buildingIndex(this, g, v, i);
     const t = this.t,
-      probe = (this.probe = panorama(this.ground)),
+      probe = (this.probe = panorama(this.ground, mountain.village?.middle ?? houses(this.ground, this.boxes))),
       color = Fn(() => {
         const uv = attribute('uv', 'vec2'),
           k = attribute('kind', 'vec2'),
@@ -438,9 +440,9 @@ export class Resort {
       idx = [],
       masts = [],
       ends = [],
-      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [], big: [], black: [], belle: [], red: [] };
+      cars = { chair2: [], chair4: [], chair6: [], chair8: [], cabin: [], big: [], black: [], named: [], red: [] };
     this.lines = [];
-    for (const { lift, end, at } of wheels) {
+    for (const { lift, end, wheel: at } of wheels) {
       const l = this.data.lifts.find(l => l.name === lift);
       if (l?.heads) [l.pts[end], l.heads[end]] = [[at[0], l.pts[end][1], at[2]], at];
     }
@@ -612,28 +614,13 @@ export class Resort {
       [1.9, 1.95, 2.2, 0, -2.6, 0, [0.02, 0.022, 0.026]],
       [1.2, 0.09, 1.4, 0, -1.5, 0, [0.6, 0.62, 0.65]],
     ]);
-    const alps = (x, w, h) => {
-      // the resort's own mark: a white disc with the number between the two words
-      x.font = `bold ${h * 0.5}px sans-serif`;
-      x.textAlign = 'right';
-      x.fillText('les', w * 0.36, h * 0.56);
-      x.textAlign = 'left';
-      x.fillText('alpes', w * 0.58, h * 0.56);
-      x.beginPath();
-      x.arc(w * 0.47, h * 0.5, h * 0.42, 0, 7);
-      x.fill();
-      x.fillStyle = '#0c0d10';
-      x.textAlign = 'center';
-      x.font = `bold ${h * 0.8}px sans-serif`;
-      x.fillText('2', w * 0.47, h * 0.55);
-    };
     const wide = (2 * words.half) / (words.hi - words.lo),
-      mark = (this.mark = cars.black.length + cars.belle.length + cars.big.length ? texture(lettering([], wide, '#000', '#fff', alps)) : null),
-      name = cars.belle.length ? texture(lettering(['BELLE ÉTOILE'], wide, '#000', '#fff')) : null;
+      mark = (this.mark = cars.black.length + cars.named.length + cars.big.length ? texture(built.mark ? lettering([], wide, '#000', '#fff', built.mark) : lettering([mountain.name.toUpperCase()], wide, '#000', '#fff')) : null),
+      name = cars.named.length ? texture(lettering([Object.values(mountain.lifts).find(l => l.cabin).cabin], wide, '#000', '#fff')) : null;
     for (const [k, geo, close] of [
       ['red', chair(6, cushions), true],
       ['red', distantChair(6, cushions), false],
-      ...['black', 'belle'].flatMap(k => [
+      ...['black', 'named'].flatMap(k => [
         [k, blackCabin(), true],
         [k, distantBlack, false],
       ]),
@@ -673,7 +660,7 @@ export class Resort {
           .sub(max(share.x, max(share.y, share.z)))
           .sub(min(share.x, min(share.y, share.z)));
       }
-      const dark = k === 'black' || k === 'belle',
+      const dark = k === 'black' || k === 'named',
         [lo, hi] = dark ? words.panes : k === 'big' ? [-5.6, -4] : [-3.02, -1.92],
         here = varying(positionGeometry),
         glass = step(lo, here.y).mul(step(here.y, hi));
@@ -682,7 +669,7 @@ export class Resort {
         // words on the two long sides, white on black
         const side = varying(normalGeometry).x,
           ink = lettered(mark, words, here, side);
-        coat = mix(coat, vec3(0.55), k === 'belle' ? mix(ink, lettered(name, words, here, side), step(0, side)) : ink);
+        coat = mix(coat, vec3(0.55), k === 'named' ? mix(ink, lettered(name, words, here, side), step(0, side)) : ink);
       } else if (k === 'big' && close) coat = mix(coat, vec3(0.55), lettered(mark, NAME, here, varying(normalGeometry).x));
       const color = t.shade(
         coat,

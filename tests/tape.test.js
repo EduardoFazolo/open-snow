@@ -22,7 +22,7 @@ test('a piece cut out is a sound file of its own with the same packets', async (
     decodeAudioData: async b => {
       piece = new Packed(b);
       const length = piece.count * 960 - piece.skip;
-      return { numberOfChannels: 2, getChannelData: () => Float32Array.from({ length }, (_, i) => i) };
+      return { numberOfChannels: 2, copyFromChannel: (to, _, from) => { for (let i = 0; i < to.length && from + i < length; i++) to[i] = from + i; } };
     },
   };
   const [l, r] = await p.unpack(decoder, from, 96000);

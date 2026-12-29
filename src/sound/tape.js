@@ -110,7 +110,7 @@ export class Packed {
       o = from - Math.round((a * FRAME * rate) / 48000),
       side = c => {
         const d = new Float32Array(count);
-        d.set(all.getChannelData(c).subarray(o, o + count));
+        all.copyFromChannel(d, c, o); // not getChannelData: that counts the whole piece as the page's own, and after 64 MB, every nine seconds of a ride, the browser stopped 5 to 25 ms to tidy up
         return d;
       },
       out = Array.from({ length: all.numberOfChannels }, (_, c) => side(c));

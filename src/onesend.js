@@ -18,6 +18,7 @@ export function oneSend(device, most = Infinity) {
   let waiting = [], // pieces of work, in their order
     copies = null, // the piece that is being filled with copies
     room = new Uint8Array(1 << 20), // what is to be copied, and the same on the chip
+    room4 = new Uint32Array(room.buffer),
     used = 0,
     store = null,
     asked = false,
@@ -81,8 +82,12 @@ export function oneSend(device, most = Infinity) {
     if (used % 16) used += 16 - (used % 16);
     if (!fits(wide * h)) return lay(to, data, layout, size);
     const view = ArrayBuffer.isView(data),
-      all = new Uint8Array(view ? data.buffer : data, (view ? data.byteOffset : 0) + (layout.offset ?? 0), Math.min(per * h, data.byteLength - (layout.offset ?? 0)));
-    for (let y = 0; y < h; y++) room.set(all.subarray(y * per, (y + 1) * per), used + y * wide);
+      from = (view ? data.byteOffset : 0) + (layout.offset ?? 0),
+      bytes = Math.min(per * h, data.byteLength - (layout.offset ?? 0)),
+      four = (from | per | bytes) % 4 ? 1 : 4; // four bytes at once where they lie so, and no window for each row: that was 25 KB of rubbish a picture
+    const [into, all] = four > 1 ? [room4, new Uint32Array(view ? data.buffer : data, from, bytes / 4)] : [room, new Uint8Array(view ? data.buffer : data, from, bytes)],
+      row = per / four;
+    for (let y = 0, k = 0; y < h; y++) for (let o = (used + y * wide) / four, end = Math.min(k + row, all.length); k < end; ) into[o++] = all[k++];
     copies.copyBufferToTexture({ buffer: store, offset: used, bytesPerRow: wide }, to, size);
     used += wide * h;
   };

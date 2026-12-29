@@ -62,11 +62,13 @@ export class FarTiles {
     const k = Math.min(RINGS - 1, Math.floor(Math.log(near / NEAR) / Math.log(GROW)) - 1);
     if (k < 0) return false;
     const mid = Math.atan2(x0 + w / 2 - this.x, -(z0 + w / 2 - this.z)),
-      half = Math.atan2(w * 0.7072, Math.hypot(x0 + w / 2 - this.x, z0 + w / 2 - this.z)),
+      dx = x0 + w / 2 - this.x,
+      dz = z0 + w / 2 - this.z,
+      half = Math.atan2(w * 0.7072, Math.sqrt(dx * dx + dz * dz)),
       a = Math.floor(((mid - half) / (2 * Math.PI)) * RAYS),
       b = Math.ceil(((mid + half) / (2 * Math.PI)) * RAYS),
       e = (top - this.y) / near; // the steepest it could be seen at when it stands above the eye
-    const up = top > this.y ? e : (top - this.y) / Math.hypot(near + w * 1.42, 0);
+    const up = top > this.y ? e : (top - this.y) / (near + w * 1.42);
     for (let r = a; r <= b; r++) if (this.rise[(((r % RAYS) + RAYS) % RAYS) * RINGS + k] < up + 0.004) return false;
     return true;
   }

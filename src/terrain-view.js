@@ -1795,14 +1795,15 @@ export class TerrainView {
   marked = new WeakSet();
   /** Every solid thing in the scene takes away the ground's mark where it is drawn. Called each frame, so things added later join in by themselves. */
   mark(scene) {
+    const one = (o, m) => {
+      if (this.marked.has(m)) return;
+      this.marked.add(m);
+      if (m.transparent || o === this.sheet || o === this.away || o === this.floor || m === this.sheet.material || m.depthWrite === false) return;
+      Object.assign(m, { stencilWrite: true, stencilRef: 0, stencilZPass: THREE.ReplaceStencilOp, needsUpdate: true });
+    };
     scene.traverse(o => {
-      for (const m of o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []) {
-        if (this.marked.has(m)) continue;
-        this.marked.add(m);
-        if (m.transparent || o === this.sheet || o === this.away || o === this.floor || m === this.sheet.material || m.depthWrite === false)
-          continue;
-        Object.assign(m, { stencilWrite: true, stencilRef: 0, stencilZPass: THREE.ReplaceStencilOp, needsUpdate: true });
-      }
+      if (Array.isArray(o.material)) for (const m of o.material) one(o, m);
+      else if (o.material) one(o, o.material);
     });
   }
   fault = 0.8; // pixels a far crest may be off

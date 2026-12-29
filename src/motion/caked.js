@@ -180,7 +180,7 @@ export class Caked {
       for (let i = start; i < end; i++) {
         const o = 3 * i, x = now[o], y = now[o + 1], z = now[o + 2];
         const vx = (x - p[o]) / dt, vy = (y - p[o + 1]) / dt, vz = (z - p[o + 2]) / dt, V2 = vx * vx + vy * vy + vz * vz;
-        const jolt = hypot(vx - v[o], vy - v[o + 1], vz - v[o + 2]);
+        const jx = vx - v[o], jy = vy - v[o + 1], jz = vz - v[o + 2], jolt = sqrt(jx * jx + jy * jy + jz * jz); // not hypot: each call made a new object, 70 KB a picture
         (p[o] = x), (p[o + 1] = y), (p[o + 2] = z), (v[o] = vx), (v[o + 1] = vy), (v[o + 2] = vz);
         const nx = normal[o], ny = normal[o + 1], nz = normal[o + 2], own = this.own[i] * (riding ? this.reach[i] : 1), V = sqrt(V2);
         if (h > -1e8) {

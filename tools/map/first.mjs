@@ -1,7 +1,8 @@
 // first.mjs <port> <mountain>: the two first parcels of a mountain, one for a tall picture and one for a wide one: which tiles there are, and those its first view needs, coarse ones first.
 // The page itself says which: it is opened at the size of a phone and of a computer.
+// And the first view itself as a small picture, first.webp and firsttall.webp, which stands on the screen until the map is whole. It shows more to every side than a screen needs: map.html lays it where it belongs.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import puppeteer from '../chrome.mjs';
 const [port, id] = process.argv.slice(2),
@@ -34,6 +35,17 @@ try {
     await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0`);
     await page.waitForFunction('window.ready', { timeout: 40000 });
     pack(name, await page.evaluate(() => [...map.tiles.all.values()].filter(t => t.state === 2).sort((a, b) => a.l - b.l || b.need - a.need).map(t => t.key))); // prettier-ignore
+    await page.close();
+  }
+  for (const [name, width, height, half] of [['first.webp', 2600, 1000, 0.4663], ['firsttall.webp', 868, 1400, 0.75]]) {
+    const page = await browser.newPage();
+    await page.setViewport({ width, height });
+    await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0&lens=${(Math.atan(half) * 360) / Math.PI}`);
+    await page.waitForFunction('window.ready', { timeout: 40000 });
+    await new Promise(r => setTimeout(r, 1200)); // the last tiles have faded in
+    const path = new URL(name, at).pathname;
+    await page.screenshot({ path, type: 'webp', quality: 56 });
+    console.log(name, statSync(path).size, 'bytes');
     await page.close();
   }
 } finally {

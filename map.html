@@ -2,8 +2,18 @@
 <title>Open Snow</title><meta name="description" content="Runs and lifts of a ski mountain on a map in 3D."><meta name="theme-color" content="#24344f"><link rel="icon" href="data:,">
 <link rel="stylesheet" href="/site/look.css"><link rel="stylesheet" href="/site/mountain.css"></head><body>
 <img id="poster" alt="" fetchpriority="high" decoding="sync"><script>
-// The picture of this mountain is asked for before any program: the map comes up over it, in the same place.
-{ const id = new URLSearchParams(location.search).get('m'); if (/^[\w-]+$/.test(id ?? '')) document.getElementById('poster').src = `/maps/${id}/map${innerWidth > innerHeight ? '' : 'tall'}.webp`; }
+// A small picture of the first view is asked for before any program, and what the map needs right behind it. It lies exactly where the map comes up in its place (home() in site/map/map.js, tools/map/first.mjs).
+{ const id = new URLSearchParams(location.search).get('m'), w = innerWidth, h = innerHeight, a = w / h, tall = a < 0.8, u = `/maps/${id}/`;
+  if (/^[\w-]+$/.test(id ?? '')) {
+    const p = document.getElementById('poster'), k = Math.min(Math.max((1 - a) / 0.5, 0), 1), open = Math.tan(((25 + 6 * k * k * (3 - 2 * k)) * Math.PI) / 180), low = matchMedia('(max-width:760px),(max-aspect-ratio:1/1)').matches,
+      x = w / 2 + (low ? 0 : Math.min(Math.max(w * 0.27, 340), 470) / 2), y = h / 2 - (low ? 74 : 0), shape = tall ? 0.62 : 2.6,
+      high = Math.max((h * (tall ? 0.75 : 0.4663)) / open, (2 * Math.max(x, w - x)) / shape, 2 * Math.max(y, h - y));
+    p.style.cssText = `left:${x - (high * shape) / 2}px;top:${y - high / 2}px;width:${high * shape}px;height:${high}px`;
+    p.onerror = () => p.remove();
+    p.src = `${u}${tall ? 'firsttall' : 'first'}.webp`;
+    window.early = { about: fetch(`${u}map.json`), first: fetch(`${u}${w > h ? 'wide' : 'tall'}.bin`, { priority: 'low' }) };
+    for (const e of Object.values(early)) e.catch(() => {});
+  } }
 </script>
 <canvas id="still"></canvas><canvas id="map"></canvas><div id="veil"></div>
 <div id="side"><div id="free"></div><div id="sheet"></div></div>

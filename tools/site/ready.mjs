@@ -7,9 +7,9 @@ const read = f => JSON.parse(readFileSync(f, 'utf8')),
   order = id => (play.includes(id) ? play.indexOf(id) : 99),
   list = has.sort((a, b) => order(a) - order(b) || a.localeCompare(b)).map(id => {
     const m = read(`public/maps/${id}/map.json`), km = [0, 0, 0, 0], own = `mountains/${id}/mountain.json`; // prettier-ignore
-    for (const r of m.runs) km[['green', 'blue', 'red', 'black'].indexOf(r.level)] += r.len / 1000;
+    for (const r of m.runs) if (r.level !== 'free') km[['green', 'blue', 'red', 'black'].indexOf(r.level)] += r.len / 1000;
     return {
-      id, name: m.name, land: m.country, lat: +m.lat.toFixed(3), lon: +m.lon.toFixed(3), top: m.top, base: m.base, lifts: m.lifts.length, runs: m.runs.length, km: km.map(k => +k.toFixed(1)),
+      id, name: m.name, land: m.country, lat: +m.lat.toFixed(3), lon: +m.lon.toFixed(3), top: m.top, base: m.base, lifts: m.lifts.length, runs: m.runs.filter(r => r.level !== 'free').length, km: km.map(k => +k.toFixed(1)),
       long: Math.round(km.reduce((a, b) => a + b)), hours: existsSync(own) ? read(own).hours : undefined, play: play.includes(id), pictures: ['wide', 'tall', 'card', 'map', 'maptall'].filter(k => existsSync(`public/maps/${id}/${k}.webp`)),
     }; // prettier-ignore
   });

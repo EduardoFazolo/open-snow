@@ -15,6 +15,10 @@ export class Eye {
   raised = 0;
   far = 9500;
   fov = 50;
+  middle = [0, 0]; // where the place one looks at stands in the picture, -1..1 each way: beside the words of the page
+  aside = [0, 0]; // and where it is going to
+  most = 0; // so far off one may go in any case
+  lens = 0; // another opening than the one that fits the screen, in degrees
   moved = true;
   x = 0; y = 0; z = 0; // prettier-ignore
   constructor(canvas, height, box) {
@@ -29,12 +33,12 @@ export class Eye {
     this.w = w;
     this.h = h;
     this.aspect = w / h;
-    this.fov = mix(50, 62, soft(1, 0.5, this.aspect));
-    this.far = 9500 * this.room;
+    this.fov = this.lens || mix(50, 62, soft(1, 0.5, this.aspect));
+    this.far = max(9500 * this.room, this.most);
     this.moved = true;
   }
   get room() {
-    return clamp(1.25 / this.aspect, 1, 1.9);
+    return this.lens ? 1 : clamp(1.25 / this.aspect, 1, 1.9);
   }
   full(to) {
     const now = this.goal ?? {}, d = clamp(to.d ?? now.d ?? 7200, NEAR, this.far), x = to.x ?? now.x ?? 0, z = to.z ?? now.z ?? 0; // prettier-ignore
@@ -94,6 +98,12 @@ export class Eye {
       const still = hypot(now.x - was.x, now.y - was.y, now.z - was.z) < now.d * 2e-5 && abs(now.a - was.a) + abs(now.p - was.p) < 2e-5 && abs(log(now.d / was.d)) < 2e-5;
       if (!still) this.moved = true;
     }
+    for (const i of [0, 1]) {
+      const off = this.aside[i] - this.middle[i];
+      if (!off) continue;
+      this.middle[i] = abs(off) < 5e-4 ? this.aside[i] : this.middle[i] + off * ease(5, dt);
+      this.moved = true;
+    }
     const c = cos(now.p), low = clamp(now.d * 0.1, 0.8, 90); // prettier-ignore
     this.x = now.x - sin(now.a) * c * now.d;
     this.z = now.z + cos(now.a) * c * now.d;
@@ -110,11 +120,12 @@ export class Eye {
     const { now, aspect } = this, fx = now.x - this.x, fy = now.y - this.y, fz = now.z - this.z, L = hypot(fx, fy, fz), f = [fx / L, fy / L, fz / L], r = hypot(f[0], f[2]), R = [-f[2] / r, 0, f[0] / r], U = [-R[2] * f[1], R[2] * f[0] - R[0] * f[2], R[0] * f[1]]; // prettier-ignore
     const t = tan((this.fov * PI) / 360), n = clamp(L * 0.02, 4, 60), q = 140000, a = 1 / (t * aspect), b = 1 / t, c = -(q + n) / (q - n), e = (-2 * q * n) / (q - n); // prettier-ignore
     // The picture is worked out from the eye: no place is ever a large number.
-    this.view = new Float32Array([a * R[0], b * U[0], -c * f[0], f[0], a * R[1], b * U[1], -c * f[1], f[1], a * R[2], b * U[2], -c * f[2], f[2], 0, 0, e, 0]);
-    this.back = new Float32Array([R[0] / a, R[1] / a, R[2] / a, 0, U[0] / b, U[1] / b, U[2] / b, 0, 0, 0, 0, 0, f[0], f[1], f[2], 1]);
+    const [mx, my] = this.middle, g = f.map((v, i) => v - (R[i] * mx) / a - (U[i] * my) / b); // prettier-ignore
+    this.view = new Float32Array([0, 1, 2].flatMap(i => [a * R[i] + mx * f[i], b * U[i] + my * f[i], -c * f[i], f[i]]).concat(0, 0, e, 0));
+    this.back = new Float32Array([R[0] / a, R[1] / a, R[2] / a, 0, U[0] / b, U[1] / b, U[2] / b, 0, 0, 0, 0, 0, ...g, 1]);
     Object.assign(this, { f, R, U, t });
     const { x, y, z } = this, side = (v, s, k) => { const m = [v[0] * s + f[0] * k, v[1] * s + f[1] * k, v[2] * s + f[2] * k]; return [...m, -(m[0] * x + m[1] * y + m[2] * z)]; }; // prettier-ignore
-    this.planes = [...side(R, 1, t * aspect), ...side(R, -1, t * aspect), ...side(U, 1, t), ...side(U, -1, t), ...side(f, 1, 0)];
+    this.planes = [...side(R, 1, t * aspect * (1 + mx)), ...side(R, -1, t * aspect * (1 - mx)), ...side(U, 1, t * (1 + my)), ...side(U, -1, t * (1 - my)), ...side(f, 1, 0)];
   }
   /** A place in the picture, in points of the page; false when it lies behind. */
   put(x, y, z, o) {
@@ -129,7 +140,7 @@ export class Eye {
     return true;
   }
   #ray(px, py) {
-    const { f, R, U, t } = this, a = ((px / this.w) * 2 - 1) * t * this.aspect, b = (1 - (py / this.h) * 2) * t, d = [0, 1, 2].map(i => f[i] + R[i] * a + U[i] * b), L = hypot(...d); // prettier-ignore
+    const { f, R, U, t } = this, a = ((px / this.w) * 2 - 1 - this.middle[0]) * t * this.aspect, b = (1 - (py / this.h) * 2 - this.middle[1]) * t, d = [0, 1, 2].map(i => f[i] + R[i] * a + U[i] * b), L = hypot(...d); // prettier-ignore
     return d.map(v => v / L);
   }
   /** The ground under a place of the picture, or null. */

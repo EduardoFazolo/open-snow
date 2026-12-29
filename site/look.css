@@ -11,7 +11,7 @@ svg{display:block;width:1em;height:1em}
 :focus-visible{outline:2px solid var(--sun);outline-offset:6px;border-radius:2px}
 [hidden]{display:none!important}
 .dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
-.green{background:var(--green)}.blue{background:var(--blue)}.red{background:var(--red)}.black{background:var(--black)}
+.green{background:var(--green)}.blue{background:var(--blue)}.red{background:var(--red)}.black{background:var(--black)}.free{background:#c98a1b}
 .bar{display:flex;gap:3px;height:5px}
 .bar i{border-radius:3px;min-width:4px;box-shadow:0 0 0 1px rgba(255,255,255,.55)}
 @view-transition{navigation:auto}

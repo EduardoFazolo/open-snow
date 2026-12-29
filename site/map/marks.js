@@ -3,7 +3,7 @@ import { CURVE, program } from './gl.js';
 const { abs, hypot, max, min } = Math,
   clamp = (v, a, b) => min(max(v, a), b),
   soft = (a, b, x) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x)),
-  FONT = '"Avenir Next",Avenir,"Segoe UI",Roboto,system-ui,sans-serif',
+  FONT = '"Avenir Next",Avenir,Words,"Segoe UI",Roboto,system-ui,sans-serif',
   LEVELS = ['green', 'blue', 'red', 'black', 'free', 'lift'],
   COLOUR = ['#3f9b57', '#2f74c8', '#c8372f', '#1d1d1f', '#c98a1b', '#ffffff'],
   rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255),
@@ -11,17 +11,18 @@ const { abs, hypot, max, min } = Math,
 export class Marks {
   lit = null; // the run or lift that is shown
   over = null; // and the one under the pointer
+  only = null; // the colours that are asked for; the others stand back
   names = [];
   constructor(gl, sheet, eye) {
     Object.assign(this, { gl, sheet, eye, c: sheet.getContext('2d') });
     this.draws = program(gl, `
-      in vec4 A,B,C,D; in vec2 IB,IC; uniform mat4 uView; uniform vec3 uEye; uniform vec2 uSize; uniform float uHalf,uPx,uLit,uOver; uniform vec4 uFrom; out float vD,vS,vA; flat out float vHalf; flat out vec2 vId;
+      in vec4 A,B,C,D; in vec2 IB,IC; uniform mat4 uView; uniform vec3 uEye; uniform vec2 uSize; uniform float uHalf,uPx,uLit,uOver,uSeen[6]; uniform vec4 uFrom; out float vD,vS,vA; flat out float vHalf; flat out vec2 vId;
       vec4 put(vec3 p,out vec2 s){ p-=uEye; p.y+=2.5-dot(p.xz,p.xz)/${CURVE}.; float d=length(p); p*=1.-min((14.+.006*d)/d,.5); vec4 c=uView*vec4(p,1); s=c.xy/max(c.w,1e-3)*uSize*.5; return c; }
       void main(){ vec2 a,b,c,d; vec4 p=put(A.xyz,a),q=put(B.xyz,b),r=put(C.xyz,c),t=put(D.xyz,d); vId=IB; float end=float(gl_VertexID&1),side=float(gl_VertexID>>1)*2.-1.;
         if(IB.x!=IC.x||C.w<=B.w||q.w<2.||r.w<2.){ gl_Position=vec4(2,2,2,1); return; }
         vec2 way=normalize(c-b+1e-5),was=p.w>2.&&distance(a,b)>.5?normalize(b-a):way,next=t.w>2.&&distance(c,d)>.5?normalize(d-c):way,e=normalize((end<.5?was+way:way+next)+way*1e-3),n=vec2(-e.y,e.x); float k=dot(n,vec2(-way.y,way.x)); if(k<.5){ n=vec2(-way.y,way.x); k=1.; }
         bool on=uLit==IB.x||uOver==IB.x; vHalf=uHalf+(on?(uHalf>1.6*uPx?1.35:.7)*uPx:0.); float w=vHalf+1.; vD=side*w; vS=mix(B.w,C.w,end); vec4 o=end<.5?q:r; vec3 g=end<.5?B.xyz:C.xyz;
-        vA=smoothstep(uFrom.z,uFrom.z*.92-60.,distance(g.xz,uFrom.xy))*((uLit>=0.||uOver>=0.)&&!on?.6:1.); o.xy+=n*side*w/k*2./uSize*o.w; gl_Position=o; }`, `
+        vA=smoothstep(uFrom.z,uFrom.z*.92-60.,distance(g.xz,uFrom.xy))*(uLit>=0.&&!on?.45:1.)*(on?1.:uSeen[int(IB.y+.5)]); o.xy+=n*side*w/k*2./uSize*o.w; gl_Position=o; }`, `
       in float vD,vS,vA; flat in float vHalf; flat in vec2 vId; uniform vec3 uColour[6]; uniform float uWhite,uDash; out vec4 o;
       void main(){ float a=clamp(vHalf+.5-abs(vD),0.,1.)*vA; if(vId.y>3.5&&vId.y<4.5){ float s=fract(vS/uDash),w=fwidth(vS/uDash); a*=smoothstep(.62+w,.62-w,s); }
         vec3 c=uWhite>0.?vec3(1):uColour[int(vId.y+.5)]; a*=uWhite>0.?uWhite:1.; if(a<.004) discard; o=vec4(c,a); }`, { A: 0, B: 1, C: 2, D: 3, IB: 4, IC: 5 });
@@ -71,11 +72,14 @@ export class Marks {
     const { data: d, eye } = this, o = [0, 0], p = [0, 0]; // prettier-ignore
     let best = reach, got = null; // prettier-ignore
     for (let i = 6; i < this.runs * 6; i += 6) {
-      if (d[i + 4] !== d[i - 2] || d[i + 3] <= d[i - 3] || !eye.put(d[i], d[i + 1], d[i + 2], o) || !eye.put(d[i - 6], d[i - 5], d[i - 4], p)) continue;
+      if (d[i + 4] !== d[i - 2] || d[i + 3] <= d[i - 3] || !this.#asked(LEVELS[d[i + 5]]) || !eye.put(d[i], d[i + 1], d[i + 2], o) || !eye.put(d[i - 6], d[i - 5], d[i - 4], p)) continue;
       const x = p[0] - o[0], y = p[1] - o[1], t = clamp(((px - o[0]) * x + (py - o[1]) * y) / max(x * x + y * y, 1e-6), 0, 1), far = hypot(o[0] + x * t - px, o[1] + y * t - py); // prettier-ignore
       if (far < best && eye.sees(d[i], d[i + 1] + 4, d[i + 2])) (best = far), (got = { run: this.about.runs[d[i + 4]], x: d[i], y: d[i + 1], z: d[i + 2] });
     }
     return got;
+  }
+  #asked(level) {
+    return !this.only || this.only.includes(level);
   }
   /** px: points of the picture for one of the page. wave: how far the lines have run out. */
   lines(px, w, h, from, wave) {
@@ -93,6 +97,7 @@ export class Marks {
     gl.uniform4f(u.uFrom, from[0], from[1], wave, 0);
     gl.uniform1f(u.uDash, 2 ** Math.round(Math.log2((far * eye.t * 2 * 13) / eye.h)));
     gl.uniform3fv(u.uColour, COLOUR.flatMap(rgb));
+    gl.uniform1fv(u.uSeen, LEVELS.map(l => (l === 'lift' || this.#asked(l) ? 1 : 0.16)));
     const draw = (k, half, white, n) => {
       gl.bindVertexArray(this.arrays[k]);
       gl.uniform1f(u.uHalf, half * px);
@@ -129,7 +134,7 @@ export class Marks {
     let busy = false;
     this.names.forEach((n, i) => {
       const run = n.kind === 'run', lit = run && (n.run === this.lit || n.run === this.over); // prettier-ignore
-      if ((run && runs <= 0 && !lit) || !eye.put(n.x, n.y, n.z, o)) return void (n.a = 0);
+      if ((run && ((runs <= 0 && !lit) || !this.#asked(n.run.level))) || !eye.put(n.x, n.y, n.z, o)) return void (n.a = 0);
       const [x, y] = o, up = run ? 0 : n.kind === 'village' ? 34 : 26 + min(far / 400, 12); // prettier-ignore
       if (x < -100 || y < -20 || x > W + 100 || y > H + 60) return void (n.a = 0);
       if (i % 4 === this.turn || !n.a) n.open = eye.sees(n.x, n.y + 12, n.z);

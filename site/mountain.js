@@ -84,7 +84,7 @@ function show() {
   const text = input.value.trim();
   form.classList.toggle('typed', !!text);
   if (!about) return;
-  const named = about.runs.filter(r => r.name && (!only.length || only.includes(r.level))).sort((a, b) => b.len - a.len),
+  const named = about.runs.filter(r => r.name && (only.length ? only.includes(r.level) : text || r.level !== 'free')).sort((a, b) => b.len - a.len),
     runs = text ? hits(named, text) : named,
     lifts = text && !only.length ? hits(about.lifts.filter(l => l.name), text) : []; // prettier-ignore
   rows = [...runs, ...lifts].map(row);
@@ -162,7 +162,7 @@ function choose(t, told) {
   if (!told) {
     if (!t && history.state?.run) return history.back();
     const u = new URL(location.href);
-    t ? u.searchParams.set('run', t.name || `${LEVELS.includes(t.level) ? '' : 'lift '}${t.n}`) : u.searchParams.delete('run');
+    t ? u.searchParams.set('run', t.name || `${t.level ? '' : 'lift '}${t.n}`) : u.searchParams.delete('run');
     history[t && !chosen ? 'pushState' : 'replaceState']({ run: !!t && (!chosen || history.state?.run) }, '', u);
   }
   if (t && !chosen) choose.at = side.scrollTop;
@@ -174,12 +174,6 @@ function choose(t, told) {
   side.scrollTop = t ? 0 : low.matches ? 0 : (choose.at ?? 0);
   map?.light?.(null);
   map?.show(t);
-  if (map && !map.still && t) map.fly(frame(t));
-}
-/** The view that holds a whole run, from below it, so that one looks up at the way it falls. */
-function frame({ pts }) {
-  const z = pts[0].length - 1, xs = pts.map(p => p[0]), zs = pts.map(p => p[z]), [a, b] = [pts[0], pts.at(-1)], lo = Math.min; // prettier-ignore
-  return { x: (max(...xs) + lo(...xs)) / 2, z: (max(...zs) + lo(...zs)) / 2, d: max(hypot(max(...xs) - lo(...xs), max(...zs) - lo(...zs)) * 1.9, 700), a: atan2(a[0] - b[0], b[z] - a[z]) };
 }
 addEventListener('popstate', () => about && choose(asked(), true));
 const asked = () => { const r = new URLSearchParams(location.search).get('run'); return r === null ? null : (about.runs.find(t => t.name === r) ?? about.lifts.find(t => t.name === r) ?? about[r.startsWith('lift ') ? 'lifts' : 'runs'].find(t => String(t.n) === r.replace('lift ', '')) ?? null); }; // prettier-ignore
@@ -200,10 +194,11 @@ function down() {
 }
 side.addEventListener('scroll', () => body.classList.toggle('up', side.scrollTop > innerHeight * 0.3), { passive: true });
 $('#grip')?.addEventListener('click', () => (side.scrollTop > 40 ? down() : up(all.querySelector('#pick'))));
-const room = () => (low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 30 });
+const room = () => (low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 40 });
 function away(on) {
   body.classList.toggle('away', on);
   side.inert = on;
+  map?.beside?.();
 }
 $('#put').addEventListener('click', () => (away(true), $('#bring').focus({ preventScroll: true })));
 $('#bring').addEventListener('click', () => away(false));
@@ -214,44 +209,82 @@ addEventListener('keydown', e => {
   else if (e.key === '/' && document.activeElement !== input && !chosen) e.preventDefault(), away(false), input.focus();
 });
 
-// ---- the map: a picture at once, the living one over it as soon as it is there
-const living = Object.values(import.meta.glob('./map/map.js'))[0]; // it may not be there yet
+// ---- the map: a small picture at once (map.html), the living one in its place as soon as nothing is missing in it; a large picture where that one cannot run
+const poster = $('#poster'),
+  early = window.early ?? {}; // what map.html has asked for before any program was there
+function reveal() {
+  if (body.classList.contains('living')) return;
+  body.classList.add('living');
+  map?.start?.();
+  setTimeout(() => poster.remove(), 1000);
+}
+function hear(m) {
+  m.on('pick', t => (t || chosen) && choose(t));
+  if (only.length) m.only?.(only);
+  map = m;
+  if (chosen) m.show(chosen);
+}
+async function alive(view) {
+  const { open } = await import('./map/map.js'),
+    m = await open($('#map'), id, { hour: sky.hour, about: told, first: view ? null : early.first, room, view, veiled: true });
+  early.first = null;
+  hear(m);
+  m.on('seen', () => body.classList.add('there'));
+  m.on('ready', reveal);
+  // A phone may take the graphics chip away from a page that lies behind another one: then the map is made anew, where it was.
+  m.on('lost', () => {
+    const at = { ...m.eye.goal }, old = $('#map'); // prettier-ignore
+    m.close();
+    old.replaceWith(old.cloneNode());
+    const again = () => !document.hidden && (removeEventListener('visibilitychange', again, true), alive(at).catch(flat));
+    addEventListener('visibilitychange', again, true);
+    again();
+  });
+}
+/** The mountain as one large picture. */
+async function flat() {
+  const paper = async () => { const m = await still($('#still'), id, { about: await told, room }); map?.close(); hear(m); }; // prettier-ignore
+  await paper().catch(() => {});
+  body.classList.add('flat');
+  poster.remove();
+  matchMedia('(orientation:portrait)').addEventListener('change', () => paper().catch(() => {}));
+}
+let known;
+const told = new Promise(r => (known = r)),
+  offline = async k => {
+    $('#note').textContent = words.offline;
+    await Promise.race([wait(Math.min(1500 * 2 ** k, 20000)), new Promise(r => addEventListener('online', r, { once: true }))]);
+    $('#note').textContent = '';
+  };
 async function open() {
-  const url = `/maps/${id}/map.json`;
+  sky = new DayRing($('#sky'), { about: card, hour: +(q.get('hour') ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore
+  measure();
+  const map3d = (async () => {
+    if (q.has('still')) return flat();
+    for (let k = 0; ; k++) {
+      try {
+        return await alive();
+      } catch (e) {
+        if (e.reason === 'graphics' || k > 4) return console.warn('the living map does not run here, a picture stands for it', e), flat();
+        early.first = null;
+        await offline(k);
+      }
+    }
+  })();
   for (let k = 0; !about; k++) {
     try {
-      const r = await fetch(url);
+      const r = await (early.about ?? fetch(`/maps/${id}/map.json`));
       if (!r.ok) throw new Error(r.status);
       about = await r.json();
     } catch {
-      $('#note').textContent = words.offline;
-      await Promise.race([wait(Math.min(1500 * 2 ** k, 20000)), new Promise(r => addEventListener('online', r, { once: true }))]);
+      early.about = null;
+      await offline(k);
     }
   }
-  $('#note').textContent = '';
+  known(about);
   show();
-  const first = asked(),
-    hear = m => {
-      m.on('pick', t => (t || chosen) && choose(t ? (about[t.level ? 'runs' : 'lifts'].find(o => o.n === t.n) ?? t) : null));
-      if (only.length) m.only?.(only);
-      if (chosen) m.show(chosen);
-      return (map = m);
-    },
-    paper = async () => { map?.still && map.close(); hear(await still($('#still'), id, { about, room })); }; // prettier-ignore
-  await paper().catch(() => {}); // no picture of this mountain: the living map alone
-  $('#poster').remove();
+  const first = asked();
   if (first) choose(first, true);
-  matchMedia('(orientation:portrait)').addEventListener('change', () => map?.still && paper().catch(() => {}));
-  if (living && !q.has('still')) {
-    try {
-      const m = await (await living()).open($('#map'), id, { hour: sky?.hour, about, room });
-      map?.close();
-      hear(m);
-      body.classList.add('living');
-    } catch (e) {
-      console.warn('the living map does not run here, the picture stays', e);
-    }
-  }
-  if (!map?.still || q.has('hour')) sky = new DayRing($('#sky'), { about: { ...about, hours: card.hours }, hour: +(q.get('hour') ?? map.hour ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore
+  await map3d;
 }
 if (card) open();

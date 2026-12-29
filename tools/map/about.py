@@ -40,6 +40,30 @@ def fewer(p, off=1.6):
     return p[sorted(keep)]
 
 
+def seat(runs, high, lens, aspect, box, a=None, p=0.9):
+    """Where one stands to have the runs in the given part of the picture (-1..1: left, right, bottom, top), as near as that allows. Without a: so that the resort is longest upwards, uphill."""
+    q = np.concatenate([np.array(r["pts"], "f8") for r in runs if r["level"] != "free"])
+    c = q.mean(0)
+    if a is None:
+        x, z = q[:, 0] - c[0], q[:, 2] - c[2]
+        axis = np.arctan2(2 * (x * z).sum(), (x * x - z * z).sum()) / 2
+        up = np.sign(((np.cos(axis) * x + np.sin(axis) * z) * (q[:, 1] - c[1])).sum()) or 1
+        a = float(np.arctan2(np.cos(axis) * up, -np.sin(axis) * up))
+    t, d, at = np.tan(np.radians(lens / 2)), 9000.0, np.array([c[0], c[2]])
+    for _ in range(80):
+        o = np.array([at[0] - np.sin(a) * np.cos(p) * d, high(at[None])[0] + np.sin(p) * d, at[1] + np.cos(a) * np.cos(p) * d])
+        f = np.array([at[0], o[1] - np.sin(p) * d, at[1]]) - o
+        f /= np.linalg.norm(f)
+        right = np.array([-f[2], 0, f[0]]) / np.hypot(f[0], f[2])
+        v = q - o
+        w = v @ f
+        s = [np.percentile(k, (5, 95)) for k in (v @ right / w / t / aspect, v @ np.cross(right, f) / w / t)]
+        d *= max((s[0][1] - s[0][0]) / (box[1] - box[0]), (s[1][1] - s[1][0]) / (box[3] - box[2])) ** 0.5
+        r, u = (s[0].sum() - box[0] - box[1]) / 2 * d * 0.3 * aspect, (s[1].sum() - box[2] - box[3]) / 2 * d * 0.4
+        at += [np.cos(a) * r + np.sin(a) * u, np.sin(a) * r - np.cos(a) * u]
+    return {"x": round(float(at[0])), "z": round(float(at[1])), "d": round(d), "a": round(a, 3), "p": p}
+
+
 def main():
     id = sys.argv[1]
     out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "public" / "maps" / id
@@ -102,7 +126,9 @@ def main():
     spots = [{"name": n, "x": round(x), "y": place(x, z), "z": round(z)} for n, x, z in about.get("places", [])]
     told = {
         "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": about.get("hours", round(about["longitude"] / 15)), "grid": about.get("grid"),
-        "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box], "view": about.get("overview"),
+        "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box],
+        "view": about.get("overview") or seat(runs, high, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),
+        "tall": seat(runs, high, 62, 0.46, (-0.84, 0.84, -0.56, 0.56)),
         "runs": runs, "lifts": lifts, "peaks": peaks, "places": spots,
     }  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)

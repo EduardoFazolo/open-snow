@@ -19,7 +19,7 @@ export const say = {
   },
   facts: { top: 'Top', base: 'Base', drop: 'Drop', rise: 'Climb', lifts: 'Lifts', runs: 'Runs', length: 'Length', slope: 'Slope', steepest: 'Steepest', seats: 'Seats' },
   lifts: { chair_lift: 'Chairlift', gondola: 'Gondola', cable_car: 'Cable car', funicular: 'Funicular', mixed_lift: 'Chairs and cabins', drag_lift: 'Drag lift', 't-bar': 'T-bar', 'j-bar': 'J-bar', platter: 'Button lift', rope_tow: 'Rope tow', magic_carpet: 'Magic carpet', railway: 'Railway' },
-  colour: { green: 'Green', blue: 'Blue', red: 'Red', black: 'Black' },
+  colour: { green: 'Green', blue: 'Blue', red: 'Red', black: 'Black', free: 'Off-piste route' },
   map: {
     back: 'All mountains',
     find: 'Find a run',

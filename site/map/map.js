@@ -1,7 +1,8 @@
 // The mountain as a map, for any page: light enough for a phone, there within a second, and lit as in the game.
 //   import { open } from './map/map.js';
 //   const map = await open(canvas, 'les-2-alpes', { hour: 15 });
-//   map.fly({ x, z, d, a, p }); map.show(run | lift | null); map.hour = 9.5; map.on('pick', e => ...); map.close();
+//   map.fly({ x, z, d, a, p }); map.show(run | lift | null); map.only(['blue'] | null); map.hour = 9.5; map.on('pick', (run | null, place) => ...); map.close();
+// room(): how many points of the screen lie under words, { left, top, right, bottom }: the mountain stands in the middle of what is left. veiled: nothing is written on it before map.start().
 // Nothing is drawn while nothing moves. How it is made: tools/map/bake.py; how it looks: look.js; its light: light.js.
 import { CURVE, bind, program } from './gl.js';
 import { Eye } from './eye.js';
@@ -16,8 +17,8 @@ const { ceil, exp, hypot, max, min, round } = Math,
   bytes = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); }, // prettier-ignore
   lightBook = () => (lightBook.now ??= bytes(new URL('./light.bin', import.meta.url)).then(unpack));
 /** The first parcel: which tiles there are, and the ones the first view needs, coarse ones first. They are used as they come in. */
-async function parcel(url, head, tile) {
-  const r = await fetch(url, { priority: 'high' });
+async function parcel(url, asked, head, tile) {
+  const r = await (asked ?? fetch(url, { priority: 'high' }));
   if (!r.ok) throw new Error(`${url} ${r.status}`);
   const from = r.body.getReader(); // prettier-ignore
   let have = new Uint8Array(0), at = 0; // prettier-ignore
@@ -37,7 +38,7 @@ async function parcel(url, head, tile) {
   head(told);
   for (let i = 0; i < told.tiles.length; i += 2) tile(told.tiles[i], (await next(told.tiles[i + 1])).buffer);
 }
-export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = null, words = true, free = null } = {}) {
+export async function open(canvas, id, { hour = 15, base = '/maps/', view = null, words = true, room = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), veiled = false, lens = 0, about: written0 = null, first: asked = null } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
   if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw Object.assign(new Error('no graphics'), { reason: 'graphics' });
   const small = matchMedia('(pointer:coarse)').matches || min(screen.width, screen.height) < 600, // a phone
@@ -46,7 +47,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     heaven = program(gl, ...HEAVEN),
     shade = new Shade(gl, small ? 1024 : 2048),
     heard = {},
-    say = (name, e) => heard[name]?.forEach(f => f(e)),
+    say = (name, ...e) => heard[name]?.forEach(f => f(...e)),
     sheet = Object.assign(document.createElement('canvas'), { className: 'map-words' });
   base = `${base}${id}/`;
   sheet.setAttribute('aria-hidden', 'true');
@@ -58,7 +59,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
   let tiles, about, lit, book, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
   const wake = () => { if (!frame && !closed && set) frame = requestAnimationFrame(tick); }; // prettier-ignore
   const begun = new Promise((yes, no) => {
-    parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, told => {
+    parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, asked, told => {
       tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '' });
       if (sharp) tiles.sharp = [sharp.TEXTURE_MAX_ANISOTROPY_EXT, min(small ? 4 : 8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))];
       tiles.wake = wake;
@@ -68,20 +69,32 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
       yes();
     }, (key, b) => tiles.give(key, b)).then(() => { tiles.parcel = true; wake(); }, no); // prettier-ignore
   });
-  const written = fetch(`${base}map.json`).then(r => r.json()); // names and lines come a moment after the land
+  const written = Promise.resolve(written0 ?? fetch(`${base}map.json`).then(r => r.json())); // names and lines come a moment after the land
   book = new Light(gl, await lightBook(), await begun.then(() => about));
   const eye = new Eye(canvas, (x, z) => tiles.height(x, z), [about.box[0] + 600, about.box[1] + 600, about.box[2] - 600, about.box[3] - 600]),
     marks = new Marks(gl, sheet, eye);
+  let clear = room(), before = null; // prettier-ignore
+  eye.lens = lens;
+  eye.most = max(about.view.d, about.tall?.d ?? 0) * 1.15;
   const size = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight, k = min(devicePixelRatio || 1, 2); // prettier-ignore
     if (!w || !h) return;
     canvas.width = round(w * k);
     canvas.height = round(h * k);
     eye.size(w, h);
+    if (eye.now) clear = beside();
     due = true;
     wake();
   };
-  const home = () => ({ ...about.view, d: about.view.d * eye.room, ...view });
+  const home = () => ({ ...(eye.aspect < 0.8 && about.tall ? { ...about.tall, d: about.tall.d * max(1, 0.46 / eye.aspect) } : { ...about.view, d: about.view.d * eye.room }), ...view });
+  /** The middle of what is free of words. */
+  function beside() {
+    const r = room();
+    eye.aside = [(r.left - r.right) / eye.w, (r.bottom - r.top) / eye.h];
+    wake();
+    return r;
+  }
+  const free = (x0, y0, x1, y1) => x0 > clear.left && x1 < eye.w - clear.right && y0 > clear.top && y1 < eye.h - clear.bottom && !(x1 > eye.w - 116 && y0 < 116 && clear.top); // the ring of the day stands in that corner
   const watch = new ResizeObserver(size);
   watch.observe(canvas);
   size();
@@ -161,6 +174,8 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     if (tiles.root.state !== 2 || !eye.now) {
       if (tiles.take(1)) wake();
       if (tiles.root.state !== 2) return;
+      beside();
+      eye.middle = [...eye.aside];
       eye.set(home());
     }
     const more = tiles.take(ready ? (small ? 2 : 4) : 12);
@@ -184,19 +199,19 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
         ready = true;
         say('ready');
       }
-      if (!first) (first = true), say('seen'), written.then(w => { marks.lay(w); map.about = Object.assign(about, w); started = performance.now(); due = true; say('about', about); wake(); }); // prettier-ignore
+      if (!first) (first = true), say('seen'), written.then(w => { marks.lay(w); map.about = Object.assign(about, w); laid = true; say('about', about); if (!veiled) map.start(); }); // prettier-ignore
     }
-    if (words && marks.names.length && (moved || busy || wording || fading)) wording = marks.words(dt, now - started > 700, free);
+    if (words && marks.names.length && (moved || busy || wording || fading)) wording = marks.words(dt, started && now - started > 700, free);
     if (moved) say('move', eye.now);
     eye.moved = false;
     tiles.still = false;
     if (again || busy || wording || eye.flight || tiles.busy) wake();
   }
-  let seen = -1, first = false, wording = true; // prettier-ignore
+  let seen = -1, first = false, wording = true, laid = false; // prettier-ignore
   const touch = () => { eye.moved = true; wake(); }; // prettier-ignore
   for (const name of ['pointerdown', 'pointermove', 'pointerup', 'wheel']) canvas.addEventListener(name, wake, { passive: true });
   eye.hover = (x, y) => {
-    const got = x === null || eye.now?.d > 9000 ? null : marks.data && marks.find(x, y);
+    const got = x === null ? null : marks.data && marks.find(x, y);
     canvas.style.cursor = got ? 'pointer' : 'grab';
     if ((got?.run ?? null) === marks.over) return;
     marks.over = got?.run ?? null;
@@ -206,7 +221,7 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
   };
   eye.tapped = (x, y) => {
     const got = marks.data && marks.find(x, y, small ? 22 : 14), at = eye.pick(x, y); // prettier-ignore
-    say('pick', got ?? (at && { x: at.x, y: at.y, z: at.z }));
+    say('pick', got?.run ?? null, got ?? at);
   };
   const map = {
     about,
@@ -221,13 +236,31 @@ export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = nu
     home() { return map.fly(home()); }, // prettier-ignore
     turn(a, p = 0) { eye.turn(a, p); touch(); }, // prettier-ignore
     zoom(k) { eye.zoom(k); touch(); }, // prettier-ignore
-    /** Lights up a run or a lift and goes where all of it can be seen. */
+    /** What is written on the mountain comes up now. */
+    start() {
+      veiled = false;
+      if (!laid || started) return;
+      started = performance.now();
+      due = true;
+      wake();
+    },
+    /** Only these colours; null: all of them. */
+    only(levels) { marks.only = levels; wording = due = true; wake(); }, // prettier-ignore
+    /** Lights up a run without going there. */
+    light(o) { marks.over = o; wording = due = true; wake(); }, // prettier-ignore
+    /** The words of the page stand somewhere else now. */
+    beside() { clear = beside(); wording = true; }, // prettier-ignore
+    /** Lights up a run or a lift and goes where all of it can be seen; with null back to where one was. */
     show(o, { go = true } = {}) {
+      if (o && !marks.lit) before = { ...eye.goal };
       marks.lit = o;
+      marks.over = null;
       wording = due = true;
+      const r = (clear = beside()); // prettier-ignore
+      if (!o && before && go) map.fly(before), (before = null);
       if (o && go) {
         const p = (o.parts ?? [o.pts]).flat(), x = p.map(v => v[0]), z = p.map(v => v[2]), y = p.map(v => v[1]), w = max(...x) - min(...x), l = max(...z) - min(...z), a = Math.atan2(p[0][0] - p.at(-1)[0], p.at(-1)[2] - p[0][2]); // prettier-ignore
-        map.fly({ x: (max(...x) + min(...x)) / 2, z: (max(...z) + min(...z)) / 2, d: max(hypot(w, l, max(...y) - min(...y)) * 1.25 * eye.room, 700), a: Number.isFinite(a) ? a : undefined });
+        map.fly({ x: (max(...x) + min(...x)) / 2, z: (max(...z) + min(...z)) / 2, d: max((hypot(w, l, max(...y) - min(...y)) * 0.62) / (eye.t * min(((eye.w - r.left - r.right) / eye.h) * 1.1, ((eye.h - r.top - r.bottom) / eye.h) * 1.25)), 700), a: Number.isFinite(a) ? a : undefined });
       }
       wake();
     },

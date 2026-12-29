@@ -64,7 +64,9 @@ fn off(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 { let d = b - a; return 
 /** Cloud made by the mountains: banks behind the crests, caps on the peaks, rags in the valleys, a few shreds in the open sky. It stays where it is, the wind blows through it. */
 fn hung(u: vec3<f32>) -> f32 {
   let y = F.layer.x + u.y * F.layer.y; let q = fract(u.xz + 0.5); let at = (q - 0.5) * F.layer.z; let s = F.kind.z; let c = textureSampleLevel(crests, ns, q, 0.0).rg; let over = c.r - c.g;
-  let big = N(vec3<f32>(u.x * 2.0, s + 0.37, u.z * 3.0)).r; let mid = N(vec3<f32>(u.x * 5.0, s + 0.71, u.z * 7.0)).r; let lump = N(vec3<f32>(u.x * 13.0, u.y * 1.3 + s, u.z * 17.0)).r; let fine = N(vec3<f32>(u.x * 31.0, u.y * 2.6 + s, u.z * 37.0)).r;
+  // where a bank ends is another place at every height, or its sides stand upright like the walls of a box
+  let lean = (N(vec3<f32>(u.x * 8.0, u.y * 1.7 + s, u.z * 8.0)).rgb - vec3<f32>(0.5, 0.45, 0.45)) * 0.045; let ux = u.x + lean.x; let uz = u.z + lean.z;
+  let big = N(vec3<f32>(ux * 2.0, s + 0.37, uz * 3.0)).r; let mid = N(vec3<f32>(ux * 5.0, s + 0.71, uz * 7.0)).r; let lump = N(vec3<f32>(u.x * 13.0, u.y * 1.3 + s, u.z * 17.0)).r; let fine = N(vec3<f32>(u.x * 31.0, u.y * 2.6 + s, u.z * 37.0)).r;
   // not on the runs, or he rides in fog; and none at the edge of the land, where the field begins again
   let clear = smoothstep(900.0, 2600.0, min(min(off(at, vec2<f32>(2900.0, 40.0), vec2<f32>(-3300.0, 700.0)), off(at, vec2<f32>(-3300.0, 700.0), vec2<f32>(-5045.0, -1709.0))), off(at, vec2<f32>(-5045.0, -1709.0), vec2<f32>(-7600.0, -1450.0)))) * smoothstep(20000.0, 17500.0, max(abs(at.x), abs(at.y)));
   let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = 2350.0 + 1100.0 * big;

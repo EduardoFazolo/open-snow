@@ -13,12 +13,13 @@ export const LEVELS = {
   ultra: { sharp: 'ultra', limit: 0, shadows: 'ultra', trees: 'ultra', ground: 'ultra', clouds: 'ultra', powder: 'ultra', people: 'ultra', maps: 'ultra' },
 };
 /** Sharpness. canvas: dots of the finished picture to one of the page's points, at most; smooth: of the smoothing before it; most: dots it may have in all, whatever the screen;
-    steps: shares of it the scene itself is drawn at (more than 0.6 shows nothing more, and the smoothing takes longer: see `kinds` in src/smooth.js), he begins with number `first`, and the frame rate moves him from one to the next. */
+    steps: shares of it the scene itself is drawn at (more than 0.6 shows nothing more, and the smoothing takes longer: see `kinds` in src/smooth.js), he begins with number `first`, and the frame rate moves him from one to the next. Never exactly a half where it can be helped: then every point stands on the
+    same corner of its two by two dots, row after row, and what the smoothing cannot settle shows as a mesh. */
 export const SHARP = {
   low: { canvas: 1, smooth: 1, most: 1.7e6, steps: [0.5, 0.56, 0.6], first: 1 },
   medium: { canvas: 1.5, smooth: 1.2, most: 3.7e6, steps: [0.5, 0.56, 0.6], first: 1 },
-  high: { canvas: 2, smooth: 1.6, most: 8.3e6, steps: [0.5, 0.56, 0.6], first: 1 },
-  ultra: { canvas: 2, smooth: 2, most: Infinity, steps: [0.5, 0.56, 0.6], first: 1 },
+  high: { canvas: 2, smooth: 1.6, most: 8.3e6, steps: [0.53, 0.56, 0.6], first: 1 },
+  ultra: { canvas: 2, smooth: 2, most: Infinity, steps: [0.53, 0.56, 0.6], first: 1 },
 };
 /** A phone or a tablet: fingers on glass, little memory, a small chip. */
 export const handheld = !!globalThis.document && (navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)));

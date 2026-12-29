@@ -5,7 +5,7 @@
 // Now nothing is laid on the snow. The ground's shape is drawn first anyway (`shape` in src/terrain-view.js). For every dot of it this small picture says how much of the sun is kept from it, worked out from
 // where the dot really is, back along the sun to the thing. The paint of the ground takes that much off its sunlight, as it does for a house: every form stays, two shadows are never darker than one, nothing can stick out.
 //
-// The four numbers: x how much of the sun things keep away; y how much of all light (under a boot, under a car); z 1 where a shadow is or just was: there the snow is painted in every picture; w the rider's own shadow.
+// The four numbers: x how much of the sun things keep away; y how much of all light (under a boot, under a car); z a quarter where a shadow is or just was: there the snow is painted in every picture, and up to 1 the more it changed there since the last one: there the smoothing (src/smooth.js) lets go of what it knew, for a shadow does not run along with the snow it lies on; w the rider's own shadow.
 import * as THREE from 'three/webgpu';
 import { Fn, ivec2, max, min, screenCoordinate, texture, vec4 } from 'three/tsl';
 
@@ -24,13 +24,13 @@ export class Shades {
   }
   /** What the paint of the ground asks at its own dot. */
   here = () => this.seen.load(ivec2(screenCoordinate.xy));
-  /** A program for this picture. what(P): the four numbers at the place P of the snow. at: where the thing's corners are; without it the whole picture is asked. */
+  /** A program for this picture. what(P): the four numbers at the place P of the snow, but the third in quarters: 1 a shadow is or just was here, up to 4 it came or went since the last picture. at: where the thing's corners are; without it the whole picture is asked. */
   program(what, at, side = THREE.BackSide) {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthTest: false, depthWrite: false, forceSinglePass: true, side, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
     if (at) m.positionNode = at;
     m.fragmentNode = Fn(() => {
       const P = this.spot().toVar();
-      return vec4(what(P)).clamp(0, 1);
+      return vec4(what(P)).mul(vec4(1, 1, 0.25, 1)).clamp(0, 1);
     })();
     return m;
   }

@@ -1551,7 +1551,8 @@ export class TerrainView {
         if (!wob) If(this.lamps.greaterThan(0), () => { fromTown.addAssign(this.lampOnSnow(vec3(p.x, g.x, p.y), N, spill.lamps(p, lampGlow(town.g).mul(k)), far, skyHere)); });
         If(road.x.greaterThan(0.003), () => {
           snowy.assign(road.x.oneMinus());
-          black.assign(this.asphalt.shade({ wp, up: flatN, white: road.y, wheel: road.z, lit, V, px, extra: fromTown, grain: scans.grain, dpx, dpy, open: press }).mul(road.x));
+          const tar = this.asphalt.shade({ wp, up: flatN, white: road.y, wheel: road.z, lit, V, px, extra: fromTown, grain: scans.grain, dpx, dpy, open: press }).toVar();
+          black.assign(tar.xyz.mul(road.x)); if (wob) wobMark.assign(tar.w.mul(road.x).mul(0.4).add(1));
         });
         own.assign(
           base
@@ -1583,7 +1584,7 @@ export class TerrainView {
               snow.addAssign(this.ice.shine({ ice: kind, N: n2, V, L, sun: this.sunColor, lit: open1 }));
             }
             own.assign(mix(own, snow.add(fromTown.mul(0.93)), snowShare));
-            wobMark.assign(select((kind ? snowShare.mul(slick.mul(0.6).oneMinus()) : snowShare).greaterThan(0.6), open1.add(2), 1)); // for whatever glints on snow (src/wobble/glints.wgsl.js): 1 no snow, 2 snow in the shade, 3 in the sun
+            wobMark.assign(select((kind ? snowShare.mul(slick.mul(0.6).oneMinus()) : snowShare).greaterThan(0.6), open1.add(2), wobMark)); // for whatever glints on snow (src/wobble/glints.wgsl.js): 1 no snow, up to 1.4 where lamps stand in a wet road (src/smooth.js), 2 snow in the shade, 3 in the sun
           });
         }
         return this.haze(own.mul(shut1), wp);
@@ -1627,7 +1628,7 @@ export class TerrainView {
       const sh = this.shadowMat.mul(vec4(wp, 1)).xy.toVar(), up = dot(this.riderEye.sub(wp), this.sunDir).toVar(), dist = length(wp.sub(cameraPosition)).toVar(), thrown = this.cloudMat.mul(vec4(wp, 1)).xy.toVar(),
         side = max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5))).toVar(), aside = max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5))).toVar(),
         blur = log2(up.max(0.4).mul(0.0093 / 5).min(0.05).mul(1024 * 0.34).max(1.5)), // his shadow is laid several times as long over the snow by a low sun: read in straight lines from point to point its edge was a staircase
-        caster = float(0).toVar(), flying = float(0).toVar(), near = float(0).toVar();
+        caster = float(0).toVar(), flying = float(0).toVar(), near = float(0).toVar(), ran = float(0).toVar();
       If(aside.lessThan(0.5).and(dist.lessThan(60)), () => {
         flying.assign(texture(casterTex, vec2(thrown.x, thrown.y.oneMinus())).level(3.9).g.mul(smoothstep(0.5, 0.4, aside)).mul(0.92));
       });
@@ -1643,7 +1644,11 @@ export class TerrainView {
       If(length(wp.sub(this.riderEye)).lessThan(this.riderReach.min(60).add(3)), () => {
         for (let i = 0; i < 4; i++) { const s = this.shadowMat.mul(vec4(wp.add(this.riderWent.mul(i)), 1)).xy; near.assign(max(near, max(abs(s.x.sub(0.5)), abs(s.y.sub(0.5))).lessThan(0.5).select(texture(casterTex, vec2(s.x, s.y.oneMinus())).level(5).r, 0))); }
       });
-      return vec4(max(flying, this.cast(wp).oneMinus()), 0, step(0.004, near), caster);
+      If(near.greaterThan(0.004).and(dist.lessThan(60)), () => { // how much of it has come or gone here since the last picture
+        const here1 = back => { const s = this.shadowMat.mul(vec4(wp.add(this.riderWent.mul(back)), 1)).xy; return texture(casterTex, vec2(s.x, s.y.oneMinus())).level(blur).r.mul(step(max(abs(s.x.sub(0.5)), abs(s.y.sub(0.5))), 0.5)); };
+        ran.assign(smoothstep(0.03, 0.3, abs(here1(0).sub(here1(1)))));
+      });
+      return vec4(max(flying, this.cast(wp).oneMinus()), 0, step(0.004, near).mul(ran.mul(3).add(1)), caster);
     }, null, THREE.FrontSide);
     his.vertexNode = vec4(positionGeometry.xy, 0.5, 1);
     this.shades.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), his));

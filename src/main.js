@@ -565,6 +565,7 @@ const aa =
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), depthOf, view.getTextureNode('velocity'), cam);
 aa.looks = looks;
+aa.shades = terrain.shades.target.texture;
 if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
 if (newSnow) {
   newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });

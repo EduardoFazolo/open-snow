@@ -51,12 +51,13 @@ export const code = (half, { dots, side, past } = kinds[1]) => `${half ? 'enable
 ${eye}@group(0) @binding(7) var into: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(8) var<storage, read_write> todo: array<u32>; // the squares an edge runs through: which one, and a bit for each of its dots
 @group(0) @binding(12) var edges: texture_2d<f32>; // 1: an edge runs through this point
+@group(0) @binding(13) var shades: texture_2d<f32>; // the shade on the ground (src/shades.js); z: over a quarter where a shadow has run on since the last picture
 @group(1) @binding(0) var<storage, read_write> count: array<atomic<u32>, 3>; // how many they are
 alias H = ${half ? 'f16' : 'f32'}; alias V = vec3<H>; alias C = vec4<H>;
 const NEAR = array<H, 3>(1.0, 0.607, 0.368);
 const SIDE = ${side}; const PAST = ${past}; const POINTS = ${side * side}u;
 var<workgroup> pastHere: array<C, ${past * past}>; // the picture so far where this square was, pressed together
-var<workgroup> shown: array<C, ${side * side}>; // what was painted, pressed together (tone); a: 0 where the point rests
+var<workgroup> shown: array<C, ${side * side}>; // what was painted, pressed together (tone); a: 0 where the point rests, 1 where not, down to 0.6 where it is a lamp's picture in a wet road (src/snow/asphalt.js) or his shadow ran over the snow
 var<workgroup> wrong: array<C, ${side * side}>; // how far the picture so far was off there
 var<workgroup> shownDepth: array<f32, ${side * side}>;
 var<workgroup> went: array<vec2<f32>, ${side * side}>; // how far it moved since the last picture
@@ -106,8 +107,8 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
     hidden = !(length((e - (f.xy / f.w * vec2<f32>(0.5, -0.5) + 0.5) - go) * size) > 1.5) || nearer - (1.0 - depth1) > max((1.0 - nearer) * 0.04, E.limits.y);
   }
   hidden = hidden || gone; let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
-  let n = max(taps, H(1.0)); let m1 = one / n; let mean = vec3<f32>(own + m1); let spread = sqrt(max(two / n - m1 * m1, V(0.0))); let uneven = min(f32(spread.g) / max(mean.g * (1.0 - most3(mean)), 1e-4), 1.0);
-  let give = spread * H(E.tune.w) + 0.004; if (taps < 0.5) { lo = V(0.0); hi = V(1.0); }
+  let n = max(taps, H(1.0)); let m1 = one / n; let mean = vec3<f32>(own + m1); let spread = sqrt(max(two / n - m1 * m1, V(0.0))); var uneven = min(f32(spread.g) / max(mean.g * (1.0 - most3(mean)), 1e-4), 1.0);
+  let give = spread * H(E.tune.w) + H(E.doubt.w); if (taps < 0.5) { lo = V(0.0); hi = V(1.0); }
   // By how much this place has grown since: what one saw then of a point is spread over more of them now.
   let gx = (went[i + 1] - went[i - 1]) * size.x * 0.5; let gy = (went[i + SIDE] - went[i - SIDE]) * size.y * 0.5; var holds = pow(clamp((1.0 - gx.x) * (1.0 - gy.y) - gx.y * gy.x, 0.3, 1.0), E.limits.x);
   var other = V(0.0);
@@ -115,6 +116,8 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
     let m = off1 / all1; let scatter = max(off2 / all1 - m * m, V(0.0)); let sure = f32(dot(abs(m), V(1.0))) / (sqrt(f32(dot(scatter, V(1.0)) * 3.0 * all2 / (all1 * all1))) + E.doubt.w);
     let changed = smoothstep(E.doubt.x, E.doubt.y, sure); other = m * H(changed); holds *= 1.0 - changed * E.doubt.z;
   }
+  // A lamp in the wet road does not run along with the road, nor his shadow with the snow: what was known of that place a picture ago says little now. Kept as for snow, it left a tail of old light, and a mesh of dots that were hit and dots that were not.
+  if (shown[i].a > 0.5 && shown[i].a < 0.99) { let mirror = (1.0 - f32(shown[i].a)) * 2.5; holds *= 1.0 - 0.9 * mirror; uneven = max(uneven, mirror); }
   low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, 0.0);
 }
 
@@ -148,7 +151,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) til
   let corner = vec2<i32>(round((vec2<f32>(tile.xy * ${dots}u) + 0.5) * ratio - (0.5 + E.jitter))) - 1;
   for (var i = k; i < POINTS; i += ${dots * dots}u) {
     let q = clamp(corner + vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)), vec2<i32>(0), last); let c = textureLoad(colour, q, 0); let d = textureLoad(depth, q, 0); let told = textureLoad(moved, q, 0); light[i] = C(0.0, 0.0, 0.0, H(textureLoad(edges, q, 0).r)); shownDepth[i] = d; went[i] = wayOf(told.xy * vec2<f32>(0.5, -0.5), (vec2<f32>(q) + 0.5 + E.jitter) / size, d, size);
-    if (c.a <= -0.5) { shown[i] = C(0.0); } else { shown[i] = C(vec4<f32>(tone(sound(c.rgb)), 1.0)); }
+    if (c.a <= -0.5) { shown[i] = C(0.0); } else { shown[i] = C(vec4<f32>(tone(sound(c.rgb)), select(1.0 - 0.4 * clamp(textureLoad(shades, q, 0).z * 1.3333 - 0.3333, 0.0, 1.0), 1.0 - clamp(c.a - 1.0, 0.0, 0.4), c.a < 1.6))); }
   }
   let middle = clamp(vec2<i32>((vec2<f32>(tile.xy * ${dots}u) + ${dots / 2}.0) * ratio), vec2<i32>(0), last); let origin = vec2<i32>(round(vec2<f32>(tile.xy * ${dots}u) + ${dots / 2}.0 - textureLoad(moved, middle, 0).xy * vec2<f32>(0.5, -0.5) * wide)) - PAST / 2; let edge = vec2<i32>(wide) - 1;
   for (var i = k; i < ${past * past}u; i += ${dots * dots}u) { let c = textureLoad(before, clamp(origin + vec2<i32>(i32(i % ${past}u), i32(i / ${past}u)), vec2<i32>(0), edge), 0); pastHere[i] = C(vec4<f32>(tone(c.rgb), c.a)); }
@@ -230,14 +233,14 @@ fn main(@builtin(workgroup_id) one: vec3<u32>, @builtin(local_invocation_index) 
       let l = lookOf(at + vec2<f32>(next[s]) * ratio, last); let p = (vec2<f32>(l.xy) + 0.5 + E.jitter + LOOKS[l.z]) / size; let then = p - wayOf(textureLoad(moved4, l.xy, l.z).xy * vec2<f32>(0.5, -0.5), p, depths[mid + next[s].y * ROW + next[s].x], size) - LOOKS[l.z] / size;
       tint[s] = vec4<f32>(tone(textureLoad(before, clamp(vec2<i32>(then * wide), vec2<i32>(0), vec2<i32>(wide) - 1), 0).rgb), 1.0);
     }
-    out = vec4<f32>(mix(tint[0].rgb, tint[1].rgb, much), 1.0); let play = abs(tint[1].rgb - tint[0].rgb) * PLAY + 0.004; lo = out.rgb - play; hi = out.rgb + play;
+    out = vec4<f32>(mix(tint[0].rgb, tint[1].rgb, much), 1.0); let play = abs(tint[1].rgb - tint[0].rgb) * PLAY + E.doubt.w; lo = out.rgb - play; hi = out.rgb + play;
   } else {
     var sum1 = vec3<f32>(0.0); var sum2 = vec3<f32>(0.0); var now = vec4<f32>(0.0);
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
       let o = mid + y * ROW + x; let c = vec4<f32>(tints[o]); if (c.a < 0.5) { continue; }
       let t = c.rgb; lo = min(lo, t); hi = max(hi, t); sum1 += t; sum2 += t * t; n += 1.0; let e = vec2<f32>(aside[o]) + vec2<f32>(f32(x), f32(y)); now += vec4<f32>(t, 1.0) * exp(-WIDE * dot(e, e));
     } }
-    out = vec4<f32>(now.rgb / max(now.a, 0.0001), 1.0); let m = sum1 / max(n, 1.0); let give = sqrt(max(sum2 / max(n, 1.0) - m * m, vec3<f32>(0.0))) * GIVE + 0.004; lo = max(lo - 0.004, m - give); hi = min(hi + 0.004, m + give);
+    out = vec4<f32>(now.rgb / max(now.a, 0.0001), 1.0); let m = sum1 / max(n, 1.0); let give = sqrt(max(sum2 / max(n, 1.0) - m * m, vec3<f32>(0.0))) * GIVE + E.doubt.w; lo = max(lo - E.doubt.w, m - give); hi = min(hi + E.doubt.w, m + give);
   }
   if (!(two && mine)) { // what moves by itself is this picture's alone at its outline
   var still1 = 0.0; if (all(was >= vec2<f32>(0.0)) && all(was <= vec2<f32>(1.0))) { still1 = sameAt(was, front); }
@@ -297,7 +300,7 @@ export class Squares {
     this.numbers = this.device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = this.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const on = GPUShaderStage.COMPUTE, seen = (sampleType, binding) => ({ binding, visibility: on, texture: { sampleType } }), soft = 'float', flat = 'unfilterable-float';
-    this.frame = this.device.createBindGroupLayout({ label: 'smoothing', entries: [{ binding: 0, visibility: on, buffer: {} }, seen(flat, 1), seen('depth', 2), seen(flat, 3), seen('depth', 4), seen(soft, 5), { binding: 6, visibility: on, sampler: {} }, { binding: 7, visibility: on, storageTexture: { format: 'rgba16float' } }, { binding: 8, visibility: on, buffer: { type: 'storage' } }, ...[9, 10, 11].map(binding => ({ binding, visibility: on, texture: { sampleType: binding === 10 ? 'depth' : flat, multisampled: true } })), seen(flat, 12)] });
+    this.frame = this.device.createBindGroupLayout({ label: 'smoothing', entries: [{ binding: 0, visibility: on, buffer: {} }, seen(flat, 1), seen('depth', 2), seen(flat, 3), seen('depth', 4), seen(soft, 5), { binding: 6, visibility: on, sampler: {} }, { binding: 7, visibility: on, storageTexture: { format: 'rgba16float' } }, { binding: 8, visibility: on, buffer: { type: 'storage' } }, ...[9, 10, 11].map(binding => ({ binding, visibility: on, texture: { sampleType: binding === 10 ? 'depth' : flat, multisampled: true } })), seen(flat, 12), seen(flat, 13)] });
     this.tally = this.device.createBindGroupLayout({ label: 'smoothing: how many edges', entries: [{ binding: 0, visibility: on, buffer: { type: 'storage' } }] });
     this.count = this.device.createBuffer({ label: 'smoothing: how many edges', size: 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
     this.device.queue.writeBuffer(this.count, 0, new Uint32Array([0, 1, 1]));
@@ -318,6 +321,7 @@ export class Squares {
     if (things.some(t => !t)) return false;
     const { x, y } = taau._jitterOffset.value, near = taau._cameraNearFar.value;
     data.set([x, y, near.x, near.y, ...[taau.fades, taau.depthThreshold, taau.edgeDepthDiff, taau.young], ...taau.tune, ...taau.doubt, ...taau.edges, 0, 0], 32);
+    data[47] *= Math.min(1, 0.53 / renderer.toneMappingExposure); // what is nothing by day is a bright dot at night, when the eye stands thirteen times as open
     // from where a point is to be seen now to where it was, both without the shaking of the lens, in one step of double precision: here the numbers are kilometres
     const lens = taau._originalProjectionMatrix;
     still.copy(this.lensWas ?? lens).multiply(r.previousCameraViewMatrix.value).multiply(r.cameraWorldMatrix.value).multiply(back.copy(lens).invert());
@@ -326,14 +330,14 @@ export class Squares {
     data.set(seen.copy(r.cameraViewMatrix.value).multiply(r.previousCameraWorldMatrix.value).multiply(r.previousCameraProjectionMatrixInverse.value).elements, 16);
     device.queue.writeBuffer(this.numbers, 0, data);
     if (this.plain) return this.plain.run(this.numbers, this.sampler, things), true;
-    const { of, deep, moved4, edges: marks } = taau.looks; things.push(of, deep, moved4, marks);
+    const { of, deep, moved4, edges: marks } = taau.looks; things.push(of, deep, moved4, marks, (taau.shades && own(taau.shades)) ?? (this.none ??= device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING })));
     const [moved, depth, colour, depthWas, before, aim] = things;
     const squares = Math.ceil(aim.width / 8) * Math.ceil(aim.height / 8) * 12; // bytes: enough for either size
     if (!(this.todo?.size >= squares)) { this.todo?.destroy(); this.todo = device.createBuffer({ label: 'smoothing: edges', size: squares, usage: GPUBufferUsage.STORAGE }); this.kept = []; }
     let group = this.kept.find(q => q.things.every((t, i) => t === things[i]));
     if (!group) {
       const only = t => t.createView({ aspect: 'depth-only' });
-      group = { things, made: device.createBindGroup({ layout: this.frame, entries: [{ buffer: this.numbers }, moved.createView(), only(depth), colour.createView(), only(depthWas), before.createView(), this.sampler, aim.createView(), { buffer: this.todo }, of.createView(), only(deep), moved4.createView(), marks.createView()].map((resource, binding) => ({ binding, resource })) }) };
+      group = { things, made: device.createBindGroup({ layout: this.frame, entries: [{ buffer: this.numbers }, moved.createView(), only(depth), colour.createView(), only(depthWas), before.createView(), this.sampler, aim.createView(), { buffer: this.todo }, of.createView(), only(deep), moved4.createView(), marks.createView(), things.at(-1).createView()].map((resource, binding) => ({ binding, resource })) }) };
       this.kept = [...this.kept.slice(-3), group]; // the two pictures change places every time
     }
     const n = this.pipes[0] ? kindFor(colour.width / aim.width) : 1, { dots } = kinds[n], e = device.createCommandEncoder({ label: 'smoothing' }); e.clearBuffer(this.count, 0, 4);

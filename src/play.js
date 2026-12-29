@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
-import { Figure, shoulderAhead, deckSeen, pastCollar } from './figure.js';
+import { Figure, shoulderAhead, sleeveOpen, deckSeen, pastCollar } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
 import { EYE } from './motion/ride.js';
 import { obstacles } from './motion/obstacles.js';
@@ -228,6 +228,7 @@ export class Play {
   bank = 0;
   pov = 0;
   behind = false; // on foot he wants to be seen from behind
+  whole = 0; // 0..1: how far he has come to look down at himself
   outside = false; // and is
   toggleView() {
     if (this.walking) return void (this.behind = !this.behind);
@@ -978,7 +979,9 @@ export class Play {
       much = this.swings;
     if (this.figure.ahead) {
       const rolls = clamp((this.tumble - 0.3) / 0.16, 0, 1), // head over heels the lens is thrown about inside his jacket: only sleeves and gloves fly past, as in a helmet camera
-        whole = (this.figure.whole.value = clamp((-0.3 - this.pitch) / 0.14, 0, 1) * (1 - rolls)); // looking down at himself he is all there
+        f = this.figure; // looking down at himself he is all there
+      f.trunk = rolls <= 0 && this.pitch < (f.trunk ? -0.32 : -0.4);
+      const whole = (this.whole = clamp(this.whole + (f.trunk ? dt : -dt) / 0.25, 0, 1));
       this.figure.thrown = rolls > 0;
       this.figure.ahead.value = whole < 1 ? (rolls > 0 ? 2 : this.own > 0.02 ? 3 : 1) : 0;
     }
@@ -1003,6 +1006,10 @@ export class Play {
       this.#turned.copy(this.figure.world[15].q).multiply(SIDEWAYS);
       this.headed.slerp(this.#turned, ease(8, dt));
       cam.quaternion.slerp(this.headed, this.tumble);
+      if (this.figure.thrown) { // the lens looks another way now: which sleeves does it see from their open end?
+        cam.updateMatrixWorld();
+        for (let k = 0; k < 2; k++) this.figure.hide[k] = sleeveOpen(cam, this.figure.world, k, this.figure.hide[k]);
+      }
     } else this.headed.copy(cam.quaternion);
     this.peer += ((this.strapping ? this.peers : 0) - this.peer) * ease(5, dt);
     if (this.peer > 0.005) {
@@ -1028,7 +1035,7 @@ export class Play {
       goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need), 0, 0.62) * this.level : 0, // looking down at himself he is whole, and the lens stays where his eyes are
       go = (goal - this.lead) * ease(goal > this.lead ? 16 : 3, dt);
     this.lead += go;
-    const down = figure.ahead && figure.ahead.value !== 1 ? figure.whole.value : 0; // looking down: past his open collar
+    const down = figure.ahead && figure.ahead.value !== 1 ? this.whole : 0; // looking down: past his open collar
     if (down > 0 && !this.strapping) pastCollar(cam, figure.world, h, this.goal).multiplyScalar(down); else this.goal.setScalar(0);
     this.past.lerp(this.goal, ease(18, dt));
     cam.position.add(this.past);
@@ -1036,9 +1043,8 @@ export class Play {
     cam.position.z -= Math.cos(h) * go;
     const rides = this.own > 0.5 || figure.thrown;
     for (let k = 0; k < 3; k++) {
-      const was = hide[k] > 0.5,
-        gone = !rides || (k < 2 ? need[k] - go > (was ? 0.01 : 0.06) : deckSeen(cam, figure.world[BOARD]) < (was ? 0.6 : 0.3));
-      hide[k] = clamp(hide[k] + (gone ? dt : -dt) / 0.12, 0, 1);
+      const was = hide[k];
+      hide[k] = !rides || (k < 2 ? need[k] - go > (was ? 0.01 : 0.06) : deckSeen(cam, figure.world[BOARD]) < (was ? 0.6 : 0.3));
     }
   }
   #camera(dt) {

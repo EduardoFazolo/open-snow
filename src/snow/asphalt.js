@@ -98,7 +98,12 @@ export class Asphalt {
       const gravel = grain.sample(turned(wp.xz)).grad(turned(dpx), turned(dpy)).xyz.toVar(); // the picture of snow grains four times as large: the coarse stones, 3 to 12 mm
       const { broad, mid, small, pool, salt, glaze } = this.wet(wp, wheel, gravel.x.sub(0.5).mul(0.22)), near = smoothstep(0.03, 0.004, px).toVar();
       const stones = grain.sample(wp.xz.div(0.62)).grad(dpx.div(0.62), dpy.div(0.62)).xyz.toVar(); // the stones in the tar
-      const tilt = stones.xy.sub(0.502).mul(mix(5, path.mul(2.4).add(1.6), stone)).mul(near).mul(pool.mul(-0.8).add(1)).add(sett.xy.mul(stone)).add(small.yw.sub(0.5).mul(0.05)).add(mid.yw.sub(0.5).mul(0.04)).add(broad.yw.sub(0.5).mul(0.04)).mul(glaze.mul(-0.82).add(1)).toVar();
+      const steep = mix(5, path.mul(2.4).add(1.6), stone).mul(near).mul(pool.mul(-0.8).add(1)).mul(glaze.mul(-0.82).add(1)).toVar(), own = stones.xy.sub(0.502).mul(steep).toVar(); // the slopes of the stones in the tar
+      const broadly = sett.xy.mul(stone).add(small.yw.sub(0.5).mul(0.05)).add(mid.yw.sub(0.5).mul(0.04)).add(broad.yw.sub(0.5).mul(0.04)).mul(glaze.mul(-0.82).add(1)).toVar(), tilt = own.add(broadly).toVar();
+      // A lamp in the wet road is a thousand times brighter than what stands beside it. Stones finer than a point of the picture then flip a whole point on or off, and he rode over a black and yellow mesh.
+      // So for lamps and windows only those tilt the water that can be seen one by one; what the others do is known all the same: they make the shine broader (0.05: how steep they are on average).
+      const single = smoothstep(0.0025, 0.0007, px).toVar(), calm = own.mul(single).add(broadly).toVar(), still = normalize(up.sub(vec3(calm.x, 0, calm.y))).toVar(), torn = steep.mul(single.oneMinus()).mul(0.05).toVar();
+      const spread = r => { const a = r.mul(r); return a.mul(a).add(torn.mul(torn).mul(2)).min(0.6).sqrt().sqrt(); };
       const n = normalize(up.sub(vec3(tilt.x, 0, tilt.y))).toVar(), rough = mix(this.rough(pool, salt, white), 0.13, glaze).toVar();
       // Frost breaks every road up here: seams filled with tar, a finger wide, in some stretches.
       const lie = nz(wp.add(71), 3.3), hair = nz(wp.add(33), 0.13).x.sub(0.5), seam = smoothstep(px.mul(0.7).add(0.013), 0.004, lie.x.sub(0.5).add(mid.x.sub(0.5).mul(0.10)).add(small.x.sub(0.5).mul(0.05)).abs().div(length(lie.yw.sub(0.5).mul(4.05)).max(0.35)).mul(3.3).add(hair.mul(0.02))).mul(smoothstep(0.02, 0.008, px)).mul(smoothstep(0.50, 0.60, broad.x)).mul(stone.oneMinus());
@@ -110,33 +115,36 @@ export class Asphalt {
       const light = t.sunColor.mul(lit).mul(max(dot(n, t.sunDir), 0)).add(dull(t.skyLight(n), 0.7).mul(open).mul(1.25)).add(extra.mul(mix(float(0.5), 1, stone))); // among the lamps of the film tar stays at 42 to 55 of 255, whatever the snow beside it does
       const nv = max(dot(n, V), 0.02).toVar(), film = this.film(nv, rough).toVar();
       const ray = reflect(V.negate(), n).toVar(), seen = this.mirrored(ray, t.skyLight(vec3(0, 1, 0))).mul(film).toVar();
-      const shine = (l, r) => { // how much of a light from there comes to the eye: the usual rough mirror
+      const shine = (l, r, n, nv) => { // how much of a light from there comes to the eye: the usual rough mirror
         const h = normalize(l.add(V)), a = r.mul(r), a2 = a.mul(a), nh = max(dot(n, h), 0), nl = max(dot(n, l), 0), f = pow(max(dot(V, h), 0).oneMinus(), 5).mul(0.98).add(0.02), d = nh.mul(nh).mul(a2.sub(1)).add(1);
         return a2.div(d.mul(d).mul(Math.PI)).mul(float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).max(0.004))).mul(f).mul(nl);
       };
-      const glare = shine(t.sunDir, rough.max(0.36)).mul(Math.PI).toVar();
+      const glare = shine(t.sunDir, rough.max(0.36), n, nv).mul(Math.PI).toVar();
       seen.addAssign(t.sunColor.mul(lit).mul(glare.div(glare.mul(1.7).add(1))));
+      const dull1 = seen.toVar(); // without lamps and windows
       If(this.many.greaterThan(0), () => {
-        const wet = rough.max(px.mul(0.4).min(0.3)).toVar();
+        const wet = spread(rough.max(px.mul(0.4).min(0.3))).toVar(), sv = max(dot(still, V), 0.02).toVar();
         Loop({ start: int(0), end: this.many, type: 'int', condition: '<' }, ({ i }) => {
           const to = this.at.element(i).xyz.sub(wp).toVar(), d2 = dot(to, to).toVar();
-          seen.addAssign(this.tint.element(i).xyz.mul(t.lamps).mul(shine(to.div(d2.sqrt()), wet)).div(d2.max(1)));
+          seen.addAssign(this.tint.element(i).xyz.mul(t.lamps).mul(shine(to.div(d2.sqrt()), wet, still, sv)).div(d2.max(1)));
         });
       });
       // Shop windows are broad: the road shows that point of each which lies nearest to where the ray goes, and the broader it is, the thinner its light is spread.
       If(this.open.greaterThan(0), () => {
-        const wet = rough.max(px.mul(0.4).min(0.3)).max(0.32).toVar(), a = wet.mul(wet);
+        const wet = spread(rough.max(px.mul(0.4).min(0.3)).max(0.32)).toVar(), a = wet.mul(wet), sv = max(dot(still, V), 0.02).toVar(), ray = reflect(V.negate(), still).toVar();
         Loop({ start: int(0), end: this.open, type: 'int', condition: '<' }, ({ i }) => {
           const l = this.at.element(i.add(MOST)), c = this.tint.element(i.add(MOST)), out = vec3(sin(c.w), 0, cos(c.w)).toVar(), mid = l.xyz.sub(wp).toVar(), far = length(mid).toVar(), before = dot(mid, out).negate().toVar();
           If(before.greaterThan(0), () => {
             const miss = ray.mul(min(before.div(max(dot(ray, out).negate(), 0.02)), far.mul(3))).sub(mid).toVar(), u = dot(miss, vec3(out.z, 0, out.x.negate())).clamp(l.w.negate(), l.w), v = miss.y.clamp(-HIGH, HIGH);
             const to = mid.add(vec3(out.z.mul(u), v, out.x.mul(u).negate())).toVar(), d2 = dot(to, to).max(1).toVar(), d = d2.sqrt();
             const thin = a.div(a.add(l.w.div(d).mul(0.5))).mul(a.div(a.add(float(HIGH * 0.5).div(d))));
-            seen.addAssign(c.xyz.mul(t.lamps).mul(l.w.mul(4 * HIGH)).mul(before.div(far)).mul(smoothstep(0, 3, before)).mul(shine(to.div(d), wet)).mul(thin).div(d2));
+            seen.addAssign(c.xyz.mul(t.lamps).mul(l.w.mul(4 * HIGH)).mul(before.div(far)).mul(smoothstep(0, 3, before)).mul(shine(to.div(d), wet, still, sv)).mul(thin).div(d2));
           });
         });
       });
-      return base.mul(light).add(seen);
+      // How much of what one sees is a lamp or a window that only stands in the road as in a mirror: it stays where it is while the road runs on below, and the smoothing (src/smooth.js) must not take it along.
+      const all = base.mul(light).add(seen).toVar(), much = v => dot(v, vec3(1)), share = much(seen.sub(dull1)).div(much(all).max(1e-5));
+      return vec4(all, smoothstep(0.03, 0.22, share));
     })();
   }
 }

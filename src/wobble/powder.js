@@ -136,7 +136,7 @@ export class Powder {
     device.queue.writeBuffer(this.A, 0, f); this.depth = view.depth;
     let some = 0, used = 0; const { h, s } = this.handfuls, tx = view.tanX, ty = view.tanY, shares = (this.shares ??= new Uint8Array(HANDFULS));
     for (let j = 0; j < up; j++) { // only what is in the picture
-      const k = flying[j], i = k * 3, x = where[i] - e[0], y = where[i + 1] - e[1], z = where[i + 2] - e[2], d = -(x * back[0] + y * back[1] + z * back[2]), wide = h[k * 4] + h[k * 4 + 1] * Math.min(1.3, this.clock - s[k * 4 + 3]) + (h[k * 4 + 2] > 0 ? 0 : 0.3);
+      const k = flying[j], i = k * 3, x = where[i] - e[0], y = where[i + 1] - e[1], z = where[i + 2] - e[2], d = -(x * back[0] + y * back[1] + z * back[2]), age = Math.min(1.6, this.clock - s[k * 4 + 3]), tears = Math.max(0, age - 0.12), wide = h[k * 4] + h[k * 4 + 1] * age + 0.7 * tears * (0.45 + tears) + (h[k * 4 + 2] > 0 ? 0 : 0.3);
       if (d < 0.2 || Math.abs(x * right[0] + y * right[1] + z * right[2]) > d * tx + wide || Math.abs(x * high[0] + y * high[1] + z * high[2]) > d * ty + wide) continue;
       const room = (0.425 * (wide / d) ** 2) / (tx * ty), keeps = Math.min(1, this.each / room), share = Math.min(1, Math.max(0, (keeps * 1.25 - ((k * 0.618034) % 1)) * 4)); if (share <= 0) continue; // the share of the picture it covers: the largest, right before his eyes, are thinned out first
       used += room * keeps; far[k] = d; shares[k] = Math.ceil(share * 127); shown[some++] = k;

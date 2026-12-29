@@ -58,7 +58,7 @@ const NEAR = array<f32, 3>(1.0, 0.607, 0.368);
   if (!hidden) { hidden = frontAt(was) > near1 * 1.25; }
   let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
   let many = max(taps, 1.0); let m1 = one / many; let mean = own + m1; let spread = sqrt(max(two / many - m1 * m1, vec3<f32>(0.0))); let uneven = min(spread.g / max(mean.g * (1.0 - most3(mean)), 1e-4), 1.0);
-  let give = spread * (E.tune.w * select(1.0, 1.0 - smoothstep(E.edges.x, E.edges.y, apart), outline)) + 0.004; if (taps < 0.5) { lo = vec3<f32>(0.0); hi = vec3<f32>(1.0); }
+  let give = spread * (E.tune.w * select(1.0, 1.0 - smoothstep(E.edges.x, E.edges.y, apart), outline)) + E.doubt.w; if (taps < 0.5) { lo = vec3<f32>(0.0); hi = vec3<f32>(1.0); }
   var holds = 1.0; if (!outline) { let gx = (goAt(vec2<i32>(min(q.x + 1, last.x), q.y)) - goAt(vec2<i32>(max(q.x - 1, 0), q.y))) * size.x * 0.5; let gy = (goAt(vec2<i32>(q.x, min(q.y + 1, last.y))) - goAt(vec2<i32>(q.x, max(q.y - 1, 0)))) * size.y * 0.5; holds = pow(clamp((1.0 - gx.x) * (1.0 - gy.y) - gx.y * gy.x, 0.3, 1.0), E.limits.x); }
   var other = vec3<f32>(0.0);
   if (all1 > 0.0) {

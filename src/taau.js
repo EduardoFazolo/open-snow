@@ -60,6 +60,7 @@ class TAAUNode extends Node {
   rests = { on: uniform(0), beat: uniform(0, 'int'), calm: uniform(0.12), smooth: uniform(0.04) }; // how uneven a place may be to be painted in every second picture, and in every fourth
   mayRest = true;
   plain = null; // { draw, six }: the smoothing as a phone's chip likes it (src/smooth-plain.js); set before the first picture
+  shades = null; // the shade on the ground, as a texture (src/shades.js)
   looks = null; // the four looks a point has (src/looks.js); not needed where `plain`
   tune = [-0.5, 2, 4, 1]; // how steep the past is read; how narrow a point counts; how much is known at most; how far beyond its neighbours a place may lie, in spreads
   fades = 6; // how quickly what was seen of a place is forgotten while it grows, coming nearer

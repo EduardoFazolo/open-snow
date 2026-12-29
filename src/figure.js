@@ -42,9 +42,7 @@ import {
   normalView,
   positionViewDirection,
   positionView, cameraProjectionMatrix, cameraViewMatrix, vec4,
-  screenCoordinate,
   faceDirection,
-  frameId,
   normalMap as normalMapped,
   specularColor,
   diffuseColor,
@@ -383,6 +381,21 @@ export function shoulderAhead(cam, chest, side) {
   const high = Math.tan((cam.fov * Math.PI) / 360), size = 0.15; // the ball of the shoulder, with its padding
   return -seen.z - Math.max((Math.abs(seen.x) - size) / (high * cam.aspect), (Math.abs(seen.y) - size) / high, -size);
 }
+const from = new THREE.Vector3(), to = new THREE.Vector3();
+/** Head over heels an arm swings right past the lens, and what of a sleeve lies nearer than 0.2 m is cut away there: does this open sleeve, or the shoulder it ends at, stand in the picture? */
+export function sleeveOpen(cam, world, side, was) {
+  if (shoulderAhead(cam, world[14], side) > (was ? -0.06 : 0)) return true;
+  const fore = world[7 + 2 * side], high = Math.tan((cam.fov * Math.PI) / 360), size = 0.09, near = was ? 0.38 : 0.32; // a sleeve is some 9 cm thick each way
+  for (let k = 0; k <= 8; k++) { // from the shoulder over the elbow to the wrist
+    if (k % 4 === 0 && k < 8) {
+      if (k) from.copy(to); else from.copy(AT.shoulder[side]).applyQuaternion(world[14].q).add(world[14].p).applyMatrix4(cam.matrixWorldInverse);
+      to.set(0, k ? 0 : 0.27, 0).applyQuaternion(fore.q).add(fore.p).applyMatrix4(cam.matrixWorldInverse);
+    }
+    seen.lerpVectors(from, to, k === 8 ? 1 : (k % 4) / 4);
+    if (seen.z < 0 && seen.length() < near && Math.abs(seen.x) < -seen.z * high * cam.aspect + size && Math.abs(seen.y) < -seen.z * high + size) return true;
+  }
+  return false;
+}
 /** His own eyes, looking down at himself: how far the lens must go which way (into `out`, level, metres) until the collar is out of the picture. It lies open without the head in it, and nobody ever sees his own. */
 export function pastCollar(cam, world, h, out) {
   const { q, p } = world[14], fov = Math.tan((cam.fov * Math.PI) / 360), wide = fov * cam.aspect, size = 0.2;
@@ -428,7 +441,14 @@ export class Figure {
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
   thrown = false; // head over heels, seen by himself: an arm whose shoulder would show is left out as well, or it looks severed
-  hide = [1, 1, 1]; // 0..1, his own eyes: how much of each arm and of the board is gone from the picture (src/play.js, #goggles)
+  hide = [true, true, true]; // his own eyes: does each arm and the board belong out of the picture (src/play.js, #unseen)
+  trunk = false; // and does he look down at himself, so that legs and trunk belong into it
+  slid = uniform(new THREE.Vector4(1, 1, 1, 1)); // 0 there, 1 out of the picture: left arm, right arm, board, legs and trunk
+  slidWas = uniform(new THREE.Vector4(1, 1, 1, 1)); // a picture ago
+  outward = uniform(new THREE.Vector3()); // which way arms and trunk leave the picture, and how far (m)
+  sunk = uniform(new THREE.Vector3()); // and the board: into the snow
+  way = [1, 1, 1, 1];
+  clock = 0;
   handy = 0; // m: how much closer to the lens his hands may come before they thin out, while he works with them
   onContact = null; // ({ point, normal, force, speed, part, material }) for everything the body hits
   lies = null; // the ground a fall ends on, if it is another than the one he rides on: the snow with its drifts (`lying` in src/wobble/game.js)
@@ -446,10 +466,7 @@ export class Figure {
       this.interior.side = THREE.DoubleSide; // a fold that hangs over shows its inside: open, one saw the snow through his sleeve
       // Looking ahead shows no body at all: in a deep crouch even a lone knee rises into view and looks severed.
       this.ahead = uniform(0);
-      this.whole = uniform(0); // 0..1: how much of legs and trunk is there while `ahead` leaves them out
       this.sleeve = uniform(0.2); // m: nearer to the lens than this a sleeve is cut off
-      this.deck = uniform(0); // 0..1: how much of the board he sees, looking ahead
-      this.close = uniform(new THREE.Vector2()); // 0..1 for each hand: how much of it is gone
       // Collar and hood sit right at the lens: seen from there they are only black spikes.
       // ahead 3: sleeves, gloves and, while it points his way, the board: so he sees himself riding. Legs without a trunk above them look severed.
       // ahead 2: only sleeves and gloves. Fallen forward over his hands, that is all a helmet camera sees of a man.
@@ -457,18 +474,16 @@ export class Figure {
       const bone = varying(float(attribute('skinIndex', 'uvec4').x)).setInterpolation('flat'),
         gear = bone.lessThan(2.5).or(bone.greaterThan(28.5)),
         arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5)));
-      // A hand that comes too close to the lens goes as a whole, thinning out, not torn to shreds where it crosses a line.
+      // A hand that comes too close to the lens goes as a whole, not torn to shreds where it crosses a line: `slide` moves it out of the picture (src/motion/shell.js), and once it is out it is left out.
       const second = bone.equal(9).or(bone.equal(10)).or(bone.equal(12)).or(bone.greaterThan(21.5)),
-        thin = this.close.y.mul(second.select(float(1), float(0))).add(this.close.x.mul(second.select(float(0), float(1)))),
-        // a new grain every frame: the smoothing over time turns it into a soft fade
-        grain = screenCoordinate.xy.add(float(frameId.mod(64)).mul(5.588238)).dot(vec2(0.06711056, 0.00583715)).fract().mul(52.9829189).fract();
+        there = second.select(this.slid.y, this.slid.x).lessThan(0.999);
       const shown = this.ahead
         .lessThan(0.5)
-        .or(this.whole.greaterThan(grain))
+        .or(this.slid.w.lessThan(0.999))
         .or(this.ahead.greaterThan(1.5).and(arm))
-        .or(this.ahead.greaterThan(2.5).and(gear).and(this.deck.greaterThan(grain)))
+        .or(this.ahead.greaterThan(2.5).and(gear).and(this.slid.z.lessThan(0.999)))
         .and(faceDirection.greaterThan(0).or(arm.and(positionView.length().greaterThan(0.3))))
-        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)));
+        .and(arm.select(there.and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)));
       this.interior.opacityNode = shown.select(float(1), float(0));
       this.interior.alphaTestNode = float(0.5); // as a plain number it went along into the picture of his shadow, and the first look through his eyes waited for a program of its own
       this.headless(this.first);
@@ -478,15 +493,7 @@ export class Figure {
       mesh.onBeforeRender = (_, scene, camera, geometry) => {
         const shade = !!scene.overrideMaterial, far = (!this.first || this.watched || (this.walking && this.outside)) && camera.position.distanceToSquared(axis.copy(this.bones[13].position).applyQuaternion(this.root.quaternion).add(this.root.position)) > this.fine ** 2;
         const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
-        if (!scene.overrideMaterial && camera.isPerspectiveCamera)
-          for (let i = 0; i < 2; i++) {
-            const o = this.world[11 + i];
-            axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
-            let gone = 1 - THREE.MathUtils.smoothstep(Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)), 0.23 - this.handy, 0.33 - this.handy);
-            if (this.ahead.value === 3 || this.thrown) gone = Math.max(gone, this.hide[i]);
-            this.close.value.setComponent(i, gone);
-          }
-        this.deck.value = 1 - this.hide[2];
+        if (!scene.overrideMaterial && camera.isPerspectiveCamera) this.#slide(camera);
         this.sleeve.value = (this.ahead.value === 3 ? 0.12 : 0.2) - this.handy; // riding, a sleeve close under the lens is whole, or one looks into its open end
         const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
         const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
@@ -505,7 +512,30 @@ export class Figure {
   load() {
     return this.ready;
   }
+  /**
+   * What he sees of himself comes into the picture like everything else does: it moves in from below, solid all the time. It used to fade in point by point, and glove and board stood over the snow as a mesh of holes.
+   */
+  #slide(camera) {
+    if (this.clock === this.slidAt) return void this.slidWas.value.copy(this.slid.value);
+    const dt = Math.min(this.clock - (this.slidAt ?? this.clock), 0.1), all = this.ahead.value === 0, q = back.copy(this.root.quaternion).conjugate(), e = camera.matrixWorld.elements;
+    this.slidAt = this.clock;
+    this.slidWas.value.copy(this.slid.value);
+    for (let i = 0; i < 4; i++) {
+      let gone = i === 3 ? !all && !this.trunk : !all && this.hide[i];
+      if (i < 2) {
+        const o = this.world[11 + i], was = this.way[i] > 0.5;
+        axis.set(0, -0.08, 0).applyQuaternion(o.q).add(o.p);
+        if (!(this.ahead.value === 3 || this.thrown)) gone = false;
+        gone ||= Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)) < (was ? 0.31 : 0.26) - this.handy;
+      }
+      const w = (this.way[i] = clamp(this.way[i] + (gone ? dt : -dt) / (this.thrown ? 0.08 : 0.2), 0, 1));
+      this.slid.value.setComponent(i, w * w * (3 - 2 * w));
+    }
+    this.outward.value.set(-e[4], -e[5], -e[6]).multiplyScalar(0.55).applyQuaternion(q);
+    this.sunk.value.set(0, -0.5, 0).applyQuaternion(q);
+  }
   headless(on) {
+    if (on && !this.first) this.way.fill(1), this.slid.value.set(1, 1, 1, 1); // nothing of him is in the picture yet
     this.first = on;
     if (this.mesh) this.mesh.material = (this.walking ? !this.outside : on) && !this.watched ? this.interior : this.exterior;
   }
@@ -675,6 +705,7 @@ export class Figure {
    *  head { p, q } (the eye of the helmet camera, turned like a three.js camera) as a firm target,
    *  mount: where that camera sits on the head (forward, up, left-right from the middle of the helmet), state: still, ride, sit, strap, kneel, rise, lie. */
   pose({ board, head, state = 'still', t, mount = LENS }, dt) {
+    this.clock += dt;
     if (this.walking) this.walking = false;
     if (this.mesh) this.headless(this.first);
     const p = place.copy(board.p), q = face.copy(board.q);
@@ -716,6 +747,7 @@ export class Figure {
   }
   /** Show a recorded body exactly (falls). The next ordinary update carries on from it without a jump. */
   show(row, at, dt, time) {
+    this.clock += dt;
     if (dt > 0) copyBody(this.world, this.past);
     this.pastDt = dt || 1 / 60;
     const w = this.world;
@@ -830,6 +862,7 @@ export class Figure {
   sag = new THREE.Vector3();
 
   updateWalk(w, dt, time) {
+    this.clock += dt;
     const first = !this.walking;
     if (first) {
       this.walking = true;
@@ -848,6 +881,7 @@ export class Figure {
   }
 
   update(r, pos, quat, dt, time) {
+    this.clock += dt; // riding, sitting and falling alike
     this.ground = r.ground;
     if (this.shown) {
       this.shown = false;

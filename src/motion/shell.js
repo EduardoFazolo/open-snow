@@ -195,6 +195,12 @@ export function hang(figure) {
       positionLocal.addAssign(thick);
       if (builder.needsPreviousData()) positionPrevious.addAssign(thick);
     });
+    if (builder.material === figure.interior) { // his own eyes: what comes into the picture moves in from below (`#slide` in src/figure.js)
+      const bone = float(attribute('skinIndex', 'uvec4').x).toVar(), arm = bone.greaterThan(6.5).and(bone.lessThan(12.5)).or(bone.greaterThan(17.5).and(bone.lessThan(25.5))), second = bone.equal(9).or(bone.equal(10)).or(bone.equal(12)).or(bone.greaterThan(21.5)), board = bone.lessThan(2.5).or(bone.greaterThan(28.5));
+      const move = s => arm.select(figure.outward.mul(second.select(s.y, s.x)), board.select(figure.sunk.mul(s.z), figure.outward.mul(s.w).mul(figure.slid.w.lessThan(0.999).select(float(1), float(0))))); // out of the picture it stays where it is: a triangle that ends at his shoulder would be drawn out to a red loop
+      positionLocal.addAssign(move(figure.slid));
+      if (builder.needsPreviousData()) positionPrevious.addAssign(move(figure.slidWas));
+    }
     return positionLocal;
   })();
 }

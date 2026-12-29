@@ -15,6 +15,18 @@ const place = at => {
   return p?.source ? `${p.source.replace(/^.*?(src|node_modules|tools)\//, (m, d) => (d === 'node_modules' ? '~' : ''))}:${p.line}` : at;
 };
 if (!readdirSync(join(dist, 'assets')).some(f => f.endsWith('.map'))) console.log('no source maps here: places stay as they are in the built code');
+if (last === 'bench') {
+  // the last run of tools/online-bench.js: every way beside the ride as it is
+  const lines = readFileSync(join(dist, 'told.log'), 'utf8').split('\n').filter(l => l.includes('"kind":"bench"')).map(l => JSON.parse(l.slice(9))), run = lines.slice(lines.findLastIndex(l => l.what === 'start')), usual = {};
+  for (const { what, text: c } of run) {
+    if (what === 'start') { console.log(c.agent, c.size, c.level); continue; }
+    if (what === 'page') { for (const k of ['own', 'whole']) if (c[k]) { console.log(`\n${k}: ${c.samples ? `${c.samples} samples in ${c.pictures} pictures, ${c.idle} of them idle` : ''}`); for (const [w, n] of c[k].slice(0, rows)) { const [name, at] = w.split(' '); console.log(`${String(n).padStart(6)}  ${name.padEnd(14)} ${at ? place(at) : ''}`); } } if (c.error) console.log(c.error); continue; }
+    if (!c.name) { console.log(what, JSON.stringify(c)); continue; }
+    if (c.name === 'as it is') usual[what] = c;
+    console.log(`${what.padEnd(8)} chip ${String(c.chip).padStart(6)} ms ${usual[what] && usual[what] !== c ? (c.chip - usual[what].chip).toFixed(1).padStart(6) : '      '}   page ${c.page} + ${c.sim}   ${c.name}${c.name.startsWith('as it') || c.name.startsWith('smoothing') || c.name.startsWith('scene at') ? '\n' + Object.entries(c.by).map(([k, v]) => `           ${v.toFixed(2).padStart(6)}  ${k}`).join('\n') : ''}`);
+  }
+  process.exit();
+}
 const said = readFileSync(join(dist, 'told.log'), 'utf8').split('\n').filter(l => l.includes('"kind":"clock"')).slice(-last);
 for (const l of said) {
   const { text: c } = JSON.parse(l.slice(9)), by = new Map(), mean = s => (s.split(' ').reduce((a, x) => a + +x, 0) / s.split(' ').length).toFixed(1);

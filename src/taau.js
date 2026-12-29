@@ -15,6 +15,7 @@ import { uniform, uv, texture, context, velocity, convertToTexture, passTexture,
 import { haltonSequence } from 'three/addons/math/Halton.js';
 import { Reprojection } from 'three/addons/utils/Reprojection.js';
 import { Squares } from './smooth.js';
+import { Plain } from './smooth-plain.js';
 
 const _quadMesh = /*@__PURE__*/ new QuadMesh();
 const _size = /*@__PURE__*/ new Vector2();
@@ -58,6 +59,7 @@ class TAAUNode extends Node {
   /** Points of the ground that rest: they are not painted again in every picture (`resting` in src/terrain-view.js); what they showed before is still known here. */
   rests = { on: uniform(0), beat: uniform(0, 'int'), calm: uniform(0.12), smooth: uniform(0.04) }; // how uneven a place may be to be painted in every second picture, and in every fourth
   mayRest = true;
+  plain = null; // { draw, six }: the smoothing as a phone's chip likes it (src/smooth-plain.js); set before the first picture
   tune = [-0.5, 2, 4, 1]; // how steep the past is read; how narrow a point counts; how much is known at most; how far beyond its neighbours a place may lie, in spreads
   fades = 6; // how quickly what was seen of a place is forgotten while it grows, coming nearer
   young = 12; // four times the pictures that must be known of a dot before the curve that keeps everything reads it: over an edge just laid bare it draws combs
@@ -368,7 +370,7 @@ class TAAUNode extends Node {
 
     // resolve
 
-    (this._squares ??= new Squares(renderer)).run(this);
+    (this._squares ??= Object.assign(new Squares(renderer), { plain: this.plain && new Plain(renderer.backend.device, this.plain) })).run(this);
 
     // store the depth and camera matrices for the next frame
 

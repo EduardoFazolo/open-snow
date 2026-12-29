@@ -8,7 +8,8 @@ const PHASES = 32;
 const kinds = [{ dots: 16, side: 12, past: 28 }, { dots: 8, side: 10, past: 18 }], kindFor = share => (Math.ceil(15 * share - 1e-6) + 3 <= kinds[0].side ? 0 : 1);
 /** The memory one square needs on the chip, in bytes. Every chip allows 16384; without half-size numbers (many cards of before 2019) the large square needs 25792, and a program that asks for too much draws nothing at all. */
 export const room = (half, { side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 12, sizes = kinds;
-export const code = (half, { dots, side, past } = kinds[1]) => `${half ? 'enable f16;' : ''}
+/** What both ways of smoothing begin with (the other: src/smooth-plain.js). */
+export const eye = `
 struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: vec2<f32>, limits: vec4<f32>, tune: vec4<f32>, doubt: vec4<f32>, edges: vec4<f32>, curve: array<vec4<f32>, ${4 * PHASES + 4}> }
 @group(0) @binding(0) var<uniform> E: Eye; // still: from where something is to be seen now to where it was; seen: from where it was to be seen to how far off that is now; limits: how quickly it is forgotten while it grows, depth that is another thing, depth that is an edge, -
 @group(0) @binding(1) var moved: texture_2d<f32>;
@@ -17,7 +18,33 @@ struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: 
 @group(0) @binding(4) var depthWas: texture_depth_2d;
 @group(0) @binding(5) var before: texture_2d<f32>; // a: four times the pictures that are known of a dot, and behind the point how uneven it is there
 @group(0) @binding(6) var edge_: sampler;
-@group(0) @binding(7) var into: texture_storage_2d<rgba16float, write>;
+const PHASES = ${PHASES}.0;`;
+export const basics = `
+fn most3(v: vec3<f32>) -> f32 { return max(max(v.x, v.y), v.z); }
+fn sound(v: vec3<f32>) -> vec3<f32> { return select(vec3<f32>(0.0), min(v, vec3<f32>(65504.0)), v > vec3<f32>(0.0)); }
+fn tone(v: vec3<f32>) -> vec3<f32> { return v / (1.0 + most3(v)); } // all sums are done between 0 and 1, or one sparkle outweighs everything round it
+fn back(v: vec3<f32>) -> vec3<f32> { return v / max(1.0 - most3(v), 0.0005); }
+// The past outside of what the square holds: five smooth reads.
+fn pastFar(p: vec2<f32>, wide: vec2<f32>) -> vec4<f32> {
+  let s = E.tune.x; let c0 = floor(p - 0.5) + 0.5; let f = p - c0; let g = 1.0 - f; let w0 = s * f * g * g; let w3 = s * g * f * f; let w12 = 1.0 - w0 - w3; let w2 = f * (-s + f * ((2.0 * s + 3.0) - (s + 2.0) * f));
+  let a0 = (c0 - 1.0) / wide; let a1 = (c0 + w2 / w12) / wide; let a3 = (c0 + 2.0) / wide; let k0 = w12.x * w0.y; let k1 = w0.x * w12.y; let k2 = w12.x * w12.y; let k3 = w3.x * w12.y; let k4 = w12.x * w3.y;
+  return vec4<f32>(max((tone(textureSampleLevel(before, edge_, vec2<f32>(a1.x, a0.y), 0.0).rgb) * k0 + tone(textureSampleLevel(before, edge_, vec2<f32>(a0.x, a1.y), 0.0).rgb) * k1 + tone(textureSampleLevel(before, edge_, a1, 0.0).rgb) * k2 + tone(textureSampleLevel(before, edge_, vec2<f32>(a3.x, a1.y), 0.0).rgb) * k3 + tone(textureSampleLevel(before, edge_, vec2<f32>(a1.x, a3.y), 0.0).rgb) * k4) / (k0 + k1 + k2 + k3 + k4), vec3<f32>(0.0)), textureLoad(before, vec2<i32>(p), 0).a);
+}
+// How far a painted point has moved since the last picture. Where the world stands still that follows from its depth and the two views, to a thousandth of a dot; the written motion has only 11 bits, and those errors add up from picture to picture until the grain of the snow is gone.
+fn way(q: vec2<i32>, uv: vec2<f32>, d: f32, size: vec2<f32>) -> vec2<f32> {
+  let told = textureLoad(moved, q, 0).xy * vec2<f32>(0.5, -0.5); let w = E.still * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0); let exact = uv - (w.xy / w.w * vec2<f32>(0.5, -0.5) + 0.5);
+  return select(told, exact, length((told - exact) * size) < 0.15 + 0.01 * length(told * size));
+}
+
+// The nearest thing among the four points round a place, a picture ago: a thin pole is easily missed by one of them, and its colour stayed behind as if it belonged to the snow.
+fn frontAt(p: vec2<f32>) -> f32 {
+  let n = vec2<i32>(textureDimensions(depthWas)) - 1; let c = vec2<i32>(floor(p * vec2<f32>(n + 1) - 0.5)); let a = clamp(c, vec2<i32>(0), n); let b = clamp(c + 1, vec2<i32>(0), n);
+  return max(max(textureLoad(depthWas, a, 0), textureLoad(depthWas, vec2<i32>(b.x, a.y), 0)), max(textureLoad(depthWas, vec2<i32>(a.x, b.y), 0), textureLoad(depthWas, b, 0)));
+}
+fn depthAt(p: vec2<f32>) -> f32 { let n = vec2<f32>(textureDimensions(depthWas)); return textureLoad(depthWas, vec2<i32>(clamp(floor(p * n), vec2<f32>(0.0), n - 1.0)), 0); }
+`;
+export const code = (half, { dots, side, past } = kinds[1]) => `${half ? 'enable f16;' : ''}
+${eye}@group(0) @binding(7) var into: texture_storage_2d<rgba16float, write>;
 alias H = ${half ? 'f16' : 'f32'}; alias V = vec3<H>; alias C = vec4<H>;
 const NEAR = array<H, 3>(1.0, 0.607, 0.368);
 const SIDE = ${side}; const PAST = ${past}; const POINTS = ${side * side}u;
@@ -29,17 +56,7 @@ var<workgroup> went: array<vec2<f32>, ${side * side}>; // how far it moved since
 var<workgroup> low: array<C, ${side * side}>; // between what a dot may lie there; a: how uneven it is
 var<workgroup> high: array<C, ${side * side}>; // a: how much of what was known still holds, 0 where the place was hidden
 var<workgroup> light: array<C, ${side * side}>; // by how much the light there has changed; a: which neighbour stands in front, or -1 where there is no outline
-fn most3(v: vec3<f32>) -> f32 { return max(max(v.x, v.y), v.z); }
-fn sound(v: vec3<f32>) -> vec3<f32> { return select(vec3<f32>(0.0), min(v, vec3<f32>(65504.0)), v > vec3<f32>(0.0)); }
-fn tone(v: vec3<f32>) -> vec3<f32> { return v / (1.0 + most3(v)); } // all sums are done between 0 and 1, or one sparkle outweighs everything round it
-fn back(v: vec3<f32>) -> vec3<f32> { return v / max(1.0 - most3(v), 0.0005); }
-// The past outside of what the square holds: five smooth reads.
-fn pastFar(p: vec2<f32>, wide: vec2<f32>) -> vec4<f32> {
-  let s = E.tune.x; let c0 = floor(p - 0.5) + 0.5; let f = p - c0; let g = 1.0 - f; let w0 = s * f * g * g; let w3 = s * g * f * f; let w12 = 1.0 - w0 - w3; let w2 = f * (-s + f * ((2.0 * s + 3.0) - (s + 2.0) * f));
-  let a0 = (c0 - 1.0) / wide; let a1 = (c0 + w2 / w12) / wide; let a3 = (c0 + 2.0) / wide; let k0 = w12.x * w0.y; let k1 = w0.x * w12.y; let k2 = w12.x * w12.y; let k3 = w3.x * w12.y; let k4 = w12.x * w3.y;
-  return vec4<f32>(max((tone(textureSampleLevel(before, edge_, vec2<f32>(a1.x, a0.y), 0.0).rgb) * k0 + tone(textureSampleLevel(before, edge_, vec2<f32>(a0.x, a1.y), 0.0).rgb) * k1 + tone(textureSampleLevel(before, edge_, a1, 0.0).rgb) * k2 + tone(textureSampleLevel(before, edge_, vec2<f32>(a3.x, a1.y), 0.0).rgb) * k3 + tone(textureSampleLevel(before, edge_, vec2<f32>(a1.x, a3.y), 0.0).rgb) * k4) / (k0 + k1 + k2 + k3 + k4), vec3<f32>(0.0)), textureLoad(before, vec2<i32>(p), 0).a);
-}
-// The past between its dots, from six of them each way. That loses next to nothing, however often it is done: a wave of four dots keeps 99 % each time instead of 94 %, and forty pictures later that is all or nothing.
+${basics}// The past between its dots, from six of them each way. That loses next to nothing, however often it is done: a wave of four dots keeps 99 % each time instead of 94 %, and forty pictures later that is all or nothing.
 // At an outline a shorter curve (the second half of the table), or the long one draws combs along it. a: what is known there.
 fn pastOf(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>, short: bool) -> vec4<f32> {
   let c = floor(p - 0.5); let q = vec2<i32>(c) - 2 - origin; if (any(q < vec2<i32>(0)) || any(q > vec2<i32>(PAST - 6))) { return pastFar(p, wide); }
@@ -57,12 +74,6 @@ fn pastFour(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec3<f32> {
   let s = E.tune.x; let f = p - 0.5 - c; let g = 1.0 - f; let w0 = s * f * g * g; let w3 = s * g * f * f; let w2 = f * (-s + f * ((2.0 * s + 3.0) - (s + 2.0) * f)); let w1 = 1.0 - w0 - w2 - w3; let wy = array<f32, 4>(w0.y, w1.y, w2.y, w3.y); var sum = vec3<f32>(0.0);
   for (var y = 0; y < 4; y++) { let o = (q.y + y) * PAST + q.x; sum += wy[y] * (vec3<f32>(pastHere[o].rgb) * w0.x + vec3<f32>(pastHere[o + 1].rgb) * w1.x + vec3<f32>(pastHere[o + 2].rgb) * w2.x + vec3<f32>(pastHere[o + 3].rgb) * w3.x); }
   return max(sum, vec3<f32>(0.0));
-}
-
-// How far a painted point has moved since the last picture. Where the world stands still that follows from its depth and the two views, to a thousandth of a dot; the written motion has only 11 bits, and those errors add up from picture to picture until the grain of the snow is gone.
-fn way(q: vec2<i32>, uv: vec2<f32>, d: f32, size: vec2<f32>) -> vec2<f32> {
-  let told = textureLoad(moved, q, 0).xy * vec2<f32>(0.5, -0.5); let w = E.still * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0); let exact = uv - (w.xy / w.w * vec2<f32>(0.5, -0.5) + 0.5);
-  return select(told, exact, length((told - exact) * size) < 0.15 + 0.01 * length(told * size));
 }
 
 // A point and the eight round it: which of them stands in front, whether the place was to be seen a picture ago, between which colours it lies, and whether the light has changed.
@@ -98,12 +109,6 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
   low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, H(select(-1.0, f32(nearest), outline)));
 }
 
-// The nearest thing among the four points round a place, a picture ago: a thin pole is easily missed by one of them, and its colour stayed behind as if it belonged to the snow.
-fn frontAt(p: vec2<f32>) -> f32 {
-  let n = vec2<i32>(textureDimensions(depthWas)) - 1; let c = vec2<i32>(floor(p * vec2<f32>(n + 1) - 0.5)); let a = clamp(c, vec2<i32>(0), n); let b = clamp(c + 1, vec2<i32>(0), n);
-  return max(max(textureLoad(depthWas, a, 0), textureLoad(depthWas, vec2<i32>(b.x, a.y), 0)), max(textureLoad(depthWas, vec2<i32>(a.x, b.y), 0), textureLoad(depthWas, b, 0)));
-}
-fn depthAt(p: vec2<f32>) -> f32 { let n = vec2<f32>(textureDimensions(depthWas)); return textureLoad(depthWas, vec2<i32>(clamp(floor(p * n), vec2<f32>(0.0), n - 1.0)), 0); }
 // How far the picture so far was off at a point, had it moved another way than it did.
 fn beside(i: i32, corner: vec2<i32>, go: vec2<f32>, size: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec4<f32> {
   let was = (vec2<f32>(corner + vec2<i32>(i % SIDE, i / SIDE)) + 0.5 + E.jitter) / size - go; if (shown[i].a < 0.5 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { return vec4<f32>(0.0); }
@@ -228,6 +233,7 @@ export class Squares {
     data.set(still.elements, 0);
     data.set(seen.copy(r.cameraViewMatrix.value).multiply(r.previousCameraWorldMatrix.value).multiply(r.previousCameraProjectionMatrixInverse.value).elements, 16);
     device.queue.writeBuffer(this.numbers, 0, data);
+    if (this.plain) return this.plain.run(this.numbers, this.sampler, things), true;
     const [moved, depth, colour, depthWas, before, aim] = things;
     let group = this.kept.find(q => q.things.every((t, i) => t === things[i]));
     if (!group) {

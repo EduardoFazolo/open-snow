@@ -553,6 +553,9 @@ const aa =
   q.get('aa') === '0'
     ? view.getTextureNode('output')
     : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
+// A phone's chip is slow where many points share a memory of their own: there the same sums are done without (src/smooth-plain.js). ?smooth=plain, plain6, plainstep on a computer, squares on a phone.
+const smoothly = q.get('smooth') ?? (handheld ? 'plain' : 'squares');
+if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
 if (newSnow) {
   newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });
   aa.then = () => newSnow.air();

@@ -121,16 +121,16 @@ createServer((ask, answer) => {
     return ask.on('end', () => { appendFileSync(LOG, `${new Date().toTimeString().slice(0, 8)} ${body.replaceAll('\n', ' ')}\n`); answer.writeHead(204).end(); });
   }
   if (ask.method !== 'GET' && ask.method !== 'HEAD') return answer.writeHead(405).end();
-  const file = find(path.endsWith('/') ? path + 'index.html' : path);
+  const file = find(path.endsWith('/') ? path + 'index.html' : path), bench = /[?&]bench\b/.test(ask.url); // ?test&level=low&bench: tools/online-bench.js
   if (!file) return answer.writeHead(404, { 'content-type': 'text/plain' }).end('not here');
   const s = statSync(file), kind = KINDS[extname(file)] ?? 'application/octet-stream', etag = mark(s), text = /^text|json|svg/.test(kind), forever = file.startsWith(join(dist, 'assets')),
-    head = { 'content-type': kind, etag, 'accept-ranges': 'bytes', 'cache-control': forever ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-store' : 'no-cache', 'last-modified': s.mtime.toUTCString() };
+    head = { 'content-type': kind, etag, 'accept-ranges': 'bytes', 'cache-control': forever ? 'public, max-age=31536000, immutable' : extname(file) === '.html' ? 'no-store' : 'no-cache', 'last-modified': s.mtime.toUTCString(), ...(bench ? { 'document-policy': 'js-profiling' } : {}) };
   if (ask.headers['if-none-match'] === etag) return answer.writeHead(304, head).end();
   if (text && !ask.headers.range) {
-    const packs = /gzip/.test(ask.headers['accept-encoding'] ?? ''), key = `${file} ${etag} ${packs}`;
+    const packs = /gzip/.test(ask.headers['accept-encoding'] ?? ''), key = `${file} ${etag} ${packs} ${bench}`;
     if (!small.has(key)) {
       let b = readFileSync(file);
-      if (extname(file) === '.html') b = Buffer.from(b.toString().replace(/<meta charset="utf-8">/, m => `${m}<script>(${listen})();(${clock})()</script>`));
+      if (extname(file) === '.html') b = Buffer.from(b.toString().replace(/<meta charset="utf-8">/, m => `${m}<script>(${listen})();${bench ? readFileSync(new URL('online-bench.js', import.meta.url), 'utf8') : `(${clock})()`}</script>`));
       small.set(key, packs ? gzipSync(b) : b);
     }
     const b = small.get(key);

@@ -4,7 +4,7 @@
 // or when somebody says `queue.submit([])`: a finished picture does, so whoever reads it right afterwards finds it.
 //
 // The order must stay the same to the letter. Numbers written while pieces wait would overtake them: instead they are gathered and laid in between as copies on the chip itself.
-// Whatever cannot wait (maps, large lists, reading back, throwing something away) first sends what is there.
+// Whatever cannot wait (maps, large lists, throwing something away) first sends what is there. Reading back waits until the piece of work it asks about has gone.
 const LARGE = 1 << 18,
   { COPY_SRC, COPY_DST } = globalThis.GPUBufferUsage ?? { COPY_SRC: 4, COPY_DST: 8 };
 
@@ -13,13 +13,15 @@ const LARGE = 1 << 18,
 export function oneSend(device, most = Infinity) {
   const { queue } = device,
     submit = queue.submit.bind(queue),
-    write = queue.writeBuffer.bind(queue);
+    write = queue.writeBuffer.bind(queue),
+    lay = queue.writeTexture.bind(queue);
   let waiting = [], // pieces of work, in their order
     copies = null, // the piece that is being filled with copies
     room = new Uint8Array(1 << 20), // what is to be copied, and the same on the chip
     used = 0,
     store = null,
-    asked = false;
+    asked = false,
+    after = []; // who waits until it is sent
   const close = () => {
     if (copies) waiting.push(copies.finish());
     copies = null;
@@ -32,6 +34,7 @@ export function oneSend(device, most = Infinity) {
     if (used) write(store, 0, room, 0, used);
     used = 0;
     submit(work);
+    for (const go of after.splice(0)) go();
   };
   queue.submit = work => {
     if (!work.length) return waiting.length || copies ? send() : submit(work); // an empty sending says: now
@@ -54,13 +57,34 @@ export function oneSend(device, most = Infinity) {
       return write(to, at, data, from, size);
     }
     if (!bytes) return;
-    if (used + bytes > room.length) send();
-    if (!waiting.length) return write(to, at, data, from, size);
-    store ??= device.createBuffer({ label: 'one send', size: room.length, usage: COPY_SRC | COPY_DST });
+    if (!fits(bytes)) return write(to, at, data, from, size);
     room.set(new Uint8Array(view ? data.buffer : data, (view ? data.byteOffset : 0) + from * unit, bytes), used);
-    copies ??= device.createCommandEncoder({ label: 'one send' });
     copies.copyBufferToBuffer(store, used, to, at, bytes);
     used += bytes;
+  };
+  const fits = bytes => {
+    if (used + bytes > room.length) send();
+    if (!waiting.length) return false;
+    store ??= device.createBuffer({ label: 'one send', size: room.length, usage: COPY_SRC | COPY_DST });
+    copies ??= device.createCommandEncoder({ label: 'one send' });
+    return true;
+  };
+  // Small pictures too: where the bones and all things that stand in rows are, written six times a picture. Each one was a sending of its own.
+  queue.writeTexture = (to, data, layout, size) => {
+    const [, h = 1, d = 1] = size.width === undefined ? size : [size.width, size.height, size.depthOrArrayLayers],
+      per = layout.bytesPerRow,
+      wide = Math.ceil(per / 256) * 256; // as long as a row has to be for such a copy
+    if (!waiting.length || !per || d > 1 || wide * h > LARGE || /^(bc|etc|eac|astc|depth|stencil)/.test(to.texture.format)) {
+      send();
+      return lay(to, data, layout, size);
+    }
+    if (used % 16) used += 16 - (used % 16);
+    if (!fits(wide * h)) return lay(to, data, layout, size);
+    const view = ArrayBuffer.isView(data),
+      all = new Uint8Array(view ? data.buffer : data, (view ? data.byteOffset : 0) + (layout.offset ?? 0), Math.min(per * h, data.byteLength - (layout.offset ?? 0)));
+    for (let y = 0; y < h; y++) room.set(all.subarray(y * per, (y + 1) * per), used + y * wide);
+    copies.copyBufferToTexture({ buffer: store, offset: used, bytesPerRow: wide }, to, size);
+    used += wide * h;
   };
   const first = (o, name) => {
     const was = o[name];
@@ -69,7 +93,12 @@ export function oneSend(device, most = Infinity) {
       return was.apply(this, a);
     };
   };
-  for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name);
-  for (const [kind, ...names] of [['GPUBuffer', 'mapAsync', 'destroy'], ['GPUTexture', 'destroy'], ['GPUQuerySet', 'destroy'], ['GPUDevice', 'destroy']])
+  for (const name of ['copyExternalImageToTexture', 'onSubmittedWorkDone']) first(queue, name);
+  for (const [kind, ...names] of [['GPUBuffer', 'destroy'], ['GPUTexture', 'destroy'], ['GPUQuerySet', 'destroy'], ['GPUDevice', 'destroy']])
     if (globalThis[kind]) for (const name of names) first(globalThis[kind].prototype, name);
+  const asks = globalThis.GPUBuffer?.prototype,
+    map = asks?.mapAsync;
+  if (map) asks.mapAsync = function (...a) {
+    return waiting.length || copies ? new Promise(go => after.push(go)).then(() => map.apply(this, a)) : map.apply(this, a);
+  };
 }

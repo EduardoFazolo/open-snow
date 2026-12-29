@@ -11,13 +11,13 @@ const chip = () => {
       const unit = data.BYTES_PER_ELEMENT ?? 1, all = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
       to.set(all.subarray(from * unit, size === undefined ? undefined : (from + size) * unit), at);
     },
-    writeTexture(to, data) { to[0] = data[0]; },
+    writeTexture({ texture }, data) { texture.dots[0] = data[0]; },
     onSubmittedWorkDone: async () => {},
   };
   const device = {
     queue,
     createBuffer: ({ size }) => new Uint8Array(size),
-    createCommandEncoder: () => { const w = []; return { look: b => w.push(() => seen.push(b[0])), copyBufferToBuffer: (a, i, b, j, n) => w.push(() => b.set(a.subarray(i, i + n), j)), finish: () => w }; },
+    createCommandEncoder: () => { const w = []; return { copyBufferToTexture: ({ buffer, offset, bytesPerRow }, { texture }, [n, h]) => w.push(() => { for (let y = 0; y < h; y++) texture.dots.set(buffer.subarray(offset + y * bytesPerRow, offset + y * bytesPerRow + n), y * n); }), look: b => w.push(() => seen.push(b[0])), copyBufferToBuffer: (a, i, b, j, n) => w.push(() => b.set(a.subarray(i, i + n), j)), finish: () => w }; },
   };
   const look = b => { const e = device.createCommandEncoder(); e.look(b); queue.submit([e.finish()]); };
   return { device, queue, seen, sent, look };
@@ -67,10 +67,10 @@ test('parts of lists, counted in their own numbers as the browser does', async (
 });
 
 test('maps, large lists and more than there is room for keep their place too', async () => {
-  const { device, queue, seen, look } = chip(), t = new Uint8Array(1), large = new Uint8Array(1 << 19), b = new Uint8Array(1 << 18);
+  const { device, queue, seen, look } = chip(), t = new Uint8Array(1), texture = { format: 'r8unorm', dots: t }, large = new Uint8Array(1 << 19), b = new Uint8Array(1 << 18);
   oneSend(device);
   look(t);
-  queue.writeTexture(t, new Uint8Array([7]));
+  queue.writeTexture({ texture }, new Uint8Array(1 << 19).fill(7), { bytesPerRow: 1024 }, [1024, 512]);
   look(t);
   look(large);
   queue.writeBuffer(large, 0, new Uint8Array(1 << 19).fill(9));
@@ -78,4 +78,30 @@ test('maps, large lists and more than there is room for keep their place too', a
   for (let v = 1; v < 12; v++) queue.writeBuffer(b, 0, new Uint8Array(1 << 18).fill(v)), look(b);
   await null;
   assert.deepEqual(seen, [0, 7, 0, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
+test('small pictures go along in their place, row by row', async () => {
+  const { device, queue, seen, sent, look } = chip(), texture = { format: 'r8unorm', dots: new Uint8Array(6) }, b = new Uint8Array(4);
+  oneSend(device);
+  look(texture.dots);
+  queue.writeBuffer(b, 0, new Uint8Array([1, 2, 3, 4]));
+  queue.writeTexture({ texture }, new Uint8Array([0, 5, 6, 7, 0, 8, 9, 10]), { offset: 1, bytesPerRow: 4 }, [3, 2]);
+  look(texture.dots);
+  await null;
+  assert.deepEqual([...texture.dots], [5, 6, 7, 8, 9, 10]);
+  assert.deepEqual([seen, sent.length], [[0, 5], 1]);
+});
+
+test('reading back waits until the work has gone, and sends nothing early', async () => {
+  let asked = 0;
+  globalThis.GPUBuffer = class { async mapAsync() { asked = sent.length; } destroy() {} };
+  const { device, sent, look } = chip();
+  oneSend(device);
+  look(new Uint8Array(1));
+  const back = new GPUBuffer().mapAsync();
+  look(new Uint8Array(1));
+  assert.equal(sent.length, 0);
+  await back;
+  assert.deepEqual([asked, sent], [1, [2]]);
+  delete globalThis.GPUBuffer;
 });

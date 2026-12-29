@@ -98,7 +98,104 @@ const cut = async size => {
   await p.must('it goes on by itself', () => !document.querySelector('#told') && document.querySelectorAll('.row').length > 1);
   await p.browserContext().close();
 };
+/** The page round the map: the numbers, a run by its name, by its colour and by a finger on the map, the hour, the sheet or the column, the way into the game. */
+const mapPage = async size => {
+  const p = await page(size), at = `http://localhost:${port}/map.html?m=${id}`, phone = size !== 'wide'; // prettier-ignore
+  await p.goto(at + '&hour=15', { waitUntil: 'load' });
+  const quick = await p.evaluate(() => new Promise(r => { new PerformanceObserver(l => r(Math.round(l.getEntries()[0].startTime))).observe({ type: 'largest-contentful-paint', buffered: true }); setTimeout(() => r(-1), 1500); })); // prettier-ignore
+  console.log(`${size}: the mountain stands after ${quick} ms`);
+  await p.waitForSelector('.run', { timeout: 8000 });
+  await wait(1200);
+  await p.shot('map');
+  await p.must('nothing is wider than the screen', () => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#side').scrollWidth <= innerWidth);
+  await p.must('its name and four numbers', () => document.querySelector('h1').textContent.length > 2 && document.querySelectorAll('header .four div').length === 4);
+  await p.must('the map is free for a finger', () => document.elementFromPoint(innerWidth * 0.6, innerHeight * 0.3).tagName === 'CANVAS');
+  // a run by its place on the map: where it lies is worked out from the picture's own camera
+  const about = JSON.parse(readFileSync(`public/maps/${id}/map.json`, 'utf8')), still = JSON.parse(readFileSync(`public/maps/${id}/still.json`, 'utf8')), kind = size === 'wide' ? 'map' : 'maptall', { m, seen } = still[kind], [pw, ph] = kind === 'map' ? [1440, 900] : [540, 1170]; // prettier-ignore
+  const { width: W, height: H } = SIZE[size], s = Math.max(W / pw, H / ph), // prettier-ignore
+    spots = about.runs.flatMap((r, k) => { const i = r.pts.length >> 1, [x, y, z] = r.pts[i], w = m[3] * x + m[7] * y + m[11] * z + m[15], X = W / 2 + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w / 2) * pw * s, Y = H / 2 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w / 2) * ph * s; return r.name && r.len > 900 && seen[k][i] === '1' && X > (phone ? 30 : 640) && X < W - 30 && Y > 130 && Y < H * 0.65 ? [[X, Y, r.name]] : []; }); // prettier-ignore
+  if (!spots.length) p.note('no run lies in the free part of the picture');
+  else {
+    const [x, y] = spots[0];
+    phone ? await p.touchscreen.tap(x, y) : await p.mouse.click(x, y);
+    await wait(1500);
+    await p.must('a tap on the map tells about a run', () => !document.querySelector('#one').hidden && document.querySelectorAll('#one .four div').length >= 3);
+    await p.must('its address names it', () => /run=/.test(location.search));
+    await p.shot('tapped');
+    await p.goBack();
+    await wait(500);
+    await p.must('the way back closes it', () => document.querySelector('#one').hidden && !/run=/.test(location.search));
+  }
+  if (phone) {
+    // the sheet is pulled up by a thumb
+    await p.touchscreen.touchStart(W / 2, H * 0.94);
+    for (let i = 1; i < 12; i++) await p.touchscreen.touchMove(W / 2, H * (0.94 - i * 0.055)), await wait(16);
+    await p.touchscreen.touchEnd();
+    await wait(900);
+    await p.must('a thumb pulls the sheet up', () => document.querySelector('#side').scrollTop > innerHeight * 0.25);
+    await p.shot('sheet');
+  }
+  await p.evaluate(() => document.querySelector('#colours button:last-child').scrollIntoView({ block: 'center' }));
+  await wait(400);
+  await p.tap('#colours button:last-child');
+  await wait(500);
+  await p.must('one colour alone', () => { const d = [...document.querySelectorAll('.run .dot')]; return d.length > 0 && d.every(e => e.classList.contains('black')); }); // prettier-ignore
+  await p.shot('black');
+  await p.tap('#colours button:last-child');
+  await p.tap('form input');
+  await p.type('#q', 'jandri', { delay: 12 });
+  await wait(700);
+  await p.must('a run and a lift by name', () => /jandri/i.test(document.querySelector('.run b').textContent) && !!document.querySelector('.run .lift'));
+  await p.shot('search');
+  await p.keyboard.press('Enter');
+  await wait(1300);
+  await p.must('Enter opens the first', () => /jandri/i.test(document.querySelector('#one h2').textContent));
+  await p.must('it can be ridden from its top', () => /^\/\?mountain=[\w-]+&at=-?\d+,-?\d+,-?\d+/.test(document.querySelector('#one .go')?.getAttribute('href')));
+  await p.shot('run');
+  await p.keyboard.press('Escape');
+  await wait(500);
+  await p.must('Escape closes it', () => document.querySelector('#one').hidden);
+  await p.evaluate(() => document.querySelector('#side').scrollTo(0, 0));
+  await wait(500);
+  await p.tap('#ring');
+  await wait(600);
+  await p.keyboard.press('ArrowLeft');
+  await p.must('the hour goes back by the key', () => document.querySelector('#ring b').textContent === '14:45');
+  await p.shot('hour');
+  if (!phone) {
+    await p.tap('#put');
+    await wait(900);
+    await p.shot('away');
+    await p.must('the column is put away', () => document.elementFromPoint(120, 500).tagName === 'CANVAS');
+    await p.tap('#bring');
+    await wait(900);
+    await p.must('and comes back', () => document.elementFromPoint(120, 500).tagName !== 'CANVAS');
+  }
+  await p.goto(at + '&run=' + encodeURIComponent('Jandri'), { waitUntil: 'load' });
+  await wait(1500);
+  await p.must('a run has an address of its own', () => document.querySelector('#one h2')?.textContent === 'Jandri');
+  await p.browserContext().close();
+};
+/** A mountain nobody has made, and a line that is gone. */
+const mapCut = async () => {
+  const more = { stop: /map\.json/, stopped: true }, p = await page('phone', more); // prettier-ignore
+  await p.goto(`http://localhost:${port}/map.html?m=${id}`, { waitUntil: 'load' });
+  await wait(700);
+  await p.shot('mapcut');
+  await p.must('it says that the line is gone', () => /connection/.test(document.querySelector('#note')?.textContent) && document.querySelector('#note').getBoundingClientRect().bottom < innerHeight * 0.6);
+  more.stopped = false;
+  await p.evaluate(() => dispatchEvent(new Event('online')));
+  await wait(1500);
+  await p.must('it goes on by itself', () => document.querySelectorAll('.run').length > 1);
+  await p.goto(`http://localhost:${port}/map.html?m=nowhere`, { waitUntil: 'load' });
+  await wait(700);
+  await p.shot('missing');
+  await p.must('a mountain without a map says so and leads back', () => /no map/.test(document.querySelector('h1').textContent) && document.querySelector('.go').getBoundingClientRect().bottom < innerHeight && document.querySelector('.go').getAttribute('href') === '/home.html');
+  await p.browserContext().close();
+};
 const jobs = [];
+for (const s of sizes.split(',')) if (pages.includes('map')) jobs.push(mapPage(s).catch(e => bad.push(`${s}: ${e.stack}`)));
+if (pages.includes('map')) jobs.push(mapCut().catch(e => bad.push('mapcut: ' + e.stack)));
 for (const s of sizes.split(',')) if (pages.includes('home')) jobs.push(home(s).catch(e => bad.push(`${s}: ${e.stack}`)));
 if (pages.includes('home')) jobs.push(cut('phone').catch(e => bad.push('cut: ' + e.stack)));
 await Promise.all(jobs);

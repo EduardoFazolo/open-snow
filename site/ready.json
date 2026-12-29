@@ -1,3 +1,3 @@
 [
-  {"id":"les-2-alpes","name":"Les 2 Alpes","land":"FR","lat":45.007,"lon":6.124,"top":3552,"base":959,"lifts":55,"runs":142,"km":[17.5,69.5,23.5,13.6],"long":124,"play":true,"pictures":["wide","tall","card","map","maptall"]}
+  {"id":"les-2-alpes","name":"Les 2 Alpes","land":"FR","lat":45.007,"lon":6.124,"top":3552,"base":959,"lifts":55,"runs":142,"km":[17.5,69.5,23.5,13.6],"long":124,"hours":1,"play":true,"pictures":["wide","tall","card","map","maptall"]}
 ]

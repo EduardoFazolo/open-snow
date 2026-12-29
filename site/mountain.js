@@ -1,0 +1,257 @@
+// The page round the map of one mountain: its name, a few true numbers, its runs by colour and by name, what one of them is like, the hour of the day, and the way into the game.
+// On a computer it is a column at the left that can be put away; on a phone a sheet that is pulled up from below. Both are one and the same: a page that scrolls, with a free place before it (#free).
+import ready from './ready.json';
+import { plain, words as cut } from './words.js';
+import { say } from './say.js';
+import { bar, count, far, high, LEVELS, long, make, SIGN } from './show.js';
+import { open as still } from './still.js';
+import { DayRing } from './hour.js';
+const $ = q => document.querySelector(q),
+  words = say.map,
+  F = say.facts,
+  body = document.body,
+  q = new URLSearchParams(location.search),
+  id = q.get('m') ?? ready[0]?.id,
+  card = ready.find(m => m.id === id),
+  sheet = $('#sheet'),
+  side = $('#side'),
+  low = matchMedia('(max-width:760px),(max-aspect-ratio:1/1)'), // a sheet from below, else a column
+  wait = ms => new Promise(r => setTimeout(r, ms)),
+  { hypot, atan2, PI, round, max } = Math;
+document.title = card ? `${card.name} · ${say.name}` : say.name;
+$('#back').append(make('span', { innerHTML: SIGN.back }), make('b', { textContent: words.back }));
+$('#back').ariaLabel = words.back;
+$('#put').textContent = words.hide;
+$('#bring').append(make('strong', { textContent: card?.name ?? '' }), make('span', { textContent: words.show }));
+
+// ---- the sheet: first what is known at once, then the runs
+const four = rows => make('div', { className: 'four' }, rows.filter(([, v]) => v).map(([k, v]) => make('div', {}, make('b', { textContent: v }), k))),
+  hour = () => (sky?.touched ? `&hour=${sky.hour}` : ''),
+  ride = make('a', { className: 'go', textContent: words.ride }),
+  input = make('input', { id: 'q', type: 'search', enterKeyHint: 'search', placeholder: words.find, ariaLabel: words.find, autocapitalize: 'off', autocomplete: 'off' }),
+  clear = make('button', { type: 'button', id: 'clear', innerHTML: SIGN.shut, ariaLabel: say.home.clear }),
+  toMap = make('button', { type: 'button', id: 'tomap', textContent: words.map }),
+  list = make('div', { id: 'list' }),
+  colours = make('div', { id: 'colours' }),
+  all = make('section', { id: 'all' }),
+  one = make('section', { id: 'one', hidden: true });
+input.spellcheck = false;
+let sky = null,
+  map = null,
+  about = null,
+  only = [], // the colours chosen; none: all
+  chosen = null,
+  rows = [];
+ride.addEventListener('pointerdown', () => (ride.href = `/?mountain=${id}${hour()}`));
+if (card) {
+  ride.href = `/?mountain=${id}`;
+  all.append(
+    make('header', {}, make('h1', { textContent: card.name }), card.play && ride, four([[F.top, high(card.top)], [F.base, high(card.base)], [F.lifts, count(card.lifts)], [F.runs, far(card.long)]])), // prettier-ignore
+    make('div', { id: 'pick' }, bar(card.km), colours),
+    make('form', { role: 'search' }, make('span', { innerHTML: SIGN.find }), input, clear, toMap),
+    list,
+    make('footer', {}, words.credit),
+  );
+  colours.append(...LEVELS.map((level, i) => card.km[i] > 0 && make('button', { type: 'button', ariaPressed: 'false', ariaLabel: `${say.colour[level]}, ${far(card.km[i])}`, onclick: e => paint(level, e.currentTarget) }, make('i', { className: `dot ${level}` }), far(card.km[i]))).filter(Boolean)); // prettier-ignore
+  sheet.append(make('i', { id: 'grip' }), all, one);
+} else {
+  body.classList.add('none');
+  sheet.append(make('section', { id: 'all' }, make('h1', { textContent: words.missing }), make('a', { className: 'go', href: '/home.html', textContent: words.back })));
+}
+
+// ---- the runs
+function row(t) {
+  const lift = !t.level;
+  const b = make('button', { type: 'button', className: 'run' }, make('i', { className: lift ? 'dot lift' : `dot ${t.level}`, title: lift ? '' : say.colour[t.level] }), make('b', { textContent: t.name || words.unnamed }), make('span', { textContent: long(t.len) }), make('small', { textContent: `${lift ? '↑' : '↓'}\u202f${high(lift ? t.rise : t.drop)}` })); // prettier-ignore
+  b.addEventListener('click', () => choose(t));
+  b.addEventListener('pointerenter', e => e.pointerType === 'mouse' && map?.light?.(t));
+  b.addEventListener('pointerleave', () => map?.light?.(null));
+  return b;
+}
+/** Every word typed begins a word of the name; what is written the same way stands before what only holds it. */
+function hits(things, text) {
+  const asked = cut(text), whole = plain(text); // prettier-ignore
+  return things
+    .map(t => {
+      const own = cut(t.name), at = asked.map(w => own.findIndex(o => o.startsWith(w))); // prettier-ignore
+      return { t, s: at.every(i => i >= 0) ? at[0] : plain(t.name).includes(whole) ? 9 : -1 };
+    })
+    .filter(h => h.s >= 0)
+    .sort((a, b) => a.s - b.s || b.t.len - a.t.len)
+    .map(h => h.t);
+}
+function show() {
+  const text = input.value.trim();
+  form.classList.toggle('typed', !!text);
+  if (!about) return;
+  const named = about.runs.filter(r => r.name && (!only.length || only.includes(r.level))).sort((a, b) => b.len - a.len),
+    runs = text ? hits(named, text) : named,
+    lifts = text && !only.length ? hits(about.lifts.filter(l => l.name), text) : []; // prettier-ignore
+  rows = [...runs, ...lifts].map(row);
+  const out = rows.slice(0, runs.length);
+  if (lifts.length) out.push(make('h2', { textContent: F.lifts }), ...rows.slice(runs.length));
+  if (!rows.length) out.push(make('p', { id: 'told', role: 'status', textContent: words.nothing }));
+  list.replaceChildren(...out);
+}
+function paint(level, button) {
+  only = only.includes(level) ? only.filter(l => l !== level) : [...only, level];
+  button.ariaPressed = String(only.includes(level));
+  colours.classList.toggle('some', !!only.length);
+  map?.only?.(only.length ? only : null);
+  show();
+}
+const form = all.querySelector('form') ?? make('form');
+form.addEventListener('submit', e => (e.preventDefault(), input.blur(), input.value.trim() && rows[0]?.click()));
+input.addEventListener('input', show);
+input.addEventListener('focus', () => low.matches && up(form));
+clear.addEventListener('click', () => ((input.value = ''), input.focus(), show()));
+toMap.addEventListener('click', () => down());
+all.addEventListener('keydown', e => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; // prettier-ignore
+  if (!step || !rows.length) return;
+  const i = rows.indexOf(document.activeElement);
+  if (i < 0 && document.activeElement !== input) return;
+  e.preventDefault();
+  i + step < 0 ? input.focus() : rows[Math.min(i + step, rows.length - 1)].focus();
+});
+
+// ---- one run
+const near = (a, b) => hypot(a[0] - b[0], a[2] - b[2]),
+  top = l => (l.pts[0][1] > l.pts.at(-1)[1] ? l.pts[0] : l.pts.at(-1));
+/** How steep: all the way, and over the steepest hundred metres, in degrees. */
+function steep(pts) {
+  if (!(pts[0].length > 2)) return null;
+  const go = [0];
+  for (let i = 1; i < pts.length; i++) go.push(go.at(-1) + near(pts[i - 1], pts[i]));
+  const deg = (h, w) => round((atan2(h, max(w, 1)) * 180) / PI);
+  let most = 0;
+  for (let i = 0, k = 0; i < pts.length; i++) {
+    while (k < pts.length - 1 && go[k] - go[i] < 100) k++;
+    if (go[k] - go[i] >= 80) most = max(most, deg(pts[i][1] - pts[k][1], go[k] - go[i]));
+  }
+  return { all: deg(pts[0][1] - pts.at(-1)[1], go.at(-1)), most, go };
+}
+/** The run from the side: how it falls, true to its own scale from left to right, its height raised a little. */
+function side2(t, s) {
+  const [a, b] = [max(...t.pts.map(p => p[1])), Math.min(...t.pts.map(p => p[1]))], L = s.go.at(-1) || 1, tall = 84, // prettier-ignore
+    at = t.pts.map((p, i) => `${((s.go[i] / L) * 320).toFixed(1)} ${(4 + ((a - p[1]) / max(a - b, L * 0.12)) * (tall - 8)).toFixed(1)}`);
+  return make('div', { className: 'fall' }, make('div', { innerHTML: `<svg viewBox="0 0 320 ${tall}" preserveAspectRatio="none" aria-hidden="true"><path class="under" d="M0 ${tall}L${at.join('L')}L320 ${tall}Z"/><path class="over" d="M${at.join('L')}"/></svg>` }), make('span', { textContent: high(t.pts[0][1]) }), make('span', { textContent: high(t.pts.at(-1)[1]) })); // prettier-ignore
+}
+/** Where the game sets him down: where the run begins to fall, looking down it. */
+function start({ pts }) {
+  let i = pts[0].length > 2 ? pts.findIndex((p, k) => pts[k + 1] && (p[1] - pts[k + 1][1]) / max(near(p, pts[k + 1]), 1) > 0.06) : 0;
+  if (i < 0 || i > pts.length / 3) i = 0;
+  const [a, b] = [pts[i], pts[Math.min(i + 1, pts.length - 1)]], z = a.length - 1; // prettier-ignore
+  return `${round(a[0])},${round(a[z])},${round((atan2(b[0] - a[0], -(b[z] - a[z])) * 180) / PI)}`;
+}
+function tell(t) {
+  const lift = !t.level, s = !lift && steep(t.pts), // prettier-ignore
+    to = !lift && about.lifts.map(l => ({ l, far: near(top(l), t.pts[0]) })).sort((a, b) => a.far - b.far)[0],
+    go = !lift && card.play && make('a', { className: 'go', href: `/?mountain=${id}&at=${start(t)}`, textContent: words.rideHere });
+  if (go) go.addEventListener('pointerdown', () => (go.href = `/?mountain=${id}&at=${start(t)}${hour()}`));
+  one.replaceChildren(
+    make('button', { type: 'button', id: 'up', onclick: () => choose(null) }, make('span', { innerHTML: SIGN.back }), words.all),
+    make('h2', { textContent: t.name || words.unnamed }),
+    make('p', { className: 'kind' }, make('i', { className: lift ? 'dot lift' : `dot ${t.level}` }), lift ? (say.lifts[t.kind] ?? '') : say.colour[t.level]),
+    four(lift ? [[F.length, long(t.len)], [F.rise, high(t.rise)], [F.seats, t.seats ? count(t.seats) : '']] : [[F.length, long(t.len)], [F.drop, high(t.drop)], [F.slope, s && `${s.all}°`], [F.steepest, s?.most > 0 && `${s.most}°`]]), // prettier-ignore
+    ...[s && t.drop > 0 && side2(t, s), to && to.far < 400 && to.l.name && make('p', { className: 'to' }, `${words.lift} `, make('button', { type: 'button', textContent: to.l.name, onclick: () => choose(to.l) })), go].filter(Boolean),
+  );
+}
+function choose(t, told) {
+  if (t === chosen) return;
+  if (!told) {
+    if (!t && history.state?.run) return history.back();
+    const u = new URL(location.href);
+    t ? u.searchParams.set('run', t.name || `${LEVELS.includes(t.level) ? '' : 'lift '}${t.n}`) : u.searchParams.delete('run');
+    history[t && !chosen ? 'pushState' : 'replaceState']({ run: !!t && (!chosen || history.state?.run) }, '', u);
+  }
+  if (t && !chosen) choose.at = side.scrollTop;
+  chosen = t;
+  if (t) tell(t);
+  all.hidden = !!t;
+  one.hidden = !t;
+  measure();
+  side.scrollTop = t ? 0 : low.matches ? 0 : (choose.at ?? 0);
+  map?.light?.(null);
+  map?.show(t);
+  if (map && !map.still && t) map.fly(frame(t));
+}
+/** The view that holds a whole run, from below it, so that one looks up at the way it falls. */
+function frame({ pts }) {
+  const z = pts[0].length - 1, xs = pts.map(p => p[0]), zs = pts.map(p => p[z]), [a, b] = [pts[0], pts.at(-1)], lo = Math.min; // prettier-ignore
+  return { x: (max(...xs) + lo(...xs)) / 2, z: (max(...zs) + lo(...zs)) / 2, d: max(hypot(max(...xs) - lo(...xs), max(...zs) - lo(...zs)) * 1.9, 700), a: atan2(a[0] - b[0], b[z] - a[z]) };
+}
+addEventListener('popstate', () => about && choose(asked(), true));
+const asked = () => { const r = new URLSearchParams(location.search).get('run'); return r === null ? null : (about.runs.find(t => t.name === r) ?? about.lifts.find(t => t.name === r) ?? about[r.startsWith('lift ') ? 'lifts' : 'runs'].find(t => String(t.n) === r.replace('lift ', '')) ?? null); }; // prettier-ignore
+
+// ---- the sheet and the free place before it
+function measure() {
+  const h = one.hidden ? ((all.querySelector('header') ?? all).getBoundingClientRect().height ?? 0) : one.getBoundingClientRect().height;
+  body.style.setProperty('--low', `${Math.ceil(Math.min(h, innerHeight * 0.62))}px`);
+}
+new ResizeObserver(measure).observe(sheet);
+const smooth = () => (matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth');
+function up(to) {
+  side.scrollTo({ top: side.scrollTop + to.getBoundingClientRect().top - 8, behavior: smooth() });
+}
+function down() {
+  input.blur();
+  side.scrollTo({ top: 0, behavior: smooth() });
+}
+side.addEventListener('scroll', () => body.classList.toggle('up', side.scrollTop > innerHeight * 0.3), { passive: true });
+$('#grip')?.addEventListener('click', () => (side.scrollTop > 40 ? down() : up(all.querySelector('#pick'))));
+const room = () => (low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 30 });
+function away(on) {
+  body.classList.toggle('away', on);
+  side.inert = on;
+}
+$('#put').addEventListener('click', () => (away(true), $('#bring').focus({ preventScroll: true })));
+$('#bring').addEventListener('click', () => away(false));
+low.addEventListener('change', () => away(false));
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') input.value && document.activeElement === input ? clear.click() : chosen ? choose(null) : document.activeElement?.blur();
+  else if (e.key === '/' && document.activeElement !== input && !chosen) e.preventDefault(), away(false), input.focus();
+});
+
+// ---- the map: a picture at once, the living one over it as soon as it is there
+const living = Object.values(import.meta.glob('./map/map.js'))[0]; // it may not be there yet
+async function open() {
+  const url = `/maps/${id}/map.json`;
+  for (let k = 0; !about; k++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(r.status);
+      about = await r.json();
+    } catch {
+      $('#note').textContent = words.offline;
+      await Promise.race([wait(Math.min(1500 * 2 ** k, 20000)), new Promise(r => addEventListener('online', r, { once: true }))]);
+    }
+  }
+  $('#note').textContent = '';
+  show();
+  const first = asked(),
+    hear = m => {
+      m.on('pick', t => (t || chosen) && choose(t ? (about[t.level ? 'runs' : 'lifts'].find(o => o.n === t.n) ?? t) : null));
+      if (only.length) m.only?.(only);
+      if (chosen) m.show(chosen);
+      return (map = m);
+    },
+    paper = async () => { map?.still && map.close(); hear(await still($('#still'), id, { about, room })); }; // prettier-ignore
+  await paper().catch(() => {}); // no picture of this mountain: the living map alone
+  $('#poster').remove();
+  if (first) choose(first, true);
+  matchMedia('(orientation:portrait)').addEventListener('change', () => map?.still && paper().catch(() => {}));
+  if (living && !q.has('still')) {
+    try {
+      const m = await (await living()).open($('#map'), id, { hour: sky?.hour, about, room });
+      map?.close();
+      hear(m);
+      body.classList.add('living');
+    } catch (e) {
+      console.warn('the living map does not run here, the picture stays', e);
+    }
+  }
+  if (!map?.still || q.has('hour')) sky = new DayRing($('#sky'), { about: { ...about, hours: card.hours }, hour: +(q.get('hour') ?? map.hour ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore
+}
+if (card) open();

@@ -57,5 +57,5 @@ export default defineConfig({
       'three/addons/utils/Reprojection.js',
     ],
   },
-  build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html', 'home.html'] } },
+  build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html', 'home.html', 'map.html'] } },
 });

@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=overlays-content">
+<title>Open Snow</title><meta name="description" content="Runs and lifts of a ski mountain on a map in 3D."><meta name="theme-color" content="#24344f"><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/site/look.css"><link rel="stylesheet" href="/site/mountain.css"></head><body>
+<img id="poster" alt="" fetchpriority="high" decoding="sync"><script>
+// The picture of this mountain is asked for before any program: the map comes up over it, in the same place.
+{ const id = new URLSearchParams(location.search).get('m'); if (/^[\w-]+$/.test(id ?? '')) document.getElementById('poster').src = `/maps/${id}/map${innerWidth > innerHeight ? '' : 'tall'}.webp`; }
+</script>
+<canvas id="still"></canvas><canvas id="map"></canvas><div id="veil"></div>
+<div id="side"><div id="free"></div><div id="sheet"></div></div>
+<a id="back" href="/home.html"></a><div id="sky"></div><p id="note" role="status"></p><button id="put"></button><button id="bring"></button>
+<script type="module" src="/site/mountain.js"></script></body></html>

@@ -1,6 +1,6 @@
 import { ZERO } from './field.js';
 import { NEAR, WIDE } from './look.js';
-import { numbers } from './job.js';
+import { fit, numbers } from './job.js';
 import * as W from './glints.wgsl.js';
 // The sparkling points on the snow (see glints.wgsl.js), port of snow/sparkle.mjs of wobble-fx (MIT, see LICENSE). A layer, as docs/WOBBLE.md says.
 const BU = globalThis.GPUBufferUsage, ACROSS = 320, fract = v => v - Math.floor(v);
@@ -17,7 +17,7 @@ export class Kept {
     return this.made;
   }
 }
-export const compute = (device, label, code) => new Kept(device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } }));
+export const compute = (device, label, code) => new Kept(device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code: fit(code) }), entryPoint: 'main' } }));
 /** What both glints and stars know of the eye: rows as in EYE of glints.wgsl.js. */
 export class Eye {
   constructor(device) { this.device = device; this.data = new ArrayBuffer((W.HEAD * 4 + W.LEVELS * 8) * 4); this.f = new Float32Array(this.data); this.i = new Int32Array(this.data); this.buffer = numbers(device, this.data.byteLength); }

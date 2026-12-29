@@ -7,6 +7,15 @@ export const store = (device, bytes) => device.createBuffer({ size: bytes, usage
 export const numbers = (device, bytes) => device.createBuffer({ size: bytes, usage: BU.UNIFORM | BU.COPY_DST });
 const entry = (r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r instanceof GPUTexture ? r.createView() : r });
 
+/** What the chip can do. smooth: reads numbers of 32 bits smoothly. A phone's cannot (Adreno 740), set in src/main.js before anything is made. */
+export const chip = { smooth: true };
+const TALL = `
+fn tallAt(t: texture_2d<f32>, uv: vec2<f32>, l: i32) -> f32 { let n = vec2<i32>(textureDimensions(t, l)); let p = uv * vec2<f32>(n) - 0.5; let f = fract(p); let a = vec2<i32>(floor(p)) & (n - 1); let b = (a + 1) & (n - 1);
+  return mix(mix(textureLoad(t, a, l).r, textureLoad(t, vec2<i32>(b.x, a.y), l).r, f.x), mix(textureLoad(t, vec2<i32>(a.x, b.y), l).r, textureLoad(t, b, l).r, f.x), f.y); }
+fn tall(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, l: f32) -> vec4<f32> { let k = clamp(l, 0.0, f32(textureNumLevels(t) - 1)); let i = i32(k); var h = tallAt(t, uv, i); if (fract(k) > 0.0) { h = mix(h, tallAt(t, uv, i + 1), fract(k)); } return vec4<f32>(h, 0.0, 0.0, 1.0); }`;
+/** A program for such a chip: the heights of the snow are put together from their four neighbours by hand. They need all 32 bits, the mountain is a thousand metres high in them. */
+export const fit = code => { const own = chip.smooth ? code : code.replace(/textureSampleLevel\((heights|around|nearH|wideH), /g, 'tall($1, '); return own === code ? code : own + TALL; };
+
 /** The rectangles that all jobs of one picture work on: each takes the next place in here. */
 export class Rects {
   constructor(device) {
@@ -37,7 +46,7 @@ struct Rect { at: vec2<i32>, n: vec2<i32>, v: vec4<f32> }
 export class Job {
   constructor(device, label, code, things, rects) {
     this.device = device; this.rects = rects; this.kept = [];
-    this.pipe = device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code }), entryPoint: 'main' } });
+    this.pipe = device.createComputePipeline({ label, layout: 'auto', compute: { module: device.createShaderModule({ label, code: fit(code) }), entryPoint: 'main' } });
     if (things) this.group = this.with(things);
   }
   with(things) { return this.device.createBindGroup({ layout: this.pipe.getBindGroupLayout(0), entries: things.map(entry).filter(e => e.resource) }); }

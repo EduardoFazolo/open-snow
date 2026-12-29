@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { numbers } from './job.js';
+import { chip, fit, numbers } from './job.js';
 import { ZERO } from './field.js';
 import * as W from './powder.wgsl.js';
 // Snow in the air (see powder.wgsl.js): a cloud of the finest dust that real air carries, bright grains, and clumps that fall and lie. Port of powder/ of wobble-fx (MIT, see LICENSE).
@@ -11,7 +11,7 @@ const ids = new WeakMap();
 let count = 0;
 const id = o => ids.get(o) ?? (ids.set(o, ++count), count);
 class Program {
-  constructor(device, name, make) { this.device = device; this.name = name; this.pipe = make(device.createShaderModule({ label: 'powder ' + name, code: W[name] })); this.kept = new Map(); }
+  constructor(device, name, make) { this.device = device; this.name = name; this.pipe = make(device.createShaderModule({ label: 'powder ' + name, code: chip.smooth ? W[name] : fit(W[name]).replace(/rg?32float/g, 'rgba16float') })); this.kept = new Map(); }
   group(things) {
     const key = things.map(id).join();
     let g = this.kept.get(key);
@@ -41,8 +41,8 @@ export class Powder {
   /** maps: { nearH, wideH, nearL, wideL, skies, crystals } */
   constructor(device, maps) {
     Object.assign(this, { device, maps });
-    const box = (format, size = N) => device.createTexture({ size, format, dimension: '3d', usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING }), wide = 'rgba16float', one = 'r32float', T = (this.T = {
-      wind: [box(wide), box(wide)], pressure: [box(one), box(one)], dust: [box(one), box(one)], ahead: box(one), back1: box(one), stretch: [[box(wide), box(wide)], [box(wide), box(wide)]], solid: box('rgba8unorm'), spin: box(wide), piled: box('rg32float'), lit: box(wide, N.map(v => v / 2)),
+    const box = (format, size = N) => device.createTexture({ size, format, dimension: '3d', usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING }), wide = 'rgba16float', one = chip.smooth ? 'r32float' : wide, T = (this.T = {
+      wind: [box(wide), box(wide)], pressure: [box(one), box(one)], dust: [box(one), box(one)], ahead: box(one), back1: box(one), stretch: [[box(wide), box(wide)], [box(wide), box(wide)]], solid: box('rgba8unorm'), spin: box(wide), piled: box(chip.smooth ? 'rg32float' : wide), lit: box(wide, N.map(v => v / 2)),
       cast: device.createTexture({ size: [N[0], N[2]], format: wide, usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING }), balls: box('rgba8unorm', [96, 96, 96]),
     });
     const compute = name => new Program(device, name, module => device.createComputePipeline({ label: 'powder ' + name, layout: 'auto', compute: { module, entryPoint: 'main' } }));
@@ -196,7 +196,7 @@ export class Powder {
       this.size = w + 'x' + h;
       for (const t of this.own ?? []) t.destroy();
       const half = [Math.max(4, Math.round(w * this.share)), Math.max(4, Math.round(h * this.share))], t = format => device.createTexture({ size: half, format, usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING });
-      this.own = [this.cloud = t('rgba16float'), this.surface = t('r32float')];
+      this.own = [this.cloud = t('rgba16float'), this.surface = t(chip.smooth ? 'r32float' : 'rgba16float')];
       for (const p of Object.values(P)) p.kept.clear();
     }
     this.#numbers(o);

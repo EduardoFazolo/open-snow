@@ -82,6 +82,7 @@ import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
 import { ahead } from './ahead.js';
+import { chip as able } from './wobble/job.js';
 import { early } from './programs.js';
 import { begin, done } from './kept.js';
 import { inside, under } from './snow/ways.js';
@@ -106,8 +107,10 @@ renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
 await renderer.init();
 graphics.slim = renderer.hasFeature('texture-formats-tier1');
+able.smooth = renderer.hasFeature('float32-filterable');
+renderer.backend.device.lost.then(({ reason }) => reason !== 'destroyed' && !q.has('test') && opening.lost());
 inSlices(renderer.backend.device);
-oneSend(renderer.backend.device);
+oneSend(renderer.backend.device, +q.get('pieces') || (handheld ? 12 : Infinity)); // ?pieces=12: as on a phone
 lean(renderer);
 finer(renderer);
 // What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.

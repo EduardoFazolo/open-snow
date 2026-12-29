@@ -266,14 +266,20 @@ export class Clouds {
       terrain.air.value, terrain.pure.value, ...this.moved, n.soft, n.grow, fresh ? 1 : 0, 1]));
     this.moved = [0, 0];
     this.before.copy(vp);
+    // A new sky is made in small steps, all of them at once only behind the loading screen: there each is a piece of its own, or a phone takes the chip for hung (src/onesend.js).
+    if (!this.count) for (const job of this.todo.splice(0)) {
+      const e = d.createCommandEncoder(), p = e.beginComputePass();
+      job(p);
+      p.end();
+      d.queue.submit([e.finish()]);
+    }
     const { V, first } = this,
       e = d.createCommandEncoder(),
       c = this.clock,
       ask = c && !c.busy,
       p = e.beginComputePass(ask ? { timestampWrites: { querySet: c.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : undefined);
-    // A new sky is made in small steps, all at once only behind the loading screen.
-    const making = this.todo.length > 0;
-    for (const job of this.todo.splice(0, this.count ? 8 : Infinity)) job(p);
+    const making = !this.count || this.todo.length > 0;
+    for (const job of this.todo.splice(0, 8)) job(p);
     // The sun creeps: one slice a picture is enough. When somebody turns the sky by hand, the light must keep up.
     if (!making) {
       if (sd.distanceTo(this.sunWas) > 2e-5) this.hurry = SLICES;

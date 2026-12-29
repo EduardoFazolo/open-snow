@@ -8,8 +8,9 @@
 const LARGE = 1 << 18,
   { COPY_SRC, COPY_DST } = globalThis.GPUBufferUsage ?? { COPY_SRC: 4, COPY_DST: 8 };
 
-/** From now on this device is sent to as seldom as possible. */
-export function oneSend(device) {
+/** From now on this device is sent to as seldom as possible. most: so many pieces at a time and no more. A phone gives a sending about two seconds; whoever takes longer counts as hung, and the chip is taken
+    away for good. The pictures of all trees from every side, 400 pieces at the start, take an M3 Pro a second and a half. */
+export function oneSend(device, most = Infinity) {
   const { queue } = device,
     submit = queue.submit.bind(queue),
     write = queue.writeBuffer.bind(queue);
@@ -36,6 +37,7 @@ export function oneSend(device) {
     if (!work.length) return waiting.length || copies ? send() : submit(work); // an empty sending says: now
     close();
     waiting.push(...work);
+    if (waiting.length >= most) return send();
     if (asked) return;
     asked = true;
     queueMicrotask(() => {

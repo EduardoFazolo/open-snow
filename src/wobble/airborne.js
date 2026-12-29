@@ -1,5 +1,5 @@
 import { NOISE, WIND } from './noise.js';
-import { numbers } from './job.js';
+import { fit, numbers } from './job.js';
 import { ZERO } from './field.js';
 import { NEAR, WIDE } from './look.js';
 // What falling flakes (flakes.js) and snow blown along the ground (veils.js) share: how snow in the air catches light, how it drifts, how a small flat picture is turned to the lens.
@@ -77,7 +77,7 @@ export class Airborne {
 }
 /** One program that keeps its lists of things to read, as long as they stay the same. */
 export class Program {
-  constructor(device, label, code, how) { this.device = device; const module = device.createShaderModule({ label, code }); this.pipe = how ? device.createRenderPipeline(how(module, label)) : device.createComputePipeline({ label, layout: 'auto', compute: { module, entryPoint: 'main' } }); }
+  constructor(device, label, code, how) { this.device = device; const module = device.createShaderModule({ label, code: fit(code) }); this.pipe = how ? device.createRenderPipeline(how(module, label)) : device.createComputePipeline({ label, layout: 'auto', compute: { module, entryPoint: 'main' } }); }
   use(pass, things) {
     if (!this.things || things.some((t, i) => t !== this.things[i])) {
       this.things = things;

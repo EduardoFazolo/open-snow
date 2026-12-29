@@ -42,7 +42,7 @@ export class Glare {
     this.open = device.createTexture({ size: [1, 1], format: 'r32float', usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING });
     this.none = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: TU.TEXTURE_BINDING });
     this.own = (t, filter = THREE.LinearFilter) => Object.assign(new THREE.ExternalTexture(t), { minFilter: filter, magFilter: filter, generateMipmaps: false });
-    this.bloom = texture(this.own(this.none)); this.opening = texture(this.own(this.open, THREE.NearestFilter));
+    this.bloom = texture(this.own(this.none)); this.opening = texture(Object.assign(this.own(this.open, THREE.NearestFilter), { type: THREE.FloatType, format: THREE.RedFormat }));
   }
   #size(w, h) {
     const name = w + 'x' + h;

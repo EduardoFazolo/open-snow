@@ -20,25 +20,25 @@ const news = (old, now) => {
 const join = (a, b) => (a ? (b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a) : b);
 
 const PIECE = 128, LEAST = 0.004; // cells; below it nothing is buried yet: many tiny steps cost as much as one
-/** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into.
+/** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into. rim: the same as move where its shape shall end earlier. tells: metres round its middle in which the finer picture of earlier riders reaches (`oldWide`). lays: { light, glow, at }: pictures with several layers its light lies in.
  * plain: only what the wind has made (`small`, half as fine, with smaller copies): no tracks, no light. For the snow far from him. */
 export class Field {
-  constructor(renderer, rects, clods, { size, n, m = n, every, move, snap = move, edge = 0, fine = false, outer, plain = false, old }) {
+  constructor(renderer, rects, clods, { size, n, m = n, every, move, snap = move, rim = move, edge = 0, fine = false, outer, plain = false, old, older, asks = fine ? W.oldNear : W.oldWide, tells = 0, lays }) {
     const device = renderer.backend.device, cell = size / n;
-    Object.assign(this, { renderer, device, size, n, m, every, move, snap, edge, fine, outer, plain, cell, per: n / m });
+    Object.assign(this, { renderer, device, size, n, m, every, move, snap, rim, edge, fine, outer, plain, cell, per: n / m, tells });
     this.mips = Math.log2(move) + 1;
     this.glowMips = Math.min(3, Math.log2(move / this.per) + 1);
-    this.A = numbers(device, 80);
-    this.a = new ArrayBuffer(80);
+    this.A = numbers(device, 96);
+    this.a = new ArrayBuffer(96);
     this.ai = new Int32Array(this.a);
     this.af = new Float32Array(this.a);
     this.points = n / every;
-    this.own = fine || plain ? 2 : 1; // the drifts of the wide map are as fine as it is: half as fine, the ledges of the wind were a blur in it and stood up sharp only a few metres before him
+    this.own = fine || plain || cell < 0.05 ? 2 : 1; // the drifts of the wide map are as fine as it is: half as fine, the ledges of the wind were a blur in it and stood up sharp only a few metres before him
     this.base = instancedArray(this.points ** 2, 'vec4');
     renderer.backend.createStorageAttribute(this.base.value);
     this.base.value.array = new Float32Array(0); // the graphics chip has its own now
     const base = renderer.backend.get(this.base.value).buffer, smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }),
-      job = (name, things) => new Job(device, 'wobble ' + name, name === 'untouched' ? W.untouched(this.own) : typeof W[name] === 'function' ? W[name](fine ? W.oldNear : W.oldWide) : W[name], things, rects), A = this.A;
+      job = (name, things) => new Job(device, 'wobble ' + name, name === 'untouched' ? W.untouched(this.own) : name === 'arriving' ? W.arriving(asks, fine) : typeof W[name] === 'function' ? W[name](asks) : W[name], things, rects), A = this.A;
     this.old = old;
     this.small = picture(device, n / this.own, 'rgba16float', { mips: plain ? this.mips - 1 : 1 });
     this.mid = new THREE.Vector2();
@@ -50,31 +50,33 @@ export class Field {
     this.tracks = store(device, n * n * 8);
     this.detail = picture(device, n, 'rgba16float', { mips: this.mips });
     this.height = picture(device, n, 'r32float', { mips: this.mips });
-    this.light = picture(device, m, 'rgba16float');
+    const lay = t => t.createView({ dimension: '2d', baseArrayLayer: lays.at, arrayLayerCount: 1 });
+    this.light = lays ? lay(lays.light) : picture(device, m, 'rgba16float');
     this.came = picture(device, m, 'rgba16float', { mips: this.glowMips });
-    this.glow = picture(device, m, 'rgba16float');
+    this.glow = lays ? lay(lays.glow) : picture(device, m, 'rgba16float');
     this.pushes = numbers(device, W.PUSHES * 128 + 16);
     this.p = new ArrayBuffer(W.PUSHES * 128 + 16);
     this.pf = new Float32Array(this.p);
     this.pi = new Int32Array(this.p);
-    const own = this.small.createView(), into = t => level(t, 0);
+    const own = this.small.createView(), into = t => (lays && (t === this.light || t === this.glow) ? t : level(t, 0));
     this.untouched = job('untouched', [A, base, own]);
     this.clear = job('clear', [A, this.tracks]);
-    this.pressing = job('pressing', [A, base, this.tracks, this.pushes, own, smooth, old]);
+    this.pressing = job('pressing', [A, base, this.tracks, this.pushes, own, smooth, old, older]);
     this.spare = store(device, 512 * 512 * 8);
     this.settled = job('settled', [A, this.tracks, this.spare]);
     this.burying = job('burying', [A, this.tracks, this.spare]);
     if (fine) this.slumping = job('slumping', [A, this.tracks, this.spare, own, smooth]);
-    this.composing = job('composing', [A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), old]);
-    this.takes = map => { // the picture of earlier riders is there now
-      this.pressing.group = this.pressing.with([A, base, this.tracks, this.pushes, own, smooth, map]);
-      this.composing.group = this.composing.with([A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), map]);
+    this.composing = job('composing', [A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), old, older]);
+    this.takes = (map, wider) => { // the picture of earlier riders is there now
+      this.pressing.group = this.pressing.with([A, base, this.tracks, this.pushes, own, smooth, map, wider]);
+      this.composing.group = this.composing.with([A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), map, wider]);
+      if (!fine) { this.lighting.group = this.lighting.with([A, this.height, smooth, into(this.light), (outer ?? this).height, map]); this.arriving.group = this.arriving.with([A, this.height, this.light, smooth, into(this.came), map]); }
       this.anew = true;
     };
     this.shrinkShape = job('shrinkShape');
     this.shapes = Array.from({ length: this.mips - 1 }, (_, l) => this.shrinkShape.with([level(this.detail, l), level(this.height, l), level(this.detail, l + 1), level(this.height, l + 1)]));
-    this.lighting = job('lighting', [A, this.height, smooth, into(this.light), (outer ?? this).height]);
-    this.arriving = job('arriving', [A, this.detail, this.light, smooth, into(this.came)]);
+    this.lighting = job('lighting', [A, this.height, smooth, into(this.light), (outer ?? this).height, !fine && old]);
+    this.arriving = job('arriving', [A, fine ? this.detail : this.height, this.light, smooth, into(this.came), !fine && old]);
     this.shrinkGlow = job('shrinkGlow');
     this.glows = Array.from({ length: this.glowMips - 1 }, (_, l) => this.shrinkGlow.with([level(this.came, l), level(this.came, l + 1)]));
     this.spreading = job('spreading', [A, this.came, smooth, into(this.glow)]);
@@ -102,7 +104,7 @@ export class Field {
     this.hasBase = area;
   }
   /** Forget everything: he was set down somewhere else. */
-  reset() { this.hasBase = this.hasShape = this.hasLight = null; if (this.plain) return; this.slides.length = 0; this.touched.clear(); }
+  reset() { this.hasBase = this.hasShape = this.hasLight = this.hasTold = null; if (this.plain) return; this.slides.length = 0; this.touched.clear(); }
   /** The same for a plain map, once a picture. */
   stepPlain(pass, x, z) {
     const { cell, n, move, snap, every, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2, shape = [mx - h + move, mz - h + move, mx + h - move, mz + h - move];
@@ -157,17 +159,18 @@ export class Field {
   /** Once a picture. due: all the snow that has come down (wind.js). x, z: where its middle belongs. pushes: what presses now, [{ kind, a, b, ... }] in the world. sun: the way to it. lean: how the mountain climbs along x and z there. */
   step(pass, x, z, pushes, sun, dt, due = 0, lean = [0, 0]) {
     if (!this.fine && !(pushes = this.#gathered(pushes, x, z))) return;
-    const { cell, n, m, move, snap, every, per, edge, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2;
+    const { cell, n, m, rim, snap, every, per, edge, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2;
     if (this.hasShape && (Math.abs(mx * cell - this.mid.x) > this.size * 0.4 || Math.abs(mz * cell - this.mid.y) > this.size * 0.4)) this.reset();
     this.mid.set(mx * cell, mz * cell);
-    const shape = [mx - h + move, mz - h + move, mx + h - move, mz + h - move], lit = shape.map((v, i) => (v + (i < 2 ? edge : -edge)) / per);
+    const shape = [mx - h + rim, mz - h + rim, mx + h - rim, mz + h - rim], lit = shape.map((v, i) => (v + (i < 2 ? edge : -edge)) / per);
     this.#mountain([mx - h, mz - h, mx + h, mz + h].map(v => v / every));
     // the numbers every program asks
     af[0] = cell; ai[1] = n; ai[2] = m; ai[3] = every; ai[4] = shape[0]; ai[5] = shape[1]; ai[6] = shape[2] - shape[0]; ai[7] = shape[3] - shape[1];
     const X = shape[0] * cell, Z = shape[1] * cell;
     af[8] = fract(X / 1.1); af[9] = fract(Z / 1.1); af[10] = fract(X / 0.43 + 0.3); af[11] = fract(Z / 0.43 + 0.3);
     af.set([...sun, this.fine ? 1 : 0.5], 12);
-    af[16] = this.fine ? 0 : 1;
+    af[16] = this.fine ? 0 : (cell * every) / 0.5; // how much less it knows of the mountain than the finest
+    const T = Math.round(this.tells / cell), told = [mx - T, mz - T, mx + T, mz + T]; ai.set(told, 20);
     if (this.outer?.hasShape) { const { n: N, cell: C, hasShape: H } = this.outer, at = (c, mine) => (((c % N) + N) % N) / N + (mine - c * C) / (N * C); af[17] = at(H[0], X); af[18] = at(H[1], Z); af[19] = 1 / (N * C); } // where the wide map goes on; it has already stepped
     this.device.queue.writeBuffer(this.A, 0, this.a);
     const fresh = news(this.hasShape, shape), whole = !this.hasShape, anew = !whole && this.anew; // anew: earlier riders have left other tracks
@@ -215,6 +218,11 @@ export class Field {
     const buried = this.bury(pass, due, cut);
     for (const [x0, z0, x1, z1] of buried) shapes.push(rect(cut([x0 - 1, z0 - 1, x1 + 1, z1 + 1])));
     if (dirty) shapes.push(rect(cut([dirty[0] - 1, dirty[1] - 1, dirty[2] + 1, dirty[3] + 1])));
+    if (T) { // further out it has only seen their tracks as a blur: now they come near enough for the finer picture, before light falls on them
+      const more = Math.ceil(W.GIVES / cell) + 4;
+      if (!whole) for (const [x, z, w, d] of news(this.hasTold, told)) shapes.push(rect(cut([Math.max(told[0], x - more), Math.max(told[1], z - more), Math.min(told[2], x + w + more), Math.min(told[3], z + d + more)])));
+      this.hasTold = told;
+    }
     if (anew) shapes.splice(0, shapes.length, rect(shape));
     for (const r of shapes) this.composing.over(pass, r);
     this.shapes.forEach((g, l) => { for (const r of shapes) this.shrinkShape.over(pass, smaller(r, 2 ** (l + 1)), null, g); });

@@ -225,7 +225,7 @@ export class SnowDay {
       this.terrain.wobble && { ...this.terrain.wobble.old, lumps: lumpMap },
     );
     if (first && this.terrain.wobble && this.resort) this.history.paths.traces = new Traces(this.ground, { masts: this.resort.masts, boxes: this.resort.boxes, ...this.resort.props?.rule });
-    if (first) this.terrain.wobble?.ridden(this.history, this.renderer.backend.get(this.far.value).texture);
+    if (first) this.terrain.wobble?.ridden(this.history, ...[this.near, this.middle, this.far].map(t => this.renderer.backend.get(t.value).texture));
     const fences = this.history.paths.setFences(this.player?.ride.props?.things),
       crowd = this.history.paths.crowd(this.player?.ride.film ? null : this.traffic, this.state.tracked);
     const quiet = this.player?.ride.film ? 0 : 1;

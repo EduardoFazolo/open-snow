@@ -5,7 +5,7 @@ import { Rects, picture } from './job.js';
 import { crystals, clods } from './tiles.js';
 import { WobbleSky } from './sky.js';
 import { Field } from './field.js';
-import { Look, NEAR, WIDE, VAST, skyColor, haze, streaks } from './look.js';
+import { Look, NEAR, MID, WIDE, VAST, skyColor, haze, streaks } from './look.js';
 import { lights, usual, between, daylight, cool, shine, dusk } from './lights.js';
 import { Wind } from './wind.js';
 import { Flakes } from './flakes.js';
@@ -17,11 +17,12 @@ import { Glare } from './glare.js';
 import { Powder, BOX } from './powder.js';
 import { Throw } from './throw.js';
 import { Body } from './body.js';
-import { PUSHES, REST } from './field.wgsl.js';
+import { PUSHES, REST, oldMid } from './field.wgsl.js';
+import { LOW } from '../replay/snow-history.js';
 import { drift, reached, REACH } from './drift.js';
 import { Bumps } from './bumps.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
-const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })), // "nearest": brings no sampler of its own, see terrain-view.js
+const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, isArrayTexture: t.depthOrArrayLayers > 1 })), // "nearest": brings no sampler of its own, see terrain-view.js
   lum = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** A colour with less of its own (much 1: all of it), as bright as before. */
 const paler = (v, much) => { const l = lum(...v); if (!(l > 1e-6)) return [0, 0, 0]; const w = v.map(x => (Math.max(x, 0) / l) ** much), k = l / lum(...w); return w.map(x => x * k); }; // no light at all: with the sun just gone it divided nothing by nothing, and the whole mountain was black
@@ -58,15 +59,18 @@ export class WobbleSnow {
     this.ice = crystals(device); this.clods = clods(device);
     this.air1 = new WobbleSky(device);
     const field = o => new Field(renderer, this.rects, this.clods.heights, o), nobody = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    device.queue.writeTexture({ texture: nobody }, new Uint8Array([128, 128, 26, 128]), {}, [1, 1]);
+    device.queue.writeTexture({ texture: nobody }, new Uint8Array([128, 128, LOW * 637.5, 128]), {}, [1, 1]);
     this.old = { map: picture(device, NEAR.n, 'rgba16float'), n: NEAR.n, span: NEAR.size, move: NEAR.n / 32 }; // the tracks of earlier riders, cell on cell with the near map
-    this.wide = field({ size: WIDE.size, n: WIDE.n, m: 1024, every: WIDE.n / 256, move: WIDE.n / 64, snap: WIDE.n / 32, edge: Math.round((10 * WIDE.n) / WIDE.size), fine: false, old: nobody });
-    this.near = field({ size: NEAR.size, n: NEAR.n, m: NEAR.n / 2, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.wide, old: this.old.map });
+    this.wide = field({ size: WIDE.size, n: WIDE.n, m: 1024, every: WIDE.n / 256, move: WIDE.n / 64, snap: WIDE.n / 32, edge: Math.round((16 * WIDE.n) / WIDE.size), tells: 49, old: nobody, older: nobody });
+    const m = NEAR.n / 2, lays = MID && { light: picture(device, [m, m, 2], 'rgba16float'), glow: picture(device, [m, m, 2], 'rgba16float') }, cells = MID && MID.n / MID.size;
+    // Their picture of 32 m lags a little behind him: this one ends 14 m from its middle.
+    this.mid = MID && field({ size: MID.size, n: MID.n, m, every: MID.n / 256, move: MID.n / 64, snap: MID.n / 32, rim: 2 * cells, edge: Math.round(1.4 * cells), outer: this.wide, asks: oldMid, old: nobody, lays: { ...lays, at: 1 } });
+    this.near = field({ size: NEAR.size, n: NEAR.n, m, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.mid ?? this.wide, old: this.old.map, lays: MID && { ...lays, at: 0 } });
     this.vast = field({ size: VAST.size, n: VAST.n, every: VAST.n / 256, move: VAST.n / 64, plain: true });
     this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));
     this.throws = new Throw(this.powder, this.#height);
     { const { maps } = this.powder; this.layers.push((this.veils = new Veils(device, maps, this.wind)), (this.flakes = new Flakes(device, maps, this.wind))); }
-    this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(this.near.light), ng: foreign(this.near.glow), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
+    this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(lays?.light ?? this.near.light), ng: foreign(lays?.glow ?? this.near.glow), ...(MID && { md: foreign(this.mid.detail) }), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
     this.look.lumps = foreign(this.clods.heights);
     this.map = foreign(this.air1.map);
     this.stars = new Stars(device, this); this.glints = new Glints(device, this); this.glare = new Glare(device);
@@ -77,9 +81,9 @@ export class WobbleSnow {
     this.up = device.createBuffer({ size: 256, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     globalThis.newSnow = this;
   }
-  /** Somebody has been here before (src/replay/snow-history.js). far: their picture of 512 m, for the wide map. */
-  ridden(history, far) {
-    this.history = history; this.wide.takes(far);
+  /** Somebody has been here before (src/replay/snow-history.js). close, middle, far: their pictures of 32, 112 and 512 m. */
+  ridden(history, close, middle, far) {
+    this.history = history; this.wide.takes(middle, far); this.mid?.takes(close);
     this.near.earlier = r => history.shape(this.terrain.snowDay.state, r);
   }
   /** The colour of the sky, in the game's brightness. */
@@ -96,7 +100,7 @@ export class WobbleSnow {
       const c = terrain.ctlOf(p), street = terrain.firmAt(p).toVar(), own = c.r.oneMinus().mul(c.g.oneMinus()).clamp(0, 1).mul(street.oneMinus()).sub(street).toVar(), at = (x, z) => terrain.groundShape(p.add(vec2(x, z))).x.toVar(), h = at(0, 0), a = at(REACH, 0), b = at(-REACH, 0), d = at(0, REACH), e = at(0, -REACH), steep = length(vec2(a.sub(b), d.sub(e))).div(2 * REACH);
       return own.add(smoothstep(0.9, 1, own).mul(smoothstep(1850, 2200, h)).mul(smoothstep(-0.6, 2.2, h.sub(a.add(b).add(d).add(e).div(4)))).mul(smoothstep(0.42, 0.7, steep).oneMinus()));
     };
-    for (const f of [this.near, this.wide, this.vast]) f.over(p => terrain.groundShape(p), wild);
+    for (const f of [this.near, this.mid, this.wide, this.vast]) f?.over(p => terrain.groundShape(p), wild);
     this.relight();
   }
   /** He lands. impact: metres per second. */
@@ -211,6 +215,7 @@ export class WobbleSnow {
   own = 1.7; // how much higher it flies while he looks through his own eyes
   shows = 0.8; // how much thinner the cloud is between the camera and him
   shoves = 1.7; // how much of the snow he shoves before him in a stop is seen: loose it takes more room than where it lay
+  remade = []; // how often each of the pictures of earlier riders had been made when the maps last asked them
   steps = []; // boots that come down, from play.js
   body = new Body(); // his own, while he falls
   few = 1; // how many single flakes glitter in the sun on a clear day, as in wobble-fx
@@ -244,16 +249,16 @@ export class WobbleSnow {
     const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass({ label: 'snow maps' }), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
     const h = this.history;
     if (h?.own.stale) { h.own.stale = false; this.near.anew = true; }
-    if (h && h.levels[2].times !== this.seenTimes) { this.seenTimes = h.levels[2].times; this.wide.anew = true; }
+    if (h) h.levels.forEach(({ times }, i) => { if (times === this.remade[i]) return; this.remade[i] = times; if (i) this.wide.anew = true; else if (this.mid) this.mid.anew = true; }); // one of their pictures was made anew
     const lay = this.wide.mid.x + this.wide.mid.y + this.vast.mid.x + this.vast.mid.y;
-    if (Number.isFinite(x + z)) { this.vast.stepPlain(pass, x, z); this.wide.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); this.near.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); }
+    if (Number.isFinite(x + z)) { this.vast.stepPlain(pass, x, z); this.wide.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); this.mid?.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); this.near.step(pass, x, z, pushes, sun, dt, this.wind.due, lean); }
     this.moves = lay !== this.wide.mid.x + this.wide.mid.y + this.vast.mid.x + this.vast.mid.y; // one of the two wide maps went on: whatever else can wait a picture does (first() in src/main.js)
     pass.end();
     this.rects.send();
     if (Number.isFinite(x + z)) this.#air(e, dt, before, pushes);
     this.device.queue.submit([e.finish()]);
     const day1 = this.terrain.snowDay, state = day1.state; this.look.used.value = this.film ? 0 : clamp((state.tracked - 0.1) / 0.4, 0, 1) * (1 - state.fresh) * (1 - (h?.buried ?? 0));
-    this.look.follow(this.cam.position, this.near.mid, this.wide.mid, this.vast.mid);
+    this.look.follow(this.cam.position, this.near.mid, this.mid?.mid, this.wide.mid, this.vast.mid);
     const { corner, cell } = this.powder.now;
     this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / (BOX * cell), this.powder.started ? 1 : 0);
   }
@@ -374,5 +379,5 @@ export class WobbleSnow {
     const now = some.length ? this.drawn : null;
     if (this.shown !== now) { this.shown = now; this.picture.value = now ? new THREE.ExternalTexture(now) : (this.blank ??= new THREE.ExternalTexture(this.none)); }
   }
-  get bytes() { return this.near.bytes + this.wide.bytes + this.vast.bytes + this.glare.bytes + this.layers.reduce((n, l) => n + (l.bytes ?? 0), 0); }
+  get bytes() { return this.near.bytes + (this.mid?.bytes ?? 0) + this.wide.bytes + this.vast.bytes + this.glare.bytes + this.layers.reduce((n, l) => n + (l.bytes ?? 0), 0); }
 }

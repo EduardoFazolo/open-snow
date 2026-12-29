@@ -6,10 +6,13 @@ import { NOISE } from './noise.js';
 import { PLACES } from './sky.js';
 import { TILE } from './tiles.js';
 import { OPEN } from './field.wgsl.js';
-import { closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
+import { LOW, closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
 // How the snow looks at one point of the picture: the port of ground.mjs of wobble-fx (MIT, see LICENSE). Its colours are those of light.js there; `scale` brings them to the brightness of this game.
 const LARGE = TILE * 2.7, NONE = vec4(0), OPENLY = vec2(1);
-export const NEAR = { size: 16, n: maps < 2 ? 1024 : 2048, sure: [5.4, 6.0] }, WIDE = { size: 128, n: maps < 2 ? 1024 : 2048, sure: [30, 50] }, VAST = { size: 512, n: maps < 2 ? 2048 : 4096, sure: [130, 236] }; // VAST: only the shape of the drifts, on beyond the maps that have light and tracks
+export const NEAR = { size: 16, n: maps < 2 ? 1024 : 2048, sure: [5.4, 6.0] }, WIDE = { size: 128, n: maps < 2 ? 1024 : 2048, sure: [30, 45] }, VAST = { size: 512, n: maps < 2 ? 2048 : 4096, sure: [130, 236] }; // VAST: only the shape of the drifts, on beyond the maps that have light and tracks
+// Between the near and the wide one: every track in it throws its true shade, from where the near map ends to more than twice as far. Low and Medium do without. Its light lies in the same pictures as that of the near map, one layer further: the ground may read 48 pictures.
+export const MID = maps < 2 ? null : { size: 32, n: 1024, sure: [9.6, 12.6] };
+const LAYERS = `texture_2d${MID ? '_array' : ''}<f32>`, lay = at => (MID ? `, ${at}` : '');
 // Broken snow on a ridden run (tools/bake_crumble.py: every lump laid down for itself): metres one square of the picture covers close by, and after how many metres all its sizes begin again together.
 const CRUMBS = 2, ROUND = CRUMBS * 128;
 const MIDDLE = 0.3702; // how high crystals lie on average, in their tile
@@ -29,21 +32,23 @@ fn wbGloss(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32) -> f32 { let h = n
   return a2 / (b * b) * (0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0)) * 0.5 * nl / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-4); }`;
 // near: the place counted from the camera. slope: how the mountain leans there. lit: how much sun reaches it past mountains, trees and him.
 // own: snow that hands have shaped (src/handsnow/) brings its own direction and, in given, how much sun and sky it sees; w: 1 there. Elsewhere given.y is the sky it leaves to the ground beside it. ball: one he rolls, from the camera, with its radius. ice: how scraped ice leans, w: how much of it is bare (src/snow/ice.js).
-const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, velvet: vec4<f32>, wet: f32, run: f32, used: f32, crumbsAt: vec2<f32>, s: sampler,
-  crystals: texture_2d<f32>, clods: texture_2d<f32>, nd: texture_2d<f32>, nl: texture_2d<f32>, ng: texture_2d<f32>, wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>, heap: texture_2d<f32>) -> vec3<f32> {
+const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, middle: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, velvet: vec4<f32>, wet: f32, run: f32, used: f32, crumbsAt: vec2<f32>, s: sampler,
+  crystals: texture_2d<f32>, clods: texture_2d<f32>, nd: texture_2d<f32>, nl: ${LAYERS}, ng: ${LAYERS}, ${MID ? 'md: texture_2d<f32>, ' : ''}wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>, heap: texture_2d<f32>) -> vec3<f32> {
   let p = near.xz; let bare = 1.0 - 0.75 * ice.w; var lit = lit0; if (shadeAt.w > 0.0) { let c = (p - shadeAt.xy) * shadeAt.z; if (all(c > vec2<f32>(0.0)) && all(c < vec2<f32>(1.0))) { lit *= mix(1.0, textureSampleLevel(cast1, s, c, 0.0).r, shadeAt.w); } } // the cloud he throws up darkens the snow under it
   let en = max(abs(p.x - mids.x), abs(p.y - mids.y)); let ew = max(abs(p.x - mids.z), abs(p.y - mids.w));
-  let kn = 1.0 - smoothstep(${NEAR.sure[0] - 2.4}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew);
+  let kn = 1.0 - smoothstep(${NEAR.sure[0] - 2.4}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew); let km = ${MID ? `1.0 - smoothstep(${MID.sure[0].toFixed(1)}, ${MID.sure[1].toFixed(1)}, max(abs(p.x - middle.x), abs(p.y - middle.y)))` : '0.0'};
   // The mountain itself with its drifts, where no map of light lies: open to the sun, and to as much sky as its own slope leaves.
   var lean = slope; if (kw < 1.0) { let kf = 1.0 - smoothstep(${VAST.sure[0]}.0, ${VAST.sure[1]}.0, max(abs(p.x - vast.x), abs(p.y - vast.y))); if (kf > 0.0) { lean += kf * textureSampleGrad(fd, s, p / ${VAST.size}.0 + vast.zw, dx.xz / ${VAST.size}.0, dy.xz / ${VAST.size}.0).yz; } }
   // Beyond the near map the ground is drawn level where hundreds have ridden, and the pictures of earlier riders know how high every piece and every rim stands: from there on the eye's way goes down into them, so they hide each other and throw shade as close by.
-  var q = p; var shade2 = 0.0; let seen2 = smoothstep(5.4, 6.6, en) * (1.0 - smoothstep(26.0, 38.0, en)) * run * off2.z * (1.0 - own.w); if (seen2 > 0.02) { let m = wbMeets(p, near / far, lean, sun, en, seen2, min(length(dx), length(dy)), off1, s, o1, o2); q = m.xy; shade2 = m.z * (1.0 - kn); }
+  var q = p; var shade2 = 0.0; let seen2 = smoothstep(5.4, 6.6, en) * (1.0 - smoothstep(26.0, 38.0, en)) * run * off2.z * (1.0 - own.w); if (seen2 > 0.02) { let m = wbMeets(p, near / far, lean, sun, en, km, seen2, min(length(dx), length(dy)), off1, s, o1, o2); q = m.xy; shade2 = m.z * (1.0 - kn); }
   // Whoever rode here before him: beyond the near map their tracks, heaps and lumps come from pictures of their own, each coarser and wider.
   var was = vec4<f32>(0.0); if (kn < 1.0 && en < 250.0 && off2.z > 0.0) { was = wbBefore(q, en, clamp(sqrt(max(length(dx.xz) * length(dy.xz), 1e-8)), 0.0001, 0.0045 * far + 0.003), off1, off2, s, o1, o2, o3) * bare; }
   let mountain = lean; lean += was.xy;
   let steep = atan(length(mountain)) / 3.14159; var detail = vec4<f32>(lean, 0.0, was.z); let up0 = normalize(vec3<f32>(-lean.x, 1.0, -lean.y)); var light = vec4<f32>(1.0, 0.0, 0.0, 0.972 * (1.0 - steep)); var glow = vec4<f32>(wbSoaks(dot(up0, sun)), 1.0 - steep);
-  if (kw > 0.0 && kn < 1.0) { let uv = p / ${WIDE.size}.0 + rings.zw; let gx = dx.xz / ${WIDE.size}.0; let gy = dy.xz / ${WIDE.size}.0; var d = textureSampleGrad(wd, s, uv, gx, gy); let free = 1.0 - smoothstep(0.0, 0.3, -d.w); d = vec4<f32>(d.xy + was.xy * free, d.z, max(max(d.w, 0.0), was.z * free)); was.w *= mix(1.0, free, kw); if (ice.w > 0.01) { d = mix(textureSampleLevel(wd, s, uv, 1.6), d, bare); } detail = mix(detail, d, kw); var l = textureSampleLevel(wl, s, uv, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kw); glow = mix(glow, textureSampleLevel(wg, s, uv, 0.0), kw); }
-  if (kn > 0.0) { let uv = p / ${NEAR.size}.0 + rings.xy; let gx = dx.xz / ${NEAR.size}.0; let gy = dy.xz / ${NEAR.size}.0; var d = textureSampleGrad(nd, s, uv, gx, gy); if (ice.w > 0.01) { d = mix(textureSampleLevel(nd, s, uv, 5.6), d, bare); } detail = mix(detail, d, kn); var l = textureSampleLevel(nl, s, uv, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kn); glow = mix(glow, textureSampleLevel(ng, s, uv, 0.0), kn); }
+  if (kw > 0.0 && max(kn, km) < 1.0) { let uv = p / ${WIDE.size}.0 + rings.zw; let gx = dx.xz / ${WIDE.size}.0; let gy = dy.xz / ${WIDE.size}.0; var d = textureSampleGrad(wd, s, uv, gx, gy); let free = 1.0 - smoothstep(0.0, 0.3, -d.w); d = vec4<f32>(d.xy + was.xy * free, d.z, max(max(d.w, 0.0), was.z * free)); was.w *= mix(1.0, free, kw); if (ice.w > 0.01) { d = mix(textureSampleLevel(wd, s, uv, 1.6), d, bare); } detail = mix(detail, d, kw); let at = q / ${WIDE.size}.0 + rings.zw; var l = textureSampleLevel(wl, s, at, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kw); glow = mix(glow, textureSampleLevel(wg, s, at, 0.0), kw); }${MID ? `
+  if (km > 0.0 && kn < 1.0) { let uv = p / ${MID.size}.0 + middle.zw; var d = textureSampleGrad(md, s, uv, dx.xz / ${MID.size}.0, dy.xz / ${MID.size}.0); let free = 1.0 - smoothstep(0.0, 0.3, -d.w); d = vec4<f32>(d.xy + was.xy * free, d.z, max(max(d.w, 0.0), was.z * free)); if (ice.w > 0.01) { d = mix(textureSampleLevel(md, s, uv, 2.6), d, bare); } detail = mix(detail, d, km);
+    let at = q / ${MID.size}.0 + middle.zw; var l = textureSampleLevel(nl, s, at, 1, 0.0); l.r = wbOpen(l.r); light = mix(light, l, km); glow = mix(glow, textureSampleLevel(ng, s, at, 1, 0.0), km); was.w *= 1.0 - km; }` : ''}
+  if (kn > 0.0) { let uv = p / ${NEAR.size}.0 + rings.xy; let gx = dx.xz / ${NEAR.size}.0; let gy = dy.xz / ${NEAR.size}.0; var d = textureSampleGrad(nd, s, uv, gx, gy); if (ice.w > 0.01) { d = mix(textureSampleLevel(nd, s, uv, 5.6), d, bare); } detail = mix(detail, d, kn); var l = textureSampleLevel(nl, s, uv${lay(0)}, 0.0); l.r = wbOpen(l.r); light = mix(light, l, kn); glow = mix(glow, textureSampleLevel(ng, s, uv${lay(0)}, 0.0), kn); }
   // The smallest waves of the wind (drift, 13.0) are too fine for the wide map: where the near one ends they are worked out for each point, as long as one can see them.
   let sees = (1.0 - kn) * smoothstep(0.036, 0.016, sqrt(length(dx.xz) * length(dy.xz)));
   if (sees > 0.01) { let q = world * 13.0; let n0 = wbLayered(q, 3); detail = vec4<f32>(detail.xy + sees * 0.0020 / 0.012 * vec2<f32>(wbLayered(q + vec2<f32>(0.156, 0.0), 3) - n0, wbLayered(q + vec2<f32>(0.0, 0.156), 3) - n0), detail.zw); }
@@ -55,7 +60,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
     if (real > 0.0) { var h2 = 0.0; let c2 = wbPieces(q + crumbsAt, dx, dy, broken, kn, sun, &h2, heap, s); c = mix(c, c2, real); h1 = mix(h1, h2, real); }
     hidden = h1; crumbs = c.w; detail = vec4<f32>(detail.xy + c.xy, detail.z, detail.w * (1.0 - 0.85 * run)); light.a *= 1.0 + 0.8 * c.w * (c.z - 0.6); }
   if (own.w > 0.5) { let away1 = wbSoft(dot(own.xyz, sun)); detail = vec4<f32>(0.0, 0.0, 0.0, 0.42); light = vec4<f32>(given.x, 0.0, 0.0, 0.972 * pow(clamp(given.y, 0.0, 1.0), 1.7)); glow = vec4<f32>(vec3<f32>(away1 * given.x) + (1.0 - given.x) * vec3<f32>(0.012, 0.03, 0.06), given.y); } else { light.a *= given.y; }
-  light.r *= 1.0 - 0.9 * shade2;
+  light.r *= 1.0 - 0.95 * shade2; glow = vec4<f32>(glow.rgb * (1.0 - 0.72 * shade2), glow.a);
   if (ball.w > 0.0) { let to = ball.xyz - near; let apart = max(length(to), ball.w); light.a *= 1.0 - 0.92 * (ball.w / apart) * (ball.w / apart) * clamp(to.y / apart * 0.7 + 0.5, 0.0, 1.0); }
   if (probe > 0.5) { let g = 0.35 * sunColor; if (probe < 1.5) { return g * light.r; } if (probe < 2.5) { return g * lit; } if (probe < 3.5) { return g * glow.rgb; } if (probe < 4.5) { return g * light.a; } return g * (0.5 + detail.z * 2.0); }
   let view = -near / far; let up = select(normalize(vec3<f32>(-detail.x, 1.0, -detail.y)), own.xyz, own.w > 0.5);
@@ -106,14 +111,14 @@ fn wbBefore(p: vec2<f32>, e: f32, pm: f32, off1: vec4<f32>, off2: vec4<f32>, s: 
 // How high earlier riders and their broken snow stand at q, metres.
 fn wbStands(q: vec2<f32>, far: f32, wide: f32, off1: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>) -> f32 {
   var h = 0.0; if (far < 1.0) { h = (1.0 - far) * textureSampleLevel(o1, s, q / ${closeSpan}.0 + off1.xy, max(0.0, log2(wide * f32(textureDimensions(o1).x) / ${closeSpan}.0))).z; }
-  if (far > 0.0) { h += far * textureSampleLevel(o2, s, q / ${midSpan}.0 + off1.zw, max(0.0, log2(wide * f32(textureDimensions(o2).x) / ${midSpan}.0))).z; } return h * 0.4 - 0.04;
+  if (far > 0.0) { h += far * textureSampleLevel(o2, s, q / ${midSpan}.0 + off1.zw, max(0.0, log2(wide * f32(textureDimensions(o2).x) / ${midSpan}.0))).z; } return h * 0.4 - ${LOW};
 }
 // x, y: where the way of the eye meets their snow. z: how far that place lies in the shade of what stands towards the sun.
-fn wbMeets(p: vec2<f32>, view: vec3<f32>, lean: vec2<f32>, sun: vec3<f32>, e: f32, much: f32, pm: f32, off1: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>) -> vec3<f32> {
+fn wbMeets(p: vec2<f32>, view: vec3<f32>, lean: vec2<f32>, sun: vec3<f32>, e: f32, known: f32, much: f32, pm: f32, off1: vec4<f32>, s: sampler, o1: texture_2d<f32>, o2: texture_2d<f32>) -> vec3<f32> {
   let flat1 = max(length(view.xz), 1e-3); let d = view.xz / flat1; let fall = max(0.03, dot(lean, d) - view.y / flat1); let far = smoothstep(12.0, 15.2, e); let high = 0.07; let step1 = min(0.11 / fall, 1.6) / 16.0; var t = -high / fall; var last = 0.0; var h = 0.0;
   for (var i = 0; i < 17; i++) { h = much * wbStands(p + d * t, far, step1 * 0.3, off1, s, o1, o2); let over = -t * fall - h; if (over <= 0.0) { if (i > 0) { t -= step1 * over / min(-1e-5, over - last); } break; } last = over; t += step1; }
-  let q = p + d * t; let here = -t * fall; let flat2 = max(length(sun.xz), 1e-3); let way = sun.xz / flat2; let climb = sun.y / flat2 - dot(lean, way); var shade = 0.0; var far2 = max(0.03, 1.5 * pm);
-  for (var i = 0; i < 3; i++) { let over = much * wbStands(q + way * far2, far, far2 * 0.35, off1, s, o1, o2) - here - far2 * climb; shade = max(shade, smoothstep(0.0, 0.004 + 0.10 * far2, over)); far2 *= 2.4; }
+  let q = p + d * t; let here = -t * fall; let flat2 = max(length(sun.xz), 1e-3); let way = sun.xz / flat2; let climb = sun.y / flat2 - dot(lean, way); var shade = 0.0; var far2 = max(mix(0.03, 0.022, known), 1.5 * pm);
+  for (var i = 0; i < 3; i++) { let over = much * wbStands(q + way * far2, far, far2 * 0.35, off1, s, o1, o2) - here - far2 * climb; shade = max(shade, smoothstep(0.0, mix(0.004 + 0.10 * far2, 0.002 + 0.03 * far2, known), over)); far2 *= mix(2.4, 1.9, known); }
   return vec3<f32>(q, shade * much);
 }
 fn wbTold(h: vec4<f32>, round1: vec4<f32>, tall: f32, deep: f32) -> vec4<f32> { return vec4<f32>((h.xy - 0.502) * tall, clamp(2.2 * (h.w - 0.5), 0.0, 1.0), clamp(deep * (2.0 * (h.z - round1.z) + 0.9 * (h.w - round1.w)), -0.4, 0.25)); }
@@ -204,6 +209,7 @@ export class Look {
   mids = uniform(new THREE.Vector4()); // middles of both maps, counted from the camera
   world = uniform(new THREE.Vector4()); // the same in the world, for the shape
   rings = uniform(new THREE.Vector4());
+  middle = uniform(new THREE.Vector4()); // the same for the map between them: where its middle lies from the camera, and where the camera stands in it
   vast = uniform(new THREE.Vector4()); // the same for the drifts further off
   a11 = uniform(new THREE.Vector3());
   a30 = uniform(new THREE.Vector3());
@@ -226,13 +232,14 @@ export class Look {
   ball = uniform(new THREE.Vector4()); // the ball he rolls, from the camera, and its radius (0: none): it hides sky from the snow round it
   off1 = uniform(new THREE.Vector4()); off2 = uniform(new THREE.Vector4(0, 0, 1, 2)); // where the camera stands in the pictures of earlier riders; z: how much of them is seen; w: how much brighter the side of the sun is for whatever lies in the shade
   used = uniform(0); crumbsAt = uniform(new THREE.Vector2()); // how broken the runs are at this hour, and where the camera stands in the picture of the crumbs
-  constructor(maps) { this.maps = maps; } // { crystals, clods, nd, nl, ng, wd, wl, wg, sky, cast1, fd }: textures as nodes
-  follow(cam, near, wide, vast) {
+  constructor(maps) { this.maps = maps; } // { crystals, clods, nd, nl, ng, md, wd, wl, wg, sky, cast1, fd }: textures as nodes
+  follow(cam, near, mid, wide, vast) {
     const { x, y, z } = cam;
     this.mids.value.set(near.x - x, near.y - z, wide.x - x, wide.y - z);
     this.world.value.set(near.x, near.y, wide.x, wide.y);
     this.rings.value.set(fract(x / NEAR.size), fract(z / NEAR.size), fract(x / WIDE.size), fract(z / WIDE.size));
     const at = span => [fract(x / span), fract(z / span)]; this.off1.value.set(...at(closeSpan), ...at(midSpan)); this.off2.value.set(...at(wideSpan), this.off2.value.z, this.off2.value.w);
+    if (mid) this.middle.value.set(mid.x - x, mid.y - z, fract(x / MID.size), fract(z / MID.size));
     this.vast.value.set(vast.x - x, vast.y - z, fract(x / VAST.size), fract(z / VAST.size));
     this.a11.value.set(fract(x / 1.1), fract(y / 1.1), fract(z / 1.1));
     this.a30.value.set(fract(x / TILE), fract(y / TILE), fract(z / TILE));
@@ -247,7 +254,7 @@ export class Look {
   color({ near3, away: outside, far, dx, dy, slope, lit, world, own = NONE, given = OPENLY, ice = NONE, run = 0, grain = this.grain, by }) {
     const { maps, turned } = this;
     if (outside) return away({ near: near3, far, slope, lit, sun: this.sun, sunColor: this.sunHere, grain: this.grain, wet: this.wet, pale: this.velvet.w, s: sampler(by), sky: maps.sky }).mul(this.level);
-    return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, velvet: this.velvet, wet: this.wet, run, used: this.used, crumbsAt: this.crumbsAt, s: sampler(by), ...maps }).mul(this.level);
+    return look({ near: near3, far, dx, dy, slope, lit0: lit, sun: this.sun, sunColor: this.sunHere, mids: this.mids, rings: this.rings, middle: this.middle, vast: this.vast, a11: this.a11, a30: this.a30, t1: turned[0], t2: turned[1], t3: turned[2], world, grain, probe: this.probe, shadeAt: this.shadeAt, own, given, ice, ball: this.ball, off1: this.off1, off2: this.off2, velvet: this.velvet, wet: this.wet, run, used: this.used, crumbsAt: this.crumbsAt, s: sampler(by), ...maps }).mul(this.level);
   }
 }
 export const squeeze = wgslFn(`fn wbSqueeze(c: vec3<f32>, by: vec4<f32>) -> vec3<f32> { let x = pow(max(c, vec3<f32>(0.0)), vec3<f32>(by.x)); let y = min(vec3<f32>(1.0), by.z * x / (x + by.y)); return mix(12.92 * y, 1.055 * pow(y, vec3<f32>(1.0 / 2.4)) - 0.055, step(vec3<f32>(0.0031308), y)); }`);

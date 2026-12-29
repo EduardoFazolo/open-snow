@@ -10,6 +10,7 @@ import { traces } from '../snow/traces.js';
 const full1 = maps === 2 ? 3072 : 1536, size = full1, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
   HOP = maps === 2 ? 64 : 32; // points the maps move on at a time: 0.67, 2.3 and 10.7 m, less than what their rims leave free (the ground reads them 15.5, 54 and 247 m out). A multiple of 16, for the smaller copies. In steps of 16 the many short jobs cost more than what they painted
+export const LOW = 0.1; // the three wider maps hold heights from so many metres below the snow to 0.4 m above that. At 0.04 every deep track was cut off flat: from 6 m on it had no walls and threw no shade
 export const closeSpan = 32,
   midSpan = 112,
   wideSpan = 512;
@@ -319,7 +320,7 @@ fn pieces(c:vec2i,p:vec2f,much:f32)->f32{
   return max(0.0,max(max(small*0.058,tiny*0.092),max(large*0.14,strewn*0.040)));
 }`;
 // In the three wider maps the same pieces lie at the same place: as heights only, their lean is drawn sharper than any map (wbPieces in src/wobble/look.js). So he sees the real snow far beyond the near map, and nothing turns into something else as he comes.
-const wider = finish.replace('vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))', 'vec2f((heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,clamp(2.2*(mix(0.5,textureLoad(src,i,0).y,strip.kept)-0.5),0.0,1.0))*strip.kept+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))') + lie;
+const wider = finish.replace('vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))', 'vec2f((heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,clamp(2.2*(mix(0.5,textureLoad(src,i,0).y,strip.kept)-0.5),0.0,1.0))*strip.kept+LOW)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))').replace('LOW', LOW) + lie;
 // Under the snow of wobble-fx (src/wobble/) a track is real shape: the finest map holds heights in metres, and the snow of that map is made on top of it. x: height, y: how much broken snow lies there, z: how much of the groomer's work is left.
 const shape = finish.replace('rgba8unorm,write', 'rgba16float,write').replace(/fn gradient\([\s\S]*?\n}/, `fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1; let green=mix(0.5,textureLoad(src,i,0).y,strip.kept);

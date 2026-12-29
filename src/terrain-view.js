@@ -1016,7 +1016,7 @@ export class TerrainView {
     this.velocity = (wp, was = wp) => {
       const a = this.viewProj.mul(vec4(wp, 1)),
         b = this.prevViewProj.mul(vec4(was, 1));
-      return vec4(a.xy.div(a.w).sub(b.xy.div(b.w)), smoothstep(75, 14, length(wp.sub(cameraPosition))), 1);
+      return vec4(a.xy.div(a.w).sub(b.xy.div(b.w)), 0, 1);
     };
 
     const lod = ownUniform(1).onObjectUpdate(({ object }) => object.userData.step),

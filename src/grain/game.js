@@ -130,7 +130,7 @@ export class GameSnow {
   /** What flies, once the game knows how deep its picture is. */
   air() {
     if (!this.flies || !this.board) { if (this.shown) { this.picture.value = this.blank ??= new THREE.ExternalTexture(this.none); this.shown = null; } return; }
-    const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.renderTarget.depthTexture).texture; if (!depth) return;
+    const { cam, view, terrain, renderer, snow } = this, depth = renderer.backend.get(view.deep ?? view.renderTarget.depthTexture).texture; if (!depth) return;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2()).multiplyScalar(this.share).round(), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom, onHim = this.lit() * 1.957, c = terrain.sunColor.value, a = terrain.ambient.value;
     snow.sunC = [c.r, c.g, c.b].map(v => mix(v, 0.3 * c.r + 0.52 * c.g + 0.18 * c.b, lightNew ? this.round : 0.55) * onHim * this.sunny); // Light goes round so often between the grains that a cloud in shade is nearly white, never blue smoke.
     const grey = 0.3 * a.r + 0.52 * a.g + 0.18 * a.b, sky = mix(this.shady, this.glow, Math.min(this.lit() * 4, 1)); // even a quarter of the sun is much brighter than the sky

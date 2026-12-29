@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { cameraPosition, cos, dot, float, floor, fract, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
+import { Fn, cameraPosition, cos, dot, float, floor, fract, instancedBufferAttribute, length, max, mix, normalize, positionLocal, positionWorld, pow, sin, smoothstep, varying, vec2, vec3 } from 'three/tsl';
 import { bring } from '../bring.js';
+import { above0 } from '../looks.js';
 import { read } from './bankfile.js';
 // The banks of old snow the plough leaves beside the bare roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
 // behind, set with broken clods. Where they lie: public/resort/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
@@ -58,7 +59,7 @@ export async function banks(resort, basic) {
     const tone = mix(vec3(1), vec3(0.62, 0.595, 0.56), splash.mul(0.55)).mul(mix(1, big.x.mul(0.18).add(0.92), near.mul(body))).mul(torn.z.min(0).mul(1.1).mul(near).add(1));
     // Where it ends there is no line: crumbs stand alone there, and between them it is gone.
     const mat = basic(t, t.snowShade(n, positionWorld, tone), pos);
-    mat.maskNode = top.greaterThan(over.z.mul(-0.16).add(big.x.sub(0.5).mul(0.06)).mul(near).add(0.045)).or(far.lessThan(0.999));
+    mat.maskNode = Fn(() => above0(far.lessThan(0.999).select(1, top.sub(over.z.mul(-0.16).add(big.x.sub(0.5).mul(0.06)).mul(near).add(0.045)))))();
     const mesh = Object.assign(new THREE.Mesh(g, mat), { isInstancedMesh: true, instanceMatrix: { usage: THREE.StaticDrawUsage, version: 0 }, instanceColor: null, morphTexture: null }); // as in src/people/crowd.js
     mesh.frustumCulled = false;
     mesh.count = 0;

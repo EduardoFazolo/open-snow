@@ -37,7 +37,7 @@ let _rendererState;
  * - Karis, "High Quality Temporal Supersampling", SIGGRAPH 2014, {@link https://advances.realtimerendering.com/s2014/}
  * - Riley/Arcila, FidelityFX Super Resolution 2, GDC 2022, {@link https://gpuopen.com/download/GDC_FidelityFX_Super_Resolution_2_0.pdf}
  *
- * Note: MSAA must be disabled when TAAU is in use.
+ * Note: the scene is painted with four samples a point, and they are never averaged: see src/looks.js.
  *
  * @augments Node
  * @three_import import { taau } from 'three/addons/tsl/display/TAAUNode.js';
@@ -60,7 +60,7 @@ class TAAUNode extends Node {
   rests = { on: uniform(0), beat: uniform(0, 'int'), calm: uniform(0.12), smooth: uniform(0.04) }; // how uneven a place may be to be painted in every second picture, and in every fourth
   mayRest = true;
   plain = null; // { draw, six }: the smoothing as a phone's chip likes it (src/smooth-plain.js); set before the first picture
-  outline = null; // his shape at every dot of the picture (src/outline.js)
+  looks = null; // the four looks a point has (src/looks.js); not needed where `plain`
   tune = [-0.5, 2, 4, 1]; // how steep the past is read; how narrow a point counts; how much is known at most; how far beyond its neighbours a place may lie, in spreads
   fades = 6; // how quickly what was seen of a place is forgotten while it grows, coming nearer
   young = 12; // four times the pictures that must be known of a dot before the curve that keeps everything reads it: over an edge just laid bare it draws combs
@@ -371,7 +371,6 @@ class TAAUNode extends Node {
 
     // resolve
 
-    this.outline?.draw(this._originalProjectionMatrix, outputWidth, outputHeight, _size.set(this.depthNode.value.width ?? this.depthNode.value.image.width, this.depthNode.value.height ?? this.depthNode.value.image.height));
     (this._squares ??= Object.assign(new Squares(renderer), { plain: this.plain && new Plain(renderer.backend.device, this.plain) })).run(this);
 
     // store the depth and camera matrices for the next frame

@@ -43,7 +43,7 @@ import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
 import { park } from './resort/park.js';
 import { taau } from './taau.js';
-import { Outline } from './outline.js';
+import { Looks, looks as looking } from './looks.js';
 import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
@@ -70,7 +70,7 @@ import { Ghosts } from './ghost/ghosts.js';
 import { Resort, whereabouts } from './resort.js';
 import { People } from './people/people.js';
 import { villageMaps } from './people/town.js';
-import { Spray, Air } from './spray.js';
+import { Spray } from './spray.js';
 import { Snowfall } from './snowfall.js';
 import { Wake } from './wake.js';
 import { Powder } from './snow/powder.js';
@@ -116,6 +116,8 @@ able.smooth = renderer.hasFeature('float32-filterable');
 renderer.backend.device.lost.then(({ reason }) => reason !== 'destroyed' && !q.has('test') && opening.lost());
 inSlices(renderer.backend.device);
 oneSend(renderer.backend.device, +q.get('pieces') || (handheld ? 12 : Infinity)); // ?pieces=12: as on a phone
+// A phone's chip is slow where many points share a memory of their own: there the smoothing does the same sums without (src/smooth-plain.js). ?smooth=plain, plain6, plainstep on a computer, squares on a phone.
+const smoothly = q.get('smooth') ?? (handheld ? 'plain' : 'squares'), fourLooks = (looking.many = q.get('aa') !== '0' && !smoothly.startsWith('plain')); // edges as exact as if the scene were painted in all dots (src/looks.js)
 lean(renderer);
 finer(renderer);
 // What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.
@@ -170,6 +172,7 @@ const tracks = new Tracks(!wobble), // the snow of wobble-fx keeps every track i
     minFilter: THREE.LinearMipmapLinearFilter,
     generateMipmaps: true,
   });
+caster.texture.mipmaps = Array(6).fill(null); // the whole picture and five smaller ones: nobody reads a coarser one (src/terrain-view.js), and each is a pass of its own in every picture
 if (wobble) tracks.wobble = newSnow;
 if (newSnow && !wobble && !q.has('oldtrack')) tracks.snow = newSnow; // the ground shows what this snow does, instead of drawing a trail
 if (newSnow && !wobble) tracks.close = new (await import('./grain/close.js')).CloseSnow(tracks);
@@ -397,14 +400,13 @@ if (terrain.walls) {
 }
 const play = new Play(ground, tracks, cam, renderer.domElement, resort),
   spray = new Spray(terrain),
-  air = new Air(terrain, spray.camVel),
   wake = new Wake(terrain),
   powder = new Powder(terrain);
 const dice = n => (q.has('test') ? () => (n = (n * 16807) % 2147483647) / 2147483647 : Math.random);
 // The other people on the runs and in the village (src/people/). ?people=0 without them, ?people=400 more of them. Films show who was really there: nobody.
 if (q.get('people') !== '0') resort.people = new People(await bring('/people/people.bin'), { terrain, ground, resort, cam, day, play, many: +(q.get('people') ?? 300), rnd: dice(7), village, dice: dice(11) });
 play.stones = stones; // what the board and the shins can hit
-scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass, air.mesh);
+scene.add(play.figure.root, wake.mesh, spray.mesh, powder.mesh, powder.glass);
 cloudScene.add(powder.shade);
 tracks.worked?.join(terrain, renderer);
 play.hands.join(terrain, resort.forest); // snow he takes in his hands (src/handsnow/)
@@ -497,6 +499,7 @@ function castShadow() {
   terrain.shadowMat.value.copy(bias).multiply(sunCam.projectionMatrix).multiply(sunCam.matrixWorldInverse);
   shadowScene.add(play.figure.root, play.hands.group);
   renderer.setRenderTarget(caster);
+  caster.texture.mipmapsAutoUpdate = !powder.shade.visible; // the smaller ones only once, when all of it is drawn
   renderer.render(shadowScene, sunCam);
   // Flying powder shades the snow too: a wider look from the sun, kept in the green of the same picture (src/snow/powder.js).
   if (powder.shade.visible) {
@@ -505,6 +508,7 @@ function castShadow() {
     cloudCam.updateMatrixWorld();
     terrain.cloudMat.value.copy(bias).multiply(cloudCam.projectionMatrix).multiply(cloudCam.matrixWorldInverse);
     renderer.autoClear = false;
+    caster.texture.mipmapsAutoUpdate = true;
     renderer.render(cloudScene, cloudCam);
     renderer.autoClear = true;
   } else terrain.cloudMat.value.makeScale(0, 0, 0).setPosition(9, 9, 9); // nothing in the air: the snow need not look
@@ -536,10 +540,11 @@ function castShadow() {
 const ache = uniform(0);
 const tick = uniform(0),
   pipeline = new THREE.RenderPipeline(renderer),
-  view = pass(scene, cam, { stencilBuffer: true });
+  view = pass(scene, cam, { stencilBuffer: true, samples: fourLooks ? 4 : 0 });
 // Spray, blown snow and clouds write "no motion of my own" with no weight. three.js does not blend extra outputs unless told to: without this every flake
 // wiped out the motion of the mountain behind it, and the smoothing tore the distance to shreds while riding.
 view.setMRT(mrt({ output, velocity }).setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)));
+view.getTexture('velocity').format = THREE.RGFormat; // two numbers are kept of it; the fourth only says how much a thing covers what lies behind
 // The last step of the picture is drawn at every point the screen has (2 on this Mac), and so is what the smoothing knows; the scene itself is painted in half as many each way, and each picture fills in others.
 // Otherwise the browser stretches the finished picture, and that is soft.
 // How much of that a weaker machine gets: `SHARP` in src/graphics.js.
@@ -552,15 +557,14 @@ const sharpness = s => {
   terrain.finer = Math.min((s * size.share) / (size.grow ?? size.share), 1); // the ground is read as finely as the finished picture shows it
 };
 sharpness(size.scene);
+const looks = fourLooks ? new Looks(renderer, view) : null, depthOf = looks ? looks.depth : view.getTextureNode('depth'); // one look a point, for everybody but the smoothing
+view.deep = looks ? looks.flat.depthTexture : view.getTexture('depth');
 const aa =
   q.get('aa') === '0'
     ? view.getTextureNode('output')
-    : taau(view.getTextureNode('output'), view.getTextureNode('depth'), view.getTextureNode('velocity'), cam);
-// A phone's chip is slow where many points share a memory of their own: there the same sums are done without (src/smooth-plain.js). ?smooth=plain, plain6, plainstep on a computer, squares on a phone.
-const smoothly = q.get('smooth') ?? (handheld ? 'plain' : 'squares');
+    : taau(view.getTextureNode('output'), depthOf, view.getTextureNode('velocity'), cam);
+aa.looks = looks;
 if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
-// Where he ends and the snow behind him begins is drawn at every dot. ?outline=0: guessed from the scene's points, as before.
-if (aa.rests && !aa.plain && q.get('outline') !== '0') aa.outline = new Outline({ renderer, cam, depth: view.getTexture('depth'), moved: view.getTexture('velocity'), jitter: aa._jitterOffset, figure: () => play.figure });
 if (newSnow) {
   newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });
   aa.then = () => newSnow.air();
@@ -569,7 +573,7 @@ if (newSnow) {
 // Real clouds, on days that ask for them.
 const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
 scene.add(clouds.group);
-const snowfall = new Snowfall({ renderer, terrain, weather, cam, resort, shutter, balance, sky, depth: view.getTextureNode('depth') });
+const snowfall = new Snowfall({ renderer, terrain, weather, cam, resort, shutter, balance, sky, depth: depthOf });
 const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
 if (wobble) newSnow.flakes.rooms = () => snowfall.inside(cam.position, play.ride);
 window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
@@ -623,7 +627,7 @@ const enlargeOf = aa => Fn(([p]) => {
 });
 // Nothing is smeared by speed: a picture every hundredth of a second needs no streaks, and they rubbed the grain off the snow (half of the finest detail before him at 70 km/h).
 const whole = uniform(0), crisp = uniform(0.5);
-const seenOf = (aa, flying, from = p => p, mixed, rim) => Fn(() => {
+const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
   const enlarge = enlargeOf(aa), p = from(through()).toVar(), sum = vec3(0).toVar();
   if (newSnow) If(whole.greaterThan(0.5), () => sum.assign(aa.sample(p).rgb)).Else(() => sum.assign(enlarge(p))); // `whole`: the smoothing knows every dot of the screen, there is nothing to enlarge
   else sum.assign(aa.sample(p).rgb);
@@ -631,9 +635,7 @@ const seenOf = (aa, flying, from = p => p, mixed, rim) => Fn(() => {
   // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
   {
     const e = vec2(1).div(vec2(aa.size())),
-      // Where he ends, dots of the other kind do not count (below 0 in the fourth number: him), or he had a bright seam round him.
-      own = rim && aa.sample(p).a.toVar(),
-      beside = by => { const v = aa.sample(p.add(by)); return rim ? select(whole.greaterThan(0.5).and(v.a.mul(own).lessThan(0)), sum, v.rgb) : v.rgb; },
+      beside = by => aa.sample(p.add(by)).rgb,
       a = beside(vec2(e.x, 0)),
       b = beside(vec2(e.x.negate(), 0)),
       c = beside(vec2(0, e.y)),
@@ -653,19 +655,6 @@ const seenOf = (aa, flying, from = p => p, mixed, rim) => Fn(() => {
         .max(0),
     );
   }
-  // His rim: as much of him as covers the dot, and for the rest what lies behind him there, both from the dots round it.
-  if (rim) If(whole.greaterThan(0.5), () => {
-    const n = vec2(aa.size()), i = ivec2(p.mul(n)).toVar(), much = rim.load(i).r.toVar();
-    If(much.greaterThan(0.02).and(much.lessThan(0.98)), () => {
-      const his = vec4(0).toVar(), rest = vec4(0).toVar(), own = aa.load(i).a.lessThan(0).toVar();
-      for (const [x, y] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
-        const v = aa.load(i.add(ivec2(x, y)).clamp(ivec2(0), ivec2(n).sub(1))).toVar(), w = x && y ? 0.5 : 1;
-        If(v.a.lessThan(0), () => his.addAssign(vec4(v.rgb, 1).mul(w))).Else(() => rest.addAssign(vec4(v.rgb, 1).mul(w)));
-      }
-      const other = select(own, rest, his).toVar();
-      If(other.a.greaterThan(0), () => sum.assign(mix(sum, other.rgb.div(other.a), select(own, much.oneMinus(), much))));
-    });
-  });
   mixed?.(through(), sum);
   if (newSnow) {
     const air1 = flying(p).toVar(); // what flies lies over the finished picture
@@ -673,7 +662,7 @@ const seenOf = (aa, flying, from = p => p, mixed, rim) => Fn(() => {
   }
   return vec4(sum, 1);
 })();
-const seen = seenOf(aa, newSnow && (p => newSnow.picture.sample(p)), undefined, undefined, aa.outline && texture(aa.outline.target.texture));
+const seen = seenOf(aa, newSnow && (p => newSnow.picture.sample(p)));
 const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
   exposed = own => own
@@ -884,7 +873,6 @@ function aloft(dt) {
   spray.camVel.value.set(0, 0, 0);
   camWas.copy(cam.position);
   resort.update(dt, cam.position);
-  air.update(dt, spray.gust);
   snow(dt);
   ui.update(dt);
   ghosts.aloft();
@@ -986,8 +974,6 @@ window.game = {
     newSnow?.pass(dt);
     powder.update(play.rider, dt, ground, spray.off || !!newSnow, sky.key, spray.gust);
     wake.update(play.rider, dt, 1 - ground.surface(play.rider.pos.x, play.rider.pos.z, 0), spray.off);
-    air.update(dt, spray.gust);
-    air.mesh.visible = !(play.first && play.ride?.room) && !weather.now.snowing; // no flakes in the cabin
     snow(dt);
     shutter.value = Math.min(SHUTTER / Math.max(dt, 1 / 240), 1.2); // only what flies draws a line, and a short one
     resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;

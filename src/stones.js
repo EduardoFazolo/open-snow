@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
+import { looks, seen } from './looks.js';
 import {
   Fn,
   If,
@@ -400,11 +401,13 @@ export class Stones {
       const grain = grainOf(t.tick.mul(5.588)).toVar(),
         bank = level < 2 ? step(0.5, spot.y).toVar() : float(0);
       // Two models share the pixels between them: what one leaves out the other draws. Banked snow melts into the ground the same way.
-      Discard(level ? grain.greaterThanEqual(come).or(grain.lessThan(go)) : grain.lessThan(go));
-      if (level < 2) {
-        const thin = bankN.w.mul(t.noiseAt(positionWorld.div(0.5)).add(0.5)), // nothing at all where it meets the ground
+      const here = level < 2 ? null : g => (level ? g.lessThan(come).and(g.greaterThanEqual(go)) : g.greaterThanEqual(go));
+      if (level > 1) Discard(looks.many ? seen((way, turn) => here(fract(grain.add(turn)))).many.lessThan(1) : here(grain).not());
+      else {
+        const thin = bankN.w.mul(t.noiseAt(positionWorld.div(0.5)).add(0.5)).toVar(), // nothing at all where it meets the ground
           rim = smoothstep(0.46, 0.62, spot.x); // against the rock a clean ragged edge, only the outer rim melts away
-        Discard(bank.greaterThan(0.5).and(thin.lessThan(mix(float(0.05), grain.mul(1.5), rim))));
+        const lies = g => thin.greaterThanEqual(mix(float(0.05), g.mul(1.5), rim)); // changes slowly from point to point: only the chance differs from look to look
+        Discard(bank.greaterThan(0.5).and(looks.many ? seen((way, turn) => bank.lessThan(0.5).or(lies(fract(grain.add(turn))))).many.lessThan(1) : lies(grain).not()));
       }
       const map = texture(this.skin, spot.zw).depth(which).toVar(),
         st = map.xy.sub(0.5).mul(4),

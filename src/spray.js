@@ -23,9 +23,7 @@ import {
   max,
   pow,
   mix,
-  fract,
   sin,
-  instanceIndex,
 } from 'three/tsl';
 // Thrown snow. Three kinds share one buffer: chunks that break off and fall, grains that sparkle, and
 // smoke, the fine powder that hangs, spreads and lights up when the sun is behind it.
@@ -468,66 +466,5 @@ export class Spray {
     this.mesh.count = Math.max(last, 1);
     this.mesh.visible = last > 0;
     this.pa.needsUpdate = this.pb.needsUpdate = this.pv.needsUpdate = true;
-  }
-}
-/** Ice dust in the air. It lives only on the graphics chip: a box of flakes that wraps around the eye. */
-export class Air {
-  drift = uniform(new THREE.Vector3());
-  amount = uniform(1);
-  constructor(terrain, camVel) {
-    const COUNT = 2200,
-      BOX = 22,
-      h = k => fract(sin(float(instanceIndex).mul(k)).mul(43758.5453)),
-      seed = vec3(h(12.9898), h(78.233), h(39.425)),
-      m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
-    const t = this.drift,
-      wob = vec3(
-        sin(t.x.mul(0.9).add(seed.y.mul(40))),
-        sin(t.x.mul(0.7).add(seed.z.mul(50))).mul(0.6),
-        sin(t.x.mul(0.8).add(seed.x.mul(60))),
-      ).mul(0.22),
-      rel = fract(seed.add(t.add(wob).sub(cameraPosition).div(BOX)))
-        .sub(0.5)
-        .mul(BOX),
-      wp = rel.add(cameraPosition),
-      d = length(rel),
-      size = max(h(93.9).pow(3).mul(0.0065).add(0.0022), d.mul(0.00085));
-    const drag = cameraViewMatrix.mul(vec4(camVel.negate(), 0)).xy.div(260),
-      len = length(drag),
-      dir = drag.div(max(len, 1e-5)).toVar(),
-      g = positionGeometry.xy,
-      off = dir.mul(g.x.mul(size.add(len))).add(vec2(dir.y.negate(), dir.x).mul(g.y).mul(size));
-    m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp, 1)).add(vec4(off, 0, 0)));
-    m.mrtNode = mrt({ velocity: vec4(0) });
-    const fade = varying(
-        smoothstep(0.5, 1.6, d)
-          .mul(smoothstep(BOX * 0.5, BOX * 0.3, d))
-          .mul(float(0.0045).div(max(len, 0.0045)).pow(0.55)),
-      ),
-      tw = varying(
-        sin(t.x.mul(h(7.7).mul(5).add(2)).add(seed.x.mul(80)))
-          .mul(0.5)
-          .add(0.5)
-          .pow(3),
-      ),
-      q = uv().sub(0.5).mul(2);
-    const mu = max(dot(normalize(wp.sub(cameraPosition)), terrain.sunDir), 0);
-    m.colorNode = varying(
-      terrain.sunColor
-        .mul(terrain.sunlit(wp.xz))
-        .mul(pow(mu, 6).mul(3).add(0.45).add(tw.mul(1.4)))
-        .add(terrain.skyLight(vec3(0, 1, 0))),
-    );
-    m.opacityNode = smoothstep(1, 0.2, length(q)).mul(fade).mul(this.amount).mul(0.75);
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, COUNT);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 6;
-  }
-  update(dt, gust, hour) {
-    const w = 0.7 + 2.6 * gust,
-      v = this.drift.value;
-    v.x += 0.88 * w * dt;
-    v.y -= 0.3 * dt;
-    v.z -= 0.48 * w * dt;
   }
 }

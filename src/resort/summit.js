@@ -2,6 +2,7 @@
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
 import { canopy } from './terminal.js';
+import { above0 } from '../looks.js';
 import { plaza } from './plaza.js';
 import { lettering } from './lettering.js';
 import {
@@ -907,8 +908,7 @@ export function summit(resort, basic) {
     const m = basic(t, t.shade(map.rgb, normalize(varying(normalWorldGeometry)), positionWorld, vec3(0)));
     m.side = THREE.DoubleSide;
     if (cut) {
-      m.opacityNode = map.a;
-      m.alphaTest = 0.5;
+      m.maskNode = Fn(() => above0(map.a.sub(0.5)))();
     }
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;

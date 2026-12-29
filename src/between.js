@@ -221,7 +221,7 @@ export class Between {
     const up = this.#at.setFromMatrixColumn(this.#last[0], 1).normalize(); // of his board, the first of his parts
     n.set([up.x, up.y, up.z, 0], 120 + 36 * PARTS.length);
     device.queue.writeBuffer(this.N, 0, n);
-    const e = device.createCommandEncoder(), read = [this.N, has(view.renderTarget.depthTexture), has(this.moved.value), has(this.shade), this.spots];
+    const e = device.createCommandEncoder(), read = [this.N, has(view.deep ?? view.renderTarget.depthTexture), has(this.moved.value), has(this.shade), this.spots];
     e.clearBuffer(this.spots);
     const pass = e.beginComputePass({ label: 'between' });
     for (const [job, things] of [[this.jobs[0], read.with(3, null)], [this.jobs[1], [...read, this.came]]]) {

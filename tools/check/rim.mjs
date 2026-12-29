@@ -1,4 +1,4 @@
-// His outline (src/outline.js) in the moments that are hard for it, on Ultra, cut out at full size, three pictures in a row each. bash tools/turn.sh node tools/check/rim.mjs <port> <prefix> ['&outline=0']; ONLY=fast,stop,eyes,eyestop,trees
+// His outline in the moments that are hard for it, on Ultra, cut out at full size, three pictures in a row each. bash tools/turn.sh node tools/check/rim.mjs <port> <prefix>; ONLY=fast,stop,eyes,eyestop,trees
 import puppeteer from '../chrome.mjs'; import { mkdirSync, writeFileSync } from 'node:fs';
 mkdirSync('shots', { recursive: true });
 const [, , port, prefix, query = ''] = process.argv, b = await puppeteer.launch({ headless: true, protocolTimeout: 110000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1512, height: 860, deviceScaleFactor: 2 } });

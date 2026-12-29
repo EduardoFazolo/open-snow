@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, Discard, mrt, storage, instanceIndex, positionGeometry, normalGeometry, positionWorld, cameraPosition, varying, texture, textureLoad, uniformArray, vec2, vec3, vec4, ivec2, float, uint, fract, sin, cos, floor, mix, max, smoothstep, step, length, normalize, dot, cross } from 'three/tsl';
 import { leaf, twigs } from './library.js';
+import { above0 } from '../looks.js';
 // What lies under a tree: tips of twigs that broke off and lumps of snow that fell out of the boughs, half sunk in. Every piece is worked out on the graphics
 // chip from its number and its tree, so nothing is stored and it always lies in the same place.
 const NEAR = 20, TIPS = 30, LUMPS = 16, REACH = 13; // trees that have litter, pieces for each, metres from the eye
@@ -43,7 +44,7 @@ export class Litter {
       const uv = varying(vec2(mix(R.x, R.z, g.x.mul(0.55).add(0.5)), mix(R.w, mix(R.w, R.y, part), g.z.oneMinus()))), n = varying(p.n), dark = varying(p.h(3.3).mul(0.5).add(0.6));
       m.colorNode = Fn(() => {
         const c = texture(leaf, uv);
-        Discard(c.a.lessThan(0.4));
+        Discard(above0(c.a.sub(0.4)).not());
         return lit(mix(c.rgb, c.rgb.mul(vec3(1.5, 0.95, 0.6)), 0.45).mul(dark).mul(2.1), n, positionWorld, float(0.9), p.shut);
       })();
     });

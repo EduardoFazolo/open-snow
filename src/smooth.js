@@ -3,13 +3,13 @@ import { Matrix4 } from 'three/webgpu';
 // of the screen is kept, moved along with the world, and *put right* by the points painted now: what it should have shown there and did not is added to it. It is never mixed with their coarse colours, so detail
 // finer than a point stays, also in full ride, and grows with every picture until it is as good as a scene painted in all dots. How it was found and measured: docs/HOW.md, "Sharp while riding".
 // It runs in squares of 16 x 16 dots that share what they have read: first the points and the past are fetched, then every point is compared with the past, then with its neighbours, and last come the dots.
-// He himself moves against the snow, and no coarse point can say where exactly he ends: that is drawn at every dot (src/outline.js). In the squares his rim runs through, each dot belongs either to him or to what lies
-// behind him, and only takes from points, and from a past, of its own kind (rimDot). Which it was stays in the sign of the fourth number: below 0 it is him.
+// Where one thing ends before another that moves differently, a dot must not learn from a neighbour that shows the other one. The scene is painted with four looks a point (src/looks.js), so every such dot has looks of
+// its own. The squares only write down which dots these are; a second step (edgeCode) does them, all at once and nothing else, or every quick dot of a square would wait for its slow ones.
 const PHASES = 32;
 /** How large the squares are: dots each way, points of the scene (its own and one more on each side), and dots of the past (its own, those of the points round it, and three more on each side). The first serves scenes painted in up to 0.6 of the screen's dots each way, the second any. */
 const kinds = [{ dots: 16, side: 12, past: 28 }, { dots: 8, side: 10, past: 18 }], kindFor = share => (Math.ceil(15 * share - 1e-6) + 3 <= kinds[0].side ? 0 : 1);
-/** The memory one square needs on the chip, in bytes. Every chip allows 16384; without half-size numbers (many cards of before 2019) the large square needs 25792, and a program that asks for too much draws nothing at all. */
-export const room = (half, { side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 20 + 4, sizes = kinds;
+/** The memory one square needs on the chip, in bytes. Every chip allows 16384; without half-size numbers (many cards of before 2019) the large square needs more, and a program that asks for too much draws nothing at all. */
+export const room = (half, { dots, side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 12 + (dots * dots) / 8, sizes = kinds;
 /** What both ways of smoothing begin with (the other: src/smooth-plain.js). */
 export const eye = `
 struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: vec2<f32>, limits: vec4<f32>, tune: vec4<f32>, doubt: vec4<f32>, edges: vec4<f32>, curve: array<vec4<f32>, ${4 * PHASES + 4}> }
@@ -18,7 +18,7 @@ struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: 
 @group(0) @binding(2) var depth: texture_depth_2d;
 @group(0) @binding(3) var colour: texture_2d<f32>;
 @group(0) @binding(4) var depthWas: texture_depth_2d;
-@group(0) @binding(5) var before: texture_2d<f32>; // a: four times the pictures that are known of a dot, and behind the point how uneven it is there; below 0 where it is him
+@group(0) @binding(5) var before: texture_2d<f32>; // a: four times the pictures that are known of a dot, and behind the point how uneven it is there
 @group(0) @binding(6) var edge_: sampler;
 const PHASES = ${PHASES}.0;`;
 export const basics = `
@@ -34,9 +34,10 @@ fn pastFar(p: vec2<f32>, wide: vec2<f32>) -> vec4<f32> {
 }
 // How far a painted point has moved since the last picture. Where the world stands still that follows from its depth and the two views, to a thousandth of a dot; the written motion has only 11 bits, and those errors add up from picture to picture until the grain of the snow is gone.
 fn way(q: vec2<i32>, uv: vec2<f32>, d: f32, size: vec2<f32>) -> vec2<f32> { return wayOf(textureLoad(moved, q, 0).xy * vec2<f32>(0.5, -0.5), uv, d, size); }
+var<private> own: bool; // does what wayOf was asked for last move by itself
 fn wayOf(told: vec2<f32>, uv: vec2<f32>, d: f32, size: vec2<f32>) -> vec2<f32> {
   let w = E.still * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0); let exact = uv - (w.xy / w.w * vec2<f32>(0.5, -0.5) + 0.5);
-  return select(told, exact, length((told - exact) * size) < 0.15 + 0.01 * length(told * size));
+  own = length((told - exact) * size) >= 0.15 + 0.01 * length(told * size); return select(exact, told, own);
 }
 
 // The nearest thing among the four points round a place, a picture ago: a thin pole is easily missed by one of them, and its colour stayed behind as if it belonged to the snow.
@@ -48,26 +49,27 @@ fn depthAt(p: vec2<f32>) -> f32 { let n = vec2<f32>(textureDimensions(depthWas))
 `;
 export const code = (half, { dots, side, past } = kinds[1]) => `${half ? 'enable f16;' : ''}
 ${eye}@group(0) @binding(7) var into: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(8) var rim: texture_2d<f32>; // how much of a dot is him; asked only where E.edges.z says so
+@group(0) @binding(8) var<storage, read_write> todo: array<u32>; // the squares an edge runs through: which one, and a bit for each of its dots
+@group(0) @binding(12) var edges: texture_2d<f32>; // 1: an edge runs through this point
+@group(1) @binding(0) var<storage, read_write> count: array<atomic<u32>, 3>; // how many they are
 alias H = ${half ? 'f16' : 'f32'}; alias V = vec3<H>; alias C = vec4<H>;
 const NEAR = array<H, 3>(1.0, 0.607, 0.368);
 const SIDE = ${side}; const PAST = ${past}; const POINTS = ${side * side}u;
 var<workgroup> pastHere: array<C, ${past * past}>; // the picture so far where this square was, pressed together
-var<workgroup> shown: array<C, ${side * side}>; // what was painted, pressed together (tone); a: 0 where the point rests, 2 where it shows him
+var<workgroup> shown: array<C, ${side * side}>; // what was painted, pressed together (tone); a: 0 where the point rests
 var<workgroup> wrong: array<C, ${side * side}>; // how far the picture so far was off there
 var<workgroup> shownDepth: array<f32, ${side * side}>;
 var<workgroup> went: array<vec2<f32>, ${side * side}>; // how far it moved since the last picture
 var<workgroup> low: array<C, ${side * side}>; // between what a dot may lie there; a: how uneven it is
 var<workgroup> high: array<C, ${side * side}>; // a: how much of what was known still holds, 0 where the place was hidden
-var<workgroup> sorts: atomic<u32>; // what this square knows of: 1 the world, 2 him, 3 both
-var<workgroup> light: array<C, ${side * side}>; // by how much the light there has changed; a: how near what stands in front is, 0 where there is no outline
-var<workgroup> lead: array<vec2<f32>, ${side * side}>; // how far what stands in front there has moved
+var<workgroup> edged: array<atomic<u32>, ${(dots * dots) / 32}>; // its dots at an edge
+var<workgroup> light: array<C, ${side * side}>; // by how much the light there has changed; a: 1 where an edge runs through the point or beside it, -1 where something else stood in front of it a picture ago
 ${basics}// The past between its dots, from six of them each way. That loses next to nothing, however often it is done: a wave of four dots keeps 99 % each time instead of 94 %, and forty pictures later that is all or nothing.
-// At an outline a shorter curve (the second half of the table), or the long one draws combs along it. a: what is known there.
-fn pastOf(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>, short: bool) -> vec4<f32> {
+// Where little is known a shorter curve (the second half of the table), or the long one draws combs. a: what is known there.
+fn pastOf(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec4<f32> {
   let c = floor(p - 0.5); let q = vec2<i32>(c) - 2 - origin; if (any(q < vec2<i32>(0)) || any(q > vec2<i32>(PAST - 6))) { return pastFar(p, wide); }
   let n = vec2<i32>(p) - origin; let known = abs(f32(pastHere[n.y * PAST + n.x].a));
-  let f = (p - 0.5 - c) * ${PHASES}.0; let i = vec2<i32>(f); let t = f - vec2<f32>(i); let j = i * 2 + select(0, ${2 * PHASES + 2}, short || known < E.limits.w);
+  let f = (p - 0.5 - c) * ${PHASES}.0; let i = vec2<i32>(f); let t = f - vec2<f32>(i); let j = i * 2 + select(0, ${2 * PHASES + 2}, known < E.limits.w);
   let xa = mix(E.curve[j.x], E.curve[j.x + 2], t.x); let xb = mix(E.curve[j.x + 1], E.curve[j.x + 3], t.x).xy; let ya = mix(E.curve[j.y], E.curve[j.y + 2], t.y); let yb = mix(E.curve[j.y + 1], E.curve[j.y + 3], t.y).xy;
   let wy = array<f32, 6>(ya.x, ya.y, ya.z, ya.w, yb.x, yb.y); var sum = vec3<f32>(0.0);
   for (var y = 0; y < 6; y++) { let o = (q.y + y) * PAST + q.x; sum += wy[y] * (vec3<f32>(pastHere[o].rgb) * xa.x + vec3<f32>(pastHere[o + 1].rgb) * xa.y + vec3<f32>(pastHere[o + 2].rgb) * xa.z + vec3<f32>(pastHere[o + 3].rgb) * xa.w + vec3<f32>(pastHere[o + 4].rgb) * xb.x + vec3<f32>(pastHere[o + 5].rgb) * xb.y); }
@@ -82,51 +84,20 @@ fn pastFour(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec3<f32> {
   return max(sum, vec3<f32>(0.0));
 }
 
-// The past of one kind only, him or the world: what is missing among the sixteen dots round the place counts as much as those that are there. a: what is known, -1 where nothing of that kind was.
-fn pastSort(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>, him: bool) -> vec4<f32> {
-  let c = floor(p - 0.5); let f = p - 0.5 - c; let g = 1.0 - f; let s = E.tune.x; let w0 = s * f * g * g; let w3 = s * g * f * f; let w2 = f * (-s + f * ((2.0 * s + 3.0) - (s + 2.0) * f)); let w1 = 1.0 - w0 - w2 - w3;
-  let wx = array<f32, 4>(w0.x, w1.x, w2.x, w3.x); let wy = array<f32, 4>(w0.y, w1.y, w2.y, w3.y); let q0 = vec2<i32>(c) - 1; let q = q0 - origin; let held = all(q >= vec2<i32>(0)) && all(q <= vec2<i32>(PAST - 4)); let edge = vec2<i32>(wide) - 1;
-  var sum = vec3<f32>(0.0); var part = 0.0; var fill = vec3<f32>(0.0); var all_ = 0.0; var known = 0.0;
-  for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) {
-    var v: vec4<f32>; if (held) { v = vec4<f32>(pastHere[(q.y + y) * PAST + q.x + x]); } else { v = textureLoad(before, clamp(q0 + vec2<i32>(x, y), vec2<i32>(0), edge), 0); v = vec4<f32>(tone(v.rgb), v.a); }
-    if ((v.a < 0.0) != him) { continue; }
-    let d = vec2<f32>(f32(x), f32(y)) - 1.0 - f; let near = exp(-dot(d, d)); let w = wx[x] * wy[y]; sum += v.rgb * w; part += w; fill += v.rgb * near; known += floor(abs(v.a)) * near; all_ += near;
-  } }
-  if (all_ < 0.3) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
-  return vec4<f32>(clamp(sum + fill * ((1.0 - part) / all_), vec3<f32>(0.0), vec3<f32>(0.9995)), known / all_);
-}
-
-// A dot at his rim, him or the world beside him: from the points round it that show the same, and from the same past.
-fn rimDot(him: bool, mid: i32, from1: vec2<f32>, uv: vec2<f32>, size: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec4<f32> {
-  var all_ = 0.0; var m = vec2<f32>(0.0); var mm = vec3<f32>(0.0); var v = vec2<f32>(0.0); var vx = vec2<f32>(0.0); var vy = vec2<f32>(0.0); let own = shown[mid].rgb;
-  var lo = V(2.0); var hi = V(-2.0); var one = V(0.0); var two = V(0.0); var taps = H(0.0); var sum = vec3<f32>(0.0); var weight = 0.0; var fix = vec3<f32>(0.0); var close = 0.0;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    let o = mid + y * SIDE + x; let c = shown[o]; if ((c.a > 1.5) != him) { continue; }
-    let d = vec2<f32>(f32(x), f32(y)) - from1; let d2 = dot(d, d); let g = exp(-d2); let go = went[o]; all_ += g; m += g * d; mm += g * vec3<f32>(d.x * d.x, d.x * d.y, d.y * d.y); v += g * go; vx += g * d.x * go; vy += g * d.y * go;
-    if (c.a > 0.5) { let r = c.rgb - own; one += r; two += r * r; lo = min(lo, c.rgb); hi = max(hi, c.rgb); taps += 1.0; let t = max(1.0 - d2 * 0.25, 0.0); let w = t * t * t * t; sum += vec3<f32>(c.rgb) * w; weight += w; }
-    let e = d * wide / size; let r = vec4<f32>(wrong[o]); let k = exp(-dot(e, e) * E.tune.y) * r.a; fix += r.rgb * k; close += k;
-  } }
-  // How far this very place has moved: the plane that lies best through what its neighbours did.
-  m /= all_; v /= all_; let xx = mm.x / all_ - m.x * m.x + 0.02; let xy = mm.y / all_ - m.x * m.y; let yy = mm.z / all_ - m.y * m.y + 0.02; let bx = vx / all_ - m.x * v; let by = vy / all_ - m.y * v; let whole = xx * yy - xy * xy;
-  let go = v - (yy * bx - xy * by) / whole * m.x - (xx * by - xy * bx) / whole * m.y; let was = uv - go;
-  let n = max(taps, H(1.0)); let m1 = one / n; let give = vec3<f32>(sqrt(max(two / n - m1 * m1, V(0.0)))) * E.tune.w + select(0.01, 0.04, taps < 3.0); var low1 = vec3<f32>(lo) - give; var high1 = vec3<f32>(hi) + give; if (taps < 0.5) { low1 = vec3<f32>(0.0); high1 = vec3<f32>(1.0); }
-  var old = vec4<f32>(0.0, 0.0, 0.0, -1.0); if (all(was >= vec2<f32>(0.0)) && all(was <= vec2<f32>(1.0))) { old = pastSort(was * wide, wide, origin, him); }
-  if (old.a < 0.0) { var now = vec3<f32>(own); if (weight > 0.00001) { now = sum / weight; } return vec4<f32>(back(now), 1.98); }
-  let known = min(old.a * 0.25 + close, max(E.tune.z, 15.0 / (1.0 + length(go * wide)))); return vec4<f32>(back(clamp(clamp(old.rgb + fix / max(known, close + 0.0001), low1, high1), vec3<f32>(0.0), vec3<f32>(0.9995))), floor(known * 4.0 + 0.5) + 0.98); // as uneven as can be: the snow beside him never rests
-}
-
-// A point and the eight round it: which of them stands in front, whether the place was to be seen a picture ago, between which colours it lies, and whether the light has changed.
+// A point and the eight round it: does an edge run here, was the place to be seen a picture ago, between which colours it lies, and whether the light has changed.
 fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
   var near1 = -1.0; var far1 = 2.0; var nearest = i; var farthest = i; // reversed: the nearest is the largest
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = i + y * SIDE + x; let d = shownDepth[o]; if (d > near1) { near1 = d; nearest = o; } if (d < far1) { far1 = d; farthest = o; } } }
+  // It is an edge only where the two move apart: far trees before a mountain, or anything while he stands, are a picture like any other.
+  let apart = near1 >= far1 * 1.25 && length((went[nearest] - went[farthest]) * vec2<f32>(textureDimensions(before))) > E.edges.x;
+  low[i] = C(0.0); high[i] = C(1.0); let gone = light[i].a < 0.0; if (apart || light[i].a > 0.5) { light[i] = C(0.0, 0.0, 0.0, 1.0); return; }
   // Counted from the point itself, so that half the digits are enough.
   let own = shown[i].rgb; var one = V(0.0); var two = V(0.0); var lo = V(2.0); var hi = V(-2.0); var taps = H(0.0); var off1 = V(0.0); var off2 = V(0.0); var all1 = H(0.0); var all2 = H(0.0);
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    let o = i + y * SIDE + x; let d = shownDepth[o]; if (d > near1) { near1 = d; nearest = o; } if (d < far1) { far1 = d; farthest = o; }
-    let c = shown[o]; if (c.a > 0.5) { let v = c.rgb - own; one += v; two += v * v; lo = min(lo, c.rgb); hi = max(hi, c.rgb); taps += 1.0; } // those that rest were not painted and do not count
+    let o = i + y * SIDE + x; let c = shown[o]; if (c.a > 0.5) { let v = c.rgb - own; one += v; two += v * v; lo = min(lo, c.rgb); hi = max(hi, c.rgb); taps += 1.0; } // those that rest were not painted and do not count
     let r = wrong[o]; let w = NEAR[abs(x) + abs(y)] * r.a; let v = r.rgb * w; off1 += v; off2 += v * r.rgb; all1 += w; all2 += w * w;
   } }
-  // An outline moves with whatever stands in front. It is one only where the two move apart: far trees before a mountain, or anything while he stands, are a picture like any other.
-  let apart = length((went[nearest] - went[farthest]) * vec2<f32>(textureDimensions(before))); let outline = near1 >= far1 * 1.25 && apart > E.edges.x; let go = went[select(i, nearest, outline)]; let uv = (vec2<f32>(q) + 0.5 + E.jitter) / size; let was = uv - go;
+  let go = went[i]; let uv = (vec2<f32>(q) + 0.5 + E.jitter) / size; let was = uv - go;
   let sizeWas = vec2<f32>(textureDimensions(depthWas)); let there = vec2<i32>(clamp(floor(was * sizeWas), vec2<f32>(0.0), sizeWas - 1.0)); // the scene may have been painted in fewer points then, or in more
   let depth1 = textureLoad(depthWas, there, 0); let b = E.seen * vec4<f32>(was.x * 2.0 - 1.0, 1.0 - was.y * 2.0, depth1, 1.0); let z = b.z / b.w;
   let expected = ((E.nearFar.x + z) * E.nearFar.y) / ((E.nearFar.y - E.nearFar.x) * z); let nearer = 1.0 - near1; var hidden = nearer - expected > E.limits.y;
@@ -134,82 +105,156 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
     let n = nearest - i + SIDE + 1; let e = (vec2<f32>(q + vec2<i32>(n % SIDE, n / SIDE) - 1) + 0.5) / size; let f = E.still * vec4<f32>(e.x * 2.0 - 1.0, 1.0 - e.y * 2.0, near1, 1.0);
     hidden = !(length((e - (f.xy / f.w * vec2<f32>(0.5, -0.5) + 0.5) - go) * size) > 1.5) || nearer - (1.0 - depth1) > max((1.0 - nearer) * 0.04, E.limits.y);
   }
-  if (!hidden) { hidden = frontAt(was) > near1 * 1.25; }
-  lead[i] = go; let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
+  hidden = hidden || gone; let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
   let n = max(taps, H(1.0)); let m1 = one / n; let mean = vec3<f32>(own + m1); let spread = sqrt(max(two / n - m1 * m1, V(0.0))); let uneven = min(f32(spread.g) / max(mean.g * (1.0 - most3(mean)), 1e-4), 1.0);
-  let give = spread * H(E.tune.w * select(1.0, 1.0 - smoothstep(E.edges.x, E.edges.y, apart), outline)) + 0.004; if (taps < 0.5) { lo = V(0.0); hi = V(1.0); }
+  let give = spread * H(E.tune.w) + 0.004; if (taps < 0.5) { lo = V(0.0); hi = V(1.0); }
   // By how much this place has grown since: what one saw then of a point is spread over more of them now.
-  var holds = 1.0; if (!outline) { let gx = (went[i + 1] - went[i - 1]) * size.x * 0.5; let gy = (went[i + SIDE] - went[i - SIDE]) * size.y * 0.5; holds = pow(clamp((1.0 - gx.x) * (1.0 - gy.y) - gx.y * gy.x, 0.3, 1.0), E.limits.x); }
+  let gx = (went[i + 1] - went[i - 1]) * size.x * 0.5; let gy = (went[i + SIDE] - went[i - SIDE]) * size.y * 0.5; var holds = pow(clamp((1.0 - gx.x) * (1.0 - gy.y) - gx.y * gy.x, 0.3, 1.0), E.limits.x);
   var other = V(0.0);
   if (all1 > 0.0) { // all of them off in the same way: the light has changed there (a shadow passes), and not only the grain
     let m = off1 / all1; let scatter = max(off2 / all1 - m * m, V(0.0)); let sure = f32(dot(abs(m), V(1.0))) / (sqrt(f32(dot(scatter, V(1.0)) * 3.0 * all2 / (all1 * all1))) + E.doubt.w);
     let changed = smoothstep(E.doubt.x, E.doubt.y, sure); other = m * H(changed); holds *= 1.0 - changed * E.doubt.z;
   }
-  low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, H(sqrt(select(0.0, near1, outline))));
+  low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, 0.0);
 }
 
-// How far the picture so far was off at a point, had it moved another way than it did.
-fn beside(i: i32, corner: vec2<i32>, go: vec2<f32>, size: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>) -> vec4<f32> {
-  let was = (vec2<f32>(corner + vec2<i32>(i % SIDE, i / SIDE)) + 0.5 + E.jitter) / size - go; if (shown[i].a < 0.5 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { return vec4<f32>(0.0); }
-  return vec4<f32>(vec3<f32>(shown[i].rgb) - pastFour(was * wide, wide, origin), 1.0);
+// One dot of the screen that no edge comes near.
+fn plainDot(dot1: vec2<u32>, corner: vec2<i32>, origin: vec2<i32>, uv: vec2<f32>, at: vec2<f32>, size: vec2<f32>, wide: vec2<f32>, mid: i32, from1: vec2<f32>) {
+  let lo = vec4<f32>(low[mid]); let hi = vec4<f32>(high[mid]); let new_ = vec4<f32>(light[mid]);
+  // The four points round this dot. How far it has moved is worked out for this very place between them: the way of a neighbour, a thousandth too long, once pushed all detail a third of a dot outwards.
+  let sx = select(-1, 1, from1.x > 0.0); let sy = select(-SIDE, SIDE, from1.y > 0.0); let part = min(abs(from1), vec2<f32>(1.0)); let four = vec4<i32>(mid, mid + sx, mid + sy, mid + sy + sx);
+  let go = mix(mix(went[four.x], went[four.y], part.x), mix(went[four.z], went[four.w], part.x), part.y); let holds = hi.a; let was = uv - go;
+  if (holds <= 0.0 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { // seen for the first time: nothing but the points painted now
+    var sum = vec3<f32>(0.0); var weight = 0.0;
+    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let c = vec4<f32>(shown[mid + y * SIDE + x]); let off = from1 - vec2<f32>(f32(x), f32(y)); let taper = max(1.0 - dot(off, off) * 0.25, 0.0); let w = taper * taper * taper * taper * c.a; sum += c.rgb * w; weight += w; } }
+    var now = vec3<f32>(shown[mid].rgb); if (weight <= 0.00001 && shown[mid].a < 0.5) { now = pastOf(was * wide, wide, origin).rgb; /* everything here rests: the picture so far is all there is, or a black dot flashes up */ } else if (weight > 0.00001) { now = clamp(sum / weight, max(lo.rgb, vec3<f32>(0.0)), hi.rgb); }
+    textureStore(into, vec2<i32>(dot1), vec4<f32>(back(now), 1.0 + sqrt(lo.a) * 0.98)); return;
+  }
+  // What is known of this place: the picture so far, moved here. It is put right by what the points painted now say it should have shown there: not by laying their coarse colours over it.
+  let old = pastOf(was * wide, wide, origin); let unevenWas = fract(old.a) / 0.98; let uneven = max(lo.a, unevenWas * unevenWas * 0.94);
+  // A point speaks for the dot it hits and hardly for those beside it, or detail would be lost. But where little is known, as on the snow that rushes towards him and grows with every picture, it has to speak for all of them: else the dots that were hit stand among the others as little squares.
+  let o2 = vec4<f32>(part, 1.0 - part) * (wide / size).xyxy; let w1 = exp(o2 * o2 * -mix(0.7, E.tune.y, smoothstep(0.5, 2.0, floor(old.a) * 0.25 * holds)));
+  let near2 = array<f32, 4>(w1.x * w1.y, w1.z * w1.y, w1.x * w1.w, w1.z * w1.w); var fix = vec3<f32>(0.0); var close = 0.0;
+  for (var i = 0; i < 4; i++) { let o = four[i]; if (shown[o].a < 0.5) { continue; }
+    var r = vec3<f32>(wrong[o].rgb); if (wrong[o].a < 0.5) { r = vec3<f32>(shown[o].rgb) - old.rgb; } // a point that something else hid a picture ago has no past of its own: then it is compared with what is known of this dot
+    fix += r * near2[i]; close += near2[i]; }
+  let known = min(floor(old.a) * 0.25 * holds + close, max(E.tune.z, 15.0 / (1.0 + length(go * wide)))); let out = clamp(old.rgb + new_.rgb + (fix - new_.rgb * close) / max(known, close + 0.0001), lo.rgb, hi.rgb);
+  textureStore(into, vec2<i32>(dot1), vec4<f32>(back(clamp(out, vec3<f32>(0.0), vec3<f32>(0.9995))), max(floor(known * 4.0 + 0.5) + sqrt(uneven) * 0.98, 0.01)));
 }
 
 @compute @workgroup_size(${dots}, ${dots})
 fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) tile: vec3<u32>, @builtin(local_invocation_index) k: u32) {
   let size = vec2<f32>(textureDimensions(colour)); let wide = vec2<f32>(textureDimensions(before)); let last = vec2<i32>(size) - 1; let ratio = size / wide;
   let corner = vec2<i32>(round((vec2<f32>(tile.xy * ${dots}u) + 0.5) * ratio - (0.5 + E.jitter))) - 1;
-  let marks = E.edges.z > 0.5; var him = marks && textureLoad(rim, vec2<i32>(id.xy), 0).r >= 0.5; var sorts1 = select(1u, 2u, him);
   for (var i = k; i < POINTS; i += ${dots * dots}u) {
-    let q = clamp(corner + vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)), vec2<i32>(0), last); let c = textureLoad(colour, q, 0); let d = textureLoad(depth, q, 0); let told = textureLoad(moved, q, 0); let him = marks && told.z < -0.5; shownDepth[i] = d; went[i] = wayOf(told.xy * vec2<f32>(0.5, -0.5), (vec2<f32>(q) + 0.5 + E.jitter) / size, d, size); sorts1 |= select(1u, 2u, him);
-    if (c.a <= -0.5) { shown[i] = C(0.0); } else { shown[i] = C(vec4<f32>(tone(sound(c.rgb)), select(1.0, 2.0, him))); }
+    let q = clamp(corner + vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)), vec2<i32>(0), last); let c = textureLoad(colour, q, 0); let d = textureLoad(depth, q, 0); let told = textureLoad(moved, q, 0); light[i] = C(0.0, 0.0, 0.0, H(textureLoad(edges, q, 0).r)); shownDepth[i] = d; went[i] = wayOf(told.xy * vec2<f32>(0.5, -0.5), (vec2<f32>(q) + 0.5 + E.jitter) / size, d, size);
+    if (c.a <= -0.5) { shown[i] = C(0.0); } else { shown[i] = C(vec4<f32>(tone(sound(c.rgb)), 1.0)); }
   }
   let middle = clamp(vec2<i32>((vec2<f32>(tile.xy * ${dots}u) + ${dots / 2}.0) * ratio), vec2<i32>(0), last); let origin = vec2<i32>(round(vec2<f32>(tile.xy * ${dots}u) + ${dots / 2}.0 - textureLoad(moved, middle, 0).xy * vec2<f32>(0.5, -0.5) * wide)) - PAST / 2; let edge = vec2<i32>(wide) - 1;
-  for (var i = k; i < ${past * past}u; i += ${dots * dots}u) { let c = textureLoad(before, clamp(origin + vec2<i32>(i32(i % ${past}u), i32(i / ${past}u)), vec2<i32>(0), edge), 0); pastHere[i] = C(vec4<f32>(tone(c.rgb), c.a)); sorts1 |= select(1u, 2u, marks && c.a < 0.0); }
-  atomicOr(&sorts, sorts1); workgroupBarrier(); let both = atomicLoad(&sorts) == 3u;
+  for (var i = k; i < ${past * past}u; i += ${dots * dots}u) { let c = textureLoad(before, clamp(origin + vec2<i32>(i32(i % ${past}u), i32(i / ${past}u)), vec2<i32>(0), edge), 0); pastHere[i] = C(vec4<f32>(tone(c.rgb), c.a)); }
+  workgroupBarrier();
   for (var i = k; i < POINTS; i += ${dots * dots}u) {
-    wrong[i] = C(0.0); if (shown[i].a < 0.5) { continue; }
+    wrong[i] = C(0.0); if (shown[i].a < 0.5 || light[i].a > 0.5) { continue; } // where an edge runs through it, each dot has a look of its own
     let q = clamp(corner + vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)), vec2<i32>(0), last); let was = (vec2<f32>(q) + 0.5 + E.jitter) / size - went[i];
     if (any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { continue; }
-    if (both) { let old = pastSort(was * wide, wide, origin, shown[i].a > 1.5); if (old.a >= 0.0) { wrong[i] = C(vec4<f32>(vec3<f32>(shown[i].rgb) - old.rgb, 1.0)); } continue; }
+    let o = vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)); let a = max(o - 1, vec2<i32>(0)); let b = min(o + 1, vec2<i32>(SIDE - 1)); var near1 = 0.0; for (var y = a.y; y <= b.y; y++) { for (var x = a.x; x <= b.x; x++) { near1 = max(near1, shownDepth[y * SIDE + x]); } }
+    if (frontAt(was) > near1 * 1.25) { light[i].a = -1.0; continue; } // something stood in front there a picture ago that has gone on: how far the past was off says nothing, and what it said once stood beside everything that moves as white and dark specks
     wrong[i] = C(vec4<f32>(vec3<f32>(shown[i].rgb) - pastFour(was * wide, wide, origin), 1.0));
   }
   workgroupBarrier();
   for (var i = k; i < POINTS; i += ${dots * dots}u) { let o = vec2<i32>(i32(i % ${side}u), i32(i / ${side}u)); if (all(o > vec2<i32>(0)) && all(o < vec2<i32>(SIDE - 1))) { compare(i32(i), clamp(corner + o, vec2<i32>(0), last), size); } }
   workgroupBarrier();
-  let uv = (vec2<f32>(id.xy) + 0.5) / wide; if (any(uv > vec2<f32>(1.0))) { return; }
-  let at = uv * size; let here = vec2<i32>(round(at - (0.5 + E.jitter))); let home = clamp(here - corner, vec2<i32>(1), vec2<i32>(SIDE - 2)); let mid = home.y * SIDE + home.x; let from1 = at - (vec2<f32>(here) + 0.5 + E.jitter);
-  if (both) {
-    var same = 0; for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { same += select(0, 1, (shown[mid + y * SIDE + x].a > 1.5) == him); } }
-    if (same == 0) { him = !him; same = 9; } // no point shows what should be here: then it is what they show
-    if (same == 9) { let p = vec2<i32>(floor((uv - went[mid]) * wide - 0.5)) - 2 - origin; if (any(p < vec2<i32>(0)) || any(p > vec2<i32>(PAST - 6))) { same = 0; } else { for (var i = 0; i < 36; i++) { if ((pastHere[(p.y + i / 6) * PAST + p.x + i % 6].a < 0.0) != him) { same = 0; break; } } } }
-    if (same < 9) { let c = rimDot(him, mid, from1, uv, size, wide, origin); textureStore(into, vec2<i32>(id.xy), vec4<f32>(c.rgb, select(c.a, -c.a, him))); return; }
+  let uv = (vec2<f32>(id.xy) + 0.5) / wide; let at = uv * size; let here = vec2<i32>(round(at - (0.5 + E.jitter))); let home = clamp(here - corner, vec2<i32>(1), vec2<i32>(SIDE - 2)); let mid = home.y * SIDE + home.x;
+  if (all(uv < vec2<f32>(1.0))) { if (light[mid].a > 0.5) { atomicOr(&edged[k >> 5u], 1u << (k & 31u)); } else { plainDot(id.xy, corner, origin, uv, at, size, wide, mid, at - (vec2<f32>(here) + 0.5 + E.jitter)); } }
+  workgroupBarrier();
+  if (k == 0u) {
+    var any_ = 0u; for (var i = 0u; i < ${(dots * dots) / 32}u; i++) { any_ |= atomicLoad(&edged[i]); }
+    if (any_ != 0u) { let slot = atomicAdd(&count[0], 1u) * ${(dots * dots) / 32 + 1}u; todo[slot] = tile.x | (tile.y << 16u); for (var i = 0u; i < ${(dots * dots) / 32}u; i++) { todo[slot + 1u + i] = atomicLoad(&edged[i]); } }
   }
-  let sign1 = select(1.0, -1.0, him); let lo = vec4<f32>(low[mid]); let hi = vec4<f32>(high[mid]); let new_ = vec4<f32>(light[mid]); let outline = new_.a > 0.0;
-  // The four points round this dot.
-  let sx = select(-1, 1, from1.x > 0.0); let sy = select(-SIDE, SIDE, from1.y > 0.0); let part = min(abs(from1), vec2<f32>(1.0)); let four = vec4<i32>(mid, mid + sx, mid + sy, mid + sy + sx);
-  // Where a thing stands in front of another, everything beside its edge moves with it and is put right by all points, those that show it and those that show what lies behind: what is known there is by how much it covers each dot, and that grows
-  // with every picture. When each dot was given wholly to one of the two, guessed anew from other points every time, a crest crawled in stairs with dark teeth. Out of its reach what lies behind goes its own way.
-  // Everywhere else the way is worked out for this very place between the points round it: that of a neighbour, a thousandth too long, once pushed all detail a third of a dot outwards.
-  var go = went[mid]; var holds = hi.a; let line = new_.a * new_.a * 0.8; let deep = vec4<f32>(shownDepth[four.x], shownDepth[four.y], shownDepth[four.z], shownDepth[four.w]); var beside_ = false;
-  if (outline) {
-    beside_ = any(deep >= vec4<f32>(line)) || frontAt(uv - lead[mid]) >= line;
-    if (beside_) { go = lead[mid]; } else { holds = select(0.0, 1.0, frontAt(uv - go) < line); }
-  } else { go = mix(mix(went[four.x], went[four.y], part.x), mix(went[four.z], went[four.w], part.x), part.y); }
-  let was = uv - go;
-  if (holds <= 0.0 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { // seen for the first time: nothing but the points painted now
-    var sum = vec3<f32>(0.0); var weight = 0.0;
-    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = mid + y * SIDE + x; let c = vec4<f32>(shown[o]); let off = from1 - vec2<f32>(f32(x), f32(y)); let d2 = dot(off, off); let taper = max(1.0 - d2 * 0.25, 0.0); let w = select(1.0 - d2, select(0.0, taper, beside_ || shownDepth[o] < line), outline) * taper * taper * taper * c.a; sum += c.rgb * w; weight += w; } }
-    var now = vec3<f32>(shown[mid].rgb); if (weight <= 0.00001 && shown[mid].a < 0.5) { now = vec3<f32>(pastOf(was * wide, wide, origin, true).rgb); /* everything here rests: the picture so far is all there is, or a black dot flashes up */ } else if (weight > 0.00001) { now = clamp(sum / weight, max(lo.rgb, vec3<f32>(0.0)), hi.rgb); } textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(now), sign1 * (1.0 + sqrt(lo.a) * 0.98))); return;
+}`;
+
+/** The dots at an edge. The nine looks round each say what stands in front there and how it moves, between which colours the dot lies, and what it shows now, each by how near it is; and it keeps only a past that was the same thing. */
+export const edgeRoom = (half, { dots }) => (dots + 4) ** 2 * (half ? 16 : 28); // bytes on the chip for one square
+export const edgeCode = (half, { dots } = kinds[1], row = dots + 4) => `${half ? 'enable f16;' : ''}
+${eye}@group(0) @binding(7) var into: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var<storage, read_write> todo: array<u32>;
+@group(0) @binding(9) var colour4: texture_multisampled_2d<f32>; // what lies at four places inside of each point (src/looks.js)
+@group(0) @binding(10) var depth4: texture_depth_multisampled_2d; @group(0) @binding(11) var moved4: texture_multisampled_2d<f32>;
+${basics}const CAP = 8.0; const LEAST = 1.5; const PACE = 60.0; const GROW = 2.0; const SAME = 1.12; const WIDE = 2.0; const GIVE = 1.25; const APART = 1.3; const PLAY = 0.3; const BROAD = 0.5; 
+// Was the same thing to be seen there a picture ago? d: how near it is now. 0: no; else how much of what was known still holds, for what comes nearer was smaller then, and known more coarsely.
+fn sameAt(p: vec2<f32>, d: f32) -> f32 {
+  let n = vec2<i32>(textureDimensions(depthWas)); let c = vec2<i32>(floor(p * vec2<f32>(n) - 0.5));
+  for (var i = 0; i < 4; i++) {
+    let q = clamp(c + vec2<i32>(i & 1, i >> 1u), vec2<i32>(0), n - 1); let was = textureLoad(depthWas, q, 0); if (max(was, d) < 0.00002) { return 1.0; }
+    let e = (vec2<f32>(q) + 0.5) / vec2<f32>(n); let b = E.seen * vec4<f32>(e.x * 2.0 - 1.0, 1.0 - e.y * 2.0, was, 1.0); let z = b.z / b.w; let now = 1.0 - ((E.nearFar.x + z) * E.nearFar.y) / ((E.nearFar.y - E.nearFar.x) * z);
+    if ((now < d * SAME + 0.000002 && d < now * SAME + 0.000002) || (was < d * SAME && d < was * SAME)) { return min(pow(was / d, GROW), 1.0); }
   }
-  // What is known of this place: the picture so far, moved here. It is put right by what the points painted now say it should have shown there: not by laying their coarse colours over it.
-  let old = pastOf(was * wide, wide, origin, outline); let note = abs(old.a); let unevenWas = fract(note) / 0.98; let uneven = max(lo.a, unevenWas * unevenWas * 0.94);
-  // A point speaks for the dot it hits and hardly for those beside it, or detail would be lost. But where little is known, as on the snow that rushes towards him and grows with every picture, it has to speak for all of them: else the dots that were hit stand among the others as little squares.
-  let o2 = vec4<f32>(part, 1.0 - part) * (wide / size).xyxy; let w1 = exp(o2 * o2 * -mix(0.7, E.tune.y, smoothstep(0.5, 2.0, floor(note) * 0.25 * holds))); var r0 = vec4<f32>(wrong[four.x]); var r1 = vec4<f32>(wrong[four.y]); var r2 = vec4<f32>(wrong[four.z]); var r3 = vec4<f32>(wrong[four.w]);
-  if (beside_) { r0 = beside(four.x, corner, go, size, wide, origin); r1 = beside(four.y, corner, go, size, wide, origin); r2 = beside(four.z, corner, go, size, wide, origin); r3 = beside(four.w, corner, go, size, wide, origin); }
-  let near2 = vec4<f32>(w1.x * w1.y, w1.z * w1.y, w1.x * w1.w, w1.z * w1.w) * vec4<f32>(r0.a, r1.a, r2.a, r3.a); let close = near2.x + near2.y + near2.z + near2.w;
-  let fix = r0.rgb * near2.x + r1.rgb * near2.y + r2.rgb * near2.z + r3.rgb * near2.w - new_.rgb * close;
-  let known = min(floor(note) * 0.25 * holds + close, max(select(E.tune.z, 8.0, beside_), 15.0 / (1.0 + length(go * wide)))); let out = clamp(old.rgb + new_.rgb + fix / max(known, close + 0.0001), lo.rgb, hi.rgb);
-  textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(clamp(out, vec3<f32>(0.0), vec3<f32>(0.9995))), sign1 * max(floor(known * 4.0 + 0.5) + sqrt(uneven) * 0.98, 0.01)));
+  return 0.0;
+}
+alias H = ${half ? 'f16' : 'f32'};
+// The look nearest to each dot of this square and to the two rows round it, fetched once: every dot beside it asks for the same. Its colour, pressed together (tone; a: 0 where the point rests), how near it is, and where it lies, counted from the middle of the dot, in dots.
+const ROW = ${row}; var<workgroup> tints: array<vec4<H>, ${row * row}>; var<workgroup> depths: array<f32, ${row * row}>; var<workgroup> aside: array<vec2<H>, ${row * row}>;
+fn lookOf(p: vec2<f32>, last: vec2<i32>) -> vec3<i32> { let c = p - E.jitter; let h = floor(c); let f = c - h; return vec3<i32>(clamp(vec2<i32>(h), vec2<i32>(0), last), select(0, 1, f.x > 0.5) + select(0, 2, f.y > 0.5)); } // the look nearest to a place
+const LOOKS = array<vec2<f32>, 4>(vec2<f32>(-0.125, -0.375), vec2<f32>(0.375, -0.125), vec2<f32>(-0.375, 0.125), vec2<f32>(0.125, 0.375)); // where, counted from its middle
+@compute @workgroup_size(${dots}, ${dots})
+fn main(@builtin(workgroup_id) one: vec3<u32>, @builtin(local_invocation_index) k: u32) {
+  // The k-th of the marked dots of this square.
+  let slot = one.x * ${(dots * dots) / 32 + 1}u; let tile = todo[slot]; let size = vec2<f32>(textureDimensions(colour)); let wide = vec2<f32>(textureDimensions(before)); let last = vec2<i32>(size) - 1; let ratio = size / wide;
+  let first = vec2<f32>(vec2<u32>(tile & 65535u, tile >> 16u) * ${dots}u) - 1.5;
+  for (var j = k; j < ${row * row}u; j += ${dots * dots}u) {
+    let p = (first + vec2<f32>(f32(j % ${row}u), f32(j / ${row}u))) * ratio; let l = lookOf(p, last); let c = textureLoad(colour4, l.xy, l.z); depths[j] = textureLoad(depth4, l.xy, l.z);
+    tints[j] = vec4<H>(vec4<f32>(tone(sound(c.rgb)), select(0.0, 1.0, c.a > -0.5))); aside[j] = vec2<H>((vec2<f32>(l.xy) + 0.5 + E.jitter + LOOKS[l.z] - p) / ratio);
+  }
+  workgroupBarrier();
+  var left = k; var i = 0u; var word = 0u;
+  for (; i < ${(dots * dots) / 32}u; i++) { word = todo[slot + 1u + i]; let n = countOneBits(word); if (left < n) { break; } left -= n; } if (i == ${(dots * dots) / 32}u) { return; }
+  var bit = 0u; for (var s = 16u; s > 0u; s >>= 1u) { let n = countOneBits(extractBits(word, bit, s)); if (left >= n) { left -= n; bit += s; } }
+  let nr = i * 32u + bit; let id = vec2<u32>(tile & 65535u, tile >> 16u) * ${dots}u + vec2<u32>(nr % ${dots}u, nr / ${dots}u);
+  let uv = (vec2<f32>(id) + 0.5) / wide; let at = uv * size; let mid = (i32(nr / ${dots}u) + 2) * ROW + i32(nr % ${dots}u) + 2;
+  var front = -1.0; var low = 2.0; var nearest = vec2<i32>(0); let deep = depths[mid]; let rests = tints[mid].a < 0.5;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let d = depths[mid + y * ROW + x]; low = min(low, d); if (d > front) { front = d; nearest = vec2<i32>(x, y); } } }
+  let at4 = lookOf(at + vec2<f32>(nearest) * ratio, last); let go = wayOf(textureLoad(moved4, at4.xy, at4.z).xy * vec2<f32>(0.5, -0.5), (vec2<f32>(at4.xy) + 0.5 + E.jitter + LOOKS[at4.z]) / size, front, size); let was = uv - go; let len = length(go * wide); let mine = own;
+  // Where one thing ends well before another, the edge is laid anew through the looks round the dot: how much of the front one is there, each look the less the further off, made as steep again as an edge is.
+  // The 13 nearest do where the pictures before this one help; whatever moves by itself has only this one, and takes 25: its outline slides over the cloth, and a past that is a hair off gave it teeth.
+  var top = front; if (mine) { for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) { let d = depths[mid + y * ROW + x]; top = max(top, d); low = min(low, d); } } }
+  let two = top > low * APART + 0.00001; var out = vec4<f32>(0.0, 0.0, 0.0, 1.0); var lo = vec3<f32>(2.0); var hi = vec3<f32>(-2.0); var n = 0.0; // lo, hi: between what the past may lie
+  if (two) {
+    let cut = sqrt(max(low, top * 0.06) * top); var all_ = vec2<f32>(0.0); var tint = array<vec4<f32>, 2>(); var most = vec2<f32>(0.0); var next = array<vec2<i32>, 2>();
+    for (var y = -2; y <= 2; y++) { let far = select(2 - abs(y), 2, mine); for (var x = -far; x <= far; x++) {
+      let o = mid + y * ROW + x; let c = vec4<f32>(tints[o]); let k2 = select(0, 1, depths[o] > cut);
+      let e = vec2<f32>(aside[o]) + vec2<f32>(f32(x), f32(y)); let w = exp(-BROAD * dot(e, e)); all_[k2] += w; tint[k2] += vec4<f32>(c.rgb, 1.0) * w * c.a; if (w > most[k2]) { most[k2] = w; next[k2] = vec2<i32>(x, y); }
+    } }
+    let much = clamp((all_.y / (all_.x + all_.y) - 0.5) * select(1.5, 1.75, mine) + 0.5, 0.0, 1.0);
+    for (var s = 0; s < 2; s++) { // What rests was not painted this time: its colour is the one the middle of its point had a picture ago. There it was clean, or it would not rest ("resting" in src/terrain-view.js).
+      if (tint[s].a > 0.0) { tint[s] /= tint[s].a; continue; } if (all_[s] == 0.0) { continue; }
+      let l = lookOf(at + vec2<f32>(next[s]) * ratio, last); let p = (vec2<f32>(l.xy) + 0.5 + E.jitter + LOOKS[l.z]) / size; let then = p - wayOf(textureLoad(moved4, l.xy, l.z).xy * vec2<f32>(0.5, -0.5), p, depths[mid + next[s].y * ROW + next[s].x], size) - LOOKS[l.z] / size;
+      tint[s] = vec4<f32>(tone(textureLoad(before, clamp(vec2<i32>(then * wide), vec2<i32>(0), vec2<i32>(wide) - 1), 0).rgb), 1.0);
+    }
+    out = vec4<f32>(mix(tint[0].rgb, tint[1].rgb, much), 1.0); let play = abs(tint[1].rgb - tint[0].rgb) * PLAY + 0.004; lo = out.rgb - play; hi = out.rgb + play;
+  } else {
+    var sum1 = vec3<f32>(0.0); var sum2 = vec3<f32>(0.0); var now = vec4<f32>(0.0);
+    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+      let o = mid + y * ROW + x; let c = vec4<f32>(tints[o]); if (c.a < 0.5) { continue; }
+      let t = c.rgb; lo = min(lo, t); hi = max(hi, t); sum1 += t; sum2 += t * t; n += 1.0; let e = vec2<f32>(aside[o]) + vec2<f32>(f32(x), f32(y)); now += vec4<f32>(t, 1.0) * exp(-WIDE * dot(e, e));
+    } }
+    out = vec4<f32>(now.rgb / max(now.a, 0.0001), 1.0); let m = sum1 / max(n, 1.0); let give = sqrt(max(sum2 / max(n, 1.0) - m * m, vec3<f32>(0.0))) * GIVE + 0.004; lo = max(lo - 0.004, m - give); hi = min(hi + 0.004, m + give);
+  }
+  if (!(two && mine)) { // what moves by itself is this picture's alone at its outline
+  var still1 = 0.0; if (all(was >= vec2<f32>(0.0)) && all(was <= vec2<f32>(1.0))) { still1 = sameAt(was, front); }
+  if (still1 > 0.0 || (!two && n < 0.5)) { // that all of it rests and was hidden can hardly be: then the picture so far is all there is
+    let old = pastFar(was * wide, wide);
+    let known = min(floor(old.a) * 0.25 * still1 + 1.0, max(clamp(PACE / (1.0 + len), LEAST, CAP), 15.0 / (1.0 + len)));
+    if (rests && !two) { out = vec4<f32>(old.rgb, known); } else { out = vec4<f32>(clamp(old.rgb + (out.rgb - old.rgb) / known, lo, hi), known); }
+  } else if (!two) { // seen for the first time: from all points round it that show the same thing, or it would stand there as a speck
+    var sum = out.rgb * 0.5; var weight = 0.5; let here = vec2<i32>(round(at - (0.5 + E.jitter)));
+    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+      let q = clamp(here + vec2<i32>(x, y), vec2<i32>(0), last); let d = textureLoad(depth, q, 0); if (d > deep * SAME || deep > d * SAME) { continue; } let c = textureLoad(colour, q, 0); if (c.a <= -0.5) { continue; }
+      let e = vec2<f32>(q) + 0.5 + E.jitter - at; let w = max(1.0 - dot(e, e) * 0.25, 0.0); sum += tone(sound(c.rgb)) * w * w * w; weight += w * w * w;
+    } }
+    out = vec4<f32>(sum / weight, 1.0);
+  }
+  }
+  textureStore(into, vec2<i32>(id), vec4<f32>(back(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(0.9995))), floor(out.a * 4.0 + 0.5) + 0.98)); // as uneven as can be: what lies beside an edge never rests
 }`;
 
 // The six weights for a place between two points, for 33 steps from one to the next: the ones that change waves of three dots and longer least, never drift, and hardly ever make one larger.
@@ -233,7 +278,7 @@ export const curve = (edge = 0.28, soft = 0.07) => {
   return out;
 };
 
-// The usual cubic one, for outlines, as six weights too.
+// The usual cubic one, for dots little is known of, as six weights too.
 const short = s => {
   const out = new Float32Array((PHASES + 1) * 8);
   for (let i = 0; i <= PHASES; i++) { const f = i / PHASES, g = 1 - f, a = s * f * g * g, d = s * g * f * f, c = f * (-s + f * (2 * s + 3 - (s + 2) * f)); out.set([0, a, 1 - a - c - d, c, d, 0], i * 8); }
@@ -242,6 +287,7 @@ const short = s => {
 
 const still = new Matrix4(), seen = new Matrix4(), back = new Matrix4(), OWN = 52; // numbers before the table of the curves
 export class Squares {
+  /** The scene must be painted with four looks a point (src/looks.js), but for `plain`. */
   constructor(renderer) {
     this.renderer = renderer;
     this.device = renderer.backend.device;
@@ -251,24 +297,27 @@ export class Squares {
     this.numbers = this.device.createBuffer({ size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sampler = this.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const on = GPUShaderStage.COMPUTE, seen = (sampleType, binding) => ({ binding, visibility: on, texture: { sampleType } }), soft = 'float', flat = 'unfilterable-float';
-    this.frame = this.device.createBindGroupLayout({ label: 'smoothing', entries: [{ binding: 0, visibility: on, buffer: {} }, seen(flat, 1), seen('depth', 2), seen(flat, 3), seen('depth', 4), seen(soft, 5), { binding: 6, visibility: on, sampler: {} }, { binding: 7, visibility: on, storageTexture: { format: 'rgba16float' } }, seen(flat, 8)] });
+    this.frame = this.device.createBindGroupLayout({ label: 'smoothing', entries: [{ binding: 0, visibility: on, buffer: {} }, seen(flat, 1), seen('depth', 2), seen(flat, 3), seen('depth', 4), seen(soft, 5), { binding: 6, visibility: on, sampler: {} }, { binding: 7, visibility: on, storageTexture: { format: 'rgba16float' } }, { binding: 8, visibility: on, buffer: { type: 'storage' } }, ...[9, 10, 11].map(binding => ({ binding, visibility: on, texture: { sampleType: binding === 10 ? 'depth' : flat, multisampled: true } })), seen(flat, 12)] });
+    this.tally = this.device.createBindGroupLayout({ label: 'smoothing: how many edges', entries: [{ binding: 0, visibility: on, buffer: { type: 'storage' } }] });
+    this.count = this.device.createBuffer({ label: 'smoothing: how many edges', size: 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST });
+    this.device.queue.writeBuffer(this.count, 0, new Uint32Array([0, 1, 1]));
+    this.counts = this.device.createBindGroup({ layout: this.tally, entries: [{ binding: 0, resource: { buffer: this.count } }] });
     this.change();
     this.kept = [];
   }
   /** Makes the programs, one for each size of a square; f changes their text (for measuring). */
   change(f = t => t, half = this.device.features.has('shader-f16'), most = this.device.limits.maxComputeWorkgroupStorageSize) {
-    const { device } = this, layout = device.createPipelineLayout({ bindGroupLayouts: [this.frame] });
-    this.pipes = kinds.map(kind => room(half, kind) <= most && device.createComputePipeline({ label: `smoothing ${kind.dots}`, layout, compute: { module: device.createShaderModule({ label: 'smoothing', code: f(code(half, kind)) }), entryPoint: 'main' } }));
+    const { device } = this, make = (label, text, ...groups) => device.createComputePipeline({ label, layout: device.createPipelineLayout({ bindGroupLayouts: [this.frame, ...groups] }), compute: { module: device.createShaderModule({ label, code: f(text) }), entryPoint: 'main' } });
+    this.pipes = kinds.map(kind => room(half, kind) <= most && [make(`smoothing ${kind.dots}`, code(half, kind), this.tally), make(`smoothing edges ${kind.dots}`, edgeCode(half, kind))]);
   }
   /** taau: the node of src/taau.js, its history and its aim already changed places. */
   run(taau) {
     const { renderer, device, data } = this, own = t => renderer.backend.get(t).texture, r = taau._reprojection, into = taau._resolveRenderTarget;
     for (const target of [into, taau._historyRenderTarget]) if (!own(target.texture)) renderer.initRenderTarget(target);
     const things = [taau.velocityNode.value, taau.depthNode.value, taau.beautyNode.value, r.previousDepthNode.value, taau._historyRenderTarget.texture, into.texture].map(own);
-    const rim = (taau.outline && own(taau.outline.target.texture)) ?? (this.none ??= device.createTexture({ size: [1, 1], format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING }));
     if (things.some(t => !t)) return false;
     const { x, y } = taau._jitterOffset.value, near = taau._cameraNearFar.value;
-    data.set([x, y, near.x, near.y, ...[taau.fades, taau.depthThreshold, taau.edgeDepthDiff, taau.young], ...taau.tune, ...taau.doubt, ...taau.edges, taau.outline?.on && !this.plain ? 1 : 0, 0], 32);
+    data.set([x, y, near.x, near.y, ...[taau.fades, taau.depthThreshold, taau.edgeDepthDiff, taau.young], ...taau.tune, ...taau.doubt, ...taau.edges, 0, 0], 32);
     // from where a point is to be seen now to where it was, both without the shaking of the lens, in one step of double precision: here the numbers are kilometres
     const lens = taau._originalProjectionMatrix;
     still.copy(this.lensWas ?? lens).multiply(r.previousCameraViewMatrix.value).multiply(r.cameraWorldMatrix.value).multiply(back.copy(lens).invert());
@@ -277,15 +326,20 @@ export class Squares {
     data.set(seen.copy(r.cameraViewMatrix.value).multiply(r.previousCameraWorldMatrix.value).multiply(r.previousCameraProjectionMatrixInverse.value).elements, 16);
     device.queue.writeBuffer(this.numbers, 0, data);
     if (this.plain) return this.plain.run(this.numbers, this.sampler, things), true;
-    things.push(rim); const [moved, depth, colour, depthWas, before, aim] = things;
+    const { of, deep, moved4, edges: marks } = taau.looks; things.push(of, deep, moved4, marks);
+    const [moved, depth, colour, depthWas, before, aim] = things;
+    const squares = Math.ceil(aim.width / 8) * Math.ceil(aim.height / 8) * 12; // bytes: enough for either size
+    if (!(this.todo?.size >= squares)) { this.todo?.destroy(); this.todo = device.createBuffer({ label: 'smoothing: edges', size: squares, usage: GPUBufferUsage.STORAGE }); this.kept = []; }
     let group = this.kept.find(q => q.things.every((t, i) => t === things[i]));
     if (!group) {
       const only = t => t.createView({ aspect: 'depth-only' });
-      group = { things, made: device.createBindGroup({ layout: this.frame, entries: [{ buffer: this.numbers }, moved.createView(), only(depth), colour.createView(), only(depthWas), before.createView(), this.sampler, aim.createView(), rim.createView()].map((resource, binding) => ({ binding, resource })) }) };
+      group = { things, made: device.createBindGroup({ layout: this.frame, entries: [{ buffer: this.numbers }, moved.createView(), only(depth), colour.createView(), only(depthWas), before.createView(), this.sampler, aim.createView(), { buffer: this.todo }, of.createView(), only(deep), moved4.createView(), marks.createView()].map((resource, binding) => ({ binding, resource })) }) };
       this.kept = [...this.kept.slice(-3), group]; // the two pictures change places every time
     }
-    const n = this.pipes[0] ? kindFor(colour.width / aim.width) : 1, { dots } = kinds[n], e = device.createCommandEncoder({ label: 'smoothing' }), pass = e.beginComputePass({ label: 'smoothing' });
-    pass.setPipeline(this.pipes[n]); pass.setBindGroup(0, group.made); pass.dispatchWorkgroups(Math.ceil(aim.width / dots), Math.ceil(aim.height / dots)); pass.end();
+    const n = this.pipes[0] ? kindFor(colour.width / aim.width) : 1, { dots } = kinds[n], e = device.createCommandEncoder({ label: 'smoothing' }); e.clearBuffer(this.count, 0, 4);
+    const pass = e.beginComputePass({ label: 'smoothing' }), [plain, edges] = this.pipes[n];
+    pass.setPipeline(plain); pass.setBindGroup(0, group.made); pass.setBindGroup(1, this.counts); pass.dispatchWorkgroups(Math.ceil(aim.width / dots), Math.ceil(aim.height / dots));
+    pass.setPipeline(edges); pass.dispatchWorkgroupsIndirect(this.count, 0); pass.end();
     device.queue.submit([e.finish()]);
     return true;
   }

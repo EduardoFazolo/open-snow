@@ -22,7 +22,8 @@ export function finer({ backend }) {
   const make = backend.createNodeBuilder.bind(backend);
   backend.createNodeBuilder = (object, renderer) => {
     const builder = make(object, renderer),
-      plain = builder._generateTextureSample.bind(builder);
+      plain = builder._generateTextureSample.bind(builder), told = builder.getOutputType.bind(builder);
+    builder.getOutputType = i => { const type = told(i); return type === 'vec2' ? 'vec4' : type; }; // the motion is kept in two numbers, but how far it covers what lies behind stands in the fourth
     builder._generateTextureSample = (map, name, at, layer, shift, stage = builder.shaderStage) =>
       stage === 'fragment' && !map.isDepthTexture && seen(builder) ? `textureSampleBias( ${[name, name + '_sampler', at, layer, BIAS, shift].filter(Boolean).join(', ')} )` : plain(map, name, at, layer, shift, stage);
     return builder;

@@ -110,7 +110,7 @@ const mark = s => `W/"${s.size}-${s.mtime.getTime()}"`,
   find = path => {
     const at = normalize(path).replace(/^(\.\.[/\\])+/, '');
     if (/(^|[/\\])\./.test(at)) return null;
-    const all = /^[/\\]data[/\\](baked|packed)[/\\]/.test(at) ? [resolve('.' + at)] : ROOTS.map(r => join(r, at));
+    const all = /^[/\\](data[/\\](baked|packed)|mountains)[/\\]/.test(at) ? [resolve('.' + at)] : ROOTS.map(r => join(r, at));
     return all.find(f => existsSync(f) && statSync(f).isFile()) ?? null;
   };
 createServer((ask, answer) => {

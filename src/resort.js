@@ -726,9 +726,10 @@ export class Resort {
   }
   cellAt(x, z) {
     const g = this.ground,
+      w = Math.ceil(g.w / 100),
       i = Math.floor((x - g.west) / 200),
       j = Math.floor((z - g.north) / 200);
-    return i < 0 || j < 0 || i >= 90 || j >= 80 ? null : [this.cells[j * 90 + i], this.cells[j * 90 + i + 1]];
+    return i < 0 || j < 0 || i >= w || j >= Math.ceil(g.h / 100) ? null : [this.cells[j * w + i], this.cells[j * w + i + 1]];
   }
   grow(p) {
     // Riding on, the lists are filled one after the other, a few a picture: all at once was a jolt every 12 m. It begins after 9 m

@@ -619,7 +619,7 @@ export class TerrainView {
       stoneTex = dataTex(stone, 2000, 2000, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter),
       cragTex = dataTex(maps ? crags : coarser(crags, 16320), maps ? 16320 : 8160, crags.length / 16320 / (maps ? 1 : 2), THREE.RedFormat, THREE.UnsignedByteType),
       cragPage = Object.assign(
-        dataTex(cragIdx, Math.ceil(meta.width / 32), meta.height / 32, THREE.RGFormat, THREE.UnsignedByteType),
+        dataTex(cragIdx, Math.ceil(meta.width / 32), Math.ceil(meta.height / 32), THREE.RGFormat, THREE.UnsignedByteType),
         { unpackAlignment: 1 },
       ),
       cragOf = (p, pm, much) => cragFn({ p, pm, much, area: this.area, idx: texture(cragPage), tex: texture(cragTex) });
@@ -642,7 +642,7 @@ export class TerrainView {
         id,
         vec4(lit({ id: maps === 2 ? id : id.mul(2), tex: texture(this.heightTex), peak: texture(this.peakTex), sun: this.sunDir }), 0, 0, 1),
       ).toWriteOnly();
-    })().compute(sw * (sh / BANDS));
+    })().compute(sw * Math.ceil(sh / BANDS)); // rows beyond the last are written nowhere
     // The same for every mountain around, 20 m at a time.
     this.wideTex = Object.assign(new THREE.StorageTexture(2000, 2000), slim);
     Object.assign(this.wideTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -1904,8 +1904,9 @@ export class TerrainView {
     }
     const n = all ? BANDS : Math.min(this.left, quick ? 2 : 1);
     this.left = all ? 0 : this.left - n;
-    const rows = this.shadowTex.image.height / BANDS,
-      home = Math.min(BANDS - 1, Math.max(0, Math.floor(((this.focus.value.y - this.area.value.y) / this.area.value.w) * BANDS)));
+    const { height } = this.shadowTex.image,
+      rows = Math.ceil(height / BANDS),
+      home = Math.min(BANDS - 1, Math.max(0, Math.floor(((this.focus.value.y - this.area.value.y) / this.area.value.w) * (height / rows))));
     for (let i = 0; i < n; i++) {
       if (all) this.nextBand = i;
       else {

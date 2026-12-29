@@ -3,7 +3,7 @@ import { bring, bringOwn } from './bring.js';
 import { mountain } from './mountain.js';
 import { worth } from './packed/packed.js';
 
-const { at, files: there } = mountain.maps; // there: the maps this mountain has, if not all
+const { at, files: there } = mountain.maps; // there: the maps this mountain has, if not all; what is not there is made (lacking.js)
 export const bin = (n, o) => (there && !there.includes(n) ? Promise.resolve(null) : bring(at + n, o)),
   json = async (n, o) => {
     const b = await bin(n, o);
@@ -44,5 +44,5 @@ export function mapFiles() {
   go?.();
   const all = files;
   files = null;
-  return all;
+  return there ? all.then(async got => (await import('./lacking.js')).fill(got)) : all;
 }

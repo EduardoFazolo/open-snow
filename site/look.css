@@ -1,0 +1,19 @@
+/* The hand of the game (src/ui/style.js) for the website: white words on the mountain itself, heavy names and light numbers, no boxes. The font is only fetched where Avenir is missing. */
+@font-face{font-family:Words;src:url(/site/words.woff2) format("woff2");font-weight:400 900;font-display:swap}
+:root{--snow:#fff;--ink:#0b1a2e;--night:10,26,48;--sun:#ffb35c;--out:cubic-bezier(.16,1,.3,1);--green:#3f9b57;--blue:#2f74c8;--red:#c8372f;--black:#1d1d1f;--side:max(5.2vw,20px,env(safe-area-inset-left));color-scheme:dark}
+*{box-sizing:border-box}
+html{height:100%;background:#24253a;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;min-height:100%;color:var(--snow);font:500 16px/1.45 "Avenir Next",Avenir,Words,system-ui,sans-serif;text-shadow:0 1px 14px rgba(8,20,38,.45),0 0 2px rgba(8,20,38,.25);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit;text-shadow:inherit;letter-spacing:inherit;background:none;border:0;padding:0;margin:0;border-radius:0}
+button{cursor:pointer;text-align:inherit}
+a{color:inherit;text-decoration:none}
+svg{display:block;width:1em;height:1em}
+:focus-visible{outline:2px solid var(--sun);outline-offset:6px;border-radius:2px}
+[hidden]{display:none!important}
+.dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.green{background:var(--green)}.blue{background:var(--blue)}.red{background:var(--red)}.black{background:var(--black)}
+.bar{display:flex;gap:3px;height:5px}
+.bar i{border-radius:3px;min-width:4px;box-shadow:0 0 0 1px rgba(255,255,255,.55)}
+@view-transition{navigation:auto}
+::view-transition-group(*){animation-duration:.6s;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01s!important;animation-delay:0s!important;transition-duration:.01s!important}::view-transition-group(*){animation-duration:.01s}}

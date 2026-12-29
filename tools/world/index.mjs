@@ -81,7 +81,7 @@ for (const { geometry, properties: p } of areas.features) {
     base: round(p.statistics.minElevation ?? 0),
     top: round(p.statistics.maxElevation ?? 0),
     lands: [...new Set(p.places.map(q => q.iso3166_1Alpha2))],
-    region: place?.localized?.en?.region ?? '',
+    region: (place?.localized?.en?.region ?? '').replace(/ ([DL])'/g, (_, d) => ` ${d.toLowerCase()}'`),
     towns: [...new Set(p.places.map(q => q.localized?.en?.locality).filter(Boolean))],
     land: place?.localized?.en?.country ?? '',
   });

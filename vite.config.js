@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 // One copy of three.js, bundled up front. If a helper is discovered late, Vite makes a second copy and shaders break.
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 // The sound lab saves its faders straight into the game.
 const lab = {
   name: 'sound-lab',
@@ -31,8 +31,20 @@ const lab = {
     });
   },
 };
+// The front page has its first picture in the page itself, so that it comes before any program: that of the first mountain in site/ready.json.
+const front = {
+  name: 'front',
+  async transformIndexHtml(html) {
+    if (!html.includes('<!--first picture-->')) return html;
+    const [m] = JSON.parse(await readFile(new URL('./site/ready.json', import.meta.url), 'utf8')), at = m && `/maps/${m.id}/`, tall = '(max-aspect-ratio:1/1)'; // prettier-ignore
+    if (!m) return html;
+    return html
+      .replace('<!--first picture-->', `<link rel="preload" as="image" fetchpriority="high" href="${at}tall.webp" media="${tall}"><link rel="preload" as="image" fetchpriority="high" href="${at}wide.webp" media="not all and ${tall}">`)
+      .replace('<!--first view-->', `<picture data-id="${m.id}"><source srcset="${at}tall.webp" media="${tall}"><img class="on" src="${at}wide.webp" alt="" fetchpriority="high" decoding="async"></picture>`);
+  },
+};
 export default defineConfig({
-  plugins: [lab],
+  plugins: [lab, front],
   resolve: { dedupe: ['three'] },
   optimizeDeps: {
     include: [
@@ -45,5 +57,5 @@ export default defineConfig({
       'three/addons/utils/Reprojection.js',
     ],
   },
-  build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html'] } },
+  build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html', 'home.html'] } },
 });

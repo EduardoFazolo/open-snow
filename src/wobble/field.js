@@ -20,12 +20,12 @@ const news = (old, now) => {
 const join = (a, b) => (a ? (b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a) : b);
 
 const PIECE = 128, LEAST = 0.004; // cells; below it nothing is buried yet: many tiny steps cost as much as one
-/** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into. rim: the same as move where its shape shall end earlier. tells: metres round its middle in which the finer picture of earlier riders reaches (`oldWide`). lays: { light, glow, at }: pictures with several layers its light lies in.
+/** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into. rim: the same as move where its shape shall end earlier. tells: metres round its middle in which the finer picture of earlier riders reaches (`oldWide`). hides: he is drawn from a finer map; his track is taken in once he is this many metres on, in one piece, not in every picture. lays: { light, glow, at }: pictures with several layers its light lies in.
  * plain: only what the wind has made (`small`, half as fine, with smaller copies): no tracks, no light. For the snow far from him. */
 export class Field {
-  constructor(renderer, rects, clods, { size, n, m = n, every, move, snap = move, rim = move, edge = 0, fine = false, outer, plain = false, old, older, asks = fine ? W.oldNear : W.oldWide, tells = 0, lays }) {
+  constructor(renderer, rects, clods, { size, n, m = n, every, move, snap = move, rim = move, edge = 0, fine = false, outer, plain = false, old, older, asks = fine ? W.oldNear : W.oldWide, tells = 0, hides = 0, lays }) {
     const device = renderer.backend.device, cell = size / n;
-    Object.assign(this, { renderer, device, size, n, m, every, move, snap, rim, edge, fine, outer, plain, cell, per: n / m, tells });
+    Object.assign(this, { renderer, device, size, n, m, every, move, snap, rim, edge, fine, outer, plain, cell, per: n / m, tells, hides });
     this.mips = Math.log2(move) + 1;
     this.glowMips = Math.min(3, Math.log2(move / this.per) + 1);
     this.A = numbers(device, 96);
@@ -147,9 +147,14 @@ export class Field {
     const { cell, snap } = this, all = (this.waiting ??= []);
     for (const q of pushes) {
       if (q.small) continue; // an arm is thinner than two of its cells
-      const before = q.kind === 1 || q.kind === 6 ? all.slice(-2).find(o => o.kind === q.kind) : null, last = before?.b === q.a ? before : null;
-      if (last && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < 2) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }) });
+      const before = q.kind === 1 || q.kind === 6 ? all.slice(-2).find(o => o.kind === q.kind) : null, last = before?.b === q.a ? before : null, bends = this.hides && last && last.aT[0] * q.bT[0] + last.aT[1] * q.bT[1] + last.aT[2] * q.bT[2] < 0.998; // in a bend one long push would lie beside his track
+      if (last && !bends && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < (this.hides ? 0.8 : 2)) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }) });
       else all.push({ ...q });
+    }
+    if (this.hides) { // the fine map lies over it as far as that: it takes the track just before one sees it here, and all of it in one go. Until then it only goes on with him
+      if (all.length && Math.hypot(x - all[0].a[0], z - all[0].a[2]) < this.hides && (this.waited = (this.waited ?? 0) + 1) < 20 && all.length < W.PUSHES - 12) return [];
+      this.waited = 0; this.waiting = [];
+      return all;
     }
     const still = this.hasShape && Math.floor(x / cell / snap + 0.5) * snap * cell === this.mid.x && Math.floor(z / cell / snap + 0.5) * snap * cell === this.mid.y;
     if (all.length && still && (this.waited = (this.waited ?? 0) + 1) < 3 && all.length < W.PUSHES - 12) return null;
@@ -190,7 +195,8 @@ export class Field {
         const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
         put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, q.was ?? 0]);
         const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 6 ? W.HALF + Math.max(q.much, q.was) * 3 + 0.3 : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
-        const mine = [Math.min(...xs) - room, Math.min(...zs) - room, Math.max(...xs) + room, Math.max(...zs) + room]; box = join(box, mine); if (q.kind !== 6) this.steep = join(this.steep, mine);
+        const less = k => (q.kind === 1 ? W.HALF - Math.max(...[[q.aT, q.aS], [q.bT, q.bS]].map(([T, S]) => Math.min(W.HALF, Math.abs(T[k]) * W.HALF + Math.abs(S[k]) * 0.16))) : 0), wx = room - less(0), wz = room - less(2); // the board is long and slim: no round room for it
+        const mine = [Math.min(...xs) - wx, Math.min(...zs) - wz, Math.max(...xs) + wx, Math.max(...zs) + wz]; box = join(box, mine); if (q.kind !== 6) this.steep = join(this.steep, mine);
       });
       for (const q of now) if (q.kind === 6) this.tall = Math.max(this.tall, q.much + 0.3);
       this.pi[W.PUSHES * 32] = now.length;
@@ -242,7 +248,7 @@ export class Field {
     else {
       const was = this.sun;
       if (!was || was[0] * sun[0] + was[1] * sun[1] + was[2] * sun[2] < 0.999995) { this.sun = sun; if (this.turning === Infinity) this.turning = 0; else this.again = true; }
-      if (this.turning < lit[3] - lit[1]) { const rows = this.hurry ?? 24; lights.push(inLight([lit[0], lit[1] + this.turning, lit[2], lit[1] + this.turning + rows])); this.turning += rows; if (this.turning >= lit[3] - lit[1]) { this.turning = this.again ? 0 : Infinity; this.again = false; } }
+      if (this.turning < lit[3] - lit[1]) { const rows = this.hides ? 8 : 24; lights.push(inLight([lit[0], lit[1] + this.turning, lit[2], lit[1] + this.turning + rows])); this.turning += rows; if (this.turning >= lit[3] - lit[1]) { this.turning = this.again ? 0 : Infinity; this.again = false; } }
     }
     for (const r of lights) this.lighting.over(pass, r);
     for (const r of lights) this.arriving.over(pass, r);

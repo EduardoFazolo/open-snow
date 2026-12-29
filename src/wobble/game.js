@@ -64,7 +64,7 @@ export class WobbleSnow {
     this.wide = field({ size: WIDE.size, n: WIDE.n, m: 1024, every: WIDE.n / 256, move: WIDE.n / 64, snap: WIDE.n / 32, edge: Math.round((16 * WIDE.n) / WIDE.size), tells: 49, old: nobody, older: nobody });
     const m = NEAR.n / 2, lays = MID && { light: picture(device, [m, m, 2], 'rgba16float'), glow: picture(device, [m, m, 2], 'rgba16float') }, cells = MID && MID.n / MID.size;
     // Their picture of 32 m lags a little behind him: this one ends 14 m from its middle.
-    this.mid = MID && field({ size: MID.size, n: MID.n, m, every: MID.n / 256, move: MID.n / 64, snap: MID.n / 32, rim: 2 * cells, edge: Math.round(1.4 * cells), outer: this.wide, asks: oldMid, old: nobody, lays: { ...lays, at: 1 } });
+    this.mid = MID && field({ size: MID.size, n: MID.n, m, every: MID.n / 256, move: MID.n / 64, snap: MID.n / 32, rim: 2 * cells, edge: Math.round(1.4 * cells), hides: 2, outer: this.wide, asks: oldMid, old: nobody, lays: { ...lays, at: 1 } });
     this.near = field({ size: NEAR.size, n: NEAR.n, m, every: NEAR.n / 256, move: NEAR.n / 64, snap: NEAR.n / 32, edge: Math.round((1.5 * NEAR.n) / NEAR.size), fine: true, outer: this.mid ?? this.wide, old: this.old.map, lays: MID && { ...lays, at: 0 } });
     this.vast = field({ size: VAST.size, n: VAST.n, every: VAST.n / 256, move: VAST.n / 64, plain: true });
     this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));

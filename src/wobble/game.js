@@ -6,6 +6,7 @@ import { crystals, clods } from './tiles.js';
 import { WobbleSky } from './sky.js';
 import { Field } from './field.js';
 import { Look, NEAR, MID, WIDE, VAST, skyColor, haze, streaks } from './look.js';
+import { DenseLook } from './dense.js';
 import { lights, usual, between, daylight, cool, shine, dusk } from './lights.js';
 import { Wind } from './wind.js';
 import { Flakes } from './flakes.js';
@@ -30,6 +31,7 @@ const COLD = [0.84, 1, 1.24], NOSE = new THREE.Vector3(), ACROSS = new THREE.Vec
 /** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. Above 1: how hard the wind blows there. */
 const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; const own = (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; if (own < 0.9) return own;
   const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h, (a + b + c + d) / 4, Math.hypot(a - b, c - d) / (2 * REACH)); };
+const DENSE = new URLSearchParams(globalThis.location?.search ?? '').get('dense') === '1'; // a trial: broken snow near him as a dense little cloud (src/wobble/dense.js)
 export class WobbleSnow {
   share = 1;
   wind = new Wind();
@@ -70,7 +72,7 @@ export class WobbleSnow {
     this.layers.push((this.powder = new Powder(device, { nearH: this.near.height, wideH: this.wide.height, nearL: this.near.light, wideL: this.wide.light, skies: this.air1.light, crystals: this.ice })));
     this.throws = new Throw(this.powder, this.#height);
     { const { maps } = this.powder; this.layers.push((this.veils = new Veils(device, maps, this.wind)), (this.flakes = new Flakes(device, maps, this.wind))); }
-    this.look = new Look({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(lays?.light ?? this.near.light), ng: foreign(lays?.glow ?? this.near.glow), ...(MID && { md: foreign(this.mid.detail) }), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) });
+    this.look = new (DENSE ? DenseLook : Look)({ crystals: foreign(this.ice), clods: foreign(this.clods.slopes), nd: foreign(this.near.detail), nl: foreign(lays?.light ?? this.near.light), ng: foreign(lays?.glow ?? this.near.glow), ...(MID && { md: foreign(this.mid.detail) }), wd: foreign(this.wide.detail), wl: foreign(this.wide.light), wg: foreign(this.wide.glow), sky: foreign(this.air1.light), cast1: foreign(this.powder.T.cast), fd: foreign(this.vast.small) }, device);
     this.look.lumps = foreign(this.clods.heights);
     this.map = foreign(this.air1.map);
     this.stars = new Stars(device, this); this.glints = new Glints(device, this); this.glare = new Glare(device);

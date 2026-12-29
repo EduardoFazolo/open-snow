@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 const [, , port, what] = process.argv,
   FILE = 'public/programs.bin',
-  LEVELS = { 2: 'ultra', 1: 'medium' }, // with the full maps, and with those a computer other than a Mac begins with (src/graphics.js)
+  LEVELS = { 2: 'ultra', 1: 'medium', 0: 'low' }, // with the full maps, with those a computer other than a Mac begins with, and with a phone's (src/graphics.js)
   codes = [],
   sizes = {},
   words = (list, codes) => list.map(p => p.replace(/"code\$":(\d+)/g, (_, i) => codes[i])),
@@ -20,6 +20,12 @@ for (const [maps, level] of Object.entries(LEVELS)) {
     await p.evaluateOnNewDocument(() => {
       const get = window.fetch;
       window.fetch = (a, ...o) => (a === '/programs.bin' ? Promise.reject(Error('not now')) : get(a, ...o));
+    });
+    // the smallest maps are a phone's, and its chip reads no 32-bit numbers smoothly: those programs are others (src/wobble/job.js)
+    if (maps === '0') await p.evaluateOnNewDocument(() => {
+      const P = GPUAdapter.prototype, all = Object.getOwnPropertyDescriptor(P, 'features').get, ask = P.requestDevice, less = l => new Set([...l].filter(n => n !== 'float32-filterable'));
+      Object.defineProperty(P, 'features', { get() { return less(all.call(this)); } });
+      P.requestDevice = function (d = {}) { return ask.call(this, { ...d, requiredFeatures: [...less(d.requiredFeatures ?? [])] }); };
     });
     await p.goto(`http://localhost:${port}/?level=${level}&day=clear`);
     const now = JSON.parse(await (await p.waitForFunction(async () => (await (await caches.open('open-snow')).match('/kept/programs'))?.text(), { timeout: 100000, polling: 500 })).jsonValue()),

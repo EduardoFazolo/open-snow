@@ -27,7 +27,9 @@ export function came(bytes, all = 0) {
 }
 
 /** Nothing comes through any more, or it does again. */
-export const stuck = yes => note && (note.querySelector('i').textContent = yes ? 'Waiting for the connection. Still trying.' : 'An Open Source snow resort experience');
+export const stuck = yes => ((down = yes), say());
+let down = false, usual = 'An Open Source snow resort experience';
+const say = () => note && (note.querySelector('i').textContent = down ? 'Waiting for the connection. Still trying.' : usual);
 
 /** The graphics chip was taken away: nothing is drawn any more, and only a new page gets it back. Once by itself, then he is told. */
 export function lost(store = globalThis.sessionStorage) {
@@ -83,4 +85,5 @@ if (note && !new URLSearchParams(location.search).has('test') && globalThis.Work
   addEventListener('resize', measure);
   addEventListener('pointermove', e => worker?.postMessage({ mouse: [e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5] }), { passive: true });
   step('maps');
+  if (!took.bytes) setTimeout(() => part && ((usual = 'First visit takes longer.'), say()), 6000); // whoever has been here before knows how long it takes
 }

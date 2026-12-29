@@ -27,7 +27,7 @@ export async function keep(name, what, caches = globalThis.caches) {
 /** Those of a first visit: public/programs.bin, made by tools/programs.mjs. */
 const given = async maps => {
   const r = await fetch('/programs.bin'), { codes, sizes } = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();
-  return { codes, ...(sizes[maps] ?? sizes[2]) };
+  return sizes[maps] ? { codes, ...sizes[maps] } : null;
 };
 
 /** The programs of the last start (src/programs.js), on a first visit those that came with the game. maps: how large the maps are kept (src/graphics.js), the longest

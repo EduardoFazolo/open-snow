@@ -150,7 +150,7 @@ function write() {
     if (wide > 620 || i === 0 || i === STOPS.length - 1) line.fillText(name, i === STOPS.length - 1 ? wide - 5 : i ? sx : 5, y + 14 + big);
   });
   // How far it is, above the point that climbs.
-  const told = `${Math.round(shown * 100)} %`;
+  const told = over ? 'Ready' : `${Math.round(shown * 100)} %`;
   line.font = `600 ${big}px ${font}`;
   line.textAlign = 'center';
   line.fillStyle = '#fff';

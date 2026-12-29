@@ -18,7 +18,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Part | Files |
 |---|---|
 | Trees | `src/trees/`, `src/resort/forest.js`, `src/resort/species.js`, `src/resort/trees.js`, `public/trees/` |
-| Mountains, drawing, speed | `src/terrain-view.js`, `src/shades.js`, `src/thin.js`, `src/noise.js`, `src/ground.js`, `src/taau.js`, `src/looks.js`, `src/smooth.js`, `src/between.js`, the drawing pipeline in `src/main.js`, `tools/bake_*` |
+| Mountains, drawing, speed | `src/terrain-view.js`, `src/shades.js`, `src/thin.js`, `src/noise.js`, `src/ground.js`, `src/taau.js`, `src/looks.js`, `src/shade-edges.js`, `src/smooth.js`, `src/between.js`, the drawing pipeline in `src/main.js`, `tools/bake_*` |
 | Body: animation, falls, clothes | `src/figure.js`, `src/body.js`, `src/motion/`, `public/rider/`, `tools/rider/` |
 | Start, maps, what the browser keeps | `src/maps.js`, `src/load.js`, `src/packed/`, `src/kept.js`, `src/programs.js`, `src/ahead.js`, `src/warm.js`, `tools/programs.mjs` |
 | Riding, camera, sound | `src/rider.js`, `src/play.js`, `src/chase.js`, `src/sound*`, `lab.html`, `public/audio/`, `tools/feel/` |

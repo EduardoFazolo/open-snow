@@ -853,14 +853,29 @@ export class Resort {
     const t = this.t,
       due = (this.due ??= [false, false, false]),
       off = [this.sat0, this.sat, this.sat2].map(p => (p ? p.distanceTo(cam) : Infinity)),
+      drawn = (this.sunPicture ??= { k: 0, matrix: { value: new THREE.Matrix4() }, at: { value: new THREE.Vector3() } }),
+      // Its edges are made straight and it is handed out: the two large ones a picture later than they are drawn, or that one picture has twice the work.
+      ready = () => {
+        const [matrix, at] = [[t.nearMat, t.nearAt], [t.castMat, t.castAt], [t.farMat, t.farAt]][drawn.k];
+        matrix.value.copy(drawn.matrix.value);
+        at.value.copy(drawn.at.value);
+        t.topped(renderer, drawn.k);
+        drawn.waits = false;
+      },
       draw = k => {
         due[k] = false;
         this[['sat0', 'sat', 'sat2'][k]] = cam.clone();
-        this.#sunView(renderer, sun, cam, [23, 190, 960][k], ...[[t.castNear, t.nearMat, t.nearAt], [t.castTex, t.castMat, t.castAt], [t.castFar, t.farMat, t.farAt]][k]);
-        t.topped(renderer, k);
+        drawn.k = k;
+        this.#sunView(renderer, sun, cam, [23, 190, 960][k], t.castInto[k], drawn.matrix, drawn.at);
+        if (force || !k || off[0] > 40) ready();
+        else drawn.waits = true;
       };
     if (moved) due.fill(true);
     if (t.walls?.fresh) due[0] = due[1] = true; // a rock wall that has only now arrived
+    if (drawn.waits) {
+      ready();
+      if (!force && off[0] <= 40) return;
+    }
     if (force || off[0] > 40) return [1, 0, 2].forEach(k => (force || k < 2 || off[2] > 90) && draw(k)); // somewhere else at once
     // The finest first when it runs out of room; else the middle one goes before it, and the wide one waits for both.
     if (off[0] > 4.9) draw(0);

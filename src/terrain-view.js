@@ -21,6 +21,7 @@ import { slopes } from './snow/slopes.js';
 import { Walls, fold, unfold } from './walls.js';
 import { FarTiles, QUADS as TILE, MOST } from './far-tiles.js';
 import { Shades } from './shades.js';
+import { ShadeEdges, softShadow } from './shade-edges.js';
 import {
   If,
   bool,
@@ -396,22 +397,11 @@ const wellsFn = wgslFn(`fn wells(p: vec2<f32>, at: vec2<f32>, eye: vec2<f32>, te
   let q = (u + 0.5) * 1024.0 - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q);
   return smoothstep(25.0, 16.0, far) * (vec4<f32>(-4.0, -4.0, -4.0, 0.0) + mix(mix(textureLoad(tex, i, 0), textureLoad(tex, i + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(tex, i + vec2<i32>(0, 1), 0), textureLoad(tex, i + vec2<i32>(1, 1), 0), f.x), f.y));
 }`);
-// A shadow picture read with a soft edge four dots wide. Gives the shade, and how far away towards the sun the thing is that throws it: every dot counts for that as much as for the shade, so neither ever jumps.
-const softShadow = wgslFn(`fn softShadow(tex: texture_2d<f32>, p: vec2<f32>, d: f32) -> vec2<f32> {
-  let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0; var away = 0.0;
-  if (any(i < vec2<i32>(1)) || any(i > vec2<i32>(textureDimensions(tex)) - 4)) { return vec2<f32>(0.0); }
-  for (var r = 0; r < 4; r++) {
-    var h = vec4<f32>(0.0); for (var c = 0; c < 4; c++) { h[c] = textureLoad(tex, i + vec2<i32>(c - 1, r - 1), 0).r - d; }
-    let on = step(vec4<f32>(0.0), h) * wx * wy[r]; sum += dot(on, vec4<f32>(1.0)); away += dot(on, h);
-  }
-  return vec2<f32>(sum, away / max(sum, 1e-6));
-}
-fn swgt(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(s*s*s, 3.0*t*t*t - 6.0*t*t + 4.0, 3.0*s*s*s - 6.0*s*s + 4.0, t*t*t) / 6.0; }`);
-// The highest thing in every small square of a shadow picture and right round it (as far as softShadow looks from any point in the square). One look here says that nothing stands before the sun, on most of the snow, or how far away the farthest of it can be.
+// The highest thing in every small square of a shadow picture and right round it (as far as softShadow looks from any point in the square, and one dot more: src/shade-edges.js). One look here says that nothing stands before the sun, on most of the snow, or how far away the farthest of it can be.
 const TOPS = 256;
 const topsFn = wgslFn(`fn topsOf(at: vec2<f32>, tex: texture_2d<f32>) -> f32 {
   let c = i32(textureDimensions(tex).x) / ${TOPS}; let a = vec2<i32>(at) * c; let end = vec2<i32>(textureDimensions(tex)) - 1; var top = -1e5;
-  for (var y = -2; y < c + 2; y++) { for (var x = -2; x < c + 2; x++) { top = max(top, textureLoad(tex, clamp(a + vec2<i32>(x, y), vec2<i32>(0), end), 0).r); } } return top;
+  for (var y = -3; y < c + 3; y++) { for (var x = -3; x < c + 3; x++) { top = max(top, textureLoad(tex, clamp(a + vec2<i32>(x, y), vec2<i32>(0), end), 0).r); } } return top;
 }`);
 const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: texture_2d<f32>, sun: vec3<f32>) -> f32 {
   let p0 = vec2<f32>(id) * 20.0 - 19990.0; let y0 = two(textureLoad(peak, vec2<i32>((p0 + 20000.0) / 10.0), 0)) * 0.06 + 603.0; let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 30.0;
@@ -679,15 +669,15 @@ export class TerrainView {
       this.castTex.setSize(n, n);
       this.castFar.setSize(n, n);
       this.castNear.setSize(n / 2, n / 2);
+      this.castInto.forEach((t, k) => t.setSize(k ? n : n / 2, k ? n : n / 2));
       return true;
     };
-    // Shadow map around the camera for trees, buildings and lifts: stores distance towards the sun.
-    this.castTex = new THREE.RenderTarget(CAST, CAST, {
-      type: THREE.FloatType,
-      format: THREE.RedFormat,
-      magFilter: THREE.NearestFilter,
-      minFilter: THREE.NearestFilter,
-    });
+    // Shadow map around the camera for trees, buildings and lifts: stores distance towards the sun, and how much of the dot the thing covers (src/shade-edges.js).
+    const covered = (w, h) => new THREE.RenderTarget(w, h, { type: THREE.UnsignedIntType, format: THREE.RedIntegerFormat, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false }),
+      drawn = n => new THREE.RenderTarget(n, n, { type: THREE.FloatType, format: THREE.RedFormat, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter }),
+      large = drawn(CAST);
+    this.castInto = [drawn(CAST / 2), large, large]; // what the sun's view is drawn into: near, middle, wide
+    this.castTex = covered(CAST, CAST);
     // Around the trunks (drawn by the forest): how deep the snow has sunk, its slope both ways, and how much sky the crown takes. 64 m wide.
     this.wells = new THREE.RenderTarget(1024, 1024, {
       type: THREE.HalfFloatType,
@@ -699,26 +689,16 @@ export class TerrainView {
     const wellFn = (p, eye = cameraPosition.xz) => wellsFn({ p, at: this.wellAt, eye, tex: texture(this.wells.texture) });
     this.castMat = uniform(new THREE.Matrix4());
     this.castAt = uniform(new THREE.Vector3());
-    this.castFar = new THREE.RenderTarget(CAST, CAST, {
-      type: THREE.FloatType,
-      format: THREE.RedFormat,
-      magFilter: THREE.NearestFilter,
-      minFilter: THREE.NearestFilter,
-    });
+    this.castFar = covered(CAST, CAST);
     this.farMat = uniform(new THREE.Matrix4());
     this.farAt = uniform(new THREE.Vector3());
     // Right round the camera, 4.5 cm a dot: single branches. 46 m wide.
-    this.castNear = new THREE.RenderTarget(CAST / 2, CAST / 2, {
-      type: THREE.FloatType,
-      format: THREE.RedFormat,
-      magFilter: THREE.NearestFilter,
-      minFilter: THREE.NearestFilter,
-    });
+    this.castNear = covered(CAST / 2, CAST / 2);
     this.nearMat = uniform(new THREE.Matrix4());
     this.nearAt = uniform(new THREE.Vector3());
     // The highest thing in each square of these pictures, side by side: near, middle, wide.
     this.tops = new THREE.RenderTarget(TOPS * 3, TOPS, { type: THREE.FloatType, format: THREE.RedFormat, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false });
-    const topsOf = [this.castNear, this.castTex, this.castFar].map(from => new THREE.QuadMesh(Object.assign(new THREE.NodeMaterial(), { fragmentNode: vec4(topsFn({ at: screenCoordinate.xy.mod(TOPS), tex: texture(from.texture) }), 0, 0, 1), depthTest: false, depthWrite: false })));
+    const topsOf = this.castInto.map(from => new THREE.QuadMesh(Object.assign(new THREE.NodeMaterial(), { fragmentNode: vec4(topsFn({ at: screenCoordinate.xy.mod(TOPS), tex: texture(from.texture) }), 0, 0, 1), depthTest: false, depthWrite: false })));
     /** To be called when one of the three has been drawn: 0 near, 1 middle, 2 wide. */
     this.topped = (renderer, k) => {
       const { tops } = this, clear = renderer.autoClear;
@@ -728,6 +708,7 @@ export class TerrainView {
       topsOf[k].render(renderer);
       renderer.setRenderTarget(null);
       renderer.autoClear = clear;
+      (this.shadeEdges ??= new ShadeEdges(renderer)).run(this.castInto[k], [this.castNear, this.castTex, this.castFar][k], [0.5, 0.6, 2.5][k], tops, k * TOPS);
     };
     this.castFrom = uniform(new THREE.Vector3());
     /** Where the camera is, also while the sun's own view is drawn (there `cameraPosition` is the sun, 2500 m off): whatever is only there near him asks this. */
@@ -744,7 +725,8 @@ export class TerrainView {
     // The sun is half a degree wide, so an edge is as wide as a hundredth of the way to what throws it: 15 cm under a fir, 2 m
     // from the top of a lift tower in the evening. Each picture has the edge its dots give it, and the three are mixed by that distance.
     // How far away it is only a look as wide as the widest of these edges can tell: asked of the finest picture alone, the soft edge of a lift tower broke off where that one saw the tower no more, along straight lines.
-    // Each picture costs sixteen reads. `tops` spares them where nothing stands before the sun, and where nothing stands far enough away for the coarser one.
+    // Each picture costs sixteen dots, read four at a time; whole numbers may only be read so by a sampler that mixes nothing, and three.js gives that to a depth alone (`exact`: nothing else is ever read of it). `tops` spares them where nothing stands before the sun, and where nothing stands far enough away for the coarser one.
+    const exact = texture(new THREE.RenderTarget(1, 1, { count: 0, depthTexture: Object.assign(new THREE.DepthTexture(1, 1), { minFilter: THREE.LinearFilter, name: 'exact' }) }).depthTexture);
     const top = (k, u) => texture(this.tops.texture).load(ivec2(u.mul(TOPS)).clamp(0, TOPS - 1).add(ivec2(k * TOPS, 0))).r,
       both = (a, b) => a.x.mul(a.y).add(b.x.mul(b.y)).div(max(a.x.add(b.x), 1e-6)); // how far away what shades is, from two pictures
     this.cast = Fn(([wp]) => {
@@ -758,20 +740,20 @@ export class TerrainView {
         const u = this.nearMat.mul(vec4(wp, 1)).xy.toVar(), at = vec2(u.x, u.y.oneMinus()).toVar(),
           deep1 = dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05).mul(blunt)).toVar();
         If(top(0, at).greaterThan(deep1), () => {
-          fine.assign(softShadow({ tex: texture(this.castNear.texture), p: at.mul(nearer), d: deep1 }));
+          fine.assign(softShadow({ sm: sampler(exact), tex: texture(this.castNear.texture), p: at.mul(nearer), d: deep1 }));
         });
       });
       If(k.greaterThan(0), () => {
         const at = look(wp, false).toVar(), deep1 = deep(wp, false).add(float(0.22).div(low).add(0.2).mul(blunt)).toVar();
         If(top(1, at.div(across)).greaterThan(deep1.add(select(ends.greaterThan(0), 0, 20))), () => {
-          mid.assign(softShadow({ tex: texture(this.castTex.texture), p: at, d: deep1 }));
+          mid.assign(softShadow({ sm: sampler(exact), tex: texture(this.castTex.texture), p: at, d: deep1 }));
         });
       });
       const more = max(ends, smoothstep(20, 70, both(fine, mid))).toVar(); // how much the coarser pictures have to say
       If(d.lessThan(860), () => {
         const at = look(wp, true).toVar(), deep1 = deep(wp, true).add(float(0.75).div(low).add(0.6).mul(blunt)).toVar();
         If(top(2, at.div(across)).greaterThan(deep1.add(select(k.lessThan(1), 0, 50))), () => {
-          wide.assign(softShadow({ tex: texture(this.castFar.texture), p: at, d: deep1 }));
+          wide.assign(softShadow({ sm: sampler(exact), tex: texture(this.castFar.texture), p: at, d: deep1 }));
         });
       });
       const own = max(k.oneMinus(), smoothstep(50, 200, both(mid, wide))); // high things near by: their edge is wider than the middle picture can draw
@@ -782,7 +764,7 @@ export class TerrainView {
     this.castFor = (wp, seen, eye = cameraPosition) => {
       const d = length(seen.sub(eye)),
         k = nearPart(d),
-        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), texture(map.texture, look(wp, far).div(across)).level(0).r);
+        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), float(texture(map.texture).load(ivec2(look(wp, far).clamp(0, across.sub(1)))).r.shiftRight(12)).mul(0.01));
       return one(this.castTex, false, 0.6)
         .mul(k)
         .add(one(this.castFar, true, 1.4).mul(k.oneMinus()).mul(farPart(d)))
@@ -793,7 +775,7 @@ export class TerrainView {
       const d = length(seen.sub(cameraPosition)).toVar(),
         k = nearPart(d).toVar(),
         shut = float(0).toVar(),
-        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), texture(map.texture, look(wp, far).div(across)).level(0).r);
+        one = (map, far, bias) => step(deep(wp, far).add(blunt.mul(bias)), float(texture(map.texture).load(ivec2(look(wp, far).clamp(0, across.sub(1)))).r.shiftRight(12)).mul(0.01));
       If(k.greaterThan(0), () => {
         shut.assign(one(this.castTex, false, 0.6).mul(k));
       });

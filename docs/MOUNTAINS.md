@@ -15,7 +15,7 @@ That mountain is 2.6 x 3.1 km, lies at 62 degrees north, and has three runs, a w
 
 | File | What it holds |
 |---|---|
-| `terrain.json` | `width`, `height` (cells of 2 m, both divisible by 4), `step`: 2, `west`, `north`: the north-west corner in metres. x goes east, z goes south, the origin is free but should lie near the middle |
+| `terrain.json` | `width`, `height` (cells of 2 m, both divisible by 4), `step`: 2, `west`, `north`: the north-west corner in metres. `tiles`: `"seen"` when `tiles.bin` counts the faults of steep ground by the wall one sees (`tools/bake_tiles.py` does): then far walls get finer triangles. x goes east, z goes south, the origin is free but should lie near the middle |
 | `height_2m.f32` | the height of every cell, metres above the sea, rows from the north, 32-bit floats. The game draws a smooth curve near these numbers; `tools/finish.py` turns measured heights into numbers whose curve goes through them |
 | `resort.json` | `pistes`: name, kind (`downhill`), level (`novice` to `expert`), area, `pts` [[x, z], ...] from top to bottom. `lifts`: name, kind (`chair_lift`, `gondola`, `drag_lift` ...), seats, mast (metres), `pts` [[x, y, z], ...] from bottom to top: two ends are enough. `peaks`: name, ele, x, z |
 
@@ -68,7 +68,9 @@ It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence
 | `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |
 | `bury`, `tiles` | small summer things go under the snow; how finely the ground must be drawn |
 
-It writes `files` into `mountain.json` by itself. When the maps are good, throw the raw files away. Then `node tools/check/other.mjs <port> <prefix> <id>`, ride it, hold photographs beside it (`MOUNTAIN=<id> node tools/check/skyline.mjs`, docs/SKYLINE.md), and put its name into `mountains/index.json`.
+It writes `files` into `mountain.json` by itself. When the maps are good, throw the raw files away. Put the raw folders of several mountains beside each other: what one of them has fetched already (`src/`), its neighbour takes from there.
+
+Then `node tools/check/other.mjs <port> <prefix> <id>`, ride it (`RUN=<name of a run>` before that command rides down the longest piece of it with real keys, with pictures on the way), hold photographs beside it (`MOUNTAIN=<id> node tools/check/skyline.mjs`, docs/SKYLINE.md), and put its name into `mountains/index.json`.
 
 **Sending the maps:** `node tools/data.mjs put <id>` uploads them and writes `mountains/<id>/maps.json`; everybody else says `node tools/data.mjs get <id>`. `pack <id>` makes the small copies for a page that is played over a line.
 

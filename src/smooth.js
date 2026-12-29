@@ -203,7 +203,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) til
   }
   // What is known of this place: the picture so far, moved here. It is put right by what the points painted now say it should have shown there: not by laying their coarse colours over it.
   let old = pastOf(was * wide, wide, origin, outline); let note = abs(old.a); let unevenWas = fract(note) / 0.98; let uneven = max(lo.a, unevenWas * unevenWas * 0.94);
-  let o2 = vec4<f32>(part, 1.0 - part) * (wide / size).xyxy; let w1 = exp(o2 * o2 * -E.tune.y); var r0 = vec4<f32>(wrong[four.x]); var r1 = vec4<f32>(wrong[four.y]); var r2 = vec4<f32>(wrong[four.z]); var r3 = vec4<f32>(wrong[four.w]);
+  // A point speaks for the dot it hits and hardly for those beside it, or detail would be lost. But where little is known, as on the snow that rushes towards him and grows with every picture, it has to speak for all of them: else the dots that were hit stand among the others as little squares.
+  let o2 = vec4<f32>(part, 1.0 - part) * (wide / size).xyxy; let w1 = exp(o2 * o2 * -mix(0.7, E.tune.y, smoothstep(0.5, 2.0, floor(note) * 0.25 * holds))); var r0 = vec4<f32>(wrong[four.x]); var r1 = vec4<f32>(wrong[four.y]); var r2 = vec4<f32>(wrong[four.z]); var r3 = vec4<f32>(wrong[four.w]);
   if (beside_) { r0 = beside(four.x, corner, go, size, wide, origin); r1 = beside(four.y, corner, go, size, wide, origin); r2 = beside(four.z, corner, go, size, wide, origin); r3 = beside(four.w, corner, go, size, wide, origin); }
   let near2 = vec4<f32>(w1.x * w1.y, w1.z * w1.y, w1.x * w1.w, w1.z * w1.w) * vec4<f32>(r0.a, r1.a, r2.a, r3.a); let close = near2.x + near2.y + near2.z + near2.w;
   let fix = r0.rgb * near2.x + r1.rgb * near2.y + r2.rgb * near2.z + r3.rgb * near2.w - new_.rgb * close;

@@ -1,6 +1,6 @@
 // The heavy map files lie beside the code as a GitHub release, never inside git. data/manifest.json says which exact version each commit needs, so old
 // commits keep working. Fetching them needs no login:
-//   node tools/data.mjs get     fetch whatever is missing or different (each file is checked by its SHA-256)
+//   node tools/data.mjs get     fetch whatever is missing or different (each file is checked by its SHA-256). "get zermatt", "get all": the fast map of other mountains too (tools/map/tiles.mjs)
 //   node tools/data.mjs need    the same, but only looks whether they are there and of the right size: a moment. `npm run dev` does it first
 //   node tools/data.mjs put     upload what changed and rewrite the manifest, then commit it (GitHub CLI, for those who may write to the repository)
 //   node tools/data.mjs pack    make data/packed/ (283 MB of disk): only for playing over a line
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
+import { get as getTiles, put as putTiles } from './map/tiles.mjs';
 import { clone, pack } from './pack.mjs';
 
 const { constants, zstdCompressSync } = zlib;
@@ -93,6 +94,7 @@ if (process.argv[2] === 'put') {
     manifest.files[name] = { bytes: raw.length, packed, sha256: id, asset };
   }
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
+  putTiles(process.argv.slice(3), { gh, tag: TAG });
 } else if (process.argv[2] === 'get' || process.argv[2] === 'need') {
   mkdirSync(DIR, { recursive: true });
   const quick = process.argv[2] === 'need',
@@ -139,6 +141,12 @@ if (process.argv[2] === 'put') {
     if (live) process.stdout.write('\n');
   }
   if (!quick || missing.length) console.log('map data ready');
+  try {
+    await getTiles(process.argv.slice(3), { from: FROM, others: others('public/maps'), quiet: quick });
+  } catch (e) {
+    console.error(e.message);
+    if (!quick) process.exit(1); // the game runs without it
+  }
 } else if (process.argv[2] === 'pack') await pack({ others: others('data/packed') });
 else console.log('node tools/data.mjs get | need | put | pack   (pack: 283 MB of disk, only for playing over a line)');
 rmSync(temp, { recursive: true, force: true });

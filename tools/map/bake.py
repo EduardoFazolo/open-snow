@@ -7,7 +7,7 @@
 # A tile is one file: five numbers, the heights, a picture. The heights say only what the next coarser tile did not know: the page takes that tile, makes it twice as fine with a smooth
 # curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
 # Behind the picture, in tiles of level 7: the trees and houses that stand there (near.py). The finest pictures show the ground without them, all coarser ones have them painted on it.
-import json, pathlib, struct, sys, zlib
+import json, pathlib, shutil, struct, sys, zlib
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import numpy as np
@@ -162,6 +162,7 @@ def main():
     seen = colours(land, work, have)
     standing = near(land)
     index = {}
+    shutil.rmtree(to / "t", ignore_errors=True)  # with its mark: from now on these are new pieces (tiles.mjs)
     for level, x, y in low:
         data, large, q, lo, hi = low[level, x, y]
         d = to / "t" / str(level)

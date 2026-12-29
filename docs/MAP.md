@@ -1,0 +1,46 @@
+# The fast map
+
+`map.html?m=<id>` shows the mountain of the game to somebody who only wants to look at it: on a phone, within a second, without WebGPU and without the game. It is not the game made smaller but a page of its own (`site/map/`, WebGL 2, no library), and it takes everything from the game: heights, colours, light, trees, runs. Change the game, bake again, and the map follows.
+
+The bar: beside the game's own map (key M) nobody can say which is which from half a kilometre up. The first picture stands at once, the living map comes up in the same place without a jump, and pieces still on their way are never seen as holes.
+
+## What is sent
+| File in `public/maps/<id>/` | What | In git |
+|---|---|---|
+| `first.webp`, `firsttall.webp` | the first view as a small picture, wide and tall | yes |
+| `map.json` | runs, lifts, peaks, villages, first views, numbers for the sun (`about.py`) | yes |
+| `tall.bin`, `wide.bin` | which tiles there are, and those the first view needs, coarse ones first (`first.mjs`) | release |
+| `t/<level>/<x>_<y>.bin` | every tile by itself (`bake.py`) | release |
+| `wide`, `tall`, `card`, `map`, `maptall.webp`, `still.json` | the front page, and the still picture for a browser without WebGL 2 (`site/still.js`) | yes |
+
+Les 2 Alpes: 1329 tiles, 44 MB; a phone takes 3 MB for its first view, picture and program and all.
+The pieces lie in the release `data`, one file a mountain; `data/tiles.json` names the version (`tools/map/tiles.mjs`). `node tools/data.mjs get` brings the first mountain, `get <id>` or `get all` others, `put` uploads what was baked anew.
+
+**A tile** is a square of the land, 512 x 512 points of colour and 256 x 256 cells of height; level 0 is 131 km across, level 8 is 512 m (1 m of colour, 2 m of height). Heights only say what the next coarser tile did not know: the page draws a smooth curve through that one and adds the rest. The colour is what lies on the ground in even light, painted by the game itself from straight above (`paint.mjs`), once as it is and once with black snow: the difference says how much of a point is snow. Tiles of level 7 carry the trees and houses that stand there (`near.py`).
+
+## How it looks right
+- **Light** (`light.js`, `light.bin` from `light.mjs`): the game's sun, sky, air and camera for some thirty heights of the sun; the page only mixes two neighbours, so turning the hour costs nothing. After a change of the game's light run `light.mjs` again.
+- **The land** (`look.js`): slope and colour of a tile, the light of the sky on snow by the way it faces, rock and wood from the painting, the air between.
+- **Shade** (`shade.js`): three square maps round the place one looks at, near, middle and all of it, worked out on the chip from the same heights.
+- **Trees and houses** (`near.js`): near the eye real ones stand up, further off they lie painted on the ground. The finest pictures show the ground without them, all others with them.
+- **Lines and names** (`marks.js`): lines lie on the snow and go behind a ridge; names stand on a sheet over it, never on each other and never under the words of the page.
+
+## Another mountain
+It has to stand in the game first (docs/MOUNTAINS.md). With your server on `<port>`:
+```sh
+bash tools/map/make.sh <port> <id>      # some 15 minutes, most of it the game painting the ground
+node tools/data.mjs put                 # for those who may; then commit
+```
+Nothing in `site/` or `tools/map/` names a mountain. First views come by rule (`seat` in `about.py`): the whole resort, on a phone with its long side upright.
+
+## Checks
+- `bash tools/turn.sh node tools/check/site.mjs <port> <prefix> map,flat,hands`: the page with a thumb, a mouse and keys; the still picture; pushing, pinching, turning, tilting, and how long every picture took.
+- `tools/map/try.html?x=&z=&d=&a=&hour=`: the map alone, to hold it beside the game.
+- Test a poor line (1.6 Mbit/s) and a line that is cut, not only localhost: both hung once.
+
+## Traps
+- `map.html` lays `first.webp` where the living map will come up. The lens and the shape of that picture stand in both `map.html` and `first.mjs`: change both, or the picture jumps.
+- Nothing is drawn while nothing moves. Whatever changes the picture from outside (a tile, a parcel that ends, a try after a cut line) must say `due = true` and `wake()`.
+- A texture of whole numbers left on a unit that another program reads smoothly fails without a word: units a program does not need are given nothing (`bind(gl, unit, null)`).
+- `cast` is a word of GLSL.
+- The parcel waits until the first picture has come: side by side, on a poor line, the picture came last.

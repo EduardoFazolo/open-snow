@@ -66,13 +66,11 @@ What was measured by hand for a place goes into `survey/` in its folder, never i
 Then `node tools/check/other.mjs <port> <prefix> <id>`, ride it, and hold photographs beside it (docs/SKYLINE.md). At last put its name into `mountains/index.json`.
 
 ## On the website
-A mountain is found on the front page as soon as it has a `public/maps/<id>/map.json` (the baker of the fast map writes it; until then `node tools/site/draft.mjs <id>` makes one out of `resort.json` and the heights). With your server on `<port>`:
+A mountain is found on the front page as soon as it has a `public/maps/<id>/map.json`. One command makes its fast map, its pictures and its place there (docs/MAP.md), with your server on `<port>`:
 ```sh
-bash tools/turn.sh node tools/site/pictures.mjs <port> <id> 16.5                                    # wide, tall and card, from the seat of the title
-bash tools/turn.sh node tools/site/pictures.mjs <port> <id> 15.2 public/maps/<id> map,maptall       # the whole resort from above, and still.json
-node tools/site/ready.mjs                                                                           # puts it on the front page
+bash tools/map/make.sh <port> <id> 16.5      # the hour of its portrait on the front page
 ```
-Give several hours (`9,12,15.5`) and look which one shows the mountain best. Some 1.6 MB a mountain; whoever opens its map on a phone takes 0.5 MB of it.
+Only the pictures again: `bash tools/turn.sh node tools/site/pictures.mjs <port> <id> 16.5`, then `node tools/site/ready.mjs`. Give several hours (`9,12,15.5`) and look which one shows the mountain best. Some 1.6 MB a mountain; whoever opens its map on a phone takes 0.5 MB of it.
 
 ## Elsewhere
 The bakes read plain files, so another country only needs another way to fetch them. In `<raw>`, all rows from the north, 32-bit floats, metres:

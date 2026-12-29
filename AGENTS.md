@@ -4,7 +4,7 @@ A calm, open-world snowboarding game set in the real Les 2 Alpes, in three.js (W
 This file is for whoever changes the code, people and their agents alike. **How each part works, and what was tried and failed, stands in [docs/HOW.md](docs/HOW.md): read the paragraphs of the part you touch first.**
 
 ## Start
-`npm install`, then `npm run dev`. The first start fetches the map files (some 1 GB, once): they are not in git but in the release `data`; `data/manifest.json` names the exact version each commit needs (`tools/data.mjs get|put`).
+`npm install`, then `npm run dev`. The first start fetches the map files (some 1 GB, once): they are not in git but in the release `data`; `data/manifest.json` names the exact version each commit needs (`tools/data.mjs get|put`; the pieces of the fast map: `data/tiles.json`, `get <mountain>` or `get all`).
 Further worktrees: `bash tools/setup.sh` borrows packages and maps from the first one, without taking disk on a Mac. Then `npx vite --port <yours> --strictPort`.
 Over a line the page can download the maps packed (283 MB in place of 736, bit for bit the same): `node tools/data.mjs pack` makes `data/packed/`. After a bake, run `pack` again, or the page takes the raw maps; `src/packed/packed.js` asks the server whether the raw map is still the one that was packed. A tool that writes a map must not put back its old time.
 After a change of the bytes in `src/packed/codec.js` raise `VERSION` in `packed.js`. On localhost the page takes the raw maps (the disk is quicker than unpacking); `?packed=1` and `?packed=0` choose, to compare. Test: `tests/packed.test.js`.
@@ -29,6 +29,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `mountains/<id>/built/` (by hand), `public/resort/`, `tools/resort/` |
 | Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Website: finding a mountain, the page round its map | `home.html`, `map.html`, `site/` (all words: `site/say.js`), `public/world/`, `public/maps/<id>/`, `tools/site/`, `tools/world/` |
+| The fast map of the website: the mountain without the game | `site/map/`, `tools/map/`, `public/maps/<id>/`: **[docs/MAP.md](docs/MAP.md)** |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |
 
@@ -51,7 +52,7 @@ Getting up after a fall: `tools/rider/getup.mjs [48] [--list] [--one=12]` (no br
 Trees: `alike.mjs <port> <prefix> [kinds] [hour] [front,side,back]` (a tree as model and as picture, where one becomes the other: brightness, colour, contrast; after any change of their light or snow).
 Shaped snow: `keep.mjs <port> look|past|many|carry` (a snowman after closing and opening the game; riding past it at 120 km/h, with `ALONE=1`; memory with 1 and 200 places).
 Screens: `screens.mjs <port> <prefix> ['&hour=16'] [title,map,pause]` (every screen with real mouse and keys, pictures, and how smooth the flights are), `voice.mjs <port>` (do they sound).
-Website: `site.mjs <port> <prefix> [home,map] [phone,wide,tall]` (keys, mouse and thumb on three screens side by side, pictures of every state).
+Website: `site.mjs <port> <prefix> [home,map,flat,hands] [phone,wide,tall]` (keys, mouse and thumb on three screens side by side, pictures of every state; `flat`: without WebGL 2; `hands`: pushing, pinching, turning the living map, and how long every picture took).
 Snow: `tools/feel/snow.mjs` (same seats, any hour, clear or misty), `snowcost.mjs` (what each part costs), `hitch.mjs`; `?snow=0` shows the untouched look to compare. Do not edit files while one runs: the page reloads.
 Settings: `choices.mjs <port>` (real mouse and keys from title and pause, a muted channel measured in the ride and in a film, everything still there after loading again).
 Clouds: `skies.mjs <port> <prefix> bright,sea title,top,mid,cretes,west 14` (the game on its days, with their cost), `skyplaces.mjs <port> <prefix>` (ride, first person, map, walk), `skychange.mjs <port>` (hitch at C), `calm.mjs <port> <prefix> sea,torn 225,270 2440,40 60 0 1.5` (do they flicker: the eye swings to and fro, pictures from the same angle are compared, with and without clouds), `fly.mjs <port> film through|skim|look` and `ALONE=1 ... fly.mjs <port> cost` (whole picture with and without), `clouds.mjs` (pictures of `sky.html`).

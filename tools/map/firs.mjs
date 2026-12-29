@@ -1,6 +1,6 @@
-// firs.mjs <port> <folder>: the trees of the fast map (site/map/woods.js), taken from the pictures the game itself makes of its trees when it starts (`#film` in src/trees/forest.js).
+// firs.mjs <port> <folder>: the trees of the fast map (site/map/near.js), taken from the pictures the game itself makes of its trees when it starts (`#film` in src/trees/forest.js).
 // Two sheets for all mountains: firs_a.webp (how bright needles and wood are, loose snow, thick snow | where there is a tree), firs_b.webp (which way it faces, how open it lies | the same).
-// Rows: seen level, seen from above. Columns: KINDS, each from two sides. Prints how wide and high a picture is for a tree one metre tall: `SHAPE` in woods.js.
+// Rows: seen level, seen from above. Columns: KINDS, each from two sides. Prints how wide and high a picture is for a tree one metre tall: `SHAPE` in near.js.
 import { writeFileSync } from 'node:fs';
 import puppeteer from '../chrome.mjs';
 const KINDS = ['spruce_tall', 'spruce_slim', 'spruce_open', 'spruce_young', 'larch_tall', 'larch_mid', 'pine_mid', 'broad_mid'],

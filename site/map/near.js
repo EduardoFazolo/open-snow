@@ -62,14 +62,15 @@ export class Near {
       float slats(float x,float w,float a){ float s=max(w,.02),p=x-s*.5,q=x+s*.5; return clamp((floor(q)*a+min(fract(q),a)-floor(p)*a-min(fract(p),a))/s,0.,1.); }
       void main(){ vec3 n=normalize(cross(dFdx(vP),dFdy(vP))); float d=length(vP); vec3 way=vP/d; if(dot(n,way)>0.) n=-n; vec3 P=vec3(vP.x,vH,vP.z); float lit=sunlit(P); if(lit>0.) lit*=shaded(P+n*.8,.9); vec3 l;
         if((vWhat&255u)==1u){ if(n.y<0.) n=-n; float side=smoothstep(.12,.3,n.y); l=mix(vec3(.09,.075,.06)*rock(n,lit,1e3),snow(way,clamp(-n.xz/max(n.y,.2),-2.,2.),lit),side); }
-        else { float seed=float(vWhat>>8)/255.; vec3 s=fract(seed*vec3(17.3,53.7,91.1)); vec3 plaster=mix(vec3(.44,.37,.30),vec3(.70,.67,.62),sqrt(s.x)),wood=mix(vec3(.15,.095,.062),vec3(.34,.24,.16),s.y);
+        else { float seed=float(vWhat>>8)/255.; vec3 s=fract(seed*vec3(17.3,53.7,91.1)); vec3 plaster=mix(vec3(.46,.36,.26),vec3(.70,.62,.52),sqrt(s.x)),wood=mix(vec3(.21,.135,.085),vec3(.42,.29,.19),s.y);
           float along=dot(P.xz,normalize(vec2(n.z,-n.x)+1e-5)),bay=mix(2.9,4.3,s.z),u=along/bay,f=vH/2.75+s.x; float wu=length(vec2(dFdx(along),dFdy(along)))/bay,wf=fwidth(f);
           vec3 wall=mix(plaster,wood,s.y<.22?1.:slats(f*.25+s.z,wf*.25,s.y<.6?.4:.12)); float glass=slats(u,wu,mix(.38,.62,s.x))*slats(f,wf,.55),ledge=slats(f+.12,wf,.12)*step(.35,s.z); wall=mix(wall*mix(1.,.7,ledge),vec3(.035,.045,.055),glass*.88);
           l=wall*rock(n,lit,1e3)+glass*dome(normalize(reflect(way,n)*vec3(1,.4,1)+vec3(0,.12,0)))*.16; vec2 cell=floor(vec2(u,f)); l+=mix(vec3(1.,.55,.2),vec3(1.,.8,.55),h2(cell+seed))*step(h2(cell+seed*41.),.3)*glass*uLamps*2.4; }
         vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`, at); // prettier-ignore
     const LAMP = 'uniform vec4 uCasts[4]; vec4 lamp(vec3 P){ vec4 p=vec4(P,1); return vec4(vec3(dot(uCasts[0],p),dot(uCasts[1],p),dot(uCasts[2],p))*2.-1.,1); }';
     this.woodsCast = program(gl, `${WOODS} ${LAMP} uniform vec3 uTo; out vec2 vT; void main(){ uint s=seed(); vec3 P=place(s); Tree t=tree(uTo,P,s,1.5); vT=t.uv; gl_Position=t.tall<.4?vec4(2,2,2,1):lamp(P+t.mid); }`, 'in vec2 vT; uniform sampler2D uA; void main(){ if(texture(uA,vT).a<.4) discard; }', at); // prettier-ignore
-    this.homesCast = program(gl, `${HOMES} ${LAMP} void main(){ gl_Position=lamp(place()); }`, 'void main(){}', at);
+    // Houses cast as if they stood 8 m deeper: in the low sun of winter whole streets would lie in the shade of the next row, which the map of the game does not show either.
+    this.homesCast = program(gl, `${HOMES} ${LAMP} void main(){ gl_Position=lamp(place()-vec3(0,8,0)); }`, 'void main(){}', at);
     this.map = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.map);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, fine, fine);

@@ -48,7 +48,7 @@ in vec3 vP; in vec2 vT; in float vH; out vec4 o;
 uniform sampler2D uPaint,uLean,uPPaint,uPLean; uniform vec4 uPHS; uniform float uK;
 ${CAMERA}${LIGHT}void main(){ vec3 c=texture(uPaint,vT).rgb; vec2 s=texture(uLean,vT).rg;
   if(uK<1.){ vec2 t=(uPHS.zw+vT)*.5; c=mix(texture(uPPaint,t).rgb,c,uK); s=mix(texture(uPLean,t).rg,s,uK); }
-  vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),lit=sunlit(P); if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.); // the snow is white in the picture, and only it
+  vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),lit=sunlit(P); if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.)*vec3(2.,1.75,1.48); // the snow is white in the picture, and only it. Painted from above, rock lies in its own cracks: seen from the side and in the sun it is brighter
   vec3 l=(white>0.?snow(way,s,lit)*min(white,mix(1.,c.g,white)):vec3(0))+rest*rock(n,lit,d);
   vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];
 export const HEAVEN = [`uniform mat4 uBack3; out vec3 vW; const vec2 C[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); void main(){ vec4 q=uBack3*vec4(C[gl_VertexID],1,1); vW=q.xyz/q.w; gl_Position=vec4(C[gl_VertexID],1,1); }`, `

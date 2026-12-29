@@ -59,7 +59,7 @@ const PLACES = [
     [-4700, 900, 270, 13],
   ],
   files = d => readdirSync(d, { withFileTypes: true }).flatMap(f => (f.isDirectory() ? files(join(d, f.name)) : f.name === '.DS_Store' ? [] : [join(d, f.name)])),
-  shipped = ['public', ...JSON.parse(readFileSync('mountains/index.json')).map(m => 'mountains/' + m)].flatMap(d => files(d)).reduce((n, f) => n + statSync(f).size, 0);
+  shipped = ['public', ...JSON.parse(readFileSync('mountains/index.json')).map(m => 'mountains/' + m)].flatMap(d => files(d)).filter(f => !/^public.maps.[^/\\]+.(t[/\\]|tiles\.json|(tall|wide)\.bin)/.test(f)).reduce((n, f) => n + statSync(f).size, 0);
 
 /** Opens the game once and weighs it. Null when the machine was too busy to start it properly. */
 async function weighIn() {

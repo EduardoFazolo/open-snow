@@ -47,10 +47,10 @@ export function sign(p, kind = 'xbox') {
   return kept.get(id);
 }
 export const spoken = (p, kind) => drawn(p, kind)[0];
-const SHORT = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Alt', AltRight: 'Right Alt', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Backquote: '`', BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
+const SHORT = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Alt', AltRight: 'Right Alt', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '?', Semicolon: ';', Quote: "'", Backquote: '`', BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
 /** What is printed on a key. */
 export const cap = code => SHORT[code] ?? code.replace(/^(Key|Digit)(?=.$)/, '').replace(/^Numpad/, 'Num ');
-const CODES = { Space: ['Space'], Tab: ['Tab'], Shift: ['ShiftLeft'], '←': ['ArrowLeft'], '→': ['ArrowRight'], '↑': ['ArrowUp'], '↓': ['ArrowDown'] },
+const CODES = { '?': ['Slash'], Space: ['Space'], Tab: ['Tab'], Shift: ['ShiftLeft'], '←': ['ArrowLeft'], '→': ['ArrowRight'], '↑': ['ArrowUp'], '↓': ['ArrowDown'] },
   MOUSE = { Left: 'take', Right: 'pull' },
   ORDER = { ride: ['ride', 'air', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'] };
 /** The action a key in a hint stands for, by its standard key: hints are written for the standard. where: what he is doing. */

@@ -154,6 +154,18 @@ for (const [turn, kind] of list.split(',').entries()) {
   const to = (await state()).sight;
   check('left stick moves, right stick turns, trigger comes closer', Math.hypot(to.x - from.x, to.z - from.z) > 100 && Math.abs(to.a - from.a) > 0.3 && to.d < 0.8 * from.d, [from, to]);
   await shot('map');
+  const told = () => p.evaluate(() => !!document.querySelector('#keys').offsetHeight), first = await told();
+  await tap(13);
+  check('the cross downwards: what the pad does, away and back', first !== (await told()), first);
+  await p.evaluate(() => game.ghosts.runs.length || game.ghosts.runs.push({ id: 'none', date: Date.now(), name: '', long: 900, drop: 200, time: 60, top: 15, x: 2440, z: 40, endX: 2440, endZ: 340, bytes: new Uint8Array(1) }));
+  await tap(3);
+  await wait(400);
+  s = await p.evaluate(() => ({ on: game.ghosts.list.on, focus: !!document.activeElement?.closest('#runs li'), way: game.ui.sight.goal.a }));
+  check('Y opens his runs, the focus lies on the first', s.on && s.focus, s);
+  await shot('runs');
+  await tap(1);
+  s = await p.evaluate(() => ({ on: game.ghosts.list.on, mode: game.ui.mode }));
+  check('B closes them, not the mountain', !s.on && s.mode === 'map', s);
   await tap(1);
   check('B goes back to the pause\'s ride', await riding(), await state());
   await tap(8);
@@ -241,10 +253,12 @@ for (const [turn, kind] of list.split(',').entries()) {
   s = await page();
   check('a choice by left and right', s.units === 'mph', s);
   await shot('ride');
+  await tap(5); // Graphics
+  await wait(300);
   await tap(5);
   await wait(400);
   s = await page();
-  check('one more: the controls', s.title === 'Controls', s);
+  check('two more: the controls', s.title === 'Controls', s);
   await shot('settings');
   await tap(1);
   s = await page();

@@ -5,6 +5,7 @@ export const css = `
 .off{opacity:0!important;pointer-events:none!important}
 #ui>.off{visibility:hidden;transition:opacity .4s ease,transform .7s var(--out),visibility 0s .7s}
 #ui>#tip.off,#map.off #keys{opacity:0;transition-duration:.15s}
+#ui [hidden]{display:none}
 #ui .off *{pointer-events:none!important}
 #ui button{font:inherit;color:inherit;text-shadow:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;pointer-events:auto}
 #ui button:focus-visible{outline:2px solid var(--sun);outline-offset:6px;border-radius:2px}
@@ -81,6 +82,7 @@ kbd.pad svg{display:block}
 #tip,#keys{position:absolute;right:30px;bottom:26px;display:grid;justify-items:end;gap:7px;font-weight:600;font-size:13px;letter-spacing:.01em}
 #tip span,#keys span{display:flex;align-items:center;white-space:nowrap;animation:tip .7s var(--out) both;animation-delay:calc(var(--i)*35ms)}
 #tip kbd:first-of-type,#keys kbd:first-of-type{margin-left:.8em}
+#keys{bottom:64px}
 @keyframes tip{from{opacity:0;transform:translateX(16px)}}
 
 /* the mountain from above */
@@ -91,6 +93,14 @@ kbd.pad svg{display:block}
 #map.off #head{transform:translateX(-18px)}
 #head strong{display:block;font-weight:700;font-size:19px;letter-spacing:.075em;text-transform:uppercase}
 #head span{font-weight:500;opacity:.9}
+/* its two quiet words: his old runs, and what the keys do */
+#low{position:absolute;left:32px;right:30px;bottom:20px;display:flex;align-items:center}
+#ui #low button{font-weight:600;font-size:14px;letter-spacing:.02em;opacity:.82;transition:opacity .3s}
+#ui #low button:hover{opacity:1}
+#ui #myruns{padding:8px 12px 8px 0}
+#ui #ask{margin-left:auto;min-width:30px;height:30px;border-radius:15px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.75),0 1px 12px rgba(8,20,38,.25);background:rgba(10,26,48,.16)}
+#ui[data-by=pad] #ask{box-shadow:none;background:none}
+#ui[data-runs] :is(#head,#low,#keys){opacity:0;visibility:hidden;pointer-events:none}
 #spot{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
 #spot.on{opacity:1}
 #spot strong{display:flex;align-items:center;font-weight:700;font-size:16px;letter-spacing:.06em;text-transform:uppercase}
@@ -122,7 +132,6 @@ kbd.pad svg{display:block}
 
 /* the settings: words over the living mountain, dark only where they stand (src/ui/settings.js) */
 #ui[data-page] #shade{opacity:0}
-#ui.bare #tip,#ui.bare #keys{display:none}
 #settings{--size:clamp(16px,.62vw + .5vh,28px);position:absolute;inset:0;pointer-events:auto;font-size:var(--size);display:grid;grid-template-columns:max-content minmax(0,31em);column-gap:clamp(28px,5vw,120px);padding:0 5.2vw;background:linear-gradient(to right,rgba(10,26,48,.86),rgba(10,26,48,.76) 42%,rgba(10,26,48,.3) 68%,rgba(10,26,48,0) 88%);animation:panel .8s var(--out)}
 #settings.gone{opacity:0;transform:translateX(-30px);pointer-events:none;transition:opacity .35s ease,transform .45s ease}
 #ui #settings button:focus-visible,#settings input:focus-visible{outline:2px solid var(--sun);outline-offset:5px;border-radius:3px}

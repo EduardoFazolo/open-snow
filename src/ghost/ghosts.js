@@ -300,11 +300,10 @@ export class Ghosts {
     for (const m of this.meshes) m.visible = false;
   }
   /** From the list on the mountain: look at one, take one along, start where it began. */
-  look(id) {
+  look(id, room) {
     this.looked = id;
     this.stale = true;
     const run = this.runs.find(r => r.id === id),
-      { goal } = this.ui.sight,
       way = run && this.#way(run);
     this.ui.marks.run = null;
     if (way) {
@@ -315,8 +314,8 @@ export class Ghosts {
         else if (i && i < way.n - 1 && hypot(way.x[i] - x, way.z[i] - z) < 12) continue;
         pts.push([(x = way.x[i]), way.y[i] + 1.5, (z = way.z[i])]);
       }
+      this.ui.sight.frame(pts.filter(Boolean), room ?? undefined);
     }
-    if (run && goal) Object.assign(goal, { x: (run.x + run.endX) / 2, z: (run.z + run.endZ) / 2, d: min(max(1.3 * apart(run, { x: run.endX, z: run.endZ }), 600), 5000) });
   }
   take(id) {
     settings.set('ghost.met', true);

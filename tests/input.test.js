@@ -217,7 +217,10 @@ test('the hints say what lies there now', () => {
   assert.deepEqual(names(hint(['Q', 'E'], 'ride', i, 'xbox')), ['Cross pad left and right']);
   assert.deepEqual(names(hint(['G'], 'hands', i, 'ps')), ['Triangle']);
   assert.deepEqual(names(hint(['Shift', 'Left'], 'hands', i, 'xbox')), ['LB', 'RT']);
+  assert.deepEqual(names(hint(['?'], 'ride', i, 'xbox')), ['Cross pad down']);
   assert.equal(hint(['C'], 'ride', i, 'xbox'), null);
+  i.by = 'keys';
+  assert.deepEqual(names(hint(['?'], 'ride', i)), ['?']);
 });
 test('the focus goes to the nearest in that direction', () => {
   const r = (x, y, w = 80, h = 20) => ({ left: x, right: x + w, top: y, bottom: y + h }), row = [r(0, 100), r(120, 98), r(600, 102), r(10, 200, 400)];

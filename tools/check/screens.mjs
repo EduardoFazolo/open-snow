@@ -77,6 +77,23 @@ await film('up', 3000);
 await calm();
 await flight('up');
 await must('map', s => s.mode === 'map' && s.paused);
+// what the keys do: by itself on the first visit, later only behind the question mark
+const told = () => p.evaluate(() => ({ keys: !!document.querySelector('#keys').offsetHeight, drop: !!document.querySelector('#head span').offsetHeight, tip: document.querySelector('#tip').children.length })),
+  tells = async (what, f) => { const s = await told(); if (!f(s)) bad.push(`${what}: ${JSON.stringify(s)}`); };
+await tells('the first time on the mountain the hints stand there', s => s.keys && s.drop);
+await p.keyboard.press('m');
+await wait(200);
+await calm();
+await wait(300);
+await p.keyboard.press('m');
+await wait(200);
+await calm();
+await tells('the second time they do not', s => !s.keys && !s.drop);
+await p.click('#ask');
+await tells('a click on the question mark brings them', s => s.keys);
+await must('and sets nobody down', s => s.mode === 'map' && s.paused);
+await p.keyboard.press('?');
+await tells('the key takes them away', s => !s.keys);
 await p.mouse.move(700, 480, { steps: 6 });
 await wait(1500);
 if (want.has('map')) await shot('map');
@@ -111,6 +128,20 @@ await wait(400);
 await p.keyboard.press('Escape');
 await wait(1500);
 await must('riding on', s => s.mode === 'ride' && !s.paused && !s.sight);
+await p.evaluate(() => (game.play.stats.age = 20)); // he has had his time to read
+await wait(400);
+await tells('the hints of the ride are gone', s => s.tip < 2); // a lift nearby may say its own
+await p.keyboard.press('?');
+await wait(300);
+await tells('and come when he asks', s => s.tip > 9);
+if (want.has('ride')) await shot('ride_keys');
+await p.keyboard.press('?');
+await wait(300);
+await tells('and go again', s => s.tip < 2);
+await p.keyboard.press('Escape');
+await wait(700);
+await Promise.all([p.waitForNavigation({ timeout: 20000 }), p.click('#mountains')]).catch(e => bad.push('from the pause to the mountains: ' + e.message));
+if (!/home\.html/.test(p.url())) bad.push('the mountains are not there: ' + p.url());
 console.log(bad.length ? 'SCREENS FAILED\n' + [...new Set(bad)].slice(0, 8).join('\n') : 'screens ok');
 await b.close();
 process.exit(bad.length ? 1 : 0);

@@ -42,7 +42,8 @@ html{touch-action:none;overscroll-behavior:none}
 #ring.known span{opacity:0}
 #ring.known:not(.on){opacity:.4}
 /* the rest of the screen makes room for the thumbs: what is told stands above, what is pressed below */
-#ui[data-by=touch] #tip,#ui[data-by=touch] #keys{display:none}
+#ui[data-by=touch] #tip,#ui[data-by=touch] #keys,#ui[data-by=touch] #ask{display:none}
+#ui[data-by=touch] #low{left:var(--l);right:var(--r);bottom:calc(var(--b) - 8px)}#ui[data-by=touch] #myruns{padding:14px 14px 14px 0;font-size:15px}
 #ui[data-by=touch] #clock{right:calc(var(--r) + 112px);top:calc(var(--t) - 6px);width:56px;height:56px;pointer-events:auto;touch-action:none}
 #ui[data-by=touch][data-mode=title] #clock,#ui[data-by=touch][data-mode=pause] #clock{right:var(--r)}
 #ui[data-by=touch][data-mode=map] #clock{right:calc(var(--r) + 58px)}

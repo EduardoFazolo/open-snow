@@ -83,3 +83,21 @@ test('the very end of a way never rounds into a broken view', () => {
     B = { x: 9000, y: 100, z: 50, d: 300, a: 1, p: 0.4, fov: 71 };
   for (const w of [0, 1, 1 + 2 ** -52, 1 + 2 ** -51]) assert.ok(Object.values(between(A, B, w)).every(Number.isFinite), `at ${w}`);
 });
+test('a run is looked at in the part of the picture that no screen covers', () => {
+  const run = Array.from({ length: 120 }, (_, i) => [2000 + 12 * i, 0, 2600 + 9 * i + 260 * Math.sin(i / 14)]).map(([x, , z]) => [x, ground.height(x, z), z]);
+  for (const [wide, tall, room] of [[1512, 900, {}], [1512, 900, { left: 560 }], [844, 390, { left: 340 }], [390, 844, { bottom: 480 }]])
+    for (const a of [0, 0.7, 2.6, -1.9]) {
+      const cam = new PerspectiveCamera(50, wide / tall, 0.1, 40000), s = new Sight({ cam, ground }), v = new Vector3(), box = [1e9, -1e9, 1e9, -1e9], name = `${wide} x ${tall} ${JSON.stringify(room)} ${a}`;
+      s.rise({ x: 3000, z: 3000, d: 4000, a }, 900);
+      for (let i = 0; i < 400; i++) s.update(1 / 60);
+      s.frame(run, room, wide, tall);
+      for (let i = 0; i < 400; i++) s.update(1 / 60);
+      for (const q of run) {
+        v.set(...q).project(cam);
+        const x = (v.x / 2 + 0.5) * wide, y = (0.5 - v.y / 2) * tall;
+        assert.ok(x > (room.left ?? 0) && x < wide && y > 0 && y < tall - (room.bottom ?? 0), `${name}: ${x.toFixed(0)}, ${y.toFixed(0)}`);
+        [box[0], box[1], box[2], box[3]] = [Math.min(box[0], x), Math.max(box[1], x), Math.min(box[2], y), Math.max(box[3], y)];
+      }
+      assert.ok((box[1] - box[0]) / (wide - (room.left ?? 0)) > 0.5 || (box[3] - box[2]) / (tall - (room.bottom ?? 0)) > 0.5, `${name}: it is not small either`);
+    }
+});

@@ -227,6 +227,46 @@ export class Sight {
       this.slide[1] = mix(this.slide[1], z / dt, 0.35);
     }
   }
+  /** All of these points ([x, y, z]) into the part of the picture that no screen covers. room: how many pixels of it are covered at each side. */
+  frame(points, { left = 0, right = 0, top = 0, bottom = 0 } = {}, wide = innerWidth, tall = innerHeight) {
+    if (this.mode !== 'map' || !points.length) return;
+    const g = this.goal,
+      px = tall / (2 * tan((HIGH * PI) / 360)), // dots for a slope of 1 beside the middle
+      box = [Infinity, -Infinity, Infinity, -Infinity],
+      free = [wide - left - right, tall - top - bottom],
+      S = sin(g.a),
+      C = cos(g.a);
+    [g.x, , g.z] = points[points.length >> 1];
+    g.d = 600;
+    // Look, move so that all of it lies in the middle of what is free, and step back while it is still too large.
+    for (let n = 0; n < 60; n++) {
+      const p = steep(g.d) + this.lean,
+        y = this.ground.height(g.x, g.z);
+      box[0] = box[2] = Infinity;
+      box[1] = box[3] = -Infinity;
+      let behind = false;
+      for (const [ax, ay, az] of points) {
+        const side = C * (ax - g.x) + S * (az - g.z),
+          on = S * (ax - g.x) - C * (az - g.z),
+          deep = g.d + on * cos(p) - (ay - y) * sin(p),
+          u = (side / deep) * px,
+          v = (-(on * sin(p) + (ay - y) * cos(p)) / deep) * px;
+        if (deep < 40) behind = true;
+        box[0] = min(box[0], u);
+        box[1] = max(box[1], u);
+        box[2] = min(box[2], v);
+        box[3] = max(box[3], v);
+      }
+      const m = g.d / px,
+        r = behind ? 0 : ((box[0] + box[1]) / 2 - (left - right) / 2) * m,
+        f = behind ? 0 : ((box[2] + box[3]) / 2 - (top - bottom) / 2) * m / sin(p),
+        fits = !behind && box[1] - box[0] < 0.84 * free[0] && box[3] - box[2] < 0.84 * free[1];
+      if (fits && hypot(r, f) < 0.01 * g.d) break;
+      g.x += C * r - S * f;
+      g.z += S * r + C * f;
+      if (!fits) g.d = min(g.d * 1.12, FAR);
+    }
+  }
   /** Glide by keys or stick: right and forward, -1 to 1. */
   glide(right, ahead, dt) {
     if (this.mode !== 'map' || this.flight || !(right || ahead)) return;

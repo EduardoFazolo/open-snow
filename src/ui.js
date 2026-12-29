@@ -11,14 +11,18 @@ import { high, metres, pace, paced, short, up } from './ui/units.js';
 import { Voice } from './ui/voice.js';
 import { css } from './ui/style.js';
 import { Focus, key } from './ui/focus.js';
-import { hint } from './ui/glyphs.js';
+import { hint, sign } from './ui/glyphs.js';
 import { controls, shown } from './ui/controls.js';
 import { Touch } from './ui/touch.js';
 import { KINDS } from './handsnow/trim.js';
+import { say } from '../site/say.js';
+settings.define({ 'hints.map': false, 'hints.ride': false }); // has he seen what the keys do there?
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
 const TITLE = 'Open Snow',
-  PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
+  MOUNTAINS = 'home.html', // where a mountain is chosen (site/)
+  READ = 14, // seconds: so long the hints of the first ride stay
+  PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'keys', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
 export class UI {
   mode = 'title';
   held = true; // the loading screen still stands before everything (src/opening/)
@@ -28,9 +32,10 @@ export class UI {
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
     el.innerHTML = `<div id="shade"></div><div id="where"><i style="background:#fff"></i></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
-      <div id="map" class="off"><canvas></canvas><div id="head"><strong></strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
+      <div id="map" class="off"><canvas></canvas><div id="head"><strong></strong><span></span></div><div id="spot"></div><div id="keys"></div></div>
+      <div id="low"><button id="myruns"></button><button id="ask" aria-label="${say.game.keys}" title="${say.game.keys}"></button></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
-      <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
+      <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">${say.game.map}</button><button id="mountains">${say.game.mountains}</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
     el.querySelector('#head strong').textContent = mountain.name;
     document.body.append(el);
     const $ = (this.$ = id => el.querySelector('#' + id));
@@ -40,6 +45,15 @@ export class UI {
     this.marks = new Marks($('map').querySelector('canvas'), { ground, resort, cam: play.cam });
     $('go').onclick = () => (this.mode === 'pause' ? this.#resume() : this.#ride());
     $('openmap').onclick = () => this.#rise();
+    $('mountains').onclick = () => {
+      this.voice?.play('choose');
+      location.href = MOUNTAINS; // what he rode and shaped is kept when the page goes
+    };
+    $('myruns').onclick = e => this.runs?.open(!e.detail);
+    $('ask').onclick = e => {
+      this.#do('keys');
+      if (e.detail) e.currentTarget.blur(); // pressed with the mouse: the next Space must not press it again
+    };
     $('weather').onclick = () => {
       this.voice?.play('weather');
       this.onWeather?.();
@@ -64,10 +78,11 @@ export class UI {
       }
       if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       if (e.code === 'Escape') {
-        if (this.mode === 'map') this.#back();
+        if (this.runs?.on) this.runs.close();
+        else if (this.mode === 'map') this.#back();
         else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
         else this.#do('pause');
-      } else for (const act of PRESSED) if (this.play.input.is(act, e.code)) this.#do(act);
+      } else for (const act of PRESSED) if (this.play.input.is(act, e.code) || (act === 'keys' && e.key === '?')) this.#do(act); // on some keyboards the question mark lies elsewhere
       if (e.code === 'Enter' && (this.mode === 'title' || this.mode === 'pause') && document.activeElement?.tagName !== 'BUTTON') $('go').click();
       if (this.mode === 'ride' && this.sight.on) this.sight.hurry = 2.4; // whoever is in a hurry presses something
     });
@@ -86,7 +101,6 @@ export class UI {
       $('unit').textContent = pace();
       $('short').textContent = short();
     });
-    settings.on('ride.hints', on => el.classList.toggle('bare', !on));
     this.show('title');
   }
   #do(act) {
@@ -102,28 +116,61 @@ export class UI {
     }
     if (act === 'hush') this.#hush();
     if (act === 'bare') this.el.classList.toggle('off');
+    if (act === 'keys' && (riding || mode === 'map') && !this.runs?.on) {
+      this.asked = !this.#told;
+      this.tick = 1; // at once
+      this.voice?.play('move');
+      this.#explain();
+    }
     if (!riding) return;
     if (act === 'pause') this.#pause();
     if (act === 'view') play.toggleView();
     if (act === 'strap') play.strap();
     if (act === 'lift') play.toggleLift();
   }
+  /** Do the hints stand there? By themselves only the first time, on the mountain as in the ride; later when he asks for them, until he asks again. */
+  get #told() {
+    if (this.mode === 'map') return this.asked ?? (settings.get('ride.hints') && !settings.get('hints.map'));
+    return this.asked ?? (settings.get('ride.hints') && !settings.get('hints.ride') && this.play.stats.age < READ);
+  }
+  /** The words of the mountain seen from above: its name, and what is needed quietly. */
+  #explain() {
+    if (this.mode !== 'map') return;
+    this.$('keys').hidden = !this.#told;
+    this.$('head').lastElementChild.hidden = !settings.get('ride.hints') || settings.get('hints.map');
+    this.$('myruns').hidden = !this.runs?.any;
+  }
+  /** Where words stand on it: no name of the mountain may be written there. */
+  #taken() {
+    const { runs, touch } = this,
+      out = [],
+      add = (e, by) => {
+        const r = e?.getBoundingClientRect();
+        if (r?.width) out.push([r.left - by, r.top - by, r.right + by, r.bottom + by]);
+      };
+    if (runs?.on) add(runs.el, -30);
+    else for (const e of [...this.$('head').children, this.$('keys'), this.$('myruns'), this.$('ask')]) add(e, 8);
+    add(this.$('clock'), 6);
+    if (touch.on) add(touch.end, 6);
+    return out;
+  }
   /** The pad, once a picture, in whatever screen he is (called right after `input.poll`). While he rides it is the game's; else it moves through the menus. */
   fingers(dt) {
     const { play, mode, sight, focus } = this,
       { input } = play,
       flying = mode === 'ride' && sight.on,
-      riding = mode === 'ride' && !flying;
+      riding = mode === 'ride' && !flying,
+      map = mode === 'map' && !this.runs?.on; // his old runs are a screen like the others
     this.#signs();
     this.touch.update(dt);
-    input.menu = !riding && mode !== 'map';
-    if (riding || flying || mode === 'map') focus.leave();
+    input.menu = !riding && !map;
+    if (riding || flying || map) focus.leave();
     if (!input.pad) return;
     if (riding) {
       for (const act of PRESSED) if (input.hit(act, 'pad') && !(act === 'lift' && play.walking)) return this.#do(act); // on foot that button is a snowball
     } else if (flying) {
       if (input.pressed()) sight.hurry = 2.4;
-    } else if (mode === 'map') {
+    } else if (map) {
       if (input.by !== 'pad') return;
       this.mouse = MIDDLE;
       MIDDLE.x = innerWidth / 2;
@@ -134,12 +181,14 @@ export class UI {
         input.menu = true; // this press sets him down, it is no jump
         this.drop(this.marks.spot.x, this.marks.spot.z);
       } else if (input.pressed('b1') || input.pressed('b9') || input.hit('map', 'pad')) this.#back();
-      else for (const act of ['weather', 'hush', 'bare']) if (input.hit(act, 'pad')) this.#do(act);
+      else if (input.pressed('b3')) this.runs?.open(true);
+      else for (const act of ['weather', 'hush', 'bare', 'keys']) if (input.hit(act, 'pad')) this.#do(act);
     } else {
       if (mode === 'title' && input.pressed()) this.onStart?.();
       const first = focus.open(this.$('go')); // nothing lies over the row of words
       if (first && input.pressed('b9')) mode === 'pause' ? key('Escape') : this.$('go').click();
       else if (first && (input.pressed('b8') || input.pressed('b17'))) this.#do('map');
+      else if (this.runs?.on && (input.pressed('b8') || input.pressed('b9') || input.pressed('b17'))) this.runs.close();
       else if (this.page.on && (input.pressed('b4') || input.pressed('b5'))) this.page.turn(input.pressed('b5') ? 1 : -1);
       else focus.update(dt);
     }
@@ -154,12 +203,14 @@ export class UI {
     this.tick = 1; // the hints of the ride at once, not at their next turn
     this.el.dataset.by = input.by;
     if (input.by !== 'pad' && this.mouse === MIDDLE) this.mouse = null;
-    this.$('head').querySelector('span').textContent = { keys: 'Click anywhere to drop in', touch: 'Tap anywhere to drop in' }[held] ?? 'Point the middle at a place to drop in';
+    this.$('head').querySelector('span').textContent = say.game.drop[held] ?? say.game.drop.pad;
+    this.$('myruns').innerHTML = say.game.runs + (input.by === 'pad' ? ' ' + sign('b3', held) : '');
+    this.$('ask').innerHTML = (input.by === 'pad' && hint(['?'], 'ride', input, held)?.join('')) || '?';
     if (held === 'touch') return void this.$('keys').replaceChildren(); // nobody has a key there
     this.$('keys').replaceChildren(
       ...this.#lines(
         held === 'keys'
-          ? '<kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'
+          ? '<kbd>Click</kbd> drop in <kbd>Scroll</kbd> closer <kbd>Drag</kbd> move <kbd>Right drag</kbd> turn <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>M</kbd> back'
           : '<kbd>b0</kbd> set him down <kbd>aL</kbd> move <kbd>aR</kbd> turn and tilt <kbd>b7</kbd><kbd>b6</kbd> closer, farther <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>C</kbd> weather <kbd>b1</kbd> back',
         'ride',
       ),
@@ -191,11 +242,17 @@ export class UI {
   show(m, flying = false) {
     if (!flying) this.sight.stop();
     this.page.back(true);
+    if (m !== 'map') {
+      this.runs?.close(true);
+      if (this.mode === 'map') settings.set('hints.map', true);
+    }
+    if (m !== this.mode) this.asked = undefined;
     this.mode = m;
     this.since = performance.now();
     const o = (id, on) => this.$(id).classList.toggle('off', !on);
     o('title', m === 'title' || m === 'pause');
     o('map', m === 'map');
+    o('low', m === 'map');
     for (const i of ['hud', 'where', 'tip', 'trick']) o(i, m === 'ride');
     o('clock', m !== 'library' && m !== 'replay');
     this.el.dataset.mode = m;
@@ -208,6 +265,7 @@ export class UI {
       document.exitPointerLock?.();
       if (!flying) this.sight.rise(this.#over(), 900);
       this.marks.start(this.play.at.x, this.play.at.z);
+      this.#explain();
     }
   }
   /** The big word: the loading screen has it in the same place. */
@@ -368,7 +426,7 @@ export class UI {
   aloft(dt) {
     const s = this.sight,
       pad = this.play.input;
-    if (this.mode === 'map') s.glide(pad.axis('sideLeft', 'sideRight'), pad.axis('behind', 'ahead'), dt);
+    if (this.mode === 'map' && !this.runs?.on) s.glide(pad.axis('sideLeft', 'sideRight'), pad.axis('behind', 'ahead'), dt);
     s.update(dt);
     this.#release();
   }
@@ -478,7 +536,9 @@ export class UI {
     const up = e => {
       if (e.pointerType === 'touch') return;
       box.classList.remove('turning');
-      if (down && down.moved <= 5 && e.type === 'pointerup' && !down.turn && this.marks.spot && !s.flying) this.drop(this.marks.spot.x, this.marks.spot.z);
+      const still = down && down.moved <= 5 && e.type === 'pointerup' && !down.turn && !s.flying;
+      if (still && this.runs?.on) this.runs.close();
+      else if (still && this.marks.spot) this.drop(this.marks.spot.x, this.marks.spot.z);
       else if (down && e.timeStamp - down.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
       down = null;
     };
@@ -524,7 +584,7 @@ export class UI {
       if (!f) return;
       all.delete(e.pointerId);
       if (all.size) return;
-      if (e.type === 'pointerup' && moved <= 14 && !s.flying) this.wish = true; // the next picture knows what lies there
+      if (e.type === 'pointerup' && moved <= 14 && !s.flying) this.runs?.on ? this.runs.close() : (this.wish = true); // the next picture knows what lies there
       else {
         this.mouse = null;
         if (e.timeStamp - f.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
@@ -574,9 +634,11 @@ export class UI {
       return void (this.drawn = false);
     }
     this.drawn = true;
-    const m = this.mouse;
+    const m = this.runs?.on ? null : this.mouse;
+    if ((this.look = (this.look ?? 0) - dt) < 0) (this.look = 0.2), (this.covered = this.#taken());
     this.hit = on && m && !s.flying ? s.pick((m.x / innerWidth) * 2 - 1, 1 - (m.y / innerHeight) * 2) : null;
-    this.marks.draw(dt, { mouse: this.hit && m, hit: this.hit, show: this.shown, you: this.play.at, far });
+    const words = this.hit ? [...this.covered, [m.x - 14, m.y - 30, m.x + 34 + (this.cardWide ?? 200), m.y + 32]] : this.covered;
+    this.marks.draw(dt, { mouse: this.hit && m, hit: this.hit, show: this.shown, you: this.play.at, far, taken: words });
     const { spot } = this.marks,
       card = this.$('spot');
     if (this.wish) {
@@ -585,7 +647,7 @@ export class UI {
       if (on && spot && !s.flying) return this.drop(spot.x, spot.z);
     }
     card.classList.toggle('on', !!spot);
-    this.$('map').style.cursor = m && !spot && !s.flying ? 'default' : '';
+    this.$('map').style.cursor = this.mouse && !spot && !s.flying ? 'default' : '';
     if (!spot) return;
     card.style.transform = `translate(${Math.min(m.x + 26, innerWidth - 270)}px,${Math.max(m.y - 20, 8)}px)`;
     const p = spot.piste,
@@ -593,7 +655,7 @@ export class UI {
     if (p && p !== this.spotted) this.voice?.play('place', 0.6);
     this.spotted = p;
     const text = `${p ? `<strong><i style="background:${LEVEL[p.level]}"></i>${name}</strong>` : ''}<small>${high(spot.y)}${p ? `, ${metres(this.#long(p))} long` : ''}</small>`;
-    if (text !== this.spotText) card.innerHTML = this.spotText = text;
+    if (text !== this.spotText) (card.innerHTML = this.spotText = text), (this.cardWide = card.offsetWidth);
   }
   /** Length of a run along the snow, all its pieces in the same row of the survey. */
   #long(p) {
@@ -645,6 +707,7 @@ export class UI {
     if (this.sayT > 0 && (this.sayT -= dt) <= 0) this.$('trick').textContent = '';
     if ((this.tick += dt) < 0.1) return;
     this.tick = 0;
+    if (this.mode === 'map') this.$('myruns').hidden = !this.runs?.any; // they come out of the store a moment after the start
     if (this.mode === 'ride' && !this.sight.on) this.marks.track(this.play.at);
     this.$('kmh').textContent = paced(r.vel.length());
     this.$('alt').textContent = up(r.pos.y);
@@ -671,15 +734,22 @@ export class UI {
     const near = !l && !(this.play.walking && this.play.input.by === 'pad') && this.play.nearLift, // on foot that button is a snowball
       H = this.play.hands,
       where = l ? 'lift' : !this.play.walking || near ? 'ride' : H.mode === 'free' && !H.held ? 'walk' : 'hands',
-      tip = !settings.get('ride.hints') || this.touch.on ? '' : l
+      told = this.#told,
+      riding = this.mode === 'ride' && !this.sight.on,
+      tip = !(settings.get('ride.hints') || this.asked) || this.touch.on ? '' : l
         ? `<kbd>Space</kbd> skip the ride, <kbd>F</kbd> to get off`
-        : near
+        : near && !this.asked
           ? `<kbd>F</kbd> Ride ${near.name || 'the lift'}`
           : this.play.walking
-            ? handTip(this.play.hands, s.age)
-            : s.age < 14
+            ? handTip(this.play.hands, s.age, this.asked)
+            : told
               ? `<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab <kbd>Q</kbd><kbd>E</kbd> turn the sky <kbd>V</kbd> first person <kbd>Tab</kbd> start again <kbd>X</kbd> walk <kbd>C</kbd> change the weather <kbd>M</kbd> map <kbd>P</kbd> replays <kbd>${this.play.input.bound('look', 'pad')[0]}</kbd><kbd>aR</kbd> look round <kbd>b9</kbd> pause${this.#silent ? ' Press any key once for the sound' : ''}`
-              : '';
+              : s.age >= 6 || !riding
+                ? ''
+                : this.#silent
+                  ? 'Press any key once for the sound'
+                  : `<kbd>?</kbd> ${say.game.keys}`;
+    if (riding && !l && !this.play.walking && s.age >= READ && !settings.get('hints.ride') && settings.get('ride.hints')) settings.set('hints.ride', true); // he has had the time to read them
     if (tip !== this.tipWas) {
       this.tipWas = tip;
       this.$('tip').replaceChildren(...this.#lines(tip, where));
@@ -772,14 +842,14 @@ function lines(html, signs) {
 }
 /** What the hands can do just now. It goes away once he has seen it a few times. */
 const seen = {};
-function handTip(h, age) {
+function handTip(h, age, asked) {
   const what = h.mode === 'kneel' ? 'kneel' : h.mode === 'roll' ? 'roll' : h.held ? 'held' : 'free', now = performance.now();
   const s = (seen[what] ??= { t: 0, last: now });
   s.t += Math.min(now - s.last, 200);
   s.last = now;
   if (h.trim?.kind) return `<kbd>Left</kbd> press ${KINDS[h.trim.kind].name} in <kbd>Right</kbd> take one out <kbd>Wheel</kbd> tilt it <kbd>T</kbd> something else <kbd>G</kbd> stand up`;
-  if (what === 'kneel') return s.t < 150000 ? `<kbd>Left</kbd> hold for more snow <kbd>Right</kbd> hold to pull <kbd>Space</kbd> pat <kbd>Shift</kbd><kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> ball <kbd>T</kbd> stones, twigs, a carrot <kbd>G</kbd> stand up` : '';
-  if (what === 'roll') return s.t < 90000 ? `<kbd>W</kbd> roll it, it grows <kbd>A</kbd><kbd>D</kbd> steer <kbd>Right</kbd> leave it here to build on <kbd>B</kbd> lift it <kbd>Left</kbd> push it away <kbd>Space</kbd> press together` : '';
-  if (what === 'held') return s.t < 60000 ? (h.held.r > 0.1 ? `<kbd>Right</kbd> set it on top <kbd>B</kbd> roll it on <kbd>Left</kbd> toss it` : `<kbd>Left</kbd> hold, then throw <kbd>B</kbd> roll it, it grows <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together`) : '';
-  return age < 14 || s.t < 30000 ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>V</kbd> from behind <kbd>G</kbd> kneel down and play with the snow <kbd>B</kbd> snowball <kbd>X</kbd> strap in` : '';
+  if (what === 'kneel') return asked || s.t < 150000 ? `<kbd>Left</kbd> hold for more snow <kbd>Right</kbd> hold to pull <kbd>Space</kbd> pat <kbd>Shift</kbd><kbd>Left</kbd> dig <kbd>Wheel</kbd> finger or hand <kbd>A</kbd><kbd>D</kbd> go round <kbd>B</kbd> ball <kbd>T</kbd> stones, twigs, a carrot <kbd>G</kbd> stand up` : '';
+  if (what === 'roll') return asked || s.t < 90000 ? `<kbd>W</kbd> roll it, it grows <kbd>A</kbd><kbd>D</kbd> steer <kbd>Right</kbd> leave it here to build on <kbd>B</kbd> lift it <kbd>Left</kbd> push it away <kbd>Space</kbd> press together` : '';
+  if (what === 'held') return asked || s.t < 60000 ? (h.held.r > 0.1 ? `<kbd>Right</kbd> set it on top <kbd>B</kbd> roll it on <kbd>Left</kbd> toss it` : `<kbd>Left</kbd> hold, then throw <kbd>B</kbd> roll it, it grows <kbd>Right</kbd> stick it on <kbd>Space</kbd> press together`) : '';
+  return asked || age < 14 || s.t < 30000 ? `<kbd>W</kbd> walk <kbd>Shift</kbd> run <kbd>V</kbd> from behind <kbd>G</kbd> kneel down and play with the snow <kbd>B</kbd> snowball <kbd>X</kbd> strap in` : '';
 }

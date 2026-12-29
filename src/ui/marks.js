@@ -113,8 +113,9 @@ export class Marks {
     w.push([p.x, p.y + 1.5, p.z]);
     if (w.length > 3000) w.splice(0, 300);
   }
-  /** mouse: { x, y } in the page or null. ground: the point under it. show 0..1 fades all of it. */
-  draw(dt, { mouse, hit, show, you, far }) {
+  /** mouse: { x, y } in the page or null. ground: the point under it. show 0..1 fades all of it. taken: where words of the screens stand, [left, top, right, bottom] each:
+      no name is written there. */
+  draw(dt, { mouse, hit, show, you, far, taken = [] }) {
     const { c, canvas, points: P, cam } = this;
     if (!P) return;
     const ratio = min(devicePixelRatio, 2),
@@ -189,16 +190,17 @@ export class Marks {
         was = a;
       }
     }
-    const all = [...bins.values()].sort((a, b) => !!a.lit - !!b.lit);
+    const all = [...bins.values()].sort((a, b) => !!a.lit - !!b.lit),
+      calm = this.run ? 0.5 : 1; // he looks at one of his own: the others step back
     for (const b of all) {
       const lift = !b.l.color;
-      c.globalAlpha = show * (b.a / 4) * (lift ? 0.55 : b.lit ? 1 : 0.62) * (name && !b.lit ? 0.75 : 1);
+      c.globalAlpha = show * calm * (b.a / 4) * (lift ? 0.55 : b.lit ? 1 : 0.62) * (name && !b.lit ? 0.75 : 1);
       c.strokeStyle = '#fff';
       c.setLineDash(b.l.dash ? [5, 6] : []);
       c.lineWidth = lift ? 1 : wide + (b.lit ? 4.5 : 1.8);
       c.stroke(b.path);
       if (lift) continue;
-      c.globalAlpha = show * (b.a / 4) * (name && !b.lit ? 0.75 : 1);
+      c.globalAlpha = show * calm * (b.a / 4) * (name && !b.lit ? 0.75 : 1);
       c.strokeStyle = b.l.color;
       c.lineWidth = wide + (b.lit ? 1.4 : 0);
       c.stroke(b.path);
@@ -235,7 +237,8 @@ export class Marks {
         c.stroke();
       }
     }
-    this.#words(dt, show, put, far, over && over[0].piste.name, mouse);
+    const here = you && put(you.x, you.y + 1, you.z, o) && [o[0] - 13, o[1] - 13, o[0] + 13, o[1] + 13];
+    this.#words(dt, show, put, far, over && over[0].piste.name, here ? [...taken, here] : taken);
     if (you && put(you.x, you.y + 1, you.z, o)) {
       const t = (this.age * 0.55) % 1;
       c.globalAlpha = show * (1 - t) * 0.8;
@@ -284,11 +287,12 @@ export class Marks {
       c.stroke();
     }
   }
-  #words(dt, show, put, far, lit, mouse) {
+  #words(dt, show, put, far, lit, rooms) {
     const { c } = this,
       W = innerWidth,
       H = innerHeight,
       taken = [],
+      poles = [],
       o = [0, 0],
       e = 1 - exp(-7 * dt),
       runs = soft(4200, 2600, far),
@@ -307,10 +311,14 @@ export class Marks {
       c.letterSpacing = run ? '.02em' : '.09em';
       const text = run ? n.name : n.name.toUpperCase(),
         w = c.measureText(text).width / 2 + 9,
-        clash = taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y + up) < (run && t[3] ? 17 : 44)) || (mouse && run && x + w > mouse.x - 20 && x - w < mouse.x + 240 && abs(y - mouse.y) < 34);
-      const corner = (x - w < 250 && y - up < (n.sub ? 112 : 90)) || (x + w > W - 118 && y - up < 122) || (x + w > W - 176 && y > H - 196); // the words of the screen stand there
-      const want = !corner && n.open && !clash && !(run && n.name === lit) && this.age > 0.9 ? 1 : 0;
-      if (want) taken.push([x, y - up, w, run]);
+        top = y - up - big - (n.sub ? 14 : 0),
+        low = y - up + (run ? 8 : 5),
+        crossed = poles.some(p => abs(p[0] - x) < w - 4 && p[2] > top && p[1] < low) || (!run && taken.some(t => abs(t[0] - x) < t[2] - 4 && y + 4 > t[4] && low < t[5])), // no name on the pole of another
+        clash = crossed || taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y + up) < (run && t[3] ? 17 : 44)),
+        cut = x - w < -4 || x + w > W + 4 || top < 2 || low > H - 2, // half a name at the edge of the picture says nothing
+        covered = rooms.some(r => x + w > r[0] && x - w < r[2] && low > r[1] && top < r[3]);
+      const want = !cut && !covered && n.open && !clash && !(run && n.name === lit) && this.age > 0.9 ? 1 : 0;
+      if (want) taken.push([x, y - up, w, run, top, low]), run || poles.push([x, low, y + 4]);
       n.a += (want - n.a) * e;
       if (n.a < 0.02) return;
       c.globalAlpha = show * n.a * (run ? runs : 1);

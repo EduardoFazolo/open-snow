@@ -78,10 +78,31 @@ try {
   await p.keyboard.press('m');
   await wait(3500);
   await shot('map');
-  await p.evaluate(() => document.querySelector('#runs li button')?.click());
+  const list = () => ask(() => ({ on: game.ghosts.list.on, mode: game.ui.mode, rows: document.querySelectorAll('#runs li').length, acts: document.querySelectorAll('#runs p button').length, line: !!game.ui.marks.run, name: !!document.querySelector('#head strong').checkVisibility({ visibilityProperty: true }) }));
+  await p.click('#myruns');
+  await wait(900);
+  s = await list();
+  check('his runs open as a screen of their own', s.on && s.rows > 0 && !s.name, JSON.stringify(s));
+  await p.click('#runs li button');
   await wait(2500);
   await shot('list');
-  check('the list opens', (await ask(() => document.querySelectorAll('#runs p button').length)) === 3);
+  s = await list();
+  check('a run shows its line and what can be done with it', s.acts === 3 && s.line, JSON.stringify(s));
+  // it lies in the part of the picture that the list leaves free
+  const seen = await ask(() => { const v = game.cam.position.clone(), r = document.querySelector('#runs').getBoundingClientRect().right - 60, P = game.ui.marks.run.filter(Boolean).map(q => (v.set(...q).project(game.cam), [(v.x / 2 + 0.5) * innerWidth, (0.5 - v.y / 2) * innerHeight])); return P.filter(([x, y]) => x > r && x < innerWidth && y > 0 && y < innerHeight).length / P.length; });
+  check('all of it beside the list', seen > 0.97, seen.toFixed(2));
+  await p.keyboard.press('Escape');
+  await wait(300);
+  s = await list();
+  check('Escape closes the list, not the mountain', !s.on && s.mode === 'map' && !s.line, JSON.stringify(s));
+  await p.click('#myruns');
+  await wait(400);
+  await p.mouse.click(1000, 400);
+  await wait(300);
+  s = await list();
+  check('a click beside it closes it and sets nobody down', !s.on && s.mode === 'map', JSON.stringify(s));
+  await p.click('#myruns');
+  await wait(300);
   await p.keyboard.press('m');
   await p.waitForFunction('!game.ui.sight.on', { timeout: 20000 });
   }

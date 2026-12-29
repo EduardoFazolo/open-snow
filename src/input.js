@@ -51,6 +51,7 @@ export const ACTIONS = {
   later: { in: 'all', name: 'Turn the sky on', keys: ['KeyE'], pad: ['b15'] },
   hush: { in: 'all', name: 'Sound off and on', keys: ['KeyN'], pad: [] },
   bare: { in: 'all', name: 'Hide everything written', keys: ['KeyH'], pad: [] },
+  keys: { in: 'all', name: 'What the keys do', keys: ['Slash'], pad: ['b13'] },
 };
 settings.define({ 'controls.keys': {}, 'controls.pad': {}, 'controls.dead': 0.1, 'controls.mouse': 1, 'controls.stick': 1, 'controls.flip': false, 'controls.rumble': 0.8, 'controls.signs': 'pad' });
 const DOWN = 0.3, // a button counts as pressed from here on

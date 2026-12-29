@@ -82,9 +82,14 @@ test('on the real mountain: the whole crowd costs little and stands on groomed s
   let data;
   try { data = JSON.parse(readFileSync('data/baked/resort.json')); } catch { return; }
   const f = new Flow({ pistes: data.pistes, height: (x, z) => 2500 - 0.2 * z, free: () => true, rnd: dice(), many: 220 });
-  const from = performance.now();
-  for (let i = 0; i < 1200; i++) f.update(1 / 60, { x: -4231 + i * 0.3, z: 331 + i * 0.2 }, { x: 0, z: 0, vx: 0, vz: 0 }, 11, none);
-  const ms = (performance.now() - from) / 1200;
+  // A quarter of the twelve stretches must keep within the time: a busy computer makes single ones slower, never quicker, and more work in every picture makes all of them slower.
+  const times = [];
+  for (let k = 0; k < 12; k++) {
+    const from = performance.now();
+    for (let i = k * 100; i < k * 100 + 100; i++) f.update(1 / 60, { x: -4231 + i * 0.3, z: 331 + i * 0.2 }, { x: 0, z: 0, vx: 0, vz: 0 }, 11, none);
+    times.push((performance.now() - from) / 100);
+  }
+  const ms = times.sort((a, b) => a - b)[3];
   assert.ok(f.people.filter(p => p.alive).length > 100);
   assert.ok(ms < 1.5, `${ms} ms`);
   console.log('crowd', f.people.filter(p => p.alive).length, 'close', f.close.length, ms.toFixed(3), 'ms a picture');

@@ -174,6 +174,7 @@ function choose(t, told) {
   side.scrollTop = t ? 0 : low.matches ? 0 : (choose.at ?? 0);
   map?.light?.(null);
   map?.show(t);
+  if (t && body.classList.contains('there')) reveal();
 }
 addEventListener('popstate', () => about && choose(asked(), true));
 const asked = () => { const r = new URLSearchParams(location.search).get('run'); return r === null ? null : (about.runs.find(t => t.name === r) ?? about.lifts.find(t => t.name === r) ?? about[r.startsWith('lift ') ? 'lifts' : 'runs'].find(t => String(t.n) === r.replace('lift ', '')) ?? null); }; // prettier-ignore
@@ -229,7 +230,12 @@ async function alive(view) {
     m = await open($('#map'), id, { hour: sky.hour, about: told, first: view ? null : early.first, room, view, veiled: true });
   early.first = null;
   hear(m);
-  m.on('seen', () => body.classList.add('there'));
+  // Whoever takes hold of the mountain, or asks for a run, gets the living one as far as it has come: it grows sharper under the hand.
+  m.on('seen', () => {
+    body.classList.add('there');
+    for (const e of ['pointerdown', 'wheel']) $('#map').addEventListener(e, reveal, { once: true, passive: true });
+    if (chosen) reveal();
+  });
   m.on('ready', reveal);
   // A phone may take the graphics chip away from a page that lies behind another one: then the map is made anew, where it was.
   m.on('lost', () => {

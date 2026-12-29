@@ -9,9 +9,9 @@
       x = w / 2 + (low ? 0 : Math.min(Math.max(w * 0.27, 340), 470) / 2), y = h / 2 - (low ? 74 : 0), shape = tall ? 0.62 : 2.6,
       high = Math.max((h * (tall ? 0.75 : 0.4663)) / open, (2 * Math.max(x, w - x)) / shape, 2 * Math.max(y, h - y));
     p.style.cssText = `left:${x - (high * shape) / 2}px;top:${y - high / 2}px;width:${high * shape}px;height:${high}px`;
-    p.onerror = () => p.remove();
+    const there = new Promise(r => { p.onload = r; p.onerror = () => (p.remove(), r()); }); // the picture first, or on a poor line it waits behind the land
     p.src = `${u}${tall ? 'firsttall' : 'first'}.webp`;
-    window.early = { about: fetch(`${u}map.json`), first: fetch(`${u}${w > h ? 'wide' : 'tall'}.bin`, { priority: 'low' }) };
+    window.early = { about: fetch(`${u}map.json`), first: there.then(() => fetch(`${u}${w > h ? 'wide' : 'tall'}.bin`)) };
     for (const e of Object.values(early)) e.catch(() => {});
   } }
 </script>

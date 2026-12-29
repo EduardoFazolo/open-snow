@@ -63,11 +63,12 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '' });
       if (sharp) tiles.sharp = [sharp.TEXTURE_MAX_ANISOTROPY_EXT, min(small ? 4 : 8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))];
       tiles.wake = wake;
+      tiles.again = () => { due = true; wake(); }; // prettier-ignore
       tiles.near = near;
       tiles.still = true;
       about = told.about;
       yes();
-    }, (key, b) => tiles.give(key, b)).then(() => { tiles.parcel = true; wake(); }, no); // prettier-ignore
+    }, (key, b) => tiles.give(key, b)).catch(no).then(() => { if (tiles) (tiles.parcel = due = true), wake(); }); // prettier-ignore; cut off half way: the rest is asked for one by one
   });
   const written = Promise.resolve(written0 ?? fetch(`${base}map.json`).then(r => r.json())); // names and lines come a moment after the land
   book = new Light(gl, await lightBook(), await begun.then(() => about));

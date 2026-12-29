@@ -34,7 +34,7 @@ export class Tiles {
   #got(o) {
     const t = this.all.get(o.key);
     if (!t.gift) this.busy--;
-    if (o.failed) return void ((t.state = 0), (t.wait = performance.now() + 2500), this.wake?.());
+    if (o.failed) return void ((t.state = 0), (t.gift = false), (t.wait = performance.now() + 2500), setTimeout(() => this.again?.(), 2550)); // the line is gone: once more in a moment, also when nobody moves
     this.came.push([t, o]);
     this.wake?.();
   }

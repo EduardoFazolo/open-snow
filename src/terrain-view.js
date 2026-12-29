@@ -20,6 +20,7 @@ import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
 import { Walls, fold, unfold } from './walls.js';
 import { FarTiles, QUADS as TILE, MOST } from './far-tiles.js';
+import { Shades } from './shades.js';
 import {
   If,
   bool,
@@ -395,17 +396,23 @@ const wellsFn = wgslFn(`fn wells(p: vec2<f32>, at: vec2<f32>, eye: vec2<f32>, te
   let q = (u + 0.5) * 1024.0 - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q);
   return smoothstep(25.0, 16.0, far) * (vec4<f32>(-4.0, -4.0, -4.0, 0.0) + mix(mix(textureLoad(tex, i, 0), textureLoad(tex, i + vec2<i32>(1, 0), 0), f.x), mix(textureLoad(tex, i + vec2<i32>(0, 1), 0), textureLoad(tex, i + vec2<i32>(1, 1), 0), f.x), f.y));
 }`);
-// A shadow picture read with a soft edge four dots wide. Gives the shade, and how far away towards the sun the thing is that throws it.
+// A shadow picture read with a soft edge four dots wide. Gives the shade, and how far away towards the sun the thing is that throws it: every dot counts for that as much as for the shade, so neither ever jumps.
 const softShadow = wgslFn(`fn softShadow(tex: texture_2d<f32>, p: vec2<f32>, d: f32) -> vec2<f32> {
-  let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0; var away = 0.0; var n = 0.0;
+  let q = p - 0.5; let i = vec2<i32>(floor(q)); let f = q - floor(q); let wx = swgt(f.x); var wy = swgt(f.y); var sum = 0.0; var away = 0.0;
   if (any(i < vec2<i32>(1)) || any(i > vec2<i32>(textureDimensions(tex)) - 4)) { return vec2<f32>(0.0); }
   for (var r = 0; r < 4; r++) {
     var h = vec4<f32>(0.0); for (var c = 0; c < 4; c++) { h[c] = textureLoad(tex, i + vec2<i32>(c - 1, r - 1), 0).r - d; }
-    let on = step(vec4<f32>(0.0), h); sum += dot(on, wx) * wy[r]; away += dot(on, h); n += dot(on, vec4<f32>(1.0));
+    let on = step(vec4<f32>(0.0), h) * wx * wy[r]; sum += dot(on, vec4<f32>(1.0)); away += dot(on, h);
   }
-  return vec2<f32>(sum, away / max(n, 1.0));
+  return vec2<f32>(sum, away / max(sum, 1e-6));
 }
 fn swgt(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(s*s*s, 3.0*t*t*t - 6.0*t*t + 4.0, 3.0*s*s*s - 6.0*s*s + 4.0, t*t*t) / 6.0; }`);
+// The highest thing in every small square of a shadow picture and right round it (as far as softShadow looks from any point in the square). One look here says that nothing stands before the sun, on most of the snow, or how far away the farthest of it can be.
+const TOPS = 256;
+const topsFn = wgslFn(`fn topsOf(at: vec2<f32>, tex: texture_2d<f32>) -> f32 {
+  let c = i32(textureDimensions(tex).x) / ${TOPS}; let a = vec2<i32>(at) * c; let end = vec2<i32>(textureDimensions(tex)) - 1; var top = -1e5;
+  for (var y = -2; y < c + 2; y++) { for (var x = -2; x < c + 2; x++) { top = max(top, textureLoad(tex, clamp(a + vec2<i32>(x, y), vec2<i32>(0), end), 0).r); } } return top;
+}`);
 const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: texture_2d<f32>, sun: vec3<f32>) -> f32 {
   let p0 = vec2<f32>(id) * 20.0 - 19990.0; let y0 = two(textureLoad(peak, vec2<i32>((p0 + 20000.0) / 10.0), 0)) * 0.06 + 603.0; let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 30.0;
   for (var i = 0; i < 120; i++) {
@@ -709,6 +716,19 @@ export class TerrainView {
     });
     this.nearMat = uniform(new THREE.Matrix4());
     this.nearAt = uniform(new THREE.Vector3());
+    // The highest thing in each square of these pictures, side by side: near, middle, wide.
+    this.tops = new THREE.RenderTarget(TOPS * 3, TOPS, { type: THREE.FloatType, format: THREE.RedFormat, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false });
+    const topsOf = [this.castNear, this.castTex, this.castFar].map(from => new THREE.QuadMesh(Object.assign(new THREE.NodeMaterial(), { fragmentNode: vec4(topsFn({ at: screenCoordinate.xy.mod(TOPS), tex: texture(from.texture) }), 0, 0, 1), depthTest: false, depthWrite: false })));
+    /** To be called when one of the three has been drawn: 0 near, 1 middle, 2 wide. */
+    this.topped = (renderer, k) => {
+      const { tops } = this, clear = renderer.autoClear;
+      tops.viewport.set(k * TOPS, 0, TOPS, TOPS);
+      renderer.autoClear = false;
+      renderer.setRenderTarget(tops);
+      topsOf[k].render(renderer);
+      renderer.setRenderTarget(null);
+      renderer.autoClear = clear;
+    };
     this.castFrom = uniform(new THREE.Vector3());
     /** Where the camera is, also while the sun's own view is drawn (there `cameraPosition` is the sun, 2500 m off): whatever is only there near him asks this. */
     this.near = select(length(cameraPosition.sub(this.castFrom)).greaterThan(1200), this.castFrom, cameraPosition);
@@ -723,48 +743,39 @@ export class TerrainView {
       farPart = d => smoothstep(860, 640, d);
     // The sun is half a degree wide, so an edge is as wide as a hundredth of the way to what throws it: 15 cm under a fir, 2 m
     // from the top of a lift tower in the evening. Each picture has the edge its dots give it, and the three are mixed by that distance.
-    // Each picture costs sixteen reads, so the next one is only asked where the finer one does not have the whole answer.
+    // How far away it is only a look as wide as the widest of these edges can tell: asked of the finest picture alone, the soft edge of a lift tower broke off where that one saw the tower no more, along straight lines.
+    // Each picture costs sixteen reads. `tops` spares them where nothing stands before the sun, and where nothing stands far enough away for the coarser one.
+    const top = (k, u) => texture(this.tops.texture).load(ivec2(u.mul(TOPS)).clamp(0, TOPS - 1).add(ivec2(k * TOPS, 0))).r,
+      both = (a, b) => a.x.mul(a.y).add(b.x.mul(b.y)).div(max(a.x.add(b.x), 1e-6)); // how far away what shades is, from two pictures
     this.cast = Fn(([wp]) => {
       const d = length(wp.sub(cameraPosition)).toVar(),
         k = nearPart(d).toVar(),
         fine = vec2(0).toVar(),
         mid = vec2(0).toVar(),
-        wide = float(0).toVar(),
-        rest = float(1).toVar(); // how much the coarser pictures have to say
+        wide = vec2(0).toVar(),
+        ends = smoothstep(14, 18, d).toVar(); // where the near picture comes to its end
       If(d.lessThan(18), () => {
-        const u = this.nearMat.mul(vec4(wp, 1)).xy;
-        fine.assign(
-          softShadow({
-            tex: texture(this.castNear.texture),
-            p: vec2(u.x, u.y.oneMinus()).mul(nearer),
-            d: dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05).mul(blunt)),
-          }),
-        );
-        rest.assign(smoothstep(18, 14, d).mul(smoothstep(20, 70, fine.y).oneMinus()).oneMinus());
-      });
-      If(rest.greaterThan(0), () => {
-        If(k.greaterThan(0), () => {
-          mid.assign(
-            softShadow({
-              tex: texture(this.castTex.texture),
-              p: look(wp, false),
-              d: deep(wp, false).add(float(0.22).div(low).add(0.2).mul(blunt)),
-            }),
-          );
+        const u = this.nearMat.mul(vec4(wp, 1)).xy.toVar(), at = vec2(u.x, u.y.oneMinus()).toVar(),
+          deep1 = dot(wp.sub(this.nearAt), this.sunDir).add(5000).add(float(0.05).div(low).add(0.05).mul(blunt)).toVar();
+        If(top(0, at).greaterThan(deep1), () => {
+          fine.assign(softShadow({ tex: texture(this.castNear.texture), p: at.mul(nearer), d: deep1 }));
         });
-        const own = max(k.oneMinus(), smoothstep(50, 200, mid.y)).toVar(); // high things near by: their edge is wider than the middle picture can draw
-        If(own.greaterThan(0).and(d.lessThan(860)), () => {
-          wide.assign(
-            softShadow({
-              tex: texture(this.castFar.texture),
-              p: look(wp, true),
-              d: deep(wp, true).add(float(0.75).div(low).add(0.6).mul(blunt)),
-            }).x.mul(farPart(d)),
-          );
-        });
-        wide.assign(mix(mid.x, wide, own));
       });
-      return mix(fine.x, wide, rest).oneMinus();
+      If(k.greaterThan(0), () => {
+        const at = look(wp, false).toVar(), deep1 = deep(wp, false).add(float(0.22).div(low).add(0.2).mul(blunt)).toVar();
+        If(top(1, at.div(across)).greaterThan(deep1.add(select(ends.greaterThan(0), 0, 20))), () => {
+          mid.assign(softShadow({ tex: texture(this.castTex.texture), p: at, d: deep1 }));
+        });
+      });
+      const more = max(ends, smoothstep(20, 70, both(fine, mid))).toVar(); // how much the coarser pictures have to say
+      If(d.lessThan(860), () => {
+        const at = look(wp, true).toVar(), deep1 = deep(wp, true).add(float(0.75).div(low).add(0.6).mul(blunt)).toVar();
+        If(top(2, at.div(across)).greaterThan(deep1.add(select(k.lessThan(1), 0, 50))), () => {
+          wide.assign(softShadow({ tex: texture(this.castFar.texture), p: at, d: deep1 }));
+        });
+      });
+      const own = max(k.oneMinus(), smoothstep(50, 200, both(mid, wide))); // high things near by: their edge is wider than the middle picture can draw
+      return mix(fine.x, mix(mid.x, wide.x.mul(farPart(d)), own), more).oneMinus();
     });
     /** One plain look at the same shadow maps, for things lit per corner instead of per pixel. seen = where the thing itself stands.
         eye: where it is seen from. Compute steps have no camera and must name it. */
@@ -1440,39 +1451,9 @@ export class TerrainView {
           bare.assign(max(bare, on));
           x.x.mulAssign(on.oneMinus());
         });
-        const sh = this.shadowMat.mul(vec4(wp, 1)).xy,
-          soft = dot(this.riderEye.sub(wp), L)
-            .max(0.4)
-            .mul(0.0093 / 5)
-            .min(0.05)
-            .toVar(),
-          blur = log2(soft.mul(1024 * 0.34).max(1.5)), // his shadow is laid several times as long over the snow by a low sun: read in straight lines from point to point its edge was a staircase
-          caster = float(0).toVar(),
-          thrown = this.cloudMat.mul(vec4(wp, 1)).xy.toVar(),
-          flying = float(0).toVar();
-        if (!far) If(max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5))).lessThan(0.5).and(dist.lessThan(60)), () => {
-          flying.assign(
-            texture(casterTex, vec2(thrown.x, thrown.y.oneMinus()))
-              .level(3.9)
-              .g.mul(smoothstep(0.5, 0.4, max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5)))))
-              .mul(0.92),
-          );
-        });
-        if (!far) If(
-          max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))
-            .lessThan(0.5)
-            .and(dist.lessThan(400)),
-          () => {
-            caster.assign(
-              roundFn(texture(casterTex), sampler(scans.grain), vec2(sh.x, sh.y.oneMinus()), blur)
-                .mul(smoothstep(0.5, 0.46, max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5)))))
-                .mul(smoothstep(this.riderReach.add(3), this.riderReach, dot(this.riderEye.sub(wp), L)))
-                .mul(smoothstep(-0.4, -0.08, dot(this.riderEye.sub(vec3(0, 1.9, 0)).sub(wp), L))), // his shadow never falls towards the sun
-            );
-          },
-        );
+        const shade = this.shades.here().toVar(), caster = shade.w, thrown1 = shade.x.oneMinus(), shut1 = shade.y.oneMinus(); // his own shadow; that of all other things, and of the snow he throws; what darkens the ground under boots and cars (src/shades.js)
         const road1 = road.x.greaterThan(0.003).select(road.x.oneMinus(), 1), snowShare = wob ? bare.oneMinus().mul(road1).toVar() : null; // how much of this point is the snow of wobble-fx
-        const sunHere = this.sunlit(p).toVar(), castHere = this.cast(wp).toVar(), cloudHere = this.cloudShade(p, dist).toVar(), fromTown = spill(p, this.lamps).toVar(), own = vec3(0).toVar(),
+        const sunHere = this.sunlit(p).toVar(), castHere = thrown1, cloudHere = this.cloudShade(p, dist).toVar(), fromTown = spill(p, this.lamps).toVar(), own = vec3(0).toVar(),
           behind = smoothstep(0.06, 0.34, ctlAt.b).mul(k).mul(smoothstep(620, 860, dist)).mul(0.55).oneMinus().toVar();
         const before = () => { // the game's own snow, and whatever is not snow
         const hidden = far ? [] : [ // how much of the sun small forms leave, each kind for itself
@@ -1488,14 +1469,13 @@ export class TerrainView {
           .mul(behind)
           .mul(small ? mix(small.mul(1 - LEAK).add(LEAK), all(), this.snowDay.filmed) : all())
           .mul((busy && !far ? this.snowDay.occlusion(caster, x.y) : caster).oneMinus())
-          .mul(flying.oneMinus())
           .mul(smoothstep(-0.02, 0.06, dot(flatN, L)))
           .mul(cloudHere)
           .toVar();
         const round = worked && !far && !wob ? shaped.select(vec4(0), vec4(worked.seen(p), 0)).toVar() : null;
         if (round) {
           If(shaped, () => {
-            lit.assign(sunHere.mul(this.cast(wp)).mul(this.cloudShade(p, dist)).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(lean.w).mul(smoothstep(-0.16, 0.2, dot(nw, L))));
+            lit.assign(sunHere.mul(castHere).mul(cloudHere).mul(caster.oneMinus()).mul(lean.w).mul(smoothstep(-0.16, 0.2, dot(nw, L))));
             cut.assign(vec3(0));
           }).Else(() => { lit.mulAssign(round.y.oneMinus()); });
         }
@@ -1602,7 +1582,7 @@ export class TerrainView {
         if (!wob) before();
         else { wobMark.assign(1); // where snow lies: that of wobble-fx, in the sun this place really gets
           If(this.lamps.greaterThan(0), () => { fromTown.addAssign(this.lampOnSnow(vec3(p.x, g.x, p.y), N, spill.lamps(p, lampGlow(town.g).mul(k)), far, mix(this.skyLight(N), this.fullSky(N), this.dusk.mul(smoothstep(150, 900, dist))))); });
-          const open1 = sunHere.mul(castHere).mul(behind).mul(caster.oneMinus()).mul(flying.oneMinus()).mul(cloudHere).toVar();
+          const open1 = sunHere.mul(castHere).mul(behind).mul(caster.oneMinus()).mul(cloudHere).toVar();
           if (skips) If(snowShare.lessThan(0.998), before); else before();
           If(snowShare.greaterThan(0.002), () => {
             const kind = !far ? this.ice.at({ p, px, street: this.firmAt(p).mul(0.8), where: smoothstep(0.15, 0.6, this.ctlOf(p).x).mul(isWall.select(0, 1)).toVar() }) : null, where1 = kind ? smoothstep(0.15, 0.6, this.ctlOf(p).x) : null, slick = kind ? kind.on.mul(kind.dust.mul(0.65).oneMinus()).toVar() : null, scraped = kind ? vec2(kind.streak.add(kind.edge.mul(0.035))).toVar() : null; // down to the ice to the ice, glazed, soaked (src/snow/ice.js)
@@ -1622,7 +1602,7 @@ export class TerrainView {
             wobMark.assign(select((kind ? snowShare.mul(slick.mul(0.6).oneMinus()) : snowShare).greaterThan(0.6), open1.add(2), 1)); // for whatever glints on snow (src/wobble/glints.wgsl.js): 1 no snow, 2 snow in the shade, 3 in the sun
           });
         }
-        return this.haze(own, wp);
+        return this.haze(own.mul(shut1), wp);
       })();
     // First only the shape of the ground is drawn, without any paint. Then one flat sheet over the picture paints every pixel exactly once.
     // Painted triangle by triangle, this heavy paint ran again along every edge, and fine mountains cost twice their worth.
@@ -1655,6 +1635,34 @@ export class TerrainView {
         const v = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), depth, 1));
         return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 1)).xyz;
       })();
+    // How much of the sun things keep from every dot of the ground (src/shades.js), first of all the rider, the snow he throws and whatever stands in the sun's own pictures: read there, the paint of the ground has three pictures fewer to read (48 are all a chip may have).
+    this.shades = new Shades(() => { const d = depthAt.load(here).r.toVar(); d.lessThanEqual(0).discard(); return spotOf(d); });
+    const shape1 = this.shape.updateBefore.bind(this.shape);
+    this.shape.updateBefore = frame => { shape1(frame); this.shades.draw(frame.renderer, cam, this.shape.renderTarget); };
+    const his = this.shades.program(wp => {
+      const sh = this.shadowMat.mul(vec4(wp, 1)).xy.toVar(), up = dot(this.riderEye.sub(wp), this.sunDir).toVar(), dist = length(wp.sub(cameraPosition)).toVar(), thrown = this.cloudMat.mul(vec4(wp, 1)).xy.toVar(),
+        side = max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5))).toVar(), aside = max(abs(thrown.x.sub(0.5)), abs(thrown.y.sub(0.5))).toVar(),
+        blur = log2(up.max(0.4).mul(0.0093 / 5).min(0.05).mul(1024 * 0.34).max(1.5)), // his shadow is laid several times as long over the snow by a low sun: read in straight lines from point to point its edge was a staircase
+        caster = float(0).toVar(), flying = float(0).toVar(), near = float(0).toVar();
+      If(aside.lessThan(0.5).and(dist.lessThan(60)), () => {
+        flying.assign(texture(casterTex, vec2(thrown.x, thrown.y.oneMinus())).level(3.9).g.mul(smoothstep(0.5, 0.4, aside)).mul(0.92));
+      });
+      If(side.lessThan(0.5).and(dist.lessThan(400)), () => {
+        caster.assign(
+          roundFn(texture(casterTex), sampler(scans.grain), vec2(sh.x, sh.y.oneMinus()), blur)
+            .mul(smoothstep(0.5, 0.46, side))
+            .mul(smoothstep(this.riderReach.add(3), this.riderReach, up))
+            .mul(smoothstep(-0.4, -0.08, dot(this.riderEye.sub(vec3(0, 1.9, 0)).sub(wp), this.sunDir))), // his shadow never falls towards the sun
+        );
+      });
+      // His own shadow runs over the snow by a hand's breadth or a metre a picture: where it is, and where it was up to three pictures ago, everything is painted, or its edge comes in stairs.
+      If(length(wp.sub(this.riderEye)).lessThan(this.riderReach.min(60).add(3)), () => {
+        for (let i = 0; i < 4; i++) { const s = this.shadowMat.mul(vec4(wp.add(this.riderWent.mul(i)), 1)).xy; near.assign(max(near, max(abs(s.x.sub(0.5)), abs(s.y.sub(0.5))).lessThan(0.5).select(texture(casterTex, vec2(s.x, s.y.oneMinus())).level(5).r, 0))); }
+      });
+      return vec4(max(flying, this.cast(wp).oneMinus()), 0, step(0.004, near), caster);
+    }, null, THREE.FrontSide);
+    his.vertexNode = vec4(positionGeometry.xy, 0.5, 1);
+    this.shades.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), his));
     const offOf = depth => Fn(() => { // the same counted from the camera, exact to a fraction of a millimetre
       const v = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), depth, 1));
       return cameraWorldMatrix.mul(vec4(v.xyz.div(v.w), 0)).xyz;
@@ -1699,12 +1707,7 @@ export class TerrainView {
       m.colorNode = Fn(() => {
         const size = ivec2(depthAt.size()).toVar(), block = ivec2(here.x.div(2), here.y.div(2)).toVar(), row = block.y.bitAnd(1).toVar(), turn = block.x.bitAnd(1).bitXor(row).add(row.mul(2)).toVar(), beat = aa.rests.beat; // whose turn it is: four blocks one after the other; or the two of them that touch at a corner, together
         aa.rests.on.lessThan(0.5).or(turn.equal(beat)).or(here.x.lessThan(2)).or(here.y.lessThan(2)).or(here.x.greaterThanEqual(size.x.sub(2))).or(here.y.greaterThanEqual(size.y.sub(2))).discard();
-        // His own shadow runs over the snow by a hand's breadth or a metre a picture: where it is, and where it was up to three pictures ago, everything is painted, or its edge comes in stairs.
-        If(length(spot.sub(this.riderEye)).lessThan(this.riderReach.min(60).add(3)), () => {
-          const shade = float(0).toVar();
-          for (let i = 0; i < 4; i++) { const s = this.shadowMat.mul(vec4(spot.add(this.riderWent.mul(i)), 1)).xy; shade.assign(max(shade, max(abs(s.x.sub(0.5)), abs(s.y.sub(0.5))).lessThan(0.5).select(texture(casterTex, vec2(s.x, s.y.oneMinus())).level(5).r, 0))); }
-          shade.greaterThan(0.004).discard();
-        });
+        this.shades.here().z.greaterThan(0).discard(); // a shadow that moves is painted in every picture, there and where it was a moment ago
         const v = eye.mul(vec4(spot, 1)).toVar(), c = lens.mul(v).toVar(), at = c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5).toVar();
         at.lessThan(0).any().or(at.greaterThan(1).any()).discard();
         const d = old.load(ivec2(at.mul(vec2(size)))).r, u = back.mul(vec4(at.x.mul(2).sub(1), float(1).sub(at.y.mul(2)), d, 1)), gap = abs(u.z.div(u.w).sub(v.z));

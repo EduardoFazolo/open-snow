@@ -218,13 +218,12 @@ export class WobbleSnow {
   remade = []; // how often each of the pictures of earlier riders had been made when the maps last asked them
   steps = []; // boots that come down, from play.js
   body = new Body(); // his own, while he falls
-  few = 1; // how many single flakes glitter in the sun on a clear day, as in wobble-fx
   step() {
     const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1), s = play.strapping, before = this.last, pushes = [];
     this.relight();
     this.left = 0; this.fast = false;
     if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
-    this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value, this.film ? 0 : this.kind.snowfall * this.few); this.gust = this.wind.gust;
+    this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value); this.gust = this.wind.gust;
     this.on = (r.sink != null || r.stance === 'ride' || r.stance === 'still') && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
     this.last = null;
     if (this.on) {

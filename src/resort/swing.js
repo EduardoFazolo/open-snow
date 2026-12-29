@@ -1,24 +1,30 @@
 // Shadows of chairs and cabins on the snow. The wide shadow picture is only redrawn when the camera has gone some way, so in it a moving chair would leave
-// its shadow standing. Here every near carrier lays its own outline on the ground, along the sun, and it moves with the chair. Blurred by its distance: the sun is not a point.
+// its shadow standing. Here the snow itself looks back along the sun, whether a carrier's outline hangs before it (src/shades.js). Blurred by its distance: the sun is not a point.
 import * as THREE from 'three/webgpu';
 import {
+  abs,
   cameraPosition,
+  float,
   instancedDynamicBufferAttribute,
   length,
-  mrt,
+  log2,
+  max,
+  mix,
   positionGeometry,
-  positionWorld,
   smoothstep,
+  step,
   texture,
-  uv,
   varying,
   vec2,
   vec3,
   vec4,
 } from 'three/tsl';
+import { blurred } from '../shades.js';
 
-const ROOM = 90,
+const ROOM = 160,
   REACH = 420,
+  MORE = 1.2, // metres round the outline that are painted in every picture, for it moves
+  DEPTH = 4, // metres over and under the snow where it was looked up, in which the shadow is still found
   SIZE = 256,
   DEEP = 4.6; // metres from the rope to the lower edge of the picture
 /** Outlines, drawn once: 0 chair, 1 cabin, 2 big cabin. Each fills a square: the full width of the carrier, DEEP (or 7) metres high. */
@@ -83,33 +89,28 @@ export class CarrierShadows {
       S = t.sunDir,
       g = positionGeometry,
       across = vec3(S.z, 0, S.x.negate()).normalize();
-    // The point of the outline, carried along the sun to the plane of the ground, then set down on the real snow.
-    const P = A.xyz.add(across.mul(g.x.mul(2.4).mul(K.x))).sub(vec3(0, g.y.oneMinus().mul(A.w), 0)),
+    // Where on the picture its shadow can fall: a slanting box along the sun, from a little over the snow there to a little under it, and a step wider all round.
+    const P = A.xyz.add(across.mul(g.x.mul(2).mul(K.x.mul(1.2).add(MORE)))).add(vec3(0, mix(A.w.negate().sub(MORE), float(MORE), g.y.add(0.5)), 0)),
       normal = vec3(K.z.negate(), 1, K.w.negate()),
-      far = P.sub(G.xyz).dot(normal).div(S.dot(normal).max(0.03)),
-      flat = P.sub(S.mul(far)),
-      snow = t.groundAt(flat.xz),
-      second = flat.sub(S.mul(flat.y.sub(snow).div(S.y.max(0.12)).clamp(-6, 6))),
-      wp = vec3(second.x, t.groundAt(second.xz).add(0.05), second.z);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-    m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.012));
-    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
-    m.mrtNode = mrt({ velocity: vec4(0) }); // the snow it lies on keeps its own motion
-    const q = uv(),
-      size = varying(A.w.div(SIZE)),
-      soft = varying(G.w.mul(0.0093)).div(size).max(2.6).log2(),
-      cell = vec2(q.x.mul(0.96).add(0.02).add(varying(K.y)).div(3), q.y);
-    m.opacityNode = texture(outlines(), cell)
-      .level(soft)
-      .r.mul(t.sunlit(positionWorld.xz))
-      .mul(varying(smoothstep(REACH, REACH * 0.7, length(G.xyz.sub(cameraPosition))).mul(smoothstep(0.04, 0.12, S.y))))
-      .mul(0.92);
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1, 8, 8).translate(0, 0.5, 0), m, n);
-    this.mesh.frustumCulled = false;
-    this.mesh.userData.noCast = true;
-    this.mesh.renderOrder = 2;
+      flat = P.sub(S.mul(P.sub(G.xyz).dot(normal).div(S.dot(normal).max(0.03)).clamp(-50, 300))),
+      wp = flat.add(S.mul(g.z.mul(2 * DEPTH).div(S.y.max(0.08))));
+    const rope = varying(A), box = varying(K.xy), strong = varying(smoothstep(REACH, REACH * 0.7, length(G.xyz.sub(cameraPosition))).mul(smoothstep(0.04, 0.12, S.y))), kinds = texture(outlines());
+    const m = t.shades.program(p => {
+      // From this place of the snow towards the sun, until it stands under the rope: there it looks through the carrier's outline.
+      const level = S.xz.normalize(), way = rope.xz.sub(p.xz).dot(level).div(length(S.xz).max(0.05)).toVar(), q = p.add(S.mul(way)).toVar(),
+        at = vec2(q.xz.sub(rope.xz).dot(across.xz).div(box.x.mul(2.4)).add(0.5), rope.y.sub(q.y).div(rope.w).oneMinus()).toVar(),
+        dot1 = rope.w.div(SIZE), soft = max(blurred(way).mul(2), length(p.sub(cameraPosition)).mul(length(t.pixR)), dot1.mul(1.3)).toVar(), // as wide as its edge is blurred, or as a dot of the picture
+        step1 = vec2(soft.div(box.x.mul(2.4)), soft.div(rope.w)).mul(0.36).toVar(), level1 = log2(soft.mul(0.6).div(dot1)).max(0).toVar(), sum = float(0).toVar(), near = step(-1, way).toVar();
+      for (const [x, y, w] of [[0, 0, 0.25], [1, 0, 0.125], [-1, 0, 0.125], [0, 1, 0.125], [0, -1, 0.125], [1, 1, 0.0625], [-1, 1, 0.0625], [1, -1, 0.0625], [-1, -1, 0.0625]]) {
+        const c = at.add(step1.mul(vec2(x, y))).toVar(), inside = step(max(abs(c.x.sub(0.5)), abs(c.y.sub(0.5))), 0.5);
+        sum.addAssign(kinds.sample(vec2(c.x.mul(0.96).add(0.02).add(box.y.add(0.5).floor()).div(3), c.y)).level(level1).r.mul(inside).mul(w));
+      }
+      const room = vec2(box.x.mul(2.4), rope.w), off = max(abs(at.sub(0.5)).sub(0.5), 0).mul(room);
+      return vec4(sum.mul(strong).mul(step(0, way)), 0, step(max(off.x, off.y), 1).mul(near), 0);
+    }, wp);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, n);
     this.mesh.count = 0;
-    resort.group.add(this.mesh);
+    t.shades.add(this.mesh);
   }
   begin() {
     this.count = 0;

@@ -53,6 +53,7 @@ export class Clouds {
     this.uRay = [0, 1, 2].map(() => uniform(new THREE.Vector3()));
     this.uPack = uniform(new THREE.Vector2());
     this.uMoved = uniform(new THREE.Vector3());
+    this.uTurn = uniform(0); // which of the two sheets is seen
     this.uTiles = uniform(new THREE.Vector3(1, 1, 1)); // how many side by side, and the cloud picture's size
     this.shade = d.createTexture({ size: [LAND, LAND], format: 'rgba8unorm', usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING | TU.COPY_SRC });
     const shade = Object.assign(new THREE.ExternalTexture(this.shade), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }), // brings no sampler of its own
@@ -66,6 +67,15 @@ export class Clouds {
       return o;
     };
     this.sheets = [0, 1].map(() => this.#sheet(small));
+    /** How much of something so many metres away comes through the clouds before it: for thin things drawn after them (src/thin.js). */
+    terrain.clearTo = far => {
+      const o = float(1).toVar();
+      If(on.greaterThan(0), () => {
+        const look = s => { const w = s.far.sample(screenUV).level(0).toVar(), back = max(w.y.mul(2).sub(w.x), w.x.add(60)); o.assign(s.picture.sample(screenUV).level(0).a.oneMinus().clamp(0.002, 1).pow(far.sub(w.x).div(back.sub(w.x)).clamp(0, 1))); };
+        If(this.uTurn.equal(0), () => look(this.sheets[0])).Else(() => look(this.sheets[1]));
+      });
+      return o;
+    };
     this.group.add(...this.sheets.map(s => s.mesh));
     this.F = d.createBuffer({ size: 320, usage: U.UNIFORM | U.COPY_DST });
     const each = (n, k) => Array.from({ length: n }, (_, i) => { const b = d.createBuffer({ size: 16, usage: U.UNIFORM, mappedAtCreation: true }); new Uint32Array(b.getMappedRange()).set([i * k, 0, 0, 0]); b.unmap(); return b; });
@@ -200,7 +210,7 @@ export class Clouds {
       this.on.value = 0;
       this.dirty = false;
     }
-    const turn = this.count & 1;
+    const turn = (this.uTurn.value = this.count & 1);
     sheets.forEach((s, i) => (s.mesh.visible = !!this.now && !this.none && i === turn));
     this.uMoved.value.set(this.moved[0], 0, this.moved[1]);
   }

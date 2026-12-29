@@ -9,6 +9,7 @@ import {
   varying, vec2, vec3, vec4, vertexIndex,
 } from 'three/tsl';
 import { Dust, DUSTY } from './dust.js';
+import { thin } from '../thin.js';
 import { Bodies } from './bodies.js';
 import { Near, FROM, MOST } from './near.js';
 import { broadOf, metres } from './build.js';
@@ -76,10 +77,12 @@ export class Crowd {
     for (let i = 0; i < n; i++) look.set([looks[4 * i] + (face?.[i] ? 0.25 : 0), looks[4 * i + 1] / 255], 2 * i);
     const at = new THREE.BufferAttribute(first, 3), looksLike = new THREE.BufferAttribute(look, 2),
       shape = k => { const g = new THREE.BufferGeometry(); g.setAttribute('position', at), g.setAttribute('look', looksLike); const l = b.lists[k]; return g.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes, base + l.at, l.n).slice(), 1)); };
+    const feet = this.#feet(shape(1), looks, at16, n, village ? b.poses + village.stand.free : turn + 1);
     return {
       full: this.#mesh(shape(0), ROOM[0], who => this.#posed(who, places, turns, turn)),
       thin: this.#mesh(shape(1), ROOM[1], who => this.#posed(who, places, turns, turn)),
-      shade: this.#shade(this.#feet(shape(1), looks, at16, n, village ? b.poses + village.stand.free : turn + 1), ROOM[1], who => this.#posed(who, places, turns, turn)),
+      shade: this.#shade(feet, ROOM[1], who => this.#posed(who, places, turns, turn)),
+      ...(village && { hall: this.#shade(feet, 60, who => this.#posed(who, places, turns, turn), true) }),
     };
   }
   /** Behind the corners of a body three soft round sheets: what darkens the ground under each boot, and under the whole of him. `position`: where on the sheet, and which one (1, 2 boots, 3 the body); `sole`: the corners at toe and heel. */
@@ -171,7 +174,9 @@ export class Crowd {
       m.transparent = true;
       m.depthWrite = false;
     }
-    return this.#add(g, m, room, who, bars ? 2.1 : 2);
+    const made = this.#add(g, m, room, who, bars ? 2.1 : 2);
+    if (shape.cover) thin(made.mesh, t);
+    return made;
   }
   /** What cloth shows from close by, worked out where it lies on the body: ribs of a knitted hat, quilting, seams. All of it goes before it gets finer than a pixel. */
   #cloth(at, kind, code, n) {
@@ -183,22 +188,34 @@ export class Crowd {
     const tone = float(1).add(knit.mul(rib.mul(0.2).sub(0.12))).add(thread).mul(dent.mul(quilt).mul(-0.38).add(1)).mul(yoke.mul(-0.35).add(1));
     return { n: normalize(n.add(vec3(0, roll.mul(quilt).mul(0.95), 0))), tone };
   }
-  #shade(g, room, pose) {
+  #shade(g, room, pose, hall) {
     const { t } = this, who = this.#who(room), { at, corner } = pose(who), S = t.sunDir, p = who.turned(at).add(who.place.xyz),
       // Along the sun to the plane he stands on, and from there down to the real snow.
       flat = p.sub(S.mul(p.sub(who.place.xyz).dot(who.up).div(S.dot(who.up).max(0.035)))), // In the village also what darkens the ground round his boots and under him, under every lamp and in the shade of a house, or they would seem to float: soft round sheets (#feet), all else of him is then one point.
       under = step(who.dress.x, -0.5), floor = step(who.dress.x, -1.5) /* in a hall: on its floor */, sheet = positionGeometry, which = sheet.z, isBoot = step(which, 2.5), sole = attribute('sole', 'vec2'), toe = corner(sole.x).toVar(), heel = corner(sole.y).toVar(), along = toe.sub(heel).toVar(), high = min(toe.y, heel.y).max(0).toVar(),
       wideAs = high.mul(1.5).add(1), long = length(along.xz).max(0.1), ahead = along.xz.div(long), boot = toe.xz.add(heel.xz).mul(0.5).add(ahead.mul(sheet.y).mul(long.mul(0.5).add(0.17)).mul(wideAs)).add(vec2(ahead.y.negate(), ahead.x).mul(sheet.x).mul(0.21).mul(wideAs)),
       foot = who.turned(vec3(mix(sheet.xy.mul(vec2(0.5, 0.46)), boot, isBoot), 0).xzy).xz.add(who.place.xz), on = mix(mix(flat.xz, who.place.xz, step(0.5, which)), mix(who.place.xz, foot, step(0.5, which)), under), wp = vec3(on.x, mix(t.groundAt(on).add(0.03), who.place.y.add(0.012), floor), on.y);
-    // Mixed over the snow like anything transparent, but among the solid things and before the people: laid on last it would cover their skis.
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }), d = length(who.place.xyz.sub(cameraPosition));
-    m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.008));
-    // The lamps of the village light it all the same: where they are stronger than the moon its shadow is hardly there.
-    const warm = varying(t.lampOnLevel(who.place.xz)), lamp = dot(warm, vec3(0.3, 0.6, 0.1)).max(0), moon = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02));
-    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(warm).mul(vec3(0.8, 0.84, 0.9)).mul(varying(under.mul(-0.82).add(1))).mul(varying(floor.mul(-0.93).add(1))), positionWorld), positionWorld);
-    m.opacityNode = t.sunlit(positionWorld.xz).mul(varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)))).mul(0.9).mul(moon.div(moon.add(lamp).max(1e-5))).mul(varying(under.oneMinus())).add(smoothstep(1, 0.15, length(varying(sheet.xy))).mul(varying(under.mul(mix(float(0.5), exp(high.mul(-9)).mul(0.85), isBoot)).mul(smoothstep(DARK, DARK * 0.6, d)))));
-    m.mrtNode = mrt({ velocity: vec4(0) });
-    return this.#add(g, m, room, who, 1);
+    const d = length(who.place.xyz.sub(cameraPosition)), sun = varying(smoothstep(SHADE, SHADE * 0.75, d).mul(smoothstep(0.04, 0.12, S.y)).mul(under.oneMinus())), dark = varying(under.mul(mix(float(0.5), exp(high.mul(-9)).mul(0.85), isBoot)).mul(smoothstep(DARK, DARK * 0.6, d))), round = varying(sheet.xy), soft = smoothstep(1, 0.15, length(round));
+    if (hall) { // on the floor of a hall there is no snow to ask: there it is a dark sheet
+      const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+      m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.008));
+      m.colorNode = vec3(0);
+      m.opacityNode = soft.mul(dark);
+      m.mrtNode = mrt({ velocity: vec4(0) });
+      return this.#add(g, m, room, who, 1);
+    }
+    // Not laid on the snow: the snow asks for it (src/shades.js). Where the snow of this dot lies far from the place this corner fell on, it is another slope, before or behind it.
+    const fell = varying(wp), m = t.shades.program(p => { const lies = smoothstep(1.6, 0.8, length(p.sub(fell)).div(length(p.sub(cameraPosition)).mul(0.03).add(1))).toVar(); return vec4(sun.mul(lies), soft.mul(dark).mul(lies), 0, 0); }, wp, THREE.DoubleSide);
+    const made = this.#add(g, m, room, who, 1);
+    this.meshes.pop(); // not in the scene
+    // All round it, and where it was up to four pictures ago, the snow is painted in every picture.
+    const level = normalize(S.xz), away = vec2(S.z, S.x.negate()).normalize(), went = length(who.old.xyz.sub(who.place.xyz)).mul(4).min(5), reach = mix(length(S.xz).div(S.dot(who.up).max(0.05)).mul(2).min(40), float(0.4), under), more = went.add(0.7), box = positionGeometry,
+      lie = level.negate().mul(mix(more.negate(), reach.add(more), box.x.add(0.5))).add(away.mul(box.z.mul(2).mul(more))), slope = who.move.xy, there = who.place.xyz.add(vec3(lie.x, lie.dot(slope).add(box.y.mul(2).mul(reach.mul(0.08).add(0.7))), lie.y)), mid = varying(who.place.xyz), ends = varying(vec2(reach.add(more), more));
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), t.shades.program(p => { const o = p.xz.sub(mid.xz), a = o.dot(level).negate(); return vec4(0, 0, step(a, ends.x).mul(step(ends.y.negate(), a)).mul(step(abs(o.dot(away)), ends.y)), 0); }, there, THREE.DoubleSide));
+    Object.assign(guard, { isInstancedMesh: true, instanceMatrix: made.mesh.instanceMatrix, instanceColor: null, morphTexture: null });
+    Object.defineProperty(guard, 'count', { get: () => made.mesh.count });
+    t.shades.add(made.mesh, guard);
+    return made;
   }
   #add(g, m, room, who, order) {
     // Drawn many times, but without the matrix for each that THREE.InstancedMesh brings along: four inputs of a corner now and four a picture ago, more than the chip has.
@@ -249,7 +266,7 @@ export class Crowd {
       if (inside) put(L, p, d);
       if (inside && d < DUSTY && !p.foot) this.dust.add(p);
       if (d < SHADE && !p.queue?.at.hall && sun.y > 0.05 && (inside || sees(p.x - sun.x * 4, p.y, p.z - sun.z * 4, 2 + 2 / Math.max(sun.y, 0.1)))) this.#write(L.shade, p, ground, since);
-      if ((p.foot || p.queue?.at.hall) && inside && d < DARK) this.#write(L.shade, p, ground, since, p.queue?.at.hall ? -2 : -1);
+      if ((p.foot || p.queue?.at.hall) && inside && d < DARK) this.#write((p.queue?.at.hall && L.hall) || L.shade, p, ground, since, p.queue?.at.hall ? -2 : -1);
     }
     near.chosen(p => this.#write(this.lists[p.ski ? 'ski' : 'board'].full, p, ground, since)).forEach((q, k) => {
       const a = this.fine.a.array, o = k * SIZE;

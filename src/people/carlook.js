@@ -167,6 +167,7 @@ export class CarLook {
     const paint = this.#paint(probe);
     this.lists = KINDS.map((_, i) => ({ full: this.#many(body(BODIES[i], true), paint, ROOM, 2, marks(BODIES[i])), plain: this.#many(body(BODIES[i], false), paint, WIDER, 2, marks(BODIES[i])) }));
     this.shade = this.#many(new THREE.PlaneGeometry(1, 1, 14, 14).rotateX(-PI / 2), this.#shadow(), WIDER, 1);
+    t.shades.add(this.meshes.pop()); // not in the scene
     this.beams = this.#many(this.#sheet(), this.#light(), 20, 1);
     this.dots = this.#many(this.#discs(), this.#lamps(), 20, 3);
     this.all = [...this.lists.flatMap(l => [l.full, l.plain]), this.shade, this.beams, this.dots];
@@ -226,23 +227,20 @@ export class CarLook {
     })();
     return m;
   }
-  /** The shade under it and the one the sun throws: the outline of its two boxes, drawn out along the sun. Worked out point by point on a sheet that follows the ground: in one flat piece it went under the banks of the street. */
+  /** The shade under it and the one the sun throws: the outline of its two boxes, looked for from every dot of the snow along the sun (src/shades.js). */
   #shadow() {
-    const { t } = this, { place, dress, act } = this.#frame(), S = t.sunDir, c = cos(place.w), s = sin(place.w), flat = S.xz.div(S.y.max(0.09)), sun = vec2(flat.x.mul(c).add(flat.y.mul(s)), flat.y.mul(c).sub(flat.x.mul(s))).negate(); // in the car's own directions: x right, y backwards
-    // act: half its width, half its length, height of its belt and roof (written by show)
-    const far = sun.mul(act.w), lo = min(vec2(0), far).sub(act.xy).sub(0.7), hi = max(vec2(0), far).add(act.xy).add(0.7), q = mix(lo, hi, positionGeometry.xz.add(0.5)), xz = place.xz.add(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))), wp = vec3(xz.x, t.groundAt(xz).add(0.03), xz.y);
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor });
-    m.transparent = true;
-    m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.006));
-    const p = varying(q), dir = varying(sun), box = varying(act), away = length(place.xyz.sub(cameraPosition));
-    /** How much of the way from the ground up to h, towards the sun, runs through a box of this half size: 0..1, soft at its edge. */
-    const through = (half, from, to) => { const d = dir.negate(), a = p.add(d.mul(from)), v = d.mul(to.sub(from)), safe = vec2(v.x.abs().max(1e-3).mul(step(0, v.x).mul(2).sub(1)), v.y.abs().max(1e-3).mul(step(0, v.y).mul(2).sub(1))), t0 = half.negate().sub(a).div(safe), t1 = half.sub(a).div(safe), i = max(min(t0.x, t1.x), min(t0.y, t1.y)).max(0), o = min(max(t0.x, t1.x), max(t0.y, t1.y)).min(1); return smoothstep(0, 0.12, o.sub(i).mul(length(v))); };
-    const cast = max(through(box.xy.sub(0.04), float(0.18), box.z), through(box.xy.mul(vec2(0.8, 0.62)), box.z, box.w)).mul(smoothstep(0.02, 0.09, S.y)), out = length(max(abs(p).sub(box.xy.sub(vec2(0.22, 0.3))), 0)), under = smoothstep(0.62, 0, out).pow(1.6).mul(0.86);
-    const lit = t.sunlit(positionWorld.xz), sunPart = dot(t.sunColor, vec3(0.3, 0.6, 0.1)).mul(S.y.max(0.02)), warm = varying(t.lampOnLevel(place.xz)), lamp = dot(warm, vec3(0.3, 0.6, 0.1)).max(0), share = sunPart.div(sunPart.add(lamp).max(1e-5));
-    m.colorNode = t.haze(t.asphalt.shadow(t.skyLight(vec3(0, 1, 0)).add(warm).mul(vec3(0.8, 0.84, 0.9)).mul(under.mul(-0.9).add(1)), positionWorld), positionWorld);
-    m.opacityNode = max(cast.mul(lit).mul(share).mul(0.9), under).mul(varying(smoothstep(FAR, FAR * 0.7, away)));
-    m.mrtNode = mrt({ velocity: vec4(0) });
-    return m;
+    const { t } = this, { place, dress, act, old } = this.#frame(), S = t.sunDir, c = cos(place.w), s = sin(place.w), flat = S.xz.div(S.y.max(0.09)), sun = vec2(flat.x.mul(c).add(flat.y.mul(s)), flat.y.mul(c).sub(flat.x.mul(s))).negate(); // in the car's own directions: x right, y backwards
+    // act: half its width, half its length, height of its belt and roof (written by show). It drives: a little round the shadow, and where it just was, the snow is painted in every picture.
+    const more = length(old.xyz.sub(place.xyz)).mul(4).min(4).add(0.7), far = sun.mul(act.w), lo = min(vec2(0), far).sub(act.xy).sub(more), hi = max(vec2(0), far).add(act.xy).add(more), q = mix(lo, hi, positionGeometry.xz.add(0.5)), xz = place.xz.add(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))), wp = vec3(xz.x, t.groundAt(xz).add(0.03), xz.y);
+    const mid = varying(place), dir = varying(sun), box = varying(act), ends = varying(vec4(lo, hi)), strong = varying(smoothstep(FAR, FAR * 0.7, length(place.xyz.sub(cameraPosition))));
+    return t.shades.program(at => {
+      const c = cos(mid.w), s = sin(mid.w), o = at.sub(mid.xyz).toVar(), p = vec2(o.x.mul(c).add(o.z.mul(s)), o.z.mul(c).sub(o.x.mul(s))).toVar();
+      /** How much of the way from the height `from` up to `to`, towards the sun, runs through a box of this half size: 0..1, soft at its edge. */
+      const through = (half, from, to) => { const d = dir.negate(), a = p.add(d.mul(from)), v = d.mul(to.sub(from)), safe = vec2(v.x.abs().max(1e-3).mul(step(0, v.x).mul(2).sub(1)), v.y.abs().max(1e-3).mul(step(0, v.y).mul(2).sub(1))), t0 = half.negate().sub(a).div(safe), t1 = half.sub(a).div(safe), i = max(min(t0.x, t1.x), min(t0.y, t1.y)).max(0), o = min(max(t0.x, t1.x), max(t0.y, t1.y)).min(1); return smoothstep(0, 0.12, o.sub(i).mul(length(v))); };
+      const y = o.y.clamp(-3, 3), cast = max(through(box.xy.sub(0.04), float(0.18).sub(y).max(0), box.z.sub(y).max(0.01)), through(box.xy.mul(vec2(0.8, 0.62)), box.z.sub(y).max(0), box.w.sub(y).max(0.01))).mul(smoothstep(0.02, 0.09, S.y)), out = length(max(abs(p).sub(box.xy.sub(vec2(0.22, 0.3))), 0)), under = smoothstep(0.62, 0, out).pow(1.6).mul(0.86),
+        there = step(ends.x, p.x).mul(step(ends.y, p.y)).mul(step(p.x, ends.z)).mul(step(p.y, ends.w)).mul(smoothstep(4, 2, abs(o.y)));
+      return vec4(cast.mul(strong).mul(there), under.mul(strong).mul(there), there, 0);
+    }, wp, THREE.DoubleSide);
   }
   /** The snow in front of its lamps. */
   #sheet() {

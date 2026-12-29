@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, cameraPosition, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, Loop, dot, float, int, length, max, min, mix, normalize, pow, reflect, sin, cos, smoothstep, vec2, vec3, vec4 } from 'three/tsl';
 import { uniform, uniformArray } from '../shared.js';
 import { bringLamps, head, LAMPS } from '../resort/lampfile.js';
 import { noiseAt } from '../noise.js';
@@ -15,7 +15,7 @@ const WHITE = [1.9, 1.95, 2.08], WARM = [1.9, 1, 0.45]; // how bright a square m
 const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
 
 const turned = v => vec2(v.x.mul(0.8).sub(v.y.mul(0.6)), v.x.mul(0.6).add(v.y.mul(0.8))).div(2.7);
-const GREY = vec3(0.3, 0.6, 0.1), SLAB = [vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222)], // a grey stone and a sandy one
+const SLAB = [vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222)], // a grey stone and a sandy one
   tarred = kind => smoothstep(0.85, 0.62, kind.negate()); // of what is swept: 1 a path of old asphalt, 0 stones
 
 const smooth = (a, b, v) => { const t = Math.min(Math.max((v - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
@@ -43,24 +43,6 @@ export class Asphalt {
   shown(v, p) {
     const lies = this.t.ice.onRoad(p).toVar(), thin = smoothstep(0.0005, 0.018, lies).toVar(), deep = smoothstep(0.035, 0.075, lies).mul(0.35);
     return smoothstep(thin.mul(0.73).add(0.02).add(deep), thin.mul(0.37).add(0.5).add(deep), v).mul(thin.mul(-0.08).add(1));
-  }
-  /** For what is laid over the ground, shadows and the like. color: what a shadow on snow looks like there. On the road it is what `shade` shows where no sun arrives: tar or stone, damp or dry, and the dull sky
-   *  that stands in it. Without that sky it was four times darker than the shadow of a tree beside it. */
-  shadow(color, wp) {
-    const { t } = this;
-    return Fn(() => {
-      const q = this.streetAt(wp, float(0.06)).toVar(), much = this.shown(q.z.sub(1), wp.xz).toVar(), out = vec3(color).toVar();
-      If(much.greaterThan(0.003), () => {
-        const kind = q.w.sub(1), stone = smoothstep(0.05, 0.5, kind.negate()).toVar(), { broad, mid, small, pool, salt } = this.wet(wp, smoothstep(0.66, 0.96, q.z.sub(1)));
-        const sett = vec4(0, 0, 0, 0.5).toVar(), px = length(cameraPosition.sub(wp)).mul(length(t.pixR));
-        If(stone.greaterThan(0.01).and(px.lessThan(0.05)), () => { sett.assign(this.settsAt(wp, px)); }); // or the shadow lies on the stones like a sheet of paint
-        const rough = this.rough(pool, salt, kind.max(0)).toVar(), n = normalize(vec3(broad.y.add(mid.y).sub(1).mul(-0.04), 1, broad.w.add(mid.w).sub(1).mul(-0.04))).toVar(), V = normalize(cameraPosition.sub(wp)).toVar(), sky = t.skyLight(vec3(0, 1, 0)).toVar();
-        const base = mix(mix(this.tar(pool, salt), vec3(0.50, 0.51, 0.52), kind.max(0).mul(0.9)), this.paving(small, mid, broad, pool, salt, sett, tarred(kind)), stone);
-        const here = base.mul(dull(sky, 0.7)).mul(1.25).add(this.mirrored(reflect(V.negate(), n).toVar(), sky).mul(this.film(max(dot(n, V), 0.02), rough)));
-        out.assign(mix(out, here.mul(dot(out, GREY).div(dot(sky, GREY).mul(0.84).max(1e-5))), much)); // lamps, and what stands close over it, change it as they change the snow
-      });
-      return out;
-    })();
   }
   /** Water stands in shallow places and in the ways of the wheels (pool); in between it is only damp, or dried up under a pale veil of salt and grit (salt): so the road is drawn out along the way one drives. wheel: 1 where tyres run. */
   wet(wp, wheel, stones = 0) {

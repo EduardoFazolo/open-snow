@@ -2,9 +2,9 @@ import { store } from './job.js';
 import { Airborne, Program, over, wrap, HEAD, STEPS, SOFT } from './airborne.js';
 import { WIND } from './noise.js';
 import * as W from './flakes.wgsl.js';
-/** Falling snow as a layer (docs/WOBBLE.md). maps: { nearH, wideH, nearL, wideL }. wind: wind.js. */
+/** Falling snow as a layer (docs/WOBBLE.md): only while it really snows, on a dry day not one flake. maps: { nearH, wideH, nearL, wideL }. wind: wind.js. */
 export class Flakes {
-  get flies() { return this.wind.flakes > 0.004; }
+  get flies() { return this.wind.snowing > 0.004; }
   rooms = () => []; // boxes round the eye where none falls, as in snowfall.js: { at, axis, half }
   constructor(device, maps, wind, { flakes = 30000 } = {}) {
     Object.assign(this, { maps, wind, count: flakes });
@@ -18,8 +18,7 @@ export class Flakes {
   seen(pass, o, view) {
     const { air, maps, wind } = this, { eye } = view, up = Math.max(0, eye.y - o.ground), t = Math.min(Math.max((up - 60) / 200, 0), 1);
     air.begin({ ...o, gust: wind.gust, snowing: 1 }, view, SOFT);
-    const v = o.vel?.length() ?? 0, calm = 1 - (1 - wind.snowing) * 0.7 * Math.min(1, Math.max(0, (v - 6) / 14)); // on a clear day hardly any at speed: there they were only scratches across the picture
-    this.now = Math.ceil(this.count * wind.flakes * calm * (1 - t * t * (3 - 2 * t))); // from high up they are too far away to see
+    this.now = Math.ceil(this.count * wind.snowing * (1 - t * t * (3 - 2 * t))); // from high up they are too far away to see
     if (!this.now) return false;
     W.BOXES.forEach((b, i) => {
       const tall = b * 0.8;

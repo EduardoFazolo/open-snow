@@ -14,7 +14,7 @@ const chip = () => {
 };
 
 test('from high up no empty picture of the air is drawn, and it is back as soon as something flies there', () => {
-  const { done, device } = chip(), wind = { gust: 0, flakes: 0.02, snowing: 0, carried: 0, fell: 0 }, flakes = new Flakes(device, {}, wind), cam = new THREE.PerspectiveCamera(71, 1.7, 0.1, 9e4), texture = new GPUTexture({ size: [64, 32], format: 'depth32float' });
+  const { done, device } = chip(), wind = { gust: 0, snowing: 0.02, carried: 0, fell: 0 }, flakes = new Flakes(device, {}, wind), cam = new THREE.PerspectiveCamera(71, 1.7, 0.1, 9e4), texture = new GPUTexture({ size: [64, 32], format: 'depth32float' });
   const at = new THREE.Vector3(0, 2000, 0), ring = new THREE.Vector2(), snow = { o: { dt: 1 / 60, time: 0, at, ground: 2000, near: ring, wide: ring, sun: [0, 1, 0], sunC: [1, 1, 1], skyC: [1, 1, 1], snowing: 0, scale: 1 }, layers: [flakes], cam, device, none: texture, share: 1, shutter: { value: 0.2 }, aa: {}, picture: {},
     renderer: { backend: { get: () => ({ texture }) }, getDrawingBufferSize: v => v.set(64, 32) }, view: { renderTarget: { depthTexture: {}, textures: [{}] } } };
   const look = up => { cam.position.set(0, 2000 + up, 0); cam.updateMatrixWorld(); done.length = 0; WobbleSnow.prototype.air.call(snow); return [...done]; };

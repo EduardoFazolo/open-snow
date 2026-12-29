@@ -27,7 +27,7 @@ A list entry is `{ type, x, z, turn, rgb }` (degrees, linear colour). Special on
 - `props.show({ things, clear })` takes a list. Inside `clear` [x0, z0, x1, z1] only that list stands. `props.show(null)` brings back the everyday resort.
 - Everyday rules: poles every 55 m on both sides of a marked run; a round plate at every fourth; lances every 72 m along one side of groomed runs below 2750 m, off the
   runs, away from lifts, houses, trees, rock and steep ground; a fan gun instead on some of the gentler places. These are plausible, not surveyed.
-- People that move write where each point of them stood one picture earlier. Their shadow is a drawn streak, because the shadow picture is only redrawn now and then.
+- People that move write where each point of them stood one picture earlier. Their shadow, like that of every pole, is worked out for each dot of the ground (`src/shades.js`), because the sun's own pictures are only redrawn now and then.
 
 ## Places from a film
 `node tools/replay/places.mjs tools/replay/props/<film>.json --write` turns pixels from several frames into map places and stores them in the ride. The head of the script

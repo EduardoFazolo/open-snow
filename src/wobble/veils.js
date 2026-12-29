@@ -2,10 +2,10 @@ import { store, picture } from './job.js';
 import { Airborne, Program, over, cells, wrap, HEAD, STEPS, SOFT } from './airborne.js';
 import { WIND } from './noise.js';
 import * as W from './veils.wgsl.js';
-/** Snow blown along the ground, as a layer (docs/WOBBLE.md). maps: { nearH, wideH, nearL, wideL }. wind: wind.js. */
+/** Snow blown along the ground while it snows or storms, as a layer (docs/WOBBLE.md). maps: { nearH, wideH, nearL, wideL }. wind: wind.js. */
 export class Veils {
   get all() { return this.veils + this.further * (W.RINGS.length - 1); }
-  get flies() { return this.wind.gust > 0.32; }
+  get flies() { return this.wind.blows > 0.32; }
   constructor(device, maps, wind, { blown = 60000, veils = 1200, further = 600 } = {}) {
     Object.assign(this, { maps, wind, blown, veils, further }); // may be made smaller at any time, never larger
     this.air = new Airborne(device, W.ROWS);
@@ -24,7 +24,7 @@ export class Veils {
     const { air, maps, P, wind } = this, { eye, back } = view, b = Array.isArray(back) ? back : [back.x, back.y, back.z], flat = Math.hypot(b[0], b[2]) || 1, ax = -b[0] / flat, az = -b[2] / flat;
     this.low = Math.max(0, eye.y - o.ground) < 40; // from high above there is nothing of it to see
     if (!this.low) return false;
-    air.begin({ ...o, gust: wind.gust, snowing: wind.snowing }, view, SOFT);
+    air.begin({ ...o, gust: wind.blows, snowing: wind.snowing }, view, SOFT);
     air.f[43] = this.blown;
     air.put(11, wrap(eye.x, 128), wrap(eye.z, 128), this.veils, this.further);
     let finer = [0, 0, 0, 0];

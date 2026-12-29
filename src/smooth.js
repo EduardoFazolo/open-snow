@@ -9,7 +9,7 @@ const PHASES = 32;
 /** How large the squares are: dots each way, points of the scene (its own and one more on each side), and dots of the past (its own, those of the points round it, and three more on each side). The first serves scenes painted in up to 0.6 of the screen's dots each way, the second any. */
 const kinds = [{ dots: 16, side: 12, past: 28 }, { dots: 8, side: 10, past: 18 }], kindFor = share => (Math.ceil(15 * share - 1e-6) + 3 <= kinds[0].side ? 0 : 1);
 /** The memory one square needs on the chip, in bytes. Every chip allows 16384; without half-size numbers (many cards of before 2019) the large square needs 25792, and a program that asks for too much draws nothing at all. */
-export const room = (half, { side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 12 + 4, sizes = kinds;
+export const room = (half, { side, past }) => (past * past + 5 * side * side) * (half ? 8 : 16) + side * side * 20 + 4, sizes = kinds;
 /** What both ways of smoothing begin with (the other: src/smooth-plain.js). */
 export const eye = `
 struct Eye { still: mat4x4<f32>, seen: mat4x4<f32>, jitter: vec2<f32>, nearFar: vec2<f32>, limits: vec4<f32>, tune: vec4<f32>, doubt: vec4<f32>, edges: vec4<f32>, curve: array<vec4<f32>, ${4 * PHASES + 4}> }
@@ -60,7 +60,8 @@ var<workgroup> went: array<vec2<f32>, ${side * side}>; // how far it moved since
 var<workgroup> low: array<C, ${side * side}>; // between what a dot may lie there; a: how uneven it is
 var<workgroup> high: array<C, ${side * side}>; // a: how much of what was known still holds, 0 where the place was hidden
 var<workgroup> sorts: atomic<u32>; // what this square knows of: 1 the world, 2 him, 3 both
-var<workgroup> light: array<C, ${side * side}>; // by how much the light there has changed; a: which neighbour stands in front, or -1 where there is no outline
+var<workgroup> light: array<C, ${side * side}>; // by how much the light there has changed; a: how near what stands in front is, 0 where there is no outline
+var<workgroup> lead: array<vec2<f32>, ${side * side}>; // how far what stands in front there has moved
 ${basics}// The past between its dots, from six of them each way. That loses next to nothing, however often it is done: a wave of four dots keeps 99 % each time instead of 94 %, and forty pictures later that is all or nothing.
 // At an outline a shorter curve (the second half of the table), or the long one draws combs along it. a: what is known there.
 fn pastOf(p: vec2<f32>, wide: vec2<f32>, origin: vec2<i32>, short: bool) -> vec4<f32> {
@@ -134,7 +135,7 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
     hidden = !(length((e - (f.xy / f.w * vec2<f32>(0.5, -0.5) + 0.5) - go) * size) > 1.5) || nearer - (1.0 - depth1) > max((1.0 - nearer) * 0.04, E.limits.y);
   }
   if (!hidden) { hidden = frontAt(was) > near1 * 1.25; }
-  let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
+  lead[i] = go; let kept = (near1 - far1 > E.limits.z && length(go * size) < 0.35) || !hidden;
   let n = max(taps, H(1.0)); let m1 = one / n; let mean = vec3<f32>(own + m1); let spread = sqrt(max(two / n - m1 * m1, V(0.0))); let uneven = min(f32(spread.g) / max(mean.g * (1.0 - most3(mean)), 1e-4), 1.0);
   let give = spread * H(E.tune.w * select(1.0, 1.0 - smoothstep(E.edges.x, E.edges.y, apart), outline)) + 0.004; if (taps < 0.5) { lo = V(0.0); hi = V(1.0); }
   // By how much this place has grown since: what one saw then of a point is spread over more of them now.
@@ -144,7 +145,7 @@ fn compare(i: i32, q: vec2<i32>, size: vec2<f32>) {
     let m = off1 / all1; let scatter = max(off2 / all1 - m * m, V(0.0)); let sure = f32(dot(abs(m), V(1.0))) / (sqrt(f32(dot(scatter, V(1.0)) * 3.0 * all2 / (all1 * all1))) + E.doubt.w);
     let changed = smoothstep(E.doubt.x, E.doubt.y, sure); other = m * H(changed); holds *= 1.0 - changed * E.doubt.z;
   }
-  low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, H(select(-1.0, f32(nearest), outline)));
+  low[i] = C(lo - give, H(uneven)); high[i] = C(hi + give, H(select(0.0, max(holds, 0.001), kept))); light[i] = C(other, H(sqrt(select(0.0, near1, outline))));
 }
 
 // How far the picture so far was off at a point, had it moved another way than it did.
@@ -183,36 +184,30 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) til
     if (same == 9) { let p = vec2<i32>(floor((uv - went[mid]) * wide - 0.5)) - 2 - origin; if (any(p < vec2<i32>(0)) || any(p > vec2<i32>(PAST - 6))) { same = 0; } else { for (var i = 0; i < 36; i++) { if ((pastHere[(p.y + i / 6) * PAST + p.x + i % 6].a < 0.0) != him) { same = 0; break; } } } }
     if (same < 9) { let c = rimDot(him, mid, from1, uv, size, wide, origin); textureStore(into, vec2<i32>(id.xy), vec4<f32>(c.rgb, select(c.a, -c.a, him))); return; }
   }
-  let sign1 = select(1.0, -1.0, him); let lo = vec4<f32>(low[mid]); let hi = vec4<f32>(high[mid]); let new_ = vec4<f32>(light[mid]); let outline = new_.a >= 0.0;
+  let sign1 = select(1.0, -1.0, him); let lo = vec4<f32>(low[mid]); let hi = vec4<f32>(high[mid]); let new_ = vec4<f32>(light[mid]); let outline = new_.a > 0.0;
   // The four points round this dot.
   let sx = select(-1, 1, from1.x > 0.0); let sy = select(-SIDE, SIDE, from1.y > 0.0); let part = min(abs(from1), vec2<f32>(1.0)); let four = vec4<i32>(mid, mid + sx, mid + sy, mid + sy + sx);
-  // Where a thing stands in front of another, each dot belongs to one of the two, and moves with it: to the one in front if the point beside it shows that one, or if a picture ago it stood there. Thin branches
-  // slip between the points every other time, and what lies behind them was to be seen all along. Everywhere else the way is worked out for this very place between the points round it: that of a neighbour, a thousandth too long, once pushed all detail a third of a dot outwards.
-  var go = went[mid]; var holds = hi.a; var own = vec4<f32>(1.0); var before_ = false; let front = i32(new_.a); let deep = vec4<f32>(shownDepth[four.x], shownDepth[four.y], shownDepth[four.z], shownDepth[four.w]); var line = 0.0;
+  // Where a thing stands in front of another, everything beside its edge moves with it and is put right by all points, those that show it and those that show what lies behind: what is known there is by how much it covers each dot, and that grows
+  // with every picture. When each dot was given wholly to one of the two, guessed anew from other points every time, a crest crawled in stairs with dark teeth. Out of its reach what lies behind goes its own way.
+  // Everywhere else the way is worked out for this very place between the points round it: that of a neighbour, a thousandth too long, once pushed all detail a third of a dot outwards.
+  var go = went[mid]; var holds = hi.a; let line = new_.a * new_.a * 0.8; let deep = vec4<f32>(shownDepth[four.x], shownDepth[four.y], shownDepth[four.z], shownDepth[four.w]); var beside_ = false;
   if (outline) {
-    line = sqrt(shownDepth[front] * min(min(deep.x, deep.y), min(min(deep.z, deep.w), shownDepth[front] * 0.64))); before_ = shownDepth[mid] >= line; own = select(vec4<f32>(0.0), vec4<f32>(1.0), (deep >= vec4<f32>(line)) == vec4<bool>(before_));
-    if (!before_) {
-      let stood = depthAt(uv - went[front]) >= line; if (stood) { before_ = true; own = 1.0 - own; } else { holds = select(0.0, 1.0, frontAt(uv - go) < line); }
-    }
-    if (before_) { go = went[front]; }
+    beside_ = any(deep >= vec4<f32>(line)) || frontAt(uv - lead[mid]) >= line;
+    if (beside_) { go = lead[mid]; } else { holds = select(0.0, 1.0, frontAt(uv - go) < line); }
   } else { go = mix(mix(went[four.x], went[four.y], part.x), mix(went[four.z], went[four.w], part.x), part.y); }
   let was = uv - go;
   if (holds <= 0.0 || any(was < vec2<f32>(0.0)) || any(was > vec2<f32>(1.0))) { // seen for the first time: nothing but the points painted now
     var sum = vec3<f32>(0.0); var weight = 0.0;
-    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = mid + y * SIDE + x; let c = vec4<f32>(shown[o]); let off = from1 - vec2<f32>(f32(x), f32(y)); let d2 = dot(off, off); let taper = max(1.0 - d2 * 0.25, 0.0); let w = select(1.0 - d2, select(0.0, taper, (shownDepth[o] >= line) == before_), outline) * taper * taper * taper * c.a; sum += c.rgb * w; weight += w; } }
+    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let o = mid + y * SIDE + x; let c = vec4<f32>(shown[o]); let off = from1 - vec2<f32>(f32(x), f32(y)); let d2 = dot(off, off); let taper = max(1.0 - d2 * 0.25, 0.0); let w = select(1.0 - d2, select(0.0, taper, beside_ || shownDepth[o] < line), outline) * taper * taper * taper * c.a; sum += c.rgb * w; weight += w; } }
     var now = vec3<f32>(shown[mid].rgb); if (weight <= 0.00001 && shown[mid].a < 0.5) { now = vec3<f32>(pastOf(was * wide, wide, origin, true).rgb); /* everything here rests: the picture so far is all there is, or a black dot flashes up */ } else if (weight > 0.00001) { now = clamp(sum / weight, max(lo.rgb, vec3<f32>(0.0)), hi.rgb); } textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(now), sign1 * (1.0 + sqrt(lo.a) * 0.98))); return;
   }
   // What is known of this place: the picture so far, moved here. It is put right by what the points painted now say it should have shown there: not by laying their coarse colours over it.
   let old = pastOf(was * wide, wide, origin, outline); let note = abs(old.a); let unevenWas = fract(note) / 0.98; let uneven = max(lo.a, unevenWas * unevenWas * 0.94);
   let o2 = vec4<f32>(part, 1.0 - part) * (wide / size).xyxy; let w1 = exp(o2 * o2 * -E.tune.y); var r0 = vec4<f32>(wrong[four.x]); var r1 = vec4<f32>(wrong[four.y]); var r2 = vec4<f32>(wrong[four.z]); var r3 = vec4<f32>(wrong[four.w]);
-  if (outline) {
-    if (before_) { // a point that shows what lies behind says: here it does not stand
-      if (own.x < 0.5) { r0 = beside(four.x, corner, go, size, wide, origin); } if (own.y < 0.5) { r1 = beside(four.y, corner, go, size, wide, origin); } if (own.z < 0.5) { r2 = beside(four.z, corner, go, size, wide, origin); } if (own.w < 0.5) { r3 = beside(four.w, corner, go, size, wide, origin); }
-    } else { r0 *= own.x; r1 *= own.y; r2 *= own.z; r3 *= own.w; }
-  }
+  if (beside_) { r0 = beside(four.x, corner, go, size, wide, origin); r1 = beside(four.y, corner, go, size, wide, origin); r2 = beside(four.z, corner, go, size, wide, origin); r3 = beside(four.w, corner, go, size, wide, origin); }
   let near2 = vec4<f32>(w1.x * w1.y, w1.z * w1.y, w1.x * w1.w, w1.z * w1.w) * vec4<f32>(r0.a, r1.a, r2.a, r3.a); let close = near2.x + near2.y + near2.z + near2.w;
   let fix = r0.rgb * near2.x + r1.rgb * near2.y + r2.rgb * near2.z + r3.rgb * near2.w - new_.rgb * close;
-  let known = min(floor(note) * 0.25 * holds + close, max(E.tune.z, 15.0 / (1.0 + length(go * wide)))); let out = clamp(old.rgb + new_.rgb + fix / max(known, close + 0.0001), lo.rgb, hi.rgb);
+  let known = min(floor(note) * 0.25 * holds + close, max(select(E.tune.z, 8.0, beside_), 15.0 / (1.0 + length(go * wide)))); let out = clamp(old.rgb + new_.rgb + fix / max(known, close + 0.0001), lo.rgb, hi.rgb);
   textureStore(into, vec2<i32>(id.xy), vec4<f32>(back(clamp(out, vec3<f32>(0.0), vec3<f32>(0.9995))), sign1 * max(floor(known * 4.0 + 0.5) + sqrt(uneven) * 0.98, 0.01)));
 }`;
 

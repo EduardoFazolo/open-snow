@@ -43,6 +43,7 @@ import { banks } from './resort/banks.js';
 import { things } from './resort/things.js';
 import { FIR, Solids, read as readThings } from './resort/thingfile.js';
 import { rig } from './resort/rope.js';
+import { thin } from './thin.js';
 import { Forest } from './resort/forest.js';
 import { Props } from './resort/props.js';
 import { greatRoofs, roofRails } from './resort/greatroof.js';
@@ -528,8 +529,7 @@ export class Resort {
     const r = new THREE.Mesh(g, rm);
     r.frustumCulled = false;
     r.userData.noCast = true;
-    r.renderOrder = 2; // after the snow has its paint
-    this.group.add(r);
+    this.group.add(thin(r, t));
     // Rain has drawn dark streaks down the zinc. They fade out with distance, before they could shimmer.
     const weathered = c => {
       const w = positionWorld,
@@ -704,11 +704,10 @@ export class Resort {
         mesh.material.opacityNode = varying(max(cover, smoothstep(650, 300, length(p.xyz.sub(cameraPosition))).mul(0.6))); // thin bars stay to be seen: a seat without its arm seems to float
         mesh.material.transparent = true;
         mesh.material.depthWrite = false;
-        mesh.renderOrder = 2.1;
       }
       mesh.material.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(rot(body).add(old))) });
       mesh.userData.noCast = true; // swing.js lays their shadows
-      this.group.add(mesh);
+      this.group.add(cover ? thin(mesh, t) : mesh);
       this.cars[k + (close ? 'Near' : 'Far')] = { mesh, a };
     }
   }
@@ -858,6 +857,7 @@ export class Resort {
         due[k] = false;
         this[['sat0', 'sat', 'sat2'][k]] = cam.clone();
         this.#sunView(renderer, sun, cam, [23, 190, 960][k], ...[[t.castNear, t.nearMat, t.nearAt], [t.castTex, t.castMat, t.castAt], [t.castFar, t.farMat, t.farAt]][k]);
+        t.topped(renderer, k);
       };
     if (moved) due.fill(true);
     if (t.walls?.fresh) due[0] = due[1] = true; // a rock wall that has only now arrived
@@ -909,7 +909,7 @@ export class Resort {
         return o.count === 0 || (!!spots && !spots.some(t => box.intersectsSphere((ball.center.set(t.x, t.y, t.z), (ball.radius = t.span), ball))));
       };
     kids.forEach(o => {
-      if (o.userData.noCast || idle(o)) o.visible = false;
+      if (o.userData.noCast || (!near && o.userData.nearCast) || idle(o)) o.visible = false;
       else o.material = o.material.userData.cast;
     });
     trees.visible = true;

@@ -50,7 +50,7 @@ export class Glints {
     this.choose = compute(device, 'glints choose', W.choose); this.bound = compute(device, 'glints bound', W.bound);
     const module = device.createShaderModule({ label: 'glints paint', code: W.paint });
     this.drawn = new Kept(device.createRenderPipeline({ label: 'glints paint', layout: 'auto', vertex: { module, entryPoint: 'vert' }, fragment: { module, entryPoint: 'frag', targets: [{ format: 'rgba16float', blend: { color: over, alpha: over } }] }, primitive: { topology: 'triangle-strip' }, depthStencil: { format: 'depth32float', depthWriteEnabled: false, depthCompare: 'always' } }));
-    this.dots = device.createBuffer({ size: W.MOST * 48, usage: BU.STORAGE });
+    this.dots = device.createBuffer({ size: W.MOST * 32, usage: BU.STORAGE });
     this.todo = device.createBuffer({ size: 16, usage: BU.STORAGE | BU.INDIRECT | BU.COPY_DST | BU.COPY_SRC });
     this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
   }
@@ -66,12 +66,12 @@ export class Glints {
     eye.f[34] = first;
     eye.send();
     device.queue.writeBuffer(this.todo, 0, new Uint32Array([4, 0, 0, 0]));
-    pass.setPipeline(this.choose.pipe); pass.setBindGroup(0, this.choose.group(device, [eye.buffer, ...mapsOf(this.snow), this.smooth, view.depth, view.mark, this.dots, this.todo])); pass.dispatchWorkgroups(((W.LEVELS - first) * ACROSS * ACROSS) / 64);
+    pass.setPipeline(this.choose.pipe); pass.setBindGroup(0, this.choose.group(device, [eye.buffer, ...mapsOf(this.snow).map((t, i) => (i < 6 ? t : null)), this.smooth, view.depth, view.mark, this.dots, this.todo])); pass.dispatchWorkgroups(((W.LEVELS - first) * ACROSS * ACROSS) / 64);
     pass.setPipeline(this.bound.pipe); pass.setBindGroup(0, this.bound.group(device, [this.todo])); pass.dispatchWorkgroups(1);
   }
   paint(r) {
     if (!this.ready) return;
     r.setPipeline(this.drawn.pipe); r.setBindGroup(0, this.drawn.group(this.device, [this.eye.buffer, this.dots])); r.drawIndirect(this.todo, 0);
   }
-  get bytes() { return W.MOST * 48; }
+  get bytes() { return W.MOST * 32; }
 }

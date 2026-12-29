@@ -5,6 +5,8 @@
 //   props.at(seconds)               the clock the people move by
 import * as THREE from 'three/webgpu';
 import LASTING from '../replay/lasting.json' with { type: 'json' };
+import { blurred, stripe } from '../shades.js';
+import { thin } from '../thin.js';
 import {
   floor,
   min,
@@ -20,6 +22,8 @@ import {
   cos,
   sin,
   vec2,
+  dot,
+  select,
 } from 'three/tsl';
 import {
   normalize,
@@ -427,6 +431,25 @@ export const kinds = {
     Object.entries(poses).map(([k, f]) => ['person-' + k, [f, 0.4, { sit: 0.9, bench: 0, ride: 1.5 }[k] ?? 1.7, 1100]]),
   ),
 };
+// What of a thin thing keeps the sun away: [width, thickness (0: round), from, to (heights), x and z of its lower end, x and z of its upper end]. A few steps from him the sun's finest picture shows them, from there on these.
+const pad = [0.56, 0, -0.3, 2.05];
+const parts = {
+  lance: [[0.84, 0, -0.5, 1.12], [0.1, 0, 0.9, 4.7, 0, 0, 0, 0.72], [0.15, 0, 4.7, 4.87, 0, 0.72, 0, 1.05]],
+  mast: [[0.9, 0, -0.5, 1.55], [0.72, 0, 1.55, 2.9, 0, 0.06, 0, 0.06], [0.11, 0, 2.9, 9.4, 0, 0.22, 0, 1.35], [0.18, 0, 9.4, 9.57, 0, 1.35, 0, 1.9]],
+  panel: [pad, [0.12, 0, 2.05, 3.9], [0.86, 0.05, 2.57, 3.83, 0, 0.09, 0, 0.09]],
+  notice: [[0.56, 0, -0.4, 1.65], [0.07, 0, 1.65, 3.25], [0.62, 0.04, 2.54, 3.16, 0, 0.07, 0, 0.07]],
+  marker: [[0.1, 0, -0.4, 1.96]],
+  sign: [[0.4, 0, -0.5, 2], [0.08, 0, 2, 4.2], [1.25, 0.05, 3.72, 4.64]],
+  disc: [[0.06, 0, -0.45, 2], [0.6, 0.035, 1.96, 2.54]],
+  post: [pad, [0.15, 0, 2.05, 3.9]],
+  signpost: [pad, [0.15, 0, 2.05, 3.9], [1.35, 0.03, 3.32, 3.58, -0.32, 0.09, -0.32, 0.09]],
+  stake: [[0.135, 0, -0.4, 2.6]],
+  trestle: [[0.155, 0, -0.4, 3], [0.14, 0, -0.4, 2.9, 1.25, 0.1, 0, 0], [0.38, 0.04, 2.82, 3.18, 0, 0.09, 0, 0.09]],
+  stick: [[0.018, 0, -0.2, 1.17, 0, 0, 0.068, 0.034]],
+  flag: [[0.48, 0, -0.4, 2.05], [0.07, 0, 2.05, 5], [1.05, 0.04, 2.4, 4.7, 0.42, 0, 0.42, 0]],
+  feather: [[0.07, 0, -0.4, 0.45, 0, 0, 0.12, 0], [0.62, 0.035, 0.45, 3.55, 0.36, 0, 0.88, 0]],
+  barrier: [[2.5, 0.03, 0.19, 0.82], [0.05, 0, -0.1, 1.2, -1.27, 0, -1.27, 0], [0.05, 0, -0.1, 1.2, 1.27, 0, 1.27, 0]],
+};
 const jackets = [
   [0.016, 0.019, 0.026],
   [0.022, 0.032, 0.062],
@@ -466,7 +489,7 @@ const dice = seed => {
 
 /** One model, many places. The nearest ones are drawn; people that move tell where they stood a picture ago. */
 class Crowd {
-  constructor(props, geo, reach, live) {
+  constructor(props, geo, reach, live, thin) {
     const { t } = props;
     Object.assign(this, { props, reach, live, list: [], geo });
     const n = (this.room = live ? 48 : 420);
@@ -496,6 +519,7 @@ class Crowd {
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     this.mesh.userData.noCast = live; // its shadow would stand still while it walks: the drawn streak moves with it
+    this.mesh.userData.nearCast = thin; // the wider pictures from the sun cannot hold it: see #streaks
     props.resort.group.add(this.mesh);
   }
   /** Choose the ones near enough to matter. */
@@ -742,47 +766,58 @@ export class Props {
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld, varying(stand(B.zw))) });
     this.poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.028, 0.028, 2.1, 8).translate(0, 0.85, 0), m, n);
     this.poles.frustumCulled = false;
+    this.poles.userData.noCast = true; // their shadows, near and far, are sticks before the sun: #streaks
     this.resort.group.add(this.poles);
   }
-  /** The shadow of small things on the snow, drawn as a streak: the wide shadow picture is too coarse to hold a person. */
+  /** The shadow of small things on the snow: sticks and boards before the sun (src/shades.js), as wide and as high as the thing's own parts. The sun's pictures hold thin things only a few steps from him:
+      without this every pole's shadow came out of nothing as he rode up to it. */
   #streaks() {
-    const n = (this.streakRoom = 900),
-      { t } = this;
-    this.foot = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // x y z height
-    this.lie = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); // slope x, slope z, width, 1: moves
-    const F = instancedDynamicBufferAttribute(this.foot),
-      G = instancedDynamicBufferAttribute(this.lie),
+    const n = (this.streakRoom = 2400),
+      { t } = this,
+      list = () => new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.foot = list(); // x y z, height of its top
+    this.lie = list(); // slope x, slope z, width, when: see `when` in #shadows
+    this.form = list(); // height it begins at, which way its width points (x z), how thick it is (0: round)
+    this.bent = list(); // how far it leans for every metre up, x z
+    const [F, G, B, L] = [this.foot, this.lie, this.form, this.bent].map(a => instancedDynamicBufferAttribute(a)),
       S = t.sunDir,
-      q = uv();
-    const far = F.w.div(max(S.y.sub(G.x.mul(S.x)).sub(G.y.mul(S.z)), 0.09)),
-      aside = normalize(vec3(S.z, 0, S.x.negate())).mul(
-        q.x
-          .sub(0.5)
-          .mul(G.z)
-          .mul(mix(float(1), float(0.75), q.y)),
-      ),
-      flat = S.mul(vec3(-1, 0, -1))
-        .mul(far.mul(q.y))
-        .add(aside);
-    const wp = F.xyz.add(vec3(flat.x, flat.x.mul(G.x).add(flat.z.mul(G.y)).add(0.05), flat.z)),
+      g = positionGeometry,
+      flat = length(S.xz).max(0.05),
+      level = normalize(S.xz),
+      across = vec2(S.z, S.x.negate()).normalize(),
+      dot1 = length(t.pixR).mul(0.5), // half a dot of the picture, one metre away
+      moves = step(abs(G.w.sub(1)), 0.5);
+    // Where on the picture it can fall: a slanting box from the shadow of its lower end to that of its top, a little over and under the slope.
+    const run = flat.div(max(S.y.sub(G.x.mul(S.x)).sub(G.y.mul(S.z)), 0.06)),
+      h = mix(B.x, F.w, g.x.add(0.5)),
       d = length(F.xyz.sub(cameraPosition)),
-      strong = varying(mix(smoothstep(110, 160, d), float(1), G.w).mul(smoothstep(0.04, 0.12, S.y)));
-    const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-    m.positionNode = wp.sub(wp.sub(cameraPosition).mul(0.02)); // a touch nearer, or the coarser snow far away swallows it
-    m.colorNode = t.haze(t.skyLight(vec3(0, 1, 0)).mul(vec3(0.82, 0.86, 0.92)), positionWorld);
-    m.mrtNode = mrt({ velocity: vec4(0) }); // the snow it lies on keeps its own motion
-    const across = abs(q.x.sub(0.5)).mul(2);
-    m.opacityNode = strong
-      .mul(t.sunlit(positionWorld.xz))
-      .mul(smoothstep(1, 0.55, across))
-      .mul(smoothstep(1, 0.7, q.y))
-      .mul(0.92);
-    this.streak = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, n);
-    this.streak.frustumCulled = false;
-    this.streak.userData.noCast = true;
-    this.streak.renderOrder = 2;
+      width = mix(G.z, abs(dot(B.yz, across)).mul(G.z).add(abs(dot(vec2(B.z, B.y.negate()), across)).mul(B.w)), step(1e-4, B.w)),
+      spare = d.mul(dot1).mul(d.div(3).clamp(1, 14)).add(mix(float(0.3), float(1.5), moves)),
+      on = L.xy.mul(h).sub(level.mul(h.mul(run).min(120).add(g.x.mul(2).mul(spare)))).add(across.mul(g.z.mul(2).mul(width.mul(0.5).add(spare)))),
+      wp = F.xyz.add(vec3(on.x, on.x.mul(G.x).add(on.y.mul(G.y)).add(g.y.mul(2).mul(h.mul(run).min(120).mul(0.08).add(0.7))), on.y)),
+      foot = varying(F),
+      low = varying(B.x),
+      bent = varying(L.xy),
+      half = varying(width.mul(0.5)),
+      slope = varying(vec3(G.x.negate(), 1, G.y.negate())),
+      moving = varying(moves),
+      from = varying(select(G.w.greaterThan(0.5), vec2(-2, -1), select(G.w.lessThan(-0.5), vec2(9, 14), vec2(110, 160)))),
+      strong = varying(smoothstep(0.04, 0.12, S.y));
+    const m = t.shades.program(p => {
+      const lean = bent.dot(level).toVar(), side = bent.dot(across).toVar(), deep = flat.sub(lean.mul(S.y)).max(0.05).toVar(),
+        way = foot.xz.sub(p.xz).dot(level).add(lean.mul(p.y.sub(foot.y))).div(deep).toVar(), up = p.y.add(S.y.mul(way)).sub(foot.y).toVar(),
+        x = p.xz.sub(foot.xz).dot(across).sub(side.mul(up)).toVar(),
+        // How much of the shadow one dot of the picture covers: on snow seen at a flat angle many times more away from him than sideways. Left out, thin shadows broke up into crawling dashes.
+        see = p.sub(cameraPosition).toVar(), away = length(see).toVar(), n = normalize(slope).toVar(), v = see.div(away).toVar(),
+        dot2 = to => length(to.sub(n.mul(dot(v, to).div(min(dot(v, n), -0.05))))).mul(away).mul(dot1),
+        rises = vec3(0, 1, 0).add(vec3(level.x.negate(), lean, level.y.negate()).mul(S.y.div(deep))).toVar(),
+        softX = max(blurred(way), dot2(vec3(across.x, 0, across.y).sub(rises.mul(side)))).max(0.004), softY = max(blurred(way), dot2(rises)).max(0.004),
+        there = stripe(x, half, softX).mul(stripe(up.sub(low.add(foot.w).mul(0.5)), foot.w.sub(low).mul(0.5), softY)).mul(smoothstep(-0.12, 0.05, way));
+      return vec4(there.mul(strong).mul(smoothstep(from.x, from.y, away)), 0, moving.mul(step(-1.5, way)), 0);
+    }, wp, THREE.DoubleSide);
+    this.streak = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, n);
     this.streak.count = 0;
-    this.resort.group.add(this.streak);
+    t.shades.add(this.streak);
   }
   /** Take on a list of things. */
   show(list) {
@@ -962,7 +997,7 @@ export class Props {
       kind = kinds[name];
     if (!kind) return;
     const id = name + (live ? '*' : ''),
-      crowd = (this.crowds[id] ??= new Crowd(this, (kind[4] ??= kind[0]()), kind[3], live)),
+      crowd = (this.crowds[id] ??= new Crowd(this, (kind[4] ??= kind[0]()), kind[3], live, !!parts[name])),
       person = o.type === 'person',
       seed = i + (o.x ?? o.way[0][1]) * 0.37,
       turn = ((o.turn ?? dice(seed + 5) * 360) * Math.PI) / 180;
@@ -981,6 +1016,7 @@ export class Props {
       during: o.during,
       wide: kind[1],
       high: kind[2],
+      parts: parts[name],
       phase: dice(seed + 3) * 6.28,
       level: [
         'sign',
@@ -1081,6 +1117,7 @@ export class Props {
       if (!cast) o.renderOrder = 2;
       this.strips.push(o);
       this.resort.group.add(o);
+      return o;
     };
     // Real boards close by. From 45 m on one sheet that covers as much of each pixel as the boards would: thin boards far away blink.
     const away = length(positionWorld.sub(cameraPosition));
@@ -1126,7 +1163,7 @@ export class Props {
     const facing = abs(face.dot(cameraPosition.sub(positionWorld).normalize())).max(0.16);
     m.opacityNode = max(board, post).oneMinus().max(0.001).pow(facing.reciprocal().min(5)).oneMinus().mul(step(45, away));
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
-    add(g, m, false);
+    thin(add(g, m, false), t, 0.25);
   }
   /** Rows of steel snow bridges that hold the slope above the valley: rows lie along the contour, one above the other. */
   #barriers({ x, z, rows = 3, n = 8, step: up = 11 }) {
@@ -1430,6 +1467,7 @@ export class Props {
       if (!cast) o.renderOrder = 2;
       this.strips.push(o);
       this.resort.group.add(o);
+      return o;
     };
     this.solid ??= this.basic(
       t,
@@ -1475,7 +1513,7 @@ export class Props {
           .mul(mix(float(1), float(1.75), smoothstep(8, 40, length(positionWorld.sub(cameraPosition)))));
       }
       m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
-      add(g, m, false);
+      thin(add(g, m, false), t, 0.25);
     }
   }
   at(time) {
@@ -1506,6 +1544,15 @@ export class Props {
       A[o + 3] = A[o + 1];
       A[o] = b?.x ?? 0;
       A[o + 1] = b?.z ?? 0;
+      const own = this.stuck?.get(n); // its shadow leans with it
+      if (own !== undefined) {
+        this.bent.setXY(own, (A[o] * 0.8) / TALL, (A[o + 1] * 0.8) / TALL);
+        this.lie.setW(own, A[o] || A[o + 1] || A[o + 2] || A[o + 3] ? 1 : 2);
+        for (const a of [this.bent, this.lie]) {
+          a.clearUpdateRanges(); // all of it: a few poles bend now and then
+          a.needsUpdate = true;
+        }
+      }
       if (!b && !A[o + 2] && !A[o + 3]) this.leaning.delete(n);
     }
     this.lean.needsUpdate = true;
@@ -1535,15 +1582,56 @@ export class Props {
       for (const c of Object.values(this.crowds)) if (c.live && c.shown?.length) c.rest();
     this.drawn = this.time;
   }
-  #shadows() {
+  /** The list of all sticks near enough to be seen. `all`: he has come to another place; else only what moves is written again. */
+  #shadows(all) {
     let n = 0;
-    for (const c of Object.values(this.crowds))
-      for (const it of c.shown ?? []) {
-        if (!it.high || n >= this.streakRoom) continue;
-        this.foot.setXYZW(n, it.x, it.y, it.z, it.high * it.k);
-        this.lie.setXYZW(n++, it.gx, it.gz, it.wide * (it.w ?? 1), +c.live);
+    const { foot, lie, form, bent, streakRoom: room } = this,
+      // when: 1 it moves, 2 always, -1 beyond the finest of the sun's pictures, 0 beyond the middle one
+      put = (x, y, z, top, gx, gz, wide, when, low = -0.1, c = 1, s = 0, thick = 0, lx = 0, lz = 0) => {
+        if (n >= room) return;
+        foot.setXYZW(n, x, y, z, top);
+        lie.setXYZW(n, gx, gz, wide, when);
+        form.setXYZW(n, low, c, s, thick);
+        bent.setXYZW(n++, lx, lz, 0, 0);
+      },
+      thing = (it, live) => {
+        if (!it.parts) return it.high && put(it.x, it.y, it.z, it.high * it.k, it.gx, it.gz, it.wide * 0.65 * (it.w ?? 1), live ? 1 : 0);
+        const { k, c, s } = it;
+        for (const [w, d, y0, y1, x0 = 0, z0 = 0, x1 = x0, z1 = z0] of it.parts) {
+          const ux = (x1 - x0) / (y1 - y0), uz = (z1 - z0) / (y1 - y0), ox = (x0 - ux * y0) * k, oz = (z0 - uz * y0) * k;
+          put(it.x + ox * c + oz * s, it.y, it.z - ox * s + oz * c, y1 * k, it.gx, it.gz, w * k, live ? 1 : -1, y0 * k, c, -s, d * k, ux * c + uz * s, uz * c - ux * s);
+        }
+      };
+    for (const c of Object.values(this.crowds)) if (c.live) for (const it of c.shown ?? []) thing(it, true);
+    const living = n;
+    if (all) {
+      // What stands still, the nearest first; far away a thin thing's shadow is fainter than anybody sees.
+      const { x: cx, y: cz } = this.last, near = [], P = this.spot.array, far = o => (o.x - cx) ** 2 + (o.z - cz) ** 2;
+      for (const c of Object.values(this.crowds)) if (!c.live) for (const it of c.shown ?? []) if (it.high || it.parts) near.push([far(it), it]);
+      for (let i = 0; i < this.poles.count; i++) {
+        const e = (P[i * 4] - cx) ** 2 + (P[i * 4 + 2] - cz) ** 2;
+        if (e < 320 ** 2) near.push([e, i]);
       }
-    this.streak.count = n;
-    this.foot.needsUpdate = this.lie.needsUpdate = true;
+      near.sort((a, b) => a[0] - b[0]);
+      this.stuck = new Map(); // pole -> its stick
+      for (const [, o] of near) {
+        if (typeof o !== 'number') thing(o, false);
+        else if (n < room) {
+          const [x, y, z] = [0, 1, 2].map(k => P[o * 4 + k]), g = this.ground.sample(x, z);
+          this.stuck.set(o, n);
+          put(x, y, z, 1.9, g.gx, g.gz, 0.056, 2);
+        }
+      }
+      this.streak.count = n;
+      this.living = living;
+      this.fresh = 2; // sent whole
+    } else if (living !== this.living) return this.#shadows(true);
+    else if (!living) return;
+    const whole = all || this.fresh-- > 0;
+    for (const a of [foot, lie, form, bent]) {
+      a.clearUpdateRanges();
+      if (!whole) a.addUpdateRange(0, living * 4);
+      a.needsUpdate = true;
+    }
   }
 }

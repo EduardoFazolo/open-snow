@@ -1,0 +1,57 @@
+// Whoever types finds: accents, capitals, other tongues, numbers as words, half words, slips, summits, countries.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Finder, slips } from '../site/find.js';
+import { plain } from '../site/words.js';
+
+const index = JSON.parse(readFileSync(new URL('../public/world/index.json', import.meta.url), 'utf8')),
+  one = { id: 'les-2-alpes', name: 'Les 2 Alpes', land: 'FR', lat: 45.007, lon: 6.124 },
+  f = new Finder(index, [one]),
+  first = (text, n = 1) => f.find(text).slice(0, n).map(h => h.resort.name).join(' | '); // prettier-ignore
+
+test('one spelling for all', () => {
+  assert.equal(plain('Les Trois Vallées'), 'les 3 vallees');
+  assert.equal(plain('Sankt Anton'), plain('St. Anton'));
+  assert.equal(plain("Val d’Isère"), 'val d isere');
+});
+test('slips of the finger', () => {
+  assert.equal(slips('zermat', 'zermatt', 2), 0); // the beginning of it
+  assert.equal(slips('zremat', 'zermatt', 2), 1);
+  assert.equal(slips('kitzbuhl', 'kitzbuhel', 2), 1);
+});
+test('what people type leads to the mountain they mean', () => {
+  for (const [text, want, among = 1] of [
+    ['3 vallees', /Trois Vallées/], ['three valleys', /Trois Vallées/, 3], ['TROIS VALLÉES', /Trois Vallées/],
+    ['val tho', /Val Thorens/], ['val thorens', /^Val Thorens$/], ['zermatt', /Zermatt/], ['vla thorens', /Val Thorens/], ['zermat', /Zermatt/], ['matterhorn', /Zermatt/], ['cervinia', /Cervinia/],
+    ['val d isere', /Val d'Isère/], ['tignes', /Tignes/], ['verbier', /Verbier/], ['st anton', /Anton|Arlberg/], ['sankt anton', /Anton|Arlberg/],
+    ['chamonix', /Chamonix/], ['whistler', /Whistler/], ['wistler', /Whistler/], ['niseko', /Niseko/], ['ニセコ', /Niseko/], ['jackson hole', /Jackson Hole/], ['courcheval', /Courchevel/],
+    ['kitzbuhel', /KitzSki/], ['kitzbühel', /KitzSki/], ['ischgl', /Ischgl/], ['morzine', /Portes du Soleil|Morzine|Gets/], ['grandvalira', /GrandValira/i], ['ski resort zermatt', /Zermatt/],
+    ['alpe d huez', /Alpe d'Huez/], ['les deux alpes', /^Les 2 Alpes$/], ['les 2 alpes', /^Les 2 Alpes$/], ['2 alpes', /^Les 2 Alpes$/],
+  ]) assert.match(first(text, among), want, text); // prettier-ignore
+});
+test('a country gives its best known mountains', () => {
+  for (const [text, land] of [['japan', 'JP'], ['suisse', 'CH'], ['österreich', 'AT'], ['italia', 'IT'], ['norge', 'NO']]) {
+    const all = f.find(text, 12);
+    assert.ok(all.length >= 8 && all.every(h => h.resort.lands.includes(land)), text);
+  }
+});
+test('it says why when the name does not', () => {
+  assert.equal(f.find('matterhorn')[0].why, 'Matterhorn');
+  assert.equal(f.find('zermatt')[0].why, '');
+});
+test('a mountain with a map takes the place of its line in the list', () => {
+  const all = f.find('alpes');
+  assert.equal(all[0].resort.ready.id, 'les-2-alpes');
+  assert.equal(all.filter(h => /Deux Alpes/.test(h.resort.name)).length, 0);
+  assert.ok(all[0].resort.lifts > 20);
+});
+test('nothing is found for nothing', () => {
+  assert.deepEqual(f.find(''), []);
+  assert.deepEqual(f.find('qqqxxyz'), []);
+});
+test('quick enough for every key', () => {
+  const t = performance.now(), all = ['v', 'va', 'val', 'val t', 'val tho', 'vla thornes', 'qqqqqqqq']; // prettier-ignore
+  for (const s of all) f.find(s);
+  assert.ok((performance.now() - t) / all.length < 60);
+});

@@ -77,7 +77,7 @@ Pictures land in `shots/` (not in git).
 - In first person only the new thrown snow is drawn (`newSnow`, `own` in `src/grain/game.js` says how much more of it he sees); the older puffs of `src/snow/powder.js` right before the lens looked like yellow fur.
 - `snowDay.apply` leaves something behind for `pale` (`this.tone`). Called inside an `If` it is lost outside, without an error, and all groomed snow turns a third too dark. Shaped snow goes through the same steps as the ground (`apply`, `pale`) and only takes its own direction back.
 - A see-through material that shows both sides is drawn twice by three.js, back and front, with a program for each. Flat sheets (shadows, nets, spray, light) say `forceSinglePass: true`; `warm.mjs` reports "made 2 times" otherwise.
-- A WGSL helper function may exist only once per shader; helpers travel with the `wgslFn` that includes them. Per shader stage: 40 textures (this Mac allows 48) but
+- A WGSL helper function may exist only once per shader; helpers travel with the `wgslFn` that includes them. Per shader stage: 40 textures (this Mac allows 48, and on High and Ultra the ground reads 47) but
   only 16 samplers. A texture with nearest filtering brings no sampler of its own and may still be read smoothly through another texture's sampler (see `scans` in
   `src/terrain-view.js`). `smoke.mjs` opens a film, so a texture too many stops the ship.
 - Anything drawn over the picture (spray, mist, clouds) writes `velocity: vec4(0)`; the 0 in the fourth number means "leave what is behind me alone". Judge every

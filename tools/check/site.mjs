@@ -100,7 +100,8 @@ const cut = async size => {
 };
 /** The page round the map: the numbers, a run by its name, by its colour and by a finger on the map, the hour, the sheet or the column, the way into the game. */
 const mapPage = async (size, flat) => {
-  const p = await page(size), at = `http://localhost:${port}/map.html?m=${id}`, phone = size !== 'wide'; // prettier-ignore
+  const p = await page(size), at = `http://localhost:${port}/map.html?m=${id}`, phone = size !== 'wide', own = p.shot; // prettier-ignore
+  if (flat) p.shot = n => own('flat_' + n);
   if (flat) await p.evaluateOnNewDocument(() => { const own = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? null : own.call(this, k, ...a); }; }); // prettier-ignore
   await p.goto(at + '&hour=15', { waitUntil: 'load' });
   const quick = await p.evaluate(() => new Promise(r => { new PerformanceObserver(l => r(Math.round(l.getEntries()[0].startTime))).observe({ type: 'largest-contentful-paint', buffered: true }); setTimeout(() => r(-1), 1500); })); // prettier-ignore

@@ -1,7 +1,7 @@
 // The map as one picture: the whole resort from above (tools/site/pictures.mjs) with its runs laid over it, behind the same door as the living map (site/map/map.js).
 // It stands there before that one has come, and stays where that one cannot run. One moves it, comes closer and taps a run as on the other; only the hour stays as it was taken.
 const { min, max, hypot, abs, round, exp } = Math,
-  COLOUR = { green: '#3f9b57', blue: '#2f74c8', red: '#c8372f', black: '#1d1d1f' },
+  COLOUR = { green: '#3f9b57', blue: '#2f74c8', red: '#c8372f', black: '#1d1d1f', free: '#c98a1b' },
   FONT = '"Avenir Next",Avenir,Words,system-ui,sans-serif',
   CLOSE = 2; // closer than this the picture would show its dots
 /** room(): how much of the screen lies under words, { left, top, right, bottom }: what is shown is shown beside them. */
@@ -56,8 +56,9 @@ export async function open(canvas, id, { about, room = () => ({ left: 0, top: 0,
     for (const l of [...runs].sort((a, b) => (a.thing === strong) - (b.thing === strong))) {
       const path = line(l), on = l.thing === strong; // prettier-ignore
       c.globalAlpha = on ? 1 : off(l);
-      for (const [color, width] of [['#fff', wide + (on ? 5 : 1.8)], [l.color, wide + (on ? 2 : 0)]]) (c.strokeStyle = color), (c.lineWidth = width), c.stroke(path); // prettier-ignore
+      for (const [color, width] of [['#fff', wide + (on ? 5 : 1.8)], [l.color, wide + (on ? 2 : 0)]]) (c.strokeStyle = color), (c.lineWidth = l.thing.level === 'free' ? width * 0.6 : width), c.setLineDash(l.thing.level === 'free' ? [7, 5] : []), c.stroke(path); // prettier-ignore
     }
+    c.setLineDash([]);
     // names, the longest runs first, only where there is room for them
     const taken = [], free = room(); // prettier-ignore
     c.textAlign = 'center';

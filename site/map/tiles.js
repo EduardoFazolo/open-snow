@@ -1,0 +1,147 @@
+// Which pieces of the land are there, which are wanted for this view, and which are drawn.
+import { CELLS, CURVE, EXTRA, ROOT, WIDE, texture } from './gl.js';
+const LEVELS = 16;
+export class Tiles {
+  news = 0; // counts every tile that comes in
+  all = new Map();
+  busy = 0;
+  clock = 0;
+  came = [];
+  /** index: [level, x, y, lowest, highest, ...] of every tile. most: how many may lie on the graphics chip. */
+  constructor(gl, base, index, { most, many, stamp = '' }) {
+    Object.assign(this, { gl, base, most, many, stamp });
+    for (let i = 0; i < index.length; i += 5) {
+      const [l, x, y, low, top] = index.slice(i, i + 5), span = ROOT / 2 ** l; // prettier-ignore
+      this.all.set(`${l}/${x}/${y}`, { key: `${l}/${x}/${y}`, l, x, y, low, top, span, x0: x * span - ROOT / 2, z0: y * span - ROOT / 2, state: 0, used: 0, born: 0, kids: null, up: null });
+    }
+    for (const t of this.all.values()) {
+      t.up = this.all.get(`${t.l - 1}/${t.x >> 1}/${t.y >> 1}`) ?? null;
+      if (t.up) (t.up.kids ??= [])[(t.x & 1) + (t.y & 1) * 2] = t;
+    }
+    this.root = this.all.get('0/0/0');
+    this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    this.worker.onmessage = ({ data }) => this.#got(data);
+  }
+  /** Bytes of a tile that came with the first parcel. */
+  give(key, bytes) {
+    const t = this.all.get(key);
+    if (!t || t.state) return;
+    t.state = 1;
+    t.gift = true;
+    this.worker.postMessage({ key, bytes }, [bytes]);
+  }
+  #got(o) {
+    const t = this.all.get(o.key);
+    if (!t.gift) this.busy--;
+    if (o.failed) return void ((t.state = 0), (t.wait = performance.now() + 2500), this.wake?.());
+    this.came.push([t, o]);
+    this.wake?.();
+  }
+  /** Hands a few tiles a picture to the graphics chip. */
+  take(few) {
+    const { gl } = this;
+    for (; few > 0 && this.came.length; few--) {
+      const [t, o] = this.came.shift();
+      t.high = texture(gl);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, WIDE, WIDE, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, o.v);
+      t.lean = texture(gl, { smooth: true, mips: true });
+      o.lean.forEach((a, i) => gl.texImage2D(gl.TEXTURE_2D, i, gl.RG16F, CELLS >> i, CELLS >> i, 0, gl.RG, gl.HALF_FLOAT, a));
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      t.paint = texture(gl, { smooth: true, mips: true });
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, o.picture);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      if (this.sharp) gl.texParameterf(gl.TEXTURE_2D, this.sharp[0], this.sharp[1]);
+      o.picture.close();
+      Object.assign(t, { v: o.v, lo: o.lo, by: o.by, state: 2, used: this.clock });
+      this.news++;
+    }
+    return this.came.length;
+  }
+  #drop(t) {
+    for (const k of ['high', 'lean', 'paint']) this.gl.deleteTexture(t[k]), (t[k] = null);
+    t.v = null;
+    t.state = 0;
+    t.born = 0;
+    this.worker.postMessage({ drop: t.key });
+  }
+  /** eye: { x, y, z, planes: [nx, ny, nz, d, ...], dot: size of a point of the picture one metre away }. Gives what is to be drawn now, near ones first, and asks for what is missing. */
+  choose(eye, now) {
+    const { root } = this, list = [], wanted = [], P = eye.planes; // prettier-ignore
+    this.clock++;
+    // Which sides of the view a tile still has to be asked about, or -1 when it lies outside of it.
+    const inside = (t, mask) => {
+      const { x0, z0, span } = t, dx = Math.max(x0 - eye.x, 0, eye.x - x0 - span), dz = Math.max(z0 - eye.z, 0, eye.z - z0 - span), flat2 = dx * dx + dz * dz, top = t.top - flat2 / CURVE + 4, low = t.low - (Math.sqrt(flat2) + span * 1.5) ** 2 / CURVE - 4; // prettier-ignore
+      for (let k = 0; k < P.length / 4; k++) {
+        if (!(mask & (1 << k))) continue;
+        const a = P[k * 4], b = P[k * 4 + 1], c = P[k * 4 + 2], d = P[k * 4 + 3]; // prettier-ignore
+        if (a * (a > 0 ? x0 + span : x0) + b * (b > 0 ? top : low) + c * (c > 0 ? z0 + span : z0) + d < 0) return -1;
+        if (a * (a > 0 ? x0 : x0 + span) + b * (b > 0 ? low : top) + c * (c > 0 ? z0 : z0 + span) + d > 0) mask &= ~(1 << k);
+      }
+      const dy = Math.max(low - eye.y, 0, eye.y - top);
+      t.far = Math.max(Math.sqrt(flat2 + dy * dy), 1);
+      return mask;
+    };
+    const visit = (t, mask, draw) => {
+      const need = t.span / 512 / (t.far * eye.dot); // points of the picture for one of the tile
+      t.need = need;
+      if (t.state !== 2) wanted.push(t);
+      else t.used = this.clock;
+      const split = t.kids && need > eye.fine, masks = split && t.kids.map(k => inside(k, mask)); // prettier-ignore
+      if (draw && t.state === 2 && !(split && t.kids.every((k, i) => k.state === 2 || masks[i] < 0))) {
+        // A finer tile grows out of the coarser one that stood here a picture ago; whatever comes into view, or takes the place of finer ones, is simply there.
+        if (t.last !== this.clock - 1) t.born = !this.still && [t.up, t.up?.up, t.up?.up?.up].some(u => u?.last === this.clock - 1) ? now : now - 1e4;
+        t.last = this.clock;
+        list.push(t);
+        draw = false;
+      }
+      if (split) t.kids.forEach((k, i) => masks[i] >= 0 && visit(k, masks[i], draw));
+    };
+    visit(root, inside(root, (1 << (P.length / 4)) - 1), true);
+    wanted.sort((a, b) => a.l - b.l < -1 ? -1 : a.l - b.l > 1 ? 1 : b.need / (1 + b.l * 0.2) - a.need / (1 + a.l * 0.2)); // prettier-ignore
+    for (const t of wanted) {
+      if (this.busy >= this.many) break;
+      if (t.state || (t.wait ?? 0) > now || (t.up && !t.up.state)) continue;
+      t.state = 1;
+      this.busy++;
+      this.worker.postMessage({ key: t.key, url: new URL(`${this.base}t/${t.l}/${t.x}_${t.y}.bin${this.stamp}`, location.href).href });
+    }
+    this.missing = wanted.length;
+    if (this.clock % 30 === 0) this.#tidy();
+    return list.sort((a, b) => a.far - b.far);
+  }
+  #tidy() {
+    const have = [...this.all.values()].filter(t => t.state === 2);
+    if (have.length <= this.most) return;
+    // Whoever has children here stays: they are told by what it knows.
+    const free = have.filter(t => t.l > 3 && t.used < this.clock - 60 && !t.kids?.some(k => k.state)).sort((a, b) => a.used - b.used);
+    for (const t of free.slice(0, have.length - this.most)) this.#drop(t);
+  }
+  /** The tiles that tell the land of a square at cells this large, coarse ones first. */
+  over(x, z, size, cell) {
+    const out = [], visit = t => { // prettier-ignore
+      if (t.state !== 2 || t.x0 >= x + size || t.z0 >= z + size || t.x0 + t.span <= x || t.z0 + t.span <= z) return;
+      out.push(t);
+      if (t.span / CELLS > cell * 1.01 && t.kids) t.kids.forEach(visit);
+    };
+    visit(this.root);
+    return out.sort((a, b) => a.l - b.l);
+  }
+  /** How high the land stands here, as finely as it is known by now. */
+  height(x, z) {
+    let t = this.near && x >= this.near.x0 && z >= this.near.z0 && x < this.near.x0 + this.near.span && z < this.near.z0 + this.near.span && this.near.state === 2 ? this.near : this.root;
+    if (t.state !== 2) return 0;
+    for (;;) {
+      const k = t.kids?.[(x >= t.x0 + t.span / 2) + (z >= t.z0 + t.span / 2) * 2];
+      if (!k || k.state !== 2) break;
+      t = k;
+    }
+    this.near = t;
+    const u = Math.min(Math.max(((x - t.x0) / t.span) * CELLS, -2), CELLS + 2) + EXTRA, w = Math.min(Math.max(((z - t.z0) / t.span) * CELLS, -2), CELLS + 2) + EXTRA, i = Math.floor(u), j = Math.floor(w), f = u - i, g = w - j, o = j * WIDE + i, { v } = t; // prettier-ignore
+    return t.lo + t.by * ((v[o] * (1 - f) + v[o + 1] * f) * (1 - g) + (v[o + WIDE] * (1 - f) + v[o + WIDE + 1] * f) * g);
+  }
+  close() {
+    this.worker.terminate();
+    for (const t of this.all.values()) if (t.state === 2) for (const k of ['high', 'lean', 'paint']) this.gl.deleteTexture(t[k]);
+  }
+}

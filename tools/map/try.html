@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" /><title>The fast map, bare</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9db4cf}#box{position:relative;height:100dvh}canvas{width:100%;height:100%;display:block}</style>
+<div id="box"><canvas id="c"></canvas></div>
+<script type="module">
+  import { open } from '/site/map/map.js';
+  const q = new URLSearchParams(location.search), n = k => (q.has(k) ? Number(q.get(k)) : undefined);
+  const view = q.has('d') ? { x: n('x'), z: n('z'), d: n('d'), a: n('a'), p: n('p') } : null;
+  const map = (window.map = await open(document.querySelector('#c'), q.get('m') ?? 'les-2-alpes', { hour: n('hour') ?? 14.5, view, words: q.get('words') !== '0' }));
+  map.on('ready', () => (window.ready = performance.now()));
+  map.on('seen', () => (window.seen = performance.now()));
+</script>

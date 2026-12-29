@@ -1,0 +1,50 @@
+// How the land and the sky look: the snow, the rock and the air of the game (src/wobble/look.js, src/terrain-view.js), as they are from some hundred metres on, in one single pass.
+import { CELLS, CURVE, EXTRA } from './gl.js';
+const PLACE = `vec2 skyPlace(vec3 w,vec3 s){ vec2 a=normalize(w.xz+1e-5),b=normalize(s.xz+1e-5); float r=acos(clamp(dot(a,b),-1.,1.))/3.14159265,u=asin(clamp(w.y,-1.,1.))/1.5707963;
+  return clamp(vec2(sqrt(r),.5+.5*sign(u)*sqrt(abs(u))),vec2(.008),vec2(.992)); }`;
+const CAMERA = `uniform vec3 uCamera; uniform vec4 uCurve; uniform float uCorner; uniform vec2 uSize;
+vec3 seen(vec3 c){ vec2 o=(gl_FragCoord.xy/uSize-.5)*vec2(.9,1.); c*=uCamera*(1.-dot(o,o)*uCorner); vec3 x=pow(max(c,vec3(0)),vec3(uCurve.x)),y=min(vec3(1),uCurve.z*x/(x+uCurve.y));
+  float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5; return mix(12.92*y,1.055*pow(y,vec3(1./2.4))-.055,step(vec3(.0031308),y))+n/255.; }`;
+const SKY = `uniform sampler2D uDome; uniform vec3 uTo; ${PLACE} vec3 dome(vec3 w){ return texture(uDome,skyPlace(w,uTo)).rgb; }`;
+export const LAND = [`
+in vec3 aG; uniform usampler2D uH,uPH; uniform vec4 uAt; uniform vec3 uHS; uniform vec4 uPHS; uniform float uK; uniform mat4 uView; out vec3 vP; out vec2 vT; out float vH;
+float own(ivec2 p){ return uHS.x+uHS.y*float(texelFetch(uH,p,0).r); }
+float old(ivec2 p){ return uPHS.x+uPHS.y*float(texelFetch(uPH,p,0).r); }
+void main(){ vec2 c=floor(aG.xy*${CELLS}.+.5); float h=own(ivec2(c)+${EXTRA});
+  if(uK<1.){ vec2 q=(uPHS.zw*${CELLS}.+c)*.5; ivec2 a=ivec2(floor(q))+${EXTRA},b=ivec2(ceil(q))+${EXTRA}; h=mix((old(a)+old(b))*.5,h,uK); }
+  vec2 p=uAt.xy+aG.xy*uAt.z; vH=h; vT=aG.xy; vP=vec3(p.x,h-uHS.z-dot(p,p)/${CURVE}.-aG.z*uAt.w,p.y); gl_Position=uView*vec4(vP,1); }`, `
+in vec3 vP; in vec2 vT; in float vH; out vec4 o;
+uniform sampler2D uPaint,uLean,uPPaint,uPLean,uFall,uS0,uS1,uS2; uniform vec4 uPHS; uniform float uK; uniform vec4 uS[3]; uniform float uEyeY;
+uniform vec3 uSun,uLight,uAmbient,uDims,uAround,uRockTint; uniform float uShines,uPale,uWet,uAir,uMist,uGold,uBack,uSunk,uGlowBack,uRockShade,uDusk; uniform vec3 uLow;
+${CAMERA}${SKY}
+vec3 soaks(float f){ float x=.5*(f+sqrt(f*f+.0009)); float m=.4655*(1.-exp(-pow(x/.1613,1.5)))*exp(-max(0.,x-.2823)/.2374); return vec3(x)+m*(1.+vec3(-.19,0,.2)*exp(-x/.15)); }
+float gloss(vec3 n,vec3 v,vec3 l,float a){ vec3 h=normalize(v+l+vec3(0,1e-5,0)); float nh=max(0.,dot(n,h)),nl=max(0.,dot(n,l)),nv=max(.05,dot(n,v)),b=nh*nh*(a-1.)+1.;
+  return a/(b*b)*(.02+.98*pow(1.-clamp(dot(v,h),0.,1.),5.))*.5*nl/(nl*sqrt(nv*nv*(1.-a)+a)+nv*sqrt(nl*nl*(1.-a)+a)+1e-4); }
+vec3 snow(vec3 way,vec2 slope,float lit){ float steep=atan(length(slope))/3.14159; vec3 up=normalize(vec3(-slope.x,1,-slope.y)); float open=.972*(1.-steep),sq=dot(up,uTo),falls=.5*(sq+sqrt(sq*sq+.0009)),on=lit*smoothstep(.1,.3,open);
+  vec3 soaked=soaks(sq)*mix(vec3(.6,.78,1.38),vec3(1),min(1.,on*2.)),got=mix(vec3(falls*on),soaked*lit,vec3(.5,.56,.64)); got*=.9-.14*pow(max(0.,dot(way,uTo)),4.);
+  vec3 sky=texture(uFall,skyPlace(normalize(mix(vec3(0,1,0),up,smoothstep(.15,.85,open))),uTo)).rgb*open/(1.-vec3(.68,.8,.91)*(1.-open));
+  return (got*uSun+sky*mix(1.+uPale*vec3(1.95,1.12,.5),vec3(1),smoothstep(0.,.22,falls*on)*uShines))*.86475*vec3(.91,.94,.97)+uWet*on*gloss(up,-way,uTo,.2)*uSun; }
+vec3 rock(vec3 n,float lit,float far){ float up=n.y*.5+.5; vec3 blue=mix(uLight,vec3(.58,.92,1.4)*dot(uLight,vec3(.3,.5,.2)),.94);
+  vec3 all=blue*uGlowBack*(1.25-n.y*.5)+uAmbient*up*.985,sky=mix(vec3(dot(all,vec3(.3,.52,.18)))*vec3(1.02,1,1.1),all,.42*(1.-.35*uDusk));
+  return uLight*lit*max(dot(n,uTo),0.)*.64+sky*((1.-up)*.7/max(up,.25)+1.)*(1.+uRockTint*(1.-lit)*uRockShade*(exp(far/-250.)+2.*exp(far/-50.)))+blue*.1*(1.12-up)*(lit*.8+.2)+uLight*max(uTo.y,0.)*mix(.5,lit,.4)*(1.-up)*.5; }
+float mean(float x){ return abs(x)<4e-3?1.-x*.5:(1.-exp(-x))/x; }
+// what the air lets through, and what it adds
+void air(vec3 v,float d,out vec3 pass,out vec3 add){ vec3 w=v/d; float a=uEyeY,y=a+v.y; vec3 t=exp(d*exp(-a/2600.)*mean(v.y/2600.)*uAir*uDims);
+  float a1=max(a,uLow.x),b1=max(y,uLow.x),m=exp(-9e-4*d*uMist*exp((uLow.y-a1)/170.)*mean((b1-a1)/170.)*1.06),mu=max(dot(w,uTo),0.),glow=(pow(mu,6.)*.2+pow(mu,40.)*.45)*uGold;
+  vec3 behind=mix(dome(normalize(vec3(w.x,max(w.y,.02),w.z))),uAround,uSunk),clean=behind*.85*mix(vec3(1),vec3(1.1,.9,.93),pow(mu,3.)*uGold)+uLight*vec3(1.18,.86,.78)*glow;
+  vec3 bank=vec3(.88,1,1.15)*dot(uAmbient,vec3(.25,.5,.25))*.92+uLight*.7*(pow(mu,5.)*.9+.26);
+  pass=t*m; add=clean*(1.-t)*m+bank*(1.-m)+uLight*vec3(.5,.79,1)*uBack*pow(mu,16.)*(1.-exp(d/-9000.)); }
+float at(sampler2D s,vec2 q){ q-=.5; ivec2 a=ivec2(floor(q)); vec2 f=q-vec2(a); ivec2 m=textureSize(s,0)-1;
+  return mix(mix(texelFetch(s,clamp(a,ivec2(0),m),0).r,texelFetch(s,clamp(a+ivec2(1,0),ivec2(0),m),0).r,f.x),mix(texelFetch(s,clamp(a+ivec2(0,1),ivec2(0),m),0).r,texelFetch(s,clamp(a+1,ivec2(0),m),0).r,f.x),f.y); }
+float in1(vec4 s,vec2 q){ vec2 e=min(q,s.w-q); return clamp(min(e.x,e.y)/12.-.2,0.,1.); }
+float free(float s,float cell){ float w=.45*cell+1.5; return smoothstep(-w*.4,w*1.6,vH-s+w*.5); }
+float sunlit(){ vec2 q=(vP.xz-uS[2].xy)*uS[2].z; float k=uS[2].w>0.?in1(uS[2],q):0.,l=0.; if(k>0.) l=k*free(at(uS2,q),1./uS[2].z); if(k<1.){ q=(vP.xz-uS[1].xy)*uS[1].z; float j=in1(uS[1],q),r=0.; if(j>0.) r=j*free(at(uS1,q),1./uS[1].z);
+  if(j<1.){ q=(vP.xz-uS[0].xy)*uS[0].z; r+=(1.-j)*free(at(uS0,q),1./uS[0].z); } l+=(1.-k)*r; } return l; }
+void main(){ vec3 c=texture(uPaint,vT).rgb; vec2 s=texture(uLean,vT).rg;
+  if(uK<1.){ vec2 t=(uPHS.zw+vT)*.5; c=mix(texture(uPPaint,t).rgb,c,uK); s=mix(texture(uPLean,t).rg,s,uK); }
+  float d=length(vP),lit=sunlit(),white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.); // the snow is white in the picture, and only it
+  vec3 l=(white>0.?snow(way,s,lit)*min(white,mix(1.,c.g,white)):vec3(0))+rest*rock(n,lit,d);
+  vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];
+export const HEAVEN = [`uniform mat4 uBack3; out vec3 vW; const vec2 C[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); void main(){ vec4 q=uBack3*vec4(C[gl_VertexID],1,1); vW=q.xyz/q.w; gl_Position=vec4(C[gl_VertexID],1,1); }`, `
+in vec3 vW; out vec4 o; uniform vec3 uSun; uniform float uNight; ${CAMERA}${SKY}
+void main(){ vec3 w=normalize(vW); float c=dot(w,uTo),apart=degrees(acos(clamp(c,-1.,1.))); vec3 l=dome(w)+uSun*(.018*exp(-apart*.035)*smoothstep(60.,34.,apart)*mix(1.,.18,uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1); }`];

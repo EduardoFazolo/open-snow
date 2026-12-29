@@ -1,0 +1,259 @@
+// The mountain as a map, for any page: light enough for a phone, there within a second, and lit as in the game.
+//   import { open } from './map/map.js';
+//   const map = await open(canvas, 'les-2-alpes', { hour: 15 });
+//   map.fly({ x, z, d, a, p }); map.show(run | lift | null); map.hour = 9.5; map.on('pick', e => ...); map.close();
+// Nothing is drawn while nothing moves. How it is made: tools/map/bake.py; how it looks: look.js; its light: light.js.
+import { CURVE, bind, program } from './gl.js';
+import { Eye } from './eye.js';
+import { Light } from './light.js';
+import { HEAVEN, LAND } from './look.js';
+import { Marks } from './marks.js';
+import { Shade } from './shade.js';
+import { Tiles } from './tiles.js';
+const { ceil, exp, hypot, max, min, round } = Math,
+  unpack = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()),
+  bytes = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); }, // prettier-ignore
+  light = () => (light.book ??= bytes(new URL('./light.bin', import.meta.url)).then(unpack));
+/** The first parcel: which tiles there are, and the ones the first view needs, coarse ones first. They are used as they come in. */
+async function parcel(url, head, tile) {
+  const r = await fetch(url, { priority: 'high' });
+  if (!r.ok) throw new Error(`${url} ${r.status}`);
+  const from = r.body.getReader(); // prettier-ignore
+  let have = new Uint8Array(0), at = 0; // prettier-ignore
+  const next = async n => {
+    while (have.length - at < n) {
+      const { done, value } = await from.read();
+      if (done) throw new Error('cut off');
+      const all = new Uint8Array(have.length - at + value.length);
+      all.set(have.subarray(at));
+      all.set(value, have.length - at);
+      have = all;
+      at = 0;
+    }
+    return have.slice(at, (at += n));
+  };
+  const long = new DataView((await next(4)).buffer).getUint32(0, true), told = JSON.parse(new TextDecoder().decode(await unpack(await next(long)))); // prettier-ignore
+  head(told);
+  for (let i = 0; i < told.tiles.length; i += 2) tile(told.tiles[i], (await next(told.tiles[i + 1])).buffer);
+}
+export async function open(canvas, id, { hour = 14.5, base = '/maps/', view = null, words = true, free = null } = {}) {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw Object.assign(new Error('no graphics'), { reason: 'graphics' });
+  const small = matchMedia('(pointer:coarse)').matches || min(screen.width, screen.height) < 600, // a phone
+    grid = small ? 64 : 128,
+    land = program(gl, ...LAND, { aG: 0 }),
+    heaven = program(gl, ...HEAVEN),
+    shade = new Shade(gl, small ? 1024 : 2048),
+    heard = {},
+    say = (name, e) => heard[name]?.forEach(f => f(e)),
+    sheet = Object.assign(document.createElement('canvas'), { className: 'map-words' });
+  base = `${base}${id}/`;
+  sheet.setAttribute('aria-hidden', 'true');
+  sheet.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  canvas.after(sheet);
+  const mesh = tile(gl, grid),
+    sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+  let tiles, about, lit, book, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
+  const wake = () => { if (!frame && !closed) frame = requestAnimationFrame(tick); }; // prettier-ignore
+  const begun = new Promise((yes, no) => {
+    parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, told => {
+      tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '' });
+      if (sharp) tiles.sharp = [sharp.TEXTURE_MAX_ANISOTROPY_EXT, min(small ? 4 : 8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))];
+      tiles.wake = wake;
+      tiles.still = true;
+      about = told.about;
+      yes();
+    }, (key, b) => tiles.give(key, b)).then(() => { tiles.parcel = true; wake(); }, no); // prettier-ignore
+  });
+  const written = fetch(`${base}map.json`).then(r => r.json()); // names and lines come a moment after the land
+  book = new Light(gl, await light(), await begun.then(() => about));
+  const eye = new Eye(canvas, (x, z) => tiles.height(x, z), [about.box[0] + 600, about.box[1] + 600, about.box[2] - 600, about.box[3] - 600]),
+    marks = new Marks(gl, sheet, eye);
+  const size = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight, k = min(devicePixelRatio || 1, 2); // prettier-ignore
+    if (!w || !h) return;
+    canvas.width = round(w * k);
+    canvas.height = round(h * k);
+    eye.size(w, h);
+    due = true;
+    wake();
+  };
+  const home = () => ({ ...about.view, d: about.view.d * eye.room, ...view });
+  const watch = new ResizeObserver(size);
+  watch.observe(canvas);
+  size();
+  const names = ['Paint', 'Lean', 'H', 'PPaint', 'PLean', 'PH', 'S0', 'S1', 'S2', 'Dome', 'Fall'];
+  function camera(u) {
+    gl.uniform3fv(u.uCamera, lit.camera);
+    gl.uniform4fv(u.uCurve, lit.curve);
+    gl.uniform1f(u.uCorner, lit.corner);
+    gl.uniform2f(u.uSize, canvas.width, canvas.height);
+    gl.uniform3fv(u.uTo, lit.sunTo);
+    gl.uniform3fv(u.uSun, lit.sun);
+  }
+  function draw(now) {
+    const list = tiles.choose({ x: eye.x, y: eye.y, z: eye.z, planes: eye.planes, dot: (2 * eye.t) / canvas.height, fine: small ? 1.35 : canvas.width > eye.w * 1.5 ? 1.45 : 1 }, now);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    let u = land.use(), moving = false; // prettier-ignore
+    names.forEach((n, i) => gl.uniform1i(u[`u${n}`], i));
+    camera(u);
+    gl.uniformMatrix4fv(u.uView, false, eye.view);
+    gl.uniform1f(u.uEyeY, eye.y);
+    gl.uniform3fv(u.uLight, lit.light);
+    gl.uniform3fv(u.uAmbient, lit.ambient);
+    gl.uniform3fv(u.uDims, lit.dims);
+    gl.uniform3fv(u.uAround, lit.around);
+    gl.uniform3fv(u.uRockTint, lit.rockTint);
+    for (const n of ['Shines', 'Pale', 'Wet', 'Air', 'Mist', 'Gold', 'Back', 'Sunk', 'GlowBack', 'RockShade', 'Dusk']) gl.uniform1f(u[`u${n}`], lit[n[0].toLowerCase() + n.slice(1)]);
+    gl.uniform3f(u.uLow, about.low - 374, about.low, 0);
+    gl.uniform4fv(u.uS, shade.maps.flatMap(m => (m.t && m.size ? [m.x - m.size / 2 - eye.x, m.z - m.size / 2 - eye.z, m.n / m.size, m.n] : [0, 0, 1, 0])));
+    shade.maps.forEach((m, i) => bind(gl, 6 + i, m.t?.[0] ?? null));
+    bind(gl, 9, book.dome);
+    bind(gl, 10, book.fall);
+    gl.bindVertexArray(mesh.array);
+    for (const t of list) {
+      const k = min((now - t.born) / 420, 1), up = t.up ?? t; // prettier-ignore
+      if (k < 1) moving = true;
+      bind(gl, 0, t.paint);
+      bind(gl, 1, t.lean);
+      bind(gl, 2, t.high);
+      bind(gl, 3, up.paint);
+      bind(gl, 4, up.lean);
+      bind(gl, 5, up.high);
+      gl.uniform1f(u.uK, t.up ? k * k * (3 - 2 * k) : 1);
+      gl.uniform4f(u.uAt, t.x0 - eye.x, t.z0 - eye.z, t.span, t.span * 0.012 + 4);
+      gl.uniform3f(u.uHS, t.lo, t.by, eye.y);
+      gl.uniform4f(u.uPHS, up.lo, up.by, t.x & 1, t.y & 1);
+      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+    }
+    u = heaven.use();
+    camera(u);
+    gl.uniform1i(u.uDome, 9);
+    gl.uniform1f(u.uNight, lit.night);
+    gl.uniformMatrix4fv(u.uBack3, false, eye.back);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const wave = started ? 16000 * eye.room * min((now - started) / 2300, 1) ** 1.5 : 0;
+    if (words && started) {
+      marks.lines(canvas.width / eye.w, canvas.width, canvas.height, [eye.goal.x, eye.goal.z], wave);
+      if (now - started < 2300) moving = true;
+    }
+    return moving;
+  }
+  function tick(now) {
+    frame = 0;
+    if (closed) return;
+    const dt = min((now - then) / 1000, 0.05) || 0.016; // prettier-ignore
+    then = now;
+    if (tiles.root.state !== 2 || !eye.now) {
+      if (tiles.take(1)) wake();
+      if (tiles.root.state !== 2) return;
+      eye.set(home());
+    }
+    const more = tiles.take(ready ? (small ? 2 : 4) : 12);
+    if (long > 0) (map.hour = map.hour + 0), (long = 0); // prettier-ignore
+    const moved = eye.update(dt), fading = busy; // prettier-ignore
+    let again = moved || more > 0;
+    if (sunny || !lit) (lit = book.set(hour)), (due = true); // prettier-ignore
+    shade.look(eye.now.x, eye.now.z, eye.now.d);
+    // New land changes the shade: not for every tile, but soon.
+    if (sunny || shade.maps[2].done === null || (shade.maps[1].done !== tiles.news && now - shadeAt > (ready ? 260 : 60))) {
+      if (shade.update(tiles, lit.sunTo, sunny)) due = true;
+      shadeAt = now;
+      sunny = false;
+    } else if (shade.maps[1].done !== tiles.news) again = true;
+    if (tiles.news !== seen) (seen = tiles.news), (due = true); // prettier-ignore
+    if (moved || due || busy) {
+      due = false;
+      busy = draw(now);
+      if (!ready && tiles.parcel && !tiles.missing && !tiles.came.length) {
+        ready = true;
+        say('ready');
+      }
+      if (!first) (first = true), say('seen'), written.then(w => { marks.lay(w); map.about = Object.assign(about, w); started = performance.now(); due = true; say('about', about); wake(); }); // prettier-ignore
+    }
+    if (words && marks.names.length && (moved || busy || wording || fading)) wording = marks.words(dt, now - started > 700, free);
+    if (moved) say('move', eye.now);
+    eye.moved = false;
+    tiles.still = false;
+    if (again || busy || wording || eye.flight || tiles.busy) wake();
+  }
+  let seen = -1, first = false, wording = true; // prettier-ignore
+  const touch = () => { eye.moved = true; wake(); }; // prettier-ignore
+  for (const name of ['pointerdown', 'pointermove', 'pointerup', 'wheel']) canvas.addEventListener(name, wake, { passive: true });
+  eye.hover = (x, y) => {
+    const got = x === null || eye.now?.d > 9000 ? null : marks.data && marks.find(x, y);
+    canvas.style.cursor = got ? 'pointer' : 'grab';
+    if ((got?.run ?? null) === marks.over) return;
+    marks.over = got?.run ?? null;
+    wording = due = true;
+    say('over', got);
+    wake();
+  };
+  eye.tapped = (x, y) => {
+    const got = marks.data && marks.find(x, y, small ? 22 : 14), at = eye.pick(x, y); // prettier-ignore
+    say('pick', got ?? (at && { x: at.x, y: at.y, z: at.z }));
+  };
+  const map = {
+    about,
+    eye,
+    get ready() { return ready; }, // prettier-ignore
+    get tiles() { return tiles; }, // prettier-ignore
+    get hour() { return hour; }, // prettier-ignore
+    set hour(v) { hour = ((v % 24) + 24) % 24; sunny = true; wake(); }, // prettier-ignore
+    get light() { return lit; }, // prettier-ignore
+    fly(to, seconds) { const p = eye.fly(to, seconds); touch(); return p; }, // prettier-ignore
+    set(to) { eye.set(to); touch(); }, // prettier-ignore
+    home() { return map.fly(home()); }, // prettier-ignore
+    turn(a, p = 0) { eye.turn(a, p); touch(); }, // prettier-ignore
+    zoom(k) { eye.zoom(k); touch(); }, // prettier-ignore
+    /** Lights up a run or a lift and goes where all of it can be seen. */
+    show(o, { go = true } = {}) {
+      marks.lit = o;
+      wording = due = true;
+      if (o && go) {
+        const p = (o.parts ?? [o.pts]).flat(), x = p.map(v => v[0]), z = p.map(v => v[2]), y = p.map(v => v[1]), w = max(...x) - min(...x), l = max(...z) - min(...z), a = Math.atan2(p[0][0] - p.at(-1)[0], p.at(-1)[2] - p[0][2]); // prettier-ignore
+        map.fly({ x: (max(...x) + min(...x)) / 2, z: (max(...z) + min(...z)) / 2, d: max(hypot(w, l, max(...y) - min(...y)) * 1.25 * eye.room, 700), a: Number.isFinite(a) ? a : undefined });
+      }
+      wake();
+    },
+    on(name, f) { (heard[name] ??= []).push(f); if ((name === 'ready' && ready) || (name === 'seen' && first)) f(); return map; }, // prettier-ignore
+    close() {
+      closed = true;
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+      tiles.close();
+      sheet.remove();
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    },
+    wake,
+  };
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!closed) say('lost'); }); // prettier-ignore
+  wake();
+  return map;
+}
+/** One tile: squares and a skirt hanging from its rim, that closes the gap to a coarser neighbour. */
+function tile(gl, n) {
+  const v = [], idx = [], m = n + 1; // prettier-ignore
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) v.push(i / n, j / n, 0);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * m + i, b = a + 1, c = a + m, d = c + 1; idx.push(...((i + j) % 2 ? [a, c, b, b, c, d] : [a, c, d, a, d, b])); } // prettier-ignore
+  for (const at of [i => [i, 0], i => [i, n], i => [0, i], i => [n, i]])
+    for (let i = 0, was = -1; i < m; i++) {
+      const [x, z] = at(i), k = v.length / 3, a = z * m + x; // prettier-ignore
+      v.push(x / n, z / n, 1);
+      if (i) idx.push(was, k - 1, a, a, k - 1, k);
+      was = a;
+    }
+  const array = gl.createVertexArray();
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { array, count: idx.length };
+}

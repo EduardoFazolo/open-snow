@@ -11,7 +11,8 @@ const CURVE = 14800000,
   GROW = 1.066;
 /** How far out each ring lies, and how much the earth has bent away there, with 6 m to spare. */
 const FAR = Float64Array.from({ length: RINGS }, (_, k) => NEAR * GROW ** k),
-  LOW = FAR.map(d => 6 + (d * d) / CURVE);
+  LOW = FAR.map(d => 6 + (d * d) / CURVE),
+  OPEN = -1e6; // no ground stands in the way: lower than anything can be seen at, also right below an eye 90 km up
 
 export class FarTiles {
   /** Four numbers per tile to draw: corner x, corner z, step, how far its skirt hangs down. */
@@ -30,14 +31,14 @@ export class FarTiles {
       distance. A tile below the skyline in front of it is hidden, and in mountains most of them are. */
   horizon(height, x, y, z, rays = 30) {
     if (!this.rise) {
-      this.rise = new Float32Array(RAYS * RINGS).fill(-9);
+      this.rise = new Float32Array(RAYS * RINGS).fill(OPEN);
       this.turn = 0;
       rays = RAYS;
     }
     // Somewhere else at once, or in flight over the mountain: what is known no longer holds. All of it at one go would stop the picture for 10 ms or more.
     // Until it is known again, a few pictures later, nothing counts as hidden: more is drawn, and nothing can be missing. From high up nothing is hidden anyway.
     if (this.wasX !== undefined && Math.hypot(x - this.wasX, z - this.wasZ, y - this.wasY) > 40) {
-      if (this.unknown !== RAYS) this.rise.fill(-9); // also when he jumps again before all of it was known: half of it is still the last place's
+      if (this.unknown !== RAYS) this.rise.fill(OPEN); // also when he jumps again before all of it was known: half of it is still the last place's
       this.unknown = RAYS;
       rays = 0;
     } else if (this.unknown > 0) this.unknown -= rays *= 3;
@@ -49,7 +50,7 @@ export class FarTiles {
         a = (r / RAYS) * 2 * Math.PI,
         sx = Math.sin(a),
         sz = -Math.cos(a);
-      let top = -9;
+      let top = OPEN;
       for (let k = 0; k < RINGS; k++) {
         const d = FAR[k];
         top = Math.max(top, (height(x + sx * d, z + sz * d) - LOW[k] - y) / d);

@@ -1,0 +1,173 @@
+# bake.py <mountain> <folder> [out]: the tiles of the fast map (site/map/) out of the game's own maps and the pictures of paint.mjs.
+#
+#   python3 tools/map/plan.py  <mountain> <folder>              which squares are to be painted
+#   node    tools/map/paint.mjs <port> <mountain> <folder>      the game paints them (some 10 minutes)
+#   python3 tools/map/bake.py  <mountain> <folder>              a minute; writes public/maps/<mountain>/
+#
+# A tile is one file: five numbers, the heights, a picture. The heights say only what the next coarser tile did not know: the page takes that tile, makes it twice as fine with a smooth
+# curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
+import json, pathlib, struct, sys, zlib
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+from lib import FINEST, H, Land, M, N, ROOT, span, tiles
+
+QUALITY = 60
+GAMMA = 2.2
+
+
+def step(level):
+    """How exactly heights are told: a 12th of a cell, never finer than 10 cm."""
+    return max(span(level) / H / 12, 0.1)
+
+
+# --- heights ---------------------------------------------------------------------------------------------------------------------------------
+# The curve between four heights (Catmull-Rom), as the page does it: points of the finer tile lie on a height or half way between two.
+def finer(coarse, qx, qy):
+    """What the page expects of the quarter (qx, qy) of a tile, before it knows better: the same land twice as fine, with M more all round."""
+    ox, oy = qx * H // 2, qy * H // 2
+    a = coarse[oy : oy + H // 2 + 2 * M + 1, ox : ox + H // 2 + 2 * M + 1].astype("f8")
+
+    def twice(a):  # along the first direction: from -M/2 .. H/2 + M/2 of the coarse to -M .. H + M of the fine
+        out = np.empty((H + 2 * M + 1, a.shape[1]))
+        k = M // 2
+        out[::2] = a[k : k + H // 2 + M + 1]
+        out[1::2] = (9 * (a[k : k + H // 2 + M] + a[k + 1 : k + H // 2 + M + 1]) - a[k - 1 : k + H // 2 + M - 1] - a[k + 2 : k + H // 2 + M + 2]) / 16
+        return out
+
+    return twice(twice(a).T).T
+
+
+def squeeze(rest):
+    """Whole numbers, most of them small, as bytes: one a number, and 128 for a large one whose true value stands behind all the others."""
+    flat = rest.ravel()
+    large = np.abs(flat) > 127
+    small = np.where(large, -128, flat).astype("i1").tobytes()
+    c = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    return c.compress(small + flat[large].astype("<i2").tobytes()) + c.flush(), int(large.sum())
+
+
+def heights(land, have):
+    out, whole = {}, {}
+    for level in range(FINEST + 1):
+        cell, q = span(level) / H, step(level)
+        now = {}
+        for x, y in sorted(have[level]):
+            xs = -ROOT / 2 + x * span(level) + (np.arange(-M, H + M + 1)) * cell
+            zs = -ROOT / 2 + y * span(level) + (np.arange(-M, H + M + 1)) * cell
+            true = land.height(xs, zs, cell)
+            guess = finer(whole[(x >> 1, y >> 1)], x & 1, y & 1) if level else np.zeros_like(true)
+            r = (true - guess) / q
+            rest = np.sign(r) * np.floor(np.abs(r) + 0.42)  # a little lazier than rounding: calm snow stays calm
+            told = (guess + rest * q).astype("f4")
+            data, large = squeeze(rest.astype(int))
+            inner = told[M:-M, M:-M]
+            out[level, x, y] = (data, large, q, float(inner.min()), float(inner.max()))
+            now[x, y] = told
+        whole = now
+        print("heights", level, len(now), sum(len(v[0]) for k, v in out.items() if k[0] == level) // max(len(now), 1), "bytes a tile", flush=True)
+    return out
+
+
+# --- colours ---------------------------------------------------------------------------------------------------------------------------------
+class Paint:
+    """The painted squares of one size, seen exactly from above."""
+
+    def __init__(self, land, work, letter, plan):
+        self.land, self.work = land, work
+        self.squares = {tuple(map(int, s["name"].split("_")[1:])): s for s in plan if s["name"][0] == letter}
+        self.size = next(iter(self.squares.values()))["size"]
+        self.kept = {}
+
+    def square(self, key):
+        if key not in self.kept:
+            if len(self.kept) > 6:
+                self.kept.pop(next(iter(self.kept)))
+            s = self.squares[key]
+            a, b = [(np.asarray(Image.open(self.work / f"{s['name']}_{k}.png").convert("RGB")).astype("f4") / 255) ** GAMMA for k in "ab"]
+            snow = np.clip(a - b, 0, None) @ np.array([0.3, 0.5, 0.2], "f4")
+            free = snow[b.max(2) < 0.004]
+            full = np.percentile(free, 80) if len(free) > 5000 else 0.255
+            snow = np.clip((snow / full - 0.04) / 0.6, 0, 1)
+            other = b * 2.2
+            self.kept[key] = np.dstack([snow, other])
+        return self.kept[key]
+
+    def at(self, xs, zs):
+        """Snow share and other colours on the grid of columns xs and rows zs. The eye is not infinitely high: what stands higher is drawn further out, and is put back."""
+        out = np.zeros((len(zs), len(xs), 4), "f4")
+        kx, kz = np.floor((xs + ROOT / 2) / self.size).astype(int), np.floor((zs + ROOT / 2) / self.size).astype(int)
+        for i in np.unique(kx):
+            for j in np.unique(kz):
+                if (i, j) not in self.squares:
+                    return None
+                s, pic = self.squares[i, j], self.square((i, j))
+                a, b = np.where(kx == i)[0], np.where(kz == j)[0]
+                x, z = xs[a], zs[b]
+                h = self.land.height(x, z, max(x[1] - x[0], 2))
+                n = pic.shape[0]
+                k = n / (s["size"] * 1.5) * s["up"] / (s["y"] + s["up"] - h)
+                u, v = n / 2 - 0.5 + (x[None] - s["x"]) * k, n / 2 - 0.5 + (z[:, None] - s["z"]) * k
+                at = np.stack([v, u])
+                out[b[0] : b[-1] + 1, a[0] : a[-1] + 1] = np.dstack([nd.map_coordinates(pic[..., c], at, order=1, mode="nearest") for c in range(4)])
+        return out
+
+
+def colours(land, work, have):
+    """The colour of every tile. The finest painted size that covers it is taken; coarser tiles are made of the finer ones, so nothing changes its colour as one comes nearer."""
+    plan = json.loads((work / "plan.json").read_text())
+    paints = {l: Paint(land, work, n, plan) for l, n in ((3, "w"), (5, "m"), (7, "i"), (8, "n"))}
+    run = np.fromfile(land.maps / "control_4m.rgba", "u1").reshape(land.meta["height"] // 2, land.meta["width"] // 2, 4)[..., 0].astype("f4") / 255
+    w, n, _, _ = land.box
+
+    def painted(level, x, y):
+        cell = span(level) / N
+        xs, zs = -ROOT / 2 + x * span(level) + (np.arange(N) + 0.5) * cell, -ROOT / 2 + y * span(level) + (np.arange(N) + 0.5) * cell
+        for l in sorted(paints):
+            if l >= level and (got := paints[l].at(xs, zs)) is not None:
+                break
+        else:
+            for l in sorted(paints, reverse=True):
+                if (got := paints[l].at(xs, zs)) is not None:
+                    break
+        snow, other = got[..., :1], got[..., 1:]
+        groomed = nd.map_coordinates(run, np.meshgrid((zs - n) / 4 - 0.5, (xs - w) / 4 - 0.5, indexing="ij"), order=1, mode="constant")[..., None]
+        return snow * (1 - 0.055 * groomed) + other
+
+    out, small = {}, {}
+    for level in range(FINEST, -1, -1):
+        now = {}
+        for x, y in sorted(have[level], key=lambda t: (t[1] >> 1, t[0])):
+            four = [small.get((2 * x + i, 2 * y + j)) for j in (0, 1) for i in (0, 1)]
+            c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None else painted(level, x, y)
+            now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
+            f = BytesIO()
+            Image.fromarray((np.clip(c, 0, 1) ** (1 / GAMMA) * 255 + 0.5).astype("u1")).save(f, "WEBP", quality=QUALITY, method=6)
+            out[level, x, y] = f.getvalue()
+        small = now
+        print("colours", level, len(now), sum(len(v) for k, v in out.items() if k[0] == level) // max(len(now), 1), "bytes a tile", flush=True)
+    return out
+
+
+def main():
+    id, work = sys.argv[1], pathlib.Path(sys.argv[2])
+    to = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else pathlib.Path(__file__).resolve().parents[2] / "public" / "maps" / id
+    land = Land(id).heights()
+    have = tiles(land)
+    low = heights(land, have)
+    seen = colours(land, work, have)
+    index = {}
+    for level, x, y in low:
+        data, large, q, lo, hi = low[level, x, y]
+        d = to / "t" / str(level)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{x}_{y}.bin").write_bytes(struct.pack("<IIff", len(data), large, q, lo) + data + seen[level, x, y])
+        index.setdefault(level, []).append([x, y, int(np.floor(lo)), int(np.ceil(hi))])
+    (to / "tiles.json").write_text(json.dumps(index, separators=(",", ":")))
+    print("all", sum(f.stat().st_size for f in (to / "t").rglob("*.bin")) / 1e6, "MB")
+
+
+if __name__ == "__main__":
+    main()

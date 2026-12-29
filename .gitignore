@@ -23,3 +23,10 @@ dist/
 *.part
 # a mountain made of plain sums: tools/mountain/example.mjs
 mountains/example/
+
+# the fast map: its tiles lie in the release "data" (docs/MAP.md)
+public/maps/*/t/
+public/maps/*/tiles.json
+public/maps/*/tall.bin
+public/maps/*/wide.bin
+__pycache__/

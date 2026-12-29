@@ -1839,12 +1839,17 @@ export class TerrainView {
     this.pixR.value.setFromMatrixColumn(m, 0).multiplyScalar(s * this.finer);
     this.pixU.value.setFromMatrixColumn(m, 1).multiplyScalar(s * this.finer);
   }
-  /** marks: where the marks of earlier riders are wanted, if that is somewhere else (the camera is up over the mountain, he stands down there). */
-  follow(p, marks = p, gently = marks !== p) {
+  /** Once a picture: the marks of earlier riders round p. The snow of wobble-fx makes its own strips out of their pictures and reads them by how far they lie from the rider: so there p is he, never the camera, and this comes before that snow's step.
+   * Painted afterwards and round a point behind him, their pictures ended short of its strips: every strip ahead of him missed its piece of each track, and a low sun drew the holes as squares. */
+  ridden(p, gently = false) {
     const life = this.snowDay.life.value,
       used = this.snowDay.used.value;
-    this.snowDay.follow(marks, gently);
+    this.snowDay.follow(p, gently);
     if (life !== this.snowDay.life.value || (life && used !== this.snowDay.used.value)) this.paint.again(); // painted once per spot, so paint it again
+  }
+  /** marks: where the marks of earlier riders are wanted, if that is somewhere else (the camera is up over the mountain, he stands down there). */
+  follow(p, marks = p, gently = marks !== p) {
+    if (!this.wobble) this.ridden(marks, gently);
     this.focus.value.set(p.x, p.z);
     this.rings.forEach(m => {
       const s = m.userData.step * 2;

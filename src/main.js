@@ -760,6 +760,9 @@ function first() {
   terrain.tick.value = tick.value;
   terrain.time.value = play.time % 3600;
   glare.threshold.value = 12 + (1.1 - 12) * sky.night;
+  const away = ui.mode === 'title' || ui.sight.on;
+  if (!landing) spot.copy(play.at);
+  if (wobble) terrain.ridden(away ? spot : play.at, away); // from up there nobody sees the marks of earlier riders: they are laid where he stands
   newSnow?.step();
   clouds.step();
   tracks.flush(renderer, play.at.x, play.at.z);
@@ -777,13 +780,11 @@ function first() {
   resort.forest.choose(renderer, cam);
   stones.choose(renderer, cam);
   terrain.lens(cam, innerHeight * renderer.getPixelRatio() * view.getResolutionScale());
-  const away = ui.mode === 'title' || ui.sight.on;
-  if (!landing) spot.copy(play.at);
   terrain.follow(
     play.walking || play.ride || ui.mode === 'title' || q.has('fixed')
       ? cam.position
       : mid.copy(cam.position).lerp(play.at, Math.max(0, 1 - cam.position.distanceTo(play.at) / 40) * 0.6),
-    away ? spot : undefined, // from up there nobody sees the marks of earlier riders: they are laid where he stands
+    away ? spot : undefined,
   );
   terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
 }

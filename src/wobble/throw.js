@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 // What throws snow into the air: the edge of his board, a landing, a fall, a boot. Port of splash, plough and kick of wobble-fx (MIT, see LICENSE); there a ball ploughs, here a board on edge does.
 const V3 = THREE.Vector3, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = Math.random, some = n => Math.floor(n) + (rnd() < n % 1 ? 1 : 0);
 const HALF = 0.72, EDGE = 0.125; // of the board, metres
+// A fall throws 20 000 grains in one picture. Sines and powers of chance are looked up: worked out for every grain they held that picture up. SIN[i]: of i / TURN of a circle, SIN[i + TURN / 4]: its cosine.
+const TURN = 8192, SIN = Float32Array.from({ length: TURN * 1.25 }, (_, i) => Math.sin((i / TURN) * 2 * Math.PI)), powers = {}, power = g => (powers[g] ??= Float32Array.from({ length: 4096 }, (_, i) => ((i + 0.5) / 4096) ** g));
 export class Throw {
   grains = 1; // how much of everything
   dust = 1;
@@ -55,25 +57,26 @@ export class Throw {
     for (let i = some(30 * much * dt * this.dust); i > 0; i--) powder.lump(top(), way(0.8 + 0.25 * fast, 0.7 + 0.24 * fast), 0.06 + 0.1 * rnd(), 0.5 + 0.5 * rnd());
   }
   /** Something heavy lands: a crown that opens outwards, torn into tongues, with clumps on it and dust below. */
-  splash(at, radius, power, amount, V, sun, G) {
-    const { powder } = this, phase = rnd() * 6.283, tongues = Float32Array.from({ length: 1024 }, (_, i) => { const a = (i / 1024) * 6.283; return Math.max(0.12, 0.6 + 0.26 * Math.sin(a * 5 + phase) + 0.2 * Math.sin(a * 9 + phase * 3.1) + 0.15 * Math.sin(a * 17 + phase * 1.7) + 0.1 * Math.sin(a * 31 + phase * 5.3)); }), tongue = a => tongues[Math.floor((a / 6.283) * 1024) & 1023], // worked out once and looked up: 17 000 grains ask for it in one picture
-      toSun = Math.atan2(sun.z, sun.x), hill = (x, z) => -(G.x * x + G.z * z) / G.y;
+  splash(at, radius, strong, amount, V, sun, G) {
+    const { powder } = this, phase = rnd() * 6.283, tongues = Float32Array.from({ length: 1024 }, (_, i) => { const a = (i / 1024) * 6.283; return Math.max(0.12, 0.6 + 0.26 * Math.sin(a * 5 + phase) + 0.2 * Math.sin(a * 9 + phase * 3.1) + 0.15 * Math.sin(a * 17 + phase * 1.7) + 0.1 * Math.sin(a * 31 + phase * 5.3)); }),
+      toSun = Math.atan2(sun.z, sun.x), sx = Math.cos(toSun), sz = Math.sin(toSun), gx = -G.x / G.y, gz = -G.z / G.y, hill = (x, z) => gx * x + gz * z;
     const ring = (count, name, speed, gather, rise, spread, room, apart) => {
+      const often = power(gather);
       for (let i = some(count * this.grains); i > 0; i--) {
-        const a = rnd() * 6.283;
-        if (rnd() < apart * (0.5 - 0.5 * Math.cos(a - toSun))) continue; // on the shaded side it would only hide the bright crown behind it
-        const fast = speed * power * tongue(a) * rnd() ** gather, up = rise + spread * (rnd() + rnd() - 1), c = Math.cos(a), s = Math.sin(a), r = radius * (0.82 + room * (rnd() + rnd() - 1)), h = fast * Math.cos(up);
-        powder.throw(name, at.x + c * r, at.y + hill(c * r, s * r) + 0.03 * rnd(), at.z + s * r, V.x + c * h, V.y + fast * Math.sin(up) + hill(c * h, s * h), V.z + s * h);
+        const a = (rnd() * TURN) | 0, c = SIN[a + TURN / 4], s = SIN[a];
+        if (rnd() < apart * (0.5 - 0.5 * (c * sx + s * sz))) continue; // on the shaded side it would only hide the bright crown behind it
+        const fast = speed * strong * tongues[a >> 3] * often[(rnd() * 4096) | 0], up = ((rise + spread * (rnd() + rnd() - 1)) * (TURN / 2 / Math.PI)) | 0, r = radius * (0.82 + room * (rnd() + rnd() - 1)), h = fast * SIN[up + TURN / 4];
+        powder.throw(name, at.x + c * r, at.y + hill(c * r, s * r) + 0.03 * rnd(), at.z + s * r, V.x + c * h, V.y + fast * SIN[up] + hill(c * h, s * h), V.z + s * h);
       }
     };
     ring(46000 * amount, 'grain', 6.4, 0.42, 1.17, 0.16, 0.12, 0.55);
     ring(22000 * amount, 'grain', 3.6, 0.8, 0.95, 0.5, 0.3, 0.75);
     ring(640 * amount, 'clump', 4.4, 0.55, 1.12, 0.3, 0.2, 0);
     const p = at.clone(); p.y += 0.02;
-    powder.push(p, p, radius * 1.4, V.clone().setY(V.y + 1.2 * power), 3.4 * power, 0.5 * amount * this.dust);
+    powder.push(p, p, radius * 1.4, V.clone().setY(V.y + 1.2 * strong), 3.4 * strong, 0.5 * amount * this.dust);
     const n = Math.round((20 + 76 * amount) * this.dust);
     for (let i = 0; i < n; i++) {
-      const a = phase + ((i + 0.8 * rnd()) / n) * 6.283, c = Math.cos(a), s = Math.sin(a), up = 0.62 + 0.62 * rnd(), fast = Math.min(power * (1.8 + 2.9 * rnd() ** 1.3), 2.7 / Math.cos(up)), h = Math.cos(up) * fast;
+      const a = phase + ((i + 0.8 * rnd()) / n) * 6.283, c = Math.cos(a), s = Math.sin(a), up = 0.62 + 0.62 * rnd(), fast = Math.min(strong * (1.8 + 2.9 * rnd() ** 1.3), 2.7 / Math.cos(up)), h = Math.cos(up) * fast;
       if (Math.cos(a - toSun) < -0.35 - 0.5 * rnd()) continue;
       powder.lump(new V3(at.x + c * radius, at.y + hill(c * radius, s * radius) + 0.04, at.z + s * radius), new V3(V.x + c * h, V.y + Math.sin(up) * fast + hill(c * h, s * h), V.z + s * h), radius * (0.12 + 0.2 * rnd() ** 1.6));
     }
@@ -84,7 +87,11 @@ export class Throw {
     const way = (keep, lift) => { const a = rnd() * 6.283, out = (0.5 + 0.2 * fast) * (0.3 + rnd()); return new V3(V.x * keep + Math.cos(a) * out, V.y * keep, V.z * keep + Math.sin(a) * out).addScaledVector(G, (0.9 + 0.26 * fast) * (0.25 + rnd()) * lift); };
     const from = r => { const a = rnd() * 6.283, x = at.x + Math.cos(a) * r * rnd(), z = at.z + Math.sin(a) * r * rnd(); return new V3(x, this.height(x, z) + 0.05, z); };
     for (let i = some(30 * much * this.dust); i > 0; i--) powder.lump(from(0.4), way(0.65 + 0.5 * rnd(), 1), 0.1 + 0.16 * rnd(), 0.6 + 0.4 * rnd());
-    for (const [name, n] of [['clump', 150], ['grain', 5000]]) for (let i = some(n * much * this.grains); i > 0; i--) { const p = from(0.45), v = way(0.6 + 0.65 * rnd(), 1.1); powder.throw(name, p.x, p.y, p.z, v.x, v.y, v.z); }
+    for (const [name, n] of [['clump', 150], ['grain', 5000]])
+      for (let i = some(n * much * this.grains); i > 0; i--) { // from and way once more, in bare numbers
+        const a = (rnd() * TURN) | 0, b = (rnd() * TURN) | 0, r = 0.45, x = at.x + SIN[a + TURN / 4] * r * rnd(), z = at.z + SIN[a] * r * rnd(), keep = 0.6 + 0.65 * rnd(), out = (0.5 + 0.2 * fast) * (0.3 + rnd()), up = (0.9 + 0.26 * fast) * (0.25 + rnd()) * 1.1;
+        powder.throw(name, x, this.height(x, z) + 0.05, z, V.x * keep + SIN[b + TURN / 4] * out + G.x * up, V.y * keep + G.y * up, V.z * keep + SIN[b] * out + G.z * up);
+      }
   }
   /** Something round goes through: a fallen body, a ball. */
   plough(at, V, radius, dt, G, lumps = 1) { // lumps: how many clumps fly with the powder; a ball pushed slowly breaks hardly any loose

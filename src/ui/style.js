@@ -50,6 +50,8 @@ kbd.pad svg{display:block}
 /* while the mountain loads its own screen is there (src/opening/), with the word in the same place; then the picture comes up behind it and the rest slides in */
 #mast.first h1 span{animation:none}
 #ui:not(.ready) #mast h1,#ui:not(.ready) #title button,#ui:not(.ready) #mast p,#ui:not(.ready) #glide,#ui:not(.ready) #clock,#ui:not(.ready) #shade{opacity:0;pointer-events:none}
+/* The browser makes small programs of its own for words and keys. It paints those of the ride, the dot of a run (src/ui.js) and the line of his legs once here, where the loading screen hides them: at their first showing it stood still for up to 130 ms. */
+#ui:not(.ready)>:is(#hud,#where,#tip,#trick){visibility:visible;opacity:.004!important}#ui:not(.ready) #legs{opacity:1}
 #ui.ready #title button,#ui.ready #mast p{animation:come 1.2s var(--out) backwards}
 #ui.ready #title button{animation-delay:.25s}
 @keyframes come{from{opacity:0;transform:translateY(18px)}}

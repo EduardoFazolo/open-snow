@@ -25,10 +25,12 @@ try {
   await p.evaluate(riding);
   await p.evaluate(() => WAYS(1000));
   if (env.JS) console.log(await p.evaluate(env.JS)); // JS='game...': something to try, before the first scene
+  // Some scenes jump to the next place: a moment of all snow maps anew that no ride has (the game itself does it behind the curtain). Left out (and the first half second), or it stands there as the worst drop of a fall.
+  const ridden = d => { const [t, x, z] = ['t', 'x', 'z'].map(n => d.names.indexOf(n)); let leapt = d.rows[0]?.[t] ?? 0; return { ...d, rows: d.rows.filter((r, i) => { const b = d.rows[i - 1]; if (b && Math.hypot(r[x] - b[x], r[z] - b[z]) > 4) leapt = r[t]; return r[t] - leapt > 500; }) }; };
   const scene = async (name, f) => {
       const from = await p.evaluate(() => performance.now() / 1000);
       await f();
-      const d = await p.evaluate(s => game.flight.all(s), from), sum = blame(d);
+      const d = ridden(await p.evaluate(s => game.flight.all(s), from)), sum = blame(d);
       if (env.KEEP) writeFileSync(`${env.KEEP}${name.replace(/\W+/g, '_')}.json`, JSON.stringify(d));
       told.push({ name, ...sum });
       console.log(`\n== ${name}: ${words(sum, +(env.WORST ?? 5))}\n${dear(d)}`);

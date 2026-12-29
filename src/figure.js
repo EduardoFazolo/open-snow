@@ -473,7 +473,7 @@ export class Figure {
       this.interior.opacityNode = shown(grain).select(float(1), float(0));
       // His outline is drawn at every dot (src/outline.js), but for what is just fading: that has none.
       Outline.mark(this.exterior), Outline.mark(this.interior, shown(float(0.999), float(0.001)));
-      this.interior.alphaTest = 0.5;
+      this.interior.alphaTestNode = float(0.5); // as a plain number it went along into the picture of his shadow, and the first look through his eyes waited for a program of its own
       this.headless(this.first);
       this.outfit(this.wears);
       // The override pass needs the complete head even in goggles. Draw

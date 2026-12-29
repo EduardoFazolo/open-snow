@@ -25,7 +25,7 @@ export class UI {
     Object.assign(this, { ground, resort, play, day, onStart });
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
-    el.innerHTML = `<div id="shade"></div><div id="where"></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
+    el.innerHTML = `<div id="shade"></div><div id="where"><i style="background:#fff"></i></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
       <div id="map" class="off"><canvas></canvas><div id="head"><strong>Les 2 Alpes</strong><span>Click anywhere to drop in</span></div><div id="spot"></div><div id="keys"></div></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
       <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">The mountain</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;

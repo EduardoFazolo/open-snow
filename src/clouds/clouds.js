@@ -276,7 +276,7 @@ export class Clouds {
     const { V, first } = this,
       e = d.createCommandEncoder(),
       c = this.clock,
-      ask = c && !c.busy,
+      ask = this.clocked && c && !c.busy, // only while a tool wants `ms`
       p = e.beginComputePass(ask ? { label: 'clouds', timestampWrites: { querySet: c.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : { label: 'clouds' });
     const making = !this.count || this.todo.length > 0;
     for (const job of this.todo.splice(0, 1)) job(p); // one a picture, before anything of it is seen: eight at a time took 10 ms

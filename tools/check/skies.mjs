@@ -14,7 +14,7 @@ for (const d of days.split(',')) for (const s of spots.split(',')) {
     const g = game, { days } = await import('/src/weather.js');
     g.weather.set({ ...days[d], ...more }); g.weather.day = d;
     if (at) { g.ui.show('ride'); g.play.start(at[0], at[1], (at[2] * Math.PI) / 180, 8); } else g.ui.show('title');
-    g.play.manual = true; g.setHour(hour); const ms = [];
+    g.play.manual = true; g.clouds.clocked = true; g.setHour(hour); const ms = [];
     for (let i = 0; i < 110; i++) { await new Promise(requestAnimationFrame); g.sim(1 / 60); if (i === 5) g.terrain.light(g.sky, g.renderer, true); g.frame(); if (i > 80 && g.clouds.now) ms.push(g.clouds.ms); }
     return ms.sort((a, b) => a - b)[ms.length >> 1];
   }, d, AT[s], +hour, JSON.parse(more));

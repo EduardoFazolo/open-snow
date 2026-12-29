@@ -44,7 +44,7 @@ try {
   } else for (const [k, f, many] of [['ride bright', { ...F.look, on: [2440, 40, 308] }, 3], ['ride sea', { ...F.look, sky: 'sea', on: [-4231, 331, 350] }, 3], ['ride mid', { ...F.look, on: [-3300, 700, 40] }, 3], ['fly towers', F.through, 2], ['fly sea', F.skim, 2]]) {
     const r = await p.evaluate(async (f, many) => {
       await go({ ...f, many, v: 0, turn: 0 }, 30);
-      const g = game, Q = g.renderer.backend.device.queue, on = [], off = [], own = [];
+      const g = game, Q = g.renderer.backend.device.queue, on = [], off = [], own = []; g.clouds.clocked = true;
       for (let r = 0; r < 24; r++) for (const v of r % 2 ? [1, 0] : [0, 1]) {
         g.clouds.none = !v; const D = [];
         for (let i = 0; i < 9; i++) { await new Promise(requestAnimationFrame); g.sim(1 / 60); const t = performance.now(); g.frame(); await Q.onSubmittedWorkDone(); if (i > 2) D.push(performance.now() - t); if (v && i > 4 && g.clouds.ms) own.push(g.clouds.ms); }

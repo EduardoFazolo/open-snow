@@ -1194,7 +1194,7 @@ if (!q.has('test')) {
     flight?.begin(t);
     game.next(dt);
     flight?.end();
-    fps.tick(t);
+    ui.mode === 'title' ? fps.clear() : fps.tick(t); // the start is not his ride: its halts stood there as "slowest" for ten seconds
   });
   // The first pictures of a running game make the graphics chip stop for a third of a second. That happens behind the loading screen: it goes once a
   // dozen pictures in a row came on time, or after a second and a half on a computer where they never do.

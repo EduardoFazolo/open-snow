@@ -108,7 +108,7 @@ async function weighIn() {
       if (at && r.status() !== 304) asked.set(at, statSync(at).size);
     });
     await p.evaluateOnNewDocument(count);
-    await p.goto(`http://localhost:${port}/?test&scale=0.77${process.env.QUERY ?? ''}`, { timeout: 90000 });
+    await p.goto(`http://localhost:${port}/?test&scale=0.6${process.env.QUERY ?? ''}`, { timeout: 90000 }); // the sharpest the scene is ever painted (SHARP in src/graphics.js)
     await p.waitForFunction('window.game?.ready', { timeout: 110000 });
     if (busy) throw Error('too busy');
     await p.evaluate(() => {

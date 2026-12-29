@@ -42,3 +42,4 @@ if (what !== 'look') {
   writeFileSync(FILE, z);
   console.log(`written: ${(z.length / 1e6).toFixed(2)} MB`);
 }
+process.exit(0); // a browser that closes slowly must not hold the turn

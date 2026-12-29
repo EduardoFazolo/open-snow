@@ -17,6 +17,7 @@ import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
 import { roll, linedLegs } from './motion/edges.js';
+import { Outline } from './outline.js';
 import { outfit as wardrobe, dyes, cut, PARTS } from './motion/wardrobe.js';
 import {
   smoothstep,
@@ -462,14 +463,16 @@ export class Figure {
         thin = this.close.y.mul(second.select(float(1), float(0))).add(this.close.x.mul(second.select(float(0), float(1)))),
         // a new grain every frame: the smoothing over time turns it into a soft fade
         grain = screenCoordinate.xy.add(float(frameId.mod(64)).mul(5.588238)).dot(vec2(0.06711056, 0.00583715)).fract().mul(52.9829189).fract();
-      this.interior.opacityNode = this.ahead
+      const shown = (grain, least = grain) => this.ahead
         .lessThan(0.5)
         .or(this.whole.greaterThan(grain))
         .or(this.ahead.greaterThan(1.5).and(arm))
         .or(this.ahead.greaterThan(2.5).and(gear).and(this.deck.greaterThan(grain)))
         .and(faceDirection.greaterThan(0).or(arm.and(positionView.length().greaterThan(0.3))))
-        .and(arm.select(thin.lessThan(grain).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)))
-        .select(float(1), float(0));
+        .and(arm.select(thin.lessThan(least).and(bone.greaterThan(10.5).or(positionView.length().greaterThan(this.sleeve))), positionView.length().greaterThan(0.12)));
+      this.interior.opacityNode = shown(grain).select(float(1), float(0));
+      // His outline is drawn at every dot (src/outline.js), but for what is just fading: that has none.
+      Outline.mark(this.exterior), Outline.mark(this.interior, shown(float(0.999), float(0.001)));
       this.interior.alphaTest = 0.5;
       this.headless(this.first);
       this.outfit(this.wears);

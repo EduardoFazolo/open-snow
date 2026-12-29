@@ -1,6 +1,6 @@
 // The same smoothing as in src/smooth.js, written for the chip of a phone. There the squares share what they have read in memory of their own, which a computer's chip reads quicker than any picture; on an Adreno 740
 // just that took 14 ms of a picture's 37. Here nothing is shared: three steps, each writes small pictures for the next. First every painted point (how it moved, how far the picture so far was off there), then
-// every point beside its neighbours, then the dots of the screen. The sums are those of src/smooth.js: whoever changes one changes the other (tests/smooth.test.js holds both side by side).
+// every point beside its neighbours, then the dots of the screen. The sums are those of src/smooth.js: whoever changes one changes the other, and looks at both (`?smooth=plain` on a computer).
 import { basics, eye } from './smooth.js';
 
 const at = (n, what) => `@group(1) @binding(${n}) var ${what};`,

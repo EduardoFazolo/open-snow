@@ -7,6 +7,8 @@ import {
   textureStore,
   instanceIndex,
   uvec2,
+  ivec2,
+  select,
   mix,
   vec2,
   floor,
@@ -41,6 +43,7 @@ import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
 import { park } from './resort/park.js';
 import { taau } from './taau.js';
+import { Outline } from './outline.js';
 import { glow } from './glow.js';
 import { DayTime } from './daytime.js';
 import { Ground } from './ground.js';
@@ -556,6 +559,8 @@ const aa =
 // A phone's chip is slow where many points share a memory of their own: there the same sums are done without (src/smooth-plain.js). ?smooth=plain, plain6, plainstep on a computer, squares on a phone.
 const smoothly = q.get('smooth') ?? (handheld ? 'plain' : 'squares');
 if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
+// Where he ends and the snow behind him begins is drawn at every dot. ?outline=0: guessed from the scene's points, as before.
+if (aa.rests && !aa.plain && q.get('outline') !== '0') aa.outline = new Outline({ renderer, cam, depth: view.getTexture('depth'), moved: view.getTexture('velocity'), jitter: aa._jitterOffset, figure: () => play.figure });
 if (newSnow) {
   newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls });
   aa.then = () => newSnow.air();
@@ -618,7 +623,7 @@ const enlargeOf = aa => Fn(([p]) => {
 });
 // Nothing is smeared by speed: a picture every hundredth of a second needs no streaks, and they rubbed the grain off the snow (half of the finest detail before him at 70 km/h).
 const whole = uniform(0), crisp = uniform(0.5);
-const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
+const seenOf = (aa, flying, from = p => p, mixed, rim) => Fn(() => {
   const enlarge = enlargeOf(aa), p = from(through()).toVar(), sum = vec3(0).toVar();
   if (newSnow) If(whole.greaterThan(0.5), () => sum.assign(aa.sample(p).rgb)).Else(() => sum.assign(enlarge(p))); // `whole`: the smoothing knows every dot of the screen, there is nothing to enlarge
   else sum.assign(aa.sample(p).rgb);
@@ -626,10 +631,13 @@ const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
   // A snow sparkle is many times brighter than the snow round it: it counts as only a little brighter, or it would draw a dark ring.
   {
     const e = vec2(1).div(vec2(aa.size())),
-      a = aa.sample(p.add(vec2(e.x, 0))).rgb,
-      b = aa.sample(p.sub(vec2(e.x, 0))).rgb,
-      c = aa.sample(p.add(vec2(0, e.y))).rgb,
-      d = aa.sample(p.sub(vec2(0, e.y))).rgb,
+      // Where he ends, dots of the other kind do not count (below 0 in the fourth number: him), or he had a bright seam round him.
+      own = rim && aa.sample(p).a.toVar(),
+      beside = by => { const v = aa.sample(p.add(by)); return rim ? select(whole.greaterThan(0.5).and(v.a.mul(own).lessThan(0)), sum, v.rgb) : v.rgb; },
+      a = beside(vec2(e.x, 0)),
+      b = beside(vec2(e.x.negate(), 0)),
+      c = beside(vec2(0, e.y)),
+      d = beside(vec2(0, e.y.negate())),
       low = min(min(a, b), min(c, d)).min(sum),
       high = max(max(a, b), max(c, d)).max(sum),
       room = high.sub(low).mul(0.12),
@@ -645,6 +653,19 @@ const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
         .max(0),
     );
   }
+  // His rim: as much of him as covers the dot, and for the rest what lies behind him there, both from the dots round it.
+  if (rim) If(whole.greaterThan(0.5), () => {
+    const n = vec2(aa.size()), i = ivec2(p.mul(n)).toVar(), much = rim.load(i).r.toVar();
+    If(much.greaterThan(0.02).and(much.lessThan(0.98)), () => {
+      const his = vec4(0).toVar(), rest = vec4(0).toVar(), own = aa.load(i).a.lessThan(0).toVar();
+      for (const [x, y] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
+        const v = aa.load(i.add(ivec2(x, y)).clamp(ivec2(0), ivec2(n).sub(1))).toVar(), w = x && y ? 0.5 : 1;
+        If(v.a.lessThan(0), () => his.addAssign(vec4(v.rgb, 1).mul(w))).Else(() => rest.addAssign(vec4(v.rgb, 1).mul(w)));
+      }
+      const other = select(own, rest, his).toVar();
+      If(other.a.greaterThan(0), () => sum.assign(mix(sum, other.rgb.div(other.a), select(own, much.oneMinus(), much))));
+    });
+  });
   mixed?.(through(), sum);
   if (newSnow) {
     const air1 = flying(p).toVar(); // what flies lies over the finished picture
@@ -652,7 +673,7 @@ const seenOf = (aa, flying, from = p => p, mixed) => Fn(() => {
   }
   return vec4(sum, 1);
 })();
-const seen = seenOf(aa, newSnow && (p => newSnow.picture.sample(p)));
+const seen = seenOf(aa, newSnow && (p => newSnow.picture.sample(p)), undefined, undefined, aa.outline && texture(aa.outline.target.texture));
 const glare = glow(aa, 0.13, 12),
   corner = screenUV.sub(0.5).mul(vec2(1.05, 0.95)).length(),
   exposed = own => own

@@ -1709,7 +1709,7 @@ export class TerrainView {
         at.lessThan(0).any().or(at.greaterThan(1).any()).discard();
         const d = old.load(ivec2(at.mul(vec2(size)))).r, u = back.mul(vec4(at.x.mul(2).sub(1), float(1).sub(at.y.mul(2)), d, 1)), gap = abs(u.z.div(u.w).sub(v.z));
         d.lessThanEqual(0).or(gap.greaterThan(v.z.negate().mul(0.03).add(0.05))).discard();
-        const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.fract().div(0.98).pow2().toVar();
+        const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.abs().fract().div(0.98).pow2().toVar();
         rough.greaterThan(aa.rests.calm).or(rough.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
         return vec3(0);
       })();

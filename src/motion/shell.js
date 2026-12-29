@@ -166,7 +166,7 @@ export function hang(figure) {
       for (let i = 0; i < 31; i++) up[i].copy(v.set(0, 1, 0).applyQuaternion(figure.bones[i].quaternion));
     });
     // The shadow on the snow needs the outline alone, not every fold and crumb.
-    if (builder.material !== figure.exterior && builder.material !== figure.interior && builder.material?.isMeshBasicNodeMaterial) {
+    if (builder.material !== figure.exterior && builder.material !== figure.interior && builder.material?.isMeshBasicNodeMaterial && !builder.material.userData.fine) {
       positionLocal.addAssign(texture(now, net.xy.div(SIZE)).level(0).xyz.mul(net.z.abs()));
       return positionLocal;
     }

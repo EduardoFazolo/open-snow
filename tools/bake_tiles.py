@@ -1,7 +1,7 @@
 """How finely each piece of ground must be drawn. python3 tools/bake_tiles.py data/baked
 The far ground is drawn in square tiles of 32 x 32 steps, steps of 4, 8 ... 512 m. For every tile of every size this measures how far its
 flat triangles miss the true surface, so the game can take the largest tile whose fault stays under a pixel: small triangles on crests and
-needles, large ones on smooth slopes. tiles.bin: per size, coarse to fine, rows from north: u16 fault (cm), i16 lowest, i16 highest (half metres)."""
+needles, large ones on smooth slopes. tiles.bin: per size, coarse to fine, rows from north: u16 fault (cm), i16 lowest, i16 highest (half metres). terrain.json remembers how the faults were counted."""
 import sys
 from pathlib import Path
 import numpy as np
@@ -39,8 +39,13 @@ for J in range(2 * HALF // root):
                 g = h[::k, ::k]; f = (np.arange(n) % k) / k; i = np.arange(n) // k; A, B, C, E = g[np.ix_(i, i)], g[np.ix_(i, i + 1)], g[np.ix_(i + 1, i)], g[np.ix_(i + 1, i + 1)]; fx, fz = f[None, :], f[:, None]
                 odd = ((i[None, :] + i[:, None]) % 2).astype(bool)  # the diagonal turns from square to square, as in the drawn grid
                 p = np.where(odd, np.where(fx + fz < 1, A + (B - A) * fx + (C - A) * fz, E + (C - E) * (1 - fx) + (B - E) * (1 - fz)), np.where(fx > fz, A + (B - A) * fx + (E - B) * fz, A + (C - A) * fz + (E - C) * fx))
-                e = (abs(p - h[:-1, :-1]) * flat[:-1, :-1]).reshape(t, b, t, b).swapaxes(1, 2).reshape(t, t, b * b); del A, B, C, E, p
-                e = np.partition(e, -max(1, b * b // 50), 2)[..., -max(1, b * b // 50)] if b > 1 else e[..., 0]  # one point in fifty may be further off
+                squares = lambda a: a.reshape(t, b, t, b).swapaxes(1, 2).reshape(t, t, b * b); off = squares(abs(p - h[:-1, :-1]) * flat[:-1, :-1]); del p
+                e = np.partition(off, -max(1, b * b // 50), 2)[..., -max(1, b * b // 50)] if b > 1 else off[..., 0]  # one point in fifty may be further off
+                # One in fifty of what one sees, not of the map: a flat ridge over a high wall is a thin strip on the map, but the triangle that misses it stands as a wall itself, and hung there as a smooth curtain of the ridge's snow.
+                up = np.where(odd, fx + fz < 1, fx > fz); left = np.where(odd, up, ~up); size = squares(np.sqrt(1 + (np.where(up, B - A, E - C) ** 2 + np.where(left, C - A, E - B) ** 2) / s ** 2)); del A, B, C, E, up, left
+                if b > 1 and (steep := size.max(2) > 2).any():
+                    o_, w_ = off[steep], size[steep]; k_ = np.argsort(-o_, 1); seen = np.cumsum(np.take_along_axis(w_, k_, 1), 1); first = (seen > seen[:, -1:] / 50).argmax(1)[:, None]
+                    e[steep] = np.maximum(e[steep], np.take_along_axis(np.take_along_axis(o_, k_, 1), first, 1)[:, 0])
             q = h[:-1, :-1].reshape(t, n // t, t, n // t); lo, hi = q.min((1, 3)), q.max((1, 3))
             if worst is not None: e = np.maximum(e, worst.reshape(t, 2, t, 2).max((1, 3)))
             worst = e; o = out[s][J * t:(J + 1) * t, I * t:(I + 1) * t]; o[..., 0], o[..., 1], o[..., 2] = e, lo, hi
@@ -49,3 +54,4 @@ with open(D/"tiles.bin", "wb") as f:
     for s in STEPS:
         o = out[s]; r = np.empty(o.shape, "<i2"); r[..., 0] = np.clip(np.ceil(o[..., 0] * 100), 0, 65535).astype("<u2").view("<i2"); r[..., 1] = np.floor(o[..., 1] * 2) - 2; r[..., 2] = np.ceil(o[..., 2] * 2) + 2; r.tofile(f)
         print(f"steps of {s:3d} m: {o.shape[0]}^2 tiles, fault middle {np.median(o[..., 0]):.1f} m, worst tenth {np.percentile(o[..., 0], 90):.1f} m")
+(D/"terrain.json").write_text(json.dumps({**T, "tiles": "seen"}))  # how the faults were counted: src/far-tiles.js

@@ -34,6 +34,15 @@ test('far tiles cover the whole ground once, and are fine only where the shape n
   assert.ok(n < 100);
 });
 
+test('a wall that would be far off gets triangles down to a third of the usual least size, but only where the faults were counted by what one sees', () => {
+  const least = seen => {
+    const t = new FarTiles(world(), seen), n = t.choose(0, 10, 0, open, 0, 0, 0, 0.001, 1, 3); // 14 km away a triangle measures at least 42 m, or a third of it
+    return Math.min(...Array.from({ length: n }, (_, i) => t.list[i * 4 + 2]));
+  }; // prettier-ignore
+  assert.equal(least(false), 64);
+  assert.equal(least(true), 16);
+});
+
 test('a high ridge hides what lies low behind it, never what rises above it', () => {
   const t = new FarTiles(world());
   t.horizon((x, z) => (Math.abs(x - 2000) < 150 ? 900 : 0), 0, 10, 0);

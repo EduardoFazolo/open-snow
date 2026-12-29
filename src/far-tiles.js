@@ -18,7 +18,9 @@ export class FarTiles {
   /** Four numbers per tile to draw: corner x, corner z, step, how far its skirt hangs down. */
   list = new Float32Array(MOST * 4);
   count = 0;
-  constructor(buffer) {
+  /** seen: the faults in the buffer are counted by the area one sees, walls and all (`"tiles": "seen"` in terrain.json). */
+  constructor(buffer, seen = false) {
+    this.seen = seen;
     this.size = STEPS.map(s => (2 * HALF) / (QUADS * s));
     let o = 0;
     this.level = this.size.map(n => {
@@ -113,8 +115,10 @@ export class FarTiles {
     const dy = Math.max(low - this.y, 0, this.y - top),
       dist = Math.sqrt(dx * dx + dz * dz + dy * dy),
       fault = L.fault[o] / 100,
-      allowed = this.sharp * dist;
-    if (fault > allowed && l < STEPS.length - 1 && s / 2 > this.least * dist) {
+      allowed = this.sharp * dist,
+      // On a wall a step of 16 m is 60 m tall, and what lies on the ridge above hung down it as a smooth curtain: far off the truth, a triangle may measure a third.
+      least = this.seen ? this.least * Math.min(1, Math.max(1 / 3, (2.5 * allowed) / fault)) : this.least;
+    if (fault > allowed && l < STEPS.length - 1 && s / 2 > least * dist) {
       for (let k = 0; k < 4; k++) this.#visit(l + 1, i * 2 + (k & 1), j * 2 + (k >> 1), mask);
       return;
     }

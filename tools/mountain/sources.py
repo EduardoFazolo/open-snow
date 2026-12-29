@@ -13,7 +13,7 @@ tinitaly     Italy: TINITALY 1.1, 10 m, INGV. CC BY 4.0. Triangles between conto
 canopy       the whole earth: height of trees at 1 m, Meta and World Resources Institute, 2024. CC BY 4.0
 copernicus   the whole earth: Copernicus DEM GLO-30, 30 m, woods and houses included. Free, name "Copernicus, ESA"
 """
-import json, math, struct, subprocess, time
+import json, math, os, struct, subprocess, time
 from pathlib import Path
 import numpy as np, rasterio
 from rasterio.enums import Resampling as How
@@ -23,7 +23,9 @@ from rasterio.warp import reproject, transform_bounds
 def fetch(url, path, fresh=False):
     """One file, whole or not at all. curl knows the certificates of this computer, waits as long as a server asks for and tries again."""
     if path.exists() and not fresh: return path
-    path.parent.mkdir(parents=True, exist_ok=True); part = path.with_name(path.name + ".part")
+    path.parent.mkdir(parents=True, exist_ok=True); part = path.with_name(path.name + ".part"); own = path.parts[path.parts.index("src"):] if "src" in path.parts and not fresh else None
+    for raw in path.parents[len(own) - 1].parent.iterdir() if own else ():  # a mountain near by has it already
+        if raw.joinpath(*own).is_file(): os.link(raw.joinpath(*own), path); return path
     r = subprocess.run(["curl", "-sSL", "--fail", "-g", "--connect-timeout", "15", "--speed-limit", "2000", "--speed-time", "40", "--retry", "5", "--retry-delay", "4", "--retry-all-errors", "-A", "map-reader/1.0", "-o", str(part), url], capture_output=True, text=True)
     if r.returncode: part.unlink(missing_ok=True); raise RuntimeError(f"{url[:200]}: {r.stderr.strip()[-200:]}")
     part.rename(path); time.sleep(.05); return path
@@ -165,7 +167,7 @@ class Aosta(Source):
 class Usgs(Source):
     """United States: the best ground there is at each place, laser at 1 m on most mountains; the server turns it into the grid that is asked for (NAD83 / UTM: 26910 to 26919)."""
     native = dict(fine=1, ground=5, photo=2); SETS = dict(fine=2000, ground=10000, photo=2000); GROUND, PHOTO = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation", "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus"
-    def __init__(self, raw, crs): super().__init__(raw, crs); self.crs = crs
+    def __init__(self, raw, crs): super().__init__(raw, crs); self.crs = crs; self.at = self.at/str(crs)
     def value(self, what, a): return a if what == "photo" else np.where((a > -400) & (a < 7000), a, np.nan)
     def files(self, what, box):
         T = self.SETS[what]; n = round(T / self.native[what]); photo = what == "photo"

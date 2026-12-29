@@ -1759,7 +1759,7 @@ export class TerrainView {
     this.pierced.geometry = this.rings[0].geometry;
     this.group.add(this.pierced);
     // Everything beyond the rings: square tiles, each only as fine as its own shape needs. Their skirts close the gaps between sizes.
-    this.far = new FarTiles(tiles);
+    this.far = new FarTiles(tiles, meta.tiles === 'seen');
     const tile = attribute('tile', 'vec4'),
       farMat = shapeOf(
         Fn(() => {

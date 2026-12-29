@@ -149,7 +149,7 @@ export class WobbleSnow {
       const day = between(daylight(clamp(sky.elevation, 0.5, 60)), lights.whiteout, snowing), kind = between(film ? { ...day, gray: 1 - blue } : day, lights.moon, sky.night), el = sky.elevation, tint = cool(el), moonlit = k.y !== sky.sun.y;
       // Once the sun is gone the moon takes its place, but what one sees by for half an hour more is the sun's last glow in the sky: as strong beside the moon as in the game.
       const rise = clamp((-5.5 - el) / 6.5, 0, 1), m = rise * rise * (3 - 2 * rise), glow = 0.038 * Math.min(1.3, sky.dusk), side = Math.sign(k.x * sky.sun.x + k.z * sky.sun.z) || 1,
-        c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) }, { hue: [own.r, own.g, own.b].map(v => (v / Math.max(own.g, 1e-9)) ** 1.4), much: clamp((-4.5 - el) / 4, 0, 1) })
+        c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) }, { hue: [(own.r / Math.max(own.g, 1e-9)) ** 2.1, 1, (own.b / Math.max(own.g, 1e-9)) ** 1.4], much: clamp((-4.5 - el) / 4, 0, 1) })
           : this.air1.update([k.x, k.y, k.z], { ...kind, tint, snow: Math.min(1, shine(el) / 0.06) });
       this.coming = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind, leap: this.leap };
     }

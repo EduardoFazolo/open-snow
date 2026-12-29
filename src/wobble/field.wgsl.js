@@ -335,10 +335,10 @@ ${MAIN} ${LIGHTCELL}
     last = over; lastAt = t; snow += stride * smoothstep(0.0, 0.006, over) * select(1.0, 40.0, outside); if (i == 0 && outside) { snow = 0.0; } t += stride;
   }
   // The steps are long by then, and an edge that runs nearly along the sun's way threw a shade like a saw: look closer round the place that stood highest.
-  for (var i = 0; i < 5; i++) { gap *= 0.5; for (var k = -1; k <= 1; k += 2) {
+  if (under > -4.0) { for (var i = 0; i < 5; i++) { gap *= 0.5; for (var k = -1; k <= 1; k += 2) { // wbOpen: from -1 down all of the sun reaches it. Most of the snow lies in plain sun, and there this was a fifth of the whole search
     let t1 = max(first * 1.2, worstAt + f32(k) * gap); let high = towardSun(p + toward * t1, t1, t1 * 0.03, most); if (high.y == 0.0) { continue; }
     let over = high.x - (here + t1 * climb); reaches = max(reaches, over); if (doubts) { unsure = 0.0005 + 0.018 * (1.0 - smoothstep(0.004, 0.022, tallAt1(p + toward * t1, t1 * 0.03) - mine)); } let deep = (over - unsure) / (t1 * 0.012 + 0.0015); if (deep > under) { under = deep; worstAt = t1; }
-  } }
+  } } }
   snow = (snow + ${SOAK}) / clamp(squarely, 0.004, 1.0) - ${SOAK};
   var sky = 0.0; let turn = 0.5 * wbDither(vec2<f32>(to));
   for (var i = 0; i < 8; i++) {

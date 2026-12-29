@@ -47,6 +47,15 @@ test('an empty sending says: now', () => {
   assert.deepEqual(seen, [5]);
 });
 
+test('a phone gets no more than so many pieces at a time, in the same order', async () => {
+  const { device, queue, seen, sent, look } = chip(), b = new Uint8Array(4);
+  oneSend(device, 3);
+  for (const v of [1, 2, 3, 4, 5, 6, 7]) queue.writeBuffer(b, 0, new Uint8Array([v, 0, 0, 0])), look(b);
+  await null;
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(Math.max(...sent) <= 3, sent.join(' '));
+});
+
 test('parts of lists, counted in their own numbers as the browser does', async () => {
   const { device, queue, look } = chip(), b = new Uint8Array(16), f = new Float32Array([0, 1.5, 2.5, 3.5]);
   oneSend(device);

@@ -6,6 +6,7 @@ import { lightNew } from '../snowlight/on.js';
 import { rim } from '../snow/rim.js';
 import { NOISE } from '../wobble/noise.js';
 import { traces } from '../snow/traces.js';
+import { his, HIS } from '../wobble/trail.js';
 
 const full1 = maps === 2 ? 3072 : 1536, size = full1, // weak machines keep them half as fine (src/graphics.js)
   levels = 5,
@@ -75,7 +76,8 @@ struct V {
   let u=1.0-t;
   let dir=mix(a.z,b.z,t);
   // Hermite centre line with shared tangents, subdivided every half metre.
-  let p=mix(a.xy-strip.origin,b.xy-strip.origin,t*t*(3.0-2.0*t))+2.0*t*u*(u*vec2f(cos(a.z),sin(a.z))-t*vec2f(cos(b.z),sin(b.z)));
+  let long1=select(2.0,distance(a.xy,b.xy),path.y<=HISf); // his own pieces are not all two metres long
+  let p=mix(a.xy-strip.origin,b.xy-strip.origin,t*t*(3.0-2.0*t))+long1*t*u*(u*vec2f(cos(a.z),sin(a.z))-t*vec2f(cos(b.z),sin(b.z)));
   let width=mix(a.w,b.w,t);
   let across=(path.x+width*1.32+0.24)*select(-1.0,1.0,(i&1u)!=0u);
   let edge=(p+vec2f(-sin(dir),cos(dir))*across)/strip.pixel+1.0;
@@ -435,7 +437,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', own ? lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) : '').replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('TRACES', own ? 'if(v.path.y<=-200.0){return trace(v);}' : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces : ''),
+      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', own ? lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) : '').replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('HISf', `${HIS}.0`).replace('TRACES', own ? `if(v.path.y<=${HIS}.0){return his(v);} if(v.path.y<=-200.0){return trace(v);}` : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces + his : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({
@@ -534,7 +536,29 @@ export class SnowHistory {
     }
     if (this.levels[2].x !== oldX || this.levels[2].z !== oldZ) {
       this.paths.trim(x, z, wideSpan / 2);
+    } else if (this.his) this.mine({ x, z }, state);
+  }
+  /** What he has cut since goes into the widest picture a little behind him, in small squares, one a picture: it is not seen there before he is 23 m on (wbBefore in src/wobble/look.js). */
+  mine({ x, z }, state) {
+    const { his, levels: [, , level] } = this, { pixel } = level, most = HOP * 2;
+    if (!this.calm || !(level.x != null) || Number.isNaN(level.x)) return;
+    if (!(this.laid <= his.count)) this.laid = 0; // his trail began anew
+    if (this.laid === his.count) return;
+    const cells = box => { const a = Math.floor(box[0] / pixel / 16) * 16, b = Math.floor(box[1] / pixel / 16) * 16; return [a, b, Math.ceil(box[2] / pixel / 16) * 16 - a, Math.ceil(box[3] / pixel / 16) * 16 - b]; };
+    let all = null, i = this.laid;
+    for (; i < his.count; i++) {
+      const box = his.box(i);
+      if (!box) continue;
+      if (Math.hypot((box[0] + box[2]) / 2 - x, (box[1] + box[3]) / 2 - z) < 14 && his.count - i < 40) break;
+      const more = all ? [Math.min(all[0], box[0]), Math.min(all[1], box[1]), Math.max(all[2], box[2]), Math.max(all[3], box[3])] : box, c = cells(more);
+      if (all && (c[2] > most || c[3] > most)) break;
+      all = more;
     }
+    if (i < his.count && this.laid === i) return;
+    this.laid = i;
+    if (!all) return;
+    const [a, b, w, h] = cells(all), x0 = Math.max(a, level.x), z0 = Math.max(b, level.z), x1 = Math.min(a + w, level.x + size), z1 = Math.min(b + h, level.z + size);
+    if (x1 > x0 && z1 > z0) this.draw(level, state, x0, z0, x1 - x0, z1 - z0, true);
   }
   /** All of it anew, at the next chance. */
   again() {
@@ -547,7 +571,8 @@ export class SnowHistory {
     if (w > own.targets[0].w && h > most) for (let k = 0; k < h; k += most) this.draw(own, state, x, z + k, w, Math.min(most, h - k));
     else this.draw(own, state, x, z, w, h);
   }
-  draw(level, state, x, z, w, h) {
+  /** alone: a small piece of a picture in between, not one of its moving edges. */
+  draw(level, state, x, z, w, h, alone) {
     const { pixel, groups } = level, size = level.n ?? full1, own = level.targets?.find(t => w <= t.w && h <= t.h);
     // Bounds include one full segment and its widest stop plus the gutter.
     const margin = 5;
@@ -557,7 +582,7 @@ export class SnowHistory {
       height = h * pixel + 2 * margin;
     // Keep a sorted candidate list just beyond each advancing edge. Most
     // updates only need to cull a few metres of its segments.
-    const axis = w < h ? 'vertical' : 'horizontal';
+    const axis = alone ? 'alone' : w < h ? 'vertical' : 'horizontal';
     const cache = level[axis];
     const pad = pixel < 0.02 ? 3 : 6;
     let paths;
@@ -584,7 +609,9 @@ export class SnowHistory {
           tracked: state.tracked,
         };
     }
-    let n = 0;
+    // His own trail (src/wobble/trail.js) lies over theirs in the widest picture; the nearer ones never show it, there the maps of the snow itself hold it.
+    const mine = level === this.levels[2] && this.his && this.calm ? this.his.strokes(left + margin - 2, top + margin - 2, left + width - margin + 2, top + height - margin + 2) : [];
+    let n = mine.length;
     for (const p of paths) n += p.data.length;
     const device = this.device;
     if (!this.data || this.data.length < n) {
@@ -612,6 +639,8 @@ export class SnowHistory {
         for (let j = 0; j < STRIDE; j++) this.data[end++] = data[i + j];
       }
     }
+    this.data.set(mine, end);
+    end += mine.length;
     const { west, north } = this.paths.ground;
     const cfg = new Float32Array([
       x * pixel,

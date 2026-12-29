@@ -1194,7 +1194,7 @@ export class TerrainView {
             wp.addAssign(go); near0.addAssign(go.xz);
           });
         if (wob && !far)
-          If(lean.z.lessThan(0.5).and(length(near3).lessThan(12)), () => {
+          If(lean.z.lessThan(0.5).and(length(near3).lessThan(18)), () => {
             const D = normalize(near3).toVar(), go = D.mul(wob.look.hit(near3, lean.w, D, lean.xy, scans.grain)).toVar();
             wp.addAssign(go); near3.addAssign(go); near0.addAssign(go.xz);
           });

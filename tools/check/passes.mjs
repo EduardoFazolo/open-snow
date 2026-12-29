@@ -42,7 +42,7 @@ try {
     /** Only the pictures at full clock. */
     clock.sound = list => { const own = list.map(l => l.fixed).sort((a, b) => a - b); clock.best = Math.min(clock.best ?? Infinity, own[own.length >> 2] ?? Infinity); return list.filter(l => l.fixed < clock.best * 1.25); };
   });
-  await p.goto(`http://localhost:${port}/?test&day=clear&people=0${process.env.QUERY ?? ''}`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+  await p.goto(`http://localhost:${port}/${process.env.PAGE ?? ''}?test&day=clear&people=0${process.env.QUERY ?? ''}`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
   console.log(await p.evaluate(async ([x, z, h, hour], js, count, split) => {
     const g = game, d = g.renderer.backend.device, wait = () => new Promise(requestAnimationFrame); if (!d.features.has('timestamp-query')) return 'no clock on this chip'; clock.make(d);
     g.ui.show('ride'); g.play.manual = true; if (!g.play.first) g.play.toggleView(); g.setHour(hour); g.play.start(x, z, (h * Math.PI) / 180, 14); new Function('g', js)(g); g.resize(); g.sharp(g.size.scene);

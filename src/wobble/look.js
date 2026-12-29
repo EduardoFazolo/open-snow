@@ -26,7 +26,8 @@ fn wbSoaks(falls: f32) -> vec3<f32> { let x = wbSoft(falls); let more = 0.4655 *
 // How much of the sun rough ice mirrors into the eye (GGX), in the measure of the light that falls on it. n: where the snow faces, v: to the eye, l: to the sun, a2: how rough.
 // Shade beside sunny snow is pale and full of light: what the sun sends into the snow comes out again next to it, and the slopes round about shine into it. much: 0 where the whole picture lies in the shade and the camera has opened already.
 // wbShines: is there any sun or moon at all? Between the two nothing lies in the sun, wherever their shadows would fall: the valley floor there turned pink and dark from one picture to the next.
-const GLOSS = `fn wbPale(much: f32) -> vec3<f32> { return vec3<f32>(1.0) + much * vec3<f32>(1.95, 1.12, 0.50); }
+export const PALE = [1.95, 1.12, 0.5];
+const GLOSS = `fn wbPale(much: f32) -> vec3<f32> { return vec3<f32>(1.0) + much * vec3<f32>(${PALE.map(v => v.toFixed(2))}); }
 fn wbShines(sunColor: vec3<f32>) -> f32 { return smoothstep(0.0, 0.12, dot(sunColor, vec3<f32>(0.3, 0.6, 0.1))); }
 fn wbGloss(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32) -> f32 { let h = normalize(v + l + vec3<f32>(0.0, 1e-5, 0.0)); let nh = max(0.0, dot(n, h)); let nl = max(0.0, dot(n, l)); let nv = max(0.05, dot(n, v)); let b = nh * nh * (a2 - 1.0) + 1.0;
   return a2 / (b * b) * (0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0)) * 0.5 * nl / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-4); }`;
@@ -85,7 +86,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   var arrives = mix(vec3<f32>(lands), soaked * lit, vec3<f32>(0.50, 0.56, 0.64) * (1.0 - 0.65 * crumbs)); arrives *= 0.90 - 0.14 * pow(max(0.0, dot(-view, sun)), 4.0); // towards the sun it is the shine below that brightens it, not a wash over everything
   light.a *= clamp(1.0 + was.w * (1.0 - kn), 0.55, 1.2);
   let bounces = vec3<f32>(light.a) / (1.0 - vec3<f32>(0.68, 0.80, 0.91) * (1.0 - light.a)); // between snow walls light goes round many times, and each time a little red is lost first
-  let turns = (1.0 - 0.5 * crumbs) * smoothstep(0.15, 0.85, light.a) * select(mix(0.5, 1.0, lit), 0.45, own.w > 0.5); // the picture of the sky has sunlit ground below: turned all the way to it, the sides of a heap or of a footprint in the shade were brown
+  let turns = (1.0 - 0.5 * crumbs) * smoothstep(0.15, 0.85, light.a) * select(mix(0.5, 1.0, lit * smoothstep(0.02, 0.35, whole)), 0.45, own.w > 0.5); // the picture of the sky has sunlit ground below: turned all the way to it, the sides of a heap or of a footprint in the shade were brown, and so was the wall of a trail that looks away from the sun
   let fromSky = wbSkylight(normalize(mix(vec3<f32>(0.0, 1.0, 0.0), fine, turns)), sun, sky, s) * bounces;
   // Beside what hands have shaped lies snow in the same shade, no sunlit plain: a side sees half the sky and is darker than the top, one that hangs over darker still. Level it is 1, so there is no edge to the ground.
   let form = select(1.0, 0.34 + 0.66 * pow(max(up.y, 0.0), 1.5) + 0.12 * min(up.y, 0.0), own.w > 0.5);
@@ -195,15 +196,23 @@ const rise = wgslFn(`fn wbRise(p: vec2<f32>, gap: f32, mids: vec4<f32>, s: sampl
   return h; }`.replace('NCELL', (NEAR.n / NEAR.size).toFixed(1)));
 // The mesh of the ground is far coarser than a cut edge: drawn alone it gave a steep wall teeth. From where it was hit the ray of the eye goes on, forwards or backwards, to where the snow really begins.
 // q: that place from the camera, m: how high the mesh lies off the mountain there, d: way of the ray, slope: of the mountain. Gives the metres to go along the ray.
-const hit = wgslFn(`fn wbHit(q: vec3<f32>, m: f32, d: vec3<f32>, slope: vec2<f32>, mids: vec4<f32>, rings: vec4<f32>, s: sampler, nd: texture_2d<f32>) -> f32 {
-  let en = max(abs(q.x - mids.x), abs(q.z - mids.y)); if (en > ${NEAR.sure[0]}) { return 0.0; }
-  let base = q.xz / ${NEAR.size}.0 + rings.xy; let way = d.xz / ${NEAR.size}.0; let level = clamp(log2(length(q) * 0.0011 * NCELL), 0.0, 4.0); let here = textureSampleLevel(nd, s, base, level); let e = here.xy - slope;
-  if (abs(here.z - m) < max(0.002, 0.0006 * length(q)) && dot(e, e) < 0.12) { return 0.0; }
-  let v = min(d.y - dot(slope, d.xz), -0.05); let flat1 = max(length(d.xz), 0.02); var b = -min(0.10 / -v, 0.22 / flat1); var a = b; var on = false; let fine = 0.8 / NCELL * exp2(level);
-  for (var k = 0; k < 36; k++) { let gap = m + v * b - textureSampleLevel(nd, s, base + way * b, level).z; if (gap <= 0.0) { on = true; break; } a = b; b += (fine + 0.35 * gap) / max(flat1, -v); }
+const hit = wgslFn(`fn wbHit(q: vec3<f32>, m: f32, d: vec3<f32>, slope: vec2<f32>, mids: vec4<f32>, rings: vec4<f32>, middle: vec4<f32>, s: sampler, nd: texture_2d<f32>${MID ? ', md: texture_2d<f32>' : ''}) -> f32 {
+  let en = max(abs(q.x - mids.x), abs(q.z - mids.y));${MID ? `
+  if (en > ${NEAR.sure[0]}) { let em = max(abs(q.x - middle.x), abs(q.z - middle.y)); if (em > ${MID.sure[0]}) { return 0.0; } // his own trail stays, and is seen from there too
+    return wbFind(q, m, d, slope, q.xz / ${MID.size}.0 + middle.zw, ${MID.size}.0, ${(MID.n / MID.size).toFixed(1)}, 0.0011, s, md) * (1.0 - smoothstep(${MID.sure[0] - 1.5}, ${MID.sure[0]}, em)); }` : ''}
+  if (en > ${NEAR.sure[0]}) { return 0.0; }
+  return wbFind(q, m, d, slope, q.xz / ${NEAR.size}.0 + rings.xy, ${NEAR.size}.0, ${(NEAR.n / NEAR.size).toFixed(1)}, 0.0006, s, nd)${MID ? '' : ` * (1.0 - smoothstep(${NEAR.sure[0] - 0.6}, ${NEAR.sure[0]}, en))`}; }
+// base: the place in the map, size: its metres, cells: how many to a metre, near1: how far off the mesh may be for every metre from the eye before anybody sees it
+fn wbFind(q: vec3<f32>, m: f32, d: vec3<f32>, slope: vec2<f32>, base: vec2<f32>, size: f32, cells: f32, near1: f32, s: sampler, map1: texture_2d<f32>) -> f32 {
+  let way = d.xz / size; let level = clamp(log2(length(q) * 0.0011 * cells), 0.0, 4.0); let here = textureSampleLevel(map1, s, base, level); let e = here.xy - slope;
+  if (abs(here.z - m) < max(0.002, near1 * length(q)) && dot(e, e) < 0.12) { return 0.0; }
+  let v = min(d.y - dot(slope, d.xz), -0.05); let flat1 = max(length(d.xz), 0.02); var b = -min(0.10 / -v, 0.22 / flat1); let fine = 0.8 / cells * exp2(level);
+  for (var k = 0; k < 3; k++) { if (m + v * b > textureSampleLevel(map1, s, base + way * b, level).z) { break; } b *= 2.0; } // in a deep trail the mesh lies further under the snow than that: begun inside it the ray found nothing, and the wall kept the teeth of the mesh
+  var a = b; var on = false;
+  for (var k = 0; k < 36; k++) { let gap = m + v * b - textureSampleLevel(map1, s, base + way * b, level).z; if (gap <= 0.0) { on = true; break; } a = b; b += (fine + 0.35 * gap) / max(flat1, -v); }
   if (!on || a == b) { return 0.0; }
-  for (var k = 0; k < 6; k++) { let c = 0.5 * (a + b); if (m + v * c > textureSampleLevel(nd, s, base + way * c, level).z) { a = c; } else { b = c; } }
-  return b * (1.0 - smoothstep(${NEAR.sure[0] - 0.6}, ${NEAR.sure[0]}, en)); }`.replaceAll('NCELL', (NEAR.n / NEAR.size).toFixed(1)));
+  for (var k = 0; k < 6; k++) { let c = 0.5 * (a + b); if (m + v * c > textureSampleLevel(map1, s, base + way * c, level).z) { a = c; } else { b = c; } }
+  return b; }`);
 const fract = v => v - Math.floor(v);
 /** All numbers the look needs that change with the camera: where it stands in every tile, worked out exactly, because the mountain is kilometres wide. */
 export class Look {
@@ -250,7 +259,7 @@ export class Look {
   /** For the shape of the ground: how far the snow stands off the mountain at p. */
   rise(p, gap, by) { return rise({ p, gap, mids: this.world, s: sampler(by), nd: this.maps.nd, wd: this.maps.wd }); }
   /** How far the eye's ray goes on from the mesh to the snow. */
-  hit(near, m, way, slope, by) { return hit({ q: near, m, d: way, slope, mids: this.mids, rings: this.rings, s: sampler(by), nd: this.maps.nd }); }
+  hit(near, m, way, slope, by) { return hit({ q: near, m, d: way, slope, mids: this.mids, rings: this.rings, middle: this.middle, s: sampler(by), nd: this.maps.nd, ...(MID && { md: this.maps.md }) }); }
   /** For its colour. near3: the place from the camera; dx, dy: one point of the picture across and down. */
   color({ near3, away: outside, far, dx, dy, slope, lit, world, own = NONE, given = OPENLY, ice = NONE, run = 0, grain = this.grain, by }) {
     const { maps, turned } = this;

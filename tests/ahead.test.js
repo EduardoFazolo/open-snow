@@ -62,6 +62,6 @@ test('the snow itself: its constructor runs for show to the end, and asks for al
   const said = t.mock.method(console, 'warn', () => {}), d = new Device(), { WobbleSnow } = await import('../src/wobble/game.js');
   await ahead(renderer(d), WobbleSnow).catch(() => {}); // for good it needs a real chip
   assert.equal(said.mock.callCount(), 0);
-  for (const l of ['crystals', 'clods', 'wobble sky', 'wobble pressing', 'powder march', 'wobble veils', 'wobble flakes', 'stars paint', 'glints paint', 'sun peek']) assert.ok(d.asked.includes(l), l);
-  assert.ok(d.asked.length >= 60, String(d.asked.length));
+  for (const l of ['crystals', 'clods', 'wobble sky', 'wobble pressing', 'powder drawHandfuls', 'powder drawGrains', 'powder drawClots', 'wobble veils', 'wobble flakes', 'stars paint', 'glints paint', 'sun peek']) assert.ok(d.asked.includes(l), l);
+  assert.ok(d.asked.length >= 55, String(d.asked.length));
 });

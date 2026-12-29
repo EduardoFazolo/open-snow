@@ -5,7 +5,7 @@ import { Rects, picture } from './job.js';
 import { crystals, clods } from './tiles.js';
 import { WobbleSky } from './sky.js';
 import { Field } from './field.js';
-import { Look, NEAR, MID, WIDE, VAST, skyColor, haze, streaks } from './look.js';
+import { Look, NEAR, MID, WIDE, VAST, PALE, skyColor, haze, streaks } from './look.js';
 import { lights, usual, between, daylight, cool, shine, dusk } from './lights.js';
 import { Wind } from './wind.js';
 import { Flakes } from './flakes.js';
@@ -14,14 +14,19 @@ import { BOARD } from '../motion/skeleton.js';
 import { Glints } from './glints.js';
 import { Stars } from './stars.js';
 import { Glare } from './glare.js';
-import { Powder, BOX } from './powder.js';
+import { Powder } from './powder.js';
+import { front, lasts, lays } from './slide.js';
 import { Throw } from './throw.js';
 import { Body } from './body.js';
 import { PUSHES, REST, oldMid } from './field.wgsl.js';
 import { LOW } from '../replay/snow-history.js';
 import { drift, reached, REACH } from './drift.js';
 import { Bumps } from './bumps.js';
+import { Trail } from './trail.js';
+import { TrailStore } from './trail-store.js';
+import { FarTrail } from './trail-far.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
+const GROOMS = 20.5; // the hour at which the machines have been over the runs (everyday.js)
 const foreign = t => texture(Object.assign(new THREE.ExternalTexture(t), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, isArrayTexture: t.depthOrArrayLayers > 1 })), // "nearest": brings no sampler of its own, see terrain-view.js
   lum = (r, g, b) => 0.3 * r + 0.55 * g + 0.15 * b, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** A colour with less of its own (much 1: all of it), as bright as before. */
@@ -84,7 +89,7 @@ export class WobbleSnow {
   /** Somebody has been here before (src/replay/snow-history.js). close, middle, far: their pictures of 32, 112 and 512 m. */
   ridden(history, close, middle, far) {
     this.history = history; this.wide.takes(middle, far); this.mid?.takes(close);
-    this.near.earlier = r => history.shape(this.terrain.snowDay.state, r);
+    this.near.earlier = r => history.shape(this.terrain.snowDay.state, r); if (this.keeps) history.his = this.trail;
   }
   /** The colour of the sky, in the game's brightness. */
   skyAt = d => skyColor({ way: d, sun: this.look.sun, t: this.map }).mul(this.look.scale);
@@ -101,8 +106,19 @@ export class WobbleSnow {
       return own.add(smoothstep(0.9, 1, own).mul(smoothstep(1850, 2200, h)).mul(smoothstep(-0.6, 2.2, h.sub(a.add(b).add(d).add(e).div(4)))).mul(smoothstep(0.42, 0.7, steep).oneMinus()));
     };
     for (const f of [this.near, this.mid, this.wide, this.vast]) f?.over(p => terrain.groundShape(p), wild);
+    const { ground } = this.play; this.trail = new Trail({ height: (x, z) => ground.height(x, z), groomed: (x, z) => ground.surface(x, z, 0) }); this.shelf = new TrailStore(this.trail);
+    const asked = globalThis.location?.search ?? '', stored = !/[?&]test\b/.test(asked) || /[?&]trail=1/.test(asked); // a check begins on clean snow, whatever the page before it left; trail=1: there too it comes back
+    if (!/[?&]trail=0/.test(asked)) { // ?trail=0: it goes with the maps as before, to compare
+      for (const f of [this.near, this.mid, this.wide]) if (f) f.trail = this.trail;
+      if (stored) this.shelf.load().then(have => { if (!have) return; this.wind.due += this.trail.before; this.relaid(); });
+      if (stored) globalThis.addEventListener?.('pagehide', () => { this.trail.lift(); this.shelf.save(); });
+      this.keeps = true; this.stored = stored; if (this.history) this.history.his = this.trail;
+      this.far = new FarTrail(terrain, this.trail, this.renderer); terrain.sheet.parent.add(this.far.mesh);
+    }
     this.relight();
   }
+  /** His trail is another one than the maps know (read from the store, or the groomer has been out): they take all of it anew. */
+  relaid() { for (const f of [this.near, this.mid, this.wide]) f?.reset(); const far = this.history?.levels[2]; if (far) far.x = null; }
   /** He lands. impact: metres per second. */
   land(impact) { this.hit = Math.max(this.hit ?? 0, impact); }
   /** Something of his body strikes the snow. e: { point, force, speed, material }. */
@@ -216,6 +232,7 @@ export class WobbleSnow {
   shows = 0.8; // how much thinner the cloud is between the camera and him
   shoves = 1.7; // how much of the snow he shoves before him in a stop is seen: loose it takes more room than where it lay
   remade = []; // how often each of the pictures of earlier riders had been made when the maps last asked them
+  running = []; // slides on their way down (slide.js)
   steps = []; // boots that come down, from play.js
   body = new Body(); // his own, while he falls
   step() {
@@ -224,21 +241,31 @@ export class WobbleSnow {
     this.left = 0; this.fast = false;
     if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
     this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value); this.gust = this.wind.gust;
+    if (this.keeps && !this.film) { this.#night(); if (this.stored) this.shelf.step(dt); }
     this.on = (r.sink != null || r.stance === 'ride' || r.stance === 'still') && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
     this.last = null;
+    // Slides on their way down: a picture stamps the strip that one of them has passed, by turns, or four of them at once cost an eighth of the frames. One he leaves behind is finished in one go, and far from it (after a jump) the trail lays it again.
+    let next = null, most = 0.12; const eye = play.rider.pos; this.running = this.running.filter(l => { const far = Math.hypot(l.s.x - eye.x, l.s.z - eye.z); const by = (eye.x - l.s.x) * l.s.dx + (eye.z - l.s.z) * l.s.dz, beside = Math.abs((eye.z - l.s.z) * l.s.dx - (eye.x - l.s.x) * l.s.dz), caught = beside < l.s.half + 0.8 && by > l.at - 0.9 - 1.5 * dt * r.vel.length() && by < l.s.reach + 1; if (caught || (far > 45 && far < 250)) pushes.push(lays(l.s, l.at, l.s.reach)); return far <= 45 && !caught; }); // where he catches up with one its end is laid before his board gets there, never behind it into his trail
+    for (const l of this.running) { l.t += dt; l.to = l.t >= lasts(l.s.reach, l.s.fast) ? l.s.reach : front(l.s.reach, l.t, l.s.fast); const due = l.to - l.at + (l.to === l.s.reach ? 0.12 : 0) + (l.at ? 0 : 1); if (due > most) { most = due; next = l; } }
+    if (next) { pushes.push(lays(next.s, next.at, next.to)); next.at = next.to; if (next.to === next.s.reach) this.running.splice(this.running.indexOf(next), 1); }
     if (this.on) {
       const now = this.#board();
       if (Number.isFinite(now.a[0] + now.a[1] + now.a[2] + now.q.x + now.q.w)) { // a place that is no number keeps the graphics chip counting for ever
         this.last = now;
-        const from = before && before.at.distanceTo(now.at) < 4 ? before : now;
+        const from = before && before.at.distanceTo(now.at) < Math.min(4, 0.6 + 2.5 * dt * r.vel.length()) ? before : now; // farther than he can have come: he was set down there
+        if (from === now) this.trail.lift();
         // What he shoves before him while the board lies across (r.heap, src/rider.js): first the bank, then the board that clears its own place in it. It stays where he comes to rest.
         const S = new THREE.Vector3(...now.S), goes = new THREE.Vector3().subVectors(now.at, from.at).dot(S), side = Math.abs(goes) > 0.002 ? Math.sign(goes) : this.bank?.side ?? 0,
-          up = play.ground.normal(now.at.x, now.at.z, (this.up5 ??= new THREE.Vector3())), rests = clamp(REST - ((up.x * S.x + up.z * S.z) * side) / up.y, 0.3, 0.95), high = r.grounded ? Math.sqrt(((r.heap ?? 0) * this.shoves) / (0.26 + 0.5 / rests)) : 0; // so much snow, lying as steep as it can
+          up = play.ground.normal(now.at.x, now.at.z, (this.up5 ??= new THREE.Vector3())), drops = ((up.x * S.x + up.z * S.z) * side) / up.y, rests = clamp(REST - drops, 0.3, 0.95), high = r.grounded ? Math.sqrt(((r.heap ?? 0) * this.shoves) / (0.26 + 0.5 / rests)) * (1 - 0.45 * clamp((drops - 0.15) / 0.45, 0, 1)) : 0; // so much snow, lying as steep as it can; on a steep hill most of it runs away (`slides` in throw.js)
         if (high > 0.04 && side && goes) { const was = this.bank?.side === side ? this.bank.high : high; pushes.push({ kind: 6, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: high, radius: side, was }); this.bank = { high, side, rest: 0.8 }; }
         else if (this.bank && (this.bank.rest -= dt) < 0) this.bank = null;
-        if (r.grounded && (this.bank || from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: this.bank ? clamp(1 - high / 0.12, 0, 1) : 1 }); // the bank is what he shoves aside: a rim of the board's own on top of it stood there in ribs
+        if (!this.film) { if (r.grounded) this.trail.add(now.a, now.T, now.S, high > 0.04 ? high * side : 0, this.wind.due, Math.max(0, (r.sink ?? 0) - this.less)); else this.trail.lift(); }
+        const went = Math.hypot(now.at.x - from.at.x, now.at.z - from.at.z), before1 = from === now ? 0 : from.slip ?? 0; // how much of his way goes to the board's right; it changes over some 30 cm, so the walls of his trail change little by little too
+        now.slip = went < 0.002 ? before1 : before1 + (Math.max(-1, Math.min(1, ((now.at.x - from.at.x) * now.S[0] + (now.at.z - from.at.z) * now.S[2]) / went)) - before1) * (from.slip === undefined || from === now ? 1 : 1 - Math.exp(-went / 0.3));
+        if (r.grounded && (this.bank || from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: this.bank ? clamp(1 - high / 0.12, 0, 1) : 1, slips: [from.slip ?? now.slip, now.slip] }); // the bank is what he shoves aside: a rim of the board's own on top of it stood there in ribs
       }
     }
+    if (!this.last) this.trail.lift();
     if (play.falling && this.lies) { // he lies in the snow, or tumbles through it
       const world = play.figure.world, now = this.#board(), flat = now.q.w === now.q.w && new THREE.Vector3(0, 1, 0).applyQuaternion(now.q).y > 0.5;
       pushes.push(...this.body.presses(world, (x, z) => this.lies.top(x, z), PUSHES - 9));
@@ -257,20 +284,27 @@ export class WobbleSnow {
     if (Number.isFinite(x + z)) this.#air(e, dt, before, pushes);
     this.device.queue.submit([e.finish()]);
     const day1 = this.terrain.snowDay, state = day1.state; this.look.used.value = this.film ? 0 : clamp((state.tracked - 0.1) / 0.4, 0, 1) * (1 - state.fresh) * (1 - (h?.buried ?? 0));
+    if (this.far) { this.far.mesh.visible = !this.film; this.far.step(this.near.mid, this.wind.due); }
     this.look.follow(this.cam.position, this.near.mid, this.mid?.mid, this.wide.mid, this.vast.mid);
-    const { corner, cell } = this.powder.now;
-    this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / (BOX * cell), this.powder.started ? 1 : 0);
+    const { corner, size } = this.powder.now;
+    this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / Math.max(size, 1), this.powder.shades && this.powder.started ? 1 : 0);
+  }
+  /** The groomers go out once in the evening: nothing he left on a run before is there afterwards. Also when the clock is turned by hand past their hour. */
+  #night() {
+    const hour = this.terrain.snowDay.clock?.hour, was = this.hourWas; this.hourWas = hour; if (hour === undefined || was === undefined) return;
+    const on = ((hour - was + 36) % 24) - 12, to = (GROOMS - was + 24) % 24; if (!(on > 0 && to > 0 && to <= on)) return;
+    this.trail.lift(); this.trail.wiped = this.trail.count;
+    const { x, z } = this.play.at, r = WIDE.size / 2; if (this.trail.touching(x - r, z - r, x + r, z + r, this.wind.due).length || this.trail.count) this.relaid();
   }
   #height = (x, z) => this.play.ground.height(x, z) + this.rise;
   /** Behind the loading screen: the browser learns to throw snow before the first hard stop and the first landing. None of it reaches the graphics chip. */
   rehearse({ x, z }) {
-    const { powder } = this, put = this.throws, V = (...a) => new THREE.Vector3(...a), G = V(0, 1, 0), kinds = [powder.grain, powder.clump].map(k => [k, k.next]), S = V(1, 0, 0), T = V(0, 0, -1), N = V(-0.5, 0.86, 0);
+    const { powder } = this, put = this.throws, V = (...a) => new THREE.Vector3(...a), G = V(0, 1, 0), kinds = [powder.handfuls, powder.clots].map(k => [k, k.next, k.last]), S = V(1, 0, 0), T = V(0, 0, -1), N = V(-0.5, 0.86, 0);
     this.rise = 0;
     const at = V(x, this.#height(x, z) - 0.1, z), vel = V(8, 0, 6), was = { at: at.clone().addScaledVector(vel, -1 / 60), T, S };
-    for (let i = 0; i < 40; i++) { put.board(was, { at, T, S, N }, vel, G, 1 / 60, 1, i % 2 ? 0.3 : 0); put.plough(at, vel, 0.3, 1 / 60, G); powder.lumps.length = 0; }
-    for (let i = 0; i < 3; i++) { put.splash(at, 0.34, 1, 0.2, vel, V(0.6, 0.5, 0.6), G); put.wave(at, vel, 1, 1, G); powder.lumps.length = 0; }
-    powder.pushes.length = 0;
-    for (const [k, next] of kinds) { k.next = next; k.fresh = 0; }
+    for (let i = 0; i < 40; i++) { put.board(was, { at, T, S, N }, vel, G, 1 / 60, 1, i % 2 ? 0.3 : 0); put.plough(at, vel, 0.3, 1 / 60, G); }
+    for (let i = 0; i < 3; i++) { put.splash(at, 0.34, 1, 0.2, vel, V(0.6, 0.5, 0.6), G); put.splash(at, 0.34, 1, 0.2, vel, V(0.6, 0.5, 0.6), G, S); put.wave(at, vel, 1, 1, G); }
+    for (const [k, next, last] of kinds) { k.next = next; k.last = last; k.fresh = 0; k.s.fill(-1e4); }
   }
   /** Everything that flies, one picture on. */
   #air(e, dt, before, pushes) {
@@ -278,15 +312,20 @@ export class WobbleSnow {
     ground.normal(at.x, at.z, G);
     this.rise = !Number.isFinite(at.x + at.z) ? 0 : rag ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
     const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws, was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
-      vel = dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
-    was.copy(at); put.high = play.first ? this.own : 1;
+      vel = !!rag !== !!this.fell ? r.vel.clone() : dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
+    was.copy(at); put.high = play.first ? this.own : 1; // (as he begins to fall the point that stands for him jumps from the board to the middle of his body: taken for speed, that threw a fountain of snow over his head)
     vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground
     this.time += dt;
     if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
       const v = a => new THREE.Vector3(...a);
       if (now && before && r.grounded && before.at.distanceTo(now.at) < 4) put.board({ at: before.at, T: v(before.T), S: v(before.S) }, { at: now.at, T: v(now.T), S: v(now.S), N: v(now.S).cross(v(now.T)) }, vel, G, dt, soft, this.bank?.rest === 0.8 ? this.bank.high : 0);
-      if (this.hit > 1.5 && (now || rag)) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.34, clamp(this.hit / 5, 0.3, 1.5), clamp(this.hit / 14, 0.05, 0.26) * soft, vel, sky.key, G); }
-      if (rag) { if (!this.fell) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.36, clamp(0.5 + vel.length() / 14, 0.4, 1.4), 0.2 * soft, vel.clone().multiplyScalar(0.5), sky.key, G); put.wave(p, vel, Math.min(1.4, 0.4 + vel.length() / 12) * soft, soft, G); } const p = at.clone(); p.y = Math.min(p.y, height(p.x, p.z) + 0.2); put.plough(p, vel, 0.3, dt, G); }
+      if (now && r.grounded) { const s = put.slides({ at: now.at, T: v(now.T) }, vel, G, dt, soft, this.bank?.high ?? 0); if (s) { this.running.push({ s, t: 0, at: 0 }); if (!this.film) this.trail.slid(s); } } else put.loose = 0;
+      if (this.hit > 1.5 && (now || rag)) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.34, clamp(this.hit / 5, 0.3, 1.5), clamp(this.hit / 14, 0.05, 0.26) * soft, vel, sky.key, G, now && !rag ? v(now.S) : null); }
+      if (rag) {
+        const p = at.clone(), y = height(p.x, p.z), lies = p.y < y + 0.5; p.y = y; if (!this.fell) this.down = false;
+        if (lies && !this.down) { this.down = true; const hard = vel.length(); put.splash(p, 0.36, clamp(0.4 + hard / 16, 0.4, 1.2), 0.24 * soft, vel, sky.key, G); put.wave(p, vel, Math.min(1.4, 0.4 + hard / 12) * soft, soft, G); } // the moment he hits the snow, not the moment he loses his balance
+        if (lies) { p.y = Math.min(at.y, y + 0.2); put.plough(p, vel, 0.3, dt, G); }
+      }
       for (const e of this.blows) {
         const hit = Math.min((e.force / 260) ** 0.6, 1.5), p = new THREE.Vector3(e.point.x, height(e.point.x, e.point.z), e.point.z);
         if (hit > 0.35 && Number.isFinite(p.x + p.y + p.z)) put.wave(p, vel, hit * soft, soft, G);
@@ -297,20 +336,23 @@ export class WobbleSnow {
     if (this.rolls?.length) { const { a, radius } = this.rolls[0], { b } = this.rolls.at(-1); if (dt > 0) put.plough(new THREE.Vector3(...b), new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(Math.max(dt, 1 / 120)).clampLength(0, 8), radius, dt, G, 0.12); this.rolls.length = 0; }
     const full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1); // how much of the light is the sun's
     this.fell = !!rag; this.hit = 0; this.blows.length = 0;
-    this.o = { dt, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
+    this.o = { dt, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), dimC: [a, b, c].map((v, i) => v * look.filled.value * look.tinted.value.getComponent(i) * (1 + look.velvet.value.w * PALE[i])), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, pale: look.velvet.value.w, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
     powder.gust = this.gust;
     for (const l of this.layers) l.step?.(e, this.o);
   }
   /** How far the snow under his board stands over the survey: he rides over the mounds one sees, the faster the more of them he goes straight through. The board tips over them too (q: how it lies, turned here). Only what is drawn: the ride itself (src/rider.js) knows nothing of it. */
   carries(at, r, dt, q) {
     const { ground } = this.play, wild = wildAt(ground, at.x, at.z), nose = NOSE.set(0, 0, -1).applyQuaternion(q), v = r.vel.length(), dx = nose.x * 0.55, dz = nose.z * 0.55, on = r.grounded && !r.flip;
-    const mid = on ? drift(at.x, at.z, wild) : 0, fore = on ? drift(at.x + dx, at.z + dz, wild) : 0, back = on ? drift(at.x - dx, at.z - dz, wild) : 0, goal = (mid + fore + back) / 3, tip = Math.atan((fore - back) / 1.1);
+    const ahead = on ? 1 / (3 + v / 0.7) : 0, x = at.x + r.vel.x * ahead, z = at.z + r.vel.z * ahead; // it follows half a metre late (k, below), so it looks that far ahead: before, the board hung in the foot of every mound and its trail on a run was a trench a hand deep
+    const mid = on ? drift(x, z, wild) : 0, fore = on ? drift(x + dx, z + dz, wild) : 0, back = on ? drift(x - dx, z - dz, wild) : 0, goal = (mid + fore + back) / 3, tip = Math.atan((fore - back) / 1.1);
     const far = !this.carried || this.carried.distanceTo(at) > 4, was = this.raised, k = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 1.5) * dt), k2 = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 8) * dt);
     this.carried = (this.carried ?? new THREE.Vector3()).copy(at); this.raised += (goal - this.raised) * k; this.tips += (tip - this.tips) * k2;
     q.multiply(TIP.setFromAxisAngle(ACROSS, this.tips)); this.bumps.step(dt, this.raised, far || !r.grounded, r, ground, this.look.used.value);
-    return this.raised;
+    // On a groomed run he is drawn less deep than he feels it: real boards cut one to three centimetres into it in a glide and six in a hard stop. And what a day of riders has left there lies a finger high.
+    const firm = on ? clamp(-0.25 + 1.25 * ground.surface(at.x, at.z, 0), 0, 1) : 0, less = (r.sink ?? 0) * 0.4 * firm + 0.008 * firm * this.look.used.value; this.less += (less - this.less) * k2;
+    return this.raised + this.less;
   }
-  raised = 0; rise = 0; tips = 0; bumps = new Bumps();
+  less = 0; raised = 0; rise = 0; tips = 0; bumps = new Bumps();
   /** The ground as somebody on foot meets it: the survey with the drifts of the wind on it, as it is drawn. */
   onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + drift(x, z, wildAt(ground, x, z)) }); }
   /** He stands again: on the same height as he lay, and from there on over the mounds. */

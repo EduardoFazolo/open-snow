@@ -6,7 +6,7 @@ export class Wind {
   fell = 0; // metres a flake of 1 m/s has fallen
   snowing = 0;
   hurry = 1; // how much faster than life the snow buries things
-  due = 0; // how much snow has come down for the tracks to take; one full unit fills an open trench by 3 cm, a sheltered one by up to 45
+  due = 0; // how much snow has come down for the tracks to take; one full unit fills an open trench by 3 cm, a sheltered one by up to 45. On a calm dry day nothing falls and nothing blows: sun and settling take a whole day for a third of a unit, so a trail stays as long as anybody rides
   time = 0;
   open = 1; // how much of the wind reaches this place: more on a ridge than in a hollow (`reaches`)
   squall = 0; // 0 to 1: a gust that comes through, lifts the loose snow for some seconds and is gone
@@ -29,6 +29,6 @@ export class Wind {
     this.blows = this.gust * Math.sqrt(Math.max(snowing, Math.min(1, Math.max(0, (wind - 1) / 3))));
     this.carried += this.gust * dt;
     this.fell += dt;
-    this.due += dt * this.hurry * 0.004 * (0.35 + snowing + 0.12 * this.gust);
+    this.due += dt * this.hurry * 0.004 * (0.001 + 1.35 * snowing + 0.12 * this.blows);
   }
 }

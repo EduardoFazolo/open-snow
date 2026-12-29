@@ -1,242 +1,216 @@
-import { NOISE, DITHER, SOAK } from './noise.js';
-import { PLACES } from './sky.js';
 import { NEAR, WIDE } from './look.js';
-// Snow in the air: the port of powder/ and airborne of wobble-fx (MIT, see LICENSE). A box of air travels with him; its floor leans as the mountain does, so all of it lies where snow can fly.
-// Speeds in the box are kept against that leaning floor (up = away from it, straight upwards), which makes the ground a flat floor for the air.
-// The air: Jos Stam, "Stable Fluids" (1999); swirls put back after Fedkiw, Stam, Jensen (2001); edges kept after Selle and others (2008); light from grain to grain after Wrenninge, Kulla, Lundqvist (2013).
-export const MOST = 48; // pushes at once
-export const HEAD = 19; // rows of four numbers before the pushes
-export const DRAG = 0.35;
-const TUNE = { weight: 0.9, fall: 0.16, curl: 16, drag: DRAG, thin: 0.38 }, THICK = '9.0';
+// Thrown snow (powder.js). It flies as handfuls: each is a few dozen crumbs that left the edge together, on one arc. A handful opens as it flies while its crumbs keep their size,
+// so the dense foot, the holes, and the single pieces beyond them come by themselves. The big clots are blocks cut by planes, every one another.
+// How the light gets through: "Deep opacity maps" (Yuksel and Keyser 2008), four layers seen from the sun.
+export const CELLS = 7; // crumbs from the middle of a handful to its rim
+export const TILE = 22; // crumbs across the tile they come from
+export const LIES = 60; // seconds until what lies there is gone at the latest
+export const ROWS = 18;
 const AIR = `
-struct Push { a: vec4<f32>, b: vec4<f32>, way: vec4<f32> } // from a to b; a.w: how wide, b.w: how fast air leaves its middle, way: the speed all of it shares, way.w: how much dust
-struct Air { n: vec3<f32>, cell: f32, corner: vec3<f32>, dt: f32, lean: vec2<f32>, mid: vec2<f32>, corner0: vec3<f32>, cell0: f32, lean0: vec2<f32>, mid0: vec2<f32>, sun: vec3<f32>, count: f32, breeze: vec3<f32>, gust: f32, keep: vec4<f32>, rings: vec4<f32>,
-  sunC: vec4<f32>, skyC: vec4<f32>, eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, back: vec4<f32>, view: vec4<f32>, deep: vec4<f32>, live: vec4<f32>, him: vec4<f32>, push: array<Push, ${MOST}>, still: vec4<f32>, slid1: vec4<f32>, slid2: vec4<f32> }
-@group(0) @binding(0) var<uniform> A: Air;
-fn toGrid(p: vec3<f32>) -> vec3<f32> { return vec3<f32>(p.x - A.corner.x, p.y - A.corner.y - dot(A.lean, p.xz - A.mid), p.z - A.corner.z) / A.cell; }
-fn oldGrid(p: vec3<f32>) -> vec3<f32> { return vec3<f32>(p.x - A.corner0.x, p.y - A.corner0.y - dot(A.lean0, p.xz - A.mid0), p.z - A.corner0.z) / A.cell0; }
-fn wayGrid(v: vec3<f32>) -> vec3<f32> { return vec3<f32>(v.x, v.y - dot(A.lean, v.xz), v.z) / A.cell; }
-fn toWorld(g: vec3<f32>) -> vec3<f32> { let q = A.corner.xz + g.xz * A.cell; return vec3<f32>(q.x, A.corner.y + g.y * A.cell + dot(A.lean, q - A.mid), q.y); }
-fn within(g: vec3<f32>) -> bool { return all(g > vec3<f32>(0.0)) && all(g < A.n); }
-fn inward(g: vec3<f32>) -> f32 { let d = min(g, A.n - g) * A.cell; return smoothstep(0.0, 0.4, min(d.x, d.z)) * smoothstep(0.0, 0.4, (A.n.y - g.y) * A.cell); }`;
+struct Air { now: vec4<f32>, eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, back: vec4<f32>, view: vec4<f32>, sun: vec4<f32>, sunC: vec4<f32>, skyC: vec4<f32>, rings: vec4<f32>, wind: vec4<f32>, him: vec4<f32>,
+  sa: vec4<f32>, sb: vec4<f32>, sd: vec4<f32>, floor1: vec4<f32>, hill: vec4<f32>, dim: vec4<f32> } // sa, sb: across the picture from the sun and its corner; sd: 1 / its width, where it begins in depth, layers a metre; floor1: corner and width of the shade on the snow; dim: the light flat snow gets in the shade here, w: 1 where a high sun is what lights this place, 0 in the shade and under a low one
+@group(0) @binding(0) var<uniform> A: Air;`;
 const MAPS = (a, s) => `
 @group(0) @binding(${a}) var nearH: texture_2d<f32>; @group(0) @binding(${a + 1}) var wideH: texture_2d<f32>; @group(0) @binding(${s}) var round1: sampler;
 fn byNear(p: vec2<f32>) -> f32 { return 1.0 - smoothstep(${NEAR.sure[0]}, ${NEAR.sure[1].toFixed(1)}, max(abs(p.x - A.rings.x), abs(p.y - A.rings.y))); }
 fn snowHeight(p: vec2<f32>, gap: f32) -> f32 {
   let k = byNear(p); var h = 0.0; if (k < 1.0) { h = textureSampleLevel(wideH, round1, p / ${WIDE.size}.0, max(0.0, log2(gap * ${(WIDE.n / WIDE.size).toFixed(1)}))).r; }
   if (k > 0.0) { h = mix(h, textureSampleLevel(nearH, round1, p / ${NEAR.size}.0, max(0.0, log2(gap * ${(NEAR.n / NEAR.size).toFixed(1)}))).r, k); } return h; }`;
-const SHADE = (a) => `
+const SHADE = a => `
 @group(0) @binding(${a}) var nearL: texture_2d<f32>; @group(0) @binding(${a + 1}) var wideL: texture_2d<f32>;
-fn pastSnow(p: vec3<f32>) -> f32 { // how much sun reaches a point in the air: none below the height the snow shades
+fn pastSnow(p: vec3<f32>, soft: f32) -> f32 { // how much sun reaches a point in the air: none below the height the snow shades
   let k = byNear(p.xz); var h = 0.0; if (k < 1.0) { h = textureSampleLevel(wideL, round1, p.xz / ${WIDE.size}.0, 0.0).b; } if (k > 0.0) { h = mix(h, textureSampleLevel(nearL, round1, p.xz / ${NEAR.size}.0, 0.0).b, k); }
-  return smoothstep(-0.018, 0.018, p.y - snowHeight(p.xz, 0.02) + 0.010 - h); }`;
-// Dust is in a few of a hundred blocks of 4 x 4 x 4 cells, so only the blocks on the list `awake` makes are worked out: those near dust or a push. Everywhere else every picture holds 0 in all four numbers,
-// and whoever reads the wind or the noise's way there gets the air that nothing stirs (`still`, `slid1`, `slid2`: numbers of this moment, so nothing old can lie there). Two pictures long a block that fell asleep is on the list only to be wiped, as each map has two copies.
-export const BLOCKS = [24, 9, 24], ALL = 24 * 9 * 24;
-const LIST = '@group(0) @binding(14) var<storage, read> list: array<u32>;';
-const BLOCK = (more = '') => `@compute @workgroup_size(4, 4, 4) fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) here1: vec3<u32>${more}) {
-  if (group.x >= min(list[0], ${ALL}u)) { return; } let asked = list[group.x + 1u]; let block = vec3<u32>(asked & 31u, (asked >> 5u) & 31u, (asked >> 10u) & 31u); let c = vec3<i32>(block * 4u + here1); let g = vec3<f32>(c) + 0.5; let wakes = asked >= 32768u; _ = A.cell;`; // the last only so that every program asks for the same numbers
-const REST = (...outs) => ` if (!wakes) { ${(outs.length ? outs : ['out1']).map(o => `textureStore(${o}, c, vec4<f32>(0.0));`).join(' ')} return; }`;
-const CELL = `${LIST}\n${BLOCK()}${REST()}`;
-const AIRY = `fn airy(v: vec4<f32>) -> vec3<f32> { return v.xyz + (1.0 - v.w) * A.still.xyz; } // w: 1 where the wind is worked out, 0 where nothing stirs it
-fn windAt(c: vec3<i32>) -> vec3<f32> { return airy(textureLoad(wind, clamp(c, vec3<i32>(0), vec3<i32>(A.n) - 1), 0)); }`;
-// Of all that pushes most reaches only a few cells: each block of 4 x 4 x 4 cells first finds out together what can touch it. far: how many widths a push reaches.
-const TOUCHES = (far, more) => `fn touches(q: Push, m: vec3<f32>) -> bool { let e = 1.0 + abs(A.lean.x) + abs(A.lean.y); let ab = q.b.xyz - q.a.xyz; let away = m - q.a.xyz - ab * clamp(dot(m - q.a.xyz, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0); return length(away) <= q.a.w * ${far} + (${more} + 1.55 * sqrt(2.0 + e * e)) * A.cell; }`;
-const FEW = far => `
-var<workgroup> some1: array<atomic<u32>, 2>; ${LIST}
-${TOUCHES(far, '0.0')}
-${BLOCK(', @builtin(local_invocation_index) nr: u32')}
-  if (wakes && nr < u32(min(i32(A.count), ${MOST}))) { if (touches(A.push[nr], toWorld(vec3<f32>(block) * 4.0 + 2.0))) { atomicOr(&some1[nr >> 5u], 1u << (nr & 31u)); } }
-  workgroupBarrier();${REST()}`, EACH = 'for (var word = 0u; word < 2u; word++) { var left1 = atomicLoad(&some1[word]); for (var k1 = 0; k1 < 32 && left1 != 0u; k1++) { let i = word * 32u + firstTrailingBit(left1); left1 &= left1 - 1u;';
-const T3 = (i, name) => `@group(0) @binding(${i}) var ${name}: texture_3d<f32>;`, OUT = (i, format, name = 'out1') => `@group(0) @binding(${i}) var ${name}: texture_storage_3d<${format}, write>;`, SMOOTH = i => `@group(0) @binding(${i}) var smooth1: sampler;`;
-const AT = name => `fn ${name}At(c: vec3<i32>) -> vec4<f32> { return textureLoad(${name}, clamp(c, vec3<i32>(0), vec3<i32>(A.n) - 1), 0); }`;
-const X = 'vec3<i32>(1, 0, 0)', Y = 'vec3<i32>(0, 1, 0)', Z = 'vec3<i32>(0, 0, 1)';
-const NEAREST = `let ab = q.b.xyz - q.a.xyz; let away = p - q.a.xyz - ab * clamp(dot(p - q.a.xyz, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0); let r = length(away) / q.a.w;`;
-
-/** Which blocks are worked out in this picture: within 8 cells of dust, or as far as the fastest air (25 m/s, see `press`) takes it at once, and where something pushes. dusty: one bit for each block of the box as it lay a picture ago. */
-export const awake = `${AIR}@group(0) @binding(1) var<storage, read> dusty: array<u32>; @group(0) @binding(2) var<storage, read_write> ages: array<u32>; @group(0) @binding(3) var<storage, read_write> list: array<atomic<u32>>;
-${TOUCHES('2.0', '4.0')}
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(id >= vec3<u32>(${BLOCKS.join('u, ')}u))) { return; }
-  let mid = vec3<f32>(id) * 4.0 + 2.0; let p = toWorld(mid); let o = oldGrid(p); let wide = (2.0 + max(8.0, 25.0 * A.dt / A.cell + 1.0)) * A.cell; let tips = dot(abs(A.lean - A.lean0), vec2<f32>(wide)); let e = vec3<f32>(wide, wide + tips, wide) / A.cell0 - 0.01;
-  let low = vec3<i32>(floor(clamp((o - e) / 4.0, vec3<f32>(-1.0), vec3<f32>(99.0)))); let high = vec3<i32>(floor(clamp((o + e) / 4.0, vec3<f32>(-1.0), vec3<f32>(99.0)))); var some = false;
-  let first = u32(clamp(low.x, 0, 24)); let past = u32(clamp(high.x + 1, 0, 24)); let row = ((1u << past) - 1u) & ~((1u << first) - 1u);
-  for (var z = max(low.z, 0); z <= min(high.z, 23); z++) { for (var y = max(low.y, 0); y <= min(high.y, 8); y++) { some = some || (dusty[z * 9 + y] & row) != 0u; } }
-  for (var i = 0; i < min(i32(A.count), ${MOST}); i++) { some = some || touches(A.push[i], p); }
-  let k = (id.z * 9u + id.y) * 24u + id.x; let age = select(max(ages[k], 1u) - 1u, 3u, some); ages[k] = age;
-  if (age > 0u) { let at = atomicAdd(&list[0], 1u); if (at < ${ALL}u) { atomicStore(&list[at + 1u], id.x | (id.y << 5u) | (id.z << 10u) | select(0u, 32768u, some)); } } }`;
-/** How many groups that makes, never more than the box has; and a clean sheet for `feed` to say where dust is. */
-export const asked = `@group(0) @binding(0) var<storage, read> list: array<u32>; @group(0) @binding(1) var<storage, read_write> groups: array<u32>; @group(0) @binding(2) var<storage, read_write> dusty: array<u32>;
-@compute @workgroup_size(${9 * 24}) fn main(@builtin(local_invocation_index) i: u32) { dusty[i] = 0u; if (i == 0u) { groups[0] = min(list[0], ${ALL}u); groups[1] = 1u; groups[2] = 1u; } }`;
-/** What air cannot enter: the snow. */
-export const solids = `${AIR}${MAPS(1, 3)}${OUT(4, 'rgba8unorm')}
-${CELL} let p = toWorld(g); textureStore(out1, c, vec4<f32>(step(p.y, snowHeight(p.xz, 0.06)), 0.0, 0.0, 0.0)); }`;
-/** The wind carries itself: look upwind for what arrives here. */
-export const carryWind = `${AIR}${T3(1, 'wind')}${SMOOTH(2)}${OUT(3, 'rgba16float')}${AIRY}
-${CELL} let q = oldGrid(toWorld(g)); let came = q - A.dt * airy(textureSampleLevel(wind, smooth1, q / A.n, 0.0)) / A.cell0; var v = A.breeze; if (within(came)) { v = airy(textureSampleLevel(wind, smooth1, came / A.n, 0.0)); v.y += dot(A.lean0 - A.lean, v.xz); } textureStore(out1, c, vec4<f32>(v, 1.0)); }`;
-/** Axis and speed of the spin in each cell. */
-export const swirl = `${AIR}${T3(1, 'wind')}${OUT(2, 'rgba16float')}${AIRY}
-${CELL} let dx = windAt(c + ${X}) - windAt(c - ${X}); let dy = windAt(c + ${Y}) - windAt(c - ${Y}); let dz = windAt(c + ${Z}) - windAt(c - ${Z});
-  let spin = vec3<f32>(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x) * 0.5 / A.cell; textureStore(out1, c, vec4<f32>(spin, length(spin))); }`;
-/** Weight of the dust, swirls that the cells blur away, the breeze, and everything that pushes. */
-export const press = `${AIR}${T3(1, 'wind')}${T3(2, 'dust')}${T3(3, 'spin')}${T3(4, 'solid')}${SMOOTH(5)}${OUT(6, 'rgba16float')}${AT('spin')}${FEW('1.6')} let p = toWorld(g); var v = textureLoad(wind, c, 0).xyz; let q0 = oldGrid(p); if (within(q0)) { v.y -= A.dt * ${TUNE.weight} * min(2.0, textureSampleLevel(dust, smooth1, q0 / A.n, 0.0).r); }
-  let toward = vec3<f32>(spinAt(c + ${X}).a - spinAt(c - ${X}).a, spinAt(c + ${Y}).a - spinAt(c - ${Y}).a, spinAt(c + ${Z}).a - spinAt(c - ${Z}).a);
-  v += A.dt * ${TUNE.curl}.0 * A.cell * cross(toward / (length(toward) + 1e-3), textureLoad(spin, c, 0).xyz);
-  let b = (A.breeze.xz - v.xz) * (1.0 - exp(-A.dt * (0.4 + 0.25 * A.gust))); v.x += b.x; v.z += b.y;
-  ${EACH} let q = A.push[i]; ${NEAREST} if (r < 1.6) { var to = q.way.xyz + away / (length(away) + 0.01) * q.b.w; to.y -= dot(A.lean, to.xz); v = mix(v, to, exp(-r * r * 2.2) * 0.92); } } }
-  v *= exp(-A.dt * ${TUNE.drag}) * pow(mix(0.9, 1.0, inward(g)), A.dt * 60.0); v *= 1.0 - textureLoad(solid, c, 0).r; textureStore(out1, c, vec4<f32>(clamp(v, vec3<f32>(-25.0), vec3<f32>(25.0)), 1.0)); }`;
-/** How much more air flows out of each cell than into it; and, for `relax`, which of its six neighbours are snow (1) or outside (2), so that it need not look eight times. */
-export const pile = `${AIR}${T3(1, 'wind')}${T3(2, 'solid')}${OUT(3, 'rg32float')}${AIRY}${AT('solid')}
-fn kind(c: vec3<i32>, by: u32) -> u32 { if (c.y < 0 || solidAt(c).r > 0.5) { return 1u << by; } if (any(c < vec3<i32>(0)) || any(c >= vec3<i32>(A.n))) { return 2u << by; } return 0u; }
-fn speedAt(c: vec3<i32>) -> vec3<f32> { if (c.y < 0) { return vec3<f32>(0.0); } return windAt(c) * (1.0 - solidAt(c).r); }
-${CELL} textureStore(out1, c, vec4<f32>(0.5 * (speedAt(c + ${X}).x - speedAt(c - ${X}).x + speedAt(c + ${Y}).y - speedAt(c - ${Y}).y + speedAt(c + ${Z}).z - speedAt(c - ${Z}).z), f32(kind(c + ${X}, 0u) | kind(c - ${X}, 2u) | kind(c + ${Y}, 4u) | kind(c - ${Y}, 6u) | kind(c + ${Z}, 8u) | kind(c - ${Z}, 10u)), 0.0, 0.0)); }`;
-const PRESSURE = `${AT('solid')}
-fn pressureAt(c: vec3<i32>, here: f32) -> f32 { if (c.y < 0 || solidAt(c).r > 0.5) { return here; } if (any(c < vec3<i32>(0)) || any(c >= vec3<i32>(A.n))) { return 0.0; } return textureLoad(pressure, c, 0).r; }`;
-export const relax = `${AIR}${T3(1, 'pressure')}${T3(2, 'piled')}${OUT(3, 'r32float')}
-fn next(c: vec3<i32>, kinds: u32, by: u32, here: f32) -> f32 { let k = (kinds >> by) & 3u; if (k == 0u) { return textureLoad(pressure, c, 0).r; } return select(0.0, here, k == 1u); }
-${CELL} let h = textureLoad(pressure, c, 0).r; let d = textureLoad(piled, c, 0).rg; let k = u32(d.g); textureStore(out1, c, vec4<f32>((next(c + ${X}, k, 0u, h) + next(c - ${X}, k, 2u, h) + next(c + ${Y}, k, 4u, h) + next(c - ${Y}, k, 6u, h) + next(c + ${Z}, k, 8u, h) + next(c - ${Z}, k, 10u, h) - d.r) / 6.0, 0.0, 0.0, 0.0)); }`;
-export const settle = `${AIR}${T3(1, 'pressure')}${T3(2, 'solid')}${T3(3, 'wind')}${OUT(4, 'rgba16float')}${PRESSURE}
-${CELL} let h = textureLoad(pressure, c, 0).r; let slope = 0.5 * vec3<f32>(pressureAt(c + ${X}, h) - pressureAt(c - ${X}, h), pressureAt(c + ${Y}, h) - pressureAt(c - ${Y}, h), pressureAt(c + ${Z}, h) - pressureAt(c - ${Z}, h));
-  textureStore(out1, c, vec4<f32>((textureLoad(wind, c, 0).xyz - slope) * (1.0 - solidAt(c).r), 1.0)); }`;
-// The wind carries the dust. One trip blurs it, so go there, come back, and take off half of what the round trip got wrong.
-const SINKS = `- vec3<f32>(0.0, ${TUNE.fall}, 0.0)`;
-export const forward = `${AIR}${T3(1, 'dust')}${T3(2, 'wind')}${SMOOTH(3)}${OUT(4, 'r32float')}
-${CELL} let came = oldGrid(toWorld(g - A.dt * (textureLoad(wind, c, 0).xyz ${SINKS}) / A.cell)); textureStore(out1, c, vec4<f32>(select(0.0, textureSampleLevel(dust, smooth1, came / A.n, 0.0).r, within(came)), 0.0, 0.0, 0.0)); }`;
-export const backward = `${AIR}${T3(1, 'ahead')}${T3(2, 'wind')}${SMOOTH(3)}${OUT(4, 'r32float')}
-${CELL} let came = g + A.dt * (textureLoad(wind, c, 0).xyz ${SINKS}) / A.cell; textureStore(out1, c, vec4<f32>(textureSampleLevel(ahead, smooth1, came / A.n, 0.0).r, 0.0, 0.0, 0.0)); }`;
-/** The rest of that, what is new, and what thins out. */
-export const feed = `${AIR}${T3(1, 'dust')}${T3(2, 'ahead')}${T3(3, 'back1')}${T3(4, 'wind')}${T3(5, 'solid')}${SMOOTH(6)}${OUT(7, 'r32float')}@group(0) @binding(8) var<storage, read_write> dusty: array<atomic<u32>>;${FEW('2.0')} let p = toWorld(g); let was = oldGrid(p); let came = oldGrid(toWorld(g - A.dt * (textureLoad(wind, c, 0).xyz ${SINKS}) / A.cell)); var here = textureLoad(ahead, c, 0).r;
-  if (within(was)) { here += 0.5 * (textureSampleLevel(dust, smooth1, was / A.n, 0.0).r - textureLoad(back1, c, 0).r); }
-  var low = 1e3; var high = -1e3; let corner = vec3<i32>(floor(came - 0.5)); // never past the values it came came
-  for (var i = 0; i < 8; i++) { let q = corner + vec3<i32>(i & 1, (i >> 1u) & 1, (i >> 2u) & 1); var v = 0.0; if (all(q >= vec3<i32>(0)) && all(q < vec3<i32>(A.n))) { v = textureLoad(dust, q, 0).r; } low = min(low, v); high = max(high, v); }
-  here = clamp(here, low, high);
-  ${EACH} let q = A.push[i]; if (q.way.w > 0.0) { ${NEAREST} if (r < 2.0) { here += q.way.w * exp(-r * r * 2.6); } } } }
-  here = max(0.0, here * exp(-A.dt * ${TUNE.thin} * (1.0 + 0.35 * A.gust)) - A.dt * 0.012); here = min(4.0, here) * (1.0 - textureLoad(solid, c, 0).r) * pow(mix(0.92, 1.0, inward(g)), A.dt * 60.0); if (here > 0.0) { atomicOr(&dusty[block.z * 9u + block.y], 1u << block.x); } textureStore(out1, c, vec4<f32>(here, 0.0, 0.0, 0.0)); }`;
-/** How far each cell's noise has travelled since its turn began: it rides along, or it would slide over the cloud like a projected picture. Two copies take turns starting over. */
-export const stretch = `${AIR}${T3(1, 'one')}${T3(2, 'two')}${T3(3, 'wind')}${SMOOTH(4)}${OUT(5, 'rgba16float')}${OUT(6, 'rgba16float', 'out2')}
-fn far1(v: vec4<f32>, still: vec3<f32>) -> vec3<f32> { return v.xyz + (1.0 - v.w) * still; }
-${LIST}
-${BLOCK()}${REST('out1', 'out2')} let v = textureLoad(wind, c, 0).xyz; let came = oldGrid(toWorld(g - A.dt * v / A.cell)) / A.n; let went = A.dt * vec3<f32>(v.x, v.y + dot(A.lean, v.xz), v.z);
-  textureStore(out1, c, vec4<f32>((far1(textureSampleLevel(one, smooth1, came, 0.0), A.slid1.xyz) - went) * A.keep.x, 1.0)); textureStore(out2, c, vec4<f32>((far1(textureSampleLevel(two, smooth1, came, 0.0), A.slid2.xyz) - went) * A.keep.y, 1.0)); }`;
-/** Once for every eight cells: how much sun and sky gets through the cloud, and how much sun gets past the snow. */
-export const lighting = `${AIR}${MAPS(1, 3)}${SHADE(4)}${T3(6, 'dust')}${SMOOTH(7)}${OUT(8, 'rgba16float')}
-fn dustAlong(g: vec3<f32>, way: vec3<f32>, far: f32) -> f32 { var sum = 0.0; var stride = A.cell * 1.4; var t = stride * 0.55; let w = wayGrid(way);
-  for (var i = 0; i < 18; i++) { let c = g + w * t; if (t > far || !within(c)) { break; } sum += textureSampleLevel(dust, smooth1, c / A.n, 0.0).r * stride; t += stride; stride *= 1.12; } return sum; }
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let g = (vec3<f32>(id) + 0.5) * 2.0; if (any(g > A.n)) { return; }
-  textureStore(out1, vec3<i32>(id), vec4<f32>(0.0, exp(-dustAlong(g, A.sun, 5.0) * ${THICK} * 1.8), exp(-dustAlong(g, vec3<f32>(0.0, 1.0, 0.0), 2.5) * ${THICK} * 0.16), pastSnow(toWorld(g)))); }`;
-/** How much sun gets past the cloud to the snow under it. */
-export const cast = `${AIR}${MAPS(1, 3)}${T3(4, 'lit')}${SMOOTH(5)}@group(0) @binding(6) var out1: texture_storage_2d<rgba16float, write>;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = vec2<f32>(id.xy) + 0.5; if (any(q > A.n.xz)) { return; } let p = A.corner.xz + q * A.cell; let g = toGrid(vec3<f32>(p.x, snowHeight(p, 0.12), p.y)) + vec3<f32>(0.0, 0.8, 0.0);
-  let room = min(q, A.n.xz - q); let k = clamp(min(room.x, room.y) * 0.12, 0.0, 1.0) * step(0.0, g.y) * step(g.y, A.n.y); textureStore(out1, vec2<i32>(id.xy), vec4<f32>(mix(1.0, textureSampleLevel(lit, smooth1, g / A.n, 0.0).g, k), 0.0, 0.0, 1.0)); }`;
-/** Noise that fills space and repeats: a pile of soft balls in red, a finer pile in green (Steven Worley's noise; the numbers after PCG3D by Jarzynski and Olano). */
-export const billows = `
-@group(0) @binding(0) var out1: texture_storage_3d<rgba8unorm, write>;
-fn random3(cell: vec3<f32>, period: f32) -> vec3<f32> { let w = cell - floor(cell / period) * period; var v = vec3<u32>(w) + vec3<u32>(u32(period) * 131u, 17u, 59u); v = v * 1664525u + 1013904223u; v += v.yzx * v.zxy; v ^= v >> vec3<u32>(16u); v += v.yzx * v.zxy; return vec3<f32>(v >> vec3<u32>(8u)) / 16777216.0; }
-fn balls(q: vec3<f32>, period: f32) -> f32 { let p = q * period; let cell = floor(p); let f = p - cell; var nearest = 9.0;
-  for (var x = -1; x <= 1; x++) { for (var y = -1; y <= 1; y++) { for (var z = -1; z <= 1; z++) { let s = vec3<f32>(f32(x), f32(y), f32(z)); let d = s + random3(cell + s, period) - f; nearest = min(nearest, dot(d, d)); } } } return 1.0 - min(1.0, sqrt(nearest)); }
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let p = (vec3<f32>(id) + 0.5) / vec3<f32>(textureDimensions(out1)); let a = balls(p, 8.0); let b = balls(p, 16.0);
-  textureStore(out1, vec3<i32>(id), vec4<f32>(balls(p, 4.0) * 0.55 + a * 0.28 + b * 0.17, a * 0.5 + b * 0.3 + balls(p, 32.0) * 0.2, 0.0, 1.0)); }`;
-const SEEN = `
-fn farOf(d: f32) -> f32 { return select(1e5, A.deep.y / (d + A.deep.x), d > 1e-7); }`; // the game counts depth from 1 near the eye to 0 far away
-/** For every point of a smaller picture: walk along the line of sight and add up the snow. */
-export const march = `${AIR}${DITHER}${SEEN}${T3(1, 'dust')}${T3(2, 'lit')}${T3(3, 'one')}${T3(4, 'two')}${T3(5, 'balls3')}
-@group(0) @binding(6) var smooth1: sampler; @group(0) @binding(7) var round1: sampler; @group(0) @binding(8) var depth: texture_depth_2d; @group(0) @binding(9) var out1: texture_storage_2d<rgba16float, write>; @group(0) @binding(10) var out2: texture_storage_2d<r32float, write>;
-fn bumps(p: vec3<f32>) -> f32 { return textureSampleLevel(balls3, round1, p * 0.8515625, 0.0).r * 0.42 + textureSampleLevel(balls3, round1, p * 2.1015625, 0.0).g * 0.33 + textureSampleLevel(balls3, round1, p * 5.8984375, 0.0).g * 0.25; }
-fn scatters(c: f32, g: f32) -> f32 { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5); }
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let size = textureDimensions(out1); if (any(id.xy >= size)) { return; } let at = vec2<i32>(id.xy); let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(size); let z = farOf(textureLoad(depth, vec2<i32>(uv * vec2<f32>(textureDimensions(depth))), 0)); textureStore(out2, at, vec4<f32>(z, 0.0, 0.0, 0.0));
-  var ray = A.right.xyz * ((uv.x * 2.0 - 1.0) * A.right.w) + A.up.xyz * ((1.0 - uv.y * 2.0) * A.up.w) - A.back.xyz; let long = length(ray); ray /= long; let reach = z * long;
-  let g0 = toGrid(A.eye.xyz); let w = wayGrid(ray); let safe = select(w, vec3<f32>(1e-6), abs(w) < vec3<f32>(1e-6)); let one1 = -g0 / safe; let other = (A.n - g0) / safe; let near = min(one1, other); let past = max(one1, other);
-  var t = max(0.02, max(near.x, max(near.y, near.z))); let end = min(reach, min(past.x, min(past.y, past.z))); if (t >= end) { textureStore(out1, at, vec4<f32>(0.0, 0.0, 0.0, 1.0)); return; }
-  let full = max(A.cell * 0.7, (end - t) / A.deep.z); let c = dot(ray, A.sun); let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(ray, toHim / max(apart, 0.001))) / 0.8; let part = 1.0 - abs(A.keep.zw * 2.0 - 1.0); let sunshine = mix(A.sunC.rgb, vec3<f32>(dot(A.sunC.rgb, vec3<f32>(0.33))), 0.30);
-  var bounces = array<vec2<f32>, 4>(); { var b = 1.0; var s = 0.25; for (var k = 0; k < 4; k++) { bounces[k] = vec2<f32>(b, s * min(5.5, mix(scatters(c, 0.74 * b), scatters(c, -0.2 * b), 0.24))); b *= 0.42; s *= 0.62; } } // light that goes from grain to grain: each bounce is dimmer, but gets deeper and spreads wider
-  { let more = mix(2.1, 1.0, smoothstep(-0.2, 0.75, c)); for (var k = 1; k < 4; k++) { bounces[k].y *= more; } } // seen from the side or with the sun behind him, a cloud of snow is nearly as bright as the slope it came from: with his four bounces alone it was a lilac smoke before sunny snow (0.18 further down: what the sunny slope under it throws back)
-  var light = vec3<f32>(0.0); var clear = 1.0; t += full * select(1.0, 0.35, t < 0.6) * 0.25 * (f32(((id.x & 1u) * 2u) ^ ((id.y & 1u) * 3u)) + wbDither(vec2<f32>(id.xy >> vec2<u32>(1u)) + A.live.w)); // any two by two points start a quarter of a step apart, so their mean (see lay) is always the same: started by the pattern alone, a cloud before a dark glove had a weave
-  for (var i = 0; i < 110; i++) { if (t >= end || clear <= 0.015) { break; }
-    let p = A.eye.xyz + ray * t; let q = g0 + w * t; let u = q / A.n; let room = min(q, A.n - q) * A.cell; let here = textureSampleLevel(dust, smooth1, u, 0.0).r * smoothstep(0.0, 0.55, min(room.x, room.z)) * smoothstep(0.0, 0.4, (A.n.y - q.y) * A.cell)
-      * (1.0 - A.him.w * exp(-beside * beside * t * t) * (1.0 - smoothstep(apart - 0.8, apart, t))) * smoothstep(0.1, 0.7, t); // between the eye and him it is thinner, or he vanishes in his own cloud; right before the lens there is none: a few steps through it left a weave in the picture
-    let close = full * mix(0.35, 1.0, smoothstep(0.4, 1.8, t)); var stride = close * mix(1.0, 2.0, step(1.2, t)); // near the lens every step shows
-    if (here > 0.004) { stride = close;
-      let a = p + 0.43 + textureSampleLevel(one, smooth1, u, 0.0).xyz; let b = p + textureSampleLevel(two, smooth1, u, 0.0).xyz; let shape = 0.40 + (dot(part, vec2<f32>(bumps(a), bumps(b))) - 0.40) / length(part);
-      let left = clamp(0.5 + (shape - 0.40) * 5.2, 0.03, 1.0); let dense = clamp((here - (1.0 - left) * 0.80 * (1.0 + 0.9 * min(here, 2.2))) / left, 0.0, 4.0) * smoothstep(0.0, 0.10, here); // thin edges tear, and the thick middle has folds one sees into: left whole it was a fog without any form
-      if (dense > 0.002) {
-        let cell = textureSampleLevel(lit, smooth1, u, 0.0); let folds = max(0.0, bumps(select(b, a, part.x > part.y) + A.sun * 0.07) - 0.30) * min(1.0, here) * 2.4; let through = log(max(1e-4, cell.g)) - folds * ${THICK} * 0.42;
-        var sum = 0.0; for (var k = 0; k < 4; k++) { sum += bounces[k].y * exp(through * bounces[k].x); }
-        let kept = exp(-dense * ${THICK} * stride); light += clear * (1.0 - kept) * (sunshine * vec3<f32>(1.16, 1.25, 1.40) * (sum * 1.22 + 0.09) * cell.a + A.skyC.rgb * vec3<f32>(1.26, 1.18, 1.08) * mix(0.70, 1.75, cell.b) * (1.0 - 0.55 * min(1.0, folds)) * A.live.z); clear *= kept;
-      } }
-    t += stride; }
-  textureStore(out1, at, vec4<f32>(light, clear)); }`;
-/** The smaller picture over the whole one: sixteen points averaged, those at another distance count little. */
-export const lay = `${AIR}${SEEN}
-@group(0) @binding(1) var cloud: texture_2d<f32>; @group(0) @binding(2) var surface: texture_2d<f32>; @group(0) @binding(3) var depth: texture_depth_2d; @group(0) @binding(4) var smooth1: sampler;
-@vertex fn vert(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
-@fragment fn frag(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  let size = vec2<f32>(textureDimensions(cloud)); let uv = pos.xy / A.view.zw; let q = uv * size - 0.5; let f = fract(q); let cell = floor(q); let a0 = cell / size; let a1 = (cell + vec2<f32>(2.0, 0.0)) / size; let a2 = (cell + vec2<f32>(0.0, 2.0)) / size; let a3 = (cell + 2.0) / size; // corners where four points meet: each read gives all four
-  let k0 = textureGather(3, cloud, smooth1, a0); let k1 = textureGather(3, cloud, smooth1, a1); let k2 = textureGather(3, cloud, smooth1, a2); let k3 = textureGather(3, cloud, smooth1, a3); let one = vec4<f32>(1.0);
-  if (dot(k0 + k1 + k2 + k3, one) > 15.998) { discard; }
-  let far = farOf(textureLoad(depth, vec2<i32>(uv * vec2<f32>(textureDimensions(depth))), 0)); let wx0 = vec2<f32>(0.5 - 0.5 * f.x, 1.0 - 0.5 * f.x); let wx1 = vec2<f32>(0.5 + 0.5 * f.x, 0.5 * f.x); let wy0 = vec2<f32>(0.5 - 0.5 * f.y, 1.0 - 0.5 * f.y); let wy1 = vec2<f32>(0.5 + 0.5 * f.y, 0.5 * f.y);
-  let s0 = share(wx0, wy0, textureGather(0, surface, smooth1, a0), far); let s1 = share(wx1, wy0, textureGather(0, surface, smooth1, a1), far); let s2 = share(wx0, wy1, textureGather(0, surface, smooth1, a2), far); let s3 = share(wx1, wy1, textureGather(0, surface, smooth1, a3), far); let all1 = dot(s0 + s1 + s2 + s3, one);
-  let r = dot(textureGather(0, cloud, smooth1, a0), s0) + dot(textureGather(0, cloud, smooth1, a1), s1) + dot(textureGather(0, cloud, smooth1, a2), s2) + dot(textureGather(0, cloud, smooth1, a3), s3);
-  let g = dot(textureGather(1, cloud, smooth1, a0), s0) + dot(textureGather(1, cloud, smooth1, a1), s1) + dot(textureGather(1, cloud, smooth1, a2), s2) + dot(textureGather(1, cloud, smooth1, a3), s3);
-  let b = dot(textureGather(2, cloud, smooth1, a0), s0) + dot(textureGather(2, cloud, smooth1, a1), s1) + dot(textureGather(2, cloud, smooth1, a2), s2) + dot(textureGather(2, cloud, smooth1, a3), s3);
-  return vec4<f32>(vec3<f32>(r, g, b) / all1, 1.0 - (dot(k0, s0) + dot(k1, s1) + dot(k2, s2) + dot(k3, s3)) / all1); }
-fn share(x: vec2<f32>, y: vec2<f32>, z: vec4<f32>, far: f32) -> vec4<f32> { return vec4<f32>(x.x * y.y, x.y * y.y, x.y * y.x, x.x * y.x) / (0.02 + abs(log(z / far))) + 1e-5; }`; // the four in the order of a gather
-
-// ---- pieces: each remembers only where, when and how fast it started; its path follows from that
+  return smoothstep(-soft, soft, p.y - snowHeight(p.xz, 0.02) + 0.010 - h); }`;
 const EYES = `
-fn project(p: vec3<f32>) -> vec3<f32> { let r = p - A.eye.xyz; let z = -dot(r, A.back.xyz); return vec3<f32>(dot(r, A.right.xyz) / A.right.w, dot(r, A.up.xyz) / A.up.w, z); } // times the distance
-fn swirl1(p: vec3<f32>, t: f32) -> vec3<f32> { return vec3<f32>(wbWave(p.zy * 0.9 + vec2<f32>(t * 0.23, 7.0)), 0.6 * wbWave(p.xz * 0.8 + vec2<f32>(t * 0.19, 31.0)), wbWave(p.xy * 0.9 + vec2<f32>(t * 0.21, 57.0))); }`;
+fn farOf(d: f32) -> f32 { return select(1e5, A.view.w / (d + A.view.z), d > 1e-7); }
+fn project(p: vec3<f32>) -> vec3<f32> { let r = p - A.eye.xyz; return vec3<f32>(dot(r, A.right.xyz) / A.right.w, dot(r, A.up.xyz) / A.up.w, -dot(r, A.back.xyz)); }`; // times the distance; the game counts depth from 1 near the eye to 0 far away
+/** Where something is that was thrown: air brakes it (heavy: after how many seconds it has the speed of the air), it falls, the wind takes it along. powder.js does the same sum. */
+const FLOWN = `
+fn sinks(heavy: f32) -> f32 { return 9.81 * heavy * min(1.0, heavy / 0.3); }
+fn flown(s: vec3<f32>, v: vec3<f32>, t: f32, heavy: f32) -> vec3<f32> { let slowed = heavy * (1.0 - exp(-t / heavy)); return s + v * slowed + (A.wind.xyz - vec3<f32>(0.0, sinks(heavy), 0.0)) * (t - slowed); }`;
 const PIECES = '@group(0) @binding(6) var<storage, read> start: array<vec4<f32>>; @group(0) @binding(7) var<storage, read> thrown: array<vec4<f32>>;';
-/** Bright grains: air slows them almost at once, then they sink and go with the wind. */
-export const flyGrains = `${AIR}${NOISE}${SEEN}${MAPS(1, 3)}${SHADE(4)}${PIECES}${EYES}
-struct Grain { ab: vec4<f32>, how: vec4<f32>, color: vec4<f32> }
-@group(0) @binding(8) var<storage, read_write> out1: array<Grain>; @group(0) @binding(9) var depth: texture_depth_2d;
-fn flown(s: vec3<f32>, v: vec3<f32>, age: f32, heavy: f32, fall: f32, sail: f32) -> vec3<f32> { let slowed = heavy * (1.0 - exp(-age / heavy)); var p = s + v * slowed; p.y -= fall * (age - slowed); return p + A.breeze * 1.25 * sail * (age - slowed); }
+/** It comes down where its arc meets the snow: found once, in the picture in which it happens, and written down (rest: when, and how the eye stood to it). */
+const LANDS = (way, gap) => `
+    let p = ${way('age')}; if (p.y < snowHeight(p.xz, ${gap}) && p.y < ${way('max(0.0, age - 0.004)')}.y) { var low = max(0.0, age - A.now.y); var high = age;
+      for (var j = 0; j < 6; j++) { let m = (low + high) * 0.5; let q = ${way('m')}; if (q.y < snowHeight(q.xz, ${gap})) { high = m; } else { low = m; } } let hit = ${way('high')}; down = vec4<f32>(s.w + high, atan2(A.right.z, A.right.x), falls(hit.xz)); rest[k] = down; }`;
+/** Snow knows the hill: what lands skids on for a hand's breadth, turns into the fall line and runs down with the speed it came with, the farther the steeper it is, slower and slower until it lies. It never stops first: snow that began to run from rest came long after the board. All of it follows from the landing, so it costs one line and nobody has to remember where a piece was.
+ * v: how fast it came, fall: how steep the snow is there, pointing down the hill, run: metres it will go. Gives the way it has gone and how fast it still is. */
+const SLIDES = `
+fn falls(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(snowHeight(p - vec2<f32>(0.6, 0.0), 0.4) - snowHeight(p + vec2<f32>(0.6, 0.0), 0.4), snowHeight(p - vec2<f32>(0.0, 0.6), 0.4) - snowHeight(p + vec2<f32>(0.0, 0.6), 0.4)) / 1.2; }
+fn runs(fall: vec2<f32>, luck: f32, least: f32, most: f32) -> f32 { return smoothstep(0.20, 0.75, length(fall)) * (least + most * luck * luck * luck); }
+fn slid(v: vec2<f32>, fall: vec2<f32>, run: f32, t: f32, luck: f32) -> vec3<f32> { let way = fall / max(length(fall), 1e-4); let sets = max(dot(v, way), 2.0 * sqrt(run)); let u = min(1.0, t * sets / (2.0 * max(run, 0.01))); let dies = exp(-t / 0.22); let far = run * u * (2.0 - u); let fast = sets * (1.0 - u);
+  return vec3<f32>(v * 0.11 * (1.0 - dies) + way * far + vec2<f32>(-way.y, way.x) * sin(far * 1.4 + luck * 40.0) * 0.10 * min(1.0, far), length(v * 0.5 * dies + way * fast)); }`;
+const HELD = 'struct Held { at: vec4<f32>, how: vec4<f32>, more: vec4<f32> }'; // middle, half its width | radius of its crumbs, how thick the fine part is, 0 flies .. 1 lies, sunlight | how the eye stood as it came down, luck, age, which way it was thrown on the picture
+/** Every handful, one picture on. how: half its width at the start, how fast it opens, radius of its crumbs (0: nothing but dust), how thick the fine part begins; below 0: it belongs to a slide and runs so many metres. */
+export const flyHandfuls = `${AIR}${MAPS(1, 3)}${SHADE(4)}${PIECES}${FLOWN}${SLIDES}
+${HELD}
+@group(0) @binding(8) var<storage, read> how: array<vec4<f32>>; @group(0) @binding(9) var<storage, read_write> rest: array<vec4<f32>>; @group(0) @binding(10) var<storage, read_write> held: array<Held>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let most = arrayLength(&start); if (f32(id.x) >= A.live.y) { return; } let k = (u32(A.live.x) + id.x) % most; let s = start[k]; let v = thrown[k]; out1[id.x].color = vec4<f32>(0.0); out1[id.x].how = vec4<f32>(0.0);
-  let age = A.sunC.w - s.w; let luck = v.w; let life = 1.1 + 3.4 * luck * luck; if (age <= 0.0 || age > life) { return; }
-  let heavy = 0.20 + 0.42 * pow(fract(luck * 7.31), 2.0); let fall = 0.30 + 1.7 * heavy; let sail = 0.95 - 1.1 * heavy; let loose = smoothstep(0.05, 1.4, age);
-  let stray = swirl1(s.xyz * 1.3 + v.xyz * 0.35 + luck * 2.0, age) * 0.24 * loose + swirl1(s.xyz * 5.0 + v.xyz * 1.6 + luck * 9.0, age * 2.0) * 0.05 * loose; let now = flown(s.xyz, v.xyz, age, heavy, fall, sail) + stray; let before = flown(s.xyz, v.xyz, max(0.0, age - A.skyC.w), heavy, fall, sail) + stray;
-  let above = now.y - snowHeight(now.xz, 0.03); if (above < 0.0) { return; }
-  let b = project(now); let a = project(before); if (b.z < 0.12 || a.z < 0.1 || abs(b.x) > b.z * 1.05 || abs(b.y) > b.z * 1.05) { return; }
-  let half1 = A.view.zw * 0.5; let pb = b.xy / b.z * half1; let pa = a.xy / a.z * half1; let dims = vec2<f32>(textureDimensions(depth)); let uv = vec2<f32>(b.x / b.z, -b.y / b.z) * 0.5 + 0.5; if (farOf(textureLoad(depth, vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(0.9999)) * dims), 0)) < b.z - 0.03) { return; }
-  let far = distance(A.eye.xyz, now); let real = (0.0009 + 0.0022 * pow(fract(luck * 91.7), 5.0)) * half1.y / A.up.w / far; let disc = max(real, 1.15 * A.view.w / 1350.0); let streak = length(pb - pa); let cover = min(1.0, real * real / (disc * disc)) * disc / (disc + streak);
-  let flash = pow(abs(sin(A.sunC.w * (4.0 + 9.0 * luck) + luck * 60.0)), 24.0) * step(0.72, fract(luck * 13.7)) * 9.0 * A.deep.w; let behind = dot(normalize(v.xz + 1e-4), normalize(A.sun.xz)); let thin = smoothstep(0.1, 1.1, age); // one in a few catches the sun on a flat face
-  let g1 = 0.66; let toward = dot(normalize(now - A.eye.xyz), A.sun); let phase = min(1.1, (1.0 - g1 * g1) / pow(1.0 + g1 * g1 - 2.0 * g1 * toward, 1.5) * 0.105 + 0.07);
-  var light = A.sunC.rgb * mix(vec3<f32>(0.92, 0.95, 1.05), vec3<f32>(1.04, 0.87, 0.64), 0.38) * phase * pastSnow(now) + A.skyC.rgb * 1.05; light = mix(A.skyC.rgb * 1.15, light, mix(mix(0.34, 1.0, smoothstep(-0.7, 0.6, behind)), 1.0, thin)) * (1.0 + flash);
-  let fade = smoothstep(life, life * 0.55, age) * smoothstep(0.0, 0.02, above) * smoothstep(0.12, 0.5, b.z); var color = vec4<f32>(light * vec3<f32>(0.95, 0.97, 1.0) * 1.15, 0.35) * min(1.0, cover * 3.6) * fade * (0.20 + 2.5 * pow(fract(luck * 57.31), 3.0));
-  out1[id.x] = Grain(vec4<f32>(pa, pb), vec4<f32>(disc * 0.6, 1.0, 0.0, 0.0), color); }`;
+  let k = id.x; let all = arrayLength(&start); if (k >= all) { return; } held[k].at = vec4<f32>(0.0);
+  let s = start[k]; let v = thrown[k]; let h = how[k]; let age = A.now.x - s.w; if (age <= 0.0 || age > ${LIES}.0 || distance(s.xz, A.eye.xz) > 70.0) { return; }
+  let luck = fract(v.w); let heavy = floor(v.w) * 0.01; let dust = h.z <= 0.0; let life = 0.35 + 1.5 * luck * luck; if (dust && age > life) { return; }
+  var down = rest[k]; if (!(down.x >= s.w && down.x <= A.now.x)) { down = vec4<f32>(-1.0, 0.0, 0.0, 0.0);${LANDS(t => `flown(s.xyz, v.xyz, ${t}, heavy)`, '0.05')} }
+  let landed = down.x >= 0.0; let since = A.now.x - down.x; let t = select(age, down.x - s.w, landed); var lies = select(0.0, smoothstep(0.0, 0.14, since), landed); if (dust && landed && since > 0.25) { return; }
+  var p = flown(s.xyz, v.xyz, t, heavy); let wide = h.x + h.y * heavy * (1.0 - exp(-t / heavy)) + select(0.0, 0.22 * sqrt(t), dust); var moves = 0.0; var way1 = vec2<f32>(0.0); if (landed) { let own = fract(luck * 91.7); way1 = down.zw; let g = slid(v.xz * exp(-t / heavy), down.zw, select(runs(down.zw, own, 0.15, 3.2), -h.w, h.w < 0.0), since, luck); moves = smoothstep(0.10, 1.1, g.z); p.x += g.x; p.z += g.y; p.y = mix(p.y, snowHeight(p.xz, 0.03) + moves * wide * 0.20, lies); lies = max(0.02, lies * (1.0 - select(0.0, 0.6, h.w < 0.0) * moves)); }
+  let old = f32((u32(A.now.z) + all - 1u - k) % all) / f32(all); let kept = (1.0 - smoothstep(0.7, 0.97, old)) * (1.0 - smoothstep(${(LIES * 0.5).toFixed(1)}, ${LIES}.0, age)); // before its place in the list is needed again its crumbs have shrunk to nothing
+  var thick = max(0.0, h.w) * h.x * h.x / (wide * wide) * exp(-age * select(2.6, 0.5, dust)); if (landed) { thick *= 1.0 - smoothstep(0.0, 0.25, since); } if (h.w < 0.0) { thick = 0.22 * moves * smoothstep(1.2, 2.6, distance(p, A.eye.xyz)); } if (dust) { thick *= 1.0 - smoothstep(0.35, 1.0, age / life); }
+  let seen1 = ${CELLS}.0 * h.z / wide; let size1 = h.z * kept * smoothstep(0.055, 0.11, seen1); if (size1 <= 0.0 && thick < 0.02) { return; } // crumbs that cover not even a hundredth of their frame are left to the bright grains: they were a quarter of the work
+  held[k] = Held(vec4<f32>(p, wide), vec4<f32>(size1, thick, lies, pastSnow(p + vec3<f32>(0.0, 0.02, 0.0), mix(max(0.02, wide * 0.8), 0.018, lies))), vec4<f32>(down.y, luck, age, atan2(dot(v.xyz, mix(A.up.xyz, vec3<f32>(-sin(down.y), 0.0, cos(down.y)), lies)), dot(v.xyz, mix(A.right.xyz, vec3<f32>(cos(down.y), 0.0, sin(down.y)), lies))))); }`;
+/** What the sun sees of them: how much lies in front of each of four depths. */
+export const fromSun = `${AIR}
+${HELD}
+@group(0) @binding(1) var<storage, read> held: array<Held>; @group(0) @binding(2) var<storage, read> order: array<u32>;
+struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) layers: vec4<f32> }
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; let g = held[order[n] & 0xffffu]; let q = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; o.q = q; if (g.at.w <= 0.0 || g.how.z > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
+  let wide = max(g.at.w * 0.8, 1.6 / (A.sd.x * 128.0)); let c = ${CELLS}.0 * g.how.x / g.at.w; let much = (min(2.5, g.how.y) + min(2.5, 1.5 * c * c)) * pow(g.at.w / wide, 2.0) * (1.0 - g.how.z);
+  let x = (-dot(g.at.xyz, A.sun.xyz) - A.sd.y) * A.sd.z; o.layers = clamp(vec4<f32>(1.5, 2.5, 3.5, 9.0) - x, vec4<f32>(0.0), vec4<f32>(1.0)) * much;
+  let at = (vec2<f32>(dot(g.at.xyz, A.sa.xyz) - A.sa.w, dot(g.at.xyz, A.sb.xyz) - A.sb.w) + q * wide) * A.sd.x; o.pos = vec4<f32>(at * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.5, 1.0); return o; }
+@fragment fn frag(v: V) -> @location(0) vec4<f32> { let r = dot(v.q, v.q); if (r >= 1.0) { discard; } return v.layers * (1.0 - r) * (1.0 - r) * 1.6; }`;
+const THROUGH = (a, k) => `
+@group(0) @binding(${a}) var fromSun1: texture_2d<f32>;
+fn sunThrough(p: vec3<f32>) -> f32 { let at = vec2<f32>(dot(p, A.sa.xyz) - A.sa.w, dot(p, A.sb.xyz) - A.sb.w) * A.sd.x; if (A.sd.x <= 0.0 || any(at <= vec2<f32>(0.0)) || any(at >= vec2<f32>(1.0))) { return 1.0; }
+  let s = textureSampleLevel(fromSun1, round1, at, 0.0); let x = clamp((-dot(p, A.sun.xyz) - A.sd.y) * A.sd.z, 0.0, 4.0); var sum = min(x, 1.0) * s.r; sum += clamp(x - 1.0, 0.0, 1.0) * (s.g - s.r) + clamp(x - 2.0, 0.0, 1.0) * (s.b - s.g) + clamp(x - 3.0, 0.0, 1.0) * (s.a - s.b); return exp(-${k} * sum); }`;
+/** How much sun gets past them to the snow. */
+export const cast = `${AIR}${MAPS(1, 3)}${THROUGH(4, '1.7')}
+@group(0) @binding(5) var out1: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(textureDimensions(out1)); let p = A.floor1.xy + q * A.floor1.z; let room = min(q, 1.0 - q);
+  textureStore(out1, vec2<i32>(id.xy), vec4<f32>(mix(1.0, sunThrough(vec3<f32>(p.x, snowHeight(p, 0.1), p.y)), smoothstep(0.0, 0.06, min(room.x, room.y))), 0.0, 0.0, 1.0)); }`;
+const RANDOM = `
+fn random3(c: vec2<f32>, period: f32, more: u32) -> vec3<f32> { let w = c - floor(c / period) * period; var v = vec3<u32>(vec3<f32>(w, 0.0)) + vec3<u32>(u32(period) * 131u, 17u, 59u + more); v = v * 1664525u + 1013904223u; v += v.yzx * v.zxy; v ^= v >> vec3<u32>(16u); v += v.yzx * v.zxy; return vec3<f32>(v >> vec3<u32>(8u)) / 16777216.0; }`; // PCG3D by Jarzynski and Olano
+/** A tile of crumbs: how far it is to the nearest in its own sizes (0 its middle, more than that outside), which way, and its number. Many small ones and a few large, with corners. */
+export const crumbs = `
+@group(0) @binding(0) var out1: texture_storage_2d<rgba8unorm, write>;
+fn turn2(d: vec2<f32>, a: f32) -> vec2<f32> { let c = cos(a); let s = sin(a); return vec2<f32>(d.x * c - d.y * s, d.x * s + d.y * c); }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let p = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(textureDimensions(out1)) * ${TILE}.0; let cell = floor(p); var best = 9.0; var way = vec2<f32>(0.0); var own = 0.0;
+  for (var x = -2; x <= 2; x++) { for (var y = -2; y <= 2; y++) { let c = cell + vec2<f32>(f32(x), f32(y)); let h = random3(c, ${TILE}.0, 0u); let g = random3(c, ${TILE}.0, 7u); let d = p - c - 0.1 - 0.8 * h.xy; var e = turn2(d, g.y * 6.2832); e.y /= 0.55 + 0.45 * g.z;
+    let side = 6.2832 / (4.0 + floor(g.x * 3.0)); let a = atan2(e.y, e.x) + 12.5664; let far = length(e) * cos(a - floor(a / side) * side - side * 0.5) / (0.40 + 0.95 * pow(h.z, 4.0)); if (far < best) { best = far; way = d / max(length(d), 1e-4); own = fract(h.z * 7.0 + g.x * 3.0); } } }
+  textureStore(out1, vec2<i32>(id.xy), vec4<f32>(sqrt(min(best, 2.0) * 0.5), way * 0.5 + 0.5, own)); }${RANDOM}`;
+/** A tile of soft folds: how it slopes, and its height. */
+export const folds = `
+@group(0) @binding(0) var out1: texture_storage_2d<rgba8unorm, write>;
+fn balls(q: vec2<f32>, period: f32) -> f32 { let p = q * period; let cell = floor(p); let f = p - cell; var nearest = 9.0; for (var x = -1; x <= 1; x++) { for (var y = -1; y <= 1; y++) { let s = vec2<f32>(f32(x), f32(y)); let d = s + random3(cell + s, period, 3u).xy - f; nearest = min(nearest, dot(d, d)); } } return 1.0 - min(1.0, nearest); }
+fn high(q: vec2<f32>) -> f32 { return balls(q, 5.0) * 0.5 + balls(q, 11.0) * 0.3 + balls(q, 23.0) * 0.2; }
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(textureDimensions(out1)); let h = high(q); let e = 1.0 / 128.0; let slope = vec2<f32>(high(q + vec2<f32>(e, 0.0)) - h, high(q + vec2<f32>(0.0, e)) - h) / e;
+  textureStore(out1, vec2<i32>(id.xy), vec4<f32>(clamp(slope * 0.05 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0, smoothstep(0.25, 0.95, h))); }${RANDOM}`;
+/** Snow in the light: a side towards the sun and one away from it. n: which way it faces, sun: what reaches it, open: how much of the sky it sees. Flat snow beside it is about sunC * (n . sun) + skyC, and dim in the shade: with less than that, what he threw there looked like blue gravel, and like sand under a low sun. */
+const LIT = `
+fn lit(n: vec3<f32>, sun: f32, open: f32, thin: f32) -> vec3<f32> { let ahead = max(0.0, -dot(A.back.xyz, A.sun.xyz)); let back1 = A.sun.w * max(0.0, dot(A.hill.xyz, A.sun.xyz)) * (0.5 - 0.5 * dot(n, A.hill.xyz)) * (0.6 + 0.35 * sun); let lands = pow(max(0.0, (dot(n, A.sun.xyz) + 0.35) / 1.35), 1.5) * sun; let soaks = 0.25 * (0.48 * A.sun.w + 0.52 * sun); // light goes round inside a piece and from one to the next: it has half tones, and its shaded side is blue and never black
+  return (A.sunC.rgb * (lands * 0.86 * vec3<f32>(0.95, 0.99, 1.06) + soaks * vec3<f32>(0.66, 0.86, 1.16)) + mix(A.dim.rgb * (0.3 + 0.7 * open) * max(0.42, 1.06 + 0.52 * n.y + 0.26 * dot(n, A.sun.xyz)), A.skyC.rgb * (vec3<f32>(1.0) + A.sunC.w * vec3<f32>(1.2, 0.75, 0.38)) * open * (0.68 + 0.24 * n.y + 0.16 * dot(n, A.sun.xyz)), A.dim.w) + A.sunC.rgb * (back1 + sun * thin * ahead * ahead) * vec3<f32>(0.88, 0.96, 1.08)) * vec3<f32>(0.91, 0.94, 0.97); }`; // back1: what the sunny slope throws up from below; thin: small pieces against the sun glow, as real spray does. Without the two he threw grey dirt there
+/** The handfuls, the farthest first; those that lie on the snow before those that fly. */
+export const drawHandfuls = `${AIR}${EYES}
+${HELD}
+@group(0) @binding(1) var<storage, read> held: array<Held>; @group(0) @binding(2) var<storage, read> order: array<u32>; @group(0) @binding(3) var round1: sampler; @group(0) @binding(5) var crumbs1: texture_2d<f32>; @group(0) @binding(6) var folds1: texture_2d<f32>; @group(0) @binding(7) var depth: texture_depth_2d;
+${THROUGH(4, '0.42')}${LIT}
+struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec3<f32>, @location(1) sun: f32, @location(2) @interpolate(flat) how: vec4<f32>, @location(3) @interpolate(flat) across: vec4<f32>, @location(4) @interpolate(flat) along: vec4<f32>, @location(5) @interpolate(flat) more: vec4<f32>, @location(6) k: vec2<f32>, @location(7) plain1: vec3<f32>, @location(8) plain2: vec3<f32> }
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V {
+  var o: V; let k = order[n]; let g = held[k & 0xffffu]; let lies = g.how.z; let ground = (k & 0x10000u) != 0u; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); if (g.at.w <= 0.0 || ground != (lies > 0.0)) { return o; } let some0 = f32(k >> 17u) / 127.0;
+  let far = -dot(g.at.xyz - A.eye.xyz, A.back.xyz); let points = g.at.w * 0.5 * A.view.y / (A.up.w * max(far, 0.05)); if (far < 0.2) { return o; }
+  var U = A.right.xyz; var W = A.up.xyz; if (ground) { let c = vec3<f32>(cos(g.more.x), 0.0, sin(g.more.x)); let flat1 = normalize(c - A.hill.xyz * dot(c, A.hill.xyz)); U = normalize(mix(U, flat1, lies)); W = normalize(mix(W, cross(A.hill.xyz, flat1), lies)); W = normalize(W - U * dot(U, W)); }
+  if (points < 0.7 || points > A.view.y * 0.6) { return o; } let k1 = (vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0) * vec2<f32>(0.85, 0.5); let way = vec2<f32>(cos(g.more.w), sin(g.more.w)); let q = vec2<f32>(way.x * k1.x - way.y * k1.y, way.y * k1.x + way.x * k1.y); let p = g.at.xyz + (U * q.x + W * q.y) * g.at.w; let s = project(p); if (s.z < 0.1) { return o; } // the frame fits the heap, which is long the way it was thrown
+  let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(normalize(g.at.xyz - A.eye.xyz), toHim)) / 0.9; let shows = 1.0 - A.him.w * exp(-beside * beside) * (1.0 - smoothstep(apart - 0.3, apart + 0.3, far)); // between the eye and him it is thinner, or he vanishes behind his own snow
+  o.q = vec3<f32>(q, s.z); o.k = k1; o.sun = sunThrough(p) * g.how.w; o.how = vec4<f32>(${CELLS}.0 * g.how.x * some0 / g.at.w, g.how.y * shows * some0, g.more.y, g.at.w); o.across = vec4<f32>(U, points); o.along = vec4<f32>(W, lies); o.more = vec4<f32>(shows * smoothstep(0.35, 1.0, far) * (1.0 - smoothstep(0.3, 0.6, points / A.view.y)), g.more.z, g.more.w, (1.0 - smoothstep(0.05, 0.3, points / A.view.y)));
+  let toEye = cross(U, W); let open = openAt(o.sun, U.y * q.x + W.y * q.y); o.plain1 = lit(toEye, o.sun, open, (1.0 - lies) * 0.20); o.plain2 = lit(toEye, o.sun, open * mix(0.78, 0.95, A.dim.w), (1.0 - lies) * 0.30); // the light on crumbs that are too small to have a side of their own
+  o.pos = vec4<f32>(s.xy, 0.05, s.z); return o; }
+fn openAt(sun: f32, high: f32) -> f32 { return 0.7 + 0.3 * sun + (1.0 - A.dim.w) * 0.42 * high; } // without a sun the top of a heap sees the sky and its foot does not
+struct Crumb { cover: f32, face: vec3<f32>, mean: f32 } // cover: what is seen of a single crumb here, mean: what those cover that are too small for that
+// c: how big a crumb is against the room between them, room: that room in points of the picture, some1: which share of them is there. Where they get smaller than a point only what they cover together is left, so nothing changes to the eye as he comes nearer. Most points lie between the crumbs: they leave early.
+fn crumb(q: vec2<f32>, turn: vec2<f32>, off: vec2<f32>, c0: f32, some1: f32, room: f32, spin: f32, flat1: f32) -> Crumb {
+  if (some1 <= 0.0) { return Crumb(0.0, vec3<f32>(0.0, 0.0, 1.0), 0.0); } let mean = 1.0 - exp(-1.05 * c0 * c0 * some1); if (c0 * room < 0.3 || room < 2.0) { return Crumb(0.0, vec3<f32>(0.0, 0.0, 1.0), mean); } // too small to be seen one by one
+  let u = vec2<f32>(q.x * turn.x - q.y * turn.y, q.x * turn.y + q.y * turn.x); let t = textureSampleLevel(crumbs1, round1, u / ${TILE}.0 + off, 0.0); let c = c0 * smoothstep(-0.10, 0.10, some1 - t.a); let sharp = smoothstep(0.35, 1.1, c0 * room) * smoothstep(2.0, 4.0, room); let plain = mean * (1.0 - sharp); if (sharp <= 0.0 || c <= 0.0 || 1.45 * t.r * t.r > c + 0.72 / room) { return Crumb(0.0, vec3<f32>(0.0, 0.0, 1.0), plain); } var rough = vec3<f32>(0.0); if (c0 * room > 1.5) { rough = (textureSampleLevel(folds1, round1, u * 0.31 + off.yx, 0.0).rga - 0.5) * smoothstep(1.5, 5.0, c0 * room); } let w = 2.0 * t.r * t.r * (1.0 + 0.55 * rough.b); let d = t.gb * 2.0 - 1.0; let away = vec2<f32>(d.x * turn.x + d.y * turn.y, d.y * turn.x - d.x * turn.y) * min(1.0, w / max(c, 1e-3));
+  let a = t.a * 43.0 + spin * (t.a - 0.5) * 14.0; let ridge = vec2<f32>(cos(a), sin(a)); let side = select(-1.0, 1.0, dot(away, ridge) + (t.a - 0.5) * 0.7 > 0.0);
+  let across1 = vec2<f32>(-ridge.y, ridge.x); let side2 = clamp((dot(away, across1) - (fract(t.a * 7.0) - 0.5) * 0.6) * 5.0, -1.0, 1.0);
+  return Crumb(clamp((c - w) * room * 0.7 + 0.5, 0.0, 1.0) * min(1.0, c * room * 1.5) * sharp, normalize(vec3<f32>(ridge * side * 0.72 + across1 * side2 * 0.42 + away * 0.85 + rough.rg * 1.3, 0.5 + 0.9 * flat1)), plain); }
+@fragment fn frag(v: V) -> @location(0) vec4<f32> {
+  let fray = textureSampleLevel(folds1, round1, v.q.xy * 0.36 + vec2<f32>(v.how.z * 31.0, v.how.z * 7.0), 0.0); let torn = fray.a; let rim2 = 1.0 - max(abs(v.k.x) / 0.85, abs(v.k.y) / 0.5); let k1 = v.k + (fray.rg - 0.5) * vec2<f32>(0.9, 0.75); let slim = 2.2 + 5.5 * fract(v.how.z * 17.0); let d2 = (1.0 - (k1.x * k1.x + k1.y * k1.y * slim) * 1.35) * smoothstep(0.0, 0.25, rim2); if (d2 <= 0.0) { discard; } let heap = d2 * d2; // most of them near its middle, a long uneven heap: seen one by one they were round balls
+  let some1 = smoothstep(0.05, 1.0, heap * 0.95 + (torn - 0.55) * 2.0 * min(1.0, heap * 3.0)) * mix(1.0, 0.6, v.along.w); let rim = heap * heap * smoothstep(0.0, 0.8, heap * 0.7 + (torn - 0.5) * 1.5); let veil = v.how.y * v.more.w * rim * (1.0 - v.along.w); if (some1 * v.how.x <= 0.0 && veil < 0.004) { discard; }
+  let front = farOf(textureLoad(depth, vec2<i32>(v.pos.xy / A.view.xy * vec2<f32>(textureDimensions(depth))), 0)) - v.q.z; let lies = v.along.w; let luck = v.how.z; let wide = v.how.w;
+  let solid = clamp(mix(front / 0.03 + 1.0, (front + 0.06 + 0.012 * v.q.z) / 0.03, lies), 0.0, 1.0); if (solid <= 0.0) { discard; }
+  let toEye = cross(v.across.xyz, v.along.xyz);
+  let a = luck * 80.0; let turn = vec2<f32>(cos(a), sin(a)); let off = vec2<f32>(luck * 13.0, luck * 57.0); let c = v.how.x;
+  let room = v.across.w / ${CELLS}.0; let open = openAt(v.sun, v.across.y * v.q.x + v.along.y * v.q.y);
+  var color = vec3<f32>(0.0); var clear = 1.0;
+  if (v.how.x > 0.0) { let big = crumb(v.q.xy * ${CELLS}.0, turn, off, c, some1, room, v.more.y, lies); var small = Crumb(0.0, vec3<f32>(0.0, 0.0, 1.0), 0.0); if (big.cover < 0.97) { small = crumb(v.q.xy * ${(CELLS * 2.6).toFixed(1)}, turn.yx, off.yx + 0.37, c * 1.15, some1, room / 2.6, v.more.y, lies); } // the same tile again, two and a half times finer
+    let left = solid * (1.0 - (big.cover + big.mean) * solid); clear = 1.0 - (big.cover + big.mean) * solid - (small.cover + small.mean) * left; if (clear > 0.997 && veil < 0.004) { discard; }
+    color = v.plain1 * (big.mean * solid) + v.plain2 * (small.mean * left);
+    if (big.cover > 0.0) { color += lit(v.across.xyz * big.face.x + v.along.xyz * big.face.y + toEye * big.face.z, v.sun, open, (1.0 - lies) * (0.55 - 0.35 * big.face.z)) * (big.cover * solid); }
+    if (small.cover > 0.0) { color += lit(v.across.xyz * small.face.x + v.along.xyz * small.face.y + toEye * small.face.z, v.sun, open * mix(0.78, 0.95, A.dim.w), (1.0 - lies) * (0.65 - 0.35 * small.face.z)) * (small.cover * left); } }
+  if (veil >= 0.004) { let fold = textureSampleLevel(folds1, round1, v.q.xy * 0.17 + vec2<f32>(luck * 7.0, luck * 31.0), 0.0); let thick = veil * (0.25 + 1.1 * fold.a) * smoothstep(0.0, 0.35 * wide, front); let kept = exp(-thick); let n = normalize(v.across.xyz * (v.q.x * 0.8 - (fold.r - 0.5) * 1.6) + v.along.xyz * (v.q.y * 0.8 - (fold.g - 0.5) * 1.6) + toEye * 0.8); let ahead = max(0.0, -dot(toEye, A.sun.xyz)); // dust lets light through: bright with the sun behind it
+    let soft = lit(n, v.sun, open, 0.0) + A.sunC.rgb * v.sun * (0.10 + 0.5 * ahead * ahead * ahead * kept) * vec3<f32>(0.80, 0.92, 1.06); color += soft * vec3<f32>(0.92, 0.97, 1.05) * (1.0 - kept) * clear; clear *= kept; }
+  return vec4<f32>(color, 1.0 - clear) * v.more.x; }`;
+/** Bright grains, some two dozen out of every handful: air slows them almost at once, then they sink. Port of the grains of wobble-fx (MIT, see LICENSE); there each is thrown by the page, here the chip makes them of the handful they left with, so they cost the page nothing.
+ * A grain adds more light than it hides, many are faint and a few are bright: that is what makes thrown snow sparkle and not smoke. */
+export const GRAINS = 32, FLY = 2.1, SEEN = 98304; // of a handful; seconds until the last one is gone; how many can be in the picture: more than ever fly at once
+const GRAIN = 'struct Grain { ab: vec4<f32>, color: vec2<u32>, disc: f32, far: f32 }'; // where it was and is, in points of the picture
+/** Worked out once for each and not at every corner of its little picture; only those in the picture are drawn. */
+export const flyGrains = `${AIR}${MAPS(1, 3)}${SHADE(4)}${PIECES}${EYES}${THROUGH(8, '0.42')}
+@group(0) @binding(9) var<storage, read> how: array<vec4<f32>>;
+${GRAIN}
+struct Draw { corners: u32, count: atomic<u32>, first: u32, base: u32 }
+@group(0) @binding(10) var<storage, read_write> grains: array<Grain>; @group(0) @binding(11) var<storage, read_write> todo: Draw;
+fn lucks(a: u32, b: u32) -> vec3<f32> { var v = vec3<u32>(a, b, a ^ (b * 2654435769u)) * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v = v ^ (v >> vec3<u32>(16u)); v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return vec3<f32>(v >> vec3<u32>(8u)) / 16777216.0; }
+fn flown(s: vec3<f32>, v: vec3<f32>, t: f32, heavy: f32) -> vec3<f32> { let slowed = heavy * (1.0 - exp(-t / heavy)); return s + v * slowed + (A.wind.xyz * (0.95 - 1.1 * heavy) - vec3<f32>(0.0, 0.3 + 1.7 * heavy, 0.0)) * (t - slowed); }
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = id.x; let all = arrayLength(&start); let k = (u32(A.now.z) + all - 1u - n / ${GRAINS}u) % all; let s = start[k]; let v = thrown[k]; let age = A.now.x - s.w; if (age <= 0.0 || age > ${FLY}) { return; }
+  let r = lucks(bitcast<u32>(v.w), n % ${GRAINS}u); let life = 0.5 + ${(FLY - 0.5).toFixed(2)} * r.x * r.x; if (age > life) { return; } let q = lucks(bitcast<u32>(v.w) + 77u, n % ${GRAINS}u); let round2 = q * 2.0 - 1.0;
+  let heavy = 0.20 + 0.42 * r.y * r.y; let high = dot(v.xyz, A.hill.xyz); let way = (v.xyz - A.hill.xyz * high) * (0.35 + 0.8 * r.z) + A.hill.xyz * max(0.0, high) * 1.25 * fract(q.z * 7.31) * (0.4 + 0.6 * fract(q.x * 5.17)) + round2 * (0.25 + 0.10 * length(v.xyz)); let born = s.xyz + round2.yzx * how[k].x; let loose = smoothstep(0.05, 1.4, age);
+  let stray = (sin(born.zxy * 2.3 + age * vec3<f32>(1.1, 1.7, 1.3) + way.yzx) * 0.12 + sin(born.yzx * 7.1 + age * 2.9 + r * 9.0) * 0.03) * loose; let now = flown(born, way, age, heavy) + stray; let above = now.y - snowHeight(now.xz, 0.03); if (above < 0.0) { return; }
+  let b = project(now); let a = project(flown(born, way, max(0.0, age - 0.004), heavy) + stray); if (b.z < 0.12 || a.z < 0.1 || abs(b.x) > b.z * 1.05 || abs(b.y) > b.z * 1.05) { return; }
+  let half1 = A.view.xy * 0.5; let pb = b.xy / b.z * half1; let pa = a.xy / a.z * half1; let far = distance(A.eye.xyz, now); let real = (0.0009 + 0.0022 * pow(q.x, 5.0)) * half1.y / A.up.w / far; let disc = max(real, 1.15 * A.view.y / 1350.0); let along = pb - pa; let streak = length(along); let cover = min(1.0, real * real / (disc * disc)) * disc / (disc + streak);
+  let toward = dot(normalize(now - A.eye.xyz), A.sun.xyz); let phase = min(1.1, 0.5644 / pow(1.4356 - 1.32 * toward, 1.5) * 0.105 + 0.07); let behind = dot(normalize(v.xz + 1e-4), normalize(A.sun.xz)); let thin = smoothstep(0.1, 1.1, age); let sun = pastSnow(now, 0.018) * mix(sunThrough(now), 1.0, 0.35);
+  let flash = pow(abs(sin(A.now.x * (4.0 + 9.0 * r.x) + r.y * 60.0)), 24.0) * step(0.72, r.z) * 5.0 * sun * A.sun.w; var light = A.sunC.rgb * mix(vec3<f32>(0.92, 0.95, 1.05), vec3<f32>(1.04, 0.87, 0.64), 0.38 * (1.0 - A.dim.w)) * phase * sun + A.skyC.rgb * 1.05; light = mix(A.skyC.rgb * 1.15, light, mix(mix(0.34, 1.0, smoothstep(-0.7, 0.6, behind)), 1.0, thin)) * (1.0 + flash);
+  let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(normalize(now - A.eye.xyz), toHim)) / 0.9; let shows = 1.0 - A.him.w * exp(-beside * beside) * (1.0 - smoothstep(apart - 0.3, apart + 0.3, b.z));
+  let fade = smoothstep(life, life * 0.55, age) * smoothstep(0.0, 0.02, above) * smoothstep(0.12, 0.5, b.z) * shows; let color = vec4<f32>(light * vec3<f32>(0.95, 0.97, 1.0) * 1.15, 0.35) * min(1.0, cover * 3.6) * fade * (0.20 + 2.5 * pow(q.y, 3.0));
+  if (color.a <= 0.0004) { return; } let m = atomicAdd(&todo.count, 1u); if (m >= ${SEEN}u) { return; } grains[m] = Grain(vec4<f32>(pa, pb), vec2<u32>(pack2x16float(color.rg), pack2x16float(color.ba)), max(disc * 0.6, 0.75), b.z); }`;
 export const drawGrains = `${AIR}
-struct Grain { ab: vec4<f32>, how: vec4<f32>, color: vec4<f32> }
+${GRAIN}
 @group(0) @binding(1) var<storage, read> grains: array<Grain>;
 struct V { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32>, @location(1) @interpolate(flat) color: vec4<f32> }
-@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> V { var o: V; let g = grains[k]; o.at = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; o.color = g.color; if (g.how.y < 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
-  let along = g.ab.zw - g.ab.xy; let long = length(along); let ahead = select(vec2<f32>(1.0, 0.0), along / max(long, 1e-4), long > 0.01); let q = mix(g.ab.xy, g.ab.zw, o.at.x * 0.5 + 0.5) + (ahead * o.at.x + vec2<f32>(-ahead.y, ahead.x) * o.at.y) * max(g.how.x, 0.75); o.pos = vec4<f32>(q / (A.view.zw * 0.5), 0.5, 1.0); return o; }
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V {
+  var o: V; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); if (n >= ${SEEN}u) { return o; } let g = grains[n]; let along = g.ab.zw - g.ab.xy; let streak = length(along); o.color = vec4<f32>(unpack2x16float(g.color.x), unpack2x16float(g.color.y));
+  o.at = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; let ahead = select(vec2<f32>(1.0, 0.0), along / max(streak, 1e-4), streak > 0.01); let c = mix(g.ab.xy, g.ab.zw, o.at.x * 0.5 + 0.5) + (ahead * o.at.x + vec2<f32>(-ahead.y, ahead.x) * o.at.y) * g.disc; o.pos = vec4<f32>(c / (A.view.xy * 0.5) * g.far, 0.05, g.far); return o; }
 @fragment fn frag(v: V) -> @location(0) vec4<f32> { return v.color * smoothstep(1.0, 0.35, dot(v.at, v.at)); }`;
-/** Heavier clumps: find when each comes down, then leave it lying there. */
-export const flyClumps = `${AIR}${MAPS(1, 3)}${SHADE(4)}${PIECES}
-struct Clump { middle: vec4<f32>, turn: vec4<f32>, how: vec4<f32> }
-@group(0) @binding(8) var<storage, read_write> out1: array<Clump>;
-fn path(s: vec3<f32>, v: vec3<f32>, t: f32) -> vec3<f32> { return s + v * t * 0.94 + vec3<f32>(0.0, -4.3 * t * t, 0.0); }
+const CLOT = 'struct Clot { at: vec4<f32>, turn: vec4<f32>, how: vec4<f32>, shade: vec4<f32> }'; // middle, half its size | axis and angle | luck, 1 flies .. 0 lies, sunlight, - | where its shadow falls, how far away that is (less than 0: nowhere)
+/** The clots: they tumble, come down and stay lying. In thrown.w: how large (whole part, tenths of a millimetre) and luck. */
+export const flyClots = `${AIR}${MAPS(1, 3)}${SHADE(4)}${PIECES}${SLIDES}
+${CLOT}
+@group(0) @binding(8) var<storage, read_write> rest: array<vec4<f32>>; @group(0) @binding(9) var<storage, read_write> clots: array<Clot>;
+fn path(s: vec3<f32>, v: vec3<f32>, t: f32) -> vec3<f32> { return s + v * t * (1.0 - 0.09 * t) + vec3<f32>(0.0, -4.6 * t * t, 0.0); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (id.x >= arrayLength(&start)) { return; } let s = start[id.x]; let v = thrown[id.x]; out1[id.x].middle = vec4<f32>(0.0); let age = A.sunC.w - s.w; let luck = v.w; if (age <= 0.0 || age > 60.0 || distance(s.xz, A.eye.xz) > 45.0) { return; }
-  var landed = -1.0; var t = 0.0;
-  for (var i = 1; i <= 18; i++) { let next = f32(i) * 0.085; let p = path(s.xyz, v.xyz, next); if (p.y < snowHeight(p.xz, 0.01) && v.y - 8.6 * next < 0.0) { var low = t; var high = next; for (var j = 0; j < 5; j++) { let m = (low + high) * 0.5; let q = path(s.xyz, v.xyz, m); if (q.y < snowHeight(q.xz, 0.01)) { high = m; } else { low = m; } } landed = high; break; } t = next; }
-  if (landed < 0.0 && age > 1.5) { return; } let fly = select(age, min(age, landed), landed > 0.0); var size = 0.0022 + 0.012 * pow(fract(luck * 17.3), 4.0); var middle = path(s.xyz, v.xyz, fly); size *= smoothstep(0.2, 2.0, distance(A.eye.xyz, middle));
-  if (landed > 0.0 && age >= landed) { middle.y = snowHeight(middle.xz, 0.01) - size * 0.15; } let spin = fly * (6.0 + 16.0 * fract(luck * 3.1)) + luck * 40.0; let axis = normalize(vec3<f32>(fract(luck * 5.3), fract(luck * 9.7), fract(luck * 2.9)) - 0.49);
-  out1[id.x] = Clump(vec4<f32>(middle, size), vec4<f32>(axis, spin), vec4<f32>(luck, select(1.0, smoothstep(landed + 0.1, landed, age), landed > 0.0), pastSnow(middle + vec3<f32>(0.0, 0.008, 0.0)), 1.0)); }`;
-export const drawClumps = `${AIR}${SEEN}${EYES.replace(/fn swirl1[^\n]*/, '')}
-struct Clump { middle: vec4<f32>, turn: vec4<f32>, how: vec4<f32> }
-@group(0) @binding(1) var<storage, read> clumps: array<Clump>; @group(0) @binding(2) var<storage, read> shape: array<vec4<f32>>; @group(0) @binding(3) var depth: texture_depth_2d; @group(0) @binding(4) var crystals: texture_2d<f32>; @group(0) @binding(5) var round1: sampler; @group(0) @binding(6) var skies: texture_2d<f32>;
-struct V { @builtin(position) pos: vec4<f32>, @location(0) place: vec3<f32>, @location(1) facing: vec3<f32>, @location(2) @interpolate(flat) how: vec4<f32>, @location(3) far: f32 }
+  let k = id.x; let all = arrayLength(&start); if (k >= all) { return; } clots[k].at = vec4<f32>(0.0); let s = start[k]; let v = thrown[k]; let age = A.now.x - s.w; if (age <= 0.0 || age > ${LIES}.0 || distance(s.xz, A.eye.xz) > 60.0) { return; } let luck = fract(v.w);
+  var down = rest[k]; if (!(down.x >= s.w && down.x <= A.now.x)) { down = vec4<f32>(-1.0, 0.0, 0.0, 0.0);${LANDS(t => `path(s.xyz, v.xyz, ${t})`, '0.03')} }
+  let landed = down.x >= 0.0; let since = A.now.x - down.x; if (!landed && age > 4.0) { return; } let t = select(age, down.x - s.w, landed); var p = path(s.xyz, v.xyz, t); let old = f32((u32(A.now.w) + all - 1u - k) % all) / f32(all);
+  let size = floor(v.w) * 0.0001 * (1.0 - smoothstep(0.75, 0.98, old)) * (1.0 - smoothstep(${(LIES * 0.7).toFixed(1)}, ${LIES}.0, age)); if (size <= 0.0) { return; } var rolls = vec3<f32>(0.0); if (landed) { rolls = slid(v.xz * 0.8, down.zw, runs(down.zw, fract(luck * 91.7), 0.4, 9.0), since, luck); p.x += rolls.x; p.z += rolls.y; rolls.z = smoothstep(0.05, 0.6, rolls.z); p.y = snowHeight(p.xz, 0.03) + size * (0.45 - 0.35 * fract(luck * 77.0) + rolls.z * (0.5 + 1.6 * abs(sin(length(rolls.xy) * 7.0 + luck * 40.0)))); }
+  let spin = t * (3.0 + 13.0 * fract(luck * 3.1)) + luck * 40.0 + length(rolls.xy) * 9.0; let axis = normalize(vec3<f32>(fract(luck * 5.3), fract(luck * 9.7), fract(luck * 2.9)) - 0.49); var shade = vec4<f32>(0.0, 0.0, 0.0, -1.0); let sunny = pastSnow(p + vec3<f32>(0.0, 0.008, 0.0), 0.018 + size);
+  if (A.sun.y > 0.03 && A.sun.w * sunny > 0.02) { var far = max(0.0, p.y - snowHeight(p.xz, 0.03)) / A.sun.y; for (var i = 0; i < 3; i++) { let q = p - A.sun.xyz * far; far = clamp(far + (q.y - snowHeight(q.xz, 0.03)) / (A.sun.y + 0.25), 0.0, 5.0); } let q = p - A.sun.xyz * far; shade = vec4<f32>(q.x, snowHeight(q.xz, 0.03), q.z, far); }
+  clots[k] = Clot(vec4<f32>(p, size), vec4<f32>(axis, spin), vec4<f32>(luck, select(1.0, max(rolls.z, smoothstep(0.1, 0.0, since)), landed), sunny, 0.0), shade); }`;
+/** The shadow of each on the snow: soft, and the softer the higher it flies. */
+export const drawShades = `${AIR}${EYES}
+${CLOT}
+@group(0) @binding(1) var<storage, read> clots: array<Clot>; @group(0) @binding(2) var depth: texture_depth_2d;
+struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec3<f32>, @location(1) @interpolate(flat) dark: f32 }
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); let g = clots[n]; if (g.at.w <= 0.0 || g.shade.w < 0.0) { return o; }
+  let far = -dot(g.shade.xyz - A.eye.xyz, A.back.xyz); let dot1 = 2.0 * A.up.w * max(far, 0.05) / A.view.y; if (far < 0.3 || g.at.w < dot1 * 0.4) { return o; }
+  let q = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; let s = -A.sun.xyz; var L = s - A.hill.xyz * dot(s, A.hill.xyz); let flat1 = length(L); L = L / max(flat1, 1e-3); let steep = max(dot(A.sun.xyz, A.hill.xyz), 0.12); let long = min(2.6, 1.0 / steep); let wide = g.at.w * 1.05 + 0.02 * g.shade.w;
+  let p = g.shade.xyz + A.hill.xyz * 0.004 + L * (q.x * wide * long + g.at.w * (long - 1.0) * 0.5) + cross(A.hill.xyz, L) * q.y * wide; let e = project(p); if (e.z < 0.1) { return o; }
+  o.q = vec3<f32>(q, e.z); o.dark = 0.85 * A.sun.w * g.how.z * pow(g.at.w * 1.05 / wide, 1.6) * smoothstep(0.4, 1.2, g.at.w / dot1); o.pos = vec4<f32>(e.xy, 0.05, e.z); return o; }
+@fragment fn frag(v: V) -> @location(0) vec4<f32> { let r = dot(v.q.xy, v.q.xy); if (r >= 1.0) { discard; } let scene = farOf(textureLoad(depth, vec2<i32>(v.pos.xy / A.view.xy * vec2<f32>(textureDimensions(depth))), 0)); if (abs(scene - v.q.z) > 0.05 + 0.02 * v.q.z) { discard; }
+  let k = v.dark * (1.0 - r) * (1.0 - r * 0.3); return vec4<f32>(mix(A.dim.rgb * 0.85, A.skyC.rgb * 0.9, A.dim.w) * k, k); }`; // what is left there is the light of the sky
+/** A clot is what twelve planes leave of a block, looked at along the line of sight: no two are alike, and their edges are smooth. aside: a ball beside the middle of a wide picture looks long, and its square must be as long, or it is cut off straight. */
+export const drawClots = `${AIR}${EYES}
+${CLOT}
+@group(0) @binding(1) var<storage, read> clots: array<Clot>; @group(0) @binding(2) var depth: texture_depth_2d; @group(0) @binding(3) var round1: sampler;
+${THROUGH(4, '0.42')}${LIT}
+struct V { @builtin(position) pos: vec4<f32>, @location(0) from1: vec3<f32>, @location(1) ray: vec3<f32>, @location(2) @interpolate(flat) turn: vec4<f32>, @location(3) @interpolate(flat) how: vec4<f32>, @location(4) @interpolate(flat) far: vec2<f32> }
 fn turned(v: vec3<f32>, t: vec4<f32>) -> vec3<f32> { let c = cos(t.w); let s = sin(t.w); return v * c + cross(t.xyz, v) * s + t.xyz * dot(t.xyz, v) * (1.0 - c); }
-@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> V { var o: V; let c = clumps[k]; if (c.middle.w <= 0.0) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
-  o.facing = turned(shape[i * 2u + 1u].xyz, c.turn); o.place = c.middle.xyz + turned(shape[i * 2u].xyz * vec3<f32>(1.0, 0.8, 0.9), c.turn) * c.middle.w; o.how = vec4<f32>(c.how.xyz, c.middle.w); let p = project(o.place); o.far = p.z; o.pos = vec4<f32>(p.xy, 0.05, max(p.z, 1e-4)); if (p.z < 0.06) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); } return o; }
-fn skylight(facing: vec3<f32>) -> vec3<f32> { return textureSampleLevel(skies, round1, wbSkyPlace(facing, A.sun), 0.0).rgb * A.back.w; }
-${PLACES}
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); let g = clots[n]; if (g.at.w <= 0.0) { return o; }
+  let far = -dot(g.at.xyz - A.eye.xyz, A.back.xyz); if (far < 0.25) { return o; } let dot1 = 2.0 * A.up.w * far / A.view.y; let size = max(g.at.w, 0.75 * dot1); let aside = vec2<f32>(dot(g.at.xyz - A.eye.xyz, A.right.xyz), dot(g.at.xyz - A.eye.xyz, A.up.xyz)) / far; let q = (vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0) * (size * 1.06 * sqrt(1.0 + aside * aside) / sqrt(max(0.3, 1.0 - size * size / (far * far))) + dot1); let rel = A.right.xyz * q.x + A.up.xyz * q.y; let s = project(g.at.xyz + rel);
+  let back1 = vec4<f32>(g.turn.xyz, -g.turn.w); o.from1 = turned(rel, back1) / size; o.ray = turned(g.at.xyz + rel - A.eye.xyz, back1) / size; o.turn = g.turn; o.how = vec4<f32>(g.how.x, sunThrough(g.at.xyz + A.sun.xyz * g.at.w * 2.0) * g.how.z, min(1.0, pow(g.at.w / size, 2.0)) * smoothstep(0.25, 0.6, far), g.how.y); o.far = vec2<f32>(far, dot1 / size);
+  o.pos = vec4<f32>(s.xy, 0.05, s.z); return o; }
+fn roll(n: f32) -> vec3<f32> { return fract(sin(vec3<f32>(n, n + 1.7, n + 3.1)) * vec3<f32>(4375.85, 2257.31, 1931.7)); }
 @fragment fn frag(v: V) -> @location(0) vec4<f32> {
-  if (farOf(textureLoad(depth, vec2<i32>(v.pos.xy / A.view.zw * vec2<f32>(textureDimensions(depth))), 0)) < v.far - 0.02) { discard; }
-  let a = textureSampleLevel(crystals, round1, (v.place.xz + v.place.y) * 3.1 + v.how.x, 1.0); let b = textureSampleLevel(crystals, round1, (v.place.zy - v.place.x) * 2.3 + v.how.x, 1.0); let up = normalize(normalize(v.facing) + vec3<f32>(a.x + b.x, b.y, a.y) * 0.55); let view = normalize(A.eye.xyz - v.place);
-  let flying = v.how.y; let sunny = v.how.z; let thick = 0.003 + v.how.w * 0.9; let open = mix(clamp(0.5 + 0.42 * up.y, 0.25, 1.0), 1.0, flying); let gaps = mix(a.z, b.z, 0.5); let facing = dot(up, A.sun); let on1 = max(0.0, dot(-view, A.sun)); let lands = max(0.0, (facing + 0.02) / 1.02);
-  let through = 0.0020 / (thick + ${SOAK}) * exp(-thick * vec3<f32>(9.0, 4.0, 0.0)) * (0.10 + 0.90 * on1 * on1 * on1) * smoothstep(0.35, -0.35, facing); let arrives = (lands + through * 0.7) * sunny * (0.90 + 0.9 * pow(on1, 4.0)); let bounce = A.sunC.rgb * A.sun.y * 0.07 * (0.5 - 0.5 * up.y);
-  var color = (arrives * A.sunC.rgb + (skylight(up) + bounce) * open / (1.0 - vec3<f32>(0.69, 0.81, 0.91) * (1.0 - open))) * vec3<f32>(0.91, 0.94, 0.97) * (0.52 + 0.84 * gaps);
-  color = color * 1.3 + A.sunC.rgb * mix(0.17 * sunny, 0.05 + 0.13 * sunny, flying) + A.skyC.rgb * 0.55 * flying; return vec4<f32>(color, 1.0); }`;
+  if (farOf(textureLoad(depth, vec2<i32>(v.pos.xy / A.view.xy * vec2<f32>(textureDimensions(depth))), 0)) < v.far.x - 0.03) { discard; } let ray = v.ray; let long = dot(ray, ray); let mid = -dot(v.from1, ray) / long; let room = 1.04 - dot(v.from1 + ray * mid, v.from1 + ray * mid); if (room <= 0.0) { discard; } var near = mid - sqrt(room / long); var past = mid + sqrt(room / long); var planes: array<vec4<f32>, 12>;
+  for (var i = 0; i < 12; i++) { let h = roll(v.how.x * 91.0 + f32(i) * 5.3); var m = h * 2.0 - 1.0; if (i < 6) { var axis = vec3<f32>(0.0); axis[i % 3] = select(1.0, -1.0, i > 2); m = axis + m * 0.45; } m = normalize(m); let reach = (0.62 + 0.38 * h.y) * select(1.0, 0.72, i % 3 == 1 && i < 6);
+    planes[i] = vec4<f32>(m, reach); let into = dot(m, ray); let left = (reach - dot(m, v.from1)) / select(into, 1e-6, abs(into) < 1e-6); if (into > 0.0) { past = min(past, left); } else if (left > near) { near = left; } }
+  let chord = (past - near) * length(ray); if (chord <= 0.0) { discard; } let cover = clamp(chord / (1.6 * v.far.y), 0.0, 1.0) * v.how.z; let hit = v.from1 + ray * near; var n = hit * exp(17.0 * (length(hit) - 1.02)); for (var i = 0; i < 12; i++) { n += planes[i].xyz * exp(17.0 * (dot(planes[i].xyz, hit) - planes[i].w)); }
+  let lump = sin(hit * vec3<f32>(6.1, 7.3, 5.7) + hit.yzx * 4.0 + v.how.x * 60.0) + 0.6 * sin(hit.zxy * vec3<f32>(13.0, 15.0, 17.0) + v.how.x * 90.0);
+  let face = normalize(turned(normalize(normalize(n) + lump * 0.26), v.turn)); return vec4<f32>(lit(face, v.how.y, mix(0.85, 1.0, v.how.w) * (0.88 + 0.12 * face.y), 0.18 * v.how.w), 1.0) * cover; }`;

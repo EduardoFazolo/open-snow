@@ -1,218 +1,156 @@
 import * as THREE from 'three/webgpu';
-import { chip, fit, numbers } from './job.js';
+import { numbers, picture } from './job.js';
+import { Program, over } from './airborne.js';
 import { ZERO } from './field.js';
 import * as W from './powder.wgsl.js';
-// Snow in the air (see powder.wgsl.js): a cloud of the finest dust that real air carries, bright grains, and clumps that fall and lie. Port of powder/ of wobble-fx (MIT, see LICENSE).
-// Written for a rider: the box of air grows with his speed and stays behind him, for he crosses it in half a second.
-const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, N = [96, 36, 96], CELLS = [0.07, 0.088, 0.11, 0.138, 0.172], FROM = [0, 4, 8, 12, 17], GRAINS = 60000, CLUMPS = 3600, HOME = 128;
-export const BOX = N[0];
-const TURN = 0.75; // seconds until a copy of the noise starts over
-const ids = new WeakMap();
-let count = 0;
-const id = o => ids.get(o) ?? (ids.set(o, ++count), count);
-class Program {
-  constructor(device, name, make) { this.device = device; this.name = name; this.pipe = make(device.createShaderModule({ label: 'powder ' + name, code: chip.smooth ? W[name] : fit(W[name]).replace(/rg?32float/g, 'rgba16float') })); this.kept = new Map(); }
-  group(things) {
-    const key = things.map(id).join();
-    let g = this.kept.get(key);
-    if (!g) {
-      if (this.kept.size > 24) this.kept.clear();
-      g = this.device.createBindGroup({ layout: this.pipe.getBindGroupLayout(0), entries: things.map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r instanceof GPUTexture ? r.createView() : r })).filter(Boolean) });
-      this.kept.set(key, g);
-    }
-    return g;
-  }
-  run(pass, things, x, y = 1, z = 1) { pass.setPipeline(this.pipe); pass.setBindGroup(0, this.group(things)); pass.dispatchWorkgroups(x, y, z); }
-  /** Only the blocks on the list (`awake` in powder.wgsl.js). */
-  blocks(pass, things, { list, groups }) { const all = [...things]; all[14] = list; pass.setPipeline(this.pipe); pass.setBindGroup(0, this.group(all)); pass.dispatchWorkgroupsIndirect(groups, 0); }
-  draw(pass, things, corners, times = 1) { pass.setPipeline(this.pipe); pass.setBindGroup(0, this.group(things)); pass.draw(corners, times); }
-}
-/** A rough little block of snow: flat faces cut off a ball. */
-function lump() {
-  const g = new THREE.IcosahedronGeometry(1, 1), at = g.attributes.position, p = new THREE.Vector3(), random = (s => () => ((s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9), (s >>> 8) / 16777216))(3),
-    cuts = Array.from({ length: 13 }, () => { const u = random() * 2 - 1, a = random() * 6.283; return [new THREE.Vector3(Math.sqrt(1 - u * u) * Math.cos(a), u, Math.sqrt(1 - u * u) * Math.sin(a)), 0.62 + 0.34 * random()]; });
-  for (let i = 0; i < at.count; i++) { p.fromBufferAttribute(at, i).normalize(); let reach = 1; for (const [way, deep] of cuts) { const d = p.dot(way); if (d > 0.1) reach = Math.min(reach, deep / d); } p.multiplyScalar(reach); at.setXYZ(i, p.x, p.y, p.z); }
-  g.computeVertexNormals();
-  const out = new Float32Array(at.count * 8), n = g.attributes.normal;
-  for (let i = 0; i < at.count; i++) out.set([at.getX(i), at.getY(i), at.getZ(i), 0, n.getX(i), n.getY(i), n.getZ(i), 0], i * 8);
+// The snow that is thrown (see powder.wgsl.js): handfuls of crumbs, some of them only dust, and clots. Each remembers where, when and how fast it started; its way follows from that.
+// throw.js throws them. Here they are kept in two rings, put in order for the eye, and get their light and their shadow.
+const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8; // seconds after which nothing flies any more
+export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
+  MOST = 3.5; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
+const wrapped = (x, n) => ((x % n) + n) % n, sinks = heavy => 9.81 * heavy * Math.min(1, heavy / 0.3);
+/** Where a handful is after t seconds, as `flown` in powder.wgsl.js: air brakes it, it falls, the wind takes it along. */
+export function flown(s, v, wind, t, heavy, out = [0, 0, 0]) {
+  const slowed = heavy * (1 - Math.exp(-t / heavy)), rest = t - slowed;
+  out[0] = s[0] + v[0] * slowed + wind[0] * rest; out[1] = s[1] + v[1] * slowed - sinks(heavy) * rest; out[2] = s[2] + v[2] * slowed + wind[2] * rest;
   return out;
 }
+/** The farthest first. Counted into slices of 2 cm and not compared one by one: so the order of two in the same slice stays as they were thrown, and nothing flickers. list: n places in `far`. */
+export function ordered(list, n, far, out, at = 0) {
+  const count = (ordered.count ??= new Uint32Array(SLICES + 1)).fill(0), slice = i => { const s = SLICES - 1 - Math.floor((far[i] * SLICES) / REACH); return s < 0 ? 0 : s > SLICES - 1 ? SLICES - 1 : s; };
+  for (let k = 0; k < n; k++) count[slice(list[k]) + 1]++;
+  for (let s = 0; s < SLICES; s++) count[s + 1] += count[s];
+  for (let k = 0; k < n; k++) out[at + count[slice(list[k])]++] = list[k];
+  return out;
+}
+/** A square that holds from .. to, in sizes that grow by halves and places a whole point apart, so that it does not swim. was: its size before. */
+export function square(lo, hi, points, was = 0, least = 3, most = 28) {
+  const need = Math.min(most, Math.max(least, hi[0] - lo[0], hi[1] - lo[1]) * 1.06), size = was >= need && need > was * 0.55 ? was : Math.min(most, 2 ** (Math.ceil(Math.log2(need) * 2) / 2)), cell = size / points, at = i => Math.round(((lo[i] + hi[i]) / 2 - size / 2) / cell) * cell;
+  return [at(0), at(1), size];
+}
+/** How long something that was thrown flies at the most (seconds): until its arc is well under the snow. height(x, z): the snow, in the numbers of s. */
+export function aloft(s, v, wind, heavy, height, most = AIRBORNE) {
+  const at = aloft.at ??= [0, 0, 0]; let t = 0.12;
+  for (; t < most; t += 0.06 + 0.12 * t) { flown(s, v, wind, t, heavy, at); if (at[1] < height(at[0], at[2]) - 0.35) break; }
+  return Math.min(t, most);
+}
+/** How much of a handful that lies there is still drawn, 0..1: the newest and the nearest whole, then its crumbs shrink away, so that a place he rides again and again costs no more than any other. nth: how many newer ones lie round him, far: metres away. */
+export const lies = (nth, far) => { const k = Math.min(1, Math.max(0, (LYING - nth) / (LYING * 0.4))) * Math.min(1, Math.max(0, (24 - far) / 9)); return k * k * (3 - 2 * k); };
 export class Powder {
   /** maps: { nearH, wideH, nearL, wideL, skies, crystals } */
   constructor(device, maps) {
     Object.assign(this, { device, maps });
-    const box = (format, size = N) => device.createTexture({ size, format, dimension: '3d', usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING }), wide = 'rgba16float', one = chip.smooth ? 'r32float' : wide, T = (this.T = {
-      wind: [box(wide), box(wide)], pressure: [box(one), box(one)], dust: [box(one), box(one)], ahead: box(one), back1: box(one), stretch: [[box(wide), box(wide)], [box(wide), box(wide)]], solid: box('rgba8unorm'), spin: box(wide), piled: box(chip.smooth ? 'rg32float' : wide), lit: box(wide, N.map(v => v / 2)),
-      cast: device.createTexture({ size: [N[0], N[2]], format: wide, usage: TU.TEXTURE_BINDING | TU.STORAGE_BINDING }), balls: box('rgba8unorm', [96, 96, 96]),
-    });
-    const compute = name => new Program(device, name, module => device.createComputePipeline({ label: 'powder ' + name, layout: 'auto', compute: { module, entryPoint: 'main' } }));
-    this.P = Object.fromEntries(['awake', 'asked', 'solids', 'carryWind', 'swirl', 'press', 'pile', 'relax', 'settle', 'forward', 'backward', 'feed', 'stretch', 'lighting', 'cast', 'march', 'flyGrains', 'flyClumps'].map(n => [n, compute(n)]));
-    const mixes = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, depth = on => ({ format: 'depth32float', depthWriteEnabled: on, depthCompare: on ? 'greater' : 'always' }),
-      drawn = (name, topology, blend, solid) => new Program(device, name, module => device.createRenderPipeline({ label: 'powder ' + name, layout: 'auto', vertex: { module, entryPoint: 'vert' }, fragment: { module, entryPoint: 'frag', targets: [{ format: wide, blend: blend ? { color: mixes, alpha: mixes } : undefined }] }, primitive: { topology }, depthStencil: depth(solid) }));
-    Object.assign(this.P, { lay: drawn('lay', 'triangle-list', true, false), drawGrains: drawn('drawGrains', 'triangle-strip', true, false), drawClumps: drawn('drawClumps', 'triangle-list', false, true) });
-    this.smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    this.round = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
-    this.f = new Float32Array((W.HEAD + W.MOST * 3 + 3) * 4);
+    const T = (this.T = { crumbs: picture(device, 512, 'rgba8unorm'), folds: picture(device, 128, 'rgba8unorm'), sun: picture(device, SUN, 'rgba16float', { draw: true }), cast: picture(device, CAST, 'rgba16float') }), job = name => new Program(device, 'powder ' + name, W[name]);
+    const adds = { srcFactor: 'one', dstFactor: 'one' }, solid = (module, label) => { const p = over(module, label); return { ...p, depthStencil: { ...p.depthStencil, depthWriteEnabled: true, depthCompare: 'greater' } }; }, behind = (module, label) => { const p = over(module, label); return { ...p, depthStencil: { ...p.depthStencil, depthCompare: 'greater' } }; }, drawn = (name, how) => new Program(device, 'powder ' + name, W[name], how);
+    this.P = {
+      flyHandfuls: job('flyHandfuls'), flyClots: job('flyClots'), flyGrains: job('flyGrains'), cast: job('cast'), drawShades: drawn('drawShades', over), drawClots: drawn('drawClots', solid),
+      drawHandfuls: drawn('drawHandfuls', behind), drawGrains: drawn('drawGrains', behind),
+      fromSun: drawn('fromSun', (m, l) => { const { depthStencil, ...p } = over(m, l); return { ...p, fragment: { ...p.fragment, targets: [{ format: 'rgba16float', blend: { color: adds, alpha: adds } }] } }; }),
+    };
+    this.round = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
+    this.f = new Float32Array(W.ROWS * 4);
     this.A = numbers(device, this.f.byteLength);
-    const list = (n, bytes) => device.createBuffer({ size: n * bytes, usage: BU.STORAGE | BU.COPY_DST }), kind = (most, seen) => ({ most, start: list(most, 16), thrown: list(most, 16), seen: list(most, seen), s: new Float32Array(most * 4).fill(-1e4), v: new Float32Array(most * 4), next: 0, fresh: 0, log: [], live: 0 });
-    this.live = { dusty: list(W.BLOCKS[1] * W.BLOCKS[2], 4), ages: list(W.ALL, 4), list: list(W.ALL + 1, 4), groups: device.createBuffer({ size: 12, usage: BU.STORAGE | BU.INDIRECT }) };
-    this.grain = kind(GRAINS, 48); this.clump = kind(CLUMPS, 48);
-    for (const k of [this.grain, this.clump]) device.queue.writeBuffer(k.start, 0, k.s);
-    const shape = lump();
-    this.corners = shape.length / 8;
-    this.shape = list(shape.length, 4);
-    device.queue.writeBuffer(this.shape, 0, shape);
-    { const p = compute('billows'), e = device.createCommandEncoder(), pass = e.beginComputePass(); p.run(pass, [T.balls], 24, 24, 24); pass.end(); device.queue.submit([e.finish()]); }
+    const list = (n, bytes) => device.createBuffer({ size: n * bytes, usage: BU.STORAGE | BU.COPY_DST }), kind = (most, seen, more) => ({ most, start: list(most, 16), thrown: list(most, 16), ...(more && { how: list(most, 16), h: new Float32Array(most * 4), until: new Float32Array(most) }), rest: list(most, 16), seen: list(most, seen), s: new Float32Array(most * 4).fill(-1e4), v: new Float32Array(most * 4), next: 0, fresh: 0, last: -1e4 });
+    this.handfuls = kind(HANDFULS, 48, true); this.clots = kind(CLOTS, 64);
+    for (const k of [this.handfuls, this.clots]) device.queue.writeBuffer(k.start, 0, k.s);
+    this.order = list(HANDFULS * 2, 4); this.inOrder = new Uint32Array(HANDFULS * 2); this.flying = new Uint32Array(HANDFULS); this.shown = new Uint32Array(HANDFULS); this.lying = new Uint32Array(HANDFULS); this.where = new Float32Array(HANDFULS * 3); this.far = new Float32Array(HANDFULS);
+    { const e = device.createCommandEncoder(), pass = e.beginComputePass({ label: 'crumbs' }); for (const n of ['crumbs', 'folds']) { job(n).use(pass, [T[n]]); const groups = (n === 'crumbs' ? 512 : 128) / 8; pass.dispatchWorkgroups(groups, groups); } pass.end(); device.queue.submit([e.finish()]); }
+    this.grains = list(W.SEEN, 32); this.todo = device.createBuffer({ size: 16, usage: BU.STORAGE | BU.INDIRECT | BU.COPY_DST });
     this.home = new THREE.Vector2(0, 0);
-    this.now = { corner: new THREE.Vector3(), cell: CELLS[0], lean: new THREE.Vector2(), mid: new THREE.Vector2(), step: 0 };
-    this.was = { corner: new THREE.Vector3(1e6, 1e6, 1e6), cell: 1, lean: new THREE.Vector2(), mid: new THREE.Vector2() };
+    this.now = { corner: new THREE.Vector3(), size: 0 }; // the square of snow their shadow falls on
+    this.box = [0, 0, 0];
   }
-  air = { wind: [0, 0], slid: [[0, 0, 0], [0, 0, 0]] };
-  pushes = [];
-  lumps = [];
-  clock = 0;
-  age = 0;
-  quiet = 99;
+  clock = 1;
   gust = 0.5;
-  share = 0.4; // of the picture's size the cloud is walked with
-  get busy() { return this.quiet < 6; }
-  get flies() { return this.busy || this.grain.live > 0 || this.clump.live > 0; }
-  /** Throw dust into the air between two places, and push the air there. out: how fast it leaves the middle, way: the speed all of it shares, dust: how thick it gets. */
-  push(a, b, radius, way, out, dust) { this.pushes.push({ a: a.clone(), b: b.clone(), radius, way: way.clone(), out, dust }); }
-  /** One piece. When the list is full the oldest makes room. */
-  throw(kind, x, y, z, vx, vy, vz) {
-    const k = this[kind], i = k.next * 4;
-    k.s[i] = x - this.home.x; k.s[i + 1] = y - ZERO; k.s[i + 2] = z - this.home.y; k.s[i + 3] = this.clock;
-    k.v[i] = vx; k.v[i + 1] = vy; k.v[i + 2] = vz; k.v[i + 3] = 0.999 * Math.random();
-    k.next = (k.next + 1) % k.most; k.fresh++;
+  up = 0; // how many fly
+  some = 0; // how many are drawn
+  young = 0; // out of how many of the newest grains still fly
+  get started() { return this.up > 0; }
+  get flies() { return this.clock - Math.max(this.handfuls.last, this.clots.last) < W.LIES; }
+  #next(k, x, y, z, vx, vy, vz, w, late) {
+    const i = k.next * 4, { s, v } = k; s[i] = x - this.home.x; s[i + 1] = y - ZERO; s[i + 2] = z - this.home.y; s[i + 3] = this.clock + late; v[i] = vx; v[i + 1] = vy; v[i + 2] = vz; v[i + 3] = w; k.next = (k.next + 1) % k.most; k.fresh++; k.last = this.clock; return i;
   }
-  /** Lumps of snow fly on their own arcs and fall apart on the way: each drags a tail of dust, and the tails are what gives thrown powder its shape. */
-  lump(at, way, size, sheet = 0) { if (this.lumps.length < 90) this.lumps.push({ at, way, size, sheet, left: 1 }); } // sheet: 1 where so much flies side by side that the air hardly brakes it
-  #drag(dt, height) {
-    const least = this.now.cell * 0.9;
-    for (const l of this.lumps) {
-      const { at, way } = l, fast = way.length(), from = at.clone();
-      way.multiplyScalar(Math.exp(-dt * (0.5 + 0.12 * fast) * (1 - 0.7 * l.sheet))); way.y -= 8.6 * dt; at.addScaledVector(way, dt);
-      l.left -= dt * (1 + 1.2 * Math.random());
-      if (at.y < height(at.x, at.z) - 0.02) l.left = 0;
-      if (l.left > 0) this.push(from, at, Math.max(l.size * (1.7 - 0.8 * l.left), least), way.clone().multiplyScalar(0.62 + 0.36 * l.sheet), 0.35, dt * 21 * l.left ** 1.4 * Math.min(1, 0.2 + fast * 0.22) * Math.min(1, (l.size * 1.7) / least));
+  /** A handful of snow. wide: half its width (metres), opens: how fast it opens (m/s), crumb: radius of its crumbs (0: only dust), thick: how dense its fine part begins, heavy: after how many seconds the air has slowed it, late: how long after the last picture it flew off. thick below 0: it slides, so many metres down the hill. */
+  handful(x, y, z, vx, vy, vz, wide, opens, crumb, thick, heavy, late = 0) {
+    const k = this.handfuls, i = this.#next(k, x, y, z, vx, vy, vz, Math.max(1, Math.round(heavy * 100)) + 0.998 * Math.random(), late), { h } = k; h[i] = wide; h[i + 1] = opens; h[i + 2] = crumb; h[i + 3] = thick; const { s, v, until } = k, n = i >> 2, luck = v[i + 3] % 1, wind = [this.f[40], 0, this.f[42]], { home, height } = this;
+    until[n] = aloft(s.subarray(i, i + 3), v.subarray(i, i + 3), wind, Math.floor(v[i + 3]) * 0.01, height ? (x, z) => height(x + home.x, z + home.y) - ZERO : () => -1e9, crumb > 0 ? AIRBORNE : 0.35 + 1.5 * luck * luck);
+  }
+  /** One clot. size: half its width. */
+  clot(x, y, z, vx, vy, vz, size, late = 0) { this.#next(this.clots, x, y, z, vx, vy, vz, Math.max(1, Math.round(size * 1e4)) + 0.998 * Math.random(), late); }
+  #send(k) {
+    if (!k.fresh) return; const { queue } = this.device, n = Math.min(k.fresh, k.most), first = wrapped(k.next - n, k.most), part = (from, much) => { for (const [to, a] of [[k.start, k.s], [k.thrown, k.v], [k.how, k.h]]) if (to) queue.writeBuffer(to, from * 16, a, from * 4, much * 4); };
+    part(first, Math.min(n, k.most - first)); if (first + n > k.most) part(0, first + n - k.most); k.fresh = 0;
+  }
+  /** Where each of them is now, and which fly. The graphics chip knows where the snow is and lets them lie down; here only the order and the squares follow from it. */
+  #follow(o) {
+    const { s, v, h, until, next, most } = this.handfuls, { where, flying, lying, f } = this, wind = [f[40], 0, f[42]], from = [0, 0, 0], way = [0, 0, 0], at = [0, 0, 0], ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = 0;
+    for (let j = 1; j <= most; j++) {
+      const k = wrapped(next - j, most), i = k * 4, age = this.clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const near = Math.hypot(s[i] - ax, s[i + 2] - az) < 60;
+      if (age < until[k]) { from[0] = s[i]; from[1] = s[i + 1]; from[2] = s[i + 2]; way[0] = v[i]; way[1] = v[i + 1]; way[2] = v[i + 2]; flown(from, way, wind, Math.max(0, age), Math.floor(v[i + 3]) * 0.01, at); where[k * 3] = at[0]; where[k * 3 + 1] = at[1]; where[k * 3 + 2] = at[2]; if (near) flying[this.up++] = k; }
+      if (age > 0.03 && near && h[i + 2] > 0) { const share = lies(this.down, Math.hypot(s[i] - ax, s[i + 2] - az)); if (share > 0) lying[this.down++] = k | 0x10000 | (Math.ceil(share * 127) << 17); }
+      if (this.down >= LYING && age > AIRBORNE) break;
     }
-    this.lumps = this.lumps.filter(l => l.left > 0);
   }
-  #send(k, dt) {
-    const { queue } = this.device, long = k === this.grain ? 4.5 : 60;
-    if (k.fresh) {
-      const n = Math.min(k.fresh, k.most), first = (k.next - n + k.most) % k.most, part = (from, much) => { queue.writeBuffer(k.start, from * 16, k.s, from * 4, much * 4); queue.writeBuffer(k.thrown, from * 16, k.v, from * 4, much * 4); };
-      part(first, Math.min(n, k.most - first));
-      if (first + n > k.most) part(0, first + n - k.most);
-      k.log.push([this.clock, n]); k.fresh = 0;
+  /** The squares that the sun's picture and the shadow on the snow cover. */
+  #frame(o) {
+    const { f, where, flying, up, home, now, box } = this, [sx, sy, sz] = o.sun, l = Math.hypot(sx, sz) || 1, a = [sz / l, 0, -sx / l], b = [(-sx * sy) / l, l, (-sz * sy) / l], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], gl = [1e9, 1e9], gh = [-1e9, -1e9], y0 = o.ground - ZERO, ax = o.at.x - home.x, az = o.at.z - home.y;
+    for (let j = 0; j < up; j++) {
+      const k = flying[j] * 3, x = where[k], y = where[k + 1], z = where[k + 2], high = y - y0 - o.lean[0] * (x - ax) - o.lean[1] * (z - az); if (high < -0.4) continue; // it lies already
+      const p = [x * a[0] + z * a[2], x * b[0] + y * b[1] + z * b[2], -(x * sx + y * sy + z * sz)], t = Math.min(9, Math.max(0, high) / Math.max(sy + o.lean[0] * -sx + o.lean[1] * -sz, 0.08)), g = [x - sx * t, z - sz * t];
+      for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } for (let i = 0; i < 2; i++) { if (g[i] < gl[i]) gl[i] = g[i]; if (g[i] > gh[i]) gh[i] = g[i]; }
     }
-    while (k.log.length && k.log[0][0] < this.clock - long) k.log.shift();
-    k.live = Math.min(k.most, k.log.reduce((a, l) => a + l[1], 0));
-  }
-  /** at: where he is, ground: height of the snow there, lean: slope of the mountain [x, z], speed: his, as a vector. */
-  #center({ at, ground, lean, vel }) {
-    const { now, was } = this, fast = Math.hypot(vel.x, vel.z);
-    was.corner.copy(now.corner); was.cell = now.cell; was.lean.copy(now.lean); was.mid.copy(now.mid);
-    let k = now.step;
-    while (k < 4 && fast > FROM[k + 1]) k++;
-    while (k > 0 && fast < FROM[k] * 0.75) k--;
-    if (!this.busy) k = Math.max(k, 0);
-    const cell = CELLS[k], back = Math.min(1, fast / 9) * 0.24 * N[0] * cell / Math.max(fast, 0.1), x = at.x - vel.x * back, z = at.z - vel.z * back, snap = v => Math.round(v / cell) * cell;
-    const y0 = now.corner.y + now.lean.x * (at.x - now.mid.x) + now.lean.y * (at.z - now.mid.y); // where its floor lies under him
-    if (!this.started) { now.corner.set(snap(x - N[0] * cell / 2), ground - 0.6, snap(z - N[2] * cell / 2)); now.lean.set(lean[0], lean[1]); was.corner.set(1e6, 1e6, 1e6); was.cell = 1; was.lean.set(0, 0); }
-    else {
-      const room = 0.05 * N[0] * cell, move = d => (Math.abs(d) > room ? Math.round((d - Math.sign(d) * room) / cell) * cell : 0);
-      if (cell !== now.cell) { now.corner.x = snap(x - N[0] * cell / 2); now.corner.z = snap(z - N[2] * cell / 2); }
-      else { now.corner.x += move(x - now.corner.x - N[0] * cell / 2); now.corner.z += move(z - now.corner.z - N[2] * cell / 2); }
-      const off = ground - 0.6 - y0;
-      now.corner.y = Math.abs(off) > 0.35 ? y0 + Math.round(off / cell) * cell : y0;
-      if (Math.hypot(lean[0] - now.lean.x, lean[1] - now.lean.y) > 0.07) now.lean.set(lean[0], lean[1]);
-    }
-    now.mid.set(at.x, at.z); now.cell = cell; now.step = k;
-  }
-  /** The wind where nothing stirs it, by the same rule as `press`: new air comes in as he moves on, the rest is braked. And how far it has carried the noise there since each turn began (`stretch`). */
-  #still(dt) {
-    const { now, was, air, f } = this, fresh = !this.started ? 1 : Math.min(1, Math.hypot(now.corner.x - was.corner.x, now.corner.z - was.corner.z) / (0.5 * N[0] * now.cell)), pulled = 1 - Math.exp(-dt * (0.4 + 0.25 * this.gust)), brake = Math.exp(-dt * W.DRAG);
-    [f[24], f[26]].forEach((v, i) => { const w = air.wind[i] + (v - air.wind[i]) * fresh; air.wind[i] = (w + (v - w) * pulled) * brake; });
-    const [x, z] = air.wind, row = (W.HEAD + W.MOST * 3) * 4;
-    air.slid.forEach((s, i) => { const keep = f[28 + i]; s[0] = (s[0] - x * dt) * keep; s[1] = (s[1] - (now.lean.x * x + now.lean.y * z) * dt) * keep; s[2] = (s[2] - z * dt) * keep; });
-    f.set([x, 0, z, 0, ...air.slid[0], 0, ...air.slid[1], 0], row);
+    const some = lo[0] < 1e8 && o.sunny > 0.01 && sy > 0.01; this.shades = some; if (!some) { f.set([...a, 0, ...b, 0, 0, 0, 0, 0, 0, 0, 1, 0], 48); return; }
+    const wide = 0.5, S = square([lo[0] - wide, lo[1] - wide], [hi[0] + wide, hi[1] + wide], SUN, box[2]), C = square([gl[0] - wide, gl[1] - wide], [gh[0] + wide, gh[1] + wide], CAST, now.size); box.splice(0, 3, ...S);
+    f.set([...a, S[0], ...b, S[1], 1 / S[2], lo[2] - 0.15, 4 / Math.max(0.8, hi[2] - lo[2] + 0.3), 1, ...C, 1], 48); now.corner.set(C[0] + home.x, 0, C[1] + home.y); now.size = C[2];
   }
   #numbers(o) {
-    const { f, now, was, home } = this, put = (i, ...v) => f.set(v, i * 4), rel = v => [v.x - home.x, v.y - ZERO, v.z - home.y];
-    put(0, ...N, now.cell); put(1, ...rel(now.corner), o.dt); put(2, now.lean.x, now.lean.y, now.mid.x - home.x, now.mid.y - home.y); put(3, ...rel(was.corner), was.cell); put(4, was.lean.x, was.lean.y, was.mid.x - home.x, was.mid.y - home.y);
-    const turns = [0, 0.5].map(v => (this.age / TURN + v) % 1);
-    put(5, ...o.sun, this.used ?? 0); put(6, 0.93 * this.gust * 0.8, 0, 0.37 * this.gust * 0.8, this.gust); put(7, ...turns.map(v => (v < o.dt / TURN || !this.started ? 0 : 1)), ...turns);
-    put(8, o.near.x - home.x, o.near.y - home.y, o.wide.x - home.x, o.wide.y - home.y); put(9, ...o.sunC, this.clock); put(10, ...o.skyC, 0.004); f[59] = o.scale;
+    const { f, home } = this, put = (i, ...v) => f.set(v, i * 4), y = Math.min(1, Math.max(0, o.sun[1] / 0.25)), high = y * y * (3 - 2 * y), [r, g, b] = o.sunC, grey = 0.3 * r + 0.6 * g + 0.1 * b, pale = 0.35 * (1 - high); // loose snow mixes a low sun with all the light round it
+    put(7, r + (grey - r) * pale, g + (grey - g) * pale, b + (grey - b) * pale, o.pale ?? 0); put(17, ...(o.dimC ?? o.skyC), high * o.sunny);
+    put(0, this.clock, o.dt, this.handfuls.next, this.clots.next); put(6, ...o.sun, o.sunny); put(8, ...o.skyC, o.night ?? 0); put(9, o.near.x - home.x, o.near.y - home.y, o.wide.x - home.x, o.wide.y - home.y);
+    { const g = 0.75 * this.gust; put(10, 0.93 * g, 0, 0.37 * g, this.gust); } put(16, ...((l) => [-o.lean[0] / l, 1 / l, -o.lean[1] / l])(Math.hypot(o.lean[0], 1, o.lean[1])), 0);
   }
-  /** Once a picture. o: { dt, at, ground, lean, vel, sun, sunC, skyC, scale, near, wide, height } */
+  /** Once a picture. o: { dt, at, ground, lean, vel, sun, sunC, skyC, sunny, scale, near, wide, height } */
   step(e, o) {
-    const { P, T, A, f, smooth, round, maps, device, live } = this;
-    if (!(o.dt > 0)) return;
-    this.clock += o.dt;
+    const { P, T, A, f, round, maps, device, handfuls: H, clots: C } = this; if (!(o.dt > 0)) return; this.clock += o.dt;
     if (Math.abs(o.at.x - this.home.x) > HOME * 0.7 || Math.abs(o.at.z - this.home.y) > HOME * 0.7) {
-      const x = Math.round(o.at.x / HOME) * HOME, z = Math.round(o.at.z / HOME) * HOME;
-      for (const k of [this.grain, this.clump]) { for (let i = 0; i < k.most; i++) { k.s[i * 4] += this.home.x - x; k.s[i * 4 + 2] += this.home.y - z; } device.queue.writeBuffer(k.start, 0, k.s); }
-      this.home.set(x, z);
+      const x = Math.round(o.at.x / HOME) * HOME, z = Math.round(o.at.z / HOME) * HOME; for (const k of [H, C]) { for (let i = 0; i < k.most; i++) { k.s[i * 4] += this.home.x - x; k.s[i * 4 + 2] += this.home.y - z; } device.queue.writeBuffer(k.start, 0, k.s); } this.home.set(x, z);
     }
-    this.#drag(o.dt, o.height);
-    this.#send(this.grain); this.#send(this.clump);
-    if (this.pushes.some(p => p.dust > 0)) this.quiet = 0; else this.quiet += o.dt;
-    if (!this.busy) { this.started = false; this.pushes.length = 0; if (!this.flies && this.clock > 600) { this.clock = 0; for (const k of [this.grain, this.clump]) k.log.length = 0; } return; }
-    this.age += o.dt;
-    this.#center(o);
-    const all = this.pushes.sort((a, b) => (b.dust || 9) - (a.dust || 9)).slice(0, W.MOST);
-    this.used = all.length;
-    all.forEach((p, i) => { const k = (W.HEAD + i * 3) * 4, { home } = this; f.set([p.a.x - home.x, p.a.y - ZERO, p.a.z - home.y, p.radius, p.b.x - home.x, p.b.y - ZERO, p.b.z - home.y, p.out, p.way.x, p.way.y, p.way.z, p.dust], k); });
-    this.pushes.length = 0;
-    this.#numbers(o);
-    this.#still(o.dt);
-    device.queue.writeBuffer(A, 0, f);
-    this.started = true;
-    e.clearBuffer(live.list, 0, 4);
-    const pass = e.beginComputePass({ label: 'powder' }), go = (name, things) => P[name].blocks(pass, [A, ...things], live), turn = pair => pair.reverse();
-    P.awake.run(pass, [A, live.dusty, live.ages, live.list], ...W.BLOCKS.map(v => Math.ceil(v / 4)));
-    P.asked.run(pass, [live.list, live.groups, live.dusty], 1);
-    go('solids', [maps.nearH, maps.wideH, round, T.solid]);
-    go('carryWind', [T.wind[0], smooth, T.wind[1]]); turn(T.wind);
-    go('swirl', [T.wind[0], T.spin]);
-    go('press', [T.wind[0], T.dust[0], T.spin, T.solid, smooth, T.wind[1]]); turn(T.wind);
-    go('pile', [T.wind[0], T.solid, T.piled]);
-    for (let i = 0; i < 8; i++) { go('relax', [T.pressure[0], T.piled, T.pressure[1]]); turn(T.pressure); }
-    go('settle', [T.pressure[0], T.solid, T.wind[0], T.wind[1]]); turn(T.wind);
-    go('forward', [T.dust[0], T.wind[0], smooth, T.ahead]);
-    go('backward', [T.ahead, T.wind[0], smooth, T.back1]);
-    go('feed', [T.dust[0], T.ahead, T.back1, T.wind[0], T.solid, smooth, T.dust[1], live.dusty]); turn(T.dust);
-    go('stretch', [T.stretch[0][0], T.stretch[0][1], T.wind[0], smooth, T.stretch[1][0], T.stretch[1][1]]); turn(T.stretch);
-    P.lighting.run(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, T.dust[0], smooth, T.lit], Math.ceil(N[0] / 8), Math.ceil(N[1] / 8), Math.ceil(N[2] / 8));
-    P.cast.run(pass, [A, maps.nearH, maps.wideH, round, T.lit, smooth, T.cast], N[0] / 8, N[2] / 8);
-    pass.end();
+    this.#send(H); this.#send(C); const flies = this.flies;
+    if (!flies) { this.up = this.down = this.young = 0; if (this.clock > 600) { this.clock = 1; for (const k of [H, C]) { k.last = -1e4; k.s.fill(-1e4); device.queue.writeBuffer(k.start, 0, k.s); e.clearBuffer(k.rest); } } return; } // small numbers are exact numbers: the clock starts anew when nothing is left
+    this.#numbers(o); this.#follow(o); this.#frame(o); f.set([o.at.x - this.home.x, o.at.y - ZERO, o.at.z - this.home.y], 4); if (this.right) f.set(this.right, 8); device.queue.writeBuffer(A, 0, f);
+    const lands = [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL]; let pass = e.beginComputePass({ label: 'powder' });
+    P.flyHandfuls.use(pass, [...lands, H.start, H.thrown, H.how, H.rest, H.seen]); pass.dispatchWorkgroups(Math.ceil(HANDFULS / 64));
+    P.flyClots.use(pass, [...lands, C.start, C.thrown, C.rest, C.seen]); pass.dispatchWorkgroups(Math.ceil(CLOTS / 64)); pass.end();
+    if (!this.shades) { this.up && !this.plain && this.#noShade(e); return; } this.plain = false;
+    this.inOrder.set(this.flying.subarray(0, this.up)); device.queue.writeBuffer(this.order, 0, this.inOrder, 0, this.up); // from the sun the order does not matter
+    const r = e.beginRenderPass({ label: 'powder from the sun', colorAttachments: [{ view: T.sun.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] }); P.fromSun.use(r, [A, H.seen, this.order]); r.draw(4, this.up); r.end();
+    pass = e.beginComputePass({ label: 'powder shade' }); P.cast.use(pass, [A, maps.nearH, maps.wideH, round, T.sun, T.cast]); pass.dispatchWorkgroups(CAST / 8, CAST / 8); pass.end();
   }
+  /** Without a sun nothing throws a shadow: the old one is wiped once. */
+  #noShade(e) { this.plain = true; const { P, A, maps, round, T } = this, pass = e.beginComputePass({ label: 'powder shade' }); P.cast.use(pass, [A, maps.nearH, maps.wideH, round, T.sun, T.cast]); pass.dispatchWorkgroups(CAST / 8, CAST / 8); pass.end(); }
   /** What needs the eye, before anything is drawn. */
+  each = 1; // how much of the picture one handful may cover before some of its size are left out
   seen(pass, o, view) {
-    const { P, T, A, f, smooth, round, maps, device, home, grain, clump } = this, { w, h, depth } = view, put = (i, ...v) => f.set(v, i * 4);
-    if (this.size !== w + 'x' + h) {
-      this.size = w + 'x' + h;
-      for (const t of this.own ?? []) t.destroy();
-      const half = [Math.max(4, Math.round(w * this.share)), Math.max(4, Math.round(h * this.share))], t = format => device.createTexture({ size: half, format, usage: TU.STORAGE_BINDING | TU.TEXTURE_BINDING });
-      this.own = [this.cloud = t('rgba16float'), this.surface = t(chip.smooth ? 'r32float' : 'rgba16float')];
-      for (const p of Object.values(P)) p.kept.clear();
+    const { f, home, where, far, flying, shown, inOrder, device, up } = this, { eye, right, up: high, back } = view, put = (i, ...v) => f.set(v, i * 4), e = [eye.x - home.x, eye.y - ZERO, eye.z - home.y];
+    this.#numbers(o); put(1, ...e, 0); put(2, ...right, view.tanX); put(3, ...high, view.tanY); put(4, ...back, o.scale); put(5, view.w, view.h, view.P10, view.P14); put(11, o.him.x - home.x, o.him.y - ZERO, o.him.z - home.y, o.shows); this.right = right;
+    device.queue.writeBuffer(this.A, 0, f); this.depth = view.depth;
+    let some = 0, used = 0; const { h, s } = this.handfuls, tx = view.tanX, ty = view.tanY, shares = (this.shares ??= new Uint8Array(HANDFULS));
+    for (let j = 0; j < up; j++) { // only what is in the picture
+      const k = flying[j], i = k * 3, x = where[i] - e[0], y = where[i + 1] - e[1], z = where[i + 2] - e[2], d = -(x * back[0] + y * back[1] + z * back[2]), wide = h[k * 4] + h[k * 4 + 1] * Math.min(1.3, this.clock - s[k * 4 + 3]) + (h[k * 4 + 2] > 0 ? 0 : 0.3);
+      if (d < 0.2 || Math.abs(x * right[0] + y * right[1] + z * right[2]) > d * tx + wide || Math.abs(x * high[0] + y * high[1] + z * high[2]) > d * ty + wide) continue;
+      const room = (0.425 * (wide / d) ** 2) / (tx * ty), keeps = Math.min(1, this.each / room), share = Math.min(1, Math.max(0, (keeps * 1.25 - ((k * 0.618034) % 1)) * 4)); if (share <= 0) continue; // the share of the picture it covers: the largest, right before his eyes, are thinned out first
+      used += room * keeps; far[k] = d; shares[k] = Math.ceil(share * 127); shown[some++] = k;
     }
-    this.#numbers(o);
-    put(11, view.eye.x - home.x, view.eye.y - ZERO, view.eye.z - home.y, 0); put(12, ...view.right, view.tanX); put(13, ...view.up, view.tanY); put(14, ...view.back, o.scale); put(15, this.cloud.width, this.cloud.height, w, h); put(16, view.P10, view.P14, 30, o.sunny); put(17, (grain.next - grain.live + grain.most) % grain.most, grain.live, o.glows, 0); put(18, o.him.x - home.x, o.him.y - ZERO, o.him.z - home.y, o.shows);
-    device.queue.writeBuffer(A, 0, f, 0, W.HEAD * 4);
-    if (this.deep !== depth) { this.deep = depth; this.deepView = depth.createView({ aspect: 'depth-only' }); }
-    const deep = this.deepView;
-    if (this.busy) P.march.run(pass, [A, T.dust[0], T.lit, T.stretch[0][0], T.stretch[0][1], T.balls, smooth, round, deep, this.cloud, this.surface], Math.ceil(this.cloud.width / 8), Math.ceil(this.cloud.height / 8));
-    if (grain.live) P.flyGrains.run(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, grain.start, grain.thrown, grain.seen, deep], Math.ceil(grain.live / 64));
-    if (clump.live) P.flyClumps.run(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, clump.start, clump.thrown, clump.seen], Math.ceil(clump.most / 64));
+    this.used = used; this.each = Math.min(1, this.each * Math.min(1.08, MOST / Math.max(used, 1e-3))); // a hard stop in deep snow must not cost more than this
+    for (let j = 0; j < this.down; j++) inOrder[j] = this.lying[this.down - 1 - j]; // what lies there: the newest on top
+    ordered(shown, some, far, inOrder, this.down); this.some = this.down + some; for (let j = this.down; j < this.some; j++) inOrder[j] |= shares[inOrder[j]] << 17; if (this.some) device.queue.writeBuffer(this.order, 0, inOrder, 0, this.some);
+    if (this.young) { const { P, A, T, maps, round, handfuls: H } = this; device.queue.writeBuffer(this.todo, 0, new Uint32Array([4, 0, 0, 0])); P.flyGrains.use(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, H.start, H.thrown, T.sun, H.how, this.grains, this.todo]); pass.dispatchWorkgroups(Math.ceil((this.young * W.GRAINS) / 64)); }
   }
   paint(r) {
-    const { P, A, round, smooth, maps, grain, clump, deepView: deep } = this;
-    if (clump.live) P.drawClumps.draw(r, [A, clump.seen, this.shape, deep, maps.crystals, round, maps.skies], this.corners, clump.most);
-    if (this.busy) P.lay.draw(r, [A, this.cloud, this.surface, deep, smooth], 3);
-    if (grain.live) P.drawGrains.draw(r, [A, grain.seen], 4, grain.live);
+    const { P, T, A, round, depth, handfuls: H, clots: C } = this;
+    if (this.clock - C.last < W.LIES) { P.drawShades.use(r, [A, C.seen, depth]); r.draw(4, CLOTS); P.drawClots.use(r, [A, C.seen, depth, round, T.sun]); r.draw(4, CLOTS); }
+    if (this.some) { P.drawHandfuls.use(r, [A, H.seen, this.order, round, T.sun, T.crumbs, T.folds, depth]); r.draw(4, this.some); }
+    if (this.young) { P.drawGrains.use(r, [A, this.grains]); r.drawIndirect(this.todo, 0); }
   }
-  get bytes() { return N[0] * N[1] * N[2] * (8 * 7 + 4 * 8 + 4 + 1) + 96 ** 3 * 4 + (GRAINS + CLUMPS) * 80 + W.ALL * 8; }
+  get bytes() { return 512 * 512 * 4 + 128 * 128 * 4 + (SUN * SUN + CAST * CAST) * 8 + HANDFULS * 120 + CLOTS * 112 + W.SEEN * 32; }
 }

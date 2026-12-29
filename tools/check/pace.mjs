@@ -1,4 +1,4 @@
-// Old and new in turns of a few frames, so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place or name=x:z:heading:hour]
+// Old and new in turns of a few frames (RIDE=1: while he rides, carving and braking hard by turns), so both feel the same load from other programs. node pace.mjs [old port] [new port] ['&query for old'] ['&query for new'] [place,place or name=x:z:heading:hour]
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -16,7 +16,7 @@ for (const [n, port, query = ''] of [
 ]) {
   const p = (V[n] = await b.newPage());
   p.on('pageerror', e => console.log(n, 'ERR', String(e).slice(0, 200)));
-  await p.goto(`http://localhost:${port}/?test&scale=0.77${query}`);
+  await p.goto(`http://localhost:${port}/${(n === 'old' && process.env.OLD) || ''}?test&scale=0.77${query}`); // OLD=shots/old/index.html: the version before lies in a folder of the same server
   await p.waitForFunction('window.game?.ready', { timeout: 40000 });
   await p.evaluate(() => {
     game.ui.show('ride');
@@ -50,19 +50,20 @@ for (const [n, at] of some ?? Object.entries(PLACES)) {
     const m = {};
     for (const v of r % 2 ? ['new', 'old'] : ['old', 'new']) {
       await V[v].bringToFront();
-      const d = await V[v].evaluate(async () => {
-        const g = game,
+      const d = await V[v].evaluate(async (ride, r) => {
+        const g = game, input = g.play.rider.input,
           Q = g.renderer.backend.device.queue,
           D = [];
         for (let i = 0; i < 14; i++) {
           await new Promise(requestAnimationFrame);
+          if (ride) { Object.assign(input, { steer: r % 4 === 3 ? 0 : Math.sin(((r >> 1) * 14 + i) / 25), brake: r % 4 === 3 ? 1 : 0, tuck: 0 }); if (g.play.falling) g.play.start(g.play.at.x, g.play.at.z, 0, 9); g.sim(1 / 60); }
           const t = performance.now();
           g.frame();
           await Q.onSubmittedWorkDone();
           if (i > 3) D.push(performance.now() - t);
         }
         return D;
-      });
+      }, !!process.env.RIDE, r);
       o[v].push(...d);
       d.sort((a, b) => a - b);
       m[v] = d[2];

@@ -16,9 +16,10 @@ fn cellOf(c: vec2<i32>) -> u32 { let w = wrap(c); return u32(w.y * A.n + w.x); }
 fn inside(c: vec2<i32>) -> bool { let r = c - A.c0; return all(r >= vec2<i32>(0)) && all(r < A.wide); }
 fn uvIn(p: vec2<f32>) -> vec2<f32> { return (vec2<f32>(wrap(A.c0)) + p / A.cell) / f32(A.n); } // p: metres from the corner c0`;
 const TRACK = `
-struct Track { h: f32, packed: f32, loose: f32 }
-fn open1(v: vec2<u32>) -> Track { let k = unpack2x16unorm(v.y); return Track(bitcast<f32>(v.x), k.x, k.y); }
-fn shut1(t: Track) -> vec2<u32> { return vec2<u32>(bitcast<u32>(t.h), pack2x16unorm(clamp(vec2<f32>(t.packed, t.loose), vec2<f32>(0.0), vec2<f32>(1.0)))); }`;
+struct Track { h: f32, packed: f32, loose: f32, swept: f32 } // swept: his board has gone over it. Snow covers what is packed, but not that: what earlier riders left there is gone for good, or it grew out of his floor again as it snowed
+fn open1(v: vec2<u32>) -> Track { return Track(bitcast<f32>(v.x), f32(v.y & 4095u) / 4095.0, f32((v.y >> 12u) & 4095u) / 4095.0, f32(v.y >> 24u) / 255.0); }
+fn leaves(t: Track) -> f32 { return 1.0 - t.swept; } // how much of what earlier riders left is still there: his board planes it away. t.h of a swept floor counts from the untouched snow, whatever their pictures say: they are made anew now and then, and what was taken out of his floor before stood in it as dents
+fn shut1(t: Track) -> vec2<u32> { let k = clamp(vec3<f32>(t.packed, t.loose, t.swept), vec3<f32>(0.0), vec3<f32>(1.0)); return vec2<u32>(bitcast<u32>(t.h), u32(round(k.x * 4095.0)) | (u32(ceil(k.y * 4095.0 - 0.01)) << 12u) | (u32(round(k.z * 255.0)) << 24u)); } // loose is rounded up: it remembers how much lies there already, and what it forgot would be laid down again`;
 // The mountain between its stored points: heights and slopes every few cells, joined smoothly. Gives height and slope.
 const BASE = `
 fn baseAt(c: vec2<i32>) -> vec4<f32> { let n = A.n / A.step; let w = c & vec2<i32>(n - 1); return base[w.y * n + w.x]; }
@@ -102,7 +103,7 @@ oldNear.sharper = () => 'fn sharper(p: vec2<f32>, reach: f32) -> f32 { return 0.
 
 /** What presses: his board from one place to the next, a boot, a ball. Everything counted from the corner c0. */
 export const pressing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
-struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot, 5 a bar with round ends, both of which go from a and aT to b and bT, 6 the bank a board lying across shoves before it (much: how high now, to which side, how high before)
+struct Push { a: vec4<f32>, aT: vec4<f32>, aS: vec4<f32>, b: vec4<f32>, bT: vec4<f32>, bS: vec4<f32>, go: vec4<f32>, much: vec4<f32> } // a.w: 1 board, 2 ball, 3 right boot, 4 left boot, 5 a bar with round ends, both of which go from a and aT to b and bT, 6 the bank a board lying across shoves before it (much: how high now, to which side, how high before). aT.w and bT.w of a board: how much of its way goes to its right. much.w: how old his own trail is that is laid again, 1: snow has covered what was pressed
 struct Pushes { all: array<Push, ${PUSHES}>, count: vec4<i32> }
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> tracks: array<vec2<u32>>;
@@ -119,12 +120,38 @@ fn onBoard(p: vec2<f32>, at: vec3<f32>, T: vec3<f32>, S: vec3<f32>) -> vec3<f32>
 }
 fn halfWide(u: f32) -> f32 { let e = min(abs(u) / ${HALF}, 1.0); return (0.124 + 0.024 * e * e) * sqrt(max(0.0, 1.0 - pow(e, 7.0))); }
 fn tips(u: f32) -> f32 { let e = max(0.0, abs(u) / ${HALF} - 0.74) / 0.26; return 0.075 * e * e; }
+const ASIDE = 0.5; // so far beside the board it changes the snow: the wall, the lip and what flies farthest
+// The snow as a board leaves it that lies so (q: along it, across it, how high its base would lie there; climbT, climbS: how its two ways climb; goes: which way this place moves seen from the board; slip: how much of his way goes to the board's right, -1 to 1; lean: how much higher its right side lies than the slope; torn: this place's own number; tall: how much of a lip stays standing here). Gives how high snow may still stand here, how high its lip, how many pieces lie here (0 to 1) and how far the board is.
+// One side is cut clean and steep, where the edge bites; on the other, where the snow goes, it lies as loose snow does. In a turn that slides, that is the end which comes last.
+// Wall and lip are the mean over a cell, not the height at its middle: the crest stood a centimetre higher and lower by turns where an edge ran along the cells, and in a low sun that was a row of teeth.
+fn above1(x: f32, high: f32, wide: f32) -> f32 { return select(high * (x - 0.5 * x * x / max(wide, 1e-5)), select(high * x, 0.5 * high * wide, x > wide), x <= 0.0 || x > wide); } // all that is dug away up to x: high as far as 0, then less and less, nothing beyond wide
+fn beside(q: vec3<f32>, climbT: f32, climbS: f32, goes: vec2<f32>, ground: f32, slip: f32, lean: f32, torn: f32, tall: f32) -> vec4<f32> {
+  let u = abs(q.x); let e1 = min(u / ${HALF}, 1.0); let n = vec2<f32>(sign(q.x) * max(0.0, u - ${HALF} + 0.14), q.y); let l = length(n); let off = l - 0.124 - 0.024 * e1 * e1; let o = max(off, 0.0); let d = n / max(l, 1e-4);
+  let under = q.z - o * (d.x * climbT + d.y * climbS) + tips(min(u, ${HALF})); let deep = clamp(ground - under, 0.0, 0.6);
+  let slide = abs(slip); let thrown = mix(clamp(0.42 + 2.2 * d.y * lean, 0.08, 1.0), smoothstep(-0.8, 0.8, d.y * sign(slip)), slide); let comes = 1.0 - smoothstep(0.02, 0.12, dot(d, goes)); // what the board is leaving gets nothing more: else a rib lay across the floor behind the tail in every picture
+  let steep = mix(2.3, 0.8, smoothstep(0.1, 0.8, thrown)) * (1.0 + 0.5 * torn * thrown);
+  let beyond = o - deep / steep; let high = thrown * min(0.09, deep * (0.34 + 0.16 * slide)) * tall; let half1 = 0.5 * A.cell;
+  let dug = ground + high - under; let far1 = dug / steep; var low = under + steep * o; if (dug > 0.0 && off < far1 + half1) { low = ground + high - (above1(off + half1, dug, far1) - above1(off - half1, dug, far1)) / A.cell; } let wide = 0.03 + 0.9 * high; let x = max(0.0, beyond) / wide;
+  let ends = 1.0 - smoothstep(ASIDE - 0.14, ASIDE, o);
+  return vec4<f32>(low, select(0.0, high * (1.0 + x) * exp(-x) * ends * comes, off > 0.0), select(0.0, thrown * smoothstep(0.004, 0.05, deep) * exp(-max(0.0, beyond) / (0.05 + 0.22 * slide + 0.5 * deep)) * ends * comes, beyond > 0.0), off);
+}
+// Lumps of snow that lie about: one to a square, or none. lot: how many of the squares have one.
+fn pieces(w: vec2<f32>, size: f32, lot: f32) -> f32 {
+  if (size < 1.6 * A.cell) { return 0.0; } let at = w / size; let c = vec2<i32>(floor(at)); var high = 0.0;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let k = c + vec2<i32>(x, y); var seed = wbSeed(k + 911); if (wbRandom(&seed) > lot) { continue; } let r = 0.16 + 0.26 * wbRandom(&seed) * wbRandom(&seed) + 0.08 * lot; let m = vec2<f32>(k) + 0.25 + 0.5 * vec2<f32>(wbRandom(&seed), wbRandom(&seed));
+    let e = at - m; let turn1 = 6.2831853 * wbRandom(&seed); let ax = vec2<f32>(cos(turn1), sin(turn1)); let f = vec2<f32>(dot(e, ax), 1.35 * dot(e, vec2<f32>(-ax.y, ax.x))); let far = length(f) / r; if (far >= 1.0) { continue; }
+    let lean = dot(f, vec2<f32>(0.6, 0.3)); high = max(high, size * r * (1.15 * sqrt(1.0 - far * far) + lean)); // broken pieces, not balls: each leans its own way
+  } }
+  return max(high, 0.0);
+}
 // The bank before a board that slides to one side: how high it stands at q (seen from the board), and how much of it leans back on the board there and may not stand higher. Once the board is past, neither counts any more.
-fn shoved(q: vec3<f32>, high: f32, side: f32, falls: vec2<f32>) -> vec2<f32> {
-  let e = q.y * side - halfWide(min(abs(q.x), ${HALF} * 0.8)); let gone = 4.0 * max(0.0, -0.04 - e); if (gone > 0.8) { return vec2<f32>(0.0, 1e3); }
+fn shoved(q: vec3<f32>, high: f32, side: f32, falls: vec2<f32>, goes: vec2<f32>) -> vec2<f32> {
+  if (dot(vec2<f32>(sign(q.x) * max(0.0, abs(q.x) - ${HALF} + 0.14), q.y), goes) > 0.0) { return vec2<f32>(0.0, 1e3); } // the board is leaving
+  let e = q.y * side - halfWide(min(abs(q.x), ${HALF} * 0.8)); if (e < 0.0) { return vec2<f32>(0.0, 1e3); } // only ahead of the edge: reaching back past it, it filled up again what the tip had just swept, a rib for every picture
   let far = length(vec2<f32>(max(0.0, abs(q.x) - ${HALF} + 0.22 + 0.4 * high), max(0.0, e - 0.35 * high)) * falls); // from the ridge
   let h = high - sqrt(far * far + 0.0025) + 0.05; let foot = 0.03 + 0.16 * high; let bank = select(max(h, 0.0), (h + foot) * (h + foot) / (4.0 * foot), abs(h) < foot);
-  return vec2<f32>(max(0.0, bank - gone), 0.6 * high + 1.1 * max(e, -0.04) + 1.6 * max(0.0, abs(q.x) - ${HALF}) + gone);
+  return vec2<f32>(max(0.0, bank), 0.6 * high + 1.1 * e + 1.6 * max(0.0, abs(q.x) - ${HALF}));
 }
 fn sole(q: vec2<f32>) -> f32 {
   let toe = length(vec2<f32>(q.x - 0.006 * (1.0 - q.y * 6.0), max(0.0, abs(q.y - 0.062) - 0.045))) - 0.048; let heel = length(vec2<f32>(q.x, max(0.0, abs(q.y + 0.098) - 0.018))) - 0.036;
@@ -133,54 +160,56 @@ fn sole(q: vec2<f32>) -> f32 {
 ${MAIN}
   if (!inside(c)) { return; }
   let p = (vec2<f32>(c - A.c0) + 0.5) * A.cell; let w = (vec2<f32>(c) + 0.5) * A.cell; let bed = bedAt(c); let own = textureSampleLevel(small, smooth1, uvIn(p), 0.0);
-  let ground = bed.h + own.x + oldAt(c).x; let k = cellOf(c); var t = open1(tracks[k]); var height = ground + t.h; let fine = A.coarse == 0.0;
+  let others = oldAt(c).x; let ground = bed.h + own.x + others; let k = cellOf(c); var t = open1(tracks[k]); let level1 = ground - others; var height = level1 + t.h + others * leaves(t); let fine = A.coarse == 0.0;
   let rough = 0.30 + 1.15 * smoothstep(-0.5, 0.6, wbLayered(w * 3.6, 3)) + 0.30 * wbLayered(w * 11.0, 3);
   for (var i = 0; i < min(P.count.x, ${PUSHES}); i++) {
     let s = P.all[i];
-    if (s.a.w < 1.5) { // the board, all the way it went since the last picture: no steps and no teeth however fast he is
-      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); var r = clip(a.x, b.x, ${HALF} - 0.004, vec2<f32>(0.0, 1.0));
+    if (s.a.w < 1.5) { // the board, all the way it went since the last picture. Everything here is counted from the untouched snow and only ever taken once (lowest floor, highest heap): so it comes out the same in one long step as in twenty short ones, live as when his trail is laid again (trail.js)
+      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); let r = clip(a.y, b.y, 0.15 + ASIDE, clip(a.x, b.x, ${HALF} + ASIDE, vec2<f32>(0.0, 1.0)));
       if (r.x > r.y) { continue; }
-      // Looked at every few centimetres of his way, then exactly at the moments when the board comes over this spot and leaves it: asked only now and then, the outline of the tail left teeth in the wall.
-      let ragged = select(0.0, 0.012 + 0.022 * wbLayered(w * 2.3, 4), fine); let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) * (r.y - r.x) / 0.03) + 3, 4, 28); let part = (r.y - r.x) / f32(looks); var near = r.x; var comes = 2.0; var goes = -1.0; var d = 1e3; var under = 1e6; // higher than any mountain: heights count from ZERO
-      var beside = vec3<f32>(0.0);
-      for (var j = 0; j < looks; j++) {
-        let t1 = r.x + (f32(j) + 0.5) * part; let q = mix(a, b, t1); let e = abs(q.y) - halfWide(q.x) - ragged; let y = q.z + tips(q.x);
-        if (e < d) { d = e; near = t1; } if (e < 0.0) { under = min(under, y); comes = min(comes, t1); goes = max(goes, t1); beside = vec3<f32>(0.0); } // what lay heaped before it the board has taken along
-        let side = sign(q.y); let lean = mix(s.aS.y, s.bS.y, t1); let deep = clamp(ground - y + e * 0.2 * side * lean, 0.0, 0.5); let outward = e / (0.012 + 0.54 * (0.05 + 0.35 * deep));
-        if (outward > 0.0 && outward < 6.0 && deep > 0.002) { let pile = outward * exp(1.0 - outward) * deep * (1.0 - smoothstep(0.26, 0.48, e)); beside += vec3<f32>(pile * clamp(1.0 + 2.5 * side * lean, 0.15, 2.6), pile * side, 0.0); }
+      let far = length(s.go.xz); let moves = b.xy - a.xy; let goes = smoothstep(0.0003, 0.003, max(far, length(moves))); let slide = moves / max(length(moves), 1e-6); let torn = wbLayered(w * 1.1 + 60.0, 3); let lean = vec2<f32>(s.aS.y - dot(bed.slope, s.aS.xz), s.bS.y - dot(bed.slope, s.bS.xz));
+      let tears = smoothstep(-0.30, 0.16, wbLayered(w * 0.85 + 21.0, 3)); let tall = (0.12 + 0.88 * tears) * (1.0 + 0.45 * wbLayered(w * 3.3, 3)) * s.much.x * goes;
+      let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) * (r.y - r.x) / 0.05) + 2, 3, 24); let part = (r.y - r.x) / f32(looks); var low = 1e6; var near = r.x; var heap = vec2<f32>(0.0); var most = r.x; var close = 1e3;
+      for (var j = 0; j <= looks; j++) { let t1 = r.x + f32(j) * part; let k1 = beside(mix(a, b, t1), mix(s.aT.y, s.bT.y, t1), mix(s.aS.y, s.bS.y, t1), slide, ground, mix(s.aT.w, s.bT.w, t1), mix(lean.x, lean.y, t1), torn, tall); if (k1.x < low) { low = k1.x; near = t1; } if (k1.y > heap.x) { heap.x = k1.y; most = t1; } heap.y = max(heap.y, k1.z); close = min(close, k1.w); }
+      var step1 = 0.5 * part; // then the very moments when it came closest and when the lip stood highest: every few centimetres only, there were ribs along the wall
+      for (var j = 0; j < 4; j++) { for (var k2 = -1; k2 <= 1; k2 += 2) {
+        let t1 = clamp(near + f32(k2) * step1, r.x, r.y); let k1 = beside(mix(a, b, t1), mix(s.aT.y, s.bT.y, t1), mix(s.aS.y, s.bS.y, t1), slide, ground, mix(s.aT.w, s.bT.w, t1), mix(lean.x, lean.y, t1), torn, tall); if (k1.x < low) { low = k1.x; near = t1; } heap.y = max(heap.y, k1.z); close = min(close, k1.w);
+        if (heap.x > 0.0) { let t2 = clamp(most + f32(k2) * step1, r.x, r.y); let k3 = beside(mix(a, b, t2), mix(s.aT.y, s.bT.y, t2), mix(s.aS.y, s.bS.y, t2), slide, ground, mix(s.aT.w, s.bT.w, t2), mix(lean.x, lean.y, t2), torn, tall); if (k3.y > heap.x) { heap.x = k3.y; most = t2; } }
+      } step1 *= 0.5; }
+      // What it threw aside lies there in a torn lip and in single pieces beyond it, in groups with clean snow between them. t.loose remembers how much of it is there already.
+      if (goes > 0.0 && max(heap.x, heap.y) > 0.001) {
+        var lies = heap.x;
+        if (heap.y > 0.01) { let groups = smoothstep(0.0, 0.38, wbLayered(w * 0.7 + 40.0, 3)); let size = mix(0.075, 0.19, clamp(bed.wild * 2.0, 0.0, 1.0)); let lot = heap.y * (0.04 + 0.62 * groups); lies = max(lies, 0.6 * lies + s.much.x * goes * max(pieces(w, size, 0.6 * lot), pieces(w + 3.7, size * 0.42, lot))); }
+        let more = max(0.0, lies - 0.25 * t.loose); height += more; if (more > 0.0) { t.loose = max(t.loose, min(1.0, lies / 0.25)); }
       }
-      var step1 = 0.5 * part;
-      for (var j = 0; j < 4; j++) { for (var k1 = -1; k1 <= 1; k1 += 2) { let t1 = clamp(near + f32(k1) * step1, r.x, r.y); let q = mix(a, b, t1); let e = abs(q.y) - halfWide(q.x) - ragged; if (e < d) { d = e; near = t1; } if (e < 0.0) { under = min(under, q.z + tips(q.x)); comes = min(comes, t1); goes = max(goes, t1); } } step1 *= 0.5; }
-      if (goes >= 0.0) { var lo = max(r.x, comes - part); var hi = min(r.y, goes + part);
-        for (var j = 0; j < 7; j++) { let t1 = 0.5 * (lo + comes); let q = mix(a, b, t1); if (abs(q.y) - halfWide(q.x) - ragged < 0.0) { comes = t1; under = min(under, q.z + tips(q.x)); } else { lo = t1; } let t2 = 0.5 * (hi + goes); let q2 = mix(a, b, t2); if (abs(q2.y) - halfWide(q2.x) - ragged < 0.0) { goes = t2; under = min(under, q2.z + tips(q2.x)); } else { hi = t2; } }
-      }
-      if (d < A.cell) {
-        if (under > 1e5) { let q = mix(a, b, near); under = q.z + tips(q.x); }
-        if (d < 0.0 && r.x <= 0.0) { let q = a - (b - a) * (A.cell / max(length(b.xy - a.xy), A.cell)); d = min(d, abs(q.y) - halfWide(q.x) - ragged); } // it lay under the board already in the last picture: where the board leaves it right now it is no cell at the edge. Taken for one it kept a little of its height, a faint line across the floor for every picture
-        let cover = clamp(0.5 - d / A.cell, 0.0, 1.0); let floor1 = mix(select(max(ground, height), ground, fine), under, cover); // a cell at the edge keeps how much of it was cut: whole cells made a staircase, and a sun along the trail drew every step out into a tooth. Counted from the untouched snow it stays the same however often he presses there
-        if (cover > 0.0 && height > floor1) { t.packed = max(t.packed, 0.5 * smoothstep(0.0, 0.06, height - floor1) * cover); t.loose *= mix(1.0, 0.6, cover); height = floor1; }
-      }
-      // Part of what it pushes away is squeezed together. The rest piles up beside it: most on the side its base faces, and where it slides to.
-      if (beside.x > 0.0) {
-        let S = normalize(mix(s.aS.xyz, s.bS.xyz, near)); let along = length(s.go.xz); let across = max(0.0, beside.y * dot(s.go.xz, S.xz));
-        let more = min((along / ${(2 * HALF).toFixed(2)} * 0.30 * beside.x + across * 1.1) * s.much.x * max(0.0, rough), 0.6) * part * (1.0 - smoothstep(0.04, 0.24, height - ground));
-        height += more; t.loose = min(1.0, t.loose + more * 40.0);
+      if (height > low) {
+        let floor1 = 1.0 - smoothstep(0.0, 0.03, close); let cut1 = max(height, ground) - low; t.packed = max(t.packed, max(0.3 * smoothstep(0.0, 0.005, cut1), 0.5 * smoothstep(0.0, 0.06, cut1)) * floor1 * (1.0 - s.much.w)); t.swept = max(t.swept, smoothstep(0.0, 0.0015, cut1) * floor1); t.loose = min(t.loose, mix(1.0, 0.03, floor1)); height = low;
       }
       continue;
     }
+    if (s.a.w > 6.5) { // a slide (slide.js), as far as it came since the last picture: broken snow, thin where it began and thick where its tongues came to rest. It only ever adds, so it is the same in one step as in many
+      let e = p - s.a.xz; let y = dot(e, s.aS.xz); if (y < s.much.z - 0.6 || y > s.much.w + 0.25 || y < 0.0) { continue; } let half1 = s.aT.y; let x = dot(e, vec2<f32>(-s.aS.z, s.aS.x)); if (abs(x) > 1.2 * half1) { continue; }
+      let x1 = x + (0.10 + 0.22 * min(1.0, y / 2.0)) * wbLayered(w * 1.3 + 3.0, 3); let room = 1.0 - (x1 / half1) * (x1 / half1); if (room <= 0.0) { continue; } let ends = s.much.y * (0.35 + 0.65 * (0.5 + 0.5 * sin(x1 * 4.2 + s.aT.x) * cos(x1 * 1.7 + s.aT.x * 2.3))) * room;
+      let body = smoothstep(0.0, 0.45, min(s.much.w, ends) - y + 0.22 * wbLayered(w * 2.9 + 8.0, 3)) * smoothstep(0.0, 0.5, y) * smoothstep(0.0, 0.3, room); if (body <= 0.0) { continue; }
+      let lumps = select(0.5, 0.35 + 0.9 * abs(wbLayered(vec2<f32>(x1 * 3.4, y * 1.5) + s.aT.x, 2)) + 0.35 * abs(wbLayered(w * 6.0 + 3.0, 2)), fine); // drawn out the way it ran
+      let thick = s.much.x * (0.35 + 0.65 * smoothstep(0.2, 0.95, y / ends)) * body * lumps + body * max(pieces(w, 0.24, 0.05 + 0.13 * y / ends), pieces(w + 3.7, 0.10, 0.09)) * min(1.0, s.much.x * 8.0);
+      let more = thick * smoothstep(-0.03, -0.004, height - ground); if (more > 0.0) { height = max(height, ground + more); t.loose = max(t.loose, 0.7 * smoothstep(0.0, 0.03, more)); t.packed *= 0.5; }
+      continue;
+    }
     if (s.a.w > 5.5) { // What he shoves before him while he brakes: highest right before the board, running out ahead and past both tips as steep as loose snow lies. It only ever adds to what is there: as the board goes on, the same snow stands higher, and past the tips it stays as a wall on both sides
-      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); let side = s.much.y; let most = max(s.much.x, s.much.z); let F = normalize(s.bS.xz) * side; let T = normalize(s.bT.xz) * sign(b.x);
-      let falls = clamp(vec2<f32>(${REST} + dot(bed.slope, T), ${REST} + dot(bed.slope, F)), vec2<f32>(0.30), vec2<f32>(0.95)); // down the hill it runs out far, against the hill it stands steep: loose snow knows only the level
+      let a = onBoard(p, s.a.xyz, s.aT.xyz, s.aS.xyz); let b = onBoard(p, s.b.xyz, s.bT.xyz, s.bS.xyz); let side = s.much.y; let most = max(s.much.x, s.much.z); let end1 = sign(a.x + b.x);
+      let falls0 = clamp(${REST} + vec2<f32>(dot(bed.slope, normalize(s.aT.xz)) * end1, dot(bed.slope, normalize(s.aS.xz)) * side), vec2<f32>(0.30), vec2<f32>(0.95)); let falls1 = clamp(${REST} + vec2<f32>(dot(bed.slope, normalize(s.bT.xz)) * end1, dot(bed.slope, normalize(s.bS.xz)) * side), vec2<f32>(0.30), vec2<f32>(0.95)); let falls = min(falls0, falls1); // down the hill it runs out far, against the hill it stands steep: loose snow knows only the level
       let room = most * vec2<f32>(1.25) / falls + 0.15;
       if (min(abs(a.x), abs(b.x)) > ${HALF} + room.x || max(a.y * side, b.y * side) < -0.3 || min(a.y * side, b.y * side) > 0.15 + room.y + 0.4 * most) { continue; }
       let torn = clamp(0.88 + 0.30 * wbLayered(w * 1.9 + 5.0, 3), 0.5, 1.25); let lumps = select(0.3, 1.0 * abs(wbLayered(w * 2.6, 2)) + 0.38 * abs(wbLayered(w * 7.0 + 3.0, 2)), fine); // round pieces with creases between them
-      let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) / 0.07) + 1, 1, 16); var bank = 0.0; var lid = 1e3; var most1 = 1.0; var least1 = 1.0;
-      for (var j = 0; j <= looks; j++) { let t1 = f32(j) / f32(looks); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, falls); if (h.x > bank) { bank = h.x; most1 = t1; } if (h.y < lid) { lid = h.y; least1 = t1; } }
+      let goes = (b.xy - a.xy) / max(length(b.xy - a.xy), 1e-6); let looks = clamp(i32(max(abs(b.x - a.x), abs(b.y - a.y)) / 0.07) + 1, 1, 16); var bank = 0.0; var lid = 1e3; var most1 = 1.0; var least1 = 1.0;
+      for (var j = 0; j <= looks; j++) { let t1 = f32(j) / f32(looks); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, mix(falls0, falls1, t1), goes); if (h.x > bank) { bank = h.x; most1 = t1; } if (h.y < lid) { lid = h.y; least1 = t1; } }
       var step1 = 0.5 / f32(looks); // then the very moment it stood highest here: every few centimetres only, there were ribs along the wall
       for (var j = 0; j < 4; j++) { for (var k1 = -1; k1 <= 1; k1 += 2) {
-        let t1 = clamp(most1 + f32(k1) * step1, 0.0, 1.0); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, falls); if (h.x > bank) { bank = h.x; most1 = t1; }
-        if (lid < 1e2) { let t2 = clamp(least1 + f32(k1) * step1, 0.0, 1.0); let h2 = shoved(mix(a, b, t2), mix(s.much.z, s.much.x, t2) * torn, side, falls); if (h2.y < lid) { lid = h2.y; least1 = t2; } }
+        let t1 = clamp(most1 + f32(k1) * step1, 0.0, 1.0); let h = shoved(mix(a, b, t1), mix(s.much.z, s.much.x, t1) * torn, side, mix(falls0, falls1, t1), goes); if (h.x > bank) { bank = h.x; most1 = t1; }
+        if (lid < 1e2) { let t2 = clamp(least1 + f32(k1) * step1, 0.0, 1.0); let h2 = shoved(mix(a, b, t2), mix(s.much.z, s.much.x, t2) * torn, side, mix(falls0, falls1, t2), goes); if (h2.y < lid) { lid = h2.y; least1 = t2; } }
       } step1 *= 0.5; }
+      bank *= smoothstep(-0.02, -0.004, height - ground); // where a board has cut already nothing is heaped up
       if (bank > 0.0) {
         let more = lumps * min(0.09, 0.45 * bank); let before = height; height = max(height, ground + bank + more);
         if (height > before + 0.001) { t.loose = max(t.loose, 0.62 * smoothstep(0.0, 0.05, bank)); t.packed *= 0.4; }
@@ -226,25 +255,30 @@ ${MAIN}
     let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54);
     if (outward > 0.0 && outward < 6.0 && deep > 0.002) { let pile = outward * exp(1.0 - outward) * max(0.0, rough); let share = (deep * length(way) / (2.0 * mouth) * 0.17 + max(0.0, s.a.y - s.b.y + dot(bed.slope, way)) * 0.26) * s.much.x; height += pile * share; t.loose = min(1.0, t.loose + pile * share * 40.0); }
   }
-  t.h = clamp(height - ground, -1.5, 1.0); tracks[k] = shut1(t); }`;
+  t.h = clamp(height - level1 - others * leaves(t), -1.5, 1.0); tracks[k] = shut1(t); }`;
 
 export const LEAST_HOLD = 0.72; // the slope loose snow comes to rest on; everything else holds steeper
+const STANDS = `// How much higher the snow stands at n than at c (t: what is stored there, was: earlier riders' relief there). That relief itself lies at rest and does not count, except where his board has taken it away on one side: there the true heights do.
+fn rises(t: Track, was: f32, n: vec2<i32>) -> f32 { let u = look(n); let s = max(t.swept, u.swept); if (s <= 0.0) { return u.h - t.h; } let o = oldAt(n).x; return u.h + o * (1.0 - u.swept) - t.h - was * (1.0 - t.swept) - (1.0 - s) * (o - was); }`;
 /** Where snow is too steep to stand some slides to the next cell. How steep it can stand changes from place to place, so an edge breaks in pieces. The mountain's own slope counts only a little: untouched it never moves. */
 export const slumping = `${AREA}${RECT}${NOISE}${TRACK}
 @group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
 @group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
 @group(0) @binding(3) var small: texture_2d<f32>;
 @group(0) @binding(4) var smooth1: sampler;
-fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
+${oldNear(5)}
+fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
+// Compared as they are stored, the edge of his floor was a cliff that is not there, and snow slid until there was a gutter along it.
+${STANDS}
 ${MAIN}
-  let here = look(c); let w = (vec2<f32>(c) + 0.5) * A.cell; var gained = 0.0; let slope = textureSampleLevel(small, smooth1, uvIn((vec2<f32>(c - A.c0) + 0.5) * A.cell), 0.0).yz;
+  let here = look(c); let was = oldAt(c).x; let w = (vec2<f32>(c) + 0.5) * A.cell; var gained = 0.0; let slope = textureSampleLevel(small, smooth1, uvIn((vec2<f32>(c - A.c0) + 0.5) * A.cell), 0.0).yz;
   // Nothing here ever holds less than ${LEAST_HOLD}: where no neighbour is that steep nothing can move, and the noise is not asked. The same to the bit.
   var steep = false;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if (x == 0 && y == 0) { continue; } let o = vec2<f32>(f32(x), f32(y)); if (abs(look(c + vec2<i32>(x, y)).h - here.h + dot(slope, o) * A.cell) > ${LEAST_HOLD - 0.0001} * A.cell * length(o)) { steep = true; } } }
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if ((x == 0 && y == 0) || !inside(c + vec2<i32>(x, y))) { continue; } let o = vec2<f32>(f32(x), f32(y)); if (abs(rises(here, was, c + vec2<i32>(x, y)) + dot(slope, o) * A.cell) > ${LEAST_HOLD - 0.0001} * A.cell * length(o)) { steep = true; } } }
   if (!steep) { let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(here); return; }
-  let holds = mix(0.8, 1.35, smoothstep(-0.4, 0.4, wbLayered(w * 3.5 + 9.0, 4)));
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if (x == 0 && y == 0) { continue; }
-    let o = vec2<i32>(x, y); let there = look(c + o); let gap = A.cell * length(vec2<f32>(o)); let drop = there.h - here.h + dot(slope, vec2<f32>(o)) * A.cell; let firm = max(here.packed, there.packed); let loose = smoothstep(0.15, 0.7, max(here.loose, there.loose)) * (1.0 - firm);
+  let holds = mix(1.5, 2.4, smoothstep(-0.4, 0.4, wbLayered(w * 1.1 + 9.0, 2))); // long soft bends: finer noise drew every wall out into flutes
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { if ((x == 0 && y == 0) || !inside(c + vec2<i32>(x, y))) { continue; } // over the rim of the map nothing slides: his trail goes on there, only nobody knows it yet
+    let o = vec2<i32>(x, y); let there = look(c + o); let gap = A.cell * length(vec2<f32>(o)); let drop = rises(here, was, c + o) + dot(slope, vec2<f32>(o)) * A.cell; let firm = max(here.packed, there.packed); let loose = smoothstep(0.15, 0.7, max(here.loose, there.loose)) * (1.0 - firm);
     gained += sign(drop) * max(0.0, abs(drop) - mix(holds + 2.2 * firm * firm, ${LEAST_HOLD}, loose) * gap) * 0.12;
   } }
   var t = here; t.h += gained; t.loose = min(1.0, t.loose + abs(gained) * 90.0); let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(t); }`;
@@ -254,18 +288,20 @@ export const settled = `${AREA}${RECT}
 ${MAIN} if (inside(c)) { let s = c & vec2<i32>(511); tracks[cellOf(c)] = spare[s.y * 512 + s.x]; } }`;
 
 /** Fresh snow and wind-blown snow settle in the hollows and wear down the rims. R.v.x: how much has come down since this piece was last looked at. Written beside the map first (`settled` brings it back): each cell asks others up to 18 cm upwind.
- * On the wide map three cells are 37 cm: there the nearest ones count, and by as much less as they lie further off. */
-export const burying = `${AREA}${RECT}${NOISE}${TRACK}
+ * On the wider maps the nearest cells count, and by as much less as they lie further off. */
+export const burying = old => `${AREA}${RECT}${TRACK}
 @group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;
 @group(0) @binding(2) var<storage, read_write> spare: array<vec2<u32>>;
-fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
+@group(0) @binding(3) var smooth1: sampler;
+${old(4)}
+${STANDS}
+fn look(c: vec2<i32>) -> Track { if (!inside(c)) { return Track(0.0, 0.0, 0.0, 0.0); } return open1(tracks[cellOf(c)]); }
 ${MAIN}
-  if (!inside(c)) { return; } var t = look(c); let amount = clamp(R.v.x, 0.0, 1.0); let fine = A.coarse == 0.0; var around = 0.0; let step1 = round(0.125 / A.cell); let far = select(step1, 3.0, fine);
-  for (var i = 0; i < 8; i++) { let a = f32(i) * 0.785398; around += look(c + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * far))).h / 8.0; }
-  // Snow drops out of the wind right behind anything that blocks it.
-  var shelter = 0.0; let gap = select(step1, 0.035 / A.cell, fine); for (var i = 1; i <= select(2, 5, fine); i++) { shelter = max(shelter, look(c - vec2<i32>(round(vec2<f32>(${WIND[0]}, ${WIND[1]}) * f32(i) * gap))).h - t.h); }
-  let fill = amount * (0.35 + 5.0 * smoothstep(0.0, 0.09, shelter)) * (1.0 + 0.6 * wbWave((vec2<f32>(c) + 0.5) * A.cell * 5.0));
-  t.h = mix(t.h, around, min(0.6, amount * select(0.09, 2.4, fine))); if (t.h < 0.0) { t.h += min(-t.h, fill * 0.085); } else { t.h -= min(t.h, amount * t.h * 0.55); }
+  if (!inside(c)) { return; } var t = look(c); let was = oldAt(c).x; let amount = clamp(R.v.x, 0.0, 1.0); var around = 0.0; let far = max(1.0, round(0.0234 / A.cell)); let wears = 0.0234 / (far * A.cell);
+  for (var i = 0; i < 8; i++) { let a = f32(i) * 0.785398; around += rises(t, was, c + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * far))) / 8.0; }
+  // It falls evenly and settles, by the very numbers a trail is laid again with (aged, in trail.js), so it makes no difference whether he stayed or came back.
+  // A drift in the lee of the wall was tried in four ways: filled up level it lay in fish scales, uneven it wound through the trail like a rope, and asked for step by step against the wind it had those steps in it.
+  t.h += around * (min(0.6, amount * 2.4 * wears * wears)); if (t.h < 0.0) { t.h += min(-t.h, amount * 0.03); } else { t.h -= min(t.h, amount * t.h * 0.55); }
   t.packed = max(0.0, t.packed - amount * 1.4); t.loose = max(0.0, t.loose - amount * 1.5); let s = c & vec2<i32>(511); spare[s.y * 512 + s.x] = shut1(t); }`;
 
 /** Mountain, wind, tracks and crumbs together: how it leans, how far it stands off the mountain, how loose it is; and its height for the light. */
@@ -278,20 +314,21 @@ export const composing = old => `${AREA}${RECT}${NOISE}${BASE}${TRACK}
 @group(0) @binding(6) var detail: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(7) var height: texture_storage_2d<r32float, write>;
 ${old(8)}
-var<private> rough: f32; var<private> lies: f32; var<private> heaped: f32; var<private> theirs: f32;
+var<private> rough: f32; var<private> lies: f32; var<private> heaped: f32; var<private> theirs: f32; var<private> left1: f32; // theirs: how high earlier riders' relief stands here, left1: how much of it he left
 fn added(c: vec2<i32>, p: vec2<f32>) -> f32 {
-  var t = Track(0.0, 0.0, 0.0); if (inside(c)) { t = open1(tracks[cellOf(c)]); } // beyond the edge nothing has happened yet; what is stored there belongs to the other side
+  var t = Track(0.0, 0.0, 0.0, 0.0); if (inside(c)) { t = open1(tracks[cellOf(c)]); } // beyond the edge nothing has happened yet; what is stored there belongs to the other side
   let l1 = max(0.0, log2(A.cell / 0.001074)); let l2 = max(0.0, log2(A.cell / 0.00042));
-  let o = oldAt(c); theirs = o.x; lies = max(t.loose, o.y * (1.0 - smoothstep(0.0, 0.3, t.packed))) - select(0.0, t.packed, A.coarse > 0.0); // on the wider maps less than 0: his own track, for the picture (look.js)
-  return t.h + o.x + max(max(t.loose, heaped * lies), rough * (1.0 - t.packed)) * ((textureSampleLevel(clods, smooth1, p / 1.1 + A.clod.xy, l1).r - 0.14) * 0.032 + (textureSampleLevel(clods, smooth1, p / 0.43 + A.clod.zw, l2).r - 0.14) * 0.013);
+  let o = oldAt(c); theirs = o.x; left1 = leaves(t); lies = max(t.loose, o.y * left1) - select(0.0, max(t.packed, t.swept), A.coarse > 0.0); // on the wider maps less than 0: his own track, for the picture (look.js)
+  return t.h + theirs * left1 + max(max(t.loose, heaped * lies), rough * (1.0 - t.packed)) * ((textureSampleLevel(clods, smooth1, p / 1.1 + A.clod.xy, l1).r - 0.14) * 0.032 + (textureSampleLevel(clods, smooth1, p / 0.43 + A.clod.zw, l2).r - 0.14) * 0.013);
 }
 ${MAIN}
   let p = (vec2<f32>(c - A.c0) + 0.5) * A.cell; let bed = bedAt(c); let own = textureSampleLevel(small, smooth1, uvIn(p), 0.0); let g = A.cell;
   heaped = mix(0.08, 0.6, clamp(bed.wild * 2.0, 0.0, 1.0)); // on a run the crumbs come point by point (wbCrumbs in look.js)
   rough = mix(0.3, 1.0, clamp(bed.wild * 2.0, 0.0, 1.0)) * 0.30 * smoothstep(0.12, 0.55, wbLayered((vec2<f32>(c) + 0.5) * g * 0.75 + 5.0, 2));
   // On the wider maps what earlier riders left stays out of the slopes and, on a run, out of the height as well: the eye's ray goes down into their own pictures there (wbMeets in look.js).
-  let mine = select(0.0, 1.0, A.coarse > 0.0); let l = added(c - vec2<i32>(1, 0), p - vec2<f32>(g, 0.0)) - mine * theirs; let r = added(c + vec2<i32>(1, 0), p + vec2<f32>(g, 0.0)) - mine * theirs; let d = added(c - vec2<i32>(0, 1), p - vec2<f32>(0.0, g)) - mine * theirs; let u = added(c + vec2<i32>(0, 1), p + vec2<f32>(0.0, g)) - mine * theirs; let here = added(c, p);
-  textureStore(detail, wrap(c), vec4<f32>(bed.slope + own.yz + vec2<f32>(r - l, u - d) / (2.0 * g), own.x + here - mine * theirs * (1.0 - smoothstep(0.3, 0.8, bed.wild)), lies)); textureStore(height, wrap(c), vec4<f32>(bed.h + own.x + here, 0.0, 0.0, 0.0)); }`;
+  // How much of it still stands is asked once, here: asked at every neighbour the rim of his floor, where it ends, was a cliff in the slopes, a dashed line all along his trail.
+  let here = added(c, p); let lies1 = lies; let gone = select(0.0, 1.0, A.coarse > 0.0) * left1; let theirs1 = gone * theirs; let l = added(c - vec2<i32>(1, 0), p - vec2<f32>(g, 0.0)) - gone * theirs; let r = added(c + vec2<i32>(1, 0), p + vec2<f32>(g, 0.0)) - gone * theirs; let d = added(c - vec2<i32>(0, 1), p - vec2<f32>(0.0, g)) - gone * theirs; let u = added(c + vec2<i32>(0, 1), p + vec2<f32>(0.0, g)) - gone * theirs;
+  textureStore(detail, wrap(c), vec4<f32>(bed.slope + own.yz + vec2<f32>(r - l, u - d) / (2.0 * g), own.x + here - theirs1 * (1.0 - smoothstep(0.3, 0.8, bed.wild)), lies1)); textureStore(height, wrap(c), vec4<f32>(bed.h + own.x + here, 0.0, 0.0, 0.0)); }`;
 const four = (from, at) => `0.25 * (textureLoad(${from}, ${at}, 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 0), 0) + textureLoad(${from}, ${at} + vec2<i32>(0, 1), 0) + textureLoad(${from}, ${at} + vec2<i32>(1, 1), 0))`;
 export const shrinkShape = `${RECT}
 @group(0) @binding(0) var d0: texture_2d<f32>; @group(0) @binding(1) var h0: texture_2d<f32>; @group(0) @binding(2) var d1: texture_storage_2d<rgba16float, write>; @group(0) @binding(3) var h1: texture_storage_2d<r32float, write>;

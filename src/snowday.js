@@ -211,7 +211,7 @@ export class SnowDay {
   follow(p, gently) {
     if (this.clock && !this.player) this.live(p);
     this.outside();
-    if (!this.busy && !this.under && !(this.terrain.wobble && this.history)) return this.whose();
+    if (!this.busy && !this.under && !this.terrain.wobble) return this.whose(); // with the snow of wobble-fx they are also the pictures of his own trail, and he may be the first today
     const first = !this.history;
     this.history ??= new SnowHistory(
       this.renderer,

@@ -19,6 +19,8 @@ const news = (old, now) => {
 };
 const join = (a, b) => (a ? (b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a) : b);
 
+const RESTS = 14, // how often snow slides on after a trail is laid again: by then it lies as still as after the quarter of a second it has under him
+  ATONCE = 40, LATER = 10; // sendings of 32 pushes in one picture: when a whole map is laid, and for what is left over after that
 const PIECE = 128, LEAST = 0.004; // cells; below it nothing is buried yet: many tiny steps cost as much as one
 /** One travelling map of the snow. size: metres; n: cells; m: cells of its light; every: cells between two stored points of the mountain; move: cells of its rim, its smaller copies need them; snap: cells it moves at a time, a multiple of `move` (every step is some thirty small jobs however narrow the strip, so rather seldom and wide); edge: cells at its rim where the light is not whole; outer: a wider map its light may look on into. rim: the same as move where its shape shall end earlier. tells: metres round its middle in which the finer picture of earlier riders reaches (`oldWide`). hides: he is drawn from a finer map; his track is taken in once he is this many metres on, in one piece, not in every picture. lays: { light, glow, at }: pictures with several layers its light lies in.
  * plain: only what the wind has made (`small`, half as fine, with smaller copies): no tracks, no light. For the snow far from him. */
@@ -61,15 +63,17 @@ export class Field {
     const own = this.small.createView(), into = t => (lays && (t === this.light || t === this.glow) ? t : level(t, 0));
     this.untouched = job('untouched', [A, base, own]);
     this.clear = job('clear', [A, this.tracks]);
-    this.pressing = job('pressing', [A, base, this.tracks, this.pushes, own, smooth, old, older]);
+    this.pressing = job('pressing', (this.presses = [A, base, this.tracks, this.pushes, own, smooth, old, older]));
     this.spare = store(device, 512 * 512 * 8);
     this.settled = job('settled', [A, this.tracks, this.spare]);
-    this.burying = job('burying', [A, this.tracks, this.spare]);
-    if (fine) this.slumping = job('slumping', [A, this.tracks, this.spare, own, smooth]);
+    this.burying = job('burying', [A, this.tracks, this.spare, !fine && smooth, old, older]);
+    if (fine) this.slumping = job('slumping', [A, this.tracks, this.spare, own, smooth, old]);
     this.composing = job('composing', [A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), old, older]);
     this.takes = (map, wider) => { // the picture of earlier riders is there now
-      this.pressing.group = this.pressing.with([A, base, this.tracks, this.pushes, own, smooth, map, wider]);
+      this.pressing.group = this.pressing.with((this.presses = [A, base, this.tracks, this.pushes, own, smooth, map, wider]));
       this.composing.group = this.composing.with([A, base, this.tracks, own, smooth, clods, into(this.detail), into(this.height), map, wider]);
+      this.burying.group = this.burying.with([A, this.tracks, this.spare, !fine && smooth, map, wider]);
+      if (fine) this.slumping.group = this.slumping.with([A, this.tracks, this.spare, own, smooth, map]);
       if (!fine) { this.lighting.group = this.lighting.with([A, this.height, smooth, into(this.light), (outer ?? this).height, map]); this.arriving.group = this.arriving.with([A, this.height, this.light, smooth, into(this.came), map]); }
       this.anew = true;
     };
@@ -104,7 +108,7 @@ export class Field {
     this.hasBase = area;
   }
   /** Forget everything: he was set down somewhere else. */
-  reset() { this.hasBase = this.hasShape = this.hasLight = this.hasTold = null; if (this.plain) return; this.slides.length = 0; this.touched.clear(); }
+  reset() { this.hasBase = this.hasShape = this.hasLight = this.hasTold = null; if (this.plain) return; this.slides.length = 0; this.touched.clear(); this.owed = null; }
   /** The same for a plain map, once a picture. */
   stepPlain(pass, x, z) {
     const { cell, n, move, snap, every, af, ai } = this, mx = Math.floor(x / cell / snap + 0.5) * snap, mz = Math.floor(z / cell / snap + 0.5) * snap, h = n / 2, shape = [mx - h + move, mz - h + move, mx + h - move, mz + h - move];
@@ -147,8 +151,10 @@ export class Field {
     const { cell, snap } = this, all = (this.waiting ??= []);
     for (const q of pushes) {
       if (q.small) continue; // an arm is thinner than two of its cells
-      const before = q.kind === 1 || q.kind === 6 ? all.slice(-2).find(o => o.kind === q.kind) : null, last = before?.b === q.a ? before : null, bends = this.hides && last && last.aT[0] * q.bT[0] + last.aT[1] * q.bT[1] + last.aT[2] * q.bT[2] < 0.998; // in a bend one long push would lie beside his track
-      if (last && !bends && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < (this.hides ? 0.8 : 2)) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }) });
+      if (q.kind === 7) { const same = all.find(o => o.slide === q.slide); if (same) Object.assign(same, { old: q.old, box: join(same.box, q.box) }); else all.push({ ...q }); continue; }
+      const before = q.kind === 1 ? all.at(-1) : q.kind === 6 ? all.slice(-2).find(o => o.kind === 6) : null, // the board clears the bank away, so its stroke stays behind it: joined to an older one before the bank, the bank lay on the floor that was swept already, a dark pit with beaded edges
+        last = before?.kind === q.kind && before.b === q.a ? before : null, bends = this.hides && last && last.aT[0] * q.bT[0] + last.aT[1] * q.bT[1] + last.aT[2] * q.bT[2] < 0.998; // in a bend one long push would lie beside his track
+      if (last && !bends && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < (this.hides ? 0.8 : 2)) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }), ...(q.slips && { slips: [last.slips?.[0] ?? 0, q.slips[1]] }) });
       else all.push({ ...q });
     }
     if (this.hides) { // the fine map lies over it as far as that: it takes the track just before one sees it here, and all of it in one go. Until then it only goes on with him
@@ -160,6 +166,52 @@ export class Field {
     if (all.length && still && (this.waited = (this.waited ?? 0) + 1) < 3 && all.length < W.PUSHES - 12) return null;
     this.waited = 0; this.waiting = [];
     return all;
+  }
+  /** What presses, as `pressing` reads it, counted from the corner X, Z. Gives the box it reaches into, metres of the world. */
+  #pack(now, X, Z) {
+    let box = null;
+    this.steep = null; // what the board itself cut: only there snow slides afterwards. The bank before him already lies as steep as it can, and its box is too large to slide in one go: with it in the way nothing slid at all, and the wall beside a stop was a staircase of single cells, ribbed like a tyre
+    now.forEach((q, i) => {
+      const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
+      const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0], q.slips?.[0] ?? 0); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0], q.slips?.[1] ?? 0); put(20, q.bS ?? [0, 0, 0]);
+      put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, q.was ?? 0], q.old ?? 0);
+      const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 6 ? W.HALF + Math.max(q.much, q.was) * 3 + 0.3 : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
+      const less = k => (q.kind === 1 ? W.HALF - Math.max(...[[q.aT, q.aS], [q.bT, q.bS]].map(([T, S]) => Math.min(W.HALF, Math.abs(T[k]) * W.HALF + Math.abs(S[k]) * 0.16))) : 0), wx = room - less(0), wz = room - less(2); // the board is long and slim: no round room for it
+      const mine = [Math.min(...xs) - wx, Math.min(...zs) - wz, Math.max(...xs) + wx, Math.max(...zs) + wz]; box = join(box, q.box ?? mine); if (q.kind < 6) this.steep = join(this.steep, mine);
+    });
+    for (const q of now) if (q.kind === 6) this.tall = Math.max(this.tall, q.much + 0.3);
+    this.pi[W.PUSHES * 32] = now.length;
+    return box;
+  }
+  /** His own trail of before (trail.js), laid again into a strip that has just come in: with the same stamp, in the order he rode. What does not fit into this picture follows in the next ones. */
+  #relay(pass, [x, z, w, h], due, most) {
+    const { cell, fine } = this, box = [x * cell, z * cell, (x + w) * cell, (z + h) * cell], ids = this.trail.touching(...box, due, 0), step = fine ? 0.5 : cell < 0.05 ? 0.6 : 1;
+    let all = [], before = -1;
+    const go = () => {
+      if (!all.length) return; if (most-- <= 0) { (this.owed ??= []).push({ all, strip: [x, z, x + w, z + h] }); all = []; return; }
+      this.#stamp(pass, all, [x, z, x + w, z + h], due); all = [];
+    };
+    const ran = this.trail.ran?.length ? this.trail.ranIn(box, due) : []; let next = 0;
+    const slides = until => { for (; next < ran.length && ran[next].at < until; next++) { if (all.length >= W.PUSHES - 1) go(); all.push(ran[next].push); } }; // in the order it happened
+    for (const i of ids) {
+      slides(i); const more = this.trail.pushes(i, step, box, due); if (all.length && (i !== before + 1 || all.length + more.length > W.PUSHES)) go();
+      before = i; for (const q of more) { if (all.length >= W.PUSHES) go(); all.push(q); }
+    }
+    slides(Infinity); go(); return most;
+  }
+  /** Up to 32 pushes into a part of the map. Gives the cells it touched. */
+  #stamp(pass, all, strip, due) {
+    const { cell, hasNow: s } = this, X = s[0] * cell, Z = s[1] * cell, b = this.#pack(all, X, Z), box = [Math.max(Math.floor(b[0] / cell), strip[0], s[0]), Math.max(Math.floor(b[1] / cell), strip[1], s[1]), Math.min(Math.ceil(b[2] / cell), strip[2], s[2]), Math.min(Math.ceil(b[3] / cell), strip[3], s[3])];
+    if (box[2] <= box[0] || box[3] <= box[1]) return null;
+    const pool = (this.pool ??= []), k = this.pooled++, own = (pool[k] ??= (() => { const buffer = numbers(this.device, W.PUSHES * 128 + 16); return { buffer, group: null, of: null }; })());
+    if (own.of !== this.pressing.group) { own.of = this.pressing.group; own.group = this.pressing.with(this.presses.map(r => (r === this.pushes ? own.buffer : r))); }
+    this.device.queue.writeBuffer(own.buffer, 0, this.p, 0, (W.PUSHES * 32 + 4) * 4);
+    this.pressing.over(pass, rect0(box), null, own.group); this.#touch(box, due);
+    if (this.fine) for (let a = box[0]; a < box[2]; a += 480) for (let c = box[1]; c < box[3]; c += 480) { // a little of what lies beside it comes along, so nothing ends at the edge of a strip
+      const r = rect0([Math.max(a - 8, s[0]), Math.max(c - 8, s[1]), Math.min(a + 488, box[2] + 8, s[2]), Math.min(c + 488, box[3] + 8, s[3])]);
+      for (let i = 0; i < RESTS; i++) { this.slumping.over(pass, r); this.settled.over(pass, r); }
+    }
+    return box;
   }
   /** Once a picture. due: all the snow that has come down (wind.js). x, z: where its middle belongs. pushes: what presses now, [{ kind, a, b, ... }] in the world. sun: the way to it. lean: how the mountain climbs along x and z there. */
   step(pass, x, z, pushes, sun, dt, due = 0, lean = [0, 0]) {
@@ -181,24 +233,16 @@ export class Field {
     const fresh = news(this.hasShape, shape), whole = !this.hasShape, anew = !whole && this.anew; // anew: earlier riders have left other tracks
     this.anew = false;
     for (const r of anew ? [rect0(shape)] : fresh) this.earlier?.(r);
-    for (const r of fresh) { this.untouched.over(pass, r.map(v => v / this.own)); this.clear.over(pass, r); }
-    this.hasShape = shape;
+    for (const [x, z, w, d] of fresh) { const k = this.own; this.untouched.over(pass, k > 1 ? [x / k - 1, z / k - 1, w / k + 2, d / k + 2] : [x, z, w, d]); this.clear.over(pass, [x, z, w, d]); } // the drifts are half as fine and read between two points: one more on every side, or a trail laid again into a strip got a wrong height along its border, ruler-straight lines across what he had swept
+    this.hasShape = this.hasNow = shape; this.pooled = 0;
+    if (whole) this.owed = null;
+    if (this.trail) { let most = whole ? ATONCE : ATONCE / 2; for (const r of fresh) most = this.#relay(pass, r, due, most); }
     const cut = ([x0, z0, x1, z1]) => [Math.max(x0, shape[0]), Math.max(z0, shape[1]), Math.min(x1, shape[2]), Math.min(z1, shape[3])], rect = b => [b[0], b[1], b[2] - b[0], b[3] - b[1]];
     // what presses
     let dirty = null;
     const now = pushes.slice(0, W.PUSHES);
     if (now.length) {
-      let box = null;
-      this.steep = null; // what the board itself cut: only there snow slides afterwards. The bank before him already lies as steep as it can, and its box is too large to slide in one go: with it in the way nothing slid at all, and the wall beside a stop was a staircase of single cells, ribbed like a tyre
-      now.forEach((q, i) => {
-        const o = i * 32, put = (k, v, w = 0) => { this.pf.set([v[0], v[1], v[2], w], o + k); }, at = v => [v[0] - X, v[1] - ZERO, v[2] - Z];
-        const bar = q.kind === 5; put(0, at(q.a), q.kind); put(4, bar ? at(q.aT) : q.aT ?? [0, 0, 0]); put(8, q.aS ?? [0, 0, 0]); put(12, at(q.b), q.turn ?? 0); put(16, bar ? at(q.bT) : q.bT ?? [0, 0, 0]); put(20, q.bS ?? [0, 0, 0]);
-        put(24, [0, 1, 2].map(k => q.b[k] - q.a[k] + (bar ? (q.bT[k] - q.aT[k] - q.b[k] + q.a[k]) / 2 : 0))); put(28, [q.much ?? 1, q.radius ?? 0, q.was ?? 0]);
-        const room = q.kind === 1 ? W.HALF + (this.fine ? 0.5 : 0.7) : q.kind === 6 ? W.HALF + Math.max(q.much, q.was) * 3 + 0.3 : q.kind === 2 ? q.radius * 4.4 + 0.03 : bar ? q.radius * 3.4 + 0.06 : 0.36, ends = bar ? [q.a, q.b, q.aT, q.bT] : [q.a, q.b], xs = ends.map(v => v[0]), zs = ends.map(v => v[2]);
-        const less = k => (q.kind === 1 ? W.HALF - Math.max(...[[q.aT, q.aS], [q.bT, q.bS]].map(([T, S]) => Math.min(W.HALF, Math.abs(T[k]) * W.HALF + Math.abs(S[k]) * 0.16))) : 0), wx = room - less(0), wz = room - less(2); // the board is long and slim: no round room for it
-        const mine = [Math.min(...xs) - wx, Math.min(...zs) - wz, Math.max(...xs) + wx, Math.max(...zs) + wz]; box = join(box, mine); if (q.kind !== 6) this.steep = join(this.steep, mine);
-      });
-      for (const q of now) if (q.kind === 6) this.tall = Math.max(this.tall, q.much + 0.3);
+      const box = this.#pack(now, X, Z);
       this.pi[W.PUSHES * 32] = now.length;
       this.device.queue.writeBuffer(this.pushes, 0, this.p);
       const cells = b => cut([Math.floor(b[0] / cell), Math.floor(b[1] / cell), Math.ceil(b[2] / cell), Math.ceil(b[3] / cell)]);
@@ -229,6 +273,8 @@ export class Field {
       if (!whole) for (const [x, z, w, d] of news(this.hasTold, told)) shapes.push(rect(cut([Math.max(told[0], x - more), Math.max(told[1], z - more), Math.min(told[2], x + w + more), Math.min(told[3], z + d + more)])));
       this.hasTold = told;
     }
+    const late = this.owed?.splice(0, LATER).map(o => this.#stamp(pass, o.all, o.strip, due)).filter(Boolean) ?? []; // the rest of a trail, laid a picture or two later
+    for (const [x0, z0, x1, z1] of late) shapes.push(rect(cut([x0 - 9, z0 - 9, x1 + 9, z1 + 9])));
     if (anew) shapes.splice(0, shapes.length, rect(shape));
     for (const r of shapes) this.composing.over(pass, r);
     this.shapes.forEach((g, l) => { for (const r of shapes) this.shrinkShape.over(pass, smaller(r, 2 ** (l + 1)), null, g); });
@@ -236,12 +282,14 @@ export class Field {
     const lights = anew ? [rect0(lit)] : news(this.hasLight, lit);
     this.hasLight = lit;
     const inLight = ([x0, z0, x1, z1]) => { const b = [Math.max(x0, lit[0]), Math.max(z0, lit[1]), Math.min(x1, lit[2]), Math.min(z1, lit[3])]; return [b[0], b[1], b[2] - b[0], b[3] - b[1]]; };
-    if (dirty) { // the shade it throws falls away from the sun; everywhere round it a little sky is gone
-      const near = (this.fine ? this.tall : 1.2) / cell, flat = Math.hypot(sun[0], sun[2]) || 1e-3,
-        falls = (sun[1] - lean[0] * sun[0] - lean[1] * sun[2]) / flat, long = Math.min(this.tall / Math.max(falls, 0.05), 9 * this.tall) / cell, // where the mountain falls away from the sun the shade is longer: whatever of it lies outside this box would stay as it was
+    const flat = Math.hypot(sun[0], sun[2]) || 1e-3, falls = (sun[1] - lean[0] * sun[0] - lean[1] * sun[2]) / flat;
+    const shaded = (b, tall) => { // the shade it throws falls away from the sun; everywhere round it a little sky is gone
+      const near = (this.fine ? tall : 1.2) / cell, long = Math.min(tall / Math.max(falls, 0.05), 9 * tall) / cell, // where the mountain falls away from the sun the shade is longer: whatever of it lies outside this box would stay as it was
         sx = (-sun[0] / flat) * long, sz = (-sun[2] / flat) * long;
-      lights.push(inLight([Math.floor((dirty[0] - near + Math.min(0, sx)) / per), Math.floor((dirty[1] - near + Math.min(0, sz)) / per), Math.ceil((dirty[2] + near + Math.max(0, sx)) / per), Math.ceil((dirty[3] + near + Math.max(0, sz)) / per)]));
-    }
+      lights.push(inLight([Math.floor((b[0] - near + Math.min(0, sx)) / per), Math.floor((b[1] - near + Math.min(0, sz)) / per), Math.ceil((b[2] + near + Math.max(0, sx)) / per), Math.ceil((b[3] + near + Math.max(0, sz)) / per)]));
+    };
+    if (dirty) shaded(dirty, this.tall);
+    if (late.length && !whole) shaded(late.reduce(join), 0.35); // a trail without its own light lay there lit like the untouched snow, in dashes, until the rows below came by
     if (!dirty) this.tall = 0.35;
     if (buried.length) { if (this.turning === Infinity) this.turning = 0; else this.again = true; } // its light changes little by little: row by row, as when the sun moves
     if (whole) { this.turning = Infinity; this.sun = sun; }

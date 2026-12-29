@@ -1,5 +1,5 @@
 // Small helpers for work on the graphics chip outside three.js: pictures that programs write, and jobs that run over a rectangle of one.
-const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, SLOTS = 160;
+const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, SLOTS = 512;
 export const picture = (device, size, format, { mips = 1, draw = false } = {}) =>
   device.createTexture({ size: Array.isArray(size) ? size : [size, size], format, mipLevelCount: mips, usage: TU.TEXTURE_BINDING | (draw ? TU.RENDER_ATTACHMENT : TU.STORAGE_BINDING) | TU.COPY_SRC | TU.COPY_DST });
 export const level = (t, baseMipLevel) => t.createView({ baseMipLevel, mipLevelCount: 1 });
@@ -27,6 +27,8 @@ export class Rects {
     this.used = 0;
   }
   put([x, z, w, h], v) {
+    const l = (this.used - 1) * 64; // the same place again: snow that slides asks for it a dozen times in a row
+    if (this.used && !v && this.i[l] === x && this.i[l + 1] === z && this.i[l + 2] === w && this.i[l + 3] === h && !this.f[l + 4] && !this.f[l + 5] && !this.f[l + 6] && !this.f[l + 7]) return this.used - 1;
     if (this.used >= SLOTS) return -1;
     const k = this.used++, o = k * 64;
     this.i[o] = x; this.i[o + 1] = z; this.i[o + 2] = w; this.i[o + 3] = h;

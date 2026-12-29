@@ -3,7 +3,7 @@
 // a square when the marks of earlier riders are (src/replay/snow-paths.js), and drawn under them as strokes of the same list (src/replay/snow-history.js).
 import { WIND } from '../wobble/noise.js';
 const CELL = 24, STEP = 2, STRIDE = 16, { floor, hypot, atan2, sin, cos, sqrt, min, max, ceil, PI } = Math;
-/** What a stroke is, told by its seed: below -200 footprints, below -300 an old ski track, below -400 a hollow. */
+/** What a stroke is, told by its seed: below -200 footprints, below -300 an old ski track, below -400 a hollow, below -500 his own trail (`HIS` in src/wobble/trail.js). */
 export const PRINTS = 200, TRACK = 300, HOLLOW = 400;
 const dice = (x, z, k) => { let h = Math.imul(floor(x * 8) ^ (k * 7919), 0x5bd1e995) ^ Math.imul(floor(z * 8), 0x27d4eb2f); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 // thing: half its breadth on the ground, how deep the bowl

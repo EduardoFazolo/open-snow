@@ -28,6 +28,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | People and cars | `src/people/`, `public/people/`, `tools/rider/people.mjs` |
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `mountains/<id>/built/` (by hand), `public/resort/`, `tools/resort/` |
 | Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
+| Website: finding a mountain, the page round its map | `home.html`, `map.html`, `site/` (all words: `site/say.js`), `public/world/`, `public/maps/<id>/`, `tools/site/`, `tools/world/` |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |
 
@@ -50,6 +51,7 @@ Getting up after a fall: `tools/rider/getup.mjs [48] [--list] [--one=12]` (no br
 Trees: `alike.mjs <port> <prefix> [kinds] [hour] [front,side,back]` (a tree as model and as picture, where one becomes the other: brightness, colour, contrast; after any change of their light or snow).
 Shaped snow: `keep.mjs <port> look|past|many|carry` (a snowman after closing and opening the game; riding past it at 120 km/h, with `ALONE=1`; memory with 1 and 200 places).
 Screens: `screens.mjs <port> <prefix> ['&hour=16'] [title,map,pause]` (every screen with real mouse and keys, pictures, and how smooth the flights are), `voice.mjs <port>` (do they sound).
+Website: `site.mjs <port> <prefix> [home,map] [phone,wide,tall]` (keys, mouse and thumb on three screens side by side, pictures of every state).
 Snow: `tools/feel/snow.mjs` (same seats, any hour, clear or misty), `snowcost.mjs` (what each part costs), `hitch.mjs`; `?snow=0` shows the untouched look to compare. Do not edit files while one runs: the page reloads.
 Settings: `choices.mjs <port>` (real mouse and keys from title and pause, a muted channel measured in the ride and in a film, everything still there after loading again).
 Clouds: `skies.mjs <port> <prefix> bright,sea title,top,mid,cretes,west 14` (the game on its days, with their cost), `skyplaces.mjs <port> <prefix>` (ride, first person, map, walk), `skychange.mjs <port>` (hitch at C), `calm.mjs <port> <prefix> sea,torn 225,270 2440,40 60 0 1.5` (do they flicker: the eye swings to and fro, pictures from the same angle are compared, with and without clouds), `fly.mjs <port> film through|skim|look` and `ALONE=1 ... fly.mjs <port> cost` (whole picture with and without), `clouds.mjs` (pictures of `sky.html`).
@@ -91,6 +93,7 @@ Pictures land in `shots/` (not in git).
   change of picture in motion with `tools/check/motion.mjs`: it compares a riding frame with the same view standing still.
 - There is no map page: `ui.sight` (`src/ui/sight.js`) takes the camera off the rider and brings it back. `ui.sight.on` = the ride does not own the camera; `play.paused` stays true and `aloft()` in `src/main.js`
   keeps the mountain going until he lands. `ui.show('ride')` jumps there at once (checks use it); after a click on `#go` wait for `!game.ui.sight.on`. Losing the mouse while riding is a pause, unless `play.hands.busy`.
+  Whatever words you put over it need a row in `#taken()` (`src/ui.js`), or names of the mountain lie under them.
   Key hints stay plain strings, `<kbd>A</kbd> carve <kbd>W</kbd> ...`: `lines()` in `src/ui.js` sets them one under the other.
 - The sun's disc is so bright that a cloud which hides 99 % still shows it as a hard dot: thick cloud must be shut entirely (`lay` in `src/clouds/clouds.js`).
 - The scene has four looks a point (`src/looks.js`). Whatever throws points away (`Discard`, `alphaTest`) asks with `seen` or `above0`, or its edge is as coarse as a point; who reads the scene's depth reads `view.deep`. In a sheet painted from depth (the ground) every map is read with `.grad(dpx, dpy)` or `.level`: left to the chip, crests get dark dashes.

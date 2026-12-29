@@ -110,6 +110,7 @@ export class WobbleSnow {
   back = 1;
   faced = 1; // how much less light the camera takes in where the slope faces the sun
   fast = true; // nothing seen yet: at once
+  hurry = 0; // how much the light of the sky has just changed: the more, the quicker the camera follows
   follow = 0.6; // how far the camera goes with the light: 0 not at all, 1 all the way
   opens = -0.5; // and in the shade: there it stays as in the sun and rather closes a little. If it opened, the sunlit mountains over there burnt out to cream. What is missing the snow gets back alone (`fill`), as a camera of today does it
   lift = 1.15; // how much of that it gets back
@@ -121,17 +122,18 @@ export class WobbleSnow {
     const { sky, terrain } = this, film = terrain.snowDay.filmed.value > 0; if (film !== this.film) { this.film = film; this.was = null; this.fast = true; }
     const k = sky.key, snowing = terrain.snowing?.value ?? 0, own = sky.ambient, blue = film ? clamp((0.84 - own.r / Math.max(own.b, 1e-6)) / 0.42, 0, 1) : 1, now = [k.x, k.y, k.z, sky.elevation, sky.night, snowing, blue]; // a closed sky in a film: as grey from every side here too
     if (this.found) { this.#take(this.found); this.found = null; }
-    const far = much => !this.was || now.some((v, i) => Math.abs(v - this.was[i]) > much * (i === 3 ? 0.08 : i > 3 ? 0.01 : 0.0012)), leap = far(30); // leap: another day or hour at once, not on the way there
-    if (!this.asking && (leap || (this.air1.row >= 256 && far(1)))) {
+    const far = (then, much) => !then || now.some((v, i) => Math.abs(v - then[i]) > much * (i === 3 ? 0.08 : i > 3 ? 0.01 : 0.0012));
+    this.leap ||= !this.was || far(this.sky0, 30); this.sky0 = now; // another day or hour from one picture to the next: at once, not row by row
+    if (!this.asking && (this.leap || (this.air1.row >= 256 && far(this.was, 1)))) {
       this.was = now;
       const day = between(daylight(clamp(sky.elevation, 0.5, 60)), lights.whiteout, snowing), kind = between(film ? { ...day, gray: 1 - blue } : day, lights.moon, sky.night), el = sky.elevation, tint = cool(el), moonlit = k.y !== sky.sun.y;
       // Once the sun is gone the moon takes its place, but what one sees by for half an hour more is the sun's last glow in the sky: as strong beside the moon as in the game.
       const rise = clamp((-5.5 - el) / 6.5, 0, 1), m = rise * rise * (3 - 2 * rise), glow = 0.038 * Math.min(1.3, sky.dusk), side = Math.sign(k.x * sky.sun.x + k.z * sky.sun.z) || 1,
         c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) })
           : this.air1.update([k.x, k.y, k.z], { ...kind, tint, snow: Math.min(1, shine(el) / 0.06) });
-      this.coming = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind };
+      this.coming = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind, leap: this.leap };
     }
-    if (this.air1.step(leap)) { if (!this.skyUp) this.#take(this.coming); this.#measure(this.coming); } // made row by row, measured, and only then seen
+    if (this.air1.step(this.leap)) { this.leap = false; if (!this.skyUp) this.#take(this.coming); this.#measure(this.coming); } // made row by row, measured, and only then seen
     // Both kinds of light side by side: how bright flat snow is in the game, and how bright here. Trees, rock and people keep the game's light, and one camera sees all of it.
     const [r, g, b] = this.skyUp ?? this.look.sunColor.value.toArray().map(v => v * 0.2 + 1e-3), s = this.look.sunColor.value, flat = Math.max(k.y, 0), flat1 = Math.max(this.look.sun.value.y, 0), S = sky.snowSun, A = this.#ownSky(),
       his = 0.94 * lum(s.x * flat1 + r, s.y * flat1 + g, s.z * flat1 + b), ours = 0.93 * (lum(S.r, S.g, S.b) * flat + lum(A.r, A.g, A.b));
@@ -149,7 +151,7 @@ export class WobbleSnow {
     const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
     this.tints = gains.map(v => v * same);
     this.was1.set(x, 0, z); this.there = there; this.his = his;
-    const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * 1.2);
+    const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * (1.2 + 50 * this.hurry)); this.hurry *= Math.exp(-Math.min(this.left, 0.1) * 2);
     if (Number.isFinite(goal + back)) { this.faced += (goal - this.faced) * near; this.back += (back - this.back) * near; ['x', 'y', 'z'].forEach((c, i) => (this.balance.value[c] += (this.tints[i] - this.balance.value[c]) * near)); }
     const sky1 = [r, g, b], grey = paler(sky1, 1 - this.softer * clear); // snow in shade: a camera, and the eye that has got used to the snow, see less of the blue than there is
     this.look.fill(clamp(Math.max(1, this.faced ** -this.fills) * this.back, 1, 3.6), film ? undefined : grey.map((v, i) => clamp(v / Math.max(sky1[i], 1e-6), 0.6, 1.6))); this.look.velvet.value.w *= this.disc.value; // under a closed sky no sunny snow lies beside a shaded one: its warm light drew cream patches over the runs
@@ -175,11 +177,12 @@ export class WobbleSnow {
   /** The air of a day when it snows, near the ground: in wobble-fx one sees 13 m, which nobody can ride in; here some 150, and from high above as far as in the game, or there would be no map. */
   thick(air, up) { return air * (1 + (2 * (this.terrain.snowing?.value ?? 0)) / (1 + up / 25)); }
   /** Another sky: its picture, its sun and how bright it is, all in the same moment. Seen before it was measured, it stood for one picture in the light of the camera from before: a white flash when the moon took over, a flicker of 5 % all through dusk. */
-  #take({ sun, color, night, kind, up }) {
+  #take({ sun, color, night, kind, leap, up }) {
     const { look } = this, before = this.skyUp;
     this.air1.show(); this.kind = kind; look.sun.value.set(...sun); look.sunColor.value.set(...color); this.night.value = night; this.disc.value = 1 - kind.gray; this.combed.value = this.disc.value * (this.streaky ?? 1); this.clock.value = this.time ?? 0;
     if (up) this.skyUp = up;
-    if (up && (!before || before.some((v, i) => Math.abs(up[i] / Math.max(v, 1e-6) - 1) > 0.12))) this.fast = true; // another hour or another day, not the slow way of the sun: the camera follows at once, or it kept the white of the blue sky from before and the first seconds of a snowing day were beige
+    if (up && (!before || leap)) this.fast = true;
+    else if (up) this.hurry = Math.max(this.hurry, ...up.map((v, i) => Math.min(1, Math.abs(v / Math.max(before[i], 1e-6) - 1)))); // another weather, or the sky turned by hand, not the slow way of the sun: the camera follows quickly (in one picture it was a flash), or it kept the white of the blue sky from before and the first seconds of a snowing day were beige
   }
   /** How much light the whole sky throws on flat snow: read back from its picture, a moment later. Then it may be seen. */
   async #measure(next) {

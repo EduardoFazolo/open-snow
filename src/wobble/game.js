@@ -149,7 +149,7 @@ export class WobbleSnow {
       const day = between(daylight(clamp(sky.elevation, 0.5, 60)), lights.whiteout, snowing), kind = between(film ? { ...day, gray: 1 - blue } : day, lights.moon, sky.night), el = sky.elevation, tint = cool(el), moonlit = k.y !== sky.sun.y;
       // Once the sun is gone the moon takes its place, but what one sees by for half an hour more is the sun's last glow in the sky: as strong beside the moon as in the game.
       const rise = clamp((-5.5 - el) / 6.5, 0, 1), m = rise * rise * (3 - 2 * rise), glow = 0.038 * Math.min(1.3, sky.dusk), side = Math.sign(k.x * sky.sun.x + k.z * sky.sun.z) || 1,
-        c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) })
+        c = moonlit ? this.air1.update([k.x, k.y, k.z], { ...lights.moon, dust: kind.dust, gray: kind.gray, bright: lights.moon.bright.map(v => v * m), tint }, { along: side * Math.hypot(sky.sun.x, sky.sun.z), up: sky.sun.y, bright: usual.bright.map(v => (v * glow) / shine(el)), snow: [0.7, 0.95, 1.9].map(v => 0.8 * v * glow) }, { hue: [own.r, own.g, own.b].map(v => (v / Math.max(own.g, 1e-9)) ** 1.4), much: clamp((-4.5 - el) / 4, 0, 1) })
           : this.air1.update([k.x, k.y, k.z], { ...kind, tint, snow: Math.min(1, shine(el) / 0.06) });
       this.coming = { sun: [k.x, k.y, k.z], color: c, night: sky.night, kind, leap: this.leap };
     }
@@ -334,7 +334,7 @@ export class WobbleSnow {
       for (const p of pushes) if (p.kind === 3 || p.kind === 4) put.kick(p.a[0], height(p.a[0], p.a[2]), p.a[2], Math.PI - p.turn);
     }
     if (this.rolls?.length) { const { a, radius } = this.rolls[0], { b } = this.rolls.at(-1); if (dt > 0) put.plough(new THREE.Vector3(...b), new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(Math.max(dt, 1 / 120)).clampLength(0, 8), radius, dt, G, 0.12); this.rolls.length = 0; }
-    const full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1); // how much of the light is the sun's
+    const free = clamp((lit - 0.1) / 0.75, 0, 1), full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1) * free * free * (3 - 2 * free); // how much of the light is the sun's. Under a thin cloud little of it is, however strong what is left: the ground there takes the filled light of shade, and snow thrown without it was grey gravel
     this.fell = !!rag; this.hit = 0; this.blows.length = 0;
     this.o = { dt, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), dimC: [a, b, c].map((v, i) => v * look.filled.value * look.tinted.value.getComponent(i) * (1 + look.velvet.value.w * PALE[i])), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, pale: look.velvet.value.w, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
     powder.gust = this.gust;

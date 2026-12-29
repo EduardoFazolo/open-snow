@@ -93,7 +93,8 @@ export class WobbleSky {
           let t = (f32(i) + 0.5) / 160.0; let r = sqrt(t); let angle = f32(i) * 2.39996; let way = a * cos(angle) * r + b * sin(angle) * r + facing * sqrt(1.0 - t);
           if (way.y > 0.0) { sum += textureSampleLevel(sky, smooth1, wbSkyPlace(way, S.sun.xyz), 0.0).rgb; } else { sum += S.snow.rgb; }
         }
-        textureStore(out, id.xy, vec4<f32>(sum / 160.0, 1.0)); }`, [this.S, this.light0, this.map0, smooth]);
+        let all = sum / 160.0; let l = vec3<f32>(0.2126, 0.7152, 0.0722); let eye = S.more.yzw / max(dot(S.more.yzw, l), 1e-6) * dot(all, l);
+        textureStore(out, id.xy, vec4<f32>(mix(all, eye, S.snow.w), 1.0)); }`, [this.S, this.light0, this.map0, smooth]);
   }
   /** The sky worked out last is the one that is seen from now on. */
   show() {
@@ -102,11 +103,13 @@ export class WobbleSky {
     e.copyTextureToTexture({ texture: this.light0 }, { texture: this.light }, [64, 64]);
     this.device.queue.submit([e.finish()]);
   }
+  // Long after sunset this sky has next to no red left (4 % of its blue), and snow alone lay petrol green among blue trees and roofs. An eye sees little colour in the dark:
+  // with the last light the sky's light on snow takes the hue of the night that everything else stands in (`hue`, `much`), as bright as before and from every side.
   /** sun: direction [x, y, z]; the rest as in lights.js. tint: colour of the sky's own light, snow: how much of it the snow below throws back. gone: the sun that has set while the moon shines: { along: 1 on the moon's side, -1 across, up, bright, snow }. Returns the colour of the sunlight that reaches the snow. The pictures follow in `step`. */
-  update(sun, { bright, dust, gray, dim, tint = [1, 1, 1], snow = 1 }, gone) {
+  update(sun, { bright, dust, gray, dim, tint = [1, 1, 1], snow = 1 }, gone, { hue = [1, 1, 1], much = 0 } = {}) {
     const { device } = this, color = sunlightThrough(Math.max(sun[1], -0.012), dust).map((left, i) => ((left * bright[i]) / Math.PI) * (1 - 0.97 * gray) * Math.min(1, Math.max(0, (sun[1] + 0.012) / 0.024))),
       flat = Math.max(0, sun[1]), below = color.map((c, i) => c * flat * 0.2 + bright[i] * [0.0015, 0.0021, 0.0033][i] * dim * (1 + 12 * gray) * snow + (gone?.snow[i] ?? 0));
-    device.queue.writeBuffer(this.S, 0, new Float32Array([...sun, dust, ...bright, gray, ...below, 0, dim, 0, 0, 0, gone?.along ?? 0, gone?.up ?? 0, tint[1], tint[2], ...(gone?.bright ?? [0, 0, 0]), gone ? 1 : 0]));
+    device.queue.writeBuffer(this.S, 0, new Float32Array([...sun, dust, ...bright, gray, ...below, much, dim, ...hue, gone?.along ?? 0, gone?.up ?? 0, tint[1], tint[2], ...(gone?.bright ?? [0, 0, 0]), gone ? 1 : 0]));
     this.row = 0; this.dusty = dust !== this.dust; this.dust = dust;
     this.color = color;
     return color;

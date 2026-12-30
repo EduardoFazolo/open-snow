@@ -38,5 +38,10 @@
     "bytes": 40578693,
     "sha256": "183783d09e777a3b4df84d68683eccef11427919356994c63c4976759e0f94ef",
     "asset": "map.jackson-hole.183783d09e77.bin"
+  },
+  "niseko": {
+    "bytes": 32420926,
+    "sha256": "d601491e46b1a577b0f9f6b655e9b9ae0d5fe199081d918d5563426c11f4d621",
+    "asset": "map.niseko.d601491e46b1.bin"
   }
 }

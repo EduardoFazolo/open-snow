@@ -103,3 +103,19 @@ The IGN picture server is exact in the survey's own 0.5 m cells. Asked for large
 | aerial photo | 1 m | 0.0 | 0.0 | only the same photo at 0.2 m, so its true place is not proven |
 
 The signs of the peaks, plain, far and wood rows are those of `file value = ground at (place + shift)`; all are under a sixth of a cell.
+
+## The next mountains (29 December, `tools/mountain/make.mjs`, nothing tuned for them)
+
+Pixels of a 2400 px wide picture. "Game": the crest found in the game's own picture; its worst tenth says nothing here, for in front of the sun the finder loses the crest in both pictures.
+
+| Mountain | Picture | Heights against photo | Game against photo |
+|---|---|---|---|
+| Matterhorn, Zermatt | from the village, 62 mm | 0.8 px, **0.8 m** | 0.9 px |
+| Matterhorn, Zermatt | 109 mm | 1.8 px, **3.2 m** | 2.7 px |
+| Ridge north of Zermatt | 25 mm | 1.0 px, **8.6 m** | 2.7 px |
+| Verte, Drus, Grandes Jorasses, Mont Blanc | Lac Blanc, 25 mm | 0.6 px, **2.3 m** | 4.9 px |
+| Grandes Jorasses to Mont Blanc | Lac Blanc, 22 mm | 1.0 px, **0.9 m** | 2.8 px |
+
+Snow brighter than the sky leaves the finder no edge. There, name the summits instead: a winter picture from Planpraz over Chamonix was solved from six of them (Midi, Tacul, Maudit, Mont Blanc, Goûter twice), which all lay within 6 px but the round Dôme du Goûter (14 px sideways, where its top is hard to point at).
+The place written beside that picture was the summit of the Brévent, 1.5 km away and 400 m too high: a fit that runs away is more often a wrong place than a wrong mountain.
+

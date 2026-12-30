@@ -85,6 +85,7 @@ export class Marks {
     if (!this.points) this.#lay();
     this.age = 0;
     this.from = [x, z];
+    this.reach = this.points.reduce((d, v, i, P) => (i % 3 ? d : max(d, hypot(v - x, P[i + 2] - z))), 14000 - STEP) + STEP; // as far as the farthest run: a large resort is 20 km long
     this.seen.fill(0);
     for (const m of this.names) m.a = 0;
   }
@@ -145,7 +146,7 @@ export class Marks {
       { seen, open, sx, sy } = this,
       n = seen.length,
       quick = 1 - exp(-9 * dt),
-      wave = 14000 * soft(0.1, 2.6, this.age) ** 1.4, // the lines run out from where he is
+      wave = this.reach * soft(0.1, 2.6, this.age) ** 1.4, // the lines run out from where he is
       [fx, fz] = this.from,
       slice = (this.slice = (this.slice + 1) % SLICES);
     for (let i = 0, k = 0; i < n; i++, k += 3) {

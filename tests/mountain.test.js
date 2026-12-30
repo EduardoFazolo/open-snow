@@ -93,3 +93,13 @@ test('the largest resorts there are fit: 400 000 points of runs, and the same mi
   assert.deepEqual(middle(ground, { pistes: [{ pts: corners }] }), { x: -1000, z: 3000, half: 6000 });
   title(ground, { pistes: [{ pts: many }] }), overview(ground, { pistes: [{ pts: many }] });
 });
+
+test('he begins on a marked run; on a line through open country only where nothing else goes down', async () => {
+  const { start } = await import('../src/lay.js'),
+    ground = { height: (x, z) => 3000 - 0.3 * z },
+    line = (x, z, level) => ({ kind: 'downhill', level, pts: [[x, z], [x, z + 1000]] }), // prettier-ignore
+    open = line(0, 0, 'freeride'),
+    run = line(500, 600, 'advanced');
+  assert.equal(start(ground, { pistes: [open, run] }).x, 500);
+  assert.equal(start(ground, { pistes: [open] }).x, 0);
+});

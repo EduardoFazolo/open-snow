@@ -971,7 +971,7 @@ window.game = {
     const e = resort.exit(resort.data.lifts.find(l => l.name === q.get('lift')));
     play.start(e.x, e.z, e.back, 0);
   } else {
-    const { x, z, yaw } = mountain.start ? { x: mountain.start[0], z: mountain.start[1] } : start(ground, resort.data), n = ground.normal(x, z, new THREE.Vector3());
+    const { x, z, yaw } = mountain.start ? { x: mountain.start[0], z: mountain.start[1], yaw: mountain.start[2] === undefined ? null : (mountain.start[2] * Math.PI) / 180 } : start(ground, resort.data), n = ground.normal(x, z, new THREE.Vector3());
     play.start(x, z, yaw ?? Math.atan2(n.x, -n.z), 4);
   }
   play.update(0);

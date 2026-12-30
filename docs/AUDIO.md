@@ -5,8 +5,7 @@
 - `src/sound.js` listens to the game: physics, the snow under the board, gusts, nearby places, the slopes that send sound back.
 - `src/sound/engine.js` turns that into sound. `bank.js` holds the recordings, `space.js` the rooms and echoes, `score.js` the music, `mix.json` every level in dB.
 - `lab.html` is the mixing lab: `npm run dev`, then http://localhost:5173/lab.html. It runs the same engine on test scenes (`src/sound/scenes.js`). "Save mix to game" writes `mix.json`. The save address only answers this computer and only exists in the dev server.
-- `public/audio/v2/board` and `/world` are the recordings with a `manifest.json` each. Prompts, IDs and rebuild steps: `tools/audio/v2/*/NOTES.md`. Music stems are still in `public/audio`.
-- `tools/audio/v1` keeps the first version for reference. Nothing uses it.
+- `public/audio/v2/board` and `/world` are the recordings with a `manifest.json` each; a name stands in one of them only, a recording that is replaced goes with its file. Prompts, IDs and rebuild steps: `tools/audio/v2/*/NOTES.md`. Music stems are still in `public/audio`.
 
 ## How it works
 

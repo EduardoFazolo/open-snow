@@ -3,7 +3,7 @@ a second is it turned down; the flow in between stays as recorded. usage, from t
 import subprocess
 import numpy as np
 from scipy import signal
-R = 48000; SRC, OUT = 'tools/audio/v1/powder.opus', 'public/audio/v3/bed/powder.opus'
+R = 48000; SRC, OUT = 'tools/audio/v3/bed/first.opus', 'public/audio/v3/bed/powder.opus'
 x = np.frombuffer(subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', SRC, '-f', 'f32le', '-ac', '2', '-ar', str(R), '-'], capture_output=True, check=True).stdout, '<f4').reshape(-1, 2).astype(float); n = R
 def env(p, s): k = np.hanning(int(s * R)); k /= k.sum(); return np.maximum(signal.fftconvolve(np.r_[p[-n:], p, p[:n]], k, 'same')[n:-n], 1e-13)
 y = x.copy(); low = 0

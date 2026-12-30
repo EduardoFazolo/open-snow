@@ -1,5 +1,5 @@
 // The sounds of the screens. Small moves are almost nothing; a full musical answer is kept for a choice, a place, a ride that begins. Behind them, as long as the
-// mountain is seen from above, its air: always there, moving with the view. Made for the game (tools/audio/listen/), judged against Steep in docs/STEEP-AUDIO.md.
+// mountain is seen from above, its air: always there, moving with the view. Made for the game (tools/audio/listen/cues.py), judged against Steep in docs/STEEP-AUDIO.md.
 import { Packed, Tape, player } from '../sound/tape.js';
 const CUES = {
     // file, loudness, highest tone let through

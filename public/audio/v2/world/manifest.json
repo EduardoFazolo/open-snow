@@ -42,30 +42,6 @@
       "lufs": -25.99,
       "suggested_db": -15
     },
-    "rush_slow": {
-      "file": "rush_slow.opus",
-      "seconds": 96.0,
-      "lufs": -25.99,
-      "suggested_db": -12
-    },
-    "rush_mid": {
-      "file": "rush_mid.opus",
-      "seconds": 96.0,
-      "lufs": -25.99,
-      "suggested_db": -6
-    },
-    "rush_fast": {
-      "file": "rush_fast.opus",
-      "seconds": 96.0,
-      "lufs": -25.99,
-      "suggested_db": 0
-    },
-    "village_day": {
-      "file": "village_day.opus",
-      "seconds": 96.0,
-      "lufs": -25.99,
-      "suggested_db": -7
-    },
     "forest_wind": {
       "file": "forest_wind.opus",
       "seconds": 96.0,
@@ -77,18 +53,6 @@
       "seconds": 96.0,
       "lufs": -26.0,
       "suggested_db": -10
-    },
-    "village_evening": {
-      "file": "village_evening.opus",
-      "seconds": 96.0,
-      "lufs": -26.0,
-      "suggested_db": -10
-    },
-    "village_night": {
-      "file": "village_night.opus",
-      "seconds": 96.0,
-      "lufs": -26.0,
-      "suggested_db": -14
     },
     "chairlift_ride": {
       "file": "chairlift_ride.opus",
@@ -593,60 +557,6 @@
         ]
       ],
       "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -5.7 dBTP."
-    },
-    "chough": {
-      "file": "chough.opus",
-      "takes": [
-        [
-          0.0,
-          2.28
-        ],
-        [
-          2.38,
-          2.1
-        ],
-        [
-          4.58,
-          2.18
-        ],
-        [
-          6.86,
-          4.16
-        ],
-        [
-          11.12,
-          2.24
-        ],
-        [
-          13.46,
-          1.46
-        ],
-        [
-          15.02,
-          1.64
-        ],
-        [
-          16.76,
-          1.7
-        ],
-        [
-          18.56,
-          1.54
-        ],
-        [
-          20.2,
-          1.5
-        ],
-        [
-          21.8,
-          4.92
-        ],
-        [
-          26.82,
-          2.02
-        ]
-      ],
-      "gain_note": "Mono spatial source. Preserve relative take levels. Family peak -6.0 dBTP."
     },
     "raven": {
       "file": "raven.opus",

@@ -49,7 +49,7 @@ triangles than with melts twice as long, and the same picture. What is the same 
 picture only where it has a say. `node tools/check/count.mjs <port>` counts them by part and level of detail. In open forest most
 needle triangles stand 29 to 54 m away. Tried without gain: throwing holes away before working them out, drawing the nearest first, cheaper light on needles.
 
-**Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes).
+**Rebuild.** `python tools/trees/build.py <folder with fir/ and pine/ bark_*_2k.jpg> public/trees` (needs numpy, scipy, pillow, scikit-image, fast_simplification, a C compiler; two minutes). Then `attached.py`, `floating.py` and `outside.py public/trees`: does every bough grow out of wood, does all snow lie on something, does every face look outwards.
 `tools/trees/species.py` makes the species map.
 A rebuild on another machine moves a few twigs in the picture (chance numbers at a threshold), so pictures and `forest.bin` always belong to one run. The brown of the larches (26 December) changed colours only: their six twigs
 were drawn again with the new recipe and laid over the old ones dot for dot, `forest.bin` and `form.webp` stayed.

@@ -53,4 +53,3 @@ export class Dress {
     this.snow.update(b, root, dt, ground, this.powder);
   }
 }
-export const clampWind = v => MathUtils.clamp(v, 0, 1);

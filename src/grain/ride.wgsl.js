@@ -211,7 +211,7 @@ export const halve = across => patch + /* wgsl */ `
 // The dust: a coarse ring of air that moves. Flying snow drags it along and sheds the finest part into it.
 // A cell of air. In the game a slope climbs beside him, so the space for dust must be larger; three (or four) of these rings fill the ring of maps exactly.
 // Over the smaller maps one ring covers all of them, in cells of 20 cm, half as high.
-export const AIR = maps === 2 ? [128, 64, 128] : [128, 32, 128], PUFF = maps < 2 ? 0.2 : globalThis.location?.pathname.includes('snowrun') ? 0.1 : 0.4 / 3;
+export const AIR = maps === 2 ? [128, 64, 128] : [128, 32, 128], PUFF = maps < 2 ? 0.2 : 0.4 / 3;
 const airy = /* wgsl */ `const AN = vec3<i32>(${AIR}); const PUFF = ${PUFF}; fn cell3(c: vec3<i32>) -> i32 { let q = c & (AN - 1); return q.x + AN.x * (q.z + AN.z * q.y); }`;
 export const shed = common + airy + /* wgsl */ `
 @group(0) @binding(0) var<uniform> S: Sim; @group(0) @binding(1) var<storage, read> P: array<Grain>; @group(0) @binding(2) var<storage, read_write> A: array<atomic<i32>>; @group(0) @binding(3) var<storage, read> X: array<u32>;

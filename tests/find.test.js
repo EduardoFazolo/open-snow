@@ -15,6 +15,27 @@ test('one spelling for all', () => {
   assert.equal(plain('Sankt Anton'), plain('St. Anton'));
   assert.equal(plain("Val d’Isère"), 'val d isere');
 });
+test('slips are counted as the plain way counts them', () => {
+  const plain = (a, b, most) => {
+    if (a.length - b.length > most) return most + 1;
+    let was2, was = [...Array(a.length + 1).keys()], best = was[a.length]; // prettier-ignore
+    for (let j = 1; j <= Math.min(b.length, a.length + most); j++) {
+      const now = [j];
+      for (let i = 1; i <= a.length; i++) {
+        now[i] = Math.min(was[i] + 1, now[i - 1] + 1, was[i - 1] + (a[i - 1] !== b[j - 1]));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) now[i] = Math.min(now[i], was2[i - 2] + 1);
+      }
+      (was2 = was), (was = now), (best = Math.min(best, now[a.length]));
+    }
+    return best;
+  };
+  let x = 5;
+  const dice = m => (x = (x * 48271) % 2147483647) % m, word = most => Array.from({ length: 1 + dice(most) }, () => 'abcd'[dice(4)]).join(''); // prettier-ignore
+  for (let i = 0; i < 30000; i++) {
+    const a = word(9), b = word(11), most = 1 + dice(2); // prettier-ignore
+    assert.equal(Math.min(slips(a, b, most), most + 1), Math.min(plain(a, b, most), most + 1), `${a} ${b} ${most}`);
+  }
+});
 test('slips of the finger', () => {
   assert.equal(slips('zermat', 'zermatt', 2), 0); // the beginning of it
   assert.equal(slips('zremat', 'zermatt', 2), 1);

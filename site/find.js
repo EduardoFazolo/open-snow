@@ -4,32 +4,49 @@ const { min, abs, log2, hypot, cos, PI } = Math,
   FILLER = new Set(['ski', 'skiing', 'skigebiet', 'snowboard', 'snowboarding', 'resort', 'resorts', 'station', 'mountain', 'mountains', 'map', 'the', 'in', 'of', 'near', 'at', 'and']),
   WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u; // no gaps between their words: found anywhere inside
 
+let was2 = [], was = [], now = []; // prettier-ignore; the same three lists for every word: a misspelt name is held against 60 000 of them at every key
 /** Letters to change, add, leave out or swap to get from a to the beginning of b; more than `most` counts as too many. */
 export function slips(a, b, most) {
-  if (a.length - b.length > most) return most + 1;
-  let was2, was = [...Array(a.length + 1).keys()], best = was[a.length]; // prettier-ignore
-  for (let j = 1; j <= min(b.length, a.length + most); j++) {
-    const now = [j];
-    for (let i = 1; i <= a.length; i++) {
-      now[i] = min(was[i] + 1, now[i - 1] + 1, was[i - 1] + (a[i - 1] !== b[j - 1]));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) now[i] = min(now[i], was2[i - 2] + 1);
+  const n = a.length;
+  if (n - b.length > most) return most + 1;
+  for (let i = 0; i <= n; i++) was[i] = i;
+  let best = n, low = 0; // prettier-ignore; low: the least of the row before
+  for (let j = 1; j <= min(b.length, n + most); j++) {
+    const c = b.charCodeAt(j - 1), d = j > 1 ? b.charCodeAt(j - 2) : -1; // prettier-ignore
+    let v = (now[0] = j), least = j, last = -1; // prettier-ignore
+    for (let i = 1; i <= n; i++) {
+      const l = a.charCodeAt(i - 1);
+      v = min(was[i] + 1, v + 1, was[i - 1] + (l === c ? 0 : 1));
+      if (i > 1 && l === d && last === c) v = min(v, was2[i - 2] + 1);
+      now[i] = v;
+      last = l;
+      if (v < least) least = v;
     }
-    (was2 = was), (was = now), (best = min(best, now[a.length]));
+    if (v < best) best = v;
+    if (least > most && low >= most) break; // it can only become more
+    low = least;
+    const free = was2;
+    (was2 = was), (was = now), (now = free);
   }
   return best;
 }
 /** How well a typed word fits one of these, 0 is exact, 9 not at all. loose: slips of the finger are forgiven. */
 function fits(t, list, loose) {
+  const wide = WIDE.test(t);
+  loose &&= t.length > 2 && !/\d/.test(t);
   let best = 9;
   for (const w of list) {
     let c = 9;
     if (w === t) c = 0;
     else if (w.startsWith(t)) c = 0.25 + 0.25 * (1 - t.length / w.length);
-    else if (WIDE.test(t) ? w.includes(t) : t.length > 3 && w.includes(t)) c = 0.9;
-    else if (loose && t.length > 2 && !/\d/.test(t)) {
-      const most = t.length > 6 ? 2 : 1, n = slips(t, w, most); // prettier-ignore
-      if (n <= most && w[0] === t[0] && (t.length > 3 || w.length === t.length)) c = 1 + n * 0.6;
-      else if (n < most && t.length > 3) c = 2.4;
+    else if (wide ? w.includes(t) : t.length > 3 && w.includes(t)) c = 0.9;
+    else if (loose) {
+      // Another first letter must be one of fewer slips; a word of three letters allows neither that nor another length. Most words need no counting then.
+      const first = w[0] === t[0], most = (t.length > 6 ? 2 : 1) - !first; // prettier-ignore
+      if (most && (t.length > 3 || (first && w.length === t.length))) {
+        const n = slips(t, w, most);
+        if (n <= most) c = first ? 1 + n * 0.6 : 2.4;
+      }
     }
     if (c < best && !(best = c)) break;
   }

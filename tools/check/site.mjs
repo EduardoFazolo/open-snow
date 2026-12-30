@@ -187,6 +187,30 @@ const mapPage = async (size, flat) => {
   await p.goto(at + '&run=' + encodeURIComponent('Jandri'), { waitUntil: 'load' });
   await wait(1500);
   await p.must('a run has an address of its own', () => document.querySelector('#one h2')?.textContent === 'Jandri');
+  if (ready.length > 1) {
+    // another mountain, without leaving the map; and one step back leads to this one
+    await p.goto(at, { waitUntil: 'load' });
+    await wait(900);
+    await p.tap('#name');
+    await wait(900);
+    await p.shot('others');
+    await p.must('its name opens the other mountains, and only those', () => { const h = [...document.querySelectorAll('.pick a')].map(a => a.href); return h.length > 0 && !h.some(u => u.includes(location.search)); }); // prettier-ignore
+    if (size !== 'tall') await p.must('the mountain stays in sight above or beside them', () => document.elementFromPoint(innerWidth * 0.6, innerHeight * 0.3).tagName === 'CANVAS');
+    await p.evaluate(() => history.back());
+    await wait(400);
+    await p.must('the way back closes them', () => document.querySelector('#others').hidden && !document.querySelector('#all').hidden);
+    await p.tap('#name');
+    await p.tap('.pick input');
+    await p.type('.pick input', 'jackson', { delay: 12 });
+    await wait(900);
+    await p.must('one without a map is found too, and says so', () => /Jackson/.test(document.querySelector('.pick .none')?.textContent) && !!document.querySelector('.pick h2'));
+    await p.keyboard.press('Escape');
+    await wait(200);
+    await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.tap('.pick a')]);
+    if (new URL(p.url()).searchParams.get('m') === id) p.note('NOT: another mountain is chosen');
+    await Promise.all([p.waitForNavigation({ waitUntil: 'load' }), p.evaluate(() => history.back())]);
+    if (new URL(p.url()).searchParams.get('m') !== id) p.note(`NOT: one step back leads to the first: ${p.url()}`);
+  }
   if (size === 'phone' && !flat) {
     // where am I: in the middle of the map, then in Paris
     const { at: [longitude, latitude] } = JSON.parse(readFileSync(`public/maps/${id}/map.json`, 'utf8')).globe; // prettier-ignore

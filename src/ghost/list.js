@@ -5,10 +5,7 @@ import { settings } from '../settings.js';
 import { LEVEL } from '../ui/level.js';
 import { say } from '../../site/say.js';
 const css = `
-#runs{position:absolute;left:0;top:0;bottom:0;width:min(620px,100vw);box-sizing:border-box;display:flex;flex-direction:column;padding:12vh 110px 7vh 5.2vw;background:linear-gradient(to right,rgba(10,26,48,.9),rgba(10,26,48,.78) 50%,rgba(10,26,48,.4) 78%,rgba(10,26,48,0));pointer-events:auto}
-#runs[hidden]{display:none}
-#ui:not([data-mode=map]) #runs,#ui[data-fly] #runs{opacity:0;visibility:hidden;transform:translateX(-46px)}
-#ui[data-runs] #runs{animation:panel .8s var(--out)}
+#ui[data-fly] #runs{opacity:0;visibility:hidden;transform:translateX(-46px)}
 #runs h2{margin:0 0 .5em;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase}
 #runs h3{margin:1.5em 0 .35em;font-weight:600;font-size:13px;letter-spacing:.03em;opacity:.7}
 #runs section:first-child h3{margin-top:.6em}
@@ -27,11 +24,8 @@ const css = `
 #runs p button:hover{border-color:#fff}
 #runs .back{align-self:flex-start;margin-top:14px;padding:6px 0;font-size:16px;font-weight:600;letter-spacing:.03em;opacity:.8;transition:opacity .3s}
 #runs .back:hover{opacity:1}
-/* a phone on its side: narrower, and as much of the list as there is room for */
-@media(max-height:560px){#runs{width:min(400px,56vw);padding:max(16px,env(safe-area-inset-top)) 60px max(10px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}#runs h2{font-size:21px}#runs .back{margin-top:4px}}
-/* held upright: from below, the mountain stays above it */
-@media(max-width:760px) and (max-aspect-ratio:1/1){#runs{top:auto;width:100vw;height:58vh;padding:56px max(20px,5.2vw) max(18px,env(safe-area-inset-bottom));background:linear-gradient(rgba(10,26,48,0),rgba(10,26,48,.74) 60px,rgba(10,26,48,.9))}#runs h2{font-size:25px}#ui[data-runs] #runs{animation-name:sheet}}
-@keyframes sheet{from{opacity:0;transform:translateY(46px)}}
+@media(max-height:560px){#runs h2{font-size:21px}#runs .back{margin-top:4px}}
+@media(max-width:760px) and (max-aspect-ratio:1/1){#runs h2{font-size:25px}}
 `;
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`,
   make = (tag, more, ...inside) => {
@@ -53,7 +47,7 @@ export class List {
   constructor(ghosts) {
     this.ghosts = ghosts;
     document.head.append(make('style', { textContent: css }));
-    this.el = make('div', { id: 'runs', hidden: true });
+    this.el = make('div', { id: 'runs', className: 'beside', hidden: true });
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-label', say.game.runs);
     const { ui } = ghosts;
@@ -79,7 +73,7 @@ export class List {
     if (this.on || !this.any || ui.mode !== 'map' || ui.sight.flying) return;
     this.on = true;
     ui.voice?.play('choose');
-    ui.el.dataset.runs = '';
+    ui.el.dataset.beside = '';
     this.el.hidden = false;
     this.#draw();
     if (keys) this.el.querySelector('li>button')?.focus({ preventScroll: true });
@@ -91,7 +85,7 @@ export class List {
     const { ui } = this.ghosts;
     if (!quiet) ui.voice?.play('back');
     if (this.el.contains(document.activeElement)) document.activeElement.blur(); // or Space would press what nobody sees
-    delete ui.el.dataset.runs;
+    delete ui.el.dataset.beside;
     this.el.hidden = true;
     this.#pick(null);
   }

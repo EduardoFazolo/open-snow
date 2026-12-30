@@ -97,6 +97,27 @@ await tells('the key takes them away', s => !s.keys);
 await p.mouse.move(700, 480, { steps: 6 });
 await wait(1500);
 if (want.has('map')) await shot('map');
+// the other mountains: its name in the corner opens them, and what is typed there turns no sky and changes no weather
+const others = () => p.evaluate(() => ({ on: !!document.querySelector('#others').offsetHeight, links: [...document.querySelectorAll('.pick a')].map(a => a.getAttribute('href')), none: document.querySelectorAll('.pick .none').length, hour: game.day.hour.toFixed(2), keys: game.play.input.keys.size })),
+  lists = async (what, f) => { const s = await others(); if (!f(s)) bad.push(`${what}: ${JSON.stringify(s)}`); return s; }; // prettier-ignore
+await p.click('#name');
+await wait(900);
+const was = await lists('its name opens the other mountains', s => s.on && s.links.length > 0 && s.links.every(l => /^\.\/\?mountain=[\w-]+&map&hour=/.test(l)));
+if (want.has('map')) await shot('others');
+await p.keyboard.type('jackson hole', { delay: 60 });
+await wait(700);
+await lists('what he types is searched, nothing else', s => s.on && s.none > 0 && s.hour === was.hour && !s.keys);
+await p.keyboard.press('Escape');
+await lists('Escape clears the line', s => s.on && !s.none);
+await p.keyboard.press('Escape');
+await wait(300);
+await lists('and then closes them', s => !s.on);
+await p.click('#name');
+await wait(600);
+await p.mouse.click(1100, 480);
+await wait(300);
+await lists('a click on the mountain closes them too', s => !s.on);
+await must('and sets nobody down', s => s.mode === 'map' && s.paused);
 await p.mouse.wheel({ deltaY: 900 });
 await wait(300);
 await p.mouse.wheel({ deltaY: 900 });

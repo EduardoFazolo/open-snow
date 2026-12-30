@@ -27,7 +27,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Snow in the hands | `src/handsnow/`, `src/motion/handle.js` |
 | People and cars | `src/people/`, `public/people/`, `tools/rider/people.mjs` |
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `mountains/<id>/built/` (by hand), `public/resort/`, `tools/resort/` |
-| Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
+| Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`; another mountain from the map: `peaks.js` with `site/pick.js`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Website: finding a mountain, the page round its map | `home.html`, `map.html`, `site/` (all words: `site/say.js`), `public/world/`, `public/maps/<id>/`, `tools/site/`, `tools/world/` |
 | The fast map of the website: the mountain without the game | `site/map/`, `tools/map/`, `public/maps/<id>/`: **[docs/MAP.md](docs/MAP.md)** |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |

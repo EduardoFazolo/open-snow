@@ -29,6 +29,7 @@ export const SIGN = {
   shut: sign('<path d="M6 6l12 12M18 6 6 18"/>'),
   me: sign('<circle cx="12" cy="12" r="6"/><path d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>'),
   back: sign('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
+  down: sign('<path d="m7 10 5 5 5-5"/>'),
 };
 /** Kilometres by colour as one line, each colour as long as its share. */
 export const bar = km => {

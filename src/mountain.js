@@ -5,6 +5,8 @@ import index from '../mountains/index.json' with { type: 'json' };
 import { stop } from './opening/opening.js';
 
 export const id = /[?&]mountain=([\w-]+)/.exec(globalThis.location?.search ?? '')?.[1] ?? globalThis.process?.env?.MOUNTAIN ?? index[0]; // tools have no address: MOUNTAIN=<id> node tools/...
+/** How this mountain is named in the page's own address: the first one goes without. */
+export const address = id === index[0] ? '' : `mountain=${id}&`;
 /** The folder as the page asks for it. */
 export const folder = `/mountains/${id}/`;
 

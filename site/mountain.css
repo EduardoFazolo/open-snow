@@ -31,9 +31,15 @@ canvas:active{cursor:grabbing}
 #bring span{border-bottom:2px solid rgba(255,255,255,.6);padding-bottom:1px}
 .away #side,.away #veil:after{transform:translateX(-60px);opacity:0;pointer-events:none}
 .away #put{display:none}
+.picking :is(#back,#put){opacity:0;pointer-events:none;visibility:hidden}
 .away #bring{opacity:1;pointer-events:auto;visibility:visible}
 
 h1{margin:0;font-weight:800;font-size:clamp(30px,2.7vw,46px);line-height:1;letter-spacing:-.012em;text-transform:uppercase;overflow-wrap:anywhere}
+#name{text-transform:inherit;transition:opacity .3s}
+#name span{white-space:nowrap}
+#name i{display:inline-grid;place-content:center;width:.86em;height:.86em;margin-left:.3em;vertical-align:-.06em;border-radius:50%;box-shadow:inset 0 0 0 .055em rgba(255,255,255,.8);background:rgba(10,26,48,.16);transition:background .3s}
+#name i svg{width:.66em;height:.66em;filter:none}
+#name:hover i{background:rgba(255,255,255,.24)}
 header{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .go{justify-self:start;display:inline-block;color:var(--ink);background:#fff;text-shadow:none;font-weight:700;font-size:16px;letter-spacing:.02em;border-radius:4px;padding:.62em 1.5em .6em;box-shadow:0 4px 24px rgba(8,20,38,.35);transition:transform .4s var(--out)}
 .go:hover{transform:translateY(-1px)}

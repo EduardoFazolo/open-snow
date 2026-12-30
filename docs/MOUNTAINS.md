@@ -111,6 +111,11 @@ bash tools/map/make.sh <port> <id> 16.5      # the hour of its portrait on the f
 ```
 Only the pictures again: `bash tools/turn.sh node tools/site/pictures.mjs <port> <id> 16.5`, then `node tools/site/ready.mjs`. Give several hours (`9,12,15.5`) and look which one shows the mountain best. Some 1.6 MB a mountain; whoever opens its map on a phone takes 0.5 MB of it.
 
+## Going from one mountain to another
+On both maps the mountain's name is a button (`#name`). It opens a list beside the mountain (`site/pick.js`, the same one for the website and the game; in the game `src/ui/peaks.js` fetches it when the map is first seen): mountains that are ready stand there at once with their pictures (`site/ready.json`), typing searches all resorts of the world.
+The website goes to `map.html?m=<id>`, the game to `?mountain=<id>&map`; the hour comes along. `?map` opens the game on the mountain seen from above, with the title behind it. A mountain that has only its fast map leads there from the game too.
+While he rides, the address says which mountain it is (`address` in `src/mountain.js`), or loading again would set him down on the first one. What stands beside the mountain (`beside` in `src/ui.js`: his runs, this list) is closed by Escape or a click on the mountain; M leaves the map as always.
+
 ## What the bakes read
 Plain files, so they do not care where the data came from. In `<raw>`, all rows from the north, 32-bit floats, metres:
 

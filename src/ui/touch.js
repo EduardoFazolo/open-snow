@@ -51,7 +51,7 @@ html{touch-action:none;overscroll-behavior:none}
 #ui[data-by=touch] #time{font-size:12px}
 #ui[data-by=touch] #where,#ui[data-by=touch] #head{left:var(--l);top:var(--t);font-size:15px}
 #ui[data-by=touch] #where{max-width:calc(100vw - var(--l) - var(--r) - 190px)}
-#ui[data-by=touch] #head strong{font-size:15px}
+#ui[data-by=touch] #name{font-size:15px;padding:12px 16px 12px 0;margin:-12px 0}#ui[data-by=touch] #head strong{font-size:15px}
 #ui[data-by=touch] #hud{left:var(--l);bottom:auto;top:calc(var(--t) + 27px);column-gap:14px}
 #ui[data-by=touch] #kmh{font-size:32px}#ui[data-by=touch] #alt{font-size:15px}#ui[data-by=touch] #pace{font-size:12px}
 #ui[data-by=touch] #trip{display:none}
@@ -118,7 +118,7 @@ export class Touch {
     document.addEventListener('visibilitychange', () => (document.hidden ? this.on && ui.mode === 'ride' && act('pause') : this.#awake()));
     if (handheld) this.#awake();
     ui.el.addEventListener('click', e => {
-      if (this.on && /^(go|openmap)$/.test(e.target.closest?.('button')?.id ?? '')) this.#whole();
+      if (this.on && /^(go|openmap|map)$/.test(e.target.closest?.('button,#map')?.id ?? '')) this.#whole(); // #map: a tap that sets him down
     }, true);
   }
   get on() {

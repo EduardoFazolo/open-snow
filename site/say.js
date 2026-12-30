@@ -24,6 +24,7 @@ export const say = {
   colour: { green: 'Green', blue: 'Blue', red: 'Red', black: 'Black', free: 'Off-piste' },
   map: {
     back: 'All mountains',
+    change: 'Change mountain',
     find: 'Find a run',
     ride: 'Ride',
     rideHere: 'Ride this run',

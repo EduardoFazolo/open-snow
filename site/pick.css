@@ -1,0 +1,31 @@
+/* Another mountain, chosen on the map (site/pick.js): the same in the page round the fast map (#side) and in the game (#ui). Everything grows with the size of its words. */
+:is(#ui,#side) .pick{display:flex;flex-direction:column;min-height:0;font-size:16px}
+:is(#ui,#side) .pick svg{display:block;width:1em;height:1em}
+:is(#ui,#side) .pick .home{align-self:flex-start;display:flex;align-items:center;gap:.5em;min-height:44px;margin:-10px 0 2px;font-weight:600;font-size:.9em;opacity:.85;transition:opacity .3s}
+:is(#ui,#side) .pick .home:hover{opacity:1}
+:is(#ui,#side) .pick .home span{font-size:1.15em;margin-left:-.25em}
+:is(#ui,#side) .pick form{position:relative;top:auto;display:flex;flex:none;align-items:center;gap:.6em;margin:0;padding:0;height:3.1em;border:0;border-bottom:2.5px solid #fff;background:none;font-weight:600;font-size:1.13em;cursor:text}
+:is(#ui,#side) .pick form:after{content:none}
+:is(#ui,#side) .pick input,:is(#ui,#side) .pick input:focus-visible{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;border-radius:0;outline:0;box-shadow:none;background:none;color:inherit;font:inherit;text-shadow:inherit;caret-color:var(--sun);appearance:none;-webkit-appearance:none;user-select:text;-webkit-user-select:text}
+:is(#ui,#side) .pick input::placeholder{color:#fff;opacity:.88}
+:is(#ui,#side) .pick input::-webkit-search-cancel-button{display:none}
+:is(#ui,#side) .pick .clear{display:none;width:44px;height:44px;margin-right:-12px;place-content:center;font-size:1.1em;opacity:.85}
+:is(#ui,#side) .pick .typed .clear{display:grid}
+:is(#ui,#side) .pick .found{padding:.7em 0 .5em}
+:is(#ui,#side) .pick h2{margin:1.4em 0 .3em;font-size:.82em;font-weight:600;letter-spacing:.02em;text-transform:none;opacity:.72}
+:is(#ui,#side) .pick h2:first-child{margin-top:.5em}
+:is(#ui,#side) .pick p{margin:.8em 0;font-size:.94em;opacity:.9}
+:is(#ui,#side) .pick a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:1em;min-height:5.6em;color:inherit;text-decoration:none;pointer-events:auto;cursor:pointer;animation:peak .6s var(--out) backwards}
+:is(#ui,#side) .pick a:nth-child(2){animation-delay:.04s}:is(#ui,#side) .pick a:nth-child(n+3){animation-delay:.08s}
+@keyframes peak{from{opacity:0;transform:translateY(12px)}}
+:is(#ui,#side) .pick img{display:block;width:6.6em;height:4.4em;object-fit:cover;border-radius:4px;box-shadow:0 4px 22px rgba(8,20,38,.4)}
+:is(#ui,#side) .pick a b{font-weight:800;font-size:1.3em;line-height:1.15;letter-spacing:.012em;text-transform:uppercase;overflow-wrap:anywhere;background:linear-gradient(#fff,#fff) 0 100%/0 2.5px no-repeat;padding-bottom:3px;transition:background-size .45s var(--out)}
+:is(#ui,#side) .pick a:is(:hover,:focus-visible) span:not(.num) b{background-size:100% 2.5px}
+:is(#ui,#side) .pick a:focus-visible{outline-offset:-2px}
+:is(#ui,#side) .pick small{display:block;margin-top:.25em;font-size:.88em;font-weight:500;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#ui,#side) .pick .num{text-align:right;font-size:.88em;line-height:1.5;font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(#ui,#side) .pick .num b{display:block;padding:0;background:none;font-weight:600;font-size:1.13em;line-height:1.5;letter-spacing:0;text-transform:none}
+:is(#ui,#side) .pick .none{padding:.6em 0;opacity:.8}
+:is(#ui,#side) .pick .none b{font-weight:700;font-size:1.06em}
+@media(max-width:760px){:is(#ui,#side) .pick a{column-gap:.85em}:is(#ui,#side) .pick img{width:5.6em;height:3.9em}:is(#ui,#side) .pick a b{font-size:1.2em}}
+@media(min-width:761px) and (max-aspect-ratio:1/1){#side .pick{font-size:21px}}

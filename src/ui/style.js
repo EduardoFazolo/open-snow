@@ -90,7 +90,12 @@ kbd.pad svg{display:block}
 #map canvas{position:absolute;inset:0;width:100%;height:100%}
 #map.turning{cursor:grabbing}
 #head{position:absolute;left:32px;top:28px;pointer-events:none;transition:transform .9s var(--out)}
-#map.off #head{transform:translateX(-18px)}
+#ui>#head.off{transform:translateX(-18px)}
+#ui #name{display:flex;align-items:center;gap:.6em;font-size:19px;padding:8px 8px 8px 0;margin:-8px 0}
+#name i{display:grid;place-content:center;min-width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.75),0 1px 12px rgba(8,20,38,.25);background:rgba(10,26,48,.16);transition:background .3s}
+#name i svg{display:block;width:17px;height:17px}
+#name:hover i{background:rgba(255,255,255,.26)}
+#ui[data-by=pad] #name i{box-shadow:none;background:none}
 #head strong{display:block;font-weight:700;font-size:19px;letter-spacing:.075em;text-transform:uppercase}
 #head span{font-weight:500;opacity:.9}
 /* its two quiet words: his old runs, and what the keys do */
@@ -100,7 +105,19 @@ kbd.pad svg{display:block}
 #ui #myruns{padding:8px 12px 8px 0}
 #ui #ask{margin-left:auto;min-width:30px;height:30px;border-radius:15px;font-weight:700;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.75),0 1px 12px rgba(8,20,38,.25);background:rgba(10,26,48,.16)}
 #ui[data-by=pad] #ask{box-shadow:none;background:none}
-#ui[data-runs] :is(#head,#low,#keys){opacity:0;visibility:hidden;pointer-events:none}
+/* what stands beside it: his old runs (src/ghost/list.js), or the other mountains (src/ui/peaks.js) */
+.beside{position:absolute;left:0;top:0;bottom:0;width:min(620px,100vw);box-sizing:border-box;display:flex;flex-direction:column;padding:12vh 110px 7vh 5.2vw;background:linear-gradient(to right,rgba(10,26,48,.9),rgba(10,26,48,.78) 50%,rgba(10,26,48,.4) 78%,rgba(10,26,48,0));pointer-events:auto}
+#ui:not([data-mode=map]) .beside{opacity:0;visibility:hidden;transform:translateX(-46px)}
+#ui[data-beside] .beside{animation:panel .8s var(--out)}
+#others{background:linear-gradient(to right,rgba(10,26,48,.9),rgba(10,26,48,.8) 60%,rgba(10,26,48,.56) 82%,rgba(10,26,48,0))}
+#others .pick{flex:1;width:min(100%,430px)}
+#others .found{flex:1;min-height:0;margin:0 -12px;padding:12px 12px 34px!important;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 34px),transparent)}
+/* a phone on its side: narrower, and as much of the list as there is room for */
+@media(max-height:560px){.beside{width:min(400px,56vw);padding:max(16px,env(safe-area-inset-top)) 60px max(10px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}#others{width:min(540px,74vw);padding-right:110px}}
+/* held upright: from below, the mountain stays above it, until somebody types there */
+@media(max-width:760px) and (max-aspect-ratio:1/1){.beside{top:auto;width:100vw;height:58vh;padding:56px max(20px,5.2vw) max(18px,env(safe-area-inset-bottom));background:linear-gradient(rgba(10,26,48,0),rgba(10,26,48,.74) 60px,rgba(10,26,48,.9))}#others{padding-right:max(20px,5.2vw);background:linear-gradient(rgba(10,26,48,0),rgba(10,26,48,.74) 60px,rgba(10,26,48,.9))}#ui[data-beside] .beside{animation-name:sheet}#others:has(input:focus){height:100%}}
+@keyframes sheet{from{opacity:0;transform:translateY(46px)}}
+#ui[data-beside] :is(#head,#low,#keys){opacity:0;visibility:hidden;pointer-events:none}
 #spot{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .3s}
 #spot.on{opacity:1}
 #spot strong{display:flex;align-items:center;font-weight:700;font-size:16px;letter-spacing:.06em;text-transform:uppercase}

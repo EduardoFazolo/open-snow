@@ -46,6 +46,7 @@ try {
   }
   await p.keyboard.up('w');
   const end = await now();
+  if (!p.url().includes(`mountain=${id}&at=`)) bad.push(`the address of this place forgets the mountain: ${p.url()}`);
   if (top.high - end.high < 60) bad.push(`he only came down ${top.high - end.high} m`);
   await p.keyboard.press('Escape'), await wait(1200), await shot('pause');
   if ((await now()).mode !== 'pause') bad.push(`Escape while riding: ${(await now()).mode}`);

@@ -14,8 +14,10 @@ import { Focus, key } from './ui/focus.js';
 import { hint, sign } from './ui/glyphs.js';
 import { controls, shown } from './ui/controls.js';
 import { Touch } from './ui/touch.js';
+import { Peaks } from './ui/peaks.js';
 import { KINDS } from './handsnow/trim.js';
 import { say } from '../site/say.js';
+import { SIGN } from '../site/show.js';
 settings.define({ 'hints.map': false, 'hints.ride': false }); // has he seen what the keys do there?
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
@@ -32,7 +34,8 @@ export class UI {
     document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
     const el = (this.el = Object.assign(document.createElement('div'), { id: 'ui' }));
     el.innerHTML = `<div id="shade"></div><div id="where"><i style="background:#fff"></i></div><div id="hud"><span id="pace"><b id="kmh">0</b> <span id="unit"></span><i id="legs"></i></span><span><b id="alt">0</b> <span id="short"></span></span><span id="trip"></span></div><div id="trick" role="status"></div><div id="tip"></div>
-      <div id="map" class="off"><canvas></canvas><div id="head"><strong></strong><span></span></div><div id="spot"></div><div id="keys"></div></div>
+      <div id="map" class="off"><canvas></canvas><div id="spot"></div><div id="keys"></div></div>
+      <div id="head" class="off"><button id="name" title="${say.map.change}" aria-label="${mountain.name}, ${say.map.change}"><strong></strong><i>${SIGN.down}</i></button><span></span></div>
       <div id="low"><button id="myruns"></button><button id="ask" aria-label="${say.game.keys}" title="${say.game.keys}"></button></div>
       <div id="clock"><canvas id="dial" width="152" height="152"></canvas><b id="time"></b></div>
       <div id="title"><div id="mast" class="first"><h1></h1><p></p></div><button id="go">Ride</button><button id="openmap">${say.game.map}</button><button id="mountains">${say.game.mountains}</button><button id="choose">Settings</button><button id="weather"></button><button id="hush"></button><button id="leave">Title</button><i id="glide"></i></div>`;
@@ -50,6 +53,8 @@ export class UI {
       location.href = MOUNTAINS; // what he rode and shaped is kept when the page goes
     };
     $('myruns').onclick = e => this.runs?.open(!e.detail);
+    this.peaks = new Peaks(this);
+    $('name').onclick = () => this.peaks.open();
     $('ask').onclick = e => {
       this.#do('keys');
       if (e.detail) e.currentTarget.blur(); // pressed with the mouse: the next Space must not press it again
@@ -78,7 +83,7 @@ export class UI {
       }
       if (e.repeat || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       if (e.code === 'Escape') {
-        if (this.runs?.on) this.runs.close();
+        if (this.beside) this.beside.close();
         else if (this.mode === 'map') this.#back();
         else if (this.mode === 'pause' && performance.now() - this.since > 300) this.#resume();
         else this.#do('pause');
@@ -116,7 +121,7 @@ export class UI {
     }
     if (act === 'hush') this.#hush();
     if (act === 'bare') this.el.classList.toggle('off');
-    if (act === 'keys' && (riding || mode === 'map') && !this.runs?.on) {
+    if (act === 'keys' && (riding || mode === 'map') && !this.beside) {
       this.asked = !this.#told;
       this.tick = 1; // at once
       this.voice?.play('move');
@@ -127,6 +132,10 @@ export class UI {
     if (act === 'view') play.toggleView();
     if (act === 'strap') play.strap();
     if (act === 'lift') play.toggleLift();
+  }
+  /** The screen that stands beside the mountain seen from above: his old runs, or the other mountains. */
+  get beside() {
+    return this.runs?.on ? this.runs : this.peaks.on ? this.peaks : null;
   }
   /** Do the hints stand there? By themselves only the first time, on the mountain as in the ride; later when he asks for them, until he asks again. */
   get #told() {
@@ -142,13 +151,13 @@ export class UI {
   }
   /** Where words stand on it: no name of the mountain may be written there. */
   #taken() {
-    const { runs, touch } = this,
+    const { beside, touch } = this,
       out = [],
       add = (e, by) => {
         const r = e?.getBoundingClientRect();
         if (r?.width) out.push([r.left - by, r.top - by, r.right + by, r.bottom + by]);
       };
-    if (runs?.on) add(runs.el, -30);
+    if (beside) add(beside.el, -30);
     else for (const e of [...this.$('head').children, this.$('keys'), this.$('myruns'), this.$('ask')]) add(e, 8);
     add(this.$('clock'), 6);
     if (touch.on) add(touch.end, 6);
@@ -160,7 +169,7 @@ export class UI {
       { input } = play,
       flying = mode === 'ride' && sight.on,
       riding = mode === 'ride' && !flying,
-      map = mode === 'map' && !this.runs?.on; // his old runs are a screen like the others
+      map = mode === 'map' && !this.beside; // what stands beside the mountain is a screen like the others
     this.#signs();
     this.touch.update(dt);
     input.menu = !riding && !map;
@@ -182,13 +191,14 @@ export class UI {
         this.drop(this.marks.spot.x, this.marks.spot.z);
       } else if (input.pressed('b1') || input.pressed('b9') || input.hit('map', 'pad')) this.#back();
       else if (input.pressed('b3')) this.runs?.open(true);
+      else if (input.pressed('b2')) this.peaks.open(true);
       else for (const act of ['weather', 'hush', 'bare', 'keys']) if (input.hit(act, 'pad')) this.#do(act);
     } else {
       if (mode === 'title' && input.pressed()) this.onStart?.();
       const first = focus.open(this.$('go')); // nothing lies over the row of words
       if (first && input.pressed('b9')) mode === 'pause' ? key('Escape') : this.$('go').click();
       else if (first && (input.pressed('b8') || input.pressed('b17'))) this.#do('map');
-      else if (this.runs?.on && (input.pressed('b8') || input.pressed('b9') || input.pressed('b17'))) this.runs.close();
+      else if (this.beside && (input.pressed('b8') || input.pressed('b9') || input.pressed('b17'))) this.beside.close();
       else if (this.page.on && (input.pressed('b4') || input.pressed('b5'))) this.page.turn(input.pressed('b5') ? 1 : -1);
       else focus.update(dt);
     }
@@ -203,7 +213,8 @@ export class UI {
     this.tick = 1; // the hints of the ride at once, not at their next turn
     this.el.dataset.by = input.by;
     if (input.by !== 'pad' && this.mouse === MIDDLE) this.mouse = null;
-    this.$('head').querySelector('span').textContent = say.game.drop[held] ?? say.game.drop.pad;
+    this.$('name').lastElementChild.innerHTML = input.by === 'pad' ? sign('b2', held) : SIGN.down;
+    this.$('head').lastElementChild.textContent = say.game.drop[held] ?? say.game.drop.pad;
     this.$('myruns').innerHTML = say.game.runs + (input.by === 'pad' ? ' ' + sign('b3', held) : '');
     this.$('ask').innerHTML = (input.by === 'pad' && hint(['?'], 'ride', input, held)?.join('')) || '?';
     if (held === 'touch') return void this.$('keys').replaceChildren(); // nobody has a key there
@@ -232,7 +243,7 @@ export class UI {
     this.voice = new Voice(sound.audio);
     this.onMute?.(this.hushed);
     const wake = () => {
-      if (this.mode !== 'title') return;
+      if (this.mode !== 'title' && this.#home?.from !== 'title') return;
       this.onStart?.(); // a browser stays silent until somebody touches the page
     };
     addEventListener('pointerdown', wake);
@@ -243,7 +254,7 @@ export class UI {
     if (!flying) this.sight.stop();
     this.page.back(true);
     if (m !== 'map') {
-      this.runs?.close(true);
+      this.beside?.close(true);
       if (this.mode === 'map') settings.set('hints.map', true);
     }
     if (m !== this.mode) this.asked = undefined;
@@ -252,6 +263,7 @@ export class UI {
     const o = (id, on) => this.$(id).classList.toggle('off', !on);
     o('title', m === 'title' || m === 'pause');
     o('map', m === 'map');
+    o('head', m === 'map');
     o('low', m === 'map');
     for (const i of ['hud', 'where', 'tip', 'trick']) o(i, m === 'ride');
     o('clock', m !== 'library' && m !== 'replay');
@@ -266,6 +278,7 @@ export class UI {
       if (!flying) this.sight.rise(this.#over(), 900);
       this.marks.start(this.play.at.x, this.play.at.z);
       this.#explain();
+      this.peaks.ready();
     }
   }
   /** The big word: the loading screen has it in the same place. */
@@ -294,6 +307,10 @@ export class UI {
   #keep() {
     const c = this.play.cam;
     if (!this.sight.on) this.#home = { p: c.position.clone(), q: c.quaternion.clone(), from: this.mode };
+  }
+  /** He comes from another mountain, or by a link, to see this one from above (?map): behind it waits the title, as if he had pressed Map there. */
+  above() {
+    this.#rise();
   }
   #rise() {
     if (this.mode === 'title') this.onStart?.();
@@ -426,7 +443,7 @@ export class UI {
   aloft(dt) {
     const s = this.sight,
       pad = this.play.input;
-    if (this.mode === 'map' && !this.runs?.on) s.glide(pad.axis('sideLeft', 'sideRight'), pad.axis('behind', 'ahead'), dt);
+    if (this.mode === 'map' && !this.beside) s.glide(pad.axis('sideLeft', 'sideRight'), pad.axis('behind', 'ahead'), dt);
     s.update(dt);
     this.#release();
   }
@@ -537,7 +554,7 @@ export class UI {
       if (e.pointerType === 'touch') return;
       box.classList.remove('turning');
       const still = down && down.moved <= 5 && e.type === 'pointerup' && !down.turn && !s.flying;
-      if (still && this.runs?.on) this.runs.close();
+      if (still && this.beside) this.beside.close();
       else if (still && this.marks.spot) this.drop(this.marks.spot.x, this.marks.spot.z);
       else if (down && e.timeStamp - down.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
       down = null;
@@ -584,7 +601,7 @@ export class UI {
       if (!f) return;
       all.delete(e.pointerId);
       if (all.size) return;
-      if (e.type === 'pointerup' && moved <= 14 && !s.flying) this.runs?.on ? this.runs.close() : (this.wish = true); // the next picture knows what lies there
+      if (e.type === 'pointerup' && moved <= 14 && !s.flying) this.beside ? this.beside.close() : (this.wish = true); // the next picture knows what lies there
       else {
         this.mouse = null;
         if (e.timeStamp - f.t > 80) s.slide[0] = s.slide[1] = 0; // held still before letting go
@@ -634,7 +651,7 @@ export class UI {
       return void (this.drawn = false);
     }
     this.drawn = true;
-    const m = this.runs?.on ? null : this.mouse;
+    const m = this.beside ? null : this.mouse;
     if ((this.look = (this.look ?? 0) - dt) < 0) (this.look = 0.2), (this.covered = this.#taken());
     this.hit = on && m && !s.flying ? s.pick((m.x / innerWidth) * 2 - 1, 1 - (m.y / innerHeight) * 2) : null;
     const words = this.hit ? [...this.covered, [m.x - 14, m.y - 30, m.x + 34 + (this.cardWide ?? 200), m.y + 32]] : this.covered;

@@ -35,7 +35,8 @@ const four = rows => make('div', { className: 'four' }, rows.filter(([, v]) => v
   list = make('div', { id: 'list' }),
   colours = make('div', { id: 'colours' }),
   all = make('section', { id: 'all' }),
-  one = make('section', { id: 'one', hidden: true });
+  one = make('section', { id: 'one', hidden: true }),
+  others = make('section', { id: 'others', hidden: true });
 input.spellcheck = false;
 let sky = null,
   map = null,
@@ -47,14 +48,14 @@ ride.addEventListener('pointerdown', () => (ride.href = `/?mountain=${id}${hour(
 if (card) {
   ride.href = `/?mountain=${id}`;
   all.append(
-    make('header', {}, make('h1', { textContent: card.name }), card.play && ride, four([[F.top, high(card.top)], [F.base, high(card.base)], [F.lifts, count(card.lifts)], [F.runs, far(card.long)]])), // prettier-ignore
+    make('header', {}, make('h1', {}, name()), card.play && ride, four([[F.top, high(card.top)], [F.base, high(card.base)], [F.lifts, count(card.lifts)], [F.runs, far(card.long)]])), // prettier-ignore
     make('div', { id: 'pick' }, bar(card.km), colours),
     make('form', { role: 'search' }, make('span', { innerHTML: SIGN.find }), input, clear, toMap),
     list,
     make('footer', {}, words.credit),
   );
   colours.append(...LEVELS.map((level, i) => card.km[i] > 0 && make('button', { type: 'button', ariaPressed: 'false', ariaLabel: `${say.colour[level]}, ${far(card.km[i])}`, onclick: e => paint(level, e.currentTarget) }, make('i', { className: `dot ${level}` }), far(card.km[i]))).filter(Boolean)); // prettier-ignore
-  sheet.append(make('i', { id: 'grip' }), all, one);
+  sheet.append(make('i', { id: 'grip' }), all, one, others);
   if (navigator.geolocation && matchMedia('(pointer:coarse)').matches) sheet.append(make('button', { type: 'button', id: 'me', innerHTML: SIGN.me, ariaLabel: words.me, onclick: me }));
 } else {
   body.classList.add('none');
@@ -178,12 +179,49 @@ function choose(t, told) {
   map?.show(t);
   if (t && body.classList.contains('there')) reveal();
 }
-addEventListener('popstate', () => about && choose(asked(), true));
+addEventListener('popstate', () => (other(!!history.state?.others, true), about && choose(asked(), true)));
 const asked = () => { const r = new URLSearchParams(location.search).get('run'); return r === null ? null : (about.runs.find(t => t.name === r) ?? about.lifts.find(t => t.name === r) ?? about[r.startsWith('lift ') ? 'lifts' : 'runs'].find(t => String(t.n) === r.replace('lift ', '')) ?? null); }; // prettier-ignore
+
+// ---- another mountain: its name is the way to it, the map stays where it is until one is chosen
+function name() {
+  const parts = card.name.split(' '), last = parts.pop(); // the sign never stands alone in a line of its own
+  return make('button', { type: 'button', id: 'name', title: words.change, ariaLabel: `${card.name}, ${words.change}`, onclick: () => other(true) }, parts.map(w => w + ' ').join(''), make('span', {}, last, make('i', { innerHTML: SIGN.down })));
+}
+let picking = null;
+/** told: the way back of the browser has said so already. */
+async function other(on, told) {
+  if (!card || on === !others.hidden) return;
+  if (!on && !told) return history.back();
+  if (on) {
+    const { Picker } = await (picking ??= import('./pick.js')).catch(() => ((picking = null), {}));
+    if (!Picker) return (location.href = '/home.html');
+    if (!others.hidden) return;
+    other.list ??= new Picker({ here: id, name: card.name, way: m => `/map.html?m=${m.id}${hour()}`, back: () => other(false), go: leave });
+    others.replaceChildren(other.list.el);
+    if (!told) history.pushState({ others: true }, '');
+  }
+  others.hidden = !on;
+  all.hidden = on || !!chosen;
+  body.classList.toggle('picking', on); // one way back is enough
+  measure();
+  side.scrollTop = 0;
+  if (on) other.list.open();
+  else $('#name')?.focus({ preventScroll: true });
+}
+/** The picture that was chosen grows into the next map (home.js does the same). The new mountain takes the place this list had in the browser's memory, so one step back leads to this one. */
+function leave(href, img) {
+  poster.remove();
+  img.style.viewTransitionName = 'mountain';
+  history.state?.others ? location.replace(href) : (location.href = href);
+}
+addEventListener('pageshow', e => {
+  if (e.persisted) other(false, true);
+  else if (history.state?.others) history.replaceState(null, '');
+});
 
 // ---- the sheet and the free place before it
 function measure() {
-  const h = one.hidden ? ((all.querySelector('header') ?? all).getBoundingClientRect().height ?? 0) : one.getBoundingClientRect().height;
+  const h = (!others.hidden ? others : !one.hidden ? one : (all.querySelector('header') ?? all)).getBoundingClientRect().height;
   body.style.setProperty('--low', `${Math.ceil(Math.min(h, innerHeight * 0.62))}px`);
 }
 new ResizeObserver(measure).observe(sheet);
@@ -196,7 +234,8 @@ function down() {
   side.scrollTo({ top: 0, behavior: smooth() });
 }
 side.addEventListener('scroll', () => body.classList.toggle('up', side.scrollTop > innerHeight * 0.3), { passive: true });
-$('#grip')?.addEventListener('click', () => (side.scrollTop > 40 ? down() : up(all.querySelector('#pick'))));
+$('#grip')?.addEventListener('click', () => (side.scrollTop > 40 ? down() : up(all.hidden ? sheet : all.querySelector('#pick'))));
+others.addEventListener('focusin', e => e.target.type === 'search' && low.matches && matchMedia('(pointer:coarse)').matches && up(others)); // the keys of a phone lie over the lower half
 const room = () => (low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 40 });
 function away(on) {
   body.classList.toggle('away', on);
@@ -208,8 +247,8 @@ $('#bring').addEventListener('click', () => away(false));
 low.addEventListener('change', () => away(false));
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'Escape') input.value && document.activeElement === input ? clear.click() : chosen ? choose(null) : document.activeElement?.blur();
-  else if (e.key === '/' && document.activeElement !== input && !chosen) e.preventDefault(), away(false), input.focus();
+  if (e.key === 'Escape') input.value && document.activeElement === input ? clear.click() : chosen ? choose(null) : others.hidden ? document.activeElement?.blur() : other(false);
+  else if (e.key === '/' && document.activeElement !== input && !chosen && others.hidden) e.preventDefault(), away(false), input.focus();
 });
 
 // ---- where the visitor stands (phones): asked for only when they want to know, and forgotten with the page
@@ -264,7 +303,7 @@ function reveal() {
   if (body.classList.contains('living')) return;
   body.classList.add('living');
   map?.start?.();
-  setTimeout(() => poster.remove(), 1000);
+  setTimeout(() => (poster.remove(), (picking ??= import('./pick.js').catch(() => (picking = null)))), 1000);
 }
 function hear(m) {
   m.on('pick', t => (t || chosen) && choose(t));

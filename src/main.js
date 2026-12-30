@@ -81,7 +81,7 @@ import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { bin, json, mapFiles } from './maps.js';
-import { mountain } from './mountain.js';
+import { address, mountain } from './mountain.js';
 import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
 import { part } from './load.js';
@@ -1211,6 +1211,7 @@ if (!q.has('test')) {
     requestAnimationFrame(look);
     setTimeout(done, 3000); // a page in the background gets no pictures
   });
+  if (q.has('map')) ui.above(); // ?map: he sees it from above first
   curtain();
 }
 // The address always holds the place you are standing, so a reload, or a link you send, brings you back to it.
@@ -1224,7 +1225,7 @@ if (!q.has('test'))
     history.replaceState(
       null,
       '',
-      `?at=${p.x.toFixed(1)},${p.z.toFixed(1)},${h.toFixed(0)}${w ? ',walk' : ''}&hour=${day.hour.toFixed(2)}`,
+      `?${address}at=${p.x.toFixed(1)},${p.z.toFixed(1)},${h.toFixed(0)}${w ? ',walk' : ''}&hour=${day.hour.toFixed(2)}`,
     );
   }, 2000);
 game.ready = true;

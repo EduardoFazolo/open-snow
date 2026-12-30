@@ -58,3 +58,26 @@ test('a buffer in pieces, and one of zeros not at all', () => {
   assert.equal(calls.length, 3);
   assert.equal(device.createBuffer({ size: 64, usage: 32, mappedAtCreation: true }).getMappedRange(), 'own');
 });
+
+test('a large list into a buffer that is there: in pieces, counted in its own numbers', () => {
+  const { device, calls } = chip(), many = (9 << 20) / 4, list = new Float32Array(new ArrayBuffer(4 * (many + 7)), 8, many + 5).map((_, i) => i * 0.5),
+    b = { bytes: new Uint8Array(4 * many + 64) };
+  device.queue.writeBuffer(b, 16, list, 3, many);
+  assert.ok(calls.length === 3 && calls.every(n => n <= 4 << 20));
+  assert.deepEqual(new Float32Array(b.bytes.buffer, 16, many), list.subarray(3, 3 + many));
+  const bytes = noise((5 << 20) + 8);
+  device.queue.writeBuffer(b, 0, bytes.buffer);
+  assert.ok(calls.length === 5 && Buffer.from(b.bytes.buffer, 0, bytes.length).equals(Buffer.from(bytes)));
+});
+
+test('a new buffer of three.js, filled right after it is made: zeros are not sent, and later they are', () => {
+  const { device, calls } = chip(), size = 13 << 20, list = new Uint32Array(size / 4), b = device.createBuffer({ size, usage: 40 });
+  list[(6 << 20) / 4] = 5;
+  device.queue.writeBuffer(b, 0, list, 0, list.length);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(new Uint32Array(b.bytes.buffer), list);
+  list[(6 << 20) / 4] = 0;
+  device.queue.writeBuffer(b, 0, list, 0, list.length);
+  assert.equal(calls.length, 5);
+  assert.ok(b.bytes.every(v => v === 0));
+});

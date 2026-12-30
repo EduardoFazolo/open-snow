@@ -94,21 +94,26 @@ function plane(s, v, w, e) {
 /** The rule for a piece of so many bytes: pieces are whole rows, only a list without rows ends anywhere. */
 export const ruled = (rule, bytes) => ({ ...rule, w: Math.min(rule.w, bytes / rule.e / rule.ch) });
 
+/** Unpack gzip into `into`: true when it filled it to the last byte. Every piece the browser hands over is given back at once: left lying they are as much again as the maps. */
+export async function gunzip(packed, into) {
+  const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return got === into.length;
+    if (got + value.length > into.length) throw Error('longer than announced');
+    into.set(value, got);
+    got += value.length;
+    if (value.length === value.buffer.byteLength) value.buffer.transfer?.(0);
+  }
+}
+
 let desk = null; // kept from piece to piece, so that nothing piles up
 /** One piece, unpacked into out. gzip carries a checksum of its own: a piece that was cut or changed on the way is an error, never rubbish. */
 export async function open(packed, rule, bytes, out) {
   const mine = desk?.length >= bytes ? desk : new Uint8Array(bytes);
   desk = null; // taken: a second call while this one waits brings its own
-  const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (got + value.length > bytes) throw Error('a piece is longer than announced');
-    mine.set(value, got);
-    got += value.length;
-  }
-  if (got !== bytes) throw Error('a piece was cut');
+  if (!(await gunzip(packed, mine.subarray(0, bytes)))) throw Error('a piece was cut');
   back(mine.subarray(0, bytes), ruled(rule, bytes), out);
   desk = mine;
 }

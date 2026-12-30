@@ -13,7 +13,7 @@ const unit = v => Math.min(Math.max(v, 0), 1),
 
 /** Takes and gives the list of src/maps.js. */
 export function fill([meta, h, control, far, peak, cover, tiles, rock, stone, crags, pages, bv, bi, bb, tr, tc, lanes, roads, st, ss, data, ways, things]) {
-  const near = new Float32Array(h),
+  const near = control && peak && far && tiles ? null : h.raw(),
     cells = Math.ceil(meta.width / 100) * Math.ceil(meta.height / 100),
     none = new ArrayBuffer(0);
   data = { lifts: [], pistes: [], ...data };
@@ -25,7 +25,7 @@ export function fill([meta, h, control, far, peak, cover, tiles, rock, stone, cr
   roads ??= new ArrayBuffer((meta.width >> 1) * (meta.height >> 1) * 2);
   pages ??= new ArrayBuffer(Math.ceil(meta.width / 32) * Math.ceil(meta.height / 32) * 2); // no page of measured rock anywhere
   crags ??= new Uint8Array(16320 * 68).fill(128).buffer;
-  const land = beyond(meta, near);
+  const land = near && beyond(meta, near);
   peak ??= heights(land, WIDE, 10, mountain.maps.wide);
   far ??= heights(land, FAR, 25, mountain.maps.far);
   rock ??= steepness(new Uint16Array(peak), mountain.maps.wide[1]);

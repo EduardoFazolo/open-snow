@@ -378,9 +378,9 @@ export function moveIn(halls) {
     (l.into ??= [null, null])[end] = { gauge: h.gauge, rope: h.rope, gate: [gx, h.rope, gz], s: [h.side[0] * k, h.side[1] * k] };
   }
 }
-/** Digs the snow out of the halls and from under the cabins' first metres: the ground is drawn everywhere, also indoors. Before the ground is packed. */
+/** Digs the snow out of the halls and from under the cabins' first metres: the ground is drawn everywhere, also indoors. Before the chip has its copy. */
 export function digOut(halls, ground) {
-  const { data, w, step, west, north } = ground;
+  const { step, west, north } = ground;
   for (const h of halls) {
     const R = Math.hypot(h.ub - h.ua, h.far - h.rear) / 2 + 40,
       [cx, cz] = h.place((h.ua + h.ub) / 2, (h.rear + h.far) / 2),
@@ -392,8 +392,7 @@ export function digOut(halls, ground) {
           dx = x - h.p[0],
           dz = z - h.p[1],
           u = dx * h.side[0] + dz * h.side[1],
-          v = dx * h.out[0] + dz * h.out[1],
-          o = j * w + i;
+          v = dx * h.out[0] + dz * h.out[1];
         let most = 1e9;
         if (u > h.ua - 2.2 && u < h.ub + 2.2 && v > h.rear - 2.2 && v < edgeAt(h, u) + 1.2) most = h.floor - 0.3;
         // the cabins' first thirty metres on the rope: a shallow cut in the snow where it lies too high
@@ -407,13 +406,14 @@ export function digOut(halls, ground) {
           !(h.exit?.dv && Math.abs(u - h.exit.u) < 2.4 && v < h.exit.v + h.exit.run + 3)
         ) {
           const low = h.floor - 0.6 + ((over - h.rope) * Math.max(v - h.gate, 0)) / way - Math.max(v - h.gate, 0) * 0.02;
-          if (data[o] - low < 2) most = Math.min(most, low);
+          if (ground.at(i, j) - low < 2) most = Math.min(most, low);
         }
         const e = h.exit,
           t = e && (u - e.u) * e.du + (v - e.v) * e.dv;
         if (e && t > 0 && t < e.run - 0.5 && Math.abs((u - e.u) * e.dv - (v - e.v) * e.du) < e.half + 1.2)
           most = Math.min(most, h.floor - (e.drop * t) / e.run - 0.25);
-        if (data[o] > most) data[o] = most;
+        if (most < 1e9 && ground.at(i, j) > most) ground.lay(i, j, most);
       }
   }
+  ground.settle();
 }

@@ -1,9 +1,13 @@
 // The surface of the mountain on the CPU. The terrain shader evaluates the same cubic
 // B-spline over the same numbers, so what you see is what you ride.
+import { Folded } from './folded.js';
+import { Heights, relaid } from './heights.js';
+
 export class Ground {
   constructor(meta, heights, control) {
     Object.assign(this, { w: meta.width, h: meta.height, step: meta.step, west: meta.west, north: meta.north, base: 0 });
-    this.data = heights;
+    if (heights instanceof Heights) this.#take(heights);
+    else this.data = heights;
     this.control = control; // control: RGBA bytes at half the height resolution
     this.cw = this.w >> 1;
     this.ch = this.h >> 1;
@@ -16,77 +20,31 @@ export class Ground {
   /** Half the memory: two bytes a height, in tiles of 64 that each know their own lowest point and how much they rise. On a gentle slope that is good
       to a millimetre, on a cliff of 500 m to four. Every tile repeats the edge of its neighbours, so one look at a place never needs two tiles.
       A tile is 68 wide: 67 heights and in the last column its lowest point and its rise, in sixteenths of a metre
-      over `base`: two bytes of them end 4096 m higher up. The chip gets the very same numbers. */
+      over `base`: two bytes of them end 4096 m higher up. The chip gets the very same numbers. In the game they come packed (src/heights.js). */
   pack(base = 0) {
-    this.base = base;
-    this.low = this.#lowest();
+    if (this.tiles) return this;
     const { w, h, data } = this,
-      across = Math.ceil(w / 64),
-      down = Math.ceil(h / 64),
-      W = across * 68,
-      tiles = new Uint16Array(W * down * 68),
-      line = new Float32Array(across * 64 + 3), // one row of heights, the edge repeated: straight through it goes a third quicker than tile by tile
-      lows = new Float32Array(across),
-      highs = new Float32Array(across),
-      floors = new Float64Array(across),
-      steps = new Float64Array(across);
-    const row = j => {
-      const o = Math.min(Math.max(j, 0), h - 1) * w;
-      line[0] = data[o];
-      line.set(data.subarray(o, o + w), 1);
-      line.fill(data[o + w - 1], w + 1);
-    };
-    for (let b = 0; b < down; b++) {
-      const at = b * 68 * W;
-      lows.fill(Infinity);
-      highs.fill(-Infinity);
-      for (let j = 0; j < 67; j++) {
-        row(b * 64 - 1 + j);
-        for (let a = 0; a < across; a++) {
-          let low = lows[a],
-            high = highs[a];
-          for (let i = a * 64, end = i + 67; i < end; i++) {
-            const v = line[i];
-            if (v < low) low = v;
-            if (v > high) high = v;
-          }
-          lows[a] = low;
-          highs[a] = high;
-        }
-      }
-      for (let a = 0; a < across; a++) {
-        const l = Math.max(Math.floor((lows[a] - base) * 16), 0),
-          rise = Math.max(Math.ceil((highs[a] - base) * 16) - l, 1);
-        floors[a] = l / 16 + base;
-        steps[a] = 65535 / (rise / 16);
-        tiles[at + a * 68 + 67] = l;
-        tiles[at + W + a * 68 + 67] = rise;
-      }
-      for (let j = 0; j < 67; j++) {
-        row(b * 64 - 1 + j);
-        for (let a = 0, t = at + j * W; a < across; a++, t++) {
-          const floor = floors[a],
-            k = steps[a];
-          for (let i = a * 64, end = i + 67; i < end; i++) tiles[t++] = (line[i] - floor) * k + 0.5;
-        }
-      }
-    }
-    Object.assign(this, { tiles, tw: W, th: down * 68, data: null });
-    return this;
+      all = new Heights({ width: w, height: h }, base);
+    for (let j = 0; j < h; j++) all.add(data.subarray(j * w, (j + 1) * w));
+    this.data = null;
+    return this.#take(all);
   }
-  /** The lowest ground of every 8 m: what surely stands in the way of a look across the valley. */
-  #lowest() {
-    const { w, h, data } = this,
-      W = w >> 2,
-      H = h >> 2,
-      low = new Float32Array(W * H);
-    for (let j = 0; j < H; j++)
-      for (let i = 0; i < W; i++) {
-        const o = j * 4 * w + i * 4,
-          u = o + 3 * w;
-        low[j * W + i] = Math.min(data[o], data[o + 3], data[u], data[u + 3]); // on any slope the lowest of 16 lies in a corner
-      }
-    return { data: low, w: W, h: H };
+  #take({ tiles, tw, th, base, low }) {
+    return Object.assign(this, { tiles, tw, th, base, low });
+  }
+  /** Folds the control map small (src/folded.js). Nobody may write in it from here on. */
+  fold() {
+    this.control = new Folded(this.control, this.cw, 4);
+  }
+  changed = null; // heights laid anew that the tiles do not know yet: number in the map -> metres
+  /** Another height for column i, row j. When all of them are there: `settle()`. Only at the start, before the chip has its copy. */
+  lay(i, j, y) {
+    if (this.tiles) (this.changed ??= new Map()).set(j * this.w + i, y);
+    else this.data[j * this.w + i] = y;
+  }
+  settle() {
+    if (this.changed) relaid(this, this.changed, (i, j) => this.at(i, j));
+    this.changed = null;
   }
   /** Does the mountain hide a ball at x y z, r metres wide each way, from this eye? Only a clear yes counts: over its top and both its shoulders. */
   hides(eye, x, y, z, r) {
@@ -112,6 +70,8 @@ export class Ground {
   /** One number of the map: column i, row j. */
   at(i, j) {
     if (!this.tiles) return this.data[j * this.w + i];
+    const y = this.changed?.get(j * this.w + i);
+    if (y !== undefined) return y;
     const { tiles, tw } = this,
       o = (j >> 6) * 68 * tw + (i >> 6) * 68;
     return this.base + tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
@@ -224,7 +184,7 @@ export class Ground {
     if (this.floors?.(x, z)) return k ? 0 : 1;
     const i = Math.min(Math.max(Math.floor((x - this.west) / (2 * this.step)), 0), this.cw - 1);
     const j = Math.min(Math.max(Math.floor((z - this.north) / (2 * this.step)), 0), this.ch - 1);
-    return this.control[(j * this.cw + i) * 4 + k] / 255;
+    return (this.control.of ? this.control.of(i, j, k) : this.control[(j * this.cw + i) * 4 + k]) / 255;
   }
 }
 export function weights(t, o) {

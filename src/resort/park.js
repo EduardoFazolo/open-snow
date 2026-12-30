@@ -64,9 +64,9 @@ const smooth = (a, b, v) => {
   const t = Math.min(Math.max((v - a) / (b - a), 0), 1);
   return t * t * (3 - 2 * t);
 };
-/** Lays the ramps into the ground, before it is packed. */
+/** Lays the ramps into the ground, before the chip has its copy. */
 export function build(ground, list) {
-  const { data, w, step, west, north } = ground;
+  const { step, west, north } = ground;
   for (const k of list) {
     const R = k.run + k.wide,
       [cx, cz] = [k.x, k.z],
@@ -76,15 +76,16 @@ export function build(ground, list) {
         const x = west + (i + 0.5) * step - cx,
           z = north + (j + 0.5) * step - cz,
           u = x * k.dx + z * k.dz,
-          v = Math.abs(-x * k.dz + z * k.dx),
-          o = j * w + i;
+          v = Math.abs(-x * k.dz + z * k.dx);
         if (u < -k.run || u > 0.6 || v > k.wide / 2 + 2.4) continue;
         const mid = ground.height(cx + k.dx * u, cz + k.dz * u),
-          own = data[o] - mid, // how the mound leans across: the machines take most of that out
+          was = ground.at(i, j),
+          own = was - mid, // how the mound leans across: the machines take most of that out
           much = 1 - smooth(k.wide / 2 - 0.4, k.wide / 2 + 2.4, v);
-        set.push(o, data[o] + (rampAt(k, Math.min(u, 0)) + own * 0.35 - data[o]) * much);
+        set.push([i, j, was + (rampAt(k, Math.min(u, 0)) + own * 0.35 - was) * much]);
       }
-    for (let q = 0; q < set.length; q += 2) data[set[q]] = set[q + 1]; // only now: the middle is read from the untouched ground
+    for (const cell of set) ground.lay(...cell); // only now: the middle is read from the untouched ground
+    ground.settle(); // the next one may stand beside it
   }
   return list;
 }

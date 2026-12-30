@@ -6,6 +6,7 @@ import { halves } from './halves.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, firm, firmCode, inside, walks } from './snow/ways.js';
+import { Folded } from './folded.js';
 import { looks } from './looks.js';
 import { Asphalt } from './snow/asphalt.js';
 import { Ice } from './snow/ice.js';
@@ -573,7 +574,8 @@ export class TerrainView {
     this.lampOnLevel = p => Fn(() => warm(glowAt(p).mul(this.lamps).toVar()))();
     posts.then(b => b && (this.posts.hang(b.list, (x, z) => ground.height(x, z)), spill.lay(this.posts.all))).catch(e => console.warn('No lamp light on the snow', e));
     const box = boxed(lanes, meta), laneTex = handOver(new THREE.DataTexture(box.data, box.width, box.height, THREE.RGFormat, THREE.FloatType));
-    Object.assign(laneTex, { needsUpdate: true, box, numbers: lanes });
+    lanes.lanes = new Folded(lanes.lanes, meta.width >> 2, 2);
+    Object.assign(laneTex, { needsUpdate: true, box, numbers: lanes.lanes, ways: lanes });
     box.data = null; // the page itself reads the whole map, `numbers`
     Object.assign(this.snowDay, { ground, lanes: laneTex, cam });
     const W = meta.width,
@@ -604,12 +606,13 @@ export class TerrainView {
         { unpackAlignment: 1 },
       ),
       cragOf = (p, pm, much) => cragFn({ p, pm, much, area: this.area, idx: texture(cragPage), tex: texture(cragTex) });
-    [this.farTex, this.peakTex, coverTex, rockTex, stoneTex, cragTex, cragPage, roadTex, this.lowTex].forEach(handOver);
+    this.handed = [this.farTex, this.peakTex, coverTex, rockTex, stoneTex, cragTex, cragPage, roadTex, this.lowTex].map(handOver);
     const ctl = dataTex(maps === 2 ? ground.control : halved(ground.control, cw, ch, 4), maps === 2 ? cw : cw >> 1, maps === 2 ? ch : ch >> 1, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
     ctl.minFilter = THREE.LinearMipmapLinearFilter;
     ctl.generateMipmaps = true;
     ctl.anisotropy = 4;
-    if (maps < 2) handOver(ctl); // a copy of its own
+    this.handed.push(handOver(ctl), laneTex);
+    ground.fold(); // and the page keeps its own, small
     const sw = maps === 2 ? cw : cw >> 1, sh = maps === 2 ? ch : ch >> 1; // 8 m a point: the edge of a mountain's shadow is wider than that anyway
     // One number a point needs one byte. Not every chip lets a program write such pictures: then it is four.
     const slim = graphics.slim ? { format: THREE.RedFormat, type: THREE.UnsignedByteType } : {};
@@ -1589,15 +1592,29 @@ export class TerrainView {
     this.group.add(this.farMesh);
     const A = meta.west,
       B = meta.north;
+    // Of the two maps of the land around, 61 MB, the page keeps 4: the lowest of every four by four, so that a ridge never seems to hide what it does not.
+    const [lowPeak, lowFar] = [peak, far].map(map => {
+      const out = new Uint16Array(1e6).fill(65535);
+      for (let o = 0; o < map.length; o++) {
+        const k = Math.floor(o / 16000) * 1000 + ((o % 4000) >> 2);
+        if (map[o] < out[k]) out[k] = map[o];
+      }
+      return out;
+    });
     this.rough = (x, z) => {
       // a quick height anywhere, good to a few metres: only for deciding what a ridge hides
       const i = ((x - A) / 2) | 0,
         j = ((z - B) / 2) | 0;
       if (i > 300 && j > 300 && i < W - 300 && j < H - 300) return ground.at(i, j);
       const m = Math.max(Math.abs(x), Math.abs(z)), { wide, far: wider } = mountain.maps;
-      if (m < 19900) return peak[(((z + 20000) / 10) | 0) * 4000 + (((x + 20000) / 10) | 0)] * wide[1] + wide[0];
-      return m < 49900 ? far[(((z + 50000) / 25) | 0) * 4000 + (((x + 50000) / 25) | 0)] * wider[1] + wider[0] : -999;
+      if (m < 19900) return lowPeak[(((z + 20000) / 40) | 0) * 1000 + (((x + 20000) / 40) | 0)] * wide[1] + wide[0];
+      return m < 49900 ? lowFar[(((z + 50000) / 100) | 0) * 1000 + (((x + 50000) / 100) | 0)] * wider[1] + wider[0] : -999;
     };
+  }
+  /** Sends what only the chip reads there now, not with the first picture: until then the page would keep all of it, 200 MB, while everything else is being made. */
+  settle(renderer) {
+    for (const t of this.handed.splice(0)) renderer.initTexture(t);
+    this.walls?.begin(renderer);
   }
   rings = [];
   holes = () => {};

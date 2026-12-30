@@ -1,5 +1,7 @@
 // Brings the map files in and does not give up: a refused, broken or silent connection is tried again after a growing pause, and a file that was cut goes on from
 // the bytes already here. Each file is written straight into its final place, so there is never a second copy of it. Needs nothing from the game (tests/load.test.js).
+import { gunzip } from './packed/codec.js';
+
 const PAUSE = [500, 1000, 2000, 4000, 5000], // ms after the first failure in a row, the second, ...
   SILENCE = 20000, // ms without one byte of any file: that connection is dead, even if nobody says so. Files wait in a queue, so one quiet file alone means nothing
   WORRY = 3, // failures in a row before the player is told
@@ -7,6 +9,11 @@ const PAUSE = [500, 1000, 2000, 4000, 5000], // ms after the first failure in a 
 
 /** What load gives back when the server says that the file still is the known one. */
 export const SAME = Symbol('same');
+
+/** Gives the memory of these ArrayBuffers back at once. Left to the browser that happens some time later, and until then a start holds every map twice. */
+export const free = (...all) => {
+  for (const b of all) if (b?.byteLength) b.transfer?.(0);
+};
 
 /** Growing pause after the nth failure in a row, in ms. */
 export const pause = n => PAUSE[Math.min(n, PAUSE.length) - 1];
@@ -36,7 +43,7 @@ const pass = ms => new Promise(r => setTimeout(r, ms).unref?.()); // in the test
 
 /** Returns load(url, { optional }) -> ArrayBuffer. optional: null if the server does not have it, or does not manage to send it.
     known: the server's mark of a file (etag). Still the same: SAME and not one byte of it; otherwise the file, as always.
-    into: { size, put(at, bytes) } takes the bytes as they come in place of one ArrayBuffer, beginning again at 0 if need be; put may return a promise: the download rests until then.
+    into: { size, put(at, bytes), begin() } takes the bytes as they come in place of one ArrayBuffer; begin, if it has one, is called whenever they come from the first on; put may return a promise: the download rests until then.
     fresh: the browser need not keep it as well.
     With into load gives true, or null if the file is not there, is not that long or put throws, and never gives up on a bad line.
     tell(true) when a file has failed several times in a row, tell(false) once everything moves again. came(bytes, all): bytes that came in; all: how long a file is that has just begun. */
@@ -106,6 +113,7 @@ export function loader({ get = (...a) => fetch(...a), wait = pass, tell = () => 
           }
         }
         if (!begun1 && !parts) (begun1 = true), came(0, full());
+        if (!got) into?.begin?.();
         const next = pieces(r.body);
         for (;;) {
           const { done, value } = await next();
@@ -173,10 +181,14 @@ export const part = (url, get = (...a) => fetch(...a)) => async (from, to) => {
   return b;
 };
 
-/** The same for a file that lies in many small ones, each packed by itself, on a server that only sends whole files (tools/publish.mjs). starts: where each begins, counted in all of it; url(k): the address
-    of the kth. No stretch lies in two of them. The last few stay here: who asks for one piece of the mountain asks for its neighbour next. */
-export const strewn = (starts, url, { get = (...a) => fetch(...a), most = 6 } = {}) => {
-  const here = new Map();
+/**
+ * The rock walls as they lie on a plain server (`tools/publish.mjs`): some hundred files, and in each of them neighbours, every square packed by itself.
+ * squares: [x, z, cubes, where it begins]; lie: for each of them [file, where it begins there, how many bytes]. What came stays packed (`most` files of a megabyte),
+ * and only the square asked for is unpacked: whole files of 4 MB each took 300 MB where he sets out, more than a phone has left.
+ */
+export const strewn = (squares, lie, url, { get = (...a) => fetch(...a), most = 12 } = {}) => {
+  const here = new Map(),
+    place = new Map(squares.map((q, i) => [q[3], lie[i]]));
   const whole = k => {
     const known = here.get(k);
     here.delete(k);
@@ -185,7 +197,7 @@ export const strewn = (starts, url, { get = (...a) => fetch(...a), most = 6 } = 
       (async () => {
         const r = await get(url(k));
         if (!r.ok || page(r)) throw Error(`${url(k)} ${r.status}`);
-        return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        return r.arrayBuffer();
       })();
     here.set(k, b);
     if (!known) b.catch(() => here.get(k) === b && here.delete(k)); // asked for again next time
@@ -193,9 +205,9 @@ export const strewn = (starts, url, { get = (...a) => fetch(...a), most = 6 } = 
     return b;
   };
   return async (from, to) => {
-    const k = starts.findLastIndex(s => s <= from),
-      b = (await whole(k)).slice(from - starts[k], to - starts[k]);
-    if (b.byteLength !== to - from) throw Error(`${url(k)} was cut`);
-    return b;
+    const [k, o, n] = place.get(from),
+      b = new Uint8Array(to - from);
+    if (!(await gunzip(new Uint8Array(await whole(k), o, n), b))) throw Error(`${url(k)} was cut`);
+    return b.buffer;
   };
 };

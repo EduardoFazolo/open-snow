@@ -2,7 +2,7 @@
 // how far the rock stands out. The ground below sinks away where they take over, so nothing is ever drawn from a height map stretched over a cliff.
 import * as THREE from 'three/webgpu';
 import { weights, slopes } from './ground.js';
-import { pause } from './load.js';
+import { free, pause } from './load.js';
 import { Fn, If, attribute, cameraPosition, fwidth, mix, smoothstep, positionGeometry, storage, texture, varying, varyingProperty, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { uniform } from './shared.js';
 
@@ -142,6 +142,7 @@ export class Walls {
   #boxes = new Float32Array(SLOTS * 3);
   #pics = 0; // where the pictures begin in a square's bytes
   #tiles = new Array(SLOTS); // of every slot, once it has been looked through
+  #raw = new Map(); // slot -> its picture, until it has been looked through
   /** read(from, to): a stretch of walls.bin, as a promise. Only what lies round the rider is ever in memory. */
   constructor(index, read, focus) {
     Object.assign(this, { index, read, focus });
@@ -149,9 +150,9 @@ export class Walls {
     this.map = new THREE.DataTexture(this.#mask, SPAN, SPAN, THREE.RedFormat, THREE.UnsignedByteType);
     Object.assign(this.map, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
     const { n } = index;
-    this.pics = new THREE.StorageBufferAttribute(new Uint32Array((SLOTS * n * n) / 2), 1);
+    this.pics = new THREE.StorageBufferAttribute(new Uint32Array(1), 1); // only its name: the 36 MB lie on the chip alone, see begin
     this.head = new THREE.StorageBufferAttribute(new Float32Array(SLOTS * 8), 4);
-    const pics = storage(this.pics, 'uint', this.pics.count).toReadOnly(),
+    const pics = storage(this.pics, 'uint', (SLOTS * n * n) / 2).toReadOnly(),
       head = storage(this.head, 'vec4', SLOTS * 2).toReadOnly(),
       half = index.cube / 2 + 0.3;
     const build = (limit, l, depth) => {
@@ -237,6 +238,13 @@ export class Walls {
       return this.throwers.map(m => m.mesh);
     };
   }
+  /** The pictures go straight to the chip, or the page would keep them all as well, for nobody. */
+  begin({ backend }) {
+    const { device } = backend,
+      buffer = (backend.get(this.pics).buffer = device.createBuffer({ label: 'rock walls', size: SLOTS * this.index.n ** 2 * 2, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }));
+    this.#send = (s, pic) => device.queue.writeBuffer(buffer, s * pic.byteLength, pic);
+  }
+  #send = null;
   back = uniform(0.2); // metres
   tear = uniform(new THREE.Vector2(0.06, 0)); // squares of the sheet that run almost straight away from their picture (sine of the angle) are only stretched between two rocks and are left out (x: rock, y: folded lips). 0.03 leaves white stripes, 0.12 opens holes
   floor = uniform(new THREE.Vector2(0.6, 0.85)); // slope of sunk ground (rise by run) from which it is painted as rock where a hole in the wall shows it
@@ -296,8 +304,12 @@ export class Walls {
     if (this.#looks > 7) return null;
     this.#looks++;
     const { n, cube } = this.index,
-      H = this.head.array;
-    return tilesOf(new Uint16Array(this.pics.array.buffer, s * n * n * 2, n * n), n, H.subarray(s * 8, s * 8 + 3), H.subarray(s * 8 + 4, s * 8 + 7), cube / 2 + 0.3);
+      H = this.head.array,
+      pic = this.#raw.get(s);
+    this.#raw.delete(s);
+    const tiles = tilesOf(new Uint16Array(pic.buffer), n, H.subarray(s * 8, s * 8 + 3), H.subarray(s * 8 + 4, s * 8 + 7), cube / 2 + 0.3);
+    free(pic.buffer);
+    return tiles;
   }
   #show(meshes, fill) {
     meshes.forEach(({ mesh, list }, l) => {
@@ -336,7 +348,7 @@ export class Walls {
     const [X, Z, count] = sq,
       { square: S, n } = this.index,
       size = 32 + n * n * 2;
-    if (this.#free.length < count) return false;
+    if (this.#free.length < count || !this.#send) return false;
     const slots = [];
     for (let k = 0; k < count; k++) {
       const s = this.#free.pop(),
@@ -346,11 +358,12 @@ export class Walls {
       const h = new Float32Array(bytes.slice(o, o + 32));
       this.head.array.set([h[0], h[1], h[2], 0, h[3], h[4], h[5], 0], s * 8);
       this.#boxes.set(h.subarray(0, 3), s * 3);
-      this.pics.array.set(new Uint32Array(bytes.slice(o + 32, o + size)), (s * n * n) / 2);
-      this.pics.addUpdateRange((s * n * n) / 2, (n * n) / 2);
+      const pic = new Uint32Array(bytes.slice(o + 32, o + size));
+      this.#raw.set(s, pic);
+      this.#send(s, pic);
       this.head.addUpdateRange(s * 8, 8);
     }
-    this.pics.needsUpdate = this.head.needsUpdate = true;
+    this.head.needsUpdate = true;
     this.#paint(X, Z, new Uint8Array(bytes, 0, S * S));
     this.#have.set(sq, slots);
     return true;
@@ -363,6 +376,8 @@ export class Walls {
   /** Bring in what comes near, drop what is far, and list what the lens can see. planes: from the far ground's own test. */
   update(eye, planes) {
     this.eye.value.copy(eye);
+    let two = 0; // of those nobody has asked about yet, so that their pictures can go
+    for (const s of this.#raw.keys()) if (two++ > 1 || !(this.#tiles[s] = this.#look(s))) break;
     this.#looks = 0;
     const f = this.focus.value,
       S = this.index.square,
@@ -372,6 +387,7 @@ export class Walls {
         this.#feel.delete(this.#name(sq[0], sq[1]));
         this.#paint(sq[0], sq[1]);
         this.#free.push(...slots);
+        for (const s of slots) this.#raw.delete(s);
         this.#have.delete(sq);
       }
     if (Math.hypot(f.x - this.#from.x, f.y - this.#from.y) > 8) {
@@ -405,6 +421,7 @@ export class Walls {
             this.#come.delete(sq); // asked for again after a pause, longer each time
           });
       } else if (off(sq) < 180 && this.#come.get(sq) && sent < (off(sq) < 158 ? 2 : 1) && this.#load(sq, this.#come.get(sq))) {
+        free(this.#come.get(sq)); // half a megabyte each, 160 of them where he sets out
         this.#come.delete(sq);
         sent++;
         if (off(sq) < 158) this.fresh = true;

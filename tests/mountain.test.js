@@ -58,8 +58,8 @@ test('on the example mountain, made of plain sums, nothing of the first one is r
     const { mountain, belt } = await import('./src/mountain.js'), { mapFiles } = await import('./src/maps.js'), { Ground } = await import('./src/ground.js'), { FarTiles } = await import('./src/far-tiles.js'),
       { bringOwn } = await import('./src/bring.js'), { summit, title, overview } = await import('./src/lay.js'), { sunAt } = await import('./src/daytime.js'), own = await import('./src/resort/own.js');
     const [meta, h, c, far, peak, cover, tiles, rock, stone, crags, pages, bv, bi, bb, tr, tc, lanes, roads, st, ss, data, ways, things] = await mapFiles();
-    const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)), at = summit(ground, data), y = ground.height(...at), run = data.pistes[1].pts[40], T = new Float32Array(tr), first = new Uint32Array(tc);
-    ground.pack().around(new Uint16Array(peak), mountain.maps);
+    const ground = new Ground(meta, h, new Uint8Array(c)), at = summit(ground, data), y = ground.height(...at), run = data.pistes[1].pts[40], T = new Float32Array(tr), first = new Uint32Array(tc);
+    ground.around(new Uint16Array(peak), mountain.maps);
     const lane = new Float32Array(lanes), cell = (x, z) => Math.floor((z - meta.north) / 8) * (meta.width >> 2) + Math.floor((x - meta.west) / 8), f = new FarTiles(tiles), eye = [at[0], y + 2, at[1]];
     let astray = 0; // trees that stand in another square than their list says
     const across = Math.ceil(meta.width / 100);

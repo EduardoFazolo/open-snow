@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { cuts, starts } from '../tools/publish.mjs';
+import { cuts, lots } from '../tools/publish.mjs';
 import { strewn } from '../src/load.js';
 
 test('packed maps are cut where a piece ends, and none is too large', () => {
@@ -12,29 +12,36 @@ test('packed maps are cut where a piece ends, and none is too large', () => {
   assert.throws(() => cuts([16], 15));
 });
 
-test('the walls lie in small files, no square in two of them, and come back byte for byte', async () => {
-  const long = [400, 900, 100, 2600, 300, 300, 50, 1200],
-    squares = []; // prettier-ignore
+test('the walls lie in small files, neighbours together, and every square comes back byte for byte', async () => {
+  const squares = [], size = []; // prettier-ignore
   let at = 0;
-  for (const n of long) squares.push([0, 0, 1, at]), (at += n);
+  for (let x = 0; x < 8; x++) for (let z = 0; z < 8; z++) squares.push([x * 64 - 128, z * 64 - 640, 1, at]), (at += size[size.push(300 + ((x * 37 + z * 91) % 400)) - 1]);
   const all = Uint8Array.from({ length: at }, (_, i) => (i * 7919) >> 3),
-    begin = starts(squares, at, 1500),
-    asked = [],
-    get = async url => (asked.push(url), new Response(gzipSync(all.subarray(begin[url], begin[url + 1] ?? at)))),
-    read = strewn(begin, k => k, { get, most: 2 });
-  assert.equal(begin[0], 0);
-  for (const s of begin) assert.ok(squares.some(q => q[3] === s));
-  for (let i = 0; i < begin.length; i++) assert.ok((begin[i + 1] ?? at) - begin[i] <= 2600);
-  for (const [i, [, , , from]] of squares.entries()) assert.deepEqual(new Uint8Array(await read(from, from + long[i])), all.slice(from, from + long[i]));
-  assert.equal(asked.length, begin.length, 'a neighbour does not ask again');
-  await read(0, 400); // that one had to go meanwhile
-  assert.equal(asked.length, begin.length + 1);
+    lot = lots(squares, size, 2600),
+    lie = [],
+    asked = [];
+  assert.deepEqual(lot.flat().sort((a, b) => a - b), squares.map((_, i) => i)); // prettier-ignore
+  const files = lot.map((l, k) => {
+    let o = 0;
+    assert.ok(l.reduce((n, q) => n + size[q], 0) <= 2600);
+    for (const a of l) for (const b of l) assert.ok(Math.hypot(squares[a][0] - squares[b][0], squares[a][1] - squares[b][1]) < 64 * 5, 'far apart in one file');
+    const z = l.map(q => gzipSync(all.subarray(squares[q][3], squares[q][3] + size[q])));
+    for (const [i, q] of l.entries()) (lie[q] = [k, o, z[i].length]), (o += z[i].length);
+    return Buffer.concat(z);
+  });
+  const read = strewn(squares, lie, k => k, { get: async k => (asked.push(k), new Response(files[k])), most: 2 }),
+    whole = async q => assert.deepEqual(new Uint8Array(await read(squares[q][3], squares[q][3] + size[q])), all.slice(squares[q][3], squares[q][3] + size[q]));
+  for (const q of lot.flat()) await whole(q);
+  assert.equal(asked.length, lot.length, 'a neighbour does not ask again');
+  await whole(lot[0][0]); // that one had to go meanwhile
+  assert.equal(asked.length, lot.length + 1);
 });
 
-test('a file of the walls that did not come is asked for again', async () => {
+test('a file of the walls that did not come is asked for again, and one cut short is no wall', async () => {
   let n = 0;
-  const read = strewn([0], () => 'x', { get: async () => (n++ ? new Response(gzipSync(new Uint8Array(10).fill(3))) : new Response('', { status: 503 })) });
-  await assert.rejects(read(0, 5));
-  assert.deepEqual(new Uint8Array(await read(2, 5)), new Uint8Array([3, 3, 3]));
-  await assert.rejects(read(5, 15), /cut/);
+  const z = gzipSync(new Uint8Array(10).fill(3)),
+    read = strewn([[0, 0, 1, 40]], [[0, 0, z.length]], () => 'x', { get: async () => (n++ ? new Response(z) : new Response('', { status: 503 })) });
+  await assert.rejects(read(40, 50));
+  assert.deepEqual(new Uint8Array(await read(40, 50)), new Uint8Array(10).fill(3));
+  await assert.rejects(read(40, 55), /cut/);
 });

@@ -110,7 +110,7 @@ export function crew(make = () => new Worker(new URL('./worker.js', import.meta.
   };
 }
 
-/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in the folder `at`. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
+/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in the folder `at`; `into` as there, only that its pieces come out of turn, and some of them twice. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
     a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. came: as in loader. */
 export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
   const dir = beside(at);
@@ -129,13 +129,15 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
     }
   };
   /** The raw file out of its packed one, or null when that is not there or cannot be read. */
-  async function unpack(f) {
-    const out = new Uint8Array(f.bytes);
-    for (const one of lying(f)) if (!(await fill(f, one, out))) return null;
-    return out.buffer;
+  async function unpack(f, into) {
+    const out = into ? null : new Uint8Array(f.bytes),
+      put = into ? (at, bytes) => into.put(at, bytes) : (at, bytes) => out.set(bytes, at);
+    if (into && into.size !== f.bytes) throw Error(`${f.file} is not that long`);
+    for (const one of lying(f)) if (!(await fill(f, one, put))) return null;
+    return into ? true : out.buffer;
   }
-  /** One of the files it lies in, unpacked to its place in out. True when all of it is there. */
-  async function fill(f, { file, first, parts }, out) {
+  /** One of the files it lies in, unpacked: put(place in the raw file, bytes). True when all of it is there. */
+  async function fill(f, { file, first, parts }, put) {
     const url = dir + file,
       size = parts.reduce((a, b) => a + b, 0),
       open = [];
@@ -143,7 +145,7 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
       from = 0, // where it begins
       cup = null;
     const long = k => Math.min(f.piece, f.bytes - k * f.piece),
-      unpackPiece = (k, b) => hands.run(b, f.rule, long(first + k), o => out.set(new Uint8Array(o, 0, long(first + k)), (first + k) * f.piece));
+      unpackPiece = (k, b) => hands.run(b, f.rule, long(first + k), o => put((first + k) * f.piece, new Uint8Array(o, 0, long(first + k))));
     const good = async (k, at, b) => {
       for (let bad = 0, silent = 0; ; ) {
         if (b)
@@ -207,7 +209,7 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
       try {
         for (let failed = 1; ; failed++) {
           await awake;
-          const b = hands.broken() ? null : await unpack(f).catch(e => (console.warn(e.message), null));
+          const b = hands.broken() ? null : await unpack(f, options.into).catch(e => (console.warn(e.message), null));
           if (b) return b;
           if (failed >= TRIES) throw Error(`${f.file} cannot be read`);
           await wait(pause(failed));
@@ -219,7 +221,7 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
       const raw = await load(url, { ...options, known: f.mark });
       if (raw !== SAME) return raw; // baked anew since it was packed
       await awake;
-      const b = hands.broken() ? null : await unpack(f);
+      const b = hands.broken() ? null : await unpack(f, options.into);
       if (b) return b;
     } catch (e) {
       console.warn(`${e.message}: taking the raw map`);

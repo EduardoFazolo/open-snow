@@ -24,6 +24,16 @@ const timber = [0.193, 0.102, 0.053],
   snow = [0.87, 0.89, 0.92],
   zinc = [0.22, 0.235, 0.24];
 
+/** Room for n parts in a tile, for what stands there already and more. As plain lists of numbers the village alone took 80 MB while it was built. */
+const fit = (tile, n) => {
+  for (const [k, w] of [['data', 16], ['lights', 2]]) {
+    const old = tile[k];
+    if (!old || old.length === n * w) continue;
+    tile[k] = new Float32Array(n * w);
+    tile[k].set(old.subarray(0, tile.n * w));
+  }
+}; // prettier-ignore
+
 // Each tile holds transforms for a repeated part. Upload the nearby tiles together
 // so even a street with thousands of railings costs a single draw per design.
 export function batch(resort, geo, material, reach, capacity, lit = false) {
@@ -41,8 +51,7 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
   const spots = (mesh.userData.spots = []); // where its parts stand, so that a list wholly out of sight need not be drawn
   let packed = false;
   resort.batches.push(p => {
-    // Everything stands now: plain numbers take half the room of a list that may still grow.
-    if (!packed) for (const tile of tiles.values()) for (const k of ['data', 'lights']) if (tile[k].length > 40 && Array.isArray(tile[k])) tile[k] = new Float32Array(tile[k]); // prettier-ignore
+    if (!packed) for (const tile of tiles.values()) fit(tile, tile.n); // everything stands now
     packed = true;
     let count = 0;
     spots.length = 0;
@@ -54,24 +63,20 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
         const tile = tiles.get((x + i) * 4096 + z + j);
         if (!tile) continue;
         if ((tile.x - p.x) ** 2 + (tile.z - p.z) ** 2 > (reach + pad) ** 2) continue;
-        const n = Math.min(capacity - count, tile.data.length / 16);
+        const n = Math.min(capacity - count, tile.n);
         if (!n) break;
         if (!tile.span) {
           let low = 1e9,
             high = -1e9;
-          for (let k = 13; k < tile.data.length; k += 16) (low = Math.min(low, tile.data[k])), (high = Math.max(high, tile.data[k]));
+          for (let k = 13; k < tile.n * 16; k += 16) (low = Math.min(low, tile.data[k])), (high = Math.max(high, tile.data[k]));
           tile.y = (low + high) / 2;
           let big = 1;
-          for (let k = 0; k < tile.data.length; k++) if (k % 16 < 12) big = Math.max(big, Math.abs(tile.data[k]));
+          for (let k = 0; k < tile.n * 16; k++) if (k % 16 < 12) big = Math.max(big, Math.abs(tile.data[k]));
           tile.span = pad + (high - low) / 2 + round * big * 1.75;
         }
         spots.push(tile);
-        if (!(tile.data instanceof Float32Array)) tile.data = new Float32Array(tile.data);
         mesh.instanceMatrix.array.set(n * 16 === tile.data.length ? tile.data : tile.data.subarray(0, n * 16), count * 16);
-        if (lit) {
-          if (!(tile.lights instanceof Float32Array)) tile.lights = new Float32Array(tile.lights);
-          spill.array.set(tile.lights.subarray(0, n * 2), count * 2);
-        }
+        if (lit) spill.array.set(tile.lights.subarray(0, n * 2), count * 2);
         count += n;
       }
     if (lit) spill.needsUpdate = true;
@@ -86,14 +91,28 @@ export function batch(resort, geo, material, reach, capacity, lit = false) {
       j = Math.floor(z / size),
       key = i * 4096 + j;
     let tile = tiles.get(key);
-    if (!tile) tiles.set(key, (tile = { x: i * size + size / 2, z: j * size + size / 2, data: [], lights: [] }));
-    if (packed) for (const k of ['data', 'lights']) if (!Array.isArray(tile[k])) tile[k] = Array.from(tile[k]); // one more after all
+    if (!tile) tiles.set(key, (tile = { x: i * size + size / 2, z: j * size + size / 2, n: 0, data: new Float32Array(64), lights: lit && new Float32Array(8) }));
+    if (tile.data.length < tile.n * 16 + 16) fit(tile, tile.n * 2);
     if (lit) {
-      if (Array.isArray(light)) tile.lights.push(light[0], light[1]);
-      else tile.lights.push(light, light);
+      const two = Array.isArray(light);
+      tile.lights[tile.n * 2] = two ? light[0] : light;
+      tile.lights[tile.n * 2 + 1] = two ? light[1] : light;
     }
     // a matrix, column by column
-    tile.data.push(c * w, roll * w, s * w, 0, lean ? lean[0] * h : 0, h, lean ? lean[1] * h : 0, 0, -s * d, pitch * d, c * d, 0, x, y, z, 1);
+    const a = tile.data,
+      o = tile.n++ * 16;
+    a[o] = c * w;
+    a[o + 1] = roll * w;
+    a[o + 2] = s * w;
+    if (lean) (a[o + 4] = lean[0] * h), (a[o + 6] = lean[1] * h);
+    a[o + 5] = h;
+    a[o + 8] = -s * d;
+    a[o + 9] = pitch * d;
+    a[o + 10] = c * d;
+    a[o + 12] = x;
+    a[o + 13] = y;
+    a[o + 14] = z;
+    a[o + 15] = 1;
   };
 }
 

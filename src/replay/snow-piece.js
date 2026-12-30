@@ -1,16 +1,10 @@
 // A small cut-out of the maps, enough for the earlier riders of some squares. The helpers of snow-ahead.js get one, as a worker cannot see the page's memory.
 import { Ground, weights, slopes } from '../ground.js';
+import { cut } from '../folded.js';
 import { CELL, RANGE } from './snow-paths.js';
 
 export const ROAM = RANGE + 20; // from a square to the last spot one of its riders can touch
 const EDGE = 24; // how much further they look about them: lanes and the edges of the run
-
-function cut(from, width, per, i0, i1, j0, j1) {
-  const w = (i1 - i0 + 1) * per,
-    out = new from.constructor(w * (j1 - j0 + 1));
-  for (let j = j0; j <= j1; j++) out.set(from.subarray((j * width + i0) * per, (j * width + i0) * per + w), (j - j0) * w);
-  return out;
-}
 
 /** Everything riders who start in the squares i0..i1, j0..j1 can touch, or null where the map ends. */
 export function cutOut(g, lanes, i0, i1, j0, j1) {

@@ -77,7 +77,7 @@ import { bin, json, mapFiles } from './maps.js';
 import { address, mountain } from './mountain.js';
 import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
-import { part, strewn } from './load.js';
+import { free, part, strewn } from './load.js';
 import { warm } from './warm.js';
 import { rehearse } from './rehearse.js';
 import { ahead } from './ahead.js';
@@ -134,7 +134,7 @@ const walls = // ?walls=0: without, to compare
   (await json('walls.json', { optional: true })
     .then(index => {
       if (!index) return null;
-      if (index.strewn) return [index, strewn(index.strewn.starts, k => `${mountain.maps.at}${index.strewn.at}/${k}.gz`)]; // put online: tools/publish.mjs
+      if (index.strewn) return [index, strewn(index.squares, index.strewn.lie, k => `${mountain.maps.at}${index.strewn.at}/${k}.gz`)]; // put online: tools/publish.mjs
       const files = index.starts.map((_, i) => part(`${mountain.maps.at}walls${i}.bin`));
       return [
         index,
@@ -146,7 +146,7 @@ const walls = // ?walls=0: without, to compare
       ];
     })
     .catch(() => null));
-const ground = new Ground(meta, new Float32Array(h), new Uint8Array(c)),
+const ground = new Ground(meta, h, new Uint8Array(c)),
   stoneField = new StoneField(q.get('stones') === '0' ? none : (st ?? none), ss, meta, mountain.maps.stones); // ?stones=0: without, to compare
 stoneField.carve(ground); // before anything reads the ground
 stoneField.claim(ground, new Uint8Array(crags), new Uint8Array(cragIdx));
@@ -156,7 +156,7 @@ const { halls, none: hallless } =
 digOut(halls, ground);
 moveIn(halls);
 if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
-ground.pack(mountain.maps.base).around(new Uint16Array(peak), mountain.maps); // from here on two bytes a height
+ground.around(new Uint16Array(peak), mountain.maps);
 h = null;
 const newSnow = await snowComes; // whatever needs nothing of it stands above: on a second visit the maps are here a second before it
 document.body.append(renderer.domElement);
@@ -199,7 +199,9 @@ const day = new DayTime(+(q.get('hour') ?? 15)), // it begins in the low sun of 
     new Uint8Array(rd),
   );
 const village = q.get('people') !== '0' && q.get('village') !== '0' ? await villageMaps(new Uint8Array(rd), ground) : null; // ?village=0: only the people on the runs
-far = peak = rock10 = stone = crags = cragIdx = rd = ways = null; // the graphics chip has them now, see handOver in terrain-view.js
+terrain.settle(renderer); // the graphics chip has them now, see handOver in terrain-view.js
+free(c, ln, far, peak, rock10, stone, crags, cragIdx, rd);
+c = ln = far = peak = rock10 = stone = crags = cragIdx = rd = ways = null;
 if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
@@ -383,8 +385,9 @@ const resort = new Resort(terrain, ground, {
   queue: q.get('queue') !== '0', // ?queue=0: nobody waits at the lifts, no gates, no signs
 });
 scene.add(resort.group);
+bv = bi = bb = tr = tc = thingData = null;
 const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));
-cover = null;
+cover = st = ss = null;
 scene.add(stones.group);
 if (stones.casters) {
   resort.group.add(...stones.casters);
@@ -562,7 +565,7 @@ const clouds = (weather.clouds = new Clouds({
 }));
 scene.add(clouds.group);
 resort.unseen.off = q.get('unseen') === '0'; // ?unseen=0: houses out of sight are drawn too, to compare
-const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
+const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.ways, meta, x, z) });
 newSnow.flakes.rooms = () => indoors(cam.position, play.ride, resort.halls); // no flake falls there
 window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
 // How high the eye is over the ground decides how much of a snowy day it sees: beside him all of it, from above enough of the mountain to choose a run.

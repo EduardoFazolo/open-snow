@@ -26,9 +26,30 @@ export function inSlices(device) {
       queue.submit([]); // now it may let the piece go
     }
   };
+  let fresh = null; // the buffer made last, as long as nothing was sent: it is all zeros
+  const submit = queue.submit.bind(queue);
+  queue.submit = list => ((fresh = null), submit(list));
+  queue.writeBuffer = (to, at, data, from = 0, size) => {
+    const one = ArrayBuffer.isView(data) ? (data.BYTES_PER_ELEMENT ?? 1) : 1, // `from` and `size` count in the numbers of a list, in bytes of anything else
+      start = (data.byteOffset ?? 0) + from * one,
+      long = size === undefined ? data.byteLength - from * one : size * one;
+    if (long <= PIECE) {
+      if (to === fresh) fresh = null;
+      return buffer(to, at, data, from, size);
+    }
+    const empty = to === fresh,
+      all = data.buffer ?? data;
+    fresh = null;
+    for (let i = 0; i < long; i += PIECE) {
+      const n = Math.min(PIECE, long - i);
+      if (empty && !(start & 3) && !(n & 3) && !new Uint32Array(all, start + i, n >> 2).some(v => v)) continue; // zeros on zeros
+      buffer(to, at + i, all, start + i, n);
+      queue.submit([]);
+    }
+  };
   // three.js fills a new buffer through a window as large as the buffer. It gets a plain array instead, which is sent when it closes the window.
   device.createBuffer = o => {
-    if (!o.mappedAtCreation || o.size < LARGE) return create(o);
+    if (!o.mappedAtCreation || o.size < LARGE) return (fresh = create(o));
     const b = create({ ...o, mappedAtCreation: false, usage: o.usage | GPUBufferUsage.COPY_DST });
     let room = new ArrayBuffer(o.size);
     b.getMappedRange = (offset = 0, size = o.size - offset) => {

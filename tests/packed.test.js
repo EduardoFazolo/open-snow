@@ -9,6 +9,7 @@ import { back, forth, open, ruled } from '../src/packed/codec.js';
 import { crew, packed, worth } from '../src/packed/packed.js';
 import { shelf } from '../src/kept.js';
 import { loader, part } from '../src/load.js';
+import { Heights } from '../src/heights.js';
 import { mark, pack } from '../tools/pack.mjs';
 
 const dice = n => {
@@ -411,4 +412,24 @@ test('put online there are only packed maps, large ones cut in files, and no raw
     assert.deepEqual(Object.keys(took).filter(k => k.startsWith('/data/baked')), []);
     for (const k in once) if (/\.pk/.test(k)) assert.equal(took[k], once[k], 'kept: not fetched twice');
     assert.deepEqual(said, []);
+  }));
+
+test('heights are packed for the game while they come in: raw, unpacked, kept, spoiled, and nothing of the raw map is left', () =>
+  world(async ({ from, raw, visit }) => {
+    const meta = { width: 1000, height: 2600 }, made = new Heights(meta, 100), c = cupboard(), rows = new Float32Array(raw['height.f32'].buffer);
+    for (let j = 0; j < 2600; j++) made.add(rows.subarray(j * 1000, (j + 1) * 1000));
+    const come = async () => {
+      const into = new Heights(meta, 100);
+      assert.equal(await visit(shelf(c))(RAW, { into }), true);
+      assert.ok(into.whole && !into.last && !into.early.size);
+      assert.ok(Buffer.from(into.tiles.buffer).equals(Buffer.from(made.tiles.buffer)));
+    };
+    await come();
+    await settled();
+    await come();
+    const [f] = c.all.values(); f.bytes[f.bytes.length >> 1] ^= 255;
+    await come();
+    writeFileSync(join(from, 'height.f32'), raw['height.f32']); // touched, so the raw one is taken
+    utimesSync(join(from, 'height.f32'), 1e9, 1e9);
+    await come();
   }));

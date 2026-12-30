@@ -1,4 +1,5 @@
 import { pieces } from '../snow/lumps.js';
+import { cut, read } from '../folded.js';
 // Sample the survey at its native 2 m spacing, once per incoming strip.
 // The outer map spans 512 m. Leave two samples on each side for the
 // gradient gutter and interpolation across strip boundaries, and three
@@ -10,14 +11,14 @@ export const surveyed = 2 * side; // metres its picture spans
 // Its second difference measures how tightly the lane turns. At a
 // junction reject discontinuities in the along-lane coordinate.
 export function turnAt(lanes, k, stride) {
-  const a = lanes[k],
-    along = lanes[k + 1];
+  const a = read(lanes, k),
+    along = read(lanes, k + 1);
   if (!(Math.abs(a) < 25)) return 0;
   let bend = 0;
   for (let i = 0; i < 4; i++) {
     const j = k + (i < 2 ? 2 : stride) * (i % 2 ? 1 : -1);
-    if (!(Math.abs(lanes[j + 1] - along) < 18 && Math.abs(lanes[j] - a) < 10)) return 0;
-    bend += lanes[j] - a;
+    if (!(Math.abs(read(lanes, j + 1) - along) < 18 && Math.abs(read(lanes, j) - a) < 10)) return 0;
+    bend += read(lanes, j) - a;
   }
   // Tight turns shelter loose deposits on their inside shoulder.
   const inside = Math.max(0, Math.min(1, (11 - Math.sign(bend) * a) / 10));
@@ -30,6 +31,10 @@ export function bankField(g, data, x, z, w, h, lanes, more = 0) {
   const width = Math.ceil(w / 2) + 4 + 2 * more;
   const height = Math.ceil(h / 2) + 4 + 2 * more;
   const grid = g.at ? (i, j) => g.at(i, j) : (i, j) => g.data[j * g.w + i]; // in the game the heights are packed, see Ground.pack
+  // The cells of the control map round all of it, taken out once: every sample asks nine times.
+  const [i0, i1, j0, j1] = [[left - g.west / 2, width, g.w], [top - g.north / 2, height, g.h]].flatMap(([from, n, most]) => [(Math.max(from, 2) >> 1) - 1, (Math.min(from + n - 1, most - 3) >> 1) + 1]), // prettier-ignore
+    t = i1 > i0 && j1 > j0 ? cut(g.control, g.cw, 4, i0, i1, j0, j1) : null,
+    row = i1 - i0 + 1;
   let k = 0;
   for (let j = top; j < top + height; j++) {
     const v = j - g.north / 2;
@@ -51,10 +56,9 @@ export function bankField(g, data, x, z, w, h, lanes, more = 0) {
         sz = (b - a) / 8;
       const pitch = Math.sqrt(sx * sx + sz * sz);
       // Bilinear grooming at the centre of the survey sample.
-      const c = (v >> 1) * g.cw + (u >> 1),
+      const c = ((v >> 1) - j0) * row + (u >> 1) - i0,
         dx = (u & 1) * 2 - 1,
-        dz = ((v & 1) * 2 - 1) * g.cw;
-      const t = g.control;
+        dz = ((v & 1) * 2 - 1) * row;
       const at = m => (9 * t[c * 4 + m] + 3 * (t[(c + dx) * 4 + m] + t[(c + dz) * 4 + m]) + t[(c + dx + dz) * 4 + m]) / 16,
         ridden = at(0),
         isle = Math.min(1, at(3) / 25);

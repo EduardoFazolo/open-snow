@@ -16,7 +16,7 @@ test('the ground says in numbers how deep a place lies in a pavement or a trodde
   const meta = { width: 1024, height: 1024, step: 2, west: -1000, north: -1000 }, none = n => new Uint8Array(n);
   // A bare road, to the south of it the path behind the bank, to the north a pavement.
   const map = under(new ArrayBuffer((meta.width * meta.height) / 2), pack([[-250, 300, 200, 300, 2, 7.5, 1], [-250, 308, 200, 308, 0, 2, 0], [-250, 292, 200, 292, 0, 2.5, 1]], meta), meta);
-  const ground = { low: { data: new Float32Array(16), w: 4, h: 4 }, jumps: [], tiles: none(16), tw: 2, th: 4, control: none(16) };
+  const ground = { low: { data: new Float32Array(16), w: 4, h: 4 }, jumps: [], tiles: none(16), tw: 2, th: 4, control: none(16), fold() {} };
   new TerrainView(new THREE.PerspectiveCamera(), meta, ground, { far: new Uint16Array(16), peak: new Uint16Array(16), cover: none(16), rock10: none(16), stone: none(16), crags: none(16), cragIdx: none(16) }, new Sky().at(10), { wobble: { look: { maps: {} } } }, new THREE.Texture(), map, none(16));
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.06, `${a} for ${b}`);
   near(ground.trod(0, 308), 1), near(ground.trod(0, 310), -1), near(ground.paved(0, 292), 1.25);

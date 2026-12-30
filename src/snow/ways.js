@@ -1,6 +1,6 @@
 // The lines along which snow is driven and trodden down (town/ways.bin, made by tools/resort/ways.mjs), sorted into squares so that the ground only
 // asks for the few near it. Numbers only, no three.js. In the file: how many pieces lie in each square, one byte a square, then the pieces, six bytes each.
-// They get no map of their own, the ground reads as many as it may already: they lie in extra rows below the lanes of the runs (lanes_8m.f32), see `under`.
+// On the chip they get no map of their own, the ground reads as many as it may already: they lie in the same as the lanes of the runs (lanes_8m.f32), see `boxed`.
 export const CELL = 64, // metres a square
   ROOM = 8, // so far beyond its square a piece is kept: wider than half a road and its edge
   FINE = 2047 / (CELL + 2 * ROOM), // steps a metre
@@ -42,7 +42,7 @@ export function pack(segments, meta) {
 /** Do any ways run through the square x, z lies in, or within ROOM metres of it? map: what `under` made. */
 export function crossed(map, meta, x, z) {
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
-  return i >= 0 && j >= 0 && i < w && j < h && map[2 * (meta.width >> 2) * (meta.height >> 2) + j * w + i] % 256 > 0;
+  return i >= 0 && j >= 0 && i < w && j < h && map.ways[j * w + i] % 256 > 0;
 }
 const deep = { bare: -99, way: -99, stone: -99, path: -99 };
 /** How deep x, z lies inside a road or yard that is kept bare (`bare`), inside a pavement or swept path (`stone`), inside a trodden path (`path`) and inside anything driven or walked (`way`): metres from the edge, below 0 beside it (no more than ROOM away; else -99). A shared object. */
@@ -50,10 +50,10 @@ export function inside(map, meta, x, z) {
   deep.bare = deep.way = deep.stone = deep.path = -99;
   const [w, h] = size(meta), i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL);
   if (i < 0 || j < 0 || i >= w || j >= h) return deep;
-  const row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), head = map[top + j * w + i], many = head % 256, first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256);
+  const { ways } = map, head = ways[j * w + i], many = head % 256, first = 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256);
   const px = x - meta.west - i * CELL + ROOM, pz = z - meta.north - j * CELL + ROOM;
   for (let k = 0; k < many; k++) {
-    const a = map[first + 2 * k], b = map[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2);
+    const a = ways[first + 2 * k], b = ways[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2);
     const ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
     if (l < 4e-4 || kind === PAINT) continue;
     const t = Math.min(Math.max(((px - ax) * dx + (pz - az) * dz) / l, 0), 1);
@@ -88,18 +88,18 @@ fn wayWide(kind: u32) -> f32 { var w = array<f32, ${KINDS.length}>(${KINDS.map(k
 /** The short lists `wayFirm` reads: for every tile of TILE metres only the pieces that reach into it with their own width and the three metres beside it, for beyond them they count for nothing.
  *  (Tiles of 8 m: one piece in place of two, 1.4 MB more, not faster.)
  *  Texels of two numbers: for every square where its lists begin (0: no ways; `base`: where all of this will lie), then square by square its tiles (256 times which piece is their first, and how many) and after them the pieces, as in `under`. */
-export function tiled(map, meta, base) {
-  const [w, h] = size(meta), top = 2 * (meta.width >> 2) * (meta.height >> 2), pieces = top + 2 * Math.ceil((w * h) / 2), PER = CELL / TILE, half = TILE / 2, ALL = PER * PER, many = new Uint32Array(ALL), next = new Uint32Array(ALL), hits = new Uint32Array(255 * ALL), tile = v => Math.min(Math.max(Math.floor(v / TILE), 0), PER - 1);
+export function tiled({ ways }, meta, base) {
+  const [w, h] = size(meta), pieces = 2 * Math.ceil((w * h) / 2), PER = CELL / TILE, half = TILE / 2, ALL = PER * PER, many = new Uint32Array(ALL), next = new Uint32Array(ALL), hits = new Uint32Array(255 * ALL), tile = v => Math.min(Math.max(Math.floor(v / TILE), 0), PER - 1);
   let out = new Float32Array(1 << 19), end = 2 * Math.ceil((w * h) / 2);
   const room = n => { if (n > out.length) { const more = new Float32Array(2 * n); more.set(out), (out = more); } };
   room(end);
   for (let cell = 0; cell < w * h; cell++) {
-    const count = map[top + cell] % 256, begin = pieces + 2 * Math.floor(map[top + cell] / 256);
+    const count = ways[cell] % 256, begin = pieces + 2 * Math.floor(ways[cell] / 256);
     if (!count) continue;
     let n = 0;
     many.fill(0);
     for (let k = 0; k < count; k++) {
-      const a = map[begin + 2 * k], b = map[begin + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE - ROOM, az = ((a >> 11) & 2047) / FINE - ROOM, dx = (b & 2047) / FINE - ROOM - ax, dz = ((b >> 11) & 2047) / FINE - ROOM - az, l = dx * dx + dz * dz;
+      const a = ways[begin + 2 * k], b = ways[begin + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE - ROOM, az = ((a >> 11) & 2047) / FINE - ROOM, dx = (b & 2047) / FINE - ROOM - ax, dz = ((b >> 11) & 2047) / FINE - ROOM - az, l = dx * dx + dz * dz;
       if (l < 4e-4 || kind === PAINT) continue;
       // Which tiles does it reach? Those whose middle lies no further from its line, and beyond its ends, than it counts and the tile is wide that way. Two centimetres more: the chip rounds otherwise.
       const far = KINDS[kind][1] / 2 + 3.02, L = Math.sqrt(l), ux = dx / L, uz = dz / L, most = far + half * (Math.abs(ux) + Math.abs(uz)), i0 = tile(Math.min(ax, ax + dx) - far), i1 = tile(Math.max(ax, ax + dx) + far), j1 = tile(Math.max(az, az + dz) + far);
@@ -111,40 +111,40 @@ export function tiled(map, meta, base) {
     room(end + ALL + 2 * n);
     out[cell] = base + end / 2;
     for (let t = 0, first = 0; t < ALL; t++) (out[end + t] = first * 256 + many[t]), (next[t] = end + ALL + 2 * first), (first += many[t]);
-    for (let q = 0; q < n; q++) { const t = hits[q] % ALL, from = begin + 2 * ((hits[q] - t) / ALL); (out[next[t]++] = map[from]), (out[next[t]++] = map[from + 1]); }
+    for (let q = 0; q < n; q++) { const t = hits[q] % ALL, from = begin + 2 * ((hits[q] - t) / ALL); (out[next[t]++] = ways[from]), (out[next[t]++] = ways[from + 1]); }
     end += ALL + 2 * n;
   }
   return out.subarray(0, end);
 }
-/** lanes: the bytes of lanes_8m.f32, given away. Comes back with the ways in extra rows below: the squares, two a point (256 times which piece is their first, and
- *  how many), then the pieces. All are whole numbers below 2^24, which these floats hold exactly. Without a file only empty squares. */
+/** lanes: the bytes of lanes_8m.f32, bytes: those of town/ways.bin. Gives { lanes, ways }. lanes: for every 8 m the way to the middle of the lane and along it; ways: the squares (256 times which piece is
+ *  their first, and how many), then from an even place on the pieces. All are whole numbers below 2^24, which these floats hold exactly. Without a file only empty squares. */
 export function under(lanes, bytes, meta) {
-  const [w, h] = size(meta), n = w * h, row = meta.width >> 2, top = row * (meta.height >> 2), first = Math.ceil(n / 2), from = new Uint8Array(bytes ?? n), many = (from.length - n) / 6,
-    rows = Math.ceil((first + many) / row), long = 8 * (top + rows * row), out = new Float32Array(lanes.transfer?.(long) ?? long);
-  if (!lanes.transfer) out.set(new Float32Array(lanes));
+  const [w, h] = size(meta), n = w * h, first = 2 * Math.ceil(n / 2), from = new Uint8Array(bytes ?? n), many = (from.length - n) / 6, row = 2 * (meta.width >> 2);
+  if (many % 1) throw Error('the ways do not fit this map');
+  const ways = new Float32Array(Math.ceil((first + 2 * many) / row) * row);
   let at = 0;
-  for (let i = 0; i < n; i++) (out[2 * top + i] = at * 256 + from[i]), (at += from[i]);
+  for (let i = 0; i < n; i++) (ways[i] = at * 256 + from[i]), (at += from[i]);
   if (at !== many) throw Error('the ways do not fit this map');
-  for (let i = 0; i < 2 * many; i++) { const o = n + 3 * i; out[2 * (top + first) + i] = from[o] | (from[o + 1] << 8) | (from[o + 2] << 16); }
-  return out;
+  for (let i = 0; i < 2 * many; i++) { const o = n + 3 * i; ways[first + i] = from[o] | (from[o + 1] << 8) | (from[o + 2] << 16); }
+  return { lanes: new Float32Array(lanes), ways };
 }
 /** The same for the graphics chip: the ways first, below them only the box of the map that holds runs, with a border of nothing round it: half the memory, every number the same.
  *  A cell i, j of the map lies at i - x, j - z + rows. Under the ways lie their short lists (`tiled`), from number `tiles` on, two numbers each. */
 export function boxed(map, meta) {
-  const w = meta.width >> 2, h = meta.height >> 2, any = i => map[2 * i] !== 999 || map[2 * i + 1] !== 0;
+  const { lanes, ways } = map, w = meta.width >> 2, h = meta.height >> 2, any = i => lanes[2 * i] !== 999 || lanes[2 * i + 1] !== 0;
   let x0 = w, x1 = 0, z0 = h, z1 = 0;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (any(j * w + i)) (x0 = Math.min(x0, i)), (x1 = Math.max(x1, i)), (z0 = Math.min(z0, j)), (z1 = j);
   if (x1 < x0) (x0 = x1 = z0 = z1 = 0);
   (x0 = Math.max(x0 - 1, 0)), (z0 = Math.max(z0 - 1, 0)), (x1 = Math.min(x1 + 1, w - 1)), (z1 = Math.min(z1 + 1, h - 1));
-  const width = x1 - x0 + 1, ways = map.subarray(2 * w * h), tiles = ways.length / 2, short = tiled(map, meta, tiles), rows = Math.ceil((tiles + short.length / 2) / width), height = rows + z1 - z0 + 1, data = new Float32Array(2 * width * height);
+  const width = x1 - x0 + 1, tiles = ways.length / 2, short = tiled(map, meta, tiles), rows = Math.ceil((tiles + short.length / 2) / width), height = rows + z1 - z0 + 1, data = new Float32Array(2 * width * height);
   data.set(ways), data.set(short, ways.length);
-  for (let j = z0; j <= z1; j++) data.set(map.subarray(2 * (j * w + x0), 2 * (j * w + x1 + 1)), 2 * (rows + j - z0) * width);
+  for (let j = z0; j <= z1; j++) data.set(lanes.subarray(2 * (j * w + x0), 2 * (j * w + x1 + 1)), 2 * (rows + j - z0) * width);
   return { data, width, height, x: x0, z: z0, rows, tiles };
 }
 /** Is any pavement in the square x, z lies in, or within ROOM metres of it? A function that has looked once. */
-export function pavements(map, meta) {
-  const [w, h] = size(meta), row = 2 * (meta.width >> 2), top = row * (meta.height >> 2), first = top + 2 * Math.ceil((w * h) / 2), has = new Set();
-  for (let i = 0; i < w * h; i++) for (let head = map[top + i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) { const kind = (map[at] >> 22) | ((map[at + 1] >> 22) << 2); if (kind === 1 || kind === TARRED) { has.add(i); break; } }
+export function pavements({ ways }, meta) {
+  const [w, h] = size(meta), first = 2 * Math.ceil((w * h) / 2), has = new Set();
+  for (let i = 0; i < w * h; i++) for (let head = ways[i], k = head % 256, at = first + 2 * Math.floor(head / 256); k--; at += 2) { const kind = (ways[at] >> 22) | ((ways[at + 1] >> 22) << 2); if (kind === 1 || kind === TARRED) { has.add(i); break; } }
   return (x, z) => { const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL); return i >= 0 && j >= 0 && i < w && j < h && has.has(j * w + i); };
 }
 const behind = (bare, path) => (bare < -7 ? -99 : bare > -0.2 ? Math.min(path, -1) : path);
@@ -155,8 +155,8 @@ export function trodden(map, meta, x, z) {
 }
 /** What the ground is asked about pavements (`paved`: the `stone` of `inside`, -99 far from any) and trodden paths (`trod`: `trodden`), for whoever asks a million times at the start (src/people/street.js).
  *  The same numbers to the last digit: a square is unpacked when somebody comes into it, and for every tile of 8 m only the pieces are kept that could be the deepest somewhere in it, one or two instead of all. */
-export function walks(map, meta) {
-  const [w, h] = size(meta), top = 2 * (meta.width >> 2) * (meta.height >> 2), SIDE = 8, ROW = CELL / SIDE, REACH = SIDE * Math.SQRT1_2 + 1e-3, squares = new Map(), MOST = 24, N = 7, nothing = new Float64Array(0);
+export function walks({ ways }, meta) {
+  const [w, h] = size(meta), SIDE = 8, ROW = CELL / SIDE, REACH = SIDE * Math.SQRT1_2 + 1e-3, squares = new Map(), MOST = 24, N = 7, nothing = new Float64Array(0);
   let px = 0, pz = 0;
   /** The deepest of these pieces at x, z: seven numbers each; as in `inside`, but the slow exact length is only taken where the piece can still win. */
   const deepest = (s, x, z, from = 0, to = s.length) => {
@@ -175,9 +175,9 @@ export function walks(map, meta) {
     return best;
   };
   const unpack = cell => {
-    const head = map[top + cell], first = top + 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256), stone = [], path = [], bare = [];
+    const head = ways[cell], first = 2 * Math.ceil((w * h) / 2) + 2 * Math.floor(head / 256), stone = [], path = [], bare = [];
     for (let k = 0; k < head % 256; k++) {
-      const a = map[first + 2 * k], b = map[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
+      const a = ways[first + 2 * k], b = ways[first + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz;
       if (l < 4e-4 || kind === PAINT) continue;
       (kind === 0 ? path : kind === 1 || kind === TARRED ? stone : KINDS[kind][2] ? bare : null)?.push(ax, az, dx, dz, l, KINDS[kind][1] / 2, +(kind === YARD));
     }

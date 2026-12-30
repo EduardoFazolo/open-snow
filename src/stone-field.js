@@ -277,7 +277,7 @@ export class StoneField {
   /** Winter ground was laid over the boulders like a cloth. Take those mounds away and leave the hollow that wind and sun melt round a stone.
       tools/bake_stones.py carves the same bowl. Call it before anything reads the ground. */
   carve(ground) {
-    const { w, h, step, west, north, data } = ground,
+    const { w, h, step, west, north } = ground,
       was = new Map();
     for (let i = 0; i < this.n; i++) {
       const d = this.dig[i] * 0.08;
@@ -300,10 +300,11 @@ export class StoneField {
             o = j * w + k;
           if (down < 1e-3) continue;
           let first = was.get(o); // two stones side by side share one hollow, the deeper one counts
-          if (first === undefined) was.set(o, (first = data[o]));
-          if (first - down < data[o]) data[o] = first - down;
+          if (first === undefined) was.set(o, (first = ground.at(k, j)));
+          if (first - down < ground.at(k, j)) ground.lay(k, j, first - down);
         }
     }
+    ground.settle();
   }
   /** Does a ball at p with radius r touch a stone? Returns null, or the deepest touch: { stone, point, normal, depth, speed }.
       depth: how far to push the ball along normal. speed: how fast v runs into the stone, m/s, never negative.

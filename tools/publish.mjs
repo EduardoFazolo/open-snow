@@ -27,10 +27,30 @@ export function cuts(parts, most = LARGEST) {
   }
   return all.length > 1 ? all : null;
 }
-/** Where the files of the walls begin: always with a square, none much larger than `most`. squares: [x, z, how many cubes, where it begins], in the order they lie. */
-export function starts(squares, all, most = WALLS) {
-  const at = squares.map(s => s[3]).sort((a, b) => a - b), out = [at[0]]; // prettier-ignore
-  for (let i = 1; i < at.length; i++) if ((at[i + 1] ?? all) - out.at(-1) > most) out.push(at[i]);
+/**
+ * Which squares of the walls lie together in a file: neighbours, on a winding line over the mountain that never jumps (Hilbert's), so that he who stands somewhere needs few files.
+ * squares: [x, z, how many cubes, where it begins]; size: bytes of each. Lists of places in `squares`, none with much more than `most` bytes.
+ */
+export function lots(squares, size, most = WALLS) {
+  const along = (x, z) => {
+      let d = 0;
+      for (let s = 4096; s; s >>= 1) {
+        const a = x & s ? 1 : 0, b = z & s ? 1 : 0; // prettier-ignore
+        d += s * s * ((3 * a) ^ b);
+        if (!b) [x, z] = a ? [8191 - z, 8191 - x] : [z, x];
+      }
+      return d;
+    },
+    west = Math.min(...squares.map(q => q[0])),
+    north = Math.min(...squares.map(q => q[1])),
+    line = squares.map(q => along((q[0] - west) / 64, (q[1] - north) / 64)),
+    out = [];
+  let full = Infinity;
+  for (const i of squares.map((_, i) => i).sort((a, b) => line[a] - line[b] || a - b)) {
+    if (full + size[i] > most) out.push([]), (full = 0);
+    out.at(-1).push(i);
+    full += size[i];
+  }
   return out;
 }
 
@@ -46,32 +66,41 @@ const read = f => JSON.parse(readFileSync(f)),
 
 async function walls(from, to) {
   const index = read(join(from, 'walls.json')),
-    size = index.starts.map((_, i) => statSync(join(from, `walls${i}.bin`)).size),
-    all = index.starts.at(-1) + size.at(-1),
-    begin = starts(index.squares, all),
-    hash = createHash('sha256').update(JSON.stringify(index)),
+    long = index.starts.map((_, i) => statSync(join(from, `walls${i}.bin`)).size),
+    all = index.starts.at(-1) + long.at(-1),
+    begin = index.squares.map(q => q[3]).sort((a, b) => a - b),
+    end = new Map(begin.map((b, i) => [b, begin[i + 1] ?? all])),
+    size = index.squares.map(q => end.get(q[3]) - q[3]),
+    lot = lots(index.squares, size),
+    lie = [],
+    hash = createHash('sha256').update(JSON.stringify([index, lot])),
     files = index.starts.map((_, i) => openSync(join(from, `walls${i}.bin`)));
-  for (const [i, f] of files.entries()) hash.update(`${size[i]} ${statSync(join(from, `walls${i}.bin`)).mtimeMs}`);
+  for (const [i, f] of files.entries()) hash.update(`${long[i]} ${statSync(join(from, `walls${i}.bin`)).mtimeMs}`);
   const at = `walls-${hash.digest('hex').slice(0, 10)}`; // another name for other walls: a browser may keep them for good
   mkdirSync(join(to, at), { recursive: true });
   let next = 0, packed = 0; // prettier-ignore
+  const square = q => {
+    const b = Buffer.alloc(size[q]);
+    for (let o = 0; o < b.length; ) {
+      const here = index.squares[q][3] + o, i = index.starts.findLastIndex(s => s <= here), n = readSync(files[i], b, o, Math.min(b.length - o, index.starts[i] + long[i] - here), here - index.starts[i]); // prettier-ignore
+      if (!n) throw Error('the walls are shorter than their list');
+      o += n;
+    }
+    return promisify(gzip)(b, { level: 9 });
+  };
   const one = async () => {
-    for (let k; (k = next++) < begin.length; ) {
-      const b = Buffer.alloc((begin[k + 1] ?? all) - begin[k]);
-      for (let o = 0; o < b.length; ) {
-        const here = begin[k] + o, i = index.starts.findLastIndex(s => s <= here), n = readSync(files[i], b, o, Math.min(b.length - o, index.starts[i] + size[i] - here), here - index.starts[i]); // prettier-ignore
-        if (!n) throw Error('the walls are shorter than their list');
-        o += n;
-      }
-      const z = await promisify(gzip)(b, { level: 9 });
-      packed += z.length;
-      writeFileSync(join(to, at, `${k}.gz`), z);
+    for (let k; (k = next++) < lot.length; ) {
+      const z = [];
+      let o = 0;
+      for (const q of lot[k]) z.push(await square(q)), (lie[q] = [k, o, z.at(-1).length]), (o += z.at(-1).length);
+      packed += o;
+      writeFileSync(join(to, at, `${k}.gz`), Buffer.concat(z));
     }
   };
   await Promise.all([one(), one(), one(), one()]);
   files.forEach(closeSync);
-  writeFileSync(join(to, 'walls.json'), JSON.stringify({ ...index, strewn: { at, starts: begin } }));
-  console.log(`rock walls: ${(all / 1e6).toFixed(0)} MB in ${begin.length} files of together ${(packed / 1e6).toFixed(0)} MB`);
+  writeFileSync(join(to, 'walls.json'), JSON.stringify({ ...index, strewn: { at, lie } }));
+  console.log(`rock walls: ${(all / 1e6).toFixed(0)} MB in ${lot.length} files of together ${(packed / 1e6).toFixed(0)} MB`);
 }
 
 /** The maps of one mountain as the page asks for them. */

@@ -11,9 +11,9 @@ import { measured, STREETS } from '../tools/resort/measured.mjs';
 const meta = { width: 1024, height: 512, step: 2, west: -300, north: 100 }, row = meta.width >> 2, top = row * (meta.height >> 2), across = (meta.width * 2) / CELL, first = (across * ((meta.height * 2) / CELL)) / 2;
 /** As the ground reads them in src/snow/street.js. */
 function at(map, x, z) {
-  const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL), head = map[2 * top + j * across + i], out = [];
+  const i = Math.floor((x - meta.west) / CELL), j = Math.floor((z - meta.north) / CELL), head = map.ways[j * across + i], out = [];
   for (let k = 0; k < head % 256; k++) {
-    const o = 2 * (top + first + Math.floor(head / 256) + k), e = [map[o], map[o + 1]], p = v => [(v & 2047) / FINE + i * CELL - ROOM + meta.west, ((v >> 11) & 2047) / FINE + j * CELL - ROOM + meta.north];
+    const o = 2 * (first + Math.floor(head / 256) + k), e = [map.ways[o], map.ways[o + 1]], p = v => [(v & 2047) / FINE + i * CELL - ROOM + meta.west, ((v >> 11) & 2047) / FINE + j * CELL - ROOM + meta.north];
     out.push([...p(e[0]), ...p(e[1]), ...KINDS[(e[0] >> 22) | ((e[1] >> 22) << 2)]]);
   }
   return out;
@@ -22,8 +22,8 @@ const lanes = () => Float32Array.from({ length: 2 * top }, (_, i) => Math.sin(i)
 
 test('a road is found again in every square it runs through, and the lanes stay as they were', () => {
   const map = under(lanes().buffer, pack([[-250, 150, 200, 260, 2, 5.2], [10, 700, 14, 700, 0, 2]], meta), meta);
-  assert.deepEqual(map.subarray(0, 2 * top), lanes());
-  assert.equal(map.length % (2 * row), 0);
+  assert.deepEqual(map.lanes, lanes());
+  assert.equal(map.ways.length % (2 * row), 0);
   for (let t = 0.02; t < 1; t += 0.05) {
     const x = -250 + 450 * t, z = 150 + 110 * t, near = at(map, x, z);
     assert.equal(near.length, 1);
@@ -117,14 +117,14 @@ test('the shop windows that shine in the road fade too, also when one steps behi
 });
 test('without the file there are no ways, and a file for another map is refused', () => {
   const map = under(lanes().buffer, null, meta);
-  assert.ok(map.subarray(2 * top).every(v => v === 0));
+  assert.ok(map.ways.every(v => v === 0));
   assert.throws(() => under(lanes().buffer, pack([[0, 200, 30, 200, 1, 4]], meta).slice(0, -6), meta));
 });
 test('the real ways fit the real map', { skip: !existsSync('data/baked/terrain.json') }, () => {
   const real = JSON.parse(readFileSync('data/baked/terrain.json')), file = new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin'));
   const map = under(new ArrayBuffer(2 * real.width * real.height / 4), file.buffer, real);
-  assert.ok(map.length * 4 - (real.width * real.height) / 2 < 7e5, 'more than 0.7 MB on the graphics chip');
-  assert.ok(map.every(v => v >= 0 && v < 2 ** 24 && Number.isInteger(v)));
+  assert.ok(map.ways.byteLength < 7e5, 'more than 0.7 MB on the graphics chip');
+  assert.ok(map.ways.every(v => v >= 0 && v < 2 ** 24 && Number.isInteger(v)));
 });
 test('the banks of the plough lie beside the bare roads, never on one', { skip: !existsSync('data/baked/terrain.json') }, () => {
   const real = JSON.parse(readFileSync('data/baked/terrain.json')), map = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin')).buffer, real);
@@ -159,11 +159,11 @@ test('the chip gets the same numbers in half the memory', () => {
   let wrong = 0;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     const x = Math.min(Math.max(i - box.x, 0), box.width - 1), y = Math.min(Math.max(j - box.z + box.rows, box.rows), box.height - 1), a = 2 * (j * w + i), b = 2 * (y * box.width + x);
-    if (map[a] !== box.data[b] || map[a + 1] !== box.data[b + 1]) wrong++;
+    if (map.lanes[a] !== box.data[b] || map.lanes[a + 1] !== box.data[b + 1]) wrong++;
   }
-  for (let i = 2 * w * h; i < map.length; i++) if (map[i] !== box.data[i - 2 * w * h]) wrong++;
+  for (let i = 0; i < map.ways.length; i++) if (map.ways[i] !== box.data[i]) wrong++;
   assert.equal(wrong, 0);
-  assert.ok(box.data.length < 0.55 * map.length);
+  assert.ok(box.data.length < 0.55 * (map.lanes.length + map.ways.length));
 });
 test('the short lists of a tile say the same as all pieces of its square, to the last digit', () => {
   const s = v => { const t = Math.min(Math.max((v + 3) / 3.3, 0), 1); return t * t * (3 - 2 * t); };

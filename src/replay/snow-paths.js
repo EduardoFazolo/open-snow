@@ -1,3 +1,4 @@
+import { read } from '../folded.js';
 // A fixed starting grid makes the history independent of the camera, including
 // when seeking backwards. Paths travel at most 72 m, across many grid squares.
 const STEP = 2,
@@ -28,17 +29,18 @@ function heading(g, lanes, x, z, last, gx, gz) {
     i = Math.floor((x - g.west) / 8),
     j = Math.floor((z - g.north) / 8);
   const k = (j * w + i) * 2 - (g.skip ?? 0);
-  const nx = lanes[k + 2] - lanes[k - 2],
-    nz = lanes[k + 2 * w] - lanes[k - 2 * w];
+  const here = read(lanes, k),
+    nx = read(lanes, k + 2) - read(lanes, k - 2),
+    nz = read(lanes, k + 2 * w) - read(lanes, k - 2 * w);
   const len = Math.sqrt(nx * nx + nz * nz);
-  if (len > 10 && len < 22 && Math.abs(lanes[k]) < 60) {
+  if (len > 10 && len < 22 && Math.abs(here) < 60) {
     // Do not reverse on every shallow ripple of a station approach.
     const along = flat && last !== undefined ? nz * Math.cos(last) - nx * Math.sin(last) : nz * dx - nx * dz;
     const sign = along > 0 ? 1 : -1;
     const steer = (0.15 + Math.min(0.15, Math.abs(gx) + Math.abs(gz))) / len;
-    dx += (nz * sign - nx * lanes[k] * 0.002) * steer;
-    dz += (-nx * sign - nz * lanes[k] * 0.002) * steer;
-  } else if (Math.abs(lanes[k]) > 5 && Math.abs(lanes[k]) < 26 && !flat) {
+    dx += (nz * sign - nx * here * 0.002) * steer;
+    dz += (-nx * sign - nz * here * 0.002) * steer;
+  } else if (Math.abs(here) > 5 && Math.abs(here) < 26 && !flat) {
     const grade = Math.hypot(dx, dz);
     let best = 0,
       turnX = 0,
@@ -47,8 +49,8 @@ function heading(g, lanes, x, z, last, gx, gz) {
       for (let i = -1; i <= 1; i++) {
         const along = dx * i + dz * j;
         if (along < grade * 0.32) continue;
-        const distance = Math.abs(lanes[k + 2 * (i + j * w)]);
-        const fit = Math.abs(lanes[k]) - distance + (along / grade) * 3;
+        const distance = Math.abs(read(lanes, k + 2 * (i + j * w)));
+        const fit = Math.abs(here) - distance + (along / grade) * 3;
         if (fit > best) {
           best = fit;
           turnX = i;
@@ -165,7 +167,7 @@ function riders(g, lanes, i, j, kind = 'piste', cable, fences = [], until = 1) {
       const pitch = gx * gx + gz * gz;
       if (pitch < (lift && groomed > 0.86 ? 0.0064 : 0.024) || pitch > 0.9) continue;
       const k = (Math.floor((z - g.north) / 8) * (g.across ?? g.w >> 2) + Math.floor((x - g.west) / 8)) * 2 - (g.skip ?? 0);
-      const lane = Math.abs(lanes[k] ?? 999);
+      const lane = Math.abs(read(lanes, k) ?? 999);
       const access = Math.max(lift, Math.min(0.57, (51 - lane) / 40));
       // A busy, steep pitch fills up downhill from the lip. On
       // gentle shelves only a few traverses reach the next run.

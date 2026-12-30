@@ -1,6 +1,8 @@
 // Long recordings, played without ever being unpacked whole. The packed file (Opus in an Ogg wrapper, about 1 MB for 96 s) stays as it came; only the seconds
 // that are about to be heard are cut out of it, unpacked by the browser and handed to a small player on the sound's own thread. Unpacked whole, one background
 // takes 25 MB, and a ride needs some twenty of them.
+import { free } from '../load.js';
+
 const PIECE = 2, // seconds unpacked at a time
   AHEAD = 3, // seconds that always lie ready: so long may the page stand still without a gap
   FRAME = 960, // samples of a packet at 48 kHz: all our files have packets of 20 ms
@@ -110,10 +112,11 @@ export class Packed {
       o = from - Math.round((a * FRAME * rate) / 48000),
       side = c => {
         const d = new Float32Array(count);
-        all.copyFromChannel(d, c, o); // not getChannelData: that counts the whole piece as the page's own, and after 64 MB, every nine seconds of a ride, the browser stopped 5 to 25 ms to tidy up
+        all.copyFromChannel(d, c, o);
         return d;
       },
       out = Array.from({ length: all.numberOfChannels }, (_, c) => side(c));
+    for (let c = 0; c < all.numberOfChannels; c++) free(all.getChannelData(c).buffer); // at once: left to the browser a ride piles up 12 MB a second, and tidying that up stops it for 5 to 25 ms
     if (!mono || out.length < 2) return out;
     const [l, r] = out;
     for (let i = 0; i < count; i++) l[i] = (l[i] + r[i]) * 0.5;
@@ -128,16 +131,17 @@ const PLAYER = `registerProcessor('open-snow-tape', class extends AudioWorkletPr
   constructor({ processorOptions: o }) {
     super();
     Object.assign(this, { start: o.start, stop: o.stop, ratio: o.ratio, end: o.end, pos: 0, parts: [], loud: 1 });
+    this.done = p => { for (const d of p.data) d.buffer.transfer?.(0); }; // nobody tidies up on this thread
     const take = m => { if (m.stop !== undefined) this.stop = Math.min(this.stop, m.stop); else this.parts.push(m); };
     for (const m of o.parts) take(m);
     this.port.onmessage = e => take(e.data);
   }
   process(_, [out], { playbackRate }) {
-    if (currentFrame >= this.stop) { this.parts.length = 0; return false; }
+    if (currentFrame >= this.stop) { this.parts.splice(0).forEach(this.done); return false; }
     const step = this.ratio * playbackRate[0], parts = this.parts, to = Math.min(128, this.stop - currentFrame);
     for (let i = Math.max(0, this.start - currentFrame); i < to; i++, this.pos += step) {
       const k = Math.floor(this.pos), f = this.pos - k;
-      while (parts.length && k >= parts[0].from + parts[0].count) parts.shift();
+      while (parts.length && k >= parts[0].from + parts[0].count) this.done(parts.shift());
       const p = parts[0];
       if (!p || k < p.from) { this.loud = 0; continue; }
       // how much is left without a break: over the last samples before one it goes quiet

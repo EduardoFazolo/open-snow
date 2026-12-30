@@ -49,6 +49,12 @@ for e in osm:
     if not fix and (t.get("area") == "yes" or (len(q) > 3 and q[0] == q[-1])): draw.polygon(q, fill=255)
     else: runs.append(dict(id=str(e["id"]), kind=t["piste:type"], level=t.get("piste:difficulty", ""), traced=bool(fix), deep=(fix or {}).get("deep"), pts=fix["pts"] if fix else [(a - ORIGIN[0], ORIGIN[1] - b) for a, b in zip(E_, N_)]))
 npiste = len(runs)
+import ropes  # what the laser took for trees under a lift is its rope: kept for bake_resort.py, which plants the trees
+hung = []
+for e in osm:
+    k = e.get("tags", {}).get("aerialway")
+    if e["type"] == "way" and k: E_, N_ = to_l93.transform([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]]); hung.append((k, [(a - ORIGIN[0], ORIGIN[1] - b) for a, b in zip(E_, N_)]))
+rope = ropes.seen(canopy > 2, hung, X0 - ORIGIN[0], -(Y1 - ORIGIN[1])); canopy[rope] = 0; np.packbits(rope).tofile(OUT/"ropes.bits"); print("ropes that looked like trees:", int(rope.sum()), "cells"); del rope
 for f in json.loads((RAW/"vector"/"troncon_de_route.json").read_text()):  # streets are ploughed level
     k = f["properties"].get("nature") or ""; g = f["geometry"]
     if not any(n in k for n in ("chaussée", "Rond-point", "Bretelle")) or (f["properties"].get("position_par_rapport_au_sol") or "0") not in ("0", 0): continue

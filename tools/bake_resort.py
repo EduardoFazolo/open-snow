@@ -154,7 +154,7 @@ for e in osm:
         x, y = to.transform(e["lon"], e["lat"]); peaks.append(dict(name=t["name"], ele=t.get("ele"), x=round(x - OX, 1), z=round(OY - y, 1)))
 (OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails, gone=gone), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
 
-# Trees: one per crown top in the lidar canopy, kept off pistes, roofs and out of buildings.
+# Trees: one per crown top in the lidar canopy, kept off pistes, roofs, out of buildings and off the ropes of lifts.
 def tile(xy):
     x, y = xy; m = np.fromfile(RAW/"mnh"/f"{x}_{y}.bil", "<f4").reshape(1000, 1000); m = np.where((m > 0) & (m < 45), m, 0); s = nd.gaussian_filter(m, 0.7)
     r, c = np.nonzero((s == nd.maximum_filter(s, 3)) & (m > 3.0)); return np.stack([x + (c + .5) * 2 - OX, OY - (y + 2000 - (r + .5) * 2), m[r, c]], 1)
@@ -163,6 +163,7 @@ B = np.array(info); from scipy.spatial import cKDTree
 near = cKDTree(B[:, :2]).query(T[:, :2], k=4, distance_upper_bound=40); ok = np.ones(len(T), bool)
 for d, i in zip(near[0].T, near[1].T):
     v = i < len(B); b = B[np.where(v, i, 0)]; dx, dz = T[:, 0] - b[:, 0], T[:, 1] - b[:, 1]; c, s = np.cos(b[:, 2]), np.sin(b[:, 2]); ok &= ~(v & (abs(dx * c + dz * s) < b[:, 3] + 1.5) & (abs(-dx * s + dz * c) < b[:, 4] + 1.5))
+rope = np.unpackbits(np.fromfile(OUT/"ropes.bits", np.uint8), count=W * H).reshape(H, W); ok &= rope[np.clip(((T[:, 1] - meta["north"]) // 2).astype(int), 0, H - 1), np.clip(((T[:, 0] - meta["west"]) // 2).astype(int), 0, W - 1)] == 0; del rope  # a lift's own ropes (tools/mountain/ropes.py)
 gr = ctl[np.clip(((T[:, 1] - meta["north"]) / 4).astype(int), 0, H // 2 - 1), np.clip(((T[:, 0] - meta["west"]) / 4).astype(int), 0, W // 2 - 1), 0]; ok &= gr < 70; T = T[ok]
 y = nd.map_coordinates(hgt, [(T[:, 1] - meta["north"]) / 2 - .5, (T[:, 0] - meta["west"]) / 2 - .5], order=1, mode="nearest"); ok = y < belt(2450); T, y = T[ok], y[ok]
 NX = -(-W // 100); cell = ((T[:, 1] - meta["north"]) // 200).astype(int) * NX + ((T[:, 0] - meta["west"]) // 200).astype(int); o = np.argsort(cell, kind="stable"); np.stack([T[o, 0], y[o], T[o, 1], T[o, 2]], 1).astype("<f4").tofile(OUT/"trees.f32")

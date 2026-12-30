@@ -196,8 +196,13 @@ async function tour(far) {
       P.paused = true;
       crowd();
       if (g.replay.player) g.replay.player.paused = true;
-      const least = name === 'title' ? 75 : 12; // the first picture of all: the rehearsed page has drawn one more, and a village of thin edges needs a second to settle
-      for (let i = 0; i < least + 68 && (i < least || g.terrain.tick.value !== 60); i++) {
+      // The smoothing walks through its own 128 places: whoever has waited a round longer for something stood at another of them, and every thin twig differed. So first to the end of
+      // the round, then two whole ones with both lined up: thin edges, a village or a wood, need a second to settle.
+      for (let rounds = 2, i = 0; i < 250; i++) {
+        if (g.terrain.tick.value === 60) {
+          if (!rounds--) break;
+          g.aa._jitterIndex = 0;
+        }
         await raf();
         (air.fast = true), (air.layers = []); // its camera has got used to the light, and nothing flies
         g.frame();
@@ -222,6 +227,7 @@ async function tour(far) {
   P.rider.input.tuck = 1;
   await step(50, i => (P.rider.input.steer = Math.sin(i / 9)));
   await walls();
+  g.resort.castShadows(g.renderer, g.sky.key, g.cam.position, true); // or it hangs on a hand's breadth of his way whether they are due in this very picture
   await look('ride', true);
   out.rode = W.made.length;
   const spots = { run: [2440, 40, 200, 10.5], houses: [-5901, 78, 180, 12.5], forest: [-4700, 900, 270, 13] };

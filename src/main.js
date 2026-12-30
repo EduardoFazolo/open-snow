@@ -117,7 +117,7 @@ finer(renderer);
 const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
   sort = maps + (fourLooks ? '' : 'p'), // the size of the maps and the looks a point are what most programs differ by: with the wrong list a phone made a hundred of them for nobody
   programs = keeps ? early(renderer.backend.device, await begin(sort)) : null;
-const newSnow = await ahead(renderer, (await import('./wobble/game.js')).WobbleSnow); // the snow (src/wobble/)
+const snowComes = ahead(renderer, (await import('./wobble/game.js')).WobbleSnow); // the snow (src/wobble/): the chip makes its programs while the page goes on with the ground
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
   await files;
 files = null; // it would hold on to all of them
@@ -151,6 +151,7 @@ moveIn(halls);
 if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
 ground.pack(mountain.maps.base).around(new Uint16Array(peak), mountain.maps); // from here on two bytes a height
 h = null;
+const newSnow = await snowComes; // whatever needs nothing of it stands above: on a second visit the maps are here a second before it
 document.body.append(renderer.domElement);
 const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak
   shutter = uniform(0.5),

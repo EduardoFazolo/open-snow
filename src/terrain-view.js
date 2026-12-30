@@ -40,6 +40,7 @@ import {
   wgslFn,
   texture,
   ivec3,
+  uint,
   vec2,
   vec3,
   vec4,
@@ -1035,7 +1036,7 @@ export class TerrainView {
     this.bareness = (x, z) => inside(lanes, meta, x, z).bare;
     ground.ways = (x, z) => { const { bare, way, stone } = inside(lanes, meta, x, z); return way < 0.15 || ground.surface(x, z, 0) > 0.3 ? 0 : (bare > 0.25 || stone > 0.1) && this.snowing.value < 0.5 ? 2 : 1; };
     ground.beside = (x, z) => Math.max(-inside(lanes, meta, x, z).way, 0); // metres to the next street or path; further than some 8 m it is 99
-    this.firmAt = p => wayFirm({ p, area: this.area, lanes: texture(laneTex) }); // how much of a place is street, 0..1; the same as numbers:
+    this.firmAt = p => wayFirm({ p, area: this.area, lanes: texture(laneTex), tiles: uint(box.tiles) }); // how much of a place is street, 0..1; the same as numbers:
     ground.firm = (x, z) => firm(lanes, meta, x, z);
     Object.assign(ground, walks(lanes, meta)); // ground.paved, ground.trod: metres inside a pavement, inside a path trodden behind the bank of a bare road; below 0 beside it, -99 far from any
     this.paint.ways = (x, z) => crossed(lanes, meta, x, z);

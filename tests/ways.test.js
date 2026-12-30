@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS, PAINT, TARRED, YARD } from '../src/snow/ways.js';
+import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS, PAINT, TARRED, TILE, YARD } from '../src/snow/ways.js';
 import { chosen, chosenPanes } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
 import { read as lampsOf } from '../src/resort/lampfile.js';
@@ -164,6 +164,39 @@ test('the chip gets the same numbers in half the memory', () => {
   for (let i = 2 * w * h; i < map.length; i++) if (map[i] !== box.data[i - 2 * w * h]) wrong++;
   assert.equal(wrong, 0);
   assert.ok(box.data.length < 0.55 * map.length);
+});
+test('the short lists of a tile say the same as all pieces of its square, to the last digit', () => {
+  const s = v => { const t = Math.min(Math.max((v + 3) / 3.3, 0), 1); return t * t * (3 - 2 * t); };
+  /** wayFirm in src/snow/ways.js: `from` the first of `many` pieces, u and v the place in its square. */
+  const most = (d, from, many, u, v) => {
+    let out = 0;
+    for (let k = from; k < from + many; k++) {
+      const [a, b] = [d[2 * k], d[2 * k + 1]], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz, px = u + ROOM - ax, pz = v + ROOM - az;
+      if (l < 4e-4 || kind === PAINT) continue;
+      const t = Math.min(Math.max((px * dx + pz * dz) / l, 0), 1);
+      out = Math.max(out, s(KINDS[kind][1] / 2 - Math.hypot(px - t * dx, pz - t * dz)) * (kind === 1 || kind === YARD || kind >= TARRED ? 1 : 0.75));
+    }
+    return out;
+  };
+  const real = existsSync('data/baked/terrain.json') && JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+  let seed = 5; const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647, at = i => [-300, 100][i] + dice() * [2048, 1024][i];
+  const drawn = pack(Array.from({ length: 160 }, (_, i) => { const x = at(0), z = at(1), a = dice() * 7, r = dice() * 90; return [x, z, x + r * Math.cos(a), z + r * Math.sin(a), ...KINDS[i % KINDS.length]]; }), meta);
+  for (const [map, m] of [[under(lanes().buffer, drawn, meta), meta], ...(real ? [[under(f('data/baked/lanes_8m.f32'), new Uint8Array(f('mountains/les-2-alpes/town/ways.bin')), real), real]] : [])]) {
+    const { data: d, tiles, rows, width } = boxed(map, m), across = Math.ceil((m.width * m.step) / CELL), down = Math.ceil((m.height * m.step) / CELL), first = Math.ceil((across * down) / 2), PER = CELL / TILE, busy = [];
+    for (let c = 0; c < across * down; c++) d[c] % 256 ? busy.push(c) : assert.equal(d[2 * tiles + c], 0);
+    let on = 0, wrong = 0, all = 0, few = 0;
+    for (let k = 0; k < 60000; k++) {
+      const c = busy[Math.floor(dice() * busy.length)], u = dice() * CELL, v = dice() * CELL, from = d[2 * tiles + c], list = d[2 * from + Math.floor(v / TILE) * PER + Math.floor(u / TILE)];
+      const a = most(d, first + Math.floor(d[c] / 256), d[c] % 256, u, v), b = most(d, from + (PER * PER) / 2 + Math.floor(list / 256), list % 256, u, v);
+      if (a > 0) on++;
+      if (a !== b) wrong++;
+      (all += d[c] % 256), (few += list % 256);
+    }
+    assert.ok(on > 4000, `${on} places in a street`);
+    assert.equal(wrong, 0);
+    assert.ok(few < all / (m === real ? 5 : 2), `${few} pieces read in place of ${all}`);
+    assert.ok(d.subarray(0, 2 * rows * width).every(v => v >= 0 && v < 2 ** 24 && Number.isInteger(v)));
+  }
 });
 test('every door is reached: a way begins before it and goes on without a gap to the street', { skip: !existsSync('data/baked/terrain.json') }, () => {
   const real = JSON.parse(readFileSync('data/baked/terrain.json')), ways = under(new ArrayBuffer(2 * real.width * real.height / 4), new Uint8Array(readFileSync('mountains/les-2-alpes/town/ways.bin')).buffer, real);

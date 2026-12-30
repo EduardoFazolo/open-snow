@@ -419,7 +419,7 @@ export class WobbleSnow {
       for (const l of some) l.paint?.(r, this.o, eye);
       r.end();
     }
-    if (light) this.glare.step(e, { light, flying: some.length ? this.drawn : null, sunColor: this.look.sunColor.value, o: this.o, view: eye, sun: (this.clear?.() ?? 1) * this.disc.value });
+    if (light) this.glare.step(e, { light, flying: some.length ? this.drawn : null, sunColor: this.look.sunColor.value, o: this.o, view: eye, sun: (this.clear?.() ?? 1) * this.disc.value, night: this.night.value });
     device.queue.submit([e.finish()]);
     const now = some.length ? this.drawn : null;
     if (this.shown !== now) { this.shown = now; this.picture.value = now ? new THREE.ExternalTexture(now) : (this.blank ??= new THREE.ExternalTexture(this.none)); }

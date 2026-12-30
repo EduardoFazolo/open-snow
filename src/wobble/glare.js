@@ -3,7 +3,7 @@ import { texture, uniform, wgslFn, sampler, screenUV } from 'three/tsl';
 import { DITHER } from './noise.js';
 import { Kept, compute } from './glints.js';
 import { numbers } from './job.js';
-// What a lens does to bright light: it spills over its edges (bloom), and the sun spreads into a star along the edges of the aperture. Port of picture.mjs of wobble-fx (MIT, see LICENSE).
+// What a lens does to bright light: it spills over its edges (bloom), and the sun burns out to a wide white spot (its star of thin rays there is left out: no film of a clear day shows one). Port of picture.mjs of wobble-fx (MIT, see LICENSE).
 // There the bloom begins at half the picture's size and takes eleven passes; here at a quarter, in one compute pass of nine small steps: the half-size step, one or two points wide, is counted with the quarter.
 const LEVELS = 5, TU = globalThis.GPUTextureUsage, GROUP = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let size = vec2<f32>(textureDimensions(out1)); if (any(vec2<f32>(id.xy) >= size)) { return; } let at = (vec2<f32>(id.xy) + 0.5) / size;';
 const first = `struct Now { screen: vec2<f32>, most: f32, more: f32 }
@@ -26,8 +26,9 @@ const peek = `struct Sun { at: vec4<f32>, more: vec4<f32> } // where, how wide t
   textureStore(out1, vec2<i32>(0), vec4<f32>(mix(was, now, S.more.x), 0.0, 0.0, 0.0)); }`;
 const spill = wgslFn(`fn wbSpill(at: vec2<f32>, sunAt: vec4<f32>, sunColor: vec3<f32>, bloom: texture_2d<f32>, s: sampler, open1: texture_2d<f32>) -> vec3<f32> {
   var color = textureSampleLevel(bloom, s, at, 0.0).rgb * 0.045; if (sunAt.w <= 0.0) { return color; } let open = textureLoad(open1, vec2<i32>(0), 0).r; if (open <= 0.001) { return color; }
-  let q = (at - sunAt.xy) * vec2<f32>(1.0 / sunAt.z, -1.0); let r = length(q); let angle = atan2(q.y, q.x + 1e-7); let points = pow(abs(cos(angle * 7.0 + 0.35)), 90.0) * (0.6 + 0.4 * sin(angle * 3.0 + 1.0));
-  return color + open * sunColor * (0.62 * exp(-r * 24.0) + 0.05 * exp(-r * 6.0) + 0.22 * points * exp(-r * 13.0) * smoothstep(0.0, 0.02, r)); }`);
+  // The sun outshines everything a camera can show. What little of it glass scatters falls off evenly with the distance, and close by it is still far too bright: a white spot about 4 degrees wide with a soft rim, as in every film of a clear day, never a neat dot of half a degree.
+  let q = (at - sunAt.xy) * vec2<f32>(1.0 / sunAt.z, 1.0);
+  return color + open * sunAt.w * sunColor * 6.2e-4 * pow(dot(q, q) + 1.6e-4, -1.3); }`);
 /** A little noise hides steps in smooth gradients: a pattern in which neighbours always differ. */
 export const speck = wgslFn(`fn wbSpeck(pixel: vec2<f32>) -> f32 { return (wbDither(pixel) - 0.5) / 220.0; }\n${DITHER}`);
 export class Glare {
@@ -53,8 +54,8 @@ export class Glare {
     this.bloom.value = this.own(this.up[0]); // a new wrapper each time: three.js refuses a second picture in one it already knows, and then no picture came any more (window resized, another level)
     if (old.length) this.device.queue.onSubmittedWorkDone().then(() => old.forEach(t => t.destroy()));
   }
-  /** Once the picture and what flies over it are done. light, flying: textures; o and view as for layers; sun: how much of it clouds let through. */
-  step(e, { light, flying, sunColor, o, view, sun = 1 }) {
+  /** Once the picture and what flies over it are done. light, flying: textures; o and view as for layers; sun: how much of it clouds let through; night: 1 when the light is the moon's. */
+  step(e, { light, flying, sunColor, o, view, sun = 1, night = 0 }) {
     const { device, jobs, smooth } = this, { w, h, eye, right, up, back } = view, S = o.sun, z = -(S[0] * back[0] + S[1] * back[1] + S[2] * back[2]), x = (S[0] * right[0] + S[1] * right[1] + S[2] * right[2]) / view.tanX, y = (S[0] * up[0] + S[1] * up[1] + S[2] * up[2]) / view.tanY;
     this.#size(w, h);
     device.queue.writeBuffer(this.N, 0, new Float32Array([w, h, 40 * o.scale, 0]));
@@ -64,9 +65,10 @@ export class Glare {
     for (let i = LEVELS - 2; i >= 0; i--) go(jobs[2 * LEVELS - 2 - i], [this.down[i], i === LEVELS - 2 ? this.down[LEVELS - 1] : this.up[i + 1], smooth, this.up[i]], this.up[i]);
     // The sun is far too bright for a lens. Behind him, out of the picture or under the horizon there is nothing to do.
     const u = (x / z) * 0.5 + 0.5, v = 0.5 - (y / z) * 0.5, ahead = z > 0.01 && Math.abs(u - 0.5) < 0.62 && Math.abs(v - 0.5) < 0.62 && sun > 0.001 && sunColor.length() > 2e-3;
-    this.sunAt.value.set(ahead ? u : 0, ahead ? v : 0, h / w, ahead ? 1 : 0); this.sunColor.value.copy(sunColor).multiplyScalar(o.scale);
+    this.sunAt.value.set(ahead ? u : 0, ahead ? v : 0, h / w, ahead ? 1 - 0.96 * night : 0); this.sunColor.value.copy(sunColor).multiplyScalar(o.scale); // the moon does not burn out
+    const now = performance.now(), dt = Math.max(o.dt, Math.min(0.1, (now - (this.last ?? now)) / 1000)); this.last = now; // the eye also moves while he stands still: over the map, in a pause
     if (ahead) {
-      device.queue.writeBuffer(this.S, 0, new Float32Array([u, v, h / w, Math.min(1, sun), this.shown ? 1 - Math.exp(-o.dt * 30) : 1, 0, 0, 0]));
+      device.queue.writeBuffer(this.S, 0, new Float32Array([u, v, h / w, Math.min(1, sun), this.shown ? 1 - Math.exp(-dt * 20) : 1, 0, 0, 0]));
       pass.setPipeline(this.peek.pipe); pass.setBindGroup(0, this.peek.group(device, [this.S, view.depth, this.open])); pass.dispatchWorkgroups(1);
     }
     this.shown = ahead;

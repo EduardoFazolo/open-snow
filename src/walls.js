@@ -387,7 +387,10 @@ export class Walls {
         this.#feel.delete(this.#name(sq[0], sq[1]));
         this.#paint(sq[0], sq[1]);
         this.#free.push(...slots);
-        for (const s of slots) this.#raw.delete(s);
+        for (const s of slots) {
+          free(this.#raw.get(s)?.buffer);
+          this.#raw.delete(s);
+        }
         this.#have.delete(sq);
       }
     if (Math.hypot(f.x - this.#from.x, f.y - this.#from.y) > 8) {
@@ -395,6 +398,7 @@ export class Walls {
       this.#near = this.index.squares.filter(sq => off(sq) < 300).sort((a, b) => off(a) - off(b));
       for (const sq of this.#come.keys())
         if (off(sq) > 320) {
+          free(this.#come.get(sq));
           this.#come.delete(sq);
           this.#feel.delete(this.#name(sq[0], sq[1]));
         }
@@ -411,7 +415,7 @@ export class Walls {
         this.read(sq[3], sq[3] + this.#pics + sq[2] * size)
           .then(b => {
             this.#failed.delete(sq);
-            if (!this.#come.has(sq)) return;
+            if (!this.#come.has(sq)) return free(b); // he is past it already
             this.#come.set(sq, b);
             this.#feel.set(this.#name(sq[0], sq[1]), new Int16Array(b.slice(S * S, this.#pics)));
           })

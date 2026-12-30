@@ -1,5 +1,6 @@
 // The recorded material. Long textures are woven, never looped: every few seconds a new stretch from somewhere else in the
 // recording fades in over the last one. Single events are dealt like cards, so none returns until the others were heard.
+import { free } from '../load.js';
 import { Packed, Tape, player } from './tape.js';
 const db = v => 10 ** (v / 20),
   REF = -23,
@@ -86,6 +87,7 @@ export class Bank {
       for (let k = 0; k < Math.floor(length * rate); k += 7) p += x[k] ** 2;
       loud.push([i, p]);
       e.ready?.push(data.map(d => small(d)));
+      free(...data.map(d => d.buffer));
     }
     e.rank = loud.sort((p, q) => p[1] - q[1]).map(p => p[0]);
     if (ready) e.packed = null;
@@ -160,7 +162,11 @@ export class Bank {
       gain: e.ready ? 1 / 32767 : 1,
       buffer: e.ready
         ? made(e.ready[best])
-        : this.#track(e, e.packed.unpack(this.ctx, Math.floor(at * sampleRate), Math.ceil(length * sampleRate) + 1).then(made)),
+        : this.#track(e, e.packed.unpack(this.ctx, Math.floor(at * sampleRate), Math.ceil(length * sampleRate) + 1).then(data => {
+            const b = made(data);
+            free(...data.map(d => d.buffer));
+            return b;
+          })),
       length,
       index: best,
     };

@@ -77,7 +77,7 @@ import { bin, json, mapFiles } from './maps.js';
 import { address, mountain } from './mountain.js';
 import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
-import { free, part, strewn } from './load.js';
+import { free, part, strewn, tidy } from './load.js';
 import { warm } from './warm.js';
 import { rehearse } from './rehearse.js';
 import { ahead } from './ahead.js';
@@ -202,6 +202,7 @@ const village = q.get('people') !== '0' && q.get('village') !== '0' ? await vill
 terrain.settle(renderer); // the graphics chip has them now, see handOver in terrain-view.js
 free(c, ln, far, peak, rock10, stone, crags, cragIdx, rd);
 c = ln = far = peak = rock10 = stone = crags = cragIdx = rd = ways = null;
+if (handheld) tidy(); // a phone has no room to wait for the end
 if (q.get('snow') !== '0') terrain.snowDay.clock = day; // ?snow=0: untouched as before the lifts open, to compare
 const weather = (terrain.weather = new Weather(terrain, sky));
 scene.add(terrain.floor, terrain.sheet, weather.mesh);
@@ -401,6 +402,7 @@ const play = new Play(ground, tracks, cam, renderer.domElement, resort);
 const dice = n => (q.has('test') ? () => (n = (n * 16807) % 2147483647) / 2147483647 : Math.random);
 // The other people on the runs and in the village (src/people/). ?people=0 without them, ?people=400 more of them. Films show who was really there: nobody.
 if (q.get('people') !== '0') resort.people = new People(await bring('/people/people.bin'), { terrain, ground, resort, cam, day, play, many: +(q.get('people') ?? 300), rnd: dice(7), village, dice: dice(11) });
+if (handheld) tidy();
 play.stones = stones; // what the board and the shins can hit
 scene.add(play.figure.root);
 tracks.worked?.join(terrain, renderer);
@@ -1012,6 +1014,7 @@ if (q.get('warm') !== '0') {
   for (const m of play.hands.things?.meshes ?? []) m.visible = false;
   if (play.figure.inner) scene.add(play.figure.inner);
   await resort.laid;
+  if (handheld) tidy();
   await warm(
     game,
     () => idle(0),
@@ -1044,6 +1047,7 @@ if (graphics.unknown) {
   graphics.found(Math.min(...took));
 }
 if (programs) done(programs.end(), sort); // behind the loading screen: writing it down takes a moment, the first time
+tidy(); // the start leaves up to 330 MB behind that nobody needs
 if (location.pathname.includes('sky.html')) (await import('./clouds/fly.js')).fly(game); // a camera that flies
 const curtain = () => {
   ui.held = false;

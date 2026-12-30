@@ -1,4 +1,5 @@
 import { houses } from './lay.js';
+import { free } from './load.js';
 import { mountain } from './mountain.js';
 import { stairWells } from './resort/stairs.js';
 import { Traffic } from './snow/everyday.js';
@@ -430,6 +431,7 @@ export class Resort {
       this.unseen.rest(renderer);
       const { backend } = renderer;
       if (![b, g.attributes.wall].every(a => backend.get(a).buffer)) return;
+      free(b.array.buffer, g.attributes.wall.array.buffer);
       b.array = new Float32Array(0);
       g.attributes.wall.array = new Int16Array(0); // the kind of number must stay: a later drawing step reads it from here
       o.onAfterRender = first.onAfterRender;

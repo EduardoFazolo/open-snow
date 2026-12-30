@@ -15,6 +15,19 @@ export const free = (...all) => {
   for (const b of all) if (b?.byteLength) b.transfer?.(0);
 };
 
+/** What nobody holds any more goes now: up to 330 MB lie about at the end of the start, and the browser only clears up when it sees fit, a phone or no phone.
+    A page cannot ask for that. But Chrome clears up all it can before it refuses an array it has no place for, so it is asked for one of 31 GB (or the largest its
+    kind of machine may name). Nothing is taken. It stops everything for 0.1 s on a Mac, three times that on a phone: only behind the loading screen. */
+export const tidy = () => {
+  if (globalThis.navigator?.userAgentData) // Chrome and its kin
+    for (const gb of [31, 15, 7, 3])
+      try {
+        return void new ArrayBuffer(gb * 2 ** 30).transfer(0);
+      } catch (e) {
+        if (/allocation/.test(e.message)) return; // refused for want of room, not because the number is too large
+      }
+};
+
 /** Growing pause after the nth failure in a row, in ms. */
 export const pause = n => PAUSE[Math.min(n, PAUSE.length) - 1];
 
@@ -187,27 +200,38 @@ export const part = (url, get = (...a) => fetch(...a)) => async (from, to) => {
  * and only the square asked for is unpacked: whole files of 4 MB each took 300 MB where he sets out, more than a phone has left.
  */
 export const strewn = (squares, lie, url, { get = (...a) => fetch(...a), most = 12 } = {}) => {
-  const here = new Map(),
+  const here = new Map(), // the one asked for last stands last. { come: a promise of its bytes, at: how many squares are just being unpacked from it }
     place = new Map(squares.map((q, i) => [q[3], lie[i]]));
   const whole = k => {
-    const known = here.get(k);
+    const f = here.get(k) ?? { at: 0 };
     here.delete(k);
-    const b =
-      known ??
-      (async () => {
-        const r = await get(url(k));
-        if (!r.ok || page(r)) throw Error(`${url(k)} ${r.status}`);
-        return r.arrayBuffer();
-      })();
-    here.set(k, b);
-    if (!known) b.catch(() => here.get(k) === b && here.delete(k)); // asked for again next time
-    if (here.size > most) here.delete(here.keys().next().value);
-    return b;
+    here.set(k, f);
+    f.come ??= (async () => {
+      const r = await get(url(k));
+      if (!r.ok || page(r)) throw Error(`${url(k)} ${r.status}`);
+      return r.arrayBuffer();
+    })();
+    if (here.size > most) {
+      const [[old, o]] = here;
+      here.delete(old);
+      if (!o.at) o.come.then(free, () => {}); // else whoever is last to unpack from it does
+    }
+    return f;
   };
   return async (from, to) => {
     const [k, o, n] = place.get(from),
       b = new Uint8Array(to - from);
-    if (!(await gunzip(new Uint8Array(await whole(k), o, n), b))) throw Error(`${url(k)} was cut`);
-    return b.buffer;
+    const f = whole(k);
+    f.at++;
+    try {
+      if (!(await gunzip(new Uint8Array(await f.come, o, n), b))) throw Error(`${url(k)} was cut`);
+      return b.buffer;
+    } catch (e) {
+      if (here.get(k) === f) here.delete(k); // asked for again next time
+      throw e;
+    } finally {
+      f.at--;
+      if (!f.at && here.get(k) !== f) f.come.then(free, () => {});
+    }
   };
 };

@@ -1,4 +1,5 @@
 import { bringOwn } from '../bring.js';
+import { free } from '../load.js';
 import { belt, mountain } from '../mountain.js';
 import { kinds } from '../trees/library.js';
 // What really grows where: a map of the forest if the mountain has one (species.png in its folder, 8 m a point from the corner of the near map), and which of our trees stands for it at a given
@@ -16,6 +17,7 @@ if (mapI) {
   mapI.close?.();
   const { data } = ctx.getImageData(0, 0, W, H);
   for (let i = 0; i < map.length; i++) map[i] = data[i * 4];
+  free(data.buffer);
   canvas.width = canvas.height = 1; // its room goes now, not when the browser next cleans up
 }
 // Shares of spruce, larch, pine, broad-leaved. A "pure" stand on the official map means three quarters or more of that tree.

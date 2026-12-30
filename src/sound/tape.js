@@ -120,6 +120,7 @@ export class Packed {
     if (!mono || out.length < 2) return out;
     const [l, r] = out;
     for (let i = 0; i < count; i++) l[i] = (l[i] + r[i]) * 0.5;
+    free(r.buffer);
     return [l];
   }
 }
@@ -203,8 +204,13 @@ export class Tape {
   }
   /** Not needed soon: only remembers where it would begin. `packed` has to be given back before it is used again. */
   rest() {
-    this.head = this.packed = null;
+    this.#spent();
+    this.packed = null;
     this.fed = 0;
+  }
+  #spent() {
+    free(...(this.head?.data ?? []).map(d => d.buffer));
+    this.head = null;
   }
   #pull(from, then) {
     const count = Math.min(Math.round(PIECE * this.decoder.sampleRate), this.end - from);
@@ -238,7 +244,7 @@ export class Tape {
     this.#seen = t;
     this.over = t + this.length;
     if (!this.head && !this.#busy) this.fed = 0;
-    this.head = null;
+    this.#spent(); // the player has a copy of its own
     live.add(this);
     clock ??= setInterval(feed, 250);
     return this.#node;

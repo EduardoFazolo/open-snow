@@ -31,7 +31,7 @@ function room(ctx, seconds, { dark, early = [], density = 1, build = 0.01, seed 
 }
 export class Space {
   constructor(ctx, out) {
-    this.ctx = ctx;
+    Object.assign(this, { ctx, out });
     this.wet = ctx.createGain();
     this.far = ctx.createGain();
     this.rooms = {};
@@ -83,15 +83,10 @@ export class Space {
       ],
     };
     for (const [k, [t, o]] of Object.entries(R)) {
-      const c = ctx.createConvolver(),
-        g = ctx.createGain();
-      c.normalize = false;
-      c.buffer = room(ctx, t, o);
+      const g = ctx.createGain();
       g.gain.value = 0;
       this.wet.connect(g);
-      g.connect(c);
-      c.connect(out);
-      this.rooms[k] = { g, v: 0 };
+      this.rooms[k] = { g, v: 0, long: t, echo: room(ctx, t, o), c: null, left: 0 };
     }
     for (let i = 0; i < 4; i++) {
       const d = ctx.createDelay(6),
@@ -110,15 +105,31 @@ export class Space {
       this.echoes.push({ d, f, g, p });
     }
   }
+  /** Only a room he hears answers: the browser takes thirty times the memory of its echo to work with, 60 MB for all four. */
+  #enter(r) {
+    r.c = this.ctx.createConvolver();
+    r.c.normalize = false;
+    r.c.buffer = r.echo;
+    r.g.connect(r.c);
+    r.c.connect(this.out);
+  }
+  #leave(r) {
+    r.g.disconnect();
+    r.c.disconnect();
+    r.c.buffer = null; // its room goes at once
+    r.c = null;
+  }
   /** where: weights of the rooms. slopes: [{d, x, y, z}] real hillsides that answer, nearest first. */
   set(now, where, slopes) {
     for (const k in this.rooms) {
       const r = this.rooms[k],
         v = where[k] ?? 0;
-      if (Math.abs(v - r.v) > 0.004) {
+      if (Math.abs(v - r.v) > 0.004 || (!v && r.v)) {
+        if (v && !r.c) this.#enter(r);
         r.v = v;
+        r.left = now;
         r.g.gain.setTargetAtTime(v, now, 0.7);
-      }
+      } else if (r.c && !r.v && r.c.context.currentTime - r.left > 20 + r.long) this.#leave(r); // it has died away. By the browser's own clock: a tool goes through a whole ride before it is made to sound
     }
     if (slopes)
       this.echoes.forEach((e, i) => {

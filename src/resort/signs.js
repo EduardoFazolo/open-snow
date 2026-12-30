@@ -2,6 +2,7 @@
 // from the open map. All of them are one mesh and one picture of letters (one byte a point), so one call however many there are.
 import * as THREE from 'three/webgpu';
 import { mix, normalGeometry, normalize, positionWorld, texture, uv, varying, vec3 } from 'three/tsl';
+import { free } from '../load.js';
 
 const COLS = 4, WIDE = 512, HIGH = 64, TALL = 0.52; // prettier-ignore
 
@@ -25,7 +26,9 @@ export function signs(resort, basic) {
   });
   const all = k.getImageData(0, 0, c.width, c.height).data, inks = new Uint8Array(c.width * c.height), map = new THREE.DataTexture(inks, c.width, c.height, THREE.RedFormat); // prettier-ignore
   for (let i = 0; i < inks.length; i++) inks[i] = all[i * 4 + 3];
-  Object.assign(map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true, onUpdate: () => (map.onUpdate = map.image.data = null) }); // once the graphics chip has it, ours (7 MB) is let go
+  free(all.buffer); // 25 MB, and the canvas as much again
+  c.width = c.height = 1;
+  Object.assign(map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true, onUpdate: () => (free(inks.buffer), (map.onUpdate = map.image.data = null)) }); // once the graphics chip has it, ours (7 MB) is let go
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));

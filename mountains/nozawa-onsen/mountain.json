@@ -1,0 +1,18 @@
+{
+  "name": "Nozawa Onsen",
+  "about": "An old village of hot springs under one long snowy ridge.",
+  "country": "JP",
+  "latitude": 36.92,
+  "longitude": 138.46,
+  "hours": 9,
+  "grid": { "parallel": 36.92, "meridian": 141 },
+  "woods": { "low": [0.15, 0.05, 0, 0.8], "high": [0.15, 0, 0, 0.85] },
+  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075] },
+  "survey": {
+    "crs": 32654,
+    "origin": [273000, 4089000],
+    "near": [268000, 4083000, 278000, 4095000],
+    "heights": [1, 3300],
+    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"]
+  }
+}

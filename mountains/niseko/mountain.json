@@ -8,6 +8,7 @@
   "grid": { "parallel": 42.86, "meridian": 141 },
   "woods": { "low": [0.22, 0.06, 0, 0.72], "high": [0.04, 0, 0.02, 0.94] },
   "maps": { "wide": [-10, 0.07], "far": [-10, 0.075], "top": 1950 },
+  "places": [["Hirafu", -1900, -1300], ["Hanazono", -2450, -4750], ["Niseko Village", -3700, 250], ["Annupuri", -6750, 150], ["Kutchan", 2030, -5490], ["Niseko", -3507, 4799]],
   "survey": {
     "crs": 32654,
     "origin": [478000, 4744000],

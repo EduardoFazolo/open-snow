@@ -18,5 +18,10 @@
     "bytes": 41016822,
     "sha256": "96d5edbab7f645d68bc34fa912342ca0b811d42c12546a38bad6b83882451332",
     "asset": "map.val-d-isere.96d5edbab7f6.bin"
+  },
+  "les-3-vallees": {
+    "bytes": 50119288,
+    "sha256": "c3677955d27737e41dd08dee1b1ea56c0cb5746a3bb09b53bc03c9c4b95c83f1",
+    "asset": "map.les-3-vallees.c3677955d277.bin"
   }
 }

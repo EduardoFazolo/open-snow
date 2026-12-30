@@ -14,9 +14,9 @@
     },
     "control_4m.rgba": {
       "bytes": 78000000,
-      "packed": 20529609,
-      "sha256": "3f1ac38bb318a63e5017d6cfc034fbd95634c113b445da11c91d48e3bf3d1452",
-      "asset": "control_4m.rgba.3f1ac38bb318.zst"
+      "packed": 20519964,
+      "sha256": "803411d999d045b54c03a98cd77098680d1992ec8df8271f31cf67edb5ed9d3c",
+      "asset": "control_4m.rgba.803411d999d0.zst"
     },
     "far_25m.u16": {
       "bytes": 32000000,
@@ -85,16 +85,16 @@
       "asset": "buildings.box.f32.fe91cd22977a.zst"
     },
     "trees.f32": {
-      "bytes": 7465120,
-      "packed": 4740233,
-      "sha256": "f6d4ca5fb34e27cd196fcf45cbec83ad9133734a838261079621414f1261b7f0",
-      "asset": "trees.f32.f6d4ca5fb34e.zst"
+      "bytes": 7456144,
+      "packed": 4728862,
+      "sha256": "91113bca8f223c39d944c952c11091c3c7b1961b4737c1fa7f53a16f6d32aeb4",
+      "asset": "trees.f32.91113bca8f22.zst"
     },
     "trees.cells.u32": {
       "bytes": 31204,
-      "packed": 9763,
-      "sha256": "aded80f07700ea53c93fd791e2200107bfb2d3c636ff7ff1eab5fb8234e9a090",
-      "asset": "trees.cells.u32.aded80f07700.zst"
+      "packed": 9765,
+      "sha256": "105125a58dd576bd80a93a4c27d13cfe0f57ff3bdf1a4c56677957e5b29ae96b",
+      "asset": "trees.cells.u32.105125a58dd5.zst"
     },
     "lanes_8m.f32": {
       "bytes": 39000000,

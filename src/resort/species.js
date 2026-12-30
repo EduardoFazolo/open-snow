@@ -1,8 +1,9 @@
 import { bringOwn } from '../bring.js';
-import { belt } from '../mountain.js';
+import { belt, mountain } from '../mountain.js';
 import { kinds } from '../trees/library.js';
 // What really grows where: a map of the forest if the mountain has one (species.png in its folder, 8 m a point from the corner of the near map), and which of our trees stands for it at a given
-// height and in a given crowd. Without a map the height above the sea alone decides.
+// height and in a given crowd. Without a map the height above the sea alone decides, between the shares of the valley and those of the last woods (`woods` in mountain.json, else those of the Alps).
+const { low, high } = mountain.woods ?? { low: [0.36, 0.16, 0.04, 0.44], high: [0.26, 0.46, 0.26, 0] };
 const mapI = await bringOwn('species.png').then(b => b && createImageBitmap(new Blob([b], { type: 'image/png' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
 const W = mapI?.width ?? 1,
   H = mapI?.height ?? 1,
@@ -38,10 +39,10 @@ export function kindAt(x, z, y, h, u, v, crowd = 0) {
   if (!s) {
     // open ground: single trees follow the height above the sea
     const up = Math.min(Math.max((y - belt(1350)) / 500, 0), 1);
-    s = [0.36 - 0.1 * up, 0.16 + 0.3 * up, 0.04 + 0.22 * up, 0.44 * (1 - up)];
+    s = low.map((v, k) => v + (high[k] - v) * up);
   }
   s = [...s];
-  if (y > belt(1850)) s[3] *= Math.max(0, 1 - (y - belt(1850)) / 200);
+  if (y > belt(1850) && !high[3]) s[3] *= Math.max(0, 1 - (y - belt(1850)) / 200);
   let t = u * (s[0] + s[1] + s[2] + s[3]),
     k = 0;
   while (k < 3 && (t -= s[k]) > 0) k++;
@@ -52,8 +53,8 @@ export function kindAt(x, z, y, h, u, v, crowd = 0) {
   if (h < 17 && crowd < 0.5 && v > 0.12) return no.spruce_open; // alone in the light it keeps its boughs down to the snow and grows broad
   if (h < 7.4) return no.spruce_young;
   if (v < 0.09) return no.spruce_storm;
-  const high = Math.min(Math.max((y - belt(1350)) / 450, 0), 1); // the higher, the narrower and the more loaded
+  const above = Math.min(Math.max((y - belt(1350)) / 450, 0), 1); // the higher, the narrower and the more loaded
   if (h > 12 && crowd > 3) return no.spruce_stand;
-  if (h > 14.5) return no[v < 0.2 + 0.5 * high ? 'spruce_slim' : 'spruce_tall'];
-  return no[v < 0.36 - 0.2 * high ? 'spruce_green' : v < 0.68 ? 'spruce_b' : 'spruce_mid'];
+  if (h > 14.5) return no[v < 0.2 + 0.5 * above ? 'spruce_slim' : 'spruce_tall'];
+  return no[v < 0.36 - 0.2 * above ? 'spruce_green' : v < 0.68 ? 'spruce_b' : 'spruce_mid'];
 }

@@ -104,6 +104,15 @@ class Ign(Source):
                     with rasterio.open(t, "w", driver="GTiff", width=n, height=n, count=1, dtype="float32", nodata=np.nan, crs=self.crs, transform=from_origin(x, y + T, px, px), compress="lzw", predictor=3, tiled=True) as w: w.write(a, 1)
                     t.rename(f)
                 yield f
+    def stands(self, box):
+        """Every stand of the official map of the woods (BD Foret v2), as tools/trees/species.py reads it."""
+        out = []; k = "_".join(str(round(v / 1000)) for v in box)
+        while len(out) % 1000 == 0 and (i := len(out)) < 40000:
+            got = json.loads(fetch("https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&OUTPUTFORMAT=application/json&SRSNAME=EPSG:2154&TYPENAMES=LANDCOVER.FORESTINVENTORY.V2:formation_vegetale"
+                f"&COUNT=1000&STARTINDEX={i}&SORTBY=id&BBOX={','.join(str(v) for v in box)},EPSG:2154", self.at/"stands"/f"{k}_{i}.json").read_text())["features"]
+            out += got
+            if not got: break
+        return out
 class IgnPlain(Ign):
     native = dict(fine=1, ground=5); PLAIN = "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES"; SETS = dict(fine=(PLAIN, 2000), ground=(PLAIN, 5000))
 

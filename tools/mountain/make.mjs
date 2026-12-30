@@ -47,6 +47,7 @@ const STEPS = [
   { name: 'stone', what: 'how the rock looks', run: [py('bake_stone.py', raw, maps)], made: [`${maps}/stone_20m.rgba`], read: [], chain: 'finish' },
   { name: 'bury', what: 'small summer things under the snow', run: [py('bury.py', maps)], made: [], read: [], chain: 'finish' },
   { name: 'tiles', what: 'how finely the ground is drawn', run: [py('bake_tiles.py', maps)], made: [`${maps}/tiles.bin`], read: [] },
+  { name: 'species', what: 'which tree grows where', run: [py('trees/species.py', raw)], made: [], read: [near], then: species },
 ];
 
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 16),
@@ -91,6 +92,11 @@ function name() {
     now = /"files": \[[^\]]*\]/.test(was) ? was.replace(/"files": \[[^\]]*\]/, list) : was.replace(/("maps": \{[^}]*?)\s*\}/, `$1,\n    ${list}\n  }`); // prettier-ignore
   JSON.parse(now);
   if (now !== was) writeFileSync(own, now);
+}
+/** The map of the woods lies in the folder itself, not among the maps: it is small and git keeps it. */
+function species() {
+  const was = text(own);
+  if (existsSync(`mountains/${id}/species.png`) && !/"own":/.test(was)) writeFileSync(own, was.replace(/\n( *)"maps":/, (_, gap) => `\n${gap}"own": ["species.png"],\n${gap}"maps":`));
 }
 /** The game keeps the heights of the near ground in two bytes, which end at 4095 m: a mountain that goes higher counts from somewhat below its lowest valley. */
 function base() {

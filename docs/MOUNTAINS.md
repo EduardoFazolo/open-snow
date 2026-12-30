@@ -31,6 +31,7 @@ Everything but the name and the place may be missing.
 | `latitude`, `longitude` | sun and moon | 45, 0 |
 | `hours`, `grid` | the clock in winter against UTC; `parallel` and `meridian` of the survey's grid, whose north is not quite north | from the longitude; true north |
 | `treeline` | metres where the woods thin out. Which tree grows where, cloud, wind and wet snow all count from it (`belt` in `src/mountain.js`) | 2000 at 45 degrees, 75 less for every degree further from the equator |
+| `woods` | where no map says which tree grows where: `low` and `high`, the shares of spruce and fir, larch, pine and broad-leaved trees in the valley and at the last woods | those of the Alps |
 | `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
 | `own` | which files of `species.png` and `town/` are there | none |
 | `start`, `title`, `overview`, `fly` | where he begins, the picture behind the title, how the map lies, where the cloud page begins | the highest place on a run that really goes down from there; views worked out from the runs and lifts (`src/lay.js`) |
@@ -67,6 +68,7 @@ It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence
 | `outer`, `ground`, `resort`, `roads`, `lanes`, `finish` | the maps of the game: snow is laid, runs are groomed, houses, lifts and trees are set. **From here on it can be ridden** |
 | `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |
 | `bury`, `tiles` | small summer things go under the snow; how finely the ground must be drawn |
+| `species` | which tree grows where, from the official map of the woods (France so far; elsewhere `woods` and the height above the sea decide). Writes `species.png` and `own`, and git keeps it |
 
 It writes `files` into `mountain.json` by itself. When the maps are good, throw the raw files away. Put the raw folders of several mountains beside each other: what one of them has fetched already (`src/`), its neighbour takes from there.
 
@@ -93,7 +95,6 @@ Runs, lifts, houses and roads: OpenStreetMap contributors, ODbL. Rock: Macrostra
 ### What the command leaves out
 Each of these only makes the mountain better, and has to be started by hand. `MOUNTAIN=<id>` before a command chooses the folder.
 
-- **Which tree grows where:** `tools/trees/species.py` (France). Without it the height above the sea decides.
 - **True lifts:** `tools/resort/lidar.py` and `pylons.py` (docs/LIFTS.md): pylons, rope heights and sag from the laser. Without them masts of the usual height stand where the ground asks for them.
 - **A village by its streets:** `measure.py`, `houses.py` (docs/HOUSES.md), `readstreets.py`, `ways.mjs`, `drive.mjs`, `things.mjs`, `doors.mjs`, `spill.mjs` (docs/VILLAGE.md). Name what they write under `own`.
 - **Rock walls and loose stones:** `bake_walls.py` (docs/WALLS.md, hours) and `bake_stones.py` (docs/STONES.md). After them `make.mjs <id> --again=tiles`.

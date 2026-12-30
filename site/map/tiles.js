@@ -49,19 +49,24 @@ export class Tiles {
       t.lean = texture(gl, { smooth: true, mips: true });
       o.lean.forEach((a, i) => gl.texImage2D(gl.TEXTURE_2D, i, gl.RG16F, CELLS >> i, CELLS >> i, 0, gl.RG, gl.HALF_FLOAT, a));
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      t.paint = texture(gl, { smooth: true, mips: true });
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, o.picture);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      if (this.sharp) gl.texParameterf(gl.TEXTURE_2D, this.sharp[0], this.sharp[1]);
-      o.picture.close();
+      t.paint = this.#picture(o.picture);
+      t.bare = o.bare && this.#picture(o.bare); // the ground without its woods (worker.js)
       if (o.near) this.near?.put(t, o.near), this.stood++;
       Object.assign(t, { v: o.v, lo: o.lo, by: o.by, state: 2, used: this.clock });
       this.news++;
     }
     return this.came.length;
   }
+  #picture(from) {
+    const { gl } = this, t = texture(gl, { smooth: true, mips: true }); // prettier-ignore
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, from);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (this.sharp) gl.texParameterf(gl.TEXTURE_2D, this.sharp[0], this.sharp[1]);
+    from.close();
+    return t;
+  }
   #drop(t) {
-    for (const k of ['high', 'lean', 'paint']) this.gl.deleteTexture(t[k]), (t[k] = null);
+    for (const k of ['high', 'lean', 'paint', 'bare']) this.gl.deleteTexture(t[k]), (t[k] = null);
     this.near?.drop(t);
     t.v = null;
     t.state = 0;
@@ -150,6 +155,6 @@ export class Tiles {
   }
   close() {
     this.worker.terminate();
-    for (const t of this.all.values()) if (t.state === 2) for (const k of ['high', 'lean', 'paint']) this.gl.deleteTexture(t[k]);
+    for (const t of this.all.values()) if (t.state === 2) for (const k of ['high', 'lean', 'paint', 'bare']) this.gl.deleteTexture(t[k]);
   }
 }

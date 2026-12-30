@@ -61,9 +61,13 @@ async function standing(bytes) {
 }
 async function open(key, bytes, parent) {
   const [l, x, y] = key.split('/').map(Number), d = new DataView(bytes), long = d.getUint32(0, true), many = d.getUint32(4, true), q = d.getFloat32(8, true); // prettier-ignore
-  const size = 8 + d.getUint32(20 + long, true), after = 16 + long + size; // the picture says itself how long it is; what stands on the land follows
+  const size = 8 + d.getUint32(20 + long, true); // a picture says itself how long it is
+  // Then, where woods stand and nothing finer comes: the same ground without them, a second picture. Then what stands on the land.
+  let after = 16 + long + size, bare = null; // prettier-ignore
+  const image = (at, size) => createImageBitmap(new Blob([new Uint8Array(bytes, at, size)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  if (after + 8 < bytes.byteLength && d.getUint32(after, true) === 0x46464952) (bare = image(after, 8 + d.getUint32(after + 4, true))), (after += 8 + d.getUint32(after + 4, true)); // RIFF
   const near = after < bytes.byteLength ? standing(new Uint8Array(bytes, after)) : null;
-  const picture = createImageBitmap(new Blob([new Uint8Array(bytes, 16 + long, size)], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const picture = image(16 + long, size);
   const got = await unpack(new Uint8Array(bytes, 16, long)), n = W * W, small = new Int8Array(got.buffer, got.byteOffset, n), large = new DataView(got.buffer, got.byteOffset + n, many * 2); // prettier-ignore
   const h = parent ? finer(await parent, x & 1, y & 1) : new Float32Array(n);
   let lo = Infinity, hi = -Infinity; // prettier-ignore
@@ -75,7 +79,7 @@ async function open(key, bytes, parent) {
   }
   const by = Math.max(hi - lo, 1) / 65535, v = new Uint16Array(n); // prettier-ignore
   for (let i = 0; i < n; i++) v[i] = (h[i] - lo) / by + 0.5;
-  return { out: { v, lo, by }, lean: leans(h, ROOT / 2 ** l / H), picture: await picture, near: await near };
+  return { out: { v, lo, by }, lean: leans(h, ROOT / 2 ** l / H), picture: await picture, bare: await bare, near: await near };
 }
 onmessage = ({ data: { key, url, bytes, drop } }) => {
   if (drop) return void told.delete(drop);
@@ -83,9 +87,9 @@ onmessage = ({ data: { key, url, bytes, drop } }) => {
     all = (async () => (bytes ??= await (await fetch(url, { priority: 'high' }).then(r => (r.ok ? r : Promise.reject(new Error(r.status))))).arrayBuffer()))().then(b => open(key, b, up && told.get(up)));
   told.set(key, all.then(a => a.out)); // stands here before its children ask
   all.then(
-    ({ out, lean, picture, near }) => {
+    ({ out, lean, picture, bare, near }) => {
       const v = out.v.slice();
-      postMessage({ key, v, lo: out.lo, by: out.by, lean, picture, near }, [v.buffer, picture, ...lean.map(a => a.buffer), ...(near ? [near.trees.buffer, near.corners.buffer, near.sides.buffer] : [])]);
+      postMessage({ key, v, lo: out.lo, by: out.by, lean, picture, bare, near }, [v.buffer, picture, ...(bare ? [bare] : []), ...lean.map(a => a.buffer), ...(near ? [near.trees.buffer, near.corners.buffer, near.sides.buffer] : [])]);
     },
     e => {
       told.delete(key);

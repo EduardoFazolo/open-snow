@@ -136,6 +136,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     gl.clear(gl.DEPTH_BUFFER_BIT);
     let u = land.use(), moving = false; // prettier-ignore
     names.forEach((n, i) => gl.uniform1i(u[`u${n}`], i));
+    gl.uniform1i(u.uBare, 12);
     light(u);
     gl.bindVertexArray(mesh.array);
     for (const t of list) {
@@ -149,6 +150,8 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       bind(gl, 5, up.high);
       gl.uniform1f(u.uK, t.up ? k * k * (3 - 2 * k) : 1);
       gl.uniform1f(u.uFar, t.up ? up.span / (512 * fine * dot) : 1e9); // as in choose() of tiles.js
+      gl.uniform1f(u.uNear, t.bare ? t.span / (512 * fine * dot) : 0); // from here on a finer tile would lie here, if there were one
+      if (t.bare) bind(gl, 12, t.bare);
       gl.uniform4f(u.uAt, t.x0 - eye.x, t.z0 - eye.z, t.span, t.span * 0.012 + 4);
       gl.uniform3f(u.uHS, t.lo, t.by, eye.y);
       gl.uniform4f(u.uPHS, up.lo, up.by, t.x & 1, t.y & 1);

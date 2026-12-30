@@ -187,6 +187,22 @@ const mapPage = async (size, flat) => {
   await p.goto(at + '&run=' + encodeURIComponent('Jandri'), { waitUntil: 'load' });
   await wait(1500);
   await p.must('a run has an address of its own', () => document.querySelector('#one h2')?.textContent === 'Jandri');
+  if (size === 'phone' && !flat) {
+    // where am I: in the middle of the map, then in Paris
+    const { at: [longitude, latitude] } = JSON.parse(readFileSync(`public/maps/${id}/map.json`, 'utf8')).globe; // prettier-ignore
+    await p.browserContext().overridePermissions(`http://localhost:${port}`, ['geolocation']);
+    await p.setGeolocation({ longitude, latitude, accuracy: 40 });
+    await p.goto(at, { waitUntil: 'load' });
+    await p.waitForFunction(() => document.body.classList.contains('living'), { timeout: 20000 });
+    await p.tap('#me');
+    await wait(3500);
+    await p.must('it goes to where one stands', () => Math.hypot(window.living.eye.now.x, window.living.eye.now.z) < 30 && window.living.eye.now.d < 3000);
+    await p.shot('here');
+    await p.setGeolocation({ longitude: 2.35, latitude: 48.85, accuracy: 40 });
+    await p.tap('#me');
+    await wait(700);
+    await p.must('and says so when one is far away', () => /\d+ km/.test(document.querySelector('#note').textContent));
+  }
   await p.browserContext().close();
 };
 /** Hands on the living map: a push, a wheel or two fingers, a turn; it goes where the hand goes, glides out, and every picture comes in time. */

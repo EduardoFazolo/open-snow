@@ -3,5 +3,10 @@
     "bytes": 52465477,
     "sha256": "ca234f026461001868bbcf5926957858a174d8bef35a5e08bc5b02dde953e875",
     "asset": "map.les-2-alpes.ca234f026461.bin"
+  },
+  "zermatt": {
+    "bytes": 46590373,
+    "sha256": "06748ff01877be3ee20e4664739902d9f75381115b731d8ef7b676477bee1147",
+    "asset": "map.zermatt.06748ff01877.bin"
   }
 }

@@ -21,7 +21,7 @@ def bury(h, keep):
 def stands(D, T):
     """Whatever was made against the old surface, one number for every 2 m: 1 there, 0 from some metres beside it."""
     W, H, w, n = T["width"], T["height"], T["west"], T["north"]; hard = np.zeros((H, W), bool); cell = lambda x, z: (np.clip(((z - n) / 2).astype(int), 0, H - 1), np.clip(((x - w) / 2).astype(int), 0, W - 1))
-    J = json.loads((D / "walls.json").read_text()); S, K = J["square"], J["touch"]; files = [np.memmap(D / f"walls{i}.bin", "u1", "r") for i in range(len(J["starts"]))]
+    J = json.loads((D / "walls.json").read_text()) if (D / "walls.json").exists() else dict(square=1, touch=1, starts=[], squares=[]); S, K = J["square"], J["touch"]; files = [np.memmap(D / f"walls{i}.bin", "u1", "r") for i in range(len(J["starts"]))]
     for X, Z, count, o in J["squares"]:
         f = np.searchsorted(J["starts"], o, "right") - 1; o -= J["starts"][f]; a = np.asarray(files[f][o:o + S * S]).reshape(S, S) > 0
         lay = np.frombuffer(files[f][o + S * S:o + S * S + K * K * 2].tobytes(), "<i2").reshape(K, K)[2:-2, 2:-2]; per = (K - 4) // S; a |= (np.abs(lay) > 10).reshape(S, per, S, per).any((1, 3))
@@ -34,6 +34,7 @@ def stands(D, T):
         hard[np.clip(j[:, None] + v[round_], 0, H - 1), np.clip(i[:, None] + u[round_], 0, W - 1)] = True
     for l in R["lifts"]:
         for x, _, z in (l["pts"][0], l["pts"][-1]): j, i = cell(np.array(x), np.array(z)); hard[max(j - 8, 0):j + 9, max(i - 8, 0):i + 9] = True  # stations and their yards
+    if not (D / "stones.bin").exists(): return hard
     b = (D / "stones.bin").read_bytes(); n_, cells = np.frombuffer(b, "<u4", 4)[1:3]; at = np.repeat(np.arange(cells), np.frombuffer(b, "<u2", cells, 16)); s = np.frombuffer(b, "<u2", n_ * 8, 16 + cells * 2).reshape(-1, 8)
     NX = -(-W * 2 // CELL); hard[cell(w + at % NX * CELL + s[:, 0] / 2047, n + at // NX * CELL + s[:, 1] / 2047)] = True
     return hard

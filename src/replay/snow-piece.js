@@ -33,6 +33,7 @@ export function cutOut(g, lanes, i0, i1, j0, j1) {
     lanes: cut(lanes, g.w >> 2, 2, ...lane[0], ...lane[1]),
     from: { a: a0, b: b0, ci: cell[0][0], cj: cell[1][0], li: lane[0][0], lj: lane[1][0] },
     tw: (a1 - a0 + 1) * 68,
+    base: g.base,
     row: cell[0][1] - cell[0][0] + 1,
     across: lane[0][1] - lane[0][0] + 1,
   };
@@ -71,7 +72,7 @@ export class Piece extends Ground {
       gz += row * dz[r];
       gx += (a * dx[0] + b * dx[1] + c * dx[2] + d * dx[3]) * wz[r];
     }
-    s.y = tiles[tile + 67] / 16 + y * unit;
+    s.y = this.base + tiles[tile + 67] / 16 + y * unit;
     s.gx = (gx * unit) / step;
     s.gz = (gz * unit) / step;
     return s;

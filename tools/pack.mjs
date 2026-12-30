@@ -32,6 +32,8 @@ export const RULES = {
   'tiles.bin': { e: 2, ch: 3, w: LIST, p: [1, 1, 1] },
   'stones.bin': { e: 1, ch: 1, w: LIST, p: [0] },
 };
+/** The same for a near map of another width: what lies above a number is foretold from the row above it, so the rows must be as long as they are. */
+export const rulesFor = width => Object.fromEntries(Object.entries(RULES).map(([n, r]) => [n, r.w % 1125 ? r : { ...r, w: (r.w * width) / 9000 }]));
 const PLAIN = { e: 1, ch: 1, w: LIST, p: [0] };
 
 if (!isMainThread)

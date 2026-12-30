@@ -81,7 +81,7 @@ import {
 import { uniform } from './shared.js';
 import { belt, mountain, wgsl } from './mountain.js';
 
-const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top) }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
+const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top), base: mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '' }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -123,7 +123,7 @@ const spline =
 fn spl(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>, cell: f32) -> vec3<f32> {
   let size = vec2<f32>(textureDimensions(tex) / 68u * 64u); let p = clamp(uv - 0.5, vec2<f32>(1.0), size - 3.0);
   let i = vec2<i32>(floor(p)); let f = p - floor(p); let tile = (i >> vec2<u32>(6u)) * 68; let own = i & vec2<i32>(63);
-  let low = byte2(textureLoad(tex, tile + vec2<i32>(67, 0), 0)) / 16.0; let unit = byte2(textureLoad(tex, tile + vec2<i32>(67, 1), 0)) / 1048560.0;
+  let low = byte2(textureLoad(tex, tile + vec2<i32>(67, 0), 0)) / 16.0${LAND.base}; let unit = byte2(textureLoad(tex, tile + vec2<i32>(67, 1), 0)) / 1048560.0;
   let wx = wgt(f.x); var wz = wgt(f.y); let dx = slp(f.x); var dz = slp(f.y); var o = vec3<f32>(0.0);
   let one = 1.0 / vec2<f32>(textureDimensions(tex)); let at = vec2<f32>(tile + own) + 1.0;
   for (var r = 0; r < 4; r += 2) {
@@ -429,7 +429,7 @@ const shadowFn = meta => wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, 
   }
   return smoothstep(0.0, 1.0, open);
 }
-fn tiled(tex: texture_2d<f32>, i: vec2<i32>) -> f32 { let t = (i >> vec2<u32>(6u)) * 68; return two(textureLoad(tex, t + vec2<i32>(67, 0), 0)) / 16.0 + two(textureLoad(tex, t + (i & vec2<i32>(63)) + 1, 0)) * two(textureLoad(tex, t + vec2<i32>(67, 1), 0)) / 1048560.0; }
+fn tiled(tex: texture_2d<f32>, i: vec2<i32>) -> f32 { let t = (i >> vec2<u32>(6u)) * 68; return two(textureLoad(tex, t + vec2<i32>(67, 0), 0)) / 16.0${LAND.base} + two(textureLoad(tex, t + (i & vec2<i32>(63)) + 1, 0)) * two(textureLoad(tex, t + vec2<i32>(67, 1), 0)) / 1048560.0; }
 ${whole}`);
 
 const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {

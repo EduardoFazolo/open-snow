@@ -1,0 +1,22 @@
+{
+  "name": "Zermatt",
+  "about": "Round the Matterhorn, from Switzerland into Italy.",
+  "country": "CH",
+  "latitude": 45.976,
+  "longitude": 7.706,
+  "hours": 1,
+  "grid": { "parallel": 46.95, "meridian": 7.44 },
+  "treeline": 2250,
+  "maps": { "base": 1300, "wide": [300, 0.07], "far": [-10, 0.075], "top": 4700,
+    "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
+  },
+  "title": { "from": [1400, 2950, -5200], "to": [-2600, 2900, -2900], "sway": [260, 40, 380], "turn": 140 },
+  "places": [["Zermatt", 3055, -7676], ["Valtournenche", -6702, 8388], ["Breuil-Cervinia", -6124, 1869], ["Furi", 1587, -5531], ["Bord", 4461, -6612], ["Singlin Inferiore", -6508, 6878]],
+  "survey": {
+    "crs": 2056,
+    "origin": [2621000, 1089000],
+    "near": [2613000, 1080000, 2629000, 1098000],
+    "heights": [400, 4700],
+    "from": ["swisstopo", "aosta", "tinitaly", "canopy", "copernicus"]
+  }
+}

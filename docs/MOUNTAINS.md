@@ -27,10 +27,11 @@ Everything but the name and the place may be missing.
 | Name | Meaning | Without it |
 |---|---|---|
 | `name`, `about` | the title's words | the folder's name, nothing |
+| `country` | its letters, `CH`: the website writes the name | `FR` |
 | `latitude`, `longitude` | sun and moon | 45, 0 |
 | `hours`, `grid` | the clock in winter against UTC; `parallel` and `meridian` of the survey's grid, whose north is not quite north | from the longitude; true north |
 | `treeline` | metres where the woods thin out. Which tree grows where, cloud, wind and wet snow all count from it (`belt` in `src/mountain.js`) | 2000 at 45 degrees, 75 less for every degree further from the equator |
-| `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
+| `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
 | `own` | which files of `species.png` and `town/` are there | none |
 | `start`, `title`, `overview`, `fly` | where he begins, the picture behind the title, how the map lies, where the cloud page begins | the highest point of all runs; views worked out from the runs and lifts (`src/lay.js`) |
 | `clear` | a line along the runs over which no mountain cloud hangs | round the middle |
@@ -43,23 +44,58 @@ Everything but the name and the place may be missing.
 | `shelf` | a word added to the name under which the browser keeps tracks and snowmen | `@<id>`, so no mountain sees another's |
 | `survey` | only for the bakes, see below | |
 
-## A real mountain in France
-All data is free. Python needs `numpy scipy pillow requests pyproj shapely mapbox_earcut scikit-image`, and `laspy[lazrs]` for the laser points of lifts, houses and rock walls. `MOUNTAIN=<id>` before a command chooses the folder; without it the tools work on the first mountain. `<raw>` and `<fresh>` are folders of your own outside the repository, `<maps>` is where the maps shall lie.
+## A real mountain, one command
+```sh
+node tools/mountain/make.mjs <id> --raw=<folder outside the repository>   # some hours the first time, nearly all of it waiting for servers
+```
+It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence, a place on the globe, and `survey`:
 
-1. **Write `survey`** into `mountain.json`, best from a copy of the first one: `origin` (what is x 0, z 0) and `near` (west, south, east, north edge: whole steps of 2000 m from each other) in the survey's grid, `crs` its number, `heights` (lower or higher is a hole in the data), the addresses and `layers` of the servers. All tools read them through `tools/mountain/here.py`.
-2. **Fetch:** `python3 tools/fetch_data.py <raw>`, then `python3 tools/fetch_peaks.py <raw>`. The ground comes one file at a time, 64 MB for every 2 x 2 km: leave it alone for an hour or two. Both go on where they stopped. Runs, lifts, summits and shops come from OpenStreetMap in the same go.
-3. **Bake the outer land**, seconds each: `bake_far.py <raw> <fresh>`, `bake_peaks.py <raw> <fresh>`. Look at the lowest and highest numbers they print and set `wide` and `far` so that all of it fits into 65535 steps.
-4. **Bake the near land**, in this order into `<fresh>`: `bake_terrain.py` (the longest: it lays the snow and grooms the runs), `bake_resort.py`, `bake_roads.py`, `bake_lanes.py`, under a minute each. Then `finish.py <fresh> <maps>` and copy the outer maps beside it.
+| In `survey` | What |
+|---|---|
+| `crs` | number of the grid all maps lie in: that of the best ground survey (2154 France, 2056 Switzerland, 26910 to 26919 the United States by zone) |
+| `origin` | what is x 0, z 0, in that grid: near the middle |
+| `near` | west, south, east, north edge of the land one rides on, whole steps of 2000 m from each other. 16 x 18 km is well tried |
+| `heights` | lower or higher is a hole in the data |
+| `from` | which surveys, the finest first (`tools/mountain/sources.py`). Where the first has nothing the next one fills in, laid to fit without a step |
 
-Now it can be ridden, with `files` listing what there is. Everything after this only makes it better, in this order of worth:
+`make.mjs --list` says what is done. Stop it whenever you like: it goes on where it stopped, and does again what was made from something you changed. The steps:
 
-5. **Which tree grows where:** `tools/trees/species.py`, a minute.
-6. **Rock:** `fetch_rock.py`, `bake_rock.py`, then `bake_crags.py` and `bake_stone.py` (docs/ROCK.md), a few minutes.
-7. **How fine the far land must be drawn:** `bake_tiles.py <maps>`, three minutes. The rule from the start is good enough while you work.
-8. **True lifts:** `tools/resort/lidar.py` and `pylons.py` (docs/LIFTS.md): pylons, rope heights and sag from the laser. Without them masts of the usual height stand where the ground asks for them.
-9. **A village:** `measure.py`, `houses.py` (docs/HOUSES.md), `readstreets.py`, `ways.mjs`, `drive.mjs`, `things.mjs`, `doors.mjs`, `spill.mjs` (docs/VILLAGE.md). Name what they write under `own`.
-10. **Rock walls and loose stones:** `bake_walls.py` (docs/WALLS.md, hours) and `bake_stones.py` (docs/STONES.md).
-11. Last of all `bury.py <maps>`, once, and `bake_tiles.py` again.
+| Step | What it does |
+|---|---|
+| `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (forty houses together, the largest first), unless `places` is there |
+| `wide`, `far`, `near` | the ground of 40 km, of 100 km and of the land one rides on; trees and houses over it, photos from the air. 5 to 15 GB |
+| `outer`, `ground`, `resort`, `roads`, `lanes`, `finish` | the maps of the game: snow is laid, runs are groomed, houses, lifts and trees are set. **From here on it can be ridden** |
+| `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |
+| `bury`, `tiles` | small summer things go under the snow; how finely the ground must be drawn |
+
+It writes `files` into `mountain.json` by itself. When the maps are good, throw the raw files away. Then `node tools/check/other.mjs <port> <prefix> <id>`, ride it, hold photographs beside it (`MOUNTAIN=<id> node tools/check/skyline.mjs`, docs/SKYLINE.md), and put its name into `mountains/index.json`.
+
+**Sending the maps:** `node tools/data.mjs put <id>` uploads them and writes `mountains/<id>/maps.json`; everybody else says `node tools/data.mjs get <id>`. `pack <id>` makes the small copies for a page that is played over a line.
+
+### Where the data comes from
+All of it is free; whoever shows the game names these sources.
+
+| In `from` | What | Terms |
+|---|---|---|
+| `ign`, `ignplain` | France: laser ground at 0.5 m, height of things, photos; the older ground at 1 and 5 m where no laser flew | IGN, Licence Ouverte 2.0 |
+| `swisstopo` | Switzerland: laser ground at 0.5 m, surface at 0.5 m, photos | swisstopo, free with its name |
+| `aosta` | Aosta Valley: laser ground at 2 m | Regione Autonoma Valle d'Aosta, CC BY 4.0, by way of [vda-3d](https://github.com/lennygr/vda-3d) |
+| `usgs` | United States: laser ground at 1 m on most mountains, photos | U.S. Geological Survey (3DEP, NAIP), public domain |
+| `tinitaly` | Italy at 10 m | INGV, CC BY 4.0 |
+| `canopy` | height of trees all over the world at 1 m | Meta and WRI, CC BY 4.0 |
+| `copernicus` | the ground all over the world at 30 m: always last | Copernicus DEM, ESA |
+
+Runs, lifts, houses and roads: OpenStreetMap contributors, ODbL. Rock: Macrostrat, CC BY 4.0. **Another country** is one more class in `sources.py`: which grid, which cells, how one square is read.
+
+### What the command leaves out
+Each of these only makes the mountain better, and has to be started by hand. `MOUNTAIN=<id>` before a command chooses the folder.
+
+- **Which tree grows where:** `tools/trees/species.py` (France). Without it the height above the sea decides.
+- **True lifts:** `tools/resort/lidar.py` and `pylons.py` (docs/LIFTS.md): pylons, rope heights and sag from the laser. Without them masts of the usual height stand where the ground asks for them.
+- **A village by its streets:** `measure.py`, `houses.py` (docs/HOUSES.md), `readstreets.py`, `ways.mjs`, `drive.mjs`, `things.mjs`, `doors.mjs`, `spill.mjs` (docs/VILLAGE.md). Name what they write under `own`.
+- **Rock walls and loose stones:** `bake_walls.py` (docs/WALLS.md, hours) and `bake_stones.py` (docs/STONES.md). After them `make.mjs <id> --again=tiles`.
+
+The first mountain was made step by step by these same bakes, from `tools/fetch_data.py`, `tools/fetch_peaks.py` and the detailed French rock map (`fetch_rock.py`, `bake_rock.py`); its `survey` names no `from`, and `make.mjs` leaves it alone.
 
 What was measured by hand for a place goes into `survey/` in its folder, never into a tool: `looks.json`, `pylons.json`, `finish.json`, `run_fixes.json`, `byeye.mjs`. Each may be missing.
 
@@ -72,8 +108,8 @@ bash tools/map/make.sh <port> <id> 16.5      # the hour of its portrait on the f
 ```
 Only the pictures again: `bash tools/turn.sh node tools/site/pictures.mjs <port> <id> 16.5`, then `node tools/site/ready.mjs`. Give several hours (`9,12,15.5`) and look which one shows the mountain best. Some 1.6 MB a mountain; whoever opens its map on a phone takes 0.5 MB of it.
 
-## Elsewhere
-The bakes read plain files, so another country only needs another way to fetch them. In `<raw>`, all rows from the north, 32-bit floats, metres:
+## What the bakes read
+Plain files, so they do not care where the data came from. In `<raw>`, all rows from the north, 32-bit floats, metres:
 
 | File | What |
 |---|---|
@@ -84,10 +120,10 @@ The bakes read plain files, so another country only needs another way to fetch t
 | `far/<x>_<y>.bil` | 25 km squares of the 100 km round the origin at 25 m |
 | `vector/osm_ski.json` | runs, lifts, summits (Overpass, `out tags geom`) |
 | `vector/batiment.json`, `troncon_de_route.json` | houses and roads as lists of GeoJSON features with the names of the French map; `[]` if you have none |
+| `vector/ice.json` | outlines of glaciers; without it ice is found by the French rule |
 
 ## What is still hard
-- **Only France is one command.** The fetchers speak to the French server, and the readers of houses and roads know its words (`nature`, `largeur_de_chaussee`, `hauteur`). Elsewhere somebody writes a fetcher that fills the table above. Without laser data at 1 m the runs come out soft and rock is only painted.
-- **The packed maps and the release** (`tools/data.mjs`, `tools/pack.mjs`, `src/packed/`) know one folder, `data/baked`. A second mountain comes unpacked, some 800 MB if it is as large and as complete as the first one.
+- **Where no laser flew** (cells coarser than 1 to 2 m) the runs come out soft and rock is only painted.
 - **The outer maps have a fixed size:** 40 km at 10 m and 100 km at 25 m round the origin. The near map may be smaller or larger, but it must lie inside the 40 km, and beyond 18 x 16 km nobody has tried it: the page keeps all of it in memory. Trees stand only in the near map, beyond it the woods are a colour on the ground: with a very small near map one sees that edge from above.
 - **`public/programs.bin`** holds the programs of the graphics chip as the first mountain asks for them. Another mountain's few numbers in them differ, so its first start takes some seconds longer; the browser keeps them after that.
 - **Many checks know only the first mountain:** the seats of `views.mjs`, `same.mjs`, `shots.mjs`, the rides of `tools/feel/` and the film in `public/films/` are places and runs of Les 2 Alpes. `other.mjs` is the one that works everywhere.

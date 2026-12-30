@@ -158,7 +158,7 @@ const { halls, none: hallless } =
 digOut(halls, ground);
 moveIn(halls);
 if (q.get('park') !== '0') park(ground); // ?park=0: the mounds as the survey rounded them, to compare
-ground.pack().around(new Uint16Array(peak), mountain.maps); // from here on two bytes a height
+ground.pack(mountain.maps.base).around(new Uint16Array(peak), mountain.maps); // from here on two bytes a height
 h = null;
 document.body.append(renderer.domElement);
 const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, not a streak

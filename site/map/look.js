@@ -20,9 +20,11 @@ vec3 rock(vec3 n,float lit,float far){ float up=n.y*.5+.5; vec3 blue=mix(uLight,
   vec3 all=blue*uGlowBack*(1.25-n.y*.5)+uAmbient*up*.985,sky=mix(vec3(dot(all,vec3(.3,.52,.18)))*vec3(1.02,1,1.1),all,.42*(1.-.35*uDusk));
   return uLight*lit*max(dot(n,uTo),0.)*.64+sky*((1.-up)*.7/max(up,.25)+1.)*(1.+uRockTint*(1.-lit)*uRockShade*(exp(far/-250.)+2.*exp(far/-50.)))+blue*.1*(1.12-up)*(lit*.8+.2)+uLight*max(uTo.y,0.)*mix(.5,lit,.4)*(1.-up)*.5; }
 float mean(float x){ return abs(x)<4e-3?1.-x*.5:(1.-exp(-x))/x; }
+// exp(u)*mean(x) for an eye any height above a valley: taken one after the other, the first is nothing and the second without end from 15 km up, and valleys turned black
+float thick(float u,float x){ return abs(x)<4e-3?exp(u)*(1.-x*.5):(exp(u)-exp(u-x))/x; }
 // what the air lets through, and what it adds
 void air(vec3 v,float d,out vec3 pass,out vec3 add){ vec3 w=v/d; float a=uEyeY,y=a+v.y; vec3 t=exp(d*exp(-a/2600.)*mean(v.y/2600.)*uAir*uDims);
-  float a1=max(a,uLow.x),b1=max(y,uLow.x),m=exp(-9e-4*d*uMist*exp((uLow.y-a1)/170.)*mean((b1-a1)/170.)*1.06),mu=max(dot(w,uTo),0.),glow=(pow(mu,6.)*.2+pow(mu,40.)*.45)*uGold;
+  float a1=max(a,uLow.x),b1=max(y,uLow.x),m=exp(-9e-4*d*uMist*thick((uLow.y-a1)/170.,(b1-a1)/170.)*1.06),mu=max(dot(w,uTo),0.),glow=(pow(mu,6.)*.2+pow(mu,40.)*.45)*uGold;
   vec3 behind=mix(dome(normalize(vec3(w.x,max(w.y,.02),w.z))),uAround,uSunk),clean=behind*.85*mix(vec3(1),vec3(1.1,.9,.93),pow(mu,3.)*uGold)+uLight*vec3(1.18,.86,.78)*glow;
   vec3 bank=vec3(.88,1,1.15)*dot(uAmbient,vec3(.25,.5,.25))*.92+uLight*.7*(pow(mu,5.)*.9+.26);
   pass=t*m; add=clean*(1.-t)*m+bank*(1.-m)+uLight*vec3(.5,.79,1)*uBack*pow(mu,16.)*(1.-exp(d/-9000.)); }

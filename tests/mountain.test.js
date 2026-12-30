@@ -13,10 +13,10 @@ const root = fileURLToPath(new URL('../', import.meta.url)), all = JSON.parse(re
 
 test('no name of a place, a lift or a run stands in the core', () => {
   for (const id of all) {
-    const m = told(id), at = join(root, m.maps?.at ?? '', 'resort.json'), data = existsSync(at) ? JSON.parse(readFileSync(at)) : { lifts: [], pistes: [], peaks: [] };
+    const m = told(id), at = join(root, m.maps?.at ?? `mountains/${id}/maps`, 'resort.json'), data = existsSync(at) ? JSON.parse(readFileSync(at)) : { lifts: [], pistes: [], peaks: [] };
     const names = new Set([m.name, ...(m.places ?? []).map(p => p[0]), ...Object.keys(m.lifts ?? {}), ...(m.park ?? []).map(p => p.name), ...[...data.lifts, ...data.pistes, ...data.peaks].map(d => d.name)]
       .filter(n => n && n.length > 5 && /[A-ZÀ-Ý].*[^A-Za-z]|[À-ÿ]/.test(n))); // two words, or an accent: "Diable" alone could be anything
-    assert.ok(names.size > 3, id);
+    assert.ok(names.size > (existsSync(at) ? 3 : 0), id); // without its maps only the places on the map are known
     for (const f of code) { const s = text(f); for (const n of names) assert.ok(!s.includes(n), `${f} names ${n}, a place of ${id}: that belongs in mountains/${id}/`); }
   }
 }); // prettier-ignore

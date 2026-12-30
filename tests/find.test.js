@@ -55,3 +55,15 @@ test('quick enough for every key', () => {
   for (const s of all) f.find(s);
   assert.ok((performance.now() - t) / all.length < 60);
 });
+test('smaller resorts on the same map lead to it', () => {
+  const g = new Finder(index, [{ id: 'zermatt', name: 'Zermatt', land: 'CH', lat: 45.976, lon: 7.706, holds: ['Zermatt - Breuil-Cervinia', 'Valtournenche'] }]);
+  for (const text of ['cervinia', 'valtournenche', 'matterhorn', 'zermatt']) assert.equal(g.find(text)[0].resort.ready?.id, 'zermatt', text);
+  assert.equal(g.find('valtournenche')[0].why, 'Valtournenche');
+  assert.equal(g.find('valtournenche').filter(h => h.resort.name === 'Valtournenche').length, 0);
+});
+test('from the globe to the map: a summit whose place everybody knows', () => {
+  const { globe, peaks } = JSON.parse(readFileSync(new URL('../public/maps/zermatt/map.json', import.meta.url))),
+    u = 7.65861 - globe.at[0], v = 45.97639 - globe.at[1], [x, z] = [globe.x, globe.z].map(c => c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v),
+    top = peaks.find(p => p.name === 'Matterhorn'); // prettier-ignore
+  assert.ok(Math.hypot(top.x - x, top.z - z) < 60, `${top.x - x} ${top.z - z}`);
+});

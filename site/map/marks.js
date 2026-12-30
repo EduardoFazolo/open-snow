@@ -59,7 +59,7 @@ export class Marks {
     gl.bindVertexArray(null);
     this.data = all;
     this.runs = from;
-    const words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', rank: 1e5 - i })), ...about.peaks.map(p => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', rank: p.ele }))];
+    const words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', rank: 1e5 - i })), ...about.peaks.map(p => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', rank: p.ele + (p.great ? 2e5 : 0) }))]; // a summit everybody knows goes before the villages
     for (const r of about.runs) {
       if (!r.name) continue;
       const part = (r.parts ?? [r.pts]).reduce((a, b) => (b.length > a.length ? b : a)), [x, y, z] = part[part.length >> 1]; // prettier-ignore

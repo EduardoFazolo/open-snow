@@ -21,6 +21,9 @@ shots/
 node_modules/
 dist/
 *.part
+# the maps of every other mountain, raw and packed
+mountains/*/maps/
+mountains/*/packed/
 # a mountain made of plain sums: tools/mountain/example.mjs
 mountains/example/
 

@@ -1,5 +1,5 @@
 // The pieces of the fast map (public/maps/<id>/: t/, tiles.json, tall.bin, wide.bin) lie in the release "data", one file for each mountain; data/tiles.json says which one each commit needs.
-// tools/data.mjs calls this: "get" brings the first mountain's ("get zermatt", "get all": others too), "put" uploads what was baked anew; then commit data/tiles.json.
+// tools/data.mjs calls this: "get" brings the first mountain's, "get zermatt" that one's, "get all" every one's; "put" (with a name too) uploads what was baked anew; then commit data/tiles.json.
 // One such file: how long the list is (4 bytes), the list [[path, bytes], ...], then the pieces one behind the other. They are packed already, each its own way.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -38,12 +38,11 @@ export function unwrap(b, dir) {
   }
   return list.length;
 }
-/** ids: names, 'all', or nothing for the first mountain. from: where the release is. others: public/maps/ of other worktrees on this machine. */
+/** ids: names of mountains; one without a map in the release is passed over. Says whether any had one. from: where the release is. others: public/maps/ of other worktrees on this machine. */
 export async function get(ids, { from, others = [], quiet = false } = {}) {
-  const all = book(), first = JSON.parse(readFileSync('mountains/index.json'))[0], want = ids?.includes('all') ? Object.keys(all) : ids?.length ? ids : all[first] ? [first] : []; // prettier-ignore
+  const all = book(), want = ids.filter(id => all[id]); // prettier-ignore
   for (const id of want) {
     const f = all[id], dir = join(MAPS, id), mark = f?.sha256.slice(0, 12), have = here(id); // prettier-ignore
-    if (!f) throw Error(`there is no map of ${id} in ${BOOK}: ${Object.keys(all).join(', ')}`);
     if (have === mark) continue;
     if (!have && existsSync(join(dir, 'tiles.json'))) {
       if (!quiet) console.log(`map of ${id}: baked here, left as it is`);
@@ -63,6 +62,7 @@ export async function get(ids, { from, others = [], quiet = false } = {}) {
     writeFileSync(join(dir, MARK), mark); // last: half a map never counts as a whole one
     console.log(`map of ${id} ready`);
   }
+  return want.length > 0;
 }
 async function fetched(url) {
   for (let turn = 1; ; turn++) {
@@ -87,7 +87,7 @@ function lend(from, to) {
 }
 export function put(ids, { gh, tag }) {
   const all = book(), there = new Set(JSON.parse(gh('release', 'view', tag, '--json', 'assets')).assets.map(a => a.name)), temp = mkdtempSync(join(tmpdir(), 'open-snow-')); // prettier-ignore
-  for (const id of ids?.length ? ids : readdirSync(MAPS).filter(d => existsSync(join(MAPS, d, 'tiles.json')))) {
+  for (const id of ids) {
     if (here(id) && here(id) === all[id]?.sha256.slice(0, 12)) continue;
     const b = wrap(join(MAPS, id)), id256 = sha(b), asset = `map.${id}.${id256.slice(0, 12)}.bin`, out = join(temp, asset); // prettier-ignore
     if (!there.has(asset)) (writeFileSync(out, b), gh('release', 'upload', tag, out), console.log('sent', asset, (b.length / 1e6).toFixed(0), 'MB')); // prettier-ignore

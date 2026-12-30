@@ -24,7 +24,7 @@ class Land:
         self.id = id
         self.about = json.loads((REPO / "mountains" / id / "mountain.json").read_text())
         maps = self.about["maps"]
-        self.home, self.maps = REPO / "mountains" / id, REPO / maps["at"].strip("/")
+        self.home, self.maps = REPO / "mountains" / id, REPO / maps.get("at", f"mountains/{id}/maps").strip("/")
         self.meta = m = json.loads((self.maps / "terrain.json").read_text())
         self.box = (m["west"], m["north"], m["west"] + m["width"] * m["step"], m["north"] + m["height"] * m["step"])
         self.resort = json.loads((self.maps / "resort.json").read_text())

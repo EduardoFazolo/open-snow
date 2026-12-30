@@ -50,7 +50,9 @@ export class Shade {
       if (!m.size) continue;
       any = true;
       m.done = tiles.news;
-      this.#make(m, this.maps[i - 1], tiles, to);
+      // What stands outside of a square is asked of the next wider one that holds all of it: the finest may reach out over the middle one, and found no ridge there to stand in its shade.
+      const holds = u => Math.max(Math.abs(m.x - u.x), Math.abs(m.z - u.z)) + m.size / 2 <= u.size / 2;
+      this.#make(m, this.maps.slice(0, i).findLast(holds) ?? this.maps[i - 1], tiles, to);
     }
     return any;
   }

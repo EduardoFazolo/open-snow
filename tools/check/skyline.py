@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageOps
 from scipy import ndimage as nd
 from scipy.optimize import least_squares
 import sys; from pathlib import Path; sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mountain')); import here  # origin and size of the mountain
-BAKED, WIDE = Path("data/baked"), 2400
+BAKED, WIDE = here.MAPS, 2400
 smooth = lambda t: (lambda q: q * q * (3 - 2 * q))(np.clip(t, 0, 1))
 
 
@@ -61,6 +61,9 @@ class Land:  # heights as the game draws them: B-spline values at the grid point
 
 
 def lambert(lat, lon):
+    if here.CRS != 2154:
+        from pyproj import Transformer
+        return Transformer.from_crs(4326, here.CRS, always_xy=True).transform(lon, lat)
     e, n, c, xs, ys = 0.0818191910428158, 0.7256077650532670, 11754255.4260960, 700000.0, 12655612.0498760
     p, l = math.radians(lat), math.radians(lon)
     iso = math.log(math.tan(math.pi / 4 + p / 2) * ((1 - e * math.sin(p)) / (1 + e * math.sin(p))) ** (e / 2))

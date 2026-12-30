@@ -1,9 +1,11 @@
 // The heavy map files lie beside the code as a GitHub release, never inside git. data/manifest.json says which exact version each commit needs, so old
 // commits keep working. Fetching them needs no login:
-//   node tools/data.mjs get     fetch whatever is missing or different (each file is checked by its SHA-256). "get zermatt", "get all": the fast map of other mountains too (tools/map/tiles.mjs)
+//   node tools/data.mjs get     fetch whatever is missing or different (each file is checked by its SHA-256).
 //   node tools/data.mjs need    the same, but only looks whether they are there and of the right size: a moment. `npm run dev` does it first
 //   node tools/data.mjs put     upload what changed and rewrite the manifest, then commit it (GitHub CLI, for those who may write to the repository)
 //   node tools/data.mjs pack    make data/packed/ (283 MB of disk): only for playing over a line
+// Every other mountain is fetched by itself, by the name of its folder: node tools/data.mjs get zermatt, or `get all`. Its list lies beside its mountain.json (mountains/<id>/maps.json), its maps
+// in mountains/<id>/maps/, packed in mountains/<id>/packed/. put and pack take a name too. With each comes its fast map for the website (tools/map/tiles.mjs).
 // get and put never pack: on the machine itself nothing is gained and the disk stays free. Without data/packed/, or with an old one, the page takes the raw maps (tools/pack.mjs).
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -13,17 +15,32 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { get as getTiles, put as putTiles } from './map/tiles.mjs';
-import { clone, pack } from './pack.mjs';
+import { clone, pack, rulesFor } from './pack.mjs';
 
 const { constants, zstdCompressSync } = zlib;
 if (!zstdCompressSync) {
   console.error(`The maps need Node 22.15 or newer; this is ${process.version}. Get it from https://nodejs.org and run this again.`);
   process.exit(1);
 }
-const DIR = 'data/baked',
-  MANIFEST = 'data/manifest.json',
+const FIRST = JSON.parse(readFileSync('mountains/index.json'))[0],
+  [, , order, id = FIRST] = process.argv,
+  home = id === FIRST;
+if (id === 'all') {
+  // One after another, each as if it had been asked for alone. A mountain without a list has never been sent.
+  for (const m of JSON.parse(readFileSync('mountains/index.json')))
+    if (m === FIRST || order !== 'get' || existsSync(`mountains/${m}/maps.json`)) execFileSync(process.execPath, [process.argv[1], order, m], { stdio: 'inherit' });
+  process.exit();
+}
+if (!/^[\w-]+$/.test(id) || !existsSync(`mountains/${id}/mountain.json`)) {
+  console.error(`There is no mountain "${id}": ${readdirSync('mountains').filter(m => existsSync(`mountains/${m}/mountain.json`)).join(', ')}`);
+  process.exit(1);
+}
+const DIR = home ? 'data/baked' : `mountains/${id}/maps`,
+  PACKED = home ? 'data/packed' : `mountains/${id}/packed`,
+  MANIFEST = home ? 'data/manifest.json' : `mountains/${id}/maps.json`,
   TAG = 'data',
-  HEAVY = 3e6;
+  HEAVY = home ? 3e6 : 0, // the small files of the first mountain are in git
+  wanted = home ? null : JSON.parse(readFileSync(`mountains/${id}/mountain.json`)).maps?.files; // what the game reads; the bakes leave more behind
 const gh = (...a) => execFileSync('gh', a, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).toString();
 const sha = b => createHash('sha256').update(b).digest('hex');
 const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST)) : { files: {} };
@@ -62,20 +79,29 @@ async function bring(name, f, say) {
     } catch (e) {
       say(-came);
       rmSync(path + '.part', { force: true });
-      if (turn === 4) throw Error(`${name} did not arrive (${e.cause?.code ?? e.message}). What is here stays: run "node tools/data.mjs get" again.`);
+      if (turn === 4) throw Error(`${name} did not arrive (${e.cause?.code ?? e.message}). What is here stays: run "node tools/data.mjs get${home ? '' : ` ${id}`}" again.`);
       await new Promise(go => setTimeout(go, 1500 * turn));
     }
   }
 }
+/** Its fast map for the website (public/maps/<id>/), if it has one in the release. Says whether it has. */
+async function fast(quiet) {
+  try {
+    return await getTiles([id], { from: FROM, others: others('public/maps'), quiet });
+  } catch (e) {
+    console.error(e.message);
+    if (!quiet) process.exit(1); // the game runs without it
+  }
+}
 const temp = mkdtempSync(join(tmpdir(), 'open-snow-'));
-if (process.argv[2] === 'put') {
+if (order === 'put') {
   try {
     gh('release', 'view', TAG);
   } catch {
     gh('release', 'create', TAG, '--title', 'Map data', '--notes', 'Packed map files. Fetched by: node tools/data.mjs get');
   }
   const there = new Set(JSON.parse(gh('release', 'view', TAG, '--json', 'assets')).assets.map(a => a.name));
-  for (const name of readdirSync(DIR)) {
+  for (const name of wanted ?? readdirSync(DIR)) {
     const path = join(DIR, name);
     if (statSync(path).size < HEAVY || name.endsWith('.png')) continue;
     const raw = readFileSync(path),
@@ -93,11 +119,17 @@ if (process.argv[2] === 'put') {
     const packed = existsSync(join(temp, asset)) ? statSync(join(temp, asset)).size : manifest.files[name]?.packed;
     manifest.files[name] = { bytes: raw.length, packed, sha256: id, asset };
   }
+  if (wanted) for (const name of Object.keys(manifest.files)) if (!wanted.includes(name)) delete manifest.files[name];
   writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
-  putTiles(process.argv.slice(3), { gh, tag: TAG });
-} else if (process.argv[2] === 'get' || process.argv[2] === 'need') {
+  if (existsSync(`public/maps/${id}/tiles.json`)) putTiles([id], { gh, tag: TAG });
+} else if ((order === 'get' || order === 'need') && !home && !existsSync(MANIFEST)) {
+  if (!(await fast())) {
+    console.error(`The maps of ${id} are not in the release yet. Make them: node tools/mountain/make.mjs ${id}`);
+    process.exitCode = 1;
+  }
+} else if (order === 'get' || order === 'need') {
   mkdirSync(DIR, { recursive: true });
-  const quick = process.argv[2] === 'need',
+  const quick = order === 'need',
     right = (path, f) => existsSync(path) && statSync(path).size === f.bytes && (quick || sha(readFileSync(path)) === f.sha256),
     near = others(DIR),
     nearby = (name, f, path) =>
@@ -128,7 +160,7 @@ if (process.argv[2] === 'put') {
       if (live) process.stdout.write(`\r${line}   `);
       else console.log(line);
     };
-    console.log(`The mountain itself: ${all} MB to fetch, once. It takes ${(sum('bytes') / 1e9).toFixed(1)} GB of disk.`);
+    console.log(`${home ? 'The mountain itself' : id}: ${all} MB to fetch, once. It takes ${(sum('bytes') / 1e9).toFixed(1)} GB of disk.`);
     const one = async () => {
       while (done < list.length) await bring(...list[done++], say);
     };
@@ -141,12 +173,7 @@ if (process.argv[2] === 'put') {
     if (live) process.stdout.write('\n');
   }
   if (!quick || missing.length) console.log('map data ready');
-  try {
-    await getTiles(process.argv.slice(3), { from: FROM, others: others('public/maps'), quiet: quick });
-  } catch (e) {
-    console.error(e.message);
-    if (!quick) process.exit(1); // the game runs without it
-  }
-} else if (process.argv[2] === 'pack') await pack({ others: others('data/packed') });
-else console.log('node tools/data.mjs get | need | put | pack   (pack: 283 MB of disk, only for playing over a line)');
+  await fast(quick);
+} else if (order === 'pack') await pack({ from: DIR, to: PACKED, others: others(PACKED), rules: rulesFor(JSON.parse(readFileSync(join(DIR, 'terrain.json'))).width) });
+else console.log('node tools/data.mjs get | need | put | pack [mountain]   (pack: 283 MB of disk, only for playing over a line)');
 rmSync(temp, { recursive: true, force: true });

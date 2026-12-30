@@ -1,5 +1,5 @@
 // Fetches the large maps packed (283 MB in place of 736) and unpacks them on second cores while they are still coming in. What comes out is bit for bit the raw file.
-// data/packed/ is made by tools/data.mjs from data/baked/ on each machine and lies in no repository. Its index names for each map the packed file and the mark (size and time) of the raw file
+// The packed maps lie in the folder `packed` beside the raw ones (data/packed/ beside data/baked/, mountains/<id>/packed/ beside mountains/<id>/maps/). tools/data.mjs makes it on each machine and it lies in no repository. Its index names for each map the packed file and the mark (size and time) of the raw file
 // it was made from. The server is asked first whether the raw file still carries that mark: a new bake, a missing index or a missing packed file, and the raw file is taken as before.
 // Needs nothing from the game (tests/packed.test.js).
 import { part, pause, pieces, SAME } from './../load.js';
@@ -7,8 +7,7 @@ import { shelf } from '../kept.js';
 
 export const VERSION = 1, // of codec.js: raise it when the bytes change, then everything is packed anew
   MAPS = '/data/baked/',
-  PACKED = '/data/packed/',
-  INDEX = PACKED + 'index.json';
+  beside = maps => maps.replace(/[^/]+\/$/, 'packed/');
 /** Over a line packed, on the machine itself raw: the disk is quicker than any unpacking (all maps there after 1.4 s in place of 1.8). ?packed=1 and ?packed=0 say otherwise, to compare. */
 export const worth = ({ hostname = 'localhost', search = '' } = {}) => {
   const said = /[?&]packed=([01])\b/.exec(search)?.[1];
@@ -104,16 +103,17 @@ export function crew(make = () => new Worker(new URL('./worker.js', import.meta.
   };
 }
 
-/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in data/baked. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
+/** Returns bring(url, options) -> ArrayBuffer like load, for the maps in the folder `at`. load: from loader() in load.js. keep: what came once stays in the browser, packed (src/kept.js); the name of
     a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. came: as in loader. */
-export function packed({ load, keep = shelf(), came = () => {}, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
+export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
+  const dir = beside(at);
   let index = null;
   const read = async () => {
     try {
-      const b = await load(INDEX, { optional: true }),
+      const b = await load(dir + 'index.json', { optional: true }),
         i = b && JSON.parse(new TextDecoder().decode(b));
       if (i?.version !== VERSION) return {};
-      keep.tidy(Object.values(i.files).map(f => PACKED + f.file)); // first the old ones go, then there is room
+      keep.tidy(Object.values(i.files).map(f => dir + f.file)); // first the old ones go, then there is room
       return i.files;
     } catch {
       return {}; // half written or not ours: raw files
@@ -121,7 +121,7 @@ export function packed({ load, keep = shelf(), came = () => {}, hands = crew(), 
   };
   /** The raw file out of its packed one, or null when that is not there or cannot be read. */
   async function unpack(f) {
-    const url = PACKED + f.file,
+    const url = dir + f.file,
       size = f.parts.reduce((a, b) => a + b, 0),
       out = new Uint8Array(f.bytes),
       open = [];
@@ -186,7 +186,7 @@ export function packed({ load, keep = shelf(), came = () => {}, hands = crew(), 
     return whole ? out.buffer : null;
   }
   return async function bring(url, options = {}) {
-    const f = (await (index ??= read()))[url.slice(MAPS.length)];
+    const f = (await (index ??= read()))[url.slice(at.length)];
     if (!f) return load(url, options);
     const awake = hands.begin();
     try {

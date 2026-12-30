@@ -1,0 +1,11 @@
+{
+  "name": "Val d’Isère and Tignes",
+  "about": "Two villages round one lake, up to the ice of the Grande Motte.",
+  "country": "FR",
+  "latitude": 45.458,
+  "longitude": 6.955,
+  "hours": 1,
+  "grid": {"parallel": 46.5, "meridian": 3},
+  "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4100 },
+  "survey": { "crs": 2154, "origin": [1009000, 6492000], "near": [1000000, 6484000, 1018000, 6500000], "heights": [400, 4100], "from": ["ign", "ignplain", "aosta", "tinitaly", "canopy", "copernicus"] }
+}

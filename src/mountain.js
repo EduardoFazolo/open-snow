@@ -26,7 +26,8 @@ export const mountain = {
   own: [],
   ...told,
   // Where its maps lie, how high the wide and the far one begin and how much one step of their 16 bits is, and a height no summit reaches.
-  maps: { at: `${folder}maps/`, wide: [0, 0.075], far: [0, 0.075], files: null, ...told.maps },
+  // `base`: from where the heights of the near map are counted, for `pack` in src/ground.js has room for 4095 m.
+  maps: { at: `${folder}maps/`, wide: [0, 0.075], far: [0, 0.075], base: 0, files: null, ...told.maps },
 };
 mountain.maps.top ??= Math.ceil(mountain.maps.wide[0] + 65535 * mountain.maps.wide[1]);
 

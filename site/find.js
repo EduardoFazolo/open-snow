@@ -61,6 +61,11 @@ export class Finder {
       if (r) Object.assign(r, { ready: m, also: [r.name, ...r.also], name: m.name });
       else this.resorts.push({ km: m.km ?? [0, 0, 0, 0], long: m.long ?? 0, lands: [m.land].filter(Boolean), region: '', part: null, also: [], peaks: [], ...m, i: 0, ready: m });
     }
+    // Smaller resorts on the same map lead to it: their names, villages and summits become its own.
+    for (const r of this.resorts.filter(r => r.ready?.holds)) {
+      const { holds } = r.ready, on = o => o !== r && !o.ready && holds.includes(o.name) && hypot(o.lon - r.lon, o.lat - r.lat) < 0.5; // prettier-ignore
+      for (const o of this.resorts.filter(on)) (o.held = r), r.also.push(o.name, ...o.also), r.peaks.push(...o.peaks), (r.lands = [...new Set([...r.lands, ...o.lands])]); // prettier-ignore
+    }
     this.landWords = Object.fromEntries(Object.entries(index.lands).map(([c, names]) => [c, [...new Set(names.flatMap(words))]]));
     for (const r of this.resorts) {
       const up = r.part === null ? null : this.resorts[r.part];
@@ -90,7 +95,7 @@ export class Finder {
   }
   /** The best known ones, those with a map first. */
   known(max = 8) {
-    return [...this.resorts].sort((a, b) => !!b.ready - !!a.ready || a.i - b.i).slice(0, max).map(resort => ({ resort })); // prettier-ignore
+    return this.resorts.filter(r => !r.held).sort((a, b) => !!b.ready - !!a.ready || a.i - b.i).slice(0, max).map(resort => ({ resort })); // prettier-ignore
   }
   /** [{ resort, why }]: why is another name, a village or a summit he typed, when that is not in the name itself. */
   find(text, max = 40) {
@@ -104,6 +109,7 @@ export class Finder {
   #look(wanted, text, loose) {
     const whole = plain(text), out = []; // prettier-ignore
     for (const r of this.resorts) {
+      if (r.held) continue;
       let cost = 0;
       for (const t of wanted) {
         let best = 9;

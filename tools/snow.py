@@ -7,10 +7,17 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 HALF = dict(novice=13, easy=13, intermediate=14, advanced=12, expert=10); U = np.arange(-36, 37); DEEP = 1.5  # how much snow a groomer pushes out over the edge. 4 m made banks of 45 degrees the survey does not have; 1.3 to 1.8 fits the slope under the board in the reference film best (646 seconds, mean error 3.2 degrees against 4.1)
 
+def bands(H, halo, rows=1000):
+    """A wide mountain a strip at a time, bit for bit the same as whole: what to write, what to read for it, and where the one lies in the other. `halo` is how far a filter reaches."""
+    for a in range(0, H, rows): b = min(a + rows, H); c, d = max(a - halo, 0), min(b + halo, H); yield slice(a, b), slice(c, d), slice(a - c, b - c)
+
 def lay(ground, slope):
     """A metre of settled snow. Wind fills small hollows and thins the crests, by a bounded amount: shape survives."""
-    hold = np.clip((56 - slope) / 18, 0, 1); near = nd.gaussian_filter(ground, 1.5) - ground; wide = nd.gaussian_filter(ground, 7.0) - ground
-    return ground + hold * (1.05 + np.clip(0.55 * near, -0.35, 0.8) + np.clip(0.22 * wide, -0.5, 1.3))
+    out = np.empty_like(ground)
+    for to, of, at in bands(len(ground), 32):
+        g = ground[of]; hold = np.clip((56 - slope[of]) / 18, 0, 1); near = nd.gaussian_filter(g, 1.5) - g; wide = nd.gaussian_filter(g, 7.0) - g
+        out[to] = (g + hold * (1.05 + np.clip(0.55 * near, -0.35, 0.8) + np.clip(0.22 * wide, -0.5, 1.3)))[at]
+    return out
 
 def sections(pts, step, smooth):
     p = np.asarray(pts, float); keep = np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .05]; p = p[keep]
@@ -61,13 +68,16 @@ def faults(ground, height, lines, west, north, step=2):
     for p in lines.values():
         a = sections(p, step, 1)
         if a is not None: c, r = ((a[0] - [west, north]) / step).astype(int).T; k = (c >= 0) & (c < W) & (r >= 0) & (r < H); line[r[k], c[k]] = True
-    near = nd.binary_dilation(line, iterations=18); ha = step * step / 1e4; hang = nd.maximum_filter(height - ground, 3) > 4.5
-    return dict(banks=round(float((near & (tilt(height) > nd.maximum_filter(tilt(ground), 5) + .18)).sum() * ha), 2), hanging=round(float((near & hang).sum() * ha), 2), dug=round(float((near & (height < ground - .3)).sum() * ha), 2))
+    near = nd.binary_dilation(line, iterations=18); ha = step * step / 1e4; found = np.zeros(3, int)
+    for to, of, at in bands(H, 6):
+        g, h, n = ground[of], height[of], near[to]
+        found += [(n & m[at]).sum() for m in (tilt(h) > nd.maximum_filter(tilt(g), 5) + .18, nd.maximum_filter(h - g, 3) > 4.5, h < g - .3)]
+    return {k: round(float(v * ha), 2) for k, v in zip(("banks", "hanging", "dug"), found)}
 
 def skied(deck, slope, canopy, step=2):
     """Nobody stays on a 26 m strip. All gentle open ground beside a run gets ridden, thinning out with distance."""
     free = (nd.gaussian_filter(slope, 2) < 22) & (canopy < 2); near = deck > .5; out = deck.copy()
-    for reach, much in ((14, 1.0), (14, .85), (14, .6), (12, .35)): near = nd.binary_dilation(near, np.ones((3, 3), bool) if reach == 12 else None, iterations=reach, mask=free | near); out = np.maximum(out, near * much)
+    for reach, much in ((14, 1.0), (14, .85), (14, .6), (12, .35)): near = nd.binary_dilation(near, np.ones((3, 3), bool) if reach == 12 else None, iterations=reach, mask=free | near); np.maximum(out, much, out=out, where=near)
     return nd.gaussian_filter(out, 2.5)
 
 def in_town(groomed, runs, streets, houses, west, north, step):
@@ -94,7 +104,7 @@ def fill_in(m, along=3, across=2):
     k = np.arange((m.shape[1] - 1) * across + 1) / across; i = np.minimum(k.astype(int), m.shape[1] - 2); t = k - i; return m[:, i] * (1 - t) + m[:, i + 1] * t
 
 def groom(ground, off, runs, west, north, step=2, slope=None):
-    H, W = ground.shape; N = H * W; num = np.zeros(N); den = np.zeros(N); flat = np.zeros(N); lines = {}; moved = []
+    H, W = ground.shape; N = H * W; num = np.zeros(N); den = np.zeros(N); flat = np.zeros(N, np.uint8); lines = {}; moved = []
     # Samples fall anywhere inside a 2 m cell. Each is measured against the snow at its own spot: averaging plain heights put a comb of 40 cm steps on every steep bank.
     def sample(p, of=ground): return nd.map_coordinates(of, [(p[..., 1] - north) / step - .5, (p[..., 0] - west) / step - .5], order=1, mode="nearest").astype(float)
     for r in runs:
@@ -126,11 +136,20 @@ def groom(ground, off, runs, west, north, step=2, slope=None):
                 ok = (c + dc >= 0) & (c + dc < W) & (rr + dr >= 0) & (rr + dr < H); uq, inv = np.unique((f + dr * W + dc)[ok], return_inverse=True); v = (w_ * near_)[ok]
                 num[uq] += np.bincount(inv, up[ok] * v); den[uq] += np.bincount(inv, v)
             ok = (d_ > .5) & (x_ > west) & (z_ > north) & (x_ < west + W * step) & (z_ < north + H * step); flat[(((z_[ok] - north) / step).astype(int)) * W + ((x_[ok] - west) / step).astype(int)] = 1  # any pass over a cell counts: the arms of a hairpin overlap
-    base = np.where(den > 0, num / np.maximum(den, 1e-9), 0).reshape(H, W); D = den.reshape(H, W); a = nd.gaussian_filter(D, .6); rise = nd.gaussian_filter(base * D, .6) / np.maximum(a, 1e-6); k = np.clip(a / .06, 0, 1)
-    print("runs", len(runs), "moved sideways on average", round(float(np.mean(moved)), 1), "m"); rise = np.minimum(rise * k, np.maximum(off, ground + 2.6) - off); tilt = lambda m: np.hypot(*np.gradient(m, step)); most = nd.maximum_filter(tilt(ground), 5) + .10; worked = nd.binary_dilation(k > 0, iterations=3)
+    print("runs", len(runs), "moved sideways on average", round(float(np.mean(moved)), 1), "m"); tilt = lambda m: np.hypot(*np.gradient(m, step))
+    num = num.reshape(H, W); den = den.reshape(H, W); most = np.empty((H, W), ground.dtype); worked = np.empty((H, W), bool); full = np.empty((H, W))  # `full`: the snow with what the groomers did
+    for to, of, at in bands(H, 8):
+        D = den[of]; base = np.where(D > 0, num[of] / np.maximum(D, 1e-9), 0); a = nd.gaussian_filter(D, .6); rise = nd.gaussian_filter(base * D, .6) / np.maximum(a, 1e-6); k = np.clip(a / .06, 0, 1)
+        full[to] = np.minimum(rise * k, np.maximum(off[of], ground[of] + 2.6) - off[of])[at]; most[to] = (nd.maximum_filter(tilt(ground[of]), 5) + .10)[at]; worked[to] = nd.binary_dilation(k > 0, iterations=3)[at]
+    del den; rise, spare = full, num; del full, num
     for _ in range(14):  # where two arms of a run meet, their snow may leave a seam. No snow is ever steeper than the ground round it: soften what we added until that holds
-        bad = worked & (tilt(off + rise) > most)
-        if not bad.any(): break
-        soft = np.clip(nd.gaussian_filter(nd.binary_dilation(bad).astype(float), 1.5) * 1.6, 0, 1); rise = rise * (1 - soft) + nd.gaussian_filter(rise, 2) * soft
-    rise = np.maximum(rise, np.minimum(off, ground + .15) - off)  # and a machine never digs into the bare ground
-    return off + rise, nd.gaussian_filter(flat.reshape(H, W), .8), lines
+        seams = 0
+        for to, of, at in bands(H, 10, 250):
+            r = rise[of]; bad = worked[of] & (tilt(off[of] + r) > most[of])
+            if bad.any(): soft = np.clip(nd.gaussian_filter(nd.binary_dilation(bad).astype(float), 1.5) * 1.6, 0, 1); r = r * (1 - soft) + nd.gaussian_filter(r, 2) * soft; seams += 1
+            spare[to] = r[at]
+        rise, spare = spare, rise
+        if not seams: break
+    del spare
+    for to, _, _ in bands(H, 0): o = off[to]; rise[to] = o + np.maximum(rise[to], np.minimum(o, ground[to] + .15) - o)  # and a machine never digs into the bare ground
+    return rise, nd.gaussian_filter(flat.reshape(H, W), .8, output=float), lines

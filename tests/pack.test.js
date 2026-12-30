@@ -22,5 +22,9 @@ test('the packed ground is the same ground: a millimetre on slopes, a few on cli
   assert.ok(gentle < 0.0015, `gentle ${gentle}`);
   assert.ok(cliff < 0.006, `cliff ${cliff}`);
   assert.ok(slope < 0.001, `slope ${slope}`);
+  // The same mountain 2400 m higher up, above 4096 m, counted from a height below its valley.
+  const high = make(); high.data = high.data.map(v => v + 2400);
+  const top = high.at(299, 259); high.pack(4000);
+  assert.ok(top > 4800 && Math.abs(high.at(299, 259) - top) < 0.006 && Math.abs(high.sample(0, 60).y - plain.sample(0, 60).y - 2400) < 0.0015);
   for (const [i, j] of [[0, 0], [63, 64], [64, 63], [299, 259], [128, 1]]) assert.ok(Math.abs(plain.at(i, j) - packed.at(i, j)) < 0.006);
 });

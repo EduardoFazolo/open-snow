@@ -40,8 +40,20 @@ def fewer(p, off=1.6):
     return p[sorted(keep)]
 
 
-def seat(runs, high, lens, aspect, box, a=None, p=0.9):
-    """Where one stands to have the runs in the given part of the picture (-1..1: left, right, bottom, top), as near as that allows. Without a: so that the resort is longest upwards, uphill."""
+def landmarks(land, runs):
+    """Summits everybody knows the place by: nothing within 10 km is as high, and a run comes within 4 km."""
+    west, north, cell, a = next(l for l in land.layers[0] if l[2] >= 90)
+    x, z = west + (np.arange(a.shape[1]) + 0.5) * cell, north + (np.arange(a.shape[0]) + 0.5) * cell
+    q, out = np.concatenate([np.array(r["pts"], "f8") for r in runs]), []
+    for p in land.resort.get("peaks", []):
+        ele, far = float(p.get("ele") or 0), np.hypot(x[None] - p["x"], z[:, None] - p["z"])
+        if np.hypot(q[:, 0] - p["x"], q[:, 2] - p["z"]).min() < 4000 and not ((a > ele - 20) & (far > 400) & (far < 10000)).any():
+            out.append(p | {"ele": ele})
+    return out
+
+
+def seat(runs, high, lens, aspect, box, a=None, p=0.9, marks=()):
+    """Where one stands to have the runs in the given part of the picture (-1..1: left, right, bottom, top), as near as that allows. Without a: so that the resort is longest upwards, uphill. marks: summits that must be in it too."""
     q = np.concatenate([np.array(r["pts"], "f8") for r in runs if r["level"] != "free"])
     c = q.mean(0)
     if a is None:
@@ -55,13 +67,30 @@ def seat(runs, high, lens, aspect, box, a=None, p=0.9):
         f = np.array([at[0], o[1] - np.sin(p) * d, at[1]]) - o
         f /= np.linalg.norm(f)
         right = np.array([-f[2], 0, f[0]]) / np.hypot(f[0], f[2])
-        v = q - o
-        w = v @ f
-        s = [np.percentile(k, (5, 95)) for k in (v @ right / w / t / aspect, v @ np.cross(right, f) / w / t)]
+        put = lambda v: (v @ right / (v @ f) / t / aspect, v @ np.cross(right, f) / (v @ f) / t)
+        s = [np.percentile(k, (5, 95)) for k in put(q - o)]
+        if len(marks):
+            s = [np.array([min(k[0], m.min() - more), max(k[1], m.max() + more)]) for k, m, more in zip(s, put(marks - o), (0.14, 0))]  # its name has a width
         d *= max((s[0][1] - s[0][0]) / (box[1] - box[0]), (s[1][1] - s[1][0]) / (box[3] - box[2])) ** 0.5
         r, u = (s[0].sum() - box[0] - box[1]) / 2 * d * 0.3 * aspect, (s[1].sum() - box[2] - box[3]) / 2 * d * 0.4
         at += [np.cos(a) * r + np.sin(a) * u, np.sin(a) * r - np.cos(a) * u]
     return {"x": round(float(at[0])), "z": round(float(at[1])), "d": round(d), "a": round(a, 3), "p": p}
+
+
+def globe(survey, box):
+    """From the globe to the map: x = the sum of these six times 1, u, v, u*u, u*v, v*v, with u and v degrees of longitude and latitude from `at`; z the same. Right to a hand's breadth."""
+    from pyproj import Transformer  # tools/mountain/make.mjs keeps a python that has it: PYTHON=<it> in tools/map/make.sh
+
+    back = Transformer.from_crs(survey["crs"], 4326, always_xy=True)
+    x, z = (a.ravel() for a in np.meshgrid(np.linspace(box[0], box[2], 9), np.linspace(box[1], box[3], 9)))
+    lon, lat = (np.array(a) for a in back.transform(survey["origin"][0] + x, survey["origin"][1] - z))
+    at = [round(float(a.mean()), 5) for a in (lon, lat)]
+    u, v = lon - at[0], lat - at[1]
+    terms = np.c_[u * 0 + 1, u, v, u * u, u * v, v * v]
+    way = [np.linalg.lstsq(terms, q, rcond=None)[0] for q in (x, z)]
+    off = max(np.abs(terms @ w - q).max() for w, q in zip(way, (x, z)))
+    assert off < 0.5, f"the globe is {off:.1f} m off"
+    return {"at": at, "x": [round(float(c), 2) for c in way[0]], "z": [round(float(c), 2) for c in way[1]]}
 
 
 def main():
@@ -122,13 +151,15 @@ def main():
             o["n"] = n
     ends = [p[1] for r in runs if r["level"] != "free" for p in (r["pts"][0], r["pts"][-1])] + [p[1] for l in lifts for p in l["pts"]]
     place = lambda x, z: round(float(high(np.array([[x, z]], "f8"))[0]))
-    peaks = [{"name": p["name"], "ele": round(float(p.get("ele") or 0)), "x": round(p["x"]), "y": place(p["x"], p["z"]), "z": round(p["z"])} for p in land.resort.get("peaks", [])]
+    great = landmarks(land, runs)
+    peaks = [{"name": p["name"], "ele": round(float(p.get("ele") or 0)), "x": round(p["x"]), "y": place(p["x"], p["z"]), "z": round(p["z"])} | ({"great": 1} if any(p["name"] == q["name"] for q in great) else {}) for p in land.resort.get("peaks", [])]
     spots = [{"name": n, "x": round(x), "y": place(x, z), "z": round(z)} for n, x, z in about.get("places", [])]
     told = {
         "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": about.get("hours", round(about["longitude"] / 15)), "grid": about.get("grid"),
         "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box],
+        "globe": globe(about["survey"], land.box),
         "view": about.get("overview") or seat(runs, high, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),
-        "tall": seat(runs, high, 62, 0.46, (-0.84, 0.84, -0.56, 0.56)),
+        "tall": seat(runs, high, 62, 0.46, (-0.84, 0.84, -0.56, 0.56), marks=np.array([[p["x"], p["ele"], p["z"]] for p in great], "f8").reshape(-1, 3)),
         "runs": runs, "lifts": lifts, "peaks": peaks, "places": spots,
     }  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)

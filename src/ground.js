@@ -2,7 +2,7 @@
 // B-spline over the same numbers, so what you see is what you ride.
 export class Ground {
   constructor(meta, heights, control) {
-    Object.assign(this, { w: meta.width, h: meta.height, step: meta.step, west: meta.west, north: meta.north });
+    Object.assign(this, { w: meta.width, h: meta.height, step: meta.step, west: meta.west, north: meta.north, base: 0 });
     this.data = heights;
     this.control = control; // control: RGBA bytes at half the height resolution
     this.cw = this.w >> 1;
@@ -15,8 +15,10 @@ export class Ground {
   }
   /** Half the memory: two bytes a height, in tiles of 64 that each know their own lowest point and how much they rise. On a gentle slope that is good
       to a millimetre, on a cliff of 500 m to four. Every tile repeats the edge of its neighbours, so one look at a place never needs two tiles.
-      A tile is 68 wide: 67 heights and in the last column its lowest point and its rise, in sixteenths of a metre. The chip gets the very same numbers. */
-  pack() {
+      A tile is 68 wide: 67 heights and in the last column its lowest point and its rise, in sixteenths of a metre
+      over `base`: two bytes of them end 4096 m higher up. The chip gets the very same numbers. */
+  pack(base = 0) {
+    this.base = base;
     this.low = this.#lowest();
     const { w, h, data } = this,
       across = Math.ceil(w / 64),
@@ -37,14 +39,15 @@ export class Ground {
             if (v > high) high = v;
           }
         }
-        const l = Math.max(Math.floor(low * 16), 0),
-          rise = Math.max(Math.ceil(high * 16) - l, 1),
+        const l = Math.max(Math.floor((low - base) * 16), 0),
+          rise = Math.max(Math.ceil((high - base) * 16) - l, 1),
+          floor = l / 16 + base,
           k = 65535 / (rise / 16),
           at = b * 68 * W + a * 68;
         for (let j = 0; j < 67; j++) {
           const o = Math.min(Math.max(b * 64 - 1 + j, 0), h - 1) * w,
             t = at + j * W;
-          for (let i = 0; i < 67; i++) tiles[t + i] = (data[o + col[i]] - l / 16) * k + 0.5;
+          for (let i = 0; i < 67; i++) tiles[t + i] = (data[o + col[i]] - floor) * k + 0.5;
         }
         tiles[at + 67] = l;
         tiles[at + W + 67] = rise;
@@ -92,7 +95,7 @@ export class Ground {
     if (!this.tiles) return this.data[j * this.w + i];
     const { tiles, tw } = this,
       o = (j >> 6) * 68 * tw + (i >> 6) * 68;
-    return tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
+    return this.base + tiles[o + 67] / 16 + (tiles[o + ((j & 63) + 1) * tw + (i & 63) + 1] * tiles[o + tw + 67]) / 1048560;
   }
   ways = null; // what lies underfoot in a village at x, z: 0 snow as anywhere, 1 snow pressed firm by cars and boots, 2 a road without any (src/snow/ways.js)
   snow = null; // what kind of snow lies where, now (src/snow/state.js); nobody asks it in a film
@@ -123,7 +126,7 @@ export class Ground {
       const o = (j >> 6) * 68 * tw + (i >> 6) * 68;
       from = o + (j & 63) * tw + (i & 63);
       row1 = tw;
-      low = tiles[o + 67] / 16;
+      low = this.base + tiles[o + 67] / 16;
       unit = tiles[o + tw + 67] / 1048560; // sixteenths of a metre, over 65535 steps
     }
     for (let r = 0; r < 4; r++) {

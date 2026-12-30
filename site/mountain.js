@@ -255,12 +255,14 @@ async function flat() {
   poster.remove();
   matchMedia('(orientation:portrait)').addEventListener('change', () => paper().catch(() => {}));
 }
-let known;
+let known, lost = 0; // prettier-ignore
 const told = new Promise(r => (known = r)),
   offline = async k => {
+    lost++;
     $('#note').textContent = words.offline;
     await Promise.race([wait(Math.min(1500 * 2 ** k, 20000)), new Promise(r => addEventListener('online', r, { once: true }))]);
-    $('#note').textContent = '';
+    lost--;
+    setTimeout(() => lost || ($('#note').textContent = ''), 600); // two ask at once: the words stay until nobody waits any more, or they blink
   };
 async function open() {
   sky = new DayRing($('#sky'), { about: card, hour: +(q.get('hour') ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore

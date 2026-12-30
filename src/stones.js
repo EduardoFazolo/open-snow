@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
 import { looks, seen } from './looks.js';
+import { mountain, wgsl } from './mountain.js';
 import {
   Fn,
   If,
@@ -59,7 +60,7 @@ const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056
 /** The game's own ground (cubic B-spline over the 2 m map), so banked snow meets it exactly. */
 const underFn = wgslFn(`fn stoneGround(p: vec2<f32>, tex: texture_2d<f32>, sm: sampler, area: vec4<f32>) -> vec3<f32> {
   let q = clamp((p - area.xy) * 0.5 - 0.5, vec2<f32>(1.0), vec2<f32>(textureDimensions(tex) / 68u * 64u) - 3.0); let i = vec2<i32>(floor(q)); let f = q - floor(q);
-  let tile = (i >> vec2<u32>(6u)) * 68; let k = tile + (i & vec2<i32>(63)); let low = stoneTwo(tex, tile + vec2<i32>(67, 0)) / 16.0; let unit = stoneTwo(tex, tile + vec2<i32>(67, 1)) / 1048560.0; // see Ground.pack
+  let tile = (i >> vec2<u32>(6u)) * 68; let k = tile + (i & vec2<i32>(63)); let low = stoneTwo(tex, tile + vec2<i32>(67, 0)) / 16.0${mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : ''}; let unit = stoneTwo(tex, tile + vec2<i32>(67, 1)) / 1048560.0; // see Ground.pack
   let s = 1.0 - f; let wa = s * s * s / 6.0; let wb = (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0; let wc = (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0; let wd = f * f * f / 6.0;
   let da = -0.5 * s * s; let db = 1.5 * f * f - 2.0 * f; let dc = -1.5 * s * s + 2.0 * s; let dd = 0.5 * f * f;
   let wx = vec4<f32>(wa.x, wb.x, wc.x, wd.x); let dx = vec4<f32>(da.x, db.x, dc.x, dd.x); let wy = vec4<f32>(wa.y, wb.y, wc.y, wd.y); let dy = vec4<f32>(da.y, db.y, dc.y, dd.y); var o = vec3<f32>(0.0);

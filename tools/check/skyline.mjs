@@ -1,7 +1,7 @@
 // A photograph against the game: solve where it was taken, take the same picture in the game, lay the skylines over each other.
 //   node tools/check/skyline.mjs solve <name> <photo.jpg> '{"east":952312,"north":6438381,"look":[945005,6430535],"f35":293.7,"free":150,"hour":11.6}'   half a minute, no browser
 //   bash tools/turn.sh node tools/check/skyline.mjs <port> <name>     the game picture and the overlay
-// east, north (Lambert-93) or lat, lon: the standpoint. free: how many metres it may be wrong. search: try standpoints this far around.
+// MOUNTAIN=<id> chooses another mountain. east, north (in the grid of its survey) or lat, lon: the standpoint. free: how many metres it may be wrong. search: try standpoints this far around.
 // look: a summit near the middle. f35: 36 mm * focal length / sensor width. skip: [[0.8, 1]] parts of the width hidden by cloud. hour: clock time.
 // Writes shots/sky_<name>_photo.jpg, _game.png, _lines.jpg (red photo, yellow heights, blue game) and .json (camera, errors in pixels and metres, 40 pieces along the width).
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import puppeteer from '../chrome.mjs';
 const [, , port, name, photo, spec] = process.argv;
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   out = `shots/sky_${name}`;
-const py = (...a) => execFileSync('python3', ['tools/check/skyline.py', ...a], { stdio: 'inherit' });
+const py = (...a) => execFileSync(process.env.PYTHON ?? 'python3', ['tools/check/skyline.py', ...a], { stdio: 'inherit' });
 mkdirSync('shots', { recursive: true });
 if (port === 'solve') {
   py('solve', photo, out, spec);
@@ -32,9 +32,9 @@ const b = await puppeteer.launch({
 try {
   const p = await b.newPage();
   p.on('pageerror', e => console.log('ERR', String(e.stack ?? e).slice(0, 700)));
-  await p.goto(`http://localhost:${port}/?test&scale=1`);
+  await p.goto(`http://localhost:${port}/?test&scale=1${process.env.MOUNTAIN ? `&mountain=${process.env.MOUNTAIN}` : ''}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
-  await p.addStyleTag({ content: '#ui{opacity:0!important}' });
+  await p.addStyleTag({ content: '#ui{opacity:0!important;transition:none!important}' });
   if (process.env.JS) await p.evaluate(process.env.JS); // for example JS='game.weather.set({ air: 0.4 })'
   await p.evaluate(
     async (c, hour) => {
@@ -50,6 +50,7 @@ try {
       P.start(c.x, c.z, yaw, 0);
       P.figure.root.visible = false;
       g.spray.mesh.visible = false;
+      g.resort.group.visible = false; // a photographer stands on a terrace: houses, trees and lifts are in the way, and only the crest counts
       for (let i = 0; i < 40; i++) {
         P.paused = true;
         P.at.set(c.x, c.y, c.z);

@@ -127,6 +127,9 @@ Pixels of a 2400 px wide picture. "Game": the crest found in the game's own pict
 | Grand Teton, Mount Owen, Teewinot | from the upper slopes of Jackson Hole | not fitted | by eye: summit by summit; the detailed rock is still missing |
 | Nez Perce and Grand Teton | from Jackson Hole, looking north | not fitted | by eye: summit by summit |
 | Teewinot | from the valley floor | not fitted | by eye: the same teeth in the same order |
+| Mount Yotei | from the runs above Hirafu, 55 mm and 21 mm | not fitted | by eye: the crater rim, its gullies and the hills on both sides, line on line |
+| Niseko Annupuri | from Hanazono | not fitted | by eye: the same ridge |
+| Sea of Japan | from the summit of Annupuri | no photograph | drawn as water; the coast as in the survey |
 
 Snow brighter than the sky leaves the finder no edge. There, name the summits instead: a winter picture from Planpraz over Chamonix was solved from six of them (Midi, Tacul, Maudit, Mont Blanc, Goûter twice), which all lay within 6 px but the round Dôme du Goûter (14 px sideways, where its top is hard to point at).
 The place written beside that picture was the summit of the Brévent, 1.5 km away and 400 m too high: a fit that runs away is more often a wrong place than a wrong mountain.

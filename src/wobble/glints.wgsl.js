@@ -69,6 +69,8 @@ var<workgroup> outside1: bool;
   // At speed the ones close by cross the picture so fast that nobody could follow them: a new crowd every picture is only flicker. They fade the further they come from picture to picture, and what is left is a short dash; the ones that stay in sight stay as bright as ever.
   let then = place + E.was.xyz; let z0 = -dot(then, E.was2.xyz); let half1 = E.view.xy * 0.5; let pb = b.xy / b.z * half1; var pa = pb;
   if (z0 > 0.05 && E.sunC.w > 0.0) { let up0 = cross(E.was2.xyz, E.was1.xyz); pa = mix(pb, vec2<f32>(dot(then, E.was1.xyz) / E.right.w, dot(then, up0) / E.up.w) / z0 * half1, E.sunC.w * 0.12); }
+  // A glint is never painted smaller than a point. Where the picture has fewer of them (a phone), each covers more of the view and must shine that much less, or fine sparkle becomes white confetti. 1000: as many as on a computer's screen, there nothing changes.
+  let few = min(1.0, E.back.w / 1000.0); let round2 = disc * disc * 0.25; color *= (round2 + 0.4 * few * few) / (round2 + 0.4);
   let run = length(pb - pa); color *= disc / (disc + run) / (1.0 + run / max(E.sunC.w * 0.12, 1e-3) / (5.0 * disc)); if (max(color.r, max(color.g, color.b)) < 0.02) { return; }
   let n = atomicAdd(&todo.count, 1u); if (n >= ${MOST}u) { return; }
   dots[n] = Dot(vec4<f32>(pa, pb), vec4<f32>(color * E.deep.w, disc)); }`;

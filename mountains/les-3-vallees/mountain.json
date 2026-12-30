@@ -7,6 +7,6 @@
   "hours": 1,
   "grid": {"parallel": 46.5, "meridian": 3},
   "maps": { "wide": [200, 0.07], "far": [-10, 0.075], "top": 4000 },
-  "places": [["Val Thorens", 683, 6127], ["Courchevel", 4217, -6952], ["Les Ménuires", -2844, 3355], ["Courchevel Moriond", 5577, -7434], ["Saint-Martin-de-Belleville", -5799, -2686], ["Brides-les-Bains", -1305, -10971], ["Le Laitelet", -124, -2318], ["Bozel", 5006, -10132], ["Meribel-les-Allues", -1050, -5040]],
+  "places": [["Val Thorens", 683, 6127], ["Courchevel", 4217, -6952], ["Les Ménuires", -2844, 3355], ["Courchevel Moriond", 5577, -7434], ["Saint-Martin-de-Belleville", -5799, -2686], ["Brides-les-Bains", -1305, -10971], ["Méribel-Mottaret", -124, -2318], ["Bozel", 5006, -10132], ["Méribel", -1050, -5040]],
   "survey": { "crs": 2154, "origin": [980000, 6479000], "near": [972000, 6468000, 988000, 6490000], "heights": [300, 4100], "from": ["ign", "ignplain", "tinitaly", "canopy", "copernicus"] }
 }

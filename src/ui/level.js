@@ -1,9 +1,5 @@
-// The colours of the runs, as on the signs of the resort.
-export const LEVEL = {
-  novice: '#3f9b57',
-  easy: '#2f74c8',
-  intermediate: '#c8372f',
-  advanced: '#1d1d1f',
-  expert: '#1d1d1f',
-  freeride: '#c98a1b',
-};
+// The colours of the runs, as on the signs of this resort.
+import { mountain } from '../mountain.js';
+import { signs } from '../signs.js';
+const INK = { green: '#3f9b57', blue: '#2f74c8', red: '#c8372f', black: '#1d1d1f' };
+export const LEVEL = { ...Object.fromEntries(Object.entries(signs(mountain.country)).map(([level, colour]) => [level, INK[colour]])), freeride: '#c98a1b' };

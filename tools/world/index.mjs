@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { plain, words } from '../../site/words.js';
+import { COLOURS, SIGNS } from '../../src/signs.js';
 
 const [, , raw, fresh] = process.argv;
 if (!raw) throw new Error('node tools/world/index.mjs <raw folder outside the repository> [fresh]');
@@ -45,13 +46,7 @@ function names(name) {
   const best = all.find(n => LATIN.test(n) && /\p{L}/u.test(n)) ?? all[0];
   return [best.replace(/\s+/g, ' '), ...all.filter(n => n !== best)];
 }
-// What a colour on the sign means differs: a blue run in America is a red one in Europe. Here stands the colour that is really on the signs.
-const COLOUR = {
-    europe: { novice: 0, easy: 1, intermediate: 2, advanced: 3, expert: 3, extreme: 3 },
-    north_america: { novice: 0, easy: 0, intermediate: 1, advanced: 3, expert: 3, extreme: 3 },
-    japan: { novice: 0, easy: 0, intermediate: 2, advanced: 3, expert: 3, extreme: 3 },
-  },
-  ring = g => (g.type === 'Point' ? [g.coordinates] : g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates.flatMap(p => p[0]) : []),
+const ring = g => (g.type === 'Point' ? [g.coordinates] : g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates.flatMap(p => p[0]) : []),
   frame = r => (r.frame ??= r.pts.reduce(([a, b, c, d], [x, y]) => [min(a, x), min(b, y), max(c, x), max(d, y)], [180, 90, -180, -90])),
   inside = (g, [x, y]) =>
     (g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []).some(([r]) => {
@@ -67,8 +62,8 @@ for (const { geometry, properties: p } of areas.features) {
     km = [0, 0, 0, 0];
   let other = 0;
   for (const [k, v] of Object.entries(runs)) {
-    const c = COLOUR[p.runConvention]?.[k];
-    c === undefined ? (other += v.lengthInKm) : (km[c] += v.lengthInKm);
+    const c = SIGNS[p.runConvention]?.[k === 'extreme' ? 'expert' : k];
+    c ? (km[COLOURS.indexOf(c)] += v.lengthInKm) : (other += v.lengthInKm);
   }
   const all = km.reduce((a, b) => a + b) + other;
   if (!lifts || !all) continue; // nothing to ride, or nobody has drawn it yet

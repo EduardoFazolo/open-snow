@@ -1,9 +1,12 @@
 # about.py <mountain> [out]: public/maps/<mountain>/map.json, all that is written on a map: runs, lifts, peaks, places, and the numbers the page needs for its sun and its first view.
-import json, pathlib, re, sys
+import json, pathlib, re, subprocess, sys
 import numpy as np
 from lib import REPO, Land
 
-COLOUR = {"novice": "green", "easy": "blue", "intermediate": "red", "advanced": "black", "expert": "black", "freeride": "free", "extreme": "free"}
+def colours(land):
+    """The colour on the signs of this land for every level (src/signs.js), and off-piste."""
+    said = subprocess.run(["node", "--input-type=module", "-e", "import { signs } from './src/signs.js'; console.log(JSON.stringify(signs(process.argv[1])))", land], cwd=REPO, check=True, capture_output=True, text=True)
+    return {**json.loads(said.stdout), "freeride": "free", "extreme": "free"}
 
 
 def length(p):
@@ -106,9 +109,9 @@ def main():
         return near[v, u]
 
     # A run lies in the survey in several pieces. What is drawn is all of them; how long it is, is the longest way down through them.
-    groups = {}
+    groups, colour = {}, colours(about.get("country", "FR"))
     for p in land.resort["pistes"]:
-        level = COLOUR.get(p["level"])
+        level = colour.get(p["level"])
         if not level or p["area"] or len(p["pts"]) < 2 or p["kind"] not in ("downhill", "skitour", "connection"):
             continue
         if p["kind"] == "skitour":

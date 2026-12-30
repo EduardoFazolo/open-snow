@@ -3,7 +3,8 @@
 //   props.show({ things, clear })   what a film or a place brings along; inside `clear` [x0, z0, x1, z1] only those stand, nothing placed by rule
 //   props.show(null)                back to the everyday resort, whose poles and guns follow a few simple rules (see everyday)
 //   props.at(seconds)               the clock the people move by
-import { belt } from '../mountain.js';
+import { belt, mountain } from '../mountain.js';
+import { signs } from '../signs.js';
 import * as THREE from 'three/webgpu';
 import { built } from './own.js';
 import { blurred, stripe } from '../shades.js';
@@ -625,13 +626,8 @@ export class Props {
   /** Poles every 55 m on both sides of a marked run, orange tips on the right. Lances along one side of the lower, groomed runs, where a resort
       makes its snow, and a fan gun at every sixth place, on the gentler ground. A round plate in the colour of the run at every fourth pole. */
   #everyday() {
-    const col = {
-        novice: [0.05, 0.32, 0.1],
-        easy: [0.03, 0.14, 0.5],
-        intermediate: [0.55, 0.035, 0.025],
-        advanced: [0.012, 0.012, 0.014],
-        expert: [0.012, 0.012, 0.014],
-      },
+    const paint = { green: [0.05, 0.32, 0.1], blue: [0.03, 0.14, 0.5], red: [0.55, 0.035, 0.025], black: [0.012, 0.012, 0.014] },
+      col = Object.fromEntries(Object.entries(signs(mountain.country)).map(([level, colour]) => [level, paint[colour]])),
       { ground, resort } = this,
       poles = [],
       things = [],

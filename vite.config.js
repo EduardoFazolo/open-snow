@@ -34,16 +34,16 @@ const lab = {
     });
   },
 };
-// The front page has its first picture in the page itself, so that it comes before any program: that of the first mountain in site/ready.json.
+// The front page is written by site/page.js out of its words and lists, so that all of it, and its first picture, is there before any program.
 const front = {
   name: 'front',
-  async transformIndexHtml(html) {
+  async transformIndexHtml(html, { server }) {
     if (!html.includes('<!--first picture-->')) return html;
-    const [m] = JSON.parse(await readFile(new URL('./site/ready.json', import.meta.url), 'utf8')), at = m && `/maps/${m.id}/`, tall = '(max-aspect-ratio:1/1)'; // prettier-ignore
-    if (!m) return html;
-    return html
-      .replace('<!--first picture-->', `<link rel="preload" as="image" fetchpriority="high" href="${at}tall.webp" media="${tall}"><link rel="preload" as="image" fetchpriority="high" href="${at}wide.webp" media="not all and ${tall}">`)
-      .replace('<!--first view-->', `<picture data-id="${m.id}"><source srcset="${at}tall.webp" media="${tall}"><img class="on" src="${at}wide.webp" alt="" fetchpriority="high" decoding="async"></picture>`);
+    const read = async f => JSON.parse(await readFile(new URL(f, import.meta.url), 'utf8')),
+      { head, page } = server ? await server.ssrLoadModule('/site/page.js') : await import(new URL('./site/page.js', import.meta.url).href),
+      [ready, first] = await Promise.all([read('./site/ready.json'), read('./site/front.json')]),
+      from = (await Promise.all(ready.map(m => read(`./mountains/${m.id}/mountain.json`)))).flatMap(m => m.survey?.from ?? []);
+    return html.replace('<!--first picture-->', () => head(first)).replace(/<!--page:.*?-->/, () => page({ ready, front: first, from }));
   },
 };
 // The maps of a mountain nobody has been to yet on this computer are fetched when its first map is asked for; the page waits, and every map goes to it as soon as it is here.

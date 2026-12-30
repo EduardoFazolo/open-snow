@@ -1,10 +1,31 @@
 // Every word the website shows, and those of the game's newer screens (src/ui.js), in one place. Short and plain; whoever writes them better changes only this file.
+/** Where the code lives, and where somebody writes who wants a map on a page of their own: another address may stand here. */
+export const code = 'https://github.com/EduardoFazolo/open-snow',
+  contact = `${code}/issues/new?title=${encodeURIComponent('A map for our website')}&body=${encodeURIComponent('Our resort, hotel or travel site:\n\nIts address on the web:\n\nWhat we would like to show:\n')}`;
 export const say = {
   name: 'Open Snow',
   about: 'Open-source 3D maps of real ski resorts: see runs, lifts, sun and shade, or snowboard in your browser.',
   aboutOne: name => `3D ski map of ${name}: see runs, lifts, sun and shade, and where you are on the mountain.`,
+  /** The front page, from top to bottom. */
+  front: {
+    first: 'An Open Source snow resort experience',
+    under: 'Where people can contribute with their experiences and learn the resorts before going to it',
+    ready: 'Resorts open now',
+    quick: { title: 'Opens in a second', text: 'Works on your phone. No app, no login.' },
+    sun: { title: 'Sun and shade', text: 'See sun and shade on every run at any hour.' },
+    runs: { title: 'Every run and lift', text: 'Real survey data. Tap any run for length and drop.' },
+    game: { title: 'Ride the real runs', text: 'Snowboard the same mountain in first or third person.', go: 'Start riding' },
+    free: { title: 'Free and open source', text: 'MIT licensed. Fork it, copy it, or help build more mountains.', code: 'See the code', help: 'Contribute' },
+    yours: { title: 'On your website, for free', text: 'Resorts, hotels, and travel sites can add any 3D map for free.', more: 'Send a message and I will show you how.', go: 'Contact me' },
+    end: 'Open Snow. Built from open data. More mountains coming.',
+    copy: 'Copy',
+    copied: 'Copied',
+    credits: 'Credits',
+  },
+  /** Whose survey a mountain is made of (`survey.from` in mountains/<id>/mountain.json): the front page names them below. */
+  owners: { ign: '© IGN', swisstopo: '© swisstopo', aosta: 'Regione Autonoma Valle d’Aosta', tinitaly: 'INGV', usgs: 'U.S. Geological Survey', gsi: 'Geospatial Information Authority of Japan', canopy: 'Meta and WRI', copernicus: 'Copernicus DEM' },
   home: {
-    find: 'Find a mountain',
+    find: 'Find a resort',
     open: 'With a map',
     known: 'Popular, no map yet',
     none: 'No map yet',

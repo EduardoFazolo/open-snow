@@ -1,220 +1,235 @@
-// The front page. The mountains that are ready stand in the page at once; the list of all others (173 KB packed) comes behind them, and whoever is quicker than the line still finds the ready ones.
+// What moves on the front page. All of it stands there without this (site/page.js): here the mountain behind it comes alive, the map can be tried, films and a map on somebody's page run while they are in sight.
 import ready from './ready.json';
-import { Finder, nearest } from './find.js';
+import { ask as list } from './search.js';
+import { Behind } from './behind.js';
 import { say } from './say.js';
-import { bar, count, far, high, land, make, SIGN } from './show.js';
+import { clock } from './hour.js';
+import { high, long, make } from './show.js';
 const $ = q => document.querySelector(q),
-  words = say.home,
+  $$ = q => [...document.querySelectorAll(q)],
   body = document.body,
-  [input, list, form, shut] = ['#q', '#list', 'form', '#shut'].map($),
-  still = matchMedia('(prefers-reduced-motion:reduce)'),
-  way = m => `/map.html?m=${m.id}`,
+  words = say.front,
+  still = matchMedia('(prefers-reduced-motion:reduce)').matches,
+  saves = !!navigator.connection?.saveData,
   wait = ms => new Promise(r => setTimeout(r, ms));
 
-// ---- the page as it stands
-input.placeholder = input.ariaLabel = words.find;
-shut.innerHTML = SIGN.shut;
-shut.ariaLabel = words.close;
-$('#ready ul').append(
-  ...ready.map((m, i) =>
-    make('li', { style: `--i:${i}` }, make('a', { className: 'card', href: way(m) },
-      make('img', { src: `/maps/${m.id}/card.webp`, alt: '', width: 960, height: 640, loading: i > 2 ? 'lazy' : 'eager', decoding: 'async' }),
-      make('div', {}, make('b', { textContent: m.name }), make('small', { textContent: `${land(m.land)}, ${high(m.top)}, ${far(m.long)}` }))))), // prettier-ignore
-);
-$('footer').append(make('span', { textContent: words.credit }), make('a', { href: 'https://github.com/EduardoFazolo/open-snow', textContent: words.code }));
-
-// ---- the list of all mountains
-let finder = new Finder({ lands: {}, regions: [], resorts: [] }, ready),
-  state = 'coming';
-async function fetchAll() {
-  for (let k = 0; ; k++) {
-    try {
-      const r = await fetch('/world/index.json');
-      if (!r.ok) throw new Error(r.status);
-      finder = new Finder(await r.json(), ready);
-      state = 'here';
-      return show();
-    } catch {
-      state = 'offline';
-      show();
-      await Promise.race([wait(Math.min(1500 * 2 ** k, 20000)), new Promise(r => addEventListener('online', r, { once: true }))]);
-    }
+// ---- which piece of the page is looked at, and what the mountain behind it does there
+const behind = new Behind(ready),
+  steps = $$('.step'),
+  PLACES = [['front', $('#hero')], ['map', $('#map')], ['end', $('#end')]], // prettier-ignore
+  hero = $('#hero'),
+  paper = $$('#ready,#free,#yours');
+let asked = 0, was = 0, began = false; // prettier-ignore
+function look() {
+  asked = 0;
+  const h = innerHeight, y = scrollY, on = r => r.top < h && r.bottom > 0, down = y >= was, // prettier-ignore
+    places = PLACES.map(([name, el]) => [name, el.getBoundingClientRect()]),
+    here = places.find(([, r]) => on(r)),
+    next = here ?? (down ? places.find(([, r]) => r.top >= h) : places.findLast(([, r]) => r.bottom <= 0)) ?? places.at(-1);
+  was = y;
+  const line = 58, top = hero.getBoundingClientRect(); // prettier-ignore
+  body.classList.toggle('past', top.bottom < h * 0.3);
+  body.classList.toggle('at-end', places.at(-1)[1].top < h * 0.4); // there the name stands large again
+  body.classList.toggle('on-paper', paper.some(p => { const r = p.getBoundingClientRect(); return r.top < line / 2 && r.bottom > line; })); // prettier-ignore
+  if (y < h) behind.sink(Math.max(y, 0) * 0.42);
+  else if (next[0] === 'end' && behind.sunk) behind.sink(0);
+  if (!began) return;
+  let step = null;
+  if (next[0] === 'map') {
+    const mid = steps.map(s => { const r = s.getBoundingClientRect(); return Math.abs((r.top + r.bottom) / 2 - h * 0.55); }); // prettier-ignore
+    step = steps[mid.indexOf(Math.min(...mid))].id;
+    beside(step);
   }
+  behind.go(next[0], step);
+  behind.see(!!here);
 }
-let asked = false;
-const ask = () => asked || ((asked = true), fetchAll());
-addEventListener('load', () => (globalThis.requestIdleCallback ?? setTimeout)(ask, { timeout: 1200 }));
+const ask = () => (asked ||= requestAnimationFrame(look));
+addEventListener('scroll', ask, { passive: true });
+addEventListener('resize', ask);
+/** The mountain stands beside the words of its step. */
+function beside(step) {
+  const r = $(`#${step} .say`).getBoundingClientRect(), below = step === 'sun' || innerWidth <= 760 || innerWidth < innerHeight; // prettier-ignore
+  behind.room = below ? { left: 0, right: 0, top: 60, bottom: Math.min($('#' + step).getBoundingClientRect().bottom - r.top + 16, innerHeight * 0.66) } : { left: r.right, right: 0, top: 40, bottom: 40 };
+}
+look();
 
-// ---- searching
-let on = false,
-  rows = [], // { el, go, resort }
-  at = -1,
-  opened = null;
-const pressed = e => e.metaKey || e.ctrlKey || e.altKey;
-/** The line glides up from where it stood, the results come under it. */
-function open(push = true) {
-  if (on) return;
-  ask();
-  const from = form.getBoundingClientRect();
-  on = true;
-  body.classList.add('finding');
-  input.ariaExpanded = 'true';
-  const to = form.getBoundingClientRect();
-  if (!still.matches) form.animate([{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.16,1,.3,1)' });
-  if (push) history.pushState({ finding: true }, ''); // the way back of a phone closes it
-  show();
-}
-function close(told) {
-  if (!on) return;
-  if (!told && history.state?.finding) return history.back();
-  const from = form.getBoundingClientRect();
-  on = false;
-  input.value = '';
-  opened = null;
-  input.blur();
-  body.classList.remove('finding');
-  input.ariaExpanded = 'false';
-  const to = form.getBoundingClientRect();
-  if (!still.matches) form.animate([{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.16,1,.3,1)' });
-}
-addEventListener('popstate', () => close(true));
-const where = r => [r.lands.length > 2 ? '' : r.region, r.lands.map(land).join(', ')].filter(Boolean).join(', ');
-function row({ resort: r, why }, i) {
-  const m = r.ready,
-    n = m ?? r, // the map's own numbers where there is one: the card says the same
-    said = [m ? land(m.land) : where(r), why && why !== r.name ? why : ''].filter(Boolean).join(' · '),
-    num = make('span', { className: 'num' }, make('b', { textContent: n.long ? far(n.long) : '' }), high(n.top)),
-    what = make('span', {}, make('b', { textContent: r.name }), make('small', { textContent: said })),
-    el = m
-      ? make('a', { className: 'row has', href: way(m) }, make('img', { src: `/maps/${m.id}/card.webp`, alt: '', loading: 'lazy' }), what, num)
-      : make('button', { type: 'button', className: 'row' }, what, num);
-  el.id = 'o' + i;
-  el.setAttribute('role', 'option');
-  el.style.setProperty('--i', Math.min(i, 12));
-  el.tabIndex = -1;
-  return { el, resort: r, go: () => (m ? (location.href = way(m)) : unfold(r)) };
-}
-/** What is known of a mountain without a map. */
-function facts(r) {
-  const F = say.facts, next = nearest(r, ready)[0]; // prettier-ignore
-  return make('div', { className: 'facts' },
-    make('div', { className: 'four' }, [[F.top, high(r.top)], [F.base, high(r.base)], [F.lifts, count(r.lifts)], [F.runs, far(r.long)]].map(([k, v]) => make('div', {}, make('b', { textContent: v }), k))),
-    r.km.some(k => k) && bar(r.km),
-    r.up && make('p', {}, `${words.part} `, make('button', { type: 'button', textContent: r.up.name, onclick: () => ((input.value = r.up.name), (opened = r.up), show()) })),
-    next && next.far < 1500 && make('p', {}, `${words.nearest} `, make('a', { href: way(next), textContent: next.name }), `, ${words.away(count(Math.max(1, next.far)))}`)); // prettier-ignore
-}
-function unfold(r) {
-  opened = opened === r ? null : r;
-  for (const x of rows) {
-    const mine = x.resort === opened;
-    x.el.classList.toggle('open', mine);
-    x.el.ariaExpanded = x.resort.ready ? null : String(mine);
-    if (x.facts) x.facts.remove(), (x.facts = null);
-    if (mine) x.el.after((x.facts = facts(r))), requestAnimationFrame(() => x.facts?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-  }
-}
-function point(i, follow) {
-  if (rows[at]) rows[at].el.classList.remove('at'), (rows[at].el.ariaSelected = 'false');
-  at = rows.length ? (i + rows.length) % rows.length : -1;
-  const r = rows[at];
-  if (!r) return input.removeAttribute('aria-activedescendant');
-  r.el.classList.add('at');
-  r.el.ariaSelected = 'true';
-  input.setAttribute('aria-activedescendant', r.el.id);
-  if (follow) r.el.scrollIntoView({ block: 'nearest' });
-}
-function show() {
-  if (!on) return;
-  const text = input.value.trim(),
-    hits = text ? finder.find(text, 30) : finder.known(ready.length + 9),
-    open = hits.filter(h => h.resort.ready), rest = hits.filter(h => !h.resort.ready), out = []; // prettier-ignore
-  shut.ariaLabel = text ? words.clear : words.close;
-  rows = [];
-  const part = (title, some) => {
-    if (!some.length) return;
-    out.push(make('h2', { textContent: title }));
-    for (const h of some) rows.push(row(h, rows.length)), out.push(rows.at(-1).el);
-  };
-  part(words.open, open);
-  part(text ? words.none : words.known, rest);
-  const told = state === 'offline' ? words.offline : state === 'coming' ? words.coming : text && !hits.length ? words.nothing(text) : '';
-  if (told) out.push(make('p', { id: 'told', role: 'status', textContent: told }));
-  list.replaceChildren(...out);
-  list.scrollTop = 0;
-  point(0);
-  if (opened && rows.some(x => x.resort === opened)) {
-    const r = opened;
-    opened = null;
-    unfold(r);
-  } else opened = null;
-  history.replaceState(history.state, '', text ? `?q=${encodeURIComponent(text)}` : location.pathname);
-}
-input.addEventListener('focus', () => open());
-form.addEventListener('click', e => e.target.closest('#shut') || input.focus());
-input.addEventListener('input', () => (open(), (opened = null), show()));
-form.addEventListener('submit', e => {
+// ---- opens in a second: another mountain on the spot, and how long that really took
+$('#quick').addEventListener('click', async e => {
+  const a = e.target.closest('a[data-id]');
+  if (!a || behind.off || e.metaKey || e.ctrlKey || e.shiftKey) return;
   e.preventDefault();
-  if (!rows[at]) return;
-  input.blur(); // the keys of a phone make room
-  rows[at].go();
+  if (a.ariaCurrent) return;
+  const now = $('#quick [aria-current]');
+  now?.removeAttribute('aria-current');
+  now?.querySelector('em')?.remove();
+  a.ariaCurrent = 'true';
+  a.classList.add('waits');
+  const s = await behind.show(a.dataset.id);
+  a.classList.remove('waits');
+  if (!s) return;
+  if (a.ariaCurrent) a.append(make('em', { textContent: `${s.toFixed(1)}\u00a0s` }));
 });
-shut.addEventListener('click', () => {
-  if (!input.value) return close();
-  input.value = '';
-  input.focus();
-  show();
-});
-list.addEventListener('click', e => {
-  const r = rows.find(x => x.el === e.target.closest('.row'));
-  if (r && !r.resort.ready) r.go();
-});
-list.addEventListener('pointermove', e => {
-  const i = e.pointerType === 'mouse' ? rows.findIndex(x => x.el === e.target.closest('.row')) : -1;
-  if (i >= 0 && i !== at) point(i);
-});
-addEventListener('keydown', e => {
-  if (e.key === 'Escape' && on) e.preventDefault(), input.value ? ((input.value = ''), show()) : close();
-  else if (on && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) e.preventDefault(), point(at + (e.key === 'ArrowDown' ? 1 : -1), true);
-  else if (!on && !pressed(e) && document.activeElement !== input && (e.key === '/' || /^[\p{L}\p{N}]$/u.test(e.key))) {
-    if (e.key === '/') e.preventDefault();
-    input.focus(); // whoever simply begins to type is searching
+const onwards = $('#runs .onward');
+let map = null, shown = null; // prettier-ignore
+behind.on('stands', m => {
+  rest();
+  onwards.href = `/map.html?m=${behind.id}`;
+  onwards.querySelector('span').textContent = behind.about?.name ?? '';
+  if (m !== map) {
+    map = m;
+    shown = null;
+    const [rise, set] = behind.light; // prettier-ignore
+    Object.assign(hour, { min: Math.floor(rise * 2 - 1) / 2, max: Math.ceil(set * 2 + 1) / 2, step: 0.05 });
+    const at = h => `${((h - hour.min) / (hour.max - hour.min)) * 100}%`;
+    hour.style.setProperty('--rise', at(rise));
+    hour.style.setProperty('--set', at(set));
+    levels.forEach((b, i) => (b.hidden = !behind.about.km[i]));
+    if (levels.some(b => b.ariaPressed === 'true')) only();
   }
+  if (behind.scene !== 'map') return;
+  if (behind.step === 'runs') m.about.runs && (shown ? m.light(shown) : tell(behind.best(m)));
+  else m.light(null);
+  if (behind.step === 'sun') sweep();
+  else tellHour(behind.hour);
 });
-// The keys of a phone lie over the page: the list ends above them.
-visualViewport?.addEventListener('resize', () => list.style.setProperty('--keys', `${Math.max(0, innerHeight - visualViewport.height)}px`));
+behind.on('off', () => body.classList.add('flat'));
 
-// ---- the picture behind: one ready mountain after the other, each fetched only when its turn comes
-const back = $('#back');
-async function next(i) {
-  await wait(11000);
-  if (ready.length < 2 || still.matches || navigator.connection?.saveData) return;
-  if (on || document.hidden || scrollY > innerHeight / 2) return next(i);
-  const m = ready[i % ready.length],
-    old = back.querySelector('picture'),
-    pic = make('picture', {}, make('source', { srcset: `/maps/${m.id}/tall.webp`, media: '(max-aspect-ratio:1/1)' }), make('img', { src: `/maps/${m.id}/wide.webp`, alt: '' })),
-    img = pic.querySelector('img');
-  back.append(pic);
-  try {
-    await img.decode();
-    img.classList.add('on');
-    await wait(1700);
-    old.remove();
-  } catch {
-    pic.remove(); // not here, or no line: the old one stays
-  }
-  next(i + 1);
+// ---- sun and shade: the hour under the thumb. Once, when one comes there, the sun goes its way by itself, until somebody takes it
+const hour = $('#hour'),
+  clockAt = $('.day output');
+let held = false, swept = false; // prettier-ignore
+function tellHour(h) {
+  hour.value = h;
+  hour.setAttribute('aria-valuetext', (clockAt.textContent = clock(h)));
+  const [rise, set] = behind.light;
+  hour.classList.toggle('dark', h < rise || h > set);
 }
-next(1);
+function setHour(h) {
+  behind.hour = h;
+  tellHour(h);
+  if (behind.map && behind.scene === 'map') behind.map.hour = h;
+}
+hour.addEventListener('input', () => ((held = true), setHour(+hour.value)));
+hour.addEventListener('pointerdown', () => (held = true));
+async function sweep() {
+  if (swept || held || still) return tellHour(behind.hour);
+  swept = true;
+  const [rise, set] = behind.light, from = rise + 0.35, to = set - 0.35, LONG = 11000; // prettier-ignore
+  setHour(from);
+  await wait(900);
+  let t = 0, then = performance.now(); // prettier-ignore
+  while (!held && behind.scene === 'map' && behind.step === 'sun' && t < 1) {
+    const now = await new Promise(requestAnimationFrame);
+    t = Math.min(t + Math.min(now - then, 60) / LONG, 1);
+    then = now;
+    if (!behind.seen || held) continue;
+    setHour(from + (to - from) * t * t * (3 - 2 * t));
+  }
+}
+tellHour(15);
 
-// ---- the card one chose grows into the map's page
+// ---- every run: a tap on the mountain says which one it is, the colours leave the others back
+const card = $('#runs .run'),
+  runs = $('#runs'),
+  levels = $$('.levels button');
+let hand = null; // the run under the pointer
+function tell(r) {
+  shown = r;
+  map?.light(r); // the others keep their colours: it is about every run
+  if (!r) return card.replaceChildren();
+  const F = say.facts;
+  card.replaceChildren(make('b', {}, make('i', { className: `dot ${r.level}`, title: say.colour[r.level] }), r.name || say.map.unnamed), make('div', {}, [[F.length, long(r.len)], [F.drop, high(r.drop)]].map(([k, v]) => make('span', {}, make('b', { textContent: v }), k)))); // prettier-ignore
+}
+runs.addEventListener('click', e => {
+  if (e.target.closest('button,a') || !map || behind.scene !== 'map') return;
+  const got = map.find(e.clientX, e.clientY);
+  if (got) tell(got);
+});
+runs.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || !map || behind.scene !== 'map') return;
+  const got = e.target.closest('button,a') ? null : map.find(e.clientX, e.clientY);
+  runs.style.setProperty('--hand', got ? 'pointer' : 'auto');
+  if (got !== hand) map.light((hand = got) ?? shown);
+});
+function only() {
+  const on = levels.filter(b => b.ariaPressed === 'true').map(b => b.dataset.level);
+  $('.levels').classList.toggle('some', !!on.length);
+  map?.only(on.length ? on : null);
+}
+for (const b of levels) b.addEventListener('click', () => ((b.ariaPressed = String(b.ariaPressed !== 'true')), only()));
+
+// ---- films: only fetched when they are near, only running while they are seen. Without a film, or where nothing shall move, the picture stays
+const films = new IntersectionObserver(
+  list => {
+    for (const { target: f, isIntersecting: near } of list) {
+      let v = f.querySelector('video');
+      if (near && !v) {
+        v = make('video', { muted: true, loop: true, playsInline: true, preload: 'auto', ariaHidden: 'true', tabIndex: -1 }, ['webm', 'mp4'].map(k => make('source', { src: `/site/film/${f.dataset.film}.${k}`, type: `video/${k}` }))); // prettier-ignore
+        v.addEventListener('playing', () => v.classList.add('on'), { once: true });
+        v.lastChild.addEventListener('error', () => (films.unobserve(f), v.remove())); // there is none yet
+        f.append(v);
+      }
+      near ? v.play().catch(() => {}) : v?.pause();
+    }
+  },
+  { rootMargin: '25% 0px' },
+);
+if (!still && !saves) $$('.film').forEach(f => films.observe(f));
+
+// ---- lines to copy
+for (const c of $$('.copy')) {
+  const b = c.querySelector('button');
+  b.addEventListener('click', async () => {
+    const text = c.querySelector('code').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return getSelection().selectAllChildren(c.querySelector('code')); // not allowed here: it is marked, one key copies it
+    }
+    b.textContent = words.copied;
+    await wait(1600);
+    b.textContent = words.copy;
+  });
+}
+
+// ---- the map on somebody's page: a picture of it until it is seen, then the real one, as anybody would put it there (docs/MAP.md)
+const site = $('.site'),
+  place = site.querySelector('.place'),
+  id = site.dataset.id,
+  small = matchMedia('(pointer:coarse)').matches;
+$('#yours .copy code').textContent = `<iframe src="${location.origin}/map.html?m=${id}&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>`;
+function real(on) {
+  const f = place.querySelector('iframe');
+  if (!on) return void f?.remove();
+  if (f) return;
+  const frame = make('iframe', { src: `/map.html?m=${id}&embed`, title: say.aboutOne(ready.find(m => m.id === id).name), onload: () => setTimeout(() => frame.classList.add('on'), 250) }); // prettier-ignore
+  place.append(frame);
+}
+if (small || saves) {
+  const b = make('button', { type: 'button', ariaLabel: say.map.map, onclick: () => (b.remove(), real(true)) });
+  place.append(b);
+} else new IntersectionObserver(l => real(l.at(-1).isIntersecting), { rootMargin: '-15% 0px' }).observe(place);
+
+// ---- the picture one chose grows into the map's page
 addEventListener('click', e => {
   const img = e.target.closest?.('.card,.row.has')?.querySelector('img');
   if (img) img.style.viewTransitionName = 'mountain';
 });
-addEventListener('pageshow', () => document.querySelectorAll('.card img,.row img').forEach(i => (i.style.viewTransitionName = '')));
+addEventListener('pageshow', () => $$('.card img,.row img').forEach(i => (i.style.viewTransitionName = '')));
 
-const q = new URLSearchParams(location.search).get('q');
-if (q) {
-  input.value = q;
-  open(false);
-}
+// ---- the first screen has the line for itself: the pictures below it and the list of all mountains come as soon as somebody moves, or the mountain lives
+const HANDS = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'],
+  rest = () => {
+    for (const e of HANDS) removeEventListener(e, rest);
+    document.documentElement.classList.remove('fresh');
+    list();
+  };
+for (const e of HANDS) addEventListener(e, rest, { passive: true });
+if (scrollY > 0) rest();
+
+// ---- the living mountain begins when the page stands and the line is free
+const begin = () => {
+  (globalThis.requestIdleCallback ?? setTimeout)(() => ((began = true), look()), { timeout: 900 });
+  setTimeout(rest, behind.calm ? 0 : 6000); // where none comes alive
+};
+document.readyState === 'complete' ? begin() : addEventListener('load', begin);

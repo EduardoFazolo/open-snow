@@ -214,7 +214,7 @@ def main():
     hour = opens(runs, high, about, hours)
     told = {
         "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": hours, "grid": about.get("grid"), **({"hour": hour} if hour != 15 else {}),
-        "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box],
+        "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + min(about["treeline"] - 2000, about.get("foot", 9999) - 1670), **({"twigs": 1} if max(about.get("woods", {}).get(k, [0] * 4)[3] for k in ("low", "high")) > 0 else {}), "box": [round(v) for v in land.box],
         "globe": globe(about["survey"], land.box),
         "view": about.get("overview") or with_villages(runs, high, spots, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),
         "tall": with_villages(runs, high, spots, 62, 0.46, (-0.84, 0.84, -0.56, 0.56), marks=[[p["x"], p["ele"], p["z"]] for p in great]),

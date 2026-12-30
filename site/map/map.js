@@ -139,6 +139,7 @@ async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words
     gl.uniform3fv(u.uRockTint, lit.rockTint);
     for (const n of ['Shines', 'Pale', 'Wet', 'Air', 'Mist', 'Gold', 'Back', 'Sunk', 'GlowBack', 'RockShade', 'Dusk']) gl.uniform1f(u[`u${n}`], lit[n[0].toLowerCase() + n.slice(1)]);
     gl.uniform3f(u.uLow, about.low - 374, about.low, 0);
+    gl.uniform1f(u.uTwigs, about.twigs ? 1 : 0);
     gl.uniform4fv(u.uS, shade.maps.flatMap(m => (m.t && m.size ? [m.x - m.size / 2 - eye.x, m.z - m.size / 2 - eye.z, m.n / m.size, m.n] : [0, 0, 1, 0])));
     shade.maps.forEach((m, i) => bind(gl, 6 + i, m.t?.[0] ?? null));
     bind(gl, 9, book.dome);

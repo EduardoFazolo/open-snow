@@ -98,7 +98,10 @@ const parts = async size => {
   await p.shot('first');
   await p.must('nothing is wider than the screen', () => document.documentElement.scrollWidth <= innerWidth);
   await p.must('the search lies on the first screen', () => document.querySelector('form').getBoundingClientRect().bottom < innerHeight);
-  await p.waitForFunction(() => document.querySelector('#living .on'), { timeout: 20000 });
+  await p.waitForFunction(() => document.querySelector('#living .on'), { timeout: 20000 }).catch(async () => {
+    const why = await p.evaluate(async () => { let n = 0, on = true; const f = () => on && (n++, requestAnimationFrame(f)); f(); await new Promise(r => setTimeout(r, 2000)); on = false; return `${n / 2} pictures a second, chip taken away: ${[...document.querySelectorAll('#living canvas')].map(c => c.getContext('webgl2')?.isContextLost())}`; }); // prettier-ignore
+    throw new Error(`the mountain behind did not come alive in 20 s (${why})`);
+  });
   await wait(1300);
   await p.shot('alive');
   const h0 = await p.evaluate(() => window.living.hour);

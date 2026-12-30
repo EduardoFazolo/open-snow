@@ -74,16 +74,15 @@ import {
   output,
   property, uniform as ownUniform } from 'three/tsl';
 import { uniform } from './shared.js';
-import { address, air as above, belt, mountain, wgsl } from './mountain.js';
+import { air as above, belt, mountain, wgsl } from './mountain.js';
 
 const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top), base: mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '' }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
 // Water at height 0 where the mountain stands by the sea (`sea` in mountain.json): dark, never snow. Without a sea the program's text stays what it was.
 const SEA = mountain.sea ? /* wgsl */ `if (k < 0.5 && g.x < 0.6) { return mat4x4<f32>(vec4<f32>(nS, 0.6), vec4<f32>(0.05, 0.085, 0.12, 1.0), vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
   ` : '';
 // Woods too far for single trees, where the near map hands over to the wide one: half of each makes a whole wood. The larger half alone left a pale dotted line through every forest on that edge.
-// The first mountain keeps the larger half, so its programs stay the ones that lie ready in public/programs.bin.
 const HALVES = ['k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist)', '(1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))'],
-  WOOD = address ? `(${HALVES.join(' + ')})` : `max(${HALVES.join(', ')})`;
+  WOOD = `(${HALVES.join(' + ')})`;
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -1227,7 +1226,7 @@ export class TerrainView {
           x.assign(s.element(2));
           };
           // Clean snow: nothing of this paint is seen there.
-          const nearWood = k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), wideWood = k.oneMinus().mul(known).mul(cover.r), wood = address ? nearWood.add(wideWood) : max(nearWood, wideWood);
+          const nearWood = k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), wideWood = k.oneMinus().mul(known).mul(cover.r), wood = nearWood.add(wideWood);
           N.assign(normalize(vec3(g.y.negate(), 1, g.z.negate()))); base.assign(vec3(0.91, 0.93, 0.95)); x.assign(vec4(1, smoothstep(0, 1, ctlAt.r.mul(k)), 1, 0));
           const shows = isWall.or(much.greaterThan(0.02)).or(wood.greaterThan(0));
           If(mountain.sea ? shows.or(k.lessThan(0.5).and(g.x.lessThan(0.6))) : shows, full); // or water, see SEA

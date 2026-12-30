@@ -548,6 +548,7 @@ if (aa.rests && q.get('rest') !== '0') terrain.resting(aa); // half the ground r
 // Real clouds, on days that ask for them.
 const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
 scene.add(clouds.group);
+resort.unseen.off = q.get('unseen') === '0'; // ?unseen=0: houses out of sight are drawn too, to compare
 const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
 newSnow.flakes.rooms = () => indoors(cam.position, play.ride, resort.halls); // no flake falls there
 window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
@@ -729,6 +730,7 @@ function first() {
   for (const o of resort.group.children) o.layers.mask = 1;
   resort.castShadows(renderer, sky.key, cam.position, false, moved, newSnow.moves);
   skipUnseen();
+  resort.unseen.choose(cam, terrain.pixU.value.length() * terrain.fault, Object.hasOwn(renderer, 'render')); // the rehearsal (src/warm.js) sees all houses
   castShadow();
   resort.forest.choose(renderer, cam);
   stones.choose(renderer, cam);

@@ -7,6 +7,7 @@ import { BAYS, shop as shopAt } from './shops.js';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, positionGeometry, normalLocal, normalize, positionWorld, varying, vec3, step } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Unseen } from './unseen.js';
 
 export function paint(g, rgb) {
   const a = new Float32Array(g.attributes.position.count * 3);
@@ -717,6 +718,7 @@ export function buildingIndex(resort, geometry, vertices, indices) {
   for (const near of [tiles, trims]) for (const [key, list] of near) near.set(key, new Uint32Array(list));
   const index = new THREE.BufferAttribute(draw, 1);
   geometry.setIndex(index);
+  const walls = (resort.unseen = new Unseen(geometry, resort.ground, vertices, draw, fixed)); // what lies out of sight is not drawn
   let last;
   resort.batches.push(p => {
     const x = Math.floor(p.x / 128),
@@ -733,7 +735,7 @@ export function buildingIndex(resort, geometry, vertices, indices) {
           draw.set(tile, end);
           end += tile.length;
         }
-    geometry.setDrawRange(0, end);
+    walls.near(end);
     if (end > fixed) {
       index.clearUpdateRanges();
       index.addUpdateRange(fixed, end - fixed);

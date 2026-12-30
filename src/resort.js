@@ -420,16 +420,19 @@ export class Resort {
     const first = new THREE.Mesh(g, bare);
     Object.assign(first, { frustumCulled: false, renderOrder: -0.4 }); // before the trees too
     first.userData.noCast = true;
-    this.group.add((this.wallsFirst = first));
+    first.onAfterRender = renderer => this.unseen.rest(renderer);
+    this.group.add(first);
     const o = new THREE.Mesh(g, m);
     o.frustumCulled = false;
     // Once the chip has its own copy of the corners, ours (45 MB) is let go. The rehearsed start (warm.js) comes by here too without having sent anything,
     // and a shadow picture sends only a part: so the chip is asked.
-    o.onAfterRender = ({ backend }) => {
+    o.onAfterRender = renderer => {
+      this.unseen.rest(renderer);
+      const { backend } = renderer;
       if (![b, g.attributes.wall].every(a => backend.get(a).buffer)) return;
       b.array = new Float32Array(0);
       g.attributes.wall.array = new Int16Array(0); // the kind of number must stay: a later drawing step reads it from here
-      o.onAfterRender = () => {};
+      o.onAfterRender = first.onAfterRender;
     };
     this.group.add(o);
   }
@@ -919,6 +922,7 @@ export class Resort {
     trees.visible = true;
     for (const c of this.casters ?? []) c.cast(renderer, at, half, sun); // stones and rock walls
     s.add(this.group);
+    this.unseen.whole(); // what he does not see still throws its shadow
     renderer.setRenderTarget(target);
     renderer.render(s, c);
     renderer.setRenderTarget(null);

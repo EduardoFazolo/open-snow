@@ -8,6 +8,7 @@
 //   - a program of the snow (src/wobble/) is made at once instead of side by side with the others before (src/ahead.js),
 //   - the chip is told to draw anything else: another program, target, blending, depth or stencil rule, corner list, picture or number of pieces,
 //   - the finished picture differs. Both pictures of every place land in shots/warm_*.png: look at them too.
+// All houses are drawn here (unseen=0): which of them count as hidden depends on the pictures before.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -18,7 +19,7 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
     // the rehearsal comes by onAfterRender without having sent anything: the walls let go of their corners too early
     'the lost windows': [
       '/src/resort.js',
-      /o\.onAfterRender = \(\{ backend \}\) => \{\s*if \([^;]*\) return;/,
+      /o\.onAfterRender = renderer => \{[^}]*\{ backend \} = renderer;\s*if \([^;]*\) return;/,
       'o.onAfterRender = (r, s, c, g0, used) => { if (used !== m) return;',
     ],
     // the shared material of a shadow picture gives the shape back before its program is made
@@ -286,7 +287,7 @@ async function open(page, warm, fault, kept) {
       r.respond({ contentType: 'text/javascript', body: code.replace(from, to) });
     });
   }
-  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear${warm ? '' : '&warm=0'}${kept ? '&kept=1' : ''}${process.env.LEVEL ? '&level=' + process.env.LEVEL : ''}`);
+  await p.goto(`http://localhost:${port}/${page}?test&scale=0.85&day=clear&unseen=0${warm ? '' : '&warm=0'}${kept ? '&kept=1' : ''}${process.env.LEVEL ? '&level=' + process.env.LEVEL : ''}`);
   await p.waitForFunction('window.game?.ready', { timeout: 60000 }).catch(() => said.push('the game never got ready'));
   const got = said.length && !fault ? null : await p.evaluate(tour, what).catch(e => (said.push(String(e).slice(0, 400)), null));
   await p.close();

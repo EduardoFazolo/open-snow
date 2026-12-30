@@ -132,7 +132,7 @@ async function publish(address, folder) {
   const own = !/\.(workers|pages)\.dev$/.test(host);
   writeFileSync(
     join(folder, 'wrangler.json'),
-    JSON.stringify({ name: 'open-snow', compatibility_date: '2026-12-01', workers_dev: true, preview_urls: false, assets: { directory: './site', not_found_handling: 'none' }, ...(own && { routes: [host, `www.${host}`].map(pattern => ({ pattern, custom_domain: true })) }) }, null, 2),
+    JSON.stringify({ name: 'open-snow', compatibility_date: '2026-12-01', workers_dev: !own, preview_urls: false, assets: { directory: './site', not_found_handling: 'none' }, ...(own && { routes: [host, `www.${host}`].map(pattern => ({ pattern, custom_domain: true })) }) }, null, 2),
   );
   const all = readdirSync(site, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => [join(f.parentPath, f.name), statSync(join(f.parentPath, f.name)).size]), // prettier-ignore
     large = all.filter(f => f[1] > 25 * 1024 * 1024);

@@ -151,7 +151,9 @@ def main():
     for many in (runs, lifts):
         for n, o in enumerate(many):
             o["n"] = n
-    ends = [p[1] for r in runs if r["level"] != "free" for p in (r["pts"][0], r["pts"][-1])] + [p[1] for l in lifts for p in l["pts"]]
+    paths = np.concatenate([[p[:2] for p in r["pts"]] for r in land.resort["pistes"]])  # x and z, a point every few metres
+    skied = [l for l in lifts if min(np.hypot(*(paths - [p[0], p[2]]).T).min() for p in (l["pts"][0], l["pts"][-1])) < 500]  # a cable car between two villages of the valley says nothing of the resort's height
+    ends = [p[1] for r in runs if r["level"] != "free" for p in (r["pts"][0], r["pts"][-1])] + [p[1] for l in skied for p in l["pts"]]
     place = lambda x, z: round(float(high(np.array([[x, z]], "f8"))[0]))
     great = landmarks(land, runs)
     peaks = [{"name": p["name"], "ele": round(float(p.get("ele") or 0)), "x": round(p["x"]), "y": place(p["x"], p["z"]), "z": round(p["z"])} | ({"great": 1} if any(p["name"] == q["name"] for q in great) else {}) for p in land.resort.get("peaks", [])]

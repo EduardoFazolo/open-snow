@@ -43,7 +43,20 @@ async function parcel(url, asked, head, tile, coarse) {
     tile(told.tiles[i], (await next(told.tiles[i + 1])).buffer);
   }
 }
-export async function open(canvas, id, { hour = 15, base = '/maps/', view = null, words = true, room = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), veiled = false, lens = 0, least = 0.2, coarse = 99, about: written0 = null, first: asked = null } = {}) {
+const taken = () => Object.assign(new Error('the chip was taken away'), { reason: 'lost' });
+/** The map on this sheet. A phone may take the graphics chip away while it is still being made: then this ends with the reason 'lost' (and later the map says 'lost'); whoever asked begins again on a new sheet. */
+export async function open(canvas, id, how) {
+  const lost = new Promise((_, no) => canvas.addEventListener('webglcontextlost', () => no(taken()), { once: true })),
+    made = make(canvas, id, how);
+  lost.catch(() => {});
+  try {
+    return await Promise.race([made, lost]);
+  } catch (e) {
+    made.then(m => m.close(), () => {}); // prettier-ignore
+    throw canvas.getContext('webgl2')?.isContextLost() ? taken() : e;
+  }
+}
+async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words = true, room = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), veiled = false, lens = 0, least = 0.2, coarse = 99, about: written0 = null, first: asked = null } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
   if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw Object.assign(new Error('no graphics'), { reason: 'graphics' });
   const small = matchMedia('(pointer:coarse)').matches || min(screen.width, screen.height) < 600, // a phone
@@ -321,7 +334,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     wake,
   };
   set = true;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!closed) say('lost'); }); // prettier-ignore
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!closed) say('lost', taken()); }); // prettier-ignore
   wake();
   return map;
 }

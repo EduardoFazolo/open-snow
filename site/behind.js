@@ -103,21 +103,24 @@ export class Behind {
   }
   /** The run that says most about a mountain: the one that falls furthest and has a name and a colour. */
   best = m => m.about.runs.filter(r => r.name && r.level !== 'free' && r.pts).reduce((a, b) => (b.drop > a.drop ? b : a));
-  /** A living map of its own sheet, laid over what stands there as soon as nothing is missing in it. */
-  async #take(id) {
+  /** A living map of its own sheet, laid over what stands there as soon as nothing is missing in it. A phone may take the chip away before that: then it begins again, `more` times. */
+  async #take(id, more = 3) {
     const turn = (this.turn = {}), plain = () => this.scene !== 'map', box = Object.assign(document.createElement('div'), { innerHTML: '<canvas></canvas>' }); // prettier-ignore
     this.at.append(box);
+    let m;
     try {
       const { open } = await (this.code ??= import('./map/map.js'));
       if (turn !== this.turn) return void box.remove();
-      const first = plain(),
-        m = await open(box.firstChild, id, { room: () => (plain() ? { left: 0, top: 0, right: 0, bottom: 0 } : this.room), veiled: true, hour: first ? mix(...front.hour, this.#morning()) : (this.hour = 15), ...(first && { view: this.view, lens: this.lens, least: 0, coarse: 2 }) }); // prettier-ignore
+      const first = plain();
+      m = await open(box.firstChild, id, { room: () => (plain() ? { left: 0, top: 0, right: 0, bottom: 0 } : this.room), veiled: true, hour: first ? mix(...front.hour, this.#morning()) : (this.hour = 15), ...(first && { view: this.view, lens: this.lens, least: 0, coarse: 2 }) }); // prettier-ignore
       if (turn !== this.turn) return m.close(), box.remove();
       const old = [this.map, this.box];
       m.on('about', () => this.map === m && this.scene === 'map' && this.#stand());
       m.on('lost', () => this.map === m && this.#leave(true));
-      if (first) await this.#write(m);
-      await new Promise(r => m.on('ready', r));
+      const lost = new Promise((_, no) => m.on('lost', no));
+      lost.catch(() => {});
+      if (first) await Promise.race([this.#write(m), lost]);
+      await Promise.race([new Promise(r => m.on('ready', r)), lost]);
       if (turn !== this.turn) return m.close(), box.remove();
       [this.map, this.id, this.box] = [m, id, box];
       window.living = m; // for the checks
@@ -126,7 +129,13 @@ export class Behind {
       box.classList.add('on');
       if (old[0]) await wait(1200), old[0].close(), old[1].remove();
     } catch (e) {
+      if (m && this.map !== m) m.close();
       box.remove();
+      if (e.reason === 'lost' && more) {
+        if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+        await wait(300);
+        return turn === this.turn ? this.#take(id, more - 1) : undefined;
+      }
       if (e.reason !== 'graphics') return console.warn('the mountain behind stays a picture', e);
       this.off = true;
       this.heard.off?.();

@@ -320,9 +320,20 @@ function hear(m) {
   window.living = map = m; // for the checks
   if (chosen) m.show(chosen);
 }
-async function alive(view) {
+/** A clean sheet after a phone took the graphics chip away. A page that lies behind another one waits until somebody looks at it. */
+async function cleanSheet() {
+  $('#map').replaceWith($('#map').cloneNode());
+  if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true }));
+}
+async function alive(view, more = 5) {
   const { open } = await import('./map/map.js'),
-    m = await open($('#map'), id, { hour: sky.hour, about: told, first: view ? null : early.first, room, view, veiled: true });
+    m = await open($('#map'), id, { hour: sky.hour, about: told, first: view ? null : early.first, room, view, veiled: true }).catch(async e => {
+      if (e.reason !== 'lost' || !more) throw e;
+      early.first = null;
+      await cleanSheet();
+      await alive(view, more - 1);
+    });
+  if (!m) return;
   early.first = null;
   hear(m);
   // Whoever takes hold of the mountain, or asks for a run, gets the living one as far as it has come: it grows sharper under the hand.
@@ -333,13 +344,11 @@ async function alive(view) {
   });
   m.on('ready', reveal);
   // A phone may take the graphics chip away from a page that lies behind another one: then the map is made anew, where it was.
-  m.on('lost', () => {
-    const at = { ...m.eye.goal }, old = $('#map'); // prettier-ignore
+  m.on('lost', async () => {
+    const at = { ...m.eye.goal };
     m.close();
-    old.replaceWith(old.cloneNode());
-    const again = () => !document.hidden && (removeEventListener('visibilitychange', again, true), alive(at).catch(flat));
-    addEventListener('visibilitychange', again, true);
-    again();
+    await cleanSheet();
+    alive(at).catch(flat);
   });
 }
 /** The mountain as one large picture. */
@@ -368,7 +377,7 @@ async function open() {
       try {
         return await alive();
       } catch (e) {
-        if (e.reason === 'graphics' || k > 4) return console.warn('the living map does not run here, a picture stands for it', e), flat();
+        if (e.reason === 'graphics' || e.reason === 'lost' || k > 4) return console.warn('the living map does not run here, a picture stands for it', e), flat();
         early.first = null;
         await offline(k);
       }

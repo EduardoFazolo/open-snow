@@ -77,6 +77,9 @@ import { uniform } from './shared.js';
 import { belt, mountain, wgsl } from './mountain.js';
 
 const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top), base: mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '' }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
+// Water at height 0 where the mountain stands by the sea (`sea` in mountain.json): dark, never snow. Without a sea the program's text stays what it was.
+const SEA = mountain.sea ? /* wgsl */ `if (k < 0.5 && g.x < 0.6) { return mat4x4<f32>(vec4<f32>(nS, 0.6), vec4<f32>(0.05, 0.085, 0.12, 1.0), vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
+  ` : '';
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -224,7 +227,7 @@ const surfaceFn =
     // Snow on rock has thickness: the stone right under its rim lies in its shade, and the rim itself turns away from the light. Only near enough to see it.
     stone *= 1.0 - 0.55 * exp(-max(E, 0.0) / 0.07) * close1; }
     cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); rim = exp(-max(-E, 0.0) / 0.05) * close1 * (1.0 - bare); }
-  if (bare < 0.002 && dist > 0.0 && only > 0.0) { // the snow of wobble-fx lies here (src/wobble/): all that counts is whether anything else shows
+  ${SEA}if (bare < 0.002 && dist > 0.0 && only > 0.0) { // the snow of wobble-fx lies here (src/wobble/): all that counts is whether anything else shows
     let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4)));
     if (wood <= 0.0) { return mat4x4<f32>(vec4<f32>(nS, 0.7), vec4<f32>(0.91, 0.93, 0.95, 0.0), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
     // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of this function).

@@ -36,7 +36,7 @@ const STEPS = [
   { name: 'wide', what: 'the ground and the woods of 40 km', run: [py('mountain/fetch.py', raw, 'wide')], made: [`${raw}/peaks`], read: [from, crs, origin] },
   { name: 'far', what: 'the ground of 100 km', run: [py('mountain/fetch.py', raw, 'far')], made: [`${raw}/far`], read: [from, crs, origin] },
   { name: 'near', what: 'the ground at 1 m, trees, photos', run: [py('mountain/fetch.py', raw, 'near')], made: [`${raw}/mnt`, `${raw}/mnh`, `${raw}/ortho`], read: [from, crs, near, heights] },
-  { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: treeline },
+  { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: () => (treeline(), sea()) },
   { name: 'ground', what: 'snow laid, runs groomed', run: [py('bake_terrain.py', raw, fresh)], made: [`${fresh}/height_2m.f32`], read: [origin, () => told.treeline, 'tools/snow.py', `mountains/${id}/survey/run_fixes.json`] },
   { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`] },
   { name: 'roads', what: 'roads and lamps', run: [py('bake_roads.py', raw, fresh)], made: [`${fresh}/roads_4m.rg8`], read: [] },
@@ -110,6 +110,16 @@ function places() {
     got = JSON.parse(text(`${raw}/vector/places.json`) || '[]');
   if (/"places":/.test(was) || !got.length) return;
   writeFileSync(own, was.replace(/\n( *)"survey":/, (_, gap) => `\n${gap}"places": [${got.map(p => JSON.stringify(p).replaceAll(',', ', ')).join(', ')}],\n${gap}"survey":`));
+}
+/** Does it stand by the sea? Then water lies there and no snow: half a hundredth of the 100 km at height 0. */
+function sea() {
+  const [low, step] = told.maps?.far ?? [0, 0.075],
+    h = new Uint16Array(readFileSync(join(fresh, 'far_25m.u16')).buffer),
+    was = text(own);
+  if (/"sea":/.test(was) || h.reduce((n, v) => n + (Math.abs(v * step + low) < 0.3), 0) < h.length / 200) return;
+  told.sea = true;
+  writeFileSync(own, was.replace(/\n( *)"maps":/, (_, gap) => `\n${gap}"sea": true,\n${gap}"maps":`));
+  console.log('it stands by the sea');
 }
 /** Where the woods thin out, unless somebody wrote it down: on ground less steep than 35 degrees, the height at which their share has fallen to a twentieth of the fullest. */
 function treeline() {

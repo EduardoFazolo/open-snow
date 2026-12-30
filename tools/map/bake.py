@@ -130,7 +130,7 @@ def afar(land, xs, zs):
     k = np.clip((np.degrees(np.arctan(np.hypot(down, across))) - 41) / 14, 0, 1)[..., None]
     k = k * k * (3 - 2 * k)
     c = 1 - k + k * np.array([0.084, 0.075, 0.075])
-    if land.told.get("sea"):
+    if land.about.get("sea"):
         c[land.height(xs, zs, cell) < 0.6] = SEA
     return c.astype("f4")
 

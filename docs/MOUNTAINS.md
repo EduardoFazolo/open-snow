@@ -33,6 +33,7 @@ Everything but the name and the place may be missing.
 | `treeline` | metres where the woods thin out. Which tree grows where, cloud, wind and wet snow all count from it (`belt` in `src/mountain.js`) | 2000 at 45 degrees, 75 less for every degree further from the equator |
 | `woods` | where no map says which tree grows where: `low` and `high`, the shares of spruce and fir, larch, pine and broad-leaved trees in the valley and at the last woods | those of the Alps |
 | `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
+| `sea` | `true`: water lies at height 0, dark and without snow, in the game and on the fast map (`make.mjs` sees it itself: half a hundredth of the 100 km at height 0) | no sea |
 | `own` | which files of `species.png` and `town/` are there | none |
 | `start`, `title`, `overview`, `fly` | where he begins (x, z and, if he shall not look straight down the slope, the way in degrees from north), the picture behind the title, how the map lies, where the cloud page begins | the highest place on a marked run that really goes down from there; views worked out from the runs and lifts (`src/lay.js`) |
 | `clear` | a line along the runs over which no mountain cloud hangs | round the middle |

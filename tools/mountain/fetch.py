@@ -206,6 +206,15 @@ def the_map():
         kind = "Eglise" if k in ("church", "cathedral") else "Chapelle" if k == "chapel" else "Industriel, agricole ou commercial" if k in ("industrial", "warehouse", "commercial", "retail", "supermarket", "hangar", "transportation", "train_station", "parking") or "aerialway" in t else "Indifférenciée"
         use = "Agricole" if k in ("barn", "farm_auxiliary", "stable", "cowshed", "sty") else "Annexe" if k in ("garage", "garages", "shed", "hut", "cabin", "greenhouse", "service") else "Commercial et services" if k in ("hotel", "commercial", "retail", "office", "hospital", "school") else "Résidentiel" if k in ("house", "residential", "apartments", "detached", "chalet", "terrace") else "Indifférencié"
         B += [dict(type="Feature", geometry=dict(type="Polygon", coordinates=[r]), properties=dict(cleabs=f"osm/{e['type']}/{e['id']}" + (f"/{i}" if i else ""), nature=kind, usage_1=use, hauteur=up or (storeys * 2.9 + 1.5 if storeys else None), construction_legere=False) | (dict(beds=True) if beds(t) or len(doors.query(Polygon(r), "contains")) else {})) for i, r in enumerate(rings(e))]
+    for own in [s.houses(near) for s in FROM if hasattr(s, "houses")][:1]:  # where nobody has drawn the houses into the map of volunteers, the survey's own map has them: one village had 21 of its 1087
+        # Out in the country the survey draws a house up to 15 m beside its place: where the volunteers have half as many within 100 m, the quarter is drawn and theirs are the better ones.
+        P = [Polygon(b["geometry"]["coordinates"][0]).buffer(0) for b in B]; known = STRtree(P); were = len(B); mine, theirs = (STRtree([h.centroid for h in H]) for H in ([h for h, _ in own], P))
+        for i, (h, solid) in enumerate(own):
+            on = [k for k in known.query(h) if P[k].intersection(h).area > .2 * min(h.area, P[k].area)]
+            if solid:
+                for k in on: B[k]["properties"]["solid"] = True
+            if not on and len(theirs.query(h.centroid, "dwithin", 100)) * 2 < len(mine.query(h.centroid, "dwithin", 100)): B.append(dict(type="Feature", geometry=dict(type="Polygon", coordinates=[[list(p) for p in h.exterior.coords]]), properties=dict(cleabs=f"survey/{i}", nature="Indifférenciée", usage_1="Indifférencié", hauteur=None, construction_legere=False) | (dict(solid=True) if solid else {})))
+        say("houses only the survey knows", len(B) - were, "beside", were)
     (RAW/"vector"/"batiment.json").write_text(json.dumps(B))
     # Names for the map: what a visitor looks for. That is where hotels, shops and restaurants stand: ten within 500 m, fewer in a village or in a hamlet with an article of its own; the most first, never two within 1.2 km.
     H = []; P = []; kept = []

@@ -28,6 +28,7 @@ def slab(a, b, d, y0, y1, k, s): # box from edge a-b, pushed out by d
 # Roofs as the laser saw them (bare ground + height of what stands on it, 2 m). The map's own "hauteur" is often the highest corner, or a guess.
 # Where only the trees were guessed from pictures (`canopy`) no roof was seen: a height there is a tree over the house. A house nobody measured and the map gives no height gets the middle height of
 # those with as large a footprint (square metres, metres): 34,000 houses round Val d'Isere, Les 3 Vallees and Verbier, which a laser saw nearly all, and by themselves 884 hotels and blocks of flats.
+# `solid`: Japan's survey marks the houses of concrete with three floors or more; they stand as high as hotels do, and never lower than three floors.
 SEEN = "from" not in S or __import__("sources").measured(S["from"]); guess = lambda area, beds: 5 if "from" not in S else float(np.interp(area, *(([100, 225, 370, 560, 800], [7.3, 10.1, 12.7, 13.8, 14.4]) if beds else ([20, 45, 80, 125, 185, 270, 385, 550], [4.5, 4.8, 5.9, 6.7, 7, 7.5, 8.1, 9.5]))))
 if sys.argv[3:] == ["houses"] and SEEN: sys.exit("a laser saw the roofs of this mountain: bake all of it, its raw ground is needed")
 TILES = {}
@@ -75,7 +76,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             P = P.simplify(.1)
             c = np.array(P.exterior.coords)[:-1]
             if np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1]) > 0: c = c[::-1] # counter-clockwise seen from above
-            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or guess(P.area, "beds" in pr), 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
+            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or (max(guess(P.area, True), 10.2) if "solid" in pr else guess(P.area, "beds" in pr)), 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
             if not SEEN and max(base) - min(base) > 2 * hh: continue  # mapped as a building, but the ground falls twice its height under it: an open stand beside a ski jump, a stair. Real houses reach 1.6
             R = P.minimum_rotated_rectangle; r = np.array(R.exterior.coords)[:-1]; gable = P.area / R.area > 0.80 and P.area < 900 and hh < 24 and not (floor > 1950 and (pr.get("nature") or "").startswith("Industriel"))
             if q:

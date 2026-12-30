@@ -9,7 +9,7 @@ ignplain     France: RGE ALTI, 1 to 5 m, where the laser has not been yet. The s
 aosta        Italy, Valle d'Aosta: laser ground of 2005 to 2008 at 2 m. Regione Autonoma Valle d'Aosta, CC BY 4.0; read from the tiles of github.com/lennygr/vda-3d (10 cm steps),
              because the region's own server does not answer everywhere
 usgs         United States: 3DEP, laser ground at 1 m on most mountains, NAIP photos. Public domain, name "U.S. Geological Survey"
-gsi          Japan: laser ground at 1 m on many mountains (elevation tiles DEM1A), photos. Geospatial Information Authority of Japan, free with its name and a link
+gsi          Japan: laser ground at 1 m on many mountains (elevation tiles DEM1A), photos, houses (vector tiles). Geospatial Information Authority of Japan, free with its name and a link
 gsi5, gsi10  Japan: the older ground at 5 m, where it was flown, and at 10 m everywhere. The same terms
 tinitaly     Italy: TINITALY 1.1, 10 m, INGV. CC BY 4.0. Triangles between contour lines, older than many a glacier's end
 canopy       the whole earth: height of trees at 1 m, Meta and World Resources Institute, 2024. CC BY 4.0
@@ -252,6 +252,26 @@ class Gsi(Source):
                 part = f.with_suffix(".part"); how = dict(driver="GTiff", width=n, height=n, count=len(a), dtype=a.dtype, transform=from_origin(i * t - self.R, self.R - j * t, t / n, t / n), tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=2 if photo else 3)
                 with rasterio.open(part, "w", **how) as w: w.write(a)
                 part.rename(f)
+    def houses(self, box):
+        """Every house of the survey's own map (vector tiles, 80 kB to the square kilometre in a village): outline in the grid of the mountain, and whether it is a solid one, which there means concrete and three
+        floors or more. A house on the border of two tiles stands in both, cut 10 m behind it: such pieces are joined."""
+        from pyproj import Transformer; from shapely import transform, unary_union; from shapely.geometry import Polygon
+        name, z = "optimal_bvmap-v1", 16; R = self.R; t = 2 * R / 2 ** z; b = transform_bounds(grid(self.to), 3857, *box); at = [(i, j) for i in range(int((b[0] + R) // t), int((b[2] + R) // t) + 1) for j in range(int((R - b[3]) // t), int((R - b[1]) // t) + 1)]
+        d = self.at.parent/"gsi"/name; d.mkdir(parents=True, exist_ok=True); lack = [q for q in at if not (d/f"{q[0]}_{q[1]}.pbf").exists()]; whole, cut = [], {True: [], False: []}
+        for n in range(0, len(lack), 60):
+            some = lack[n:n + 60]; p = subprocess.run(["curl", "-sS", "--compressed", "-K", "-", "--rate", "15/s", "--connect-timeout", "15", "--max-time", "60", "--retry", "5", "--retry-all-errors", "-A", "map-reader/1.0", "-w", "%{http_code}\n"], input="".join(f'url = "{self.URL}{name}/{z}/{i}/{j}.pbf"\noutput = "{d}/{i}_{j}.part"\n' for i, j in some), capture_output=True, text=True); said = p.stdout.split()
+            if len(said) != len(some) or set(said) - {"200", "404"}: raise RuntimeError(f"{self.URL}{name}: {sorted(set(said))} {p.stderr.strip()[-200:]}")
+            for (i, j), code in zip(some, said): f = d/f"{i}_{j}.part"; f.write_bytes(f.read_bytes() if code == "200" and f.exists() else b""); f.rename(f.with_suffix(".pbf"))  # 404: nothing stands there
+        for i, j in at:
+            for kind, r in outlines((d/f"{i}_{j}.pbf").read_bytes(), "BldA"):
+                if kind not in (3101, 3102, 3103) or len(r) < 3: continue  # 3111 and 3112 are roofs without walls
+                p = Polygon([(i * t - R + x * t / 4096, R - j * t - y * t / 4096) for x, y in r]).buffer(0)
+                if any(not 0 < v < 4096 for q in r for v in q): cut[kind > 3101].append(p)
+                elif not p.is_empty: whole.append((p, kind > 3101))
+        for solid, P in cut.items():
+            u = unary_union([p.buffer(-.05, join_style="mitre") for p in P]).buffer(.05, join_style="mitre").simplify(.1); whole += [(p, solid) for p in getattr(u, "geoms", [u]) if not p.is_empty]
+        to = Transformer.from_crs(3857, self.to, always_xy=True); turn = lambda c: np.stack(to.transform(c[:, 0], c[:, 1]), 1)
+        return [(q, solid) for p, solid in whole for one in getattr(p, "geoms", [p]) if (q := transform(one, turn)).area > 6]
 class Gsi5(Gsi):
     """Where no finer survey was flown: from the air at 5 m, or by laser at 5 m."""
     LAYERS = dict(ground=("dem5a_png", 14))
@@ -264,6 +284,40 @@ class Copernicus(Source):
         for lat in range(math.floor(box[1]), math.floor(box[3]) + 1):
             for lon in range(math.floor(box[0]), math.floor(box[2]) + 1):
                 k = f"Copernicus_DSM_COG_10_{'NS'[lat < 0]}{abs(lat):02d}_00_{'EW'[lon < 0]}{abs(lon):03d}_00_DEM"; yield fetch(f"{self.URL}{k}/{k}.tif", self.at/f"{k}.tif")
+
+def outlines(b, layer):
+    """Outer rings of one layer of a vector tile, each with the code of its kind (vt_code): protocol buffers, read by hand, so that no other library is needed."""
+    def fields(b):
+        i = 0
+        def num():
+            nonlocal i; v = s = 0
+            while True:
+                c = b[i]; i += 1; v |= (c & 127) << s; s += 7
+                if c < 128: return v
+        while i < len(b):
+            k = num(); n = {0: 0, 1: 8, 5: 4}.get(k & 7)
+            if n == 0: yield k >> 3, num(); continue
+            if n is None: n = num()
+            yield k >> 3, b[i:i + n]; i += n
+    def nums(b):
+        v = s = 0
+        for c in b:
+            v |= (c & 127) << s; s += 7
+            if c < 128: yield v; v = s = 0
+    for k, l in fields(b):
+        if k != 3: continue
+        F = list(fields(l)); named = [v.decode() for a, v in F if a == 3]; worth = [next(fields(v))[1] for a, v in F if a == 4]
+        if next(v for a, v in F if a == 1).decode() != layer: continue
+        for f in [dict(fields(v)) for a, v in F if a == 2]:
+            t = list(nums(f[2])); kind = next((worth[c] for a, c in zip(t[::2], t[1::2]) if named[a] == "vt_code"), None); g = list(nums(f[4])); i = x = y = 0; R = []
+            while i < len(g):
+                c, n = g[i] & 7, g[i] >> 3; i += 1
+                for _ in range(n if c != 7 else 0):
+                    x += (g[i] >> 1) ^ -(g[i] & 1); y += (g[i + 1] >> 1) ^ -(g[i + 1] & 1); i += 2
+                    if c == 1: R.append([])
+                    R[-1].append((x, y))
+            for r in R:
+                if sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(r, r[1:] + r[:1])) > 0: yield kind, r  # the other way round it is a yard inside a house
 
 ALL = dict(ign=Ign, ignplain=IgnPlain, swisstopo=Swisstopo, aosta=Aosta, usgs=Usgs, gsi=Gsi, gsi5=Gsi5, gsi10=Gsi10, tinitaly=Tinitaly, canopy=Canopy, copernicus=Copernicus)
 def measured(names):

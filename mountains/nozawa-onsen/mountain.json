@@ -8,8 +8,14 @@
   "grid": { "parallel": 36.92, "meridian": 141 },
   "woods": { "low": [0.15, 0.05, 0, 0.8], "high": [0.15, 0, 0, 0.85] },
   "walls": { "small": [1, 0, 1, 0, 1, 1, 1, 0, 4, 0], "big": [0, 0, 3, 1, 0, 2, 0, 0, 4, 0] },
-  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075] },
-  "places": [["Nozawa Onsen", -444, -319]],
+  "treeline": 2000,
+  "sea": true,
+  "foot": 520,
+  "title": { "from": [-1500, 1082, -900], "to": [-687, 960, -331], "sway": [120, 25, 160], "turn": 120 },
+  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075],
+    "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
+  },
+  "places": [["Nozawa Onsen", -444, -319], ["Nagasaka", 90, 60], ["Uenotaira", 2340, -190], ["Yamabiko", 2700, 1560]],
   "survey": {
     "crs": 32654,
     "origin": [273000, 4089000],

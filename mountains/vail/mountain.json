@@ -1,0 +1,18 @@
+{
+  "name": "Vail",
+  "about": "A long front side of spruce and aspen, and seven open bowls behind it.",
+  "country": "US",
+  "latitude": 39.605,
+  "longitude": -106.355,
+  "hours": -7,
+  "grid": { "parallel": 39.605, "meridian": -105 },
+  "woods": { "low": [0.15, 0, 0.45, 0.4], "high": [0.75, 0, 0.25, 0] },
+  "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4450 },
+  "survey": {
+    "crs": 26913,
+    "origin": [383000, 4384000],
+    "near": [375000, 4378000, 391000, 4392000],
+    "heights": [1500, 4450],
+    "from": ["usgs", "canopy", "copernicus"]
+  }
+}

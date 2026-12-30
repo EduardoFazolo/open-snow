@@ -57,7 +57,7 @@ sys.path.insert(0, str(Path(__file__).parent)); import snow
 slope = np.empty_like(ground)
 for to, of, at in snow.bands(H, 1): gy, gx = np.gradient(ground[of], S); slope[to] = np.degrees(np.arctan(np.hypot(gx, gy)))[at]
 off = snow.lay(ground, slope); field = nd.gaussian_filter(np.asarray(mask, np.float32) / 255, 2.0)
-for to, of, at in snow.bands(H, 8): off[to] = off[to] * (1 - field[to]) + (nd.gaussian_filter(ground[of], 2.0)[at] + 1.1) * field[to]  # open areas
+for to, of, at in snow.bands(H, 8): off[to] = off[to] * (1 - field[to]) + np.clip(nd.gaussian_filter(ground[of], 2.0)[at] + 1.1, ground[to] + .15, ground[to] + 2.6) * field[to]  # open areas, within the groomer's own bounds: smoothed across a cliff that stands in one, the snow dug into its top and hung at its foot
 height, deck, lines = snow.groom(ground, off, runs, X0 - ORIGIN[0], -(Y1 - ORIGIN[1]), slope=nd.gaussian_filter(slope, .7)); bad = snow.faults(ground, height, lines, X0 - ORIGIN[0], -(Y1 - ORIGIN[1])); print("groomer faults in hectares, all must be 0:", bad); assert max(bad.values()) < .05, bad; del off; height = height.astype(np.float32); deck = snow.skied(deck, slope, canopy); groomed = np.maximum(field, deck).astype(np.float32)
 (OUT/"run_lines.json").write_text(json.dumps({k: v for k, v in lines.items() if not k.startswith("road")}))
 

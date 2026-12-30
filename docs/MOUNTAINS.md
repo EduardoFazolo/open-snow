@@ -83,6 +83,7 @@ All of it is free; whoever shows the game names these sources.
 | `swisstopo` | Switzerland: laser ground at 0.5 m, surface at 0.5 m, photos | swisstopo, free with its name |
 | `aosta` | Aosta Valley: laser ground at 2 m | Regione Autonoma Valle d'Aosta, CC BY 4.0, by way of [vda-3d](https://github.com/lennygr/vda-3d) |
 | `usgs` | United States: laser ground at 1 m on most mountains, photos | U.S. Geological Survey (3DEP, NAIP), public domain |
+| `gsi`, `gsi5`, `gsi10` | Japan: laser ground at 1 m on many mountains, photos; the older ground at 5 and 10 m. Small squares from far away: an hour for 20 x 12 km | Geospatial Information Authority of Japan, free with its name and a link to [its list](https://maps.gsi.go.jp/development/ichiran.html) |
 | `tinitaly` | Italy at 10 m | INGV, CC BY 4.0 |
 | `canopy` | height of trees all over the world at 1 m | Meta and WRI, CC BY 4.0 |
 | `copernicus` | the ground all over the world at 30 m: always last | Copernicus DEM, ESA |

@@ -129,7 +129,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     near.told(u, eye, 11);
   }
   function draw(now) {
-    const list = tiles.choose({ x: eye.x, y: eye.y, z: eye.z, planes: eye.planes, dot: (2 * eye.t) / canvas.height, fine: small ? 1.35 : canvas.width > eye.w * 1.5 ? 1.45 : 1 }, now);
+    const dot = (2 * eye.t) / canvas.height, fine = small ? 1.35 : canvas.width > eye.w * 1.5 ? 1.45 : 1, list = tiles.choose({ x: eye.x, y: eye.y, z: eye.z, planes: eye.planes, dot, fine }, now); // prettier-ignore
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -148,12 +148,13 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       bind(gl, 4, up.lean);
       bind(gl, 5, up.high);
       gl.uniform1f(u.uK, t.up ? k * k * (3 - 2 * k) : 1);
+      gl.uniform1f(u.uFar, t.up ? up.span / (512 * fine * dot) : 1e9); // as in choose() of tiles.js
       gl.uniform4f(u.uAt, t.x0 - eye.x, t.z0 - eye.z, t.span, t.span * 0.012 + 4);
       gl.uniform3f(u.uHS, t.lo, t.by, eye.y);
       gl.uniform4f(u.uPHS, up.lo, up.by, t.x & 1, t.y & 1);
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
-    if (near.draw(list, eye, (2 * eye.t) / canvas.height, now, light, small ? 7 : 5)) moving = true;
+    if (near.draw(list, eye, dot, now, light, small ? 7 : 5)) moving = true;
     u = heaven.use();
     camera(u);
     gl.uniform1i(u.uDome, 9);
@@ -249,6 +250,8 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     only(levels) { marks.only = levels; wording = due = true; wake(); }, // prettier-ignore
     /** Lights up a run without going there. */
     light(o) { marks.over = o; wording = due = true; wake(); }, // prettier-ignore
+    /** Where the visitor stands: { x, z, r }, r metres sure; null: not known. */
+    here(at) { marks.here = at; wording = due = true; wake(); }, // prettier-ignore
     /** The words of the page stand somewhere else now. */
     beside() { clear = beside(); wording = true; }, // prettier-ignore
     /** Lights up a run or a lift and goes where all of it can be seen; with null back to where one was. */

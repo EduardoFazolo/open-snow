@@ -19,6 +19,7 @@ const $ = q => document.querySelector(q),
   wait = ms => new Promise(r => setTimeout(r, ms)),
   { hypot, atan2, PI, round, max } = Math;
 document.title = card ? `${card.name} · ${say.name}` : say.name;
+if (card) $('meta[name=description]').content = say.aboutOne(card.name);
 $('#back').append(make('span', { innerHTML: SIGN.back }), make('b', { textContent: words.back }));
 $('#back').ariaLabel = words.back;
 $('#put').textContent = words.hide;
@@ -54,6 +55,7 @@ if (card) {
   );
   colours.append(...LEVELS.map((level, i) => card.km[i] > 0 && make('button', { type: 'button', ariaPressed: 'false', ariaLabel: `${say.colour[level]}, ${far(card.km[i])}`, onclick: e => paint(level, e.currentTarget) }, make('i', { className: `dot ${level}` }), far(card.km[i]))).filter(Boolean)); // prettier-ignore
   sheet.append(make('i', { id: 'grip' }), all, one);
+  if (navigator.geolocation && matchMedia('(pointer:coarse)').matches) sheet.append(make('button', { type: 'button', id: 'me', innerHTML: SIGN.me, ariaLabel: words.me, onclick: me }));
 } else {
   body.classList.add('none');
   sheet.append(make('section', { id: 'all' }, make('h1', { textContent: words.missing }), make('a', { className: 'go', href: '/home.html', textContent: words.back })));
@@ -208,6 +210,51 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') input.value && document.activeElement === input ? clear.click() : chosen ? choose(null) : document.activeElement?.blur();
   else if (e.key === '/' && document.activeElement !== input && !chosen) e.preventDefault(), away(false), input.focus();
+});
+
+// ---- where the visitor stands (phones): asked for only when they want to know, and forgotten with the page
+let watch = 0,
+  quiet = 0,
+  go = false;
+/** From longitude and latitude to metres on this map (globe in tools/map/about.py). */
+const place = ({ longitude, latitude }) => {
+  const { at, x, z } = about.globe, u = longitude - at[0], v = latitude - at[1]; // prettier-ignore
+  return [x, z].map(c => c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v);
+};
+function tellMe(text) {
+  $('#note').textContent = text;
+  clearTimeout(quiet);
+  quiet = setTimeout(() => lost || ($('#note').textContent = ''), 3500);
+}
+function me() {
+  if (!about?.globe || !map?.here) return;
+  go = true;
+  reveal();
+  if (watch) navigator.geolocation.clearWatch(watch);
+  watch = navigator.geolocation.watchPosition(
+    ({ coords }) => {
+      const [x, z] = place(coords), [a, b, c, d] = about.box, off = hypot(max(a - x, 0, x - c), max(b - z, 0, z - d)); // prettier-ignore
+      if (off) {
+        // Far from the mountain that sum is worth nothing: along the globe then.
+        const [u, v] = [coords.longitude - about.globe.at[0], coords.latitude - about.globe.at[1]].map(w => (w * PI) / 180), l = (about.globe.at[1] * PI) / 180, k = Math.sin(v / 2) ** 2 + Math.cos(l) * Math.cos(l + v) * Math.sin(u / 2) ** 2; // prettier-ignore
+        navigator.geolocation.clearWatch(watch);
+        watch = 0;
+        map.here(null);
+        return tellMe(words.far(count(max(round(12742 * Math.asin(Math.sqrt(k))), 1))));
+      }
+      map.here({ x, z, r: coords.accuracy });
+      if (go) map.fly({ x, z, d: 2600 });
+      go = false;
+    },
+    () => tellMe(words.lost),
+    { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+  );
+}
+// Nobody looks: the phone need not look for its place either.
+document.addEventListener('visibilitychange', () => {
+  if (!watch) return;
+  if (document.hidden) navigator.geolocation.clearWatch(watch);
+  else me(), (go = false);
 });
 
 // ---- the map: a small picture at once (map.html), the living one in its place as soon as nothing is missing in it; a large picture where that one cannot run

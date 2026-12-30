@@ -5,7 +5,7 @@ set -e; cd "$(git rev-parse --show-toplevel)"; port=$1 id=$2 hour=${3:-16.5} wor
 [ -n "$id" ] || { sed -n 2,3p "$0"; exit 1; }
 chrome() { bash tools/turn.sh node "$@"; } # one at a time with everybody else on this machine
 $python tools/map/plan.py "$id" "$work"
-for size in w,m i n; do chrome tools/map/paint.mjs "$port" "$id" "$work" $size; done
+for size in w,m i n j; do chrome tools/map/paint.mjs "$port" "$id" "$work" $size; done
 $python tools/map/bake.py "$id" "$work"
 $python tools/map/about.py "$id"
 chrome tools/map/first.mjs "$port" "$id"

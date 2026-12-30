@@ -13,6 +13,7 @@ export class Marks {
   over = null; // and the one under the pointer
   only = null; // the colours that are asked for; the others stand back
   names = [];
+  here = null; // where the visitor stands: x, z, and how sure that is, metres
   constructor(gl, sheet, eye) {
     Object.assign(this, { gl, sheet, eye, c: sheet.getContext('2d') });
     this.draws = program(gl, `
@@ -124,6 +125,21 @@ export class Marks {
     if (n.sub) (c.font = `500 11px ${FONT}`), 'letterSpacing' in c && (c.letterSpacing = '.04em'), c.fillText(n.sub, w / 2, size + 22); // prettier-ignore
     return (n.picture = Object.assign(s, { ratio, w, h, base: size + 8 + (n.sub ? 14 : 0) }));
   }
+  /** The visitor's own place: a round spot, paler behind a ridge, and round it how far off it may be. */
+  #me() {
+    const { c, eye, here } = this, y = eye.height(here.x, here.z) + 2, o = [0, 0]; // prettier-ignore
+    if (!eye.put(here.x, y, here.z, o)) return;
+    c.globalAlpha = eye.sees(here.x, y + 10, here.z) ? 1 : 0.5;
+    const spot = (r, colour) => (c.beginPath(), c.arc(o[0], o[1], r, 0, 7), (c.fillStyle = colour), c.fill()),
+      wide = (here.r * eye.h) / (2 * eye.t * hypot(eye.x - here.x, eye.y - y, eye.z - here.z));
+    if (wide > 16) spot(min(wide, 160), 'rgba(54,132,255,.16)');
+    c.shadowColor = 'rgba(8,20,38,.6)';
+    c.shadowBlur = 10;
+    spot(11, '#fff');
+    c.shadowBlur = 0;
+    spot(7.5, '#2f7dff');
+    c.globalAlpha = 1;
+  }
   /** Gives true while a word is still coming or going. */
   words(dt, show, free) {
     const { c, sheet, eye } = this, ratio = min(devicePixelRatio || 1, 2), W = eye.w, H = eye.h, far = eye.now.d, o = [0, 0], taken = [], e = 1 - Math.exp(-7 * dt), runs = soft(4200, 2600, far); // prettier-ignore
@@ -159,6 +175,7 @@ export class Marks {
       c.drawImage(s, x - s.w / 2, y1 - s.base + rise, s.w, s.h);
     });
     c.globalAlpha = 1;
+    if (this.here) this.#me();
     return busy;
   }
 }

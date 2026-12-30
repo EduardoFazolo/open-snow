@@ -47,9 +47,9 @@ void main(){ vec2 c=floor(aG.xy*${CELLS}.+.5); float h=own(ivec2(c)+${EXTRA});
   if(uK<1.){ vec2 q=(uPHS.zw*${CELLS}.+c)*.5; ivec2 a=ivec2(floor(q))+${EXTRA},b=ivec2(ceil(q))+${EXTRA}; h=mix((old(a)+old(b))*.5,h,uK); }
   vec2 p=uAt.xy+aG.xy*uAt.z; vH=h; vT=aG.xy; vP=vec3(p.x,h-uHS.z-dot(p,p)/${CURVE}.-aG.z*uAt.w,p.y); gl_Position=uView*vec4(vP,1); }`, `
 in vec3 vP; in vec2 vT; in float vH; out vec4 o;
-uniform sampler2D uPaint,uLean,uPPaint,uPLean; uniform vec4 uPHS; uniform float uK;
+uniform sampler2D uPaint,uLean,uPPaint,uPLean; uniform vec4 uPHS; uniform float uK,uFar; // uFar: where the next coarser tile takes over
 ${CAMERA}${LIGHT}void main(){ vec3 c=texture(uPaint,vT).rgb; vec2 s=texture(uLean,vT).rg;
-  if(uK<1.){ vec2 t=(uPHS.zw+vT)*.5; c=mix(texture(uPPaint,t).rgb,c,uK); s=mix(texture(uPLean,t).rg,s,uK); }
+  float k=uK*smoothstep(1.,.72,length(vP)/uFar); vec2 gx=dFdx(vT)*.5,gy=dFdy(vT)*.5; if(k<1.){ vec2 t=(uPHS.zw+vT)*.5; c=mix(textureGrad(uPPaint,t,gx,gy).rgb,c,k); s=mix(textureGrad(uPLean,t,gx,gy).rg,s,k); }
   vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),lit=sunlit(P); if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.)*vec3(2.,1.75,1.48); // the snow is white in the picture, and only it. Painted from above, rock lies in its own cracks: seen from the side and in the sun it is brighter
   vec3 l=(white>0.?snow(way,s,lit)*min(white,mix(1.,c.g,white)):vec3(0))+rest*rock(n,lit,d);
   vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];

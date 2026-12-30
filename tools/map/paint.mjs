@@ -3,10 +3,10 @@
 // with the snow made black (_b): the difference is the snow alone, and bake.py knows exactly how much of every point is snow. What is there already is not painted again.
 import puppeteer from '../chrome.mjs';
 import { existsSync, readFileSync } from 'node:fs';
-// The finest squares (n) are painted without woods and without houses: so near, real ones stand there (near.js).
+// The finest squares (n, j) are painted without woods and without houses: so near, real ones stand there (near.js).
 const [port, id, dir, only] = process.argv.slice(2), PX = 2048, WIDER = 1.5; // the picture shows more than the square: the ground is drawn in blocks, and those at the rim may be missing
 const plan = JSON.parse(readFileSync(`${dir}/plan.json`)).filter(s => (!only || only.split(',').some(n => s.name.startsWith(n))) && !existsSync(`${dir}/${s.name}_b.png`));
-const work = [plan.filter(s => s.name[0] !== 'n'), plan.filter(s => s.name[0] === 'n')];
+const work = [plan.filter(s => !'nj'.includes(s.name[0])), plan.filter(s => 'nj'.includes(s.name[0]))];
 const b = await puppeteer.launch({ headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: PX, height: PX, deviceScaleFactor: 1 } });
 try {
   for (const [bare, plan] of work.entries()) if (plan.length) await paint(!!bare, plan);

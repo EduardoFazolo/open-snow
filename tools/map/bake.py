@@ -6,7 +6,7 @@
 #
 # A tile is one file: five numbers, the heights, a picture. The heights say only what the next coarser tile did not know: the page takes that tile, makes it twice as fine with a smooth
 # curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
-# Behind the picture, in tiles of level 7: the trees and houses that stand there (near.py). The finest pictures show the ground without them, all coarser ones have them painted on it.
+# Behind the picture, in tiles of level 7: the trees and houses that stand there (near.py). The pictures of levels 7 and 8 show the ground without them, all coarser ones have them painted on it.
 import json, pathlib, shutil, struct, sys, zlib
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
@@ -121,10 +121,11 @@ def colours(land, work, have):
     """The colour of every tile. The finest painted size that covers it is taken; coarser tiles are made of the finer ones, so nothing changes its colour as one comes nearer."""
     plan = json.loads((work / "plan.json").read_text())
     paints = {l: Paint(land, work, n, plan) for l, n in ((3, "w"), (5, "m"), (7, "i"), (8, "n"))}
+    bare = {8: paints[8]} | ({9: Paint(land, work, "j", plan)} if any(s["name"][0] == "j" for s in plan) else {})
     run = np.fromfile(land.maps / "control_4m.rgba", "u1").reshape(land.meta["height"] // 2, land.meta["width"] // 2, 4)[..., 0].astype("f4") / 255
     w, n, _, _ = land.box
 
-    def painted(level, x, y):
+    def painted(level, x, y, paints=paints):
         cell = span(level) / N
         xs, zs = -ROOT / 2 + x * span(level) + (np.arange(N) + 0.5) * cell, -ROOT / 2 + y * span(level) + (np.arange(N) + 0.5) * cell
         for l in sorted(paints):
@@ -145,6 +146,8 @@ def colours(land, work, have):
             four = [small.get((2 * x + i, 2 * y + j)) for j in (0, 1) for i in (0, 1)]
             c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None and level < 7 else painted(level, x, y)
             now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
+            if level == 7:
+                c = painted(level, x, y, bare)  # trees and houses stand on it for real; those painted on the ground belong to the coarser tiles
             f = BytesIO()
             Image.fromarray((np.clip(c, 0, 1) ** (1 / GAMMA) * 255 + 0.5).astype("u1")).save(f, "WEBP", quality=QUALITY, method=6)
             out[level, x, y] = f.getvalue()

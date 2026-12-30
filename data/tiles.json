@@ -5,58 +5,58 @@
     "asset": "map.les-2-alpes.b5bf304392a9.bin"
   },
   "zermatt": {
-    "bytes": 47548937,
-    "sha256": "44d186224d43cae6c0c7e8a4c9dbf68fdd15d3afc0d672cf64e4f79a052bb6d9",
-    "asset": "map.zermatt.44d186224d43.bin"
+    "bytes": 50691702,
+    "sha256": "7566d12206c5953ad37ce369abd4037322483109438c8c471183a176d8efc27e",
+    "asset": "map.zermatt.7566d12206c5.bin"
   },
   "chamonix": {
-    "bytes": 62835254,
-    "sha256": "4939771516004e1ad50eb37db7b0f93f3bf1333e649d52b40e12a4bda79edc26",
-    "asset": "map.chamonix.493977151600.bin"
+    "bytes": 66507770,
+    "sha256": "4e82ea685193d7bc94defc6a73f95fea087ebd79d51b9d4938d7c2eb8b2f361d",
+    "asset": "map.chamonix.4e82ea685193.bin"
   },
   "val-d-isere": {
-    "bytes": 41016822,
-    "sha256": "96d5edbab7f645d68bc34fa912342ca0b811d42c12546a38bad6b83882451332",
-    "asset": "map.val-d-isere.96d5edbab7f6.bin"
+    "bytes": 43655146,
+    "sha256": "84a7badcce57ad9d5d817e5566d47a96f05b7e842aa9424e593160d805c7236f",
+    "asset": "map.val-d-isere.84a7badcce57.bin"
   },
   "les-3-vallees": {
-    "bytes": 50119288,
-    "sha256": "c3677955d27737e41dd08dee1b1ea56c0cb5746a3bb09b53bc03c9c4b95c83f1",
-    "asset": "map.les-3-vallees.c3677955d277.bin"
+    "bytes": 52613808,
+    "sha256": "49502a85a66360300621c2dbc44a5f8cac799aa1b651c916124562f3b60b957e",
+    "asset": "map.les-3-vallees.49502a85a663.bin"
   },
   "verbier": {
-    "bytes": 59036193,
-    "sha256": "6aa314a6917c0c919a79ebdcb9d95e3cc18e0108709a23869e586c15dde8436e",
-    "asset": "map.verbier.6aa314a6917c.bin"
+    "bytes": 62081827,
+    "sha256": "e8b01f125cc58fb20247087998b84724ffa908168fc40bf422f44e179f8dd0ea",
+    "asset": "map.verbier.e8b01f125cc5.bin"
   },
   "vail": {
-    "bytes": 37363988,
-    "sha256": "8c2b118c8f0b54005666b5072ff3a05c6d11593a907398df350a756aafac2593",
-    "asset": "map.vail.8c2b118c8f0b.bin"
+    "bytes": 40002273,
+    "sha256": "0a3b53465fae62ec90b0a09836473719d5d23d9baa8725cf419021b8e38d8731",
+    "asset": "map.vail.0a3b53465fae.bin"
   },
   "jackson-hole": {
-    "bytes": 40059723,
-    "sha256": "226b56551bf2edd0ec896fe182fae1a0cbbe38b89d11b8c9f9a3e83c06b7174f",
-    "asset": "map.jackson-hole.226b56551bf2.bin"
+    "bytes": 42825425,
+    "sha256": "02ab491c2a82db1f3276b79515345b2bf0c4e07da876780a199d572ca0aa40e0",
+    "asset": "map.jackson-hole.02ab491c2a82.bin"
   },
   "niseko": {
-    "bytes": 30335659,
-    "sha256": "ab8787d5d7c3db5862a978a6e011b85071746481bb44703f827ddff580cd5abc",
-    "asset": "map.niseko.ab8787d5d7c3.bin"
+    "bytes": 31240812,
+    "sha256": "fe5c7c6abb402c7638c3efbd301721cfce414655e99b57b9018f05fc7ac40be9",
+    "asset": "map.niseko.fe5c7c6abb40.bin"
   },
   "hakuba": {
-    "bytes": 47811125,
-    "sha256": "ef6ecaa21a90554997705f9b783b2885602aa542848b21d74122921cf324dbdb",
-    "asset": "map.hakuba.ef6ecaa21a90.bin"
+    "bytes": 49829242,
+    "sha256": "d5e9b726f9b44355b72cfd553a2e6f8d870b05cd42689d879b82d0255a7f6556",
+    "asset": "map.hakuba.d5e9b726f9b4.bin"
   },
   "nozawa-onsen": {
-    "bytes": 27311832,
-    "sha256": "4efee1f48ca4b8366d6abaad917f181396f1afe047fc896a4c9c803498ee6f0f",
-    "asset": "map.nozawa-onsen.4efee1f48ca4.bin"
+    "bytes": 29281171,
+    "sha256": "ce079b3efd45197d2b0de36bea3de0619a2500da1c4ebe2fcab7a7e69e1f47ca",
+    "asset": "map.nozawa-onsen.ce079b3efd45.bin"
   },
   "shiga-kogen": {
-    "bytes": 36963701,
-    "sha256": "de040432bfed8706de59827321b43fbaf9d349075f4bbdcd56ccba0c53a77a07",
-    "asset": "map.shiga-kogen.de040432bfed.bin"
+    "bytes": 39309528,
+    "sha256": "bc9abef020d71b34a55f1afc749fc3b4d4ad157e04c077b0289705400dad246d",
+    "asset": "map.shiga-kogen.bc9abef020d7.bin"
   }
 }

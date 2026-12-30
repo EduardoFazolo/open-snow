@@ -32,9 +32,9 @@
     },
     "cover_20m.rgba": {
       "bytes": 16000000,
-      "packed": 8719023,
-      "sha256": "c20e57232558c8c17393ee33df21a46fa6c492cf3d74df2856de793b2ff85c59",
-      "asset": "cover_20m.rgba.c20e57232558.zst"
+      "packed": 5887636,
+      "sha256": "39021225c84d122254ecc19386f9a91be5328cd6cd516ab32de1c4ef1eb601a5",
+      "asset": "cover_20m.rgba.39021225c84d.zst"
     },
     "tiles.bin": {
       "bytes": 4718520,

@@ -61,7 +61,7 @@ for (const n of list.split(',')) {
         trees: hide(f.group),
         'buildings, lifts': hide(g.resort.group.children.filter(o => !trees.has(o) && o !== f.caster)),
         rider: hide([P.figure.root]),
-        'spray, air, wake': hide([g.spray.mesh, ...kids.filter(o => o.isMesh && o !== g.spray.mesh && o.renderOrder !== 1)]),
+        'other things in the air': hide(kids.filter(o => o.isMesh && o.renderOrder !== 1)),
         sky: hide(kids.filter(o => o.geometry?.type === 'SphereGeometry')),
         'choosing trees': [() => ((f.keep = f.choose), (f.choose = () => {})), () => (f.choose = f.keep)],
         'everything in the scene': hide(kids),

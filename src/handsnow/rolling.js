@@ -23,7 +23,7 @@ export class Rolling {
       this.h.skin(p.mesh, p.lump);
       this.h.weigh(p);
     }
-    if (this.h.tracks.wobble) p.lump.even = 0.06;
+    p.lump.even = 0.06;
     p.pressed = null;
     this.ball = p;
     p.v = p.run = null;
@@ -34,7 +34,7 @@ export class Rolling {
   /** What the snow at a place gives: how deep the ball stands in it, how thick it sticks. */
   #snow(p, x, z) {
     const firm = this.h.ground.surface(x, z, 0), bare = this.h.ground.surface(x, z, 1), full = 1 - smooth(p.r, 0.7 * MOST, MOST);
-    return { firm, deep: (0.02 + 0.1 * p.r) * lerp(1, 0.5, firm), layer: (0.035 + 0.09 * p.r) * lerp(1.15, 0.95, firm) * full * (1 - smooth(bare, 0.4, 0.7)), sinks: this.h.tracks.wobble ? (0.015 + 0.42 * p.r) * lerp(1, 0.55, firm) * (1 - smooth(bare, 0.4, 0.7)) : 0 };
+    return { firm, deep: (0.02 + 0.1 * p.r) * lerp(1, 0.5, firm), layer: (0.035 + 0.09 * p.r) * lerp(1.15, 0.95, firm) * full * (1 - smooth(bare, 0.4, 0.7)), sinks: (0.015 + 0.42 * p.r) * lerp(1, 0.55, firm) * (1 - smooth(bare, 0.4, 0.7)) };
   }
   /** It rolls on to a place. */
   #on(p, x, z, dt) {
@@ -48,7 +48,7 @@ export class Rolling {
     const goal = G.height(x, z) + (p.lump.high ?? p.r) / max(n.y, 0.6) - (s.sinks || s.deep);
     p.pos.set(x, p.pos.y + (goal - p.pos.y) * (1 - Math.exp(-(way > 1e-4 ? 16 : 8) * dt)), z);
     // the groove behind it, and its torn edges
-    if (h.tracks.wobble) { // the snow of src/wobble/ takes it as it goes: nothing between two pictures is left out
+    { // the snow takes it as it goes: nothing between two pictures is left out
       const was = p.pressed, far = was ? hypot(x - was[0], z - was[2]) : 0;
       // Round and always equally deep, however its lumps lift it: pressed with every lump it was a row of pits and no groove.
       if (!was || far > 0.004) { const at = [x, G.height(x, z) + p.r / max(n.y, 0.6) - s.sinks, z]; h.tracks.wobble.roll(was && far < 1 ? was : at, at, p.r); p.pressed = at; }
@@ -57,8 +57,7 @@ export class Rolling {
     M.went += way;
     if (long > 0.05) {
       const wide = sqrt(max(2 * p.r * s.deep, 1e-4)), y = G.height(x, z);
-      h.tracks.close?.hand(M.x, M.z, { ax: x - M.x, az: z - M.z, r: wide, depth: s.deep * 0.95, crumbs: 0.45, firm: s.firm });
-      for (let k = 0; k < 2; k++) if (R() < (h.tracks.wobble ? 0.15 : 0.7)) { const e = (R() < 0.5 ? -1 : 1) * wide * (0.8 + 0.4 * R()), l = long || 1; h.crumbs.drop(x - ((z - M.z) / l) * e, y + 0.02 * R(), z + ((x - M.x) / l) * e, 0.0015 + 0.008 * R() ** 3, (R() - 0.5) * 0.2, 0.1 + 0.2 * R(), (R() - 0.5) * 0.2); }
+      for (let k = 0; k < 2; k++) if (R() < 0.15) { const e = (R() < 0.5 ? -1 : 1) * wide * (0.8 + 0.4 * R()), l = long || 1; h.crumbs.drop(x - ((z - M.z) / l) * e, y + 0.02 * R(), z + ((x - M.x) / l) * e, 0.0015 + 0.008 * R() ** 3, (R() - 0.5) * 0.2, 0.1 + 0.2 * R(), (R() - 0.5) * 0.2); }
       M.x = x; M.z = z;
       if (M.went > M.sound) (M.sound = M.went + 0.09 + 0.1 * R()), h.events.push({ type: 'hand', what: 'rolled', force: 0.3 + 0.4 * R(), big: clamp((p.r - 0.08) / 0.3, 0, 1), at: p.pos.clone() });
     }

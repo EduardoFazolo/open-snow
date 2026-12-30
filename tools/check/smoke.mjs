@@ -53,14 +53,12 @@ const powder = bad.length
       const g = game,
         P = g.play,
         dice = Math.random,
-        flying = [g.powder.mesh, g.powder.shade, g.spray.mesh],
         S = globalThis.newSnow, // the snow the board itself throws: it only moves in pictures that are drawn
         blank = function () {
-          const { layers } = this; // the snow of the trial (src/wobble/): without its layers nothing flies
-          if (layers) this.layers = [];
-          else this.flies = false;
+          const { layers } = this; // without its layers nothing flies
+          this.layers = [];
           Object.getPrototypeOf(this).air.call(this);
-          if (layers) this.layers = layers;
+          this.layers = layers;
         },
         look = async () => {
           for (let i = 0; i < 9; i++) {
@@ -82,7 +80,6 @@ const powder = bad.length
       try {
         // Twice: where the dust curls is chance, and one throw alone gave 7 to 11 for the same snow.
         for (let turn = 0; turn < 2; turn++) {
-          g.powder.clear();
           P.start(-4231, 331, 6.1, 15);
           for (let i = 0; i < 106; i++) {
             Object.assign(P.rider.input, { tuck: i < 60 ? 1 : 0, brake: i < 60 ? 0 : 1, steer: i < 42 ? 0 : 0.5 });
@@ -92,13 +89,10 @@ const powder = bad.length
               g.frame();
             }
             if (i !== 85 && i !== 95 && i !== 105) continue;
-            const on = await look(),
-              was = flying.map(m => m.visible);
-            for (const m of flying) m.visible = false;
-            if (S) S.air = blank;
+            const on = await look();
+            S.air = blank;
             const off = await look();
-            if (S) delete S.air;
-            flying.forEach((m, k) => (m.visible = was[k]));
+            delete S.air;
             let n = 0;
             for (let k = 0; k < on.length; k += 4) n += Math.max(...[0, 1, 2].map(c => Math.abs(on[k + c] - off[k + c]))) > 9;
             sum += (400 * n) / on.length / 3;
@@ -111,7 +105,7 @@ const powder = bad.length
     });
 if (powder !== null && powder < LEAST)
   bad.push(
-    `a hard stop throws no visible snow: it changes ${powder} % of the picture, at least ${LEAST} wanted (src/grain/game.js, src/snow/powder.js)`,
+    `a hard stop throws no visible snow: it changes ${powder} % of the picture, at least ${LEAST} wanted (src/wobble/throw.js, src/wobble/powder.js)`,
   );
 // The film replay draws with its own snow, sky and lens: a change anywhere in the ground can break it unseen.
 const film = bad.length

@@ -57,7 +57,6 @@ for (const [k, n] of places.entries()) {
         g.terrain.light(g.sky, g.renderer, true);
         P.start(c.x, c.z, yaw, 0);
         P.figure.root.visible = false;
-        g.spray.mesh.visible = false;
         P.paused = true;
         for (let i = 0; i < 26; i++) {
           P.at.set(c.x, y, c.z);

@@ -102,7 +102,6 @@ for (const n of list.split(',')) {
       const dice = Math.random;
       let seed = 7;
       if (turning) Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      g.powder?.clear();
       for (let i = 0; i < (turning ?? 90); i++) {
         if (keys) Object.assign(g.play.rider.input, keys(i / 60));
         else if (turning) Object.assign(g.play.rider.input, { tuck: 1, brake: 0, steer: Math.max(-1, Math.min(1, 1.3 * Math.sin(i / 32))) });
@@ -111,9 +110,6 @@ for (const n of list.split(',')) {
         if (i > (turning ?? 90) - 91) g.frame();
       }
       Math.random = dice;
-      if (window.bare)
-        for (const [n, m] of Object.entries({ powder: g.powder.mesh, shade: g.powder.shade, glass: g.powder.glass, spray: g.spray.mesh }))
-          if (m && window.bare.test(n)) m.visible = false;
       await g.renderer.backend.device.queue.onSubmittedWorkDone();
     }, SPOTS[n].map(String).map((v, i) => (i < 5 ? +v : v)));
   }

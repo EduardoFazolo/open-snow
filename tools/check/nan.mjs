@@ -1,7 +1,7 @@
 // Is any point of the picture not a number, endless, or pitch black where snow lies? He rides turns at places in shade and sun; the light is read before the smoothing and before the camera,
-// where such a value is made.   bash tools/turn.sh node tools/check/nan.mjs <port> ['&light=new&day=clear'] [place,place]
+// where such a value is made.   bash tools/turn.sh node tools/check/nan.mjs <port> ['&day=clear'] [place,place]
 import puppeteer from '../chrome.mjs';
-const [, , port, query = '&light=new&day=clear', only = ''] = process.argv;
+const [, , port, query = '&day=clear', only = ''] = process.argv;
 // x, z, compass, metres a second, hour
 const PLACES = { patch: [760, -60, 339, 11, 11.5, true], shade: [760, -60, 339, 11, 13.6], early: [-1806, 654, 120, 12, 8.8], edge: [-4231, 331, 350, 12, 11], late: [-4231, 331, 330, 12, 16.5], sun: [-4231, 331, 285, 12, 13], powder: [2440, 40, 200, 12, 12.2], dusk: [-5560, -560, 262, 9, 17.6], night: [-5560, -560, 262, 9, 21], dark: [-3600, -900, 270, 9, 21] };
 const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=960,540'], defaultViewport: { width: 960, height: 540 } });

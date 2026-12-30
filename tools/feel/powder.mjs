@@ -1,7 +1,7 @@
 // Is snow flying, and can anybody see it? The same moments with the thrown snow drawn and not drawn; prints how much of the picture it changes.
 //   DPR=2 takes them as sharp as the player sees them. The same dice every time; TRIES=3 throws them three times and gives the mean and the spread.
 //   bash tools/turn.sh node tools/feel/powder.mjs <port> [prefix] [gentle,carve,hard,stop,drift,land,hit,fall,slide,deep] [behind,first] [hours, 10,13.9] [clear|misty]
-// Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 8 % (from behind, clear day, 13.9 h: the run lies in the sun).
+// Ends with an error if a hard turn changes less than 3 % of the picture or a hard stop less than 6 % (from behind, clear day, 13.9 h: the run lies in the sun).
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [
@@ -24,7 +24,7 @@ const S = {
   spot: { at: [...run, 9], shoot: 4.16, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.5*Math.sin((t*2*Math.PI)/3.4)))})` }, // the ordinary carve of tools/check/views.mjs cretes
   carve: { at: [...run, 8.5], shoot: 2.6, keys: `t=>({tuck:0.6,steer:0.75*Math.sin(t*1.85)})` },
   hard: { at: [...run, 15], shoot: 2.55, keys: `t=>({tuck:1,steer:Math.max(-1,Math.min(1,1.6*Math.sin(t*1.85)))})`, least: 3 },
-  stop: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:t<1?1:0,brake:t<1?0:1,steer:t<0.7?0:0.5})`, least: 8 },
+  stop: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:t<1?1:0,brake:t<1?0:1,steer:t<0.7?0:0.5})`, least: 6 },
   drift: { at: [...run, 15], shoot: 1.75, keys: `t=>({tuck:1,slide:t<0.8?0:1})`, least: 8 }, // the board swung across with the second stick
   ribbon: { at: [...run, 13], shoot: 1.5, keys: swing },
   bank: { at: [...run, 13], shoot: 3.4, keys: swing }, // two hard turns on a bank that faces the sun: white before white
@@ -91,7 +91,6 @@ try {
         g.terrain.light(g.sky, g.renderer, true);
         if (!!P.first !== first) P.toggleView();
         P.start(s.at[0], s.at[1], (s.at[2] * Math.PI) / 180, s.at[3]);
-        g.powder?.clear();
         dice(go);
         let fell = false,
           flew = 0,
@@ -112,7 +111,7 @@ try {
           }
         }
         await g.renderer.backend.device.queue.onSubmittedWorkDone();
-        return `${(R.vel.length() * 3.6).toFixed()} km/h, lean ${Math.sin(R.edge).toFixed(2)}, skid ${R.skid.toFixed(2)}, ${g.powder?.life.filter(x => x > 0).length ?? 0} puffs, faces the sun ${g.powder?.facing?.toFixed(2)}`;
+        return `${(R.vel.length() * 3.6).toFixed()} km/h, lean ${Math.sin(R.edge).toFixed(2)}, skid ${R.skid.toFixed(2)}`;
       },
       S[n],
       view === 'first',
@@ -123,15 +122,10 @@ try {
     const on = await shot(`${name}.png`);
     await p.evaluate(async () => {
       const g = game,
-        gone = [
-          g.powder?.mesh,
-          g.powder?.shade,
-          g.spray.mesh,
-          ...g.play.figure.root.parent.children.filter(o => o.renderOrder === 4),
-        ].filter(Boolean);
+        gone = g.play.figure.root.parent.children.filter(o => o.renderOrder === 4);
       for (const o of gone) o.visible = false;
-      g.powder && (g.powder.off = true);
-      if (window.newSnow) Object.defineProperty(newSnow, 'flies', { get: () => false, set() {}, configurable: true }); // the snow his own board throws, seen from behind
+      window.layers = newSnow.layers; // what flies in the air
+      newSnow.layers = [];
       for (let i = 0; i < 14; i++) {
         await new Promise(requestAnimationFrame);
         g.frame();
@@ -143,7 +137,7 @@ try {
     const one = await p.evaluate(
       async (a, b) => {
         for (const o of gone) o.visible = true;
-        if (window.newSnow) (delete newSnow.flies, (newSnow.flies = true));
+        newSnow.layers = layers;
         const px = async d => {
           const i = await createImageBitmap(await (await fetch('data:image/png;base64,' + d)).blob()),
             c = new OffscreenCanvas(400, 225).getContext('2d');

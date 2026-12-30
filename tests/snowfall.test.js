@@ -1,19 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { between, days, seeThrough } from '../src/weather.js';
-import { LAYERS, developed, rooms, wrap } from '../src/snowfall.js';
+import { rooms } from '../src/indoors.js';
 
 test('it snows on one day only, the last in the order', () => {
   assert.equal(Object.keys(days).at(-1), 'snowing');
   assert.deepEqual(Object.keys(days).filter(k => days[k].snowing), ['snowing']);
-});
-test('a place in the box stays in it, also west and north of the middle of the map', () => {
-  for (const { box } of LAYERS)
-    for (const x of [-8093.37, -box, -0.001, 0, 0.5, box, 12000.1]) {
-      const w = wrap(x, box), k = (x - w) / box;
-      assert.ok(w >= 0 && w < box);
-      assert.ok(Math.abs(k - Math.round(k)) < 1e-6);
-    }
 });
 test('from one day to snowfall every number goes its way without a jump, and the air closes in even steps', () => {
   const { misty: a, snowing: b } = days;
@@ -41,13 +33,4 @@ test('no snow in his cabin nor in a hall close by; far halls do not count', () =
   assert.deepEqual([h.half[0], h.half[2]], [5, 15]);
   assert.equal(rooms(eye, own, [hall(5), hall(9)]).length, 2);
   assert.equal(rooms(eye, own, [])[0], own);
-});
-test('a flake is drawn as the camera draws: brighter light is brighter, grey stays grey, and a night with the camera open is not black', () => {
-  const grey = [0.02, 0.18, 0.5, 1.5, 6].map(v => developed([v, v, v]));
-  for (const c of grey) assert.ok(Math.max(...c) - Math.min(...c) < 0.02);
-  for (let i = 1; i < grey.length; i++) assert.ok(grey[i][1] > grey[i - 1][1]);
-  assert.ok(grey[4][1] > 0.93 && grey[4][1] <= 1);
-  assert.ok(developed([0.32, 0.33, 0.36])[1] > 0.5);
-  const [r, , b] = developed([0.4, 0.3, 0.2]);
-  assert.ok(r > b);
 });

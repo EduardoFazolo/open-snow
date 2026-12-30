@@ -1,5 +1,5 @@
 // Several ways of drawing the snow of src/wobble/ in turns of a few pictures in ONE page, so all feel the same load, and never waiting for a picture, or the chip slows its clock down:  ALONE=1 bash tools/turn.sh node tools/wobble/pair.mjs <port> 'now=;;name=js;;name=js' [name=x:z:heading:hour:km/h,...]
-// Each is compared with the first. The js gets g (the game) and s (newSnow) and returns what puts it back. GROUND in front of it: the ground's program is built once more, and drawn (only then is it really made), while the js holds (for switches read while it is built).
+// Each is compared with the first. The js gets g (the game) and s (newSnow) and returns what puts it back.
 import puppeteer from '../chrome.mjs';
 import { early, ready } from './stamps.mjs';
 const [, , port, ways, list = 'ride=-4231:331:350:14.5:110'] = process.argv, rounds = +(process.env.ROUNDS ?? 8),
@@ -13,13 +13,11 @@ try {
   await p.evaluate(ready);
   const names = await p.evaluate(async ways => {
     game.ui.show('ride'); game.play.manual = true;
-    const g = game, s = globalThis.newSnow, day = g.terrain.snowDay; let own = null; const put = day.put; day.put = m => put.call(day, (own = m)); own = [g.terrain.rings[0].material, g.terrain.sheet.material, g.terrain.away.material, g.terrain.pierced.material];
-    const first = own; globalThis.WAYS = [];
+    const g = game, s = globalThis.newSnow; globalThis.WAYS = [];
     const names = [];
     for (const one of ways.split(';;')) {
-      const i = one.indexOf('='), js = one.slice(i + 1), run = new Function('g', 's', js.replace('GROUND', ''));
-      if (!js.startsWith('GROUND')) WAYS.push(() => run(g, s));
-      else { const undo = run(g, s), made = day.make(false); put.call(day, made); for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); g.sim(0.001); g.frame(); } undo?.(); put.call(day, first); WAYS.push(() => { put.call(day, made); return () => put.call(day, first); }); }
+      const i = one.indexOf('='), js = one.slice(i + 1), run = new Function('g', 's', js);
+      WAYS.push(() => run(g, s));
       names.push(one.slice(0, i));
     }
     return names;

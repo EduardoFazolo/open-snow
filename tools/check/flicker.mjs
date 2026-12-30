@@ -52,7 +52,6 @@ for (const [n, s] of Object.entries(spots)) {
       g.ui.show('ride');
       g.play.paused = true;
       g.play.figure.root.visible = false;
-      g.spray.mesh.visible = false;
       document.querySelector('#ui').style.opacity = 0;
       const L = Math.hypot(x1 - x0, z1 - z0),
         N = STEP < 0.1 ? 60 : Math.min(110, Math.round(L / STEP)),

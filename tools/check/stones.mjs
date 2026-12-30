@@ -38,7 +38,6 @@ for (const [n, at] of places.entries())
         g.ui.show('ride');
         P.manual = P.paused = true;
         P.figure.root.visible = false;
-        g.spray.mesh.visible = false;
         g.stones.group.visible = !off;
         let best = 1e18,
           s = 0;

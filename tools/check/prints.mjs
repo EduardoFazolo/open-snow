@@ -42,7 +42,7 @@ try {
       const url = await p.evaluate(async view => {
         const g = game, P = g.play, w = P.walker; w.pitch = view === 'stand' ? -0.62 : -1.0; await quiet(30);
         if (view === 'low') { // the lens goes down over the nearest print behind him, whatever his body does
-          const cam = P.cam, s = g.tracks?.close?.last ?? null, H = P.ground, hd = w.yaw, X = w.pos.x + Math.sin(hd) * 1.25, Z = w.pos.z - Math.cos(hd) * 1.25;
+          const cam = P.cam, H = P.ground, hd = w.yaw, X = w.pos.x + Math.sin(hd) * 1.25, Z = w.pos.z - Math.cos(hd) * 1.25;
           for (let i = 0; i < 26; i++) { g.sim(1 / 60); cam.position.set(X - Math.sin(hd) * 0.42, H.height(X, Z) + 0.45, Z + Math.cos(hd) * 0.42); cam.lookAt(X, H.height(X, Z) - 0.05, Z); await new Promise(requestAnimationFrame); g.frame(); }
         }
         await new Promise(requestAnimationFrame); g.frame(); const e = g.renderer.domElement, k = Object.assign(document.createElement('canvas'), { width: e.width, height: e.height }); k.getContext('2d').drawImage(e, 0, 0); await g.renderer.backend.device.queue.onSubmittedWorkDone(); return k.toDataURL('image/jpeg', 0.92);

@@ -126,7 +126,7 @@ export class Forest extends Trees {
     const T = resort.trees,
       g = resort.ground,
       { info, moved } = stand(resort), snow = globalThis.newSnow;
-    if (snow?.look && resort.t.noise3 && new URLSearchParams(location.search).get('wobtrees') !== '0') { // snow on trees is that of wobble-fx, in the light of the ground (src/wobble/). ?wobtrees=0: without, to compare
+    if (snow?.look && resort.t.noise3) { // snow on trees is that of wobble-fx, in the light of the ground (src/wobble/).
       layFingers();
       for (let o = 0; o < info.length; o += 4) info[o + 3] = 0.8 + 0.32 * part(info[o + 2] * 913.7); // every tree is laden, whatever its kind; how much altogether: `laden`
       resort.t.lies = lies({ laden: +(new URLSearchParams(location.search).get('laden') ?? 0.85), look: snow.look, by: resort.t.noise3, heights: texture(Object.assign(new THREE.ExternalTexture(snow.clods.heights), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })) });

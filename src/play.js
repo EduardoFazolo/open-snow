@@ -111,7 +111,6 @@ export class Play {
   slow = 0; // seconds of stretched time left after a hard hit
   flicked = null; // (pole, 0..1) for the sound
   heard = null; // ({ point, normal, force, speed, part, material }) for sound and snow
-  hum = [0, 0];
   /** Time stands almost still for a blink when it really hurts. The world asks this how long its next moment lasts. */
   pace(dt) {
     if (this.paused || !(this.slow > 0)) return dt;
@@ -178,7 +177,6 @@ export class Play {
     if (this.slipped) this.chase.hop.add(was).sub(this.at);
     this.slipped = false;
     if (b.active) {
-      if (b.phase !== 'rise') b.plough(this.tracks); // the furrow he leaves
       r.pos.copy(b.center);
       r.pos.y = this.ground.height(r.pos.x, r.pos.z);
       r.vel.copy(b.velocity);
@@ -197,7 +195,6 @@ export class Play {
     this.prev.copy(r.pos);
     this.at.copy(r.pos);
     this.chase.hop.add(was).sub(this.at);
-    this.tracks.lift();
   }
   ride = null;
   first = false;
@@ -226,7 +223,6 @@ export class Play {
   #turned = new THREE.Quaternion();
   gaze = V();
   bank = 0;
-  pov = 0;
   behind = false; // on foot he wants to be seen from behind
   whole = 0; // 0..1: how far he has come to look down at himself
   outside = false; // and is
@@ -348,21 +344,8 @@ export class Play {
     this.figure.root.visible = true;
     this.stats.age = 0;
   }
-  footprint(e, speed) {
-    if (e.bare) return; // no print in tar
-    if (e.type === 'step') { this.tracks.boot(e); this.tracks.wobble?.boot?.(e.x, this.afoot.height(e.x, e.z) - e.depth, e.z, Math.PI - e.heading, e.side < 0); }
-    else if (e.depth > 0.075) {
-      const L = 0.13 + speed * 0.13;
-      this.tracks.add(
-        e.x + Math.sin(e.heading) * (0.13 + L),
-        e.z - Math.cos(e.heading) * (0.13 + L),
-        e.heading + Math.sin(e.x * 71) * 0.12,
-        L,
-        0.03,
-        e.depth * 0.34,
-        3,
-      );
-    }
+  footprint(e) {
+    if (e.type === 'step' && !e.bare) this.tracks.wobble?.boot(e.x, this.afoot.height(e.x, e.z) - e.depth, e.z, Math.PI - e.heading, e.side < 0);
   }
   /** Keys and pad become hands: trigger and left button take and throw, the others pull, kneel down, make a ball and pat. */
   #handle(w) {
@@ -427,7 +410,7 @@ export class Play {
     this.steps.length = 0;
     for (const e of w.events) {
       this.steps.push(e);
-      this.footprint(e, w.speed);
+      this.footprint(e);
     }
     w.events.length = 0;
     const r = this.rider,
@@ -612,7 +595,6 @@ export class Play {
   ready = false; // he stands at the beginning and waits for a key
   start(x, z, heading, v = 3, on = false) {
     this.strapping = null;
-    this.tracks.lift();
     if (this.walking) {
       this.walker.place(x, z, heading);
       return;
@@ -718,7 +700,6 @@ export class Play {
     this.stats.age += dt;
     this.#measure(dt);
     this.steps.length = 0;
-    this.tracks.lie.value.w = 0; // no board lies in the snow, unless he rides (below)
     if (this.walking) {
       this.#walk(dt);
       this.#land(dt);
@@ -773,7 +754,6 @@ export class Play {
       this.#slipPast(DT);
       this.#stones();
       this.#pose(this.curQ);
-      this.tracks.board(r);
       this.acc -= DT;
     }
     const t = this.acc / DT;
@@ -789,28 +769,21 @@ export class Play {
       if (this.safe.length > 200) this.safe.shift();
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
-    if (r.sink != null) this.tracks.plate(this.figure.world[BOARD], this.ground);
     this.#drag(dt);
     this.#camera(dt);
     this.#land(dt);
   }
-  /** A hand on the snow in a deep turn leaves its line there, one hears it brush and feels it a little. */
+  /** A hand on the snow in a deep turn: one hears it brush and feels it a little. The snow it throws comes from src/wobble/game.js. */
   #drag(dt) {
     for (const t of this.figure.touch) {
       if (t.on < 0.05) {
-        // Lifted out, the hand leaves the snow along a slope, not at a step.
-        for (let k = 0; t.from && t.cut > 0.006 && k < 6; k++) this.#line(t, t.from.x + 0.12 * t.go.x, t.from.z + 0.12 * t.go.y, 0, 0.1);
         t.from = null;
-        t.cut = 0;
         continue;
       }
       t.bare = this.ground.surface(t.p.x, t.p.z, 1) > 0.4 || this.ground.ways?.(t.p.x, t.p.z) > 1.5;
       if (t.bare) continue;
-      const from = (t.from ??= t.p.clone()), dx = t.p.x - from.x, dz = t.p.z - from.z, d = Math.hypot(dx, dz);
-      if (d < 0.1) continue;
-      // Never an even rail: the hand skips and digs in, and on a firm run the fingers only scratch the top.
-      const soft = 1 - this.ground.surface(t.p.x, t.p.z, 0), much = t.on * (0.55 + 0.45 * Math.sin(t.p.x * 2.9 + 1.7 * Math.sin(t.p.z * 1.3)));
-      if (d < 1.6) this.#line(t, t.p.x, t.p.z, (0.004 + (0.25 + 0.6 * soft) * t.deep) * much, 0.05);
+      const from = (t.from ??= t.p.clone());
+      if (Math.hypot(t.p.x - from.x, t.p.z - from.z) < 0.1) continue;
       from.copy(t.p);
       if ((t.quiet = (t.quiet ?? 0) - dt) > 0) continue;
       t.quiet = 0.13 + 0.07 * Math.random();
@@ -818,15 +791,6 @@ export class Play {
       this.hands.events.push({ type: 'hand', what: 'drag', force, at: t.p.clone() });
       this.rumble(TOUCH.drag[0], TOUCH.drag[1] * force, TOUCH.drag[2]);
     }
-  }
-  /** The next stretch of that line, in short pieces. A piece ends round, so a much shallower one after it shows as a stair: it may only rise by "slope". */
-  #line(t, x, z, deep, slope) {
-    const { x: x0, z: z0 } = t.from, d = Math.hypot(x - x0, z - z0), n = clamp(Math.ceil(d / 0.12), 1, 5), go = (t.go ??= new THREE.Vector2()).set((x - x0) / d, (z - z0) / d);
-    for (let i = 0; i < n; i++) {
-      t.cut = Math.max(deep, (t.cut ?? 0) - (slope * d) / n);
-      this.tracks.line(x0 + ((x - x0) * (i + 0.5)) / n, z0 + ((z - z0) * (i + 0.5)) / n, Math.atan2(go.x, -go.y), d / n / 2 + 0.02, 0.036 + 0.9 * t.cut, t.cut);
-    }
-    t.from.set(x, t.from.y, z);
   }
   /** Riding or tumbling through boughs: they give, hold him back a little, and let go of their snow. */
   #boughs(dt) {

@@ -1,7 +1,7 @@
 import { belt, mountain } from './mountain.js';
 import { Vector3 } from 'three';
 import { GameAudio } from './sound/engine.js';
-// Listens to the game for the sound engine: physics, the snow under the board, the wind that moves the spray, the real
+// Listens to the game for the sound engine: physics, the snow under the board, the wind, the real
 // slopes that throw sound back, and what stands nearby. One reused state object.
 const { min, max, abs, hypot, floor, sin, cos, sqrt } = Math,
   sat = x => min(1, max(0, x)),
@@ -29,8 +29,8 @@ export class Sound {
   places = [];
   trunks = [];
   clack = 2;
-  constructor({ play, ground, resort, day, spray }) {
-    Object.assign(this, { play, ground, resort, day, spray });
+  constructor({ play, ground, resort, day }) {
+    Object.assign(this, { play, ground, resort, day });
     const r = play.rider,
       land = r.onLand,
       crash = r.onCrash;
@@ -212,7 +212,7 @@ export class Sound {
       paused: play.paused || document.hidden || !!this.quiet, // quiet: the title has a voice of its own (src/ui/voice.js)
       mode: w ? 'walk' : 'ride',
       effort: w ? play.walker.effort : 0,
-      gust: this.spray?.gust ?? 0.3,
+      gust: Math.max(0, 0.45 + 0.55 * Math.sin(play.time * 0.23) + 0.35 * Math.sin(play.time * 0.61 + 2)),
       reach: play.first ? 1 : 0.84,
       film: !!this.film,
     });

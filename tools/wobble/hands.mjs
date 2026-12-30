@@ -1,5 +1,5 @@
 // His hands in the snow of src/wobble/, through his own eyes, sharp.   bash tools/turn.sh node tools/wobble/hands.mjs <port> <prefix> <name=scene:x:z:heading:hour,...> ['&query']
-// scenes: roll (he rolls a ball: held, small, large, its groove, left behind), shape (kneels, heaps, digs, pulls, pats: before and after), prints (steps from 1.7 and 0.6 m), all three also with ?wobble=0. PROFILE=<folder>: a browser that remembers its programs.
+// scenes: roll (he rolls a ball: held, small, large, its groove, left behind), shape (kneels, heaps, digs, pulls, pats: before and after), prints (steps from 1.7 and 0.6 m). PROFILE=<folder>: a browser that remembers its programs.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [, , port, pre, list, query = '&day=clear'] = process.argv;

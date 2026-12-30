@@ -49,11 +49,9 @@ function listen() {
 }
 async function seat([name, s]) {
   const g = game, P = g.play, raf = () => new Promise(requestAnimationFrame), air = globalThis.newSnow?.layers ? globalThis.newSnow : null, airs = air?.layers,
-    flying = [g.powder.mesh, g.powder.shade, g.powder.glass, g.spray.mesh],
     settle = async n => { for (let i = 0; i < 400 && (i < n || g.terrain.walls?.waiting || g.terrain.tick.value !== 60); i++) await one(); },
     one = async () => {
       await raf();
-      for (const o of flying) o.visible = false;
       if (air) (air.fast = true), (air.layers = []);
       if (Array.isArray(s)) hold();
       g.frame();

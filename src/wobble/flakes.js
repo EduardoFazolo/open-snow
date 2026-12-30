@@ -5,7 +5,7 @@ import * as W from './flakes.wgsl.js';
 /** Falling snow as a layer (docs/WOBBLE.md): only while it really snows, on a dry day not one flake. maps: { nearH, wideH, nearL, wideL }. wind: wind.js. */
 export class Flakes {
   get flies() { return this.wind.snowing > 0.004; }
-  rooms = () => []; // boxes round the eye where none falls, as in snowfall.js: { at, axis, half }
+  rooms = () => []; // boxes round the eye where none falls, see src/indoors.js: { at, axis, half }
   constructor(device, maps, wind, { flakes = 30000 } = {}) {
     Object.assign(this, { maps, wind, count: flakes });
     this.air = new Airborne(device, W.ROWS);

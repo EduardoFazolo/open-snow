@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { encodeRide, decodeRide, sample } from '../src/replay/format.js';
 import { Recorder } from '../src/replay/recorder.js';
-import { poseAt, Snow } from '../src/replay/player.js';
+import { poseAt, printsRound } from '../src/replay/player.js';
 import { Rider } from '../src/rider.js';
 
 const track = (values, hz = 1) => ({ hz, values });
@@ -78,11 +78,10 @@ test('rolling window rebases all lanes and sparse events after wrapping at uneve
   assert.ok(Math.abs(events[0].time - 1) < 1e-8);
 });
 
-test('seeking backward or forward reconstructs continuous pose, contact history and groove filters', () => {
+test('a moment of a film is the same whichever way one comes to it', () => {
   const ride = decodeRide(
     encodeRide({
       duration: 35,
-      events: [{ time: 31.5, type: 'step', speed: 1, x: 315, y: 2968, z: 0, side: 1, heading: 0, depth: 0.03, groomed: 1 }],
       tracks: {
         position: track(Array.from({ length: 36 }, (_, i) => [i * 10, 3000 - i, Math.sin(i)]).flat()),
         grounded: track([1, 1, 1, 0, 1], 0.5),
@@ -92,50 +91,18 @@ test('seeking backward or forward reconstructs continuous pose, contact history 
       },
     }),
   );
-  const seen = [],
-    marks = {
-      jobs: [],
-      farJobs: [],
-      lift() {
-        this.last = null;
-      },
-      board(r) {
-        if (!r.grounded) return this.lift();
-        if (this.last) this.along += r.pos.distanceTo(this.last);
-        this.last = r.pos.clone();
-        this.jobs.push(r.pos.x);
-      },
-      flush() {
-        seen.push(...this.jobs);
-        this.jobs.length = 0;
-      },
-    };
-  const play = {
-    tracks: marks,
-    footprint() {
-      marks.jobs.push('step');
-    },
-  };
-  const snow = new Snow(ride, play, null);
-  const state = t => {
-    const r = new Rider(),
-      at = new Vector3();
-    poseAt(ride.tracks, t, r, at);
-    return [r.pos, r.vel, r.heading, r.input.steer, at, marks.along, seen.slice(-400)];
-  };
-  const expected = new Map();
-  for (let tick = 0; tick <= 4200; tick++) {
-    snow.advance(tick / 120, false);
-    marks.flush();
-    if (tick === 3840 || tick === 4200) expected.set(tick / 120, state(tick / 120));
-  }
-  for (const t of [32, 35, 32]) {
-    seen.length = 0;
-    snow.seek(t);
-    while (!snow.advance(t, true)) {}
-    marks.flush();
-    assert.deepEqual(state(t), expected.get(t));
-  }
+  const one = new Rider(),
+    eye = new Vector3(),
+    state = (t, r = new Rider(), at = new Vector3()) => (poseAt(ride.tracks, t, r, at), [r.pos, r.vel, r.heading, r.input.steer, r.grounded, at].map(v => v.clone?.() ?? v));
+  for (const t of [32, 35, 7.3, 32]) assert.deepEqual(state(t, one, eye), state(t));
+});
+test('after a jump the steps round him are laid again, the last four hundred of them, and none far away', () => {
+  const laid = [],
+    steps = Array.from({ length: 900 }, (_, i) => ({ type: 'step', x: i * 0.1, z: 0 }));
+  printsRound({ x: 90, z: 0 }, [{ type: 'step', x: 5000, z: 0 }, ...steps], { footprint: e => laid.push(e) });
+  assert.ok(laid.length > 0 && laid.length <= 400);
+  assert.equal(laid.at(-1), steps.at(-1));
+  assert.ok(laid.every(e => Math.hypot(e.x - 90, e.z) < 100));
 });
 
 test('cuts hold the old camera and exclude the next shot from its tangent', () => {

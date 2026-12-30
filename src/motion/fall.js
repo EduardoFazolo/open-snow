@@ -71,7 +71,6 @@ export class Fall {
         this.onContact?.(e);
       };
     }
-    for (const g of GROUPS) g.at = null;
     this.ground = ground;
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
@@ -300,30 +299,6 @@ export class Fall {
     A[BOARD].q.copy(A[FOOT].q);
   }
 
-  /** The body ploughs: a soft valley behind trunk, head, hands and board, in the same snow the board writes in. */
-  plough(tracks) {
-    const m = this.body.marks;
-    for (const g of GROUPS) (g.n = g.x = g.z = g.deep = g.wide = 0);
-    for (let i = 0; i < m.count; i++) {
-      const k = m[i], g = GROUPS[GROUP[k.segment]];
-      g.n++;
-      g.x += k.point.x;
-      g.z += k.point.z;
-      g.deep = max(g.deep, k.depth);
-      g.wide = max(g.wide, k.radius);
-    }
-    const soft = 1 - this.ground.surface(this.center.x, this.center.z, 0), bare = this.ground.surface(this.center.x, this.center.z, 1) > 0.4;
-    for (const g of GROUPS) {
-      if (!g.n || bare) {
-        g.at = null;
-        continue;
-      }
-      const x = g.x / g.n, z = g.z / g.n, from = g.at, dx = from ? x - from.x : 9, dz = from ? z - from.z : 9, d = Math.hypot(dx, dz);
-      if (d < 0.08) continue;
-      if (d < 1.6) tracks.add((x + from.x) / 2, (z + from.z) / 2, Math.atan2(dx, -dz), d / 2 + 0.03, g.size + g.wide, (0.018 + 0.05 * soft + 0.38 * g.deep) * g.weight, 0.25);
-      g.at = { x, z };
-    }
-  }
   /** The body lies still: choose the exact spot and start to rise. The board goes where it will stand, right below the hips. */
   rise() {
     if (this.caught) return this.#catch();
@@ -537,9 +512,6 @@ export class Fall {
 }
 // A flat hand on the snow, fingers away from the body.
 const PALM_BACK = new Quaternion().setFromAxisAngle(Z, 0.9), PALM_FRONT = new Quaternion().setFromAxisAngle(Z, 1.25);
-// Which furrow a segment belongs to: trunk, head, either arm, legs and board.
-const GROUPS = [{ size: 0.3, weight: 1 }, { size: 0.08, weight: 0.7 }, { size: 0.05, weight: 0.8 }, { size: 0.05, weight: 0.8 }, { size: 0.26, weight: 0.8 }];
-const GROUP = { [PELVIS]: 0, [BELLY]: 0, [CHEST]: 0, [HEAD]: 1, [HAND]: 2, [FORE]: 2, [ARM]: 2, [HAND + 1]: 3, [FORE + 2]: 3, [ARM + 2]: 3, [BOARD]: 4, [FOOT]: 4, [FOOT + 1]: 4, [SHIN]: 4, [SHIN + 2]: 4, [THIGH]: 0, [THIGH + 2]: 0 };
 /** The same place always throws the same, so a film shows the fall it recorded. */
 const dice = (x, z) => { const k = sin(x * 127.1 + z * 311.7) * 43758.5453; return k - Math.floor(k); };
 const u2 = new Vector3(), f0 = steer => (steer ? 0 : 1), HIT = {}, wasQ = new Quaternion(), spinQ = new Quaternion();

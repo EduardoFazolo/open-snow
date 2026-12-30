@@ -1,7 +1,7 @@
-// What a difference costs that is made when the page starts (trees and their snow): pages of one browser take turns (queries between ;; and each is compared with the first), on the chip's own clock:  ALONE=1 bash tools/turn.sh node tools/wobble/pages.mjs <port> '&wobtrees=0;;' [name=x:z:up:heading:pitch:hour,...]
+// What a difference costs that is made when the page starts (trees and their snow): pages of one browser take turns (queries between ;; and each is compared with the first), on the chip's own clock:  ALONE=1 bash tools/turn.sh node tools/wobble/pages.mjs <port> '&laden=0;;' [name=x:z:up:heading:pitch:hour,...]
 import puppeteer from '../chrome.mjs';
 import { early, ready } from './stamps.mjs';
-const [, , port, ways = '&wobtrees=0;;', list = 'larch=-5045:-1709:1.7:300:-8:14.6,wood=-4760:860:1.7:320:-10:14.6,close=-4749:915:1.7:320:-4:14.6'] = process.argv, queries = ways.split(';;'), rounds = +(process.env.ROUNDS ?? 6);
+const [, , port, ways = '&laden=0;;', list = 'larch=-5045:-1709:1.7:300:-8:14.6,wood=-4760:860:1.7:320:-10:14.6,close=-4749:915:1.7:320:-4:14.6'] = process.argv, queries = ways.split(';;'), rounds = +(process.env.ROUNDS ?? 6);
 const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--disable-frame-rate-limit', '--disable-gpu-vsync', '--enable-dawn-features=allow_unsafe_apis', '--disable-dawn-features=timestamp_quantization'], defaultViewport: { width: 1512, height: 860, deviceScaleFactor: 2 } });
 try {
   const mid = (d, f = 0.5) => [...d].sort((a, b) => a - b)[(d.length * f) | 0];

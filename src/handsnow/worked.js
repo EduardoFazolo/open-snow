@@ -2,7 +2,7 @@
 // drawing. It is drawn in the ground's first step, as bare shape; the paint, light, air and shade are the ground's own, so there is no seam.
 import { shelf } from '../mountain.js';
 import * as THREE from 'three/webgpu';
-import { Fn, float, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, smoothstep, texture, varying, vec2, vec4 } from 'three/tsl';
+import { Fn, float, attribute, cameraProjectionMatrix, cameraViewMatrix, instanceIndex, instancedArray, int, ivec2, mix, normalize, texture, varying, vec2, vec4 } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { Clay, Floor, FINE, REACH, SIDE, SQUARE, B, tileOf } from './clay.js';
 import { Keep, STEP, WIDE as PLACE, install, used } from './keep.js';
@@ -29,7 +29,6 @@ export class WorkedSnow {
   era = 0; // one more each time the numbers begin afresh
   from = uniform(new THREE.Vector3()); // the origin counted from the camera
   there = uniform(0); // 1: there is worked snow round him
-  grainAt = uniform(new THREE.Vector3()); // the camera, counted from the corner of the 8 m it stands in
   /** own: added to the names under which the browser keeps it. wild(x, z): how much the wind has made of the snow there (src/wobble/drift.js). */
   constructor(ground, own = '', wild) {
     this.store = own;
@@ -73,21 +72,13 @@ export class WorkedSnow {
     const u = p.div(TEXEL).sub(0.5).toVar(), f = u.fract(), i = ivec2(u.floor()), one = (x, y) => texture(this.map).load(ivec2(i.x.add(x).bitAnd(MAP - 1), i.y.add(y).bitAnd(MAP - 1)));
     return mix(mix(one(0, 0), one(1, 0), f.x), mix(one(0, 1), one(1, 1), f.x), f.y).xyz;
   }
-  /** Lumps of a finger's width in broken snow: xyz tilt, w paler or darker. near3: a place counted from the camera. */
-  lumps(near3, px) {
-    const q = near3.add(this.grainAt), t = this.terrain, one = (k, o) => t.slopeAt(q.mul(k).add(o));
-    return vec4(
-      one(48, 0).mul(0.13).mul(smoothstep(0.02, 0.006, px)).add(one(144, 3.7).mul(0.16).mul(smoothstep(0.007, 0.0022, px))).add(one(456, 9.1).mul(0.12).mul(smoothstep(0.0022, 0.0007, px))),
-      t.noiseAt(q.mul(144).add(3.7)).sub(0.5).mul(0.05).mul(smoothstep(0.007, 0.0022, px)),
-    );
-  }
   join(terrain, renderer) {
     Object.assign(this, { terrain, renderer });
     terrain.group.add(this.mesh);
     const out = (this.heights = instancedArray(POINTS * POINTS, 'float')), corner = (this.corner = uniform(new THREE.Vector2()));
     this.measure = Fn(() => {
       const i = int(instanceIndex), p = vec2(i.mod(POINTS), i.div(POINTS)).mul(FINE).add(corner);
-      out.element(instanceIndex).assign(terrain.snowDay.anchor(p, corner.add(1.6)).x.add(terrain.wobble ? terrain.wobble.look.rise(p, float(FINE), terrain.noise3) : 0));
+      out.element(instanceIndex).assign(terrain.snowDay.anchor(p, corner.add(1.6)).x.add(terrain.wobble.look.rise(p, float(FINE), terrain.noise3)));
     })().compute(POINTS * POINTS);
   }
   /** Behind the loading screen, once the ground has been drawn: the measuring runs once, and the two noises are made. */
@@ -191,7 +182,6 @@ export class WorkedSnow {
     if (this.origin) {
       const O = this.origin;
       this.from.value.set(O[0] - eye.x, O[1] - eye.y, O[2] - eye.z);
-      this.grainAt.value.set(eye.x - Math.floor(eye.x / 8) * 8, eye.y - Math.floor(eye.y / 8) * 8, eye.z - Math.floor(eye.z / 8) * 8);
       if (this.wait.size || this.leave.size) this.#arrive(x, z);
       else this.#tidy(now);
       if ((this.cols.size || this.laid.size) && (this.mx == null || Math.hypot(x - this.mx, z - this.mz) > 1)) this.#move(x, z);

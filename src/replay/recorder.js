@@ -240,6 +240,12 @@ export class Recorder {
     this.events[i] = data;
     this.times[i] = time;
   }
+  /** Where his boots came down, the oldest first. */
+  steps() {
+    const { count, events, kinds } = this, n = events.length, out = [];
+    for (let j = Math.max(0, count - n); j < count; j++) if (kinds[j % n] === 'step') out.push(events[j % n]);
+    return out;
+  }
   record(play, hour, dt) {
     const a = this.previous,
       b = this.current;

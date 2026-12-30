@@ -27,18 +27,19 @@ try {
   await p.evaluate(() => {
     const g = game,
       raf = () => new Promise(requestAnimationFrame),
-      w = g.powder,
-      was = w.throwUp;
+      w = newSnow,
+      was = w.blow,
+      layers = w.layers;
     window.since = 9;
     window.hits = 0;
-    w.throwUp = function (e, ...rest) {
+    w.blow = function (e) {
       const snow = e.material === 'powder' || e.material === 'piste' ? 1 : 0.25,
         hit = Math.min((e.force / 260) ** 0.6, 1.5) * snow;
       if (hit > 0.3) {
         if (since > 0.25) hits++;
         since = 0;
       }
-      return was.call(this, e, ...rest);
+      return was.call(this, e);
     };
     window.go = async n => {
       for (let i = 0; i < n; i++) {
@@ -49,8 +50,7 @@ try {
       }
     };
     window.show = async (on, n) => {
-      for (const o of [w.mesh, g.spray.mesh]) o.visible = on;
-      if (!on) w.glass.visible = false;
+      w.layers = on ? layers : [];
       for (let i = 0; i < n; i++) {
         await raf();
         g.frame();
@@ -70,7 +70,6 @@ try {
         g.terrain.light(g.sky, g.renderer, true);
         if (!P.first) P.toggleView();
         P.start(x, z, Math.atan2(n.x, -n.z), v);
-        g.powder.clear();
         window.since = 9;
         window.hits = 0;
         P.rider.input.tuck = 1;

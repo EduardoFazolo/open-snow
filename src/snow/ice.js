@@ -87,37 +87,9 @@ export class Ice {
     });
     return { today, on, dust, deep, edge, streak };
   }
-  /** Ice is smooth: neither ribs (but for what froze as the groomer left it) nor lumps nor grain, only soft waves and a breath of loose snow in the scrapes; the snow beside it stands a few centimetres higher. */
-  smooth({ ice: { today, on, dust, deep, edge, streak }, p, px, N, flatN, base, surface, rough }) {
-    If(on.greaterThan(0.003), () => {
-      const wave = this.noise.sample(vec3(p.x, 11, p.y).div(24 * 1.3)).level(0).yw.sub(0.5).mul(0.05).add(streak), slick = on.mul(dust.mul(0.65).oneMinus()).toVar();
-      N.assign(normalize(mix(N, normalize(flatN.sub(vec3(wave.x, 0, wave.y))), on.mul(today.w.mul(-0.5).add(0.88))).sub(vec3(edge.x, 0, edge.y).mul(0.035))));
-      base.assign(mix(base, mix(vec3(0.66, 0.725, 0.785), vec3(0.50, 0.605, 0.70), smoothstep(0.35, 0.75, deep)), slick.mul(0.9)));
-      rough.assign(mix(rough, 0.3, slick));
-      surface.x.mulAssign(slick.oneMinus()); // it does not sparkle, it shines
-      surface.y.mulAssign(on.mul(0.8).oneMinus());
-      const { tone, lumps } = this.t.snowDay; // everyday snow is a good deal greyer than white
-      surface.z.assign(mix(surface.z, tone.mul(mix(0.72, 0.8, dust)), on.mul(0.9)));
-      lumps.w.assign(mix(lumps.w, 1, on.mul(0.9))); lumps.z.assign(mix(lumps.z, 1, on.mul(0.9)));
-    });
-  }
   /** How far new snow has hidden what lay here, 0..1. */
   cover = today => today.x.sub(0.002).max(0).div(-0.034).exp().oneMinus();
-  /** New snow fills ribs, tracks and boot prints bit by bit and lies over them softly; the forms of open snow stay. Slush is a little grey and dull. */
-  bury({ ice: { today }, p, px, N, flatN, base, surface, rough, firm }) {
-    If(today.w.add(today.x).add(today.z).greaterThan(0.002), () => {
-      const cover = this.cover(today).toVar(), worked = surface.y.max(firm).clamp(0, 1), nz = (s, y) => this.noise.sample(vec3(p.x, y, p.y).div(24 * s)).level(0).yw.sub(0.5),
-        wave = nz(2.6, 23).mul(0.30).add(nz(0.8, 41).mul(0.24)).add(nz(0.27, 5).mul(0.12).mul(smoothstep(0.16, 0.05, px))).toVar(), slush = today.z.mul(surface.y).mul(cover.oneMinus()).toVar();
-      N.assign(normalize(mix(N, normalize(flatN.sub(vec3(wave.x, 0, wave.y))), cover.mul(worked).mul(0.8))));
-      base.assign(mix(mix(base, vec3(0.77, 0.805, 0.835), slush.mul(0.8).min(1)), vec3(0.94, 0.95, 0.965), cover));
-      surface.x.assign(mix(surface.x.mul(slush.mul(0.8).oneMinus()), 1, cover)); // it glitters
-      surface.y.mulAssign(cover.oneMinus());
-      surface.z.mulAssign(slush.mul(-0.2).add(1)); // full of water: greyer, and it shines
-      rough.assign(mix(mix(rough, 0.42, slush.mul(1.4).min(1)), 0.72, cover));
-      firm.mulAssign(cover.oneMinus());
-    });
-  }
-  /** The same on the snow of src/wobble/, which already knows what light it sends back: here it takes the colour of ice or slush. where: how much of a run or street this is. */
+  /** The snow of src/wobble/ already knows what light it sends back: here it takes the colour of ice or slush. where: how much of a run or street this is. */
   tint({ ice: { today, on, dust, deep }, where }) {
     const slick = on.mul(dust.mul(0.65).oneMinus()), ice = mix(vec3(0.56, 0.68, 0.82), vec3(0.42, 0.56, 0.74), smoothstep(0.35, 0.75, deep)) /* strong, because light on snow is squeezed hard on its way into the picture */, slush = today.z.mul(where).mul(this.cover(today).oneMinus()).min(1);
     return mix(vec3(1), ice, slick.mul(0.92)).mul(vec3(0.40, 0.33, 0.25).mul(slush).oneMinus());

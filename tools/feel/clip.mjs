@@ -1,8 +1,8 @@
 // Rides a written-down ride in the real game and films it, with the sound the game makes to it.
 //   bash tools/turn.sh node tools/feel/clip.mjs <port> <ride> <out.mp4> [mute]
 // The same ride on two versions of the game gives a fair before and after.
-// PAGE=oldsnow.html films another page of the game, such as the snow from before.
-// For showing: SIZE=2160x3840 (the film's own points; the game draws at the screen's two points a pixel, nothing left out), FPS=60, LONG=9 (seconds), HOUR=13.5, CRF=15, QUERY='&light=new'.
+// PAGE=shots/old/index.html films another page of the server, such as the version before.
+// For showing: SIZE=2160x3840 (the film's own points; the game draws at the screen's two points a pixel, nothing left out), FPS=60, LONG=9 (seconds), HOUR=13.5, CRF=15, QUERY='&day=clear'.
 // WALK=x:z,x:z,... instead of a ride: he walks from place to place there, any street of any village, seen from behind (FIRST=1: through his own eyes; PITCH=-6: how far he looks down).
 // STATES=ride.json also writes down what the game told the sound engine; hear.mjs makes sound of that without drawing anything.
 import puppeteer from '../chrome.mjs';

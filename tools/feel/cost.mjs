@@ -38,8 +38,7 @@ await p.evaluate(() => {
   };
   wrap(g.play, 'update', 'ride+body');
   wrap(g.sound, 'update', 'sound');
-  wrap(g.spray, 'update', 'spray');
-  wrap(g.spray, 'burst', 'burst');
+  wrap(newSnow, 'step', 'snow');
   wrap(g.play.chase, 'update', 'camera');
   wrap(g.play.figure, 'update', 'body');
   wrap(g.resort.forest, 'touch', 'boughs');
@@ -92,7 +91,7 @@ for (const [n, [x, z, h, hour, act]] of Object.entries(PLACES)) {
   );
   console.log(
     '  ' +
-      ['ride+body', 'body', 'camera', 'boughs', 'spray', 'burst', 'sound']
+      ['ride+body', 'body', 'camera', 'boughs', 'snow', 'sound']
         .map(k => `${k} ${q(k, 0.5)} (worst ${q(k, 0.999)})`)
         .join(', '),
   );

@@ -115,9 +115,8 @@ export class Hands {
     }
     return this.ground.height(x, z) + h;
   }
-  /** Pressed into the ground's own map, whichever snow lies there. */
+  /** Pressed into the snow. */
   mark(x, z, o) {
-    this.tracks.close?.hand(x, z, o);
     this.tracks.wobble?.hollow(x, this.ground.height(x, z), z, o);
   }
   dig(x, z, o) {

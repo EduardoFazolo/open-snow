@@ -100,7 +100,6 @@ for (const n of list.split(',').map(a => a.split('=')[0])) {
     g.terrain.light(g.sky, g.renderer, true);
     P.start(x, z, ((view ? s[4] : s[2]) * Math.PI) / 180, view ? 0 : 9);
     P.figure.root.visible = !view;
-    for (const k of ['spray']) g[k].mesh.visible = !view;
     for (let i = 0; i < (view ? 26 : 250); i++) {
       if (view) {
         const a = (s[4] * Math.PI) / 180,

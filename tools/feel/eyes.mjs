@@ -1,5 +1,5 @@
 // Moments of a ride through his own eyes, sharp, and the same moment drawn several ways (g is the game; what the js returns puts it back):
-//   HOUR=13 bash tools/turn.sh node tools/feel/eyes.mjs <port> <prefix> <ride of rides.mjs> 2.3,4.3 ["now=;;bare=newSnow.own=0"] ['&day=clear&light=new']
+//   HOUR=13 bash tools/turn.sh node tools/feel/eyes.mjs <port> <prefix> <ride of rides.mjs> 2.3,4.3 ["now=;;bare=newSnow.own=0"] ['&day=clear']
 // BACK=1: from behind. EVERY=1: every picture of the ride is drawn, as in the game (else ten a second until just before the moment). INIT="js": once before the ride. BIG=2: twice as sharp, to look at the man himself. Pictures: shots/<prefix>_<name>_<second>.jpg
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';

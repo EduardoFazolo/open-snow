@@ -1,5 +1,0 @@
-<!doctype html><meta charset="utf-8"><title>Open Snow, old snow</title>
-<script>
-  // The same game as index.html, always. Its address tells src/main.js to use the drawn snow from before 25 December 2026, to compare.
-  fetch('/index.html').then(r => r.text()).then(t => { document.open(); document.write(t.replace('<title>Open Snow', '<title>Old snow, Open Snow')); document.close(); });
-</script>

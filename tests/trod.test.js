@@ -6,7 +6,6 @@ import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from 'three/webgpu';
 import { TerrainView } from '../src/terrain-view.js';
 import { Sky } from '../src/sky.js';
-import { Tracks } from '../src/tracks.js';
 import { under, pack, inside, trodden, walks } from '../src/snow/ways.js';
 import { roads, onto } from '../src/people/street.js';
 import { points, read as lampfile } from '../src/resort/lampfile.js';
@@ -18,7 +17,7 @@ test('the ground says in numbers how deep a place lies in a pavement or a trodde
   // A bare road, to the south of it the path behind the bank, to the north a pavement.
   const map = under(new ArrayBuffer((meta.width * meta.height) / 2), pack([[-250, 300, 200, 300, 2, 7.5, 1], [-250, 308, 200, 308, 0, 2, 0], [-250, 292, 200, 292, 0, 2.5, 1]], meta), meta);
   const ground = { low: { data: new Float32Array(16), w: 4, h: 4 }, jumps: [], tiles: none(16), tw: 2, th: 4, control: none(16) };
-  new TerrainView(new THREE.PerspectiveCamera(), meta, ground, { far: new Uint16Array(16), peak: new Uint16Array(16), cover: none(16), rock10: none(16), stone: none(16), crags: none(16), cragIdx: none(16) }, new Sky().at(10), new Tracks(), new THREE.Texture(), map, none(16));
+  new TerrainView(new THREE.PerspectiveCamera(), meta, ground, { far: new Uint16Array(16), peak: new Uint16Array(16), cover: none(16), rock10: none(16), stone: none(16), crags: none(16), cragIdx: none(16) }, new Sky().at(10), { wobble: { look: { maps: {} } } }, new THREE.Texture(), map, none(16));
   const near = (a, b) => assert.ok(Math.abs(a - b) < 0.06, `${a} for ${b}`);
   near(ground.trod(0, 308), 1), near(ground.trod(0, 310), -1), near(ground.paved(0, 292), 1.25);
   assert.equal(ground.trod(0, 300), -1 * Math.max(1, -inside(map, meta, 0, 300).path)); // on the road itself: no path

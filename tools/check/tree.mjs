@@ -74,7 +74,6 @@ for (const n of list.split(',')) {
       P.manual = true;
       P.paused = true;
       P.figure.root.visible = false;
-      g.spray.mesh.visible = false;
       g.setHour(hour);
       const x = T[best * 4],
         z = T[best * 4 + 2],

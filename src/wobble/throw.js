@@ -1,8 +1,7 @@
-import * as THREE from 'three/webgpu';
 import { carries, front, leaves as leavesAt, tongueAt } from './slide.js';
 // What throws snow: the edge of his board, a landing, a fall, a boot. How much flies follows from how much loose snow is shoved aside (litres), how far and how high from how fast it is shoved.
 // Snow breaks loose in groups: neighbours leave together, with gaps between them (`tongue`). All numbers are of single things: metres, seconds, litres.
-const V3 = THREE.Vector3, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = Math.random, some = n => Math.floor(n) + (rnd() < n % 1 ? 1 : 0), mix = (a, b, k) => a + (b - a) * k, soften = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = Math.random, some = n => Math.floor(n) + (rnd() < n % 1 ? 1 : 0), mix = (a, b, k) => a + (b - a) * k, soften = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const HALF = 0.72, EDGE = 0.125, PIECES = 8; // of the board, metres; and in how many pieces its edge is looked at
 const LITRES = 0.2, MOST = 2600; // loose snow in a handful; handfuls a second at the most, then each holds more
 const chance = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -145,6 +144,15 @@ export class Throw {
       const a = (rnd() - 0.5) * 2.7, c = Math.cos(a), s = Math.sin(a), ox = nx * c - nz * s, oz = nz * c + nx * s, lob = soften(0.2, 0.7, tongue(a * 2.2 + 20, this.rolled * 2.3)); if (rnd() > 0.1 + lob) continue;
       const out = quick * (0.2 + 0.5 * rnd() ** 1.6), up = quick * 0.62 * rnd() * (0.5 + 0.7 * lob), w = radius * (0.72 + 0.3 * rnd()), vx = V.x * 0.42 + ox * out, vz = V.z * 0.42 + oz * out, x = at.x + ox * w, z = at.z + oz * w, py = y + hill(ox * w, oz * w) + 0.03 * rnd(), vy = 0.25 * small + up + hill(vx, vz), big = clamp(radius / 0.3, 0.35, 1.2);
       if (clot) this.powder.clot(x, py, z, vx, vy, vz, this.#size(0.6) * big, rnd() * dt); else this.#handful(this.#kind(0.6), x, py, z, vx, vy, vz, big, rnd() * dt, 0.6 + 0.5 * big);
+    }
+  }
+  /** Shaped snow breaks: a snowball on a wall, a heap he rides through. normal: away from what it struck, size: its radius in metres. */
+  burst(at, normal, speed, size) {
+    const hit = Math.min(speed / 12, 1.4), wide = Math.min(size / 0.07, 2);
+    for (const [count, clot] of [[70, false], [18, true]]) for (let i = some(count * wide * (0.3 + hit) * this.grains); i > 0; i--) {
+      const a = rnd() * 6.283, u = 2 * rnd() - 1, s = Math.sqrt(1 - u * u), d = [s * Math.cos(a), u, s * Math.sin(a)], into = Math.min(0, d[0] * normal.x + d[1] * normal.y + d[2] * normal.z) * 1.7, fast = (0.5 + 2.6 * hit) * (0.2 + rnd() ** 1.5); // along the wall most of all, and back from it
+      const [x, y, z] = ['x', 'y', 'z'].map((k, j) => d[j] - into * normal[k]), p = [at.x + x * size * 0.7, at.y + y * size * 0.7, at.z + z * size * 0.7], v = [x * fast, y * fast + 0.5 * hit * this.high, z * fast];
+      if (clot) this.powder.clot(...p, ...v, this.#size(0.6) * Math.min(1, 0.5 + 4 * size)); else this.#handful(this.#kind(0.6), ...p, ...v, 0.5 + 0.35 * wide, 0.02 * rnd(), 0.8);
     }
   }
   /** A boot comes down and scuffs a little snow forward. */

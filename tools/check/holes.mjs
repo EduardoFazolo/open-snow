@@ -26,7 +26,6 @@ console.log(
     g.ui.show('ride');
     g.play.paused = true;
     g.play.figure.root.visible = false;
-    g.spray.mesh.visible = false;
     g.shutter.value = 0;
     document.querySelector('#ui').style.opacity = 0;
     let seed = 7;

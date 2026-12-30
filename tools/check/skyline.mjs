@@ -49,7 +49,6 @@ try {
       g.terrain.light(g.sky, g.renderer, true);
       P.start(c.x, c.z, yaw, 0);
       P.figure.root.visible = false;
-      g.spray.mesh.visible = false;
       g.resort.group.visible = false; // a photographer stands on a terrace: houses, trees and lifts are in the way, and only the crest counts
       for (let i = 0; i < 40; i++) {
         P.paused = true;

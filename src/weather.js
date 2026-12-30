@@ -76,7 +76,7 @@ export const misty = {
   clouds: null, // { heights: [degrees], cover: [[24 by compass]], light: [[24]] }
   puffs: [], // { x, y, z, w, h, thick }
   real: null, // real clouds one can fly through, under the painted high ones: { sky: a name in src/clouds/clouds.js, and whatever shall be different }
-  snowing: 0, // how hard it snows, 0 to 1 (src/snowfall.js). The sky is one bright closed cloud then, the same light as the air in front of far slopes, and no sun shows
+  snowing: 0, // how hard it snows, 0 to 1 (src/wobble/flakes.js). The sky is one bright closed cloud then, the same light as the air in front of far slopes, and no sun shows
   overcast: 0, // share of the sky that is cloud, for the light in the shade. Painted clouds count themselves
   grade: null, // { gain, contrast, colour, warm }: how the camera that filmed it draws a picture
 };

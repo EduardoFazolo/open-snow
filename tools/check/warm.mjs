@@ -1,6 +1,6 @@
 // Does the rehearsed start (src/warm.js) change anything but the time?
 //   node tools/check/warm.mjs <port>                      40 s: title, first metres, on a run, beside houses, in the forest
-//   node tools/check/warm.mjs <port> oldsnow.html long    1 minute: the same and a film. After every change of a drawing pass, on both pages
+//   node tools/check/warm.mjs <port> index.html long      1 minute: the same and a film. After every change of a drawing pass
 //   node tools/check/warm.mjs <port> index.html prove     1 minute: puts old faults back, one after the other, and fails unless each of them is caught
 //   node tools/check/warm.mjs <port> index.html kept      40 s: the programs that lie ready (src/programs.js, public/programs.bin) against a start that makes its own
 // The page is opened twice, with the rehearsal and without (?warm=0), and does exactly the same things. It fails when
@@ -158,9 +158,8 @@ async function tour(far) {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
     },
-    flying = [g.powder.mesh, g.powder.shade, g.powder.glass, g.spray.mesh],
-    air = globalThis.newSnow?.layers ? globalThis.newSnow : null,
-    airs = air?.layers,
+    air = globalThis.newSnow,
+    airs = air.layers,
     big = g.renderer.domElement,
     small = new OffscreenCanvas(240, 150).getContext('2d', { willReadFrequently: true }),
     full = new OffscreenCanvas(big.width, big.height),
@@ -199,12 +198,11 @@ async function tour(far) {
       const least = name === 'title' ? 75 : 12; // the first picture of all: the rehearsed page has drawn one more, and a village of thin edges needs a second to settle
       for (let i = 0; i < least + 68 && (i < least || g.terrain.tick.value !== 60); i++) {
         await raf();
-        for (const o of flying) o.visible = false;
-        if (air) (air.fast = true), (air.layers = []); // the trial (src/wobble/): its camera has got used to the light, and nothing flies
+        (air.fast = true), (air.layers = []); // its camera has got used to the light, and nothing flies
         g.frame();
       }
       await look(name);
-      if (air) air.layers = airs;
+      air.layers = airs;
       P.paused = false;
     };
   // walls of rock come in over the network: wait for all of them, however long it takes

@@ -105,7 +105,6 @@ try {
             }
             P.start(x, z, (a * Math.PI) / 180, s.see ? 0 : v);
             P.figure.root.visible = !s.see;
-            g.spray.mesh.visible = !s.see;
             const still = s.see && [x, s.see[4] > 100 ? s.see[4] : g.ground.height(x, z) + s.see[4], z],
               e = s.see && (s.see[3] * Math.PI) / 180,
               h = (a * Math.PI) / 180,

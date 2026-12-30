@@ -1,4 +1,3 @@
-import { lightNew } from '../snowlight/on.js';
 // The snow beside the runs, where hardly anybody rides: broad pillows with soft creases, small dents, and lines where clumps came loose and rolled down.
 // All of it is slope of the surface, never colour, so sun brings it out and mist hides it. Goes into surfaceFn (src/terrain-view.js), which is painted once
 // per spot (src/snow-paint.js), and every size fades by itself where a pixel gets too wide for it, so there is no line where detail stops.
@@ -20,7 +19,7 @@ fn slopes(w: vec3<f32>, g: vec2<f32>, px: f32, open: f32, dpx: vec2<f32>, dpy: v
   if (isle > 0.3 && tilt < 0.6) { let step = trodden(w, px, smoothstep(0.45, 0.85, isle) * (1.0 - smoothstep(0.35, 0.6, tilt)), nt, ns); s += step.xz; hollow = min(hollow, step.y); }
   // The skin of untouched snow is matt, never satin: a faint uneven crust, a little stronger in some stretches than in others.
   if (px < 0.25) { let crust = scan(crumbT, ss, p / 2.7, dpx / 2.7, dpy / 2.7); let skin = nz(nt, ns, w / 0.52 + 7.0); let here = 0.45 + 0.9 * smoothstep(0.40, 0.62, where2);
-    s += (crust.xy * ${lightNew ? '0.005' : '0.011'} + skin.yw * ${lightNew ? '0.036' : '0.030'}) * here * (1.0 - smoothstep(0.08, 0.25, px)); }
+    s += (crust.xy * 0.011 + skin.yw * 0.030) * here * (1.0 - smoothstep(0.08, 0.25, px)); }
   // No single dents and no trodden trail here: round ones look stamped, joined ones look like a crack in ice (blind rounds 88 and 89).
   // Somebody walked here (round pylons only: a lone step on an open slope is just an odd hole): a few winding lines of sunken steps, one foot beside the other, filled in again by the wind until only soft holes are left.
   if (px < 0.14 && tilt < 0.7) { let al = vec2<f32>(0.829, 0.559); let v = dot(p, al); let u = dot(p, vec2<f32>(-al.y, al.x)); let row = floor(u / 23.0); let part = floor(v / 57.0); let r1 = hash(vec2<f32>(row, part) + 7.0);
@@ -88,8 +87,7 @@ fn drifts(w: vec3<f32>, px: f32, isle: f32, tilt: f32, g: vec2<f32>, nt: texture
       let r2 = hash(c + 57.0); let r3 = hash(c + 91.0); let r4 = fract(r1 * 37.0); let r5 = fract(r2 * 53.0); let at = (c + 0.2 + 0.6 * vec2<f32>(r2, r3)) * L;
       let turn = 2.75 + 0.45 * sin(at.x / 170.0) * cos(at.y / 230.0) + (r4 - 0.5) * 0.9; let al = vec2<f32>(cos(turn), sin(turn)); let ac = vec2<f32>(-al.y, al.x); let half = L * (0.55 + 0.50 * r5);
       let d = w.xz - at; let v = dot(d, al); let e = 1.0 - v * v / (half * half); if (e <= 0.0) { continue; } let bow = (r3 - 0.5) * 0.45 / half; let u = dot(d, ac) - bow * v * v;
-      ${lightNew ? 'let down = abs(dot(al, g)) / max(tilt, 0.01); let hang = 1.0 - 0.9 * smoothstep(0.28, 0.46, tilt) * smoothstep(0.35, 0.80, down); /* on a bank none lies straight up and down: seen along the slope those run together into long stripes */' : ''}
-      let wide = L * (0.15 + 0.09 * r2) * select(0.85, 1.25, u > 0.0); let q = u / wide; if (abs(q) > 2.4) { continue; } let f = exp(-q * q) * e * e * L * (0.030 + 0.045 * r4) * see * there${lightNew ? ' * hang' : ''};
+      let wide = L * (0.15 + 0.09 * r2) * select(0.85, 1.25, u > 0.0); let q = u / wide; if (abs(q) > 2.4) { continue; } let f = exp(-q * q) * e * e * L * (0.030 + 0.045 * r4) * see * there;
       let hu = -2.0 * q / wide * f; s += ac * hu + al * (-4.0 * v / (half * half * max(e, 0.05)) * f - 2.0 * bow * v * hu); } }
   return s * much;
 }

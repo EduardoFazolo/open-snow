@@ -22,7 +22,7 @@ for (const one of seats.split(',')) {
       g.setHour(hour);
       g.terrain.light(g.sky, g.renderer, true);
       P.start(x, z, a, 0);
-      P.figure.root.visible = g.spray.mesh.visible = false;
+      P.figure.root.visible = false;
       P.paused = true;
       const y = g.ground.height(x, z) + up, S = g.snowState;
       S.begin('clear');

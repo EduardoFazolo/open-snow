@@ -125,6 +125,8 @@ export class WobbleSnow {
   /** Something of his body strikes the snow. e: { point, force, speed, material }. */
   blow(e) { if (e.material === 'powder' || e.material === 'piste') this.blows.push(e); }
   blows = [];
+  /** A snowball or a heap breaks. normal: away from what it struck, size: its radius. */
+  burst(at, normal, speed, size) { this.throws.burst(at, normal, speed, size); }
   get flies() { return this.layers.some(l => l.flies); }
   left = 0;
   back = 1;

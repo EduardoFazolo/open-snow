@@ -1,4 +1,3 @@
-import { Handprints } from './snow-close.js';
 import { filmSnow } from '../snowday.js';
 import { Quaternion, Vector3 } from 'three';
 import { Rider } from '../rider.js';
@@ -16,8 +15,8 @@ const controls = ['steer', 'tuck', 'brake'];
 const value = (tracks, key, t, fallback = 0) => (tracks[key] ? sample(tracks, key, t) : fallback);
 const vector = (out, tracks, key, t) => out.fromArray(sample(tracks, key, t, scratch));
 
-// Where the board is and which way it points and moves: all that decides where its nose has been.
-function wayAt(tracks, t, r, at) {
+// The sampled state depends only on time, never on which way we got here.
+export function poseAt(tracks, t, r, at) {
   vector(at, tracks, 'position', t);
   if (tracks.lead) {
     const phase = 120 * t + value(tracks, 'tickPhase', t);
@@ -38,10 +37,6 @@ function wayAt(tracks, t, r, at) {
   const speed = value(tracks, 'speed', t, r.vel.length() * 60);
   if (!r.vel.lengthSq()) r.forward(r.vel);
   r.vel.setLength(speed);
-}
-// The sampled state depends only on time, never on which way we got here.
-export function poseAt(tracks, t, r, at) {
-  wayAt(tracks, t, r, at);
   for (const key of fields) r[key] = value(tracks, key, t, key === 'load' ? 1 : 0);
   for (const key of controls) r.input[key] = value(tracks, key, t);
   if (!r.tilt) return;
@@ -56,106 +51,13 @@ export function poseAt(tracks, t, r, at) {
   }
 }
 
-function resetSnow(tracks) {
-  tracks.lift();
-  tracks.ox = tracks.oz = tracks.fx = tracks.fz = null;
-  tracks.jobs.length = tracks.farJobs.length = 0;
-  tracks.along = 0;
-  tracks.trailD = tracks.trailW = tracks.tip = tracks.yaw = undefined;
-}
 // While a replay catches up nothing is drawn, so most of a picture's time may go into it. Input is still answered in between.
 const CATCH_UP = 10; // ms; the last step may run a few over
-const RUN_UP = 60; // m. The groove's width, depth and lean forget their past over 0.9 m: after 60 m less than 1e-28 of it is left
-
-// Replay board contacts on the same fixed grid in both directions. Once the rider has crossed a whole window, earlier cells
-// have wrapped. From the distant past only two things still matter: where the nose was and how far it had come (the groove wanders
-// with the way travelled). A light pass finds those, once per ride, and notes them every second. The full pass starts a run-up
-// before the window, where the groove's filters settle.
-export class Snow {
-  at = new Vector3();
-  // [s]: before the first tick of second s
-  checkpoints = [{ last: null, farAt: null, along: 0, event: 0 }];
-  constructor(ride, play, renderer) {
-    this.ride = ride;
-    this.play = play;
-    this.renderer = renderer;
-    this.rider = new Rider(play.ground);
-    this.seek(0);
-  }
-  seek(t) {
-    resetSnow(this.play.tracks);
-    vector(this.at, this.ride.tracks, 'position', t);
-    let sec = Math.floor(t);
-    this.near = 0;
-    for (; sec > 0; sec--) {
-      vector(from, this.ride.tracks, 'position', sec);
-      const d = Math.max(Math.abs(from.x - this.at.x), Math.abs(from.z - this.at.z));
-      if (!this.near && d > 45) this.near = sec;
-      if (d > 275) break;
-    }
-    this.far = sec;
-    this.scouting = true;
-    this.resume(Math.min(sec, this.checkpoints.length - 1));
-  }
-  resume(sec) {
-    const { event, ...state } = this.checkpoints[sec];
-    Object.assign(this.play.tracks, state);
-    this.event = event;
-    this.tick = sec * 120;
-  }
-  /** One tick of the board in the snow. The light pass gives it only the board's way. */
-  contact(time, pose) {
-    const { play, ride, rider: r } = this,
-      snow = play.tracks;
-    pose(ride.tracks, time, r, this.at);
-    while (this.event < ride.events.length && ride.events[this.event].time <= time) {
-      const e = ride.events[this.event++];
-      if (e.type === 'cut') snow.lift();
-      if (time >= this.near && (e.type === 'step' || e.type === 'toe')) play.footprint(e, e.speed);
-    }
-    if (r.stance === 'walk' || r.stance === 'lift') snow.lift();
-    else snow.board(r);
-    if (time < this.near) snow.jobs.length = 0;
-    if (time < this.far) snow.farJobs.length = 0;
-    if (++this.tick % 120 === 0 && this.tick / 120 === this.checkpoints.length)
-      this.checkpoints.push({ last: snow.last, farAt: snow.farAt, along: snow.along, event: this.event });
-  }
-  /** Light pass up to the window, then back by the run-up. */
-  scout(deadline) {
-    while (this.tick < this.far * 120) {
-      this.contact(this.tick / 120, wayAt);
-      if (!(this.tick % 32) && performance.now() > deadline) return false;
-    }
-    const { along } = this.checkpoints[this.far];
-    let sec = this.far;
-    while (sec > 0 && along - this.checkpoints[sec].along < RUN_UP) sec--;
-    const snow = this.play.tracks;
-    snow.trailD = snow.trailW = snow.tip = snow.yaw = undefined;
-    this.resume(sec);
-    this.scouting = false;
-    return true;
-  }
-  advance(t, rebuilding, deadline = performance.now() + CATCH_UP) {
-    const snow = this.play.tracks,
-      end = Math.floor(t * 120 + 1e-7);
-    if (this.scouting && !this.scout(rebuilding ? deadline : Infinity)) return false;
-    let submitted = 0;
-    while (this.tick <= end) {
-      const time = this.tick / 120;
-      // A second without a new groove (a lift, a walk, a rest) leaves the filters alone: step over it.
-      if (time < this.far && Number.isInteger(time) && this.checkpoints[time].along === this.checkpoints[time + 1].along) {
-        this.resume(time + 1);
-        continue;
-      }
-      this.contact(time, poseAt);
-      if (rebuilding && time >= this.far && (this.tick % 12 === 0 || snow.jobs.length >= 20)) {
-        submitted += snow.jobs.length + snow.farJobs.length;
-        snow.flush(this.renderer, this.at.x, this.at.z);
-      }
-      if (rebuilding && (submitted >= 96 || (!(this.tick % 32) && performance.now() > deadline))) return false;
-    }
-    return true;
-  }
+const AROUND = 45; // metres within which he sees his boot prints
+/** His boot prints round a place, laid again in the order he made them: after a jump in a film, and when he comes back from one. What his board cut the snow keeps by itself (src/wobble/trail.js).
+    steps: all of them, the oldest first. */
+export function printsRound(at, steps, play) {
+  for (const e of steps.filter(e => Math.hypot(e.x - at.x, e.z - at.z) < AROUND).slice(-400)) play.footprint(e);
 }
 
 // On the chair his gloves hold the bar.
@@ -167,7 +69,7 @@ export class Player {
   time = 0;
   view = null;
   lift = { lift: { kind: 'chair_lift' }, v: 0 };
-  constructor(ride, game, wake) {
+  constructor(ride, game) {
     if (!ride.tracks.position) throw Error('This ride has no board path.');
     // Do not curve the path across a map drop or a change of camera.
     const tracks = { ...ride.tracks };
@@ -182,9 +84,7 @@ export class Player {
     }
     this.ride = { ...ride, tracks, events: ride.events ?? [] };
     this.game = game;
-    this.wake = wake;
     const { play: p, day, cam } = game;
-    this.clocks = [game.spray.blow, wake.clock];
     this.saved = { rider: p.rider, walker: p.walker, walking: p.walking, ride: p.ride, first: p.first, time: p.time };
     this.camera = cam.clone();
     this.at = p.at.clone();
@@ -206,7 +106,6 @@ export class Player {
     if (ride.weather?.[0]) game.weather.set(ride.weather[0]);
     if (ride.props) game.resort.props.show(ride.props); // what really stood along this film
     if (ride.lifts) game.resort.clock(ride.lifts); // and how its lifts ran
-    this.snow = new Snow(this.ride, p, game.renderer);
     this.seek(0);
   }
   seek(time) {
@@ -214,12 +113,9 @@ export class Player {
     this.game.resort.props.at(this.time);
     if (this.ride.weather?.length > 1) this.game.weather.pass(this.ride.weather, this.time + (this.ride.source?.from_ ?? 0));
     this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
-    this.snow.seek(this.time);
-    this.hands = new Handprints();
     this.seeking = true;
     this.warm = Math.min(78, Math.floor(this.time * 30));
     this.warmed = false;
-    this.wake.clock = this.game.spray.blow = this.time - this.warm / 30;
     this.event = 0;
     const p = this.game.play;
     p.steps.length = 0;
@@ -229,11 +125,7 @@ export class Player {
     this.clear();
   }
   clear() {
-    const { play: p, spray, sound } = this.game;
-    this.wake.clear();
-    spray.life.fill(0);
-    spray.debt.fill(0);
-    spray.cloud = spray.airy = 0;
+    const { play: p, sound } = this.game;
     sound.t = sound.slow = 2;
     p.figure.reset();
   }
@@ -329,7 +221,6 @@ export class Player {
       w.follow(dt);
       p.figure.updateWalk(w, dt, t);
     } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
-    if ((this.game.terrain.snowDay.busy || this.game.terrain.wobble) && this.view !== false) this.hands.pose(t, p, tracks);
   }
   /** In a film the head is known to the centimetre. The camera sat on top of the helmet, as its shadow shows. */
   measured(t) {
@@ -355,28 +246,15 @@ export class Player {
     this.game.play.figure.show(this.row, 0, dt, t);
     return true;
   }
-  // Keep old snow in view until the new groove, the body springs and the
-  // last 2.6 seconds of airborne powder are all ready. Never play old sounds.
+  // Keep the old picture in view until the body and its clothes have gone through the last 2.6 seconds. Never play old sounds.
   approach(deadline) {
-    const { play: p, ground, spray } = this.game,
-      events = this.ride.events;
+    const events = this.ride.events;
     while (this.warm > 0) {
       this.warm--;
       const t = this.time - this.warm / 30;
-      const begin = this.event;
       while (this.event < events.length && events[this.event].time <= t) this.foot(events[this.event++]);
       this.pose(t, 1 / 30);
       this.warmed = true;
-      const r = p.rider,
-        soft = 1 - ground.surface(r.pos.x, r.pos.z, 0);
-      spray.off = p.walking || !!p.ride;
-      for (let i = begin; i < this.event; i++) {
-        const e = events[i];
-        if (e.type === 'land') spray.burst(r, e.impact, soft);
-        if (e.type === 'step' || e.type === 'toe') spray.kick(e, p.walker);
-      }
-      spray.update(r, 1 / 30, ground);
-      this.wake.update(r, 1 / 30, soft, spray.off);
       if (performance.now() > deadline && this.warm) return false;
     }
     return true;
@@ -388,27 +266,27 @@ export class Player {
     const jump = this.seeking;
     this.cut = jump;
     p.steps.length = 0;
-    if (jump) {
-      const deadline = performance.now() + CATCH_UP;
-      if (!this.snow.advance(this.time, true, deadline) || !this.approach(deadline)) return null;
-    }
+    if (jump && !this.approach(performance.now() + CATCH_UP)) return null;
     const elapsed = jump || this.paused ? 0 : Math.min(dt * this.speed, this.ride.duration - this.time);
     this.time += elapsed;
     this.game.resort.props.at(this.time);
     if (this.ride.weather?.length > 1) this.game.weather.pass(this.ride.weather, this.time + (this.ride.source?.from_ ?? 0));
     this.game.resort.show(this.time + (this.ride.source?.from_ ?? 0));
-    if (!jump) this.snow.advance(this.time, false);
     if (this.ride.duration - this.time < 1e-9) {
       this.time = this.ride.duration;
       this.paused = true;
     }
     if (!jump && !elapsed) return null;
-    if (jump) this.seeking = false;
+    if (jump) {
+      this.seeking = false;
+      printsRound(p.at, events.slice(0, this.event).filter(e => e.type === 'step'), p);
+    }
     const firstEvent = this.event;
     while (this.event < events.length && events[this.event].time <= this.time) {
       const e = events[this.event++];
       if (e.type === 'step' || e.type === 'toe') {
         this.foot(e);
+        p.footprint(e);
         p.steps.push(e);
       }
       if (e.type === 'jump' && e.power) sound.charge = e.power;
@@ -495,7 +373,6 @@ export class Player {
     if (this.ride.lifts) this.game.resort.clock(null);
     p.figure.outfit('own');
     this.clear();
-    [this.game.spray.blow, this.wake.clock] = this.clocks;
     Object.assign(p, this.saved);
     p.at.copy(this.at);
     p.dir.copy(this.dir);
@@ -509,7 +386,6 @@ export class Player {
     this.game.terrain.snowDay.set(this.snowDay);
     sky.date = this.date;
     this.game.setHour(this.hour);
-    resetSnow(p.tracks);
     p.steps.length = 0;
     if (p.walking) p.figure.updateWalk(p.walker, 0, p.time);
     else p.figure.update(p.rider, p.at, p.q, 0, p.time);

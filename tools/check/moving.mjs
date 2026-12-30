@@ -11,7 +11,7 @@ await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 await p.addStyleTag({ content: '#ui{opacity:0!important}' });
 const r = await p.evaluate(async ([x, z, h, hour]) => {
   const g = game, P = g.play, cam = g.cam, W = 800, H = 450, c = new OffscreenCanvas(W, H), k = c.getContext('2d', { willReadFrequently: true }), Q = g.renderer.backend.device.queue;
-  g.ui.show('ride'); P.manual = P.paused = true; P.figure.root.visible = false; g.spray.mesh.visible = false; g.setHour(hour); g.terrain.light(g.sky, g.renderer, true);
+  g.ui.show('ride'); P.manual = P.paused = true; P.figure.root.visible = false; g.setHour(hour); g.terrain.light(g.sky, g.renderer, true);
   cam.fov = 71; cam.updateProjectionMatrix();
   // 9 m/s forward while the view swings 50 degrees a second, as in a real turn
   const put = i => { const t = i / 60, a = (h * Math.PI) / 180 + 0.9 * (t - 0.75), X = x + Math.sin((h * Math.PI) / 180) * 9 * t, Z = z - Math.cos((h * Math.PI) / 180) * 9 * t, y = g.ground.height(X, Z) + 2.4; cam.position.set(X, y, Z); cam.lookAt(X + Math.sin(a) * 9, y - 0.7, Z - Math.cos(a) * 9); cam.updateMatrixWorld(); P.at.copy(cam.position); g.resort.update(0, cam.position); };

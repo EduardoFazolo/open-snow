@@ -43,7 +43,6 @@ try {
           g.terrain.light(g.sky, g.renderer, true);
           P.start(X, Z + 60, 0, 0);
           P.figure.root.visible = false;
-          for (const k of ['spray']) g[k].mesh.visible = false;
           P.at.set(X, g.ground.height(X, Z), Z);
           await tick();
           const T = P.tracks,

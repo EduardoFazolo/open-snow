@@ -2,7 +2,6 @@ import { Banks, banks, surveyed, spare } from './snow-banks.js';
 import * as THREE from 'three/webgpu';
 import { SnowPaths, STRIDE } from './snow-paths.js';
 import { maps } from '../graphics.js';
-import { lightNew } from '../snowlight/on.js';
 import { rim } from '../snow/rim.js';
 import { NOISE } from '../wobble/noise.js';
 import { traces } from '../snow/traces.js';
@@ -329,7 +328,7 @@ const shape = finish.replace('rgba8unorm,write', 'rgba16float,write').replace(/f
   let much=clamp(2.2*(green-0.5),0.0,1.0); textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,much)*strip.kept,much,clamp(2.2*(0.5-green),0.0,1.0),0.0));
 }
 ${lie}`);
-// Broken lumps on a run, laid down before anybody rides: every track that comes after sweeps them aside. Where they lie: as in src/snow/chop.js, along the edges of the run, in heaps with clean snow between, hardly any on a steep bank.
+// Broken lumps on a run, laid down before anybody rides: every track that comes after sweeps them aside. Where they lie: along the edges of the run, in heaps with clean snow between, hardly any on a steep bank.
 const lumps = {
   // Along the edge of a run the heaps stood one behind the other at the same distance, and from sixty metres on it was a dashed line round the whole mountain. They lie in stretches of ten to forty metres with nothing between, the lip of a shoulder is a soft roll,
   // and the coarse pictures, which make every slope steeper than it is, get them lower.
@@ -437,7 +436,7 @@ export class SnowHistory {
         .createView();
     this.scratch = [scratch(size, size / 4), scratch(HOP * 2, size), scratch(size, HOP * 2)];
     const module = device.createShaderModule({
-      code: (own ? lumps.edges(paint) : paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', own ? lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) : '').replace('LUMPS', own ? lumps.LUMPS : '').replace('LAID', own ? lumps.LAID : '').replace('HISf', `${HIS}.0`).replace('TRACES', own ? `if(v.path.y<=${HIS}.0){return his(v);} if(v.path.y<=-200.0){return trace(v);}` : '').replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces + his : ''),
+      code: lumps.edges(paint).replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('BROKEN', lumps.BROKEN.replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`)).replace('LUMPS', lumps.LUMPS).replace('LAID', lumps.LAID).replace('HISf', `${HIS}.0`).replace('TRACES', `if(v.path.y<=${HIS}.0){return his(v);} if(v.path.y<=-200.0){return trace(v);}`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + (own ? NOISE + lumps.more.replace('LANES', `vec2i(${-lanes.box.x},${lanes.box.rows - lanes.box.z})`).replace('SURVEY', `${surveyed}.0`).replace('SPARE', `${spare}.0`) + rim(surveyed, spare) + traces + his : ''),
     });
     const pipeline = (vertex, fragment, buffers, blend, format = 'rgba8unorm') =>
       device.createRenderPipeline({
@@ -472,26 +471,24 @@ export class SnowHistory {
       mipmapFilter: 'linear',
     });
     this.banks = new Banks(device, ground, lanes.numbers);
-    const beds = groom => bind(groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView(), this.banks.blocks.createView(), own && view(own.lumps).createView());
+    const beds = groom => bind(groom, unif, view(lanes).createView(), brush, tile, this.banks.texture.createView(), this.banks.blocks.createView(), view(own.lumps).createView());
     this.base = beds(this.groom);
     this.coat = bind(this.ribbon, unif, null, brush, tile);
-    const code = device.createShaderModule({ code: own ? wider : finish });
+    const code = device.createShaderModule({ code: wider });
     this.reduce = ['gradient', 'down'].map(entryPoint =>
       device.createComputePipeline({ layout: 'auto', compute: { module: code, entryPoint } }),
     );
-    if (own) {
-      const fine = 'rgba16float', groom = pipeline('quad', 'groom', [], undefined, fine), ribbon = pipeline(...strokes, fine), make = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: shape }), entryPoint: 'gradient' } }), { n, move } = own; let lumpy = view(own.lumps).createView();
-      const targets = [[move * 2, n], [n, move * 2], [n, n / 4]].map(([w, h]) => { const v = scratch(w, h, fine); return { w, h, view: v, get gradient() { return (this.kept ??= bind(make, unif, v, own.map.createView(), lumpy, tile)); } }; });
-      const beds2 = () => { this.lumpy = view(own.lumps); lumpy = this.lumpy.createView(); for (const t of targets) t.kept = null; return Object.assign(this.own, { base: beds(groom) }); };
-      this.own = { pixel: own.span / n, n, groups: [], targets, groom, ribbon, make, coat: bind(ribbon, unif, null, brush, tile), stale: true, fresh: () => { if (!this.lumpy || (own.lumps.image && !this.sure)) { this.sure = !!own.lumps.image; beds2(); this.base = beds(this.groom); this.dress?.(); return true; } } };
-      this.own.fresh();
-    }
+    const fine = 'rgba16float', groom = pipeline('quad', 'groom', [], undefined, fine), ribbon = pipeline(...strokes, fine), make = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: shape }), entryPoint: 'gradient' } }), { n, move } = own; let lumpy = view(own.lumps).createView();
+    const targets = [[move * 2, n], [n, move * 2], [n, n / 4]].map(([w, h]) => { const v = scratch(w, h, fine); return { w, h, view: v, get gradient() { return (this.kept ??= bind(make, unif, v, own.map.createView(), lumpy, tile)); } }; });
+    const beds2 = () => { this.lumpy = view(own.lumps); lumpy = this.lumpy.createView(); for (const t of targets) t.kept = null; return Object.assign(this.own, { base: beds(groom) }); };
+    this.own = { pixel: own.span / n, n, groups: [], targets, groom, ribbon, make, coat: bind(ribbon, unif, null, brush, tile), stale: true, fresh: () => { if (!this.lumpy || (own.lumps.image && !this.sure)) { this.sure = !!own.lumps.image; beds2(); this.base = beds(this.groom); this.dress?.(); return true; } } };
+    this.own.fresh();
     this.levels = [near, middle, far].map((tex, i) => {
       const gpu = view(tex);
       const mips = Array.from({ length: levels }, (_, m) => gpu.createView({ baseMipLevel: m, mipLevelCount: 1 }));
       return {
         pixel: [closeSpan, midSpan, wideSpan][i] / size,
-        gradient: null, dress: () => this.scratch.map(v => bind(this.reduce[0], unif, v, mips[0], own && this.lumpy.createView(), own && tile)),
+        gradient: null, dress: () => this.scratch.map(v => bind(this.reduce[0], unif, v, mips[0], this.lumpy.createView(), tile)),
         groups: mips.slice(1).map((v, m) => bind(this.reduce[1], unif, mips[m], v)),
       };
     });
@@ -563,7 +560,7 @@ export class SnowHistory {
   /** All of it anew, at the next chance. */
   again() {
     for (const level of this.levels) level.x = level.vertical = level.horizontal = null;
-    if (this.own) this.own.stale = true;
+    this.own.stale = true;
   }
   /** One strip of the map of the snow of wobble-fx: cells of the world. */
   shape(state, [x, z, w, h]) {
@@ -656,8 +653,8 @@ export class SnowHistory {
       state.scraped,
       state.tracked,
       this.calm, // 1 in free riding, 0 for the films
-      lightNew ? this.calm : this.lumpy ? this.calm * Math.min(1, Math.max(0, (state.tracked - 0.1) / 0.4)) : 0, // how far the day has broken the snow of the runs
-      1 - (this.buried ?? 0), // new snow has filled them (src/snow/state.js), only under the snow of wobble-fx; elsewhere the ground's paint does it
+      this.calm * Math.min(1, Math.max(0, (state.tracked - 0.1) / 0.4)), // how far the day has broken the snow of the runs
+      1 - (this.buried ?? 0), // new snow has filled them (src/snow/state.js)
       0,
     ]);
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);

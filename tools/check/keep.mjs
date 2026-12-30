@@ -1,9 +1,8 @@
-// Does shaped snow stay (src/handsnow/keep.js)?   bash tools/turn.sh node tools/check/keep.mjs <port> look|past|many|carry      each about a minute
+// Does shaped snow stay (src/handsnow/keep.js)?   bash tools/turn.sh node tools/check/keep.mjs <port> look|past|many      each about a minute
 //   look  he kneels down and builds a small snowman with the game's own hand input; the page is opened again; pictures before and after must match (shots/keep_*.png),
 //         and no frame may take longer while it is saved or comes back
 //   past  he rides past it at 120 km/h, with it and without, in turns: the same frame times (ALONE=1)
 //   many  memory with 1 and with 200 shaped places on the mountain
-//   carry a snowman with a carrot, made in the snow of before (?wobble=0), stands on the drifts of today's: shots/keep_5old_*, keep_6new_*
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [, , port = 5311, what = 'look'] = process.argv;
@@ -210,25 +209,6 @@ try {
       const best = (l, i) => Math.min(...l.map(a => a[i])), more = withIt[0].map((_, i) => best(withIt, i) - best(without, i)); // the best of five: other programs only ever make a picture slower
       return { kb, blocks, speed: Math.round(P.rider.vel.length() * 3.6), 'surfaces drawn': seen, with: K.numbers(withIt.flat()), without: K.numbers(without.flat()), 'same moment, with less without': K.numbers(more), 'the worst moments': more.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 5).map(([v, i]) => `picture ${i}: ${v.toFixed(1)} ms (with ${withIt.map(a => a[i].toFixed(0))}, without ${without.map(a => a[i].toFixed(0))}) ${did[i + 4]} -> ${did[i + 5]}`), 'its own work in a frame, middle': +own.sort((a, b) => a - b)[own.length >> 1].toFixed(2), 'longest of its own work in a frame': sun.map(v => +v.toFixed(2)) };
     }), null, 1));
-  }
-  if (what === 'carry') {
-    const views = [['near', 1.3, 0.75], ['round', 2.6, 0.45], ['low', 3.4, 0.16]], look = async n => { for (const [v, d, down] of views) { await p.evaluate((d, down) => K.stand(d, down, 60, true), d, down); await shot(`${n}_${v}`); } };
-    const state = () => p.evaluate(() => { const S = K.S, G = game.play.afoot.height(K.X, K.Z), t = game.play.hands.trim.list; return { blocks: S.clay.blocks.size, high: +(S.top(K.X, K.Z) - G).toFixed(3), 'ground over the survey': +(G - game.ground.height(K.X, K.Z)).toFixed(3), carrots: t.length, 'the carrot over the ground': t[0] && +(t[0].y - game.play.afoot.height(t[0].x, t[0].z)).toFixed(3), 'and in the snow': t[0] && S.clay.at(t[0].x, t[0].y, t[0].z).toFixed(3) }; });
-    await open('&wobble=0');
-    await p.evaluate(async () => {
-      game.play.hands.trim.forget(); K.S.forget(); await K.man();
-      const c = K.S.clay, G = game.ground.height(K.X, K.Z), a = Math.PI * 0.25, d = [Math.cos(a), 0, Math.sin(a)], x = K.X + d[0], z = K.Z + d[2], far = c.ray(x, G + 1.05, z, -d[0], 0, -d[2], 2);
-      game.play.hands.trim.put('carrot', { x: x - d[0] * far, y: G + 1.05, z: z - d[2] * far }, d);
-      await K.run(120);
-    });
-    console.log('made in the snow of before:', JSON.stringify(await state()));
-    await look('5old');
-    await open();
-    await p.evaluate(async () => { await K.stand(20, 0.3, 1); for (let n = 0; n < 900 && !(K.S.clay.blocks.size && !K.S.wait.size && K.saved()); n++) await K.run(1); });
-    const now = await state();
-    console.log('the same in the snow of now:', JSON.stringify(now));
-    await look('6new');
-    if (!(now.blocks > 100 && now.high > 0.9 && now.carrots === 1)) bad.push('it did not come along');
   }
   if (what === 'many') {
     await p.evaluate(async () => { await K.man(); await K.tour(); });

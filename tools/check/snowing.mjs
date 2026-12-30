@@ -1,4 +1,4 @@
-// A snowy day (`snowing` in src/weather.js, src/snowfall.js) from every seat. bash tools/turn.sh node tools/check/snowing.mjs <port> <prefix> [seats] ['&query'] [seats to film]
+// A snowy day (`snowing` in src/weather.js, src/wobble/flakes.js) from every seat. bash tools/turn.sh node tools/check/snowing.mjs <port> <prefix> [seats] ['&query'] [seats to film]
 // seats: r30,r70,r110 (km/h, from behind), f30,f70,f110 (first person), still, forest, open, night, street, chair, cabin, map. film: of these seats also six pictures in a row on one sheet, 1/60 s apart, from the same page load.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';

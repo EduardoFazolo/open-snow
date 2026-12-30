@@ -2,7 +2,7 @@
 #
 #   python3 tools/map/plan.py  <mountain> <folder>              which squares are to be painted
 #   node    tools/map/paint.mjs <port> <mountain> <folder>      the game paints them (some 10 minutes)
-#   python3 tools/map/bake.py  <mountain> <folder>              a minute; writes public/maps/<mountain>/
+#   python3 tools/map/bake.py  <mountain> <folder>              a minute or two; writes public/maps/<mountain>/. HELPERS=8 before it: so many tiles at a time (4), the same bytes out
 #   python3 tools/map/bake.py  <mountain>                       after a change of the heights or the far land: all anew but the painted pictures, which are taken from the tiles that lie there
 #
 #   python3 tools/map/bake.py  <mountain> <folder> part     after a small change: only the squares that lie in the folder are taken anew, and all trees and houses. Plan, then paint them by name:
@@ -12,9 +12,11 @@
 # curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
 # Behind the picture, in tiles of level 7: the trees and houses that stand there (near.py). The pictures of level 8 show the ground without them, all coarser ones have them painted on it.
 # Where woods or houses stand and no level 8 is, the tile of level 7 brings that bare ground along as a second picture: the page lays it under them when it comes near.
-import json, pathlib, shutil, struct, sys, zlib
-from concurrent.futures import ThreadPoolExecutor
+import json, os, pathlib, shutil, struct, sys, zlib
+from concurrent.futures import Future, ThreadPoolExecutor
 from io import BytesIO
+from itertools import chain
+from threading import Lock
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
@@ -23,6 +25,8 @@ from near import near
 
 QUALITY = 60
 GAMMA = 2.2
+LIGHT = (np.arange(256, dtype="f4") / 255) ** GAMMA  # of every byte of a picture
+HELPERS = int(os.environ.get("HELPERS", 4))  # threads, not processes: they share the maps in memory, and the long sums (scipy, zlib, WebP) let the others run
 SEA = (0.05, 0.085, 0.12)  # as in src/terrain-view.js
 
 
@@ -61,8 +65,9 @@ def heights(land, have):
     out, whole = {}, {}
     for level in range(FINEST + 1):
         cell, q = span(level) / H, step(level)
-        now = {}
-        for x, y in sorted(have[level]):
+
+        def tile(at):
+            x, y = at
             xs = -ROOT / 2 + x * span(level) + (np.arange(-M, H + M + 1)) * cell
             zs = -ROOT / 2 + y * span(level) + (np.arange(-M, H + M + 1)) * cell
             true = land.height(xs, zs, cell)
@@ -72,8 +77,12 @@ def heights(land, have):
             told = (guess + rest * q).astype("f4")
             data, large = squeeze(rest.astype(int))
             inner = told[M:-M, M:-M]
-            out[level, x, y] = (data, large, q, float(inner.min()), float(inner.max()))
-            now[x, y] = told
+            return told, (data, large, q, float(inner.min()), float(inner.max()))
+
+        now = {}
+        with ThreadPoolExecutor(HELPERS) as ex:
+            for (x, y), (told, packed) in zip(sorted(have[level]), ex.map(tile, sorted(have[level]))):
+                now[x, y], out[level, x, y] = told, packed
         whole = now
         print("heights", level, len(now), sum(len(v[0]) for k, v in out.items() if k[0] == level) // max(len(now), 1), "bytes a tile", flush=True)
     return out
@@ -87,21 +96,31 @@ class Paint:
         self.land, self.work = land, work
         self.squares = {tuple(map(int, s["name"].split("_")[1:])): s for s in plan if s["name"][0] == letter}
         self.size = next(iter(self.squares.values()))["size"]
-        self.kept = {}
+        self.kept, self.lock = {}, Lock()
 
     def square(self, key):
-        if key not in self.kept:
-            if len(self.kept) > 6:
-                self.kept.pop(next(iter(self.kept)))
-            s = self.squares[key]
-            a, b = [(np.asarray(Image.open(self.work / f"{s['name']}_{k}.png").convert("RGB")).astype("f4") / 255) ** GAMMA for k in "ab"]
-            snow = np.clip(a - b, 0, None) @ np.array([0.3, 0.5, 0.2], "f4")
-            free = snow[b.max(2) < 0.004]
-            full = np.percentile(free, 80) if len(free) > 5000 else 0.255
-            snow = np.clip((snow / full - 0.04) / 0.6, 0, 1)
-            other = b * 2.2
-            self.kept[key] = np.dstack([snow, other])
-        return self.kept[key]
+        with self.lock:  # whoever comes first reads it, the others wait for that one
+            first = key not in self.kept
+            if first:
+                if len(self.kept) > max(6, HELPERS):
+                    self.kept.pop(next(iter(self.kept)))
+                self.kept[key] = Future()
+            one = self.kept[key]
+        if first:
+            try:
+                one.set_result(self.read(self.squares[key]))
+            except BaseException as e:
+                one.set_exception(e)
+        return one.result()
+
+    def read(self, s):
+        a, b = [LIGHT[np.asarray(Image.open(self.work / f"{s['name']}_{k}.png").convert("RGB"))] for k in "ab"]
+        snow = np.clip(a - b, 0, None) @ np.array([0.3, 0.5, 0.2], "f4")
+        free = snow[np.maximum(np.maximum(b[..., 0], b[..., 1]), b[..., 2]) < 0.004]
+        full = np.percentile(free, 80) if len(free) > 5000 else 0.255
+        snow = np.clip((snow / full - 0.04) / 0.6, 0, 1)
+        other = b * 2.2
+        return np.dstack([snow, other])
 
     def at(self, xs, zs):
         """Snow share and other colours on the grid of columns xs and rows zs. The eye is not infinitely high: what stands higher is drawn further out, and is put back."""
@@ -181,32 +200,46 @@ def colours(land, work, have, standing, old):
         return paint and tuple(int((k + 0.5) * span(level) // paint.size) for k in (x, y)) in paint.squares
 
     def unpacked(b):
-        return (np.asarray(Image.open(BytesIO(b)).convert("RGB")).astype("f4") / 255) ** GAMMA
+        return LIGHT[np.asarray(Image.open(BytesIO(b)).convert("RGB"))]
+
+    def half(c):
+        return c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
 
     out, small, anew = {}, {}, set()
     for level in range(FINEST, -1, -1):
-        now = {}
-        for x, y in sorted(have[level], key=lambda t: (t[1] >> 1, t[0])):
+
+        def tile(at):
+            """Its file's pictures, itself half as fine for the next coarser tile (if that needs it), and whether it is new."""
+            x, y = at
             finest = level > 6 or (2 * x, 2 * y) not in have[level + 1]
+            new = False
             if old and (level > 4 or (level == 4 and not finest)):  # painted already
                 was = pictures(old[level, x, y])
                 if level == 7 and len(was) > 1 and lies(level, x, y, bare.get(7)):
                     was[1] = picture(painted(level, x, y, bare))
-                if any(lies(level, x, y, paints.get(l)) for l in ((level,) if level > 6 else (5, 7))) if finest else any((level + 1, 2 * x + i, 2 * y + j) in anew for i in (0, 1) for j in (0, 1)):
-                    anew.add((level, x, y))
-                else:
-                    out[level, x, y] = b"".join(was)
-                    if work or level == 4:
-                        now[x, y] = unpacked(was[0]).reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
-                    continue
+                new = any(lies(level, x, y, paints.get(l)) for l in ((level,) if level > 6 else (5, 7))) if finest else any((level + 1, 2 * x + i, 2 * y + j) in anew for i in (0, 1) for j in (0, 1))
+                if not new:
+                    return b"".join(was), half(unpacked(was[0])) if work or level == 4 else None, False
             four = [small.get((2 * x + i, 2 * y + j)) for j in (0, 1) for i in (0, 1)]
             c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None and level < 7 else painted(level, x, y)
-            now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
-            out[level, x, y] = picture(c)
+            told = picture(c)
             if old and level == 7:
-                out[level, x, y] += b"".join(was[1:])
+                told += b"".join(was[1:])
             elif level == 7 and bare and (x, y) in standing and (2 * x, 2 * y) not in have[8]:
-                out[level, x, y] += picture(painted(level, x, y, bare))
+                told += picture(painted(level, x, y, bare))
+            return told, half(c), new
+
+        # one helper takes the four tiles that lie on one painted square: four helpers would wait for the same one
+        now, fours = {}, {}
+        for x, y in sorted(have[level], key=lambda t: (t[1] >> 1, t[0])):
+            fours.setdefault((x >> 1, y >> 1), []).append((x, y))
+        with ThreadPoolExecutor(HELPERS) as ex:
+            for (x, y), (told, less, new) in chain.from_iterable(ex.map(lambda four: [(at, tile(at)) for at in four], fours.values())):
+                out[level, x, y] = told
+                if less is not None:
+                    now[x, y] = less
+                if new:
+                    anew.add((level, x, y))
         small = now
         print("colours", level, len(now), sum(len(v) for k, v in out.items() if k[0] == level) // max(len(now), 1), "bytes a tile", flush=True)
     return out

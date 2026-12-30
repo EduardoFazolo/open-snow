@@ -70,7 +70,7 @@ export class Marks {
       const part = (r.parts ?? [r.pts]).reduce((a, b) => (b.length > a.length ? b : a)), [x, y, z] = part[part.length >> 1]; // prettier-ignore
       words.push({ name: r.name, x, y: y + 2, z, kind: 'run', rank: r.len / 1e5, run: r });
     }
-    this.names = words.sort((a, b) => b.rank - a.rank).map(w => ({ ...w, a: 0, open: 0 }));
+    this.names = words.sort((a, b) => b.rank - a.rank).map(w => ({ ...w, a: 0, open: 0, aside: 0 }));
   }
   /** The run whose line lies nearest to this place of the picture. */
   find(px, py, reach = 14) {
@@ -160,16 +160,24 @@ export class Marks {
       if (x < -100 || y < -20 || x > W + 100 || y > H + 60) return void (n.a = 0);
       if (i % 4 === this.turn || !n.a) n.open = eye.sees(n.x, n.y + 12, n.z);
       const s = this.#word(n, ratio), w = s.w / 2 - 6, slide = n.held ? w - 14 : 0; // prettier-ignore
-      const wx = x + clamp(max(edge.left + w + 4 - x, 0) || min(W - edge.right - w - 4 - x, 0), -slide, slide), // beside the picture's edge the word slides along its pole's head, back into it, so a village or a summit with a lift keeps its name there
-        room = up => !free || free(wx - w, y - up + (run ? 4 : 0) - s.h + 8, wx + w, y + 4); // prettier-ignore
+      let wx = x + clamp(max(edge.left + w + 4 - x, 0) || min(W - edge.right - w - 4 - x, 0), -slide, slide); // beside the picture's edge the word slides along its pole's head, back into it, so a village or a summit with a lift keeps its name there
+      const room = up => !free || free(wx - w, y - up + (run ? 4 : 0) - s.h + 8, wx + w, y + 4),
+        hits = wx => taken.some(t => abs(t[0] - wx) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)); // prettier-ignore
       while (up > 12 && !room(up)) up -= 1; // under the edge of the picture the word comes down its pole
-      const y1 = y - up + (run ? 4 : 0),
-        clash = !lit && (taken.some(t => abs(t[0] - wx) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)) || !room(up));
+      const y1 = y - up + (run ? 4 : 0);
+      if (n.kind === 'village' && hits(wx)) {
+        // Another name stands there: a village slides along its pole's head to the nearer side of it, if that is far enough.
+        const beside = taken.flatMap(t => [t[0] + t[2] + w + 1, t[0] - t[2] - w - 1]).filter(at => abs(at - x) <= slide && at - w > edge.left && at + w < W - edge.right && !hits(at));
+        if (beside.length) wx = beside.reduce((a, b) => (abs(b - x) < abs(a - x) ? b : a));
+      }
+      const clash = !lit && (hits(wx) || !room(up));
       const want = show && n.open && !clash ? 1 : 0; // prettier-ignore
       if (want) taken.push([wx, y1, w, run]);
       if (abs(want - n.a) > 0.01) (n.a += (want - n.a) * e), (busy = true); // prettier-ignore
       else n.a = want;
-      if (n.a < 0.02) return;
+      if (n.a < 0.02) return void (n.aside = wx - x);
+      if (abs(wx - x - n.aside) > 0.3) (n.aside += (wx - x - n.aside) * e), (busy = true); // it glides there, it never jumps
+      else n.aside = wx - x;
       const rise = (1 - n.a) * 8;
       c.globalAlpha = n.a * (run && !lit ? runs : 1);
       if (!run) {
@@ -181,7 +189,7 @@ export class Marks {
         c.arc(x, y, 2.6, 0, 7);
         c.fill();
       }
-      c.drawImage(s, wx - s.w / 2, y1 - s.base + rise, s.w, s.h);
+      c.drawImage(s, x + n.aside - s.w / 2, y1 - s.base + rise, s.w, s.h);
     });
     c.globalAlpha = 1;
     if (this.here) this.#me();

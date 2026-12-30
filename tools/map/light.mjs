@@ -19,7 +19,7 @@ try {
     const hourOf = el => { let a = 12.6, b = 24; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (sunAt(m).elevation > el) a = m; else b = m; } return a; };
     let el = 0;
     sky.at = () => { if (el > 20) return sky.set(el, 200, 20, 20); const h = hourOf(el), m = sunAt((h + 11.2) % 24); return sky.set(el, sunAt(h).azimuth, Math.max(m.elevation + 42, 14), m.azimuth); };
-    W.falls = () => 0.8 * Math.max(sky.key.y, 0); // the camera is set for a view that holds sun and shade, wherever one looks
+    W.falls = () => 0; // the camera is set as the game sets it over its own map (`falls` in src/main.js)
     const read = async (tex, n, to) => {
       const buf = dev.createBuffer({ size: n * n * 8, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), e = dev.createCommandEncoder();
       e.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: n * 8 }, [n, n]);
@@ -45,7 +45,7 @@ try {
       const sh = v(L.sunHere);
       out.push({ el, moon: sky.key === sky.moon || Math.abs(sky.key.y - sky.sun.y) > 1e-4 ? 1 : 0, night: sky.night, sun: sh.map((c, i) => c * level[i]), shines: smooth(0, 0.12, 0.3 * sh[0] + 0.6 * sh[1] + 0.1 * sh[2]), pale: L.velvet.value.w, wet: L.wet.value, grain: L.grain.value,
         light: v(t.sunColor), ambient: v(t.ambient), rockShade: v(t.rockShade), rockTint: v(t.rockTint), gold: v(t.gold), mist: v(t.mist), air: v(t.air), dims: v(t.dims), back: v(t.back), beyond: v(t.beyond), glowBack: v(t.glowBack), dawn: v(t.dawn), dusk: v(t.dusk), skyLean: v(t.skyLean), life: v(t.snowDay.life), sea: v(t.sea), lamps: v(t.lamps),
-        around: v(W.around), sunk: v(W.sunk), camera: v(W.balance).map((c, i) => c * W.exposure.value * [0.926, 0.869, 0.907][i]), curve: v(W.curve), corner: v(W.corner), dome, fall });
+        around: v(W.around), sunk: v(W.sunk), camera: v(W.balance).map(c => c * W.exposure.value), curve: v(W.curve), corner: v(W.corner), dome, fall });
     }
     return out;
   }, HEIGHTS, SKY, FALL);

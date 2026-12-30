@@ -129,6 +129,7 @@ export class WobbleSnow {
   burst(at, normal, speed, size) { this.throws.burst(at, normal, speed, size); }
   get flies() { return this.layers.some(l => l.flies); }
   left = 0;
+  hovers = 0; // the same while he waits and only the eye flies (the map)
   back = 1;
   faced = 1; // how much less light the camera takes in where the slope faces the sun
   fast = true; // nothing seen yet: at once
@@ -139,6 +140,7 @@ export class WobbleSnow {
   bright = 0.52; // as a camera out there is set: sunlit snow lies at three quarters of what the picture can show, so its forms and its grain are seen and only its crests glow. Measured beside a real film; at 1 all of it lay close under white
   usual = 0.36; // how much light his level floor throws back at his golden hour
   pass(dt) { this.left += dt; }
+  hover(dt) { this.hovers += dt; }
   /** The sun, the sky and what the camera makes of them. */
   relight() {
     const { sky, terrain } = this, film = terrain.snowDay.filmed.value > 0; if (film !== this.film) { this.film = film; this.was = null; this.fast = true; }
@@ -173,7 +175,7 @@ export class WobbleSnow {
     const same = all / Math.max(lum(...m.map((v, i) => v * gains[i])), 1e-6); // filled with shade, it also takes part of the colour of that light for white: blue by day, violet at sunset. As bright as before
     this.tints = gains.map(v => v * same);
     this.there = there; this.his = his;
-    const near = this.fast ? 1 : 1 - Math.exp(-Math.min(this.left, 0.1) * (1.2 + 50 * this.hurry)); this.hurry *= Math.exp(-Math.min(this.left, 0.1) * 2);
+    const seen = Math.min(this.left + this.hovers, 0.1), near = this.fast ? 1 : 1 - Math.exp(-seen * (1.2 + 50 * this.hurry)); this.hurry *= Math.exp(-seen * 2);
     if (Number.isFinite(goal + back)) { this.faced += (goal - this.faced) * near; this.back += (back - this.back) * near; ['x', 'y', 'z'].forEach((c, i) => (this.balance.value[c] += (this.tints[i] - this.balance.value[c]) * near)); }
     const sky1 = [r, g, b], grey = paler(sky1, 1 - this.softer * clear); // snow in shade: a camera, and the eye that has got used to the snow, see less of the blue than there is
     this.look.fill(clamp(Math.max(1, this.faced ** -this.fills) * this.back, 1, 3.6), film ? undefined : grey.map((v, i) => clamp(v / Math.max(sky1[i], 1e-6), 0.6, 1.6))); this.look.velvet.value.w *= this.disc.value; // under a closed sky no sunny snow lies beside a shaded one: its warm light drew cream patches over the runs
@@ -240,7 +242,7 @@ export class WobbleSnow {
   step() {
     const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1), s = play.strapping, before = this.last, pushes = [];
     this.relight();
-    this.left = 0; this.fast = false;
+    this.left = this.hovers = 0; this.fast = false;
     if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
     this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value); this.gust = this.wind.gust;
     if (this.keeps && !this.film) { this.#night(); if (this.stored) this.shelf.step(dt); }

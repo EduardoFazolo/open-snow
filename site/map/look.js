@@ -22,11 +22,11 @@ vec3 rock(vec3 n,float lit,float far){ float up=n.y*.5+.5; vec3 blue=mix(uLight,
 float mean(float x){ return abs(x)<4e-3?1.-x*.5:(1.-exp(-x))/x; }
 // exp(u)*mean(x) for an eye any height above a valley: taken one after the other, the first is nothing and the second without end from 15 km up, and valleys turned black
 float thick(float u,float x){ return abs(x)<4e-3?exp(u)*(1.-x*.5):(exp(u)-exp(u-x))/x; }
-// what the air lets through, and what it adds
-void air(vec3 v,float d,out vec3 pass,out vec3 add){ vec3 w=v/d; float a=uEyeY,y=a+v.y; vec3 t=exp(d*exp(-a/2600.)*mean(v.y/2600.)*uAir*uDims);
+// what the air lets through, and what it adds; sun: does it reach the place one looks at? Mist in a mountain's shade is blue, as in the game
+void air(vec3 v,float d,float sun,out vec3 pass,out vec3 add){ vec3 w=v/d; float a=uEyeY,y=a+v.y; vec3 t=exp(d*exp(-a/2600.)*mean(v.y/2600.)*uAir*uDims);
   float a1=max(a,uLow.x),b1=max(y,uLow.x),m=exp(-9e-4*d*uMist*thick((uLow.y-a1)/170.,(b1-a1)/170.)*1.06),mu=max(dot(w,uTo),0.),glow=(pow(mu,6.)*.2+pow(mu,40.)*.45)*uGold;
   vec3 behind=mix(dome(normalize(vec3(w.x,max(w.y,.02),w.z))),uAround,uSunk),clean=behind*.85*mix(vec3(1),vec3(1.1,.9,.93),pow(mu,3.)*uGold)+uLight*vec3(1.18,.86,.78)*glow;
-  vec3 bank=vec3(.88,1,1.15)*dot(uAmbient,vec3(.25,.5,.25))*.92+uLight*.7*(pow(mu,5.)*.9+.26);
+  vec3 bank=vec3(.88,1,1.15)*dot(uAmbient,vec3(.25,.5,.25))*.92+uLight*(pow(mu,5.)*.9+.26)*mix(.16,sun,smoothstep(300.,2500.,d)*.85);
   pass=t*m; add=clean*(1.-t)*m+bank*(1.-m)+uLight*vec3(.5,.79,1)*uBack*pow(mu,16.)*(1.-exp(d/-9000.)); }
 float at(sampler2D s,vec2 q){ q-=.5; ivec2 a=ivec2(floor(q)); vec2 f=q-vec2(a); ivec2 m=textureSize(s,0)-1;
   return mix(mix(texelFetch(s,clamp(a,ivec2(0),m),0).r,texelFetch(s,clamp(a+ivec2(1,0),ivec2(0),m),0).r,f.x),mix(texelFetch(s,clamp(a+ivec2(0,1),ivec2(0),m),0).r,texelFetch(s,clamp(a+1,ivec2(0),m),0).r,f.x),f.y); }
@@ -51,14 +51,14 @@ uniform sampler2D uPaint,uLean,uPPaint,uPLean,uBare; uniform vec4 uPHS; uniform 
 ${CAMERA}${LIGHT}void main(){ vec2 dX=dFdx(vT),dY=dFdy(vT); vec3 c=texture(uPaint,vT).rgb; vec2 s=texture(uLean,vT).rg;
   if(uNear>length(vP)) c=mix(c,textureGrad(uBare,vT,dX,dY).rgb,smoothstep(1.,.72,length(vP)/uNear));
   float k=uK*smoothstep(1.,.72,length(vP)/uFar); if(k<1.){ vec2 t=(uPHS.zw+vT)*.5; c=mix(textureGrad(uPPaint,t,dX*.5,dY*.5).rgb,c,k); s=mix(textureGrad(uPLean,t,dX*.5,dY*.5).rg,s,k); }
-  vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),lit=sunlit(P); if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.)*mix(vec3(2.,1.75,1.48),vec3(1),uTwigs*smoothstep(.55,.72,n.y)); // the snow is white in the picture, and only it. Painted from above, rock lies in its own cracks: seen from the side and in the sun it is brighter. Bare woods are not: they turned brown by it
+  vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),sun=sunlit(P),lit=sun; if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.)*mix(vec3(2.,1.75,1.48),vec3(1),uTwigs*smoothstep(.55,.72,n.y)); // the snow is white in the picture, and only it. Painted from above, rock lies in its own cracks: seen from the side and in the sun it is brighter. Bare woods are not: they turned brown by it
   vec3 l=(white>0.?snow(way,s,lit)*min(white,mix(1.,c.g,white)):vec3(0))+rest*rock(n,lit,d);
-  vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];
+  vec3 pass,add; air(vP,d,sun,pass,add); o=vec4(seen(l*pass+add),1); }`];
 // The sky, and under it the plain the land sinks to at the end of its map (tools/map/lib.py), on and on to the horizon: seen from high up the map has no edge.
 export const HEAVEN = [`uniform mat4 uBack3; out vec3 vW; const vec2 C[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); void main(){ vec4 q=uBack3*vec4(C[gl_VertexID],1,1); vW=q.xyz/q.w; gl_Position=vec4(C[gl_VertexID],1,1); }`, `
 in vec3 vW; out vec4 o; uniform float uNight,uPlain; uniform sampler2D uSign; uniform vec4 uSigned; ${CAMERA}${LIGHT}
 void main(){ vec3 w=normalize(vW); float c=dot(w,uTo),apart=degrees(acos(clamp(c,-1.,1.)));
   float up=uEyeY-uPlain,hits=w.y*w.y-4.*up*dot(w.xz,w.xz)/${CURVE}.;
-  if(w.y<0.&&hits>0.){ float d=2.*up/(sqrt(hits)-w.y); vec3 pass,add; air(w*d,d,pass,add); o=vec4(seen(snow(w,vec2(0),1.)*pass+add),1); return; }
+  if(w.y<0.&&hits>0.){ float d=2.*up/(sqrt(hits)-w.y); vec3 pass,add; air(w*d,d,1.,pass,add); o=vec4(seen(snow(w,vec2(0),1.)*pass+add),1); return; }
   vec3 l=dome(vec3(w.x,max(w.y,0.),w.z))+uSun*((.018*exp(-apart*.035)*smoothstep(60.,34.,apart))*mix(1.,.18,uNight)+(3.*exp(-apart*1.1)+.25*exp(-apart*.3))*(1.-uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1);
   if(uSigned.z>0.){ vec2 q=(vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSigned.xy)/uSigned.zw; if(q==clamp(q,0.,1.)){ vec4 s=texture(uSign,q); o.rgb=o.rgb*(1.-s.a)+s.rgb; } } }`]; // a sign in the sky: every mountain stands before it

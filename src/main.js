@@ -403,7 +403,7 @@ scene.add(play.hands.group, play.hands.sample, play.hands.crumbs.mesh);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
-const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1), sun: new Float32Array(9).fill(0.3), falls: 0.3, n: new THREE.Vector3() }; // falls: how squarely the sun meets the snow before him, 0 where none reaches it
+const eye = { gain: 1, goal: 1, i: 0, lit: new Float32Array(9).fill(1), sun: new Float32Array(9).fill(0.3), falls: 0.3, above: false, n: new THREE.Vector3() }; // falls: how squarely the sun meets the snow before him, 0 where none reaches it
 let onRider = 1,
   snowBack = 0.2;
 shadeRider.up = new THREE.Vector3();
@@ -440,6 +440,7 @@ function probe() {
 /** Set down somewhere else, not flown there: his eye has the light of that place at once, or it glides through the first seconds. */
 const cut = { at: new THREE.Vector3(1e9, 0, 0), now: false };
 function settle(dt) {
+  eye.above = ui.sight.mode === 'map'; // over the mountain the camera is set as for snow in shade, whatever he had before him last: the map looks the same wherever it was opened
   cut.now = !ui.sight.on && cam.position.distanceToSquared(cut.at) > 30 * 30;
   cut.at.copy(cam.position);
   for (let i = cut.now ? 9 : 1; i > 0; i--) probe();
@@ -545,7 +546,7 @@ aa.looks = looks;
 aa.shades = terrain.shades.target.texture;
 aa.lit = () => [terrain.sunColor.value, terrain.ambient.value];
 if (aa.rests && smoothly.startsWith('plain')) aa.plain = { draw: !smoothly.includes('step'), six: smoothly.includes('6') };
-newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => eye.falls, cut: () => cut.now });
+newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => clouds.here, lit: () => onRider * clouds.here, falls: () => (eye.above ? 0 : eye.falls), cut: () => cut.now });
 aa.then = () => newSnow.air();
 if (aa.rests && q.get('rest') !== '0') terrain.resting(aa); // half the ground rests in every picture
 // Real clouds, on days that ask for them.
@@ -828,6 +829,7 @@ function watch() {
 /** The rider waits (the mountain from above, a pause, a view on its way down to him), everything round him goes on. */
 function aloft(dt) {
   ui.aloft(dt);
+  if (ui.sight.on && ui.sight.mode !== 'rest') newSnow.hover(dt);
   watch();
   resort.update(dt, cam.position);
   snow(dt);

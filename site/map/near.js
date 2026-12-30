@@ -44,7 +44,7 @@ export class Near {
     const at = { aT: 0, aV: 0 };
     this.woods = program(gl, `${WOODS} ${LIGHT} uniform mat4 uView; out vec2 vT; out vec3 vPass,vAdd,vWay; flat out vec3 vR,vU,vW,vTint; out float vLit,vY; flat out float vWood;
       void main(){ uint s=seed(); vec3 P=place(s),foot=vec3(P.x,P.y-uEyeY-dot(P.xz,P.xz)/${CURVE}.,P.z); Tree t=tree(-foot-vec3(0,float(aT.z)*.1,0),P,s,.62); vec3 p=foot+t.mid; vT=t.uv; vR=t.R; vU=t.U; vW=t.W; vY=t.c.y*.5+.5;
-        vec3 M=P+vec3(0,(vY*.75+.25)*t.tall,0); vLit=sunlit(M); if(vLit>0.) vLit*=shaded(M,t.tall*.5+1.5); float d=length(p); vWay=p/d; air(p,d,vPass,vAdd); vWood=t.shape.w;
+        vec3 M=P+vec3(0,(vY*.75+.25)*t.tall,0); vLit=sunlit(M); if(vLit>0.) vLit*=shaded(M,t.tall*.5+1.5); float d=length(p); vWay=p/d; air(p,d,vLit,vPass,vAdd); vWood=t.shape.w;
         float g=t.v*.5+.8; vTint=t.shape.w<.5?mix(vec3(.022,.027,.017),vec3(.030,.030,.015),t.u)*g:t.shape.w<1.5?mix(vec3(.085,.062,.040),vec3(.125,.078,.040),t.u)*g:vec3(.082,.072,.062)*g;
         gl_Position=t.tall<.4?vec4(2,2,2,1):uView*vec4(p,1); }`, `
       in vec2 vT; in vec3 vPass,vAdd,vWay; flat in vec3 vR,vU,vW,vTint; in float vLit,vY; flat in float vWood; uniform sampler2D uA,uB; out vec4 o; ${CAMERA}${LIGHT}
@@ -66,7 +66,7 @@ export class Near {
           float along=dot(P.xz,normalize(vec2(n.z,-n.x)+1e-5)),bay=mix(2.9,4.3,s.z),u=along/bay,f=vH/2.75+s.x; float wu=length(vec2(dFdx(along),dFdy(along)))/bay,wf=fwidth(f);
           vec3 wall=mix(plaster,wood,s.y<.22?1.:slats(f*.25+s.z,wf*.25,s.y<.6?.4:.12)); float glass=slats(u,wu,mix(.38,.62,s.x))*slats(f,wf,.55),ledge=slats(f+.12,wf,.12)*step(.35,s.z); wall=mix(wall*mix(1.,.7,ledge),vec3(.035,.045,.055),glass*.88);
           l=wall*rock(n,lit,1e3)+glass*dome(normalize(reflect(way,n)*vec3(1,.4,1)+vec3(0,.12,0)))*.16; vec2 cell=floor(vec2(u,f)); l+=mix(vec3(1.,.55,.2),vec3(1.,.8,.55),h2(cell+seed))*step(h2(cell+seed*41.),.3)*glass*uLamps*2.4; }
-        vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`, at); // prettier-ignore
+        vec3 pass,add; air(vP,d,lit,pass,add); o=vec4(seen(l*pass+add),1); }`, at); // prettier-ignore
     const LAMP = 'uniform vec4 uCasts[4]; vec4 lamp(vec3 P){ vec4 p=vec4(P,1); return vec4(vec3(dot(uCasts[0],p),dot(uCasts[1],p),dot(uCasts[2],p))*2.-1.,1); }';
     this.woodsCast = program(gl, `${WOODS} ${LAMP} uniform vec3 uTo; out vec2 vT; void main(){ uint s=seed(); vec3 P=place(s); Tree t=tree(uTo,P,s,1.5); vT=t.uv; gl_Position=t.tall<.4?vec4(2,2,2,1):lamp(P+t.mid); }`, 'in vec2 vT; uniform sampler2D uA; void main(){ if(texture(uA,vT).a<.4) discard; }', at); // prettier-ignore
     // Houses cast as if they stood 8 m deeper: in the low sun of winter whole streets would lie in the shade of the next row, which the map of the game does not show either.

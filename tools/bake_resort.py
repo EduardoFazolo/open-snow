@@ -27,8 +27,9 @@ def slab(a, b, d, y0, y1, k, s): # box from edge a-b, pushed out by d
     face([[a[0], y1, a[1]], [c[0], y1, c[1]], [e[0], y1, e[1]], [b[0], y1, b[1]]], 1 if k == 3 else k, s); face([[a[0], y0, a[1]], [b[0], y0, b[1]], [e[0], y0, e[1]], [c[0], y0, c[1]]], k, s)
 # Roofs as the laser saw them (bare ground + height of what stands on it, 2 m). The map's own "hauteur" is often the highest corner, or a guess.
 # Where only the trees were guessed from pictures (`canopy`) no roof was seen: a height there is a tree over the house. A house nobody measured and the map gives no height gets the middle height of
-# those with as large a footprint (square metres, metres): 37,000 houses round Val d'Isere, Les 3 Vallees and Verbier, which a laser saw nearly all. A hotel is often taller, a barn lower.
-SEEN = "from" not in S or __import__("sources").measured(S["from"]); usual = lambda area: 5 if "from" not in S else float(np.interp(area, [20, 45, 80, 125, 185, 270, 385, 550], [4.5, 4.8, 5.9, 6.7, 7, 7.5, 8.1, 9.5]))
+# those with as large a footprint (square metres, metres): 34,000 houses round Val d'Isere, Les 3 Vallees and Verbier, which a laser saw nearly all, and by themselves 884 hotels and blocks of flats.
+SEEN = "from" not in S or __import__("sources").measured(S["from"]); guess = lambda area, beds: 5 if "from" not in S else float(np.interp(area, *(([100, 225, 370, 560, 800], [7.3, 10.1, 12.7, 13.8, 14.4]) if beds else ([20, 45, 80, 125, 185, 270, 385, 550], [4.5, 4.8, 5.9, 6.7, 7, 7.5, 8.1, 9.5]))))
+if sys.argv[3:] == ["houses"] and SEEN: sys.exit("a laser saw the roofs of this mountain: bake all of it, its raw ground is needed")
 TILES = {}
 def roof(P):
     """Altitudes of the roof inside a footprint with where they are, or None if nothing stood there in 2021."""
@@ -74,7 +75,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             P = P.simplify(.1)
             c = np.array(P.exterior.coords)[:-1]
             if np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1]) > 0: c = c[::-1] # counter-clockwise seen from above
-            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or usual(P.area), 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
+            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or guess(P.area, "beds" in pr), 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
             R = P.minimum_rotated_rectangle; r = np.array(R.exterior.coords)[:-1]; gable = P.area / R.area > 0.80 and P.area < 900 and hh < 24 and not (floor > 1950 and (pr.get("nature") or "").startswith("Industriel"))
             if q:
                 was = top; D = min(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); lo_, mid_, hi_ = np.percentile(q[2], [10, 50, 90]); W_ = max(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); e_ = (r[1] - r[0]) / np.hypot(*(r[1] - r[0])); c_ = r.mean(0); far_ = [abs((q[0] - c_[0]) * a_ + (q[1] - c_[1]) * b_) for a_, b_ in ((e_[0], e_[1]), (-e_[1], e_[0]))]; fall = [-np.corrcoef(f_, q[2])[0, 1] if len(q[2]) > 11 and f_.std() > 0 and q[2].std() > 0 else 0 for f_ in far_]; first_long = np.hypot(*(r[1] - r[0])) >= np.hypot(*(r[2] - r[1])); down_long, down_short = (fall if first_long else fall[::-1]); across = bool(down_long > .45 and down_long > down_short + .3); D = W_ if across else D; turned += across; gable = gable and hi_ - lo_ > .6; pitch = float(np.clip((hi_ - lo_) * 1.25, .5, .4 * D)) if gable else None
@@ -90,7 +91,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
                     face([[a[0], lo, a[1]], [b[0], lo, b[1]], [b[0], y1s, b[1]], [a[0], y1s, a[1]]], 0, s, [(0, lo - floor), (L, lo - floor), (L, y1s - floor), (0, y1s - floor)])
                     t = (b - a) / L; o = np.array([-t[1], t[0]]); mid = (a + b) / 2 + o * 0.5
                     if P.contains(Point(*mid)): o = -o
-                    if floor < 1950 and L > 6.5 and hh > 5.0 and (L > 11 or s > 0.4) and s * 7.13 % 1 < S.get("balconies", 1):
+                    if (floor < 1950 or "from" in S and not (pr.get("nature") or "").startswith("Industriel")) and L > 6.5 and hh > 5.0 and (L > 11 or s > 0.4) and s * 7.13 % 1 < S.get("balconies", 1) ** (.5 if "beds" in pr else 1):
                         for fl in range(1, int((y1s - floor - 1.6) / 2.75) + 1):
                             y = floor + fl * 2.75; slab(a + t * 0.5, b - t * 0.5, o * 1.25, y - 0.16, y + 0.04, 4, s); slab(a + t * 0.5 + o * 1.17, b - t * 0.5 + o * 1.17, o * 0.08, y + 0.04, y + 1.0, 3, s)
             if gable:
@@ -113,9 +114,11 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             if any(np.hypot(mid[0] - x, mid[1] - z) < 1 for x, z in taken): gone.append(float(np.float32(s)))
             if look is not None: looks.append([round(float(mid[0]), 1), round(float(mid[1]), 1), look, float(np.float32(s))])
             info.append([*mid, float(np.arctan2(e1[1], e1[0])), float(np.hypot(*e1) / 2), float(np.hypot(*e2) / 2), top])
-np.array(whole, "<f4").tofile(OUT/"houses.f32"); np.array(V, "<f4").tofile(OUT/"buildings.v.f32"); np.array(I, "<u4").tofile(OUT/"buildings.i.u32"); np.array(info, "<f4").tofile(OUT/"buildings.box.f32")
+ONLY = sys.argv[3:] == ["houses"]  # bake_resort.py <raw> mountains/<id>/maps houses: only the houses anew, on the ground as it lies there; all other maps stay
+ONLY or np.array(whole, "<f4").tofile(OUT/"houses.f32"); np.array(V, "<f4").tofile(OUT/"buildings.v.f32"); np.array(I, "<u4").tofile(OUT/"buildings.i.u32"); np.array(info, "<f4").tofile(OUT/"buildings.box.f32")
 print("ridges across the long side", turned, "; buildings with a look of their own", len(looks)); print("roof height from the laser on", seen[0], "of", seen[2], "shells,", seen[1], "extra steps; the map was off by (5, 25, 50, 75, 95 %)", np.percentile(off or [0], [5, 25, 50, 75, 95]).round(1), "m, over 3 m on", int((np.abs(off) > 3).sum()))
 print("buildings", len(info), "gabled", gabled, "tris", len(I) // 3)
+if ONLY: was = json.loads((OUT/"resort.json").read_text()); (OUT/"resort.json").write_text(json.dumps(was | dict(looks=looks, great=great, rails=rails, gone=gone), ensure_ascii=False)); sys.exit()
 
 to = Transformer.from_crs(4326, CRS, always_xy=True); osm = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
 def line(e): a, b = to.transform([p["lon"] for p in e["geometry"]], [p["lat"] for p in e["geometry"]]); return [[round(x - OX, 1), round(OY - y, 1)] for x, y in zip(a, b)]

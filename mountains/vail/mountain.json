@@ -20,6 +20,7 @@
     "origin": [383000, 4384000],
     "near": [375000, 4378000, 391000, 4392000],
     "heights": [1500, 4450],
-    "from": ["usgs", "canopy", "copernicus"]
+    "from": ["usgs", "canopy", "copernicus"],
+    "balconies": 0.3
   }
 }

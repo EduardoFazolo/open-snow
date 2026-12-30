@@ -196,14 +196,16 @@ def the_map():
                 o = open_.pop(i); r = r + (o[1:] if o[0] == r[-1] else o[-2::-1])
             if len(r) > 3 and r[0] == r[-1]: done.append(r)
         return done
-    B = []
+    B = []; from shapely import STRtree; from shapely.geometry import Point, Polygon
+    beds = lambda t: t.get("tourism") in ("hotel", "hostel", "apartment") or t.get("building") in ("hotel", "apartments")  # hotels and flats stand taller than other houses (bake_resort.py); many a hotel is only a point inside its house
+    doors = STRtree([Point(to.transform(e["lon"], e["lat"])) for e in houses if e["type"] == "node" and beds(e.get("tags", {}))])
     for e in houses:
         t = e.get("tags", {}); k = t.get("building")
         if not k or k in ("no", "roof", "ruins", "construction") or e["type"] == "node": continue
         up, storeys = number(t.get("height")), number(t.get("building:levels"))
         kind = "Eglise" if k in ("church", "cathedral") else "Chapelle" if k == "chapel" else "Industriel, agricole ou commercial" if k in ("industrial", "warehouse", "commercial", "retail", "supermarket", "hangar", "transportation", "train_station", "parking") or "aerialway" in t else "Indifférenciée"
         use = "Agricole" if k in ("barn", "farm_auxiliary", "stable", "cowshed", "sty") else "Annexe" if k in ("garage", "garages", "shed", "hut", "cabin", "greenhouse", "service") else "Commercial et services" if k in ("hotel", "commercial", "retail", "office", "hospital", "school") else "Résidentiel" if k in ("house", "residential", "apartments", "detached", "chalet", "terrace") else "Indifférencié"
-        B += [dict(type="Feature", geometry=dict(type="Polygon", coordinates=[r]), properties=dict(cleabs=f"osm/{e['type']}/{e['id']}" + (f"/{i}" if i else ""), nature=kind, usage_1=use, hauteur=up or (storeys * 2.9 + 1.5 if storeys else None), construction_legere=False)) for i, r in enumerate(rings(e))]
+        B += [dict(type="Feature", geometry=dict(type="Polygon", coordinates=[r]), properties=dict(cleabs=f"osm/{e['type']}/{e['id']}" + (f"/{i}" if i else ""), nature=kind, usage_1=use, hauteur=up or (storeys * 2.9 + 1.5 if storeys else None), construction_legere=False) | (dict(beds=True) if beds(t) or len(doors.query(Polygon(r), "contains")) else {})) for i, r in enumerate(rings(e))]
     (RAW/"vector"/"batiment.json").write_text(json.dumps(B))
     # Names for the map: what a visitor looks for. That is where hotels, shops and restaurants stand: ten within 500 m, fewer in a village or in a hamlet with an article of its own; the most first, never two within 1.2 km.
     H = []; P = []; kept = []

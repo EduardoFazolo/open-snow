@@ -206,7 +206,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       }
       if (!first) (first = true), say('seen'), written.then(w => { marks.lay(w); map.about = Object.assign(about, w); laid = true; say('about', about); if (!veiled) map.start(); }); // prettier-ignore
     }
-    if (words && marks.names.length && (moved || busy || wording || fading)) wording = marks.words(dt, started && now - started > 700, free);
+    if (words && marks.names.length && (moved || busy || wording || fading)) wording = marks.words(dt, started && now - started > 700, free, clear);
     if (moved) say('move', eye.now);
     eye.moved = false;
     tiles.still = false;

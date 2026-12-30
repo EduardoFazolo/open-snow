@@ -62,7 +62,9 @@ export class Marks {
     this.data = all;
     this.runs = from;
     const far = alone(about.peaks),
-      words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', rank: 1e5 - i })), ...about.peaks.map((p, i) => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', rank: far[i] + (p.great ? 2e5 : 0) }))]; // a summit everybody knows goes before the villages
+      ends = about.lifts.flatMap(l => [l.pts[0], l.pts.at(-1)]),
+      up = p => ends.some(e => hypot(e[0] - p.x, e[2] - p.z) < 300), // a lift goes up to it
+      words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', held: true, rank: 1e5 - i })), ...about.peaks.map((p, i) => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', held: up(p), rank: far[i] + (p.great ? 2e5 : 0) }))]; // a summit everybody knows goes before the villages
     for (const r of about.runs) {
       if (!r.name) continue;
       const part = (r.parts ?? [r.pts]).reduce((a, b) => (b.length > a.length ? b : a)), [x, y, z] = part[part.length >> 1]; // prettier-ignore
@@ -143,7 +145,7 @@ export class Marks {
     c.globalAlpha = 1;
   }
   /** Gives true while a word is still coming or going. */
-  words(dt, show, free) {
+  words(dt, show, free, edge = { left: 0, right: 0 }) {
     const { c, sheet, eye } = this, ratio = min(devicePixelRatio || 1, 2), W = eye.w, H = eye.h, far = eye.now.d, o = [0, 0], taken = [], e = 1 - Math.exp(-7 * dt), runs = soft(4200, 2600, far); // prettier-ignore
     if (sheet.width !== Math.round(W * ratio) || sheet.height !== Math.round(H * ratio)) (sheet.width = Math.round(W * ratio)), (sheet.height = Math.round(H * ratio));
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -157,12 +159,14 @@ export class Marks {
       let up = run ? 0 : n.kind === 'village' ? 34 : 26 + min(far / 400, 12);
       if (x < -100 || y < -20 || x > W + 100 || y > H + 60) return void (n.a = 0);
       if (i % 4 === this.turn || !n.a) n.open = eye.sees(n.x, n.y + 12, n.z);
-      const s = this.#word(n, ratio), w = s.w / 2 - 6, room = up => !free || free(x - w, y - up + (run ? 4 : 0) - s.h + 8, x + w, y + 4); // prettier-ignore
+      const s = this.#word(n, ratio), w = s.w / 2 - 6, slide = n.held ? w - 14 : 0; // prettier-ignore
+      const wx = x + clamp(max(edge.left + w + 4 - x, 0) || min(W - edge.right - w - 4 - x, 0), -slide, slide), // beside the picture's edge the word slides along its pole's head, back into it, so a village or a summit with a lift keeps its name there
+        room = up => !free || free(wx - w, y - up + (run ? 4 : 0) - s.h + 8, wx + w, y + 4); // prettier-ignore
       while (up > 12 && !room(up)) up -= 1; // under the edge of the picture the word comes down its pole
       const y1 = y - up + (run ? 4 : 0),
-        clash = !lit && (taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)) || !room(up));
+        clash = !lit && (taken.some(t => abs(t[0] - wx) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)) || !room(up));
       const want = show && n.open && !clash ? 1 : 0; // prettier-ignore
-      if (want) taken.push([x, y1, w, run]);
+      if (want) taken.push([wx, y1, w, run]);
       if (abs(want - n.a) > 0.01) (n.a += (want - n.a) * e), (busy = true); // prettier-ignore
       else n.a = want;
       if (n.a < 0.02) return;
@@ -177,7 +181,7 @@ export class Marks {
         c.arc(x, y, 2.6, 0, 7);
         c.fill();
       }
-      c.drawImage(s, x - s.w / 2, y1 - s.base + rise, s.w, s.h);
+      c.drawImage(s, wx - s.w / 2, y1 - s.base + rise, s.w, s.h);
     });
     c.globalAlpha = 1;
     if (this.here) this.#me();

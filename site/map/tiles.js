@@ -96,14 +96,22 @@ export class Tiles {
       if (t.state !== 2) wanted.push(t);
       else t.used = this.clock;
       const split = t.kids && need > eye.fine, masks = split && t.kids.map(k => inside(k, mask)); // prettier-ignore
-      if (draw && t.state === 2 && !(split && t.kids.every((k, i) => k.state === 2 || masks[i] < 0))) {
+      if (draw && t.state === 2 && !(split && t.kids.some((k, i) => k.state === 2 && masks[i] >= 0))) {
         // A finer tile grows out of the coarser one that stood here a picture ago; whatever comes into view, or takes the place of finer ones, is simply there.
-        if (t.last !== this.clock - 1) t.born = !this.still && [t.up, t.up?.up, t.up?.up?.up].some(u => u?.last === this.clock - 1) ? now : now - 1e4;
+        if (t.lent) t.born = this.still ? now - 1e4 : now;
+        else if (t.last !== this.clock - 1) t.born = !this.still && [t.up, t.up?.up, t.up?.up?.up].some(u => u?.last === this.clock - 1) ? now : now - 1e4;
+        t.lent = false;
         t.last = this.clock;
         list.push(t);
         draw = false;
       }
-      if (split) t.kids.forEach((k, i) => masks[i] >= 0 && visit(k, masks[i], draw));
+      if (split) t.kids.forEach((k, i) => {
+        if (masks[i] < 0) return;
+        // Some of its quarters are here and one is not: that one alone is lent the coarser picture. (Once the coarse tile took the place of all four, and sharp land went soft whenever its neighbour came into view.)
+        const lent = draw && t.state === 2 && k.state !== 2;
+        if (lent) (k.lent = true), (k.last = this.clock), list.push(k);
+        visit(k, masks[i], draw && !lent);
+      }); // prettier-ignore
     };
     visit(root, inside(root, (1 << (P.length / 4)) - 1), true);
     wanted.sort((a, b) => a.l - b.l < -1 ? -1 : a.l - b.l > 1 ? 1 : b.need / (1 + b.l * 0.2) - a.need / (1 + a.l * 0.2)); // prettier-ignore

@@ -160,20 +160,20 @@ async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words
     light(u);
     gl.bindVertexArray(mesh.array);
     for (const t of list) {
-      const k = min((now - t.born) / 420, 1), up = t.up ?? t; // prettier-ignore
-      if (k < 1) moving = true;
-      bind(gl, 0, t.paint);
-      bind(gl, 1, t.lean);
-      bind(gl, 2, t.high);
+      const up = t.up ?? t, own = t.lent ? up : t, k = t.lent ? 0 : min((now - t.born) / 420, 1); // prettier-ignore
+      if (k < 1 && !t.lent) moving = true;
+      bind(gl, 0, own.paint);
+      bind(gl, 1, own.lean);
+      bind(gl, 2, own.high);
       bind(gl, 3, up.paint);
       bind(gl, 4, up.lean);
       bind(gl, 5, up.high);
-      gl.uniform1f(u.uK, t.up ? k * k * (3 - 2 * k) : 1);
+      gl.uniform1f(u.uK, t.up ? k * k * (3 - 2 * k) : 1); // 0: all of it comes from the coarser one
       gl.uniform1f(u.uFar, t.up ? up.span / (512 * fine * dot) : 1e9); // as in choose() of tiles.js
       gl.uniform1f(u.uNear, t.bare ? t.span / (512 * fine * dot) : 0); // from here on a finer tile would lie here, if there were one
       if (t.bare) bind(gl, 12, t.bare);
       gl.uniform4f(u.uAt, t.x0 - eye.x, t.z0 - eye.z, t.span, t.span * 0.012 + 4);
-      gl.uniform3f(u.uHS, t.lo, t.by, eye.y);
+      gl.uniform3f(u.uHS, own.lo, own.by, eye.y);
       gl.uniform4f(u.uPHS, up.lo, up.by, t.x & 1, t.y & 1);
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
@@ -238,14 +238,19 @@ async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words
   let seen = -1, first = false, wording = true, laid = false; // prettier-ignore
   const touch = () => { eye.moved = true; wake(); }; // prettier-ignore
   for (const name of ['pointerdown', 'pointermove', 'pointerup', 'wheel']) canvas.addEventListener(name, wake, { passive: true });
+  // A run lights up where the arrow comes to rest, not all those it sweeps over on its way.
+  let rests = 0;
   eye.hover = (x, y) => {
-    const got = x === null ? null : marks.data && marks.find(x, y);
+    const got = x === null ? null : marks.data && marks.find(x, y), run = got?.run ?? null; // prettier-ignore
     canvas.style.cursor = got ? 'pointer' : 'grab';
-    if ((got?.run ?? null) === marks.over) return;
-    marks.over = got?.run ?? null;
-    wording = due = true;
-    say('over', got);
-    wake();
+    clearTimeout(rests);
+    if (run === marks.over) return;
+    rests = setTimeout(() => {
+      marks.over = run;
+      wording = due = true;
+      say('over', got);
+      wake();
+    }, 90);
   };
   eye.tapped = (x, y) => {
     const got = marks.data && marks.find(x, y, small ? 22 : 14), at = eye.pick(x, y); // prettier-ignore

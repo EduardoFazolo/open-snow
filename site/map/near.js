@@ -194,10 +194,10 @@ export class Near {
     bind(this.gl, place, this.map);
   }
   #quarter(u, t, g, k, eye, fade, share, many, grow) {
-    const { gl } = this, own = g === t, up = g.up ?? g; // prettier-ignore
+    const { gl } = this, own = g === t, up = g.up ?? g, high = g.lent ? up : g; // prettier-ignore
     gl.uniform4f(u.uAt, g.x0 - eye[0], g.z0 - eye[2], g.span, 0);
     gl.uniform4f(u.uQ, own ? (k & 1) / 2 : 0, own ? (k >> 1) / 2 : 0, own ? 0.5 : 1, 0);
-    gl.uniform3f(u.uHS, g.lo, g.by, 0);
+    gl.uniform3f(u.uHS, high.lo, high.by, 0);
     gl.uniform4f(u.uPHS, up.lo, up.by, g.x & 1, g.y & 1);
     gl.uniform1f(u.uK, fade);
     gl.uniform1f(u.uMany, many);
@@ -231,9 +231,9 @@ export class Near {
     bind(gl, 3, this.sheets[1]);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     for (const g of seen) {
-      const t = g.l === 7 ? g : g.up, k = Math.min((now - g.born) / 420, 1), dots = 10 / (g.far * dot), share = Math.min(Math.max((dots - 1.4) / few, 0), 1); // prettier-ignore
+      const t = g.l === 7 ? g : g.up, k = g.lent ? 0 : Math.min((now - g.born) / 420, 1), dots = 10 / (g.far * dot), share = Math.min(Math.max((dots - 1.4) / few, 0), 1); // prettier-ignore
       if (!share || !t.stand.quarters.length) continue;
-      bind(gl, 0, g.high);
+      bind(gl, 0, (g.lent ? g.up : g).high);
       bind(gl, 1, (g.up ?? g).high);
       for (const q of g === t ? [0, 1, 2, 3] : [(g.x & 1) + (g.y & 1) * 2]) {
         const [a, many] = t.stand.quarters[q], n = Math.ceil(many * share); // prettier-ignore

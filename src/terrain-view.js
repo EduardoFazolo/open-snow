@@ -83,6 +83,11 @@ const SEA = mountain.sea ? /* wgsl */ `if (k < 0.5 && g.x < 0.6) { return mat4x4
 // Woods too far for single trees, where the near map hands over to the wide one: half of each makes a whole wood. The larger half alone left a pale dotted line through every forest on that edge.
 const HALVES = ['k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist)', '(1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))'],
   WOOD = `(${HALVES.join(' + ')})`;
+// Bare broad-leaved woods in winter are grey twigs with the snow of the ground shining through, never the dark of needles: painted ones take as much of that as the mountain has of them (`woods`).
+// Their single trees stand pale and snowy up to 2 km; without this the same wood went on almost black behind them. Mountains that name no woods keep the needles.
+const LEAVES = mountain.woods
+  ? needles => `mix(${needles}, vec3<f32>(0.30, 0.285, 0.275) * (0.8 + 0.4 * a2), ${wgsl(0.9)} * mix(${wgsl(mountain.woods.low[3])}, ${wgsl(mountain.woods.high[3])}, smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2000))}, g.x)))`
+  : needles => needles;
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -235,7 +240,7 @@ const surfaceFn =
     if (wood <= 0.0) { return mat4x4<f32>(vec4<f32>(nS, 0.7), vec4<f32>(0.91, 0.93, 0.95, 0.0), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
     // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of this function).
     if (px >= 2.2) { let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
-      return mat4x4<f32>(vec4<f32>(nS, mix(mix(0.72, 0.6, groomed), 0.9, far9)), vec4<f32>(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung9 * 0.55), far9), far9), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); } }
+      return mat4x4<f32>(vec4<f32>(nS, mix(mix(0.72, 0.6, groomed), 0.9, far9)), vec4<f32>(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung9 * 0.55)')}, far9), far9), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); } }
   // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
   var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
   var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
@@ -285,7 +290,7 @@ const surfaceFn =
   // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
   // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
   let wood = ${WOOD}; let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
-  let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
+  let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55)')};
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
   return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(mix(a2, 0.5 * tread.w, step(0.02, road9)), 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * (firm + road9),  1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));

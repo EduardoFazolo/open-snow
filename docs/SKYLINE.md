@@ -129,6 +129,10 @@ Pixels of a 2400 px wide picture. "Game": the crest found in the game's own pict
 | Teewinot | from the valley floor | not fitted | by eye: the same teeth in the same order |
 | Mount Yotei | from the runs above Hirafu, 55 mm and 21 mm | not fitted | by eye: the crater rim, its gullies and the hills on both sides, line on line |
 | Niseko Annupuri | from Hanazono | not fitted | by eye: the same ridge |
+| Hills east of the valley, Hakuba | from the Happo runs, 35 mm | not fitted | by eye: line on line, with the two round tops behind; the villages and the gondola lie where they should |
+| Goryu, the Happo ridge and the valley between | from the fields of Hakuba, 27 mm, summer | not fitted | by eye: the same V and the same slopes; the two ski jumps of 1998 are missing |
+| Iwatake and the hill beside it | from Happo village, 38 mm | not fitted | by eye: line on line; the houses as tall and as white and brown as there |
+| Valley of the Hirakawa | from the foot of Hakuba 47, 23 mm | not fitted | by eye: the wooded side, the V and the white side |
 | Sea of Japan | from the summit of Annupuri | no photograph | drawn as water; the coast as in the survey |
 
 Snow brighter than the sky leaves the finder no edge. There, name the summits instead: a winter picture from Planpraz over Chamonix was solved from six of them (Midi, Tacul, Maudit, Mont Blanc, Goûter twice), which all lay within 6 px but the round Dôme du Goûter (14 px sideways, where its top is hard to point at).

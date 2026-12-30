@@ -1,6 +1,7 @@
 // How the land lies: what follows from the runs, the lifts and the ground of any mountain, where its mountain.json says nothing of its own. Plain numbers, no drawing.
-const points = ({ pistes = [], lifts = [] }) => [...pistes.flatMap(p => p.pts), ...lifts.flatMap(l => l.pts.map(p => [p[0], p.at(-1)]))];
-/** The square all runs and lifts lie in: its middle and half its longer side. Without any, the near map itself. */
+const downhill = p => !p.kind || p.kind === 'downhill',
+  points = ({ pistes = [], lifts = [] }) => [...(pistes.some(downhill) ? pistes.filter(downhill) : pistes).flatMap(p => p.pts), ...lifts.flatMap(l => l.pts.map(p => [p[0], p.at(-1)]))];
+/** The square all runs and lifts lie in: its middle and half its longer side. Tracks for walking and for cross-country skis do not count: at Jackson Hole one lies 18 km away. Without any, the near map itself. */
 export function middle(ground, data) {
   let P = points(data);
   if (!P.length) P = [[ground.west, ground.north], [ground.west + ground.w * ground.step, ground.north + ground.h * ground.step]]; // prettier-ignore
@@ -16,7 +17,7 @@ export function summit(ground, data) {
 /** Where he begins: the highest place on a run from which it really goes down, 20 m in every 100 over the next 300 m and no flat piece in it; where no run does, its highest point. x, z and the way the run goes.
  *  A marked run comes first; lines through open country (freeride) only where no marked one goes down like that. */
 export function start(ground, data) {
-  const runs = (data.pistes ?? []).filter(p => !p.area && (!p.kind || p.kind === 'downhill')),
+  const runs = (data.pistes ?? []).filter(p => !p.area && downhill(p)),
     best = steep(ground, runs.filter(p => p.level !== 'freeride')) ?? steep(ground, runs); // prettier-ignore
   if (best) return best;
   const [x, z] = summit(ground, data);

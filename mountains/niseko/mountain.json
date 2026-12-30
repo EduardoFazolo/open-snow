@@ -7,7 +7,12 @@
   "hours": 9,
   "grid": { "parallel": 42.86, "meridian": 141 },
   "woods": { "low": [0.22, 0.06, 0, 0.72], "high": [0.04, 0, 0.02, 0.94] },
-  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075], "top": 1950 },
+  "treeline": 1150,
+  "sea": true,
+  "foot": 310,
+  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075], "top": 1950,
+    "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
+  },
   "places": [["Hirafu", -1900, -1300], ["Hanazono", -2450, -4750], ["Niseko Village", -3700, 250], ["Annupuri", -6750, 150], ["Kutchan", 2030, -5490], ["Niseko", -3507, 4799]],
   "survey": {
     "crs": 32654,

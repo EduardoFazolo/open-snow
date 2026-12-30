@@ -30,19 +30,19 @@
     "asset": "map.verbier.6aa314a6917c.bin"
   },
   "vail": {
-    "bytes": 38698743,
-    "sha256": "8832e2cd954608b03b98de7dbb8e6cfd3ef784b8cf04c9a0744cd987d0860a7a",
-    "asset": "map.vail.8832e2cd9546.bin"
+    "bytes": 37363988,
+    "sha256": "8c2b118c8f0b54005666b5072ff3a05c6d11593a907398df350a756aafac2593",
+    "asset": "map.vail.8c2b118c8f0b.bin"
   },
   "jackson-hole": {
-    "bytes": 40578693,
-    "sha256": "183783d09e777a3b4df84d68683eccef11427919356994c63c4976759e0f94ef",
-    "asset": "map.jackson-hole.183783d09e77.bin"
+    "bytes": 40059723,
+    "sha256": "226b56551bf2edd0ec896fe182fae1a0cbbe38b89d11b8c9f9a3e83c06b7174f",
+    "asset": "map.jackson-hole.226b56551bf2.bin"
   },
   "niseko": {
-    "bytes": 32425823,
-    "sha256": "25a322be3fabd6670bd5722bbf52086a9808b8c8b609029fd7ab91882eb66730",
-    "asset": "map.niseko.25a322be3fab.bin"
+    "bytes": 30335659,
+    "sha256": "ab8787d5d7c3db5862a978a6e011b85071746481bb44703f827ddff580cd5abc",
+    "asset": "map.niseko.ab8787d5d7c3.bin"
   },
   "hakuba": {
     "bytes": 47811125,

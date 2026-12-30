@@ -67,22 +67,22 @@
       "asset": "crags.idx.79db9871c0c2.zst"
     },
     "buildings.v.f32": {
-      "bytes": 3411400,
-      "packed": 541321,
-      "sha256": "009fd4fff6db5527b90424ce29fc87e18a4d55eaf7ec9d436a898faf0db69415",
-      "asset": "buildings.v.f32.009fd4fff6db.zst"
+      "bytes": 7847680,
+      "packed": 893825,
+      "sha256": "004d222c8b77f3dfdf8362e464b21af65698c8203d7d93dbdf16b609a162edb0",
+      "asset": "buildings.v.f32.004d222c8b77.zst"
     },
     "buildings.i.u32": {
-      "bytes": 546636,
-      "packed": 192525,
-      "sha256": "dbd5ee8a85696f40e6c3063e7ef7b85da4fefeafdec282142c58e02033b834b4",
-      "asset": "buildings.i.u32.dbd5ee8a8569.zst"
+      "bytes": 1212240,
+      "packed": 445796,
+      "sha256": "b2608ee3c4e7e11804e71a1a5f0dd3e5a1108a0b2bcf4e64bb10505988cc03a5",
+      "asset": "buildings.i.u32.b2608ee3c4e7.zst"
     },
     "buildings.box.f32": {
-      "bytes": 24576,
-      "packed": 22841,
-      "sha256": "2273c5983683c4a30257d572a1e53e61e6de08adf9fbd55916eb0cd3ab8eae04",
-      "asset": "buildings.box.f32.2273c5983683.zst"
+      "bytes": 24360,
+      "packed": 22657,
+      "sha256": "62943ae059944648a96c788fa5e4bb8d9397abd9982c2dca3f78acec5d4f3524",
+      "asset": "buildings.box.f32.62943ae05994.zst"
     },
     "trees.f32": {
       "bytes": 10524128,

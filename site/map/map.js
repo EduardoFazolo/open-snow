@@ -56,7 +56,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
   const near = new Near(gl, small ? 1536 : 2048, () => { due = true; wake(); }); // prettier-ignore
   const mesh = tile(gl, grid),
     sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-  let tiles, about, lit, book, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
+  let tiles, about, lit, book, plain, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
   const wake = () => { if (!frame && !closed && set) frame = requestAnimationFrame(tick); }; // prettier-ignore
   const begun = new Promise((yes, no) => {
     parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, asked, told => {
@@ -159,8 +159,8 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     }
     if (near.draw(list, eye, dot, now, light, small ? 7 : 5)) moving = true;
     u = heaven.use();
-    camera(u);
-    gl.uniform1i(u.uDome, 9);
+    light(u);
+    gl.uniform1f(u.uPlain, (plain ??= tiles.height(tiles.root.x0 + 1, tiles.root.z0 + 1)));
     gl.uniform1f(u.uNight, lit.night);
     gl.uniformMatrix4fv(u.uBack3, false, eye.back);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

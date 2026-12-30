@@ -210,7 +210,7 @@ export class Eye {
         const [x, y] = [...fingers.values()][0];
         held = this.pick(x, y);
         last = [x, y, performance.now()];
-      } else if (fingers.size === 2) two = { ...both(), kind: null, turned: 0, far0: both().far, y0: both().y };
+      } else if (fingers.size === 2) two = { ...both(), kind: null, turned: 0, far0: both().far, y0: both().y, half: null };
     };
     on('pointerdown', e => {
       if (!this.now || fingers.size === 2) return;
@@ -229,6 +229,9 @@ export class Eye {
       fingers.set(e.pointerId, [x, y]);
       if (start && hypot(x - start[0], y - start[1]) > (e.pointerType === 'mouse' ? 4 : 10)) start = null;
       if (two && fingers.size === 2) {
+        // Their moves come one after the other, and half a pair looks like a pinch: judge when both have come, or the same one again because the other lies still.
+        if (two.half === null) return void (two.half = e.pointerId);
+        if (two.half !== e.pointerId) two.half = null;
         const b = both(), g = this.goal; // prettier-ignore
         two.turned += turn(b.a - two.a);
         // Both fingers up or down together: tilt. Else: closer, further, round.

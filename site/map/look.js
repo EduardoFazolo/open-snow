@@ -54,6 +54,10 @@ ${CAMERA}${LIGHT}void main(){ vec2 dX=dFdx(vT),dY=dFdy(vT); vec3 c=texture(uPain
   vec3 P=vec3(vP.x,vH,vP.z); float d=length(vP),lit=sunlit(P); if(lit>0.) lit*=shaded(P,.6); float white=smoothstep(.3,.9,min(c.r,min(c.g,c.b))); vec3 way=vP/d,n=normalize(vec3(-s.x,1,-s.y)); vec3 rest=max(c-white,0.)*vec3(2.,1.75,1.48); // the snow is white in the picture, and only it. Painted from above, rock lies in its own cracks: seen from the side and in the sun it is brighter
   vec3 l=(white>0.?snow(way,s,lit)*min(white,mix(1.,c.g,white)):vec3(0))+rest*rock(n,lit,d);
   vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];
+// The sky, and under it the plain the land sinks to at the end of its map (tools/map/lib.py), on and on to the horizon: seen from high up the map has no edge.
 export const HEAVEN = [`uniform mat4 uBack3; out vec3 vW; const vec2 C[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); void main(){ vec4 q=uBack3*vec4(C[gl_VertexID],1,1); vW=q.xyz/q.w; gl_Position=vec4(C[gl_VertexID],1,1); }`, `
-in vec3 vW; out vec4 o; uniform vec3 uSun; uniform float uNight; ${CAMERA}${SKY}
-void main(){ vec3 w=normalize(vW); float c=dot(w,uTo),apart=degrees(acos(clamp(c,-1.,1.))); vec3 l=dome(w)+uSun*(.018*exp(-apart*.035)*smoothstep(60.,34.,apart)*mix(1.,.18,uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1); }`];
+in vec3 vW; out vec4 o; uniform float uNight,uPlain; ${CAMERA}${LIGHT}
+void main(){ vec3 w=normalize(vW); float c=dot(w,uTo),apart=degrees(acos(clamp(c,-1.,1.)));
+  float up=uEyeY-uPlain,hits=w.y*w.y-4.*up*dot(w.xz,w.xz)/${CURVE}.;
+  if(w.y<0.&&hits>0.){ float d=2.*up/(sqrt(hits)-w.y); vec3 pass,add; air(w*d,d,pass,add); o=vec4(seen(snow(w,vec2(0),1.)*pass+add),1); return; }
+  vec3 l=dome(vec3(w.x,max(w.y,0.),w.z))+uSun*((.018*exp(-apart*.035)*smoothstep(60.,34.,apart))*mix(1.,.18,uNight)+(3.*exp(-apart*1.1)+.25*exp(-apart*.3))*(1.-uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1); }`];

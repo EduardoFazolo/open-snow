@@ -3,6 +3,7 @@
 // (tests/mountain.test.js). Second cores cannot import this (they do not know the page's address): they are told what they need.
 import index from '../mountains/index.json' with { type: 'json' };
 import { stop } from './opening/opening.js';
+import { HOME } from '../site/address.js';
 
 export const id = /[?&]mountain=([\w-]+)/.exec(globalThis.location?.search ?? '')?.[1] ?? globalThis.process?.env?.MOUNTAIN ?? index[0]; // tools have no address: MOUNTAIN=<id> node tools/...
 /** How this mountain is named in the page's own address: the first one goes without. */
@@ -13,7 +14,7 @@ export const folder = `/mountains/${id}/`;
 const told = await import(`../mountains/${id}/mountain.json`, { with: { type: 'json' } }).then(
   m => m.default,
   e => {
-    stop(`There is no mountain “${id}” here.`);
+    stop(`There is no mountain “${id}” here.`, [['All mountains', HOME]]);
     throw e;
   },
 );

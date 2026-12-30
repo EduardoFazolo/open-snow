@@ -29,6 +29,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `mountains/<id>/built/` (by hand), `public/resort/`, `tools/resort/` |
 | Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`; another mountain from the map: `peaks.js` with `site/pick.js`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Website: front page, finding a mountain, the page round its map | `home.html` (written by `site/page.js`; `site/behind.js`, `site/search.js`), `map.html`, `site/` (all words: `site/say.js`), `public/site/film/`, `public/world/`, `public/maps/<id>/`, `tools/site/`, `tools/world/` |
+| The site on the web, https://open-snow.org | `tools/publish.mjs`, `site/address.js` (where the pages lie), `tools/check/online.mjs`: **[docs/ONLINE.md](docs/ONLINE.md)** |
 | The fast map of the website: the mountain without the game | `site/map/`, `tools/map/`, `public/maps/<id>/`: **[docs/MAP.md](docs/MAP.md)** |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |

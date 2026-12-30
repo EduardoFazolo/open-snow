@@ -2,11 +2,11 @@
 import { loader } from './load.js';
 import { packed, worth } from './packed/packed.js';
 import { shelf } from './kept.js';
-import { came, stuck } from './opening/opening.js';
+import { came, over, stuck } from './opening/opening.js';
 import { folder, mountain, shelf as own } from './mountain.js';
 
 const { at } = mountain.maps,
-  load = loader({ tell: stuck, came }),
+  load = loader({ tell: stuck, came, get: (url, o) => (over.aborted ? new Promise(() => {}) : fetch(url, { ...o, signal: AbortSignal.any([o.signal, over]) })) }),
   maps = globalThis.Worker && globalThis.DecompressionStream && worth(globalThis.location) ? packed({ load, came, at, keep: shelf({ name: own('open-snow.maps'), limit: 1.2e9 }) }) : load;
 
 /** bring(url, { optional }) -> ArrayBuffer, see loader in load.js. The large maps come packed where that is possible. */

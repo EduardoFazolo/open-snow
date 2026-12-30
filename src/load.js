@@ -172,3 +172,30 @@ export const part = (url, get = (...a) => fetch(...a)) => async (from, to) => {
   if (b.byteLength !== to - from) throw Error(`${url} was cut`);
   return b;
 };
+
+/** The same for a file that lies in many small ones, each packed by itself, on a server that only sends whole files (tools/publish.mjs). starts: where each begins, counted in all of it; url(k): the address
+    of the kth. No stretch lies in two of them. The last few stay here: who asks for one piece of the mountain asks for its neighbour next. */
+export const strewn = (starts, url, { get = (...a) => fetch(...a), most = 6 } = {}) => {
+  const here = new Map();
+  const whole = k => {
+    const known = here.get(k);
+    here.delete(k);
+    const b =
+      known ??
+      (async () => {
+        const r = await get(url(k));
+        if (!r.ok || page(r)) throw Error(`${url(k)} ${r.status}`);
+        return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      })();
+    here.set(k, b);
+    if (!known) b.catch(() => here.get(k) === b && here.delete(k)); // asked for again next time
+    if (here.size > most) here.delete(here.keys().next().value);
+    return b;
+  };
+  return async (from, to) => {
+    const k = starts.findLastIndex(s => s <= from),
+      b = (await whole(k)).slice(from - starts[k], to - starts[k]);
+    if (b.byteLength !== to - from) throw Error(`${url(k)} was cut`);
+    return b;
+  };
+};

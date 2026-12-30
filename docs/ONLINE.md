@@ -1,0 +1,23 @@
+# Open Snow on the web
+
+https://open-snow.org is this repository and nothing else: only files, no server of ours, no database, no login. It lies with Cloudflare as a Worker without a program ("static assets"), where files cost nothing, however many people come.
+
+## Putting it online
+```sh
+node tools/data.mjs get all && node tools/data.mjs pack all     # every mountain's maps, once
+node tools/publish.mjs https://open-snow.org online             # half a minute: builds the folder online/ (git leaves it alone)
+cd online && npx wrangler deploy                                # sends what has changed; the first time all of it, some ten minutes
+node tools/check/online.mjs https://open-snow.org files         # is every map there, whole
+bash tools/turn.sh node tools/check/online.mjs https://open-snow.org look shots/online [mountain]   # front page, map and game in a fresh browser
+```
+A copy of your own: any other address in place of ours. With `https://<name>.<account>.workers.dev` it needs no domain.
+
+## What is different there
+- **Addresses.** `/` is the front page, `/map?m=<id>` the map, `/play?mountain=<id>` the game. In this folder they are `/home.html`, `/map.html` and `/`. Code never writes one down, it takes them from `site/address.js`.
+- **Only packed maps.** The raw ones are not there, so `src/packed/packed.js` never asks for them (`alone` in its index).
+- **No file above 25 MB, no more than 20 000 files, and no pieces of a file:** the server always sends a whole one. So large packed maps are cut (`cuts`), and the rock walls, 2 GB of which the game reads some hundred kilobytes at a time, lie there as a few hundred small files (`strewn` in `src/load.js`). `tools/publish.mjs` stops when one of the two limits is broken. A mountain takes some 1000 to 1900 files, most of them pieces of its fast map.
+- **Films of the front page** are fetched whole before they play: Safari plays from a server only if that can send pieces.
+- **What may be kept for ever** (`_headers`): the code and the pieces of the fast map, whose address changes with them, and the walls. Everything else is asked for again each time and answered with "still the same".
+
+## Who cannot play
+The game needs WebGPU. Without it, or when a start breaks off, or when a phone ran out of memory and threw the page away, `stop()` in `src/opening/opening.js` shows a picture of the mountain, says why, and leads to the map, which runs everywhere. Not one byte of the large maps is loaded then.

@@ -3,6 +3,7 @@
 import ready from './ready.json';
 import { Finder, nearest } from './find.js';
 import { say } from './say.js';
+import { MAP } from './address.js';
 import { bar, count, far, high, land, make } from './show.js';
 const $ = q => document.querySelector(q),
   words = say.home,
@@ -10,7 +11,7 @@ const $ = q => document.querySelector(q),
   [input, list, form, shut, seek] = ['#q', '#list', '#find form', '#shut', '#seek'].map($),
   others = [...document.querySelectorAll('#bar,#hero .say,main>section:not(#hero),footer')],
   still = matchMedia('(prefers-reduced-motion:reduce)'),
-  way = m => `/map.html?m=${m.id}`,
+  way = m => `${MAP}?m=${m.id}`,
   wait = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- the list of all mountains

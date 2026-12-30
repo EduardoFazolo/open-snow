@@ -17,12 +17,12 @@ import { Touch } from './ui/touch.js';
 import { Peaks } from './ui/peaks.js';
 import { KINDS } from './handsnow/trim.js';
 import { say } from '../site/say.js';
+import { HOME } from '../site/address.js';
 import { SIGN } from '../site/show.js';
 settings.define({ 'hints.map': false, 'hints.ride': false }); // has he seen what the keys do there?
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
 const TITLE = 'Open Snow',
-  MOUNTAINS = 'home.html', // where a mountain is chosen (site/)
   READ = 14, // seconds: so long the hints of the first ride stay
   PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'keys', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
 export class UI {
@@ -50,7 +50,7 @@ export class UI {
     $('openmap').onclick = () => this.#rise();
     $('mountains').onclick = () => {
       this.voice?.play('choose');
-      location.href = MOUNTAINS; // what he rode and shaped is kept when the page goes
+      location.href = HOME; // what he rode and shaped is kept when the page goes
     };
     $('myruns').onclick = e => this.runs?.open(!e.detail);
     this.peaks = new Peaks(this);

@@ -3,6 +3,7 @@ import ready from './ready.json';
 import { ask as list } from './search.js';
 import { Behind } from './behind.js';
 import { say } from './say.js';
+import { MAP } from './address.js';
 import { clock } from './hour.js';
 import { high, long, make } from './show.js';
 const $ = q => document.querySelector(q),
@@ -73,7 +74,7 @@ const onwards = $('#runs .onward');
 let map = null, shown = null; // prettier-ignore
 behind.on('stands', m => {
   rest();
-  onwards.href = `/map.html?m=${behind.id}`;
+  onwards.href = `${MAP}?m=${behind.id}`;
   onwards.querySelector('span').textContent = behind.about?.name ?? '';
   if (m !== map) {
     map = m;
@@ -159,16 +160,30 @@ function only() {
 for (const b of levels) b.addEventListener('click', () => ((b.ariaPressed = String(b.ariaPressed !== 'true')), only()));
 
 // ---- films: only fetched when they are near, only running while they are seen. Without a film, or where nothing shall move, the picture stays
+// Fetched whole: some browsers play a film only from a server that sends pieces of files, and where the page is put online (tools/publish.mjs) it does not.
+async function bringFilm(v, name) {
+  for (const k of ['webm', 'mp4']) {
+    const r = v.canPlayType(`video/${k}`) && (await fetch(`/site/film/${name}.${k}`).catch(() => null));
+    if (!r?.ok) continue;
+    v.src = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: `video/${k}` }));
+    const good = new Promise(yes => ((v.onloadedmetadata = () => yes(true)), (v.onerror = () => yes(false))));
+    if (v.near) v.play().catch(() => {});
+    if (await good) return true;
+    URL.revokeObjectURL(v.src);
+  }
+  return false;
+}
 const films = new IntersectionObserver(
   list => {
     for (const { target: f, isIntersecting: near } of list) {
       let v = f.querySelector('video');
       if (near && !v) {
-        v = make('video', { muted: true, loop: true, playsInline: true, preload: 'auto', ariaHidden: 'true', tabIndex: -1 }, ['webm', 'mp4'].map(k => make('source', { src: `/site/film/${f.dataset.film}.${k}`, type: `video/${k}` }))); // prettier-ignore
+        v = make('video', { muted: true, loop: true, playsInline: true, preload: 'auto', ariaHidden: 'true', tabIndex: -1 });
         v.addEventListener('playing', () => v.classList.add('on'), { once: true });
-        v.lastChild.addEventListener('error', () => (films.unobserve(f), v.remove())); // there is none yet
         f.append(v);
+        bringFilm(v, f.dataset.film).then(there => there || (films.unobserve(f), v.remove())); // there is none yet
       }
+      if (v) v.near = near;
       near ? v.play().catch(() => {}) : v?.pause();
     }
   },
@@ -197,12 +212,12 @@ const site = $('.site'),
   place = site.querySelector('.place'),
   id = site.dataset.id,
   small = matchMedia('(pointer:coarse)').matches;
-$('#yours .copy code').textContent = `<iframe src="${location.origin}/map.html?m=${id}&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>`;
+$('#yours .copy code').textContent = `<iframe src="${location.origin}${MAP}?m=${id}&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>`;
 function real(on) {
   const f = place.querySelector('iframe');
   if (!on) return void f?.remove();
   if (f) return;
-  const frame = make('iframe', { src: `/map.html?m=${id}&embed`, title: say.aboutOne(ready.find(m => m.id === id).name), onload: () => setTimeout(() => frame.classList.add('on'), 250) }); // prettier-ignore
+  const frame = make('iframe', { src: `${MAP}?m=${id}&embed`, title: say.aboutOne(ready.find(m => m.id === id).name), onload: () => setTimeout(() => frame.classList.add('on'), 250) }); // prettier-ignore
   place.append(frame);
 }
 if (small || saves) {

@@ -77,7 +77,7 @@ import { bin, json, mapFiles } from './maps.js';
 import { address, mountain } from './mountain.js';
 import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
-import { part } from './load.js';
+import { part, strewn } from './load.js';
 import { warm } from './warm.js';
 import { rehearse } from './rehearse.js';
 import { ahead } from './ahead.js';
@@ -95,6 +95,10 @@ let files = mapFiles();
 const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
   textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 48)),
   most = (name, want) => Math.min(want, chip?.limits[name] ?? want); // a phone's chip may allow less: asked for more than it has, it gives nothing at all
+if (!chip) {
+  opening.cannot();
+  throw Error('no WebGPU');
+}
 const renderer = new THREE.WebGPURenderer({
   antialias: false,
   depth: false, // only the finished picture is drawn there
@@ -130,6 +134,7 @@ const walls = // ?walls=0: without, to compare
   (await json('walls.json', { optional: true })
     .then(index => {
       if (!index) return null;
+      if (index.strewn) return [index, strewn(index.strewn.starts, k => `${mountain.maps.at}${index.strewn.at}/${k}.gz`)]; // put online: tools/publish.mjs
       const files = index.starts.map((_, i) => part(`${mountain.maps.at}walls${i}.bin`));
       return [
         index,

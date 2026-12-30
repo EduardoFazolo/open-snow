@@ -389,3 +389,26 @@ test('another worktree lends what it has packed, but nothing that is broken', ()
       rmSync(other, { recursive: true, force: true });
     }
   }));
+
+test('put online there are only packed maps, large ones cut in files, and no raw file is asked for', () =>
+  world(async ({ from, to, raw, took, visit, said }) => {
+    const i = JSON.parse(readFileSync(join(to, 'index.json'))),
+      f = i.files['height.f32'],
+      b = readFileSync(join(to, f.file));
+    assert.ok(f.parts.length > 1, 'something to cut');
+    f.cuts = [1, f.parts.length - 1];
+    writeFileSync(join(to, `${f.file}.0`), b.subarray(0, f.parts[0]));
+    writeFileSync(join(to, `${f.file}.1`), b.subarray(f.parts[0]));
+    rmSync(join(to, f.file));
+    writeFileSync(join(to, 'index.json'), JSON.stringify({ ...i, alone: true }));
+    for (const n of readdirSync(from)) rmSync(join(from, n));
+    const c = cupboard();
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    same(await visit(shelf(c))('/data/baked/list.bin'), raw['list.bin']);
+    await settled();
+    const once = { ...took };
+    same(await visit(shelf(c))(RAW), raw['height.f32']);
+    assert.deepEqual(Object.keys(took).filter(k => k.startsWith('/data/baked')), []);
+    for (const k in once) if (/\.pk/.test(k)) assert.equal(took[k], once[k], 'kept: not fetched twice');
+    assert.deepEqual(said, []);
+  }));

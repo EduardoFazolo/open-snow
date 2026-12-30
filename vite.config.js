@@ -34,10 +34,17 @@ const lab = {
     });
   },
 };
+// The picture and the words a link carries with it. They need the address the pages will have, so only tools/publish.mjs gives them.
+const card = (site = process.env.VITE_SITE) => {
+  if (!site) return '';
+  const tags = { 'og:type': 'website', 'og:site_name': 'Open Snow', 'og:title': 'Open Snow', 'og:description': 'An Open Source snow resort experience', 'og:image': `${site}/site/share.jpg`, 'og:image:width': 1200, 'og:image:height': 630 };
+  return Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${v}">`).join('') + '<meta name="twitter:card" content="summary_large_image">';
+};
 // The front page is written by site/page.js out of its words and lists, so that all of it, and its first picture, is there before any program.
 const front = {
   name: 'front',
   async transformIndexHtml(html, { server }) {
+    html = html.replace(/<title>.*?<\/title>/, t => t + card()); // how a link to it looks where somebody posts it
     if (!html.includes('<!--first picture-->')) return html;
     const read = async f => JSON.parse(await readFile(new URL(f, import.meta.url), 'utf8')),
       { head, page } = server ? await server.ssrLoadModule('/site/page.js') : await import(new URL('./site/page.js', import.meta.url).href),

@@ -8,6 +8,8 @@ Where people can contribute with their experiences and learn the resorts before 
 
 The first resort is Les 2 Alpes in the French Alps, at its real size: every slope, run, lift, house and tree stands where the national laser survey and the open map say it stands. You ride it in the browser. There is no score and no timer.
 
+**Try it: [open-snow.org](https://open-snow.org).** The maps open on any phone or computer in a second. The game needs a current Chrome or Edge on a computer with a real graphics chip, and loads some 280 MB the first time.
+
 Every mountain is one folder of data. [How to make a new one](docs/MOUNTAINS.md).
 
 |  |  |
@@ -15,7 +17,7 @@ Every mountain is one folder of data. [How to make a new one](docs/MOUNTAINS.md)
 | ![Thrown snow](docs/pictures/powder.jpg) | ![The village at dusk](docs/pictures/village.jpg) |
 | ![The mountain from above](docs/pictures/map.jpg) | ![The title](docs/pictures/title.jpg) |
 
-## Play
+## Play it from your own copy
 
 You need [Node.js](https://nodejs.org) 22.15 or newer, a current Chrome or Edge (the game draws with WebGPU), a computer with a real graphics chip, and about 4 GB of free disk.
 
@@ -64,12 +66,12 @@ Controllers work too, and every key can be changed in **Settings, Controls**.
 Currently, this repo is closer to SnowSlop than OpenSnow, there's a lot here to get done:
 
 - [ ] Much smarter default graphics selection and more options of lowering graphics (like using non realistic but still pretty snow in slower machines)
-- [ ] Separate map only VS "game mode" (map only should be extremely fast and easy so anyone going to a ski resort and just needing a map can use it instead of having to load a full game they won't play)
-- [ ] The website and host it online without going bankrupt
+- [x] Separate map only VS "game mode" (map only should be extremely fast and easy so anyone going to a ski resort and just needing a map can use it instead of having to load a full game they won't play)
+- [x] The website and host it online without going bankrupt
 - [ ] Aim for steady 60fps on mobile
 - [ ] Faster loading
 - [ ] Resort Creation Pipeline
-- [ ] Volumetric Clouds
+- [x] Volumetric Clouds
 - [ ] ADD SKIS
 - [ ] Add some other sports (skydive, wingsuit, paragliding, etc)
 - [ ] MMO mode / private mode and all that comes with it: invite links, layered lobbies, and so on. I think we can aim for hundreds of simultaneous players in the same mountain? Who knows.

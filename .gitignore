@@ -20,6 +20,8 @@ __pycache__/
 shots/
 node_modules/
 dist/
+# what goes online: tools/publish.mjs
+online/
 *.part
 # the maps of every other mountain, raw and packed
 mountains/*/maps/

@@ -7,6 +7,8 @@
 @media(max-height:560px),(max-width:760px){#load h1{font-size:13vw}}
 #load span{display:inline-block;animation:up 1.5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i)*55ms + .1s)}@keyframes up{from{transform:translateY(140%)}}
 #load p{margin:.75em 0 clamp(4px,1vh,12px);font-size:clamp(15px,1.25vw,19px);font-weight:400;opacity:.95}#load i{font-style:normal}
-#load div canvas{position:static;height:72px;opacity:1}#load.over p,#load.over div canvas{opacity:0;transition:opacity .4s}</style>
+#load div canvas{position:static;height:72px;opacity:1}#load.over p,#load.over div canvas{opacity:0;transition:opacity .4s}
+#load img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#load.shut:after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(16,28,48,.25),rgba(16,28,48,.12) 35%,rgba(16,28,48,.88))}#load.shut div{z-index:1}#load.shut p{max-width:34em;opacity:1;font-weight:500}
+#load a{display:inline-block;margin:14px 22px 0 0;padding:.9em 1.7em .86em;border-radius:4px;background:#fff;color:#0b1a2e;font-weight:700;font-size:17px;line-height:1.2;text-shadow:none;text-decoration:none}#load a+a{background:none;color:#fff;padding-inline:0;box-shadow:inset 0 -2px rgba(255,255,255,.6)}</style>
 <div id="load"><canvas></canvas><div><h1 aria-label="Open Snow"><span style="--i:0">O</span><span style="--i:1">p</span><span style="--i:2">e</span><span style="--i:3">n</span><span style="--i:4">&nbsp;</span><span style="--i:5">S</span><span style="--i:6">n</span><span style="--i:7">o</span><span style="--i:8">w</span></h1><p><i>An Open Source snow resort experience</i></p><canvas></canvas></div></div>
 <script type="module" src="/src/opening/opening.js"></script><script type="module" src="/src/maps.js"></script><script type="module" src="/src/main.js"></script></html>

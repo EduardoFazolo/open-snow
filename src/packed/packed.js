@@ -1,6 +1,7 @@
 // Fetches the large maps packed (283 MB in place of 736) and unpacks them on second cores while they are still coming in. What comes out is bit for bit the raw file.
 // The packed maps lie in the folder `packed` beside the raw ones (data/packed/ beside data/baked/, mountains/<id>/packed/ beside mountains/<id>/maps/). tools/data.mjs makes it on each machine and it lies in no repository. Its index names for each map the packed file and the mark (size and time) of the raw file
 // it was made from. The server is asked first whether the raw file still carries that mark: a new bake, a missing index or a missing packed file, and the raw file is taken as before.
+// Put online (tools/publish.mjs) only the packed ones lie there: the index then says `alone`, nobody is asked for a raw file, and a file too large for that server lies in `cuts`, one after another, each ending where a piece ends.
 // Needs nothing from the game (tests/packed.test.js).
 import { part, pause, pieces, SAME } from './../load.js';
 import { shelf } from '../kept.js';
@@ -17,6 +18,12 @@ const HANDS = 4, // cores at most
   WAITING = 8, // pieces in the queue; more, and the download rests: they would only fill the memory
   STARTS = 8, // for a second core, some 20 s
   TRIES = 3; // for a piece that does not unpack
+
+/** The files a packed map lies in: [{ file, first (its first piece), parts }]. `cuts`: how many pieces each holds. */
+export const lying = f => {
+  let first = 0;
+  return f.cuts ? f.cuts.map((n, k) => ({ file: `${f.file}.${k}`, first: (first += n) - n, parts: f.parts.slice(first - n, first) })) : [{ file: f.file, first, parts: f.parts }];
+};
 
 /** Who unpacks: a few second cores, there only while something is open. run(job) -> the ArrayBuffer with the piece; give it back through spare. */
 export function crew(make = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), hands = Math.max(1, Math.min(HANDS, (navigator.hardwareConcurrency ?? 4) - 1)), wait = ms => new Promise(r => setTimeout(r, ms))) {
@@ -107,13 +114,15 @@ export function crew(make = () => new Worker(new URL('./worker.js', import.meta.
     a packed file holds the checksum of its map, so another version is another file, and what the index no longer names is thrown away. came: as in loader. */
 export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands = crew(), wait = ms => new Promise(r => setTimeout(r, ms)), piece = url => part(url, (u, o) => fetch(u, { ...o, cache: 'reload' })) }) {
   const dir = beside(at);
-  let index = null;
+  let index = null,
+    alone = false;
   const read = async () => {
     try {
       const b = await load(dir + 'index.json', { optional: true }),
         i = b && JSON.parse(new TextDecoder().decode(b));
       if (i?.version !== VERSION) return {};
-      keep.tidy(Object.values(i.files).map(f => dir + f.file)); // first the old ones go, then there is room
+      alone = !!i.alone;
+      keep.tidy(Object.values(i.files).flatMap(lying).map(f => dir + f.file)); // first the old ones go, then there is room
       return i.files;
     } catch {
       return {}; // half written or not ours: raw files
@@ -121,27 +130,32 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
   };
   /** The raw file out of its packed one, or null when that is not there or cannot be read. */
   async function unpack(f) {
-    const url = dir + f.file,
-      size = f.parts.reduce((a, b) => a + b, 0),
-      out = new Uint8Array(f.bytes),
+    const out = new Uint8Array(f.bytes);
+    for (const one of lying(f)) if (!(await fill(f, one, out))) return null;
+    return out.buffer;
+  }
+  /** One of the files it lies in, unpacked to its place in out. True when all of it is there. */
+  async function fill(f, { file, first, parts }, out) {
+    const url = dir + file,
+      size = parts.reduce((a, b) => a + b, 0),
       open = [];
     let i = 0, // the piece that is coming in
       from = 0, // where it begins
       cup = null;
     const long = k => Math.min(f.piece, f.bytes - k * f.piece),
-      unpackPiece = (k, b) => hands.run(b, f.rule, long(k), o => out.set(new Uint8Array(o, 0, long(k)), k * f.piece));
+      unpackPiece = (k, b) => hands.run(b, f.rule, long(first + k), o => out.set(new Uint8Array(o, 0, long(first + k)), (first + k) * f.piece));
     const good = async (k, at, b) => {
       for (let bad = 0, silent = 0; ; ) {
         if (b)
           try {
             return await unpackPiece(k, b);
           } catch (e) {
-            console.warn(`${f.file}, piece ${k}: ${e.message}`);
+            console.warn(`${file}, piece ${k}: ${e.message}`);
             if (e === hands.broken() || ++bad >= TRIES) throw e; // without second cores asking again is no use
           }
         // this one piece again, past whatever the browser has kept
-        b = await piece(url)(at, at + f.parts[k]).catch(() => null);
-        if (!b && ++silent >= 8) throw Error(`${f.file}, piece ${k} does not come`);
+        b = await piece(url)(at, at + parts[k]).catch(() => null);
+        if (!b && ++silent >= 8) throw Error(`${file}, piece ${k} does not come`);
         if (!b) await wait(pause(silent));
       }
     };
@@ -151,15 +165,15 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
         if (at === 0) i = from = 0; // the first time, or all over again
         for (let o = 0; o < bytes.length; ) {
           const have = at + o - from;
-          if (!have) cup = new Uint8Array(f.parts[i]);
+          if (!have) cup = new Uint8Array(parts[i]);
           const n = Math.min(bytes.length - o, cup.length - have);
           cup.set(bytes.subarray(o, o + n), have);
           o += n;
-          if (have + n < f.parts[i]) continue;
+          if (have + n < parts[i]) continue;
           const begun = open[i] ?? good(i, from, cup.buffer);
           begun.catch(() => {}); // it is looked at below, when the whole file is here
           open[i] = begun;
-          from += f.parts[i++]; // not cup.length: the other core has it already
+          from += parts[i++]; // not cup.length: the other core has it already
           cup = null;
         }
         return hands.room();
@@ -172,9 +186,9 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
         let at = 0;
         came(0, size);
         for (let p; !(p = await next()).done; at += p.value.length) came(p.value.length), await into.put(at, p.value);
-        if (at === size) return await Promise.all(open), out.buffer;
+        if (at === size) return await Promise.all(open), true;
       } catch (e) {
-        console.warn(`${f.file}: ${e.message}`);
+        console.warn(`${file}: ${e.message}`);
       }
       open.length = 0; // kept badly: fetched again, and written over
     }
@@ -183,12 +197,24 @@ export function packed({ load, at = MAPS, keep = shelf(), came = () => {}, hands
     const there = await load(url, { optional: true, into: both ?? into, fresh: !!room });
     const whole = there && (await Promise.all(open).then(() => true, e => (room?.end(false), Promise.reject(e)))); // prettier-ignore
     room?.end(whole); // nobody waits for the disk
-    return whole ? out.buffer : null;
+    return !!whole;
   }
   return async function bring(url, options = {}) {
     const f = (await (index ??= read()))[url.slice(at.length)];
     if (!f) return load(url, options);
     const awake = hands.begin();
+    if (alone)
+      try {
+        for (let failed = 1; ; failed++) {
+          await awake;
+          const b = hands.broken() ? null : await unpack(f).catch(e => (console.warn(e.message), null));
+          if (b) return b;
+          if (failed >= TRIES) throw Error(`${f.file} cannot be read`);
+          await wait(pause(failed));
+        }
+      } finally {
+        hands.end();
+      }
     try {
       const raw = await load(url, { ...options, known: f.mark });
       if (raw !== SAME) return raw; // baked anew since it was packed

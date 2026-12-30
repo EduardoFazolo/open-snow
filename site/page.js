@@ -1,10 +1,11 @@
 // The front page as text, out of the words of say.js and the lists beside it. The server puts it into home.html (plugin `front` in vite.config.js), so all of it stands there with the first byte, before any program and without one.
 // No page in here: it runs in node (tests/lines.test.js). What moves on it: home.js, search.js, behind.js.
 import { code, contact, say } from './say.js';
+import { GAME, MAP } from './address.js';
 import { far, high, land, LEVELS, SIGN, sign } from './show.js';
 const words = say.front,
   safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt()};`),
-  way = m => `/map.html?m=${m.id}`,
+  way = m => `${MAP}?m=${m.id}`,
   GO = sign('<path d="M4 12h15M13 6l6 6-6 6"/>'),
   /** From here on a screen is a tall one and takes the pictures made for it; home.css asks the same. */
   TALL = '(max-aspect-ratio:62/100)';
@@ -32,7 +33,7 @@ export function page({ ready, front, from }) {
 <div class="step" id="sun"><div class="say">${part(words.sun)}</div><div class="day"><output for="hour"></output><input id="hour" type="range" aria-label="${say.map.hour}"></div></div>
 <div class="step" id="runs"><div class="say">${part(words.runs)}<div class="levels">${LEVELS.map(l => `<button type="button" aria-pressed="false" data-level="${l}"><i class="dot ${l}"></i>${say.colour[l]}</button>`).join('')}</div><div class="run" aria-live="polite"></div><a class="onward" href="${way(first)}"><span>${safe(first.name)}</span>${GO}</a></div></div>
 </section>
-<section id="game">${film('eyes')}<div class="say">${part(words.game)}<a class="go" href="/">${words.game.go}</a></div><div class="two">${film('carve')}${film('dusk')}</div></section>
+<section id="game">${film('eyes')}<div class="say">${part(words.game)}<a class="go" href="${GAME}">${words.game.go}</a></div><div class="two">${film('carve')}${film('dusk')}</div></section>
 <section id="free"><div class="lines" role="presentation"><img src="${at}lines.svg" alt="" width="2000" height="2000" loading="lazy" decoding="async"><b>${safe(front.summit)}</b></div><div class="say">${part(words.free)}
 <div class="copy"><code>git clone ${code}</code><button type="button">${words.copy}</button></div><div class="ways"><a class="go" href="${code}">${words.free.code}</a><a class="also" href="${code}#contribute">${words.free.help}</a></div></div></section>
 <section id="yours"><div class="say"><h2>${words.yours.title}</h2><p>${words.yours.text} ${words.yours.more}</p><a class="go" href="${safe(contact)}">${words.yours.go}</a></div>

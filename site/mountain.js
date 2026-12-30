@@ -3,6 +3,7 @@
 import ready from './ready.json';
 import { plain, words as cut } from './words.js';
 import { say } from './say.js';
+import { GAME, HOME, MAP } from './address.js';
 import { bar, count, far, high, LEVELS, long, make, SIGN } from './show.js';
 import { open as still } from './still.js';
 import { DayRing } from './hour.js';
@@ -23,6 +24,7 @@ document.title = card ? `${card.name} · ${say.name}` : say.name;
 if (card) $('meta[name=description]').content = say.aboutOne(card.name);
 $('#back').append(make('span', { innerHTML: SIGN.back }), make('b', { textContent: words.back }));
 $('#back').ariaLabel = words.back;
+$('#back').href = HOME;
 $('#put').textContent = words.hide;
 $('#bring').append(make('strong', { textContent: card?.name ?? '' }), make('span', { textContent: words.show }));
 
@@ -45,9 +47,9 @@ let sky = null,
   only = [], // the colours chosen; none: all
   chosen = null,
   rows = [];
-ride.addEventListener('pointerdown', () => (ride.href = `/?mountain=${id}${hour()}`));
+ride.addEventListener('pointerdown', () => (ride.href = `${GAME}?mountain=${id}${hour()}`));
 if (card) {
-  ride.href = `/?mountain=${id}`;
+  ride.href = `${GAME}?mountain=${id}`;
   all.append(
     make('header', {}, make('h1', {}, name()), card.play && ride, four([[F.top, high(card.top)], [F.base, high(card.base)], [F.lifts, count(card.lifts)], [F.runs, far(card.long)]])), // prettier-ignore
     make('div', { id: 'pick' }, bar(card.km), colours),
@@ -60,7 +62,7 @@ if (card) {
   if (navigator.geolocation && matchMedia('(pointer:coarse)').matches) sheet.append(make('button', { type: 'button', id: 'me', innerHTML: SIGN.me, ariaLabel: words.me, onclick: me }));
 } else {
   body.classList.add('none');
-  sheet.append(make('section', { id: 'all' }, make('h1', { textContent: words.missing }), make('a', { className: 'go', href: '/home.html', textContent: words.back })));
+  sheet.append(make('section', { id: 'all' }, make('h1', { textContent: words.missing }), make('a', { className: 'go', href: HOME, textContent: words.back })));
 }
 
 // ---- the runs
@@ -151,8 +153,8 @@ function start({ pts }) {
 function tell(t) {
   const lift = !t.level, s = !lift && steep(t.pts), // prettier-ignore
     to = !lift && about.lifts.map(l => ({ l, far: near(top(l), t.pts[0]) })).sort((a, b) => a.far - b.far)[0],
-    go = !lift && card.play && make('a', { className: 'go', href: `/?mountain=${id}&at=${start(t)}`, textContent: words.rideHere });
-  if (go) go.addEventListener('pointerdown', () => (go.href = `/?mountain=${id}&at=${start(t)}${hour()}`));
+    go = !lift && card.play && make('a', { className: 'go', href: `${GAME}?mountain=${id}&at=${start(t)}`, textContent: words.rideHere });
+  if (go) go.addEventListener('pointerdown', () => (go.href = `${GAME}?mountain=${id}&at=${start(t)}${hour()}`));
   one.replaceChildren(
     make('button', { type: 'button', id: 'up', onclick: () => choose(null) }, make('span', { innerHTML: SIGN.back }), words.all),
     make('h2', { textContent: t.name || words.unnamed }),
@@ -195,9 +197,9 @@ async function other(on, told) {
   if (!on && !told) return history.back();
   if (on) {
     const { Picker } = await (picking ??= import('./pick.js')).catch(() => ((picking = null), {}));
-    if (!Picker) return (location.href = '/home.html');
+    if (!Picker) return (location.href = HOME);
     if (!others.hidden) return;
-    other.list ??= new Picker({ here: id, name: card.name, way: m => `/map.html?m=${m.id}${hour()}`, back: () => other(false), go: leave });
+    other.list ??= new Picker({ here: id, name: card.name, way: m => `${MAP}?m=${m.id}${hour()}`, back: () => other(false), go: leave });
     others.replaceChildren(other.list.el);
     if (!told) history.pushState({ others: true }, '');
   }
@@ -248,7 +250,7 @@ $('#bring').addEventListener('click', () => away(false));
 low.addEventListener('change', () => away(inside));
 if (inside && card) {
   away(true);
-  body.append(make('a', { id: 'by', href: '/home.html', textContent: say.name }));
+  body.append(make('a', { id: 'by', href: HOME, textContent: say.name }));
   const hold = on => body.classList.toggle('held', on); // a map nobody has touched yet is a picture: their page scrolls over it
   addEventListener('pointerup', e => e.target.closest('a') || hold(true));
   addEventListener('blur', () => hold(false));

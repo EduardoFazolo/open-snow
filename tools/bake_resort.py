@@ -26,9 +26,13 @@ def slab(a, b, d, y0, y1, k, s): # box from edge a-b, pushed out by d
     for p, q, L in ((c, e, w), (b, a, w), (a, c, dep), (e, b, dep)): face([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], k, s, [(0, 0), (L, 0), (L, h), (0, h)])
     face([[a[0], y1, a[1]], [c[0], y1, c[1]], [e[0], y1, e[1]], [b[0], y1, b[1]]], 1 if k == 3 else k, s); face([[a[0], y0, a[1]], [b[0], y0, b[1]], [e[0], y0, e[1]], [c[0], y0, c[1]]], k, s)
 # Roofs as the laser saw them (bare ground + height of what stands on it, 2 m). The map's own "hauteur" is often the highest corner, or a guess.
+# Where only the trees were guessed from pictures (`canopy`) no roof was seen: a height there is a tree over the house. A house nobody measured and the map gives no height gets the middle height of
+# those with as large a footprint (square metres, metres): 37,000 houses round Val d'Isere, Les 3 Vallees and Verbier, which a laser saw nearly all. A hotel is often taller, a barn lower.
+SEEN = "from" not in S or __import__("sources").measured(S["from"]); usual = lambda area: 5 if "from" not in S else float(np.interp(area, [20, 45, 80, 125, 185, 270, 385, 550], [4.5, 4.8, 5.9, 6.7, 7, 7.5, 8.1, 9.5]))
 TILES = {}
 def roof(P):
     """Altitudes of the roof inside a footprint with where they are, or None if nothing stood there in 2021."""
+    if not SEEN: return None
     x0, z0, x1, z1 = P.bounds; X, Z = np.meshgrid(np.arange(np.floor(x0 / 2) * 2 + 1, x1 + 1, 2), np.arange(np.floor(z0 / 2) * 2 + 1, z1 + 1, 2)); Q = P.buffer(-.8); m = contains_xy(Q if Q.area > 24 else P, X, Z); X, Z = X[m], Z[m]; A = np.full(len(X), np.nan); up = np.zeros(len(X))
     ex, ey = (X + OX).astype(int), np.floor(OY - Z).astype(int); tx, ty = X0 + (ex - X0) // 2000 * 2000, Y0 + (ey - Y0) // 2000 * 2000
     for k in set(zip(tx.tolist(), ty.tolist())):
@@ -70,7 +74,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             P = P.simplify(.1)
             c = np.array(P.exterior.coords)[:-1]
             if np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1]) > 0: c = c[::-1] # counter-clockwise seen from above
-            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or 5, 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
+            base = [ground(x, z) for x, z in c]; lo, floor = min(base) - 1.0, float(np.median(base)); hh = float(np.clip(pr.get("hauteur") or usual(P.area), 2.6, 45)); top = floor + hh; s = float(np.float32((first + piece * .381966) % 1)); q = roof(P); pitch = None; across = False
             R = P.minimum_rotated_rectangle; r = np.array(R.exterior.coords)[:-1]; gable = P.area / R.area > 0.80 and P.area < 900 and hh < 24 and not (floor > 1950 and (pr.get("nature") or "").startswith("Industriel"))
             if q:
                 was = top; D = min(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); lo_, mid_, hi_ = np.percentile(q[2], [10, 50, 90]); W_ = max(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))); e_ = (r[1] - r[0]) / np.hypot(*(r[1] - r[0])); c_ = r.mean(0); far_ = [abs((q[0] - c_[0]) * a_ + (q[1] - c_[1]) * b_) for a_, b_ in ((e_[0], e_[1]), (-e_[1], e_[0]))]; fall = [-np.corrcoef(f_, q[2])[0, 1] if len(q[2]) > 11 and f_.std() > 0 and q[2].std() > 0 else 0 for f_ in far_]; first_long = np.hypot(*(r[1] - r[0])) >= np.hypot(*(r[2] - r[1])); down_long, down_short = (fall if first_long else fall[::-1]); across = bool(down_long > .45 and down_long > down_short + .3); D = W_ if across else D; turned += across; gable = gable and hi_ - lo_ > .6; pitch = float(np.clip((hi_ - lo_) * 1.25, .5, .4 * D)) if gable else None
@@ -86,7 +90,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
                     face([[a[0], lo, a[1]], [b[0], lo, b[1]], [b[0], y1s, b[1]], [a[0], y1s, a[1]]], 0, s, [(0, lo - floor), (L, lo - floor), (L, y1s - floor), (0, y1s - floor)])
                     t = (b - a) / L; o = np.array([-t[1], t[0]]); mid = (a + b) / 2 + o * 0.5
                     if P.contains(Point(*mid)): o = -o
-                    if floor < 1950 and L > 6.5 and hh > 5.0 and (L > 11 or s > 0.4):
+                    if floor < 1950 and L > 6.5 and hh > 5.0 and (L > 11 or s > 0.4) and s * 7.13 % 1 < S.get("balconies", 1):
                         for fl in range(1, int((y1s - floor - 1.6) / 2.75) + 1):
                             y = floor + fl * 2.75; slab(a + t * 0.5, b - t * 0.5, o * 1.25, y - 0.16, y + 0.04, 4, s); slab(a + t * 0.5 + o * 1.17, b - t * 0.5 + o * 1.17, o * 0.08, y + 0.04, y + 1.0, 3, s)
             if gable:
@@ -110,7 +114,7 @@ for f in json.loads((RAW/"vector"/"batiment.json").read_text()):
             if look is not None: looks.append([round(float(mid[0]), 1), round(float(mid[1]), 1), look, float(np.float32(s))])
             info.append([*mid, float(np.arctan2(e1[1], e1[0])), float(np.hypot(*e1) / 2), float(np.hypot(*e2) / 2), top])
 np.array(whole, "<f4").tofile(OUT/"houses.f32"); np.array(V, "<f4").tofile(OUT/"buildings.v.f32"); np.array(I, "<u4").tofile(OUT/"buildings.i.u32"); np.array(info, "<f4").tofile(OUT/"buildings.box.f32")
-print("ridges across the long side", turned, "; buildings with a look of their own", len(looks)); print("roof height from the laser on", seen[0], "of", seen[2], "shells,", seen[1], "extra steps; the map was off by (5, 25, 50, 75, 95 %)", np.percentile(off, [5, 25, 50, 75, 95]).round(1), "m, over 3 m on", int((np.abs(off) > 3).sum()))
+print("ridges across the long side", turned, "; buildings with a look of their own", len(looks)); print("roof height from the laser on", seen[0], "of", seen[2], "shells,", seen[1], "extra steps; the map was off by (5, 25, 50, 75, 95 %)", np.percentile(off or [0], [5, 25, 50, 75, 95]).round(1), "m, over 3 m on", int((np.abs(off) > 3).sum()))
 print("buildings", len(info), "gabled", gabled, "tris", len(I) // 3)
 
 to = Transformer.from_crs(4326, CRS, always_xy=True); osm = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
@@ -161,7 +165,7 @@ def tile(xy):
 with ThreadPoolExecutor(6) as ex: T = np.concatenate(list(ex.map(tile, FILES)))
 # Where no survey measured the crowns, the heights were guessed from pictures and neighbouring crowns run into one: half the tops are missing. So such a wood is filled up, each tree as far from the next
 # as trees of its height stand. All of it within 600 m of runs and lifts, less and less up to 1.8 km: from there on nobody counts them.
-if "from" in S and not __import__("sources").measured(S["from"]):
+if not SEEN:
     from scipy.spatial import cKDTree
     ways = cKDTree(np.array([(p[0], p[-1]) for r in pistes + lifts for p in r["pts"]], np.float64))
     def filled(xy):

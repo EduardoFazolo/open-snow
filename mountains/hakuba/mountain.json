@@ -8,6 +8,8 @@
   "grid": { "parallel": 36.7, "meridian": 135 },
   "woods": { "low": [0.25, 0.15, 0.05, 0.55], "high": [0.35, 0.05, 0.05, 0.55] },
   "walls": { "small": [1, 0, 1, 0, 1, 1, 1, 0, 4, 0], "big": [0, 0, 3, 1, 0, 2, 0, 0, 4, 0] },
+  "treeline": 2400,
+  "sea": true,
   "maps": { "wide": [-10, 0.07], "far": [-10, 0.075] },
   "places": [["Hakuba", 3689, 799], ["Happo-One", 1550, 700], ["Hakuba 47", 680, 2420], ["Goryu", 1480, 4760], ["Iwatake", 3300, -1200], ["Tsugaike", 4280, -5000], ["Norikura", 4760, -6650], ["Cortina", 5720, -8000], ["Sanosaka", 2080, 8600]],
   "survey": {
@@ -15,6 +17,7 @@
     "origin": [752000, 4066000],
     "near": [745000, 4055000, 759000, 4077000],
     "heights": [1, 3300],
-    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"]
+    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"],
+    "balconies": 0.15
   }
 }

@@ -21,6 +21,7 @@
     "origin": [478000, 4744000],
     "near": [468000, 4738000, 488000, 4750000],
     "heights": [1, 2000],
-    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"]
+    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"],
+    "balconies": 0.15
   }
 }

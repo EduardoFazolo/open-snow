@@ -39,7 +39,7 @@ const STEPS = [
   { name: 'near', what: 'the ground at 1 m, trees', run: [py('mountain/fetch.py', raw, 'near')], made: [`${raw}/mnt`, `${raw}/mnh`], read: [from, crs, near, heights] },
   { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: () => (treeline(), sea()) },
   { name: 'ground', what: 'snow laid, runs groomed', run: [py('bake_terrain.py', raw, fresh)], made: [`${fresh}/height_2m.f32`], read: [origin, () => told.treeline, 'tools/snow.py', `mountains/${id}/survey/run_fixes.json`] },
-  { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`] },
+  { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`, told.survey.balconies] },
   { name: 'roads', what: 'roads and lamps', run: [py('bake_roads.py', raw, fresh)], made: [`${fresh}/roads_4m.rg8`], read: [] },
   { name: 'lanes', what: 'the ways of the groomers', run: [py('bake_lanes.py', fresh)], made: [`${fresh}/lanes_8m.f32`], read: [] },
   { name: 'finish', what: 'the maps of the game', run: [py('finish.py', fresh, maps)], made: [`${maps}/height_2m.f32`], read: [`mountains/${id}/survey/finish.json`], then: () => (OUTER.forEach(f => cpSync(join(fresh, f), join(maps, f))), base(), foot(own, maps)) },

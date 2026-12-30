@@ -9,11 +9,13 @@
   "woods": { "low": [0.15, 0.05, 0, 0.8], "high": [0.15, 0, 0, 0.85] },
   "walls": { "small": [1, 0, 1, 0, 1, 1, 1, 0, 4, 0], "big": [0, 0, 3, 1, 0, 2, 0, 0, 4, 0] },
   "maps": { "wide": [-10, 0.07], "far": [-10, 0.075] },
+  "places": [["Toyosato", -487, 72]],
   "survey": {
     "crs": 32654,
     "origin": [273000, 4089000],
     "near": [268000, 4083000, 278000, 4095000],
     "heights": [1, 3300],
-    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"]
+    "from": ["gsi", "gsi5", "gsi10", "canopy", "copernicus"],
+    "balconies": 0.15
   }
 }

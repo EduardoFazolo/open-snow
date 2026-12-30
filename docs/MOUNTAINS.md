@@ -33,7 +33,7 @@ Everything but the name and the place may be missing.
 | `treeline` | metres where the woods thin out. Which tree grows where, cloud, wind and wet snow all count from it (`belt` in `src/mountain.js`) | 2000 at 45 degrees, 75 less for every degree further from the equator |
 | `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
 | `own` | which files of `species.png` and `town/` are there | none |
-| `start`, `title`, `overview`, `fly` | where he begins, the picture behind the title, how the map lies, where the cloud page begins | the highest point of all runs; views worked out from the runs and lifts (`src/lay.js`) |
+| `start`, `title`, `overview`, `fly` | where he begins, the picture behind the title, how the map lies, where the cloud page begins | the highest place on a run that really goes down from there; views worked out from the runs and lifts (`src/lay.js`) |
 | `clear` | a line along the runs over which no mountain cloud hangs | round the middle |
 | `places` | names on the map: [name, x, z] | only summits, runs and lifts |
 | `park` | lines down through a snowpark; the jumps are found in the ground | no park |
@@ -62,7 +62,7 @@ It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence
 
 | Step | What it does |
 |---|---|
-| `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (forty houses together, the largest first), unless `places` is there |
+| `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (villages, the largest first; a hamlet only when people from elsewhere look for it), unless `places` is there. Summits get one name, in the country's own language, and points of the survey none |
 | `wide`, `far`, `near` | the ground of 40 km, of 100 km and of the land one rides on; trees and houses over it, photos from the air. 5 to 15 GB |
 | `outer`, `ground`, `resort`, `roads`, `lanes`, `finish` | the maps of the game: snow is laid, runs are groomed, houses, lifts and trees are set. **From here on it can be ridden** |
 | `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |

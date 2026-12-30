@@ -82,7 +82,7 @@ import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { bin, json, mapFiles } from './maps.js';
 import { mountain } from './mountain.js';
-import { summit, title } from './lay.js';
+import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
 import { part } from './load.js';
 import { warm } from './warm.js';
@@ -1060,8 +1060,8 @@ window.game = {
     const e = resort.exit(resort.data.lifts.find(l => l.name === q.get('lift')));
     play.start(e.x, e.z, e.back, 0);
   } else {
-    const [x, z] = mountain.start ?? summit(ground, resort.data), n = ground.normal(x, z, new THREE.Vector3());
-    play.start(x, z, Math.atan2(n.x, -n.z), 4);
+    const { x, z, yaw } = mountain.start ? { x: mountain.start[0], z: mountain.start[1] } : start(ground, resort.data), n = ground.normal(x, z, new THREE.Vector3());
+    play.start(x, z, yaw ?? Math.atan2(n.x, -n.z), 4);
   }
   play.update(0);
 }

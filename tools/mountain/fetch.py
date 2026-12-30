@@ -2,12 +2,12 @@
 (the table "Elsewhere" in docs/MOUNTAINS.md).   MOUNTAIN=<id> python3 tools/mountain/fetch.py <raw> [map,wide,far,near]     Goes on where it stopped.
 Where a fine survey ends (a border), the coarser one behind it is lifted to meet it: their difference is spread out from the seam and fades over a kilometre, so no step is left and the
 coarse land keeps its own heights further off."""
-import json, re, sys, time
+import json, re, sys, time, unicodedata
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-sys.path.insert(0, str(Path(__file__).parent)); from here import CRS, FAR, FILES, HIGH, LOW, S, T, WIDE, X0, X1, Y0, Y1
+sys.path.insert(0, str(Path(__file__).parent)); from here import COUNTRY, CRS, FAR, FILES, HIGH, LOW, S, T, WIDE, X0, X1, Y0, Y1
 import sources
 RAW = Path(sys.argv[1]); ask = sys.argv[2].split(",") if len(sys.argv) > 2 else ["map", "wide", "far", "near"]; begun = time.time()
 FROM = [sources.ALL[n](RAW, CRS) for n in S["from"]]; soft = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1))
@@ -135,19 +135,33 @@ def overpass(name, ways, out, box):
     w, s, e, n = transform_bounds(CRS, 4326, *box, densify_pts=21); q = f"[out:json][timeout:180][bbox:{s:.4f},{w:.4f},{n:.4f},{e:.4f}];({ways});out {out};"; f.parent.mkdir(parents=True, exist_ok=True)
     r = subprocess.run(["curl", "-sS", "--fail", "-m", "300", "--retry", "5", "--retry-delay", "20", "--retry-all-errors", "-A", "map-reader/1.0", "-H", "Accept: application/json", "--data-urlencode", "data=" + q, "https://overpass-api.de/api/interpreter"], capture_output=True, check=True)
     d = json.loads(r.stdout); assert "elements" in d and "error" not in str(d.get("remark", "")), d.get("remark"); f.write_text(json.dumps(d)); time.sleep(5); say(name, len(d["elements"])); return d["elements"]
+TONGUES = dict(CH=("de", "fr", "it"), FR=("fr",), IT=("it",), AT=("de",), DE=("de",), ES=("es", "ca"), AD=("ca",), US=("en",), CA=("en", "fr"), NZ=("en",), JP=("en",), NO=("no", "nb"), SE=("sv",), CL=("es",), AR=("es",)); read_it = lambda s: bool(s) and all(ord(c) < 0x250 for c in s if c.isalpha())
+def called(t, summit=False):
+    """One name in letters the game can write: where the map gives several, that of the country's own language, else the first; without what stands in brackets, and of a summit without the name of its part."""
+    n = t.get("name") or t.get("piste:name") or ""; own = [t.get("name:" + k) for k in TONGUES.get(COUNTRY, ())]
+    if not read_it(n): n = next((v for v in [*own, t.get("name:en"), *[v for k, v in t.items() if k.startswith("name:") and k.endswith(("Latn", "_rm"))]] if read_it(v)), "")
+    if re.search(r"\s/\s|[^\d\s]/|/[^\d\s]", n): n = next((v for v in own if read_it(v) and "/" not in v), re.split(r"\s*/\s*", n)[0])
+    n = re.sub(r"\s*\([^)]*\)?\s*$", "", n) or n; return re.split(r"\s+[-–]\s+", n)[0].strip() if summit else n.strip()
+def summits(nodes):
+    """Summits and passes with a name of their own, each once: no points of the survey ("P 3824"), and of several with one name within a kilometre the highest."""
+    high = lambda e: float((re.findall(r"\d+(?:\.\d+)?", e["tags"].get("ele", "").replace(",", ".")) or [0])[0]); plain = lambda n: "".join(c for c in unicodedata.normalize("NFD", n.casefold()) if c.isalnum()); kept = []
+    for e in sorted(nodes, key=high, reverse=True):
+        n = called(e["tags"], True); far = lambda o: np.hypot((o["lat"] - e["lat"]) * 111320, (o["lon"] - e["lon"]) * 111320 * np.cos(np.radians(e["lat"])))
+        if n and not re.fullmatch(r"(p|pt|pkt|punkt|point|pointe|c[oô]te|quota|q|k|peak|hill)?[.\s]*\d[\d.,'’ ]*\s*m?", n, re.I) and not any(plain(o["tags"]["name"]) == plain(n) and far(o) < 1000 for o in kept): kept.append(dict(e, tags=dict(e["tags"], name=n)))
+    return kept
 def the_map():
     from pyproj import Transformer; near = (X0, Y0, X1, Y1); to = Transformer.from_crs(4326, CRS, always_xy=True); grid = lambda g: [list(p) for p in zip(*to.transform([p["lon"] for p in g], [p["lat"] for p in g]))]
     # Runs and lifts: what leaves the near map ends at its edge, a lift that does is left out.
-    if not (RAW/"vector"/"osm_ski.json").exists():
-        got = overpass("osm_ski_all", 'way["piste:type"];way["aerialway"];way["railway"="funicular"];node["natural"~"peak|saddle"];', "tags geom", near); kept = []; EDGE = 80  # metres
-        for e in got:
-            if e["type"] == "node": kept.append(e); continue
-            P = np.array(grid(e["geometry"])); ok = ((P > [X0 + EDGE, Y0 + EDGE]) & (P < [X1 - EDGE, Y1 - EDGE])).all(1); t = e.get("tags", {})
-            if any(k in t for k in ("disused", "abandoned")) or re.search("stillgelegt|dismess|abandon|hors service|de service|désaffect", t.get("name", ""), re.I) or t.get("aerialway") in ("goods", "abandoned", "yes", "pylon"): continue  # nobody rides these
-            if ok.all(): kept.append(e); continue
-            if "piste:type" not in t or t.get("area") == "yes": continue
-            lab, n = nd.label(ok); kept += [dict(e, id=e["id"] if n == 1 else f"{e['id']}-{i}", geometry=[g for g, k in zip(e["geometry"], lab) if k == i]) for i in range(1, n + 1) if (lab == i).sum() > 3]
-        (RAW/"vector"/"osm_ski.json").write_text(json.dumps(dict(elements=kept))); say("runs, lifts and summits", len(kept), "of", len(got))
+    got = overpass("osm_ski_all", 'way["piste:type"];way["aerialway"];way["railway"="funicular"];node["natural"~"peak|saddle"];', "tags geom", near); kept = []; EDGE = 80  # metres
+    for e in got:
+        if e["type"] == "node": continue
+        if any(k in e.get("tags", {}) for k in ("name", "piste:name")): e = dict(e, tags=dict(e["tags"], name=called(e["tags"])))
+        P = np.array(grid(e["geometry"])); ok = ((P > [X0 + EDGE, Y0 + EDGE]) & (P < [X1 - EDGE, Y1 - EDGE])).all(1); t = e.get("tags", {})
+        if any(k in t for k in ("disused", "abandoned")) or re.search("stillgelegt|dismess|abandon|hors service|de service|désaffect", t.get("name", ""), re.I) or t.get("aerialway") in ("goods", "abandoned", "yes", "pylon"): continue  # nobody rides these
+        if ok.all(): kept.append(e); continue
+        if "piste:type" not in t or t.get("area") == "yes": continue
+        lab, n = nd.label(ok); kept += [dict(e, id=e["id"] if n == 1 else f"{e['id']}-{i}", geometry=[g for g, k in zip(e["geometry"], lab) if k == i]) for i in range(1, n + 1) if (lab == i).sum() > 3]
+    kept += summits([e for e in got if e["type"] == "node" and e.get("tags", {}).get("name")]); (RAW/"vector"/"osm_ski.json").write_text(json.dumps(dict(elements=kept))); say("runs, lifts and summits", len(kept), "of", len(got))
     houses = overpass("osm_houses", "".join(f'nwr["{k}"];' for k in ("shop", "amenity", "tourism", "building")), "center geom", near)
     roads = overpass("osm_roads", 'way["highway"];', "tags geom", near); ice = overpass("osm_ice", 'way["natural"="glacier"];relation["natural"="glacier"];', "geom", WIDE)
     def number(v):
@@ -174,13 +188,15 @@ def the_map():
         use = "Agricole" if k in ("barn", "farm_auxiliary", "stable", "cowshed", "sty") else "Annexe" if k in ("garage", "garages", "shed", "hut", "cabin", "greenhouse", "service") else "Commercial et services" if k in ("hotel", "commercial", "retail", "office", "hospital", "school") else "Résidentiel" if k in ("house", "residential", "apartments", "detached", "chalet", "terrace") else "Indifférencié"
         B += [dict(type="Feature", geometry=dict(type="Polygon", coordinates=[r]), properties=dict(cleabs=f"osm/{e['type']}/{e['id']}" + (f"/{i}" if i else ""), nature=kind, usage_1=use, hauteur=up or (storeys * 2.9 + 1.5 if storeys else None), construction_legere=False)) for i, r in enumerate(rings(e))]
     (RAW/"vector"/"batiment.json").write_text(json.dumps(B))
-    # Names for the map: where at least forty houses stand together, the largest first, never two within 1.5 km.
-    mid = np.array([np.mean(f["geometry"]["coordinates"][0], 0) for f in B]).reshape(-1, 2); P = []
+    # Names for the map: villages, the largest first, never two within 1.5 km (a hamlet 2 km). Of the hamlets only those a visitor looks for: known beyond the valley, forty houses together and a lift that starts there.
+    mid = np.array([np.mean(f["geometry"]["coordinates"][0], 0) for f in B]).reshape(-1, 2); P = []; ski = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
+    ends = np.array([p for e in ski if e["type"] == "way" and ("aerialway" in e["tags"] or e["tags"].get("railway") == "funicular") and e["tags"].get("aerialway") not in ("station", "zip_line", "magic_carpet") for g in [grid(e["geometry"])] for p in (g[0], g[-1])]).reshape(-1, 2)
     for e in overpass("osm_places", 'node["place"~"^(city|town|village|hamlet|suburb|neighbourhood)$"]["name"];', "tags geom", near):
-        x, y = to.transform(e["lon"], e["lat"]); P.append((int((np.hypot(*(mid - [x, y]).T) < 400).sum()) * (3 if e["tags"]["place"] in ("city", "town", "village") else 1), e["tags"]["name"], x, y))
+        x, y = to.transform(e["lon"], e["lat"]); t = e["tags"]; there = int((np.hypot(*(mid - [x, y]).T) < 400).sum()); real = t["place"] in ("city", "town", "village"); name = called(t)
+        if name and there >= (15 if real else 40) and (real or ("wikidata" in t or "wikipedia" in t) and (np.hypot(*(ends - [x, y]).T) < 500).any()): P.append((there * (3 if real else 1), name, x, y, 1500 if real else 2000))
     kept = []
-    for n, name, x, y in sorted(P, reverse=True):
-        if n >= 40 and len(kept) < 8 and all(np.hypot(x - a, y - b) > 1500 for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
+    for n, name, x, y, room in sorted(P, reverse=True):
+        if len(kept) < 8 and all(np.hypot(x - a, y - b) > room for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
     (RAW/"vector"/"places.json").write_text(json.dumps([[n, round(x - S["origin"][0]), round(S["origin"][1] - y)] for n, x, y in kept], ensure_ascii=False)); say("places", ", ".join(k[0] for k in kept))
     WIDTH = dict(motorway=14, trunk=8, primary=7, secondary=6.5, tertiary=6, unclassified=5, residential=5, living_street=4.5, service=3.5, pedestrian=5); R = []
     for e in roads:

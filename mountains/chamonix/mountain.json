@@ -7,7 +7,6 @@
   "hours": 1,
   "grid": { "parallel": 46.5, "meridian": 3 },
   "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4850 },
-  "places": [["Chamonix-Mont-Blanc", -2191, 2718], ["Les Bossons", -4268, 4593], ["Argentière", 2107, -4248], ["Les Rosières", -1541, 1140], ["Vallorcine", 2033, -9826], ["Les Bois", -127, 395], ["Petit Pont", -5973, 5930], ["Les Grassonnets", 1142, -2668]],
   "survey": {
     "crs": 2154,
     "origin": [1002000, 6546000],

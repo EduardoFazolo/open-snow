@@ -12,6 +12,30 @@ export function summit(ground, data) {
   const P = points({ pistes: data.pistes }), all = P.length ? P : points(data);
   return all.reduce((a, p) => (ground.height(...p) > ground.height(...a) ? p : a), all[0] ?? [middle(ground, data).x, middle(ground, data).z]);
 }
+/** Where he begins: the highest place on a run from which it really goes down, 20 m in every 100 over the next 300 m and no flat piece in it; where no run does, its highest point. x, z and the way the run goes. */
+export function start(ground, data) {
+  let best = null;
+  for (const p of data.pistes ?? []) {
+    if (p.area || (p.kind && p.kind !== 'downhill')) continue;
+    // every 20 m along it, from top to bottom
+    const Q = [];
+    for (let i = 1, rest = 0; i < p.pts.length; i++) {
+      const [a, b] = [p.pts[i - 1], p.pts[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); // prettier-ignore
+      for (; rest < L; rest += 20) Q.push([a[0] + ((b[0] - a[0]) * rest) / L, a[1] + ((b[1] - a[1]) * rest) / L]);
+      rest -= L;
+    }
+    const y = Q.map(q => ground.height(...q));
+    for (let i = 0; i + 15 < Q.length; i++) {
+      if (best && y[i] <= best.y) break;
+      let goes = y[i] - y[i + 15] >= 60;
+      for (let k = i; goes && k < i + 15; k += 3) goes = y[k] - y[k + 3] >= 8;
+      if (goes) best = { x: Q[i][0], z: Q[i][1], y: y[i], yaw: Math.atan2(Q[i + 2][0] - Q[i][0], Q[i][1] - Q[i + 2][1]) };
+    }
+  }
+  if (best) return best;
+  const [x, z] = summit(ground, data);
+  return { x, z, yaw: null };
+}
 /** The whole of it from the south, for the map: a point looked at, how far away, which way. */
 export const overview = (ground, data) => (({ x, z, half }) => ({ x, z, d: Math.max(half * 2.4, 600), a: 0 }))(middle(ground, data));
 /** The picture behind the title: from beside the mountain and a little above its top down to its middle; the eye drifts to and fro by `sway`. */

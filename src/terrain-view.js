@@ -2,6 +2,7 @@ import { SnowDay } from './snowday.js';
 import * as THREE from 'three/webgpu';
 import { bringPicture } from './bring.js';
 import { graphics, halved, letGo, maps, smaller } from './graphics.js';
+import { halves } from './halves.js';
 import { villageSpill } from './resort/spill.js';
 import { setts, streetSnow, trampled, turned } from './snow/street.js';
 import { boxed, crossed, firm, firmCode, inside, walks } from './snow/ways.js';
@@ -536,7 +537,7 @@ export class TerrainView {
     const roadTex = new THREE.DataTexture(maps ? roads : halved(roads, meta.width >> 1, meta.height >> 1, 2), meta.width >> (maps ? 1 : 2), meta.height >> (maps ? 1 : 2), THREE.RGFormat, THREE.UnsignedByteType);
     // Only asked whether a mountain hides a tree: two bytes are enough, as they round down (a tree too many is drawn then, never one too few).
     const deepest = maps ? ground.low : lowest(ground.low);
-    this.lowTex = dataTex(Uint16Array.from(deepest.data, THREE.DataUtils.toHalfFloat), deepest.w, deepest.h, THREE.RedFormat, THREE.HalfFloatType);
+    this.lowTex = dataTex(halves(deepest.data), deepest.w, deepest.h, THREE.RedFormat, THREE.HalfFloatType);
     Object.assign(roadTex, {
       magFilter: THREE.LinearFilter,
       minFilter: THREE.LinearFilter,

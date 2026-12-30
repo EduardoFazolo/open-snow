@@ -321,8 +321,8 @@ export class Resort {
       b = new THREE.InterleavedBuffer(v, 10),
       at = (n, o) => new THREE.InterleavedBufferAttribute(b, n, o);
     // Four numbers a corner in 16 bits each, a millimetre fine: half the memory of plain ones.
-    const span = [1, 1, 1, 1];
-    for (let j = 0; j < info.length; j++) span[j & 3] = Math.max(span[j & 3], Math.abs(info[j]));
+    const span = new Float64Array(4).fill(1);
+    for (let j = 0; j < info.length; j++) if (info[j] > span[j & 3] || -info[j] > span[j & 3]) span[j & 3] = Math.abs(info[j]);
     const wall = new Int16Array(info.length); // 3.6 million of them: a plain loop takes 7 ms, `Int16Array.from` half a second
     for (let j = 0; j < info.length; j++) wall[j] = Math.round((info[j] / span[j & 3]) * 32767);
     g.setAttribute('wall', new THREE.BufferAttribute(wall, 4, true));

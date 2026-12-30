@@ -25,33 +25,52 @@ export class Ground {
       down = Math.ceil(h / 64),
       W = across * 68,
       tiles = new Uint16Array(W * down * 68),
-      col = new Int32Array(67);
-    for (let b = 0; b < down; b++)
-      for (let a = 0; a < across; a++) {
-        for (let i = 0; i < 67; i++) col[i] = Math.min(Math.max(a * 64 - 1 + i, 0), w - 1);
-        let low = Infinity,
-          high = -Infinity;
-        for (let j = 0; j < 67; j++) {
-          const o = Math.min(Math.max(b * 64 - 1 + j, 0), h - 1) * w;
-          for (let i = 0; i < 67; i++) {
-            const v = data[o + col[i]];
+      line = new Float32Array(across * 64 + 3), // one row of heights, the edge repeated: straight through it goes a third quicker than tile by tile
+      lows = new Float32Array(across),
+      highs = new Float32Array(across),
+      floors = new Float64Array(across),
+      steps = new Float64Array(across);
+    const row = j => {
+      const o = Math.min(Math.max(j, 0), h - 1) * w;
+      line[0] = data[o];
+      line.set(data.subarray(o, o + w), 1);
+      line.fill(data[o + w - 1], w + 1);
+    };
+    for (let b = 0; b < down; b++) {
+      const at = b * 68 * W;
+      lows.fill(Infinity);
+      highs.fill(-Infinity);
+      for (let j = 0; j < 67; j++) {
+        row(b * 64 - 1 + j);
+        for (let a = 0; a < across; a++) {
+          let low = lows[a],
+            high = highs[a];
+          for (let i = a * 64, end = i + 67; i < end; i++) {
+            const v = line[i];
             if (v < low) low = v;
             if (v > high) high = v;
           }
+          lows[a] = low;
+          highs[a] = high;
         }
-        const l = Math.max(Math.floor((low - base) * 16), 0),
-          rise = Math.max(Math.ceil((high - base) * 16) - l, 1),
-          floor = l / 16 + base,
-          k = 65535 / (rise / 16),
-          at = b * 68 * W + a * 68;
-        for (let j = 0; j < 67; j++) {
-          const o = Math.min(Math.max(b * 64 - 1 + j, 0), h - 1) * w,
-            t = at + j * W;
-          for (let i = 0; i < 67; i++) tiles[t + i] = (data[o + col[i]] - floor) * k + 0.5;
-        }
-        tiles[at + 67] = l;
-        tiles[at + W + 67] = rise;
       }
+      for (let a = 0; a < across; a++) {
+        const l = Math.max(Math.floor((lows[a] - base) * 16), 0),
+          rise = Math.max(Math.ceil((highs[a] - base) * 16) - l, 1);
+        floors[a] = l / 16 + base;
+        steps[a] = 65535 / (rise / 16);
+        tiles[at + a * 68 + 67] = l;
+        tiles[at + W + a * 68 + 67] = rise;
+      }
+      for (let j = 0; j < 67; j++) {
+        row(b * 64 - 1 + j);
+        for (let a = 0, t = at + j * W; a < across; a++, t++) {
+          const floor = floors[a],
+            k = steps[a];
+          for (let i = a * 64, end = i + 67; i < end; i++) tiles[t++] = (line[i] - floor) * k + 0.5;
+        }
+      }
+    }
     Object.assign(this, { tiles, tw: W, th: down * 68, data: null });
     return this;
   }

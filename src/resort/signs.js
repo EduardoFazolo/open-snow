@@ -23,8 +23,8 @@ export function signs(resort, basic) {
     }
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   });
-  const all = k.getImageData(0, 0, c.width, c.height).data, map = new THREE.DataTexture(new Uint8Array(c.width * c.height), c.width, c.height, THREE.RedFormat); // prettier-ignore
-  for (let i = 0; i < map.image.data.length; i++) map.image.data[i] = all[i * 4 + 3];
+  const all = k.getImageData(0, 0, c.width, c.height).data, inks = new Uint8Array(c.width * c.height), map = new THREE.DataTexture(inks, c.width, c.height, THREE.RedFormat); // prettier-ignore
+  for (let i = 0; i < inks.length; i++) inks[i] = all[i * 4 + 3];
   Object.assign(map, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true, onUpdate: () => (map.onUpdate = map.image.data = null) }); // once the graphics chip has it, ours (7 MB) is let go
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));

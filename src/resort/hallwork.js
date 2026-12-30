@@ -482,25 +482,21 @@ export function hallwork(resort, basic) {
     part.push({ x, z, y: h.floor, span: Math.hypot(h.ub - h.ua, h.far - h.rear) + 34, from, to: I.length });
   }
   const g = new THREE.BufferGeometry(),
-    b8 = (a, k) =>
-      new THREE.BufferAttribute(
-        Uint8Array.from(a, x => Math.round(Math.min(Math.max(x / k, 0), 1) * 255)),
-        4,
-        true,
-      ),
-    four = a => a.flatMap((x, i) => (i % 3 === 2 ? [x, 0] : [x]));
+    // Three numbers a corner, and a fourth that stays 0: the chip takes bytes by fours. In one loop: list by list it took a tenth of a second.
+    four = (List, a, small) => {
+      const out = new List((a.length / 3) * 4);
+      for (let i = 0, o = 0; i < a.length; o++) for (let k = 0; k < 3; k++) out[o++] = small(a[i++]);
+      return new THREE.BufferAttribute(out, 4, true);
+    },
+    b8 = (a, k) => four(Uint8Array, a, x => Math.round(Math.min(Math.max(x / k, 0), 1) * 255));
   g.setIndex(new THREE.Uint32BufferAttribute(I, 1));
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute(
     'normal',
-    new THREE.BufferAttribute(
-      Int8Array.from(four(N), x => Math.round(x * 127)),
-      4,
-      true,
-    ),
+    four(Int8Array, N, x => Math.round(x * 127)),
   );
-  g.setAttribute('finish', b8(four(F), 1));
-  g.setAttribute('light', b8(four(L), 2.5));
+  g.setAttribute('finish', b8(F, 1));
+  g.setAttribute('light', b8(L, 2.5));
   const t = resort.t,
     n = normalize(varying(attribute('normal', 'vec4').xyz)),
     lit = attribute('light', 'vec4').mul(2.5),

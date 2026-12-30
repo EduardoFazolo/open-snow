@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from scipy import ndimage as nd
-sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import FAR0, FAR1, WIDE, WIDE0, WIDE1
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import FAR0, FAR1, M, WIDE, WIDE0, WIDE1
 raw, out = Path(sys.argv[1])/"peaks", Path(sys.argv[2])
 def mosaic(kind, n):
     a = np.zeros((8 * n, 8 * n), np.float32)
@@ -31,6 +31,6 @@ for d in range(n):
 w = mosaic("wood", 500); w = shrink(np.where((w > 2.5) & (w < 60), 1, 0).astype(np.float32), 2)
 c = np.stack([w, seen, rock, np.clip(np.sqrt(np.maximum(rough, 0)) / 20, 0, 1)], -1); (np.clip(c, 0, 1) * 255).round().astype(np.uint8).tofile(out/"cover_20m.rgba")
 print("trees %.1f%%, rock %.1f%%, open sky %.2f..%.2f" % (w.mean() * 100, rock.mean() * 100, *np.percentile(seen, (1, 99))))
-f = np.fromfile(out/"far_25m.f32", "<f4"); print("skyline", f.min(), f.max()); np.clip((f - FAR0) / FAR1, 0, 65535).round().astype("<u2").tofile(out/"far_25m.u16")
+f = np.fromfile(out/"far_25m.f32", "<f4"); print("skyline", f.min(), f.max()); assert f.max() < (top := M["maps"].get("top", 9e9)), f"maps.top in mountain.json is {top}: a summit of {f.max():.0f} m stands in sight, and shadows from there would be cut off. Name a height above it, or leave it out"; np.clip((f - FAR0) / FAR1, 0, 65535).round().astype("<u2").tofile(out/"far_25m.u16")
 from PIL import Image
 Image.fromarray((np.clip(c[..., [2, 0, 1]], 0, 1) * 255).astype(np.uint8)).resize((1000, 1000)).save("/tmp/cover.png")

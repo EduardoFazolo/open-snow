@@ -83,3 +83,13 @@ test('on the example mountain, made of plain sums, nothing of the first one is r
   assert.ok(got.off < 12, `the wide map lies ${got.off} m off the near one`), assert.ok(got.jump < 25, `a step of ${got.jump} m in the land beyond`);
   assert.ok(got.drawn > 100 && got.drawn < 4096, `${got.drawn} tiles`), assert.ok(got.noon > 2 && got.noon < 7, `the sun of the far north stands low: ${got.noon}`);
 });
+
+test('the largest resorts there are fit: 400 000 points of runs, and the same middle as the few at its corners', async () => {
+  const { middle, title, overview } = await import('../src/lay.js'),
+    ground = { height: () => 2000 },
+    corners = [[-7000, -3000], [5000, 9000]], // prettier-ignore
+    many = Array.from({ length: 400000 }, (_, i) => corners[i % 2]);
+  assert.deepEqual(middle(ground, { pistes: [{ pts: many }] }), middle(ground, { pistes: [{ pts: corners }] }));
+  assert.deepEqual(middle(ground, { pistes: [{ pts: corners }] }), { x: -1000, z: 3000, half: 6000 });
+  title(ground, { pistes: [{ pts: many }] }), overview(ground, { pistes: [{ pts: many }] });
+});

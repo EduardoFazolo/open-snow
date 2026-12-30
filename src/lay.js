@@ -4,7 +4,8 @@ const points = ({ pistes = [], lifts = [] }) => [...pistes.flatMap(p => p.pts), 
 export function middle(ground, data) {
   let P = points(data);
   if (!P.length) P = [[ground.west, ground.north], [ground.west + ground.w * ground.step, ground.north + ground.h * ground.step]]; // prettier-ignore
-  const [a, b] = [0, 1].map(k => [Math.min(...P.map(p => p[k])), Math.max(...P.map(p => p[k]))]);
+  // One after another: a large resort has 170 000 points, too many to hand to Math.min at once.
+  const [a, b] = [0, 1].map(k => P.reduce((m, p) => [Math.min(m[0], p[k]), Math.max(m[1], p[k])], [Infinity, -Infinity]));
   return { x: (a[0] + a[1]) / 2, z: (b[0] + b[1]) / 2, half: Math.max(a[1] - a[0], b[1] - b[0], 400) / 2 };
 }
 /** Where he begins: the highest point of all runs, or of the lifts. */

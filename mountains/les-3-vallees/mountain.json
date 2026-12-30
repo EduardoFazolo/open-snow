@@ -6,7 +6,12 @@
   "longitude": 6.577,
   "hours": 1,
   "grid": {"parallel": 46.5, "meridian": 3},
-  "maps": { "wide": [200, 0.07], "far": [-10, 0.075] },
+  "treeline": 2200,
+  "own": ["species.png"],
+  "maps": { "wide": [200, 0.07], "far": [-10, 0.075],
+    "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
+  },
+  "title": { "from": [5200, 2600, -9000], "to": [2400, 2350, -3300], "sway": [260, 40, 380], "turn": 140 },
   "places": [["Val Thorens", 683, 6127], ["Courchevel", 4217, -6952], ["Les Ménuires", -2844, 3355], ["Courchevel Moriond", 5577, -7434], ["Saint-Martin-de-Belleville", -5799, -2686], ["Brides-les-Bains", -1305, -10971], ["Méribel-Mottaret", -124, -2318], ["Bozel", 5006, -10132], ["Méribel", -1050, -5040]],
   "survey": { "crs": 2154, "origin": [980000, 6479000], "near": [972000, 6468000, 988000, 6490000], "heights": [300, 4100], "from": ["ign", "ignplain", "tinitaly", "canopy", "copernicus"] }
 }

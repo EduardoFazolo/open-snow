@@ -6,7 +6,7 @@
   import { open } from '/site/map/map.js';
   const q = new URLSearchParams(location.search), n = k => (q.has(k) ? Number(q.get(k)) : undefined);
   const view = q.has('d') ? { x: n('x'), z: n('z'), d: n('d'), a: n('a'), p: n('p') } : null;
-  const map = (window.map = await open(document.querySelector('#c'), q.get('m') ?? 'les-2-alpes', { hour: n('hour') ?? 15, lens: n('lens') ?? 0, view, words: q.get('words') !== '0' }));
+  const map = (window.map = await open(document.querySelector('#c'), q.get('m') ?? 'les-2-alpes', { hour: n('hour') ?? 15, lens: n('lens') ?? 0, least: n('least') ?? 0.2, view, words: q.get('words') !== '0' }));
   map.on('ready', () => (window.ready = performance.now()));
   map.on('seen', () => (window.seen = performance.now()));
 </script>

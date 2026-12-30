@@ -56,8 +56,9 @@ ${CAMERA}${LIGHT}void main(){ vec2 dX=dFdx(vT),dY=dFdy(vT); vec3 c=texture(uPain
   vec3 pass,add; air(vP,d,pass,add); o=vec4(seen(l*pass+add),1); }`];
 // The sky, and under it the plain the land sinks to at the end of its map (tools/map/lib.py), on and on to the horizon: seen from high up the map has no edge.
 export const HEAVEN = [`uniform mat4 uBack3; out vec3 vW; const vec2 C[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3)); void main(){ vec4 q=uBack3*vec4(C[gl_VertexID],1,1); vW=q.xyz/q.w; gl_Position=vec4(C[gl_VertexID],1,1); }`, `
-in vec3 vW; out vec4 o; uniform float uNight,uPlain; ${CAMERA}${LIGHT}
+in vec3 vW; out vec4 o; uniform float uNight,uPlain; uniform sampler2D uSign; uniform vec4 uSigned; ${CAMERA}${LIGHT}
 void main(){ vec3 w=normalize(vW); float c=dot(w,uTo),apart=degrees(acos(clamp(c,-1.,1.)));
   float up=uEyeY-uPlain,hits=w.y*w.y-4.*up*dot(w.xz,w.xz)/${CURVE}.;
   if(w.y<0.&&hits>0.){ float d=2.*up/(sqrt(hits)-w.y); vec3 pass,add; air(w*d,d,pass,add); o=vec4(seen(snow(w,vec2(0),1.)*pass+add),1); return; }
-  vec3 l=dome(vec3(w.x,max(w.y,0.),w.z))+uSun*((.018*exp(-apart*.035)*smoothstep(60.,34.,apart))*mix(1.,.18,uNight)+(3.*exp(-apart*1.1)+.25*exp(-apart*.3))*(1.-uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1); }`];
+  vec3 l=dome(vec3(w.x,max(w.y,0.),w.z))+uSun*((.018*exp(-apart*.035)*smoothstep(60.,34.,apart))*mix(1.,.18,uNight)+(3.*exp(-apart*1.1)+.25*exp(-apart*.3))*(1.-uNight)+mix(900.,14.,uNight)*smoothstep(.9999865,.9999925,c)); o=vec4(seen(l),1);
+  if(uSigned.z>0.){ vec2 q=(vec2(gl_FragCoord.x,uSize.y-gl_FragCoord.y)-uSigned.xy)/uSigned.zw; if(q==clamp(q,0.,1.)){ vec4 s=texture(uSign,q); o.rgb=o.rgb*(1.-s.a)+s.rgb; } } }`]; // a sign in the sky: every mountain stands before it

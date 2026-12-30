@@ -150,3 +150,13 @@ form:after{content:"";position:absolute;left:var(--pad);right:var(--pad);bottom:
 h1{font-size:52px}.four b{font-size:32px}.four div{font-size:18px}.go{font-size:23px}#colours button,.run span,.run small,.to,.kind,#up{font-size:19px}.run b,form{font-size:23px}.run{min-height:62px;grid-template-columns:auto minmax(0,1fr) auto 100px;column-gap:18px}form{height:74px}#one h2{font-size:42px}.fall{font-size:18px}.fall svg{height:120px}footer{font-size:16px}.dot{width:12px;height:12px}.lift{height:3px;width:14px}
 }
 @media(max-height:520px) and (min-width:761px){:root{--pad:24px}#sheet{padding-top:64px}header{gap:12px}h1{font-size:26px}#pick{margin-top:12px}}
+
+/* on somebody else's page (?embed, docs/MAP.md): only the mountain, its name and the hour, and a small word whose map this is */
+.embed #back{display:none}
+.embed #bring{display:block;top:18px;left:18px}
+.embed #put{display:block}
+.embed .away #put,.embed .away #me,.embed .away #grip{display:none}
+.embed #by{position:fixed;z-index:1;right:16px;bottom:12px;font-weight:700;font-size:13px;letter-spacing:.01em}
+.embed #by:hover{text-decoration:underline;text-underline-offset:4px}
+.embed body:not(.held) canvas{pointer-events:none!important;touch-action:auto!important}
+@media(max-width:760px),(max-aspect-ratio:1/1){.embed #put{left:auto;right:16px;top:auto;bottom:calc(100svh - 60px);z-index:3}.embed body:not(.away) #sky,.embed body:not(.away) #by{opacity:0;pointer-events:none}}

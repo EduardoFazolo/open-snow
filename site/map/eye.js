@@ -18,6 +18,7 @@ export class Eye {
   middle = [0, 0]; // where the place one looks at stands in the picture, -1..1 each way: beside the words of the page
   aside = [0, 0]; // and where it is going to
   most = 0; // so far off one may go in any case
+  least = 0.2; // and so flat one may look at the land
   lens = 0; // another opening than the one that fits the screen, in degrees
   moved = true;
   x = 0; y = 0; z = 0; // prettier-ignore
@@ -67,7 +68,8 @@ export class Eye {
     if (f) {
       f.t = min(1, f.t + dt / f.long);
       goal.y = this.height(goal.x, goal.z);
-      const w = f.t ** 3 * (f.t * (f.t * 6 - 15) + 10), A = f.from, B = goal, ratio = log(B.d / A.d), k = 1 + min(abs(ratio) * 0.55, 3), s = ratio > 0 ? w ** k : 1 - (1 - w) ** k, hop = max(0, log((hypot(B.x - A.x, B.z - A.z) * 0.55) / max(A.d, B.d, 1))) * max(sin(PI * w), 0) ** 1.5; // prettier-ignore
+      // w may round to a hair over 1 just before the end, and the powers after it break on that: the picture then stayed empty for good
+      const w = min(1, f.t ** 3 * (f.t * (f.t * 6 - 15) + 10)), A = f.from, B = goal, ratio = log(B.d / A.d), k = 1 + min(abs(ratio) * 0.55, 3), s = ratio > 0 ? w ** k : 1 - (1 - w) ** k, hop = max(0, log((hypot(B.x - A.x, B.z - A.z) * 0.55) / max(A.d, B.d, 1))) * max(sin(PI * w), 0) ** 1.5; // prettier-ignore
       now.d = exp(mix(log(A.d), log(B.d), w) + hop);
       for (const v of ['x', 'y', 'z']) now[v] = mix(A[v], B[v], s);
       now.a = A.a + turn(B.a - A.a) * w;
@@ -89,7 +91,7 @@ export class Eye {
       goal.z = clamp(goal.z, n, s);
       goal.d = clamp(goal.d, NEAR, this.far);
       goal.y += (this.height(goal.x, goal.z) - goal.y) * ease(3, dt);
-      goal.p = clamp(this.steep(goal.d) + this.lean, 0.2, 1.42);
+      goal.p = clamp(this.steep(goal.d) + this.lean, this.least, 1.42);
       const k = ease(this.held ? 26 : 8, dt), was = { ...now }; // prettier-ignore
       for (const v of ['x', 'z', 'p']) now[v] += (goal[v] - now[v]) * k;
       now.y += (goal.y - now.y) * ease(7, dt);
@@ -173,7 +175,7 @@ export class Eye {
   turn(a, p) {
     this.stop();
     this.goal.a += a;
-    this.lean = clamp(this.lean + p, 0.2 - this.steep(this.goal.d), 1.42 - this.steep(this.goal.d));
+    this.lean = clamp(this.lean + p, this.least - this.steep(this.goal.d), 1.42 - this.steep(this.goal.d));
   }
   /** A hand on the map ends a flight where it is. */
   stop() {

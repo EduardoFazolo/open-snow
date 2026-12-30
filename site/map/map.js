@@ -2,9 +2,10 @@
 //   import { open } from './map/map.js';
 //   const map = await open(canvas, 'les-2-alpes', { hour: 15 });
 //   map.fly({ x, z, d, a, p }); map.show(run | lift | null); map.only(['blue'] | null); map.hour = 9.5; map.on('pick', (run | null, place) => ...); map.close();
+// coarse: of the first parcel only the tiles up to this level are taken, for a view that is not the one it was made for. least: so flat the land may be looked at, for a summit against the sky.
 // room(): how many points of the screen lie under words, { left, top, right, bottom }: the mountain stands in the middle of what is left. veiled: nothing is written on it before map.start().
 // Nothing is drawn while nothing moves. How it is made: tools/map/bake.py; how it looks: look.js; its light: light.js.
-import { CURVE, bind, program } from './gl.js';
+import { CURVE, bind, program, texture } from './gl.js';
 import { Eye } from './eye.js';
 import { Light } from './light.js';
 import { HEAVEN, LAND } from './look.js';
@@ -17,8 +18,9 @@ const { ceil, exp, hypot, max, min, round } = Math,
   bytes = async (url, how) => { const r = await fetch(url, how); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.arrayBuffer(); }, // prettier-ignore
   lightBook = () => (lightBook.now ??= bytes(new URL('./light.bin', import.meta.url)).then(unpack));
 /** The first parcel: which tiles there are, and the ones the first view needs, coarse ones first. They are used as they come in. */
-async function parcel(url, asked, head, tile) {
-  const r = await (asked ?? fetch(url, { priority: 'high' }));
+async function parcel(url, asked, head, tile, coarse) {
+  // Every level is some twice the one before it: so much holds all of the coarse ones, and nothing runs on behind the last of them.
+  const r = await (asked ?? fetch(url, { priority: 'high', ...(coarse < 9 && { headers: { range: `bytes=0-${130e3 * 2 ** coarse}` } }) }));
   if (!r.ok) throw new Error(`${url} ${r.status}`);
   const from = r.body.getReader(); // prettier-ignore
   let have = new Uint8Array(0), at = 0; // prettier-ignore
@@ -36,9 +38,12 @@ async function parcel(url, asked, head, tile) {
   };
   const long = new DataView((await next(4)).buffer).getUint32(0, true), told = JSON.parse(new TextDecoder().decode(await unpack(await next(long)))); // prettier-ignore
   head(told);
-  for (let i = 0; i < told.tiles.length; i += 2) tile(told.tiles[i], (await next(told.tiles[i + 1])).buffer);
+  for (let i = 0; i < told.tiles.length; i += 2) {
+    if (parseInt(told.tiles[i]) > coarse) return void from.cancel();
+    tile(told.tiles[i], (await next(told.tiles[i + 1])).buffer);
+  }
 }
-export async function open(canvas, id, { hour = 15, base = '/maps/', view = null, words = true, room = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), veiled = false, lens = 0, about: written0 = null, first: asked = null } = {}) {
+export async function open(canvas, id, { hour = 15, base = '/maps/', view = null, words = true, room = () => ({ left: 0, top: 0, right: 0, bottom: 0 }), veiled = false, lens = 0, least = 0.2, coarse = 99, about: written0 = null, first: asked = null } = {}) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
   if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw Object.assign(new Error('no graphics'), { reason: 'graphics' });
   const small = matchMedia('(pointer:coarse)').matches || min(screen.width, screen.height) < 600, // a phone
@@ -56,7 +61,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
   const near = new Near(gl, small ? 1536 : 2048, () => { due = true; wake(); }); // prettier-ignore
   const mesh = tile(gl, grid),
     sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-  let tiles, about, lit, book, plain, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0; // prettier-ignore
+  let tiles, about, lit, book, plain, set = false, closed = false, frame = 0, then = 0, started = 0, ready = false, due = true, sunny = true, shadeAt = 0, busy = false, long = 0, sign = null; // prettier-ignore
   const wake = () => { if (!frame && !closed && set) frame = requestAnimationFrame(tick); }; // prettier-ignore
   const begun = new Promise((yes, no) => {
     parcel(`${base}${canvas.clientWidth > canvas.clientHeight ? 'wide' : 'tall'}.bin`, asked, told => {
@@ -68,14 +73,14 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       tiles.still = true;
       about = told.about;
       yes();
-    }, (key, b) => tiles.give(key, b)).catch(no).then(() => { if (tiles) (tiles.parcel = due = true), wake(); }); // prettier-ignore; cut off half way: the rest is asked for one by one
+    }, (key, b) => tiles.give(key, b), coarse).catch(no).then(() => { if (tiles) (tiles.parcel = due = true), wake(); }); // prettier-ignore; cut off half way: the rest is asked for one by one
   });
   const written = Promise.resolve(written0 ?? fetch(`${base}map.json`).then(r => r.json())); // names and lines come a moment after the land
   book = new Light(gl, await lightBook(), await begun.then(() => about));
   const eye = new Eye(canvas, (x, z) => tiles.height(x, z), [about.box[0] + 600, about.box[1] + 600, about.box[2] - 600, about.box[3] - 600]),
     marks = new Marks(gl, sheet, eye);
   let clear = room(), before = null; // prettier-ignore
-  eye.lens = lens;
+  Object.assign(eye, { lens, least });
   eye.most = max(about.view.d, about.tall?.d ?? 0) * 1.15;
   const size = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight, k = min(devicePixelRatio || 1, 2); // prettier-ignore
@@ -87,7 +92,8 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     due = true;
     wake();
   };
-  const home = () => ({ ...(eye.aspect < 0.8 && about.tall ? { ...about.tall, d: about.tall.d * max(1, 0.46 / eye.aspect) } : { ...about.view, d: about.view.d * eye.room }), ...view });
+  const whole = () => (eye.aspect < 0.8 && about.tall ? { ...about.tall, d: about.tall.d * max(1, 0.46 / eye.aspect) } : { ...about.view, d: about.view.d * eye.room }),
+    home = () => ({ ...whole(), ...view });
   /** The middle of what is free of words. */
   function beside() {
     const r = room();
@@ -161,6 +167,9 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     u = heaven.use();
     light(u);
     gl.uniform1f(u.uPlain, (plain ??= tiles.height(tiles.root.x0 + 1, tiles.root.z0 + 1)));
+    gl.uniform1i(u.uSign, 13);
+    bind(gl, 13, sign?.t ?? null);
+    gl.uniform4f(u.uSigned, ...(sign ? [sign.x, sign.y, sign.w, sign.h].map(v => (v * canvas.width) / eye.w) : [0, 0, 0, 0]));
     gl.uniform1f(u.uNight, lit.night);
     gl.uniformMatrix4fv(u.uBack3, false, eye.back);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -239,6 +248,7 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
     fly(to, seconds) { const p = eye.fly(to, seconds); touch(); return p; }, // prettier-ignore
     set(to) { eye.set(to); touch(); }, // prettier-ignore
     home() { return map.fly(home()); }, // prettier-ignore
+    whole, // the view of the whole resort, whatever it was opened with
     turn(a, p = 0) { eye.turn(a, p); touch(); }, // prettier-ignore
     zoom(k) { eye.zoom(k); touch(); }, // prettier-ignore
     /** What is written on the mountain comes up now. */
@@ -249,8 +259,36 @@ export async function open(canvas, id, { hour = 15, base = '/maps/', view = null
       due = true;
       wake();
     },
+    /** And goes away again. */
+    hush() {
+      veiled = true;
+      started = 0;
+      marks.lit = marks.over = null;
+      for (const n of marks.names) n.a = 0;
+      sheet.getContext('2d').clearRect(0, 0, sheet.width, sheet.height);
+      due = true;
+      wake();
+    },
+    /** Something written on the sky, behind every mountain: { picture, x, y, w, h } in points of the page, later only what changes; null: nothing. */
+    sign(s) {
+      if (s?.picture && s.picture !== sign?.picture) {
+        const t = sign?.t ?? texture(gl, { smooth: true });
+        bind(gl, 13, t);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, s.picture);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        sign = { ...s, t };
+      } else if (s) sign && Object.assign(sign, s);
+      else if (sign) gl.deleteTexture(sign.t), (sign = null);
+      due = true;
+      wake();
+    },
+    /** Another opening of the camera, in degrees; 0: the one that fits the screen. */
+    set lens(v) { eye.lens = v; eye.size(eye.w, eye.h); due = true; wake(); }, // prettier-ignore
     /** Only these colours; null: all of them. */
     only(levels) { marks.only = levels; wording = due = true; wake(); }, // prettier-ignore
+    /** The run at a place of the picture, or null: for a page whose map lies behind other things and gets no hands. */
+    find(x, y) { return (marks.data && marks.find(x, y, small ? 22 : 14)?.run) || null; }, // prettier-ignore
     /** Lights up a run without going there. */
     light(o) { marks.over = o; wording = due = true; wake(); }, // prettier-ignore
     /** Where the visitor stands: { x, z, r }, r metres sure; null: not known. */

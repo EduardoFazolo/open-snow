@@ -13,6 +13,7 @@ const $ = q => document.querySelector(q),
   q = new URLSearchParams(location.search),
   id = q.get('m') ?? ready[0]?.id,
   card = ready.find(m => m.id === id),
+  inside = q.has('embed'), // on somebody else's page (docs/MAP.md): no way back, the words put away, and the wheel and one finger go on moving their page until the map is touched
   sheet = $('#sheet'),
   side = $('#side'),
   low = matchMedia('(max-width:760px),(max-aspect-ratio:1/1)'), // a sheet from below, else a column
@@ -236,7 +237,7 @@ function down() {
 side.addEventListener('scroll', () => body.classList.toggle('up', side.scrollTop > innerHeight * 0.3), { passive: true });
 $('#grip')?.addEventListener('click', () => (side.scrollTop > 40 ? down() : up(all.hidden ? sheet : all.querySelector('#pick'))));
 others.addEventListener('focusin', e => e.target.type === 'search' && low.matches && matchMedia('(pointer:coarse)').matches && up(others)); // the keys of a phone lie over the lower half
-const room = () => (low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 40 });
+const room = () => (inside && body.classList.contains('away') ? { left: 0, right: 0, top: 84, bottom: 40 } : low.matches ? { left: 0, right: 0, top: 70, bottom: innerHeight - Math.max(sheet.getBoundingClientRect().top, innerHeight * 0.35) } : { left: body.classList.contains('away') ? 0 : sheet.getBoundingClientRect().right, right: 0, top: 40, bottom: 40 });
 function away(on) {
   body.classList.toggle('away', on);
   side.inert = on;
@@ -244,7 +245,15 @@ function away(on) {
 }
 $('#put').addEventListener('click', () => (away(true), $('#bring').focus({ preventScroll: true })));
 $('#bring').addEventListener('click', () => away(false));
-low.addEventListener('change', () => away(false));
+low.addEventListener('change', () => away(inside));
+if (inside && card) {
+  away(true);
+  body.append(make('a', { id: 'by', href: '/home.html', textContent: say.name }));
+  const hold = on => body.classList.toggle('held', on); // a map nobody has touched yet is a picture: their page scrolls over it
+  addEventListener('pointerup', e => e.target.closest('a') || hold(true));
+  addEventListener('blur', () => hold(false));
+  document.addEventListener('pointerleave', e => e.pointerType === 'mouse' && hold(false));
+}
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') input.value && document.activeElement === input ? clear.click() : chosen ? choose(null) : others.hidden ? document.activeElement?.blur() : other(false);

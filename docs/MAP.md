@@ -12,6 +12,7 @@ The bar: beside the game's own map (key M) nobody can say which is which from ha
 | `tall.bin`, `wide.bin` | which tiles there are, and those the first view needs, coarse ones first (`first.mjs`) | release |
 | `t/<level>/<x>_<y>.bin` | every tile by itself (`bake.py`) | release |
 | `wide`, `tall`, `card`, `map`, `maptall.webp`, `still.json` | the front page, and the still picture for a browser without WebGL 2 (`site/still.js`) | yes |
+| `front`, `fronttall.webp`, `lines.svg` | only for the one mountain of the first screen: its summit cut out against nothing, and as lines of equal height (`tools/site/front.mjs`) | yes |
 
 Les 2 Alpes: 1329 tiles, 44 MB; a phone takes 3 MB for its first view, picture and program and all.
 The pieces lie in the release `data`, one file a mountain; `data/tiles.json` names the version (`tools/map/tiles.mjs`). `node tools/data.mjs get` brings the first mountain, `get <id>` or `get all` others, `put` uploads what was baked anew.
@@ -29,15 +30,27 @@ The pieces lie in the release `data`, one file a mountain; `data/tiles.json` nam
 - **Lines and names** (`marks.js`): lines lie on the snow and go behind a ridge; names stand on a sheet over it, never on each other and never under the words of the page. Which summit goes first where there is no room for all: the one whose next higher neighbour is furthest away (`site/summits.js`, the game's own map does the same), so passes and shoulders wait behind the summits everybody knows. A tour on skins (`skitour`) is off-piste on both maps however it is graded, and counts neither as a run nor for the highest point.
 - **Where am I** (`me` in `site/mountain.js`, phones only): longitude and latitude become metres by six numbers each (`globe` in `about.py`, right to a few metres within the box). It is asked for when the button is touched, stays in the page, and stops while nobody looks.
 
+## On another page
+Whoever wants the map on a page of their own puts one line there; nothing else is needed, no key and no program of theirs:
+```html
+<iframe src="https://<where Open Snow lives>/map.html?m=zermatt&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>
+```
+`m` is any id of `site/ready.json`. `embed` leaves out the way back and puts the words away (its name brings them), opens every link in a new window and writes a small "Open Snow" at the edge. Until somebody touches or clicks the map, the wheel and a finger go on moving the page round it; when the mouse leaves, it is a picture again. Everything else of the address works too: `&hour=9.5`, `&run=<name>`. `allow="geolocation"` is only for "Where am I" on phones and may be left out.
+The front page shows it on a drawn page with exactly this line; `site.mjs <port> <prefix> embed` puts it on a page of another address and tries it with wheel, mouse and thumb.
+
+For a page of our own the map is one call, `open(canvas, id, { ... })` in `site/map/map.js`; the options stand at its top. The front page uses `lens` and `least` (a summit against the sky), `coarse` (only the first tiles of the parcel, for a view it was not made for), `hush()` and `start()` (words off and on), `sign()` (something written on the sky, behind the mountains) and `find(x, y)` (the run at a place of the picture).
+
 ## Another mountain
 It has to stand in the game first (docs/MOUNTAINS.md). With your server on `<port>`:
 ```sh
 bash tools/map/make.sh <port> <id>      # some 15 minutes, most of it the game painting the ground
+bash tools/turn.sh node tools/site/front.mjs <port>      # half a minute: which mountain the first screen of the website shows, and its picture
 node tools/data.mjs put                 # for those who may; then commit
 ```
 Nothing in `site/` or `tools/map/` names a mountain. First views come by rule (`seat` in `about.py`): the whole resort, on a phone with its long side upright.
 
 ## Checks
+- `bash tools/turn.sh node tools/check/site.mjs <port> <prefix> home,parts,embed [phone,wide,tall,small,pad]`: the search, the front page from top to bottom, the map on a page of somebody else.
 - `bash tools/turn.sh node tools/check/site.mjs <port> <prefix> map,flat,hands`: the page with a thumb, a mouse and keys; the still picture; pushing, pinching, turning, tilting, and how long every picture took.
 - `tools/map/try.html?x=&z=&d=&a=&hour=`: the map alone, to hold it beside the game.
 - Test a poor line (1.6 Mbit/s) and a line that is cut, not only localhost: both hung once.

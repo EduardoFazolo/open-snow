@@ -8,7 +8,10 @@ import { uniform } from './shared.js';
 
 const SLOTS = 2048, // pictures held on the graphics chip at once
   SPAN = 512, // metres of the map that says where walls take over; it wraps round
-  LIMIT = [45, 100, 260]; // how far each fineness reaches: corners every 25 cm, 50 cm, 1 m
+  LIMIT = [45, 100, 260], // how far each fineness reaches: corners every 25 cm, 50 cm, 1 m
+  TILE = 8, // a mesh is drawn in tiles of so many squares each way
+  ROOM = 32768, // tiles of one fineness in one picture
+  ROW = 7; // numbers that describe a tile
 const helpers = /* wgsl */ `
 fn wallAt(pics: ptr<storage, array<u32>, read>, slot: i32, q: vec2<i32>) -> vec2<f32> { let c = clamp(q, vec2<i32>(0), vec2<i32>(95)); let i = c.y * 96 + c.x; let v = pics[slot * 4608 + (i >> 1)]; let a = select(v & 0xffffu, v >> 16u, (i & 1) == 1); let s = a >> 13u; return vec2<f32>(f32(a & 8191u), select(f32(s) / 6.0, 9.0, s == 7u)); } // how far out, how snowy; 9 = the folded edge of a lip
 `;
@@ -54,6 +57,68 @@ ${helpers.replace('wallAt', 'wallAt4')}`);
 export const fold = wgslFn(`fn wallFold(n: vec3<f32>) -> vec2<f32> { let e = n.xz / (abs(n.x) + abs(n.y) + abs(n.z)); let w = (1.0 - abs(e.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0)); return select(w, e, n.y >= 0.0); }`);
 export const unfold = wgslFn(`fn wallUnfold(e: vec2<f32>) -> vec3<f32> { let y = 1.0 - abs(e.x) - abs(e.y); let w = (1.0 - abs(e.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0)); let q = select(w, e, y >= 0.0); return normalize(vec3<f32>(q.x, y, q.y)); }`);
 
+/** The two ways along a wall's picture, as `wallCorner` has them; the third is A, out of the rock. */
+const ways = A => {
+  const l = Math.hypot(A[0], A[2]),
+    U = [A[2] / l, 0, -A[0] / l];
+  return [U, [A[1] * U[2], A[2] * U[0] - A[0] * U[2], -A[1] * U[0]], A];
+};
+/**
+ * The tiles of a wall that can show anything, for each fineness: rows of its number, its middle in the world, and half its size along U, V and A.
+ * Most of a picture is empty or belongs to the next cube. Drawn all the same, each of those squares was filled and thrown away point by point: nine in ten on a steep slope.
+ * pic: the n x n spots as they stand in the file. C: middle of the cube. half: how far from it rock still counts.
+ */
+export function tilesOf(pic, n, C, A, half) {
+  const B = Math.ceil(n / 4), // first the picture in blocks of four spots: lowest, highest, is there the fold of a lip
+    low = new Uint16Array(B * B).fill(65535),
+    high = new Uint16Array(B * B),
+    lips = new Uint8Array(B * B),
+    W = ways(A);
+  for (let j = 0, i1 = 0; j < n; j++)
+    for (let i = 0; i < n; i++, i1++) {
+      const a = pic[i1];
+      if (!a) continue;
+      const k = (j >> 2) * B + (i >> 2),
+        h = a & 8191;
+      if (a >> 13 === 7) lips[k] = 1;
+      if (!h) continue;
+      if (h < low[k]) low[k] = h;
+      if (h > high[k]) high[k] = h;
+    }
+  return LIMIT.map((_, l) => {
+    const span = TILE << l,
+      more = l ? (1 << l) + 1 : 0, // a coarse corner on an empty spot looks this far for rock
+      rows = [];
+    for (let ty = 0; ty * span < n - 1; ty++)
+      for (let tx = 0; tx * span < n - 1; tx++) {
+        const x0 = tx * span,
+          y0 = ty * span,
+          x1 = Math.min(n - 1, x0 + span),
+          y1 = Math.min(n - 1, y0 + span);
+        let lo = 65535,
+          hi = 0,
+          lip = 0;
+        for (let j = Math.max(0, y0 - more) >> 2, je = Math.min(n - 1, y1 + 1 + more) >> 2; j <= je; j++)
+          for (let i = Math.max(0, x0 - more) >> 2, ie = Math.min(n - 1, x1 + 1 + more) >> 2; i <= ie; i++) {
+            const k = j * B + i;
+            if (low[k] < lo) lo = low[k];
+            if (high[k] > hi) hi = high[k];
+            lip |= lips[k];
+          }
+        if (!hi) continue; // no rock
+        const a0 = (lo - 4096) * 0.003 - (lip ? 0.2 : 0),
+          a1 = (hi - 4096) * 0.003,
+          c = [(x0 + x1 + 1 - n) / 8, (y0 + y1 + 1 - n) / 8, (a0 + a1) / 2],
+          size = [(x1 - x0) / 8 + 0.05, (y1 - y0) / 8 + 0.05, (a1 - a0) / 2 + 0.05],
+          at = [0, 1, 2].map(e => W[0][e] * c[0] + W[1][e] * c[1] + W[2][e] * c[2]);
+        // Beyond its cube the next picture carries on; only a lip goes further.
+        if (!lip && at.some((v, e) => Math.abs(v) - Math.abs(W[0][e]) * size[0] - Math.abs(W[1][e]) * size[1] - Math.abs(W[2][e]) * size[2] > half)) continue;
+        rows.push(ty * 16 + tx, C[0] + at[0], C[1] + at[1], C[2] + at[2], ...size);
+      }
+    return Float32Array.from(rows);
+  });
+}
+
 const W1 = new Float64Array(4),
   W2 = new Float64Array(4),
   D1 = new Float64Array(4),
@@ -76,6 +141,7 @@ export class Walls {
   #mask = new Uint8Array(SPAN * SPAN);
   #boxes = new Float32Array(SLOTS * 3);
   #pics = 0; // where the pictures begin in a square's bytes
+  #tiles = new Array(SLOTS); // of every slot, once it has been looked through
   /** read(from, to): a stretch of walls.bin, as a promise. Only what lies round the rider is ever in memory. */
   constructor(index, read, focus) {
     Object.assign(this, { index, read, focus });
@@ -89,10 +155,11 @@ export class Walls {
       head = storage(this.head, 'vec4', SLOTS * 2).toReadOnly(),
       half = index.cube / 2 + 0.3;
     const build = (limit, l, depth) => {
-      const g = sheet(n, 2 ** l),
-        slot = attribute('slot', 'float'),
-        list = new THREE.InstancedBufferAttribute(new Float32Array(SLOTS), 1).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('slot', list);
+      const g = sheet(TILE, 2 ** l),
+        tile = attribute('tile', 'float').toInt(), // slot, row and column in one number
+        slot = tile.shiftRight(8).toFloat(),
+        list = new THREE.InstancedBufferAttribute(new Float32Array(ROOM), 1).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('tile', list);
       const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }),
         at = varyingProperty('vec4', 'vWallAt'),
         C = head.element(slot.toInt().mul(2)).xyz,
@@ -103,7 +170,8 @@ export class Walls {
         vG = varyingProperty('vec2', 'vWallG'),
         vO = varyingProperty('vec3', 'vWallO'); // from the middle of its cube: next to the camera the places on the map are too coarse to see which way a pixel faces
       m.positionNode = Fn(() => {
-        const p = cornerFn({ g: positionGeometry.xy, slot, cell: 2 ** l, limit, eye: this.eye, C, A, pics }).toVar();
+        const g = positionGeometry.xy.add(vec2(tile.bitAnd(15), tile.shiftRight(4).bitAnd(15)).mul(TILE * 2 ** l)).min(n - 1),
+          p = cornerFn({ g, slot, cell: 2 ** l, limit, eye: this.eye, C, A, pics }).toVar();
         at.assign(p);
         const U = vec3(A.z, 0, A.x.negate()).normalize(), o = p.xyz.sub(C);
         vO.assign(o);
@@ -195,10 +263,41 @@ export class Walls {
             far = Math.hypot(x - sun.x * up, y - sun.y * up, z - sun.z * up);
           if (far > (near ? 23 : half * 1.42) + r) continue; // the fine picture is read within 18 m, and moves on after 4.5
           const l = near ? (Math.hypot(x, y, z) < 14 ? 0 : 1) : Math.hypot(x, y, z) < 60 ? 1 : 2;
-          this.throwers[l].list.array[fill[l]++] = s;
+          this.#lay(this.throwers, fill, l, s);
         }
     this.#show(this.throwers, fill);
     this.fresh = false;
+  }
+  /** Puts the tiles of one wall that can be seen on the list. planes: what they must stand inside of, or none. */
+  #lay(meshes, fill, l, s, planes, r) {
+    const out = meshes[l].list.array,
+      rows = (this.#tiles[s] ??= this.#look(s))?.[l];
+    if (!rows) {
+      const n = Math.ceil((this.index.n - 1) / (TILE << l)); // not looked through yet: all of it
+      for (let j = 0; j < n; j++) for (let i = 0; i < n && fill[l] < ROOM; i++) out[fill[l]++] = s * 256 + j * 16 + i;
+      return;
+    }
+    const cut = []; // the planes that go through this wall, with how far a tile reaches along each for every metre of its size
+    if (planes) {
+      const H = this.head.array.subarray(s * 8, s * 8 + 7),
+        W = ways(H.subarray(4));
+      for (let k = 0; k < 20; k += 4) {
+        const [x, y, z, w] = [planes[k], planes[k + 1], planes[k + 2], planes[k + 3]];
+        if (x * H[0] + y * H[1] + z * H[2] + w < r) cut.push([x, y, z, w, ...W.map(v => Math.abs(v[0] * x + v[1] * y + v[2] * z))]);
+      }
+    }
+    next: for (let i = 0; i < rows.length && fill[l] < ROOM; i += ROW) {
+      for (const p of cut) if (p[0] * rows[i + 1] + p[1] * rows[i + 2] + p[2] * rows[i + 3] + p[3] < -p[4] * rows[i + 4] - p[5] * rows[i + 5] - p[6] * rows[i + 6]) continue next;
+      out[fill[l]++] = s * 256 + rows[i];
+    }
+  }
+  #looks = 0; // walls looked through since the last picture: a square brings thirty at once
+  #look(s) {
+    if (this.#looks > 7) return null;
+    this.#looks++;
+    const { n, cube } = this.index,
+      H = this.head.array;
+    return tilesOf(new Uint16Array(this.pics.array.buffer, s * n * n * 2, n * n), n, H.subarray(s * 8, s * 8 + 3), H.subarray(s * 8 + 4, s * 8 + 7), cube / 2 + 0.3);
   }
   #show(meshes, fill) {
     meshes.forEach(({ mesh, list }, l) => {
@@ -243,6 +342,7 @@ export class Walls {
       const s = this.#free.pop(),
         o = this.#pics + k * size;
       slots.push(s);
+      this.#tiles[s] = null;
       const h = new Float32Array(bytes.slice(o, o + 32));
       this.head.array.set([h[0], h[1], h[2], 0, h[3], h[4], h[5], 0], s * 8);
       this.#boxes.set(h.subarray(0, 3), s * 3);
@@ -263,6 +363,7 @@ export class Walls {
   /** Bring in what comes near, drop what is far, and list what the lens can see. planes: from the far ground's own test. */
   update(eye, planes) {
     this.eye.value.copy(eye);
+    this.#looks = 0;
     const f = this.focus.value,
       S = this.index.square,
       off = sq => Math.max(sq[0] - f.x, f.x - sq[0] - S, sq[1] - f.y, f.y - sq[1] - S);
@@ -329,22 +430,20 @@ export class Walls {
           if (this.hides?.(eye, x, y, z, r)) continue; // behind a ridge
           const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r,
             l = d < LIMIT[0] * 0.94 ? 0 : d < LIMIT[1] * 0.94 ? 1 : 2;
-          this.meshes[l].list.array[fill[l]++] = s;
+          this.#lay(this.meshes, fill, l, s, planes, r);
         }
     this.#show(this.meshes, fill);
     this.count = fill;
   }
 }
+/** A mesh of n x n squares, `step` spots wide each. */
 function sheet(n, step) {
-  const at = [];
-  for (let i = 0; i < n - 1; i += step) at.push(i);
-  at.push(n - 1);
-  const m = at.length,
+  const m = n + 1,
     v = new Float32Array(m * m * 3),
     idx = [];
-  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) v.set([at[i], at[j], 0], (j * m + i) * 3);
-  for (let j = 0; j < m - 1; j++)
-    for (let i = 0; i < m - 1; i++) {
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) v.set([i * step, j * step, 0], (j * m + i) * 3);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
       const a = j * m + i,
         b = a + 1,
         c = a + m,

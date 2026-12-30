@@ -66,6 +66,7 @@ function frame(runs, { left, right, top, bottom, along, a }) {
   let m;
   for (let i = 0; i < 60; i++) {
     m = place();
+    if (all.some(([x, y, z]) => m[3] * x + m[7] * y + m[11] * z + m[15] < s.d * 0.15)) { s.d *= 1.25; continue; } // prettier-ignore, a run beside or behind the camera has no place in the picture: step back first
     const P = all.map(q => put(m, q)), box = [0, 1].map(k => { const v = P.map(q => q[k]).sort((a, b) => a - b); return [v[(v.length * 0.07) | 0], v[(v.length * 0.93) | 0]]; }); // prettier-ignore, one run far off does not push all others away
     s.d *= max((box[0][1] - box[0][0]) / (right - left), (box[1][1] - box[1][0]) / (top - bottom)) ** 0.5;
     const r = ((box[0][0] + box[0][1] - left - right) / 2) * s.d * 0.3 * cam.aspect, f = ((box[1][0] + box[1][1] - top - bottom) / 2) * s.d * 0.4; // prettier-ignore

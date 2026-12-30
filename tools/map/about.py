@@ -55,6 +55,15 @@ def landmarks(land, runs):
     return out
 
 
+def picture(at, d, a, p, high, lens, aspect):
+    """From a point of the land to its place in the picture, -1..1 to the right and upwards."""
+    o = np.array([at[0] - np.sin(a) * np.cos(p) * d, high(at[None])[0] + np.sin(p) * d, at[1] + np.cos(a) * np.cos(p) * d])
+    f = np.array([at[0], o[1] - np.sin(p) * d, at[1]]) - o
+    f /= np.linalg.norm(f)
+    right, t = np.array([-f[2], 0, f[0]]) / np.hypot(f[0], f[2]), np.tan(np.radians(lens / 2))
+    return lambda v: ((v - o) @ right / ((v - o) @ f) / t / aspect, (v - o) @ np.cross(right, f) / ((v - o) @ f) / t)
+
+
 def seat(runs, high, lens, aspect, box, a=None, p=0.9, marks=()):
     """Where one stands to have the runs in the given part of the picture (-1..1: left, right, bottom, top), as near as that allows. Without a: so that the resort is longest upwards, uphill. marks: summits that must be in it too."""
     q = np.concatenate([np.array(r["pts"], "f8") for r in runs if r["level"] != "free"])
@@ -64,20 +73,36 @@ def seat(runs, high, lens, aspect, box, a=None, p=0.9, marks=()):
         axis = np.arctan2(2 * (x * z).sum(), (x * x - z * z).sum()) / 2
         up = np.sign(((np.cos(axis) * x + np.sin(axis) * z) * (q[:, 1] - c[1])).sum()) or 1
         a = float(np.arctan2(np.cos(axis) * up, -np.sin(axis) * up))
-    t, d, at = np.tan(np.radians(lens / 2)), 9000.0, np.array([c[0], c[2]])
+    d, at = 9000.0, np.array([c[0], c[2]])
     for _ in range(80):
-        o = np.array([at[0] - np.sin(a) * np.cos(p) * d, high(at[None])[0] + np.sin(p) * d, at[1] + np.cos(a) * np.cos(p) * d])
-        f = np.array([at[0], o[1] - np.sin(p) * d, at[1]]) - o
-        f /= np.linalg.norm(f)
-        right = np.array([-f[2], 0, f[0]]) / np.hypot(f[0], f[2])
-        put = lambda v: (v @ right / (v @ f) / t / aspect, v @ np.cross(right, f) / (v @ f) / t)
-        s = [np.percentile(k, (5, 95)) for k in put(q - o)]
+        put = picture(at, d, a, p, high, lens, aspect)
+        s = [np.percentile(k, (5, 95)) for k in put(q)]
         if len(marks):
-            s = [np.array([min(k[0], m.min() - more), max(k[1], m.max() + more)]) for k, m, more in zip(s, put(marks - o), (0.14, 0))]  # its name has a width
+            s = [np.array([min(k[0], m.min() - more), max(k[1], m.max() + more)]) for k, m, more in zip(s, put(marks), (0.14, 0))]  # its name has a width
         d *= max((s[0][1] - s[0][0]) / (box[1] - box[0]), (s[1][1] - s[1][0]) / (box[3] - box[2])) ** 0.5
         r, u = (s[0].sum() - box[0] - box[1]) / 2 * d * 0.3 * aspect, (s[1].sum() - box[2] - box[3]) / 2 * d * 0.4
         at += [np.cos(a) * r + np.sin(a) * u, np.sin(a) * r - np.cos(a) * u]
     return {"x": round(float(at[0])), "z": round(float(at[1])), "d": round(d), "a": round(a, 3), "p": p}
+
+
+def with_villages(runs, high, spots, lens, aspect, box, a=None, p=0.9, marks=()):
+    """The seat from which one also sees where people stay: villages with a run or a lift beside them, as they stand in mountain.json. For the first of them the eye goes back up to half as far again, for every other one a tenth; what costs more stays out."""
+    q, marks = np.concatenate([np.array(r["pts"], "f8") for r in runs if r["level"] != "free"]), list(marks)
+    best, chief = seat(runs, high, lens, aspect, box, a, p, np.array(marks, "f8").reshape(-1, 3)), True
+    for s in spots:
+        v = np.array([s["x"], s["y"], s["z"]], "f8")
+        if np.hypot(q[:, 0] - v[0], q[:, 2] - v[2]).min() > 700:
+            continue
+        x, y = picture(np.array([best["x"], best["z"]], "f8"), best["d"], best["a"], best["p"], high, lens, aspect)(v)
+        if box[0] < x < box[1] and box[2] - 0.05 < y < box[3] + 0.2:
+            chief = False
+            continue
+        got = seat(runs, high, lens, aspect, box, a, p, np.array([*marks, v]))
+        if got["d"] < best["d"] * (1.5 if chief else 1.1):
+            best = got
+            marks.append(v)
+        chief = False
+    return best
 
 
 def globe(survey, box):
@@ -191,8 +216,8 @@ def main():
         "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": hours, "grid": about.get("grid"), **({"hour": hour} if hour != 15 else {}),
         "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box],
         "globe": globe(about["survey"], land.box),
-        "view": about.get("overview") or seat(runs, high, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),
-        "tall": seat(runs, high, 62, 0.46, (-0.84, 0.84, -0.56, 0.56), marks=np.array([[p["x"], p["ele"], p["z"]] for p in great], "f8").reshape(-1, 3)),
+        "view": about.get("overview") or with_villages(runs, high, spots, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),
+        "tall": with_villages(runs, high, spots, 62, 0.46, (-0.84, 0.84, -0.56, 0.56), marks=[[p["x"], p["ele"], p["z"]] for p in great]),
         "runs": runs, "lifts": lifts, "peaks": peaks, "places": spots,
     }  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)

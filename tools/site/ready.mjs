@@ -19,7 +19,7 @@ const read = f => JSON.parse(readFileSync(f, 'utf8')),
     for (const r of m.runs) if (r.level !== 'free') km[['green', 'blue', 'red', 'black'].indexOf(r.level)] += r.len / 1000;
     return {
       id, name: m.name, land: m.country, lat: +m.lat.toFixed(3), lon: +m.lon.toFixed(3), top: m.top, base: m.base, lifts: m.lifts.length, runs: m.runs.filter(r => r.level !== 'free').length, km: km.map(k => +k.toFixed(1)),
-      long: Math.round(km.reduce((a, b) => a + b)), hours: existsSync(own) ? read(own).hours : undefined, play: play.includes(id), holds: held(m), pictures: ['wide', 'tall', 'card', 'map', 'maptall'].filter(k => existsSync(`public/maps/${id}/${k}.webp`)),
+      long: Math.round(km.reduce((a, b) => a + b)), hours: existsSync(own) ? read(own).hours : undefined, hour: m.hour, play: play.includes(id), holds: held(m), pictures: ['wide', 'tall', 'card', 'map', 'maptall'].filter(k => existsSync(`public/maps/${id}/${k}.webp`)),
     }; // prettier-ignore
   });
 writeFileSync('site/ready.json', '[\n' + list.map(m => '  ' + JSON.stringify(m)).join(',\n') + '\n]\n');

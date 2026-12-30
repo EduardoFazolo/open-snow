@@ -369,7 +369,7 @@ const told = new Promise(r => (known = r)),
     setTimeout(() => lost || ($('#note').textContent = ''), 600); // two ask at once: the words stay until nobody waits any more, or they blink
   };
 async function open() {
-  sky = new DayRing($('#sky'), { about: card, hour: +(q.get('hour') ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore
+  sky = new DayRing($('#sky'), { about: card, hour: +(q.get('hour') ?? card?.hour ?? 15), set: h => { if (map) map.hour = h; } }); // prettier-ignore
   measure();
   const map3d = (async () => {
     if (q.has('still')) return flat();

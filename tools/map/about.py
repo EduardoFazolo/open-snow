@@ -96,6 +96,30 @@ def globe(survey, box):
     return {"at": at, "x": [round(float(c), 2) for c in way[0]], "z": [round(float(c), 2) for c in way[1]]}
 
 
+def sun(hour, at, hours, grid, day=358):
+    """Towards the sun on the map (x, up, z) by local clock time on 24 December; as src/daytime.js has it."""
+    lat, r = np.radians(at["latitude"]), np.pi / 180
+    b, dec = 2 * np.pi * (day - 81) / 364, -23.44 * r * np.cos(2 * np.pi * (day + 10) / 365.25)
+    late = 9.87 * np.sin(2 * b) - 7.53 * np.cos(b) - 1.5 * np.sin(b)
+    turn = (hour - hours + at["longitude"] / 15 + late / 60 - 12) * 15 * r
+    east, north = -np.cos(dec) * np.sin(turn), np.sin(dec) * np.cos(lat) - np.cos(dec) * np.sin(lat) * np.cos(turn)
+    way = np.arctan2(east, north) - (np.sin(grid["parallel"] * r) * (at["longitude"] - grid["meridian"]) * r if grid else 0)
+    flat = np.hypot(east, north)
+    return np.array([np.sin(way) * flat, np.sin(lat) * np.sin(dec) + np.cos(lat) * np.cos(dec) * np.cos(turn), -np.cos(way) * flat])
+
+
+def opens(runs, high, at, hours):
+    """The hour the map opens at: the middle of the afternoon, 15 o'clock in the Alps, half an hour or more earlier where the clocks run ahead of the sun; the morning where the runs get a fifth more sun then."""
+    p = np.concatenate([np.array(q, "f8")[:, [0, 2]] for r in runs if r["level"] != "free" for q in r.get("parts", [r["pts"]])])
+    e, s = np.array([25.0, 0]), np.array([0, 25.0])
+    n = np.stack([high(p - e) - high(p + e), np.full(len(p), 50.0), high(p - s) - high(p + s)], 1)
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    late, early = (round((h + hours - at["longitude"] / 15) * 2) / 2 for h in (14.4, 9.6))
+    lit = lambda h: np.maximum(n @ sun(h, at, hours, at.get("grid")), 0).mean()
+    print(f"sun on the runs: {lit(early):.2f} at {early}, {lit(late):.2f} at {late}")
+    return early if lit(early) > 1.2 * lit(late) else 15 if abs(late - 15) <= 0.5 else late
+
+
 def main():
     id = sys.argv[1]
     out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else REPO / "public" / "maps" / id
@@ -161,8 +185,10 @@ def main():
     great = landmarks(land, runs)
     peaks = [{"name": p["name"], "ele": round(float(p.get("ele") or 0)), "x": round(p["x"]), "y": place(p["x"], p["z"]), "z": round(p["z"])} | ({"great": 1} if any(p["name"] == q["name"] for q in great) else {}) for p in land.resort.get("peaks", [])]
     spots = [{"name": n, "x": round(x), "y": place(x, z), "z": round(z)} for n, x, z in about.get("places", [])]
+    hours = about.get("hours", round(about["longitude"] / 15))
+    hour = opens(runs, high, about, hours)
     told = {
-        "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": about.get("hours", round(about["longitude"] / 15)), "grid": about.get("grid"),
+        "id": id, "name": about["name"], "country": about.get("country", "FR"), "lat": about["latitude"], "lon": about["longitude"], "hours": hours, "grid": about.get("grid"), **({"hour": hour} if hour != 15 else {}),
         "top": round(max(ends)), "base": round(min(ends)), "low": 1290 + about["treeline"] - 2000, "box": [round(v) for v in land.box],
         "globe": globe(about["survey"], land.box),
         "view": about.get("overview") or seat(runs, high, 50, 1.3, (-0.9, 0.9, -0.8, 0.7), -0.35, 0.8),

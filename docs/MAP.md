@@ -47,7 +47,7 @@ bash tools/map/make.sh <port> <id>      # some 15 minutes, most of it the game p
 bash tools/turn.sh node tools/site/front.mjs <port>      # half a minute: which mountain the first screen of the website shows, and its picture
 node tools/data.mjs put                 # for those who may; then commit
 ```
-Nothing in `site/` or `tools/map/` names a mountain. First views come by rule (`seat` in `about.py`): the whole resort, on a phone with its long side upright.
+Nothing in `site/` or `tools/map/` names a mountain. First views come by rule (`seat` in `about.py`): the whole resort, on a phone with its long side upright. So does the hour the map opens at (`opens` in `about.py`, `hour` in `map.json` where it is not 15): the middle of the afternoon, or the morning where the runs get a fifth more sun then (Jackson Hole faces east).
 
 ## Checks
 - `bash tools/turn.sh node tools/check/site.mjs <port> <prefix> home,parts,embed [phone,wide,tall,small,pad]`: the search, the front page from top to bottom, the map on a page of somebody else.

@@ -10,6 +10,6 @@ $python tools/map/bake.py "$id" "$work"
 $python tools/map/about.py "$id"
 chrome tools/map/first.mjs "$port" "$id"
 chrome tools/site/pictures.mjs "$port" "$id" "$hour"
-chrome tools/site/pictures.mjs "$port" "$id" 15.2 "public/maps/$id" map,maptall
+chrome tools/site/pictures.mjs "$port" "$id" "$(node -p "(JSON.parse(require('fs').readFileSync('public/maps/$id/map.json')).hour ?? 15) + 0.2")" "public/maps/$id" map,maptall
 node tools/site/ready.mjs
 echo "the map of $id is ready: look at http://localhost:$port/map.html?m=$id, then node tools/data.mjs put, and commit"

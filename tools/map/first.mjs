@@ -32,7 +32,7 @@ try {
     page.on('pageerror', e => !told.has(e.message) && told.add(e.message) && console.log('page:', e.message));
     page.on('console', m => m.type() === 'error' && console.log('console:', m.text()));
     await page.setViewport(viewport);
-    await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0`);
+    await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0&hour=${about.hour ?? 15}`);
     await page.waitForFunction('window.ready', { timeout: 40000 });
     pack(name, await page.evaluate(() => [...map.tiles.all.values()].filter(t => t.state === 2).sort((a, b) => a.l - b.l || b.need - a.need).map(t => t.key))); // prettier-ignore
     await page.close();
@@ -40,7 +40,7 @@ try {
   for (const [name, width, height, half] of [['first.webp', 2600, 1000, 0.4663], ['firsttall.webp', 868, 1400, 0.75]]) {
     const page = await browser.newPage();
     await page.setViewport({ width, height });
-    await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0&lens=${(Math.atan(half) * 360) / Math.PI}`);
+    await page.goto(`http://localhost:${port}/tools/map/try.html?m=${id}&words=0&hour=${about.hour ?? 15}&lens=${(Math.atan(half) * 360) / Math.PI}`);
     await page.waitForFunction('window.ready', { timeout: 40000 });
     await new Promise(r => setTimeout(r, 1200)); // the last tiles have faded in
     const path = new URL(name, at).pathname;

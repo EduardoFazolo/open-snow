@@ -1,0 +1,124 @@
+{
+  "files": {
+    "terrain.json": {
+      "bytes": 188,
+      "packed": 149,
+      "sha256": "dbe70425711373f58672ee47b506c21b06b1d1b499b2b7ca65a198ccea6b11bd",
+      "asset": "terrain.json.dbe704257113.zst"
+    },
+    "height_2m.f32": {
+      "bytes": 288000000,
+      "packed": 215124009,
+      "sha256": "f624f4d2f11131779844f8126c8d3d65b41105709a318cfb38fa62ec57e49613",
+      "asset": "height_2m.f32.f624f4d2f111.zst"
+    },
+    "control_4m.rgba": {
+      "bytes": 72000000,
+      "packed": 11849382,
+      "sha256": "f70c763a4e2380a907c08437826edf730586627190e4cd2b9a0c7f2f29aa542e",
+      "asset": "control_4m.rgba.f70c763a4e23.zst"
+    },
+    "far_25m.u16": {
+      "bytes": 32000000,
+      "packed": 24165049,
+      "sha256": "02500b3b995362c0e5bcca0955bc9ea60edaf52de7d255e6bba7e3fe9656d0bc",
+      "asset": "far_25m.u16.02500b3b9953.zst"
+    },
+    "peak_10m.u16": {
+      "bytes": 32000000,
+      "packed": 22151197,
+      "sha256": "ed90c5920d5632bfa1ef66a317fcf002c11829ab2894b9cea4dfe88f5254c194",
+      "asset": "peak_10m.u16.ed90c5920d56.zst"
+    },
+    "cover_20m.rgba": {
+      "bytes": 16000000,
+      "packed": 6542112,
+      "sha256": "b360357ffb341f8a5268e3f90b0f96463b955b791f466a9ae08de16f529ee802",
+      "asset": "cover_20m.rgba.b360357ffb34.zst"
+    },
+    "tiles.bin": {
+      "bytes": 4718520,
+      "packed": 2366011,
+      "sha256": "8aaa2488275b97c2e649bff131145306ff6aaceb6f7bc664175e9cabf492ee37",
+      "asset": "tiles.bin.8aaa2488275b.zst"
+    },
+    "rock_10m.r8": {
+      "bytes": 16000000,
+      "packed": 1253054,
+      "sha256": "8cadc7679cf82b1cc38a44dccaeaccd96c120356325ba3bd99403fb2654bcaf9",
+      "asset": "rock_10m.r8.8cadc7679cf8.zst"
+    },
+    "stone_20m.rgba": {
+      "bytes": 16000000,
+      "packed": 393197,
+      "sha256": "772d41c773f8ee40c48bd2ab9ee53a6af15d960ab951ffd5adc6609d79f8c5dd",
+      "asset": "stone_20m.rgba.772d41c773f8.zst"
+    },
+    "crags.r8": {
+      "bytes": 64366080,
+      "packed": 41549741,
+      "sha256": "7499c5cdeb5b89f02a31290d444e197e2bd8f28806edc239024a1dacabe64ff0",
+      "asset": "crags.r8.7499c5cdeb5b.zst"
+    },
+    "crags.idx": {
+      "bytes": 141000,
+      "packed": 29937,
+      "sha256": "79db9871c0c2ae77b27697e72446f0279d33ec166e862c4947451ba3803bc2c7",
+      "asset": "crags.idx.79db9871c0c2.zst"
+    },
+    "buildings.v.f32": {
+      "bytes": 3411400,
+      "packed": 541321,
+      "sha256": "009fd4fff6db5527b90424ce29fc87e18a4d55eaf7ec9d436a898faf0db69415",
+      "asset": "buildings.v.f32.009fd4fff6db.zst"
+    },
+    "buildings.i.u32": {
+      "bytes": 546636,
+      "packed": 192525,
+      "sha256": "dbd5ee8a85696f40e6c3063e7ef7b85da4fefeafdec282142c58e02033b834b4",
+      "asset": "buildings.i.u32.dbd5ee8a8569.zst"
+    },
+    "buildings.box.f32": {
+      "bytes": 24576,
+      "packed": 22841,
+      "sha256": "2273c5983683c4a30257d572a1e53e61e6de08adf9fbd55916eb0cd3ab8eae04",
+      "asset": "buildings.box.f32.2273c5983683.zst"
+    },
+    "trees.f32": {
+      "bytes": 10524128,
+      "packed": 8259119,
+      "sha256": "1d7c0e1fcdc5a92089325b69a4128c3aadc9c792dce1e7fdc63de6ef8489ddd4",
+      "asset": "trees.f32.1d7c0e1fcdc5.zst"
+    },
+    "trees.cells.u32": {
+      "bytes": 28804,
+      "packed": 11845,
+      "sha256": "32b3e6f1c6dae666500aedc354b345d06eb6b25b5fc287e131081bc47ee7f6a8",
+      "asset": "trees.cells.u32.32b3e6f1c6da.zst"
+    },
+    "lanes_8m.f32": {
+      "bytes": 36000000,
+      "packed": 881606,
+      "sha256": "22a84150644bb697a2de5ad58330193db288656a5b4da9400d4e1299bba1dfbf",
+      "asset": "lanes_8m.f32.22a84150644b.zst"
+    },
+    "roads_4m.rg8": {
+      "bytes": 36000000,
+      "packed": 294203,
+      "sha256": "3b2a51c0f1ab71997b9f0ab5b4063aa50b7fa039f42a118c441176b9aa01fd80",
+      "asset": "roads_4m.rg8.3b2a51c0f1ab.zst"
+    },
+    "resort.json": {
+      "bytes": 478559,
+      "packed": 106985,
+      "sha256": "f79b206505902c1ead0857fd61ea905cd64ad8513ad10aa261646a378371e00c",
+      "asset": "resort.json.f79b20650590.zst"
+    },
+    "lamps.f32": {
+      "bytes": 14520,
+      "packed": 12849,
+      "sha256": "a310b1f08421ea6e30007bc2c9e44fc018129639a3019b1898e52d66a06ff1ee",
+      "asset": "lamps.f32.a310b1f08421.zst"
+    }
+  }
+}

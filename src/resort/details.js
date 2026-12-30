@@ -1,7 +1,8 @@
-import { belt } from '../mountain.js';
+import { belt, mountain } from '../mountain.js';
 import { hardwareFinish } from './finishes.js';
 import { cornice, driftNormal } from './roof.js';
 import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
+import { walls } from './homes.js';
 import { inHall } from './halls.js';
 import { BAYS, shop as shopAt } from './shops.js';
 import * as THREE from 'three/webgpu';
@@ -140,7 +141,7 @@ export function stationShells(data, v) {
 
 export function details(resort, v, basic, cores) {
   const shining = (resort.t.asphalt.shops = { at: [], out: [], half: [], warm: [] });
-  const looks = new Map([...(resort.data.houses ?? []), ...(resort.data.looks ?? []).map(([, , style, seed]) => [seed, style])]);
+  const looks = new Map([...(resort.data.houses ?? walls(v, mountain.walls)), ...(resort.data.looks ?? []).map(([, , style, seed]) => [seed, style])]);
   const shells = stationShells(resort.data, v);
   const holes = new Map(); // walls that open into a hall (halls.js)
   for (const h of resort.halls) for (const c of [...h.cuts, ...h.passes]) holes.set(c.a, [...(holes.get(c.a) ?? []), c]);

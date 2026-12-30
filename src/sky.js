@@ -1,4 +1,4 @@
-import { belt } from './mountain.js';
+import { air } from './mountain.js';
 import * as THREE from 'three/webgpu';
 import { Fn, wgslFn, textureStore, instanceIndex, uvec2, vec4 } from 'three/tsl';
 import { uniform } from './shared.js';
@@ -13,7 +13,7 @@ const RE = 6360e3,
   MS = [0.03, 0.046, 0.072],
   TWICE = [0.004, 0.0105, 0.03], // light scattered more than once in clean air: bluer, and much less of it
   DUSK = [0.004, 0.0034, 0.0115], // the clear deep blue over the ridges when the sun stands 6.5 degrees below the horizon (reference film, 17:30)
-  ALT = belt(2600),
+  ALT = air(2600),
   S = 20;
 export const SKY_W = 256,
   SKY_H = 128;

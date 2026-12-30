@@ -74,7 +74,7 @@ import {
   output,
   property, uniform as ownUniform } from 'three/tsl';
 import { uniform } from './shared.js';
-import { belt, mountain, wgsl } from './mountain.js';
+import { air as above, belt, mountain, wgsl } from './mountain.js';
 
 const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top), base: mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '' }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
 // Water at height 0 where the mountain stands by the sea (`sea` in mountain.json): dark, never snow. Without a sea the program's text stays what it was.
@@ -849,15 +849,15 @@ export class TerrainView {
           .mul(this.air)
           .mul(this.dims),
       );
-      const low = float(belt(1290) - 2.2 * 170),
+      const low = float(above(1290) - 2.2 * 170),
         a1 = max(a, low),
         b1 = max(wp.y, low),
         lie = this.noiseAt(vec3(wp.x.div(1500).add(this.time.div(260)), wp.y.div(420).sub(this.time.div(900)), wp.z.div(1500))),
         swell = float(0).toVar(), // how the top of the cloud sea heaves where this look goes through it
         crest = float(0).toVar(), // and which sides of it face the sun
         small = float(0).toVar(); // free riding: lumps of 100 to 200 m on top, which also tear its edge
-      If(this.sea.greaterThan(0).and(a.greaterThan(belt(1350))).and(wp.y.lessThan(belt(1560))), () => {
-        const q = eye.xz.add(v.xz.mul(a.sub(belt(1300)).div(a.sub(wp.y).max(a.sub(belt(1300)))))).add(this.time.mul(1.6)).toVar(),
+      If(this.sea.greaterThan(0).and(a.greaterThan(above(1350))).and(wp.y.lessThan(above(1560))), () => {
+        const q = eye.xz.add(v.xz.mul(a.sub(above(1300)).div(a.sub(wp.y).max(a.sub(above(1300)))))).add(this.time.mul(1.6)).toVar(),
           at = o => this.noiseAt(vec3(q.x.add(o.x).div(1700), 0.31, q.y.add(o.y).div(1700))).mul(0.62).add(this.noiseAt(vec3(q.x.add(o.x).div(560), 0.77, q.y.add(o.y).div(560))).mul(0.38)),
           here = at(vec2(0)).toVar();
         small.assign(this.noiseAt(vec3(q.x.div(210), 0.53, q.y.div(210))).sub(0.5).mul(this.snowDay.life));
@@ -866,9 +866,9 @@ export class TerrainView {
       });
       const m = exp(
           d
-            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(belt(1560), belt(1300), wp.y.add(small.mul(260)))).add(1)))
+            .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(above(1560), above(1300), wp.y.add(small.mul(260)))).add(1)))
             .mul(-9e-4)
-            .mul(exp(a1.sub(belt(1290)).div(-170)))
+            .mul(exp(a1.sub(above(1290)).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
             .mul(smoothstep(0.3, 0.66, lie).mul(1.35).add(0.25)),
         ).toVar();

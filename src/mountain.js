@@ -35,6 +35,8 @@ mountain.maps.top ??= Math.ceil(mountain.maps.wide[0] + 65535 * mountain.maps.wi
 
 /** A height above the sea that belongs to a belt of the mountain (woods, wind, cold, cloud), as it is where the woods end at 2000 m: here it lies as much higher or lower as they do. */
 export const belt = y => y + mountain.treeline - 2000;
+/** A height that belongs to the air (valley mist, clouds): it goes by how low the mountain is ridden (`foot`: a twentieth of its runs lies lower, 1670 m on the first), for woods may end far above their valley. */
+export const air = y => y + Math.min(mountain.treeline - 2000, (mountain.foot ?? Infinity) - 1670);
 /** What the browser keeps of a ride lies on a shelf of its own for every mountain. */
 export const shelf = name => name + (mountain.shelf ?? `@${id}`);
 /** A number as WGSL writes it. */

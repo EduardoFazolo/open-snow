@@ -1,6 +1,6 @@
 // Real clouds: a field of water drops 33 km wide that repeats, lit by the sun through its own depth, and walked through by every look into the sky.
 // After Schneider and Vos (Guerrilla, "Nubis" 2015 to 2023), Hillaire (Frostbite 2016) and Wrenninge (light that goes round many times).
-import { belt, mountain, wgsl } from '../mountain.js';
+import { air, mountain, wgsl } from '../mountain.js';
 const HIGH = mountain.maps.wide.map(wgsl), // where the wide map's heights begin, and one step of them
   at2 = p => `vec2<f32>(${p.map(wgsl).join(', ')})`,
   { clear = [[0, 0], [1, 0]] } = mountain, // a line along the runs, x and z of its corners: no cloud of the mountains hangs over it. Without one, round the middle of the maps
@@ -74,10 +74,10 @@ fn hung(u: vec3<f32>) -> f32 {
   let big = N(vec3<f32>(ux * 2.0, s + 0.37, uz * 3.0)).r; let mid = N(vec3<f32>(ux * 5.0, s + 0.71, uz * 7.0)).r; let lump = N(vec3<f32>(u.x * 13.0, u.y * 1.3 + s, u.z * 17.0)).r; let fine = N(vec3<f32>(u.x * 31.0, u.y * 2.6 + s, u.z * 37.0)).r;
   // not on the runs, or he rides in fog; and none at the edge of the land, where the field begins again
   let clear = smoothstep(900.0, 2600.0, ${away}) * smoothstep(20000.0, 17500.0, max(abs(at.x), abs(at.y)));
-  let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = ${wgsl(belt(2350))} + 1100.0 * big;
+  let there = big * 0.5 + mid * 0.5 + clamp(over / 2600.0, -0.12, 0.2) - (0.62 - 0.3 * F.kind.x); let level = ${wgsl(air(2350))} + 1100.0 * big;
   let heart = mix(level, c.r + 90.0, 0.6) + (lump - 0.5) * 500.0; let thick = (sat(there * 4.0) * (180.0 + 700.0 * mid) + 120.0 * sat(there * 8.0)) * clear + (lump - 0.5) * 700.0 * sat(there * 6.0) + (fine - 0.5) * 300.0 * sat(there * 6.0);
   let dy = y - heart; let bank = sat((thick - abs(dy) * select(1.0, 1.5, dy < 0.0)) / 760.0) * clear;
-  let rag = N(vec3<f32>(u.x * 3.0, s + 0.23, u.z * 8.0)).r * 0.6 + mid * 0.4; let up = ${wgsl(belt(3500))} + 700.0 * (big - 0.5); let shred = 0.42 * sat((rag - 0.56 + 0.1 * F.kind.x) * 5.0) * sat(1.0 - abs(y - up) / 260.0) * clear;
+  let rag = N(vec3<f32>(u.x * 3.0, s + 0.23, u.z * 8.0)).r * 0.6 + mid * 0.4; let up = ${wgsl(air(3500))} + 700.0 * (big - 0.5); let shred = 0.42 * sat((rag - 0.56 + 0.1 * F.kind.x) * 5.0) * sat(1.0 - abs(y - up) / 260.0) * clear;
   return max(bank, shred);
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {

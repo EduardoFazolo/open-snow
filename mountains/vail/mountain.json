@@ -7,7 +7,13 @@
   "hours": -7,
   "grid": { "parallel": 39.605, "meridian": -105 },
   "woods": { "low": [0.15, 0, 0.45, 0.4], "high": [0.75, 0, 0.25, 0] },
-  "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4450 },
+  "walls": { "small": [2, 3, 0, 0, 3, 0, 2, 0, 1, 0], "big": [3, 1, 1, 0, 4, 0, 1, 0, 1, 0] },
+  "treeline": 3600,
+  "foot": 2580,
+  "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4450,
+    "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
+  },
+  "title": { "from": [-2600, 3120, -7900], "to": [300, 2800, -1500], "sway": [220, 40, 260], "turn": 120 },
   "places": [["Vail", -2165, -5146], ["Minturn", -5874, 1172], ["West Vail", -4414, -3678]],
   "survey": {
     "crs": 26913,

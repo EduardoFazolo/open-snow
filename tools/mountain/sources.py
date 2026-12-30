@@ -251,3 +251,6 @@ class Copernicus(Source):
                 k = f"Copernicus_DSM_COG_10_{'NS'[lat < 0]}{abs(lat):02d}_00_{'EW'[lon < 0]}{abs(lon):03d}_00_DEM"; yield fetch(f"{self.URL}{k}/{k}.tif", self.at/f"{k}.tif")
 
 ALL = dict(ign=Ign, ignplain=IgnPlain, swisstopo=Swisstopo, aosta=Aosta, usgs=Usgs, gsi=Gsi, gsi5=Gsi5, gsi10=Gsi10, tinitaly=Tinitaly, canopy=Canopy, copernicus=Copernicus)
+def measured(names):
+    """Was the height of trees and houses measured, or only guessed from pictures (`trees`)?"""
+    return any({"up", "top"} & set(ALL[n].native) for n in names)

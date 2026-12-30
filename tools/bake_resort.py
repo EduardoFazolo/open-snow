@@ -8,7 +8,7 @@ from scipy import ndimage as nd
 from shapely import contains_xy
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import split
-sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import CRS, FILES, LOW, OX, OY, X0, Y0, belt, by_hand
+sys.path.insert(0, str(Path(__file__).parent/"mountain")); from here import CRS, FILES, LOW, OX, OY, S, X0, Y0, belt, by_hand
 RAW, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 meta = json.loads((OUT/"terrain.json").read_text()); W, H = meta["width"], meta["height"]
 hgt = np.fromfile(OUT/"height_2m.f32", "<f4").reshape(H, W); ctl = np.fromfile(OUT/"control_4m.rgba", np.uint8).reshape(H // 2, W // 2, 4)
@@ -159,6 +159,22 @@ def tile(xy):
     x, y = xy; m = np.fromfile(RAW/"mnh"/f"{x}_{y}.bil", "<f4").reshape(1000, 1000); m = np.where((m > 0) & (m < 45), m, 0); s = nd.gaussian_filter(m, 0.7)
     r, c = np.nonzero((s == nd.maximum_filter(s, 3)) & (m > 3.0)); return np.stack([x + (c + .5) * 2 - OX, OY - (y + 2000 - (r + .5) * 2), m[r, c]], 1)
 with ThreadPoolExecutor(6) as ex: T = np.concatenate(list(ex.map(tile, FILES)))
+# Where no survey measured the crowns, the heights were guessed from pictures and neighbouring crowns run into one: half the tops are missing. So such a wood is filled up, each tree as far from the next
+# as trees of its height stand. All of it within 600 m of runs and lifts, less and less up to 1.8 km: from there on nobody counts them.
+if "from" in S and not __import__("sources").measured(S["from"]):
+    from scipy.spatial import cKDTree
+    ways = cKDTree(np.array([(p[0], p[-1]) for r in pistes + lifts for p in r["pts"]], np.float64))
+    def filled(xy):
+        x, y = xy; m = np.fromfile(RAW/"mnh"/f"{x}_{y}.bil", "<f4").reshape(1000, 1000); m = np.where((m > 3) & (m < 45), m, 0); g = np.arange(0, 1000, 25) * 2 + 25.; q = np.stack(np.meshgrid(x + g - OX, OY - (y + 2000 - g)), -1)
+        some = np.random.default_rng([x, y]); share = np.clip((1800 - nd.zoom(ways.query(q)[0], 25, order=1, mode="nearest", grid_mode=True)) / 1200, 0, 1); free = (m > 0) & (some.random(m.shape) < share); new = []
+        old = T[(T[:, 0] >= x - OX) & (T[:, 0] < x + 2000 - OX) & (T[:, 1] > OY - y - 2000) & (T[:, 1] <= OY - y)]; stands = np.zeros(m.shape, bool); stands[np.clip(((old[:, 1] - OY + y + 2000) / 2).astype(int), 0, 999), np.clip(((old[:, 0] + OX - x) / 2).astype(int), 0, 999)] = True
+        for _ in range(6):
+            ok = free & (nd.distance_transform_edt(~stands) * 2 > 3.5 + .2 * m) if stands.any() else free; u = np.where(ok, some.random(m.shape), 0); r, c = np.nonzero(ok & (u == nd.maximum_filter(u, 5))); stands[r, c] = True
+            new.append(np.stack([x + (c + some.random(len(c))) * 2 - OX, OY - (y + 2000 - (r + some.random(len(r))) * 2), m[r, c] * (.8 + .25 * some.random(len(r)))], 1))
+        return np.concatenate(new)
+    was = len(T)
+    with ThreadPoolExecutor(4) as ex: T = np.concatenate([T, *ex.map(filled, FILES)])
+    print("trees between the tops that ran together:", len(T) - was, "beside", was)
 B = np.array(info); from scipy.spatial import cKDTree
 near = cKDTree(B[:, :2]).query(T[:, :2], k=4, distance_upper_bound=40); ok = np.ones(len(T), bool)
 for d, i in zip(near[0].T, near[1].T):

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { foot } from './foot.mjs';
 
 process.chdir(fileURLToPath(new URL('../../', import.meta.url)));
 const [id, ...flags] = process.argv.slice(2),
@@ -41,7 +42,7 @@ const STEPS = [
   { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`] },
   { name: 'roads', what: 'roads and lamps', run: [py('bake_roads.py', raw, fresh)], made: [`${fresh}/roads_4m.rg8`], read: [] },
   { name: 'lanes', what: 'the ways of the groomers', run: [py('bake_lanes.py', fresh)], made: [`${fresh}/lanes_8m.f32`], read: [] },
-  { name: 'finish', what: 'the maps of the game', run: [py('finish.py', fresh, maps)], made: [`${maps}/height_2m.f32`], read: [`mountains/${id}/survey/finish.json`], then: () => (OUTER.forEach(f => cpSync(join(fresh, f), join(maps, f))), base()) },
+  { name: 'finish', what: 'the maps of the game', run: [py('finish.py', fresh, maps)], made: [`${maps}/height_2m.f32`], read: [`mountains/${id}/survey/finish.json`], then: () => (OUTER.forEach(f => cpSync(join(fresh, f), join(maps, f))), base(), foot(own, maps)) },
   { name: 'rock', what: 'which rock stands where', run: [py('mountain/rock.py', raw, maps)], made: [`${maps}/rock_20m.rgba`], read: [], chain: 'finish' },
   { name: 'crags', what: 'the shape of the cliffs', run: [py('bake_crags.py', raw, maps)], made: [`${maps}/crags.r8`], read: [], chain: 'finish' },
   { name: 'stone', what: 'how the rock looks', run: [py('bake_stone.py', raw, maps)], made: [`${maps}/stone_20m.rgba`], read: [], chain: 'finish' },

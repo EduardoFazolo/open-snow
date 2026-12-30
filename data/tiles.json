@@ -1,12 +1,22 @@
 {
   "les-2-alpes": {
-    "bytes": 56040797,
-    "sha256": "43f98e510691c8b17e0a5bebdb3e931aa2804b05c6f9ca7b0701639fa9b4df7e",
-    "asset": "map.les-2-alpes.43f98e510691.bin"
+    "bytes": 56054696,
+    "sha256": "b5bf304392a9a90736504d1f9ad85b1eaa4184a8b66d3eebc66f13b8ab228c68",
+    "asset": "map.les-2-alpes.b5bf304392a9.bin"
   },
   "zermatt": {
-    "bytes": 47383975,
-    "sha256": "2c58910153559a4392686815961a7bb0e9ae6043fa7b3109154f69eb212f5a5d",
-    "asset": "map.zermatt.2c5891015355.bin"
+    "bytes": 47548937,
+    "sha256": "44d186224d43cae6c0c7e8a4c9dbf68fdd15d3afc0d672cf64e4f79a052bb6d9",
+    "asset": "map.zermatt.44d186224d43.bin"
+  },
+  "chamonix": {
+    "bytes": 62835254,
+    "sha256": "4939771516004e1ad50eb37db7b0f93f3bf1333e649d52b40e12a4bda79edc26",
+    "asset": "map.chamonix.493977151600.bin"
+  },
+  "val-d-isere": {
+    "bytes": 41016822,
+    "sha256": "96d5edbab7f645d68bc34fa912342ca0b811d42c12546a38bad6b83882451332",
+    "asset": "map.val-d-isere.96d5edbab7f6.bin"
   }
 }

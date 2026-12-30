@@ -150,7 +150,7 @@ for e in osm:
             except (KeyError, ValueError): pass
         lifts.append(dict(name=t.get("name", ""), kind=k, seats=t.get("aerialway:occupancy", ""), pts=[[x, round(ground(x, z), 1), z] for x, z in p], mast=tall.get(k, 6), **extra))
     if e["type"] == "way" and "piste:type" in t: pistes.append(dict(name=t.get("name") or t.get("piste:name") or "", kind=t["piste:type"], level=t.get("piste:difficulty", ""), area=t.get("area") == "yes", pts=lines.get(str(e["id"])) or line(e)))
-    if e["type"] == "node" and t.get("natural") in ("peak", "saddle") and t.get("name"):
+    if e["type"] == "node" and t.get("natural") in ("peak", "saddle", "volcano") and t.get("name"):
         x, y = to.transform(e["lon"], e["lat"]); peaks.append(dict(name=t["name"], ele=t.get("ele"), x=round(x - OX, 1), z=round(OY - y, 1)))
 (OUT/"resort.json").write_text(json.dumps(dict(lifts=lifts, pistes=pistes, peaks=peaks, looks=looks, great=great, rails=rails, gone=gone), ensure_ascii=False)); print("lifts", len(lifts), "pistes", len(pistes), "peaks", len(peaks))
 

@@ -864,13 +864,15 @@ export class TerrainView {
         swell.assign(here.sub(0.5).mul(2));
         crest.assign(here.sub(at(this.sunDir.xz.mul(230))).mul(this.sea));
       });
+      const torn = smoothstep(0.3, 0.66, lie).mul(1.35).add(0.25),
+        patch = mountain.sea ? mix(torn, 1, smoothstep(5000, 18000, d)) : torn; // a look of many kilometres goes through many patches: only where it ends they lay on the sea like ice floes
       const m = exp(
           d
             .mul(this.mist.mul(this.sea.mul(swell.mul(1.6).add(2.2).max(0.1)).mul(smoothstep(above(1560), above(1300), wp.y.add(small.mul(260)))).add(1)))
             .mul(-9e-4)
             .mul(exp(a1.sub(above(1290)).div(-170)))
             .mul(mean(b1.sub(a1).div(170)))
-            .mul(smoothstep(0.3, 0.66, lie).mul(1.35).add(0.25)),
+            .mul(patch),
         ).toVar();
       const mu = max(dot(dir, this.sunDir), 0).toVar(),
         glow = mu.pow(6).mul(0.2).add(mu.pow(40).mul(0.45)).mul(this.gold),
@@ -1223,7 +1225,8 @@ export class TerrainView {
           // Clean snow: nothing of this paint is seen there.
           const wood = max(k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), k.oneMinus().mul(known).mul(cover.r));
           N.assign(normalize(vec3(g.y.negate(), 1, g.z.negate()))); base.assign(vec3(0.91, 0.93, 0.95)); x.assign(vec4(1, smoothstep(0, 1, ctlAt.r.mul(k)), 1, 0));
-          If(isWall.or(much.greaterThan(0.02)).or(wood.greaterThan(0)), full);
+          const shows = isWall.or(much.greaterThan(0.02)).or(wood.greaterThan(0));
+          If(mountain.sea ? shows.or(k.lessThan(0.5).and(g.x.lessThan(0.6))) : shows, full); // or water, see SEA
         };
         if (far) { paintHere(); If(isWall.not().and(town.r.greaterThan(0.2)), () => { const q = streetAt(vec3(p.x, g.x, p.y), px).toVar(); road.assign(vec3(this.asphalt.shown(q.z.sub(1), p).mul(k), q.w.sub(1), 0.35)); }); }
         else {

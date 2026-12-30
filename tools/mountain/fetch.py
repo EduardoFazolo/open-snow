@@ -158,14 +158,14 @@ def called(t, summit=False):
 def summits(nodes):
     """Summits and passes with a name of their own, each once: no points of the survey ("P 3824"), and of several with one name within a kilometre the highest."""
     high = lambda e: float((re.findall(r"\d+(?:\.\d+)?", e["tags"].get("ele", "").replace(",", ".")) or [0])[0]); plain = lambda n: "".join(c for c in unicodedata.normalize("NFD", n.casefold()) if c.isalnum()); kept = []
-    for e in sorted(nodes, key=high, reverse=True):
+    for e in sorted(nodes, key=lambda e: (high(e), e["tags"].get("natural") == "volcano"), reverse=True):
         n = called(e["tags"], True); far = lambda o: np.hypot((o["lat"] - e["lat"]) * 111320, (o["lon"] - e["lon"]) * 111320 * np.cos(np.radians(e["lat"])))
         if n and not re.fullmatch(r"(p|pt|pkt|punkt|point|pointe|c[oô]te|quota|q|k|peak|hill)?[.\s]*\d[\d.,'’ ]*\s*m?", n, re.I) and not any(plain(o["tags"]["name"]) == plain(n) and far(o) < 1000 for o in kept): kept.append(dict(e, tags=dict(e["tags"], name=n)))
     return kept
 def the_map():
     from pyproj import Transformer; near = (X0, Y0, X1, Y1); to = Transformer.from_crs(4326, CRS, always_xy=True); grid = lambda g: [list(p) for p in zip(*to.transform([p["lon"] for p in g], [p["lat"] for p in g]))]
     # Runs and lifts: what leaves the near map ends at its edge, a lift that does is left out.
-    got = overpass("osm_ski_all", 'way["piste:type"];way["aerialway"];way["railway"="funicular"];node["natural"~"peak|saddle"];', "tags geom", near); kept = []; EDGE = 80  # metres
+    got = overpass("osm_ski_all", 'way["piste:type"];way["aerialway"];way["railway"="funicular"];node["natural"~"peak|saddle|volcano"];', "tags geom", near); kept = []; EDGE = 80  # metres
     for e in got:
         if e["type"] == "node": continue
         if any(k in e.get("tags", {}) for k in ("name", "piste:name")): e = dict(e, tags=dict(e["tags"], name=called(e["tags"])))

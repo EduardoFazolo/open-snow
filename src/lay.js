@@ -1,7 +1,7 @@
 // How the land lies: what follows from the runs, the lifts and the ground of any mountain, where its mountain.json says nothing of its own. Plain numbers, no drawing.
 const downhill = p => !p.kind || p.kind === 'downhill',
   points = ({ pistes = [], lifts = [] }) => [...(pistes.some(downhill) ? pistes.filter(downhill) : pistes).flatMap(p => p.pts), ...lifts.flatMap(l => l.pts.map(p => [p[0], p.at(-1)]))];
-/** The square all runs and lifts lie in: its middle and half its longer side. Tracks for walking and for cross-country skis do not count: at Jackson Hole one lies 18 km away. Without any, the near map itself. */
+/** The square all runs and lifts lie in: its middle and half its longer side. Tracks for walking and for cross-country skis do not count: at one mountain one lies 18 km away. Without any, the near map itself. */
 export function middle(ground, data) {
   let P = points(data);
   if (!P.length) P = [[ground.west, ground.north], [ground.west + ground.w * ground.step, ground.north + ground.h * ground.step]]; // prettier-ignore

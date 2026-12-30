@@ -195,9 +195,9 @@ def the_map():
         if c and ("shop" in t or t.get("tourism") in ("hotel", "hostel", "apartment", "chalet", "guest_house", "motel") or t.get("amenity") in ("restaurant", "bar", "cafe", "pub", "fast_food", "nightclub")): H.append(np.mean(grid(c), 0))
     H = np.array(H).reshape(-1, 2)
     for e in overpass("osm_places", 'node["place"~"^(city|town|village|hamlet|suburb|neighbourhood)$"]["name"];', "tags geom", near):
-        x, y = to.transform(e["lon"], e["lat"]); t = e["tags"]; real = t["place"] in ("city", "town", "village"); P.append((int((np.hypot(*(H - [x, y]).T) < 500).sum()) * (3 if real else 2 if "wikidata" in t or "wikipedia" in t else 1), called(t), x, y))
-    for n, name, x, y in sorted(P, reverse=True):
-        if n >= 10 and name and len(kept) < 9 and all(np.hypot(x - a, y - b) > 1200 for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
+        x, y = to.transform(e["lon"], e["lat"]); t = e["tags"]; real = t["place"] in ("city", "town", "village"); P.append((int((np.hypot(*(H - [x, y]).T) < 500).sum()) * (3 if real else 2 if "wikidata" in t or "wikipedia" in t else 1), called(t), x, y, real))
+    for n, name, x, y, real in sorted(P, reverse=True):  # a quarter with a number in its name is a block of an address (5-jo 3-chome), nothing anybody looks for
+        if n >= 10 and name and (real or not re.search(r"\d", name)) and len(kept) < 9 and all(np.hypot(x - a, y - b) > 1200 for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
     (RAW/"vector"/"places.json").write_text(json.dumps([[n, round(x - S["origin"][0]), round(S["origin"][1] - y)] for n, x, y in kept], ensure_ascii=False)); say("places", ", ".join(k[0] for k in kept))
     WIDTH = dict(motorway=14, trunk=8, primary=7, secondary=6.5, tertiary=6, unclassified=5, residential=5, living_street=4.5, service=3.5, pedestrian=5); R = []
     for e in roads:

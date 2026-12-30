@@ -64,7 +64,7 @@ It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence
 
 | Step | What it does |
 |---|---|
-| `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (where hotels, shops and restaurants stand together, the most first), unless `places` is there. Summits get one name, in the country's own language, and points of the survey none |
+| `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (where hotels, shops and restaurants stand together, the most first; blocks of an address, 5-jo 3-chome, are none), unless `places` is there. Summits get one name, in the country's own language, and points of the survey none |
 | `wide`, `far`, `near` | the ground of 40 km, of 100 km and of the land one rides on; trees and houses over it, photos from the air. 5 to 15 GB |
 | `outer`, `ground`, `resort`, `roads`, `lanes`, `finish` | the maps of the game: snow is laid, runs are groomed, houses, lifts and trees are set. **From here on it can be ridden** |
 | `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |

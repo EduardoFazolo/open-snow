@@ -43,5 +43,10 @@
     "bytes": 32425823,
     "sha256": "25a322be3fabd6670bd5722bbf52086a9808b8c8b609029fd7ab91882eb66730",
     "asset": "map.niseko.25a322be3fab.bin"
+  },
+  "hakuba": {
+    "bytes": 47811125,
+    "sha256": "ef6ecaa21a90554997705f9b783b2885602aa542848b21d74122921cf324dbdb",
+    "asset": "map.hakuba.ef6ecaa21a90.bin"
   }
 }

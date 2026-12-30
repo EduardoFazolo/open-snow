@@ -28,7 +28,7 @@ npm run dev
 
 Then open <http://localhost:5173>.
 
-The first `npm run dev` fetches the mountain itself (1 GB, once, no login). If the line breaks, run it again: it goes on where it stopped.
+The first `npm run dev` fetches the mountain itself (1 GB, once, no login). If the line breaks, run it again: it goes on where it stopped. Every other mountain is fetched when you first go there.
 
 It was made on a MacBook Pro with an M3 Pro, where the full picture runs at about 70 FPS. A GTX 1070 runs it too. On first start the game measures your computer and picks a level; **Settings, Graphics** has lighter ones.
 

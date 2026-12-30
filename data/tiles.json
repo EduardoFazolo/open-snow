@@ -1,12 +1,12 @@
 {
   "les-2-alpes": {
-    "bytes": 52465477,
-    "sha256": "ca234f026461001868bbcf5926957858a174d8bef35a5e08bc5b02dde953e875",
-    "asset": "map.les-2-alpes.ca234f026461.bin"
+    "bytes": 56040797,
+    "sha256": "43f98e510691c8b17e0a5bebdb3e931aa2804b05c6f9ca7b0701639fa9b4df7e",
+    "asset": "map.les-2-alpes.43f98e510691.bin"
   },
   "zermatt": {
-    "bytes": 46590373,
-    "sha256": "06748ff01877be3ee20e4664739902d9f75381115b731d8ef7b676477bee1147",
-    "asset": "map.zermatt.06748ff01877.bin"
+    "bytes": 47383975,
+    "sha256": "2c58910153559a4392686815961a7bb0e9ae6043fa7b3109154f69eb212f5a5d",
+    "asset": "map.zermatt.2c5891015355.bin"
   }
 }

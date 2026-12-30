@@ -1,4 +1,4 @@
 [
   {"id":"les-2-alpes","name":"Les 2 Alpes","land":"FR","lat":45.007,"lon":6.124,"top":3552,"base":959,"lifts":55,"runs":240,"km":[19.2,70.9,23.6,13.7],"long":127,"hours":1,"play":true,"holds":["Les Deux Alpes","La Grave","Le Chazelet"],"pictures":["wide","tall","card","map","maptall"]},
-  {"id":"zermatt","name":"Zermatt","land":"CH","lat":45.976,"lon":7.706,"top":3898,"base":1558,"lifts":64,"runs":238,"km":[0.6,41,135.2,18.4],"long":195,"hours":1,"play":false,"holds":["Zermatt - Breuil-Cervinia","Valtournenche"],"pictures":["wide","tall","card","map","maptall"]}
+  {"id":"zermatt","name":"Zermatt","land":"CH","lat":45.976,"lon":7.706,"top":3898,"base":1558,"lifts":64,"runs":235,"km":[0.6,42.1,135.7,18.4],"long":197,"hours":1,"play":true,"holds":["Zermatt - Breuil-Cervinia","Valtournenche"],"pictures":["wide","tall","card","map","maptall"]}
 ]

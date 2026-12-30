@@ -72,7 +72,7 @@ It writes `files` into `mountain.json` by itself. When the maps are good, throw 
 
 Then `node tools/check/other.mjs <port> <prefix> <id>`, ride it (`RUN=<name of a run>` before that command rides down the longest piece of it with real keys, with pictures on the way), hold photographs beside it (`MOUNTAIN=<id> node tools/check/skyline.mjs`, docs/SKYLINE.md), and put its name into `mountains/index.json`.
 
-**Sending the maps:** `node tools/data.mjs put <id>` uploads them and writes `mountains/<id>/maps.json`; everybody else says `node tools/data.mjs get <id>`. `pack <id>` makes the small copies for a page that is played over a line.
+**Sending the maps:** `node tools/data.mjs put <id>` uploads them and writes `mountains/<id>/maps.json`; everybody else says `node tools/data.mjs get <id>`. Who does not is served all the same: the local server fetches a mountain when its first map is asked for (`maps` in `vite.config.js`), never over maps that were baked here. `pack <id>` makes the small copies for a page that is played over a line.
 
 ### Where the data comes from
 All of it is free; whoever shows the game names these sources.

@@ -101,8 +101,8 @@ const SNOWING = {
 export const days = {
   misty: { ...misty, ...soft, white: 1.18, fill: 2.1 },
   clear: { ...misty, ...soft, sea: 0.4, back: 0.06, air: 1.15, mist: 0.12, pure: 1, high: 0.25, colour: 0.92, white: 1.06, rim: 0.85, blue: 1, fill: 1.9, skylight: [1.12, 1.03, 0.8], grade: { gain: 1, contrast: -0.14, colour: 1 } },
-  bright: { ...open, real: { sky: 'torn' } },
-  sea: { ...open, overcast: 0.1, real: { sky: 'sea' } },
+  bright: { ...open, high: 0.18, real: { sky: 'heaps' } },
+  sea: { ...open, high: 0.2, overcast: 0.1, real: { sky: 'deck' } },
   snowing: SNOWING,
 };
 /** A day between two others, for the change to and from falling snow. The air goes in steps of its own size: from 1 to 40 evenly, all of it would close at once. */

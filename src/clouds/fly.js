@@ -1,5 +1,5 @@
 // The page sky.html: the game with a camera that flies among the clouds, to try every sky. The game itself does not load this.
-import { belt, mountain } from '../mountain.js';
+import { air, mountain } from '../mountain.js';
 import { skies } from './clouds.js';
 import { days } from '../weather.js';
 const css = `
@@ -22,22 +22,20 @@ export function fly(game) {
     flying = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyC', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
     el = Object.assign(document.createElement('div'), { id: 'fly' });
   document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
-  el.innerHTML = `<div class="at"></div><div class="cost"></div><div class="hint">Click to fly</div><div class="box"><div class="skies"></div><label><span>Cloud cover</span><input type="range" min="0" max="1" step=".01" data-k="cover"></label><label><span>Time of day</span><input type="range" min="5" max="22" step=".05" data-k="hour"></label></div>
+  el.innerHTML = `<div class="at"></div><div class="cost"></div><div class="hint">Click to fly</div><div class="box"><div class="skies"></div><label><span>Time of day</span><input type="range" min="5" max="22" step=".05" data-k="hour"></label></div>
     <div class="keys">Fly <b>W A S D</b><br>Up, down <b>Space C</b><br>Fast <b>Shift</b><br>Speed <b>Scroll</b><br>Turn the sky <b>Q E</b><br>Clouds on, off <b>T</b><br>Hide this <b>H</b></div>`;
   document.body.append(el);
   const $ = q => el.querySelector(q);
   for (const k in skies) {
-    const b = Object.assign(document.createElement('button'), { textContent: skies[k].name, onclick: () => choose(k) });
+    const b = Object.assign(document.createElement('button'), { textContent: skies[k](c.over).name, onclick: () => choose(k) });
     b.dataset.sky = k;
     $('.skies').append(b);
   }
   const show = () => {
     for (const b of el.querySelectorAll('[data-sky]')) b.classList.toggle('on', b.dataset.sky === c.wanted.sky);
-    $('[data-k=cover]').value = c.wanted.cover;
   };
-  $('[data-k=cover]').onchange = e => choose(c.wanted.sky, { cover: +e.target.value });
   $('[data-k=hour]').oninput = e => game.setHour(+e.target.value);
-  choose('torn');
+  choose('heaps');
   c.many = 2; // things pass faster in the air than on the snow: more is looked at anew
   document.getElementById('ui').style.display = 'none';
   // The game waits, the mountain goes on: the same state as its own view from above.
@@ -90,6 +88,6 @@ export function fly(game) {
       $('[data-k=hour]').value = day.hour;
     }
   };
-  at.place(...(mountain.fly ?? [0, belt(3900), 4200, 2.15, 0.02]));
+  at.place(...(mountain.fly ?? [0, air(3900), 4200, 2.15, 0.02]));
   game.fly = at;
 }

@@ -1,4 +1,4 @@
-// The real game on its days: title and a few places on the runs, as he sees them.  node tools/check/skies.mjs <port> <prefix> [day,day] [title,top,mid,wood,village] [hour] ['{"real":{"sky":"sea"}}' laid over the day]
+// The real game on its days: title and a few places on the runs, as he sees them.  node tools/check/skies.mjs <port> <prefix> [day,day] [title,top,mid,wood,village] [hour] ['{"real":{"sky":"deck"}}' laid over the day]
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port = 5216, pre = 'day', days = 'misty,clear,bright,sea', spots = 'title,top', hour = 11, more = '{}'] = process.argv,
@@ -15,7 +15,8 @@ for (const d of days.split(',')) for (const s of spots.split(',')) {
     g.weather.set({ ...days[d], ...more }); g.weather.day = d;
     if (at) { g.ui.show('ride'); g.play.start(at[0], at[1], (at[2] * Math.PI) / 180, 8); } else g.ui.show('title');
     g.play.manual = true; g.clouds.clocked = true; g.setHour(hour); const ms = [];
-    for (let i = 0; i < 110; i++) { await new Promise(requestAnimationFrame); g.sim(1 / 60); if (i === 5) g.terrain.light(g.sky, g.renderer, true); g.frame(); if (i > 80 && g.clouds.now) ms.push(g.clouds.ms); }
+    for (let i = 0, wait = 0; i < 110; i++) { const c = g.clouds; if (i === 60 && c.wanted && (c.seen < 1 || c.now !== c.wanted) && !c.off && wait++ < 300) i--; // the sky is still being made
+      await new Promise(requestAnimationFrame); g.sim(1 / 60); if (i === 5) g.terrain.light(g.sky, g.renderer, true); g.frame(); if (i > 80 && g.clouds.now) ms.push(g.clouds.ms); }
     return ms.sort((a, b) => a - b)[ms.length >> 1];
   }, d, AT[s], +hour, JSON.parse(more));
   if (process.env.WHERE) console.log(await p.evaluate(() => game.clouds.cam.position.toArray().map(Math.round).join()));

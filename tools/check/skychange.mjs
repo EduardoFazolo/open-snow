@@ -12,8 +12,8 @@ await wait(2500);
 for (let i = 0; i < 6; i++) {
   const t = await p.evaluate(() => (gaps.length = 0, performance.now()));
   await wait(1200); const calm = await p.evaluate(() => Math.max(...gaps.map(g => g[1]))); await p.evaluate(() => (gaps.length = 0));
-  await p.keyboard.press('KeyC'); await wait(1800);
+  await p.keyboard.press('KeyC'); await wait(3500); // a sky is made in a hundred small steps, one a picture, and comes
   const r = await p.evaluate(() => ({ day: game.weather.day, worst: Math.max(...gaps.map(g => g[1])), mid: gaps.map(g => g[1]).sort((a, b) => a - b)[gaps.length >> 1], seen: game.clouds.seen }));
-  console.log(r.day.padEnd(8), `usual ${r.mid.toFixed(0)} ms, longest before ${calm.toFixed(0)}, longest at the change ${r.worst.toFixed(0)}, clouds there ${r.seen.toFixed(2)}`);
+  console.log(r.day.padEnd(8), `usual ${r.mid.toFixed(0)} ms, longest before ${calm.toFixed(0)}, longest at the change ${r.worst.toFixed(0)}, clouds there ${r.seen.toFixed(2)}${r.worst > 120 ? '   HANGS' : ''}`);
 }
 await Promise.race([b.close(), new Promise(r => setTimeout(r, 3000))]); process.exit(); // closing hung once and kept the turn

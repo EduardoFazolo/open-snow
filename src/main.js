@@ -546,7 +546,11 @@ newSnow.join({ terrain, play, cam, sky, view, aa, ground, shutter, clear: () => 
 aa.then = () => newSnow.air();
 if (aa.rests && q.get('rest') !== '0') terrain.resting(aa); // half the ground rests in every picture
 // Real clouds, on days that ask for them.
-const clouds = (weather.clouds = new Clouds({ renderer, terrain, cam, sky, depth: terrain.shape.getTextureNode('depth') }));
+const clouds = (weather.clouds = new Clouds({
+  renderer, terrain, cam, sky, ground, data: resort.data, depth: terrain.shape.getTextureNode('depth'),
+  light: () => ({ sunC: sky.snowSun, air: newSnow.mine, open: renderer.toneMappingExposure }), // as the game's own sky gives it, not as it is lent to the snow
+  camera: () => ({ exposure: newSnow.exposure.value, balance: newSnow.balance.value, by: newSnow.curve.value }),
+}));
 scene.add(clouds.group);
 resort.unseen.off = q.get('unseen') === '0'; // ?unseen=0: houses out of sight are drawn too, to compare
 const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.numbers, meta, x, z) });
@@ -843,10 +847,7 @@ graphics.on('sharp', step => {
 graphics.on('shadows', step => terrain.castDots(step) && resort.castShadows(renderer, sky.key, cam.position, true));
 graphics.on('trees', step => ([resort.forest.far, resort.forest.thick, resort.forest.more, resort.forest.least] = { low: [0.7, 0.48, 1, 0], medium: [0.8, 0.52, 1, 0], high: [0.9, 0.56, 2, 0.6], ultra: [1, 0.6, 2.4, 0.8] }[step]));
 graphics.on('ground', step => ([terrain.fault, terrain.least] = { low: [1.4, 6], medium: [1.1, 4.5], high: [0.9, 3.5], ultra: [0.8, 3] }[step]));
-graphics.on('clouds', step => {
-  clouds.off = step === 'off';
-  [clouds.share, clouds.steps] = { off: [0.35, 80], low: [0.35, 80], medium: [0.42, 110], ultra: [0.5, 140] }[step];
-});
+graphics.on('clouds', step => clouds.level(step));
 graphics.on('powder', step => {
   size.flying = { low: 0.5, medium: 0.7, ultra: 1 }[step];
   newSnow.share = Math.min(size.share, 0.75) * size.flying;

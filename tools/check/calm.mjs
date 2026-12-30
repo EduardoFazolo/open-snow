@@ -1,10 +1,15 @@
-// Do the clouds stand still? The eye does not move, time does: how much every point of the picture trembles, with the clouds and without.  bash tools/turn.sh node tools/check/calm.mjs <port> <prefix> [torn,sea] [headings in degrees] [x,z] [metres over the ground] [metres a second it moves on: far things must still stand] [degrees the eye swings to and fro: pictures from the same angle are compared]
+// Do the clouds stand still? The eye does not move, time does: how much every point of the picture trembles, with the clouds and without.  bash tools/turn.sh node tools/check/calm.mjs <port> <prefix> [heaps,deck] [headings in degrees] [x,z] [metres over the ground] [metres a second it moves on: far things must still stand] [degrees the eye swings to and fro: pictures from the same angle are compared]
+// The clouds are looked at 45 times a second only: a check draws slowly and would never see the pictures between, so their clock is told that FPS=100 pictures a second go by (FPS=30: every one is a look, to compare).
 import puppeteer from '../chrome.mjs';
 import { writeFileSync } from 'node:fs';
-const [, , port = 5216, pre = 'calm', skies = 'torn,sea', heads = '20,110,200,290', at = '2440,40', over = 2.5, v = 0, swing = 0] = process.argv;
+const [, , port = 5216, pre = 'calm', skies = 'heaps,deck', heads = '20,110,200,290', at = '2440,40', over = 2.5, v = 0, swing = 0] = process.argv;
 const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1512, height: 850, deviceScaleFactor: 1.5 } });
 const p = await b.newPage(); p.on('pageerror', e => console.log('ERR', String(e).slice(0, 300))); p.on('console', m => m.type() === 'error' && !/404/.test(m.text()) && console.log('ERR', m.text().slice(0, 300)));
 await p.goto(`http://localhost:${port}/sky.html?test&scale=0.77&hour=14`); await p.waitForFunction('window.game?.ready && window.game.fly', { timeout: 90000 });
+await p.evaluate(fps => {
+  const c = game.clouds, draw = c.draw; let t = performance.now();
+  c.draw = function (...a) { t += 1000 / fps; performance.now = () => t; try { return draw.apply(this, a); } finally { delete performance.now; } };
+}, +(process.env.FPS ?? 100));
 for (const sky of skies.split(',')) for (const h of heads.split(',')) for (const none of [0, 1]) {
   const r = await p.evaluate(async (sky, h, none, [x, z], over, v, swing) => {
     const g = game, W = 1134, H = 638; document.getElementById('fly').style.display = 'none';

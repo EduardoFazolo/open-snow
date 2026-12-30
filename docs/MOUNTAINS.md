@@ -38,7 +38,6 @@ Everything but the name and the place may be missing.
 | `sea` | `true`: water lies at height 0, dark and without snow, in the game and on the fast map (`make.mjs` sees it itself: half a hundredth of the 100 km at height 0) | no sea |
 | `own` | which files of `species.png` and `town/` are there | none |
 | `start`, `title`, `overview`, `fly` | where he begins (x, z and, if he shall not look straight down the slope, the way in degrees from north), the picture behind the title, how the map lies, where the cloud page begins | the highest place on a marked run that really goes down from there; views worked out from the runs and lifts (`src/lay.js`) |
-| `clear` | a line along the runs over which no mountain cloud hangs | round the middle |
 | `places` | names on the map: [name, x, z] | only summits, runs and lifts |
 | `park` | lines down through a snowpark; the jumps are found in the ground | no park |
 | `village` | `middle` (what windows look out on), `bell`, `lit` (corner of the light map), `avenue` (the street with the shops), `words` on signposts | the middle of all houses, no bell, no shops but those the survey knows |

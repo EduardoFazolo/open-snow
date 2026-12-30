@@ -28,5 +28,10 @@
     "bytes": 59036193,
     "sha256": "6aa314a6917c0c919a79ebdcb9d95e3cc18e0108709a23869e586c15dde8436e",
     "asset": "map.verbier.6aa314a6917c.bin"
+  },
+  "vail": {
+    "bytes": 38698743,
+    "sha256": "8832e2cd954608b03b98de7dbb8e6cfd3ef784b8cf04c9a0744cd987d0860a7a",
+    "asset": "map.vail.8832e2cd9546.bin"
   }
 }

@@ -150,11 +150,11 @@ def overpass(name, ways, out, box):
     d = json.loads(r.stdout); assert "elements" in d and "error" not in str(d.get("remark", "")), d.get("remark"); f.write_text(json.dumps(d)); time.sleep(5); say(name, len(d["elements"])); return d["elements"]
 TONGUES = dict(CH=("de", "fr", "it"), FR=("fr",), IT=("it",), AT=("de",), DE=("de",), ES=("es", "ca"), AD=("ca",), US=("en",), CA=("en", "fr"), NZ=("en",), JP=("en",), NO=("no", "nb"), SE=("sv",), CL=("es",), AR=("es",)); read_it = lambda s: bool(s) and all(ord(c) < 0x250 for c in s if c.isalpha())
 def called(t, summit=False):
-    """One name in letters the game can write: where the map gives several, that of the country's own language, else the first; without what stands in brackets, and of a summit without the name of its part."""
+    """One name in letters the game can write: where the map gives several, that of the country's own language, else the first; without what stands in brackets ("Pete'S Bowl" is Pete's), and of a summit without the name of its part."""
     n = t.get("name") or t.get("piste:name") or ""; own = [t.get("name:" + k) for k in TONGUES.get(COUNTRY, ())]
     if not read_it(n): n = next((v for v in [*own, t.get("name:en"), *[v for k, v in t.items() if k.startswith("name:") and k.endswith(("Latn", "_rm"))]] if read_it(v)), "")
     if re.search(r"\s/\s|[^\d\s]/|/[^\d\s]", n): n = next((v for v in own if read_it(v) and "/" not in v), re.split(r"\s*/\s*", n)[0])
-    n = re.sub(r"\s*\([^)]*\)?\s*$", "", n) or n; return re.split(r"\s+[-–]\s+", n)[0].strip() if summit else n.strip()
+    n = re.sub(r"\s*\([^)]*\)?\s*$", "", n) or n; n = re.sub(r"(?<=[a-z]{2})(['’])S\b", r"\1s", n); return re.split(r"\s+[-–]\s+", n)[0].strip() if summit else n.strip()
 def summits(nodes):
     """Summits and passes with a name of their own, each once: no points of the survey ("P 3824"), and of several with one name within a kilometre the highest."""
     high = lambda e: float((re.findall(r"\d+(?:\.\d+)?", e["tags"].get("ele", "").replace(",", ".")) or [0])[0]); plain = lambda n: "".join(c for c in unicodedata.normalize("NFD", n.casefold()) if c.isalnum()); kept = []

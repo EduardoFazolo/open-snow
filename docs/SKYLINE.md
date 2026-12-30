@@ -122,6 +122,8 @@ Pixels of a 2400 px wide picture. "Game": the crest found in the game's own pict
 | Ridge from Savoleyres to the Ruinettes, Verbier | above the roofs, 55 mm and 28 mm | not fitted | by eye: line on line, and house by house |
 | Bec des Rosses, Verbier | from the way to La Chaux, 52 mm | not fitted | by eye: its outline; more bare rock than after a fresh fall |
 | Haut de Cry across the Rhône, Verbier | from the run to La Tzoumaz, 29 mm | not fitted | by eye: summit by summit |
+| Front side of Vail | from Gore Creek above the village, summer | not fitted | by eye: run by run and the line of the wood |
+| Hills across the valley, Vail | from the slopes, 28 mm | not fitted | by eye: line on line; the village lies where it should |
 
 Snow brighter than the sky leaves the finder no edge. There, name the summits instead: a winter picture from Planpraz over Chamonix was solved from six of them (Midi, Tacul, Maudit, Mont Blanc, Goûter twice), which all lay within 6 px but the round Dôme du Goûter (14 px sideways, where its top is hard to point at).
 The place written beside that picture was the summit of the Brévent, 1.5 km away and 400 m too high: a fit that runs away is more often a wrong place than a wrong mountain.

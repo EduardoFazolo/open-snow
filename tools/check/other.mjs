@@ -6,7 +6,7 @@ import puppeteer from '../chrome.mjs';
 const [, , port = 5216, pre = 'other', id = 'example'] = process.argv, bad = [], foreign = new Set(),
   first = JSON.parse(readFileSync(new URL('../../mountains/index.json', import.meta.url)))[0], theirs = [`/mountains/${first}/`, JSON.parse(readFileSync(new URL(`../../mountains/${first}/mountain.json`, import.meta.url))).maps.at]; // prettier-ignore
 mkdirSync('shots', { recursive: true });
-const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--mute-audio', '--window-size=1512,900', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], defaultViewport: { width: 1512, height: 900 } }); // prettier-ignore
+const b = await puppeteer.launch({ headless: true, protocolTimeout: 120000, args: ['--enable-unsafe-webgpu', '--mute-audio', '--window-size=1512,900', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])], defaultViewport: { width: 1512, height: 900, deviceScaleFactor: +(process.env.DPR ?? 1) } }); // prettier-ignore
 try {
   const p = await b.newPage(), wait = ms => new Promise(r => setTimeout(r, ms)), shot = n => p.screenshot({ path: `shots/${pre}_${n}.png` }),
     calm = () => p.waitForFunction('!game.ui.sight.flying', { timeout: 20000 }).catch(() => bad.push('a flight never ends')),

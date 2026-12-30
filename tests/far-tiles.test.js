@@ -68,3 +68,25 @@ test('somewhere else, and at once somewhere else again: nothing seen from the la
   t.horizon(flat, 0, 10, 0);
   assert.equal(seen(), true);
 });
+
+test('on the way up over the mountain nothing is missing in any picture, however fast; standing still costs nothing', () => {
+  const t = new FarTiles(world()), ridge = (x, z) => (Math.hypot(x, z) > 1900 && Math.hypot(x, z) < 2100 ? 400 : 0); // a ring of mountains, and flat land behind it
+  const seen = () => { const n = t.choose(0, y, 0, open, 0, 0, 0, 0.001, 1, 0); return Array.from({ length: n }, (_, i) => t.list[i * 4]).some(x => x > 8000 && x < 12000); }; // prettier-ignore
+  let y = 10, looked = 0;
+  const height = (x, z) => (looked++, ridge(x, z));
+  t.horizon(height, 0, y, 0);
+  assert.equal(seen(), false);
+  looked = 0;
+  for (let i = 0; i < 20; i++) t.horizon(height, 0, y, 0);
+  assert.equal(looked, 0);
+  for (const step of [2, 5, 17, 39, 200]) {
+    y = 10;
+    for (let i = 0; i < 40; i++) t.horizon(height, 0, y, 0);
+    assert.equal(seen(), false, 'he stands down there again');
+    while (y < 520) {
+      y += step;
+      t.horizon(height, 0, y, 0);
+      if (y > 510) assert.equal(seen(), true, `${step} m a picture`); // from 500 m on one sees over the ring
+    }
+  }
+});

@@ -8,7 +8,9 @@ const CURVE = 14800000,
   RAYS = 720,
   RINGS = 110,
   NEAR = 40,
-  GROW = 1.066;
+  GROW = 1.066,
+  LONG = 10, // metres
+  AT_ONCE = 90;
 /** How far out each ring lies, and how much the earth has bent away there, with 6 m to spare. */
 const FAR = Float64Array.from({ length: RINGS }, (_, k) => NEAR * GROW ** k),
   LOW = FAR.map(d => 6 + (d * d) / CURVE),
@@ -30,24 +32,25 @@ export class FarTiles {
     });
   }
   /** The skyline all round as seen from the eye, a few directions per frame: for each direction, how high the ground rises up to every
-      distance. A tile below the skyline in front of it is hidden, and in mountains most of them are. */
-  horizon(height, x, y, z, rays = 30) {
-    if (!this.rise) {
+      distance. A tile below the skyline in front of it is hidden, and in mountains most of them are.
+      What a direction showed holds for LONG metres of the eye's way. After that it hides nothing until it has been looked at again: more is drawn, and nothing can be missing.
+      (Once only a jump of 40 m from one picture to the next made it forget: on a flight up over the mountain, and past a crest at speed, a third of the ground was gone for a few pictures.) */
+  horizon(height, x, y, z) {
+    const first = !this.rise;
+    if (first) {
       this.rise = new Float32Array(RAYS * RINGS).fill(OPEN);
-      this.turn = 0;
-      rays = RAYS;
+      this.when = new Float64Array(RAYS); // how far the eye had come when it looked there
+      this.went = this.turn = this.known = 0;
     }
-    // Somewhere else at once, or in flight over the mountain: what is known no longer holds. All of it at one go would stop the picture for 10 ms or more.
-    // Until it is known again, a few pictures later, nothing counts as hidden: more is drawn, and nothing can be missing. From high up nothing is hidden anyway.
-    if (this.wasX !== undefined && Math.hypot(x - this.wasX, z - this.wasZ, y - this.wasY) > 40) {
-      if (this.unknown !== RAYS) this.rise.fill(OPEN); // also when he jumps again before all of it was known: half of it is still the last place's
-      this.unknown = RAYS;
-      rays = 0;
-    } else if (this.unknown > 0) this.unknown -= rays *= 3;
+    const step = first ? 0 : Math.hypot(x - this.wasX, y - this.wasY, z - this.wasZ);
+    this.went += step;
     this.wasX = x;
     this.wasY = y;
     this.wasZ = z;
-    for (let n = 0; n < rays; n++) {
+    for (let r; this.known && this.went - this.when[(r = (this.turn + 1 + RAYS - this.known) % RAYS)] > LONG; this.known--) this.rise.fill(OPEN, r * RINGS, (r + 1) * RINGS);
+    // So many that the round is done within half of that way, if that can be: all of them at one go would stop the picture for 10 ms or more. In fast flight there is no use in looking.
+    let rays = first ? RAYS : step > LONG / 4 ? 0 : Math.min(AT_ONCE, Math.max(this.known < RAYS ? AT_ONCE : 0, Math.ceil((step * 2 * RAYS) / LONG)));
+    for (; rays > 0; rays--) {
       const r = (this.turn = (this.turn + 1) % RAYS),
         a = (r / RAYS) * 2 * Math.PI,
         sx = Math.sin(a),
@@ -58,6 +61,8 @@ export class FarTiles {
         top = Math.max(top, (height(x + sx * d, z + sz * d) - LOW[k] - y) / d);
         this.rise[r * RINGS + k] = top;
       }
+      this.when[r] = this.went;
+      if (this.known < RAYS) this.known++;
     }
   }
   #hidden(x0, z0, w, top, near) {

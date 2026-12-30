@@ -50,6 +50,7 @@ import { inSlices } from './slices.js';
 import { oneSend } from './onesend.js';
 import { lean } from './lean.js';
 import { finer } from './finer.js';
+import { gone } from './gone.js';
 import { Weather, days, dayNames, EVERYDAY } from './weather.js';
 import { Clouds } from './clouds/clouds.js';
 import { TerrainView } from './terrain-view.js';
@@ -113,6 +114,7 @@ oneSend(renderer.backend.device, +q.get('pieces') || (handheld ? 12 : Infinity))
 const smoothly = q.get('smooth') ?? (handheld ? 'plain' : 'squares'), fourLooks = (looking.many = q.get('aa') !== '0' && !smoothly.startsWith('plain')); // edges as exact as if the scene were painted in all dots (src/looks.js)
 lean(renderer);
 finer(renderer);
+gone(renderer);
 // What the last start asked of the chip, asked again now (src/programs.js). ?kept=0 without, to compare; the checks look at every program and go without, unless they say ?kept=1.
 const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
   sort = maps + (fourLooks ? '' : 'p'), // the size of the maps and the looks a point are what most programs differ by: with the wrong list a phone made a hundred of them for nobody

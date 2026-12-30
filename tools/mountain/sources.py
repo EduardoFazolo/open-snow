@@ -255,7 +255,7 @@ class Gsi(Source):
     def houses(self, box):
         """Every house of the survey's own map (vector tiles, 80 kB to the square kilometre in a village): outline in the grid of the mountain, and whether it is a solid one, which there means concrete and three
         floors or more. A house on the border of two tiles stands in both, cut 10 m behind it: such pieces are joined."""
-        from pyproj import Transformer; from shapely import transform, unary_union; from shapely.geometry import Polygon
+        from pyproj import Transformer; from shapely import STRtree, transform, unary_union; from shapely.geometry import Polygon
         name, z = "optimal_bvmap-v1", 16; R = self.R; t = 2 * R / 2 ** z; b = transform_bounds(grid(self.to), 3857, *box); at = [(i, j) for i in range(int((b[0] + R) // t), int((b[2] + R) // t) + 1) for j in range(int((R - b[3]) // t), int((R - b[1]) // t) + 1)]
         d = self.at.parent/"gsi"/name; d.mkdir(parents=True, exist_ok=True); lack = [q for q in at if not (d/f"{q[0]}_{q[1]}.pbf").exists()]; whole, cut = [], {True: [], False: []}
         for n in range(0, len(lack), 60):
@@ -268,8 +268,9 @@ class Gsi(Source):
                 p = Polygon([(i * t - R + x * t / 4096, R - j * t - y * t / 4096) for x, y in r]).buffer(0)
                 if any(not 0 < v < 4096 for q in r for v in q): cut[kind > 3101].append(p)
                 elif not p.is_empty: whole.append((p, kind > 3101))
+        known = STRtree([p for p, _ in whole]); inside = lambda p: any(whole[k][0].intersection(p).area > .5 * p.area for k in known.query(p))  # whole in its own tile, and a piece of it in the next one's margin
         for solid, P in cut.items():
-            u = unary_union([p.buffer(-.05, join_style="mitre") for p in P]).buffer(.05, join_style="mitre").simplify(.1); whole += [(p, solid) for p in getattr(u, "geoms", [u]) if not p.is_empty]
+            u = unary_union([p.buffer(-.05, join_style="mitre") for p in P if not inside(p)]).buffer(.05, join_style="mitre").simplify(.1); whole += [(p, solid) for p in getattr(u, "geoms", [u]) if not p.is_empty]
         to = Transformer.from_crs(3857, self.to, always_xy=True); turn = lambda c: np.stack(to.transform(c[:, 0], c[:, 1]), 1)
         return [(q, solid) for p, solid in whole for one in getattr(p, "geoms", [p]) if (q := transform(one, turn)).area > 6]
 class Gsi5(Gsi):

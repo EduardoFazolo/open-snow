@@ -32,6 +32,21 @@ def fetch(url, path, fresh=False):
     if r.returncode: part.unlink(missing_ok=True); raise RuntimeError(f"{url[:200]}: {r.stderr.strip()[-200:]}")
     part.rename(path); time.sleep(.05); return path
 
+def big(url, path):
+    """A file of hundreds of megabytes that never changes. Which machine of a large store answers is luck: one gives 6 MB a second, the next 0.05.
+    Below 300 KB a second for 6 seconds the line is dropped and a new one goes on at the same byte; every try waits a second longer, so a line that is always slow gets there too. Goes on where an earlier run stopped, too."""
+    if path.exists(): return path
+    own = path.parts[path.parts.index("src"):]; path.parent.mkdir(parents=True, exist_ok=True); part = path.with_name(path.name + ".part"); size = lambda: part.stat().st_size if part.exists() else 0
+    for raw in path.parents[len(own) - 1].parent.iterdir():
+        if raw.joinpath(*own).is_file(): os.link(raw.joinpath(*own), path); return path
+    still = tries = 0
+    while True:
+        had = size(); r = subprocess.run(["curl", "-sSL", "--fail", "-g", "--connect-timeout", "15", "--speed-limit", "300000", "--speed-time", str(min(6 + tries, 60)), "-C", "-", "-A", "map-reader/1.0", "-o", str(part), url], capture_output=True, text=True)
+        if not r.returncode: part.rename(path); return path
+        tries += 1; still = 0 if size() > had else still + 1
+        if still > 5: raise RuntimeError(f"{url[:200]}: {r.stderr.strip()[-200:]}")
+        time.sleep(1 + 8 * still)
+
 # Each grid with one fixed step to the globe. Left to choose by itself, the library takes another step beyond some line of latitude: 1.4 m further between the Aosta Valley and Switzerland, 130 m between France and Switzerland.
 FIXED = {2056: "+proj=somerc +lat_0=46.9524055555556 +lon_0=7.43958333333333 +k_0=1 +x_0=2600000 +y_0=1200000 +ellps=bessel +towgs84=674.374,15.056,405.346 +units=m +no_defs",
     23032: "+proj=utm +zone=32 +ellps=intl +towgs84=-87,-96,-120 +units=m +no_defs"}
@@ -203,7 +218,7 @@ class Canopy(Source):
         t = 2 * self.R / 2 ** self.Z
         for i in range(int((box[0] + self.R) // t), int((box[2] + self.R) // t) + 1):
             for j in range(int((self.R - box[3]) // t), int((self.R - box[1]) // t) + 1):
-                k = "".join(str((i >> b & 1) + 2 * (j >> b & 1)) for b in range(self.Z - 1, -1, -1)); yield fetch(f"{self.URL}{k}.tif", self.at/f"{k}.tif")
+                k = "".join(str((i >> b & 1) + 2 * (j >> b & 1)) for b in range(self.Z - 1, -1, -1)); yield big(f"{self.URL}{k}.tif", self.at/f"{k}.tif")
 
 class Gsi(Source):
     """Japan: small square pictures, whose colours are the heights in centimetres. The server takes up to a second for each, so no finer ones are asked for than the maps of the game can show: one step

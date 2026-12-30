@@ -131,8 +131,10 @@ export class Near {
     const { gl, n } = this, d = eye.now.d, on = this.ready === 2 && d < 5200 && to[1] > 0.02; // prettier-ignore
     if (!on) return void ((this.square = null), (this.numbers = [0, 0, 0, 0]));
     const size = 2 ** (Math.ceil(Math.log2(Math.min(Math.max(d * 2.6, 900), 6400)) * 2) / 2), ahead = size * 0.12, x = eye.now.x + Math.sin(eye.now.a) * ahead, z = eye.now.z - Math.cos(eye.now.a) * ahead, y = eye.now.y; // prettier-ignore
+    // From afar their shade comes little by little: all at once it was a flash over the woods.
+    const dark = Math.min(Math.max((to[1] - 0.02) * 30, 0), 1) * Math.min((5200 - d) / 700, 1), other = Math.abs((this.numbers?.[3] ?? 0) - dark) > 4e-3;
     const was = this.square, moved = !was || Math.hypot(was.x - x, was.z - z, (was.y - y) * 0.7) > size * 0.14 || was.size < size * 0.99 || was.size > size * 1.5; // prettier-ignore
-    if (!moved && was.sun === to.join() && was.news === news && !this.fresh) return;
+    if (!moved && was.sun === to.join() && was.news === news && !this.fresh) return other && ((this.numbers[3] = dark), true);
     const q = moved ? { x, y, z, size } : was;
     this.square = { ...q, sun: to.join(), news };
     this.fresh = false;
@@ -140,7 +142,7 @@ export class Near {
     if (U[1] < 0) U.forEach((v, i) => (U[i] = -v));
     const side = v => { const c = Math.round(((v[0] * q.x + v[1] * q.y + v[2] * q.z) / q.size) * n) / n; return [v[0] / q.size, v[1] / q.size, v[2] / q.size, 0.5 - c]; }; // whole points: what stands still keeps its shadow when the square moves
     this.sides = [side(R), side(U), [-to[0] / deep, -to[1] / deep, -to[2] / deep, 0.5 + (to[0] * q.x + to[1] * q.y + to[2] * q.z) / deep]];
-    this.numbers = [1, 1 / deep, dot * 0.75, Math.min(Math.max((to[1] - 0.02) * 30, 0), 1)];
+    this.numbers = [1, 1 / deep, dot * 0.75, dark];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.into);
     gl.viewport(0, 0, n, n);
     gl.enable(gl.DEPTH_TEST);

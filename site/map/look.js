@@ -36,7 +36,7 @@ float free(float y,float s,float cell){ float w=.45*cell+1.5; return smoothstep(
 float sunlit(vec3 P){ vec2 q=(P.xz-uS[2].xy)*uS[2].z; float k=uS[2].w>0.?in1(uS[2],q):0.,l=0.; if(k>0.) l=k*free(P.y,at(uS2,q),1./uS[2].z); if(k<1.){ q=(P.xz-uS[1].xy)*uS[1].z; float j=in1(uS[1],q),r=0.; if(j>0.) r=j*free(P.y,at(uS1,q),1./uS[1].z);
   if(j<1.){ q=(P.xz-uS[0].xy)*uS[0].z; r+=(1.-j)*free(P.y,at(uS0,q),1./uS[0].z); } l+=(1.-k)*r; } return l; }
 // And does a tree or a house stand in its way? (near.js) more: how far in front of the place one begins to look, metres.
-float shaded(vec3 P,float more){ if(uCasts[3].x<.5) return 1.; vec4 p=vec4(P,1); vec3 c=vec3(dot(uCasts[0],p),dot(uCasts[1],p),dot(uCasts[2],p)-more*uCasts[3].y); vec2 e=min(c.xy,1.-c.xy); float k=clamp(min(e.x,e.y)*12.,0.,1.); if(k<=0.) return 1.;
+float shaded(vec3 P,float more){ if(uCasts[3].x<.5) return 1.; vec4 p=vec4(P,1); vec3 c=vec3(dot(uCasts[0],p),dot(uCasts[1],p),dot(uCasts[2],p)-more*uCasts[3].y); vec2 e=min(c.xy,1.-c.xy); float k=clamp(min(e.x,e.y)*12.,0.,1.); if(k<=0.||c.z>=1.) return 1.;
   float d=uCasts[3].z,l=(texture(uCast,c+vec3(-d,-d*.4,0))+texture(uCast,c+vec3(d*.4,-d,0))+texture(uCast,c+vec3(d,d*.4,0))+texture(uCast,c+vec3(-d*.4,d,0)))*.25; return mix(1.,l,k*uCasts[3].w); }
 `;
 export const LAND = [`

@@ -65,7 +65,7 @@ const NEAR = array<f32, 3>(1.0, 0.607, 0.368);
     let m = off1 / all1; let scatter = max(off2 / all1 - m * m, vec3<f32>(0.0)); let sure = dot(abs(m), vec3<f32>(1.0)) / (sqrt(dot(scatter, vec3<f32>(1.0)) * 3.0 * all2 / (all1 * all1)) + E.doubt.w);
     let changed = smoothstep(E.doubt.x, E.doubt.y, sure); other = m * changed; holds *= 1.0 - changed * E.doubt.z;
   }
-  lo -= give; hi += give;
+  lo -= give; hi += min(give, (1.0 - hi) * 0.1); // brighter than all nine by a tenth of the light at most: pressed together, half a step up from sunny snow is ten times its light, and every crest before a dark mountain was a white wire while one flew
   textureStore(boundsTo, q, vec4<u32>(pack2x16float(lo.rg), pack2x16float(vec2<f32>(lo.b, uneven)), pack2x16float(hi.rg), pack2x16float(vec2<f32>(hi.b, select(0.0, max(holds, 0.001), kept)))));
   textureStore(lightTo, q, vec4<f32>(other, select(-1.0, f32(which), outline)));
 }`;

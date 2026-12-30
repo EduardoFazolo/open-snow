@@ -206,33 +206,40 @@ class Canopy(Source):
                 k = "".join(str((i >> b & 1) + 2 * (j >> b & 1)) for b in range(self.Z - 1, -1, -1)); yield fetch(f"{self.URL}{k}.tif", self.at/f"{k}.tif")
 
 class Gsi(Source):
-    """Japan: small square pictures, whose colours are the heights in centimetres. Sixteen by sixteen of them are kept as one raster; a square the server does not have lies outside the survey."""
-    crs = 3857; URL = "https://cyberjapandata.gsi.go.jp/xyz/"; R = Canopy.R; LAYERS = dict(fine=("dem1a_png", 17), ground=("dem1a_png", 15), photo=("seamlessphoto", 16))
+    """Japan: small square pictures, whose colours are the heights in centimetres. The server takes up to a second for each, so no finer ones are asked for than the maps of the game can show: one step
+    coarser is exactly the mean of four finer ones (the 2 m map differs by 4 cm on average, the one of 10 m by 10 cm). Four by four of them are kept as one raster; what the server does not have lies outside the survey."""
+    crs = 3857; URL = "https://cyberjapandata.gsi.go.jp/xyz/"; R = Canopy.R; LAYERS = dict(fine=("dem1a_png", 16), ground=("dem1a_png", 14), photo=("seamlessphoto", 16)); K = 4
+    only = None  # a question: is this square of the grid needed at all? (`land` in fetch.py asks an older survey only where the newer one has holes)
     def __init__(self, raw, crs): super().__init__(raw, crs); self.native = {k: self.R / 128 / 2 ** z for k, (_, z) in self.LAYERS.items()}
     def files(self, what, box):
-        name, z = self.LAYERS[what]; t = self.R / 2 ** (z - 5)
-        for i in range(int((box[0] + self.R) // t), int((box[2] + self.R) // t) + 1):
-            for j in range(int((self.R - box[3]) // t), int((self.R - box[1]) // t) + 1):
-                f = self.at.parent/"gsi"/name/f"{z}_{i}_{j}.tif"
-                if not f.exists(): self.square(name, z, i, j, f, t)
-                yield f
-    def square(self, name, z, i, j, f, t):
-        from PIL import Image; photo = name == "seamlessphoto"; end = "jpg" if photo else "png"; f.parent.mkdir(parents=True, exist_ok=True); a = np.full((3, 4096, 4096), 0, np.uint8) if photo else np.full((1, 4096, 4096), np.nan, np.float32)
+        name, z = self.LAYERS[what]; t = self.R * 2 * self.K / 2 ** z; R = self.R; lack = []; all_ = []
+        for i in range(int((box[0] + R) // t), int((box[2] + R) // t) + 1):
+            for j in range(int((R - box[3]) // t), int((R - box[1]) // t) + 1):
+                f = self.at.parent/"gsi"/f"{name}_{self.K}"/f"{z}_{i}_{j}.tif"
+                if f.exists(): all_.append(f)
+                elif self.only is None or self.only((i * t - R, R - (j + 1) * t, (i + 1) * t - R, R - j * t)): all_.append(f); lack.append((i, j, f))
+        for n in range(0, len(lack), 16): self.squares(name, z, lack[n:n + 16], t)
+        return all_
+    def squares(self, name, z, some, t):
+        """One after another over one line."""
+        from PIL import Image; photo = name == "seamlessphoto"; end = "jpg" if photo else "png"; K = self.K; some[0][2].parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as d:
-            at = [(r, c, f"{self.URL}{name}/{z}/{i * 16 + c}/{j * 16 + r}.{end}", f"{d}/{r}_{c}") for r in range(16) for c in range(16)]
-            p = subprocess.run(["curl", "-sS", "-K", "-", "--rate", "15/s", "--connect-timeout", "15", "--max-time", "60", "--retry", "5", "--retry-all-errors", "-A", "map-reader/1.0", "-w", "%{http_code}\n"], input="".join(f'url = "{u}"\noutput = "{o}"\n' for _, _, u, o in at), capture_output=True, text=True); said = p.stdout.split()
-            if len(said) != 256 or set(said) - {"200", "404"}: raise RuntimeError(f"{self.URL}{name}: {sorted(set(said))} {p.stderr.strip()[-200:]}")
-            for (r, c, _, o), code in zip(at, said):
-                if code == "404": continue
-                q = np.asarray(Image.open(o).convert("RGB")).astype(np.int32).transpose(2, 0, 1)
-                if not photo: q = q[0] * 65536 + q[1] * 256 + q[2]; q = np.where(q == 1 << 23, np.nan, (q - (q > 1 << 23) * (1 << 24)) / 100)[None]
-                a[:, r * 256:r * 256 + 256, c * 256:c * 256 + 256] = q
-        part = f.with_suffix(".part"); how = dict(driver="GTiff", width=4096, height=4096, count=len(a), dtype=a.dtype, transform=from_origin(i * t - self.R, self.R - j * t, t / 4096, t / 4096), tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=2 if photo else 3)
-        with rasterio.open(part, "w", **how) as w: w.write(a)
-        part.rename(f)
+            at = [(q, r, c, f"{self.URL}{name}/{z}/{i * K + c}/{j * K + r}.{end}", f"{d}/{q}_{r}_{c}") for q, (i, j, _) in enumerate(some) for r in range(K) for c in range(K)]
+            p = subprocess.run(["curl", "-sS", "-K", "-", "--rate", "15/s", "--connect-timeout", "15", "--max-time", "60", "--retry", "5", "--retry-all-errors", "-A", "map-reader/1.0", "-w", "%{http_code}\n"], input="".join(f'url = "{u}"\noutput = "{o}"\n' for *_, u, o in at), capture_output=True, text=True); said = p.stdout.split()
+            if len(said) != len(at) or set(said) - {"200", "404"}: raise RuntimeError(f"{self.URL}{name}: {sorted(set(said))} {p.stderr.strip()[-200:]}")
+            for q, (i, j, f) in enumerate(some):
+                n = K * 256; a = np.full((3, n, n), 0, np.uint8) if photo else np.full((1, n, n), np.nan, np.float32)
+                for (k, r, c, _, o), code in zip(at, said):
+                    if k != q or code == "404": continue
+                    v = np.asarray(Image.open(o).convert("RGB")).astype(np.int32).transpose(2, 0, 1)
+                    if not photo: v = v[0] * 65536 + v[1] * 256 + v[2]; v = np.where(v == 1 << 23, np.nan, (v - (v > 1 << 23) * (1 << 24)) / 100)[None]
+                    a[:, r * 256:r * 256 + 256, c * 256:c * 256 + 256] = v
+                part = f.with_suffix(".part"); how = dict(driver="GTiff", width=n, height=n, count=len(a), dtype=a.dtype, transform=from_origin(i * t - self.R, self.R - j * t, t / n, t / n), tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=2 if photo else 3)
+                with rasterio.open(part, "w", **how) as w: w.write(a)
+                part.rename(f)
 class Gsi5(Gsi):
     """Where no finer survey was flown: from the air at 5 m, or by laser at 5 m."""
-    LAYERS = dict(ground=("dem5a_png", 15))
+    LAYERS = dict(ground=("dem5a_png", 14))
 class Gsi10(Gsi): LAYERS = dict(ground=("dem_png", 14))
 
 class Copernicus(Source):

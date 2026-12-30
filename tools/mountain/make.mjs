@@ -35,7 +35,7 @@ const STEPS = [
   { name: 'map', what: 'runs, lifts, houses, roads, ice', run: [py('mountain/fetch.py', raw, 'map')], made: [`${raw}/vector/osm_ski.json`, `${raw}/vector/batiment.json`], read: [near, crs], all: `${raw}/vector`, then: places },
   { name: 'wide', what: 'the ground and the woods of 40 km', run: [py('mountain/fetch.py', raw, 'wide')], made: [`${raw}/peaks`], read: [from, crs, origin] },
   { name: 'far', what: 'the ground of 100 km', run: [py('mountain/fetch.py', raw, 'far')], made: [`${raw}/far`], read: [from, crs, origin] },
-  { name: 'near', what: 'the ground at 1 m, trees, photos', run: [py('mountain/fetch.py', raw, 'near')], made: [`${raw}/mnt`, `${raw}/mnh`, `${raw}/ortho`], read: [from, crs, near, heights] },
+  { name: 'near', what: 'the ground at 1 m, trees', run: [py('mountain/fetch.py', raw, 'near')], made: [`${raw}/mnt`, `${raw}/mnh`], read: [from, crs, near, heights] },
   { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: () => (treeline(), sea()) },
   { name: 'ground', what: 'snow laid, runs groomed', run: [py('bake_terrain.py', raw, fresh)], made: [`${fresh}/height_2m.f32`], read: [origin, () => told.treeline, 'tools/snow.py', `mountains/${id}/survey/run_fixes.json`] },
   { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`] },

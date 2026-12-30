@@ -65,7 +65,7 @@ It needs one file from you, `mountains/<id>/mountain.json`: a name, one sentence
 | Step | What it does |
 |---|---|
 | `map` | runs, lifts, houses, roads and glaciers from OpenStreetMap; the names on the map by rule (where hotels, shops and restaurants stand together, the most first; blocks of an address, 5-jo 3-chome, are none), unless `places` is there. Summits get one name, in the country's own language, and points of the survey none |
-| `wide`, `far`, `near` | the ground of 40 km, of 100 km and of the land one rides on; trees and houses over it, photos from the air. 5 to 15 GB |
+| `wide`, `far`, `near` | the ground of 40 km, of 100 km and of the land one rides on; trees and houses over it. 5 to 15 GB |
 | `outer`, `ground`, `resort`, `roads`, `lanes`, `finish` | the maps of the game: snow is laid, runs are groomed, houses, lifts and trees are set. **From here on it can be ridden** |
 | `rock`, `crags`, `stone` | which rock, the shape of the cliffs, how they look (docs/ROCK.md) |
 | `bury`, `tiles` | small summer things go under the snow; how finely the ground must be drawn |
@@ -86,7 +86,7 @@ All of it is free; whoever shows the game names these sources.
 | `swisstopo` | Switzerland: laser ground at 0.5 m, surface at 0.5 m, photos | swisstopo, free with its name |
 | `aosta` | Aosta Valley: laser ground at 2 m | Regione Autonoma Valle d'Aosta, CC BY 4.0, by way of [vda-3d](https://github.com/lennygr/vda-3d) |
 | `usgs` | United States: laser ground at 1 m on most mountains, photos | U.S. Geological Survey (3DEP, NAIP), public domain |
-| `gsi`, `gsi5`, `gsi10` | Japan: laser ground at 1 m on many mountains, photos; the older ground at 5 and 10 m. Small squares from far away: an hour for 20 x 12 km | Geospatial Information Authority of Japan, free with its name and a link to [its list](https://maps.gsi.go.jp/development/ichiran.html) |
+| `gsi`, `gsi5`, `gsi10` | Japan: laser ground at 1 m on many mountains, photos; the older ground at 5 and 10 m. Small squares, a second each, one after another: no finer than the maps can show, and the older ground only where the newest has holes. An hour for a mountain | Geospatial Information Authority of Japan, free with its name and a link to [its list](https://maps.gsi.go.jp/development/ichiran.html) |
 | `tinitaly` | Italy at 10 m | INGV, CC BY 4.0 |
 | `canopy` | height of trees all over the world at 1 m | Meta and WRI, CC BY 4.0 |
 | `copernicus` | the ground all over the world at 30 m: always last | Copernicus DEM, ESA |
@@ -125,7 +125,7 @@ Plain files, so they do not care where the data came from. In `<raw>`, all rows 
 |---|---|
 | `mnt/<x>_<y>.bil` | bare ground, 2000 x 2000 cells of 1 m; x and y are the south-west corner in the grid |
 | `mnh/<x>_<y>.bil` | height of trees and houses over the ground, 1000 x 1000 cells of 2 m |
-| `ortho/<x>_<y>.jpg` | photo from the air, 2000 x 2000 |
+| `ortho/<x>_<y>.jpg` | photo from the air, 2000 x 2000. Only for loose stones (docs/STONES.md): `fetch.py <raw> photos`. No step of `make.mjs` asks for it |
 | `peaks/ground_<x>_<y>.bil`, `plain_`, `wood_` | 5 km squares of the 40 km round the origin: laser ground and any other ground at 5 m, tree height at 10 m |
 | `far/<x>_<y>.bil` | 25 km squares of the 100 km round the origin at 25 m |
 | `vector/osm_ski.json` | runs, lifts, summits (Overpass, `out tags geom`) |

@@ -1,5 +1,5 @@
 """Fetch the real ground, woods, photos, houses, roads, runs and lifts of a mountain whose `survey` names open sources (`from`, see sources.py), and lay them out as the bakes want them
-(the table "Elsewhere" in docs/MOUNTAINS.md).   MOUNTAIN=<id> python3 tools/mountain/fetch.py <raw> [map,wide,far,near]     Goes on where it stopped.
+(the table "Elsewhere" in docs/MOUNTAINS.md).   MOUNTAIN=<id> python3 tools/mountain/fetch.py <raw> [map,wide,far,near,photos]     Goes on where it stopped.
 Where a fine survey ends (a border), the coarser one behind it is lifted to meet it: their difference is spread out from the seam and fades over a kilometre, so no step is left and the
 coarse land keeps its own heights further off."""
 import json, re, sys, time, unicodedata
@@ -52,10 +52,19 @@ def over(a, b, px, melt=200, fade=2000):
     d = nd.gaussian_filter(spread(nd.gaussian_filter(d, s) / np.maximum(nd.gaussian_filter(known.astype(np.float32), s), 1e-3), known), s / 2); d *= 1 - soft(inward(~ok) * np.float32(px / fade)); c = b + d; del d; w = soft(inward(ok) * np.float32(px / melt))
     return np.where(np.isfinite(c), np.where(ok, np.nan_to_num(a) * w + np.nan_to_num(c) * (1 - w), c), a).astype(np.float32)
 def land(box, px):
-    out = None
-    for s in reversed([s for s in FROM if s.has("ground")]): a = s.read("ground", box, px); out = a if out is None else over(a, out, px)
+    all_ = []; best = None
+    for s in [s for s in FROM if s.has("ground")]:
+        if hasattr(s, "only"): s.only = holes(best, box, px, s.crs) if best is not None else None
+        a = s.read("ground", box, px); all_.append(a); best = np.isfinite(a) if best is None else best | np.isfinite(a)
+    out = all_.pop()
+    while all_: out = over(all_.pop(), out, px)
     if not np.isfinite(out).all(): say(f"no ground on {np.mean(~np.isfinite(out)):.2%}"); out = out[tuple(nd.distance_transform_edt(~np.isfinite(out), return_distances=False, return_indices=True))]
     return out
+def holes(known, box, px, crs):
+    """For a server that is slow: is an older survey needed in this square of its grid? Within a kilometre of any 500 m where more than a thousandth is still unknown (a stream's width of water is left to the last survey)."""
+    from rasterio.warp import transform_bounds; k = 500 // px; h, w = known.shape; gap = nd.binary_dilation(known[:h // k * k, :w // k * k].reshape(h // k, k, w // k, k).mean((1, 3)) < .999, np.ones((5, 5)))
+    def needed(q): x0, y0, x1, y1 = transform_bounds(sources.grid(crs), sources.grid(CRS), *q); return bool(gap[max(int((box[3] - y1) // 500), 0):max(int((box[3] - y0) // 500) + 1, 0), max(int((x0 - box[0]) // 500), 0):max(int((x1 - box[0]) // 500) + 1, 0)].any())
+    return needed
 
 def wide():
     """The 40 km round the origin: ground at 5 m, woods at 10 m."""
@@ -97,7 +106,7 @@ class Coarse:
 def near():
     import os; coarse, houses = None, roofs(); many = 0
     for x, y in FILES:
-        k = f"{x}_{y}"; g, t, p = RAW/"mnt"/f"{k}.bil", RAW/"mnh"/f"{k}.bil", RAW/"ortho"/f"{k}.jpg"; box = (x - M, y - M, x + T + M, y + T + M); a = None
+        k = f"{x}_{y}"; g, t = RAW/"mnt"/f"{k}.bil", RAW/"mnh"/f"{k}.bil"; box = (x - M, y - M, x + T + M, y + T + M); a = None
         if not g.exists():
             a = np.full((T + 2 * M,) * 2, np.nan, np.float32)
             for s in FROM:
@@ -113,11 +122,15 @@ def near():
                 # The two surveys were flown years apart: on cliffs and glaciers they differ by metres where nothing grows. What stands there must also be seen as a wood from above, or be a house.
                 real = nd.maximum_filter(seen, 13) >= 1; real |= houses(box); seen = np.where(ok, np.where(real, np.clip(up, 0, 79), 0), seen); break
             save(t, seen[M:-M, M:-M].reshape(T // 2, 2, T // 2, 2).max((1, 3)))
-        if not p.exists():
-            q = first("photo", (x, y, x + T, y + T), 2, 0); p.parent.mkdir(parents=True, exist_ok=True); i = Image.fromarray(np.clip(q, 0, 255).astype(np.uint8).transpose(1, 2, 0)).resize((T, T), Image.BICUBIC); i.save(p.with_suffix(".part"), "JPEG", quality=92); p.with_suffix(".part").rename(p)
         many += 1
         if many % 8 == 0: say(f"near {many} of {len(FILES)}")
     say("near land")
+def photos():
+    """Photos from the air, 2 m a dot. Only the loose stones ask for them (docs/STONES.md): no step of make.mjs does."""
+    for x, y in FILES:
+        p = RAW/"ortho"/f"{x}_{y}.jpg"
+        if not p.exists(): q = first("photo", (x, y, x + T, y + T), 2, 0); p.parent.mkdir(parents=True, exist_ok=True); i = Image.fromarray(np.clip(q, 0, 255).astype(np.uint8).transpose(1, 2, 0)).resize((T, T), Image.BICUBIC); i.save(p.with_suffix(".part"), "JPEG", quality=92); p.with_suffix(".part").rename(p)
+    say("photos")
 def roofs():
     from PIL import ImageDraw
     B = [np.array(r[0]) for f in json.loads((RAW/"vector"/"batiment.json").read_text()) for r in (f["geometry"]["coordinates"] if f["geometry"]["type"] == "MultiPolygon" else [f["geometry"]["coordinates"]])]; mid = np.array([b.mean(0) for b in B]).reshape(-1, 2)
@@ -214,3 +227,4 @@ if "map" in ask: the_map()
 if "wide" in ask: wide()
 if "far" in ask: far()
 if "near" in ask: near()
+if "photos" in ask: photos()

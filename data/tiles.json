@@ -23,5 +23,10 @@
     "bytes": 50119288,
     "sha256": "c3677955d27737e41dd08dee1b1ea56c0cb5746a3bb09b53bc03c9c4b95c83f1",
     "asset": "map.les-3-vallees.c3677955d277.bin"
+  },
+  "verbier": {
+    "bytes": 59036193,
+    "sha256": "6aa314a6917c0c919a79ebdcb9d95e3cc18e0108709a23869e586c15dde8436e",
+    "asset": "map.verbier.6aa314a6917c.bin"
   }
 }

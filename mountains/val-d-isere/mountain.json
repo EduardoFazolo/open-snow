@@ -7,5 +7,6 @@
   "hours": 1,
   "grid": {"parallel": 46.5, "meridian": 3},
   "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4100 },
+  "places": [["Val-d'Isère", 1875, 820], ["Tignes", -3790, -1140], ["Val-Claret", -4311, 377], ["La Daille", 737, -305]],
   "survey": { "crs": 2154, "origin": [1009000, 6492000], "near": [1000000, 6484000, 1018000, 6500000], "heights": [400, 4100], "from": ["ign", "ignplain", "aosta", "tinitaly", "canopy", "copernicus"] }
 }

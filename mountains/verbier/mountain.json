@@ -7,5 +7,6 @@
   "hours": 1,
   "grid": {"parallel": 46.95, "meridian": 7.44},
   "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4850 },
+  "places": [["Verbier", -3239, 2023], ["La Tzoumaz", -2744, -3349], ["Le Châble", -4495, 3794], ["Haute Nendaz", 1936, -7730], ["Riddes", -3672, -6404], ["Saint-Pierre-de-Clages", -2565, -8644], ["Saillon", -6597, -6376], ["Isérables", -1995, -5315], ["Leytron", -4900, -7970]],
   "survey": { "crs": 2056, "origin": [2587000, 1107000], "near": [2578000, 1098000, 2596000, 1116000], "heights": [350, 4700], "from": ["swisstopo", "ign", "ignplain", "aosta", "tinitaly", "canopy", "copernicus"] }
 }

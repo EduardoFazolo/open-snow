@@ -188,15 +188,16 @@ def the_map():
         use = "Agricole" if k in ("barn", "farm_auxiliary", "stable", "cowshed", "sty") else "Annexe" if k in ("garage", "garages", "shed", "hut", "cabin", "greenhouse", "service") else "Commercial et services" if k in ("hotel", "commercial", "retail", "office", "hospital", "school") else "Résidentiel" if k in ("house", "residential", "apartments", "detached", "chalet", "terrace") else "Indifférencié"
         B += [dict(type="Feature", geometry=dict(type="Polygon", coordinates=[r]), properties=dict(cleabs=f"osm/{e['type']}/{e['id']}" + (f"/{i}" if i else ""), nature=kind, usage_1=use, hauteur=up or (storeys * 2.9 + 1.5 if storeys else None), construction_legere=False)) for i, r in enumerate(rings(e))]
     (RAW/"vector"/"batiment.json").write_text(json.dumps(B))
-    # Names for the map: villages, the largest first, never two within 1.5 km (a hamlet 2 km). Of the hamlets only those a visitor looks for: known beyond the valley, forty houses together and a lift that starts there.
-    mid = np.array([np.mean(f["geometry"]["coordinates"][0], 0) for f in B]).reshape(-1, 2); P = []; ski = json.loads((RAW/"vector"/"osm_ski.json").read_text())["elements"]
-    ends = np.array([p for e in ski if e["type"] == "way" and ("aerialway" in e["tags"] or e["tags"].get("railway") == "funicular") and e["tags"].get("aerialway") not in ("station", "zip_line", "magic_carpet") for g in [grid(e["geometry"])] for p in (g[0], g[-1])]).reshape(-1, 2)
+    # Names for the map: what a visitor looks for. That is where hotels, shops and restaurants stand: ten within 500 m, fewer in a village or in a hamlet with an article of its own; the most first, never two within 1.2 km.
+    H = []; P = []; kept = []
+    for e in houses:
+        t = e.get("tags", {}); c = [e] if "lon" in e else [e["center"]] if "center" in e else e.get("geometry") or [p for m in e.get("members", []) for p in m.get("geometry") or []]
+        if c and ("shop" in t or t.get("tourism") in ("hotel", "hostel", "apartment", "chalet", "guest_house", "motel") or t.get("amenity") in ("restaurant", "bar", "cafe", "pub", "fast_food", "nightclub")): H.append(np.mean(grid(c), 0))
+    H = np.array(H).reshape(-1, 2)
     for e in overpass("osm_places", 'node["place"~"^(city|town|village|hamlet|suburb|neighbourhood)$"]["name"];', "tags geom", near):
-        x, y = to.transform(e["lon"], e["lat"]); t = e["tags"]; there = int((np.hypot(*(mid - [x, y]).T) < 400).sum()); real = t["place"] in ("city", "town", "village"); name = called(t)
-        if name and there >= (15 if real else 40) and (real or ("wikidata" in t or "wikipedia" in t) and (np.hypot(*(ends - [x, y]).T) < 500).any()): P.append((there * (3 if real else 1), name, x, y, 1500 if real else 2000))
-    kept = []
-    for n, name, x, y, room in sorted(P, reverse=True):
-        if len(kept) < 8 and all(np.hypot(x - a, y - b) > room for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
+        x, y = to.transform(e["lon"], e["lat"]); t = e["tags"]; real = t["place"] in ("city", "town", "village"); P.append((int((np.hypot(*(H - [x, y]).T) < 500).sum()) * (3 if real else 2 if "wikidata" in t or "wikipedia" in t else 1), called(t), x, y))
+    for n, name, x, y in sorted(P, reverse=True):
+        if n >= 10 and name and len(kept) < 9 and all(np.hypot(x - a, y - b) > 1200 for _, a, b in kept) and X0 < x < X1 and Y0 < y < Y1: kept.append((name, x, y))
     (RAW/"vector"/"places.json").write_text(json.dumps([[n, round(x - S["origin"][0]), round(S["origin"][1] - y)] for n, x, y in kept], ensure_ascii=False)); say("places", ", ".join(k[0] for k in kept))
     WIDTH = dict(motorway=14, trunk=8, primary=7, secondary=6.5, tertiary=6, unclassified=5, residential=5, living_street=4.5, service=3.5, pedestrian=5); R = []
     for e in roads:

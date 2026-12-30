@@ -1,0 +1,17 @@
+{
+  "name": "Jackson Hole",
+  "about": "Steep runs above the valley, below the Grand Teton.",
+  "country": "US",
+  "latitude": 43.59,
+  "longitude": -110.86,
+  "hours": -7,
+  "grid": { "parallel": 43.59, "meridian": -111 },
+  "maps": { "wide": [300, 0.07], "far": [-10, 0.075], "top": 4250 },
+  "survey": {
+    "crs": 26912,
+    "origin": [512000, 4834000],
+    "near": [506000, 4822000, 518000, 4846000],
+    "heights": [1500, 4250],
+    "from": ["usgs", "canopy", "copernicus"]
+  }
+}

@@ -9,11 +9,13 @@ ignplain     France: RGE ALTI, 1 to 5 m, where the laser has not been yet. The s
 aosta        Italy, Valle d'Aosta: laser ground of 2005 to 2008 at 2 m. Regione Autonoma Valle d'Aosta, CC BY 4.0; read from the tiles of github.com/lennygr/vda-3d (10 cm steps),
              because the region's own server does not answer everywhere
 usgs         United States: 3DEP, laser ground at 1 m on most mountains, NAIP photos. Public domain, name "U.S. Geological Survey"
+gsi          Japan: laser ground at 1 m on many mountains (elevation tiles DEM1A), photos. Geospatial Information Authority of Japan, free with its name and a link
+gsi5, gsi10  Japan: the older ground at 5 m, where it was flown, and at 10 m everywhere. The same terms
 tinitaly     Italy: TINITALY 1.1, 10 m, INGV. CC BY 4.0. Triangles between contour lines, older than many a glacier's end
 canopy       the whole earth: height of trees at 1 m, Meta and World Resources Institute, 2024. CC BY 4.0
 copernicus   the whole earth: Copernicus DEM GLO-30, 30 m, woods and houses included. Free, name "Copernicus, ESA"
 """
-import json, math, os, struct, subprocess, time
+import json, math, os, struct, subprocess, tempfile, time
 from pathlib import Path
 import numpy as np, rasterio
 from rasterio.enums import Resampling as How
@@ -194,6 +196,36 @@ class Canopy(Source):
             for j in range(int((self.R - box[3]) // t), int((self.R - box[1]) // t) + 1):
                 k = "".join(str((i >> b & 1) + 2 * (j >> b & 1)) for b in range(self.Z - 1, -1, -1)); yield fetch(f"{self.URL}{k}.tif", self.at/f"{k}.tif")
 
+class Gsi(Source):
+    """Japan: small square pictures, whose colours are the heights in centimetres. Sixteen by sixteen of them are kept as one raster; a square the server does not have lies outside the survey."""
+    crs = 3857; URL = "https://cyberjapandata.gsi.go.jp/xyz/"; R = Canopy.R; LAYERS = dict(fine=("dem1a_png", 17), ground=("dem1a_png", 15), photo=("seamlessphoto", 16))
+    def __init__(self, raw, crs): super().__init__(raw, crs); self.native = {k: self.R / 128 / 2 ** z for k, (_, z) in self.LAYERS.items()}
+    def files(self, what, box):
+        name, z = self.LAYERS[what]; t = self.R / 2 ** (z - 5)
+        for i in range(int((box[0] + self.R) // t), int((box[2] + self.R) // t) + 1):
+            for j in range(int((self.R - box[3]) // t), int((self.R - box[1]) // t) + 1):
+                f = self.at.parent/"gsi"/name/f"{z}_{i}_{j}.tif"
+                if not f.exists(): self.square(name, z, i, j, f, t)
+                yield f
+    def square(self, name, z, i, j, f, t):
+        from PIL import Image; photo = name == "seamlessphoto"; end = "jpg" if photo else "png"; f.parent.mkdir(parents=True, exist_ok=True); a = np.full((3, 4096, 4096), 0, np.uint8) if photo else np.full((1, 4096, 4096), np.nan, np.float32)
+        with tempfile.TemporaryDirectory() as d:
+            at = [(r, c, f"{self.URL}{name}/{z}/{i * 16 + c}/{j * 16 + r}.{end}", f"{d}/{r}_{c}") for r in range(16) for c in range(16)]
+            p = subprocess.run(["curl", "-sS", "-K", "-", "--rate", "15/s", "--connect-timeout", "15", "--max-time", "60", "--retry", "5", "--retry-all-errors", "-A", "map-reader/1.0", "-w", "%{http_code}\n"], input="".join(f'url = "{u}"\noutput = "{o}"\n' for _, _, u, o in at), capture_output=True, text=True); said = p.stdout.split()
+            if len(said) != 256 or set(said) - {"200", "404"}: raise RuntimeError(f"{self.URL}{name}: {sorted(set(said))} {p.stderr.strip()[-200:]}")
+            for (r, c, _, o), code in zip(at, said):
+                if code == "404": continue
+                q = np.asarray(Image.open(o).convert("RGB")).astype(np.int32).transpose(2, 0, 1)
+                if not photo: q = q[0] * 65536 + q[1] * 256 + q[2]; q = np.where(q == 1 << 23, np.nan, (q - (q > 1 << 23) * (1 << 24)) / 100)[None]
+                a[:, r * 256:r * 256 + 256, c * 256:c * 256 + 256] = q
+        part = f.with_suffix(".part"); how = dict(driver="GTiff", width=4096, height=4096, count=len(a), dtype=a.dtype, transform=from_origin(i * t - self.R, self.R - j * t, t / 4096, t / 4096), tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=2 if photo else 3)
+        with rasterio.open(part, "w", **how) as w: w.write(a)
+        part.rename(f)
+class Gsi5(Gsi):
+    """Where no finer survey was flown: from the air at 5 m, or by laser at 5 m."""
+    LAYERS = dict(ground=("dem5a_png", 15))
+class Gsi10(Gsi): LAYERS = dict(ground=("dem_png", 14))
+
 class Copernicus(Source):
     crs = 4326; native = dict(ground=30); URL = "https://copernicus-dem-30m.s3.amazonaws.com/"
     def value(self, what, a): return np.where((a > -400) & (a < 9000), a, np.nan)
@@ -202,4 +234,4 @@ class Copernicus(Source):
             for lon in range(math.floor(box[0]), math.floor(box[2]) + 1):
                 k = f"Copernicus_DSM_COG_10_{'NS'[lat < 0]}{abs(lat):02d}_00_{'EW'[lon < 0]}{abs(lon):03d}_00_DEM"; yield fetch(f"{self.URL}{k}/{k}.tif", self.at/f"{k}.tif")
 
-ALL = dict(ign=Ign, ignplain=IgnPlain, swisstopo=Swisstopo, aosta=Aosta, usgs=Usgs, tinitaly=Tinitaly, canopy=Canopy, copernicus=Copernicus)
+ALL = dict(ign=Ign, ignplain=IgnPlain, swisstopo=Swisstopo, aosta=Aosta, usgs=Usgs, gsi=Gsi, gsi5=Gsi5, gsi10=Gsi10, tinitaly=Tinitaly, canopy=Canopy, copernicus=Copernicus)

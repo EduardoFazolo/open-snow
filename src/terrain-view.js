@@ -74,12 +74,16 @@ import {
   output,
   property, uniform as ownUniform } from 'three/tsl';
 import { uniform } from './shared.js';
-import { air as above, belt, mountain, wgsl } from './mountain.js';
+import { address, air as above, belt, mountain, wgsl } from './mountain.js';
 
 const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wgsl), top: wgsl(mountain.maps.top), base: mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '' }; // how high the maps beyond the near one begin and one step of their numbers; no summit reaches the top
 // Water at height 0 where the mountain stands by the sea (`sea` in mountain.json): dark, never snow. Without a sea the program's text stays what it was.
 const SEA = mountain.sea ? /* wgsl */ `if (k < 0.5 && g.x < 0.6) { return mat4x4<f32>(vec4<f32>(nS, 0.6), vec4<f32>(0.05, 0.085, 0.12, 1.0), vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
   ` : '';
+// Woods too far for single trees, where the near map hands over to the wide one: half of each makes a whole wood. The larger half alone left a pale dotted line through every forest on that edge.
+// The first mountain keeps the larger half, so its programs stay the ones that lie ready in public/programs.bin.
+const HALVES = ['k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist)', '(1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))'],
+  WOOD = address ? `(${HALVES.join(' + ')})` : `max(${HALVES.join(', ')})`;
 const PALE = new THREE.Color(),
   BANDS = 200,
   QUADS = 256,
@@ -228,7 +232,7 @@ const surfaceFn =
     stone *= 1.0 - 0.55 * exp(-max(E, 0.0) / 0.07) * close1; }
     cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); rim = exp(-max(-E, 0.0) / 0.05) * close1 * (1.0 - bare); }
   ${SEA}if (bare < 0.002 && dist > 0.0 && only > 0.0) { // the snow of wobble-fx lies here (src/wobble/): all that counts is whether anything else shows
-    let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4)));
+    let wood = ${WOOD};
     if (wood <= 0.0) { return mat4x4<f32>(vec4<f32>(nS, 0.7), vec4<f32>(0.91, 0.93, 0.95, 0.0), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
     // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of this function).
     if (px >= 2.2) { let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
@@ -281,7 +285,7 @@ const surfaceFn =
   let n = normalize(mix(sn, rn, smoothstep(0.30, 0.80, bare))); // fracture planes belong to open rock, never to a dusting over it
   // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
   // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
-  let wood = max(k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist), (1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))); let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
+  let wood = ${WOOD}; let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
   let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55);
   let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
   let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
@@ -1223,7 +1227,7 @@ export class TerrainView {
           x.assign(s.element(2));
           };
           // Clean snow: nothing of this paint is seen there.
-          const wood = max(k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), k.oneMinus().mul(known).mul(cover.r));
+          const nearWood = k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), wideWood = k.oneMinus().mul(known).mul(cover.r), wood = address ? nearWood.add(wideWood) : max(nearWood, wideWood);
           N.assign(normalize(vec3(g.y.negate(), 1, g.z.negate()))); base.assign(vec3(0.91, 0.93, 0.95)); x.assign(vec4(1, smoothstep(0, 1, ctlAt.r.mul(k)), 1, 0));
           const shows = isWall.or(much.greaterThan(0.02)).or(wood.greaterThan(0));
           If(mountain.sea ? shows.or(k.lessThan(0.5).and(g.x.lessThan(0.6))) : shows, full); // or water, see SEA

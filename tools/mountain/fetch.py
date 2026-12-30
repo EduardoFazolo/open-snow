@@ -161,6 +161,10 @@ def summits(nodes):
     for e in sorted(nodes, key=lambda e: (high(e), e["tags"].get("natural") == "volcano"), reverse=True):
         n = called(e["tags"], True); far = lambda o: np.hypot((o["lat"] - e["lat"]) * 111320, (o["lon"] - e["lon"]) * 111320 * np.cos(np.radians(e["lat"])))
         if n and not re.fullmatch(r"(p|pt|pkt|punkt|point|pointe|c[oô]te|quota|q|k|peak|hill)?[.\s]*\d[\d.,'’ ]*\s*m?", n, re.I) and not any(plain(o["tags"]["name"]) == plain(n) and far(o) < 1000 for o in kept): kept.append(dict(e, tags=dict(e["tags"], name=n)))
+    # A volcano is marked in the middle of its crater, and every corner of the rim has a name: its own name goes to the highest of them, the others are parts of it.
+    for v in [e for e in kept if e["tags"].get("natural") == "volcano"]:
+        rim = [e for e in kept if e["tags"].get("natural") == "peak" and np.hypot((v["lat"] - e["lat"]) * 111320, (v["lon"] - e["lon"]) * 111320 * np.cos(np.radians(e["lat"]))) < 1000]; top = max(rim, key=high, default=v)
+        if abs(high(top) - high(v)) <= 15: v.update(lat=top["lat"], lon=top["lon"]); kept = [e for e in kept if not any(e is r for r in rim)]
     return kept
 def the_map():
     from pyproj import Transformer; near = (X0, Y0, X1, Y1); to = Transformer.from_crs(4326, CRS, always_xy=True); grid = lambda g: [list(p) for p in zip(*to.transform([p["lon"] for p in g], [p["lat"] for p in g]))]

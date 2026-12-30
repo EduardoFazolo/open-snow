@@ -22,6 +22,8 @@ kbd.pad svg{display:block}
 
 /* a little night at the edges, so that white words can be read on snow */
 #shade{position:absolute;inset:0;opacity:0;--veil:1}
+/* back to the ride the veil keeps its colours until it has faded, or the picture jumps lighter all at once */
+#ui[data-mode=ride] #shade{transition:opacity .55s ease,background-image 0s .56s allow-discrete,background-color 0s .56s}
 #ui[data-mode=title] #shade,#ui[data-mode=pause] #shade{pointer-events:auto;opacity:var(--veil);background:linear-gradient(to top,rgba(10,26,48,.66),rgba(10,26,48,.3) 24%,rgba(10,26,48,0) 52%),radial-gradient(ellipse 62% 60% at 8% 88%,rgba(10,26,48,.36),rgba(10,26,48,0))}
 #ui[data-mode=pause] #shade{background:linear-gradient(to top,rgba(10,26,48,.78),rgba(10,26,48,.34) 34%,rgba(10,26,48,.08))}
 #ui[data-mode=map] #shade{opacity:var(--veil);background:linear-gradient(to bottom,rgba(12,34,66,.42),rgba(12,34,66,.16) 22%,rgba(12,34,66,.16) 74%,rgba(12,34,66,.44)),radial-gradient(ellipse at 50% 50%,rgba(12,34,66,0) 42%,rgba(12,34,66,.34))}

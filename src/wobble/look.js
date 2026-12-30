@@ -4,7 +4,7 @@ import { wgslFn, sampler, vec2, vec4 } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { NOISE } from './noise.js';
 import { PLACES } from './sky.js';
-import { TILE } from './tiles.js';
+import { TILE, FACES } from './tiles.js';
 import { OPEN } from './field.wgsl.js';
 import { LOW, closeSpan, midSpan, wideSpan } from '../replay/snow-history.js';
 // How the snow looks at one point of the picture: the port of ground.mjs of wobble-fx (MIT, see LICENSE). Its colours are those of light.js there; `scale` brings them to the brightness of this game.
@@ -34,7 +34,7 @@ fn wbGloss(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32) -> f32 { let h = n
 // near: the place counted from the camera. slope: how the mountain leans there. lit: how much sun reaches it past mountains, trees and him.
 // own: snow that hands have shaped (src/handsnow/) brings its own direction and, in given, how much sun and sky it sees; w: 1 there. Elsewhere given.y is the sky it leaves to the ground beside it. ball: one he rolls, from the camera, with its radius. ice: how scraped ice leans, w: how much of it is bare (src/snow/ice.js).
 const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec3<f32>, slope: vec2<f32>, lit0: f32, sun: vec3<f32>, sunColor: vec3<f32>, mids: vec4<f32>, rings: vec4<f32>, middle: vec4<f32>, vast: vec4<f32>, a11: vec3<f32>, a30: vec3<f32>, t1: vec4<f32>, t2: vec4<f32>, t3: vec4<f32>, world: vec2<f32>, grain: f32, probe: f32, shadeAt: vec4<f32>, own: vec4<f32>, given: vec2<f32>, ball: vec4<f32>, ice: vec4<f32>, off1: vec4<f32>, off2: vec4<f32>, velvet: vec4<f32>, wet: f32, run: f32, used: f32, crumbsAt: vec2<f32>, s: sampler,
-  crystals: texture_2d<f32>, clods: texture_2d<f32>, nd: texture_2d<f32>, nl: ${LAYERS}, ng: ${LAYERS}, ${MID ? 'md: texture_2d<f32>, ' : ''}wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>, heap: texture_2d<f32>) -> vec3<f32> {
+  crystals: texture_2d<f32>, clods: texture_2d_array<f32>, nd: texture_2d<f32>, nl: ${LAYERS}, ng: ${LAYERS}, ${MID ? 'md: texture_2d<f32>, ' : ''}wd: texture_2d<f32>, wl: texture_2d<f32>, wg: texture_2d<f32>, sky: texture_2d<f32>, cast1: texture_2d<f32>, fd: texture_2d<f32>, o1: texture_2d<f32>, o2: texture_2d<f32>, o3: texture_2d<f32>, heap: texture_2d<f32>) -> vec3<f32> {
   let p = near.xz; let bare = 1.0 - 0.75 * ice.w; var lit = lit0; if (shadeAt.w > 0.0) { let c = (p - shadeAt.xy) * shadeAt.z; if (all(c > vec2<f32>(0.0)) && all(c < vec2<f32>(1.0))) { lit *= mix(1.0, textureSampleLevel(cast1, s, c, 0.0).r, shadeAt.w); } } // the cloud he throws up darkens the snow under it
   let en = max(abs(p.x - mids.x), abs(p.y - mids.y)); let ew = max(abs(p.x - mids.z), abs(p.y - mids.w));
   let kn = 1.0 - smoothstep(${NEAR.sure[0] - 2.4}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew); let km = ${MID ? `1.0 - smoothstep(${MID.sure[0].toFixed(1)}, ${MID.sure[1].toFixed(1)}, max(abs(p.x - middle.x), abs(p.y - middle.y)))` : '0.0'};
@@ -170,14 +170,14 @@ fn wbPieces(q: vec2<f32>, dx: vec3<f32>, dy: vec3<f32>, much: f32, known: f32, s
   return vec4<f32>(lean * on, clamp(0.35 + 0.5 * (h.z - coarse.z) * tall / 0.006 + 0.25, 0.0, 1.0), on);
 }
 fn wbTurn(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y); }
-fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, velvet: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec3<f32> {
+fn wbCrust(p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, rough: f32, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, velvet: vec2<f32>, crystals: texture_2d<f32>, clods: texture_2d_array<f32>, s: sampler) -> vec3<f32> {
   let q = wbTurn(p); let qx = wbTurn(dx); let qy = wbTurn(dy);
   // Where one point of the picture covers a whole tile, all that is left of it is its middle: no need to look.
   let short1 = min(length(dx), length(dy)); let mean = vec4<f32>(0.0, 0.0, ${MIDDLE}, 0.0); var lumps = vec2<f32>(0.0); var ice = mean; var more = mean;
-  if (short1 < 1.1) { let t = textureSampleGrad(clods, s, p / 1.1 + a, dx / 1.1, dy / 1.1); lumps = (t.xy * 0.47 * rough + t.zw * velvet.x * (1.0 - 0.6 * rough)) * smoothstep(1.1, 0.7, short1); }
-  if (short1 < 0.41) { let t = textureSampleGrad(clods, s, q / 0.41 + c, qx / 0.41, qy / 0.41); lumps += (t.xy * 0.31 * rough + t.zw * velvet.y * (1.0 - 0.6 * rough)) * smoothstep(0.41, 0.26, short1); }
-  if (short1 < ${TILE}) { ice = mix(mean, textureSampleGrad(crystals, s, p / ${TILE} + b, dx / ${TILE}, dy / ${TILE}), smoothstep(${TILE}, ${TILE * 0.6}, short1)); }
-  if (short1 < ${LARGE.toFixed(3)}) { more = mix(mean, textureSampleGrad(crystals, s, q / ${LARGE.toFixed(3)} + d, qx / ${LARGE.toFixed(3)}, qy / ${LARGE.toFixed(3)}), smoothstep(${LARGE.toFixed(3)}, ${(LARGE * 0.6).toFixed(3)}, short1)); }
+  if (short1 < 1.1) { var t = vec2<f32>(0.0); if (rough > 0.0) { t = textureSampleGrad(clods, s, p / 1.1 + a, 0, dx / 1.1, dy / 1.1).xy * 0.47 * rough; } lumps = (t + textureSampleGrad(clods, s, p / 1.1 + a, 1, dx / 1.1, dy / 1.1).xy * velvet.x * (1.0 - 0.6 * rough)) * smoothstep(1.1, 0.7, short1); }
+  if (short1 < 0.41) { var t = vec2<f32>(0.0); if (rough > 0.0) { t = textureSampleGrad(clods, s, q / 0.41 + c, 0, qx / 0.41, qy / 0.41).xy * 0.31 * rough; } lumps += (t + textureSampleGrad(clods, s, q / 0.41 + c, 1, qx / 0.41, qy / 0.41).xy * velvet.y * (1.0 - 0.6 * rough)) * smoothstep(0.41, 0.26, short1); }
+  if (short1 < ${TILE}) { ice = mix(mean, textureSampleGrad(crystals, s, p / ${TILE} + b, dx / ${TILE}, dy / ${TILE}) ${FACES}, smoothstep(${TILE}, ${TILE * 0.6}, short1)); }
+  if (short1 < ${LARGE.toFixed(3)}) { more = mix(mean, textureSampleGrad(crystals, s, q / ${LARGE.toFixed(3)} + d, qx / ${LARGE.toFixed(3)}, qy / ${LARGE.toFixed(3)}) ${FACES}, smoothstep(${LARGE.toFixed(3)}, ${(LARGE * 0.6).toFixed(3)}, short1)); }
   let keep = clamp(sqrt(max(length(dx), length(dy)) / ${TILE} * 1024.0), 1.0, 2.6); // seen from further off crystals blur into an even surface; real snow stays grainy, so the smaller they get the more each one counts
   return vec3<f32>(lumps - ice.xy * 0.46 * keep - more.xy * (0.10 + 0.30 * rough) * keep, mix(ice.z, more.z, 0.15 + 0.3 * rough));
 }

@@ -4,21 +4,44 @@ import { picture, level } from './job.js';
 // Two tiles that repeat over all snow, made once at the start (crystals.mjs of wobble-fx, MIT, see LICENSE).
 export const TILE = 0.3; // metres across the crystals
 const CELLS = 1024, MIPS = 9;
+// A picture of 64 bits a point costs the chip twice as much to read as one of 32, and the snow near the eye reads these two up to twelve times a point. So the crystals keep ten bits a number (a thousandth, less than the picture can show),
+// with a nought that comes out as nought; and what clods and calm skin are tipped by lies in two layers of 32 bits, so that snow nobody has touched reads only its skin.
+const NOUGHT = '512.0 / 1023.0';
+/** What a read of the crystals means: x, y: which way the face leans, z: how high it lies. */
+export const FACES = `* vec4<f32>(2.0, 2.0, 1.0, 1.0) - vec4<f32>(vec2<f32>(2.0 * ${NOUGHT}), 0.0, 0.0)`;
 
 function seeded(seed) { // the same numbers as in the original, so it is the same heap
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+const WHOLE = '@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0); }';
+/** The same picture with all its smaller copies in another format. how: what becomes of a point v. */
+function packed(device, from, format, mips, how) {
+  const t = picture(device, from.width, format, { mips, draw: true }),
+    module = device.createShaderModule({ code: `@group(0) @binding(0) var from1: texture_2d<f32>;
+    ${WHOLE}
+    @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { let v = textureLoad(from1, vec2<i32>(at.xy), 0); return ${how}; }` }),
+    pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format }] } }), e = device.createCommandEncoder();
+  for (let l = 0; l < mips; l++) {
+    const p = e.beginRenderPass({ colorAttachments: [{ view: level(t, l), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+    p.setPipeline(pipe);
+    p.setBindGroup(0, device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: level(from, l) }] }));
+    p.draw(3);
+    p.end();
+  }
+  device.queue.submit([e.finish()]);
+  return t;
+}
 /** Smaller copies of a picture that was drawn: each point the middle of four. */
-function shrink(device, t, format, mips) {
+function shrink(device, t, format, mips, layer) {
   const code = `@group(0) @binding(0) var from1: texture_2d<f32>;
-    @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0); }
+    ${WHOLE}
     @fragment fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { let c = vec2<i32>(at.xy) * 2; return 0.25 * (textureLoad(from1, c, 0) + textureLoad(from1, c + vec2<i32>(1, 0), 0) + textureLoad(from1, c + vec2<i32>(0, 1), 0) + textureLoad(from1, c + vec2<i32>(1, 1), 0)); }`,
     module = device.createShaderModule({ code }), pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format }] } }), e = device.createCommandEncoder();
   for (let l = 1; l < mips; l++) {
-    const p = e.beginRenderPass({ colorAttachments: [{ view: level(t, l), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
+    const p = e.beginRenderPass({ colorAttachments: [{ view: level(t, l, layer), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
     p.setPipeline(pipe);
-    p.setBindGroup(0, device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: level(t, l - 1) }] }));
+    p.setBindGroup(0, device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: level(t, l - 1, layer) }] }));
     p.draw(3);
     p.end();
   }
@@ -81,12 +104,13 @@ export function crystals(device) {
   p.end();
   device.queue.submit([e.finish()]);
   shrink(device, t, 'rgba16float', MIPS);
-  device.queue.onSubmittedWorkDone().then(() => [...gone, depth].forEach(x => x.destroy()));
-  return t;
+  const own = packed(device, t, 'rgb10a2unorm', MIPS, `vec4<f32>(v.xy * 0.5 + ${NOUGHT}, v.z, 1.0)`);
+  device.queue.onSubmittedWorkDone().then(() => [...gone, depth, t].forEach(x => x.destroy()));
+  return own;
 }
-/** Clumps of a few millimetres to a few centimetres heaped on each other: how high they are, and how they tip the surface. In the last two numbers the skin of snow nobody has touched: flakes that have settled into soft round tufts, no block and no crease among them. */
+/** Clumps of a few millimetres to a few centimetres heaped on each other: how high they are, and how they tip the surface (first layer). In the second layer the skin of snow nobody has touched: flakes that have settled into soft round tufts, no block and no crease among them. */
 export function clods(device) {
-  const heights = picture(device, CELLS, 'r16float', { mips: MIPS, draw: true }), slopes = picture(device, CELLS, 'rgba16float', { mips: MIPS, draw: true }),
+  const heights = picture(device, CELLS, 'r16float', { mips: MIPS, draw: true }), slopes = picture(device, [CELLS, CELLS, 2], 'rg16float', { mips: MIPS, draw: true }),
     module = device.createShaderModule({ code: `${NOISE}
       fn pile(q: vec2<f32>, across: i32, salt: i32) -> f32 {
         let p = q * f32(across); let cell = vec2<i32>(floor(p)); var top = 0.0;
@@ -110,17 +134,17 @@ export function clods(device) {
         return (1.0 - free) / f32(across);
       }
       fn skin(p: vec2<f32>) -> f32 { return 0.30 * tufts(p, 17, 7) + 0.60 * tufts(p + 0.21, 41, 29) + 0.95 * tufts(p + 0.43, 83, 311) + 1.05 * tufts(p + 0.67, 167, 733) + 0.80 * tufts(p, 331, 97); }
-      struct Two { @location(0) high: vec4<f32>, @location(1) lean: vec4<f32> }
-      @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0); }
-      @fragment fn fs(@builtin(position) at: vec4<f32>) -> Two { let p = at.xy / ${CELLS}.0; let gap = 1.0 / ${CELLS}.0; let here = heap(p); var o: Two; o.high = vec4<f32>(here);
-        o.lean = vec4<f32>(vec2<f32>(heap(p + vec2<f32>(gap, 0.0)), heap(p + vec2<f32>(0.0, gap))) - here, vec2<f32>(skin(p + vec2<f32>(gap, 0.0)), skin(p + vec2<f32>(0.0, gap))) - skin(p)) * ${CELLS}.0 * vec4<f32>(vec2<f32>(0.03 / 1.1), vec2<f32>(1.0)); return o; }` }),
-    pipe = device.createRenderPipeline({ label: 'clods', layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'r16float' }, { format: 'rgba16float' }] } }),
-    e = device.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [heights, slopes].map(t => ({ view: level(t, 0), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
+      struct Three { @location(0) high: vec4<f32>, @location(1) lean: vec4<f32>, @location(2) skin: vec4<f32> }
+      ${WHOLE}
+      @fragment fn fs(@builtin(position) at: vec4<f32>) -> Three { let p = at.xy / ${CELLS}.0; let gap = 1.0 / ${CELLS}.0; let here = heap(p); var o: Three; o.high = vec4<f32>(here);
+        let lean = vec4<f32>(vec2<f32>(heap(p + vec2<f32>(gap, 0.0)), heap(p + vec2<f32>(0.0, gap))) - here, vec2<f32>(skin(p + vec2<f32>(gap, 0.0)), skin(p + vec2<f32>(0.0, gap))) - skin(p)) * ${CELLS}.0 * vec4<f32>(vec2<f32>(0.03 / 1.1), vec2<f32>(1.0)); o.lean = vec4<f32>(lean.xy, 0.0, 1.0); o.skin = vec4<f32>(lean.zw, 0.0, 1.0); return o; }` }),
+    pipe = device.createRenderPipeline({ label: 'clods', layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format: 'r16float' }, { format: 'rg16float' }, { format: 'rg16float' }] } }),
+    e = device.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [level(heights, 0), level(slopes, 0, 0), level(slopes, 0, 1)].map(view => ({ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] })) });
   p.setPipeline(pipe);
   p.draw(3);
   p.end();
   device.queue.submit([e.finish()]);
   shrink(device, heights, 'r16float', MIPS);
-  shrink(device, slopes, 'rgba16float', MIPS);
+  for (const layer of [0, 1]) shrink(device, slopes, 'rg16float', MIPS, layer);
   return { heights, slopes };
 }

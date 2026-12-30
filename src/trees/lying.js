@@ -2,6 +2,7 @@ import { wgslFn, sampler } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { PLACES } from '../wobble/sky.js';
 import { SOAK } from '../wobble/noise.js';
+import { FACES } from '../wobble/tiles.js';
 // How snow looks that lies on things: the port of world/look.mjs of wobble-fx (MIT, see src/wobble/LICENSE). Its colours, times `look.filled` the brightness of this game.
 // Only there when the snow of wobble-fx is (forest.js asks for `t.lies`); without it the forest is drawn as it always was.
 const lying = wgslFn(`fn wtLying(up: vec3<f32>, view: vec3<f32>, thick: f32, open: f32, sunny: f32, gaps: f32, sun: vec3<f32>, sunColor: vec3<f32>, sky: texture_2d<f32>, s: sampler) -> vec3<f32> {
@@ -21,7 +22,7 @@ const above = wgslFn(`fn wtAbove(up: vec3<f32>, sun: vec3<f32>, sky: texture_2d<
 ${PLACES.replace('wbSkyPlace', 'wtSkyPlace2')}`);
 // Crystals, clumps and lumps on any surface, looked at from three sides so they never stretch. p: a place that moves with the bough. Gives the tipped surface, and how deep the gaps are.
 // Beyond some 25 m (dot: metres one point of the picture covers) nothing smaller than a fist is left.
-const crust = wgslFn(`fn wtCrust(p: vec3<f32>, up: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, far: f32, grain: f32, crystals: texture_2d<f32>, clods: texture_2d<f32>, s: sampler) -> vec4<f32> {
+const crust = wgslFn(`fn wtCrust(p: vec3<f32>, up: vec3<f32>, dx: vec3<f32>, dy: vec3<f32>, far: f32, grain: f32, crystals: texture_2d<f32>, clods: texture_2d_array<f32>, s: sampler) -> vec4<f32> {
   let dot1 = max(length(dx), length(dy)); if (dot1 > 0.09) { return vec4<f32>(up, mix(0.55, 0.3702, grain)); }
   let flat1 = cross(dx, dy); let true1 = select(up, normalize(flat1), dot(flat1, flat1) > 1e-20); // which way the surface really faces: by the smoothed direction steep sides drew ribs
   var a = true1 * true1 * true1 * true1; a /= max(a.x + a.y + a.z, 1e-6); var b = true1 * true1; b /= b.x + b.y + b.z; let fine = smoothstep(0.036, 0.022, dot1); let mid1 = smoothstep(0.09, 0.05, dot1);
@@ -29,9 +30,9 @@ const crust = wgslFn(`fn wtCrust(p: vec3<f32>, up: vec3<f32>, dx: vec3<f32>, dy:
   for (var i = 0; i < 3; i++) {
     let share = a[i]; let wide = b[i]; if (wide < 0.05) { gaps += share * 0.3702; continue; }
     var q = p.zy; var qx = dx.zy; var qy = dy.zy; if (i == 1) { q = p.xz; qx = dx.xz; qy = dy.xz; } if (i == 2) { q = p.xy; qx = dx.xy; qy = dy.xy; }
-    var v = vec2<f32>(0.0); var w = textureSampleGrad(clods, s, q / 1.7, qx / 1.7, qy / 1.7).xy * 0.28; var deep = 0.3702;
-    if (fine > 0.0) { w += textureSampleGrad(clods, s, q * 1.8235, qx * 1.8235, qy * 1.8235).xy * 0.18 * fine; 
-      if (share > 0.03) { let c = textureSampleGrad(crystals, s, q / 0.3, qx / 0.3, qy / 0.3); v = (c.xy * more + textureSampleGrad(clods, s, q / 0.62, qx / 0.62, qy / 0.62).xy * 0.17) * fine; deep = mix(0.3702, c.z, fine); } }
+    var v = vec2<f32>(0.0); var w = textureSampleGrad(clods, s, q / 1.7, 0, qx / 1.7, qy / 1.7).xy * 0.28; var deep = 0.3702;
+    if (fine > 0.0) { w += textureSampleGrad(clods, s, q * 1.8235, 0, qx * 1.8235, qy * 1.8235).xy * 0.18 * fine; 
+      if (share > 0.03) { let c = textureSampleGrad(crystals, s, q / 0.3, qx / 0.3, qy / 0.3) ${FACES}; v = (c.xy * more + textureSampleGrad(clods, s, q / 0.62, 0, qx / 0.62, qy / 0.62).xy * 0.17) * fine; deep = mix(0.3702, c.z, fine); } }
     gaps += share * deep; if (i == 0) { tip += share * vec3<f32>(0.0, v.y, v.x); big += wide * vec3<f32>(0.0, w.y, w.x); } else if (i == 1) { tip += share * vec3<f32>(v.x, 0.0, v.y); big += wide * vec3<f32>(w.x, 0.0, w.y); } else { tip += share * vec3<f32>(v, 0.0); big += wide * vec3<f32>(w, 0.0); }
   }
   return vec4<f32>(normalize(up - (tip * 0.5 + big * mid1) * grain + vec3<f32>(0.0, 1e-5, 0.0)), mix(0.55, gaps, grain));

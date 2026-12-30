@@ -2,7 +2,7 @@
 const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, SLOTS = 512;
 export const picture = (device, size, format, { mips = 1, draw = false } = {}) =>
   device.createTexture({ size: Array.isArray(size) ? size : [size, size], format, mipLevelCount: mips, usage: TU.TEXTURE_BINDING | (draw ? TU.RENDER_ATTACHMENT : TU.STORAGE_BINDING) | TU.COPY_SRC | TU.COPY_DST });
-export const level = (t, baseMipLevel) => t.createView({ baseMipLevel, mipLevelCount: 1 });
+export const level = (t, baseMipLevel, layer) => t.createView({ baseMipLevel, mipLevelCount: 1, ...(layer !== undefined && { dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 }) });
 export const store = (device, bytes) => device.createBuffer({ size: bytes, usage: BU.STORAGE | BU.COPY_DST | BU.COPY_SRC });
 export const numbers = (device, bytes) => device.createBuffer({ size: bytes, usage: BU.UNIFORM | BU.COPY_DST });
 const entry = (r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r instanceof GPUTexture ? r.createView() : r });

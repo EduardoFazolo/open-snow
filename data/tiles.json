@@ -48,5 +48,15 @@
     "bytes": 47811125,
     "sha256": "ef6ecaa21a90554997705f9b783b2885602aa542848b21d74122921cf324dbdb",
     "asset": "map.hakuba.ef6ecaa21a90.bin"
+  },
+  "nozawa-onsen": {
+    "bytes": 27311832,
+    "sha256": "4efee1f48ca4b8366d6abaad917f181396f1afe047fc896a4c9c803498ee6f0f",
+    "asset": "map.nozawa-onsen.4efee1f48ca4.bin"
+  },
+  "shiga-kogen": {
+    "bytes": 36963701,
+    "sha256": "de040432bfed8706de59827321b43fbaf9d349075f4bbdcd56ccba0c53a77a07",
+    "asset": "map.shiga-kogen.de040432bfed.bin"
   }
 }

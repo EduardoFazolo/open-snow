@@ -846,17 +846,19 @@ export class Figure {
       t.was.copy(t.p);
       if (!t.held) t.was.x = NaN;
       t.p.set(0, -0.11, 0).applyQuaternion(o.q).add(o.p);
-      const floor = ground.height(t.p.x, t.p.z), over = t.p.y - floor;
+      const floor = this.#top(t.p.x, t.p.z), over = t.p.y - floor;
       t.deep = clamp(0.055 - over, 0, 0.09); // half a glove is some 4 cm thick
       t.on = want * (1 - THREE.MathUtils.smoothstep(over, 0.03, 0.075));
       t.p.y = floor;
     }
     for (let i = 0; i < 2; i++) this.touch[i].held = held && this.wish.touch[i] >= 0.3;
   }
+  /** How high the snow lies that one sees: with its drifts, where there are any. */
+  #top = (x, z) => (this.lies ? this.lies.top(x, z) : this.ground.height(x, z));
   /** The ground beside him, seen from the frame he rides in: how high it lies at a place there. */
-  #level = { ground: null, k: 1, at: new THREE.Vector3(), of: (x, z) => {
+  #level = { k: 1, at: new THREE.Vector3(), of: (x, z) => {
     const l = this.#level, p = l.at.set(x, 0, z * l.k).applyQuaternion(face).add(place);
-    return clamp((l.ground.height(p.x, p.z) - p.y) * l.up, -0.4, 0.5);
+    return clamp((this.#top(p.x, p.z) - p.y) * l.up, -0.4, 0.5);
   } };
   state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0, puff: 0 };
   sag = new THREE.Vector3();
@@ -975,7 +977,7 @@ export class Figure {
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;
     s.first = !!this.first && !this.watched; // his own eyes: the hands come up into the picture
-    Object.assign(this.#level, { ground, k: this.side, up: Y.dot(axis.copy(Y).applyQuaternion(face)) });
+    Object.assign(this.#level, { k: this.side, up: Y.dot(axis.copy(Y).applyQuaternion(face)) });
     s.snow = ground?.height ? this.#level.of : null;
     this.ride.wish(this.wish, r, s, dt, time);
     // From a chair or from walking onto the board: he takes a moment to find his stance.

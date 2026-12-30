@@ -73,7 +73,7 @@ test('with his own eyes his elbows are bent as well: stretched out, the arm lies
       const said = of(name, true).filter(s => s.t > 0.6 && s.air === air);
       if (said.length < 40) continue;
       for (const k of [0, 1]) {
-        const m = said.map(s => s.elbow[k]).sort((a, b) => a - b)[said.length >> 1];
+        const free = said.filter(s => !(s.touch[k] > 0.05)).map(s => s.elbow[k]).sort((a, b) => a - b), m = free[free.length >> 1]; // reaching for the snow in a deep turn an arm is long
         assert.ok(m > 45 && m < 110, `${name}${air ? ', in the air' : ''}: elbow ${k} bent by ${m.toFixed(0)}`);
       }
     }

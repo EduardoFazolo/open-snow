@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { Trail, SLACK, BYTES, BLOCK, LEVEL, angles, ways, aged } from '../src/wobble/trail.js';
+import { Trail, SLACK, BYTES, BLOCK, LEVEL, DENTS, angles, ways, aged } from '../src/wobble/trail.js';
+import { TrailStore } from '../src/wobble/trail-store.js';
+import { Body } from '../src/wobble/body.js';
+import { HAND, FOOT, SHIN } from '../src/motion/skeleton.js';
 import { Points } from '../src/wobble/trail-far.js';
 import { Rider } from '../src/rider.js';
 import { world } from './snowworld.js';
@@ -114,4 +117,38 @@ test('from across the valley a few points are enough, and none of them lies besi
   const m = was.length * 0.2; assert.ok(got.length < m / 4, `${got.length} points for ${m} m`); assert.equal(got.filter(s => s.first).length, 1);
   for (const s of was.slice(60, -60)) { let best = 1e9; for (let i = 1; i < got.length; i++) { const a = got[i - 1], b = got[i], dx = b.x - a.x, dz = b.z - a.z, u = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1))); best = Math.min(best, Math.hypot(s.x - a.x - u * dx, s.z - a.z - u * dz)); } assert.ok(best < 0.4, `${best} m`); }
   t.wiped = t.count; assert.ok(p.old); got.length = 0; p.begin(); while (!p.step(0.2)); assert.ok(got.length && got.every(s => s.x < 1), 'the groomer has been over the runs');
+});
+
+/** His hand drags along x for so many pictures, 7 cm at a time. */
+const drag = (t, n, { part = 9, from = 0, due = 0 } = {}) => { let a = [from, 5, 0]; t.due = due; for (let i = 1; i <= n; i++) { const b = [from + i * 0.07, 5, 0]; t.dented({ part, a, aT: [a[0], 5.1, 0], b, bT: [b[0], 5.1, 0], radius: 0.06, much: 1 }); a = b; } };
+
+test('where a knee or a hand went through the snow is kept: whole, in few strokes, only where one asks, and new snow fills it', () => {
+  const t = new Trail({ height: hill }); drag(t, 100); const d = t.dentsIn(all, 0);
+  assert.ok(d.length < 26, `${d.length} strokes for 7 m`); assert.equal(d[0].push.a[0], 0); assert.ok(Math.abs(d.at(-1).push.b[0] - 7) < 1e-5);
+  for (let i = 1; i < d.length; i++) assert.deepEqual(d[i].push.a, d[i - 1].push.b, 'no gap between two strokes');
+  const near = t.dentsIn([3, -0.1, 3.2, 0.1], 0); assert.ok(near.length && near.length < 6); assert.equal(t.dentsIn([3, 2, 3.2, 3], 0).length, 0);
+  assert.equal(t.dentsIn(all, 0, false).length, 0, 'a coarse map cannot show a hand');
+  assert.ok(t.dentsIn(all, 1)[0].push.a[1] > 5); assert.equal(t.dentsIn(all, LEVEL + 0.1).length, 0);
+  const g = new Trail({ height: hill, groomed: x => (x > 3 ? 1 : 0) }); ride(g, 1); drag(g, 100); const n = g.dentsIn(all, 0).length; g.wiped = g.count; const left = g.dentsIn(all, 0).length; assert.ok(left && left < n, 'the groomer takes it off the runs');
+  for (let i = 0; i < DENTS + 40; i++) t.dented({ part: 3, a: [i, 0, 50], aT: [i, 0, 50], b: [i + 0.5, 0, 50], bT: [i + 0.5, 0, 50], radius: 0.1, much: 1 }); assert.equal(t.dentsIn(all.map(v => v * 9), 0).length, DENTS, 'the oldest make room');
+});
+
+test('his body in the snow is there after closing the game, and today comes behind it', async () => {
+  const kept = new Map(), store = { get: async k => structuredClone(kept.get(k)), put: async (k, v) => void kept.set(k, structuredClone(v)), delete: async k => void kept.delete(k), clear: async () => kept.clear() };
+  const t = new Trail({ height: hill }), s = new TrailStore(t, store); await s.load(0);
+  ride(t, 5); drag(t, 60); await s.save(0); ride(t, 5, { from: [30, 0] }); drag(t, 3000, { from: 20, part: 4 }); await s.save(0); const was = t.dentsIn(all, 0).map(d => d.push);
+  const u = new Trail({ height: hill }), again = new TrailStore(u, store); await again.load(0); assert.deepEqual(u.dentsIn(all, 0).map(d => d.push), was); assert.ok(was.length > 512);
+  ride(u, 5, { from: [60, 0] }); drag(u, 60, { from: -900 }); await again.save(0);
+  const w = new Trail({ height: hill }); ride(w, 2, { from: [90, 0] }); drag(w, 30, { from: -950 }); await new TrailStore(w, store).load(0);
+  const all3 = w.dentsIn(all, 0); assert.equal(all3.length, w.pressed); assert.equal(all3[was.length].push.a[0], -900); assert.equal(all3.at(-1).push.b[0] < -940, true);
+  assert.ok(all3.every((d, i) => !i || d.at >= all3[i - 1].at), 'the oldest first');
+});
+
+test('while he rides his boots press by the shape of the board, and a hand in the snow by itself', () => {
+  const q = { x: 0, y: 0, z: 0, w: 1 }, world = Array.from({ length: 32 }, () => ({ p: new Vector3(0, 3, 0), q })), b = new Body(), soft = () => 0;
+  world[FOOT] = { p: new Vector3(0, 0, 0), q }; assert.equal(b.presses(world, () => 0.05, 14, soft).length, 0, 'the boots stand on the board');
+  world[HAND] = { p: new Vector3(1, 0.02, 0), q }; const first = b.presses(world, () => 0.05, 14, soft); assert.ok(first.length); assert.ok(first.every(d => d.deep > 0.02 && d.a[0] > 0.5));
+  world[HAND] = { p: new Vector3(1.3, 0.02, 0), q }; const on = b.presses(world, () => 0.05, 14, soft); assert.ok(on.every(d => Math.abs(d.b[0] - d.a[0] - 0.3) < 1e-9), 'from where it was a picture ago');
+  world[SHIN] = { p: new Vector3(0, -0.2, 0), q }; assert.ok(b.presses(world, () => 0.05, 14, soft).some(d => d.radius > 0.08), 'a leg under the snow too');
+  const deep = hard => Math.max(...new Body().presses(world, () => 0.05, 14, () => hard).map(d => d.deep)); assert.ok(deep(1) < deep(0) * 0.5 && deep(1) > 0.05, 'a groomed run gives way less');
 });

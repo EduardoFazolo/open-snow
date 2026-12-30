@@ -252,6 +252,10 @@ export class WobbleSnow {
     let next = null, most = 0.12; const eye = play.rider.pos; this.running = this.running.filter(l => { const far = Math.hypot(l.s.x - eye.x, l.s.z - eye.z); const by = (eye.x - l.s.x) * l.s.dx + (eye.z - l.s.z) * l.s.dz, beside = Math.abs((eye.z - l.s.z) * l.s.dx - (eye.x - l.s.x) * l.s.dz), caught = beside < l.s.half + 0.8 && by > l.at - 0.9 - 1.5 * dt * r.vel.length() && by < l.s.reach + 1; if (caught || (far > 45 && far < 250)) pushes.push(lays(l.s, l.at, l.s.reach)); return far <= 45 && !caught; }); // where he catches up with one its end is laid before his board gets there, never behind it into his trail
     for (const l of this.running) { l.t += dt; l.to = l.t >= lasts(l.s.reach, l.s.fast) ? l.s.reach : front(l.s.reach, l.t, l.s.fast); const due = l.to - l.at + (l.to === l.s.reach ? 0.12 : 0) + (l.at ? 0 : 1); if (due > most) { most = due; next = l; } }
     if (next) { pushes.push(lays(next.s, next.at, next.to)); next.at = next.to; if (next.to === next.s.reach) this.running.splice(this.running.indexOf(next), 1); }
+    if (this.on && this.lies) { // what leans out over the edge into the snow: first, so that the board still clears its own way
+      const dents = this.body.presses(play.figure.world, this.lies.top, 14, (x, z) => play.ground.surface(x, z, 0)); this.dents = dents;
+      for (const q of dents) { q.rides = true; pushes.push(q); if (!this.film) this.trail.dented(q); }
+    } else this.dents = null;
     if (this.on) {
       const now = this.#board();
       if (Number.isFinite(now.a[0] + now.a[1] + now.a[2] + now.q.x + now.q.w)) { // a place that is no number keeps the graphics chip counting for ever
@@ -272,9 +276,9 @@ export class WobbleSnow {
     if (!this.last) this.trail.lift();
     if (play.falling && this.lies) { // he lies in the snow, or tumbles through it
       const world = play.figure.world, now = this.#board(), flat = now.q.w === now.q.w && new THREE.Vector3(0, 1, 0).applyQuaternion(now.q).y > 0.5;
-      pushes.push(...this.body.presses(world, (x, z) => this.lies.top(x, z), PUSHES - 9));
+      for (const q of this.body.presses(world, this.lies.top, PUSHES - 9)) { pushes.push(q); if (!this.film) this.trail.dented(q); }
       if (flat && Number.isFinite(now.a[0] + now.a[1] + now.a[2])) { const from = this.lay && this.lay.at.distanceTo(now.at) < 4 ? this.lay : now; pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S }); this.lay = now; } else this.lay = null;
-    } else { this.body.rest(); this.lay = null; }
+    } else { if (!this.dents) this.body.rest(); this.lay = null; }
     for (const b of this.steps.splice(0, 8)) pushes.push(b); // what does not fit waits for the next picture
     const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass({ label: 'snow maps' }), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
     const h = this.history;
@@ -334,6 +338,7 @@ export class WobbleSnow {
         const hit = Math.min((e.force / 260) ** 0.6, 1.5), p = new THREE.Vector3(e.point.x, height(e.point.x, e.point.z), e.point.z);
         if (hit > 0.35 && Number.isFinite(p.x + p.y + p.z)) put.wave(p, vel, hit * soft, soft, G);
       }
+      for (const q of this.dents ?? []) if (q.deep > 0.03) put.plough(v(q.b).lerp(v(q.bT), 0.5), vel, q.radius, dt / this.dents.length, G, 0.5); // a hip or a knee ploughs through it
       for (const t of play.figure.touch) if (t.on > 0.05 && !t.bare && now) put.plough(v([t.p.x, t.p.y + 0.02, t.p.z]), vel, 0.05 + 0.4 * t.deep, dt, G); // a glove in the snow
       for (const p of pushes) if (p.kind === 3 || p.kind === 4) put.kick(p.a[0], height(p.a[0], p.a[2]), p.a[2], Math.PI - p.turn);
     }

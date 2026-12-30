@@ -232,6 +232,9 @@ ${MAIN}
         let off = p - middle.xz; let bare1 = length(off); let d = bare1 + ragged * smoothstep(0.45, 0.95, bare1 / radius);
         let deep = max(0.0, ground - dot(bed.slope, off) - (middle.y - radius)); let mouth = sqrt(max(1e-6, radius * radius - pow(max(0.0, radius - deep), 2.0)));
         if (d < radius) { under = min(under, middle.y - sqrt(radius * radius - d * d)); }
+        // A leg that points the way it goes passes over this spot with all its length, and what stays is what its lower end leaves: that one by itself, or its floor was a saw with a tooth every piece.
+        let first = select(gT, g, g.y + f.y < gT.y + fT.y); let last = select(fT, f, g.y + f.y < gT.y + fT.y); let run = first - last; let by = p - last.xz; let t2 = clamp(dot(by, run.xz) / max(dot(run.xz, run.xz), 1e-9), 0.0, 1.0); let low = last + run * t2;
+        let bare2 = length(p - low.xz); let d2 = bare2 + ragged * smoothstep(0.45, 0.95, bare2 / radius); if (d2 < radius) { under = min(under, low.y - sqrt(radius * radius - d2 * d2)); }
         let far = length(go.xz); let outward = (d - mouth * 0.96) / (0.012 + mouth * 0.54); free = min(free, outward);
         if (outward > 0.0 && outward < 6.0 && deep > 0.002 && far > 1e-4) { heap += outward * exp(1.0 - outward) * smoothstep(-0.25, 0.6, dot(off, go.xz) / (bare1 * far + 1e-6)) * deep * far / (2.0 * mouth); } // it shoves up what lies before and beside it, never what it has just left behind
       }

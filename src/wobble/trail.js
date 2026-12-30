@@ -3,7 +3,8 @@
 // the trail is there again exactly as it was cut, however long ago and wherever he comes from. Weather is one number a knot: how much snow had come down (wind.js) when it was cut. docs/WOBBLE.md says more.
 import { inBox, lays, whole } from './slide.js';
 const { abs, atan2, ceil, cos, exp, floor, hypot, max, min, round, sign, sin, PI } = Math;
-export const VERSION = 1, BYTES = 24, // of a knot
+export const DENTS = 16384, DENT = 16, SOME = 512, // what his body pressed: so many strokes are kept (a megabyte), of so many numbers, so many are written down together
+  VERSION = 1, BYTES = 24, // of a knot
   HIS = -500, // the seed of his own strokes among those of the riders before him (src/replay/snow-history.js), below all of src/snow/traces.js
   BLOCK = 512, // knots that are written down together
   MOST = BLOCK * 512, // knots kept: some 300 km. The oldest go first
@@ -12,6 +13,7 @@ export const VERSION = 1, BYTES = 24, // of a knot
 const WAIST = 0.25, LENGTH = 1.56, // of his board, metres
   SQUARE = 32, // metres: the squares of the mountain in which pieces are found again
   ROOM = 1.6, // metres a piece reaches to its sides: the board across, and the bank before it
+  STROKE = 0.35, // metres: what his body pressed (below) is kept in strokes no longer than that
   MM = 1000, TURN = 32767 / PI, LEAN = 20000 / PI, BANK = 200, DUE = 32, CLIMB = 8192,
   DEEP = 0.003, // metres: the steps in which a knot remembers how deep he sank, seven bits beside the flag
   FIRST = 1; // flag: the board was set down here, nothing leads to it
@@ -61,6 +63,30 @@ export class Trail {
   slid(s) { this.ran.push({ ...s, due: this.due ?? 0, at: this.count + 1 }); if (this.ran.length > 4000) this.ran.shift(); }
   /** The slides that reach into a box of the world, as pushes for the maps, the oldest first. */
   ranIn(box, due) { return this.ran.filter(s => due - s.due <= LEVEL && inBox(s, box) && !(s.at < this.wiped && this.groomed(s.x, s.z) > 0.5)).map(s => ({ at: s.at, push: lays(s, 0, s.reach, aged(max(0, due - s.due)).rims) })); }
+
+  // ---- where his body went through the snow: a knee and a hip in a deep turn, a hand he drags, all of him when he falls
+  #dents = null; pressed = 0; // strokes ever made; the oldest make room
+  #ends = new Map(); // where each part of him was last, and in which stroke
+  /** A part of him goes from a..aT to b..bT (Body.presses). Strokes that go on in the same way are one. */
+  dented(q) {
+    const B = (this.#dents ??= new Float32Array(DENTS * DENT)), last = this.#ends.get(q.part), o = last && last.b === q.a && this.pressed - last.i < DENTS ? (last.i % DENTS) * DENT : -1;
+    if (o >= 0 && hypot(q.b[0] - B[o], q.b[2] - B[o + 2]) < STROKE && hypot(q.bT[0] - B[o + 3], q.bT[2] - B[o + 5]) < STROKE) { B.set(q.b, o + 6); B.set(q.bT, o + 9); last.b = q.b; return; }
+    const i = this.pressed++; B.set([...q.a, ...q.aT, ...q.b, ...q.bT, q.radius, q.much, this.due ?? 0, this.count - 0.5], (i % DENTS) * DENT); // under the piece the board is just cutting: that clears its own way
+    this.#ends.set(q.part, { b: q.b, i });
+  }
+  /** Those that reach into a box of the world, as pushes for the maps, the oldest first. fine: also the thin ones, which a coarse map cannot show. */
+  dentsIn([x0, z0, x1, z1], due, fine = true) {
+    const B = this.#dents, out = []; if (!B) return out;
+    for (let i = max(0, this.pressed - DENTS); i < this.pressed; i++) {
+      const o = (i % DENTS) * DENT, x = B[o], z = B[o + 2]; if (x < x0 - 3 || x > x1 + 3 || z < z0 - 3 || z > z1 + 3) continue; // nearly all of them, every time a strip comes in
+      const r = B[o + 12], room = r * 3.4 + 0.06, old = due - B[o + 14]; if (old > LEVEL || (!fine && r < 0.1)) continue;
+      if (max(B[o], B[o + 3], B[o + 6], B[o + 9]) + room < x0 || min(B[o], B[o + 3], B[o + 6], B[o + 9]) - room > x1 || max(B[o + 2], B[o + 5], B[o + 8], B[o + 11]) + room < z0 || min(B[o + 2], B[o + 5], B[o + 8], B[o + 11]) - room > z1) continue;
+      if (B[o + 15] < this.wiped && this.groomed(B[o], B[o + 2]) > 0.5) continue;
+      const w = aged(max(0, old)), at = k => [B[o + k], B[o + k + 1] + w.up, B[o + k + 2]];
+      out.push({ at: B[o + 15], push: { kind: 5, a: at(0), aT: at(3), b: at(6), bT: at(9), radius: r, much: B[o + 13] * w.rims, small: r < 0.1 } });
+    }
+    return out;
+  }
 
   // ---- writing
   /** Once a picture while the board presses. at: the middle of its base, T and S: where it points and its right side; bank: metres of snow it shoves before it, minus: to its left; due: all the snow that has come down; sink: how deep he lies in the snow (only whoever sees the trail from far off asks). */
@@ -119,7 +145,7 @@ export class Trail {
   }
 
   /** As if he had never ridden here. */
-  clear() { this.blocks.clear(); this.#squares.clear(); this.#raw.length = 0; this.ran = []; this.#last = null; this.count = this.first = this.wiped = 0; this.version++; }
+  clear() { this.blocks.clear(); this.#squares.clear(); this.#raw.length = 0; this.ran = []; this.pressed = 0; this.#ends.clear(); this.#last = null; this.count = this.first = this.wiped = 0; this.version++; }
 
   // ---- finding
   read(i, o) {
@@ -211,7 +237,15 @@ export class Trail {
   // ---- keeping
   /** Block k as it is written down: only the knots it has. */
   saved(k) { const n = min(BLOCK, this.count - k * BLOCK); return new Uint8Array(this.blocks.get(k).u8.buffer, 0, n * BYTES).slice(); }
-  get note() { return { version: VERSION, count: this.count, first: this.first, wiped: this.wiped, due: this.due ?? 0, ran: this.ran.map(s => [s.x, s.z, s.dx, s.dz, s.half, s.reach, s.thick, s.seed, s.due, s.at].map(v => round(v * 1000) / 1000)) }; }
+  /** The same for what his body pressed: block k of those strokes. */
+  savedDents(k) { const from = (k * SOME) % DENTS; return this.#dents.slice(from * DENT, (from + min(SOME, this.pressed - k * SOME)) * DENT); }
+  #again(note, blocks, have) {
+    const mine = this.#dents, n = min(this.pressed, DENTS), first = this.pressed - n; this.#ends.clear(); this.pressed = 0; if (!n && !note.dents) return;
+    const B = (this.#dents = new Float32Array(DENTS * DENT)), write = (s, i) => B.set(s.subarray(i * DENT, (i + 1) * DENT), (this.pressed++ % DENTS) * DENT);
+    for (let k = max(0, ceil((note.dents ?? 0) / SOME) - DENTS / SOME); k * SOME < note.dents; k++) { const s = blocks.get(`dents ${k % (DENTS / SOME)}`); if (s) for (let i = 0; i < min(SOME, note.dents - k * SOME, s.length / DENT); i++) if (s[i * DENT + 15] <= have) write(s, i); }
+    for (let i = first; i < first + n; i++) { const o = (this.pressed % DENTS) * DENT; write(mine, i % DENTS); B[o + 14] += note.due; B[o + 15] += have; }
+  }
+  get note() { return { version: VERSION, count: this.count, dents: this.pressed, first: this.first, wiped: this.wiped, due: this.due ?? 0, ran: this.ran.map(s => [s.x, s.z, s.dx, s.dz, s.half, s.reach, s.thick, s.seed, s.due, s.at].map(v => round(v * 1000) / 1000)) }; }
   /** What was written down, back again. What he has ridden meanwhile comes after it. Gives how many knots there are of old. */
   restore(note, blocks) {
     if (note?.version !== VERSION || !(note.count > 0)) return 0;
@@ -229,6 +263,7 @@ export class Trail {
       if (!(this.#flag(this.count - 1) & FIRST)) this.#place(this.count - 1);
     }
     this.ran = [...(note.ran ?? []).map(([x, z, dx, dz, half, reach, thick, seed, due, at]) => ({ x, z, dx, dz, half, reach, thick, seed, due, at })).filter(whole), ...this.ran.map(s => ({ ...s, due: s.due + note.due, at: s.at + have }))];
+    this.#again(note, blocks, have);
     this.due = (this.due ?? 0) + (this.before = note.due); this.version++; // before: what had come down when it was written; whoever counts the snow goes on from there
     return have;
   }

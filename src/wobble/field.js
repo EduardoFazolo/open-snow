@@ -152,6 +152,7 @@ export class Field {
     for (const q of pushes) {
       if (q.small) continue; // an arm is thinner than two of its cells
       if (q.kind === 7) { const same = all.find(o => o.slide === q.slide); if (same) Object.assign(same, { old: q.old, box: join(same.box, q.box) }); else all.push({ ...q }); continue; }
+      if (q.rides) { const same = all.findLast(o => o.part === q.part); if (same?.b === q.a && Math.hypot(q.b[0] - same.a[0], q.b[2] - same.a[2]) < 0.8) { Object.assign(same, { b: q.b, bT: q.bT }); continue; } } // a hip that stays in the snow: one stroke
       const before = q.kind === 1 ? all.at(-1) : q.kind === 6 ? all.slice(-2).find(o => o.kind === 6) : null, // the board clears the bank away, so its stroke stays behind it: joined to an older one before the bank, the bank lay on the floor that was swept already, a dark pit with beaded edges
         last = before?.kind === q.kind && before.b === q.a ? before : null, bends = this.hides && last && last.aT[0] * q.bT[0] + last.aT[1] * q.bT[1] + last.aT[2] * q.bT[2] < 0.998; // in a bend one long push would lie beside his track
       if (last && !bends && Math.hypot(q.b[0] - last.a[0], q.b[2] - last.a[2]) < (this.hides ? 0.8 : 2)) Object.assign(last, { b: q.b, bT: q.bT, bS: q.bS, ...(q.kind === 6 && { much: q.much }), ...(q.slips && { slips: [last.slips?.[0] ?? 0, q.slips[1]] }) });
@@ -191,7 +192,7 @@ export class Field {
       if (!all.length) return; if (most-- <= 0) { (this.owed ??= []).push({ all, strip: [x, z, x + w, z + h] }); all = []; return; }
       this.#stamp(pass, all, [x, z, x + w, z + h], due); all = [];
     };
-    const ran = this.trail.ran?.length ? this.trail.ranIn(box, due) : []; let next = 0;
+    const ran = this.trail.ran?.length ? this.trail.ranIn(box, due) : [], dents = this.trail.dentsIn?.(box, due, fine) ?? []; let next = 0; if (dents.length) { ran.push(...dents); ran.sort((p, q) => p.at - q.at); }
     const slides = until => { for (; next < ran.length && ran[next].at < until; next++) { if (all.length >= W.PUSHES - 1) go(); all.push(ran[next].push); } }; // in the order it happened
     for (const i of ids) {
       slides(i); const more = this.trail.pushes(i, step, box, due); if (all.length && (i !== before + 1 || all.length + more.length > W.PUSHES)) go();

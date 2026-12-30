@@ -183,6 +183,8 @@ export class Ride {
     const lie = air ? 0 : smooth(abs(bank), 0.3, 0.62) * smooth(speed, 6, 12) * (1 - brake) * (1 - min(1, 2 * r.charge)) * (1 - slide) * (1 - min(1, stumble));
     const laid = spring(m, 'laid', lie, lie > (m.channels.laid?.value ?? 0) ? 9 : 7, dt), tl = laid * smooth(bank, 0.05, 0.4), hl = laid * smooth(-bank, 0.05, 0.4);
     m.deep = max(laid, (m.deep ?? 0) - 1.1 * dt);
+    // So far down that the snow is within his reach he gives in to it: the chest leans on into the turn, and his hand goes down and drags through it.
+    const dip = spring(m, 'dip', laid * smooth(abs(bank), 0.4, 0.62) * (1 - smooth(m.over ?? 9, 0.8, 1.1)), 7, dt);
     // In every firm turn on his heels, slow ones too, the arms open: from behind, hands before the belly hide behind the elbows. Across a steep bank he leans with the hill: there only the edge tells.
     const spread = air ? 0 : max(hl, 0.85 * max(smooth(-bank, 0.18, 0.5), smooth(-edge, 0.05, 0.5)) * smooth(speed, 2, 6) * (1 - brake) * (1 - slide) * (1 - min(1, stumble)) * (1 - min(1, 2 * r.charge)));
     const off = bank * (r.roll || 0) * side < 0 ? rolls : 0, low = spring(m, 'low', lerp(0.18, bank > 0 ? 0.98 : 1.02, smooth(abs(bank), 0.25, 0.6) * (1 - off)), 8.5, dt); // he begins to rise as the board leaves its edge
@@ -256,7 +258,7 @@ export class Ride {
     const fold = 0.2 + 0.52 * (c - onHeels * facing * max(c - 0.35, 0) * m.level) + 0.08 * heel * (1 - brake) - (0.3 + 0.1 * facing) * onToes * (1 - 1.9 * r.charge) + 0.66 * hl + (0.02 - 0.55 * facing) * onHeels * (1 - clamp(4 * landed, 0, 1)) - 0.05 * cross + 0.25 * (1 - onHeels) * hit + 0.95 * onHeels * landed + (0.9 - 0.5 * facing) * m.press * max(onToes, onHeels) - 0.1 * brake + (0.3 + 0.07 * sin(time * 4.4)) * puff + 0.22 * (s.crouch ?? 0) + 0.14 * r.charge * smooth(m.wait, 0, 0.8) + 0.035 * calm * sin(time * 1.13 + sin(time * 0.37)) + (mine.back.x - 0.07 * rest) * loose + (0.42 + kind.bend) * grab + 0.24 * flipping * sign(r.flipRate || 1) * 0.5 + 0.1 * stumble * pulse;
     const bent = lerp(fold, 0.42 + 0.25 * hit, tl); // on his toes he folds flat over the snow, no further: the rest of it is the lean
     lean.setFromAxisAngle(Z, -bank);
-    const angle = bank * (bank > 0 ? 0.3 - 0.15 * tl : 0.3 + 0.3 * facing) * (1 - 0.4 * brake); // the chest stays taller than the legs: that holds the edge
+    const angle = bank * (bank > 0 ? 0.3 - 0.15 * tl - 0.4 * dip : (0.3 + 0.3 * facing) * (1 - 0.8 * dip)) * (1 - 0.4 * brake); // the chest stays taller than the legs: that holds the edge
     w.pelvis.copy(lean).multiply(turn(Z, angle * 0.45)).multiply(turn(Y, open)).multiply(turn(Z, -0.46 * bent)).multiply(turn(X, 0.05 * pulse * 0.3 * chill - 0.06 * grab));
     // The legs belong to the snow, the chest to the world: where the hill tilts, eyes and shoulders stay nearer to level and the waist takes up a part of it.
     // Not in the flight, and not while a landing folds him over his knees.
@@ -390,13 +392,14 @@ export class Ride {
     }
     // A shoulder that comes close to the snow puts its hand on it: in the deepest turns, and to save a bad landing.
     w.touch[0] = w.touch[1] = 0;
+    m.over = 9; // how far the nearer shoulder is from the snow under it
     if (!air && speed > 3)
       for (let i = 0; i < 2; i++) {
         const k = i * 2 - 1;
         v.copy(AT.shoulder[i]).applyQuaternion(w.chest).add(chestP);
         let x = v.x + 0.08 * sign(bank || 1), z = v.z + 0.1 * k + 0.14, snow = s.snow ? s.snow(x, z) : 0; // the real ground there: a bump comes up to the hand, a hollow falls away from it
-        const high = v.y - snow, over = max(smooth(abs(bank), 0.15, 0.4), i ? smooth(stumble, 0.6, 0.85) : 0), // crouched deep after a straight landing both shoulders are low as well: there nobody reaches for the snow
-          near = over * max(smooth(0.7 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
+        const high = v.y - snow; m.over = min(m.over, high); const over = max(smooth(abs(bank), 0.15, 0.4), i ? smooth(stumble, 0.6, 0.85) : 0), // crouched deep after a straight landing both shoulders are low as well: there nobody reaches for the snow
+          near = over * max(smooth(0.76 - high, 0, 0.16) * (i ? 1 - tl : 1), i ? 0 : tl * smooth(0.84 - high, 0, 0.14));
         if (near < 0.01) continue;
         if (!i && spread > 0.01) {
           // On his heels beside him, as far out as the arm is long: on a steep slope the snow is close to his shoulder, and right under it the arm would fold up.
@@ -409,11 +412,11 @@ export class Ride {
           (x += 0.45 * far), (z -= 0.14 * tl + 0.55 * far);
           if (s.snow) snow = s.snow(x, z);
         }
-        v.set(x, snow + 0.066 - 0.035 * m.soft + 0.01 * sin(time * 17 + i), z);
+        v.set(x, snow + 0.056 - 0.066 * m.soft + 0.01 * sin(time * 17 + i), z); // on a run the fingers scratch over it, in soft snow half the glove is in it
         w.touch[i] = near;
         w.wrist[i].lerp(v, near);
         w.hold[i].p.copy(v);
-        w.hold[i].q.copy(DRAG[i][bank < 0 ? 1 : 0]);
+        w.hold[i].q.copy(DRAG[i][bank < 0 ? 1 : 0]).slerp(DIG[i][bank < 0 ? 1 : 0], m.soft);
         w.hold[i].firm = near;
         w.curl[i] = lerp(w.curl[i], 0, near);
       }
@@ -441,11 +444,11 @@ export const EYE = { back: -0.25, up: 0.18, down: 0.17 };
 const OWN = new Vector3(0.18, 0.198, 0), FORE = [0.33, 0.02], DOWN = [-0.37, -0.53];
 /** From shoulder to wrist as far as an arm reaches with a soft elbow, metres (stretched out: 0.57). */
 const SOFT = 0.43;
-/** A hand laid on the snow, front and rear, in a toe turn and on the heels: palm down, the fingers trail behind and a little outward. */
-const DRAG = [1, -1].map(palm => [1, -1].map(out => {
-  const y = new Vector3(-0.5 * out, 0.36, -0.75).normalize(), z = new Vector3(0, -palm, 0).addScaledVector(y, y.y * palm).normalize(); // y points up the hand to the wrist, z out of the palm
+/** A hand laid on the snow, front and rear, in a toe turn and on the heels: palm down, the fingers trail behind and a little outward; in soft snow they dig in (DIG). */
+const [DRAG, DIG] = [0.36, 0.72].map(down => [1, -1].map(palm => [1, -1].map(out => {
+  const y = new Vector3(-0.5 * out, down, -0.75).normalize(), z = new Vector3(0, -palm, 0).addScaledVector(y, y.y * palm).normalize(); // y points up the hand to the wrist, z out of the palm
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(y, z), y, z));
-}));
+})));
 const flat = new Quaternion();
 const level = yaw => flat.setFromAxisAngle(Y, yaw);
 /** half: belly against pelvis when the back bends evenly */

@@ -1,5 +1,6 @@
 // What is written on the mountain: the runs in their colours, the lifts, the names. Lines are drawn by the graphics chip, on the snow, and go behind a ridge as real ones would; words stand on a sheet over it.
 import { CURVE, program } from './gl.js';
+import { alone } from '../summits.js';
 const { abs, hypot, max, min } = Math,
   clamp = (v, a, b) => min(max(v, a), b),
   soft = (a, b, x) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x)),
@@ -60,7 +61,8 @@ export class Marks {
     gl.bindVertexArray(null);
     this.data = all;
     this.runs = from;
-    const words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', rank: 1e5 - i })), ...about.peaks.map(p => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', rank: p.ele + (p.great ? 2e5 : 0) }))]; // a summit everybody knows goes before the villages
+    const far = alone(about.peaks),
+      words = [...about.places.map((p, i) => ({ ...p, y: p.y + 20, kind: 'village', rank: 1e5 - i })), ...about.peaks.map((p, i) => ({ ...p, y: p.y + 4, sub: p.ele ? high(p.ele) : '', kind: 'peak', rank: far[i] + (p.great ? 2e5 : 0) }))]; // a summit everybody knows goes before the villages
     for (const r of about.runs) {
       if (!r.name) continue;
       const part = (r.parts ?? [r.pts]).reduce((a, b) => (b.length > a.length ? b : a)), [x, y, z] = part[part.length >> 1]; // prettier-ignore
@@ -151,11 +153,14 @@ export class Marks {
     this.names.forEach((n, i) => {
       const run = n.kind === 'run', lit = run && (n.run === this.lit || n.run === this.over); // prettier-ignore
       if ((run && ((runs <= 0 && !lit) || !this.#asked(n.run.level))) || !eye.put(n.x, n.y, n.z, o)) return void (n.a = 0);
-      const [x, y] = o, up = run ? 0 : n.kind === 'village' ? 34 : 26 + min(far / 400, 12); // prettier-ignore
+      const [x, y] = o;
+      let up = run ? 0 : n.kind === 'village' ? 34 : 26 + min(far / 400, 12);
       if (x < -100 || y < -20 || x > W + 100 || y > H + 60) return void (n.a = 0);
       if (i % 4 === this.turn || !n.a) n.open = eye.sees(n.x, n.y + 12, n.z);
-      const s = this.#word(n, ratio), w = s.w / 2 - 6, y1 = y - up + (run ? 4 : 0); // prettier-ignore
-      const clash = !lit && (taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)) || (free && !free(x - w, y1 - s.h + 8, x + w, y + 4)));
+      const s = this.#word(n, ratio), w = s.w / 2 - 6, room = up => !free || free(x - w, y - up + (run ? 4 : 0) - s.h + 8, x + w, y + 4); // prettier-ignore
+      while (up > 12 && !room(up)) up -= 1; // under the edge of the picture the word comes down its pole
+      const y1 = y - up + (run ? 4 : 0),
+        clash = !lit && (taken.some(t => abs(t[0] - x) < t[2] + w && abs(t[1] - y1) < (run && t[3] ? 17 : 40)) || !room(up));
       const want = show && n.open && !clash ? 1 : 0; // prettier-ignore
       if (want) taken.push([x, y1, w, run]);
       if (abs(want - n.a) > 0.01) (n.a += (want - n.a) * e), (busy = true); // prettier-ignore

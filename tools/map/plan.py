@@ -8,7 +8,7 @@ work.mkdir(parents=True, exist_ok=True)
 have = tiles(land)
 print({l: len(t) for l, t in have.items()}, sum(map(len, have.values())), "tiles")
 # name of the size: across a square, metres; how high the eye stands over it; the level it is painted for
-SIZES = {"n": (1024, 9000, 8), "i": (2048, 16000, 7), "j": (2048, 16000, 7), "m": (8192, 50000, 5), "w": (32768, 90000, 3)}
+SIZES = {"n": (1024, 9000, 8), "i": (2048, 16000, 7), "j": (2048, 16000, 7), "m": (8192, 50000, 5)}
 out = []
 for name, (size, up, level) in SIZES.items():
     k = round(size / span(level))

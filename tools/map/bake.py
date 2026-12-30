@@ -3,6 +3,7 @@
 #   python3 tools/map/plan.py  <mountain> <folder>              which squares are to be painted
 #   node    tools/map/paint.mjs <port> <mountain> <folder>      the game paints them (some 10 minutes)
 #   python3 tools/map/bake.py  <mountain> <folder>              a minute; writes public/maps/<mountain>/
+#   python3 tools/map/bake.py  <mountain>                       after a change of the heights or the far land: all anew but the painted pictures, which are taken from the tiles that lie there
 #
 # A tile is one file: five numbers, the heights, a picture. The heights say only what the next coarser tile did not know: the page takes that tile, makes it twice as fine with a smooth
 # curve and adds the rest, in steps a 12th of a cell high. The picture is what lies on the ground as it looks in even light; snow is pure white in it and costs nothing.
@@ -118,10 +119,19 @@ class Paint:
         return out
 
 
-def colours(land, work, have, standing):
+def afar(land, xs, zs):
+    """The land more than 33 km away, which the game does not paint for us: snow, and rock where it is steep. The numbers are those of its own pictures nearer by (they agree on nine points of ten)."""
+    cell = xs[1] - xs[0]
+    down, across = np.gradient(land.height(xs, zs, cell), cell)
+    k = np.clip((np.degrees(np.arctan(np.hypot(down, across))) - 41) / 14, 0, 1)[..., None]
+    k = k * k * (3 - 2 * k)
+    return (1 - k + k * np.array([0.084, 0.075, 0.075])).astype("f4")
+
+
+def colours(land, work, have, standing, old):
     """The colour of every tile. The finest painted size that covers it is taken; coarser tiles are made of the finer ones, so nothing changes its colour as one comes nearer."""
-    plan = json.loads((work / "plan.json").read_text())
-    paints = {l: Paint(land, work, n, plan) for l, n in ((3, "w"), (5, "m"), (7, "i"), (8, "n"))}
+    plan = json.loads((work / "plan.json").read_text()) if work else []
+    paints = {l: Paint(land, work, n, plan) for l, n in ((5, "m"), (7, "i"), (8, "n"))} if work else {}
     bare = {7: Paint(land, work, "j", plan)} if any(s["name"][0] == "j" for s in plan) else {}
     run = np.fromfile(land.maps / "control_4m.rgba", "u1").reshape(land.meta["height"] // 2, land.meta["width"] // 2, 4)[..., 0].astype("f4") / 255
     w, n, _, _ = land.box
@@ -136,6 +146,8 @@ def colours(land, work, have, standing):
             for l in sorted(paints, reverse=True):
                 if (got := paints[l].at(xs, zs)) is not None:
                     break
+            else:
+                return afar(land, xs, zs)
         snow, other = got[..., :1], got[..., 1:]
         groomed = nd.map_coordinates(run, np.meshgrid((zs - n) / 4 - 0.5, (xs - w) / 4 - 0.5, indexing="ij"), order=1, mode="constant")[..., None]
         return snow * (1 - 0.055 * groomed) + other
@@ -149,6 +161,12 @@ def colours(land, work, have, standing):
     for level in range(FINEST, -1, -1):
         now = {}
         for x, y in sorted(have[level], key=lambda t: (t[1] >> 1, t[0])):
+            if old and (level > 4 or (level == 4 and (2 * x, 2 * y) in have[5])):  # painted already
+                out[level, x, y] = old[level, x, y]
+                if level == 4:
+                    c = (np.asarray(Image.open(BytesIO(old[level, x, y])).convert("RGB")).astype("f4") / 255) ** GAMMA
+                    now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
+                continue
             four = [small.get((2 * x + i, 2 * y + j)) for j in (0, 1) for i in (0, 1)]
             c = np.vstack([np.hstack(four[:2]), np.hstack(four[2:])]) if four[0] is not None and level < 7 else painted(level, x, y)
             now[x, y] = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)).astype("f2")
@@ -161,13 +179,14 @@ def colours(land, work, have, standing):
 
 
 def main():
-    id, work = sys.argv[1], pathlib.Path(sys.argv[2])
+    id, work = sys.argv[1], pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
     to = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else pathlib.Path(__file__).resolve().parents[2] / "public" / "maps" / id
     land = Land(id).heights()
     have = tiles(land)
     low = heights(land, have)
-    standing = near(land)
-    seen = colours(land, work, have, standing)
+    old = {} if work else {(l, x, y): (b := (to / "t" / str(l) / f"{x}_{y}.bin").read_bytes())[16 + struct.unpack("<I", b[:4])[0] :] for l in have for x, y in have[l]}
+    standing = {} if old else near(land)  # it lies behind the pictures already
+    seen = colours(land, work, have, standing, old)
     index = {}
     shutil.rmtree(to / "t", ignore_errors=True)  # with its mark: from now on these are new pieces (tiles.mjs)
     for level, x, y in low:

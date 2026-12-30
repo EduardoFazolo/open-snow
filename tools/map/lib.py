@@ -37,6 +37,7 @@ class Land:
         peak = np.fromfile(self.maps / "peak_10m.u16", "<u2").astype("f4") * maps["wide"][1] + maps["wide"][0]
         near = np.fromfile(self.maps / "height_2m.f32", "<f4").reshape(m["height"], m["width"])
         n, k = int(len(far) ** 0.5), int(len(peak) ** 0.5)
+        self.low = float(np.percentile(far, 2))
         self.layers = [
             pyramid(smooth(far.reshape(n, n)), -50000, -50000, 100000 / n),
             pyramid(smooth(peak.reshape(k, k)), -20000, -20000, 40000 / k),
@@ -54,8 +55,10 @@ class Land:
             if out is not None and (u[-1] < 0 or v[-1] < 0 or u[0] > w or v[0] > h):
                 continue
             got = nd.map_coordinates(a, np.meshgrid(v, u, indexing="ij"), order=1, mode="nearest", prefilter=False)
-            if out is None:
-                out = got
+            if out is None:  # 50 km out the survey ends: the land sinks into the mist of the valleys there, instead of running on in stripes
+                side = lambda p: np.clip((50000 - np.abs(p)) / 7000, 0, 1)
+                k = np.minimum(side(z)[:, None], side(x)[None])
+                out = self.low + (got - self.low) * k * k * (3 - 2 * k)
                 continue
             edge = lambda p, n: np.clip(np.minimum(p, n - 1 - p) * c / fade, 0, 1)
             k = np.minimum(edge(v, h)[:, None], edge(u, w)[None])

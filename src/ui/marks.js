@@ -5,6 +5,7 @@ import { Matrix4 } from 'three';
 import { LEVEL } from './level.js';
 import { settings } from '../settings.js';
 import { high } from './units.js';
+import { alone } from '../../site/summits.js';
 const { abs, exp, hypot, max, min, round, sin, cos, PI } = Math,
   clamp = (v, a, b) => min(max(v, a), b),
   soft = (a, b, x) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x)),
@@ -48,7 +49,8 @@ export class Marks {
       if (!LEVEL[p.level] || p.area || p.pts.length < 2) continue;
       const at = P.length / 3;
       P.push(...even(p.pts, ground, 2));
-      lines.push({ at, n: P.length / 3 - at, color: LEVEL[p.level], dash: p.level === 'freeride', piste: p });
+      const off = p.level === 'freeride' || p.kind === 'skitour'; // a tour on skins is no run, however it is graded
+      lines.push({ at, n: P.length / 3 - at, color: LEVEL[off ? 'freeride' : p.level], dash: off, piste: p });
     }
     for (const l of data.lifts) {
       const at = P.length / 3;
@@ -64,10 +66,11 @@ export class Marks {
     // The same run lies on the map in several pieces. Its name stands once, on the longest.
     const names = new Map();
     for (const l of lines) if (l.piste?.name && l.n > (names.get(l.piste.name)?.n ?? 5)) names.set(l.piste.name, l);
+    const far = alone(data.peaks ?? []);
     this.names = [
       ...mountain.places.map(([name, x, z], i) => ({ name, x, z, y: ground.height(x, z) + 20, kind: 'village', rank: 1e5 - i })),
       ...(ground.jumps ?? []).slice(0, 1).map(j => ({ name: 'Snowpark', x: j.x, z: j.z, y: ground.height(j.x, j.z) + 4, kind: 'park', rank: 9e4 })),
-      ...(data.peaks ?? []).map(p => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: +(p.ele ?? 0) })),
+      ...(data.peaks ?? []).map((p, i) => ({ name: p.name, ele: +(p.ele ?? 0), x: p.x, z: p.z, y: ground.height(p.x, p.z) + 4, kind: 'peak', rank: far[i] })),
       ...[...names.values()].map(l => {
         const o = (l.at + (l.n >> 1)) * 3;
         return { name: l.piste.name, x: P[o], y: P[o + 1], z: P[o + 2], kind: 'run', rank: l.n / 1000, color: l.color };

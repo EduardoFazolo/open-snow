@@ -111,6 +111,8 @@ def main():
         level = COLOUR.get(p["level"])
         if not level or p["area"] or len(p["pts"]) < 2 or p["kind"] not in ("downhill", "skitour", "connection"):
             continue
+        if p["kind"] == "skitour":
+            level = "free"  # a tour on skins is no run, however it is graded
         xz = even(p["pts"])
         pts = np.c_[xz[:, 0], high(xz), xz[:, 1]]
         if pts[0, 1] < pts[-1, 1] - 3:

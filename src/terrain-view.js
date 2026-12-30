@@ -82,8 +82,10 @@ const LAND = { wide: mountain.maps.wide.map(wgsl), far: mountain.maps.far.map(wg
 // Water at height 0 where the mountain stands by the sea (`sea` in mountain.json): dark, never snow. Without a sea the program's text stays what it was.
 const SEA = mountain.sea ? /* wgsl */ `if (k < 0.5 && g.x < 0.6) { return mat4x4<f32>(vec4<f32>(nS, 0.6), vec4<f32>(0.05, 0.085, 0.12, 1.0), vec4<f32>(0.0, 0.0, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
   ` : '';
+// The woods beyond the wide map, where the mountain has them (`maps.woods`, tools/mountain/beyond.py): the fourth number of the cover map, which reaches 50 km each way. Elsewhere the land out there is white and the program's text stays what it was.
+const BEYOND = !!mountain.maps.woods;
 // Woods too far for single trees, where the near map hands over to the wide one: half of each makes a whole wood. The larger half alone left a pale dotted line through every forest on that edge.
-const HALVES = ['k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist)', '(1.0 - k) * known * (1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))'],
+const HALVES = ['k * smoothstep(0.03, 0.22, c.b) * smoothstep(1900.0, 2600.0, dist)', `(1.0 - k) * ${BEYOND ? '' : 'known * '}(1.0 - pow(1.0 - clamp(cv.r, 0.0, 1.0), 2.4))`],
   WOOD = `(${HALVES.join(' + ')})`;
 // Bare broad-leaved woods in winter are grey twigs with the snow of the ground shining through, never the dark of needles: painted ones take as much of that as the mountain has of them (`woods`).
 // Their single trees stand pale and snowy up to 2 km; without this the same wood went on almost black behind them. Mountains that name no woods keep the needles.
@@ -1176,6 +1178,7 @@ export class TerrainView {
           cover = fine(coverTex, wide, 40000).toVar(),
           known = smoothstep(19900, 19000, max(abs(p.x), abs(p.y))),
           open = mix(float(0.92), cover.g, known);
+        if (BEYOND) If(known.lessThan(1), () => cover.x.assign(mix(fine(coverTex, p.add(50000).div(100000), 100000).w, cover.x, known)));
         cover.x.mulAssign(max(smoothstep(0.499, 0.4999, max(e.x, e.y)), smoothstep(1900, 2600, dist))); // painted woods: only from where the real trees end, or a strip 500 m wide lay dark between them
         const ctlAt = fine(ctl, u, this.area.zw).toVar(),
           town = fine(roadTex, u, this.area.zw).toVar(),
@@ -1236,7 +1239,7 @@ export class TerrainView {
           x.assign(s.element(2));
           };
           // Clean snow: nothing of this paint is seen there.
-          const nearWood = k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), wideWood = k.oneMinus().mul(known).mul(cover.r), wood = nearWood.add(wideWood);
+          const nearWood = k.mul(smoothstep(0.03, 0.22, ctlAt.b)).mul(smoothstep(1900, 2600, dist)), wideWood = (BEYOND ? k.oneMinus() : k.oneMinus().mul(known)).mul(cover.r), wood = nearWood.add(wideWood);
           N.assign(normalize(vec3(g.y.negate(), 1, g.z.negate()))); base.assign(vec3(0.91, 0.93, 0.95)); x.assign(vec4(1, smoothstep(0, 1, ctlAt.r.mul(k)), 1, 0));
           const shows = isWall.or(much.greaterThan(0.02)).or(wood.greaterThan(0));
           If(mountain.sea ? shows.or(k.lessThan(0.5).and(g.x.lessThan(0.6))) : shows, full); // or water, see SEA

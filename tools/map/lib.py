@@ -67,6 +67,24 @@ class Land:
         return out
 
 
+    def woods(self, x, z, cell):
+        """The woods beyond the wide map (tools/mountain/beyond.py) as the game paints them: how much of the ground they hide, and their colour. They end where the land sinks into the mist."""
+        if not hasattr(self, "beyond"):
+            a = np.fromfile(self.maps / "cover_20m.rgba", "u1").reshape(-1, 4)[:, 3].astype("f4") / 255
+            n = int(len(a) ** 0.5)
+            self.beyond = pyramid(a.reshape(n, n), -50000, -50000, 100000 / n)
+        west, north, c, a = next((l for l in reversed(self.beyond) if l[2] <= cell * 1.01), self.beyond[0])
+        there = nd.map_coordinates(a, np.meshgrid((z - north) / c - 0.5, (x - west) / c - 0.5, indexing="ij"), order=1, mode="constant", prefilter=False)
+        ramp = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+        up, high = self.height(x, z, cell), self.about.get("treeline", 2000) - 2000
+        c = np.array([0.019, 0.025, 0.020]) + np.array([0.086, 0.090, 0.102]) * (0.55 * 0.8 * ramp(1300 + high, 2200 + high, up))[..., None]
+        if of := self.about.get("woods"):  # bare broad-leaved ones among them
+            low, top = of["low"][3], of["high"][3]
+            c = c + (np.array([0.30, 0.285, 0.275]) - c) * (0.9 * (low + (top - low) * ramp(1300 + high, 2000 + high, up)))[..., None]
+        k = np.minimum(ramp(50000, 43000, np.abs(z))[:, None], ramp(50000, 43000, np.abs(x))[None])
+        return 0.95 * k * ramp(0.10, 0.62, 1 - (1 - np.clip(there, 0, 1)) ** 2.4), c
+
+
 def pyramid(a, west, north, cell):
     out = [(west, north, cell, a)]
     while min(a.shape) > 300 and cell < 600:

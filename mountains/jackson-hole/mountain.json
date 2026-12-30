@@ -11,7 +11,7 @@
   "title": { "from": [2500, 2040, 7150], "to": [-1290, 2320, 8380], "sway": [120, 25, 160], "turn": 120 },
   "walls": { "small": [1, 3, 0, 0, 0, 0, 3, 0, 1, 1], "big": [2, 1, 2, 0, 2, 0, 2, 0, 0, 0] },
   "foot": 1920,
-  "maps": { "base": 1800, "wide": [300, 0.07], "far": [-10, 0.075], "top": 4250,
+  "maps": { "base": 1800, "wide": [300, 0.07], "far": [-10, 0.075], "woods": true, "top": 4250,
     "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
   },
   "places": [["Teton Village", 1886, 7873]],

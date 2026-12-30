@@ -34,7 +34,7 @@ Everything but the name and the place may be missing.
 | `foot` | metres: a twentieth of all runs lies lower (`tools/mountain/foot.mjs`, `make.mjs` calls it). Valley mist and clouds count from it (`air` in `src/mountain.js`): by the woods alone a village far below them lay in thick mist, as in Chamonix, Vail and Hakuba | mist and clouds go by the woods |
 | `walls` | what houses are made of: `small` and `big`, ten shares each, how often every kind of `src/resort/architecture.js` stands there (look at photographs). Which house gets which goes by its size and neighbours (`src/resort/homes.js`) | plaster below and wood above, as in the Alps; a lone house up on the mountain is a timber hut |
 | `woods` | where no map says which tree grows where: `low` and `high`, the shares of spruce and fir, larch, pine and broad-leaved trees in the valley and at the last woods; woods painted far off are as grey and light as the broad-leaved share says | those of the Alps |
-| `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
+| `maps` | `at`: where they lie. `wide`, `far`: metres at 0 and metres a step of the two outer maps. `top`: a height above every summit. `base`: where the near ground goes above 4095 m, a height somewhat below its lowest valley (`make.mjs` writes it). `stones`: the height from which the tops in `stones.bin` are counted. `woods`: the woods between 20 and 50 km are known (fourth number of `cover_20m.rgba`; `make.mjs` writes it, `tools/mountain/beyond.py` alone does it for maps that are finished); without it all is white out there. `files`: see above | `mountains/<id>/maps/`, 0 and 0.075 |
 | `sea` | `true`: water lies at height 0, dark and without snow, in the game and on the fast map (`make.mjs` sees it itself: half a hundredth of the 100 km at height 0) | no sea |
 | `own` | which files of `species.png` and `town/` are there | none |
 | `start`, `title`, `overview`, `fly` | where he begins (x, z and, if he shall not look straight down the slope, the way in degrees from north), the picture behind the title, how the map lies, where the cloud page begins | the highest place on a marked run that really goes down from there; views worked out from the runs and lifts (`src/lay.js`) |
@@ -92,6 +92,7 @@ All of it is free; whoever shows the game names these sources.
 | `tinitaly` | Italy at 10 m | INGV, CC BY 4.0 |
 | `canopy` | height of trees all over the world at 1 m | Meta and WRI, CC BY 4.0 |
 | `copernicus` | the ground all over the world at 30 m: always last | Copernicus DEM, ESA |
+| (always) | the woods 20 to 50 km away, all over the world, ESA WorldCover 2021 (`tools/mountain/beyond.py`) | ESA WorldCover, CC BY 4.0 |
 
 Runs, lifts, houses and roads: OpenStreetMap contributors, ODbL. Rock: Macrostrat, CC BY 4.0. **Another country** is one more class in `sources.py`: which grid, which cells, how one square is read.
 

@@ -12,7 +12,7 @@
   "sea": true,
   "foot": 750,
   "title": { "from": [2600, 990, 1500], "to": [1636, 920, 1242], "sway": [120, 25, 160], "turn": 120 },
-  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075],
+  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075], "woods": true,
     "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
   },
   "places": [["Hakuba", 3689, 799], ["Happo-One", 1550, 700], ["Hakuba 47", 680, 2420], ["Goryu", 1480, 4760], ["Iwatake", 3300, -1200], ["Tsugaike", 4280, -5000], ["Norikura", 4760, -6650], ["Cortina", 5720, -8000], ["Sanosaka", 2080, 8600]],

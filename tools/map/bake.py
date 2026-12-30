@@ -143,12 +143,15 @@ class Paint:
 
 
 def afar(land, xs, zs):
-    """The land more than 33 km away, which the game does not paint for us: snow, and rock where it is steep. The numbers are those of its own pictures nearer by (they agree on nine points of ten)."""
+    """The land more than 33 km away, which the game does not paint for us: snow, rock where it is steep, and woods where the mountain knows them. The numbers are those of its own pictures nearer by (they agree on nine points of ten)."""
     cell = xs[1] - xs[0]
     down, across = np.gradient(land.height(xs, zs, cell), cell)
     k = np.clip((np.degrees(np.arctan(np.hypot(down, across))) - 41) / 14, 0, 1)[..., None]
     k = k * k * (3 - 2 * k)
     c = 1 - k + k * np.array([0.084, 0.075, 0.075])
+    if land.about["maps"].get("woods"):  # by the sums of src/terrain-view.js (WOOD, LEAVES), without their grain
+        seen, needles = land.woods(xs, zs, cell)
+        c = c + (needles - c) * seen[..., None]
     if land.about.get("sea"):
         c[land.height(xs, zs, cell) < 0.6] = SEA
     return c.astype("f4")

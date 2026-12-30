@@ -12,7 +12,7 @@
   "sea": true,
   "foot": 1070,
   "title": { "from": [-1900, 2038, 2300], "to": [-1178, 1882, 1626], "sway": [120, 25, 160], "turn": 120 },
-  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075],
+  "maps": { "wide": [-10, 0.07], "far": [-10, 0.075], "woods": true,
     "files": ["terrain.json", "height_2m.f32", "control_4m.rgba", "far_25m.u16", "peak_10m.u16", "cover_20m.rgba", "tiles.bin", "rock_10m.r8", "stone_20m.rgba", "crags.r8", "crags.idx", "buildings.v.f32", "buildings.i.u32", "buildings.box.f32", "trees.f32", "trees.cells.u32", "lanes_8m.f32", "roads_4m.rg8", "resort.json", "lamps.f32"]
   },
   "places": [["Ichinose", 1000, -800], ["Okushiga", 2980, -3790], ["Yakebitaiyama", 2180, -1850], ["Hasuike", -820, 1700], ["Kumanoyu", -760, 5360], ["Ryuo", -4402, -6329], ["Shibutoge", 2600, 7260], ["Takamagahara", 520, 20]],

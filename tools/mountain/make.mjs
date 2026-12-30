@@ -37,7 +37,7 @@ const STEPS = [
   { name: 'wide', what: 'the ground and the woods of 40 km', run: [py('mountain/fetch.py', raw, 'wide')], made: [`${raw}/peaks`], read: [from, crs, origin] },
   { name: 'far', what: 'the ground of 100 km', run: [py('mountain/fetch.py', raw, 'far')], made: [`${raw}/far`], read: [from, crs, origin] },
   { name: 'near', what: 'the ground at 1 m, trees', run: [py('mountain/fetch.py', raw, 'near')], made: [`${raw}/mnt`, `${raw}/mnh`], read: [from, crs, near, heights] },
-  { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: () => (treeline(), sea()) },
+  { name: 'outer', what: 'the maps of the land outside', run: [py('bake_far.py', raw, fresh), py('bake_peaks.py', raw, fresh), py('mountain/beyond.py', fresh)], made: OUTER.map(f => `${fresh}/${f}`), read: [told.maps?.wide, told.maps?.far], then: () => (treeline(), sea(), beyond()) },
   { name: 'ground', what: 'snow laid, runs groomed', run: [py('bake_terrain.py', raw, fresh)], made: [`${fresh}/height_2m.f32`], read: [origin, () => told.treeline, 'tools/snow.py', `mountains/${id}/survey/run_fixes.json`] },
   { name: 'resort', what: 'houses, lifts, trees', run: [py('bake_resort.py', raw, fresh)], made: [`${fresh}/resort.json`], read: [`mountains/${id}/survey/pylons.json`, `mountains/${id}/survey/looks.json`, told.survey.balconies] },
   { name: 'roads', what: 'roads and lamps', run: [py('bake_roads.py', raw, fresh)], made: [`${fresh}/roads_4m.rg8`], read: [] },
@@ -121,6 +121,13 @@ function sea() {
   told.sea = true;
   writeFileSync(own, was.replace(/\n( *)"maps":/, (_, gap) => `\n${gap}"sea": true,\n${gap}"maps":`));
   console.log('it stands by the sea');
+}
+/** The woods of the land outside lie in cover_20m.rgba now (tools/mountain/beyond.py): the game may read them. */
+function beyond() {
+  const was = text(own);
+  if (told.maps?.woods) return;
+  told.maps = { ...told.maps, woods: true };
+  writeFileSync(own, was.replace(/"maps": *\{ */, '"maps": { "woods": true, '));
 }
 /** Where the woods thin out, unless somebody wrote it down: on ground less steep than 35 degrees, the height at which their share has fallen to a twentieth of the fullest. */
 function treeline() {

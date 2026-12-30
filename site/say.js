@@ -23,7 +23,7 @@ export const say = {
     credits: 'Credits',
   },
   /** Whose survey a mountain is made of (`survey.from` in mountains/<id>/mountain.json): the front page names them below. */
-  owners: { ign: '© IGN', swisstopo: '© swisstopo', aosta: 'Regione Autonoma Valle d’Aosta', tinitaly: 'INGV', usgs: 'U.S. Geological Survey', gsi: 'Geospatial Information Authority of Japan', canopy: 'Meta and WRI', copernicus: 'Copernicus DEM' },
+  owners: { ign: '© IGN', swisstopo: '© swisstopo', aosta: 'Regione Autonoma Valle d’Aosta', tinitaly: 'INGV', usgs: 'U.S. Geological Survey', gsi: 'Geospatial Information Authority of Japan', canopy: 'Meta and WRI', copernicus: 'Copernicus DEM and WorldCover' },
   home: {
     find: 'Find a resort',
     open: 'With a map',

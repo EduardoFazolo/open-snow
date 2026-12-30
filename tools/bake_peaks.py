@@ -1,7 +1,7 @@
 """The mountains around the resort, 40 x 40 km, from real laser heights. python3 tools/bake_peaks.py data/raw data/baked
 peak_10m.u16  ground, 16 bits, `wide` in mountain.json says from where and in which steps (curve coefficients, like the near map)
 far_25m.u16   the skyline, 16 bits, `far` in mountain.json
-cover_20m.rgba  R trees, G how much sky a place sees, B bare rock (from 5 m slopes), A how broken the ground is"""
+cover_20m.rgba  R trees, G how much sky a place sees, B bare rock (from 5 m slopes), A how broken the ground is (nobody reads it; tools/mountain/beyond.py puts the woods further out in its place)"""
 import sys
 from pathlib import Path
 import numpy as np

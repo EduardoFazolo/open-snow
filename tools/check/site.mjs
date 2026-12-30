@@ -433,6 +433,13 @@ const hands = async size => {
     const l = await eye();
     if (Math.abs(l.p - t.p) < 0.08) p.note(`NOT: two fingers pushed up tilt it (${t.p.toFixed(2)} -> ${l.p.toFixed(2)})`);
     await p.shot('tilted');
+    // quickly, with fingers close together: one of the two always moves first, and that must not count as a pinch
+    await two('touchStart', 50, -90);
+    for (let i = 1; i <= 14; i++) await two('touchMove', 50, -90 + i * 8), await wait(12);
+    await two('touchEnd');
+    await glide();
+    const q = await eye();
+    if (q.p - l.p < 0.08 || Math.abs(q.a - l.a) > 0.05 || Math.abs(Math.log(q.d / l.d)) > 0.05) p.note(`NOT: a quick pull with two fingers only tilts (${l.p.toFixed(2)} ${l.a.toFixed(2)} ${l.d.toFixed()} -> ${q.p.toFixed(2)} ${q.a.toFixed(2)} ${q.d.toFixed()})`);
   } else {
     for (let i = 0; i < 14; i++) await p.mouse.wheel({ deltaY: -120 }), await wait(30);
     await glide();

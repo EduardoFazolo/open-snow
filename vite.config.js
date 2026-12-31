@@ -90,5 +90,6 @@ export default defineConfig({
       'three/addons/utils/Reprojection.js',
     ],
   },
+  server: { watch: { ignored: ['**/shots/**', '**/online/**'] } }, // what the tools write: thousands of files no page needs to hear of
   build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html', 'home.html', 'map.html'] } },
 });

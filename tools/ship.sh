@@ -1,6 +1,6 @@
 #!/bin/bash
 # Put finished work on main: rebase, test, really open the game, push, then refresh the checkout that is played from.
-#   git commit first, then: bash tools/ship.sh
+#   git commit first, then: bash tools/ship.sh      (pictures changed? look at shots/gate/, then LOOKED='what changed' bash tools/ship.sh; MORE='name=x:z:heading:hour' for the busiest places of what you made)
 set -e; cd "$(git rev-parse --show-toplevel)"; main="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; L="${TMPDIR:-/tmp}/open-snow-ship"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "commit your changes first"; exit 1; }
 until mkdir "$L" 2>/dev/null; do p=$(cat "$L/pid" 2>/dev/null || true); if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$L"; fi; sleep 2; done; echo $$ > "$L/pid"
@@ -12,6 +12,9 @@ for i in $(seq 90); do curl -s -o /dev/null "http://localhost:$port/" && break; 
 bash tools/turn.sh node tools/check/smoke.mjs $port
 bash tools/turn.sh node tools/check/warm.mjs $port
 bash tools/turn.sh node tools/check/budget.mjs $port
+# Nothing ships that costs pictures a second or looks worse than what is on main (tools/check/gate.mjs)
+bash tools/turn.sh node tools/check/gate.mjs $port looks
+for level in ultra low; do for try in 1 2 3; do c=0; ALONE=1 bash tools/turn.sh node tools/check/gate.mjs $port $level || c=$?; [ $c -eq 75 ] || break; sleep 20; done; [ $c -eq 0 ] || exit $c; done
 git push origin HEAD:main
 if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes)"; fi
 echo "shipped $(git rev-parse --short HEAD)"

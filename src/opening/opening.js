@@ -45,7 +45,9 @@ export function stop(why, ways = []) {
   const make = (tag, o) => Object.assign(document.createElement(tag), o),
     box = make('div', {}),
     picture = make('img', { alt: '', src: `/maps/${place}/${innerWidth > innerHeight ? 'map' : 'maptall'}.webp`, onerror: () => picture.remove() }); // a mountain may have none yet
-  box.append(make('h1', { textContent: 'Open Snow' }), make('p', { textContent: why }), ...ways.map(([textContent, href]) => make('a', { textContent, href })));
+  const name = note.querySelector('h1');
+  name.style.transform = '';
+  box.append(name, make('p', { textContent: why }), ...ways.map(([textContent, href]) => make('a', { textContent, href })));
   worker?.postMessage({ stop: true });
   note.classList.remove('over');
   note.classList.add('shut');

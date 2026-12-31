@@ -1,4 +1,4 @@
-# Open Snow snow reference
+# Snow Trip Simulator snow reference
 
 Start with the contrast between a sunlit piste and the rider's shadow. Then give the eye something to follow across the ground. At Vallée Blanche the small, uneven cuts on the right pass quickly while the mountain behind barely moves. That combination communicates speed even when the board is out of frame.
 
@@ -91,7 +91,7 @@ Cold dry pack should squeak more under twist. Deep powder softens the onset, ext
 
 For the board, keep a continuous speed-driven low rush, add a narrow loaded-edge hiss, open 1–5 kHz by 6–10 dB on skid, then muffle it as the nose submerges. Drop contact sound in air while retaining wind. Between steps keep a sparse wind bed 18–30 dB below nearby impacts, varying slowly with shelter. Avoid filling every pause. Quiet alpine ambience and temperature-specific pitch were not independently verified.
 
-## Ranked comparison with Open Snow
+## Ranked comparison with Snow Trip Simulator
 
 Ran `node tools/shots.mjs /tmp/open-snow-ref '' ride,ui,time` unchanged. Twelve views, zero console problems. Carve, skid and air reported 30, 28 and 42 km/h. All three are chase views. The fixed 08:42 rider-eye shot is the closest ground-level comparison. No walk sequence, floodlit piste or moving first-person ride was captured. Median RGB in x 180–1299, y 675–899 of the 1512 × 982 JPEGs was 179/189/207 for carve, 183/193/210 for skid and 169/186/212 for the 16.4 h glacier. These mixed regions include tracks or riders, and lighting differs from L.
 

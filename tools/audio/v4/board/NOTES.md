@@ -1,4 +1,4 @@
-# Open Snow board v4
+# Snow Trip Simulator board v4
 
 146 single gestures in 14 mono banks, plus four 40 s stereo textures. The 18 Opus files and manifest total 4,829,719 bytes. All decode at 48 kHz. The manifest follows v3. Each pair in `takes` gives the start and length in seconds, excluding the 100 ms guards. Play the full length. Gestures run from lower to higher energy. The 24 entries of `breath_ride.kind` line up with the take indices, 12 in and 12 out. Use that field to alternate directions. The order of the bank alone does not alternate.
 

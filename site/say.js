@@ -1,9 +1,11 @@
 // Every word the website shows, and those of the game's newer screens (src/ui.js), in one place. Short and plain; whoever writes them better changes only this file.
 /** Where the code lives, and where somebody writes who wants a map on a page of their own: another address may stand here. */
-export const code = 'https://github.com/EduardoFazolo/open-snow',
+export const code = 'https://github.com/EduardoFazolo/snow-trip-simulator',
   contact = `${code}/issues/new?title=${encodeURIComponent('A map for our website')}&body=${encodeURIComponent('Our resort, hotel or travel site:\n\nIts address on the web:\n\nWhat we would like to show:\n')}`;
 export const say = {
-  name: 'Open Snow',
+  name: 'Snow Trip Simulator',
+  /** The same as it stands on the sky of the front page: left and right of the summit, on a phone one under the other. */
+  sign: ['Snow Trip', 'Simulator'],
   about: 'Open-source 3D maps of real ski resorts: see runs, lifts, sun and shade, or snowboard in your browser.',
   aboutOne: name => `3D ski map of ${name}: see runs, lifts, sun and shade, and where you are on the mountain.`,
   /** The front page, from top to bottom. */
@@ -17,7 +19,7 @@ export const say = {
     game: { title: 'Ride the real runs', text: 'Snowboard the same mountain in first or third person.', go: 'Start riding' },
     free: { title: 'Free and open source', text: 'MIT licensed. Fork it, copy it, or help build more mountains.', code: 'See the code', help: 'Contribute' },
     yours: { title: 'On your website, for free', text: 'Resorts, hotels, and travel sites can add any 3D map for free.', more: 'Send a message and I will show you how.', go: 'Contact me' },
-    end: 'Open Snow. Built from open data. More mountains coming.',
+    end: 'Snow Trip Simulator. Built from open data. More mountains coming.',
     copy: 'Copy',
     copied: 'Copied',
     credits: 'Credits',

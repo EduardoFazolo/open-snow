@@ -1,4 +1,4 @@
-# Open Snow
+# Snow Trip Simulator
 
 **An Open Source snow resort experience**
 
@@ -8,7 +8,7 @@ Where people can contribute with their experiences and learn the resorts before 
 
 The first resort is Les 2 Alpes in the French Alps, at its real size: every slope, run, lift, house and tree stands where the national laser survey and the open map say it stands. You ride it in the browser. There is no score and no timer.
 
-**Try it: [open-snow.org](https://open-snow.org).** The maps open on any phone or computer in a second. The game needs a current Chrome or Edge on a computer with a real graphics chip, and loads some 280 MB the first time.
+**Try it: [snowtripsimulator.org](https://snowtripsimulator.org).** The maps open on any phone or computer in a second. The game needs a current Chrome or Edge on a computer with a real graphics chip, and loads some 280 MB the first time.
 
 Every mountain is one folder of data. [How to make a new one](docs/MOUNTAINS.md).
 
@@ -22,8 +22,8 @@ Every mountain is one folder of data. [How to make a new one](docs/MOUNTAINS.md)
 You need [Node.js](https://nodejs.org) 22.15 or newer, a current Chrome or Edge (the game draws with WebGPU), a computer with a real graphics chip, and about 4 GB of free disk.
 
 ```sh
-git clone --filter=blob:none https://github.com/EduardoFazolo/open-snow.git
-cd open-snow
+git clone --filter=blob:none https://github.com/EduardoFazolo/snow-trip-simulator.git
+cd snow-trip-simulator
 npm install
 npm run dev
 ```
@@ -63,7 +63,7 @@ Controllers work too, and every key can be changed in **Settings, Controls**.
 
 ## To do
 
-Currently, this repo is closer to SnowSlop than OpenSnow, there's a lot here to get done:
+Currently, this repo is closer to SnowSlop than a Snow Trip Simulator, there's a lot here to get done:
 
 - [ ] Much smarter default graphics selection and more options of lowering graphics (like using non realistic but still pretty snow in slower machines)
 - [x] Separate map only VS "game mode" (map only should be extremely fast and easy so anyone going to a ski resort and just needing a map can use it instead of having to load a full game they won't play)
@@ -81,7 +81,7 @@ My goal is to have a full lightweight (somehow) simulation of what it is to be i
 
 ## Contribute
 
-- **You know the place.** Something is wrong or missing: a run, a shop, a lift, the way light falls at four in the afternoon? [Open an issue](https://github.com/EduardoFazolo/open-snow/issues) and say where (the map shows heights and names).
+- **You know the place.** Something is wrong or missing: a run, a shop, a lift, the way light falls at four in the afternoon? [Open an issue](https://github.com/EduardoFazolo/snow-trip-simulator/issues) and say where (the map shows heights and names).
 - **You write code.** [docs/HOW.md](docs/HOW.md) says how each part works, [AGENTS.md](AGENTS.md) how it is worked on, what it should look like, and which traps have been stepped into already. `npm test` runs the tests; the checks in `tools/check/` open the real game.
 - **You want another resort.** Everything is made by rule from open data (heights, laser points, aerial photos, the road and piste map), and no code knows a place by name where a rule will do. The tools that turn that data into the game's maps are in `tools/`, and [docs/RESORT.md](docs/RESORT.md) says where the data came from. It is not one command yet. Getting there is the most useful thing anybody could work on.
 

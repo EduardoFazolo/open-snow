@@ -1,4 +1,4 @@
-# Open Snow · board on snow, second recording
+# Snow Trip Simulator · board on snow, second recording
 
 The library contains 17 stereo loops of 40 seconds each and 106 mono events in eight banks. All 25 files use 48 kHz Opus. The files and manifest total 12,255,963 bytes. Play each event once using the manifest offset and duration in decoded seconds. A 100 ms guard separates events. Leave the full tail audible.
 

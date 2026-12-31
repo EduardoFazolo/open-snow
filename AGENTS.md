@@ -1,4 +1,4 @@
-# Open Snow: how it is built
+# Snow Trip Simulator: how it is built
 
 A calm, open-world snowboarding game set in the real Les 2 Alpes, in three.js (WebGPU, TSL and WGSL). The bar: you cannot tell it from real video, it feels good to ride, and it runs at 100 fps on an M3 Pro (14-core graphics).
 This file is for whoever changes the code, people and their agents alike. **How each part works, and what was tried and failed, stands in [docs/HOW.md](docs/HOW.md): read the paragraphs of the part you touch first.**
@@ -29,7 +29,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Village, lifts, houses | `src/resort/`, `src/resort.js`, `mountains/<id>/built/` (by hand), `public/resort/`, `tools/resort/` |
 | Screens, fingers and music | `src/ui.js`, `src/ui/` (phones: `touch.js`, `tools/online.mjs`; another mountain from the map: `peaks.js` with `site/pick.js`), `src/opening/` (loading screen: `public/opening/`, `tools/opening/`), `src/sound/score.js`, `public/audio/ui/` |
 | Website: front page, finding a mountain, the page round its map | `home.html` (written by `site/page.js`; `site/behind.js`, `site/search.js`), `map.html`, `site/` (all words: `site/say.js`), `public/site/film/`, `public/world/`, `public/maps/<id>/`, `tools/site/`, `tools/world/` |
-| The site on the web, https://open-snow.org | `tools/publish.mjs`, `site/address.js` (where the pages lie), `tools/check/online.mjs`: **[docs/ONLINE.md](docs/ONLINE.md)** |
+| The site on the web, https://snowtripsimulator.org | `tools/publish.mjs`, `site/address.js` (where the pages lie), `tools/check/online.mjs`: **[docs/ONLINE.md](docs/ONLINE.md)** |
 | The fast map of the website: the mountain without the game | `site/map/`, `tools/map/`, `public/maps/<id>/`: **[docs/MAP.md](docs/MAP.md)** |
 | Sky, light, clouds | `src/weather.js`, `src/sky.js`, `src/daytime.js`, `src/clouds/`, `sky.html` |
 | Replays | `src/replay/`, `tools/replay/` |

@@ -31,7 +31,7 @@ const p = await b.newPage(),
       return Math.round(20 * Math.log10(top + 1e-9));
     }, seconds, own); // prettier-ignore
 p.on('pageerror', e => bad.push(String(e.stack ?? e).slice(0, 400)));
-p.on('console', m => (m.type() === 'error' || /^Open Snow/.test(m.text())) && bad.push(m.text().slice(0, 300)));
+p.on('console', m => (m.type() === 'error' || /^Snow Trip Simulator/.test(m.text())) && bad.push(m.text().slice(0, 300)));
 await p.evaluateOnNewDocument(() => {
   if (localStorage.getItem('checked')) return;
   localStorage.setItem('checked', 1);

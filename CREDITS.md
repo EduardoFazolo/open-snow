@@ -1,6 +1,6 @@
 # Credits
 
-What Open Snow is built on, and the terms it comes under. The documents named here say exactly what was taken and what became of it.
+What Snow Trip Simulator is built on, and the terms it comes under. The documents named here say exactly what was taken and what became of it.
 
 ## Data
 

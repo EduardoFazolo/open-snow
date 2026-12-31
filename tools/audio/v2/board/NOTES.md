@@ -1,4 +1,4 @@
-# Open Snow board, snow and body
+# Snow Trip Simulator board, snow and body
 
 OpenAI Sound originals. Each JSON session record contains the prompt, timeline and generation ID. The raw directory holds the paired original WAV and signed DAT files locally. Four reference clips informed only local aggregate measurements.
 

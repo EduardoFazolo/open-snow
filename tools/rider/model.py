@@ -371,7 +371,7 @@ for m,r,h in [(ink,.14,.052),(glass,.147,.044)]:
             cord(ink,[(r*cos(a*.91)-.003,.007+h*b*(1-.29*abs(a)**4)+(.018*exp(-36*a*a) if b<0 else 0),.132*sin(a))
                       for a in [(k/48-.5)*2.25 for k in range(49)]],.0024,6)
 # Blender computes smooth normals before packing indexed arrays for a single draw.
-mesh=bpy.data.meshes.new('Open Snow'); mesh.from_pydata(P,[],F); mesh.update()
+mesh=bpy.data.meshes.new('Snow Trip Simulator'); mesh.from_pydata(P,[],F); mesh.update()
 N=[v.normal.copy() for v in mesh.vertices]
 for i,j in weld: N[i]=N[j]=(N[i]+N[j]).normalized()
 # Bake the short-range visibility of the articulated outfit. The far field

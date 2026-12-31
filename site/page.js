@@ -13,7 +13,7 @@ const words = say.front,
 export const card = m => `<li><a class="card" href="${way(m)}"><picture><source media="(max-width:760px)" srcset="/maps/${m.id}/tall.webp"><img src="/maps/${m.id}/wide.webp" alt="" width="2560" height="1440" loading="lazy" decoding="async"></picture><span><b>${safe(m.name)}</b><small>${safe(land(m.land))}, ${high(m.top)}, ${far(m.long)}</small></span></a></li>`; // prettier-ignore
 const film = (name, more = '') => `<figure class="film" data-film="${name}"${more}><img src="/site/film/${name}.webp" alt="" width="1600" height="900" loading="lazy" decoding="async"></figure>`, // prettier-ignore
   part = ({ title, text }) => `<h2>${title}</h2><p>${text}</p>`,
-  letters = w => `<span>${[...w.toUpperCase()].map(l => `<i>${l}</i>`).join('')}</span>`;
+  letters = (w, k) => `<span>${[...w.toUpperCase()].map((l, i) => `<i style="--i:${k * 9 + i}">${l === ' ' ? '&nbsp;' : l}</i>`).join('')}</span>`;
 /** What the head needs: the first picture before anything else, and the sky behind it, which is so small that it lies in the page. `fresh`: nothing below the first screen is fetched yet (home.js). */
 export function head(front) {
   const at = `/maps/${front.id}/`, look = v => `--sky:url(${v.sky});--peak:${v.peak}`; // prettier-ignore
@@ -22,7 +22,7 @@ export function head(front) {
 /** ready: site/ready.json; front: site/front.json; from: whose surveys the mountains are made of. */
 export function page({ ready, front, from }) {
   const at = `/maps/${front.id}/`, first = ready.find(m => m.id === front.id) ?? ready[0]; // prettier-ignore
-  return `<div id="behind"><div id="heaven" class="frame"></div><h1 aria-label="${say.name}">${say.name.split(' ').map(letters).join('')}</h1><picture id="land" class="frame"><source srcset="${at}fronttall.webp" media="${TALL}"><img src="${at}front.webp" alt="" fetchpriority="high" decoding="async"></picture><div id="living"></div><div id="veil"></div></div>
+  return `<div id="behind"><div id="heaven" class="frame"></div><h1 aria-label="${say.name}">${say.sign.map(letters).join('')}</h1><picture id="land" class="frame"><source srcset="${at}fronttall.webp" media="${TALL}"><img src="${at}front.webp" alt="" fetchpriority="high" decoding="async"></picture><div id="living"></div><div id="veil"></div></div>
 <header id="bar"><a href="#top">${say.name}</a><button type="button" id="seek">${SIGN.find}<span>${say.home.find}</span></button></header>
 <main id="top">
 <section id="hero"><div class="say"><p class="first">${words.first}</p><p class="under">${words.under}</p></div>

@@ -84,7 +84,7 @@ export class Voice {
       from.connect(g).connect(this.clicks);
       v.start();
     } catch (e) {
-      console.warn('Open Snow', e.message);
+      console.warn('Snow Trip Simulator', e.message);
     }
   }
   /** The piece of the title, "The first ridge": from its beginning, once, then the wind alone. level 0 lets it go. */

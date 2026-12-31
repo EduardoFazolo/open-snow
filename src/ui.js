@@ -22,7 +22,8 @@ import { SIGN } from '../site/show.js';
 settings.define({ 'hints.map': false, 'hints.ride': false }); // has he seen what the keys do there?
 // Title, the lines of the ride, the pause, and the mountain seen from above. No screen is a page of its own: the camera leaves the rider, shows him the mountain he
 // is on and comes back to him (src/ui/sight.js). Everything written on it is the surveyed resort (src/ui/marks.js).
-const TITLE = 'Open Snow',
+const TITLE = ['Snow Trip', 'Simulator'], // its two lines
+ 
   READ = 14, // seconds: so long the hints of the first ride stay
   PRESSED = ['weather', 'map', 'pause', 'hush', 'bare', 'keys', 'view', 'strap', 'lift']; // what the screens do for him, on the keys as on a pad
 export class UI {
@@ -389,7 +390,7 @@ export class UI {
     if (channel === 'music' || (channel === 'master' && this.piece)) {
       if (!voice?.plays) this.piece = null; // it rests, or it is not there: begin
       this.tasting = performance.now() + 7000;
-    } else this.sound?.audio.example(channel === 'master' ? 'snow' : channel).catch(e => console.warn('Open Snow', e.message));
+    } else this.sound?.audio.example(channel === 'master' ? 'snow' : channel).catch(e => console.warn('Snow Trip Simulator', e.message));
   }
   /** From behind or through his own eyes, as he wants a ride to begin. In a pause the picture behind the page changes at once. */
   see(starting) {
@@ -455,17 +456,23 @@ export class UI {
     const paused = m === 'pause',
       t = this.play.trip,
       p = this.play.at,
-      word = paused ? this.was || 'Off the runs' : TITLE;
+      lines = paused ? [this.was || 'Off the runs'] : TITLE,
+      word = lines.join(' ');
     this.$('title').classList.toggle('paused', paused);
     this.$('go').textContent = paused ? 'Resume' : 'Ride';
     const h = this.$('mast').querySelector('h1');
     if (h.getAttribute('aria-label') !== word || paused) {
       if (h.ariaLabel) this.$('mast').classList.remove('first'); // the very first time it stands there already
       h.setAttribute('aria-label', word);
-      h.replaceChildren(...[...word].map((s, i) => {
-        const e = Object.assign(document.createElement('span'), { textContent: s === ' ' ? '\u00a0' : s });
-        e.style.setProperty('--i', paused ? i * 0.4 - 4 : i);
-        return e;
+      let i = 0;
+      h.replaceChildren(...lines.map(line => {
+        const b = document.createElement('b');
+        b.append(...[...line].map(s => {
+          const e = Object.assign(document.createElement('span'), { textContent: s === ' ' ? '\u00a0' : s });
+          e.style.setProperty('--i', paused ? i++ * 0.4 - 4 : i++);
+          return e;
+        }));
+        return b;
       }));
     }
     this.$('mast').querySelector('p').innerHTML = paused && this.lost

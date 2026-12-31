@@ -28,7 +28,7 @@ export class Bank {
           if (!res.ok || res.headers.get('content-type')?.includes('html')) return null;
           return [set, await res.json()];
         } catch (e) {
-          console.warn('Open Snow sound', set, e.message);
+          console.warn('Snow Trip Simulator sound', set, e.message);
           return null;
         }
       }),
@@ -66,7 +66,7 @@ export class Bank {
         })
         .then(() => e)
         .catch(err => {
-          console.warn('Open Snow sound', e.url, err.message);
+          console.warn('Snow Trip Simulator sound', e.url, err.message);
           e.failed = true;
         })
         .finally(() => (e.coming = null)),

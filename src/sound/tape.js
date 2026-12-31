@@ -218,7 +218,7 @@ export class Tape {
     const job = this.packed
       .unpack(this.decoder, this.first + from, count + 1, this.mono) // one sample more, to read between this piece and the next
       .then(data => then({ from, count, data }))
-      .catch(e => console.warn('Open Snow sound', e.message))
+      .catch(e => console.warn('Snow Trip Simulator sound', e.message))
       .finally(() => (this.#busy = null));
     this.#busy = job;
     this.track?.(job);

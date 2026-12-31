@@ -1,4 +1,4 @@
-# Open Snow sound
+# Snow Trip Simulator sound
 
 ## Where things are
 

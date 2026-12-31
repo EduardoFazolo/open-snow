@@ -20,11 +20,11 @@
 - [Early tricks, 0:18–0:44](https://www.youtube.com/watch?v=W7SqRPrPFig&t=18s). A tiny pluck is easiest to hear in the gaps in board noise. The banner around 0:37 has a high birdlike sweep. Similar chirps recur away from banners, so the entire sound can't safely be attributed to the HUD.
 - [Big air, 2:40–3:27](https://www.youtube.com/watch?v=W7SqRPrPFig&t=160s). The pitched sound is audible while he's still airborne. The rhythm becomes clearer through the descent. At the crash the beat disappears, leaving a faint high wash, then small physical sounds. [Another jump, 4:42](https://www.youtube.com/watch?v=W7SqRPrPFig&t=282s) exposes the sound of strings again. The recording doesn't establish a particular trigger or track ID.
 
-## Checks and implications for Open Snow
+## Checks and implications for Snow Trip Simulator
 
 I measured the strongest ringing part of six repeated event-focus sounds near 1.44 kHz. Each stayed within 17 dB of its local peak for roughly 0.32–0.37 seconds. The countdown's main strike near 1.05 kHz lasted about 0.08 seconds by the same measure. These are measurements of one frequency band in the game mix. The quieter tail lasts longer.
 
-I also listened to Open Snow's Bloom sequence. Choose, Back and Pick a spot all start with a conspicuous midrange knock and a short chord. The map opens with a coarse brush and goes silent. That makes even small actions feel equally important. Keep focus very light, let the map air continue as the player moves, and reserve a full musical response for a choice or a result. Judge the whole transition including the return of close snow.
+I also listened to Snow Trip Simulator's Bloom sequence. Choose, Back and Pick a spot all start with a conspicuous midrange knock and a short chord. The map opens with a coarse brush and goes silent. That makes even small actions feel equally important. Keep focus very light, let the map air continue as the player moves, and reserve a full musical response for a choice or a result. Judge the whole transition including the return of close snow.
 
 Keep the four music choices the player marked — Above the clouds, The first ridge, Day one and Day two.
 
@@ -35,6 +35,6 @@ I checked the [playlist](https://www.youtube.com/watch?v=6O4Wwctef0U&list=PLJAsL
 ## What the screens took over (26 December)
 
 Seen in the same recordings: Steep has no map page. The camera leaves the rider without a cut, the live mountain carries the names, the way he came is a dashed line, and choosing a place dives back down.
-Open Snow does the same (`src/ui/sight.js`, `src/ui/marks.js`). Its sounds (`src/ui/voice.js`) follow the notes above: the small Echo set for moving over things, back and a spot on the mountain, the musical Bloom set
+Snow Trip Simulator does the same (`src/ui/sight.js`, `src/ui/marks.js`). Its sounds (`src/ui/voice.js`) follow the notes above: the small Echo set for moving over things, back and a spot on the mountain, the musical Bloom set
 only for a choice, a place, a ride that begins, and one wind that goes on and moves with the view. "The first ridge" plays on the title and softly over the mountain. While riding, "Wind at the Col" and
 "Above the clouds" joined the day, "Stars over the Village" the night. Levels were set by measurement and nobody has judged them by ear yet.

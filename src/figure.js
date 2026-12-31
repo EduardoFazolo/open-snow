@@ -361,7 +361,7 @@ async function build(figure) {
   })();
   figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin), true);
   const mesh = new THREE.SkinnedMesh(figure.cut(figure.wears), mat);
-  mesh.name = 'Open Snow';
+  mesh.name = 'Snow Trip Simulator';
   mesh.frustumCulled = false;
   mesh.bind(
     new THREE.Skeleton(

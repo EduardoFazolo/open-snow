@@ -102,9 +102,9 @@ const others = () => p.evaluate(() => ({ on: !!document.querySelector('#others')
   lists = async (what, f) => { const s = await others(); if (!f(s)) bad.push(`${what}: ${JSON.stringify(s)}`); return s; }; // prettier-ignore
 await p.click('#name');
 await wait(900);
-const was = await lists('its name opens the other mountains', s => s.on && s.links.length > 0 && s.links.every(l => /^\.\/\?mountain=[\w-]+&map&hour=/.test(l)));
+const was = await lists('its name opens the other mountains', s => s.on && s.links.length > 0 && s.links.every(l => /^\/\?mountain=[\w-]+&map&hour=/.test(l)));
 if (want.has('map')) await shot('others');
-await p.keyboard.type('jackson hole', { delay: 60 });
+await p.keyboard.type('whistler', { delay: 60 });
 await wait(700);
 await lists('what he types is searched, nothing else', s => s.on && s.none > 0 && s.hour === was.hour && !s.keys);
 await p.keyboard.press('Escape');

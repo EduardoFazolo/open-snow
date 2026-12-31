@@ -2,7 +2,7 @@ from build import *
 import re
 manifest=json.loads((out/'manifest.json').read_text())
 metrics=json.load(open('measurements.json'))
-notes="""# Open Snow · mountain ambience
+notes="""# Snow Trip Simulator · mountain ambience
 
 All audio comes from new OpenAI Sound generations. Reference camera recordings were analysed locally for dynamics and spectral balance only. No samples of them entered a prompt, render or export.
 

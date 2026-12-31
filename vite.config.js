@@ -37,7 +37,7 @@ const lab = {
 // The picture and the words a link carries with it. They need the address the pages will have, so only tools/publish.mjs gives them.
 const card = (site = process.env.VITE_SITE) => {
   if (!site) return '';
-  const tags = { 'og:type': 'website', 'og:site_name': 'Open Snow', 'og:title': 'Open Snow', 'og:description': 'An Open Source snow resort experience', 'og:image': `${site}/site/share.jpg`, 'og:image:width': 1200, 'og:image:height': 630 };
+  const tags = { 'og:type': 'website', 'og:site_name': 'Snow Trip Simulator', 'og:title': 'Snow Trip Simulator', 'og:description': 'An Open Source snow resort experience', 'og:image': `${site}/site/share.jpg`, 'og:image:width': 1200, 'og:image:height': 630 };
   return Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${v}">`).join('') + '<meta name="twitter:card" content="summary_large_image">';
 };
 // The front page is written by site/page.js out of its words and lists, so that all of it, and its first picture, is there before any program.

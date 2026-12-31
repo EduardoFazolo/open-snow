@@ -1,4 +1,4 @@
-# Open Snow board v5
+# Snow Trip Simulator board v5
 
 Two 44 s stereo loops, 48 kHz Opus. Public files including the v4-style manifest total 1,601,644 bytes. Both masters are equally loud. Set glide much lower in the ride to leave air between turns. Its 1.2–3.5 kHz band sits 10.5 dB lower relative to total power than carve's.
 

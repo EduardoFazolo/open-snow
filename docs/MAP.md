@@ -34,9 +34,9 @@ The pieces lie in the release `data`, one file a mountain; `data/tiles.json` nam
 ## On another page
 Whoever wants the map on a page of their own puts one line there; nothing else is needed, no key and no program of theirs:
 ```html
-<iframe src="https://open-snow.org/map?m=zermatt&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>
+<iframe src="https://snowtripsimulator.org/map?m=zermatt&embed" width="100%" height="560" style="border:0" allow="geolocation"></iframe>
 ```
-`m` is any id of `site/ready.json`. `embed` leaves out the way back and puts the words away (its name brings them), opens every link in a new window and writes a small "Open Snow" at the edge. Until somebody touches or clicks the map, the wheel and a finger go on moving the page round it; when the mouse leaves, it is a picture again. Everything else of the address works too: `&hour=9.5`, `&run=<name>`. `allow="geolocation"` is only for "Where am I" on phones and may be left out.
+`m` is any id of `site/ready.json`. `embed` leaves out the way back and puts the words away (its name brings them), opens every link in a new window and writes a small "Snow Trip Simulator" at the edge. Until somebody touches or clicks the map, the wheel and a finger go on moving the page round it; when the mouse leaves, it is a picture again. Everything else of the address works too: `&hour=9.5`, `&run=<name>`. `allow="geolocation"` is only for "Where am I" on phones and may be left out.
 The front page shows it on a drawn page with exactly this line; `site.mjs <port> <prefix> embed` puts it on a page of another address and tries it with wheel, mouse and thumb.
 
 For a page of our own the map is one call, `open(canvas, id, { ... })` in `site/map/map.js`; the options stand at its top. The front page uses `lens` and `least` (a summit against the sky), `coarse` (only the first tiles of the parcel, for a view it was not made for), `hush()` and `start()` (words off and on), `sign()` (something written on the sky, behind the mountains) and `find(x, y)` (the run at a place of the picture).

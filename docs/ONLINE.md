@@ -1,15 +1,17 @@
-# Open Snow on the web
+# Snow Trip Simulator on the web
 
-https://open-snow.org is this repository and nothing else: only files, no server of ours, no database, no login. It lies with Cloudflare as a Worker without a program ("static assets"), where files cost nothing, however many people come.
+https://snowtripsimulator.org is this repository and nothing else: only files, no server of ours, no database, no login. It lies with Cloudflare as a Worker without a program ("static assets"), where files cost nothing, however many people come.
 
 ## Putting it online
 ```sh
 node tools/data.mjs get all && node tools/data.mjs pack all     # every mountain's maps, once
-node tools/publish.mjs https://open-snow.org online             # half a minute: builds the folder online/ (git leaves it alone)
+node tools/publish.mjs https://snowtripsimulator.org online             # half a minute: builds the folder online/ (git leaves it alone)
 cd online && npx wrangler deploy                                # sends what has changed; the first time all of it, some ten minutes
-node tools/check/online.mjs https://open-snow.org files         # is every map there, whole
-bash tools/turn.sh node tools/check/online.mjs https://open-snow.org look shots/online [mountain]   # front page, map and game in a fresh browser
+node tools/check/online.mjs https://snowtripsimulator.org files         # is every map there, whole
+bash tools/turn.sh node tools/check/online.mjs https://snowtripsimulator.org look shots/online [mountain]   # front page, map and game in a fresh browser
 ```
+The project was called Open Snow for its first days. Its old address leads here, to the same page. What a browser had kept there (settings, runs) stays there; the names the game keeps things under (`open-snow-...`) are still the old ones, so that nobody loses anything on their own computer.
+
 A copy of your own: any other address in place of ours. With `https://<name>.<account>.workers.dev` it needs no domain.
 
 ## What is different there

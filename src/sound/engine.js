@@ -582,7 +582,7 @@ export class GameAudio {
       src.buffer = buffer;
       src.start(at, from, take.length - from);
     };
-    if (take.buffer.then) take.buffer.then(go).catch(e => console.warn('Open Snow sound', family, e.message));
+    if (take.buffer.then) take.buffer.then(go).catch(e => console.warn('Snow Trip Simulator sound', family, e.message));
     else go(take.buffer);
     src.onended = () => {
       v.disconnect();

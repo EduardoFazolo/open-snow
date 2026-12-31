@@ -7,7 +7,7 @@ const b = await puppeteer.launch({ executablePath: CHROME, headless: true, args:
 const p = await b.newPage(),
   wait = ms => new Promise(r => setTimeout(r, ms));
 p.on('pageerror', e => bad.push(String(e).slice(0, 300)));
-p.on('console', m => (m.type() === 'error' || /Open Snow/.test(m.text())) && bad.push(m.text().slice(0, 300)));
+p.on('console', m => (m.type() === 'error' || /Snow Trip Simulator/.test(m.text())) && bad.push(m.text().slice(0, 300)));
 await p.goto(`http://localhost:${port}/?at=-3300,700,300&hour=11&scale=0.7`);
 await p.waitForFunction('window.game?.ready', { timeout: 60000 });
 /** Loudest and average level over so many seconds, in dB. */

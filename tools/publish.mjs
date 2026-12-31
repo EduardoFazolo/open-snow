@@ -1,5 +1,5 @@
 // Makes the folder that goes online: pages, programs, the fast maps and the packed maps of the game, all as plain files. Nothing runs on the server, so it costs nothing however many come.
-//   node tools/publish.mjs https://open-snow.org [online]      then, for Cloudflare:  cd online && npx wrangler deploy
+//   node tools/publish.mjs https://snowtripsimulator.org [online]      then, for Cloudflare:  cd online && npx wrangler deploy
 // The server it is made for sends only whole files, none above 25 MiB, and at most 20 000 of them. So the packed maps are cut (src/packed/packed.js, `cuts`), and the rock walls, of which the game reads
 // only what lies round the rider, lie in some hundred small files (`strewn` in src/load.js). The front page lies at /, the map at /map, the game at /play (site/address.js).
 import { createHash } from 'node:crypto';
@@ -161,7 +161,7 @@ async function publish(address, folder) {
   const own = !/\.(workers|pages)\.dev$/.test(host);
   writeFileSync(
     join(folder, 'wrangler.json'),
-    JSON.stringify({ name: 'open-snow', compatibility_date: '2026-12-01', workers_dev: !own, preview_urls: false, assets: { directory: './site', not_found_handling: 'none' }, ...(own && { routes: [host, `www.${host}`].map(pattern => ({ pattern, custom_domain: true })) }) }, null, 2),
+    JSON.stringify({ name: 'snow-trip-simulator', compatibility_date: '2026-12-01', workers_dev: !own, preview_urls: false, assets: { directory: './site', not_found_handling: 'none' }, ...(own && { routes: [host, `www.${host}`].map(pattern => ({ pattern, custom_domain: true })) }) }, null, 2),
   );
   const all = readdirSync(site, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => [join(f.parentPath, f.name), statSync(join(f.parentPath, f.name)).size]), // prettier-ignore
     large = all.filter(f => f[1] > 25 * 1024 * 1024);

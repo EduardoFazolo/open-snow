@@ -33,7 +33,8 @@ kbd.pad svg{display:block}
 #title{position:absolute;left:5.2vw;right:5.2vw;bottom:6.4vh;display:flex;flex-wrap:wrap;align-items:baseline;gap:.4em clamp(22px,2.7vw,46px);pointer-events:none}
 #title.off{transform:translateY(26px)}
 #mast{flex:0 0 100%;margin-bottom:clamp(16px,3.4vh,40px)}
-#mast h1{margin:0;font-weight:800;font-size:clamp(58px,10.6vw,176px);line-height:.86;letter-spacing:-.035em;text-transform:uppercase;display:flex;margin-left:-.055em;clip-path:inset(-40px -40px -18px);padding:.04em 0 .02em}
+#mast h1{margin:0 0 0 -.055em;font-weight:800;font-size:clamp(54px,8.8vw,146px);line-height:.86;letter-spacing:-.035em;text-transform:uppercase;text-shadow:none;filter:drop-shadow(0 1px 9px rgba(8,20,38,.42))}
+#mast h1 b{display:flex;font-weight:inherit;clip-path:inset(-.02em -40px -.02em);padding:.04em 0 .02em}
 #mast h1 span{display:inline-block;animation:rise 1.5s var(--out) both;animation-delay:calc(var(--i)*55ms + .25s)}
 @keyframes rise{from{transform:translateY(140%)}}
 #mast p{margin:.9em 0 0;font-size:clamp(15px,1.25vw,19px);font-weight:400;letter-spacing:.01em;opacity:.94}
@@ -203,6 +204,6 @@ kbd.pad svg{display:block}
 #ui[data-page] #clock{opacity:0}
 }
 
-@media(max-height:560px),(max-width:760px){#mast h1{font-size:13vw}#keys,#tip{font-size:12px;gap:5px}#title{row-gap:0}}
+@media(max-height:560px),(max-width:760px){#mast h1{font-size:min(13vw,19vh)}#keys,#tip{font-size:12px;gap:5px}#title{row-gap:0}}
 @media(prefers-reduced-motion:reduce){#ui *,#ui>*{animation-duration:.01s!important;transition-duration:.01s!important}}
 `;

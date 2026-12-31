@@ -1,4 +1,4 @@
-# The snow of wobble-fx inside Open Snow
+# The snow of wobble-fx inside Snow Trip Simulator
 
 The look of all snow in the game, live since 28 December 2026. It is a port of wobble-fx, a study of snow by dxu: drifts, light that soaks through crumbs, crystals, thrown snow, snow blown along the ground. The measure is its demo, picture beside picture, inside our mountain.
 

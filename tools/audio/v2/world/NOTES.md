@@ -1,4 +1,4 @@
-# Open Snow · mountain ambience
+# Snow Trip Simulator · mountain ambience
 
 All audio comes from new OpenAI Sound generations. Reference camera recordings were analysed locally for dynamics and spectral balance only. No samples of them entered a prompt, render or export.
 

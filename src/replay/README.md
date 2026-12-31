@@ -1,4 +1,4 @@
-# Open Snow rides
+# Snow Trip Simulator rides
 
 Open Replays on the title screen or press P while riding. Save keeps the last twenty minutes locally in this browser. Watch plays the ring without saving. Import and Export use `.firn` files. Space pauses, V changes view, left and right skip five seconds, Shift with an arrow steps one sixtieth of a second, and Escape returns.
 

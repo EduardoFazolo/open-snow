@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><title>Open Snow sound lab</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><title>Snow Trip Simulator sound lab</title>
 <style>
 :root{--ink:#17202b;--soft:#5b6877;--line:#d5dce4;--paper:#f6f8fa;--panel:#fff;--hot:#d9572b;--ok:#2c7a6b}
 @media (prefers-color-scheme:dark){:root{--ink:#e7edf3;--soft:#93a1b0;--line:#2b3642;--paper:#0f151c;--panel:#171f28;--hot:#ff8a5c;--ok:#5fc3ae}}
@@ -11,7 +11,7 @@ section{background:var(--panel);border:1px solid var(--line);border-radius:8px;p
 .layer{display:grid;grid-template-columns:118px 1fr 44px 74px 25px 25px;gap:8px;align-items:center;padding:2px 0}.layer.off{opacity:.42}.layer button{padding:0;height:22px;font-size:12px}.bar{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok)}
 canvas{width:100%;display:block;border-radius:5px;background:var(--paper)}#scenes{display:flex;flex-wrap:wrap;gap:6px}#shots{display:flex;flex-wrap:wrap;gap:5px}#shots button{font-size:12px;padding:.25em .55em}.num{font-size:26px;font-weight:500}.cap{color:var(--soft);font-size:12px}#note{color:var(--soft)}
 </style>
-<header><h1>Open Snow sound lab</h1><button id="power">Start sound</button><button id="save">Save mix to game</button><button id="undo">Back to saved mix</button><span id="note">Press start, pick a scene, move the faders while it plays.</span></header>
+<header><h1>Snow Trip Simulator sound lab</h1><button id="power">Start sound</button><button id="save">Save mix to game</button><button id="undo">Back to saved mix</button><span id="note">Press start, pick a scene, move the faders while it plays.</span></header>
 <main><section><h2>Scene</h2><div id="scenes"></div><h3>Drive it by hand</h3><div id="state"></div></section>
 <section><h2>Mix</h2><div id="groups"></div><div id="layers"></div></section>
 <section><h2>What comes out</h2><div style="display:flex;gap:26px"><div><div class="num" id="lufs">–</div><div class="cap">loudness, LUFS over 3 s</div></div><div><div class="num" id="swing">–</div><div class="cap">swing in dB over 20 s (riding: 4 to 10)</div></div></div>

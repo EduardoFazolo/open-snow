@@ -57,7 +57,7 @@ export class Score {
             this.next[mood] = n + 1;
           })
           .catch(e => {
-            console.warn('Open Snow music', e.message);
+            console.warn('Snow Trip Simulator music', e.message);
             this.delay = 60;
           })
           .finally(() => {

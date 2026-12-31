@@ -116,8 +116,8 @@ test('no worker, a broken one, one that cannot be told: the page does it, and wi
 test('a damaged file is refused in the same words', () => quiet(async () => {
   crew.make = thread;
   const bad = before(riding(20000).r).slice(0, -1);
-  assert.throws(() => decodeRide(bad), /Invalid Open Snow ride/);
-  await assert.rejects(long('read', bad), /Invalid Open Snow ride/);
+  assert.throws(() => decodeRide(bad), /Invalid Snow Trip Simulator ride/);
+  await assert.rejects(long('read', bad), /Invalid Snow Trip Simulator ride/);
 }));
 test('a short ride asks no worker', async () => {
   crew.make = () => assert.fail('a worker for a few seconds');

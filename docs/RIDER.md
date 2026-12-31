@@ -1,4 +1,4 @@
-# Open Snow rider
+# Snow Trip Simulator rider
 
 The walk uses statistics derived from six CMU recordings.
 

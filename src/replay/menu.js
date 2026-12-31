@@ -1,6 +1,7 @@
 import { mountain } from '../mountain.js';
 import { sample } from './format.js';
 import { long } from './long.js';
+import { handheld } from '../graphics.js';
 import { SnowAhead } from './snow-ahead.js';
 import { Choice } from './choice.js';
 import { everyday } from '../snow/everyday.js';
@@ -55,7 +56,7 @@ export function menu(game, replay) {
     { ground } = play;
   if (snowDay.clock) {
     // The marks of earlier riders where he stands, made while the rest is still loading: the title view comes down to him there.
-    ground.ahead = new SnowAhead(ground, snowDay.lanes.numbers, snowDay.lifts);
+    ground.ahead = new SnowAhead(ground, snowDay.lanes.numbers, snowDay.lifts, undefined, handheld ? 1 : undefined);
     ground.ahead.prepare({ x: play.at.x, z: play.at.z, traffic: snowDay.traffic, until: everyday(snowDay.clock.hour).tracked });
   }
   let previous,

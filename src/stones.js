@@ -45,6 +45,7 @@ import {
 import { uniform, uniformArray } from './shared.js';
 import { StoneField } from './stone-field.js';
 import { maps, halved } from './graphics.js';
+import { nearby } from './nearby.js';
 // The stones of the real mountain, chosen and drawn by the graphics chip. Every shape is one measured surface (tools/bake_stone_shapes.py):
 // three meshes of it, fine to coarse, all painted from the same map, so they melt into each other pixel by pixel, at another distance for
 // every stone, and in the end into the painted ground. The two nearer ones carry the snow that the wind banked against the stone.
@@ -57,10 +58,11 @@ const ROOM = [128, 1536, 8192], // most stones of one shape per model
   AGAIN = 8; // metres he goes before it is asked again which shapes lie near
 const grainOf = k => fract(fract(dot(screenCoordinate.xy.add(k), vec2(0.06711056, 0.00583715))).mul(52.9829189));
 
+const BASE = mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : '';
 /** The game's own ground (cubic B-spline over the 2 m map), so banked snow meets it exactly. */
-const underFn = wgslFn(`fn stoneGround(p: vec2<f32>, tex: texture_2d<f32>, sm: sampler, area: vec4<f32>) -> vec3<f32> {
+const underFn = wgslFn(!maps ? nearby('stoneGround', BASE) : `fn stoneGround(p: vec2<f32>, tex: texture_2d<f32>, sm: sampler, area: vec4<f32>) -> vec3<f32> {
   let q = clamp((p - area.xy) * 0.5 - 0.5, vec2<f32>(1.0), vec2<f32>(textureDimensions(tex) / 68u * 64u) - 3.0); let i = vec2<i32>(floor(q)); let f = q - floor(q);
-  let tile = (i >> vec2<u32>(6u)) * 68; let k = tile + (i & vec2<i32>(63)); let low = stoneTwo(tex, tile + vec2<i32>(67, 0)) / 16.0${mountain.maps.base ? ` + ${wgsl(mountain.maps.base)}` : ''}; let unit = stoneTwo(tex, tile + vec2<i32>(67, 1)) / 1048560.0; // see Ground.pack
+  let tile = (i >> vec2<u32>(6u)) * 68; let k = tile + (i & vec2<i32>(63)); let low = stoneTwo(tex, tile + vec2<i32>(67, 0)) / 16.0${BASE}; let unit = stoneTwo(tex, tile + vec2<i32>(67, 1)) / 1048560.0; // see Ground.pack
   let s = 1.0 - f; let wa = s * s * s / 6.0; let wb = (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0; let wc = (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0; let wd = f * f * f / 6.0;
   let da = -0.5 * s * s; let db = 1.5 * f * f - 2.0 * f; let dc = -1.5 * s * s + 2.0 * s; let dd = 0.5 * f * f;
   let wx = vec4<f32>(wa.x, wb.x, wc.x, wd.x); let dx = vec4<f32>(da.x, db.x, dc.x, dd.x); let wy = vec4<f32>(wa.y, wb.y, wc.y, wd.y); let dy = vec4<f32>(da.y, db.y, dc.y, dd.y); var o = vec3<f32>(0.0);
@@ -322,7 +324,7 @@ export class Stones {
       trim = floor(A.w.div(65536)).div(100),
       down = () => {
         const at = whole.toVar(),
-          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area }).x);
+          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area, eye: t.eye }).x);
         at.y.subAssign(trim.mul(smoothstep(trim, trim.mul(2.5).add(0.001), d).oneMinus()));
         return at;
       },
@@ -345,7 +347,7 @@ export class Stones {
       // has the shallow hollow of sun and wind (StoneField.carve).
       const kind = floor(F.w.div(256)).mod(4),
         out = rot(vec3(p.x.mul(F.x), 0, p.z.mul(F.y))).xz.mul(mix(0.22, 0.85, part.x)),
-        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area }),
+        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area, eye: t.eye }),
         mid = under(vec2(0)).toVar(),
         steep = length(mid.yz),
         up = mid.yz.div(max(steep, 0.02)),

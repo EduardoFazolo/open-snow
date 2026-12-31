@@ -33,8 +33,9 @@ export class SnowAhead {
   rolls = 0;
   due = new Set(); // squares asked for while he rides, not here yet
   idle = 60000; // ms after which the squares nobody asked for are thrown away and the workers go home
-  constructor(ground, lanes, lifts, make = () => new Worker(new URL('./snow-worker.js', import.meta.url), { type: 'module' })) {
-    Object.assign(this, { ground, lanes, make });
+  /** stay: so many workers wait for the next jump. Each is 10 MB, on a phone too much for something to come. */
+  constructor(ground, lanes, lifts, make = () => new Worker(new URL('./snow-worker.js', import.meta.url), { type: 'module' }), stay = CREW) {
+    Object.assign(this, { ground, lanes, make, stay });
     this.lifts = lifts.map(({ pts, kind }) => ({ pts, kind }));
   }
   /** Get the squares round x z ready for this crowd (as SnowPaths.crowd) and these fences. Settles when they are, after most milliseconds at the latest; never fails. */
@@ -138,7 +139,9 @@ export class SnowAhead {
       }
       if (id !== this.asked) return;
       for (const square of row) this.squares.set(square.key, square);
-      if (last && !--this.busy) this.ready();
+      if (!last || --this.busy) return;
+      for (const spare of this.crew.splice(this.stay)) spare.terminate();
+      this.ready();
     };
     worker.onerror = e => this.#fail(e);
     return worker;

@@ -20,6 +20,7 @@ import { SnowPaint } from './snow-paint.js';
 import { slopes } from './snow/slopes.js';
 import { Walls, fold, unfold } from './walls.js';
 import { FarTiles, QUADS as TILE } from './far-tiles.js';
+import { Nearby, nearby } from './nearby.js';
 import { Shades } from './shades.js';
 import { ShadeEdges, softShadow } from './shade-edges.js';
 import {
@@ -125,10 +126,12 @@ fn peaks(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p 
 fn skyline(tex: texture_2d<f32>, p: vec2<f32>) -> vec3<f32> { return splu(tex, (p + 50000.0) / 25.0, 25.0, ${LAND.far[0]}, ${LAND.far[1]}); }
 fn massif(p: vec2<f32>) -> f32 { return 1.0 - smoothstep(18800.0, 19800.0, max(abs(p.x), abs(p.y))); }
 `;
+// With the smallest maps the chip has the 2 m heights only round the eye (src/nearby.js).
+const [NEAR, EYE] = maps ? ['spl(near, sm, (p - area.xy) / 2.0, 2.0)', ''] : ['spl(near, sm, p, area, eye)', ', eye: vec4<f32>'];
 const spline =
   basis +
   packed +
-  /* wgsl */ `
+  (maps ? /* wgsl */ `
 // The 2 m map comes in tiles of 64 that repeat their neighbours' edge (see Ground.pack): all sixteen numbers lie in one tile.
 // The chip fetches them four at once, which gives the same numbers in a third of the reads.
 fn spl(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>, cell: f32) -> vec3<f32> {
@@ -146,22 +149,22 @@ fn spl(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>, cell: f32) -> vec3<f32>
 }
 fn four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
 fn byte2(v: vec4<f32>) -> f32 { return v.r * 255.0 + v.g * 65280.0; }
-fn inside(p: vec2<f32>, area: vec4<f32>) -> f32 { let a = p - area.xy; let b = area.xy + area.zw - p; return smoothstep(20.0, 600.0, min(min(a.x, a.y), min(b.x, b.y))); }
+` : nearby('spl', LAND.base)) + /* wgsl */ `fn inside(p: vec2<f32>, area: vec4<f32>) -> f32 { let a = p - area.xy; let b = area.xy + area.zw - p; return smoothstep(20.0, 600.0, min(min(a.x, a.y), min(b.x, b.y))); }
 `;
 // Slope of the ground as seen from afar: the 2 m map near you, laser heights every 10 m further out, 25 m on the horizon.
 // Each map is only read where a pixel can show it.
 const slopeFn =
-  wgslFn(`fn slopeFar(p: vec2<f32>, y: f32, pm: f32, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
+  wgslFn(`fn slopeFar(p: vec2<f32>, y: f32, pm: f32, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>${EYE}) -> vec3<f32> {
   let k = inside(p, area); let a = max(smoothstep(3.5, 9.0, pm), 1.0 - k); let m = massif(p); let b = max(smoothstep(9.0, 24.0, pm), 1.0 - m); var s = vec2<f32>(0.0);
-  if (a < 1.0) { s = spl(near, sm, (p - area.xy) / 2.0, 2.0).yz * (1.0 - a); } if (a > 0.0 && b < 1.0) { s += peaks(peak, p).yz * a * (1.0 - b); } if (a > 0.0 && b > 0.0) { s += skyline(far, p).yz * a * b; }
+  if (a < 1.0) { s = ${NEAR}.yz * (1.0 - a); } if (a > 0.0 && b < 1.0) { s += peaks(peak, p).yz * a * (1.0 - b); } if (a > 0.0 && b > 0.0) { s += skyline(far, p).yz * a * b; }
   return vec3<f32>(y, s);
 }
 ${spline}`); // for the paint; groundFn is for the shape, so the helpers never meet twice
 const groundFn =
-  wgslFn(`fn ground(p: vec2<f32>, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>) -> vec3<f32> {
-  let k = inside(p, area); if (k >= 1.0) { return spl(near, sm, (p - area.xy) / 2.0, 2.0); } let m = massif(p); var f = vec3<f32>(0.0);
+  wgslFn(`fn ground(p: vec2<f32>, near: texture_2d<f32>, sm: sampler, peak: texture_2d<f32>, far: texture_2d<f32>, area: vec4<f32>${EYE}) -> vec3<f32> {
+  let k = inside(p, area); if (k >= 1.0) { return ${NEAR}; } let m = massif(p); var f = vec3<f32>(0.0);
   if (m > 0.0) { f = peaks(peak, p) * m; } if (m < 1.0) { f += skyline(far, p) * (1.0 - m); }
-  if (k > 0.0) { f = mix(f, spl(near, sm, (p - area.xy) / 2.0, 2.0), k); } return f;
+  if (k > 0.0) { f = mix(f, ${NEAR}, k); } return f;
 }
 ${spline}`);
 
@@ -404,7 +407,7 @@ const wideFn = wgslFn(`fn sunlitWide(id: vec2<u32>, peak: texture_2d<f32>, far: 
 ${whole}`);
 /** meta: terrain.json, where the near map lies in the wide one. */
 const shadowFn = meta => wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, peak: texture_2d<f32>, sun: vec3<f32>) -> f32 {
-  let size = vec2<i32>(textureDimensions(tex) / 68u * 64u); let p0 = vec2<f32>(id) * 2.0 + 1.0; let y0 = tiled(tex, vec2<i32>(p0)) + 0.6;
+  let size = ${maps ? 'vec2<i32>(textureDimensions(tex) / 68u * 64u)' : `vec2<i32>(${meta.width}, ${meta.height})`}; let p0 = vec2<f32>(id) * 2.0 + 1.0; let y0 = tiled(tex, vec2<i32>(p0)) + 0.6;
   let flat2 = max(length(sun.xz), 1e-4); let dir = sun.xz / flat2; let rise = sun.y / flat2; var open = 1.0; var t = 6.0;
   for (var i = 0; i < 190; i++) {
     let q = vec2<i32>(p0 + dir * t * 0.5); let y = y0 + rise * t; if (y > ${LAND.top}) { break; } var h = 0.0;
@@ -414,7 +417,7 @@ const shadowFn = meta => wgslFn(`fn sunlit(id: vec2<u32>, tex: texture_2d<f32>, 
   }
   return smoothstep(0.0, 1.0, open);
 }
-fn tiled(tex: texture_2d<f32>, i: vec2<i32>) -> f32 { let t = (i >> vec2<u32>(6u)) * 68; return two(textureLoad(tex, t + vec2<i32>(67, 0), 0)) / 16.0${LAND.base} + two(textureLoad(tex, t + (i & vec2<i32>(63)) + 1, 0)) * two(textureLoad(tex, t + vec2<i32>(67, 1), 0)) / 1048560.0; }
+fn tiled(tex: texture_2d<f32>, ${maps ? 'i: vec2<i32>) -> f32 {' : 'fine: vec2<i32>) -> f32 { let i = fine >> vec2<u32>(1u);'} let t = (i >> vec2<u32>(6u)) * 68; return two(textureLoad(tex, t + vec2<i32>(67, 0), 0)) / 16.0${LAND.base} + two(textureLoad(tex, t + (i & vec2<i32>(63)) + 1, 0)) * two(textureLoad(tex, t + vec2<i32>(67, 1), 0)) / 1048560.0; }
 ${whole}`);
 
 const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {
@@ -583,7 +586,12 @@ export class TerrainView {
       cw = W >> 1,
       ch = H >> 1;
     this.area = uniform(new THREE.Vector4(meta.west, meta.north, W * 2, H * 2));
-    this.heightTex = dataTex(new Uint8Array(ground.tiles.buffer), ground.tw, ground.th, THREE.RGFormat, THREE.UnsignedByteType);
+    if (maps) this.heightTex = dataTex(new Uint8Array(ground.tiles.buffer), ground.tw, ground.th, THREE.RGFormat, THREE.UnsignedByteType);
+    else {
+      this.eye = uniform(new THREE.Vector4());
+      this.nearby = new Nearby(tracks.wobble.device, ground, this.eye.value);
+      this.heightTex = Object.assign(new THREE.ExternalTexture(this.nearby.map), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+    }
     const pair = d => {
       const t = dataTex(new Uint8Array(d.buffer), 4000, 4000, THREE.RGFormat, THREE.UnsignedByteType);
       return t;
@@ -782,7 +790,7 @@ export class TerrainView {
     };
     const uvOf = p => p.sub(this.area.xy).div(this.area.zw);
     const ground3 = p =>
-      groundFn({ p, near: texture(this.heightTex), sm: sampler(noise3), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area });
+      groundFn({ p, near: texture(this.heightTex), sm: sampler(noise3), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area, eye: this.eye });
     /** Height of the snow at a place, for things laid on it. */
     this.groundAt = p => ground3(p).x;
     this.groundShape = ground3;
@@ -996,6 +1004,7 @@ export class TerrainView {
           peak: texture(this.peakTex),
           far: texture(this.farTex),
           area: this.area,
+          eye: this.eye,
         }),
       paintAt = o =>
         surfaceFn({
@@ -1691,6 +1700,7 @@ export class TerrainView {
   follow(p, marks = p, gently = marks !== p) {
     if (!this.wobble) this.ridden(marks, gently);
     this.focus.value.set(p.x, p.z);
+    this.nearby?.follow(p.x, p.z);
     this.rings.forEach(m => {
       const s = m.userData.step * 2;
       m.position.set(Math.floor(p.x / s) * s, 0, Math.floor(p.z / s) * s);
@@ -1699,6 +1709,7 @@ export class TerrainView {
   /** Mountain shadows are refreshed a strip at a time, so a moving sun never costs a full pass in one frame. */
   light(sky, renderer, all, quick = true, fresh = true) {
     this.snowDay.renderer = renderer;
+    this.nearby?.begin(); // the shade is worked out over its heights
     this.sunDir.value.copy(sky.key);
     this.sunColor.value.copy(sky.snowSun);
     this.passing.value = sky.night > 0 ? 1 : sky.passing;

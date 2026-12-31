@@ -178,6 +178,22 @@ test('workers with nothing to do go home, and the next ones make the same marks'
   await home();
 });
 
+test('on a phone all but one go home as soon as the marks are there', async () => {
+  let here1 = 0; // prettier-ignore
+  const ahead = new SnowAhead(ground, lanes, resort.lifts, () => {
+    const worker = here(), { terminate } = worker; // prettier-ignore
+    here1++;
+    worker.terminate = () => (here1--, terminate());
+    return worker;
+  }, 1); // prettier-ignore
+  for (const x of [-4231, 1500]) {
+    await ahead.prepare({ x, z: 331, traffic, until }, 60000);
+    assert.equal(here1, 1);
+    assert.ok(ahead.squares.size > 500);
+  }
+  clearTimeout(ahead.old);
+});
+
 test('a worker that breaks, never answers or meets the end of the map stops nobody', async () => {
   const warn = console.warn;
   console.warn = () => {};

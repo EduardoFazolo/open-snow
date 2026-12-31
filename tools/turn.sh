@@ -5,6 +5,7 @@
 # Keep a turn short (about a minute). A turn whose owner died is freed by itself.
 # On the Windows PC there is one turn at a time. Nowhere does a turn begin while the computer is short of memory: it waits five minutes, then gives up (75).
 # First come, first served: whoever waits leaves a note in `line` and only the oldest may take a place. Without it a job that wants both held one of them idle for minutes while others slipped into the second.
+# Finished work goes before work that is still being tried: tools/ship.sh asks with AHEAD=<seconds>. Nothing else does.
 Q="${TMPDIR:-/tmp}/open-snow-turns"; mkdir -p "$Q/line"; got=(); note=""
 free() { for s in "${got[@]}"; do rm -rf "$s"; done; got=(); }; trap 'free; [ -n "$note" ] && rm -f "$note"' EXIT; trap 'exit 130' INT TERM
 first() { local f p; for f in $(ls "$Q/line" | sort -n); do p=${f#*-}; [ "$p" = $$ ] && return 0; kill -0 "$p" 2>/dev/null && return 1; rm -f "$Q/line/$f"; done; return 0; }
@@ -15,7 +16,7 @@ roomy() {
   else [ "$(awk '/^MemFree/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo 99999)" -ge "${ROOM:-9000}" ]; fi
 }
 n=0; until roomy; do [ $n -eq 0 ] && echo "turn.sh: little memory left, waiting" >&2; sleep 10; n=$((n+1)); [ $n -gt 30 ] && { echo "turn.sh: still little memory, try later" >&2; exit 75; }; done
-note="$Q/line/$(date +%s)-$$"; : > "$note"
+note="$Q/line/$(($(date +%s) - ${AHEAD:-0}))-$$"; : > "$note"
 while :; do
   first || { sleep 1; continue; }
   if [ -n "$ALONE" ]; then if take "$Q/a"; then n=0; until take "$Q/b"; do sleep 1; n=$((n+1)); [ $n -gt 240 ] && break; done; [ ${#got[@]} -eq 2 ] && break; free; fi

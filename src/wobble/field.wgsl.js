@@ -363,6 +363,11 @@ fn towardSun(q: vec2<f32>, t: f32, reach: f32, most: vec2<f32>) -> vec2<f32> {
   let rim = vec2<f32>(3.0 * A.cell + t * 0.22); if (all(q >= rim) && all(q <= most - rim)) { return vec2<f32>(softly(q, reach) + sharper(q, reach), 1.0); } if (A.c == 0.0) { return vec2<f32>(0.0); }
   return vec2<f32>(textureSampleLevel(around, smooth1, vec2<f32>(A.a, A.b) + q * A.c, max(0.0, log2(reach * A.c * f32(textureDimensions(around).x)))).r - 0.012, 1.0); // it knows less of the smallest forms
 }
+// The same for how much sky is seen: beyond the rim lies what belongs to the other end of the map, many metres higher where he rides downhill. Every strip of the middle map was laid a fifth too dark there, in steps one could count at speed.
+fn roundAbout(q: vec2<f32>, reach: f32, most: vec2<f32>) -> f32 {
+  let rim = vec2<f32>(2.0 * reach + A.cell); if (A.c > 0.0 && (any(q < rim) || any(q > most - rim))) { return textureSampleLevel(around, smooth1, vec2<f32>(A.a, A.b) + q * A.c, max(0.0, log2(reach * A.c * f32(textureDimensions(around).x)))).r; }
+  let at = clamp(q, vec2<f32>(0.0), most); return heightAt(at, reach) + sharper(at, reach);
+}
 ${MAIN} ${LIGHTCELL}
   let here = heightAt(p, 0.0) + sharper(p, 0.0); let first = A.cell * FROM; let flat1 = max(length(A.sun.xz), 1e-3); let toward = A.sun.xz / flat1; let climb = A.sun.y / flat1; let most = vec2<f32>(A.wide) * A.cell;
   let doubts = A.coarse > 0.5; var mine = 0.0; if (doubts) { mine = tallAt1(p, 0.0); } // the wide map knows the mountain only every half metre: where the sun grazes it, its own small errors threw ruler-straight shades. What a track throws up is known: there it may be sure
@@ -383,7 +388,7 @@ ${MAIN} ${LIGHTCELL}
   var sky = 0.0; let turn = 0.5 * wbDither(vec2<f32>(to));
   for (var i = 0; i < 8; i++) {
     let angle = (f32(i) + turn) * 0.785398; let way = vec2<f32>(cos(angle), sin(angle)); var horizon = 0.0; var far = A.cell * 1.6;
-    for (var j = 0; j < 6; j++) { let at = clamp(p + way * far, vec2<f32>(0.0), most); let rise = heightAt(at, far * 0.3) + sharper(at, far * 0.3) - here; horizon = max(horizon, rise / sqrt(rise * rise + far * far)); far *= 2.15; }
+    for (var j = 0; j < 6; j++) { let rise = roundAbout(p + way * far, far * 0.3, most) - here; horizon = max(horizon, rise / sqrt(rise * rise + far * far)); far *= 2.15; }
     sky += 1.0 - horizon;
   }
   textureStore(out1, to, vec4<f32>(min(under, 60.0), min(snow, 100.0), max(0.0, reaches), sky / 8.0)); }`;

@@ -10,7 +10,7 @@ cd online && npx wrangler deploy                                # sends what has
 node tools/check/online.mjs https://snowtripsimulator.org files         # is every map there, whole
 bash tools/turn.sh node tools/check/online.mjs https://snowtripsimulator.org look shots/online [mountain]   # front page, map and game in a fresh browser
 ```
-The project was called Open Snow for its first days. Its old address leads here, to the same page. What a browser had kept there (settings, runs) stays there; the names the game keeps things under (`open-snow-...`) are still the old ones, so that nobody loses anything on their own computer.
+The project was called Open Snow for its first days. Its old address shows one page with two ways on: to OpenSnow, whose name that is, and here, to the same map or mountain; a map on somebody else's page goes on working by itself. What a browser had kept there (settings, runs) stays there; the names the game keeps things under (`open-snow-...`) are still the old ones, so that nobody loses anything on their own computer.
 
 A copy of your own: any other address in place of ours. With `https://<name>.<account>.workers.dev` it needs no domain.
 

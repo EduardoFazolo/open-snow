@@ -18,7 +18,7 @@ export const MID = -0.029; // z of the neck, seen from the head
 
 // ---- the jacket
 /** Close the riding coat around the slimmer walking body. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. Gives back where the corners lie for the fine body: it rounds its shoulders by itself (people_near.mjs) and starts from sleeves that are not pressed together. */
-export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
+export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV, net: NET }) {
   const shade = (i, k) => SH.setXYZ(i, SH.getX(i) * k, SH.getY(i) * k, SH.getZ(i) * k);
   const fine = new Float32Array(3 * P.count);
   for (let i = 0; i < P.count; i++) {
@@ -26,10 +26,13 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
     let x = P.getX(i), y = P.getY(i), z = P.getZ(i), high = null;
     if (bone >= 7 && bone <= 10) {
       const s = bone < 9 ? 1 : -1, slim = mix(0.93, 0.8, soft(y, 0.05, 0.4)), top = soft(y, 0.3, 0.57), inner = (s * z) / (hypot(x, z) + 1e-4), open = soft(y, 0.44, 0.54);
-      high = y > 0.5 ? 0.5 + (y - 0.5) * 0.62 : y;
-      if (y > 0.5) y = 0.5 + (y - 0.5) * 0.4;
-      (x *= slim), (z = z * slim + s * 0.022 * top);
-      y -= 0.8 * max(0, 0.055 - s * z) * soft(y, 0.33, 0.6); // the shoulder falls off to the outside; level, it stood up over the arm like an epaulette
+      // The sleeve already slopes under the yoke. Leave the fine cap above
+      // the centre of its round shoulder, so it projects up and over the arm.
+      high = y + 0.028 * open;
+      (x *= slim), (z = z * slim + s * 0.012 * top);
+      // A cap leans inwards at the top. Its normal can point across the
+      // axis of the arm, but this is still the outside, never the lining.
+      if (y > 0.42) NET.setZ(i, abs(NET.getZ(i)));
       shade(i, 1 - 0.5 * soft(inner, 0, 0.9) * soft(y, 0.05, 0.22) * (1 - open)); // between arm and trunk it is dark
       const lit = max(SH.getX(i), 0.85 * open); // the round end of the sleeve lay inside the rider's coat, black
       SH.setXYZ(i, lit, lit, lit);
@@ -41,7 +44,6 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
         const k = mix(1, 0.7, soft(y, 0.42, 0.5) * (1 - soft(hypot(x, z), 0.15, 0.2))); // the collar closes round the neck
         (x = 0.014 + (x - 0.014) * (k + (x > 0.014 ? 0.07 * (1 - k) / 0.3 : 0))), (z *= k), (y -= 0.045 * soft(x, 0.02, 0.1) * soft(y, 0.48, 0.56)); // and lets the chin out
       }
-      y -= 0.4 * max(0, abs(z) - 0.075) * soft(y, 0.34, 0.5);
       if (y > 0.47) y = 0.47 + (y - 0.47) * 0.6;
       if (y < 0) (y *= 0.66), (x = x * 1.03 + 0.005); // short enough and wide enough that a knee coming up does not come through
     } else if (part === 5) { // the mask of a rider ends inside the closer collar

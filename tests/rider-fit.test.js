@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
+import { tailor } from '../tools/rider/people_head.mjs';
 import { geometry, skier as onSkis } from '../src/figure.js';
 import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
@@ -25,6 +26,23 @@ test('every packed corner is used and the rider still fits the original draw bud
     const a = indices[i], b = indices[i + 1], c = indices[i + 2];
     assert.ok(a !== b && a !== c && b !== c);
   }
+});
+
+test('both street sleeves reach the round shoulder without showing a dark lining', () => {
+  const g = geometry(bytes), { position, skinIndex, net } = g.attributes;
+  const near = tailor(g.attributes);
+  for (const arm of [7, 9]) {
+    let high = 0, far = 0;
+    for (let i = 0; i < position.count; i++) {
+      if (skinIndex.getX(i) !== arm || position.getY(i) < 0.5) continue;
+      assert.ok(net.getZ(i) >= 0);
+      high = Math.max(high, near[3 * i + 1]);
+      far = Math.max(far, position.getY(i));
+    }
+    // The shoulder used by the near bake ends in a ball of radius 64 mm.
+    assert.ok(high > 0.545 + 0.064 && far > 0.545);
+  }
+  g.dispose();
 });
 
 test('both boots flex around the ankle and the whole outside of the hem follows its net', () => {

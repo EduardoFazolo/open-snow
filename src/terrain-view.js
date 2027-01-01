@@ -863,12 +863,12 @@ export class TerrainView {
     // where the sun reaches it, blue where a mountain stands in the way. Towards the sun all of it glows.
     // eye: where it is seen from. Compute steps have no camera and must name it (the forest works out its air once per tree).
     // Nearer than 20 m all of it together is less than a thousandth, and high up there is no mist: neither is worked out there.
-    const haze = Fn(([color, wp, eye]) => {
+    const haze = Fn(([color, wp, eye, sun]) => {
       const v = wp.sub(eye).toVar(),
         d = length(v).toVar(),
         out = vec3(color).toVar();
       If(d.greaterThan(20), () => {
-        const a = air(wp, eye, v, d);
+        const a = air(wp, eye, v, d, sun);
         out.assign(out.mul(a.pass).add(a.add));
       }).Else(() => {
         out.mulAssign(this.passing); // a cloud's shadow reaches the nearest snow too
@@ -888,7 +888,7 @@ export class TerrainView {
       });
       return { pass, add };
     };
-    const air = (wp, eye, v, d) => {
+    const air = (wp, eye, v, d, sun) => {
       const dir = v.div(max(d, 0.01)),
         dy = v.y,
         a = eye.y;
@@ -951,7 +951,7 @@ export class TerrainView {
         bank.assign(
           pale
             .mul(0.92)
-            .add(this.sunColor.mul(mix(float(0.16), this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
+            .add(this.sunColor.mul(mix(float(0.16), sun ?? this.sunlit(wp.xz), far.mul(0.85)).mul(mu.pow(5).mul(0.9).add(0.26))))
             .mul(crest.mul(2.4).clamp(-0.4, 0.5).add(small.mul(0.45)).add(1)),
         );
         bank.assign(mix(bank, behind, this.snowing)); // while it snows the mist in the valley is part of the same grey, or it shone pale blue round far mountains
@@ -967,15 +967,15 @@ export class TerrainView {
         );
       return { pass: t.mul(away).mul(m), add: inscatter.mul(t.oneMinus()).mul(m).add(bank.mul(m.oneMinus())).add(lit) };
     };
-    this.haze = (color, wp, eye = cameraPosition) => haze(color, wp, eye);
+    this.haze = (color, wp, eye = cameraPosition, sun) => (sun ? haze(color, wp, eye, sun) : haze(color, wp, eye)); // sun: this.sunlit there, if it is known already
     // Clouds draw slow patches of light and shade over the mountains around you, never over the slope you ride.
-    this.cloudShade = (p, dist) =>
-      texture(this.cloudTex, p.div(38000).add(0.5).add(this.sunDir.xz.mul(0.04)))
-        .level(0)
-        .b.mul(smoothstep(1500, 4200, dist))
-        .mul(0.62)
-        .mul(this.cloudToday)
-        .oneMinus();
+    this.cloudShade = Fn(([p, dist]) => {
+      const o = float(1).toVar();
+      If(dist.greaterThan(1500).and(this.cloudToday.greaterThan(0)), () => {
+        o.assign(texture(this.cloudTex, p.div(38000).add(0.5).add(this.sunDir.xz.mul(0.04))).level(0).b.mul(smoothstep(1500, 4200, dist)).mul(0.62).mul(this.cloudToday).oneMinus());
+      });
+      return o;
+    });
     // Sky light is not even: near dawn and dusk it pours in from the bright side, which is what shapes snow in shade.
     this.skyLight = Fn(([n]) => {
       const all = this.fullSky(n);
@@ -1475,7 +1475,7 @@ export class TerrainView {
           own.assign(mix(own, snow.add(fromTown.mul(0.93)), snowShare));
           wobMark.assign(select((kind ? snowShare.mul(slick.mul(0.6).oneMinus()) : snowShare).greaterThan(0.6), open1.add(2), wobMark)); // for whatever glints on snow (src/wobble/glints.wgsl.js): 1 no snow, up to 1.4 where lamps stand in a wet road (src/smooth.js), 2 snow in the shade, 3 in the sun
         });
-        return this.haze(own.mul(shut1), wp);
+        return this.haze(own.mul(shut1), wp, cameraPosition, sunHere);
       })();
     // First only the shape of the ground is drawn, without any paint. Then one flat sheet over the picture paints every pixel exactly once.
     // Painted triangle by triangle, this heavy paint ran again along every edge, and fine mountains cost twice their worth.

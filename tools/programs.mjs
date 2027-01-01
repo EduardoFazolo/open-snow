@@ -21,9 +21,9 @@ for (const [maps, level] of Object.entries(LEVELS)) {
       const get = window.fetch;
       window.fetch = (a, ...o) => (a === '/programs.bin' ? Promise.reject(Error('not now')) : get(a, ...o));
     });
-    // a phone's chip reads no 32-bit numbers smoothly: those programs are others (src/wobble/job.js)
+    // a phone's chip reads no 32-bit numbers smoothly (src/wobble/job.js) and keeps a height as two bytes (src/sixteen.js): those programs are others
     if (maps === '0p') await p.evaluateOnNewDocument(() => {
-      const P = GPUAdapter.prototype, all = Object.getOwnPropertyDescriptor(P, 'features').get, ask = P.requestDevice, less = l => new Set([...l].filter(n => n !== 'float32-filterable'));
+      const P = GPUAdapter.prototype, all = Object.getOwnPropertyDescriptor(P, 'features').get, ask = P.requestDevice, less = l => new Set([...l].filter(n => n !== 'float32-filterable' && !n.startsWith('texture-formats-tier')));
       Object.defineProperty(P, 'features', { get() { return less(all.call(this)); } });
       P.requestDevice = function (d = {}) { return ask.call(this, { ...d, requiredFeatures: [...less(d.requiredFeatures ?? [])] }); };
     });

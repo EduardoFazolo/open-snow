@@ -648,8 +648,6 @@ export class Figure {
     const dt = Math.min(this.clock - (this.slidAt ?? this.clock), 0.1), all = this.ahead.value === 0, q = back.copy(this.root.quaternion).conjugate(), e = camera.matrixWorld.elements;
     this.slidAt = this.clock;
     this.slidWas.value.copy(this.slid.value);
-    // A quick glance down can overtake the slide and expose two empty boots.
-    if (this.first && this.trunk && !this.thrown && this.way[3] > 0) this.way[3] = Math.min(this.way[3], cuffRoom(camera, this.world));
     for (let i = 0; i < 4; i++) {
       let gone = i === 3 ? !all && !this.trunk : !all && this.hide[i];
       if (i < 2) {
@@ -658,7 +656,10 @@ export class Figure {
         if (!(this.ahead.value === 3 || this.thrown)) gone = false;
         gone ||= Math.min(axis.distanceTo(camera.position), o.p.distanceTo(camera.position)) < (was ? 0.31 : 0.26) - this.handy;
       }
-      const w = (this.way[i] = clamp(this.way[i] + (gone ? dt : -dt) / (this.thrown ? 0.08 : 0.2), 0, 1));
+      let w = clamp(this.way[i] + (gone ? dt : -dt) / (this.thrown ? 0.08 : 0.2), 0, 1);
+      // A boot in the picture has its trouser leg, however little he looks down and however fast: a deep turn lifts the skis to his eyes, and they carried two empty boots.
+      if (i === 3 && this.first && !this.thrown && w > 0) w = Math.min(w, cuffRoom(camera, this.world));
+      this.way[i] = w;
       this.slid.value.setComponent(i, w * w * (3 - 2 * w));
     }
     this.outward.value.set(-e[4], -e[5], -e[6]).multiplyScalar(SLIDE).applyQuaternion(q);

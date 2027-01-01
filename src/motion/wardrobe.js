@@ -4,6 +4,8 @@
 // A cut changes the one sewn model, section by section, at heights along that section (metres): legs from the ankle 0 to the hip 0.86, sleeves from the wrist 0
 // to 0.56, trunk, hood and seat from the hips 0 up. Each line is [height, value], soft in between:
 //   wide, x, z: times wider (all round, along the toes, along the board)   plus: metres wider   drop: metres lower   back: metres taken in behind
+// The centre and crown in head coordinates. Keep with crown and headStart in model.py.
+export const HELMET = { z: -0.025, top: 0.142 };
 const all = v => [[0, v]];
 /** A jacket from a few plain numbers, metres: long (below the usual hem), wide, hem (wider still at the hem), sleeve. back: how much closer it is cut over the seat. loose: how far it may fly. */
 export const jacket = ({ long = 0.05, wide = 0, hem = 0, sleeve = 0, cuff = 0, back = 0.025, loose = 1 } = {}) => ({

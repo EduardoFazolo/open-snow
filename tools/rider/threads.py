@@ -22,6 +22,15 @@ for q in np.unique(piece):
         keep[s] = False
         gone += 1
 
+# A row of a pad closes to one point at each end. Half its triangles
+# join that point to itself. Only drop coincident edges on a rigid part
+# with the same binding at both ends. Cloth edges can open when dressed.
+for i in range(3):
+    a, b = idx[:, i], idx[:, (i + 1) % 3]
+    fixed = (d[a, 9] <= 2) | (d[a, 9] == 15)
+    same = np.all(p[a] == p[b], axis=1) & np.all(d[a, 9:] == d[b, 9:], axis=1)
+    keep &= ~(fixed & same)
+
 # Reclaim the corners too. Keep their order (a boot is one run of corners) and
 # both draw boundaries, so hands can still replace the old ones in glovebake.
 used, remap = np.unique(idx[keep], return_inverse=True)

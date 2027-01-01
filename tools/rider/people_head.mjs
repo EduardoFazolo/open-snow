@@ -1,6 +1,7 @@
 // What makes somebody out of a rider: his jacket cut for walking about (`tailor`), and for those without a helmet a head, hats, hoods, hair and scarves (`heads`).
-// All of it is worked out from numbers here, none of it is a download of its own. Frames: x ahead, y up, z to his right. The head's own middle lies in the middle of the helmet,
-// which the rider wears a little to one side; a bare head stands over the neck (MID).
+// All of it is worked out from numbers here, none of it is a download of its own. Frames: x ahead, y up, z to his right. The head joint sits a little to one side of the neck.
+// Centre the bare head on the neck and taper the gaiter about the middle of the helmet.
+import { HELMET } from '../../src/motion/wardrobe.js';
 import { PIECE } from '../../src/people/wear.js';
 const { sin, cos, PI, abs, max, min, exp, sqrt, hypot } = Math;
 const soft = (x, a, b) => ((x = min(1, max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x)), mix = (a, b, t) => a + (b - a) * t;
@@ -16,7 +17,7 @@ const curve = list => x => {
 export const MID = -0.029; // z of the neck, seen from the head
 
 // ---- the jacket
-/** The coat was cut for riding: wide pipes for sleeves, shoulders like a board, a collar one could put a foot in. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. Gives back where the corners lie for the fine body: it rounds its shoulders by itself (people_near.mjs) and starts from sleeves that are not pressed together. */
+/** Close the riding coat around the slimmer walking body. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. Gives back where the corners lie for the fine body: it rounds its shoulders by itself (people_near.mjs) and starts from sleeves that are not pressed together. */
 export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
   const shade = (i, k) => SH.setXYZ(i, SH.getX(i) * k, SH.getY(i) * k, SH.getZ(i) * k);
   const fine = new Float32Array(3 * P.count);
@@ -45,7 +46,7 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV }) {
       if (y < 0) (y *= 0.66), (x = x * 1.03 + 0.005); // short enough and wide enough that a knee coming up does not come through
     } else if (part === 5) { // the mask of a rider ends inside the closer collar
       const low = soft(-y, 0.075, 0.14);
-      (x = (x + 0.02) * (1 - 0.3 * low) - 0.02), (z *= 1 - 0.3 * low);
+      (x = (x + 0.02) * (1 - 0.3 * low) - 0.02), (z = HELMET.z + (z - HELMET.z) * (1 - 0.3 * low));
     } else if (part === 2 && bone !== 13) {
       // The leg already tapers below the knee. Let a street coat clear the thigh and quiet the creases over the boot.
       const r = hypot(x, z) + 1e-4, even = min(r, 0.12 - 0.014 * soft(y, 0.04, 0.16) + 0.01 * soft(y, 0.3, 0.5)), calm = mix(r, even, 0.55 + 0.4 * (1 - soft(y, 0.3, 0.46))) / r;

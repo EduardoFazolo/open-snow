@@ -3,7 +3,7 @@
 // It leaves in pieces when he is shaken, wears off in the wind of the ride, and melts slowly into dark damp cloth.
 // Like the cloth it knows no chance and no clock: the same ride leaves the same snow.
 import { SHEET } from './cloth.js';
-import { fabricOf } from './wardrobe.js';
+import { HELMET, fabricOf } from './wardrobe.js';
 
 const { sin, cos, sqrt, abs, min, max, exp, PI, floor, hypot, atan2 } = Math;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -20,7 +20,7 @@ const BOOT = [[0.03, 0.15, 0.078, 0], [0.11, 0.145, 0.078, 0], [0.17, 0.1, 0.078
 const PARTS = [
   { name: 'deck', bone: 0, U: 26, R: 7, flat: true },
   ...[1, 2].map(bone => ({ name: 'boot' + bone, bone, U: 14, R: 6, y0: 0.03, y1: 0.3, cut: BOOT, dome: 0.4 })),
-  { name: 'head', bone: 15, U: 16, R: 8, y0: -0.18, y1: 0.166, cut: [[-0.18, 0.09, 0.08, -0.01], [-0.1, 0.13, 0.11, -0.01], [0.03, 0.155, 0.127, -0.01], [0.12, 0.1, 0.085, -0.01], [0.166, 0.03, 0.03, -0.01]], dome: 1 },
+  { name: 'head', bone: 15, U: 16, R: 8, z: HELMET.z, y0: -0.18, y1: HELMET.top, cut: [[-0.18, 0.068, 0.064, -0.024], [-0.1, 0.092, 0.071, 0], [-0.03, 0.14, 0.107, -0.002], [0.03, 0.142, 0.115, 0], [0.096, 0.114, 0.092, 0.002], [HELMET.top, 0.017, 0.014, 0.003]], dome: 1 },
   ...[11, 12].map(bone => ({ name: 'glove' + bone, bone, U: 10, R: 6, y0: -0.17, y1: 0.015, cut: [[-0.17, 0.05, 0.024, 0], [-0.08, 0.055, 0.032, 0.005], [0.015, 0.05, 0.045, 0]], dome: 0.5 })),
   { name: 'seat', bone: 13, U: 14, R: 3, y0: -0.105, y1: 0.08, cut: [[-0.105, 0.08, 0.14, -0.012], [-0.05, 0.12, 0.17, -0.012], [0.08, 0.115, 0.165, -0.012]], dome: -0.5 },
 ];
@@ -38,7 +38,7 @@ export function lie(bone, x, y, z, out) {
     out[0] = 1.5 + clamp((z + 0.78) / 1.56, 0, 1) * (p.U - 1);
     out[1] = p.row + 1.5 + clamp((x + 0.148) / 0.296, 0, 1) * (p.R - 1);
   } else {
-    out[0] = 1.5 + ((atan2(z, x - at(p.cut, y, 3)) + PI) / (2 * PI)) * p.U;
+    out[0] = 1.5 + ((atan2(z - (p.z ?? 0), x - at(p.cut, y, 3)) + PI) / (2 * PI)) * p.U;
     out[1] = p.row + 1.5 + clamp((y - p.y0) / (p.y1 - p.y0), 0, 1) * (p.R - 1);
   }
   return true;
@@ -88,7 +88,7 @@ export class Caked {
           } else {
             const y = p.y0 + ((p.y1 - p.y0) * r) / (p.R - 1), a = -PI + (2 * PI * c) / p.U, A = at(p.cut, y, 1), B = at(p.cut, y, 2), up = p.dome * ((2 * r) / (p.R - 1) - 1);
             const nx = cos(a) / A, nz = sin(a) / B, l = hypot(nx, nz) / sqrt(max(0.02, 1 - up * up * 0.98));
-            this.rest.set([at(p.cut, y, 3) + A * cos(a), y, B * sin(a), nx / l, up, nz / l], o);
+            this.rest.set([at(p.cut, y, 3) + A * cos(a), y, (p.z ?? 0) + B * sin(a), nx / l, up, nz / l], o);
           }
         }
     });

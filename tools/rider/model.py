@@ -438,41 +438,121 @@ loft(slate,[(-.207,.062,.063,-.026,0,.32),(-.17,.068,.064,-.024,0,.46),
     (-.03,.098,.085,-.002,0,.84),(-.02,.097,.086,-.002,0,.72),
     (0,.096,.086,-.004,0,.55),(.03,.099,.085,-.006,0,.5),
     (.07,.091,.077,-.01,0,.38)],56,.92,gaiter)
-for s in [-1,1]:
-    pad(boot,-.03,-.022,s*.098,.047,.063,.02,18,.78)
-    cord(strap,[(-.04,-.024,s*.112),(.009,-.091,s*.085),(.051,-.109,s*.063)],.008)
-def rim(x,y,z,a,b): return x,y+(.04*cos(a)+.009*cos(2*a))*max(0,1-y/.164),z,b
-loft(boot,[(.021,.115,.103,-.012,0),(-.002,.128,.113,-.012,0),(.001,.136,.12,-.012,0),(.019,.139,.123,-.012,0)],56,.89,rim)
-dome=[(.012,.142,.124,-.012,0,.7)]
-for i in range(23):
-    a=i*pi/44
-    dome.append((.024+.142*sin(a),.145*cos(a)**.82,.126*cos(a)**.79,-.012-.002*sin(a),0))
-loft(bone,dome,64,.89,rim)
-for s in [-1,1]:
-    # Bonded vents follow the curvature of the shell.
-    for a in [1.28,1.56,1.84]:
-        cord(shadow,[rim(-.013+.135*signed(cos(t),.89),.081,.1185*s*signed(sin(t),.89),t,1)[:3]
-                     for t in (a-.064,a,a+.064)],.0034)
-    for z in [.037,.061]:
-        cord(shadow,[(-.066,.144-(z-.037)*.45,s*z),(-.029,.156-(z-.037)*.45,s*z),(.003,.157-(z-.037)*.45,s*z)],.004)
+# The helmet sits above the goggles in front and drops down over the
+# nape. Both sides of the rolled lower edge follow that same line.
+def brim(a):
+    c=cos(a)
+    return .036*smooth(c,.08,.92)-.023*smooth(-c,.04,.5)-.041*smooth(-c,.53,.81)
+def crown(a,t):
+    h=t*pi/2
+    r=0 if t==1 else cos(h)
+    return Vector((.003*sin(h)+.141*r**.91*signed(cos(a),.94),
+                   .017+.125*sin(h)+brim(a)*(1-sin(h))**2,
+                   .114*r**.86*signed(sin(a),.94)))
 
-loft(strap,[(-.024,.148,.126,-.01,0),(-.02,.149,.127,-.01,0),(.012,.149,.127,-.01,0),(.015,.148,.126,-.01,0)],40,.93,lambda x,y,z,a,b:(x,y+.019*cos(a),z,b),(.86,tau-.86))
-pad(boot,-.16,-.022,0,.006,.027,.026)
+# Keep the openings in the shell itself. A dark strip laid on the outside
+# used to float off the helmet at grazing angles. Each cut turns down to a
+# dark floor, so it reads as a slot from the side too.
+sides=80
+levels=[0,.019,.043,.064,.085,.11,.14,.18,.22,.26,.302,.325,.348,.375,.4,.425,
+        .45,.475,.5,.54,.58,.62,.66,.7,.74,.78,.82,.86,.9,.94,.973,1]
+vents=[(44,49,2,4),(69,75,10,12),(70,75,14,16),(64,66,20,24)]
+vents+=[(sides-b,sides-a,c,d) for a,b,c,d in vents]
+top=len(P)
+for i,t in enumerate(levels):
+    for j in range(sides+1):
+        k=len(P)
+        vert(tuple(crown(-pi+tau*j/sides,t)),bone,j/sides,t,.92 if i==0 else 1)
+        if i and j and not any(a<j<=b and c<i<=d for a,b,c,d in vents):
+            F.extend([(k-sides-2,k-1,k),(k-sides-2,k,k-sides-1)])
+    weld.append((k-sides,k))
+for left,right,low,high in vents:
+    u,v=(left+right)/2,(levels[low]+levels[high])/2
+    edge=([(left,i) for i in range(low,high)]+[(j,high) for j in range(left,right)]+
+          [(right,i) for i in range(high,low,-1)]+[(j,low) for j in range(right,left,-1)])
+    inner=[]
+    for j,i in edge:
+        corner=j in (left,right) and i in (low,high)
+        # Round just the ends. Inset in both directions before descending.
+        a=-pi+tau*(u+(j-u)*(1-(.65 if corner else .18)/(right-left)))/sides
+        t=v+(levels[i]-v)*(1-(.62 if corner else .19)/(high-low))
+        inner.append(crown(a,t))
+    def join(outer,inside):
+        for k in range(len(outer)):
+            F.extend([(outer[k-1],outer[k],inside[k]),(outer[k-1],inside[k],inside[k-1])])
+    last=[top+(sides+1)*i+j for j,i in edge]
+    for material,depth,light in [(bone,.001,.72),(shadow,.001,.43),(shadow,.0045,.28)]:
+        row=[]
+        for pt in inner:
+            n=(pt-Vector((0,.012,0))).normalized()
+            row.append(len(P))
+            vert(tuple(pt-depth*n),material,.5,.5,light)
+        if material==bone or depth>.001: join(last,row)
+        last=row
+    centre=len(P)
+    pt=crown(-pi+tau*u/sides,v)
+    vert(tuple(pt-.005*pt.normalized()),shadow,.5,.5,.26)
+    for k in range(len(last)): F.append((last[k-1],last[k],centre))
+
+def gasket(x,y,z,a,b):
+    # Turn the brow up over the glass, including both upper corners.
+    return x,y+brim(a)+.009*smooth(cos(a),.42,.86),z,b
+loft(ink,[(.021,.113,.092,0,0,.46),(.009,.124,.1,0,0,.64),(.007,.134,.107,0,0,.82),
+          (.009,.138,.111,0,0,1),(.014,.14,.113,0,0,1),(.02,.139,.112,0,0,.9)],sides,.94,gasket)
+
+# The liner fills the space under the strap when seen from below.
+def liner(x,y,z,a,b):
+    return x-.018*smooth(x,.04,.099),y+.029*smooth(cos(a),.06,.86)-.027*smooth(-cos(a),.1,.8),z,b
+loft(ink,[(-.038,.099,.086,-.008,0,.46),(-.027,.116,.099,-.008,0,.66),
+          (-.019,.126,.108,-.007,0,.78),(-.012,.132,.113,-.003,0,.83),
+          (.004,.134,.114,-.002,0,.86),(.023,.13,.109,-.002,0,.76)],56,.9,liner)
+# Padded ears and the two webbing straps which meet just under each ear.
 for s in [-1,1]:
-    for x in [-.089,-.081,.052,.059]:
-        z=.129*sqrt(1-((x+.01)/.151)**2)
-        cord(tape,[(x,-.021+.12*x,s*z),(x,.012+.12*x,s*z)],.0018)
-    pad(boot,.071,.006,s*.118,.018,.023,.008,14,.63)
-    pad(strap,.074,.006,s*.125,.009,.014,.002,12,.7)
-for m,r,h in [(ink,.14,.052),(glass,.147,.044)]:
-    def lens(u,v):
-        a=(u-.5)*2.25; b=v*2-1
-        vert((r*cos(a*.91)-.008*b*b+.005,.007+h*b*(1-.29*abs(b*a)**4)+.018*exp(-36*a*a)*(1-v)**3,.132*sin(a)),m,u,v)
-    grid(48,16,lens)
-    if m==glass:
-        for b in [-1,1]:
-            cord(ink,[(r*cos(a*.91)-.003,.007+h*b*(1-.29*abs(a)**4)+(.018*exp(-36*a*a) if b<0 else 0),.132*sin(a))
-                      for a in [(k/48-.5)*2.25 for k in range(49)]],.0024,6)
+    pad(ink,-.028,-.03,s*.084,.052,.063,.019,20,.81)
+    pad(boot,-.03,-.036,s*.094,.042,.049,.012,16,.85)
+    cord(strap,[(-.073,-.008,s*.086),(-.054,-.049,s*.098),(-.017,-.077,s*.086),
+                (.009,-.094,s*.068),(.034,-.108,s*.041)],.0054,7)
+    cord(strap,[(.012,.002,s*.097),(.011,-.045,s*.099),(.009,-.094,s*.068)],.005,7)
+    pad(ink,.009,-.089,s*.072,.011,.008,.005,10,.74)
+
+# The elastic follows the shell right around the nape, through a retainer.
+def band(x,y,z,a,b):
+    return x,y+.016*cos(a)+.018*sin(a)**2*(1-smooth(cos(a),.12,.75)),z,b
+loft(strap,[(-.016,.141,.114,0,0,.66),(-.015,.145,.118,0,0,.88),
+    (-.012,.146,.119,0,0,1),(.019,.146,.119,0,0,1),(.022,.145,.118,0,0,.89),
+    (.023,.141,.114,0,0,.7)],56,.94,band,(.932,tau-.932))
+loft(boot,[(-.044,.002,.012,-.144,0,.65),(-.04,.005,.014,-.146,0,.9),
+    (-.027,.005,.014,-.147,0,1),(.012,.005,.014,-.146,0,1),
+    (.025,.005,.013,-.14,0,.91),(.03,.003,.01,-.135,0,.78)],14,.52)
+pad(ink,-.152,-.022,0,.002,.005,.012,10,.75)
+for s in [-1,1]:
+    pad(ink,.074,.011,s*.101,.015,.025,.008,12,.67)
+    pad(boot,.077,.011,s*.106,.009,.016,.003,10,.63)
+
+# A single curved lens. Its thin rim and the deeper foam seal share the
+# actual boundary, including the notch above the bridge of the nose.
+def visor(u,v,size=1,depth=0):
+    q=2*u-1
+    high=.045-.019*q**8-.004*q*q
+    low=-.043+.019*q**8+.003*q*q+.026*exp(-(q/.216)**2)
+    z=.105*sin(1.046*q)*size
+    # The reflection is continuous through the notch. The surface has
+    # one curvature in height, independent of where the frame cuts it.
+    y=size*(low+v*(high-low))
+    x=.139-.081*(1-cos(1.21*q*size))-2.65*y*y-depth*(1+.27*q*q)
+    return x,.004+y,z
+U,V=48,14
+grid(U,V,lambda u,v:vert(visor(u,v),glass,u,v))
+border=([(0,i/V) for i in range(V)]+[(j/U,1) for j in range(U)]+
+        [(1,i/V) for i in range(V,0,-1)]+[(j/U,0) for j in range(U,0,-1)])
+for material,section in [(ink,[(1,0,1),(1.037,-.0007,1),(1.057,0,.89)]),
+                         (boot,[(1.057,0,.89),(1.13,.001,1),(1.15,.004,1),(1.135,.013,.83)]),
+                         (ink,[(1.135,.013,.83),(1.115,.019,.7),(1.08,.035,.46),(.98,.049,.34)])]:
+    def trim(u,v):
+        size,depth,shade=section[round(v*(len(section)-1))]
+        pt=border[round(u*len(border))%len(border)]
+        vert(visor(*pt,size,depth),material,u,v,shade)
+    grid(len(border),len(section)-1,trim,True)
 # The neck meets the skull off the old centreline (AT.skull).
 for i in range(headStart,len(P)):
     x,y,z=P[i]

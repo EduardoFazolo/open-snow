@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { geometry } from '../src/figure.js';
-import { AT, BIND, FOOT, SHIN } from '../src/motion/skeleton.js';
+import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
+import { HELMET } from '../src/motion/wardrobe.js';
+import { around, lie } from '../src/motion/caked.js';
 import { build } from '../src/motion/skigear.js';
 import { slope, skier } from '../tools/feel/skis.mjs';
 
@@ -83,4 +85,58 @@ test('the ski boot strap and liner fit inside the volume holding the cloth off e
     }
     assert.ok(checked > 50);
   }
+});
+
+test('the camera foot and the top row of snow sit on the actual crown', () => {
+  const g = geometry(bytes), { position, skinIndex, uv } = g.attributes;
+  const crown = new THREE.Box3(), camera = new THREE.Box3(), point = new THREE.Vector3();
+  const [, , body, head, end] = g.userData.runs[0];
+  for (let j = body; j < end; j++) {
+    const i = g.index.getX(j);
+    if (skinIndex.getX(i) !== HEAD) continue;
+    if (j >= head) camera.expandByPoint(point.fromBufferAttribute(position, i));
+    else if (Math.floor(4 * uv.getX(i)) + 4 * Math.floor(4 * uv.getY(i)) === 5)
+      crown.expandByPoint(point.fromBufferAttribute(position, i));
+  }
+  const centre = crown.getCenter(point).z;
+  assert.ok(Math.abs(centre - HELMET.z) < 1e-5 && Math.abs(crown.max.y - HELMET.top) < 1e-5);
+  assert.ok(Math.abs(camera.getCenter(point).z - centre) < 1e-5);
+  assert.ok(camera.min.y < crown.max.y && camera.max.y > crown.max.y);
+  const snow = new Figure().dress.snow, spot = [];
+  let top = -Infinity;
+  for (let i = snow.cloth.count; i < snow.n; i++)
+    if (snow.names[snow.part[i]] === 'head') top = Math.max(top, snow.rest[6 * (i - snow.cloth.count) + 1]);
+  assert.ok(Math.abs(top - crown.max.y) < 1e-5);
+  assert.ok(lie(HEAD, 0.1, top, centre, spot));
+  assert.ok(Math.abs(spot[0] - 1.5 - around(spot[1]) / 2) < 1e-5);
+  g.dispose();
+});
+
+test('the liner leaves the whole inside of the goggle lens clear', () => {
+  const g = geometry(bytes), { position, skinIndex, uv } = g.attributes;
+  const glass = i => Math.floor(uv.getX(i) * 4) + 4 * Math.floor(uv.getY(i) * 4) === 7;
+  const inside = u => (u * 4) % 1 > 0.015 && (u * 4) % 1 < 0.985;
+  const samples = [];
+  for (let i = 0; i < position.count; i++)
+    if (skinIndex.getX(i) === HEAD && glass(i) && inside(uv.getX(i)) && inside(uv.getY(i)))
+      samples.push(new THREE.Vector3().fromBufferAttribute(position, i));
+  assert.ok(samples.length > 100);
+  const [, , body, head] = g.userData.runs[0];
+  const ray = new THREE.Ray(), point = new THREE.Vector3(), t = new THREE.Triangle(), box = new THREE.Box3();
+  ray.direction.set(1, 0, 0);
+  for (let j = body; j < head; j += 3) {
+    const a = g.index.getX(j);
+    if (skinIndex.getX(a) !== HEAD || glass(a)) continue;
+    t.a.fromBufferAttribute(position, a);
+    t.b.fromBufferAttribute(position, g.index.getX(j + 1));
+    t.c.fromBufferAttribute(position, g.index.getX(j + 2));
+    box.setFromPoints([t.a, t.b, t.c]);
+    if (box.max.x < 0) continue;
+    for (const p of samples) {
+      if (p.x >= box.max.x || p.y < box.min.y || p.y > box.max.y || p.z < box.min.z || p.z > box.max.z) continue;
+      ray.origin.copy(p);
+      assert.equal(ray.intersectTriangle(t.a, t.b, t.c, false, point), null, 'something in front of the lens');
+    }
+  }
+  g.dispose();
 });

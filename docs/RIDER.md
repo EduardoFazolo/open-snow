@@ -26,7 +26,9 @@ Two 1024-square atlases store sRGB dye and linear tangent normals. A 512-square 
 
 `tools/rider/model.py` makes the shell in metres. The yoke runs from the collar over each shoulder. The inside edge of the sleeve cap lies under it, so the join stays covered as an arm goes up. Broad offsets over the shoulder blades, spine, chest and hips give shape under the moving folds. The knee projects in front, the calf behind and to the inside. Keep the corresponding rows of `COAT`, `LEG`, `SLEEVE` and `BAG` in `cloth.js` together with the cut. The pocket and seam of a trouser leg already follow the cloth in `sewn.js`. A second raised strip used to stick out at the knee.
 
-The hood turns under at the shoulder blades. Its top folds back inside the bag, and only the front of that opening is held against the neck. The collar dips directly under the chin. Its drawcord stops sit on that same surface. The gaiter runs from inside the jacket, over the nose and cheeks, under the lens. Head parts share the lateral offset of the neck joint, including the optional helmet camera.
+The hood turns under at the shoulder blades. Its top folds back inside the bag, and only the front of that opening is held against the neck. The collar dips directly under the chin. Its drawcord stops sit on that same surface. The gaiter runs from inside the jacket, over the nose and cheeks, under the lens. Head parts share the lateral offset of the neck joint, including the optional helmet camera. Keep `HELMET` in `wardrobe.js` aligned with the crown in `model.py`. The camera foot and the snow fields in `caked.js` use that same centre and height.
+
+The shell and the lower rubber edge follow one brow line. The vents are openings in the shell with an inset lip and a dark floor. The glass, rim and foam follow one curved perimeter around the bridge of the nose. Lens depth is a function of height and angle, independent of the height at which the rim cuts the glass. Tying depth to the distance from the rim bent the reflected horizon up at the bridge.
 
 From below, the whole turned edge must share the same net as the trousers. Only the inner ring stays with the shin. From above, check both soft boots in bindings and the upper strap and liner on ski boots. When the rider has no board, keep the volume under his trousers with his shin too. Following a missing binding once pulled a point of cloth out past the side of the leg.
 
@@ -167,7 +169,7 @@ node tools/rider/people.mjs
 npm test
 ```
 
-`threads.py` needs NumPy and SciPy. It removes tiny disconnected threads and packs only referenced corners in their original order, preserving draw boundaries and the continuous run of indices for each boot. `glovebake.mjs` replaces the temporary gloves. A geometry change does not need new fabric scans. To replace the scans too, use `python3 tools/rider/maps.py "$SCANS"` as above.
+`threads.py` needs NumPy and SciPy. It removes tiny disconnected threads and collapsed edges of rigid caps, then packs only referenced corners in their original order, preserving draw boundaries and the continuous run of indices for each boot. `glovebake.mjs` replaces the temporary gloves. A geometry change does not need new fabric scans. To replace the scans too, use `python3 tools/rider/maps.py "$SCANS"` as above.
 
 Use `tools/rider/close.mjs` with a running local game to check the full and riding lists. Keep a separate folder for each set of stills.
 

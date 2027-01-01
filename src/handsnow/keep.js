@@ -259,6 +259,7 @@ export class Keep {
   now = 0;
   retry = Infinity;
   /** send(name, ...args): to the Shelf, in order with all other work. settle(ids): on both cores. unsaved(): a place found no room in the store. wild(x, z): 0 on a groomed run to 1 where only the wind has been. */
+  holds = null; // holds(x, z): the first snow is shaped at a place, and the ground under it has to stay as it is (`hold` in src/snow/state.js); without a place: all of it is forgotten
   constructor({ clay, height, wild = () => 0, send, settle, gone, unsaved = () => {} }) { Object.assign(this, { clay, height, wild, send, settle, gone, unsaved }); }
   /** Everything is there that a hand can reach from here. */
   ready(x, z, r) {
@@ -271,7 +272,7 @@ export class Keep {
   touch(b) {
     const n = tileOf(b.i, b.k);
     let t = this.tiles.get(n);
-    if (!t) this.tiles.set(n, (t = { n, state: 'here', touched: new Set(), bytes: 0 }));
+    if (!t) { this.tiles.set(n, (t = { n, state: 'here', touched: new Set(), bytes: 0 })); const [i, k] = tileAt(n); this.holds?.((i + 0.5) * WIDE, (k + 0.5) * WIDE); }
     if (!t.touched.size) t.since = this.now;
     t.touched.add(b.id);
     t.last = this.now;
@@ -322,5 +323,5 @@ export class Keep {
     if (m.moved) (t.dirty = true), (t.since = t.last = this.now);
     return true;
   }
-  forget() { this.tiles.clear(); this.next = 0; this.retry = Infinity; }
+  forget() { this.holds?.(); this.tiles.clear(); this.next = 0; this.retry = Infinity; }
 }

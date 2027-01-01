@@ -186,6 +186,13 @@ export const RIDES = {
     ],
   },
   // straight through a marker pole
+  // What the ground says (src/sound/ground.js), each with WEAR=skis or without: nothing but groomed snow, nothing but powder, a frozen run in the morning, skating on the flat, pushing with both poles, a hard stop out of one turn.
+  run: { at: [1230, 778, 279, 10], s: 12, hour: 11, keys: [[0, 12, { tuck: 1 }], [0.6, 12, { steer: swing(3.6) }]] },
+  deep: { at: [5305, -1459, 357, 9], s: 11, hour: 10.6, keys: [[0, 11, { tuck: 1 }], [0.6, 11, { steer: swing(3.6) }]] },
+  icy: { at: [-5539, -1921, 259, 9], s: 12, hour: 9, day: 'clear', keys: [[0, 12, { tuck: 1 }], [1, 12, { steer: swing(3.6) }]] },
+  skate: { at: [1833.5, 717.2, 90, 0.4], s: 9, hour: 11, keys: [[0.4, 9, { tuck: 1 }]] },
+  poling: { at: [1340, 830, 225, 0.3], s: 6, hour: 11, keys: [[0.4, 6, { tuck: 1 }]] },
+  halt: { at: [-4231, 331, 350, 15], s: 7, hour: 11.2, keys: [[0, 3.4, { tuck: 1 }], [0.4, 3.4, { steer: swing(3) }], [3.4, 6.4, { brake: 1 }]] },
   pole: { at: [-4233.4, 322.55, 279, 11], s: 4, hour: 13.9, keys: [[0, 4, {}]] },
   hut: { at: [-3966, 831, 298, 0], s: 7, hour: 12, keys: [[1, 7, { tuck: 1 }]] },
   first: {

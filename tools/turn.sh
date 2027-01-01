@@ -11,6 +11,12 @@ free() { for s in "${got[@]}"; do rm -rf "$s"; done; got=(); }; trap 'free; [ -n
 first() { local f p; for f in $(ls "$Q/line" | sort -n); do p=${f#*-}; [ "$p" = $$ ] && return 0; kill -0 "$p" 2>/dev/null && return 1; rm -f "$Q/line/$f"; done; return 0; }
 take() { if mkdir "$1" 2>/dev/null; then echo $$ > "$1/pid"; got+=("$1"); return 0; fi; p=$(cat "$1/pid" 2>/dev/null); if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$1"; fi; return 1; }
 [ "$(uname)" = Darwin ] || ALONE=1
+# Called again by a script that already has its turn: no second wait. The outer one held its place while the inner one stood in line for it, and nobody got on for a quarter of an hour.
+held=0; for k in a b; do [ -n "$IN_TURN" ] && [ "$(cat "$Q/$k/pid" 2>/dev/null)" = "$IN_TURN" ] && held=$((held+1)); done
+if [ $held -gt 0 ]; then
+  if [ -n "$ALONE" ] && [ "$(uname)" = Darwin ] && [ $held -lt 2 ]; then echo "turn.sh: this needs both places, but the turn it runs in holds one: start the outer one with ALONE=1" >&2; exit 64; fi
+  trap - EXIT; exec "$@"
+fi
 roomy() {
   if [ "$(uname)" = Darwin ]; then [ "$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || echo 1)" -lt 2 ]
   else [ "$(awk '/^MemFree/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo 99999)" -ge "${ROOM:-9000}" ]; fi
@@ -23,5 +29,5 @@ while :; do
   else take "$Q/b" && break; take "$Q/a" && break; fi
   sleep 1
 done
-rm -f "$note"; note=""
+rm -f "$note"; note=""; export IN_TURN=$$
 "$@"

@@ -39,15 +39,53 @@ export const riding = () => {
     ways.slope = best(w => (w.trees + w.homes > 20 ? -1 : w.drop));
     return Object.entries(ways).map(([k, w]) => `${k}: ${w.name}, ${Math.round(w.drop)} m down`).join('; ');
   };
+  // The same for flying: 'x:z:heading' high over a slope, somebody who can fly (tools/feel/pilot.mjs) comes down to `low` metres over the snow. His whole flight is worked out before it begins, so that
+  // thinking about it costs nothing in the pictures; then the game flies as always and each step of the sums is put back on that line. Says when it is over; `ready` is called once he is in the air.
+  window.FLY = async (at, seconds = 15, low = 3, ready) => {
+    const [x, z, deg] = at.split(':').map(Number), a = (deg * Math.PI) / 180, { Pilot } = await import('/tools/feel/pilot.mjs'), { Flight } = await import('/src/wing/flight.js');
+    const W = P.wing, f = W.flight, DT = 1 / 120, line = [], ghost = new Flight(g.ground), pilot = new Pilot(g.ground, { low, solid: W.solid }), from = f.pos.clone().set(x, g.ground.height(x, z) + 25, z), v = f.pos.clone().set(Math.sin(a) * 34, -12, -Math.cos(a) * 34);
+    ghost.begin(from, v, a, 1);
+    for (let i = 0; i < seconds / DT; i++) {
+      const { pitch, bank } = pilot.hold(ghost, DT);
+      Object.assign(ghost.input, { pitch, bank });
+      ghost.step(DT);
+      line.push([ghost.pos.clone(), ghost.vel.clone(), ghost.heading, ghost.pitch, ghost.bank, pitch, bank, ghost.air]);
+    }
+    P.start(x, z, a, 0);
+    if (P.gear !== 'board') P.wear('board'); // he flew before
+    R.pos.copy(from), R.vel.copy(v), (R.grounded = false);
+    const { manual } = P;
+    P.manual = true;
+    if (!P.wear('suit')) throw new Error('he cannot put the suit on in the air');
+    return new Promise(done => {
+      const own = f.step;
+      let i = 0;
+      f.step = dt => {
+        const [pos, vel, heading, pitch, bank, p, b] = line[i++];
+        Object.assign(f.input, { pitch: p, bank: b });
+        own.call(f, dt);
+        f.pos.copy(pos), f.vel.copy(vel), Object.assign(f, { heading, pitch, bank });
+        if (i < line.length && P.flying) return;
+        delete f.step;
+        P.manual = manual;
+        done({ seconds: i * DT, metres: line.reduce((s, l, j) => s + (j && j < i ? l[0].distanceTo(line[j - 1][0]) : 0), 0), low: Math.min(...line.map(l => l[7])) });
+      };
+      ready?.();
+    });
+  };
   // The game rides, only the way and the speed are given: each step of the physics runs as always and is then put back on the line.
   const step = R.step.bind(R),
     { collide } = g.resort;
   window.DROP = name => g.ui.drop(...ways[name].q[0]); // as a click on the mountain does
   window.WAY = name => ways[name].q;
-  window.RIDE = (name, kmh, metres = 1e9) => {
+  // A ride goes on until its metres are over or REST() ends it: whoever puts him somewhere else calls that first, or the next step puts him back on the line.
+  let rest = null;
+  window.REST = () => rest?.();
+  window.RIDE = (name, kmh, metres = 1e9, from = 0) => {
+    REST();
     const q = ways[name].q,
       v = kmh / 3.6;
-    let s = 0;
+    let s = from;
     const put = to => {
       const i = Math.min(Math.floor(to / 10), q.length - 2),
         k = to / 10 - i,
@@ -63,14 +101,15 @@ export const riding = () => {
     P.manual = true;
     Object.assign(R.input, { steer: 0, tuck: 1, brake: 0, jump: false, pitch: 0 });
     return new Promise(done => {
-      const free = () => {
+      const free = (rest = () => {
+        rest = null;
         R.step = step;
         g.resort.collide = collide;
         P.stones = stones;
         P.manual = manual;
         R.input.tuck = 0;
         done();
-      };
+      });
       R.step = dt => {
         s += v * dt;
         step(dt);

@@ -1,5 +1,6 @@
 // His old runs, with real keys: he rides, presses Tab, and the run rides along; pictures from behind, from the side, from above and of the list; then twenty times Tab in a row.
 //   bash tools/turn.sh node tools/check/ghost.mjs <port> <prefix> [at=2440,40,200] [hour=13] [look|many]      pictures: shots/<prefix>_ghost_*.png
+//   CRAFT=skis: on skis
 import puppeteer from '../chrome.mjs';
 import { mkdirSync } from 'node:fs';
 const [, , port, pre, at = '2440,40,200', hour = '13', part = ''] = process.argv,
@@ -22,6 +23,7 @@ try {
   await p.waitForFunction('window.game?.ready', { timeout: 110000 });
   await p.click('#go');
   await p.waitForFunction('!game.ui.sight.on', { timeout: 20000 });
+  if (process.env.CRAFT) await ask(c => game.play.wear(c), process.env.CRAFT);
   const ride = async (keys, ms) => {
       await p.keyboard.down('w');
       for (const [k, long] of keys) {
@@ -69,6 +71,7 @@ try {
   await shot('behind');
   await shot('side', { of: 'ghost', on: 0.5, side: 4.5, up: 1.1 });
   await shot('front', { of: 'ghost', on: 5, side: -2, up: 1.4 });
+  await shot('feet', { of: 'ghost', on: 1.5, side: 1.7, up: 1.1, aim: 0.1 });
   await shot('above', { on: -25, side: 12, up: 38, aim: 0 });
   const show = v => ask(async v => (await import('/src/settings.js')).settings.set('ghost.show', v), v);
   await show('none');

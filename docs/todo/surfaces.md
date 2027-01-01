@@ -1,0 +1,11 @@
+# Left over: how ice and worn runs look
+
+Places are `x:z:heading:hour`. To see one, above as it is on main and below as it is here: `MORE='spot=-1919:1716:352:15.5' bash tools/turn.sh node tools/check/gate.mjs <port> looks`, then `shots/gate/spot.jpg`.
+
+- **Round shapes like marbles in the ice** far up the slope, and a few thin wavy lines bottom left: `-1919:1716:352:15.5`. Made in `scraped` (`src/snow/ice.js`).
+- **Small teeth along far flat edges of ice**, older than the crisp border: `-6466:-253:145:9.5`. In the same picture some lone scraps of snow look like pebbles against the sun.
+- **Less ice on a run the machine has just been over** than before, and faint marks on its ribs at the right edge: `-4200:6321:193:9.5` with `?mountain=zermatt`. Only deep ice comes up between standing ribs (`want` in `src/snow/ice.js`); whether that is too little wants a second pair of eyes.
+- **Streaks of sun in the shade of the mountain**: `-2662:992:76:14.5`. Not the ice: the shade on the ground lets the sun through there and `ground.sunny` does not, though both should follow one rule. Mounds a hand high used to hide it.
+- **`flicker.mjs` sees no ice**: it never sets the snow of the hour. To judge shimmer on ice it must call the day's snow first, as the seats of `gate.mjs` do.
+- **The speed gate compares skis with the old version's board** while the old version has no skis, so `carve on skis` and `eyes on skis` also hold what skis themselves cost. `eyes on skis` at Ultra: -0.9 %, -2.1 %, then +5.4 % (1.5 to 9.3) on the chip. Not settled: measure skis against skis.
+- **No groomer's lines among houses at night.** On the run through the village at 20:30 they cost 2.5 % of a picture at Ultra (64 pictures a second, then 62), so below the end of the woods they fade with the last light (`combed` in `src/terrain-view.js`); above it they stay in moonlight. Working them out is not what costs: with the same work and one flat colour written, the scene took 0.95 ms less. The chip packs even squares of a picture tightly and uneven ones badly, and with four looks a point that is some 100 MB a picture to write and read again. Dropping the last bits of the colours does not help. What is saved elsewhere at night can pay for them.

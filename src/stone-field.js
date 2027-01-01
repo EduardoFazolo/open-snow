@@ -306,6 +306,20 @@ export class StoneField {
     }
     ground.settle();
   }
+  /** The kind of the stone (0 boulder, 1 block of a cliff, 2 scree) that covers this spot of the ground, whose height there is y; -1: none. */
+  over(x, z, y) {
+    if (!this.n) return -1;
+    const { across, at: A, form: F, shapes: S } = this, u = x - this.west, v = z - this.north, i0 = Math.max(Math.floor((u - WIDEST) / CELL), 0), i1 = Math.min(Math.floor((u + WIDEST) / CELL), across - 1), j0 = Math.max(Math.floor((v - WIDEST) / CELL), 0), j1 = Math.min(Math.floor((v + WIDEST) / CELL), this.cells / across - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let k = this.start[j * across + i], e = this.start[j * across + i + 1]; k < e; k++) {
+      const q = k * 4, dx = x - A[q], dz = z - A[q + 2], L = F[q], W = F[q + 1], far = 0.55 * (L + W);
+      if (dx > far || dx < -far || dz > far || dz < -far) continue;
+      const turn = ((A[q + 3] % 256) / 128) * Math.PI, co = Math.cos(turn), si = Math.sin(turn), a = dx * co + dz * si, b = dz * co - dx * si;
+      if (Math.abs(a) > 0.5 * L || Math.abs(b) > 0.5 * W) continue;
+      const h = y + 0.02 + (this.trim[k] === 255 ? 0 : Math.min(this.trim[k], 100) / 100) - A[q + 1] + (F[q + 3] >> 18) * 0.0625 * b; // what stands out less than its trim is pushed under the snow (see `cut`)
+      if (h < 0 && h > -F[q + 2] && S.outside(this.shapeOf(F[q + 3]), a / L, h / F[q + 2], b / W) < 0) return (F[q + 3] >> 8) & 3;
+    }
+    return -1;
+  }
   /** Does a ball at p with radius r touch a stone? Returns null, or the deepest touch: { stone, point, normal, depth, speed }.
       depth: how far to push the ball along normal. speed: how fast v runs into the stone, m/s, never negative.
       The answer is one shared object: read it before the next call. Nothing is allocated. */

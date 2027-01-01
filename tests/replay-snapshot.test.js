@@ -47,6 +47,7 @@ function ride(frames, seconds = SECONDS) {
 function plain(r, tracks) {
   const start = Math.max(0, r.frames - r.capacity),
     { stride } = Recorder,
+    sport = ['craft', 'own'].reduce((n, k) => n + schema[k][0], 0), // the last columns: left out of a ride on the board
     out = {};
   let offset = 0;
   for (const [name, { hz }] of Object.entries(tracks)) {
@@ -59,7 +60,7 @@ function plain(r, tracks) {
     out[name] = { hz, values };
     offset += width;
   }
-  assert.equal(offset, stride, 'every column of the ring is saved');
+  assert.equal(offset + sport, stride, 'every column of the ring is saved');
   return out;
 }
 

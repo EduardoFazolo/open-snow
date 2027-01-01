@@ -10,6 +10,7 @@ export const GRABS = ['', 'indy', 'mute', 'melon', 'stale', 'nose', 'tail'];
 const FLIES = 1,
   FALLS = 2,
   CUT = 4, // set somewhere else before this point (R): no way leads here
+  BACK = 64, // on skis: he rides backwards (on a board nose and tail are the same)
   EVERY = 0.1, // seconds between two points
   ROWS = 640, // a little over a minute
   // name: how many steps to a unit, and whether it moves by itself (2) or stays where it is (1)
@@ -25,8 +26,8 @@ const C = Object.fromEntries(NAMES.map((n, i) => [n, i])),
 export class Writer {
   #rows = new Int32Array(ROWS * W);
   #now = new Int32Array(W);
-  begin({ x, z, heading, hour = 0, day = '' }) {
-    this.start = { x, z, heading, hour, day };
+  begin({ x, z, heading, hour = 0, day = '', craft = 'board' }) {
+    this.start = { x, z, heading, hour, day, craft };
     this.pages = [];
     this.n = this.count = 0;
     this.t = this.long = this.drop = this.top = 0;
@@ -71,7 +72,7 @@ export class Writer {
     o[C.flip] = round(r.flip * SCALE[C.flip]);
     o[C.legs] = round(clamp(r.charge, 0, 1) * 7) | (round(clamp(r.compress, 0, 1) * 7) << 3);
     o[C.keys] = round(clamp(i.steer, -1, 1) * 3) + 3 + 8 * round(clamp(i.tuck, 0, 1) * 3) + 32 * round(clamp(i.brake, 0, 1) * 3);
-    o[C.state] = state | (this.cut ? CUT : 0) | (max(r.grab > 0.4 ? GRABS.indexOf(r.grabKind) : 0, 0) << 3);
+    o[C.state] = state | (this.cut ? CUT : 0) | (max(r.grab > 0.4 ? GRABS.indexOf(r.grabKind) : 0, 0) << 3) | (abs(r.about) > PI / 2 ? BACK : 0);
     this.was = state;
     this.kept = this.cut = false;
     if (turns || this.t >= this.next) this.#keep();
@@ -234,7 +235,8 @@ export class Way {
     out.steer = (part(this.keys, 1, 8) - 3) / 3;
     out.tuck = part(this.keys, 8, 4) / 3;
     out.brake = part(this.keys, 32, 4) / 3;
-    out.grab = GRABS[this.state[i] >> 3] ?? '';
+    out.grab = GRABS[(this.state[i] >> 3) & 7] ?? '';
+    out.back = this.is(i, BACK);
     return out;
   }
   /** Where the way from a to b comes nearer to this line than `reach`: the time there, or null. */

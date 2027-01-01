@@ -133,8 +133,9 @@ test('a groomed run on an ordinary morning rides to the last digit as without al
     g.snow = null;
     return { at: [...r.pos.toArray(), ...r.vel.toArray(), r.sink, r.edge], steps: turned, v: r.vel.length() };
   };
-  assert.ok(ride(10.5, true).steps > 2000, 'too short a ride to say anything');
-  assert.deepEqual(ride(10.5, true), ride(10.5, false));
+  // At half past eight: later the others have begun to ride it out (`worn`), and he feels that.
+  assert.ok(ride(8.5, true).steps > 2000, 'too short a ride to say anything');
+  assert.deepEqual(ride(8.5, true), ride(8.5, false));
   const firm = ride(0, false, 5, 0), slick = ride(0, false, 5, 0.9);
   assert.ok(slick.v > 0.97 * firm.v, 'ice does not brake');
   assert.ok(new Vector3(...firm.at).distanceTo(new Vector3(...slick.at)) > 0.3);

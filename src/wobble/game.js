@@ -2,7 +2,7 @@ import { belt } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { texture, normalize, dot, smoothstep, vec2, length } from 'three/tsl';
 import { uniform } from '../shared.js';
-import { Rects, picture } from './job.js';
+import { Rects, picture, store } from './job.js';
 import { crystals, clods } from './tiles.js';
 import { WobbleSky } from './sky.js';
 import { Field } from './field.js';
@@ -21,9 +21,13 @@ import { Throw } from './throw.js';
 import { Body } from './body.js';
 import { PUSHES, REST, oldMid } from './field.wgsl.js';
 import { LOW } from '../replay/snow-history.js';
-import { drift, reached, REACH } from './drift.js';
+import { drift, reached, REACH, RUNS } from './drift.js';
 import { Bumps } from './bumps.js';
-import { Trail } from './trail.js';
+import { Trail, pole, together } from './trail.js';
+import { ROW, ROWS, aside, laid } from './shapes.js';
+import { marks } from './marks.js';
+import { K } from '../surface/kinds.js';
+import { Under, under } from '../surface/surface.js';
 import { TrailStore } from './trail-store.js';
 import { FarTrail } from './trail-far.js';
 // The snow of wobble-fx (MIT, see LICENSE) in this game: two maps that travel with him, its light, its sky and its camera. The game gives the mountain, the sun and the board.
@@ -36,6 +40,12 @@ const COLD = [0.84, 1, 1.24], NOSE = new THREE.Vector3(), ACROSS = new THREE.Vec
 /** 1 where only the wind has been, 0 on a groomed run, down to -1 on bare asphalt. Above 1: how hard the wind blows there. */
 const wildAt = (ground, x, z) => { const street = ground.firm?.(x, z) ?? 0; const own = (1 - ground.surface(x, z, 0)) * (1 - ground.surface(x, z, 1)) * (1 - street) - street; if (own < 0.9) return own;
   const h = ground.height(x, z), a = ground.height(x + REACH, z), b = ground.height(x - REACH, z), c = ground.height(x, z + REACH), d = ground.height(x, z - REACH), far = Math.min(1, (own - 0.9) * 10); return own + far * far * (3 - 2 * far) * reached(h - belt(0), (a + b + c + d) / 4 - belt(0), Math.hypot(a - b, c - d) / (2 * REACH)); };
+/** How high the snow one sees lies over the survey, as the chip has it: by how wild the place is and how ridden out (src/snow/state.js; a film does not say). */
+const lies = (ground, x, z, wild = wildAt(ground, x, z)) => drift(x, z, wild, ground.snow ? ground.snow.worn(x, z) : RUNS);
+const RISES = new THREE.Vector3();
+const FORE = new Under(), BACK = new Under(), LONG = 0.6; // what lies under his tips and under his tails, so far from his middle: where ice begins he runs up onto it, and his groove runs out over the length of what he stands on. Raised all at once it ended like cut off with a knife
+const QUICK = 30, FLEX = 0.6; // how quickly a ski follows the snow under it, 1/s; how far it bends into a hollow, 0 a plank .. 1 a ribbon
+const alone = [{ shape: 'board', drawn: true, press: 1 }], glidesOn = r => r.craft?.contacts?.(r) ?? alone; // what he stands on (src/crafts/)
 export class WobbleSnow {
   share = 1;
   wind = new Wind();
@@ -64,7 +74,8 @@ export class WobbleSnow {
     this.rects = new Rects(device);
     this.ice = crystals(device); this.clods = clods(device);
     this.air1 = new WobbleSky(device);
-    const field = o => new Field(renderer, this.rects, this.clods.heights, o), nobody = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.kinds = store(device, 4 * 128 * 128); // what the squares round him are like
+    const field = o => new Field(renderer, this.rects, this.clods.heights, { ...o, kinds: this.kinds }), nobody = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     device.queue.writeTexture({ texture: nobody }, new Uint8Array([128, 128, LOW * 637.5, 128]), {}, [1, 1]);
     this.old = { map: picture(device, NEAR.n, 'rgba16float'), n: NEAR.n, span: NEAR.size, move: NEAR.n / 32 }; // the tracks of earlier riders, cell on cell with the near map
     this.wide = field({ size: WIDE.size, n: WIDE.n, m: 1024, every: WIDE.n / 256, move: WIDE.n / 64, snap: WIDE.n / 32, edge: Math.round((16 * WIDE.n) / WIDE.size), tells: 49, old: nobody, older: nobody });
@@ -111,7 +122,7 @@ export class WobbleSnow {
     const asked = globalThis.location?.search ?? '', stored = !/[?&]test\b/.test(asked) || /[?&]trail=1/.test(asked); // a check begins on clean snow, whatever the page before it left; trail=1: there too it comes back
     if (!/[?&]trail=0/.test(asked)) { // ?trail=0: it goes with the maps as before, to compare
       for (const f of [this.near, this.mid, this.wide]) if (f) f.trail = this.trail;
-      if (stored) this.shelf.load().then(have => { if (!have) return; this.wind.due += this.trail.before; this.relaid(); });
+      if (stored) this.shelf.load().then(have => { if (!have) return; this.wind.due += this.trail.before; this.relaid(); this.ridden = NaN; });
       if (stored) globalThis.addEventListener?.('pagehide', () => { this.trail.lift(); this.shelf.save(); });
       this.keeps = true; this.stored = stored; if (this.history) this.history.his = this.trail;
       this.far = new FarTrail(terrain, this.trail, this.renderer); terrain.sheet.parent.add(this.far.mesh);
@@ -120,6 +131,17 @@ export class WobbleSnow {
   }
   /** His trail is another one than the maps know (read from the store, or the groomer has been out): they take all of it anew. */
   relaid() { for (const f of [this.near, this.mid, this.wide]) f?.reset(); const far = this.history?.levels[2]; if (far) far.x = null; }
+  /** How far the day was when its tracks were laid, and what the squares round him are like: another hour is another snow on the runs, so all four maps take it anew (src/snowday.js: only after a jump in time or place). */
+  #today() {
+    const state = this.film ? null : this.play.ground.snow, K = state?.kinds, now = state ? state.ridden : -1, { trail } = this;
+    if (K && (K.whole !== this.known || (K.some !== this.some && (this.since = (this.since ?? 0) + 1) > 20))) { this.known = K.whole; this.some = K.some; this.since = 0; this.device.queue.writeBuffer(this.kinds, 0, K.data); }
+    const other = !(Math.abs(now - this.ridden) < 0.01), day = state ? [other ? now : this.ridden, 0] : [0, RUNS]; for (const f of [this.near, this.mid, this.wide, this.vast]) if (f) f.day = day; // a clock that runs on is no jump
+    if (!other) return;
+    if (this.ridden !== undefined) { this.relaid(); this.vast.reset(); this.kept?.fill(NaN); }
+    this.ridden = now;
+    if (state && this.keeps && trail.count) { trail.rode ??= now; if (Math.abs(now - trail.rode) > 0.12) { trail.lift(); trail.wiped = trail.count; } } // hundreds have been over his tracks on a run since, or the groomer: cut into mounds of another hour they were trenches
+    if (state && !(trail.count > trail.wiped)) trail.rode = undefined;
+  }
   /** He lands. impact: metres per second. */
   land(impact) { this.hit = Math.max(this.hit ?? 0, impact); }
   /** Something of his body strikes the snow. e: { point, force, speed, material }. */
@@ -223,6 +245,18 @@ export class WobbleSnow {
     const { p, q } = this.play.figure.world[BOARD], v = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(q), N = v(0, 1, 0), at = p.clone().addScaledVector(N, -0.012);
     return { at, a: at.toArray(), T: v(0, 0, -1).toArray(), S: v(1, 0, 0).toArray(), q: q.clone() };
   }
+  /** What he glides on just now, one entry for each thing (`contacts` of his craft): a: the middle of its base, T and S: where it points and its right side, sunk: how deep it lies, down: does it touch the snow. A board lies as it is drawn; everything else says itself where it is, and `carries` has worked out how high. */
+  #feet() {
+    const { play } = this, r = play.rider, { scratch } = marks(r.under, play.ground, r.pos.x, r.pos.z), { cut, falls } = this.gives, leaves = cut + scratch > 0.02;
+    return glidesOn(r).map((c, i) => {
+      if (c.drawn) {
+        const now = this.#board(), sunk = Math.max(0, (r.sink ?? 0) - this.less); if (cut < 1) (now.a[1] += (1 - cut) * sunk), (now.at.y = now.a[1]), (now.T[1] += falls * sunk); // on ice and stone it does not lie as deep as he sinks elsewhere
+        return Object.assign(now, { S: laid(ROW[c.shape], now.T, now.S), row: ROW[c.shape], i, sunk, press: 1, bend: 0, scratch, down: r.grounded && leaves });
+      }
+      const x = c.at.x + play.at.x - r.pos.x, z = c.at.z + play.at.z - r.pos.z, a = [x, play.ground.height(x, z) + c.lies, z], N = RISES.crossVectors(c.across, c.along), n = [N.x, N.y, N.z], t = [c.along.x, c.along.y, c.along.z], s = [c.across.x, c.across.y, c.across.z], ce = Math.cos(c.edge), se = Math.sin(c.edge), cp = Math.cos(c.tips), sp = Math.sin(c.tips), T = t.map((v, k) => v * cp + n[k] * sp);
+      return { at: new THREE.Vector3(...a), a, T, S: laid(ROW[c.shape], T, s.map((v, k) => v * ce - (n[k] * cp - t[k] * sp) * se)), row: ROW[c.shape], i, sunk: c.sunk, press: c.press, bend: c.bend * Math.sign(c.edge), raised: c.raised, scratch, down: r.grounded && leaves && c.press > 0.02 && c.up < 0.02 };
+    });
+  }
   cold = 1.6; // how blue things in the shade are: snow brings its own blue along, tar and walls beside it turned brown
   calm = 0.45; // how much of the sun's colour things take: snow mixes it with blue light from within and stays white, a white car has nothing to mix it with, and his curve makes every colour stronger
   rocky = 0.22; // rock in shade was lifted, and warmly, for the darker curve of the game (rockShade, rockTint in src/terrain-view.js)
@@ -246,7 +280,8 @@ export class WobbleSnow {
     if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
     this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value); this.gust = this.wind.gust;
     if (this.keeps && !this.film) { this.#night(); if (this.stored) this.shelf.step(dt); }
-    this.on = (r.sink != null || r.stance === 'ride' || r.stance === 'still') && !play.walking && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
+    this.#today();
+    this.on = (r.sink != null || r.stance === 'ride' || r.stance === 'still') && !play.walking && !play.flying && !play.ride && !play.falling && !(s && !s.out && s.t < 0.5);
     this.last = null;
     // Slides on their way down: a picture stamps the strip that one of them has passed, by turns, or four of them at once cost an eighth of the frames. One he leaves behind is finished in one go, and far from it (after a jump) the trail lays it again.
     let next = null, most = 0.12; const eye = play.rider.pos; this.running = this.running.filter(l => { const far = Math.hypot(l.s.x - eye.x, l.s.z - eye.z); const by = (eye.x - l.s.x) * l.s.dx + (eye.z - l.s.z) * l.s.dz, beside = Math.abs((eye.z - l.s.z) * l.s.dx - (eye.x - l.s.x) * l.s.dz), caught = beside < l.s.half + 0.8 && by > l.at - 0.9 - 1.5 * dt * r.vel.length() && by < l.s.reach + 1; if (caught || (far > 45 && far < 250)) pushes.push(lays(l.s, l.at, l.s.reach)); return far <= 45 && !caught; }); // where he catches up with one its end is laid before his board gets there, never behind it into his trail
@@ -257,28 +292,35 @@ export class WobbleSnow {
       for (const q of dents) { q.rides = true; pushes.push(q); if (!this.film) this.trail.dented(q); }
     } else this.dents = null;
     if (this.on) {
-      const now = this.#board();
-      if (Number.isFinite(now.a[0] + now.a[1] + now.a[2] + now.q.x + now.q.w)) { // a place that is no number keeps the graphics chip counting for ever
-        this.last = now;
-        const from = before && before.at.distanceTo(now.at) < Math.min(4, 0.6 + 2.5 * dt * r.vel.length()) ? before : now; // farther than he can have come: he was set down there
+      const feet = this.#feet(), n = feet.length, now = n === 1 ? feet[0] : { at: feet.reduce((v, f) => v.add(f.at), new THREE.Vector3()).divideScalar(n), T: feet[0].T.map((_, k) => feet.reduce((v, f) => v + f.T[k] / n, 0)), S: feet[0].S.map((_, k) => feet.reduce((v, f) => v + f.S[k] / n, 0)) }; // now: all he stands on as one
+      if (feet.every(f => Number.isFinite(f.a[0] + f.a[1] + f.a[2] + f.T[0] + f.S[0]))) { // a place that is no number keeps the graphics chip counting for ever
+        this.last = now; now.feet = feet; now.a ??= now.at.toArray();
+        const from = before && before.feet.length === n && before.feet.every((f, i) => f.row === feet[i].row) && before.at.distanceTo(now.at) < Math.min(4, 0.6 + 2.5 * dt * r.vel.length()) ? before : now; // farther than he can have come: he was set down there
         if (from === now) this.trail.lift();
-        // What he shoves before him while the board lies across (r.heap, src/rider.js): first the bank, then the board that clears its own place in it. It stays where he comes to rest.
-        const S = new THREE.Vector3(...now.S), goes = new THREE.Vector3().subVectors(now.at, from.at).dot(S), side = Math.abs(goes) > 0.002 ? Math.sign(goes) : this.bank?.side ?? 0,
+        // What he shoves before him while the board lies across (r.heap, src/rider.js): first the bank, then the board that clears its own place in it. It stays where he comes to rest. Of two skis the one that goes ahead shoves it.
+        const S = new THREE.Vector3(...now.S).normalize(), goes = new THREE.Vector3().subVectors(now.at, from.at).dot(S), side = Math.abs(goes) > 0.002 ? Math.sign(goes) : this.bank?.side ?? 0,
           up = play.ground.normal(now.at.x, now.at.z, (this.up5 ??= new THREE.Vector3())), drops = ((up.x * S.x + up.z * S.z) * side) / up.y, rests = clamp(REST - drops, 0.3, 0.95), high = r.grounded ? Math.sqrt(((r.heap ?? 0) * this.shoves) / (0.26 + 0.5 / rests)) * (1 - 0.45 * clamp((drops - 0.15) / 0.45, 0, 1)) : 0; // so much snow, lying as steep as it can; on a steep hill most of it runs away (`slides` in throw.js)
-        if (high > 0.04 && side && goes) { const was = this.bank?.side === side ? this.bank.high : high; pushes.push({ kind: 6, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: high, radius: side, was }); this.bank = { high, side, rest: 0.8 }; }
+        const ahead = this.leads = feet.reduce((a, f) => (n > 1 && side * (f.at.dot(S) - a.at.dot(S)) > 0 ? f : a)), high1 = f => (f === ahead && high > 0.04 ? high * side : 0);
+        if (high > 0.04 && side && goes) { const was = this.bank?.side === side ? this.bank.high : high, f0 = from.feet[ahead.i]; pushes.push({ kind: 6, a: f0.a, aT: f0.T, aS: f0.S, b: ahead.a, bT: ahead.T, bS: ahead.S, much: high, radius: side, was, ...(ahead.row && { row: ahead.row }) }); this.bank = { high, side, rest: 0.8 }; }
         else if (this.bank && (this.bank.rest -= dt) < 0) this.bank = null;
-        if (!this.film) { if (r.grounded) this.trail.add(now.a, now.T, now.S, high > 0.04 ? high * side : 0, this.wind.due, Math.max(0, (r.sink ?? 0) - this.less)); else this.trail.lift(); }
-        const went = Math.hypot(now.at.x - from.at.x, now.at.z - from.at.z), before1 = from === now ? 0 : from.slip ?? 0; // how much of his way goes to the board's right; it changes over some 30 cm, so the walls of his trail change little by little too
-        now.slip = went < 0.002 ? before1 : before1 + (Math.max(-1, Math.min(1, ((now.at.x - from.at.x) * now.S[0] + (now.at.z - from.at.z) * now.S[2]) / went)) - before1) * (from.slip === undefined || from === now ? 1 : 1 - Math.exp(-went / 0.3));
-        if (r.grounded && (this.bank || from === now || from.at.distanceTo(now.at) > 0.0005 || Math.abs(from.q.dot(now.q)) < 0.999999)) pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S, much: this.bank ? clamp(1 - high / 0.12, 0, 1) : 1, slips: [from.slip ?? now.slip, now.slip] }); // the bank is what he shoves aside: a rim of the board's own on top of it stood there in ribs
+        if (!this.film) { if (r.grounded && feet.some(f => f.down)) this.trail.press(feet.map(f => ({ row: f.row, a: f.a, T: f.T, S: f.S, bank: high1(f), sink: f.sunk, bend: f.bend, scratch: f.scratch, lifted: !f.down })), this.wind.due); else this.trail.lift(); }
+        const cuts = [];
+        for (const f of feet) {
+          const f0 = from.feet[f.i], went = Math.hypot(f.at.x - f0.at.x, f.at.z - f0.at.z), before1 = from === now ? 0 : f0.slip ?? 0; // how much of his way goes to the board's right; it changes over some 30 cm, so the walls of his trail change little by little too
+          f.slip = went < 0.002 ? before1 : before1 + (Math.max(-1, Math.min(1, ((f.at.x - f0.at.x) * f.S[0] + (f.at.z - f0.at.z) * f.S[2]) / went)) - before1) * (f0.slip === undefined || from === now ? 1 : 1 - Math.exp(-went / 0.3));
+          if (f.down && f0.down && (this.bank || from === now || f0.at.distanceTo(f.at) > 0.0005 || Math.abs(f0.T[0] * f.T[0] + f0.T[1] * f.T[1] + f0.T[2] * f.T[2]) < 0.999999 || Math.abs(f0.S[0] * f.S[0] + f0.S[1] * f.S[1] + f0.S[2] * f.S[2]) < 0.999999))
+            cuts.push({ kind: 1, a: f0.a, aT: f0.T, aS: f0.S, b: f.a, bT: f.T, bS: f.S, much: this.bank ? clamp(1 - high / 0.12, 0, 1) : 1, slips: [f0.slip ?? f.slip, f.slip], deep: Math.max(f0.sunk, f.sunk), ...(f.row && { row: f.row, bends: [f0.bend, f.bend], aside: aside(f.row, Math.max(f0.sunk, f.sunk)) }), ...(f.scratch && { scratch: f.scratch }) }); // the bank is what he shoves aside: a rim of the board's own on top of it stood there in ribs
+        }
+        pushes.push(...together(cuts));
       }
     }
     if (!this.last) this.trail.lift();
     if (play.falling && this.lies) { // he lies in the snow, or tumbles through it
       const world = play.figure.world, now = this.#board(), flat = now.q.w === now.q.w && new THREE.Vector3(0, 1, 0).applyQuaternion(now.q).y > 0.5;
-      for (const q of this.body.presses(world, this.lies.top, PUSHES - 9)) { pushes.push(q); if (!this.film) this.trail.dented(q); }
-      if (flat && Number.isFinite(now.a[0] + now.a[1] + now.a[2])) { const from = this.lay && this.lay.at.distanceTo(now.at) < 4 ? this.lay : now; pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S }); this.lay = now; } else this.lay = null;
+      for (const q of this.body.presses(world, this.lies.top, PUSHES - 9, null, glidesOn(r)[0].drawn)) { pushes.push(q); if (!this.film) this.trail.dented(q); }
+      if (flat && glidesOn(r)[0].drawn && Number.isFinite(now.a[0] + now.a[1] + now.a[2])) { const from = this.lay && this.lay.at.distanceTo(now.at) < 4 ? this.lay : now; pushes.push({ kind: 1, a: from.a, aT: from.T, aS: from.S, b: now.a, bT: now.T, bS: now.S }); this.lay = now; } else this.lay = null;
     } else { if (!this.dents) this.body.rest(); this.lay = null; }
+    if (this.on) this.#poles(r, pushes);
     for (const b of this.steps.splice(0, 8)) pushes.push(b); // what does not fit waits for the next picture
     const { x, z } = play.at, e = this.device.createCommandEncoder(), pass = e.beginComputePass({ label: 'snow maps' }), sun = sky.key.toArray(), up = play.ground.normal(x, z, (this.up4 ??= new THREE.Vector3())), lean = [-up.x / up.y, -up.z / up.y];
     const h = this.history;
@@ -297,6 +339,15 @@ export class WobbleSnow {
     const { corner, size } = this.powder.now;
     this.look.shadeAt.value.set(corner.x - this.cam.position.x, corner.z - this.cam.position.z, 1 / Math.max(size, 1), this.powder.shades && this.powder.started ? 1 : 0);
   }
+  /** A pole goes in: the hole of its tip and the dish of its basket. On ice and stone it finds nothing to go into. */
+  #poles(r, pushes) {
+    r.poles?.forEach((p, i) => {
+      const was = this.planted[i] ?? 0; this.planted[i] = p.plant; if (!(p.plant > was + 0.3) || !r.grounded) return;
+      const { ground } = this.play, { x, z } = p.at, { cut } = marks(r.under, ground, x, z), much = cut * (0.008 + 0.03 * Math.min(r.under.soft, 1)); if (!(much > 0.001) || !Number.isFinite(x + z)) return;
+      const q = pole([x, ground.height(x, z) + lies(ground, x, z), z], much); pushes.push(q); if (!this.film) this.trail.poled(q);
+    });
+  }
+  planted = [];
   /** The groomers go out once in the evening: nothing he left on a run before is there afterwards. Also when the clock is turned by hand past their hour. */
   #night() {
     const hour = this.terrain.snowDay.clock?.hour, was = this.hourWas; this.hourWas = hour; if (hour === undefined || was === undefined) return;
@@ -318,15 +369,16 @@ export class WobbleSnow {
   #air(e, dt, before, pushes) {
     const { play, look, powder, terrain, sky } = this, { ground } = play, r = play.rider, now = this.last, rag = play.falling ? play.figure.ragdoll : null, at = rag ? rag.center : now ? now.at : play.at, height = this.#height, G = this.up3 ??= new THREE.Vector3();
     ground.normal(at.x, at.z, G);
-    this.rise = !Number.isFinite(at.x + at.z) ? 0 : rag ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : now ? this.raised : play.walking ? drift(at.x, at.z, wildAt(ground, at.x, at.z)) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
+    this.rise = !Number.isFinite(at.x + at.z) ? 0 : rag ? lies(ground, at.x, at.z) : now ? this.raised : play.walking || (play.flying && at.y - ground.height(at.x, at.z) < 10) ? lies(ground, at.x, at.z) : 0; // the snow he throws lies on the mounds, not on the survey under them: measured from there his board hardly cut in, and a hard stop threw nothing
     const lit = this.lit?.() ?? 1, s = look.scale.value, sun = look.sunColor.value, [a, b, c] = this.skyHere ?? [0.2, 0.25, 0.35], put = this.throws, was = this.wasAt ??= at.clone(), gone = was.distanceTo(at),
-      vel = !!rag !== !!this.fell ? r.vel.clone() : dt > 0 && gone < 4 ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), soft = (today?.bare > 0.5 ? 0 : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1);
+      vel = !!rag !== !!this.fell ? r.vel.clone() : dt > 0 && gone < (play.flying ? 9 : 4) ? new THREE.Vector3().subVectors(at, was).divideScalar(dt) : new THREE.Vector3(), today = ground.snow?.at(at.x, at.z), firm = ground.surface(at.x, at.z, 0) * (today ? 1 - today.fresh : 1), under = now && r.under, soft = (today?.bare > 0.5 ? 0 : 1) * (under ? 1 - under.dry : 1) * (1 - 0.45 * firm) * (today ? 1 - 0.6 * today.ice : 1); // from bare stone and grass flies no snow
+    put.ground.ice = under ? under.ice : today?.ice ?? 0; put.ground.wet = under ? under.shares[K.slush] : 0;
     was.copy(at); put.high = play.first ? this.own : 1; // (as he begins to fall the point that stands for him jumps from the board to the middle of his body: taken for speed, that threw a fountain of snow over his head)
     vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground
     this.time += dt;
     if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
       const v = a => new THREE.Vector3(...a);
-      if (now && before && r.grounded && before.at.distanceTo(now.at) < 4) put.board({ at: before.at, T: v(before.T), S: v(before.S) }, { at: now.at, T: v(now.T), S: v(now.S), N: v(now.S).cross(v(now.T)) }, vel, G, dt, soft, this.bank?.rest === 0.8 ? this.bank.high : 0);
+      if (now && before && r.grounded && before.at.distanceTo(now.at) < 4 && before.feet.length === now.feet.length) for (const f of now.feet) { const f0 = before.feet[f.i]; if (f.row !== f0.row || !f.down) continue; const rise = this.rise; this.rise = f.raised ?? rise; put.board({ at: f0.at, T: v(f0.T), S: v(f0.S) }, { at: f.at, T: v(f.T), S: v(f.S), N: v(f.S).cross(v(f.T)) }, vel, G, dt, soft, f === this.leads && this.bank?.rest === 0.8 ? this.bank.high : 0, this.#throws(f, now.feet, vel)); this.rise = rise; }
       if (now && r.grounded) { const s = put.slides({ at: now.at, T: v(now.T) }, vel, G, dt, soft, this.bank?.high ?? 0); if (s) { this.running.push({ s, t: 0, at: 0 }); if (!this.film) this.trail.slid(s); } } else put.loose = 0;
       if (this.hit > 1.5 && (now || rag)) { const p = at.clone(); p.y = height(p.x, p.z); put.splash(p, 0.34, clamp(this.hit / 5, 0.3, 1.5), clamp(this.hit / 14, 0.05, 0.26) * soft, vel, sky.key, G, now && !rag ? v(now.S) : null); }
       if (rag) {
@@ -334,6 +386,7 @@ export class WobbleSnow {
         if (lies && !this.down) { this.down = true; const hard = vel.length(); put.splash(p, 0.36, clamp(0.4 + hard / 16, 0.4, 1.2), 0.24 * soft, vel, sky.key, G); put.wave(p, vel, Math.min(1.4, 0.4 + hard / 12) * soft, soft, G); } // the moment he hits the snow, not the moment he loses his balance
         if (lies) { p.y = Math.min(at.y, y + 0.2); put.plough(p, vel, 0.3, dt, G); }
       }
+      if (play.flying || play.aired.length) this.#flown(put, at, vel, G, dt, soft);
       for (const e of this.blows) {
         const hit = Math.min((e.force / 260) ** 0.6, 1.5), p = new THREE.Vector3(e.point.x, height(e.point.x, e.point.z), e.point.z);
         if (hit > 0.35 && Number.isFinite(p.x + p.y + p.z)) put.wave(p, vel, hit * soft, soft, G);
@@ -349,28 +402,71 @@ export class WobbleSnow {
     powder.gust = this.gust;
     for (const l of this.layers) l.step?.(e, this.o);
   }
+  /** What of all he throws comes from this one thing under his feet. Two skis do the work of one board together: the one that carries more throws more, and where they slide sideways the one behind goes over snow the other has just taken away. */
+  #throws(f, feet, vel) {
+    if (feet.length < 2) return undefined;
+    const all = feet.reduce((n, o) => n + o.press, 0) / feet.length || 1, along = Math.abs(f.T[0] * vel.x + f.T[1] * vel.y + f.T[2] * vel.z), skids = f === this.leads ? 0 : clamp(1.6 - (1.8 * along) / (vel.length() + 1e-3), 0, 1), row = ROWS[f.row];
+    return { half: row.half * 0.92, edge: row.waist + 0.4 * row.flare, pieces: 5, share: (1.24 / feet.length) * clamp(f.press / all, 0.1, 2) * (1 - 0.5 * skids), i: f.i };
+  }
+  /** In the air (src/wing/): close over the snow his wake tears it up behind him; what he touches flies, and where his feet come down. */
+  #flown(put, at, vel, G, dt, soft) {
+    const { play } = this, { ground } = play, stone = clamp(ground.surface(at.x, at.z, 1), 0, 1), loose = soft * (1 - stone), h = this.#height;
+    if (play.flying && play.wing.stage !== 'chute') put.wake(at, vel, at.y - h(at.x, at.z), dt, G, loose);
+    for (const e of play.aired) {
+      const p = new THREE.Vector3().copy(e.point ?? at); p.y = h(p.x, p.z);
+      if (e.type === 'graze') put.plough(p.setY(p.y + (e.part === 'hand' ? 0.02 : -0.06)), vel, e.part === 'hand' || e.part === 'foot' ? 0.14 : 0.3, 0.03, G);
+      else if (e.type === 'land') { const hard = clamp(e.into / 7 + e.speed / 20, 0, 1); put.splash(p, 0.24, 0.2 + 0.7 * hard, (0.03 + 0.12 * hard) * loose, vel, null, G); }
+      else if (e.type === 'leap' && at.y - p.y < 2) put.kick(p.x, p.y, p.z, Math.atan2(vel.x, -vel.z));
+    }
+  }
   /** How far the snow under his board stands over the survey: he rides over the mounds one sees, the faster the more of them he goes straight through. The board tips over them too (q: how it lies, turned here). Only what is drawn: the ride itself (src/rider.js) knows nothing of it. */
   carries(at, r, dt, q) {
     const { ground } = this.play, wild = wildAt(ground, at.x, at.z), nose = NOSE.set(0, 0, -1).applyQuaternion(q), v = r.vel.length(), dx = nose.x * 0.55, dz = nose.z * 0.55, on = r.grounded && !r.flip;
     const ahead = on ? 1 / (3 + v / 0.7) : 0, x = at.x + r.vel.x * ahead, z = at.z + r.vel.z * ahead; // it follows half a metre late (k, below), so it looks that far ahead: before, the board hung in the foot of every mound and its trail on a run was a trench a hand deep
-    const mid = on ? drift(x, z, wild) : 0, fore = on ? drift(x + dx, z + dz, wild) : 0, back = on ? drift(x - dx, z - dz, wild) : 0, goal = (mid + fore + back) / 3, tip = Math.atan((fore - back) / 1.1);
+    let goal = 0, tip = 0; const feet = glidesOn(r), own = !feet[0].drawn;
+    if (own) for (const f of feet) { // each ski lies on the mounds under itself; he stands between them
+      const a = f.along, fx = x + f.at.x - r.pos.x, fz = z + f.at.z - r.pos.z, fore = on ? lies(ground, fx + a.x * 0.6, fz + a.z * 0.6, wild) : 0, back = on ? lies(ground, fx - a.x * 0.6, fz - a.z * 0.6, wild) : 0; f.goal = (fore + back) / 2; f.tip = Math.atan((fore - back) / 1.2); f.under = back; f.off = Math.hypot(r.vel.x * ahead - a.x * 0.6, r.vel.z * ahead - a.z * 0.6); goal += f.goal / feet.length; tip += (f.tip * (a.x * nose.x + a.z * nose.z)) / feet.length;
+    } else { const mid = on ? lies(ground, x, z, wild) : 0, fore = on ? lies(ground, x + dx, z + dz, wild) : 0, back = on ? lies(ground, x - dx, z - dz, wild) : 0; goal = (mid + fore + back) / 3; tip = Math.atan((fore - back) / 1.1); }
+    if (on) { const X = nose.x * LONG, Z = nose.z * LONG, f = marks(under(ground, at.x + X, at.z + Z, FORE), ground, at.x + X, at.z + Z).cut, b = marks(under(ground, at.x - X, at.z - Z, BACK), ground, at.x - X, at.z - Z).cut; this.gives.cut = (f + b) / 2; this.gives.falls = (b - f) / (2 * LONG); }
     const far = !this.carried || this.carried.distanceTo(at) > 4, was = this.raised, k = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 1.5) * dt), k2 = far ? 1 : 1 - Math.exp(-(r.grounded ? 3 + v / 0.7 : 8) * dt);
     this.carried = (this.carried ?? new THREE.Vector3()).copy(at); this.raised += (goal - this.raised) * k; this.tips += (tip - this.tips) * k2;
     q.multiply(TIP.setFromAxisAngle(ACROSS, this.tips)); this.bumps.step(dt, this.raised, far || !r.grounded, r, ground, this.look.used.value);
     // On a groomed run he is drawn less deep than he feels it: real boards cut one to three centimetres into it in a glide and six in a hard stop. And what a day of riders has left there lies a finger high.
     const firm = on ? clamp(-0.25 + 1.25 * ground.surface(at.x, at.z, 0), 0, 1) : 0, less = (r.sink ?? 0) * 0.4 * firm + 0.008 * firm * this.look.used.value; this.less += (less - this.less) * k2;
+    if (own) { this.gone += v * dt; const q = r.grounded ? 1 - Math.exp(-(QUICK + 3 * v) * dt) : 0; for (const f of feet) this.#meets(f, v, v * ahead, far || !on); this.#lay(feet, r, k2, q || k, q || k2, far); }
     return this.raised + this.less;
   }
+  /** How high the snow lies where a ski is now (`here`), and how it leans (`lean`). `carries` looks ahead of him; what it saw there is kept until the ski has come so far (reach: metres), so the ground is not asked twice. And a ski with a weight on it is no plank: it bends into a hollow, so the snow under its middle (`under`, which at speed is the point just asked for; `off`: how far beside it) counts more than its ends.
+   *  Before, each ski followed the mounds as late as he does himself: over every short hollow of a windy crest it hung in the air, and its track had gaps. */
+  #meets(f, v, reach, anew) {
+    const seen = (f.seen ??= []), at = this.gone + reach, now = this.gone + v / (QUICK + 3 * v); if (anew) return void ((seen.length = 0), (f.here = f.goal), (f.lean = f.tip));
+    while (seen.length && seen.at(-1).at >= at) seen.pop();
+    seen.push({ at, high: f.goal, tip: f.tip }); while (seen.length > 2 && seen[1].at <= now) seen.shift();
+    const a = seen[0], b = seen[1] ?? a, w = b === a ? 0 : clamp((now - a.at) / (b.at - a.at), 0, 1), high = a.high + (b.high - a.high) * w;
+    f.here = high + (f.under - high) * FLEX * Math.max(0, 1 - f.off / 0.4); f.lean = a.tip + (b.tip - a.tip) * w;
+  }
+  gone = 0; // metres he has glided
+  /** How deep each ski lies: `sunk`, metres, and `lies`: how high the middle of its base stands over the survey, `tips`: how much further its nose is up than the slope. The snow is cut by these numbers, so whoever draws the skis takes them too (docs/SPORTS.md).
+   *  The one that carries more goes deeper, on a hard run most of all where it stands on its edge: a blade a few centimetres long at each point, not a base a hand wide. */
+  #lay(feet, r, k2, quick, lean, far) {
+    const { firm, ice, dry, soft } = r.under, all = feet.reduce((n, f) => n + f.press, 0) / feet.length, v = Math.min(r.vel.length() / 4, 1), { cut, falls } = this.gives, shown = Math.max(0, (r.sink ?? 0) - this.less);
+    for (const f of feet) {
+      const p = all > 0.05 ? clamp(f.press / all, 0, 2) : 1, e = Math.abs(Math.sin(f.edge)), goal = f.up > 0.02 ? 0 : Math.max(0.0025 * firm, shown * (0.6 + 0.4 * p) + firm * (1 - ice) * (1 - dry) * 0.017 * e * p * v);
+      f.raised = far || f.raised === undefined ? f.here : f.raised + (f.here - f.raised) * quick; f.tips = (far || f.tilts === undefined ? (f.tilts = f.lean) : (f.tilts += (f.lean - f.tilts) * lean)) + 0.07 * Math.min(soft, 1) * v;
+      f.sunk = far || f.sunk === undefined ? goal : f.sunk + (goal - f.sunk) * k2; f.lies = f.raised - f.sunk * (0.1 + 0.9 * cut) + 0.04 * e + f.up; f.tips += 0.9 * f.sunk * falls;
+    }
+  }
+  gives = { cut: 1, falls: 0 }; // how much of the ground under him takes a groove, and how much less of it, a metre, towards his tips
   less = 0; raised = 0; rise = 0; tips = 0; bumps = new Bumps();
   /** The ground as somebody on foot meets it: the survey with the drifts of the wind on it, as it is drawn. */
-  onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + drift(x, z, wildAt(ground, x, z)) }); }
+  onFoot(ground) { return Object.assign(Object.create(ground), { wild: (x, z) => wildAt(ground, x, z), height: (x, z) => ground.height(x, z) + lies(ground, x, z) }); }
   /** He stands again: on the same height as he lay, and from there on over the mounds. */
   stood(x, z) { const { ground } = this.play, y = ground.height(x, z); this.raised = this.lies.height(x, z) - y; (this.carried ??= new THREE.Vector3()).set(x, y, z); }
   /** The ground as a body that falls meets it: the snow one sees, and on a run it gives a little. The drifts are dear to work out (7 us), so they are kept, every 10 cm of the six metres round him. */
   lying(ground) {
-    const N = 64, CELL = 0.1, kept = new Float32Array(N * N), who = new Float64Array(N * N).fill(NaN), at = (i, j) => {
+    const N = 64, CELL = 0.1, kept = new Float32Array(N * N), who = (this.kept = new Float64Array(N * N).fill(NaN)), at = (i, j) => {
       const o = (j & (N - 1)) * N + (i & (N - 1)), k = i * 4194304 + j;
-      if (who[o] !== k) { const x = i * CELL, z = j * CELL, wild = wildAt(ground, x, z); who[o] = k; kept[o] = drift(x, z, wild) - 0.04 * ground.surface(x, z, 0) * (1 - ground.surface(x, z, 1)) * clamp(1 + wild, 0, 1); }
+      if (who[o] !== k) { const x = i * CELL, z = j * CELL, wild = wildAt(ground, x, z); who[o] = k; kept[o] = lies(ground, x, z, wild) - 0.04 * ground.surface(x, z, 0) * (1 - ground.surface(x, z, 1)) * clamp(1 + wild, 0, 1); }
       return kept[o];
     }, over = [0, 0, 0], look = (x, z) => {
       const u = x / CELL, w = z / CELL, i = Math.floor(u), j = Math.floor(w), f = u - i, g = w - j, a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);

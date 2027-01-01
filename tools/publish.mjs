@@ -67,13 +67,10 @@ const read = f => JSON.parse(readFileSync(f)),
 async function walls(from, to) {
   const index = read(join(from, 'walls.json')),
     long = index.starts.map((_, i) => statSync(join(from, `walls${i}.bin`)).size),
-    all = index.starts.at(-1) + long.at(-1),
-    begin = index.squares.map(q => q[3]).sort((a, b) => a - b),
-    end = new Map(begin.map((b, i) => [b, begin[i + 1] ?? all])),
-    size = index.squares.map(q => end.get(q[3]) - q[3]),
+    size = index.squares.map(() => index.square ** 2 + index.touch ** 2 * 2), // where rock stands and how high: all the game reads (src/walls.js). The pictures behind that are only for the bake
     lot = lots(index.squares, size),
     lie = [],
-    hash = createHash('sha256').update(JSON.stringify([index, lot])),
+    hash = createHash('sha256').update(JSON.stringify([index, lot, size[0]])),
     files = index.starts.map((_, i) => openSync(join(from, `walls${i}.bin`)));
   for (const [i, f] of files.entries()) hash.update(`${long[i]} ${statSync(join(from, `walls${i}.bin`)).mtimeMs}`);
   const at = `walls-${hash.digest('hex').slice(0, 10)}`; // another name for other walls: a browser may keep them for good
@@ -100,7 +97,7 @@ async function walls(from, to) {
   await Promise.all([one(), one(), one(), one()]);
   files.forEach(closeSync);
   writeFileSync(join(to, 'walls.json'), JSON.stringify({ ...index, strewn: { at, lie } }));
-  console.log(`rock walls: ${(all / 1e6).toFixed(0)} MB in ${lot.length} files of together ${(packed / 1e6).toFixed(0)} MB`);
+  console.log(`rock walls: ${((size.length * size[0]) / 1e6).toFixed(0)} MB in ${lot.length} files of together ${(packed / 1e6).toFixed(0)} MB`);
 }
 
 /** The maps of one mountain as the page asks for them. */

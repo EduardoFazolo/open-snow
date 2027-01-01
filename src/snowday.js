@@ -109,8 +109,13 @@ export class SnowDay {
     last.z = p.z;
     this.calm = this.lastHour === hour || Math.abs(this.lastHour - hour) < 0.001 ? (this.calm ?? 0) + 1 : 0;
     this.lastHour = hour;
-    if (!(off > 0.5 && this.calm > 12) && !(cut && off > 0.02) && last.hour !== 99) return;
+    const snow = this.ground?.snow;
+    if (!(off > 0.5 && this.calm > 12) && !(cut && off > 0.02) && last.hour !== 99) {
+      if (snow && snow.laid === null) snow.lay(last.hour); // the first tracks lie before anybody knows the kinds of snow: without this the runs went by the running clock, and all maps were laid anew in every picture
+      return;
+    }
     last.hour = hour;
+    snow?.lay(hour); // the mounds of the runs are as old as the tracks on them
     this.set(everyday(hour));
   }
   /** Tab: he goes back to a place he has just left. The tracks there are the ones he saw, nothing is laid anew (that took 0.3 s). */

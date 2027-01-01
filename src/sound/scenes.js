@@ -60,6 +60,20 @@ const turns = (s, t, v, period, deep) => {
       ? 0.7
       : 0;
 };
+/** What lies there, by voices (ground.js), and how it is to go over: metres high, metres long, how hard. */
+const lies = (s, grounds, grit = 0, grain = 1, stiff = 0.6) => {
+  const beat = (Math.PI * s.speed) / max(grain, 0.05), g = (grit * beat * beat) / (1 + (beat / 22) ** 2) / 9.81;
+  Object.assign(s, { grounds, grit, grain, stiff, rattle: min(g * stiff * 0.45, 1), wash: 0 });
+};
+/** Two skis under him: his weight lies on the outer one. wedge: a plough, rad; way: how far both point off his way; lifted: one of them is in the air. */
+const skis = (s, { wedge = 0, way = 0, lifted = -1, slip = 0 } = {}) => {
+  const lean = Math.sign(s.edge) * min(abs(s.edge) * 1.1, 1.2), on = sat(abs(lean) / 0.45);
+  s.contacts = [0, 1].map(i => {
+    const out = i ? 1 : -1, inner = lean > 0 ? 1 : 0, share = 0.5 + (i === inner ? -0.32 : 0.32) * on;
+    return { shape: 'ski', edge: lean - out * 0.3 * (wedge ? 1 : 0), press: s.load * (lifted < 0 ? share : lifted === i ? 0 : 1), slip: way + slip * Math.sign(lean) - out * wedge, up: lifted === i ? 0.1 : 0, x: out * 0.75, y: -1.6, z: -0.45 };
+  });
+};
+const board = (s, slip = 0) => (s.contacts = [{ shape: 'board', edge: s.edge, press: s.load, slip, up: 0, x: s.edge * 0.45, y: -1.55, z: -0.35 }]);
 const step = (s, t, dt, pace, more) => {
   const beat = u => u / pace + 0.1 * sin(u * 1.9) + 0.07 * sin(u * 4.1 + 2),
     k = floor(beat(t));
@@ -124,6 +138,63 @@ export const SCENES = {
     const beat = k => floor((t - k) / 8 + 1e-6) !== floor((t - dt - k) / 8 + 1e-6);
     if (t > 1 && beat(3)) s.events.push({ type: 'pop', power: 0.9 });
     if (t > 1 && beat(4.5)) s.events.push({ type: 'land', impact: 6.5, air: 1.5 });
+  },
+  'Skis on a groomed run': (s, t) => {
+    Object.assign(s, { groomed: 1, altitude: 2300 });
+    turns(s, t, 15 * rise(0, 4, t), 4.6, 0.95);
+    s.skid = 0.08 + 0.1 * abs(s.edge);
+    lies(s, { groomed: 1 });
+    skis(s, { slip: 0.06 });
+  },
+  'Skis in powder': (s, t) => {
+    Object.assign(s, { groomed: 0, altitude: 2900, open: 0.7 });
+    turns(s, t, 14 * rise(0, 5, t), 3.6, 0.9);
+    lies(s, { powder: 1 }, 0, 1, 0.12);
+    skis(s, { slip: 0.06 });
+  },
+  'Skis on ice': (s, t) => {
+    Object.assign(s, { groomed: 1, hard: 0.95, icy: 1, altitude: 2300 });
+    turns(s, t, 15 * rise(0, 4, t), 4.6, 0.8);
+    lies(s, { ice: 0.8, groomed: 0.2 }, 0.004, 0.16, 1);
+    s.wash = 0.8 * rise(0.72, 0.95, abs(s.edge)) * (sin(t * 0.7) > 0 ? 1 : 0);
+    skis(s, { slip: 0.05 + 0.3 * s.wash });
+  },
+  'Board on ice': (s, t) => {
+    Object.assign(s, { groomed: 1, hard: 0.95, icy: 1, altitude: 2300 });
+    turns(s, t, 14 * rise(0, 4, t), 4.6, 0.8);
+    lies(s, { ice: 0.8, groomed: 0.2 }, 0.004, 0.16, 1);
+    s.wash = 0.8 * rise(0.72, 0.95, abs(s.edge)) * (sin(t * 0.7) > 0 ? 1 : 0);
+    board(s);
+  },
+  'A ski stop on ice': (s, t) => {
+    const u = t % 6;
+    Object.assign(s, { groomed: 1, hard: 0.95, icy: 1 });
+    s.speed = s.wind = u < 2.5 ? 14 : max(14 - (u - 2.5) * 5, 0);
+    s.skid = s.brake = rise(2.5, 2.9, u) * (s.speed > 0.3 ? 1 : 0);
+    s.load = 1 + 0.5 * s.skid;
+    s.edge = 0.1;
+    lies(s, { ice: 1 }, 0.004, 0.16, 1);
+    skis(s, { way: 1.25 * s.skid });
+  },
+  // Every ground after the other, six seconds each, gone over by a board that turns, each one running into the next.
+  'All grounds': (s, t) => {
+    const all = ['groomed', 'wind', 'crust', 'ice', 'slush', 'tar', 'stone', 'scree', 'turf', 'powder'], row = { groomed: [0, 1, 0.6, 1], wind: [0.025, 0.9, 0.7, 0.75], crust: [0.012, 0.35, 0.6, 0.5], ice: [0.004, 0.16, 1, 1], slush: [0.015, 1.5, 0.25, 0.75], tar: [0.003, 0.03, 1, 1], stone: [0.05, 1, 1, 1], scree: [0.045, 0.5, 0.95, 0.8], turf: [0.02, 0.6, 0.6, 0.85], powder: [0, 1, 0.12, 0] },
+      n = floor(t / 6) % all.length, k = rise(5.4, 6, t % 6), a = all[n], b = all[(n + 1) % all.length], mix = i => row[a][i] * (1 - k) + row[b][i] * k;
+    turns(s, t, 12, 4, 0.8);
+    s.groomed = mix(3);
+    lies(s, { [a]: 1 - k, [b]: k }, mix(0), mix(1), mix(2));
+    board(s);
+  },
+  Skating: (s, t, dt) => {
+    const beat = t / 0.72, k = floor(beat), u = beat - k, side = k % 2;
+    Object.assign(s, { groomed: 1, altitude: 2300 });
+    s.speed = s.wind = 4 * rise(0, 4, t);
+    s.load = 1 + 0.25 * sin(Math.PI * u);
+    lies(s, { groomed: 1 });
+    skis(s, { lifted: u < 0.714 ? 1 - side : -1 });
+    s.contacts[side].slip = (side ? 1 : -1) * 0.36;
+    if (floor((t - dt) / 0.72 + 0.286) !== floor(beat + 0.286)) s.events.push({ type: 'set', force: 0.4, x: side ? -0.75 : 0.75, y: -1.6, z: -0.4 });
+    if (floor((t - dt) / 0.72) !== k) for (const x of [-0.6, 0.6]) s.events.push({ type: 'plant', force: 0.9, x, y: -1.5, z: -0.7 });
   },
   'Hard stop': (s, t) => {
     const u = t % 7;

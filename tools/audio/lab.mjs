@@ -27,8 +27,11 @@ const browser = await puppeteer.launch({
   args: ['--disable-gpu', '--mute-audio'],
 });
 let failed = 0;
+// a file saved meanwhile must not reload the page in the middle of a scene
+const deaf = () => (window.WebSocket = class { addEventListener() {} close() {} send() {} });
 try {
   const first = await browser.newPage();
+  await first.evaluateOnNewDocument(deaf);
   await first.goto(`http://localhost:${port}/lab.html`);
   const all = await first.evaluate(async () => Object.keys((await import('/src/sound/scenes.js')).SCENES));
   await first.close();
@@ -41,6 +44,7 @@ try {
       console.log('ERROR', String(e).slice(0, 300));
     });
     p.on('console', m => m.type() === 'error' && !m.text().includes('404') && console.log(m.text().slice(0, 200)));
+    await p.evaluateOnNewDocument(deaf);
     await p.goto(`http://localhost:${port}/lab.html`);
     while (queue.length) {
       const [name, solo] = queue.shift();

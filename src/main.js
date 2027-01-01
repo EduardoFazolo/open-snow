@@ -58,6 +58,7 @@ import { attachReplay } from './replay/index.js';
 import { Between } from './between.js';
 import { lens, through } from './replay/lens.js';
 import { Play } from './play.js';
+import { Fabric } from './wing/fabric.js';
 import { Sound } from './sound.js';
 import { UI } from './ui.js';
 import { settings } from './settings.js';
@@ -74,7 +75,7 @@ import { StoneField } from './stone-field.js';
 import { Stones } from './stones.js';
 import { bring } from './bring.js';
 import { bin, json, mapFiles } from './maps.js';
-import { address, mountain } from './mountain.js';
+import { address, mountain, shelf } from './mountain.js';
 import { start, title } from './lay.js';
 import * as opening from './opening/opening.js';
 import { free, part, strewn, tidy } from './load.js';
@@ -390,12 +391,13 @@ bv = bi = bb = tr = tc = thingData = null;
 const stones = new Stones(terrain, ground, stoneField, new Uint8Array(cover));
 cover = st = ss = null;
 scene.add(stones.group);
+terrain.dry.stones = stoneField;
 if (stones.casters) {
   resort.group.add(...stones.casters);
   resort.casters = [stones];
 }
 if (terrain.walls) {
-  resort.group.add(...terrain.walls.shades(terrain.castDepth));
+  resort.group.add(...terrain.walls.shades(terrain.castDepth, terrain.groundShape));
   (resort.casters ??= []).push(terrain.walls);
 }
 const play = new Play(ground, tracks, cam, renderer.domElement, resort);
@@ -410,6 +412,8 @@ play.hands.join(terrain, resort.forest); // snow he takes in his hands (src/hand
 play.hands.hit = (point, normal, speed, size) =>
   newSnow.burst(point, normal, speed, size);
 scene.add(play.hands.group, play.hands.sample, play.hands.crumbs.mesh);
+const fabric = new Fabric(terrain); // the cloth he flies with (src/wing/)
+scene.add(...fabric.all);
 const sunLight = new THREE.DirectionalLight(sky.keyColor, 3.1),
   fill = new THREE.HemisphereLight(sky.ambient, new THREE.Color(), 3.1);
 // Eyes open up inside a shadow and close down on a bright face. Probes ask the real terrain what is lit ahead.
@@ -492,17 +496,18 @@ shadowScene.background = new THREE.Color(0);
 shadowScene.overrideMaterial = ink;
 const nose = new THREE.Vector3();
 function castShadow() {
-  const p = play.at;
+  const p = play.at, half = 2.5 + 4.5 * fabric.canopy.out; // under the canopy the picture has room for it too
+  if (Math.abs(half - sunCam.right) > 0.01) (sunCam.right = sunCam.top = half), (sunCam.left = sunCam.bottom = -half), sunCam.updateProjectionMatrix();
   sunCam.position.copy(p).addScaledVector(sky.key, 20);
   sunCam.position.y += 0.9;
   sunCam.lookAt(p.x, p.y + 0.9, p.z);
   sunCam.updateMatrixWorld();
   terrain.shadowMat.value.copy(bias).multiply(sunCam.projectionMatrix).multiply(sunCam.matrixWorldInverse);
-  shadowScene.add(play.figure.root, play.hands.group);
+  shadowScene.add(play.figure.root, play.hands.group, ...fabric.meshes);
   renderer.setRenderTarget(caster);
   renderer.render(shadowScene, sunCam);
   renderer.setRenderTarget(null);
-  scene.add(play.figure.root, play.hands.group);
+  scene.add(play.figure.root, play.hands.group, ...fabric.meshes);
   sunLight.position.copy(p).addScaledVector(sky.key, 50);
   sunLight.target.position.copy(p);
   terrain.rider.value.set(p.x, p.z);
@@ -570,6 +575,11 @@ resort.unseen.off = q.get('unseen') === '0'; // ?unseen=0: houses out of sight a
 const snowState = q.get('snow') === '0' ? null : new SnowState({ ground, traffic: terrain.snowDay.traffic, houses: resort.boxes, near: (x, z) => inside(terrain.snowDay.lanes.ways, meta, x, z) });
 newSnow.flakes.rooms = () => indoors(cam.position, play.ride, resort.halls); // no flake falls there
 window.addEventListener('open-snow-start', () => snowState?.begin(weather.day), { once: true });
+if (snowState && tracks.worked) { // where hands have shaped snow on a run its mounds stay as they were at that hour
+  const name = shelf('open-snow-held');
+  try { snowState.held = JSON.parse(localStorage.getItem(name)) ?? []; } catch {}
+  tracks.worked.keep.holds = (x, z) => { if (x === undefined) snowState.held = []; else snowState.hold(x, z); try { localStorage.setItem(name, JSON.stringify(snowState.held)); } catch {} };
+}
 // How high the eye is over the ground decides how much of a snowy day it sees: beside him all of it, from above enough of the mountain to choose a run.
 const snow = dt => {
   const up = replay.player ? 0 : Math.max(cam.position.y - ground.height(cam.position.x, cam.position.z), 0);
@@ -888,6 +898,7 @@ window.game = {
   weather,
   clouds,
   play,
+  fabric,
   resort,
   stones,
   timer: new THREE.GPUTimer(renderer),
@@ -913,6 +924,7 @@ window.game = {
       ui.sight.follow(real);
       watch();
     } else ghosts.hide();
+    if (ui.mode !== 'title' || replay.player) fabric.step(play, dt, onRider);
     sound.update(real);
     if (!play.walking && !play.ride && !play.falling && play.rider.grounded) play.hands.rideInto(play.rider.pos, play.rider.vel);
     else play.hands.rode = null;
@@ -1008,10 +1020,10 @@ if (q.get('warm') !== '0') {
   const { trace } = play.hands,
     { root } = play.figure;
   root.visible = !(trace.visible = true);
-  for (const m of play.hands.things?.meshes ?? []) m.visible = true;
+  for (const m of [...(play.hands.things?.meshes ?? []), fabric.meshes[0]]) m.visible = true;
   castShadow();
   root.visible = !(trace.visible = false);
-  for (const m of play.hands.things?.meshes ?? []) m.visible = false;
+  for (const m of [...(play.hands.things?.meshes ?? []), fabric.meshes[0]]) m.visible = false;
   if (play.figure.inner) scene.add(play.figure.inner);
   await resort.laid;
   if (handheld) tidy();
@@ -1019,7 +1031,7 @@ if (q.get('warm') !== '0') {
     game,
     () => idle(0),
     [terrain.paint, resort.forest, stones, newSnow, newSnow.near, newSnow.mid, newSnow.wide, newSnow.vast],
-    [...(resort.hallMesh ? [resort.hallMesh] : []), ...resort.nightly, ...resort.seldom, resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, ...ghosts.meshes, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
+    [...(resort.hallMesh ? [resort.hallMesh] : []), ...resort.nightly, ...resort.seldom, resort.cabinOf('big').solid, resort.cabinOf('big').glass, ...(play.figure.inner ? [play.figure.inner] : []), resort.forest.fall.mesh, ...ghosts.meshes, ...fabric.all, play.hands.sample, play.hands.crumbs.mesh, ...(play.hands.things?.meshes ?? []), ...(resort.people?.night.meshes.slice(0, 3) ?? []), ...(resort.people?.carLook?.samples ?? []), ...clouds.sheets.map(s => s.mesh), ...(tracks.worked ? [tracks.worked.mesh, terrain.pierced] : [])],
   );
   play.figure.inner = play.figure.inner?.removeFromParent() && null; // its program is made, it is not needed again
   if (terrain.walls) terrain.walls.ready = false;

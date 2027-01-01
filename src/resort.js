@@ -306,9 +306,10 @@ export class Resort {
     this.forest = new Forest(this);
     things(this, basic, this.things);
     // They fetch their lists first. The rehearsal behind the loading screen waits for them (src/main.js), or it would not know them.
+    const heaps = streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e));
     this.laid = Promise.all([
-      streetFurniture(this, basic).catch(e => console.warn('Street details unavailable', e)),
-      banks(this, basic).catch(e => console.warn('Banks of the plough unavailable', e)),
+      heaps,
+      banks(this, basic, heaps).catch(e => console.warn('Banks of the plough unavailable', e)),
       avenue(this, basic).catch(e => console.warn('Things along the avenue unavailable', e)),
       streetLights(this, basic).catch(e => console.warn('Street lamps unavailable', e)),
     ]);
@@ -474,6 +475,7 @@ export class Resort {
             ...turns.map(p => side(p, 0, 0.55)),
           ]
         : [paths[0].p, ...turns, paths[1].p];
+      (this.strands ??= []).push(...strands); // for whoever flies through them (src/wing/ropes.js)
       for (const points of strands) {
         for (let i = 0; i < points.length; i++) {
           const p = points[i],

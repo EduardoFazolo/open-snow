@@ -12,7 +12,7 @@ const BEAM = [0.92, 0.96, 1], TAIL = [1, 0.05, 0.03];
 const WHITE = [1.9, 1.95, 2.08], WARM = [1.9, 1, 0.45]; // how bright a square metre of shop window is, and of a restaurant's
 
 // Near black the picture's own curve makes a blue sky twice as blue: on the road it is taken back to what the eye sees there, a cool grey.
-const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
+export const dull = (c, k) => mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), k);
 
 const turned = v => vec2(v.x.mul(0.8).sub(v.y.mul(0.6)), v.x.mul(0.6).add(v.y.mul(0.8))).div(2.7);
 const SLAB = [vec3(0.225, 0.222, 0.218), vec3(0.285, 0.258, 0.222)], // a grey stone and a sandy one

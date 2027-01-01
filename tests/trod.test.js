@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import * as THREE from 'three/webgpu';
 import { TerrainView } from '../src/terrain-view.js';
 import { Sky } from '../src/sky.js';
-import { under, pack, inside, trodden, walks } from '../src/snow/ways.js';
+import { under, pack, heaps, inside, trodden, walks } from '../src/snow/ways.js';
 import { roads, onto } from '../src/people/street.js';
 import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, read } from './street.town.js';
@@ -37,4 +37,16 @@ test('asked quickly the ways lie where they lie asked slowly, to the last digit,
   onto(a, stone, (x, z) => trodden(map, meta, x, z)), onto(b, quick.paved, quick.trod);
   a.forEach((l, i) => { assert.deepEqual(b[i].x, l.x), assert.deepEqual(b[i].z, l.z), assert.deepEqual(b[i].firm, l.firm); for (const k of l.firm ?? []) on += k === 2; });
   assert.ok(on > 8000, `${on}`);
+});
+test('the plough leaves its heaps beside a street, never on it, on a path or out in deep snow', () => {
+  const meta = { width: 1024, height: 1024, step: 2, west: -1000, north: -1000 };
+  // A pressed street 4 m wide; far to the south a footpath, to the north a bare road.
+  const map = under(new ArrayBuffer((meta.width * meta.height) / 2), pack([[-250, 300, 200, 300, 1, 4, 0], [-250, 340, 200, 340, 0, 2, 0], [-250, 260, 200, 260, 2, 7.5, 1], [0, 300, 0, 330, 0, 2, 0]], meta), meta), at = (x, z) => heaps(map, meta, x, z);
+  assert.ok(at(-100, 303) && at(-100, 297), 'on both sides of the street');
+  assert.ok(!at(-100, 300), 'in the middle of it');
+  assert.ok(!at(-100, 308), 'six metres from it');
+  assert.ok(!at(-100, 340) && !at(-100, 342), 'on and beside the footpath');
+  assert.ok(!at(0, 303), 'where a footpath comes in');
+  assert.ok(!at(-100, 265), 'beside the bare road, which has banks');
+  assert.ok(!at(-100, 380), 'in deep snow');
 });

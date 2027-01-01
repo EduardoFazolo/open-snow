@@ -59,7 +59,7 @@ export class Fall {
   fast = 0;
   pivot = new Vector3();
 
-  begin(ground, world, past, dt, { vel, spin, contact, impulse } = {}) {
+  begin(ground, world, past, dt, { vel, spin, contact, impulse, bare, skis = false } = {}) {
     if (this.body?.ground !== ground) {
       this.body = new Ragdoll(ground);
       this.body.ground ??= ground;
@@ -75,7 +75,8 @@ export class Fall {
     this.body.obstacles = this.obstacles ?? null;
     this.body.grip = 1;
     Object.assign(this, { active: true, phase: 'fall', time: 0, still: 0, shock: 0.25, pain: 0, touch: 0, over: 0, lies: 0, sense: 0, swing: 0, got: 0, propped: 0, carried: 0, flat: 0, whip: 0, rush: 0, buckle: 0, poise: 0, hit: false, tossed: false, caught: false, up: null });
-    this.body.start(world, past, dt, { strapped: true, vel, spin, impulse });
+    this.apart = skis; // no board that ties his feet together: src/motion/loose.js has the skis
+    this.body.start(world, past, dt, { strapped: true, bare, skis, vel, spin, impulse });
     if (contact?.force && contact.normal) {
       v.copy(contact.normal).multiplyScalar(contact.force);
       this.body.push(contact.segment ?? { board: BOARD, foot: BOARD, knee: SHIN, hip: PELVIS, back: CHEST, shoulder: ARM, hand: HAND, arm: FORE, head: HEAD }[contact.part] ?? CHEST, contact.point, v);
@@ -89,6 +90,17 @@ export class Fall {
     front.set(0, 0, -1).applyQuaternion(this.body.out[BOARD].q);
     this.heading = Math.atan2(front.x, -front.z);
     Object.assign(this.slide, this.body.slide);
+  }
+  /** Where he will get up, as well as one can know it now: his skis wait for him there. */
+  next(p, q) {
+    if (this.phase === 'rise') return void (p.copy(this.p), q.copy(this.q));
+    const hips = this.body.out[PELVIS].p, s = this.ground.sample(hips.x, hips.z), up = this.up;
+    n.set(-s.gx, 1, -s.gz).normalize();
+    this.up ??= 'sit';
+    this.#stand(hips, n);
+    p.copy(hips).addScaledVector(down, this.up === 'sit' ? 0.52 : 0.66);
+    q.copy(this.q);
+    this.up = up;
   }
   #feel(dt) {
     this.rush += (this.hurry - this.rush) * (1 - exp(-12 * dt));
@@ -148,7 +160,7 @@ export class Fall {
     const hurt = smooth(this.pain, 0.12, 1) * (1 - 0.8 * smooth(this.time, 2, 3.4));
     // Nobody has to wait until he lies still. Once the hard blows are over, a rider who wants on swings the board below him in the slide,
     // sets the edge and comes up out of it with the speed he has left. `on`: how much he does that.
-    this.on = f0(this.steer) * smooth(this.rush, 0.4, 0.9) * smooth(this.time, 0.3 + 1.7 * hurt, 0.6 + 1.9 * hurt) * (1 - smooth(this.shock, 0.12, 0.35)) * (1 - smooth(abs(this.roll), 5, 9));
+    this.on = (this.apart ? 0 : 1) * f0(this.steer) * smooth(this.rush, 0.4, 0.9) * smooth(this.time, 0.3 + 1.7 * hurt, 0.6 + 1.9 * hurt) * (1 - smooth(this.shock, 0.12, 0.35)) * (1 - smooth(abs(this.roll), 5, 9));
     const f = this.steer, gather = f ? 0 : lying * (1 - smooth(speed, 1.6 + 9 * this.on, 5.5 + 2 * this.rush + 9 * this.on));
     if (gather > 0.02) {
       // He may still roll over: then the plan changes with him, or he would lie on his back with the arms of a man on his knees.
@@ -173,7 +185,7 @@ export class Fall {
     // Both feet are tied to one long board. When the trunk brakes on the snow, legs and board push from behind and the board can stand up
     // on its tip like a strut, for seconds. Nobody lets it: the legs press the end that is up back down, against the weight of the hips.
     this.lies = min(low || drag > 0.25 ? this.lies + dt : max(0, this.lies - 3 * dt), 1);
-    const press = f ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
+    const press = f || this.apart ? 0 : (1 - 0.8 * this.swing * min(gather * 2, 1) * (1 - smooth(abs(v.set(0, 0, 1).applyQuaternion(out[BOARD].q).dot(n)), 0.12, 0.4))) * smooth(this.lies, 0.04, 0.22) * (1 - 0.35 * this.shock);
     // Face down with the knees bent he carries it over his legs, flat, deck to the snow. Pressed straight down it only leans on his shins: he stretches the legs out behind him.
     const under = -v.set(0, 1, 0).applyQuaternion(out[BOARD].q).dot(n), above = ((out[BOARD].p.y - this.ground.sample(out[BOARD].p.x, out[BOARD].p.z).y) * n.y) - max(height, 0);
     this.carried = clamp(this.carried + (low && under > 0.08 && above > 0.18 ? dt : -4 * dt), 0, 0.6);
@@ -206,7 +218,7 @@ export class Fall {
     this.#read();
 
     // Thrown onto his feet, the board flat on the snow below him and hardly turning any more: a player who wants on catches it and rides away.
-    if (!f && this.tossed && this.rush > 0.5 && this.#overFeet(out, speed)) this.poise += dt;
+    if (!f && !this.apart && this.tossed && this.rush > 0.5 && this.#overFeet(out, speed)) this.poise += dt;
     else this.poise = 0;
     if (this.poise > 0.05) return (this.caught = true);
     // ---- done? The board lies below and the body has come to rest

@@ -1,5 +1,5 @@
 // Where does the game drop pictures? Plays its busiest moments by itself, with the game's own loop and real time, and lets the flight recorder (src/flight.js) say why.
-//   ALONE=1 bash tools/turn.sh node tools/check/drops.mjs <port> [forest,village,slope,stops,falls,eyes,weather,hour,sharp,walk] ['&query']      half a minute for some three of them
+//   ALONE=1 bash tools/turn.sh node tools/check/drops.mjs <port> [forest,village,slope,stops,falls,eyes,fly,weather,hour,sharp,walk] ['&query']      half a minute for some three of them
 // Pictures come on the beat of the screen, as he sees them; how evenly the chip and the page work stands beside it. FREE=1: as fast as they can (then the page waits for the chip in odd places). PASSES=1: every pass of the chip by itself.
 // W, H, DPR: the window (1920 x 1080). WORST=8: so many late pictures told one by one. JSON=<file>: the numbers. KEEP=<prefix>: the flights themselves.
 import puppeteer from '../chrome.mjs';
@@ -57,6 +57,15 @@ try {
       await drop('forest'); await p.evaluate(() => game.play.first || game.play.toggleView());
       await scene('his own eyes, forest, 110 km/h', () => p.evaluate(() => RIDE('forest', 110, 500)));
       await p.evaluate(() => game.play.first && game.play.toggleView());
+    },
+    // The same way through the air: first a few metres over the snow, then high up, from behind and through his own eyes (LINE=x:z:heading, tools/feel/edges.mjs finds them).
+    fly: async () => {
+      const line = env.LINE ?? '3983:710:180', over = async (name, low, eyes) => {
+        await scene(name, () => p.evaluate((l, low, eyes) => FLY(l, 14, low, () => game.play.first !== eyes && game.play.toggleView()), line, low, eyes));
+      };
+      await over('flying close over the snow', 3, false);
+      await over('flying, his own eyes', 3, true);
+      await over('flying high', 60, false);
     },
     weather: async () => { await drop('slope'); await scene('weather changes (C), 80 km/h', async () => { const over = p.evaluate(() => RIDE('slope', 80, 400)); for (let i = 0; i < 4; i++) { await wait(2600); await key('KeyC'); } await over; await wait(1500); }); },
     hour: async () => { await drop('slope'); await scene('the hour runs (E), 80 km/h', async () => { const over = p.evaluate(() => RIDE('slope', 80, 300)); await wait(1000); await p.keyboard.down('KeyE'); await wait(5000); await p.keyboard.up('KeyE'); await over; }); await p.evaluate(() => game.setHour(11)); },

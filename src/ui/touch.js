@@ -4,15 +4,19 @@
  * It only tells the input what is wanted (`Input.press`), in the same words as keys and pads, so the ride knows nothing of it. On screen only while the glass is what he plays with.
  */
 import { handheld } from '../graphics.js';
+import { GEAR } from './wheel.js';
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b),
   line = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`,
-  STICK = ['left', 'right', 'tuck', 'brake', 'front', 'back', 'ahead', 'behind', 'sideLeft', 'sideRight', 'run'],
+  STICK = ['left', 'right', 'tuck', 'brake', 'front', 'back', 'ahead', 'behind', 'sideLeft', 'sideRight', 'run', 'dive', 'flatten', 'bankLeft', 'bankRight'],
   // what stands on the discs: [words, what it does]. The first is the large one. 'hold' lasts as long as the thumb lies on it, 'tap' is one press, 'do' belongs to the screens (src/ui.js)
   DISCS = {
     ride: [['Jump', 'hold', 'jump'], ['Rewind', 'tap', 'rewind'], ['View', 'do', 'view']],
-    slow: [['Jump', 'hold', 'jump'], ['Rewind', 'tap', 'rewind'], ['View', 'do', 'view'], ['Walk', 'do', 'strap']],
+    slow: [['Jump', 'hold', 'jump'], ['Rewind', 'tap', 'rewind'], ['View', 'do', 'view'], ['Walk', 'hold', 'strap']],
     lift: [['Faster', 'hold', 'hurry'], ['Get off', 'do', 'lift'], ['View', 'do', 'view']],
-    walk: [['Snowball', 'tap', 'ball'], ['Kneel', 'tap', 'kneel'], ['View', 'do', 'view'], ['Ride', 'do', 'strap']],
+    walk: [['Snowball', 'tap', 'ball'], ['Kneel', 'tap', 'kneel'], ['View', 'do', 'view'], ['Ride', 'hold', 'strap']], // held longer: the wheel (src/ui/wheel.js)
+    suit: [['Leap', 'tap', 'leap'], ['Back to the edge', 'tap', 'again'], ['View', 'do', 'view'], ['Ride', 'hold', 'strap']],
+    fly: [['Chute', 'tap', 'chute'], ['Roll left', 'tap', 'dodgeLeft'], ['View', 'do', 'view'], ['Roll right', 'tap', 'dodgeRight']],
+    hang: [['Land', 'hold', 'flatten'], ['View', 'do', 'view']], // under the canopy: held, it brakes him
     held: [['Throw', 'hold', 'take'], ['Stick on', 'hold', 'pull'], ['Press', 'hold', 'pat'], ['Roll', 'tap', 'ball']],
     roll: [['Push', 'hold', 'take'], ['Leave', 'hold', 'pull'], ['Press', 'hold', 'pat'], ['Lift', 'tap', 'ball']],
     kneel: [['Add', 'hold', 'take'], ['Pull', 'hold', 'pull'], ['Pat', 'hold', 'pat'], ['Stand up', 'tap', 'kneel']],
@@ -25,7 +29,7 @@ html{touch-action:none;overscroll-behavior:none}
 #ui[data-by=touch][data-mode=ride]:not([data-fly]) #glass{display:block;position:absolute;inset:0;pointer-events:auto;touch-action:none}
 #ui[data-by=touch][data-mode=ride]:not([data-fly]) #over,#ui[data-by=touch][data-mode=map] #over{display:flex;position:absolute;right:var(--r);top:var(--t);gap:10px}
 #glass button,#over button{position:absolute;box-sizing:border-box;padding:0 6px;display:grid;place-content:center;width:54px;height:54px;border-radius:50%;font-weight:700;font-size:11.5px;line-height:1.1;letter-spacing:.01em;text-align:center;background:rgba(10,26,48,.34);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.6);touch-action:none;transition:background .15s,transform .25s var(--out)}
-#over button{position:static;width:44px;height:44px;pointer-events:auto}
+#over button{position:static;width:44px;height:44px;pointer-events:auto}#over [data-act=gear] svg{width:25px;height:25px}#over .off{visibility:hidden}
 #glass button.on,#over button:active{background:rgba(255,255,255,.42);transform:scale(.94)}
 #glass .s0{width:88px;height:88px;right:var(--r);bottom:var(--b);font-size:15px}
 #glass .s1{right:calc(var(--r) + 100px);bottom:var(--b)}
@@ -44,13 +48,13 @@ html{touch-action:none;overscroll-behavior:none}
 /* the rest of the screen makes room for the thumbs: what is told stands above, what is pressed below */
 #ui[data-by=touch] #tip,#ui[data-by=touch] #keys,#ui[data-by=touch] #ask{display:none}
 #ui[data-by=touch] #low{left:var(--l);right:var(--r);bottom:calc(var(--b) - 8px)}#ui[data-by=touch] #myruns{padding:14px 14px 14px 0;font-size:15px}
-#ui[data-by=touch] #clock{right:calc(var(--r) + 112px);top:calc(var(--t) - 6px);width:56px;height:56px;pointer-events:auto;touch-action:none}
+#ui[data-by=touch] #clock{right:calc(var(--r) + 166px);top:calc(var(--t) - 6px);width:56px;height:56px;pointer-events:auto;touch-action:none}
 #ui[data-by=touch][data-mode=title] #clock,#ui[data-by=touch][data-mode=pause] #clock{right:var(--r)}
 #ui[data-by=touch][data-mode=map] #clock{right:calc(var(--r) + 58px)}
 #ui[data-by=touch] #dial{width:56px;height:56px}
 #ui[data-by=touch] #time{font-size:12px}
 #ui[data-by=touch] #where,#ui[data-by=touch] #head{left:var(--l);top:var(--t);font-size:15px}
-#ui[data-by=touch] #where{max-width:calc(100vw - var(--l) - var(--r) - 190px)}
+#ui[data-by=touch] #where{max-width:calc(100vw - var(--l) - var(--r) - 244px)}
 #ui[data-by=touch] #name{font-size:15px;padding:12px 16px 12px 0;margin:-12px 0}#ui[data-by=touch] #head strong{font-size:15px}
 #ui[data-by=touch] #hud{left:var(--l);bottom:auto;top:calc(var(--t) + 27px);column-gap:14px}
 #ui[data-by=touch] #kmh{font-size:32px}#ui[data-by=touch] #alt{font-size:15px}#ui[data-by=touch] #pace{font-size:12px}
@@ -61,12 +65,12 @@ html{touch-action:none;overscroll-behavior:none}
 #ui[data-by=touch] #title button{padding:1em 0 1.05em}
 @media(max-aspect-ratio:1/1){
 #ui[data-by=touch][data-mode=ride] #clock{right:var(--r);top:calc(var(--t) + 52px)}
-#ui[data-by=touch] #where{max-width:calc(100vw - var(--l) - var(--r) - 110px)}
+#ui[data-by=touch] #where{max-width:calc(100vw - var(--l) - var(--r) - 164px)}
 #ui[data-by=touch] #title #weather{margin-left:0}
 #ui[data-by=touch] #glass #up{bottom:calc(var(--b) + 190px)}
 }`;
 
-/** The stick in numbers: how far it is pushed (x to the right, y up, -1 to 1) and what that means there. where: 'snow', 'air' or 'foot'. carry: in the air it was already up or down
+/** The stick in numbers: how far it is pushed (x to the right, y up, -1 to 1) and what that means there. where: 'snow', 'air', 'foot' or 'wing'. carry: in the air it was already up or down
     when he took off, so he meant the brake or the speed and not a flip. */
 export function steer(x, y, where, carry = false) {
   const soft = (v, from, to) => clamp((v - from) / (to - from), 0, 1),
@@ -79,6 +83,7 @@ export function steer(x, y, where, carry = false) {
     Object.assign(w, { sideLeft: go * soft(-x, 0.08, 0.8), sideRight: go * soft(x, 0.08, 0.8), ahead: go * soft(y, 0.08, 0.8), behind: go * soft(-y, 0.08, 0.8), run: y > 0.55 && Math.hypot(x, y) > 0.97 ? 1 : 0 });
     return w;
   }
+  if (where === 'wing') return Object.assign(w, { bankLeft: Math.max(-side, 0), bankRight: Math.max(side, 0), dive: soft(y, 0.12, 0.95), flatten: soft(-y, 0.12, 0.95) });
   w.left = Math.max(-side, 0);
   w.right = Math.max(side, 0);
   if (where === 'snow') (w.tuck = up), (w.brake = down);
@@ -87,6 +92,7 @@ export function steer(x, y, where, carry = false) {
 }
 
 export class Touch {
+  #pressed = ''; // the disc under a thumb
   #stick = null; // { id, x0, y0, x, y } while a thumb lies there
   #eye = null; // the finger that looks round
   #state = '';
@@ -100,11 +106,11 @@ export class Touch {
     const glass = (this.glass = Object.assign(document.createElement('div'), { id: 'glass' })),
       over = Object.assign(document.createElement('div'), { id: 'over' });
     glass.innerHTML = '<div id="ring"><i></i><span>Let it run</span><span>Brake</span></div><button id="up" hidden></button><div id="discs"></div>';
-    over.innerHTML = `<button data-act="map" aria-label="The mountain from above">${line('M3 19 9.5 7l4 7 2.5-4L21 19Z')}</button><button data-act="pause" aria-label="Pause">${line('M9 6v12M15 6v12')}</button>`;
+    over.innerHTML = `<button data-act="gear" aria-label="What you go by"></button><button data-act="map" aria-label="The mountain from above">${line('M3 19 9.5 7l4 7 2.5-4L21 19Z')}</button><button data-act="pause" aria-label="Pause">${line('M9 6v12M15 6v12')}</button>`;
     ui.$('where').before(glass);
     ui.el.append(over);
     [this.ring, this.up, this.discs] = ['ring', 'up', 'discs'].map(id => glass.querySelector('#' + id));
-    [this.top, this.end] = over.children;
+    [this.wears, this.top, this.end] = over.children;
     this.#thumbs();
     this.#buttons(over);
     this.#sky(ui.$('clock'));
@@ -194,7 +200,7 @@ export class Touch {
       press = (b, on) => {
         const { kind, act } = b.dataset;
         b.classList.toggle('on', on);
-        if (kind === 'hold') input.press(act, on ? 1 : 0);
+        if (kind === 'hold') (this.#pressed = on ? act : ''), input.press(act, on ? 1 : 0);
         else if (on && kind === 'tap') input.press(act, 1), input.press(act, 0);
         else if (on) this.act(act);
       };
@@ -229,6 +235,8 @@ export class Touch {
   get doing() {
     const { play } = this.ui, h = play.hands;
     if (play.ride) return 'lift';
+    if (play.flying) return play.wing.stage === 'chute' ? 'hang' : 'fly';
+    if (play.suited && play.walking) return 'suit';
     if (!play.walking) return this.#slow > 0.4 ? 'slow' : 'ride';
     return h.mode === 'kneel' ? 'kneel' : h.mode === 'roll' ? 'roll' : h.held ? 'held' : 'walk';
   }
@@ -238,12 +246,13 @@ export class Touch {
     if (!this.on) return this.#state && this.#leave();
     if (map !== this.over) {
       this.over = map;
-      this.top.hidden = map;
-      this.top.style.display = map ? 'none' : '';
+      for (const b of [this.wears, this.top]) (b.hidden = map), (b.style.display = map ? 'none' : '');
       this.end.dataset.act = map ? 'map' : 'pause';
       this.end.innerHTML = map ? line('M6 6l12 12M18 6 6 18') : line('M9 6v12M15 6v12');
     }
     if (ui.mode !== 'ride' || ui.sight.on || play.replaying) return this.#state && this.#leave();
+    if (play.gear !== this.worn) this.wears.innerHTML = GEAR.find(g => g.gear === (this.worn = play.gear))?.sign ?? ''; // what he goes by; a tap changes it
+    this.wears.classList.toggle('off', !!(play.ride || play.flying));
     this.#slow = !play.walking && r.grounded && r.vel.length() < 3.5 ? this.#slow + dt : 0; // only then can he take the board off
     const doing = this.doing;
     if (doing !== this.#state) {
@@ -256,10 +265,10 @@ export class Touch {
       }));
       this.ring.style.visibility = play.ride ? 'hidden' : '';
       const [a, b] = this.ring.querySelectorAll('span');
-      a.textContent = play.walking ? 'Walk, farther: run' : 'Let it run';
-      b.textContent = play.walking ? 'Back' : 'Brake';
+      a.textContent = doing === 'hang' ? 'Faster down' : play.flying ? 'Dive' : play.walking ? 'Walk, farther: run' : 'Let it run';
+      b.textContent = doing === 'hang' ? 'Brake' : play.flying ? 'Pull up' : play.walking ? 'Back' : 'Brake';
     }
-    const near = !play.ride && (!play.walking || doing === 'walk') && play.nearLift, words = near ? `Ride ${near.name || 'the lift'}` : '';
+    const near = !play.ride && !play.flying && (!play.walking || doing === 'walk' || doing === 'suit') && play.nearLift, words = near ? `Ride ${near.name || 'the lift'}` : '';
     if (words !== this.words) {
       this.words = words;
       this.up.hidden = !words;
@@ -270,10 +279,11 @@ export class Touch {
       air = !play.walking && !r.grounded;
     if (!air) this.#carry = Math.abs(y) > 0.38;
     else if (Math.abs(y) < 0.3) this.#carry = false;
-    const w = steer(play.ride ? 0 : x, play.ride ? 0 : y, play.walking ? 'foot' : air ? 'air' : 'snow', this.#carry);
-    for (const k of STICK) input.press(k, w[k]);
+    const w = steer(play.ride ? 0 : x, play.ride ? 0 : y, play.flying ? 'wing' : play.walking ? 'foot' : air ? 'air' : 'snow', this.#carry);
+    for (const k of STICK) input.press(k, k === this.#pressed ? 1 : w[k]); // a disc and the stick may mean the same
   }
   #letGo() {
+    this.#pressed = '';
     for (const [, kind, act] of DISCS[this.#state] ?? []) if (kind === 'hold') this.input.press(act, 0);
   }
   #leave() {

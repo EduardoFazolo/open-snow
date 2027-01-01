@@ -1,11 +1,16 @@
 // The ghost's body: his own way of riding (src/figure.js without cloth), worked out from the few numbers of a run, on the fine body of the other people
-// (src/people/near.js): nothing new to load. See-through like breath in cold air, brighter where the look only grazes it. No shadow, no track, no snow.
+// (src/people/near.js), which has a board and skis with poles on bones of their own: nothing new to load. What he stood on says the run. See-through like breath in cold air, brighter where the look only grazes it. No shadow, no track, no snow.
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, dot, int, ivec2, max, min, mix, mrt, normalize, pow, smoothstep, texture, uniform, varying, vec3, vec4 } from 'three/tsl';
 import { Figure } from '../figure.js';
 import { Cork } from '../motion/cork.js';
-import { BONES } from '../motion/skeleton.js';
-const ROW = 35 * 3, // three lines for each bone of the people's body; skis and poles hang on bones that stay nothing
+import { BONES, BOARD, BIND, SKI, POLE } from '../motion/skeleton.js';
+import { Rider } from '../rider.js';
+import { CRAFTS } from '../crafts/index.js';
+import { under } from '../surface/surface.js';
+const ROW = 35 * 3, // three lines for each bone of the people's body
+  STICKS = BONES, PAIR = BONES + 2, // their poles and their skis, left and right; what he does not have hangs on bones that are nothing
+  SOLE = 0.041, // their skis are modelled that far under the boot, his begin at it
   TICK = 1 / 120,
   { min: least, max: most, hypot, floor, abs, exp } = Math,
   ease = (r, dt) => 1 - exp(-r * dt),
@@ -22,15 +27,15 @@ export class Body {
   #f = new THREE.Vector3();
   #s = new THREE.Vector3();
   #now = {};
-  constructor(t, near, ground) {
+  raised = 0;
+  /** snow: the ground with the drifts of the wind on it, as it is drawn (play.afoot); the runs are written over the survey under them. */
+  constructor(t, near, ground, snow = ground) {
+    this.snow = snow;
     const f = (this.figure = new Figure(true));
     f.dress.cloth = f.dress.snow = { update() {} };
-    this.rider = {
-      pos: new THREE.Vector3(), vel: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), ground, grounded: true, heading: 0, edge: 0, roll: 0, slip: 0, drift: 0, tweak: 0, skid: 0, charge: 0, push: 0, load: 1, g: 1, low: 0,
-      compress: 0, strain: 0, stumble: 0, stumbleSide: 1, air: 0, spinRate: 0, flip: 0, flipRate: 0, grab: 0, grabKind: '', landing: null, crash: 0, sink: 0, input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 },
-    };
+    this.rider = new Rider(ground); // only carried along the run, never let ride
+    this.rider.sink = 0;
     this.flight = { time: 9 };
-    this.rider.tilt = new THREE.Quaternion();
     this.cork = new Cork();
     this.map = Object.assign(new THREE.DataTexture(new Float32Array(2 * ROW * 4), ROW, 2, THREE.RGBAFormat, THREE.FloatType), { needsUpdate: true, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const bones = attribute('bones', 'uvec4'),
@@ -66,7 +71,8 @@ export class Body {
   /** The body at that moment of the run. dt: seconds since the last picture. */
   pose(way, time, dt) {
     const { rider: r, figure } = this,
-      o = this.#now;
+      o = this.#now, craft = CRAFTS[way.run?.craft] ?? CRAFTS.board;
+    if (this.fresh || r.craft !== craft) r.mount(craft);
     // The body measures its push from whole steps of the ride, as the real one gives them.
     way.at(floor(time / TICK) * TICK, o);
     const step = least(most(dt, 1e-3), 0.05),
@@ -91,6 +97,8 @@ export class Body {
     r.landing = o.flies ? this.flight : null;
     this.flight.time = o.flies ? way.lands(time) : 9;
     way.at(time, o);
+    r.heading = o.heading;
+    if (craft.seems) under(r.ground, o.x, o.z, r.under), craft.seems(r, step, o.turning, o.back); // what the few numbers do not say, worked out
     // The same turn the game gives the real board.
     const a = o.heading + o.slip, f = this.#f.set(Math.sin(a), 0, -Math.cos(a));
     f.addScaledVector(r.normal, -f.dot(r.normal)).normalize();
@@ -99,7 +107,12 @@ export class Body {
     if (o.flies) this.cork.step(r, dt);
     else if (this.cork.on) this.cork.clear(), r.tilt.identity();
     this.#q.premultiply(r.tilt);
-    figure.update(r, this.#p.set(o.x, o.y, o.z), this.#q, dt, time);
+    // He rides over the mounds one sees, as the rider does (`carries` in src/wobble/game.js), or his skis run under them.
+    const v = r.vel.length(), late = 1 / (3 + v / 0.7), over = d => this.snow.height(d.x, d.z) - r.ground.height(d.x, d.z);
+    let goal = 0;
+    if (!o.flies) for (const k of [-0.55, 0, 0.55]) goal += over(this.#s.set(o.x + o.vx * late + Math.sin(a) * k, 0, o.z + o.vz * late - Math.cos(a) * k)) / 3;
+    this.raised = this.fresh ? goal : this.raised + (goal - this.raised) * ease(o.flies ? 1.5 : 1 / late, dt);
+    figure.update(r, this.#p.set(o.x, o.y + this.raised, o.z), this.#q, dt, time);
     this.#write();
     return o;
   }
@@ -118,11 +131,16 @@ export class Body {
       m = this.#m,
       e = m.elements;
     if (!this.fresh) d.copyWithin(4 * ROW, 0, 4 * ROW), this.was.value.copy(this.place.value);
-    for (let i = 0; i < BONES; i++) {
-      const b = figure.bones[i], k = 12 * i;
-      m.compose(this.#n.copy(b.position).applyQuaternion(root.quaternion), this.#turn.multiplyQuaternions(root.quaternion, b.quaternion), b.scale);
+    const put = (i, b, up = 0) => {
+      const k = 12 * i;
+      this.#n.set(0, up, 0).applyQuaternion(b.quaternion).add(b.position).applyQuaternion(root.quaternion);
+      m.compose(this.#n, this.#turn.multiplyQuaternions(root.quaternion, b.quaternion), b.scale);
       for (let r = 0; r < 3; r++) (d[k + 4 * r] = e[r]), (d[k + 4 * r + 1] = e[4 + r]), (d[k + 4 * r + 2] = e[8 + r]), (d[k + 4 * r + 3] = e[12 + r]);
-    }
+    }, skis = figure.skiing, none = i => d.fill(0, 12 * i, 12 * i + 12);
+    for (let i = 0; i < BONES; i++) skis && (i === BOARD || i >= BIND) ? none(i) : put(i, figure.bones[i]);
+    for (let i = 0; i < 2; i++)
+      if (skis) put(STICKS + i, figure.bones[POLE + i]), put(PAIR + i, figure.bones[SKI + 3 * i], SOLE);
+      else none(STICKS + i), none(PAIR + i);
     this.place.value.copy(root.position);
     if (this.fresh) d.copyWithin(4 * ROW, 0, 4 * ROW), this.was.value.copy(this.place.value);
     this.fresh = false;

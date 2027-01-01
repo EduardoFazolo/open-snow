@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { under } from './surface/surface.js';
 // Walking and running on snow. Four things turn or move one after the other, as in a body: the eyes (`yaw`) at once, the hips (`body`) with
 // weight, a foot only while it is lifted, and the ground never. A foot that stands keeps its place in the world until it is lifted.
 // Every boot contact is an event with a side, a place and a weight for prints, spray and sound.
@@ -59,6 +60,18 @@ export class Walker {
     this.stand();
     this.#head(0);
   }
+  /** Down on his feet with the speed he comes with: he runs it out, hurried steps at first, and only then is it he who says how fast. */
+  land(x, z, yaw, vel) {
+    this.place(x, z, yaw);
+    this.vel.set(vel.x, 0, vel.z);
+    this.speed = Math.hypot(vel.x, vel.z);
+    this.body = this.#aim = this.speed > 1 ? Math.atan2(vel.x, -vel.z) : yaw;
+    this.run = smooth(this.speed, 2, 2.7);
+    this.coast = clamp(this.speed / 4, 0, 1.6);
+    this.stand();
+  }
+  coast = 0; // s: how long he still runs out a landing
+  quick = 1; // how much faster he runs than in boots and with a board under his arm
   /** Both boots under him at once, without a step: a new place, or getting up from his knees. */
   stand() {
     this.standing = true;
@@ -69,8 +82,10 @@ export class Walker {
   /** How far a boot goes in: a firm piste barely gives, wind-packed snow takes a boot, deep powder the shin. */
   depthAt(x, z) {
     // On a real day the snow itself knows. Even where it is firm a sole prints a finger's breadth, on ice next to nothing.
-    const snow = this.ground.snow?.at(x, z);
-    if (snow) return Math.min(Math.max(snow.loose, 0.016 * (1 - 0.8 * snow.ice) * (1 - snow.bare)), 0.45);
+    if (this.ground.snow) {
+      const on = under(this.ground, x, z);
+      return Math.min(Math.max(on.loose, 0.016 * (1 - 0.8 * on.ice) * (1 - on.dry)), 0.45);
+    }
     const way = this.ground.ways?.(x, z);
     if (way === 2) return 0;
     const g = way ? 0.8 : this.ground.surface(x, z, 0),
@@ -85,7 +100,7 @@ export class Walker {
     // Uphill every metre costs more, a little downhill helps, steep down he holds back. Deep snow costs more again, but he never crawls.
     const hill = rise > 0 ? 1 / (1 + 0.95 * rise) : 1 + 0.35 * Math.min(-rise, 0.25) - 0.45 * clamp(-rise - 0.3, 0, 0.7),
       snow = 1 - clamp((depth - 0.016) * 1.9, 0, 0.3);
-    return Math.max((run ? RUN : WALK) * hill * snow, run ? 2.4 : 1.1);
+    return Math.max((run ? RUN * this.quick : WALK) * hill * snow, run ? 2.4 : 1.1);
   }
   step(dt) {
     const { pos, vel, input, ground } = this,
@@ -109,7 +124,8 @@ export class Walker {
     // His way follows within a tenth of a second, as hard as legs push: 14 m/s² off, 11 to a stop.
     let ax = (way.x + n.x * steep - vel.x) * ease(1 / LAG, dt),
       az = (way.z + n.z * steep - vel.z) * ease(1 / LAG, dt);
-    const most = (top > this.speed ? 14 : 11) * dt,
+    this.coast = Math.max(0, this.coast - dt);
+    const most = (top > this.speed ? 14 : this.coast ? 4.6 : 11) * dt,
       a = Math.hypot(ax, az);
     if (a > most) (ax *= most / a), (az *= most / a);
     vel.x += ax;
@@ -344,7 +360,7 @@ export class Walker {
   }
   #emit(type, side) {
     const f = this.feet[side],
-      snow = this.ground.snow?.at(f.x, f.z);
+      snow = this.ground.snow && under(this.ground, f.x, f.z);
     this.events.push({
       type,
       side,
@@ -354,7 +370,7 @@ export class Walker {
       heading: f.heading ?? this.yaw,
       depth: f.depth,
       groomed: snow ? Math.max(snow.hard, snow.ice) * (1 - snow.fresh) : Math.max(this.ground.surface(f.x, f.z, 0), Math.min(this.ground.ways?.(f.x, f.z) ?? 0, 1), 0.7 * (1 - smooth(this.ground.beside?.(f.x, f.z) ?? 99, 1.5, 8))),
-      bare: snow ? snow.bare > 0.5 : this.ground.ways?.(f.x, f.z) === 2,
+      bare: snow ? snow.dry > 0.5 : this.ground.ways?.(f.x, f.z) === 2,
       ice: snow?.ice ?? 0,
       speed: this.speed,
       run: this.run,

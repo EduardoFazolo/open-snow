@@ -36,7 +36,7 @@ It was made on a MacBook Pro with an M3 Pro, where the full picture runs at abou
 
 ## Keys
 
-| On the board | |
+| Board & skis | |
 |---|---|
 | A D | carve |
 | W, S | let it run, brake |
@@ -44,7 +44,7 @@ It was made on a MacBook Pro with an M3 Pro, where the full picture runs at abou
 | Space | jump, grab in the air |
 | V | through the rider's own eyes |
 | R, Tab | back a little way, back to where this run began |
-| X | board off or on |
+| X | walk/board/skis |
 | F | take the lift, get off |
 
 | On foot | |
@@ -72,7 +72,7 @@ Currently, this repo is closer to SnowSlop than a Snow Trip Simulator, there's a
 - [ ] Faster loading
 - [ ] Resort Creation Pipeline
 - [x] Volumetric Clouds
-- [ ] ADD SKIS
+- [x] ADD SKIS
 - [ ] Add some other sports (skydive, wingsuit, paragliding, etc)
 - [ ] MMO mode / private mode and all that comes with it: invite links, layered lobbies, and so on. I think we can aim for hundreds of simultaneous players in the same mountain? Who knows.
 - [ ] VR mode (and optional camera body track?)

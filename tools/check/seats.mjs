@@ -35,6 +35,12 @@ export function listen() {
   };
   window.dice = () => (seed = 7);
 }
+/** What kind of snow lies round him at this hour (src/snow/state.js). The game asks for it in its own loop, which rests while a check draws the pictures: without this every seat had the kinds of the title screen, no ice, no fresh run, no slush. */
+export const kinds = () => {
+  const S = game.snowState, P = game.play, step = (dt, hour) => S.step(dt, { hour, x: P.at.x, z: P.at.z, day: 'clear' });
+  let now = 12;
+  window.KINDS = { set(hour) { if (!S) return; now = hour; P.ground.snow = S; for (let i = 0; i < 700; i++) step(0.001, now); game.terrain.ice.follow(S); }, on(dt) { if (!S) return; step(dt, now); game.terrain.ice.follow(S); } };
+};
 export async function seat([name, s]) {
   const g = game, P = g.play, raf = () => new Promise(requestAnimationFrame), air = globalThis.newSnow?.layers ? globalThis.newSnow : null, airs = air?.layers,
     settle = async n => { for (let i = 0; i < 400 && (i < n || g.terrain.walls?.waiting || g.terrain.tick.value !== 60); i++) await one(); },
@@ -76,6 +82,7 @@ export async function seat([name, s]) {
     P.figure.root.visible = false;
     hold();
     g.setHour(s[5]);
+    KINDS.set(s[5]);
   }
   P.paused = true;
   g.resort.update(0, g.cam.position, g.cam);

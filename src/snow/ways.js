@@ -66,6 +66,11 @@ export function inside(map, meta, x, z) {
   }
   return deep;
 }
+/** Does the plough leave a heap here? Beside a street it keeps for wheels, its foot at most half a metre in; never where people walk, never out in snow nobody clears. A bare road has its banks instead (src/resort/banks.js). */
+export function heaps(map, meta, x, z) {
+  const { bare, way, stone, path } = inside(map, meta, x, z);
+  return bare < -5 && way > Math.max(path, stone) && way < 0.5 && way > -2.6 && Math.max(path, stone) < -0.8;
+}
 /** How much of a place is street, 0..1: 1 on bare asphalt and swept stone, 0.75 on snow pressed firm, fading out over three metres beside it. No drift of the wind lies there (src/wobble/). The same in both languages. */
 export function firm(map, meta, x, z) {
   const { way, bare, stone } = inside(map, meta, x, z), s = d => { const t = Math.min(Math.max((d + 3) / 3.3, 0), 1); return t * t * (3 - 2 * t); };

@@ -31,6 +31,10 @@ const COAT = [[-0.103, 0.143, 0.197, -0.005], [-0.08, 0.161, 0.218, -0.009], [-0
 // The hood lies on his back as a flat bag, open at the top.
 const BAG = [[0.255, 0.022, 0.075, -0.205], [0.32, 0.045, 0.142, -0.194], [0.38, 0.066, 0.174, -0.168], [0.44, 0.087, 0.17, -0.157], [0.5, 0.1, 0.174, -0.127], [0.55, 0.082, 0.166, -0.106]];
 const between = (a, b, y0, y1) => y => { const t = smooth(y, y0, y1); return [a, b, 0, 1 - t, t, 0]; };
+/** Trousers for skis close round the hard boot: how far from the middle of the leg they may hang there, by the height over the ankle, metres. Wide as over a snowboard boot they stood out like bells over a shaft half as thick. */
+const OVER = [[0.045, 0.092], [0.18, 0.096], [0.25, 0.103], [0.32, 0.114], [0.42, 0.14], [0.52, 0.2]];
+const STACK = 0.3; // and of the cloth that lies in folds on a soft boot, this much
+const over = y => { let i = 1; while (i < OVER.length - 1 && OVER[i][0] < y) i++; const [a, b] = [OVER[i - 1], OVER[i]]; return a[1] + (b[1] - a[1]) * clamp((y - a[0]) / (b[0] - a[0]), 0, 1); };
 /** U nodes around, R rows from the open end up. wide, long: cloth to spare. hold: how much it keeps to the shape it was sewn in. free: how far it can leave the body. press: how firmly the wind lays it on the side it blows on. */
 export const PIECES = [
   ...[3, 5].map((b, i) => ({
@@ -136,6 +140,11 @@ export class Cloth {
   constructor(o = 'own') {
     this.wear(o);
   }
+  /** What the trousers hang over: soft boots in their bindings, or ski boots, round which their legs are drawn in (`OVER`). */
+  boots(hard) {
+    for (let i = 0; i < 2; i++) this.tubes[i][3] = hard ? [29 + i, 0.1, 0.31, 0.088, 0.066, 0.084, 0.068, -0.006] : PIECES[i].tubes[3];
+    if (this.hard !== hard) Object.assign(this, this.cuts[+hard], { hard, fresh: true });
+  }
   /** Cut the nets for an outfit of the wardrobe: its name, or the outfit itself. */
   wear(o) {
     if (this.worn === o) return;
@@ -144,7 +153,7 @@ export class Cloth {
     const at = new Float64Array(COUNT * 3), who = new Uint8Array(COUNT * 3), share = new Float64Array(COUNT * 3), A = [], B = [], L = [], S = [], C = [];
     this.hold = new Float64Array(COUNT);
     this.free = new Float64Array(COUNT);
-    const tall = new Float64Array(COUNT), broad = new Float64Array(COUNT);
+    const tall = new Float64Array(COUNT), broad = new Float64Array(COUNT), slim = new Float64Array(COUNT).fill(1), high = new Float64Array(COUNT), H = []; // the last three: the same cloth cut for skis
     let base = 0;
     // The jacket hangs over the trousers: what they are wider and lower than the everyday ones, it keeps off thighs and seat.
     const room = (bone, y) => { const [d, e] = [o, 'own'].map(o => { const d = [0.1, y, 0.1, 0, 0, 0, 0, 0, 0, bone, 0, 0]; cut(o, d); return d; }); return [max(0, d[0] - e[0]), max(0, d[2] - e[2]), max(0, e[1] - d[1])]; };
@@ -154,7 +163,7 @@ export class Cloth {
       return [t[0], t[1] - low[2], t[2] - high[2], t[3] + low[0], t[4] + low[1], t[5] + high[0], t[6] + high[1], t[7]];
     }));
     for (const [g, p] of PIECES.entries()) {
-      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0, stack = 0 } = garment(o, part).cut, long = r => p.long + spare + (g < 2 ? stack * (1 - smooth(r, 1, 4)) : 0), { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, g < 2 ? 1.6 : 0) : stiff); // its open end is sewn double
+      const part = g < 2 ? 'trousers' : 'jacket', { loose = 1, spare = 0, stack = 0 } = garment(o, part).cut, long = (r, more = 1) => p.long + spare + (g < 2 ? more * stack * (1 - smooth(r, 1, 4)) : 0), { stiff, weight } = fabricOf(o, part), firm = r => (r < 2 ? max(1, 2 * stiff, g < 2 ? 1.6 : 0) : stiff); // its open end is sewn double
       this.light[g] = 1 / weight;
       p.base = base;
       const dy = (p.y1 - p.y0) / (p.R - 1);
@@ -172,20 +181,27 @@ export class Cloth {
           this.hold[i] = longer(keeps < 0.05 ? keeps * min(1, firm(r)) : min(1, keeps), 4); // limp cloth falls onto him, it does not stand round him
           this.free[i] = p.free(y) * loose;
         }
-      const link = (r, c, r2, c2, slack, stretch, squeeze) => {
+      if (g < 2) for (let r = 0; r < p.R; r++) {
+        let wide = 0;
+        for (let c = 0; c < p.U; c++) wide += hypot(at[3 * (base + r * p.U + c)], at[3 * (base + r * p.U + c) + 2]) / p.U;
+        slim.fill(min(1, over(p.y0 + r * dy) / wide), base + r * p.U, base + (r + 1) * p.U);
+      }
+      const apart = (i, j) => hypot(at[3 * i] * slim[i] - at[3 * j] * slim[j], at[3 * i + 1] - at[3 * j + 1], at[3 * i + 2] * slim[i] - at[3 * j + 2] * slim[j]);
+      const link = (r, c, r2, c2, slack, stretch, squeeze, onSkis = slack) => {
         if (r2 >= p.R) return;
         const i = base + r * p.U + (c % p.U), j = base + r2 * p.U + ((c2 + p.U) % p.U);
         if (this.hold[i] > 0.99 && this.hold[j] > 0.99) return;
         A.push(3 * i), B.push(3 * j), S.push(stretch), C.push(longer(squeeze, 2));
         L.push(hypot(at[3 * i] - at[3 * j], at[3 * i + 1] - at[3 * j + 1], at[3 * i + 2] - at[3 * j + 2]) * slack);
+        H.push(g < 2 ? apart(i, j) * onSkis : L.at(-1));
       };
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
           const s = firm(r), crisp = min(0.8, p.soft * s), wide = 1 + (p.wide - 1) * (p.bell ? 1 + p.bell * (1 - smooth(r, 0, 4)) : smooth(r, 0, 2));
           link(r, c, r, c + 1, wide, 0.9, crisp);
-          link(r, c, r + 1, c, long(r), 0.9, crisp);
-          link(r, c, r + 1, c + 1, (wide + long(r)) / 2, 0.35, crisp / 3);
-          link(r, c, r + 1, c - 1, (wide + long(r)) / 2, 0.35, crisp / 3);
+          link(r, c, r + 1, c, long(r), 0.9, crisp, long(r, STACK));
+          link(r, c, r + 1, c + 1, (wide + long(r)) / 2, 0.35, crisp / 3, (wide + long(r, STACK)) / 2);
+          link(r, c, r + 1, c - 1, (wide + long(r)) / 2, 0.35, crisp / 3, (wide + long(r, STACK)) / 2);
           link(r, c, r + 2, c, 0.8, 0, min(0.6, 0.22 * s)); // stiff enough not to fold sharply between two rows
           link(r, c, r, c + 2, 0.72, 0, min(0.5, 0.18 * s));
         }
@@ -193,6 +209,7 @@ export class Cloth {
         for (let c = 0; c < p.U; c++) {
           const i = base + r * p.U + c, u = r < p.R - 1 ? i + p.U : i, d = r ? i - p.U : i, l = base + r * p.U + ((c + p.U - 1) % p.U), j = base + r * p.U + ((c + 1) % p.U);
           tall[i] = 1 / (len(3 * u, 3 * d, at) * long(r));
+          high[i] = 1 / (len(3 * u, 3 * d, at) * long(r, STACK));
           broad[i] = 1 / ((len(3 * i, 3 * l, at) + len(3 * i, 3 * j, at)) * p.wide);
         }
       base += p.U * p.R;
@@ -205,12 +222,15 @@ export class Cloth {
       return 4 * kind[e] + (across ? (kind[e] === 2 ? (c >> 1) & 1 : c & 1) : 2 + (kind[e] === 2 ? (r >> 1) & 1 : r & 1));
     });
     const order = A.map((_, e) => e).sort((x, y) => team[x] - team[y] || colour[x] - colour[y] || x - y);
-    for (const list of [A, B, L, S, C]) list.splice(0, list.length, ...order.map(e => list[e]));
+    for (const list of [A, B, L, S, C, H]) list.splice(0, list.length, ...order.map(e => list[e]));
     this.runs = TEAMS.map((_, t) => {
       const of = k => kind.filter((v, e) => team[e] === t && v <= k).length, first = team.filter(v => v < t).length;
       return [first, first + of(0), first + of(1), first + of(2)]; // where its links begin, and where cloth, slant and stiffness end
     });
-    Object.assign(this, { tall, broad, at, who, share, a: Int32Array.from(A), b: Int32Array.from(B), rest: Float64Array.from(L), pull: Float64Array.from(S), push: Float64Array.from(C) });
+    const { hold, free } = this;
+    this.cuts = [{ rest: Float64Array.from(L), tall, broad, hold, free }, { rest: Float64Array.from(H), tall: high, broad: broad.map((v, i) => v / slim[i]), hold: hold.map((v, i) => (slim[i] < 1 ? 0.3 * v : v)), free: free.map((v, i) => v + 0.15 * (1 - slim[i])) }];
+    this.hard ??= false;
+    Object.assign(this, this.cuts[+this.hard], { at, who, share, a: Int32Array.from(A), b: Int32Array.from(B), pull: Float64Array.from(S), push: Float64Array.from(C) });
     this.wa = Float64Array.from(A, (i, e) => (this.hold[i / 3] > 0.99 ? 0 : this.hold[B[e] / 3] > 0.99 ? 1 : 0.5));
     this.wb = Float64Array.from(B, (j, e) => (this.hold[j / 3] > 0.99 ? 0 : this.hold[A[e] / 3] > 0.99 ? 1 : 0.5));
   }

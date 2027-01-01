@@ -19,6 +19,10 @@ export const SEGMENTS = [13, 28, 14, 15, 8, 10, 7, 9, 11, 12, 4, 6, 3, 5, 1, 2, 
 export const BIND = 29; // + side: the bindings, screwed to the board
 export const BONES = 31;
 export const TIP = 31; // + 4 * side + finger: the outer half of each finger. Only the drawn rider has them; nobody else's body knows these bones
+export const SKI = 39; // + 3 * side: a ski under its boot, + 1 its front half, + 2 its rear half, which bend (src/motion/skigear.js)
+export const POLE = 45; // + side
+export const THUMB = 47; // + side: lies along the hand; round the grip of a pole it closes over the fingers
+export const DRAWN = 49; // bones of the drawn rider
 
 const v = (x, y, z) => Object.freeze(new Vector3(x, y, z));
 // Origins of the segments: pelvis, belly and chest all at the middle of the hips when upright; shin at the ankle, thigh 0.42 below the

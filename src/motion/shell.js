@@ -26,6 +26,7 @@ const smoothAt = (map, at, size = SIZE) => {
 // Folds. Four families of them lie ready in every cloth: rings, long pleats and the two diagonals. Which ones are seen, and how deep, is up to how the net is
 // squeezed there, so they come in the bent elbow and go when the arm is straight. They belong to the cloth and never swim over it.
 const folds = sewn.folds(), crumple = sewn.crumple(), strains = new THREE.DataTexture(new Float32Array(SHEET.width * SHEET.height * 4), SHEET.width, SHEET.height, THREE.RGBAFormat, THREE.FloatType);
+export { crumple };
 strains.minFilter = strains.magFilter = THREE.LinearFilter;
 strains.needsUpdate = true;
 /** The fabric of each part of him, three lines a part: weave, grain, size, roughness; fuzz, depth of folds, height of quilting, its tubes to a row of the net; crispness, sheen, pull of the seams, light through it. */

@@ -1,6 +1,7 @@
 // The sound of a ride that was written down with STATES=ride.json by clip.mjs, made again with the present engine and mix. No graphics, no waiting.
 //   TWEAK='a.mix.layers.silk = -20' tries something on the engine (a) without changing the game
 //   HUSH=sound,sound leaves these out
+//   OLD=shots/old makes it with the engine that lies there (the version before: git archive <commit> src mountains site | tar -x -C shots/old)
 //   VOICES=voices.json writes down who sounds when, and how loud
 //   node tools/feel/hear.mjs <port> ride.json out.wav [sound,sound: only these]     FROM=20 TO=60: only these seconds
 import puppeteer from '../chrome.mjs';
@@ -31,8 +32,8 @@ await p.evaluate(
   process.env.HUSH?.split(',') ?? [],
   process.env.TWEAK ?? '',
 );
-const pcm = await p.evaluate(async () => {
-  const { GameAudio } = await import('/src/sound/engine.js'),
+const pcm = await p.evaluate(async old => {
+  const { GameAudio } = await import(`${old}/src/sound/engine.js`),
     S = window.S,
     rate = 48000,
     lead = 2,
@@ -101,7 +102,7 @@ const pcm = await p.evaluate(async () => {
   let t = '';
   for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768));
   return btoa(t);
-});
+}, process.env.OLD ? `/${process.env.OLD}` : '');
 if (process.env.VOICES) writeFileSync(process.env.VOICES, JSON.stringify(await p.evaluate(() => window.voices)));
 await b.close();
 spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', '-', out], {

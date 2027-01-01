@@ -9,7 +9,7 @@
 import puppeteer from '../chrome.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { SEATS, differ, listen, seat } from './seats.mjs';
+import { SEATS, differ, kinds, listen, seat } from './seats.mjs';
 const [, , port, name, old, only, query = ''] = process.argv,
   dir = `shots/same_${name}`;
 mkdirSync(dir, { recursive: true });
@@ -21,6 +21,7 @@ p.on('console', m => m.type() === 'error' && (bad++, console.log('said:', m.text
 await p.evaluateOnNewDocument(listen);
 await p.goto(`http://localhost:${port}/?test&scale=1&day=clear${query}`);
 await p.waitForFunction('window.game?.ready', { timeout: 90000 });
+await p.evaluate(kinds);
 for (const [n, s] of Object.entries(SEATS)) {
   if (only && !only.split(',').includes(n)) continue;
   const file = await p.evaluate(seat, [n, s]), was = (old?.split(',') ?? []).map(o => `shots/same_${o}/${n}.png`).filter(existsSync);

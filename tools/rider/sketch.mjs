@@ -9,7 +9,7 @@ const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.sk
 const COLOR = b => (b === 0 ? [70, 120, 130] : b < 3 ? [95, 95, 100] : b === 3 || b === 5 ? [120, 122, 130] : b === 4 || b === 6 || b === 13 ? [75, 88, 110] : b === 15 ? [225, 222, 212] : b === 11 || b === 12 || (b >= 18 && b < 26) ? [35, 35, 40] : b === 7 || b === 8 ? [225, 120, 60] : [205, 85, 40]);
 let w = 390;
 const h = 330, V = () => new THREE.Vector3();
-function png(rgb, wide, high) {
+export function png(rgb, wide, high) {
   const raw = Buffer.alloc((wide * 3 + 1) * high);
   for (let y = 0; y < high; y++) rgb.copy(raw, y * (wide * 3 + 1) + 1, y * wide * 3, (y + 1) * wide * 3);
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -71,6 +71,7 @@ export function sheet(fall, view, every) {
       const a = 3 * F[t], b = 3 * F[t + 1], d = 3 * F[t + 2], ux = at[b] - at[a], uy = at[b + 1] - at[a + 1], uz = at[b + 2] - at[a + 2], vx = at[d] - at[a], vy = at[d + 1] - at[a + 1], vz = at[d + 2] - at[a + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1, s = 0.55 + 0.35 * Math.max(0, (nx * sun.x + ny * sun.y + nz * sun.z) / l) + (0.12 * ny) / l, o = COLOR(I.getX(F[t]));
       const bone = I.getX(F[t]), arm = (bone > 6 && bone < 13) || (bone > 17 && bone < 26);
+      if (fall.bare && (bone === 0 || bone > 28)) continue; // he flies, without a board
       if (fall.only && !(arm || (deck && (bone < 3 || bone > 28)))) continue;
       if (fall.only && arm && gone[+(bone === 9 || bone === 10 || bone === 12 || bone > 21)]) continue; // first person: what the interior material of src/figure.js leaves
       if (fall.only && nx * (at[a] - cam.position.x) + ny * (at[a + 1] - cam.position.y) + nz * (at[a + 2] - cam.position.z) > 0) continue; // only front sides

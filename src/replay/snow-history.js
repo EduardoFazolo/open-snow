@@ -27,7 +27,7 @@ export const fitted = code => {
   return out;
 };
 const header = /* wgsl */ `
-struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, broken: f32, kept: f32, c: f32 }
+struct Strip { origin: vec2f, pixel: f32, lumps: f32, dims: vec2f, offset: vec2i, west: vec2f, scraped: f32, tracked: f32, calm: f32, broken: f32, kept: f32, combed: f32 }
 @group(0) @binding(0) var<uniform> strip: Strip;
 `;
 const paint =
@@ -38,6 +38,7 @@ const paint =
 @vertex fn quad(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {
   return vec4f(f32((i<<1u)&2u)*2.0-1.0,f32(i&2u)*2.0-1.0,0,1);
 }
+fn combed(b:f32,left:f32)->f32 { return select(b,0.1*left+0.9*min(1.0,b),strip.combed>0.5); } // left: how much of the ribs still stands. See looseOf
 @fragment fn groom(@builtin(position) p:vec4f) -> @location(0) vec4f {
   var h=0.0; LUMPS
   if (strip.pixel<0.02) {
@@ -54,6 +55,7 @@ const paint =
       h*=smoothstep(0.35,0.80,textureSampleLevel(survey,tile,(strip.origin+(p.xy-1.0)*strip.pixel-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY,0.0).x);
     }
   }
+  if (strip.calm>0.0) { h=0.0; } // free riding: the ribs are drawn dot by dot in wbCombed (src/wobble/look.js), here only stands where they are left
   let pile=bank(strip.origin+(p.xy-1.0)*strip.pixel);
   // Free riding: green says how much broken snow lies here. 0.75 is what the ground itself holds (src/snow/chop.js), 0.5 swept clean, 1 thrown up at an edge.
   if(strip.broken>0.0){BROKEN return vec4f(0.36+min(0.0,pile.x)*10.0,min(1.0,0.75+pile.y),max(0.0,pile.x-max(0.0,pile.x-0.043)*0.88)/0.095,max(0.0,pile.x-0.043)*0.88/0.31);}
@@ -283,15 +285,20 @@ const finish =
 @group(0) @binding(2) var dst: texture_storage_2d<rgba8unorm,write>;
 // Preserve the fine profile in red throughout blending. Blue and
 // alpha hold the loose and compacted parts of the bank in metres.
+// While the groomer's ribs still stand (strip.combed) the first tenth of blue says how much of them is left: 0.1 on what nobody has ridden, and every track takes it away with everything else it covers. Above it lies loose snow as ever.
+fn looseOf(b:f32)->f32 { return select(b,max(0.0,b-0.1)/0.9,strip.combed>0.5); }
+fn ribsLeft(b:f32)->f32 { return select(0.0,clamp(b*10.0,0.0,1.0),strip.combed>0.5)*strip.kept; }
+// The finished pictures tell it a little below the middle of alpha, where nothing broken lies.
+fn told1(green:f32,b:f32)->f32 { return green-0.06*ribsLeft(b)*(1.0-smoothstep(0.50,0.56,green)); }
 fn heightAt(i:vec2i)->f32 {
   let a=textureLoad(src,i,0);
   // Broken snow lies two or three centimetres thick on the packed ground: where a track swept it aside it ends in a little wall, one side in the sun, the other in shade.
-  return ((a.x-0.36)*0.1-0.21*max(0.0,0.498-a.y)+a.z*0.095+a.w*0.31+min(strip.broken*8.0,1.0)*0.010*clamp(a.y-0.5,0.0,0.3))*strip.kept;
+  return ((a.x-0.36)*0.1-0.21*max(0.0,0.498-a.y)+looseOf(a.z)*0.095+a.w*0.31+min(strip.broken*8.0,1.0)*0.010*clamp(a.y-0.5,0.0,0.3))*strip.kept;
 }
 @compute @workgroup_size(8,8) fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1;
   let dh=vec2f(heightAt(i+vec2i(1,0))-heightAt(i-vec2i(1,0)),heightAt(i+vec2i(0,1))-heightAt(i-vec2i(0,1)));
-  let h=vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept));
+  let h=vec2f((heightAt(i)+0.04)*2.5,mix(0.5,told1(textureLoad(src,i,0).y,textureLoad(src,i,0).z),strip.kept));
   textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(0.502+dh*(0.5/strip.pixel),h));
 }
 @compute @workgroup_size(8,8) fn down(@builtin(global_invocation_id) id:vec3u){
@@ -321,11 +328,11 @@ fn pieces(c:vec2i,p:vec2f,much:f32)->f32{
   return max(0.0,max(max(small*0.058,tiny*0.092),max(large*0.14,strewn*0.040)));
 }`;
 // In the three wider maps the same pieces lie at the same place: as heights only, their lean is drawn sharper than any map (wbPieces in src/wobble/look.js). So he sees the real snow far beyond the near map, and nothing turns into something else as he comes.
-const wider = finish.replace('vec2f((heightAt(i)+0.04)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))', 'vec2f((heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,clamp(2.2*(mix(0.5,textureLoad(src,i,0).y,strip.kept)-0.5),0.0,1.0))*strip.kept+LOW)*2.5,mix(0.5,textureLoad(src,i,0).y,strip.kept))').replace('LOW', LOW) + lie;
+const wider = finish.replace('vec2f((heightAt(i)+0.04)*2.5,mix(0.5,told1(textureLoad(src,i,0).y,textureLoad(src,i,0).z),strip.kept))', 'vec2f((heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,clamp(2.2*(mix(0.5,textureLoad(src,i,0).y,strip.kept)-0.5),0.0,1.0))*strip.kept+LOW)*2.5,mix(0.5,told1(textureLoad(src,i,0).y,textureLoad(src,i,0).z),strip.kept))').replace('LOW', LOW) + lie;
 // Under the snow of wobble-fx (src/wobble/) a track is real shape: the finest map holds heights in metres, and the snow of that map is made on top of it. x: height, y: how much broken snow lies there, z: how much of the groomer's work is left.
 const shape = finish.replace('rgba8unorm,write', 'rgba16float,write').replace(/fn gradient\([\s\S]*?\n}/, `fn gradient(@builtin(global_invocation_id) id:vec3u){
   let i=vec2i(id.xy)+1; let green=mix(0.5,textureLoad(src,i,0).y,strip.kept);
-  let much=clamp(2.2*(green-0.5),0.0,1.0); textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,much)*strip.kept,much,clamp(2.2*(0.5-green),0.0,1.0),0.0));
+  let much=clamp(2.2*(green-0.5),0.0,1.0); textureStore(dst,(strip.offset+vec2i(id.xy))%vec2i(textureDimensions(dst)),vec4f(heightAt(i)+pieces(strip.offset+vec2i(id.xy),strip.origin+(vec2f(id.xy)+0.5)*strip.pixel,much)*strip.kept,much,ribsLeft(textureLoad(src,i,0).z)*(1.0-smoothstep(0.02,0.15,much)),0.0));
 }
 ${lie}`);
 // Broken lumps on a run, laid down before anybody rides: every track that comes after sweeps them aside. Where they lie: along the edges of the run, in heaps with clean snow between, hardly any on a steep bank.
@@ -340,12 +347,12 @@ const lumps = {
   ].reduce((all, [was, now]) => { if (!all.includes(was)) throw new Error('snow-banks.js has changed: ' + was); return all.replace(was, now); }, code),
   // Every hour more of the groomer's work is ridden to crumbs, first here, then there; they roll off a steep bank.
   BROKEN: `let here=strip.origin+(p.xy-1.0)*strip.pixel; let place=textureSampleLevel(survey,tile,(here-2.0*floor(strip.origin*0.5)+SPARE)/SURVEY,0.0);
-    let wide=textureSampleLevel(clods,tile,here.yx/47.0,0.0); let hand=textureSampleLevel(clods,tile,here/9.0,1.0); let thick=smoothstep(0.0,0.75,strip.broken*2.0-0.55*wide.w-0.20*hand.w)*smoothstep(0.22,1.0,place.x+0.30*(hand.w-0.5)+0.25*(wide.z-0.5))*(1.0-smoothstep(0.55,0.95,place.y*1.16));
+    let wide=textureSampleLevel(clods,tile,here.yx/47.0,0.0); let hand=textureSampleLevel(clods,tile,here/9.0,1.0); let thick=smoothstep(0.0,0.75,strip.broken*1.55-0.90*wide.w-0.35*hand.w)*smoothstep(0.22,1.0,place.x+0.30*(hand.w-0.5)+0.25*(wide.z-0.5))*(1.0-smoothstep(0.55,0.95,place.y*1.16));
     let far2=textureSampleLevel(clods,tile,vec2f(here.x*0.8-here.y*0.6,here.x*0.6+here.y*0.8)/131.0,0.0); let stretch=0.34+0.82*smoothstep(0.38,0.62,0.45*far2.w+0.35*wide.z+0.20*hand.z);
-    let before=older(here)*smoothstep(0.02,0.25,strip.broken)*smoothstep(0.30,0.62,place.x); let lies=thick*stretch*(0.75+0.5*hand.z)*(1.0-0.90*before.x+0.45*before.y); let body1=max(0.0,pile.x-0.043)*0.88;
-    return vec4f(0.36+(h*(1.0-thick)*(1.0-edge.w)+min(0.0,pile.x)-0.004*before.x+0.003*before.y)*10.0,min(1.0,0.5+max(0.25*lies+(pile.y+0.5*laid.y)*(1.0-0.6*before.x),0.48*edge.z)),max(max(0.0,pile.x-body1)+laid.x,edge.y)/0.095,(body1+edge.x)/0.31);`,
+    let before=older(here)*smoothstep(0.30,0.62,place.x); let lies=thick*stretch*(0.75+0.5*hand.z)*(1.0-0.90*before.x+0.45*before.y); let body1=max(0.0,pile.x-0.043)*0.88;
+    return vec4f(0.36+(h*(1.0-thick)*(1.0-edge.w)+min(0.0,pile.x)-0.004*before.x+0.003*before.y)*10.0,min(1.0,0.5+max(0.25*lies+(pile.y+0.5*laid.y)*(1.0-0.6*before.x),0.48*edge.z)),combed(max(max(0.0,pile.x-body1)+laid.x,edge.y)/0.095,(1.0-min(1.0,1.6*before.x))*(1.0-thick*stretch)),(body1+edge.x)/0.31);`,
   LUMPS: 'let laid=lumped(strip.origin+(p.xy-1.0)*strip.pixel); let edge=torn(strip.origin+(p.xy-1.0)*strip.pixel);',
-  LAID: 'return vec4f(0.36+(h*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(pile.y+laid.y,0.48*edge.z)),max(max(0.0,pile.x-body)+laid.x,edge.y)/0.095,(body+edge.x)/0.31);',
+  LAID: 'return vec4f(0.36+(h*(1.0-edge.w)+min(0.0,pile.x))*10.0,min(1.0,0.5+max(pile.y+laid.y,0.48*edge.z)),combed(max(max(0.0,pile.x-body)+laid.x,edge.y)/0.095,1.0),(body+edge.x)/0.31);',
   // The hundreds who rode here since the morning. The last few are laid down one by one, with their turns (snow-paths.js); of all before them there is this: swept lines and smears that follow the run, bend as people swing, cross each other and fade.
   // Without them the broken snow lay evenly between the last tracks, and ten metres on a run looked like plaster. x: how clean it is swept, y: what was thrown up beside it. Nobody has to remember them, and in the wide maps a line stays as wide as one can see.
   more: `
@@ -357,10 +364,11 @@ fn older(p:vec2f)->vec2f{
   let true2=length(vec2f(mix(b-a,d-c,f.y),mix(c-a,d-b,f.x)))*0.125; let sure=smoothstep(0.62,0.86,true2)*(1.0-smoothstep(1.14,1.38,true2)); if(sure<=0.0){return vec2f(0.0);}
   let lane=mix(mix(a,b,f.x),mix(c,d,f.x),f.y); let torn1=textureSampleLevel(clods,tile,p*0.77,max(1.0,log2(strip.pixel*300.0))); let thin=textureSampleLevel(clods,tile,p/13.0,2.0); var all=vec2f(0.0);
   for(var k=0;k<3;k++){
-    let g=f32(k); let bend=textureSampleLevel(clods,tile,p.yx/(29.0+11.0*g)+0.37*g,3.0); let there=textureSampleLevel(clods,tile,p/(23.0+7.0*g)+0.61*g,2.0);
-    let line=lane*(1.0+0.06*g)+(5.0+2.5*g)*(bend.z-0.5)+(3.0+2.0*g)*(bend.w-0.5)+17.0*g; let wide=0.42+0.17*g; let n=floor(line/wide); let r1=fract(sin(n*12.9898+g*78.233)*43758.5453); let r2=fract(r1*57.31); let r3=fract(r2*91.7);
+    // They swing to and fro over ten to thirty metres and never by more than half a right angle: bent within a metre, neighbours ran in rings round each other like the lines of a thumb.
+    let g=f32(k); let bend=(2.6+0.7*g)*wbWave(p/(10.0+3.0*g)+7.3*g)+(5.0+2.0*g)*wbWave(p.yx/(31.0+7.0*g)+3.1*g); let there=textureSampleLevel(clods,tile,p/(23.0+7.0*g)+0.61*g,2.0);
+    let line=lane*(1.0+0.06*g)+bend+17.0*g; let wide=0.42+0.17*g; let n=floor(line/wide); let r1=fract(sin(n*12.9898+g*78.233)*43758.5453); let r2=fract(r1*57.31); let r3=fract(r2*91.7);
     let from1=(n+0.3+0.4*r1)*wide-line; let true1=mix(0.018,0.13,r2*r2); let half=max(true1,min(1.2*strip.pixel,0.16)); let aa=0.008+0.7*strip.pixel; let q=abs(from1)-half+0.030*(torn1.z-0.5)+0.016*(torn1.y-0.5);
-    let shows=smoothstep(0.35,0.62,0.55*there.z+0.45*thin.w+0.35*(r3-0.5))*mix(0.45,1.0,r3)*sqrt(min(1.0,(true1+0.02)/half));
+    let shows=smoothstep(0.35,0.62,0.55*there.z+0.45*thin.w+0.35*(r3-0.5))*mix(0.45,1.0,r3)*sqrt(min(1.0,(true1+0.02)/half))*smoothstep(-0.12,0.12,1.10*strip.broken-fract(r3*37.3)); // every hour some more
     let swept=(1.0-smoothstep(-aa,aa,q))*shows; let side=(smoothstep(-0.5*aa,aa,q)*(1.0-smoothstep(0.02+aa,0.07+aa,q)))*shows; all=vec2f(max(all.x,swept),max(all.y*(1.0-swept),side*(1.0-swept)));
   }
   return all*sure;
@@ -655,7 +663,7 @@ export class SnowHistory {
       this.calm, // 1 in free riding, 0 for the films
       this.calm * Math.min(1, Math.max(0, (state.tracked - 0.1) / 0.4)), // how far the day has broken the snow of the runs
       1 - (this.buried ?? 0), // new snow has filled them (src/snow/state.js)
-      0,
+      this.calm && state.tracked < 0.52 ? 1 : 0, // the groomer's ribs still stand somewhere (`ribs` in src/snow/state.js)
     ]);
     new Int32Array(cfg.buffer).set([((x % size) + size) % size, ((z % size) + size) % size], 6);
     this.banks.paint(x * pixel, z * pixel, w * pixel, h * pixel);

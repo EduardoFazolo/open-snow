@@ -2,6 +2,7 @@
 // Mueller et al. 2020). Everything that decides the fall happens on a fixed 1/960 s clock, so the frame rate cannot change it; the
 // picture is blended between two ticks. Nothing here bounces: limits, snow and body contacts only ever take motion away.
 import { Vector3, Quaternion } from 'three';
+import { under } from '../surface/surface.js';
 import {
   BOARD, FOOT, SHIN, THIGH, FORE, ARM, HAND, PELVIS, CHEST, HEAD, BELLY, SEGMENTS, AT, STANCE, MASS, PART, LIMIT, makeBody,
 } from './skeleton.js';
@@ -72,8 +73,11 @@ POINTS.push(
 );
 // Rubbing on groomed snow: slick jacket, slicker helmet, boots and gloves that dig in.
 for (const t of POINTS) t.push(t[0] === HEAD ? 0.22 : t[0] === 1 || t[0] === 2 || t[0] >= HAND && t[0] <= HAND + 1 ? 0.5 : 0.33);
-const NP = POINTS.length,
-  AREA = POINTS.reduce((s, p) => s + p[5], 0);
+const AREA = POINTS.reduce((s, p) => s + p[5], 0);
+// Skis on his boots, until the bindings open: tip and tail of each, 0.9 m of lever before the foot and 0.8 m behind it.
+const SKIS = POINTS.length, SKI_KG = 2.7;
+for (let i = 0; i < 2; i++) POINTS.push([FOOT + i, 0.88, 0.045, 0, 0.012, 0.03, 0.14], [FOOT + i, -0.78, 0.022, 0, 0.012, 0.03, 0.14]);
+const NP = POINTS.length;
 
 /** The body against itself: balls (segment, place, radius) against rounded bars (segment, middle, along y or z, half length, radius). */
 const BALLS = [],
@@ -149,6 +153,7 @@ export const sinkLimit = (groomed, rock) => mix(0.15, 0.018, groomed) * (1 - bar
 const quick = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
 const K = new Float64Array(6); // scratch: how easily a joint gives, 3 x 3
 const V = new Vector3(),
+  U = new Vector3(),
   Q = new Quaternion();
 
 export class Ragdoll {
@@ -205,9 +210,12 @@ export class Ragdoll {
   }
 
   /** Take over from a moving body: `body` now and `before`, `dt` seconds earlier. vel: move the whole at this speed instead.
-   *  spin: extra turn about the middle of weight. impulse: a Vector3 (N s on the whole) or { segment, point, impulse }. */
-  start(body, before, dt, { strapped = true, vel = null, spin = null, impulse = null } = {}) {
-    this.strapped = strapped;
+   *  bare: no board under his boots. skis: a ski under each boot instead of the board (`open` lets one go). spin: extra turn about the middle of weight. impulse: a Vector3 (N s on the whole) or { segment, point, impulse }. */
+  start(body, before, dt, { strapped = true, bare = false, skis = false, vel = null, spin = null, impulse = null } = {}) {
+    this.strapped = strapped &&= !skis;
+    this.apart = skis; // two feet that go their own ways; the place of the board lies between them
+    this.shod = [skis, skis];
+    this.bare = bare; // his legs are held together by the cloth between them, there is no board that could touch anything
     this.slot.fill(-1);
     const list = SEGMENTS.filter(s => (strapped ? s !== 1 && s !== 2 : s !== BOARD));
     const n = (this.count = list.length);
@@ -283,6 +291,16 @@ export class Ragdoll {
   stop() {
     this.active = false;
   }
+  /** A binding opens: from here this leg is only as long as its boot. */
+  open(i) {
+    if (!this.shod[i]) return;
+    this.shod[i] = false;
+    const b = this.slot[FOOT + i];
+    this.mass -= this.m[b];
+    this.#weigh(b, FOOT + i);
+    this.mass += this.m[b];
+    for (let k = 0; k < 2; k++) this.pb[SKIS + 2 * i + k] = -1;
+  }
 
   /** The body tries to take this shape: target[child] seen from target[parent]. strength 0..1, perSegment: factors by child bone number. */
   setMuscle(target, strength = 0, perSegment = null) {
@@ -299,6 +317,10 @@ export class Ragdoll {
   /** An outside hand on one segment: pulls its origin to a place and/or its turn, softly up to exactly (1). 0 lets go. Call each frame
    *  before step(); the hand travels from the last place to this one during the step. Boots on a board are guided by the board. */
   guide(segment, position, quaternion, strength = 0) {
+    if (this.apart && segment === BOARD) {
+      for (let i = 0; i < 2; i++) this.guide(FOOT + i, position && quaternion ? U.set(0, 0, i ? 0.15 : -0.15).applyQuaternion(quaternion).add(position) : position, quaternion, strength);
+      return;
+    }
     const b = this.slot[segment];
     if (b < 0) return;
     const on = strength > 0 && !!(position || quaternion),
@@ -324,6 +346,11 @@ export class Ragdoll {
 
   /** Hit one segment at a world point, N s. */
   push(segment, point, impulse) {
+    if (this.apart && segment === BOARD) {
+      U.copy(impulse).multiplyScalar(0.5);
+      for (let i = 0; i < 2; i++) this.push(FOOT + i, null, U);
+      return;
+    }
     let b = this.slot[segment];
     if (b < 0 && this.strapped && (segment === 1 || segment === 2)) b = this.slot[BOARD];
     if (b < 0) return;
@@ -369,6 +396,7 @@ export class Ragdoll {
       });
     c.divideScalar(m);
     const I = [0, 0, 0];
+    if ((s === 1 || s === 2) && this.shod[s - 1]) (m += SKI_KG), (I[0] += 0.02), (I[1] += 0.7), (I[2] += 0.7);
     parts.forEach((k, n) => {
       const [, , , x, y, z] = SOLID[k],
         d = at[n].sub(c),
@@ -403,9 +431,9 @@ export class Ragdoll {
       this.jb[i] = place(j.b, j.lb.x, j.lb.y, j.lb.z, this.lb, 3 * i);
       this.damp[i] = j.damp;
     });
-    POINTS.forEach((t, i) => (this.pb[i] = place(t[0], t[1], t[2], t[3], this.pl, 3 * i)));
+    POINTS.forEach((t, i) => (this.pb[i] = (i >= SKIS && !this.shod[(i - SKIS) >> 1]) || this.bare && t[0] === BOARD && Math.abs(t[3]) > 0.3 ? -1 : place(t[0], t[1], t[2], t[3], this.pl, 3 * i)));
     BALLS.forEach((t, i) => (this.bb[i] = place(t[0], t[1], t[2], t[3], this.bl, 3 * i)));
-    BARS.forEach((t, i) => (this.rb[i] = place(t[0], t[1], t[2], t[3], this.rl, 3 * i)));
+    BARS.forEach((t, i) => (this.rb[i] = this.bare && t[0] === BOARD ? -1 : place(t[0], t[1], t[2], t[3], this.rl, 3 * i)));
     this.mass = 0;
     for (let b = 0; b < this.count; b++) this.mass += this.m[b];
   }
@@ -901,14 +929,13 @@ export class Ragdoll {
       o = 4 * k;
     (plane[o] = -s.gx * l), (plane[o + 1] = l), (plane[o + 2] = -s.gz * l);
     plane[o + 3] = plane[o] * X + l * s.y + plane[o + 2] * Z;
-    const today = ground.snow?.at(X, Z), // new snow makes a run soft to fall on, on ice he slides on
-      g = Math.min(Math.max(ground.surface(X, Z, 0), 0), 1) * (today ? 1 - today.fresh : 1),
-      rock = Math.min(Math.max(ground.surface(X, Z, 1), 0), 1),
-      r = bare(rock);
-    this.sink[k] = sinkLimit(g, rock) * (POINTS[k][0] === HEAD ? 0.5 : 1); // a face stays out of the snow
+    const on = under(ground, X, Z), // new snow makes a run soft to fall on, on ice he slides on, on stone he scrapes
+      g = on.firm,
+      r = ground.dry ? on.dry : bare(Math.min(Math.max(ground.surface(X, Z, 1), 0), 1));
+    this.sink[k] = mix(0.15, 0.018, g) * (1 - r) * (POINTS[k][0] === HEAD ? 0.5 : 1); // a face stays out of the snow
     this.soft[k] = (1 - g) * (1 - r);
     this.mat[k] = r > 0.6 ? 2 : g > 0.5 ? 1 : 0;
-    this.mu[k] = (POINTS[k][6] + (0.6 - POINTS[k][6]) * r) * (today ? 1 - 0.4 * today.ice : 1);
+    this.mu[k] = (POINTS[k][6] + (0.6 - POINTS[k][6]) * r) * (1 - 0.4 * on.ice);
     // What the snow carries before it gives way: Pa at the top, and more per metre pressed.
     const hard = 1 + 60 * r;
     this.p1[k] = mix(1500, 26000, g) * hard * POINTS[k][5];
@@ -1330,6 +1357,13 @@ export class Ragdoll {
         e.w.copy(s.w);
         e.v.copy(s.w).cross(V).add(s.v);
       }
+    }
+    if (this.apart) {
+      const [a, b] = [this.out[FOOT], this.out[FOOT + 1]], t = this.out[BOARD];
+      t.p.lerpVectors(a.p, b.p, 0.5);
+      t.q.copy(a.q).slerp(b.q, 0.5);
+      this.velocities[BOARD].v.lerpVectors(this.velocities[FOOT].v, this.velocities[FOOT + 1].v, 0.5);
+      this.velocities[BOARD].w.copy(this.velocities[FOOT].w);
     }
     this.#trough();
   }

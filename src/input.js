@@ -6,7 +6,7 @@
  */
 import { settings } from './settings.js';
 import { BUTTONS, PLACES, called, layout, place, read, signs, slot, stick } from './pads.js';
-/** in: where an action counts: ride, air, lift, walk, hands, or all. Two actions may share a key only if they never count at the same time, or if they do so here.
+/** in: where an action counts: ride, air, lift, walk, hands, suit (on foot, in the suit he flies in), fly, or all. Two actions may share a key only if they never count at the same time, or if they do so here.
     One line an action. mouse: what the mouse does for it anyway. fixed: it cannot be laid anywhere else, or nobody would find the way out. */
 export const ACTIONS = {
   left: { in: 'ride', name: 'Carve left', keys: ['KeyA'], pad: ['a0-'] },
@@ -28,7 +28,7 @@ export const ACTIONS = {
   rewind: { in: 'ride', name: 'Back a little way', keys: ['KeyR'], pad: ['b3'] },
   restart: { in: 'ride', name: 'Start again where this run began', keys: ['Tab'], pad: ['b12'] },
   view: { in: 'all', name: 'First person', keys: ['KeyV'], pad: ['b11'] },
-  strap: { in: 'all', name: 'Board on or off', keys: ['KeyX'], pad: ['b2'] },
+  strap: { in: 'all', name: 'Step on or off; held: another sport', keys: ['KeyX'], pad: ['b2'] },
   lift: { in: 'all', name: 'Take the lift, get off', keys: ['KeyF'], pad: ['b1'] },
   ahead: { in: 'walk', name: 'Walk ahead', keys: ['KeyW', 'ArrowUp'], pad: ['a1-'] },
   behind: { in: 'walk', name: 'Walk back', keys: ['KeyS', 'ArrowDown'], pad: ['a1+'] },
@@ -44,6 +44,16 @@ export const ACTIONS = {
   kneel: { in: 'walk', name: 'Kneel, stand up', keys: ['KeyG'], pad: ['b3'] },
   ball: { in: 'walk', name: 'A ball of snow', keys: ['KeyB'], pad: ['b1'] },
   trim: { in: 'walk', name: 'Stone, twig, carrot', keys: ['KeyT'], pad: ['b12'] },
+  leap: { in: 'suit', name: 'Leap into the air', keys: ['Space'], pad: ['b0'] },
+  dive: { in: 'fly', name: 'Dive', keys: ['KeyW'], pad: ['a1-'] },
+  flatten: { in: 'fly', name: 'Pull up, land the canopy', keys: ['KeyS'], pad: ['a1+'] },
+  bankLeft: { in: 'fly', name: 'Turn left', keys: ['KeyA'], pad: ['a0-'] },
+  bankRight: { in: 'fly', name: 'Turn right', keys: ['KeyD'], pad: ['a0+'] },
+  dodgeLeft: { in: 'fly', name: 'Roll to the left', keys: ['ArrowLeft'], pad: ['b4'] },
+  dodgeRight: { in: 'fly', name: 'Roll to the right', keys: ['ArrowRight'], pad: ['b5'] },
+  airBrake: { in: 'fly', name: 'Slow down', keys: ['ShiftLeft', 'ShiftRight'], pad: ['b6'] },
+  chute: { in: 'fly', name: 'Parachute', keys: ['Space'], pad: ['b0'] },
+  again: { in: 'fly', name: 'Back to where he leapt', keys: ['Tab'], pad: ['b12'] },
   pause: { in: 'all', name: 'Pause', keys: ['Escape'], pad: ['b9'], fixed: true },
   map: { in: 'all', name: 'The mountain from above', keys: ['KeyM'], pad: ['b8', 'b17'] },
   weather: { in: 'all', name: 'Weather', keys: ['KeyC'], pad: [] },
@@ -58,7 +68,7 @@ const DOWN = 0.3, // a button counts as pressed from here on
   PUSHED = 0.45, // and a stick
   LET = 0.6, // of that: below it, it is let go. In between nothing changes, so a shaking thumb presses once
   BETWEEN = 8, // ms: how often a pad is looked at between two pictures
-  MEET = { ride: ['ride', 'air', 'all'], air: ['air', 'ride', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'] };
+  MEET = { ride: ['ride', 'air', 'all'], air: ['air', 'ride', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'], suit: ['suit', 'walk', 'all'], fly: ['fly', 'all'] };
 /** Would these two answer the same press at the same time? Those that share a place from the start are meant to. */
 export function clash(a, b, device) {
   const A = ACTIONS[a], B = ACTIONS[b];

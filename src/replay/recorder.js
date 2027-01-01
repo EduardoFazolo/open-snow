@@ -1,12 +1,13 @@
 import { schema, stances } from './format.js';
 import { put, take, most } from '../ghost/pack.js';
 import { Quaternion } from 'three';
+import { CRAFTS } from '../crafts/index.js';
 
 const HZ = 60,
   FALL_HZ = 30,
   BODY = schema.body[0],
   PAGE = 2 * HZ, // rows are packed two seconds at a time
-  FALL_ROWS = 180 * FALL_HZ, // the last three minutes of falling
+  FALL_ROWS = 600 * FALL_HZ, // the last ten minutes of falling and flying
   FALL_PAGE = 5 * FALL_HZ;
 const rates = {
   position: 60,
@@ -40,7 +41,10 @@ const rates = {
   sink: 15,
   effort: 15,
   cabin: 10,
+  craft: 60,
+  own: 30,
 };
+const crafts = Object.values(CRAFTS);
 // Allocate the row layout and interpolation rules once, outside the hot path.
 let stride = 0;
 const offsets = {},
@@ -58,6 +62,8 @@ for (const name of Object.keys(rates)) {
     periods.push(mode === 'clock' ? 24 : mode === 'cycle' ? 2 : mode === 'angle' ? 2 * Math.PI : 0);
   }
 }
+/** Landed backwards he rides on with his way turned round under him: from one picture to the next, never by way of the middle. */
+export const facesAbout = (a, b) => Math.abs(b - a - 2 * Math.PI * Math.round((b - a) / (2 * Math.PI))) > 2.4;
 const o = offsets,
   packed = new Uint8Array(stride * most(PAGE)),
   body = new Float64Array(BODY);
@@ -66,7 +72,7 @@ function read(row, play, hour) {
   at.toArray(row, o.position);
   // Play renders a fraction of the last 120 Hz physics step. Keep its
   // displacement, not the sawtooth offset that would alias at other rates.
-  const prev = walking || ride ? at : (play.prev ?? at);
+  const prev = walking || ride || play.flying ? at : (play.prev ?? at);
   row[o.lead] = r.pos.x - prev.x;
   row[o.lead + 1] = r.pos.y - prev.y;
   row[o.lead + 2] = r.pos.z - prev.z;
@@ -86,7 +92,7 @@ function read(row, play, hour) {
   row[o.speed] = ride ? ride.v : r.vel.length();
   row[o.crash] = r.crash;
   row[o.steer] = r.input.steer;
-  row[o.stance] = stances.indexOf(ride ? 'lift' : walking ? 'walk' : r.crash ? 'fall' : row[o.speed] < 0.1 ? 'still' : 'ride');
+  row[o.stance] = stances.indexOf(ride ? 'lift' : play.flying ? 'fly' : walking ? 'walk' : r.crash ? 'fall' : row[o.speed] < 0.1 ? 'still' : 'ride');
   row[o.hour] = hour;
   row[o.air] = r.grounded ? 0 : r.air;
   row[o.flip] = r.flip;
@@ -98,7 +104,26 @@ function read(row, play, hour) {
   row[o.sink] = walking ? w.sink : 0;
   row[o.effort] = walking ? w.effort : 0;
   const kind = ride?.lift.kind;
-  row[o.cabin] = +(kind === 'gondola' || kind === 'cable_car' || kind === 'funicular');
+  row[o.cabin] = +(kind === 'gondola' || kind === 'cable_car' || kind === 'funicular') + (play.suited ? 2 : 0);
+  const craft = walking || ride || play.flying ? null : r.craft;
+  row[o.craft] = Math.max(crafts.indexOf(r.craft), 0);
+  if (craft?.keep) craft.keep(r, row, o.own);
+  else row.fill(0, o.own, o.own + schema.own[0]);
+  if (play.flying) aloft(row, play.wing);
+}
+/** In the air nothing lies on a board: what cloth and canopy are made from stands in its places (`Air` in player.js reads it). */
+function aloft(row, { flight: f, open, stage }) {
+  row[o.heading] = f.heading;
+  row[o.edge] = f.bank;
+  row[o.slip] = f.pitch;
+  row[o.drift] = f.hand.bank.v;
+  row[o.tweak] = f.strain;
+  row[o.load] = f.load;
+  row[o.skid] = open;
+  row[o.tuck] = +(stage === 'chute');
+  row[o.charge] = f.open;
+  row[o.brake] = f.flare;
+  row[o.sink] = Math.min(f.after, 60);
 }
 
 // Falls lie one after another in a single track. Frames come at any rate, so each fall is laid on an even clock here.
@@ -257,7 +282,8 @@ export class Recorder {
     if (a[o.grounded] && !b[o.grounded]) this.event('jump', a[o.charge], end);
     for (let i = 0; i < play.steps.length; ++i) this.event(play.steps[i].type, play.steps[i], end);
     const cut = Math.abs(b[0] - a[0]) + Math.abs(b[2] - a[2]) > 12;
-    const view = a[o.first] !== b[o.first];
+    const view = a[o.first] !== b[o.first],
+      round = facesAbout(a[o.heading], b[o.heading]);
     if (cut || view) this.event(cut ? 'cut' : 'view', null, this.frames / HZ);
     while (this.frames <= end * HZ + 1e-7) {
       const row = this.frames % this.capacity,
@@ -268,7 +294,7 @@ export class Recorder {
         let d = b[i] - a[i];
         const period = periods[i];
         if (period) d -= Math.round(d / period) * period;
-        rows[base + i] = Math.round((stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) ? b[i] : a[i] + d * f) * scales[i]);
+        rows[base + i] = Math.round((stepped[i] || f >= 1 - 1e-7 || (view && i >= o.camera && i <= o.first) || (round && (i === o.heading || (i >= o.own && i < o.own + schema.own[0]))) ? b[i] : a[i] + d * f) * scales[i]);
       }
       if (!view && f < 1) {
         const q = this.qa.fromArray(a, o.orientation).slerp(this.qb.fromArray(b, o.orientation), f),
@@ -283,7 +309,7 @@ export class Recorder {
       if ((row + 1) % PAGE === 0 || row + 1 === this.capacity) this.#close(Math.floor(row / PAGE));
     }
     const { figure } = play;
-    if (figure?.ragdoll?.active) {
+    if (figure?.ragdoll?.active || play.flying) {
       if (!this.falls || end - this.fell > 1 / FALL_HZ - 1e-6) {
         const k = this.falls++ % FALL_ROWS,
           i = k % FALL_PAGE,
@@ -324,6 +350,7 @@ export class Recorder {
         for (let c = 0, k = (i / step) * width; c < width; c++) values[k + c] = rows[row + from + c] / scale;
       }
     }
+    for (const k of ['craft', 'own']) if (tracks[k].values.every(v => !v)) delete tracks[k]; // he was on the board all along
     tracks.day = { hz: 1, values: [358] }; // The live sky defaults to 24 December 2026.
     for (let j = Math.max(0, this.count - this.events.length); j < this.count; j++) {
       const i = j % this.events.length,

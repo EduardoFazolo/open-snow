@@ -7,6 +7,7 @@ import { clamp, chestAt } from './carrier.js';
 import { look } from './ride.js';
 import { spring } from '../body.js';
 import { CARRY, edge } from './strap.js';
+import { shouldered, handOn, HOLDS_AT, SOLE_AT } from './bindings.js';
 import { reach } from './handle.js';
 import { wrap } from '../walker.js';
 
@@ -89,12 +90,13 @@ export class Walk {
       apart += s * ((P.p.x - w.pos.x) * fx + (P.p.z - w.pos.z) * fz);
     }
     // ---- hips, over the leg that carries, and turned by the step
+    const g = w.gather ?? 0, gather = g * g * (3 - 2 * g); // before a leap from standing: hips down and back, chest over his toes, arms behind him
     const stride = spring(this, 'stride', clamp(apart / 0.8, -1.2, 1.2), 26, dt), over = spring(this, 'over', one * (0.5 + 0.5 * act), 13, dt);
     const lean = spring(this, 'lean', (ahead * speed - (this.pace ?? ahead * speed)) / max(dt, 1 / 240), 9, dt); // he leans into a start and back into a stop
     this.pace = ahead * speed;
     const a = 2 * PI * w.phase, bounce = act * lerp(-0.017 * cos(a - 0.35), 0.03 * cos(a - 5), run);
-    const tall = 0.932 - 0.007 * act + 0.035 * tread - 0.075 * run - 0.035 * soft * act - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act), high = w.level - w.pos.y - w.sink;
-    local(ZERO, facing, HIPS + 0.03 * act + 0.06 * tread + 0.03 * run + 0.05 * clamp(up, -0.6, 0.8), tall + high + bounce + 0.0025 * breath * rest, lerp(0.036, 0.022, run) * over + 0.012 * stir * rest, o.hips);
+    const tall = 0.932 - 0.007 * act + 0.035 * tread - 0.075 * run - 0.035 * soft * act - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) - 0.3 * gather, high = w.level - w.pos.y - w.sink;
+    local(ZERO, facing, HIPS + 0.03 * act + 0.06 * tread + 0.03 * run + 0.05 * clamp(up, -0.6, 0.8) - 0.12 * gather, tall + high + bounce + 0.0025 * breath * rest, lerp(0.036, 0.022, run) * over + 0.012 * stir * rest, o.hips);
     // Where a leg would get too long the hips sink over it: a wide step, a steep slope.
     let low = 0;
     for (let i = 0; i < 2; i++) {
@@ -104,7 +106,7 @@ export class Walk {
     }
     const sunk = spring(this, 'low', min(low, 0.16), 22, dt);
     o.hips.y -= sunk;
-    const tip = 0.04 * act + 0.14 * run + 0.2 * max(up, 0) * act - 0.08 * max(-up, 0) + clamp(0.012 * lean, -0.1, 0.14);
+    const tip = 0.04 * act + 0.14 * run + 0.2 * max(up, 0) * act - 0.08 * max(-up, 0) + clamp(0.012 * lean, -0.1, 0.14) + 0.34 * gather;
     o.pelvis.setFromAxisAngle(Y, yaw + 0.12 * off * rest + stride * lerp(0.1, 0.17, run)).multiply(turn(Z, -tip)).multiply(turn(X, over * lerp(0.06, 0.05, run) + 0.02 * stir * rest));
     o.chest
       .setFromAxisAngle(Y, yaw + 0.42 * clamp(off, -1.3, 1.3) - stride * lerp(0.1, 0.2, run))
@@ -137,7 +139,7 @@ export class Walk {
       if (soft !== pitch) roll((pitch = soft));
       this.pitch[i] = pitch;
       F.free = true;
-      local(place, shoe, 0, -0.05, 0, F.p);
+      local(place, shoe, 0, this.skis ? -SOLE_AT : -0.05, 0, F.p);
       F.q.copy(shoe);
       // A boot stands where it really came down, and the snow stops it there. In a hurried step that is a little beside the place it aimed for.
       if (P.landed && feet) {
@@ -154,7 +156,7 @@ export class Walk {
       // ---- arms against the legs: bent and quick when he runs, long and easy when he walks
       local(chestP, o.chest, 0, 0.448, s * 0.212, shoulder);
       const go = -s * stride, drift = 0.02 * sin(time * 1.7 + s) * rest;
-      const lift = lerp((0.02 + 0.33 * go) * act, (go > 0 ? 0.82 : 0.62) * go + 0.1, run) + rest * (-0.02 + 0.03 * s) + drift;
+      const lift = lerp((0.02 + 0.33 * go) * act, (go > 0 ? 0.82 : 0.62) * go + 0.1, run) + rest * (-0.02 + 0.03 * s) + drift - 1.15 * gather;
       const bend = lerp(0.36 + 0.2 * act * max(go + 0.2, 0), 1.5 - (go > 0 ? 0.3 : -0.16) * go, run);
       arm.copy(facing).multiply(turn(Y, 0.3 * clamp(off, -1.3, 1.3))).multiply(turn(X, -s * (0.17 + 0.1 * soft * act + 0.03 * run))).multiply(turn(Z, lift));
       local(shoulder, arm, 0, -0.3, 0, joint);
@@ -164,18 +166,32 @@ export class Walk {
       o.curl[i] = 0.26 + 0.6 * run;
       o.hold[i].firm = 0;
     }
+    if (this.bare) {
+      // He has none with him: both arms swing, and the place of a board lies under his boots, where the next movement looks for it.
+      o.board.p.copy(ZERO);
+      o.board.q.copy(facing);
+      this.took = 9;
+      this.from = null;
+      return this.#done(o, w, view);
+    }
     // The board goes under the right arm. He bends to it, takes it by the edge and brings it up. There it goes with his ribs.
     this.took += dt;
-    const lifted = smooth(this.took, 0.15, 0.85), bow = 1 - smooth(this.took, 0.25, 0.9);
+    const lifted = this.skis ? smooth(this.took, 0.42, 1.1) : smooth(this.took, 0.15, 0.85), bow = this.skis ? smooth(this.took, -0.06, 0.3) * (1 - smooth(this.took, 0.46, 1.1)) : 1 - smooth(this.took, 0.25, 0.9); // skis lie flat beside him: first the hand has to be there
     if (!this.from) this.from = { p: board.p.clone(), q: board.q.clone() };
+    const aside = spring(this, 'aside', smooth(-w.pitch, 0.35, 1), 7, dt), back = 0.24 * aside;
+    if (this.skis) {
+      // Over his right shoulder: they go where it goes.
+      half.copy(facing).multiply(turn(Y, 0.42 * clamp(off, -1.3, 1.3) - 0.08 * stride)).multiply(turn(Z, -0.25 * tip + 0.02 * stride));
+      shouldered(local(chestP, o.chest, -0.01, 0.548, 0.158, place), half, o.board);
+    } else {
     o.board.p.copy(CARRY.p);
     // Looking down at his feet he lets it slide back and holds it off a little, or it lies across the whole picture.
-    const aside = spring(this, 'aside', smooth(-w.pitch, 0.35, 1), 7, dt), back = 0.24 * aside;
     o.board.p.x += 0.02 * run + 0.06 * tread - 0.035 * stride - back;
     o.board.p.z += 0.03 * over + 0.03 * aside;
     o.board.p.y += high + 0.035 * tread - 0.7 * sunk + 0.8 * bounce - 0.02 * run - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) * 0.6;
     o.board.p.applyQuaternion(half.copy(facing).multiply(turn(Y, 0.42 * clamp(off, -1.3, 1.3)))); // with his shoulders
     o.board.q.copy(half).multiply(turn(Y, -0.05 * stride - 0.12 * aside)).multiply(turn(Z, 0.03 * stride - 0.14 * aside)).multiply(CARRY.q);
+    }
     if (lifted < 1) {
       o.board.p.lerpVectors(this.from.p, v.copy(o.board.p), lifted);
       o.board.q.copy(other.copy(this.from.q).slerp(o.board.q, lifted));
@@ -187,6 +203,16 @@ export class Walk {
       o.chest.slerp(other.copy(facing).multiply(turn(Z, -1.3)), bow);
       for (let i = 0; i < 2; i++) o.bend[i] = lerp(o.bend[i], 1.55, bow);
     }
+    if (this.skis) {
+      const far = (this.far = lerp(0.2, HOLDS_AT, lifted)), h = o.hold[1];
+      handOn(o.board, far, o.wrist[1]);
+      o.elbow[1].set(0.1, -0.85, 0.45).applyQuaternion(facing);
+      o.curl[1] = 0.95;
+      handOn(board, far, h.p, h.q);
+      h.firm = smooth(this.took, 0.95, 1.35);
+      o.curl[0] = 1.02; // the poles
+      return this.#done(o, w, view);
+    }
     edge(o.board.p, o.board.q, o.wrist[1], -back * lifted); // the hand stays where it was
     o.elbow[1].set(-0.75, -0.1, 0.6).applyQuaternion(facing);
     o.curl[1] = 0.95;
@@ -194,6 +220,9 @@ export class Walk {
     edge(board.p, board.q, o.hold[1].p, -back * lifted); // where the board really is
     o.hold[1].q.copy(board.q).multiply(GRIP);
     o.hold[1].firm = smooth(this.took, 0.85, 1.15);
+    return this.#done(o, w, view);
+  }
+  #done(o, w, view) {
     if (w.hands) reach(o, w, view);
     o.exact = 1;
     o.ease = 1;

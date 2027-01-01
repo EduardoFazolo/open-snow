@@ -6,7 +6,7 @@ export const say = {
   name: 'Snow Trip Simulator',
   /** The same as it stands on the sky of the front page: left and right of the summit, on a phone one under the other. */
   sign: ['Snow Trip', 'Simulator'],
-  about: 'Open-source 3D maps of real ski resorts: see runs, lifts, sun and shade, or snowboard in your browser.',
+  about: 'Open-source 3D maps of real ski resorts: runs, lifts, sun and shade. Ski or snowboard in your browser.',
   aboutOne: name => `3D ski map of ${name}: see runs, lifts, sun and shade, and where you are on the mountain.`,
   /** The front page, from top to bottom. */
   front: {
@@ -16,7 +16,7 @@ export const say = {
     quick: { title: 'Opens in a second', text: 'Works on your phone. No app, no login.' },
     sun: { title: 'Sun and shade', text: 'See sun and shade on every run at any hour.' },
     runs: { title: 'Every run and lift', text: 'Real survey data. Tap any run for length and drop.' },
-    game: { title: 'Ride the real runs', text: 'Snowboard the same mountain in first or third person.', go: 'Start riding' },
+    game: { title: 'Ride the real runs', text: 'Ski or snowboard them in first or third person.', go: 'Start a run' },
     free: { title: 'Free and open source', text: 'MIT licensed. Fork it, copy it, or help build more mountains.', code: 'See the code', help: 'Contribute' },
     yours: { title: 'On your website, for free', text: 'Resorts, hotels, and travel sites can add any 3D map for free.', more: 'Send a message and I will show you how.', go: 'Contact me' },
     end: 'Snow Trip Simulator. Built from open data. More mountains coming.',

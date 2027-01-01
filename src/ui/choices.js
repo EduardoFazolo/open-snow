@@ -4,7 +4,7 @@ import { page } from './pages.js';
 import { onOff } from './settings.js';
 import './units.js'; // ride.units
 
-const VOLUMES = { master: 'Everything', music: 'Music', snow: 'Board and snow', wind: 'Wind and nature', place: 'People, lifts and village', menu: 'Menu' }, // the channels of src/sound/engine.js
+const VOLUMES = { master: 'Everything', music: 'Music', snow: 'Board, skis and snow', wind: 'Wind and nature', place: 'People, lifts and village', menu: 'Menu' }, // the channels of src/sound/engine.js
   MANY = { none: 0, few: 0.3, life: 1 };
 settings.define({
   ...Object.fromEntries(Object.keys(VOLUMES).map(k => ['sound.' + k, 1])),

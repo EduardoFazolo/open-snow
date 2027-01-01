@@ -2,23 +2,33 @@ import * as THREE from 'three/webgpu';
 import { Walker } from './walker.js';
 import { Hands } from './handsnow/hands.js';
 import { Rider } from './rider.js';
+import { stony } from './surface/surface.js';
+import { CRAFTS } from './crafts/index.js';
 import { Figure, shoulderAhead, sleeveOpen, deckSeen, pastCollar } from './figure.js';
 import { BOARD } from './motion/skeleton.js';
-import { EYE } from './motion/ride.js';
+import { EYE as ON_BOARD } from './motion/ride.js';
+import { bent, lens } from './motion/ski.js';
 import { obstacles } from './motion/obstacles.js';
 import { OUT, IN } from './motion/strap.js';
+import { OUT as SKIS_OUT, IN as SKIS_IN } from './motion/bindings.js';
 import { urge } from './motion/fall.js';
 import { Chase } from './chase.js';
 import { Input } from './input.js';
 import { settings } from './settings.js';
 import { Neck, recoil } from './recoil.js';
 import { Rumble, TOUCH } from './rumble.js';
+import { Wing, HIPS } from './wing/wing.js';
+import { Ropes } from './wing/ropes.js';
+import { Follow } from './wing/follow.js';
 // The lens of a helmet camera, solved from landmarks in its film: 71 degrees up and down, 109 across on a wide screen.
 // A narrower one works like a zoom: it pulls the far things in and cuts away the slope you stand on.
 const LENS = 71;
+settings.define({ 'ride.craft': 'board' }); // what he rode last (src/crafts/)
+const GATHER = 0.32; // s: how long he bends his knees before he leaps from standing
 const V = () => new THREE.Vector3(),
   ease = (r, dt) => 1 - Math.exp(-r * dt),
   DT = 1 / 120,
+  STEPS_OFF = 6.5, // m/s: faster than that nobody gets off a board and stays on his feet
   clamp = THREE.MathUtils.clamp;
 const DOWN = new THREE.Matrix4();
 const SIDEWAYS = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // from a head, which looks along +X, to a camera
@@ -43,6 +53,7 @@ export class Play {
   constructor(ground, tracks, cam, dom, resort) {
     this.resort = resort;
     this.rider = new Rider(ground);
+    this.rider.mount(CRAFTS[settings.get('ride.craft')] ?? CRAFTS.board); // as he rode last
     this.figure = new Figure();
     // What a limb can hit: trunks and walls, and the real stones as soon as they are there.
     const solid = resort && obstacles(resort),
@@ -66,6 +77,8 @@ export class Play {
     this.walker = new Walker(afoot);
     this.hands = new Hands({ ground: afoot, walker: this.walker, figure: this.figure, tracks }); // snow he takes in his hands
     this.walking = false;
+    let ropes = null; // laid out the first time he flies near one
+    this.wing = new Wing({ ground, lies: this.figure.lies ?? ground, solid: this.figure.obstacles, forest: () => resort?.forest, ropes: () => (ropes ??= resort?.strands && new Ropes(resort.strands, resort.masts)) });
     this.steps = [];
     this.tracks = tracks;
     this.cam = cam;
@@ -81,7 +94,7 @@ export class Play {
     dom.addEventListener('click', e => !this.replaying && e.pointerType !== 'touch' && dom.requestPointerLock?.());
     // On foot the buttons are his hands. The very first click only catches the mouse.
     dom.addEventListener('mousedown', e => {
-      if (!this.walking || document.pointerLockElement !== dom) return;
+      if (!this.walking || this.suited || document.pointerLockElement !== dom) return;
       const i = this.hands.input;
       if (e.button === 0) i.main = i.mainHit = true;
       if (e.button === 2) i.other = i.otherHit = true;
@@ -109,11 +122,15 @@ export class Play {
   paused = false;
   falling = false; // the body, not the board, decides where he goes
   slow = 0; // seconds of stretched time left after a hard hit
+  chooses = null; // (x, y): while the wheel is open the mouse points there
+  ponders = 0; // 0..1: he chooses what to go by, and the world waits for him (src/ui/wheel.js)
   flicked = null; // (pole, 0..1) for the sound
   heard = null; // ({ point, normal, force, speed, part, material }) for sound and snow
   /** Time stands almost still for a blink when it really hurts. The world asks this how long its next moment lasts. */
   pace(dt) {
-    if (this.paused || !(this.slow > 0)) return dt;
+    if (this.paused) return dt;
+    dt *= 1 - 0.8 * this.ponders;
+    if (!(this.slow > 0)) return dt;
     this.slow = Math.max(this.slow - dt, 0);
     return dt * (1 - 0.72 * Math.min(this.slow / 0.22, 1));
   }
@@ -130,11 +147,11 @@ export class Play {
       on = r.grounded && !this.ride && !this.walking && !this.falling,
       fast = on ? Math.min(v / 14, 1) : 0,
       lean = Math.min(Math.abs(r.edge) / 0.9, 1),
-      hard = fast && this.ground.surface(r.pos.x, r.pos.z, 0);
+      hard = fast && r.under.firm;
     this.motors.feel(
       dt,
       fast * 0.3 * lean * clamp((r.g - 1.1) / 1.5, 0, 1) + (on ? 0.35 * r.stumble : 0),
-      fast * (lean * (0.06 + 0.16 * hard) + r.skid * (0.14 + 0.16 * hard)),
+      fast * (lean * (0.06 + 0.16 * hard) + r.skid * (0.14 + 0.16 * hard)) + (on ? 0.5 * r.rattle : 0),
       fast * 0.35 * r.skid * Math.min(r.input.brake, 1),
     );
   }
@@ -145,7 +162,7 @@ export class Play {
     this.joltV += k * 0.8;
     if (k > 0.12) this.rumble(k, 0.5 * k, 80 + 160 * k);
     // where rock shows through, it is rock he hits
-    if ((e.material === 'powder' || e.material === 'piste') && this.ground.surface(e.point.x, e.point.z, 1) > 0.55)
+    if ((e.material === 'powder' || e.material === 'piste') && stony(this.ground, e.point.x, e.point.z) > 0.55)
       e.material = 'rock';
     this.heard?.(e);
   }
@@ -186,6 +203,18 @@ export class Play {
     }
     this.falling = false;
     this.tracks.wobble?.stood(b.center.x, b.center.z);
+    if (this.suited) {
+      // no board that waits for him: he stands up on his feet and goes on
+      const yaw = b.heading + 1.2;
+      this.walking = true;
+      this.walker.place(b.center.x, b.center.z, yaw);
+      this.walker.pitch = -0.12;
+      r.pos.copy(this.walker.pos);
+      r.vel.set(0, 0, 0);
+      this.at.copy(r.pos);
+      this.outside = !this.first;
+      return this.#fly(0.7);
+    }
     r.place(b.center.x, b.center.z, b.heading, 0);
     r.vel.copy(b.velocity);
     r.strain = 0.35;
@@ -201,13 +230,13 @@ export class Play {
   shake = 0;
   swings = 1; // how much the camera shakes and swings, 0..1: the player's choice (src/ui/choices.js)
   jolt = 0;
-  /** How hard the snow has just knocked against the board, 0..1 (src/wobble/bumps.js). */
+  /** How hard the ground has just knocked against the board, 0..1: a mound (src/wobble/bumps.js) or a stone (`struck` in src/rider.js). */
   get knocked() {
-    return this.falling || this.ride || this.walking ? 0 : (this.tracks.wobble?.bumps.knock ?? 0);
+    return this.falling || this.ride || this.walking || this.flying ? 0 : Math.max(this.tracks.wobble?.bumps.knock ?? 0, this.rider.struck);
   }
   /** A rounded rise has just pressed his legs together, 0..1. */
   get heaved() {
-    return this.falling || this.ride || this.walking ? 0 : (this.tracks.wobble?.bumps.heave ?? 0);
+    return this.falling || this.ride || this.walking || this.flying ? 0 : (this.tracks.wobble?.bumps.heave ?? 0);
   }
   joltV = 0;
   eyes = V();
@@ -216,6 +245,7 @@ export class Play {
   peer = 0; // how much he looks at his boots
   boot = V();
   own = 0; // how much the picture is that of his helmet camera while riding
+  bowed = 0; // on skis: how far he is bent down, 0..1
   past = new THREE.Vector3(); goal = new THREE.Vector3(); // m: how far it has gone past his collar while he looks down
   lead = 0; // m: how far that camera has gone forward, so that his own shoulders stay out of the picture
   tumble = 0; // how much of the first-person view is his head in a fall
@@ -227,11 +257,12 @@ export class Play {
   whole = 0; // 0..1: how far he has come to look down at himself
   outside = false; // and is
   toggleView() {
-    if (this.walking) return void (this.behind = !this.behind);
+    if (this.walking && !this.suited) return void (this.behind = !this.behind);
+    if (this.walking) return void ((this.first = !this.first), (this.behind = !this.first), this.neck.fresh()); // in the suit he is seen on his feet as in the air
     this.first = !this.first;
     this.neck.fresh();
     this.figure.headless(this.first);
-    this.fresh = true;
+    this.fresh = this.follow.fresh = true;
     this.gaze.copy(this.dir);
     this.yaw = this.pitch = 0;
   }
@@ -257,27 +288,228 @@ export class Play {
   /** Off the board or onto it as a person does it: bend down, open or close the straps, carry the board. */
   strap() {
     const r = this.rider;
-    if (this.ride || this.falling || this.strapping) return;
+    if (this.ride || this.falling || this.flying || this.strapping) return;
     if (!this.walking) {
-      if (r.vel.length() <= 4 && r.grounded) this.strapping = { out: true, t: 0 };
+      if (r.vel.length() > 4 || !r.grounded) return;
+      this.strapping = { out: true, t: 0 };
       return;
     }
+    this.#aboard(0.9);
+    this.#flight.near = this.rider.craft === CRAFTS.skis;
+    this.strapping = { out: false, t: 0 };
+  }
+  /** From his feet on to the board or the skis. long: s the view takes from the one place to the other. */
+  #aboard(long) {
     // Nobody straps in pointing down the hill: the board goes across it, and he keeps facing the way he stands.
     const w = this.walker,
       n = this.ground.normal(w.pos.x, w.pos.z, V()),
       fall = Math.atan2(n.x, -n.z),
-      heading = Math.hypot(n.x, n.z) > 0.12 ? fall + (Math.cos(w.yaw - fall) < 0 ? 1.45 : -1.45) : w.yaw - 1.2,
+      heading = Math.hypot(n.x, n.z) > 0.12 ? fall + (this.rider.craft === CRAFTS.board ? (Math.cos(w.yaw - fall) < 0 ? 1.45 : -1.45) : Math.sin(w.yaw - fall) < 0 ? -1.45 : 1.45) : this.rider.craft === CRAFTS.board ? w.yaw - 1.2 : w.yaw,
       look = w.yaw;
-    this.#fly(0.9);
+    this.#fly(long);
     this.walking = false;
+    this.#suit(false);
     this.hands.clear();
-    this.start(w.pos.x, w.pos.z, heading, 0);
+    const side = this.rider.craft === CRAFTS.skis && long > 0.5 ? (n.x * Math.cos(heading) + n.z * Math.sin(heading) < 0 ? -0.42 : 0.42) : 0; // he lays the skis down below him and steps over on to them
+    this.start(w.pos.x + side * Math.cos(heading), w.pos.z + side * Math.sin(heading), heading, 0);
+    if (this.rider.craft === CRAFTS.skis && this.tracks.wobble) this.tracks.wobble.carried = null; // laid down here, not come here gliding: at once as high as the snow of this place
     this.figure.root.visible = true;
     this.stats.age = 0;
-    this.strapping = { out: false, t: 0 };
     this.yaw = Math.atan2(Math.sin(heading - look), Math.cos(heading - look)); // the view stays where the player looked
     this.idle = 0;
   }
+  // What he goes by. One key, held, opens the wheel (src/ui/wheel.js); what he points at he wears at once, no straps, no loading.
+  suited = false; // he wears the suit he flies in, on his feet as in the air
+  flying = false; // the air carries him (src/wing/)
+  follow = new Follow();
+  aired = []; // what happened in the air in this picture (`events` in src/wing/wing.js): for snow, sound and cloth
+  get gear() {
+    return this.suited ? 'suit' : this.walking ? 'walk' : this.rider.craft.name;
+  }
+  /** Can he change now? Not in a lift, a fall or a flight, and not with his hands in the snow. */
+  get changes() {
+    const r = this.rider;
+    if (this.ride || this.falling || this.flying || this.strapping) return false;
+    return this.walking ? !this.hands.busy : r.vel.length() < STEPS_OFF || !r.grounded;
+  }
+  /** 'walk', 'suit' or a craft ('board', 'skis'), now. False: not here. */
+  wear(gear) {
+    const { rider: r, walker: w } = this, was = this.gear;
+    if (gear === was || !this.changes) return false;
+    if (was in CRAFTS && !r.grounded) return gear === 'suit' && this.#spread();
+    if (gear in CRAFTS) {
+      r.mount(CRAFTS[gear]);
+      settings.set('ride.craft', gear);
+      if (this.walking) this.#aboard(0.4);
+    } else {
+      this.#fly(0.4);
+      if (was in CRAFTS) {
+        w.land(r.pos.x, r.pos.z, Math.atan2(this.dir.x, -this.dir.z), r.vel); // he steps off and runs out what way he still had
+        w.pitch = -0.12;
+        this.walking = true;
+        this.yaw = this.pitch = 0;
+      }
+      this.#suit(gear === 'suit');
+    }
+    this.figure.root.visible = true;
+    this.stats.age = 0;
+    this.wing.events.push({ type: 'wear', gear });
+    return true;
+  }
+  #suit(on) {
+    if (on === this.suited) return;
+    this.suited = this.figure.bare = on;
+    this.walker.quick = on ? 1.3 : 1;
+    this.hands.clear();
+    this.runUp.length = 0;
+    if (on) (this.lookedAt = this.behind), (this.behind = !this.first);
+    else this.behind = this.lookedAt ?? false;
+  }
+  /** High in the air with the board under his feet: he lets it go and lies down on the air, if there is enough of it below him. */
+  #spread() {
+    const r = this.rider, v = r.vel, from = this.safe.at(-1), way = Math.atan2(v.x, -v.z);
+    if (this.wing.edge(r.pos, way, Math.hypot(v.x, v.z)) < 6) return false;
+    this.#suit(true);
+    this.wing.take(V().copy(r.pos).setY(r.pos.y + HIPS), v, way, from && { x: from.x, z: from.z, yaw: from.h });
+    this.wing.events.push({ type: 'wear', gear: 'suit' });
+    this.#aloft(0.5);
+    return true;
+  }
+  runUp = []; // the last metres he ran, for one key back
+  #aloft(long) {
+    this.#fly(long);
+    this.walking = false;
+    this.flying = true;
+    this.follow.fresh = true;
+    this.yaw = this.pitch = this.stats.age = 0;
+    Object.assign(this.rider, { grounded: false, crash: 0, stumble: 0, strain: 0, flip: 0, edge: 0, skid: 0 });
+  }
+  gathers = 0; // s: how long he has been bending his knees for a leap from standing
+  /** On his feet in the suit: running over an edge that is high enough he leaps, and one key leaps anywhere. */
+  #leaps(dt) {
+    const w = this.walker, run = this.runUp, last = run.at(-1);
+    if (!last || Math.hypot(w.pos.x - last.x, w.pos.z - last.z) > 1) {
+      run.push({ x: w.pos.x, z: w.pos.z, yaw: w.yaw });
+      if (run.length > 9) run.shift();
+    }
+    const key = this.manual ? this.wants : !this.chooses && this.input.hit('leap'), v = w.speed;
+    this.wants = false;
+    // Standing he gathers himself first, down in the knees and his arms behind him, and goes with all of it at once. Out of a run he just goes.
+    if (this.gathers || (key && v < 1.2)) {
+      w.gather = Math.min((this.gathers += dt) / GATHER, 1);
+      if (w.gather < 1) return false;
+    } else if (!key && (this.chooses || !(v > 3 && w.input.y > 0.3 && this.wing.lip(w.pos, Math.atan2(w.vel.x, -w.vel.z), v, dt)))) return false;
+    this.gathers = w.gather = 0;
+    this.wing.leap(w.pos, w.vel, w.yaw, { ...run[0] });
+    run.length = 0;
+    this.rumble(0.15, 0.3, 80);
+    this.#aloft(0.55);
+    return true;
+  }
+  #pulls = 0; // s: he reached for the canopy a moment too early
+  /** One picture of flying. */
+  #soar(dt, begins) {
+    const { wing, walker: w, rider: r, input: pad, resort } = this, i = wing.input, f = wing.flight, forest = resort?.forest;
+    this.acc = 0;
+    if (!this.manual) {
+      i.pitch = pad.axis('flatten', 'dive');
+      // Under the canopy the brake is what lands him: a finger still on the other key must not take it away.
+      if (f.chute) i.pitch = -pad.value('flatten') || i.pitch;
+      i.bank = pad.axis('bankLeft', 'bankRight');
+      i.brake = pad.value('airBrake');
+      i.fine = pad.by !== 'keys';
+      if (begins) this.#pulls = 0;
+      else {
+        if (pad.hit('dodgeLeft')) wing.dodge(-1);
+        if (pad.hit('dodgeRight')) wing.dodge(1);
+        if (pad.hit('chute')) this.#pulls = 0.5;
+        if (this.#pulls > 0 && (wing.pull() || (this.#pulls -= dt) <= 0)) this.#pulls = 0;
+      }
+    }
+    const end = wing.update(dt);
+    r.pos.copy(wing.at);
+    r.vel.copy(wing.vel);
+    r.heading = f.heading;
+    r.normal.set(0, 1, 0);
+    this.at.copy(wing.at);
+    if (this.first && !end) this.follow.looks(this, wing, dt);
+    this.aloft(dt);
+    if (forest && f.air < 45) forest.pass?.(this.at, r.vel.x, r.vel.z);
+    for (const e of wing.events) {
+      if (e.type === 'graze') this.#grazes(e);
+      else if (e.type === 'bough') forest?.shake?.(e.tree, clamp(0.15 + e.deep * f.speed * 0.03, 0, 1), Math.atan2(r.vel.z, r.vel.x));
+      else if (e.type === 'knock') this.contact({ ...e, force: 80 * e.speed, material: e.material ?? 'rock' });
+      else if (e.type === 'full') this.chase.knock(0.55, 0), this.rumble(0.55, 0.4, 180);
+      else if (e.type === 'pass') this.rumble(0.25 * clamp(1 - e.near / 5, 0, 1), 0.35, 90);
+    }
+    if (this.motors.on) this.motors.feel(dt, 0.35 * f.strain * (wing.stage === 'chute' ? 0 : 1), 0.22 * wing.skim, 0);
+    if (!end) {
+      this.first ? this.follow.eyes(this, wing, dt, LENS) : this.follow.behind(this, wing, dt, LENS);
+      this.#land(dt);
+      return;
+    }
+    this.flying = false;
+    if (end.type === 'crash') {
+      this.fresh = true;
+      this.neck.fresh();
+      this.gaze.copy(this.dir);
+      this.#fall(end);
+      this.figure.update(r, this.at, this.q, 0, this.time);
+      this.#camera(dt);
+      return;
+    }
+    w.land(end.pos.x, end.pos.z, end.yaw, end.vel);
+    w.pitch = -0.14;
+    this.walking = true;
+    this.outside = !this.first;
+    this.yaw = this.pitch = 0;
+    this.stats.age = 0;
+    this.#fly(end.hop ? 0.4 : 0.7);
+    this.chase.knock(clamp(end.into / 9, 0, 0.5), 0);
+    this.rumble(0.15 + 0.08 * end.into, 0.3, 90);
+    this.acc = dt;
+    this.#walk(dt);
+    this.#land(dt);
+  }
+  /** His body as the air holds it now. */
+  aloft(dt) {
+    const { wing } = this, f = wing.flight;
+    this.figure.ground ??= this.ground; // who began on foot has never ridden, and without it no fall begins
+    this.figure.updateFly({ p: wing.at, q: wing.pose.q, vel: wing.vel, wind: clamp(f.speed / 45, 0, 1) }, o => wing.pose.wish(o, f, { stage: wing.stage, lands: wing.lands, open: wing.open, time: this.time }), dt, this.time);
+  }
+  /** He brushes over the snow with his chest or a glove: heard and felt, a few times a second, not at every one of the hundred pictures. */
+  #grazes(e) {
+    if ((this.quiet = (this.quiet ?? 0) - 0.03) > 0) return;
+    this.quiet = 0.09;
+    this.contact({ point: e.point, normal: e.normal, speed: 1.5 + e.into, force: 60 * (1 + e.into), part: e.part, material: 'powder' });
+  }
+  /** Back to where he leapt, a few steps before the edge. */
+  again() {
+    const f = this.wing.from;
+    if (!this.suited || !f || this.ride) return false;
+    this.#afoot();
+    this.walker.place(f.x, f.z, f.yaw);
+    this.walker.pitch = -0.12;
+    this.hands.clear();
+    this.slow = this.jolt = this.joltV = this.shake = this.tumble = this.bank = this.yaw = this.pitch = 0;
+    this.trip = { m: 0, drop: 0, t: 0 };
+    this.stats.age = 0;
+    this.runUp.length = 0;
+    this.wing.events.push({ type: 'back' });
+    return true;
+  }
+  /** Out of the air, or out of the snow, on to his feet, in the suit. */
+  #afoot() {
+    this.wing.stop();
+    if (this.falling || this.figure.ragdoll.active) this.figure.reset();
+    this.strapping = null;
+    this.flying = this.falling = false;
+    this.walking = true;
+    this.outside = !this.first; // no slow way of the view from where he was
+    this.#flight = null;
+    this.figure.root.visible = true;
+  }
+  /** near: his head stays where it is, and he goes on seeing his own legs. */
   #fly(long) {
     this.#flight = { p: this.cam.position.clone(), q: this.cam.quaternion.clone(), t: 0, long };
   }
@@ -290,33 +522,44 @@ export class Play {
     if (!this.walking) this.outside = false;
     if (!this.#flight) return void whole(this.outside);
     f.p.addScaledVector(this.rider.vel, dt); // it goes along with him
-    if (this.first && this.figure.ahead) this.figure.ahead.value = 1; // passing through his own shoulder shows nothing
-    const k = f.t * f.t * (3 - 2 * f.t);
-    c.position.lerpVectors(f.p, c.position, k);
+    if (this.first && this.figure.ahead && !f.near) this.figure.ahead.value = 1; // passing through his own shoulder shows nothing
+    const smooth = THREE.MathUtils.smoothstep, s = f.t * f.long, stoops = this.first && f.near && this.walking, k = stoops ? smooth(s, 0.55, f.long) : f.t * f.t * (3 - 2 * f.t);
+    if (stoops) { // he bends down for his skis and his eyes go with him: left where they were they looked down on his own helmet
+      const eye = this.figure.eye(V()), y = this.walker.yaw;
+      eye.x += 0.1 * Math.sin(y); eye.z -= 0.1 * Math.cos(y);
+      c.position.lerpVectors(eye.lerp(c.position, smooth(s, 1.1, f.long)), f.p, 1 - smooth(s, 0, 0.3));
+    } else c.position.lerpVectors(f.p, c.position, k);
     c.quaternion.copy(f.q.clone().slerp(c.quaternion, k));
-    this.figure.seen = c.position.distanceTo(this.figure.eye(V())) > 0.42; // his head is there until the view arrives in it
+    if (stoops) c.updateMatrixWorld(), c.position.add(pastCollar(c, this.figure.world, this.walker.yaw, V()).multiplyScalar(smooth(s, 0, 0.3) * (1 - smooth(s, 1.1, f.long)))); // never down his open collar
+    this.figure.seen = !(this.first && f.near) && c.position.distanceTo(this.figure.eye(V())) > 0.42; // his head is there until the view arrives in it
     whole(g.seen);
   }
   /** Bent over the bindings. Returns true while the board has to wait for him. */
   #strap(dt) {
     const s = this.strapping,
-      r = this.rider;
+      r = this.rider,
+      on = r.craft === CRAFTS.skis,
+      long = s?.out ? (on ? SKIS_OUT : OUT) : on ? SKIS_IN : IN;
     if (!s) return ((this.figure.buckled = null), false);
     // Whoever is in a hurry holds a key.
-    if (s.out ? r.vel.length() < 1.2 : true) s.t += dt * (r.input.tuck || r.input.steer || r.input.jump ? 1.5 : 1);
+    const waits = s.out && !(on && s.t) && r.vel.length() >= (on ? 0.4 : 1.2); // skis open only when he stands: his boots go to places on the snow
+    s.rides = on && waits; // till then he rides, and sees himself ride
+    if (!waits) s.t += dt * (r.input.tuck || r.input.steer || r.input.jump ? 1.5 : 1);
+    if (on && s.out && !waits) r.vel.multiplyScalar(Math.exp(-14 * dt));
     Object.assign(r.input, { steer: 0, tuck: 0, brake: 1, jump: false, pitch: 0, slide: 0, slideBrake: 0, tweak: 0 });
-    this.figure.buckled = s;
+    this.figure.buckled = s.rides ? null : s;
     // Through his own eyes: at the boot he works on, then at the other one, and up again when it is done.
-    this.peers = s.t > 0.12 && s.t < (s.out ? OUT : IN - 0.4) ? 1 : 0;
+    this.peers = s.t > 0.12 && s.t < (s.out ? long : long - 0.4) ? 1 : 0;
     this.boot.lerpVectors(
       this.figure.world[1].p,
       this.figure.world[2].p,
       THREE.MathUtils.smoothstep(s.t, s.out ? 0.62 : 1.3, s.out ? 0.95 : 1.6),
     );
-    if (s.t < (s.out ? OUT : IN)) return !s.out;
+    if (s.t < long) return !s.out;
     this.strapping = null;
     if (s.out) {
-      this.#fly(0.8);
+      this.#fly(on ? 1.7 : 0.8);
+      this.#flight.near = on;
       this.toggleWalk();
     } else {
       this.figure.buckled = null;
@@ -332,12 +575,13 @@ export class Play {
       w = this.walker;
     if (!this.walking) {
       if (r.vel.length() > 4 || !r.grounded) return;
-      const y = Math.atan2(this.dir.x, -this.dir.z);
-      w.place(r.pos.x, r.pos.z, y);
+      const y = Math.atan2(this.dir.x, -this.dir.z), at = this.figure.buckled && r.craft === CRAFTS.skis ? this.figure.stands(V()) : r.pos; // he has stepped off beside them
+      w.place(at.x, at.z, y);
       w.pitch = -0.12;
       this.walking = true;
     } else {
       this.walking = false;
+      this.#suit(false);
       this.hands.clear();
       this.start(w.pos.x, w.pos.z, w.yaw, 1.5);
     }
@@ -372,7 +616,7 @@ export class Play {
   #walk(dt) {
     const w = this.walker,
       pad = this.input;
-    if (!this.manual) {
+    if (!this.manual && !this.chooses) {
       w.input.x = pad.axis('sideLeft', 'sideRight');
       w.input.y = pad.axis('behind', 'ahead');
       // On a pad one press starts him running, until the stick comes back: nobody holds a stick down and pushes it.
@@ -381,10 +625,10 @@ export class Play {
       if (go < 0.35) this.runs = false;
       w.input.run = pad.value('run') > 0.3 || this.runs;
       const x = pad.axis('lookLeft', 'lookRight') * dt, y = pad.axis('lookUp', 'lookDown') * dt, { stick, over } = this.quick;
-      if (pad.value('size') > 0.3 && (this.hands.mode === 'kneel' || this.hands.trim?.kind)) this.#size(-y * 1.6);
+      if (!this.suited && pad.value('size') > 0.3 && (this.hands.mode === 'kneel' || this.hands.trim?.kind)) this.#size(-y * 1.6);
       else if (this.hands.mode === 'kneel') (this.hands.input.x += x * 1.2 * stick), (this.hands.input.y += y * 1.1 * stick);
       else (w.yaw += x * 2.6 * stick), (w.pitch = clamp(w.pitch - y * 1.7 * stick * over, -1.45, 1.3));
-      this.#handle(w);
+      if (!this.suited) this.#handle(w);
     }
     w.swings = this.swings;
     const { events } = this.hands, before = events.length;
@@ -405,7 +649,7 @@ export class Play {
     this.hands.walkInto(w);
     this.figure.thrown = false;
     if (this.figure.ahead) this.figure.ahead.value = this.hands.knees.v > 0.25 || this.hands.bow.v > 0.25 ? 2 : 0; // bent over his work he sees sleeves and gloves, not the inside of his collar
-    this.figure.updateWalk(w, dt, this.time);
+    this.figure.updateWalk(w, dt, this.time, this.rider.craft === CRAFTS.skis);
     this.hands.settle(dt);
     this.steps.length = 0;
     for (const e of w.events) {
@@ -448,7 +692,9 @@ export class Play {
     }
   }
   toggleLift() {
-    if (this.walking) this.toggleWalk();
+    if (this.flying || (this.walking && !this.nearLift)) return;
+    if (this.walking && this.suited) (this.walking = false), this.hands.clear(), this.rider.place(this.walker.pos.x, this.walker.pos.z, this.walker.yaw, 0); // the suit goes up with him
+    else if (this.walking) this.toggleWalk();
     if (this.ride) return this.leaveLift(true);
     const l = this.nearLift;
     if (l) {
@@ -532,7 +778,7 @@ export class Play {
         this.ride = null;
         this.start(x, z, yaw, 0);
         this.dir.set(Math.sin(yaw), 0, -Math.cos(yaw));
-        this.toggleWalk();
+        if (!this.walking) this.toggleWalk();
         this.at.copy(this.walker.pos);
         this.q.copy(this.curQ);
         return;
@@ -575,6 +821,7 @@ export class Play {
     this.#from = [p.x, p.y, p.z];
   }
   look(x, y) {
+    if (this.chooses) return this.chooses(x, y);
     if (this.walking) {
       const w = this.walker, h = this.hands;
       if (h.mode === 'kneel') {
@@ -595,6 +842,7 @@ export class Play {
   ready = false; // he stands at the beginning and waits for a key
   start(x, z, heading, v = 3, on = false) {
     this.strapping = null;
+    if (this.suited && !this.walking && !this.ride) this.#afoot();
     if (this.walking) {
       this.walker.place(x, z, heading);
       return;
@@ -631,7 +879,7 @@ export class Play {
   }
   stale = { l: false, r: false };
   #input(dt) {
-    if (this.manual) return;
+    if (this.manual || this.chooses) return; // the fingers point at something on the wheel, and he goes on with what he did
     const i = this.rider.input,
       up = !this.rider.grounded,
       pad = this.input,
@@ -663,13 +911,14 @@ export class Play {
     else if (!ky) this.carry = false;
     i.pitch = clamp((this.carry ? 0 : ky) + (up ? pad.axis('back', 'front', 'pad') : 0), -1, 1);
     // The second stick is the board, unless LB is held (or he sits in a lift, or is down): then it looks round. The mouse always looks.
-    const looks = !!this.ride || this.falling || pad.value('look', 'pad') > 0.3,
+    const looks = !!this.ride || this.falling || this.flying || pad.value('look', 'pad') > 0.3,
       by = looks ? 'keys' : undefined;
     i.slide = pad.axis('driftLeft', 'driftRight', by);
     i.slideBrake = pad.value('slideBrake', by);
     i.tweak = up ? pad.value('tweak', by) : 0;
     const x = pad.axis('lookLeft', 'lookRight', looks ? undefined : 'keys'), y = pad.axis('lookUp', 'lookDown', looks ? undefined : 'keys');
     if (!this.walking && (x || y)) this.look(x * 2.8 * this.quick.stick * dt, y * 1.8 * this.quick.stick * dt);
+    if (this.suited) return void ((pad.hit('again') || pad.hit('rewind', 'keys')) && this.again());
     if (pad.hit('rewind', 'keys') || (!this.walking && pad.hit('rewind', 'pad'))) this.rewind(); // on foot the same button kneels
   }
   #pose(out) {
@@ -693,6 +942,10 @@ export class Play {
     this.figure.update(this.rider, this.at, this.q, dt, this.time);
   }
   update(dt) {
+    this.#update(dt);
+    if (this.wing.events.length || this.aired.length) this.aired = this.wing.events.splice(0);
+  }
+  #update(dt) {
     const r = this.rider;
     this.#input(dt);
     this.time += dt;
@@ -700,7 +953,9 @@ export class Play {
     this.stats.age += dt;
     this.#measure(dt);
     this.steps.length = 0;
+    if (this.flying) return this.#soar(dt);
     if (this.walking) {
+      if (this.suited && this.#leaps(dt)) return this.#soar(dt, true);
       this.#walk(dt);
       this.#land(dt);
       return;
@@ -722,12 +977,18 @@ export class Play {
       this.figure.ragdoll.hurry = urge((this.down += dt), r.input);
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#follow(dt);
+      if (this.walking) return void (this.#walk(dt), this.#land(dt));
       this.#boughs(dt);
       this.#camera(dt);
       return;
     }
     if (this.#strap(dt)) {
       this.acc = 0;
+      if (r.craft === CRAFTS.skis) { // he stands where they lie, and as high as the snow there
+        this.at.copy(r.pos);
+        this.q.copy(this.curQ);
+        if (this.tracks.wobble) this.at.y += this.tracks.wobble.carries(this.at, r, dt, this.q);
+      }
       this.figure.update(r, this.at, this.q, dt, this.time);
       this.#camera(dt);
       this.#land(dt);
@@ -746,6 +1007,7 @@ export class Play {
     this.ready = false;
     this.#tremble(dt);
     this.#boughs(dt);
+    r.struck = 0;
     while (this.acc >= DT && !this.falling) {
       this.prev.copy(r.pos);
       this.prevQ.copy(this.curQ);
@@ -769,6 +1031,7 @@ export class Play {
       if (this.safe.length > 200) this.safe.shift();
     }
     this.figure.update(r, this.at, this.q, dt, this.time);
+    if (this.strapping?.rides === false && r.craft === CRAFTS.skis) for (const k of r.skis) k.press = 0; // he steps out of them: they lie as he left them and cut the snow no more
     this.#drag(dt);
     this.#camera(dt);
     this.#land(dt);
@@ -780,7 +1043,7 @@ export class Play {
         t.from = null;
         continue;
       }
-      t.bare = this.ground.surface(t.p.x, t.p.z, 1) > 0.4 || this.ground.ways?.(t.p.x, t.p.z) > 1.5;
+      t.bare = stony(this.ground, t.p.x, t.p.z) > 0.4 || this.ground.ways?.(t.p.x, t.p.z) > 1.5;
       if (t.bare) continue;
       const from = (t.from ??= t.p.clone());
       if (Math.hypot(t.p.x - from.x, t.p.z - from.z) < 0.1) continue;
@@ -914,6 +1177,9 @@ export class Play {
       this.yaw *= 1 - ease(1.6, dt);
       this.pitch *= 1 - ease(1.6, dt);
     }
+    const skis = this.figure.skiing;
+    this.bowed += ((skis ? bent(this.figure.world[14].q, r.normal) : 0) - this.bowed) * ease(3, dt);
+    const EYE = skis ? lens(this.bowed) : ON_BOARD;
     this.figure.eye(this.eyes);
     this.neck.hold(this.eyes, this.at, dt, !!this.ride || this.falling);
     const want = speed > 1.5 && !this.ride ? r.vel.clone().normalize() : r.forward(V()),
@@ -933,7 +1199,7 @@ export class Play {
     recoil(this, 'jolt', 'joltV', 210, 19, dt, hit * 0.55 + this.knocked * 1.1 + this.heaved * 1.7);
     this.bank += (-r.edge * Math.min(speed / 12, 1) * 0.11 - this.bank) * ease(4, dt);
     // Riding, the lens sits on his helmet and looks a little down: sleeves, gloves and board come into the lower edge. On a chair, falling or at the straps it does not.
-    const rides = this.ride || this.falling || this.strapping ? 0 : 1;
+    const rides = this.ride || this.falling || (this.strapping && !this.strapping.rides) ? 0 : 1, stands = skis && this.strapping && this.figure.buckled;
     this.own += (rides - this.own) * ease(rides ? 3 : 9, dt);
     const h = Math.atan2(this.gaze.x, -this.gaze.z) - this.yaw,
       way = Math.asin(clamp(this.gaze.y, -1, 1)) + this.pitch,
@@ -947,7 +1213,7 @@ export class Play {
       f.trunk = rolls <= 0 && this.pitch < (f.trunk ? -0.32 : -0.4);
       const whole = (this.whole = clamp(this.whole + (f.trunk ? dt : -dt) / 0.25, 0, 1));
       this.figure.thrown = rolls > 0;
-      this.figure.ahead.value = whole < 1 ? (rolls > 0 ? 2 : this.own > 0.02 ? 3 : 1) : 0;
+      this.figure.ahead.value = whole < 1 && !stands ? (rolls > 0 ? 2 : this.own > 0.02 ? 3 : 1) : 0;
     }
     cam.position.copy(this.eyes);
     cam.position.x += Math.sin(h) * fore;
@@ -996,8 +1262,9 @@ export class Play {
       hide = figure.hide;
     cam.updateMatrixWorld();
     const need = [0, 1].map(k => shoulderAhead(cam, chest, k)),
-      goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need), 0, 0.62) * this.level : 0, // looking down at himself he is whole, and the lens stays where his eyes are
-      go = (goal - this.lead) * ease(goal > this.lead ? 16 : 3, dt);
+      turns = figure.skiing ? Math.max(figure.ski.aloft ?? 0, clamp(Math.abs(this.rider.about) - 0.5, 0, 1)) : 0, // in the air and backwards on skis his shoulders turn past the lens: it goes the whole way, at once and a little further, however steep he looks down the hill
+      goal = this.own > 0.02 ? clamp(this.lead + Math.max(...need) + 0.04 * turns, 0, 0.62) * THREE.MathUtils.lerp(this.level, 1 - this.whole, turns) : 0, // looking down at himself he is whole, and the lens stays where his eyes are
+      go = (goal - this.lead) * ease(goal > this.lead ? 16 + 14 * turns : 3, dt);
     this.lead += go;
     const down = figure.ahead && figure.ahead.value !== 1 ? this.whole : 0; // looking down: past his open collar
     if (down > 0 && !this.strapping) pastCollar(cam, figure.world, h, this.goal).multiplyScalar(down); else this.goal.setScalar(0);

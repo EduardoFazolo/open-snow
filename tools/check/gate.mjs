@@ -3,7 +3,7 @@
 //           bash tools/turn.sh node tools/check/gate.mjs <port of the new version> looks           the pictures, a minute
 //   ALONE=1 bash tools/turn.sh node tools/check/gate.mjs <port of the new version> ultra|low [forest,village,slope,carve,eyes,night]      the speed, a minute or two for each level
 // The version on main gets a checkout and a server of its own in the temporary folder (OLD=<port>: a server that already runs; BASE=<commit>: another version than origin/main).
-// More places: MORE='ice=x:z:heading:hour,...' (he carves and stops there): name the places where your work is busiest. Every sport the old version does not know (src/crafts/) is measured against its board.
+// More places, for the pictures and for the speed: MORE='ice=x:z:heading:hour[:skis],...' (he carves and stops there, on the board or on what is named): name the places where your work is busiest. Every sport the old version does not know (src/crafts/) is measured against its board.
 // It says no (1) when the chip or the page needs longer than before, beyond what chance explains, or when a picture has changed and nobody has looked at it:
 //   shots/gate/<seat>.jpg holds each of those, above as it is on main, below the new one, at full size. Look at every one. If all are at least as good, say what changed: LOOKED='runs are smoother, ice shines' ...
 // TRY='js': run on the new page before it is measured, to see whether the gate notices (game.sharp(0.57) paints 3.6 % more dots).
@@ -15,7 +15,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { clock } from './clock.mjs';
-import { SEATS, listen, seat } from './seats.mjs';
+import { SEATS, kinds, listen, seat } from './seats.mjs';
 import { riding } from './way.mjs';
 const { env } = process, [, , port, part = 'ultra', which = part === 'low' ? 'forest,village,carve' : 'forest,village,slope,carve,eyes,night'] = process.argv,
   base = env.BASE ?? 'origin/main',
@@ -59,18 +59,19 @@ const player = () => {
     }
     i++;
     const t = performance.now();
-    g.sim(1 / 100);
+    g.sim(1 / 100); KINDS.on(1 / 100);
     if (into) C.time(() => g.frame(), into.chip), into.page.push(performance.now() - t); else g.frame();
     sent.push(Q.onSubmittedWorkDone());
   };
   const idle = async () => { while (sent.length) await sent.shift(); await Promise.all([...C.busy]); };
   window.BEGIN = async (name, at, wear) => {
+    REST(); // the ride of the seat before, or he would go on down its run instead of sitting here
     g.ui.show('ride');
     P.manual = true;
     P.time = g.resort.time = 100; dice(); // the same snow flies on both sides
     if (P.wear && P.gear !== (wear ?? 'board')) P.wear(wear ?? 'board');
     if (P.first !== (name === 'eyes')) P.toggleView();
-    g.setHour(at?.[3] ?? (name === 'night' ? 20.5 : name === 'slope' ? 16.4 : 12.5));
+    const hour = at?.[3] ?? (name === 'night' ? 20.5 : name === 'slope' ? 16.4 : 12.5); g.setHour(hour);
     i = 0; free = null;
     const way = name === 'night' ? 'village' : name;
     if (at || name === 'carve' || name === 'eyes') {
@@ -82,12 +83,13 @@ const player = () => {
       P.start(...q[0], Math.atan2(q[1][0] - q[0][0], q[0][1] - q[1][1]), 20);
       RIDE(way, 90, 900);
     }
+    KINDS.set(hour);
     for (let k = 0; k < 100; k++) { await one(); if (k === 3) g.terrain.light(g.sky, g.renderer, true); }
     await idle();
   };
   /** Himself after three seconds of turns, every time the same three seconds. */
-  window.SNAP = async name => {
-    await BEGIN(name);
+  window.SNAP = async (name, at, wear) => {
+    await BEGIN(name, at, wear);
     dice();
     while (i < 330) await one();
     await idle();
@@ -107,8 +109,9 @@ const player = () => {
     const wall = (performance.now() - t) / n;
     C.added(into.chip);
     const mid = v => (v.length > 5 ? [...v].sort((a, b) => a - b)[v.length >> 1] : NaN);
+    // Now and then the chip's clock gives nothing back for a whole block: that is no picture drawn in no time.
     const page = [...into.page].sort((a, b) => a - b), few = page.slice(0, -2); // the page's clock only ticks in tenths of a millisecond: a mean is finer than a middle
-    return { wall, chip: mid(C.sound(into.chip).map(o => o.own)), page: few.reduce((a, v) => a + v, 0) / few.length, most: page.at(-1) };
+    return { wall, chip: mid(C.sound(into.chip).map(o => o.own).filter(v => v > 0.2)), page: few.reduce((a, v) => a + v, 0) / few.length, most: page.at(-1) };
   };
 };
 /** A picture's fine contrast: how much each dot stands out from its neighbours. On the page. */
@@ -160,21 +163,23 @@ try {
     await V[n].waitForFunction('window.game?.ready', { timeout: 90000, polling: 100 });
     await V[n].evaluate(riding);
     await V[n].evaluate(() => (game.ui.show('ride'), WAYS(1000)));
+    await V[n].evaluate(kinds);
     await V[n].evaluate(player);
   }
   if (env.TRY) await V.new.evaluate(env.TRY);
   // How it looks: the same seats, with time, dice and crowd held still.
   mkdirSync('shots/gate', { recursive: true });
-  for (const s of part === 'looks' ? LOOKS : []) {
+  const more = env.MORE?.split(',').map(m => { const [n, at] = m.split('='), [x, z, h, hour, wear] = at.split(':'); return [n, [+x, +z, +h, +hour], wear]; }) ?? [];
+  for (const [s, at, wear] of part === 'looks' ? [...LOOKS.map(s => [s]), ...more] : []) {
     const f = {};
-    for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate(s => SNAP(s), s));
+    for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, n === 'new' ? wear : undefined));
     const apart = await V.new.evaluate(clearly, f.old, f.new), [a, c] = [await V.new.evaluate(fine, f.old), await V.new.evaluate(fine, f.new)], soft = c / a < SOFT;
     if (apart > OTHER || soft) seen.push(s), writeFileSync(`shots/gate/${s}.jpg`, Buffer.from(await V.new.evaluate(both, f.old, f.new), 'base64'));
     console.log(`looks ${s.padEnd(10)} ${(apart * 100).toFixed(2).padStart(6)} % of the dots differ, fine contrast ${((c / a) * 100).toFixed(1)} %${soft ? '  LESS SHARP' : apart > OTHER ? '  look at it' : ''}`);
   }
   // How fast it is.
   const sports = await V.new.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => [])), knows = await V.old.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => ['board'])),
-    places = [...which.split(',').map(n => [n]), ...(env.MORE?.split(',').map(m => { const [n, at] = m.split('='); return [n, at.split(':').map(Number)]; }) ?? []), ...sports.filter(s => !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
+    places = [...which.split(',').map(n => [n]), ...more, ...sports.filter(s => !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
   if (part === 'looks') places.length = 0; else console.log(`${`\n${level}, FPS`.padEnd(22)}    old    new      chip, ms a picture: old, new              page: old, new                  longest on the page`);
   for (const [name, at, wear] of places) {
     const m = { old: [], new: [] };

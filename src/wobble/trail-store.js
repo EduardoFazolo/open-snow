@@ -1,4 +1,4 @@
-// The trail of yesterday is still there today: the knots of trail.js go into the browser's own store, a block at a time (12 KB, some 1 km of turns), and come back behind the loading screen.
+// The trail of yesterday is still there today: the knots of trail.js go into the browser's own store, a block at a time (14 KB, some 1 km of turns on the board), and come back behind the loading screen.
 import { shelf } from '../mountain.js';
 import { openStore } from '../handsnow/keep.js';
 import { BLOCK, DENTS, SOME } from './trail.js';
@@ -19,7 +19,7 @@ export class TrailStore {
         if (have && now - note.at > NIGHT * 36e5) this.trail.wiped = Math.max(this.trail.wiped, have);
       }
     } catch {} // a store that cannot be read only means that the snow is untouched
-    this.#seen = have; this.#dents = have ? this.trail.pressed : 0; this.#ready = true;
+    this.#seen = this.trail.renewed ? 0 : have; this.#dents = have ? this.trail.pressed : 0; this.#ready = true;
     return have;
   }
   /** Once a picture. */

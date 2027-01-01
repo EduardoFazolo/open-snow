@@ -84,24 +84,25 @@ export class Powder {
   /** Where each of them is now, and which fly. The graphics chip knows where the snow is and lets them lie down; here only the order and the squares follow from it. */
   #follow(o) {
     const { s, v, h, until, next, most } = this.handfuls, { where, flying, lying, f } = this, wind = [f[40], 0, f[42]], from = [0, 0, 0], way = [0, 0, 0], at = [0, 0, 0], ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = 0;
-    for (let j = 1; j <= most; j++) {
-      const k = wrapped(next - j, most), i = k * 4, age = this.clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const near = Math.hypot(s[i] - ax, s[i + 2] - az) < 60;
+    for (let j = 1, k = next, { clock } = this; j <= most; j++) { // a minute of snow lies here, a thousand handfuls and more: no work for what is too far to count
+      k = k ? k - 1 : most - 1; const i = k * 4, age = clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const x = s[i] - ax, z = s[i + 2] - az, far2 = x * x + z * z, near = far2 < 3600;
       if (age < until[k]) { from[0] = s[i]; from[1] = s[i + 1]; from[2] = s[i + 2]; way[0] = v[i]; way[1] = v[i + 1]; way[2] = v[i + 2]; flown(from, way, wind, Math.max(0, age), Math.floor(v[i + 3]) * 0.01, at); where[k * 3] = at[0]; where[k * 3 + 1] = at[1]; where[k * 3 + 2] = at[2]; if (near) flying[this.up++] = k; }
-      if (age > 0.03 && near && h[i + 2] > 0) { const share = lies(this.down, Math.hypot(s[i] - ax, s[i + 2] - az)); if (share > 0) lying[this.down++] = k | 0x10000 | (Math.ceil(share * 127) << 17); }
+      if (age > 0.03 && far2 < 576 && h[i + 2] > 0) { const share = far2 < 225 && this.down < 0.6 * LYING ? 1 : lies(this.down, Math.sqrt(far2)); if (share > 0) lying[this.down++] = k | 0x10000 | (Math.ceil(share * 127) << 17); }
       if (this.down >= LYING && age > AIRBORNE) break;
     }
   }
   /** The squares that the sun's picture and the shadow on the snow cover. */
   #frame(o) {
-    const { f, where, flying, up, home, now, box } = this, [sx, sy, sz] = o.sun, l = Math.hypot(sx, sz) || 1, a = [sz / l, 0, -sx / l], b = [(-sx * sy) / l, l, (-sz * sy) / l], lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], gl = [1e9, 1e9], gh = [-1e9, -1e9], y0 = o.ground - ZERO, ax = o.at.x - home.x, az = o.at.z - home.y;
+    const { f, where, flying, up, home, now, box } = this, [sx, sy, sz] = o.sun, l = Math.hypot(sx, sz) || 1, a = [sz / l, 0, -sx / l], b = [(-sx * sy) / l, l, (-sz * sy) / l], [a0, , a2] = a, [b0, b1, b2] = b, [n0, n1] = o.lean, least = Math.max(sy + n0 * -sx + n1 * -sz, 0.08), y0 = o.ground - ZERO, ax = o.at.x - home.x, az = o.at.z - home.y;
+    let l0 = 1e9, l1 = 1e9, l2 = 1e9, h0 = -1e9, h1 = -1e9, h2 = -1e9, u0 = 1e9, u1 = 1e9, v0 = -1e9, v1 = -1e9;
     for (let j = 0; j < up; j++) {
-      const k = flying[j] * 3, x = where[k], y = where[k + 1], z = where[k + 2], high = y - y0 - o.lean[0] * (x - ax) - o.lean[1] * (z - az); if (high < -0.4) continue; // it lies already
-      const p = [x * a[0] + z * a[2], x * b[0] + y * b[1] + z * b[2], -(x * sx + y * sy + z * sz)], t = Math.min(9, Math.max(0, high) / Math.max(sy + o.lean[0] * -sx + o.lean[1] * -sz, 0.08)), g = [x - sx * t, z - sz * t];
-      for (let i = 0; i < 3; i++) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } for (let i = 0; i < 2; i++) { if (g[i] < gl[i]) gl[i] = g[i]; if (g[i] > gh[i]) gh[i] = g[i]; }
+      const k = flying[j] * 3, x = where[k], y = where[k + 1], z = where[k + 2], high = y - y0 - n0 * (x - ax) - n1 * (z - az); if (high < -0.4) continue; // it lies already
+      const p = x * a0 + z * a2, q = x * b0 + y * b1 + z * b2, r = -(x * sx + y * sy + z * sz), t = Math.min(9, Math.max(0, high) / least), g = x - sx * t, w = z - sz * t;
+      if (p < l0) l0 = p; if (p > h0) h0 = p; if (q < l1) l1 = q; if (q > h1) h1 = q; if (r < l2) l2 = r; if (r > h2) h2 = r; if (g < u0) u0 = g; if (g > v0) v0 = g; if (w < u1) u1 = w; if (w > v1) v1 = w;
     }
-    const some = lo[0] < 1e8 && o.sunny > 0.01 && sy > 0.01; this.shades = some; if (!some) { f.set([...a, 0, ...b, 0, 0, 0, 0, 0, 0, 0, 1, 0], 48); return; }
-    const wide = 0.5, S = square([lo[0] - wide, lo[1] - wide], [hi[0] + wide, hi[1] + wide], SUN, box[2]), C = square([gl[0] - wide, gl[1] - wide], [gh[0] + wide, gh[1] + wide], CAST, now.size); box.splice(0, 3, ...S);
-    f.set([...a, S[0], ...b, S[1], 1 / S[2], lo[2] - 0.15, 4 / Math.max(0.8, hi[2] - lo[2] + 0.3), 1, ...C, 1], 48); now.corner.set(C[0] + home.x, 0, C[1] + home.y); now.size = C[2];
+    const some = l0 < 1e8 && o.sunny > 0.01 && sy > 0.01; this.shades = some; if (!some) { f.set([...a, 0, ...b, 0, 0, 0, 0, 0, 0, 0, 1, 0], 48); return; }
+    const wide = 0.5, S = square([l0 - wide, l1 - wide], [h0 + wide, h1 + wide], SUN, box[2]), C = square([u0 - wide, u1 - wide], [v0 + wide, v1 + wide], CAST, now.size); box.splice(0, 3, ...S);
+    f.set([...a, S[0], ...b, S[1], 1 / S[2], l2 - 0.15, 4 / Math.max(0.8, h2 - l2 + 0.3), 1, ...C, 1], 48); now.corner.set(C[0] + home.x, 0, C[1] + home.y); now.size = C[2];
   }
   #numbers(o) {
     const { f, home } = this, put = (i, ...v) => f.set(v, i * 4), y = Math.min(1, Math.max(0, o.sun[1] / 0.25)), high = y * y * (3 - 2 * y), [r, g, b] = o.sunC, grey = 0.3 * r + 0.6 * g + 0.1 * b, pale = 0.35 * (1 - high); // loose snow mixes a low sun with all the light round it

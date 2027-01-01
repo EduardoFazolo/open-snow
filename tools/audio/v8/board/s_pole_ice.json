@@ -1,0 +1,78 @@
+{
+  "seconds": 30,
+  "caption": {
+    "description": "Extreme close dry outdoor foley. The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. 14 distinct isolated takes from very light to firm, each dies fully away into at least one second of total silence, unequal pauses. Real physical contact only. No room, echo, wind, music, voices, breath, footsteps, rhythm, beeps, ringing, squeal, whistle or synthetic noise."
+  },
+  "sections": [
+    {
+      "start": 0,
+      "end": 2,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One featherlight take near the start, then complete silence."
+    },
+    {
+      "start": 2,
+      "end": 4.4,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One very light angled take near the start, then complete silence."
+    },
+    {
+      "start": 4.4,
+      "end": 6.3,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One light direct take near the start, then complete silence."
+    },
+    {
+      "start": 6.3,
+      "end": 8.5,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One light glancing take near the start, then complete silence."
+    },
+    {
+      "start": 8.5,
+      "end": 10.6,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One gentle quick take near the start, then complete silence."
+    },
+    {
+      "start": 10.6,
+      "end": 12.6,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One gentle off-center take near the start, then complete silence."
+    },
+    {
+      "start": 12.6,
+      "end": 15,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One moderate angled take near the start, then complete silence."
+    },
+    {
+      "start": 15,
+      "end": 17,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One moderate direct take near the start, then complete silence."
+    },
+    {
+      "start": 17,
+      "end": 19.3,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One medium quick take near the start, then complete silence."
+    },
+    {
+      "start": 19.3,
+      "end": 21.2,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One medium off-center take near the start, then complete silence."
+    },
+    {
+      "start": 21.2,
+      "end": 23.5,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One decisive take near the start, then complete silence."
+    },
+    {
+      "start": 23.5,
+      "end": 25.6,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One firm angled take near the start, then complete silence."
+    },
+    {
+      "start": 25.6,
+      "end": 27.6,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One firm quick take near the start, then complete silence."
+    },
+    {
+      "start": 27.6,
+      "end": 30,
+      "description": "The steel tip of a ski pole planted on hard ice: a tiny sharp dry click with a few splinters, under 0.15 s, no ringing. One firm solid take near the start, then complete silence."
+    }
+  ]
+}

@@ -48,6 +48,11 @@ export class Chase {
     this.throwV -= 2.6 * k;
     this.rollV += way * 1.5 * k;
   }
+  /** The swing of a hit dies out; in the air too, where the lens is not this one (src/wing/follow.js). */
+  settle(dt) {
+    recoil(this, 'thrown', 'throwV', 130, 15, dt);
+    recoil(this, 'rolled', 'rollV', 60, 8, dt);
+  }
   /** How far from a to b one can see before a wall is in the way, 0..1. The ground only lifts the lens. */
   open(a, b) {
     const { resort } = this,
@@ -312,8 +317,7 @@ export class Chase {
       this.thrown = this.throwV = this.rolled = this.rollV = this.seek = this.round = 0;
       play.fresh = false;
     } else this.offset.lerp(goal, ease(6, dt));
-    recoil(this, 'thrown', 'throwV', 130, 15, dt);
-    recoil(this, 'rolled', 'rollV', 60, 8, dt);
+    this.settle(dt);
     // Walls and trunks: come closer at once, go back slowly. Too close, look over his head.
     head.copy(at);
     head.y += 1.35;
@@ -379,10 +383,9 @@ export class Chase {
     if (fell > 0.01) aim.lerp(head.set(at.x, at.y + 0.5, at.z), 0.72 * fell); // he is what matters now
     if (Math.abs(this.swing) > 0.05) aim.lerp(head.set(at.x, at.y + 1.1, at.z), Math.min(Math.abs(this.swing) * 0.55, 0.85)); // beside him, look at him
     cam.lookAt(aim);
-    // Hard snow and speed set the picture trembling, never shaking.
+    // Hard snow and speed set the picture trembling, never shaking; what his legs do not swallow of rough ground he sees as well.
     const t = play.time,
-      g = ground.surface(r.pos.x, r.pos.z, 0),
-      rough = down ? (Math.max(speed - 9, 0) / 24) * (0.3 + 0.6 * g + 0.8 * r.skid) + 0.5 * clamp(r.g - 2, 0, 1.5) : 0;
+      rough = down ? (Math.max(speed - 9, 0) / 24) * (0.3 + 0.6 * r.under.firm + 0.8 * r.skid) + 0.8 * r.rattle + 0.5 * clamp(r.g - 2, 0, 1.5) : 0;
     play.shake += (Math.min(rough, 1.3) - play.shake) * ease(5, dt);
     cam.rotateZ(
       -lead * Math.min(speed / 14, 1) * 0.1 +

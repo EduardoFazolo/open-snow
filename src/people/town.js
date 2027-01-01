@@ -47,7 +47,7 @@ export class Town {
     };
     for (let i = 0; i < (things?.length ?? 0); i += 9) {
       const [kind, x, , z, c, s, w, , d] = things.subarray(i, i + 9), size = THINGS[kind];
-      if (!size || (!kind && resort.t?.bareness?.(x, z) > -5)) continue; // these heaps are not there (src/resort/street.js)
+      if (!size || (!kind && resort.t?.heaps?.(x, z) === false)) continue; // these heaps are not there (src/resort/street.js)
       put(x - s * size[2], z + c * size[2], c, s, size[0] * w, size[1] * d);
       if (kind === 5) this.doors.push({ x, z, dx: -s, dz: c }), this.spots.push(...[-1, 1].map(k => ({ x: x - s * 2 + c * k * 2.3, z: z + c * 2 + s * k * 2.3, r: 0.5, yaw: atan2(-s, -c) })));
       if (kind === 1 || kind === 7) this.spots.push(...[-1, 1].map(k => ({ x: x + c * k * 3.1, z: z + s * k * 3.1, r: 0.3 })));

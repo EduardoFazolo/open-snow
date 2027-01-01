@@ -146,3 +146,83 @@ test('with any number of runs the same ones go as when each is held against each
     assert.deepEqual(spare(runs, chosen), plainSpare(runs, chosen), `store ${round}`);
   }
 });
+
+test('a run on skis knows its sport, and a skier comes out of it: lean, wedge, pushing, both skis', async () => {
+  const { CRAFTS } = await import('../src/crafts/index.js'), { slope } = await import('../tools/feel/skis.mjs');
+  const g = slope(15), r = new Rider(g), w = new Writer(), real = [], G = 9.81;
+  r.mount(CRAFTS.skis);
+  r.place(0, 0, 0, 0);
+  w.begin({ x: 0, z: 0, heading: 0, craft: r.craft.name });
+  assert.equal(w.facts.craft, 'skis');
+  assert.equal(new Writer().begin({ x: 0, z: 0, heading: 0 }).facts.craft, 'board');
+  for (let i = 0; i < 60 * 22; i++) {
+    const t = i / 60;
+    Object.assign(r.input, { tuck: t < 3 ? 1 : 0, steer: t > 4 && t < 16 ? Math.sin((t - 4) * 1.9) : 0, brake: t > 17 ? 1 : 0 });
+    for (let k = 0; k < 2; k++) r.step(1 / 120);
+    w.add(r, r.pos, g, false, 1 / 60);
+    real.push({ t: i / 60, incline: r.incline, plough: r.plough, much: r.stroke.much, skis: r.skis.map(s => [s.along.clone(), s.at.clone().sub(r.pos)]) });
+  }
+  const way = new Way(w.bytes(), g), s = new Rider(g), o = {};
+  s.mount(CRAFTS.skis);
+  let lean = 0, turned = 0, far = 0, push = 0, n = 0;
+  for (const k of real) {
+    way.at(k.t, o);
+    s.pos.set(o.x, o.y, o.z), s.vel.set(o.vx, o.vy, o.vz), s.normal.set(-o.gx, 1, -o.gz).normalize();
+    s.grounded = !o.flies, s.heading = o.heading, s.edge = o.edge, s.slip = o.slip;
+    Object.assign(s.input, { steer: o.steer, tuck: o.tuck, brake: o.brake });
+    CRAFTS.skis.seems(s, 1 / 60, o.turning, o.back);
+    if (k.t < 0.5) continue;
+    n++;
+    lean += Math.abs(s.incline - k.incline), push += Math.abs(s.stroke.much - k.much);
+    for (const i of [0, 1]) (turned = Math.max(turned, s.skis[i].along.angleTo(k.skis[i][0]))), (far = Math.max(far, s.skis[i].at.clone().sub(s.pos).distanceTo(k.skis[i][1])));
+  }
+  assert.ok(lean / n < 0.06, `leans ${(lean / n).toFixed(3)} rad beside the real one`);
+  assert.ok(push / n < 0.1, `pushes ${(push / n).toFixed(2)} beside`);
+  assert.ok(turned < 0.45, `a ski turned by ${turned.toFixed(2)} rad`);
+  assert.ok(far < 0.15, `a ski ${far.toFixed(2)} m beside its place`);
+});
+
+test('landed backwards on skis, his ghost rides backwards too', () => {
+  const r = { ...new Rider(ground), vel: new Vector3(0, 0, 5), about: Math.PI }, w = new Writer().begin({ x: 0, z: 0, heading: 0, craft: 'skis' }), at = new Vector3();
+  r.grab = 1, r.grabKind = 'tail';
+  for (let i = 0; i < 60; i++) at.z += 0.08, w.add(r, at, ground, false, 1 / 60);
+  const o = new Way(w.bytes(), ground).at(0.5, {});
+  assert.equal(o.back, true);
+  assert.equal(o.grab, 'tail');
+});
+
+test('the ghost of a run on skis stands on skis, each on the snow, a pole in each hand; on a board he has neither', async () => {
+  const { Body } = await import('../src/ghost/body.js'), { CRAFTS } = await import('../src/crafts/index.js'), { slope } = await import('../tools/feel/skis.mjs');
+  const { BufferGeometry, Color } = await import('three/webgpu'), { uniform, vec3, vec4 } = await import('three/tsl');
+  const g = slope(15), t = { skyLight: () => vec3(1), sunColor: uniform(new Color()), sunDir: uniform(new Vector3(0, 1, 0)), haze: c => c, velocity: () => vec4(0) };
+  const snow = Object.assign(Object.create(g), { height: (x, z) => g.height(x, z) + 0.2 }); // a hand's breadth of drift over the survey
+  const body = new Body(t, { geometry: new BufferGeometry(), head: { reach: 2 } }, g, snow), at = (i, x, y, z) => {
+    const e = body.map.image.data.subarray(12 * i), p = body.place.value;
+    return new Vector3(e[0] * x + e[1] * y + e[2] * z + e[3], e[4] * x + e[5] * y + e[6] * z + e[7], e[8] * x + e[9] * y + e[10] * z + e[11]).add(p);
+  };
+  const size = i => Math.hypot(...[0, 4, 8].map(k => body.map.image.data[12 * i + k]));
+  for (const craft of ['skis', 'board', 'skis']) {
+    const r = new Rider(g), w = new Writer();
+    r.mount(CRAFTS[craft]);
+    r.place(0, 0, 0, 8);
+    w.begin({ x: 0, z: 0, heading: 0, craft });
+    for (let i = 0; i < 60 * 6; i++) {
+      r.input.steer = Math.sin(i / 32);
+      for (let k = 0; k < 2; k++) r.step(1 / 120);
+      w.add(r, r.pos, g, false, 1 / 60);
+    }
+    const way = Object.assign(new Way(w.bytes(), g), { run: { craft } });
+    body.begin();
+    let off = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      body.pose(way, i / 60, 1 / 60);
+      if (i < 30 || craft === 'board') continue;
+      for (const ski of [33, 34]) { const p = at(ski, 0, -0.041, 0); off = Math.max(off, Math.abs(p.y - snow.height(p.x, p.z))); }
+    }
+    const has = craft === 'skis' ? 1 : 0;
+    for (const i of [31, 32, 33, 34]) assert.ok(Math.abs(size(i) - has) < 1e-4, `${craft}: bone ${i} is ${size(i)}`);
+    for (const i of [0, 29, 30]) assert.ok(Math.abs(size(i) - 1 + has) < 1e-4, `${craft}: bone ${i} is ${size(i)}`);
+    assert.ok(off < 0.09, `a ski ${off.toFixed(3)} m off the snow`);
+    assert.ok(body.map.image.data.every(Number.isFinite), 'every number is one');
+  }
+});

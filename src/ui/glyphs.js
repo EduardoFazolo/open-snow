@@ -52,7 +52,7 @@ const SHORT = { Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', C
 export const cap = code => SHORT[code] ?? code.replace(/^(Key|Digit)(?=.$)/, '').replace(/^Numpad/, 'Num ');
 const CODES = { '?': ['Slash'], Space: ['Space'], Tab: ['Tab'], Shift: ['ShiftLeft'], '←': ['ArrowLeft'], '→': ['ArrowRight'], '↑': ['ArrowUp'], '↓': ['ArrowDown'] },
   MOUSE = { Left: 'take', Right: 'pull' },
-  ORDER = { ride: ['ride', 'air', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'] };
+  ORDER = { ride: ['ride', 'air', 'all'], lift: ['lift', 'all'], walk: ['walk', 'hands', 'all'], hands: ['hands', 'walk', 'all'], suit: ['suit', 'fly', 'walk', 'all'], fly: ['fly', 'all'] };
 /** The action a key in a hint stands for, by its standard key: hints are written for the standard. where: what he is doing. */
 export function means(text, where) {
   const code = CODES[text]?.[0] ?? (/^[A-Z]$/.test(text) ? 'Key' + text : null);

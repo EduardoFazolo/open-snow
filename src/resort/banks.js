@@ -3,7 +3,7 @@ import { Fn, cameraPosition, cos, dot, float, floor, fract, instancedBufferAttri
 import { bringOwn } from '../bring.js';
 import { above0 } from '../looks.js';
 import { read } from './bankfile.js';
-// The banks of old snow the plough leaves beside the bare roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
+// The banks of old snow the plough leaves beside the roads of the villages (docs/VILLAGE.md): lumps two or three metres long that lean into one another, cut steep towards the road and running out softly
 // behind, set with broken clods. Where they lie: town/banks.bin, from tools/resort/ways.mjs (nothing before doors, crossings and parked cars). Each gets its form from the noise at its own place in the
 // world, so no two are the same. Two calls: fine near the eye, plain further off, none beyond REACH.
 // Everybody steps on them: boot prints a hand apart, some over one another. One print to a square of STEP metres, two such nets turned against each other; a print stays inside its square, so one look each is enough.
@@ -25,14 +25,16 @@ function net(along, across) {
   }
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)).setIndex(index);
 }
-export async function banks(resort, basic) {
-  const bytes = await bringOwn('town/banks.bin');
-  if (!bytes) return;
-  const all = read(bytes), { t, ground } = resort, tiles = new Map();
-  for (let o = 0; o < all.length; o += 5) {
-    const k = Math.floor(all[o] / TILE) * 4096 + Math.floor(all[o + 1] / TILE), tile = tiles.get(k);
-    tile ? (tile.end = o + 5) : tiles.set(k, { from: o, end: o + 5, x: (Math.floor(all[o] / TILE) + 0.5) * TILE, z: (Math.floor(all[o + 1] / TILE) + 0.5) * TILE, y: null, span: TILE });
+/** heaps: more of them, five numbers each like those of town/banks.bin, or a promise of them: along the streets where snow lies (src/resort/street.js). */
+export async function banks(resort, basic, heaps) {
+  const [bytes, more = []] = await Promise.all([bringOwn('town/banks.bin'), heaps]), { t, ground } = resort, tiles = new Map();
+  for (const list of [bytes ? read(bytes) : [], more]) for (let o = 0; o < list.length; o += 5) {
+    const i = Math.floor(list[o] / TILE), j = Math.floor(list[o + 1] / TILE), k = i * 4096 + j;
+    let tile = tiles.get(k);
+    if (!tile) tiles.set(k, (tile = { rows: [], x: (i + 0.5) * TILE, z: (j + 0.5) * TILE, y: null, span: TILE }));
+    for (let e = 0; e < 5; e++) tile.rows.push(list[o + e]);
   }
+  if (!tiles.size) return;
   const make = (g, room, clods = false) => {
     const a = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4), b = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
     const place = instancedBufferAttribute(a), form = instancedBufferAttribute(b), own = floor(place.w.div(2 * Math.PI)).div(7), al = vec2(sin(place.w), cos(place.w).negate()), ac = vec2(al.y.negate(), al.x), long = own.mul(0.5).add(LONG - 0.25);
@@ -68,7 +70,7 @@ export async function banks(resort, basic) {
     resort.seldom.push(mesh);
     return { mesh, a, b, room, n: 0 };
   };
-  const nearest = make(net(56, 26), 90, true), fine = make(net(24, 14), 420), plain = make(net(7, 5), 1300);
+  const nearest = make(net(56, 26), 90, true), fine = make(net(24, 14), 600), plain = make(net(7, 5), 1900);
   const fill = p => {
     for (const l of [nearest, fine, plain]) (l.n = 0), (l.mesh.userData.spots.length = 0);
     const r = Math.ceil(REACH / TILE), i0 = Math.floor(p.x / TILE), j0 = Math.floor(p.z / TILE);
@@ -77,13 +79,15 @@ export async function banks(resort, basic) {
       if (!tile || Math.hypot(tile.x - p.x, tile.z - p.z) > REACH + 17) continue;
       if (!tile.lie) {
         // Once: where the snow under each lies, and how steep.
-        tile.lie = new Float32Array(((tile.end - tile.from) / 5) * 3);
+        const all = (tile.rows = Float32Array.from(tile.rows));
+        tile.lie = new Float32Array((all.length / 5) * 3);
         let low = 1e9, top = -1e9;
-        for (let o = tile.from, k = 0; o < tile.end; o += 5, k += 3) { const s = ground.sample(all[o], all[o + 1]); tile.lie[k] = s.y; tile.lie[k + 1] = s.gx; tile.lie[k + 2] = s.gz; low = Math.min(low, s.y); top = Math.max(top, s.y); }
+        for (let o = 0, k = 0; o < all.length; o += 5, k += 3) { const s = ground.sample(all[o], all[o + 1]); tile.lie[k] = s.y; tile.lie[k + 1] = s.gx; tile.lie[k + 2] = s.gz; low = Math.min(low, s.y); top = Math.max(top, s.y); }
         tile.y = (low + top) / 2;
         tile.span = 20 + (top - low) / 2;
       }
-      for (let o = tile.from, k = 0; o < tile.end; o += 5, k += 3) {
+      const all = tile.rows;
+      for (let o = 0, k = 0; o < all.length; o += 5, k += 3) {
         const d = Math.hypot(all[o] - p.x, all[o + 1] - p.z), l = d < CLOSE + 9 && nearest.n < nearest.room ? nearest : d < FINE + 14 ? fine : plain, q = l.n * 4;
         if (l.n >= l.room) continue;
         l.n++;

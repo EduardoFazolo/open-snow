@@ -1,5 +1,6 @@
 // "Your runs", a screen of its own over the mountain seen from above: where, when, how far, day by day. A click shows the line on the mountain beside it, and what can
 // be done with it. A quiet word on the map opens it (src/ui.js); Back, Escape or a click on the mountain closes it.
+import { GEAR } from '../ui/wheel.js';
 import { high, metres, pace, paced } from '../ui/units.js';
 import { settings } from '../settings.js';
 import { LEVEL } from '../ui/level.js';
@@ -136,7 +137,7 @@ export class List {
         dot,
         make('b', { textContent: r.name || say.game.off, data: { with: say.game.with } }),
         make('time', { textContent: hour(r.date) }),
-        make('small', { textContent: `${metres(r.long)}, ${high(r.drop)} down, ${clock(r.time)}, ${paced(r.top)} ${pace()}` }),
+        make('small', { textContent: `${metres(r.long)}, ${high(r.drop)} down, ${clock(r.time)}, ${paced(r.top)} ${pace()}${r.craft && r.craft !== 'board' ? `, ${GEAR.find(g => g.gear === r.craft)?.name.toLowerCase() ?? r.craft}` : ''}` }),
       ),
       ...(on ? [make('p', {}, act(say.game.take, () => ghosts.take(r.id)), act(say.game.start, () => ghosts.go(r)), act(say.game.forget, () => (this.#pick(null), ghosts.forget(r.id))))] : []),
     );

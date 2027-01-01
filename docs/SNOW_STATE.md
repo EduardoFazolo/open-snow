@@ -41,6 +41,7 @@ Loose is how far one goes through; hard, ice and wet run from 0 to 1 as in `stat
 - `state.clear(x, z, wide, 'plough' | 'salt' | 'groom' | 'tread')` every metre or two. Plough: 4 mm stay, grey film. Salt: melts what is thinner than 3 cm, takes the ice, wet. Groom: ribs, ice tilled in, heaps gone. Tread: a third stays. The last 16384 squares of 4 m are kept.
 - Without machines runs are groomed at night and roads come clear some hours after the snowfall, out of sight and evenly.
 - `state.field`: 128 x 128 squares of 8 m, wrapped, `data` RGBA: root of (new loose snow / 0.64 m), ice, wet, ribs. Send it when `version` has changed. On a square with a road it speaks of the road.
+- `state.kinds`: the same squares, four bytes that hardly change with the hour: how much of the day's riding a square takes, one that is free, how glazed its crust is by now, how far the day was where hands have shaped it. `state.worn(x, z)` answers with the first, times how far the day is. `state.at(x, z)` also says `worn` (0..1, how ridden out the run is just there) and `crust` (0..1, off the runs: the skin sun by day and frost by night have drawn over the snow, gone by half past ten); src/surface/ makes the feel and the sound of it.
 
 ## Not known, or left out
 

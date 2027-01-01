@@ -28,12 +28,24 @@
 - A listener's numbers for one and the same file drift by about two points from one session to the next. Trust the ranking inside one session, and hide the present mix
   among the new ones as a control.
 
+## What lies under him
+
+- **Every ground has a voice** (`VOICES` in `src/sound/ground.js`), found by the name in the row `sound` of `src/surface/kinds.js`. The shares of a place are the shares of the voices, so nothing switches where ice goes over into snow. A new kind of ground is a row there: its streams, what a pole, a ski that is put down and a blow sound like, how much its unevenness chatters, and `snow`: how much is left of the wide stream of soft snow.
+- **Whatever touches the ground speaks for itself** (`contacts(r)` in `src/crafts/`, played by `src/sound/contacts.js`): a list of `{ shape, edge, press, slip, up }`. `does()` makes three things of it: it glides, it is pressed on its edge, it goes sideways. A ski in the air is silent, the outer one is the louder, a plough scrapes twice softly, all without a word about skis. `SHAPES` says how wide a thing rubs; another sport is a row there, or none: then it is heard as skis are.
+- **A board on soft snow is heard exactly as before**: its own wide stream (`#board` in `engine.js`) is untouched, `snowy()` is 1 there, and nothing of `contacts.js` exists until it is first heard. Two narrow skis leave less of that stream and say the rest themselves, left and right.
+- **What shakes him is heard at the same beat** (`beat`: speed over the length of the unevenness, as in `#shake` of `src/rider.js`). Under some seven a second it is not heard as a chatter, that would be a chugging engine; those are single blows (`rider.struck`).
+- **Two skis** are placed some 25 degrees left and right of their middle however far off the eye is (`#touches` in `src/sound.js`): where they really are, behind him, nobody hears two. That alone makes them brighter, so `bright` is small. Skating, the ski he pushes off from swells with the push.
+- **Heard blind, twice** (31 December 2026): a board on snow, before and after: no difference. Ice was gravel at first: the slipping edge covered the held one and its recording fluttered by itself. Which ground it is, is not to be told by ear alone from a steady ride: 2 of 10, and a groomed run, untouched, was taken for asphalt twice.
+- Recordings: `public/audio/v8/board`, made by `tools/audio/v8/board/build.py` (notes beside it).
+
 ## Checks
 
 `STATES=ride.json node tools/feel/clip.mjs ...` writes down what a ride tells the sound engine. `node tools/feel/hear.mjs <port> ride.json out.wav` makes the sound of
 it again in seconds, without graphics: one voice alone, some left out (`HUSH`), a try-out (`TWEAK`), or a list of who sounds when and how loud (`VOICES`).
 
 `python3 tools/feel/listen.py clip.mp4 8.5 10.9` prints the level by band before, at and after a moment.
+
+`OLD=shots/old` in front of `hear.mjs` plays the same ride with the engine that lies there (`git archive <commit> src mountains site | tar -x -C shots/old`): the proof that what should not change did not.
 
 `node tools/audio/lab.mjs <port> /tmp/lab "" 30` renders all scenes and prints loudness, tone per band against the reference films, swing, repetition and how well loudness follows the riding. `SOLO=rush,step` renders sounds alone. These are numbers, not ears. Let someone who can hear judge blind before keeping a change; a listener on headphones has the last word.
 

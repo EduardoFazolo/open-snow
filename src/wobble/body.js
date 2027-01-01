@@ -8,14 +8,14 @@ export class Body {
   was = null; rim = null; // both ends of every part, and the board's rim, a picture ago
   rest() { this.was = this.rim = null; }
   /** What presses now: a list for Field.step. world: his segments (makeBody), high(x, z): the snow, most: no more than this. Each goes from where it was a picture ago to where it is. The heaviest come first, so that nothing large is lost when there are too many.
-   *  rides(x, z): he stands on his board, and so hard is the snow (0..1). The board and the boots on it press by its own shape (game.js); here only what leans out over its edge is asked: a knee, a hip, a hand. On a groomed run they go half as deep. */
-  presses(world, high, most, rides = null) {
+   *  rides(x, z): he stands on his board, and so hard is the snow (0..1). The board and the boots on it press by its own shape (game.js); here only what leans out over its edge is asked: a knee, a hip, a hand. On a groomed run they go half as deep. board: has he one on his feet. */
+  presses(world, high, most, rides = null, board = true) {
     const now = [], out = [], was = this.was;
     const end = (seg, at) => { const { p, q } = world[seg]; v.set(...at).applyQuaternion(q).add(p); return [v.x, v.y, v.z]; };
     const held = (p, r) => { if (rides) p[1] += Math.max(0, high(p[0], p[2]) - p[1] + r) * HARD * rides(p[0], p[2]); return p; };
     PARTS.forEach(([seg, a, b, r], i) => { now.push(rides && (seg === FOOT || seg === FOOT + 1) ? null : [held(end(seg, a), r), held(end(seg, b), r), r, was?.[i]]); });
     let rim = null;
-    if (!rides) { // The board: standing on its edge it cuts like a blade, lying it is pressed in by its own shape (game.js).
+    if (!rides && board) { // The board: standing on its edge it cuts like a blade, lying it is pressed in by its own shape (game.js).
       rim = RIM.map(p => end(BOARD, p)); const up = rim.map(p => p[1] - high(p[0], p[2])), [i, j] = [0, 1, 2, 3, 4, 5].sort((a, b) => up[a] - up[b]);
       now.push([rim[i], rim[j], 0.035, this.rim && [this.rim[i], this.rim[j]]]);
     }

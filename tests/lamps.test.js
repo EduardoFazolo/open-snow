@@ -37,6 +37,21 @@ test('every lamp that reaches snow served by single lamps is in the list', { ski
   L.gather(0, 0);
   assert.equal(L.many.value, 0);
 });
+test('every square round the eye knows all the lamps whose light reaches into it', () => {
+  const L = new Lamps(), dice = (i, n) => (Math.imul(i + 7, 2654435761) >>> 0) % n; // the same lamps every time
+  for (let i = 0; i < 60; i++) L.all.push([100 + dice(i, 160), 1657, -300 + dice(i + 900, 160), i % 2]);
+  for (const [x, z] of [[180, -220], [101.3, -299.2], [97, -140]]) {
+    L.gather(x, z);
+    const near = L.near.array.slice(0, L.many.value), asked = (a, b) => { const k = 16 * (Math.floor((b - z) / 12) + 8) + Math.floor((a - x) / 12) + 8; return L.cells.array[k >> 2].getComponent(k & 3); };
+    assert.ok(near.length > 8);
+    let most = 0;
+    for (let a = x - 95; a < x + 95; a += 3.7) for (let b = z - 95; b < z + 95; b += 3.7) {
+      const bits = asked(a, b); most = Math.max(most, bits.toString(2).replaceAll('0', '').length);
+      near.forEach((l, i) => { if (Math.hypot(l.x - a, l.z - b) < REACH) assert.ok((bits >>> i) & 1, `lamp ${i} is not asked at ${a} ${b}`); });
+    }
+    assert.ok(most < near.length, 'every square asks every lamp: nothing is saved');
+  }
+});
 test('the survey keeps its lamps; high ones hang over a main street, low ones stand between them', { skip: !real }, () => {
   const was = new Float32Array(file('data/baked/lamps.f32')), list = read(file('mountains/les-2-alpes/town/lamps.bin')), n = was.length / 3, high = list.filter(l => l.kind === HIGH);
   assert.ok(list.length >= n && list.length < n + 200);

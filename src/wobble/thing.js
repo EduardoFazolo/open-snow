@@ -23,14 +23,16 @@ export const thingColor = (look, { p, up, axes = [vec3(1, 0, 0), vec3(0, 1, 0), 
 };
 
 // Heaps the plough left, caps on boxes and posts: the ground's own crystals and clods laid on from three sides, clods as big as a fist and three times as large, and less sky between them. Without it a heap was a smooth
-// plastic hump beside living snow, most of all in the shade. Gives the direction the surface then has, and how much of the light its hollows let in.
-const crust = wgslFn(`fn wbHeap(near: vec3<f32>, up0: vec3<f32>, wide: vec3<f32>, a30: vec3<f32>, a11: vec3<f32>, pixel: f32, crystals: texture_2d<f32>, clods: texture_2d_array<f32>, lumps: texture_2d<f32>, s: sampler) -> vec4<f32> {
-  var side = up0 * up0 * up0 * up0; side /= side.x + side.y + side.z; let gap = length(near) * pixel; let fine = max(0.0, log2(gap / ${TILE} * 1024.0)); let mid = max(0.0, log2(gap / 1.1 * 1024.0)); let big = max(0.0, mid - 1.7);
+// plastic hump beside living snow, most of all in the shade. Gives the direction the surface then has, and how much of the light its hollows let in: in the shade by the same rule as the snow it lies on (side1 in look.js), where only the sky tells a side from a top.
+// The large lumps are read as rounded as they are at a hand's breadth (big): three times their size, the flat faces of broken blocks looked like panes of glass.
+const crust = wgslFn(`fn wbHeap(near: vec3<f32>, up0: vec3<f32>, wide: vec3<f32>, a30: vec3<f32>, a11: vec3<f32>, pixel: f32, crystals: texture_2d<f32>, clods: texture_2d_array<f32>, lumps: texture_2d<f32>, s: sampler, sun: vec3<f32>, velvet: f32) -> vec4<f32> {
+  var side = up0 * up0 * up0 * up0; side /= side.x + side.y + side.z; let gap = length(near) * pixel; let fine = max(0.0, log2(gap / ${TILE} * 1024.0)); let mid = max(0.0, log2(gap / 1.1 * 1024.0)); let big = max(4.2, mid - 1.7);
   var tip = vec3<f32>(0.0); var lean = vec3<f32>(0.0); var high = 0.0; var pits = 0.0;
   for (var i = 0; i < 3; i++) { let much = side[i]; if (much < 0.03) { continue; }
     let q = select(select(near.xy, near.xz, i == 1), near.zy, i == 0); let a = select(select(a30.xy, a30.xz, i == 1), a30.zy, i == 0); let b = select(select(a11.xy, a11.xz, i == 1), a11.zy, i == 0); let w = select(select(wide.xy, wide.xz, i == 1), wide.zy, i == 0);
     let c = textureSampleLevel(crystals, s, q / ${TILE} + a, fine) ${FACES}; let d = textureSampleLevel(clods, s, q / 1.1 + b, 0, mid).xy; let e = textureSampleLevel(clods, s, w, 0, big).xy;
     high += much * (0.35 * textureSampleLevel(lumps, s, q / 1.1 + b, mid).x + 0.65 * textureSampleLevel(lumps, s, w, big).x); pits += much * c.z;
     let t = c.xy * 0.42 - d * 0.20 - e * 0.24; tip += much * select(select(vec3<f32>(t.x, t.y, 0.0), vec3<f32>(t.x, 0.0, t.y), i == 1), vec3<f32>(0.0, t.y, t.x), i == 0); }
-  return vec4<f32>(normalize(up0 + tip), (0.90 + 0.20 * smoothstep(0.05, 0.62, high)) * (0.80 + 0.54 * pits)); }`);
-export const heaped = (look, { near3, n, wp, pixel, by }) => crust({ near: near3, up0: n, wide: wp.div(3.37).fract(), a30: look.a30, a11: look.a11, pixel, crystals: look.maps.crystals, clods: look.maps.clods, lumps: look.lumps, s: sampler(by) });
+  let up = normalize(up0 + tip); let to = sun.xz / max(length(sun.xz), 1e-4); let side1 = exp(clamp(velvet * dot(up - up0, vec3<f32>(0.51 * to.x, 0.86, 0.51 * to.y)), -0.7, 0.5));
+  return vec4<f32>(up, side1 * (0.90 + 0.20 * smoothstep(0.05, 0.62, high)) * (0.80 + 0.54 * pits)); }`);
+export const heaped = (look, { near3, n, wp, pixel, by }) => crust({ near: near3, up0: n, wide: wp.div(3.37).fract(), a30: look.a30, a11: look.a11, pixel, crystals: look.maps.crystals, clods: look.maps.clods, lumps: look.lumps, s: sampler(by), sun: look.sun, velvet: look.velvet.z });

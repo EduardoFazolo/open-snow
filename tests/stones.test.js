@@ -321,3 +321,10 @@ test('which shapes lie near: none is missing, and on a groomed run mostly none i
   assert.ok(there > 30 && named >= there);
   assert.equal(real.around(1e6, -1e6, 10) >>> shapes.n, 0, 'off the map: no crash');
 });
+test('the ground says which stone covers a spot, and only where the stone really stands out of it', () => {
+  const x = 100, z = 100, field = made([x, 1500, z, 0.7, 2, 1.4, 1, 2]), ground = 1500 - 0.6; // the stone stands 60 cm out
+  assert.equal(field.over(x, z, ground), 2), assert.equal(field.over(x + 5, z, ground), -1), assert.equal(field.over(x, z, 1500.5), -1); // snow over it
+  let same = 0, n = 0;
+  for (let i = 0; i < 900; i++) { const a = x - 1.5 + ((i * 0.618) % 1) * 3, b = z - 1.5 + ((i * 0.414) % 1) * 3, hit = field.hit({ x: a, y: ground + 0.02, z: b }, still, 0.01) !== null; same += hit === field.over(a, b, ground) >= 0, n++; }
+  assert.ok(same / n > 0.96, `${same / n}`);
+});

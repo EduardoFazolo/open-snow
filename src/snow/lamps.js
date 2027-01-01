@@ -1,5 +1,5 @@
 import { Vector4 } from 'three/webgpu';
-import { If, Loop, distance, dot, mix, smoothstep, uint, vec2, wgslFn } from 'three/tsl';
+import { If, Loop, clamp, countTrailingZeros, distance, dot, ivec2, mix, smoothstep, uint, vec2, wgslFn } from 'three/tsl';
 import { uniform, uniformArray } from '../shared.js';
 import { LAMPS, REACH, head } from '../resort/lampfile.js';
 // The light of the street lamps on the snow. It comes from where the lantern hangs: the slopes of wheel ways, paths, dents and heaps turn towards it or away from it, most of
@@ -9,11 +9,14 @@ import { LAMPS, REACH, head } from '../resort/lampfile.js';
 // There are two kinds (LAMPS in src/resort/lampfile.js): high orange ones and low pairs of white globes. Their light is added up apart, so everything here comes as two numbers: orange, white.
 export const MOST = 24,
   FAR = 90; // lamps further than this from the eye are left to the glow map
+const CELLS = 16, CELL = 12; // metres: the squares round the eye that know which of the lamps reach them. Far wider than where single lamps serve
 
 export class Lamps {
   all = []; // [x, height of the lantern, z, which kind] each
   near = uniformArray(Array.from({ length: MOST }, () => new Vector4()));
   many = uniform(0, 'uint');
+  cells = uniformArray(Array.from({ length: (CELLS * CELLS) / 4 }, () => new Vector4()), 'uvec4'); // a bit for each of `near` whose light reaches the square: with four lamps in reach of a spot, asking all two dozen took longer than their light
+  masks = new Uint32Array(CELLS * CELLS);
   eye = uniform(new Vector4(0, 0, 1, 2)); // x, z, and from where to where the glow map takes over
   /** list: from lampfile.js. height(x, z): the snow at the foot of a lamp. */
   hang(list, height) {
@@ -32,9 +35,20 @@ export class Lamps {
     for (const [, l] of found.slice(0, MOST))
       if (sides.every(([a, b, c, w]) => a * l[0] + b * l[1] + c * l[2] + w > -REACH * Math.hypot(a, c) - 40 * Math.abs(b))) this.near.array[n++].set(...l); // the snow may lie up to 40 m higher or lower than the lamp
     this.many.value = n;
+    const masks = this.masks.fill(0), to = c => Math.floor(c / CELL) + CELLS / 2;
+    for (let i = 0; i < n; i++) {
+      const l = this.near.array[i], a = l.x - x, c = l.z - z;
+      for (let k = Math.max(to(c - REACH), 0); k <= Math.min(to(c + REACH), CELLS - 1); k++) for (let j = Math.max(to(a - REACH), 0); j <= Math.min(to(a + REACH), CELLS - 1); j++) masks[k * CELLS + j] |= 1 << i;
+    }
+    for (let k = 0; k < masks.length; k += 4) this.cells.array[k / 4].set(masks[k], masks[k + 1], masks[k + 2], masks[k + 3]);
     this.eye.value.set(x, z, end * 0.6, end);
   }
 }
+/** Goes through the lamps whose light can reach p, in the order of the list. */
+const each = ({ cells, near, eye }, p, how) => {
+  const at = ivec2(clamp(p.xz.sub(eye.xy).div(CELL).add(CELLS / 2).floor(), 0, CELLS - 1)).toVar(), k = at.y.mul(CELLS).add(at.x).toVar(), left = cells.element(k.shiftRight(2)).element(k.bitAnd(3)).toVar();
+  Loop(left.notEqual(uint(0)), () => { const l = near.element(countTrailingZeros(left)).toVar(); /* kept, or it is looked up again below, when its bit is gone: the nearest lamp stayed dark */ left.assign(left.bitAnd(left.sub(uint(1)))); how(l); });
+};
 const one = wgslFn(/* wgsl */ `fn oneLamp(d: vec3<f32>, r2: f32, n: vec3<f32>, low: f32) -> vec2<f32> {
   let h = clamp(d.y, 1.5, 14.0); let d2 = r2 + h * h; let end = 1.0 - r2 / ${REACH * REACH}.0;
   // A little of it goes round every bump inside the snow, and some comes back from the snow about.
@@ -42,11 +56,11 @@ const one = wgslFn(/* wgsl */ `fn oneLamp(d: vec3<f32>, r2: f32, n: vec3<f32>, l
   return vec2<f32>(1.0 - low, low) * much;
 }`);
 /** p: x, height of the snow, z. n: the way the snow faces. glow: the same from the map, for far away. Comes back: how bright the lamps of each kind light it, about 0.4 right under one. Only inside an `Fn`. */
-export function lampSnow({ near, many, eye }, p, n, glow) {
-  const away = smoothstep(eye.z, eye.w, distance(p.xz, eye.xy)).toVar(), sum = vec2(0).toVar();
+export function lampSnow(lamps, p, n, glow) {
+  const { eye } = lamps, away = smoothstep(eye.z, eye.w, distance(p.xz, eye.xy)).toVar(), sum = vec2(0).toVar();
   If(away.lessThan(1), () => {
-    Loop({ start: uint(0), end: many, type: 'uint', condition: '<' }, ({ i }) => {
-      const l = near.element(i), d = l.xyz.sub(p).toVar(), r2 = dot(d.xz, d.xz).toVar();
+    each(lamps, p, l => {
+      const d = l.xyz.sub(p).toVar(), r2 = dot(d.xz, d.xz).toVar();
       If(r2.lessThan(REACH * REACH), () => { sum.addAssign(one({ d, r2, n, low: l.w })); });
     });
   });
@@ -60,11 +74,11 @@ const oneOn = wgslFn(/* wgsl */ `fn oneLampOn(d: vec3<f32>, r2: f32, n: vec3<f32
   return vec2<f32>(1.0 - low, low) * much;
 }`);
 /** The same for whatever stands on the ground, and what the lit snow at its feet throws back up. glow: the light on level snow there, from the map. */
-export function lampThing({ near, many, eye }, p, n, glow) {
-  const away = smoothstep(eye.z, eye.w, distance(p.xz, eye.xy)).toVar(), sum = vec2(0).toVar();
+export function lampThing(lamps, p, n, glow) {
+  const { eye } = lamps, away = smoothstep(eye.z, eye.w, distance(p.xz, eye.xy)).toVar(), sum = vec2(0).toVar();
   If(away.lessThan(1), () => {
-    Loop({ start: uint(0), end: many, type: 'uint', condition: '<' }, ({ i }) => {
-      const l = near.element(i), d = l.xyz.sub(p).toVar(), r2 = dot(d.xz, d.xz).toVar();
+    each(lamps, p, l => {
+      const d = l.xyz.sub(p).toVar(), r2 = dot(d.xz, d.xz).toVar();
       If(r2.lessThan(REACH * REACH), () => { sum.addAssign(oneOn({ d, r2, n, low: l.w })); });
     });
   });

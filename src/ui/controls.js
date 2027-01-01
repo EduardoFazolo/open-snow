@@ -6,11 +6,13 @@ import { ACTIONS } from '../input.js';
 import { settings } from '../settings.js';
 import { cap, sign, spoken } from './glyphs.js';
 import { page } from './pages.js';
+import { GEAR } from './wheel.js';
 const GROUPS = [
     ['Riding', ['ride', 'lift']],
     ['In the air', ['air']],
     ['On foot', ['walk']],
     ['Hands in the snow', ['hands']],
+    ...(GEAR.some(g => g.gear === 'suit') ? [['In the wingsuit', ['suit', 'fly']]] : []),
     ['Everywhere', ['all']],
   ],
   TAKEN = { Escape: 'Esc is always the pause.', KeyP: 'P always opens the replays.', Enter: 'Enter always chooses.' },
@@ -134,7 +136,7 @@ export function controls(input) {
     { name: 'controls.mouse', label: 'Mouse speed', kind: 'slider', from: 0.3, to: 2.5, step: 0.05, shown: hundred },
     { name: 'controls.stick', label: 'Stick speed', kind: 'slider', from: 0.3, to: 2.5, step: 0.05, shown: hundred },
     { name: 'controls.flip', label: 'Invert up and down', kind: 'switch' },
-    { name: 'controls.rumble', label: 'Rumble', kind: 'slider', from: 0, to: 1, step: 0.05, hint: 'What the board and the snow do, in your hands. 0 is off.' },
+    { name: 'controls.rumble', label: 'Rumble', kind: 'slider', from: 0, to: 1, step: 0.05, hint: 'What the ground does under you, in your hands. 0 is off.' },
     { name: 'controls.dead', label: 'Dead zone of the sticks', kind: 'slider', from: 0, to: 0.35, step: 0.01, shown: hundred, hint: 'Larger, if he turns or looks round by himself.' },
     { name: 'controls.signs', label: 'Button signs', kind: 'choice', choices: [['pad', 'As on the pad'], ['xbox', 'Xbox'], ['ps', 'PlayStation']], hint: 'A Steam Controller only works as a pad when it is started through Steam.' },
     { name: 'controls.keys', names: ['controls.pad'], kind: 'own', draw: element => draw(element, input) },

@@ -1,5 +1,6 @@
 // Does anything pop, twitch or switch its look while he rides? Every picture at full size is compared on the chip with the one before it, moved along with the world; a place that differs for one picture far more than
 // in the pictures round it has jumped. bash tools/turn.sh node tools/check/pops.mjs <port> <prefix> [forest|slope|village] [km/h] [seconds] ['&query']
+// Instead of a stretch 'x:z:heading': he flies there in the suit, and the number after it is not km/h but metres over the snow.
 // FIRST=1 through his eyes. STEP='16.7,33,50' ms a picture, again and again (a busy computer; default 1000/60). FROM=2 seconds. CODE='...' JS of g before the ride. AT='30:g.sharp(0.56);60:g.sharp(0.5)' JS before the 30th picture.
 // Prints the worst places and writes shots/<prefix>_pops.png: a row each, two pictures before, the picture, one after (at the size of the screen's own dots), and how much jumps in every picture.
 import puppeteer from '../chrome.mjs'; import { riding } from './way.mjs'; import { writeFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ try {
   const out = await p.evaluate(async (way, kmh, seconds, first, steps, from, code, at, most) => {
     const g = game, d = g.renderer.backend.device, own = t => g.renderer.backend.get(t).texture, wait = () => new Promise(r => requestAnimationFrame(r));
     g.ui.show('ride'); g.play.manual = true; if (g.play.first !== first) g.play.toggleView(); g.resize(); if (code) new Function('g', code)(g);
-    const q = WAY(way); RIDE(way, kmh); g.play.start(q[0][0], q[0][1], Math.atan2(q[2][0] - q[0][0], q[0][1] - q[2][1]), kmh / 3.6);
+    if (way.includes(':')) await new Promise(r => FLY(way, seconds + 1, +kmh, r)); else { const q = WAY(way); RIDE(way, kmh); g.play.start(q[0][0], q[0][1], Math.atan2(q[2][0] - q[0][0], q[0][1] - q[2][1]), kmh / 3.6); }
     const canvas = g.renderer.domElement, W = canvas.width, H = canvas.height, KEEP = 8, U = GPUTextureUsage, cw = Math.ceil(W / 4), ch = Math.ceil(H / 4), format = navigator.gpu.getPreferredCanvasFormat();
     const pics = Array.from({ length: KEEP }, () => d.createTexture({ size: [W, H], format, usage: U.COPY_DST | U.COPY_SRC | U.TEXTURE_BINDING })), sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const sums = d.createBuffer({ size: cw * ch * 4, usage: 128 | 4 }), read = d.createBuffer({ size: cw * ch * 4, usage: 1 | 8 });

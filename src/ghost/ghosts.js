@@ -39,7 +39,7 @@ export class Ghosts {
     scene.add(this.line.mesh);
     const near = resort.people?.crowd.near;
     if (near) {
-      this.body = new Body(terrain, near, ground);
+      this.body = new Body(terrain, near, ground, play.afoot);
       scene.add(this.body.mesh);
     }
     this.meshes = [this.line.mesh, ...(this.body ? [this.body.mesh] : [])];
@@ -75,7 +75,7 @@ export class Ghosts {
   restart() {
     const { play } = this,
       to = play.begun;
-    if (!to || play.walking || play.ride) return false;
+    if (!to || play.walking || play.suited || play.ride) return false;
     const hour = this.hour;
     this.end();
     play.restart(to);
@@ -123,7 +123,7 @@ export class Ghosts {
     if (this.#lost.size && (this.again -= dt) <= 0) this.#retry();
     const { play } = this,
       { rider: r, at } = play;
-    if (play.walking || play.ride) {
+    if (play.walking || play.suited || play.ride) {
       if (this.state !== 'off') this.end(), (this.state = 'off');
       this.from = null;
     } else {
@@ -136,6 +136,7 @@ export class Ghosts {
         this.time = null;
       }
       if (this.state === 'wait' && !play.ready && !play.strapping && this.from && (r.vel.length() > 0.6 || play.falling)) this.#begin();
+      else if (this.state === 'on' && r.craft.name !== this.writer.start.craft) this.#anew(); // from the board on to skis: another run
       else if (this.state === 'on') this.#write(dt);
     }
     const { history } = this.terrain.snowDay;
@@ -152,10 +153,19 @@ export class Ghosts {
     this.still = 0;
     this.saved = this.named = 0;
     this.#names.clear();
-    this.writer.begin({ ...this.from, hour: this.day.hour });
+    this.writer.begin({ ...this.from, hour: this.day.hour, craft: this.play.rider.craft.name });
     this.writer.add(this.play.rider, this.play.at, this.ground, this.play.falling, 0);
     this.time = this.way && apart(this.way.run, this.from) <= NEAR ? 0 : null; // side by side from the first metre, or else he waits
     this.body?.begin();
+  }
+  /** What he rode up to here is one run, and where he stands now the next one begins. */
+  #anew() {
+    const { play } = this, { at, rider: r } = play;
+    this.end();
+    this.from = play.begun = { x: at.x, z: at.z, heading: r.heading };
+    this.state = 'wait';
+    this.hour = this.day.hour;
+    this.stale = true;
   }
   #write(dt) {
     const { play, writer: w } = this,
@@ -163,13 +173,7 @@ export class Ghosts {
     // Standing is not written: it goes in as one pause when he sets off again, and is no part of the run when he does not.
     if (!play.falling && r.grounded && r.vel.length() < 0.4) {
       if ((this.still += dt) > 1) {
-        if (this.still > REST) {
-          this.end();
-          this.from = play.begun = { x: at.x, z: at.z, heading: r.heading };
-          this.state = 'wait';
-          this.hour = this.day.hour;
-          this.stale = true;
-        }
+        if (this.still > REST) this.#anew();
         return;
       }
       w.add(r, at, this.ground, false, dt);

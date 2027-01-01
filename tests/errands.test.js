@@ -7,7 +7,7 @@ import { crossings } from '../src/people/errands.js';
 import { Cars, Roads } from '../src/people/cars.js';
 import { Town } from '../src/people/town.js';
 import { trade } from '../src/resort/architecture.js';
-import { under, inside, pavements, trodden } from '../src/snow/ways.js';
+import { under, heaps, inside, pavements, trodden } from '../src/snow/ways.js';
 import { read as bankfile } from '../src/resort/bankfile.js';
 import { points, read as lampfile } from '../src/resort/lampfile.js';
 import { dice, none, read } from './street.town.js';
@@ -23,7 +23,7 @@ function village() {
     for (let j = 0; j < n; j++) { const u = ((j + 0.5) * L) / n; panes.push({ x: v[a] + c * u, z: v[a + 2] + s * u, dx: -s, dz: c }); }
   }
   const lanes = under(read('data/baked/lanes_8m.f32'), new Uint8Array(read('mountains/les-2-alpes/town/ways.bin')), meta), near = pavements(lanes, meta), paved = (x, z) => (near(x, z) ? inside(lanes, meta, x, z).stone : -99);
-  const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees: [], bg, masts: [], panes, cellAt: () => null, t: { bareness: (x, z) => inside(lanes, meta, x, z).bare } }, things = f('mountains/les-2-alpes/town/street.f32');
+  const resort = { data: JSON.parse(readFileSync('data/baked/resort.json')), boxes, trees: [], bg, masts: [], panes, cellAt: () => null, t: { bareness: (x, z) => inside(lanes, meta, x, z).bare, heaps: (x, z) => heaps(lanes, meta, x, z) } }, things = f('mountains/les-2-alpes/town/street.f32');
   const town = new Town(resort, { height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }), paved, trod: (x, z) => trodden(lanes, meta, x, z) }, { lamps, things, banks: bankfile(read('mountains/les-2-alpes/town/banks.bin')) }), r = roads({ data: new Uint8Array(read('data/baked/roads_4m.rg8')), w: 4500, h: 4000, west: -9000, north: -8000 }, lamps);
   return { town, roads: r, paved, things };
 }

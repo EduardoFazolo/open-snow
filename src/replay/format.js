@@ -3,7 +3,7 @@
 // The directory is UTF-8 JSON so new metadata and opaque tracks round-trip.
 import { Quaternion } from 'three';
 
-export const stances = ['still', 'ride', 'sit', 'strap', 'rise', 'fall', 'lie', 'walk', 'lift'];
+export const stances = ['still', 'ride', 'sit', 'strap', 'rise', 'fall', 'lie', 'walk', 'lift', 'fly'];
 // Components, quantisation units per unit, interpolation. Unmarked scalars are linear.
 export const schema = {
   position: [3, 2000, 'cubic'],
@@ -49,8 +49,10 @@ export const schema = {
   phase: [1, 1000, 'cycle'],
   sink: [1, 1000],
   effort: [1, 255],
-  cabin: [1, 1, 'step'],
-  body: [71, 10000], // every joint while the ragdoll has him: falls one after another, listed in ride.falls
+  cabin: [1, 1, 'step'], // 1: he stands in a cabin, 2: he wears the suit he flies in
+  craft: [1, 1, 'step'], // what he glides on: its place in CRAFTS (src/crafts/index.js). Not there: the board
+  own: [10, 2000], // what only that sport has, in the order its `keep` writes it
+  body: [71, 10000], // every joint while the ragdoll or the air has him: one after another, listed in ride.falls
 };
 const check = ok => {
   if (!ok) throw Error('Invalid Snow Trip Simulator ride');

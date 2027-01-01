@@ -4,7 +4,9 @@ import { Rider } from '../rider.js';
 import { corked } from '../motion/cork.js';
 import { Walker } from '../walker.js';
 import { sample, schema, stances } from './format.js';
-import { blend } from './recorder.js';
+import { blend, facesAbout } from './recorder.js';
+import { CRAFTS } from '../crafts/index.js';
+import { under } from '../surface/surface.js';
 import { onScreen } from './lens.js';
 
 const scratch = new Float64Array(4);
@@ -12,6 +14,7 @@ const from = new Vector3(),
   to = new Vector3();
 const fields = ['edge', 'skid', 'load', 'crash', 'charge', 'flip', 'air', 'spinRate', 'drift', 'tweak'];
 const controls = ['steer', 'tuck', 'brake'];
+const crafts = Object.values(CRAFTS), own = new Float64Array(schema.own[0]);
 const value = (tracks, key, t, fallback = 0) => (tracks[key] ? sample(tracks, key, t) : fallback);
 const vector = (out, tracks, key, t) => out.fromArray(sample(tracks, key, t, scratch));
 
@@ -39,6 +42,10 @@ export function poseAt(tracks, t, r, at) {
   r.vel.setLength(speed);
   for (const key of fields) r[key] = value(tracks, key, t, key === 'load' ? 1 : 0);
   for (const key of controls) r.input[key] = value(tracks, key, t);
+  const craft = crafts[value(tracks, 'craft', t)] ?? CRAFTS.board;
+  if (r.craft && r.craft !== craft) r.mount(craft);
+  if (r.under && r.ground && r.grounded) under(r.ground, r.pos.x, r.pos.z, r.under);
+  if (craft.recall && tracks.own && r.craft) craft.recall(r, sample(tracks, 'own', t, own));
   if (!r.tilt) return;
   if (r.grounded || r.air < 0.1 || Math.abs(r.spinRate) < 1) r.tilt.identity();
   else {
@@ -63,14 +70,46 @@ export function printsRound(at, steps, play) {
 // On the chair his gloves hold the bar.
 const GLOVES = true;
 
+// A flight out of what the recorder kept of it (`aloft` in recorder.js): as much of src/wing/wing.js as cloth, canopy, snow and sound ask for.
+export class Air {
+  flight = { vel: new Vector3(), pos: new Vector3(), hand: { bank: { v: 0 }, pitch: { v: 0 }, brake: { v: 0 } }, air: 99, speed: 0, roll: 0, stall: 0 };
+  events = [];
+  near = 99;
+  skim = this.beside = this.metres = this.lands = 0;
+  /** dt 0: he was set down in the middle of it. */
+  show(tracks, t, r, at, ground, sudden) {
+    const f = this.flight, was = this.stage, v = k => value(tracks, k, t);
+    f.vel.copy(r.vel);
+    f.pos.copy(at);
+    f.speed = r.vel.length();
+    f.air = at.y - ground.height(at.x, at.z);
+    [f.heading, f.bank, f.pitch, f.hand.bank.v, f.strain, f.load, f.open, f.flare, f.after] = [r.heading, v('edge'), v('slip'), v('drift'), v('tweak'), v('load'), v('charge'), v('brake'), v('sink')];
+    this.open = v('skid');
+    this.stage = v('tuck') ? 'chute' : this.open < 1 ? 'leap' : 'fly';
+    this.near = Math.max(f.air - 0.3, 0);
+    const close = this.stage === 'chute' ? 0 : Math.min(Math.max((9 - this.near) / 8, 0), 1) * Math.min(Math.max((f.speed - 14) / 22, 0), 1);
+    this.skim = sudden ? close : this.skim + (close - this.skim) * 0.1;
+    const now = [];
+    if (this.stage === 'chute' && was !== 'chute') now.push({ type: 'open', speed: f.speed });
+    if (this.stage !== 'chute' && (was === 'chute' || !was)) now.push({ type: 'leap', speed: f.speed });
+    return now;
+  }
+  /** He is down. */
+  ends() {
+    const was = this.stage;
+    this.stage = null;
+    return was ? [{ type: 'land', into: 2, speed: this.flight.speed, chute: was === 'chute' }] : [];
+  }
+}
+
 export class Player {
   speed = 1;
   paused = false;
   time = 0;
   view = null;
   lift = { lift: { kind: 'chair_lift' }, v: 0 };
-  constructor(ride, game) {
-    if (!ride.tracks.position) throw Error('This ride has no board path.');
+  /** The same ride, with the places marked between which nothing may be drawn. */
+  static cut(ride) {
     // Do not curve the path across a map drop or a change of camera.
     const tracks = { ...ride.tracks };
     for (const key of ['position', 'lead', 'camera', 'orientation', 'headPosition', 'headOrientation']) {
@@ -82,10 +121,20 @@ export class Player {
       }
       if (cuts.size) tracks[key] = { ...tracks[key], cuts };
     }
-    this.ride = { ...ride, tracks, events: ride.events ?? [] };
+    if (tracks.heading) {
+      const { hz, values: v } = tracks.heading, cuts = new Set();
+      for (let k = 1; k < v.length; k++) if (facesAbout(v[k - 1], v[k])) cuts.add(k);
+      if (cuts.size) for (const key of ['heading', 'own']) if (tracks[key]?.hz === hz) tracks[key] = { ...tracks[key], cuts };
+    }
+    return { ...ride, tracks, events: ride.events ?? [] };
+  }
+  constructor(ride, game) {
+    if (!ride.tracks.position) throw Error('This ride has no board path.');
+    const { tracks } = this.ride = Player.cut(ride);
     this.game = game;
     const { play: p, day, cam } = game;
-    this.saved = { rider: p.rider, walker: p.walker, walking: p.walking, ride: p.ride, first: p.first, time: p.time };
+    this.saved = { rider: p.rider, walker: p.walker, walking: p.walking, ride: p.ride, first: p.first, time: p.time, flying: p.flying, suited: p.suited, wing: p.wing, aired: [] };
+    p.wing = this.air = new Air();
     this.camera = cam.clone();
     this.at = p.at.clone();
     this.dir = p.dir.clone();
@@ -200,9 +249,12 @@ export class Player {
     poseAt(tracks, t, r, p.at);
     p.walking = r.stance === 'walk';
     p.ride = r.stance === 'lift' ? this.lift : null;
+    p.flying = r.stance === 'fly';
+    p.suited = p.figure.bare = !!(value(tracks, 'cabin', t) & 2);
+    p.aired = p.flying ? this.air.show(tracks, t, r, p.at, p.ground, !dt || this.seeking) : this.air.ends();
     if (p.ride) {
       this.lift.v = r.vel.length();
-      this.lift.lift.kind = value(tracks, 'cabin', t) ? 'gondola' : 'chair_lift';
+      this.lift.lift.kind = value(tracks, 'cabin', t) & 1 ? 'gondola' : 'chair_lift';
       r.vel.setScalar(0);
     }
     if (p.walking) {
@@ -219,7 +271,7 @@ export class Player {
       w.eye.y += 1.68 - w.sink;
       if (tracks.camera && value(tracks, 'first', t)) vector(w.eye, tracks, 'camera', t);
       w.follow(dt);
-      p.figure.updateWalk(w, dt, t);
+      p.figure.updateWalk(w, dt, t, r.craft?.name === 'skis');
     } else if (!this.fallen(t, dt)) p.replayPose(dt, this.measured(t));
   }
   /** In a film the head is known to the centimetre. The camera sat on top of the helmet, as its shadow shows. */
@@ -243,7 +295,8 @@ export class Player {
       i = Math.min(Math.floor(x), f.count - 2),
       w = schema.body[0];
     blend(body.values, (f.from + i) * w, (f.from + i + 1) * w, x - i, (this.row ??= new Float64Array(w)), 0);
-    this.game.play.figure.show(this.row, 0, dt, t);
+    const last = (f.from + f.count - 1) * w;
+    this.game.play.figure.show(this.row, 0, dt, t, this.game.play.rider.craft === CRAFTS.skis ? { since: t - f.time, left: (f.count - 1 - x) / body.hz, row: body.values.subarray(last, last + w) } : null);
     return true;
   }
   // Keep the old picture in view until the body and its clothes have gone through the last 2.6 seconds. Never play old sounds.
@@ -378,6 +431,7 @@ export class Player {
     p.dir.copy(this.dir);
     p.q.copy(this.q);
     p.figure.headless(p.first);
+    p.figure.bare = !!p.suited;
     cam.position.copy(this.camera.position);
     cam.quaternion.copy(this.camera.quaternion);
     cam.fov = this.camera.fov;
@@ -388,6 +442,7 @@ export class Player {
     this.game.setHour(this.hour);
     p.steps.length = 0;
     if (p.walking) p.figure.updateWalk(p.walker, 0, p.time);
+    else if (p.flying) p.aloft(0);
     else p.figure.update(p.rider, p.at, p.q, 0, p.time);
   }
 }

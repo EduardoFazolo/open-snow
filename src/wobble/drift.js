@@ -12,7 +12,7 @@ export const layered = (x, y, count) => {
   for (let i = 0; i < count; i++) { sum += share * wave(x, y); [x, y] = [1.62 * x - 1.18 * y + 17.3, 1.18 * x + 1.62 * y + 17.3]; share *= 0.5; }
   return sum;
 };
-/** How high the mounds stand on a run, of 25 cm at most: one sees them roll, and the board goes up and down over them. */
+/** How far a run is ridden out where nobody says (a film, a test): there its mounds stand as they always did. Else `worn` in src/snow/state.js: none on a run the machine has just been over, all of their 25 cm on a steep busy pitch at four. */
 export const RUNS = 0.6;
 /** Soft mounds a hand high (`mounds` there). */
 export function mounds(x, z) {
@@ -37,9 +37,9 @@ function ribs(a, b, apart) {
 /** How hard the wind blows over a place, 0 to 1: high up, on ground that stands out of its surroundings, not on steep faces. high: metres above the sea; round: the middle of the heights REACH metres away on four sides. The same rule for the chip in `join` (game.js). */
 export const REACH = 48;
 export const reached = (high, round, steep) => smooth(1850, 2200, high) * smooth(-0.6, 2.2, high - round) * (1 - smooth(0.42, 0.7, steep));
-/** Metres the untouched snow lies above the survey at x, z. wild: 1 where only the wind has been (above it: how hard it blows there), 0 on a groomed run, down to -1 on bare asphalt. */
-export function drift(x, z, wild0) {
-  const wild = Math.min(wild0, 1), much = Math.max(wild, 0), blows = Math.max(wild0 - 1, 0); let h = (much < 1 ? RUNS * (1 - much) * mounds(x, z) : 0) + (much > 0 ? much * calm(x, z) : 0);
+/** Metres the untouched snow lies above the survey at x, z. wild: 1 where only the wind has been (above it: how hard it blows there), 0 on a groomed run, down to -1 on bare asphalt. worn: how ridden out a run is there. */
+export function drift(x, z, wild0, worn = RUNS) {
+  const wild = Math.min(wild0, 1), much = Math.max(wild, 0), blows = Math.max(wild0 - 1, 0); let h = (much < 1 && worn > 0 ? worn * (1 - much) * mounds(x, z) : 0) + (much > 0 ? much * calm(x, z) : 0);
   if (blows > 0) { const a = x * WIND[0] + z * WIND[1], b0 = -x * WIND[1] + z * WIND[0], where = blows * smooth(0.08, 0.66, wave(a * 0.03 + 9, b0 * 0.105 + 9)); if (where > 0) { const b = b0 + 1.3 * wave(x * 0.03 + 33, z * 0.03 + 33); h += where * (0.135 * ribs(a, b, 1.45) + 0.01 * ribs(a + 40, b + 40, 0.47)); } }
   return h * Math.min(1 + wild, 1) + 0.002 * layered(x * 13, z * 13, 3) + 0.008 * layered(x * 1.3 + 7, z * 1.3 + 7, 2);
 }

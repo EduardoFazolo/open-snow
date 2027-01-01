@@ -88,6 +88,11 @@ const FIELDS = {
   head: { helmet: [5], mask: [1], strap: [8, 9] },
   gear: {},
 };
+/** The same on skis: what the fields of src/motion/skigear.js are there. */
+const ON_SKIS = {
+  gear: { base: [8], side: [9], binding: [15], clamp: [5], shaft: [1], grip: [0], basket: [3] },
+  boots: { shell: [5], cuff: [9], sole: [15], liner: [8], strap: [0], buckle: [6] },
+};
 const DARK = { 0: [21, 21, 23], 1: [27, 27, 30], 2: [24, 24, 26], 3: [19, 19, 21], 4: [20, 20, 22], 5: [33, 33, 36], 6: [30, 30, 32], 8: [18, 18, 19], 9: [23, 23, 25], 10: [42, 40, 38], 11: [22, 22, 23], 14: [30, 30, 31], 15: [17, 17, 18] };
 /** An outfit: for each part its cut, fabric and colours ({ main: '#rrggbb', ... } or fields: { field: [r, g, b] }); deck: which board; extras; snow: what lies on him at the start, metres. */
 export const OUTFITS = {
@@ -97,6 +102,12 @@ export const OUTFITS = {
     trousers: { cut: trousers(), fabric: 'twill', main: '#25272c', patch: '#1f2125', seams: '#1a1b1e' },
     gloves: { fabric: 'leather', main: '#26282b', palm: '#1d1e20', cuff: '#34373a' },
     boots: { main: '#26282c', sole: '#1d1e20' },
+    // What he goes on when he skis: which ski and poles (src/motion/skigear.js), how they are painted, and his other boots.
+    skis: {
+      model: 'allround', poles: 'own', print: { top: '#17191c', band: '#bd4819', line: '#d9d4c6', quiet: '#2c3f45' },
+      gear: { base: '#16171a', side: '#1b1c1f', binding: '#1c1d20', clamp: '#a53d15', shaft: '#2a2d31', grip: '#17181a', basket: '#26282b' },
+      boots: { shell: '#2a2c30', cuff: '#3a3d42', sole: '#141517', liner: '#1a1b1d', strap: '#1b1c1e', buckle: '#8d9298' },
+    },
     snow: 0.003,
   },
   film: {
@@ -149,12 +160,12 @@ export function cut(o, data) {
 // what each field is painted with (sRGB), from public/rider/dye.png, bottom row first
 const PAINT = [[48, 59, 70], [80, 95, 107], [59, 66, 73], [233, 96, 37], [232, 95, 36], [231, 228, 217], [88, 99, 107], [28, 48, 68], [53, 49, 47], [72, 89, 87], [188, 148, 102], [53, 47, 47], [85, 88, 83], [135, 87, 66], [255, 188, 76], [34, 45, 57]];
 const lin = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), rgb = c => (typeof c === 'string' ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : c);
-/** Sixteen dyes for each part, to multiply the paint with: [r, g, b] each. */
-export function dyes(o) {
+/** Sixteen dyes for each part, to multiply the paint with: [r, g, b] each. skis: he stands on them, with other boots. */
+export function dyes(o, skis = false) {
   const out = [];
   for (const part of PARTS) {
-    const g = outfit(o)[part] ?? {}, to = { ...g.fields };
-    for (const [name, fields] of Object.entries(FIELDS[part])) if (g[name]) for (const f of fields) to[f] = rgb(g[name]);
+    const other = skis && ON_SKIS[part], g = (other ? (outfit(o).skis ?? OUTFITS.own.skis)[part] : outfit(o)[part]) ?? {}, to = { ...g.fields };
+    for (const [name, fields] of Object.entries(other || FIELDS[part])) if (g[name]) for (const f of fields) to[f] = rgb(g[name]);
     for (let i = 0; i < 16; i++) out.push(to[i] ? to[i].map((c, k) => lin(c / 255) / lin(PAINT[i][k] / 255)) : [1, 1, 1]);
   }
   return out;

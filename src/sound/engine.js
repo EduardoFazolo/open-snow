@@ -4,6 +4,9 @@ import { Bank, Weave } from './bank.js';
 import { Space } from './space.js';
 import { Score } from './score.js';
 import { loudness } from './loudness.js';
+import { STREAMS, streams, flap, MOMENTS, REST } from './wings.js';
+import { Contacts } from './contacts.js';
+import { STREAMS as GROUND, shape, snowy } from './ground.js';
 import MIX from './mix.json';
 // The ears of the game. Every frame it is told what truly happens: how the board stands in the snow, what lies under it,
 // how the wind blows, what is near. From that it plays the mountain. Nothing in here is a loop with a volume knob.
@@ -55,6 +58,7 @@ const TEXTURES = {
   chairlift_ride: ['world', ['chairlift_ride']],
   gondola_ride: ['world', ['gondola_ride']],
   station_hum: ['world', ['station_hum'], 'place'],
+  ...STREAMS,
 };
 const GROUP = {
   step: 'steps',
@@ -89,6 +93,12 @@ const GROUP = {
   chough: 'nature',
   raven: 'nature',
   tree_pass: 'nature',
+  wing: 'air',
+  pole_plant: 'board',
+  ground_blow: 'board',
+  ground_set: 'board',
+  gear_on: 'board',
+  ...Object.fromEntries(GROUND.map(s => [s.name, 'board'])),
 };
 // What the player can turn down by itself (src/ui/choices.js), and the groups that belong to it. The screens have the channel 'menu' (src/ui/voice.js).
 const CHANNEL = { board: 'snow', steps: 'snow', body: 'snow', air: 'wind', nature: 'wind', world: 'place', music: 'music' };
@@ -308,6 +318,25 @@ export class GameAudio {
     this.lean = c.createStereoPanner();
     this.lean.connect(this.groups.air);
     this.stationPan = this.#panner(this.groups.world);
+    // Flying: the cloth beats what streams over it, and what is close is heard on its side.
+    this.sidePan = c.createStereoPanner();
+    this.sidePan.connect(this.groups.air);
+    [this.leftWall, this.rightWall] = [-0.85, 0.85].map(way => {
+      const pan = c.createStereoPanner();
+      pan.pan.value = way;
+      pan.connect(this.groups.air);
+      const bright = c.createBiquadFilter(); // on which side something is, the ear takes from what lies over the rumble
+      bright.type = 'highpass';
+      bright.frequency.value = 520;
+      bright.Q.value = -3;
+      bright.connect(pan);
+      return bright;
+    });
+    this.flap = gain(this.groups.air);
+    this.flapTone = c.createBiquadFilter();
+    this.flapTone.type = 'lowpass';
+    this.flapTone.frequency.value = 2600;
+    this.flapTone.connect(this.flap);
     this.bank = new Bank(c, this.options.sets);
     this.layers = {};
     this.meters = {};
@@ -320,6 +349,8 @@ export class GameAudio {
               ? this.grainTone
               : place === 'silk'
                 ? this.silkTone
+                : { side: this.sidePan, left: this.leftWall, right: this.rightWall, flap: this.flapTone, lean: this.lean }[place]
+                ? { side: this.sidePan, left: this.leftWall, right: this.rightWall, flap: this.flapTone, lean: this.lean }[place]
                 : place === 'gust'
                   ? this.gustPan
                   : group === 'board'
@@ -349,6 +380,7 @@ export class GameAudio {
         level: 0,
       };
     }
+    this.feet = new Contacts(this);
     this.score = new Score(c, this.groups.music);
     this.setMuted(this.muted);
     if (!this.levels.master) this.setVolume('master', 0); // he left it silent: it may rest at once
@@ -482,6 +514,9 @@ export class GameAudio {
   #gain(layer) {
     if (this.hush.has(layer) || (this.solo && this.solo !== layer) || !this.on(CHANNEL[groupOf(layer)])) return 0;
     return db(this.mix.layers[layer] ?? -12);
+  }
+  gain(layer) {
+    return this.#gain(layer);
   }
   /** A living texture. how: 0 slow or soft .. 1 fast or hard. */
   #texture(layer, level, how, now, lag = 0.07, rate = 1) {
@@ -639,6 +674,11 @@ export class GameAudio {
       return;
     }
     if (e.type === 'toe') return;
+    // What lies under him answers a pole, a ski that is put down, a stone he runs over (src/sound/ground.js).
+    if (e.type === 'plant') return void this.feet.meet('plant', 'pole_plant', at, 0.35 + 0.65 * e.force, s);
+    if (e.type === 'set') return void this.feet.meet('set', 'ground_set', at, 0.4 + 0.6 * e.force, s);
+    if (e.type === 'struck') return void this.feet.meet('blow', 'ground_blow', b, sat(e.force) ** 0.7, s, { force: sat(e.force) });
+    if (e.type === 'gear') return void this.feet.gear(e.gear, e.on, b);
     // Snow in the hands: see HANDS.
     if (e.type === 'hand') {
       const f = sat(e.force ?? 0.5), big = e.big ?? 0;
@@ -660,6 +700,9 @@ export class GameAudio {
         p = 1 - g,
         k = sqrt(hit) * sat((e.air ?? 1) * 5);
       if (k < 0.08) return;
+      this.feet.meet('blow', 'ground_blow', b, k, s);
+      const clack = s.contacts?.length > 1 && shape(s.contacts[0].shape).clack;
+      if (clack && hit > 0.2) this.shot('gear_on', clack, { ...b, level: 0.7 * k, force: hit, wait: 0.03, wet: 0.05 });
       // Weight comes back. Snow gives way under it, a low, soft push that says how hard it was, never a crack.
       if (this.bank.takes.weight_powder) {
         const w = sat((e.impact ?? 4) / 9),
@@ -852,6 +895,12 @@ export class GameAudio {
       this.shot('cabin_door', 'cabin_door', { level: 1, x: 0.6, y: 0, z: -0.6 });
       return;
     }
+    if (e.type === 'wing') {
+      const k = sat(e.force ?? 1);
+      if (REST[e.what] && !this.#ready(e.what, REST[e.what])) return;
+      for (const [family, { level = 1, grows = 0, rate = 1, ...o }] of MOMENTS[e.what] ?? []) this.shot('wing', family, { wet: 0.04, force: 0.35 + 0.5 * k, ...o, ...(e.x !== undefined && at), level: level * (1 - grows + grows * k), rate: rate * (0.94 + 0.12 * random()) });
+      return;
+    }
     if (e.type === 'tree')
       this.shot('tree_pass', this.bank.takes.tree_whoosh ? 'tree_whoosh' : 'branch_brush', {
         ...at,
@@ -880,7 +929,11 @@ export class GameAudio {
       )),
       load = min(max(s.load ?? 1, 0.2), 2.4),
       down = s.crash ? 0.25 : 1,
-      near = s.reach ?? 1;
+      ears = s.reach ?? 1,
+      // The wide stream of soft snow below is a whole board's. Ice, stone and grass leave little of it, and two narrow skis make less of it than a board: the rest they say themselves (contacts.js).
+      wide = s.contacts?.length ? shape(s.contacts[0].shape).wide : 1,
+      snow = snowy(s.grounds),
+      near = ears * snow * wide;
     this.blend ??= this.options.blend ?? 1;
     this.fresh = this.options.fresh ?? 0.8 * g * g; // powder is mostly the bed, a groomed run mostly the board itself
     if (edge > 0.12 !== this.wasRight && abs(edge) > 0.12) {
@@ -973,8 +1026,8 @@ export class GameAudio {
         now,
         0.28,
       );
-      this.bedThin.gain.setTargetAtTime(-9 * slow, now, 0.5);
-      this.crispness.setTargetAtTime(this.crispBase + slow * (1 + 5 * this.calm), now, 0.5);
+      this.bedThin.gain.setTargetAtTime(-9 * slow - 6 * (1 - wide), now, 0.5);
+      this.crispness.setTargetAtTime(this.crispBase + slow * (1 + 5 * this.calm) + 2 * (1 - wide), now, 0.5);
       this.sweetness.setTargetAtTime(this.sweetBase + 3.5 * this.calm * (1 - 0.6 * sat((v - 15) / 12)), now, 0.35); // pressing the edge opens the sound slowly, it never clicks
       const at = s.board ?? { x: 0, y: -1.6, z: -0.5 };
       this.bedPan.positionX.setTargetAtTime(at.x * 0.5 + 0.25 * edge, now, 0.06); // it sweeps with the turn, and stays in front, where the ears are open
@@ -1073,9 +1126,9 @@ export class GameAudio {
     this.fallSnow = max((this.fallSnow ?? 0) - dt * (0.35 + 0.5 * (this.fallSnow ?? 0)), 0, spray);
     this.falling = mixIn(this.falling ?? 0, this.fallSnow, 1 - Math.exp(-dt * (this.fallSnow > (this.falling ?? 0) ? 3.2 : 1.6)));
     this.#texture('spray_fall', (0.35 + 0.65 * g) * this.falling * near * (1 - 0.86 * sat(go * 1.5)), 0, now, 0.1); // you only hear it land once the board itself is quiet
-    this.bodyCut.setTargetAtTime(this.bodyBase - 10 * (1 - sat((v - 2) / 7)), now, 0.2);
+    this.bodyCut.setTargetAtTime(this.bodyBase - 10 * (1 - sat((v - 2) / 7)) - 6 * (1 - wide), now, 0.2);
     this.boardTone.frequency.setTargetAtTime(
-      (5000 + 2400 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (1.05 + 0.1 * g) * (0.55 + 0.45 * near),
+      (5000 + 2400 * sat(v / 18) + 900 * (this.calm ?? 0) + 1500 * skid) * (1.05 + 0.1 * g) * (0.55 + 0.45 * ears),
       now,
       0.06,
     );
@@ -1111,12 +1164,12 @@ export class GameAudio {
             cut: 1500 + 2500 * g,
             rate: 0.86 + 0.1 * g,
             wait: random() * 0.15,
-            level: (0.35 + 0.65 * random()) * (0.5 + 0.6 * power),
+            level: (0.35 + 0.65 * random()) * (0.5 + 0.6 * power) * snow,
             force: power,
             near: 0.25 * power,
           });
         if (random() < 0.35)
-          this.shot('chunk_patter', 'chunk_patter', { ...b, rise: 0.12, cut: 3200, level: 0.4 + 0.5 * power, wait: 0.3 });
+          this.shot('chunk_patter', 'chunk_patter', { ...b, rise: 0.12, cut: 3200, level: (0.4 + 0.5 * power) * snow, wait: 0.3 });
       }
       this.power = power;
       // A hard stop throws a fan of snow that rains down after you stand still.
@@ -1124,14 +1177,15 @@ export class GameAudio {
       if ((s.brake ?? 1) > 0.3 && skid > 0.45 && this.braking > 6.5 && v < this.braking * 0.62 && this.#ready('stop', 2.6)) {
         this.shot('stop_spray', 'stop_spray', {
           ...b,
-          level: sat(this.braking / 15) * 1.1,
+          level: sat(this.braking / 15) * 1.1 * snow,
           force: sat(this.braking / 18),
           far: 0.06,
+          rise: 0.16, // it grows out of the scraping: at once at full force it was a crack
         });
         this.braking = 0;
       }
       if ((s.jolt ?? 0) > 0.2 && this.#ready('bump', 0.22 + random() * 0.9))
-        this.shot('bump', 'bump', { ...b, level: 1.6 * sat(s.jolt) * (0.35 + 0.65 * speedy), force: sat(s.jolt) });
+        this.shot('bump', 'bump', { ...b, level: 1.6 * sat(s.jolt) * (0.35 + 0.65 * speedy) * snow, force: sat(s.jolt) });
       // Over a rounded rise the snow is pressed together under him: one short cushioned whump below the glide, which goes on.
       if ((s.heave ?? 0) > 0 && this.#ready('heave', 0.7))
         this.shot('land_powder', 'land_powder', { ...b, level: (0.18 + 0.46 * sat(s.heave)) * (0.4 + 0.6 * speedy), force: 0.65 + 0.35 * sat(s.heave), rate: 0.8, cut: 520, rise: 0.04, long: 0.9 });
@@ -1307,6 +1361,7 @@ export class GameAudio {
         0.93 + 0.16 * tall - 0.1 * soon,
       );
     }
+    this.#wings(dt, s, now);
     this.#senses(dt, s, now);
     // The mountain's own wind is for standing still and listening. As soon as he glides it steps back, or it would cover the snow.
     const still = (this.still = mixIn(
@@ -1384,6 +1439,30 @@ export class GameAudio {
             far: 0.3,
           });
       this.bellAt = strike;
+    }
+  }
+
+  /** In the air on his own cloth: src/sound/wings.js says how much of what. */
+  #wings(dt, s, now) {
+    const w = s.wing;
+    if (!w && !this.flew) return;
+    const all = w && streams(w, this.elapsed);
+    this.flew = 0;
+    for (const k in STREAMS) {
+      const [level, how, rate] = all?.[k] ?? [0, 0, 1];
+      this.#texture(k, level, how, now, w ? 0.12 : 0.35, rate);
+      this.flew += w ? 1 : 0;
+    }
+    if (!w) return;
+    this.sidePan.pan.setTargetAtTime(max(-0.8, min(0.8, w.beside)), now, 0.06);
+    this.flapTone.frequency.setTargetAtTime(1300 + 2600 * sat(w.speed / 60) + 1500 * w.strain, now, 0.1);
+    // No motor: every beat of the cloth comes a little early or late, and not as hard as the one before.
+    if ((this.nextFlap ?? 0) > now + 0.25) this.nextFlap = now;
+    while ((this.nextFlap ??= now) < now + 0.12) {
+      const t = max(this.nextFlap, now), long = (0.75 + 0.5 * random()) / w.beat, deep = flap(w) * (0.5 + 0.8 * random());
+      this.flap.gain.setTargetAtTime(1 + 0.6 * deep, t, long * 0.12);
+      this.flap.gain.setTargetAtTime(max(1 - deep, 0.05), t + long * 0.4, long * 0.22);
+      this.nextFlap = t + long;
     }
   }
 
@@ -1503,10 +1582,12 @@ export class GameAudio {
         this.dry = new FilmSnow(this.ctx, this.groups.board, this.groups.air);
       }
       this.dry.update(now, s, this.on('snow'), this.on('wind'));
+      this.feet.update(dt, null, now);
     } else {
       this.dry?.close(now);
       this.dry = null;
       this.#board(dt, s, now);
+      this.feet.update(dt, s, now);
       for (let i = 0; i < events; i++) this.#event(s.events[i], s);
     }
     this.#place(dt, s, now);

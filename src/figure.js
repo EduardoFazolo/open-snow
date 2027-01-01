@@ -1,9 +1,12 @@
 import { maps, smaller } from './graphics.js';
 import * as THREE from 'three/webgpu';
 import { bring, bringPicture } from './bring.js';
-import { BONES, TIP, SHIN, THIGH, BELLY, BIND, BOARD, PELVIS, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
-import { Carrier, Wish, between, clamp } from './motion/carrier.js';
+import { TIP, SHIN, THIGH, FOOT, BELLY, BIND, BOARD, SKI, POLE, THUMB, HAND, DRAWN, PELVIS, AT, STANCE, SEGMENTS, makeBody, copyBody, joinBody } from './motion/skeleton.js';
+import { Carrier, Wish, basis, between, clamp } from './motion/carrier.js';
 import { Ride } from './motion/ride.js';
+import { Ski, Poles } from './motion/ski.js';
+import { Loose, BELOW, HALF_WAY, SPRINGS } from './motion/loose.js';
+import { stepIn, stepOut, layDown, paired, leaning, STEP, LAY, CLICK, OPENS, OUT, ALONG, MIDDLE, handOn, HOLDS_AT, SOLE_AT, SECOND, reaches } from './motion/bindings.js';
 import { Walk } from './motion/walk.js';
 import { sit, holds } from './motion/sit.js';
 import { aboard } from './motion/aboard.js';
@@ -17,6 +20,7 @@ import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
 import { roll, linedLegs } from './motion/edges.js';
+import { build as skiGear, topsheet, BARE } from './motion/skigear.js';
 import { outfit as wardrobe, dyes, cut, PARTS } from './motion/wardrobe.js';
 import {
   smoothstep,
@@ -51,7 +55,7 @@ import {
 } from 'three/tsl';
 
 const X = new THREE.Vector3(1, 0, 0),
-  Y = new THREE.Vector3(0, 1, 0);
+  Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 const PART = b => (b === 0 ? 0 : b === 1 || b === 2 ? 4 : b === 3 || b === 5 || b === 13 ? 2 : b === 15 ? 5 : b === 11 || b === 12 || b >= 18 ? 3 : 1); // of PARTS in wardrobe.js, by bone
 const HANDS = b => b === 11 || b === 12 || (b >= 18 && b <= 25);
@@ -67,14 +71,18 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   ({ data, camera } = helmetCamera(data));
   g.userData = { gearEnd, bodyEnd };
   count = data.length / 12;
-  const buffer = new THREE.InterleavedBuffer(data, 12);
+  // Skis, their boots and the poles stand behind everything else, finished as they are: no cut and no cloth touches them.
+  const skis = tips ? skiGear(wardrobe(outfit).skis ?? wardrobe('own').skis, count) : null, all = count + (skis?.corners.length ?? 0), shape = new Float32Array(all * 12);
+  shape.set(data);
+  data = shape.subarray(0, count * 12);
+  const buffer = new THREE.InterleavedBuffer(shape, 12);
   for (const [name, size, offset] of [
     ['position', 3, 0],
     ['normal', 3, 3],
     ['uv', 2, 6],
   ])
     g.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
-  const surface = new Float32Array(count * 11), spot = [0, 0, 0, 0]; // fabric, shade, and where it hangs on the simulated cloth
+  const surface = new Float32Array(all * 11), spot = [0, 0, 0, 0]; // fabric, shade, and where it hangs on the simulated cloth
   // Nominal panel width, length and channel of the repeatable scan.
   const scans = [
     [0.278 / 0.28522, 0.102 / 0.2789, 3],
@@ -83,8 +91,8 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     [0.47 / 0.29102, 0.648 / 0.2808, 1],
     [1.18 / 0.29102, 0.633 / 0.2808, 1],
   ];
-  const indices = new Uint16Array(count * 4),
-    weights = new Float32Array(count * 4);
+  const indices = new Uint16Array(all * 4),
+    weights = new Float32Array(all * 4);
   // The seat of the trousers was a flat plug hidden in the jacket. Folded deep, the jacket opened on a hole: give him a behind.
   for (let j = 0; j < data.length; j += 12)
     if (data[j + 9] === 13 && data[j + 1] < 0.02) {
@@ -121,6 +129,11 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       weights[i * 4] = 1 - far - root;
       weights[i * 4 + 1] = far;
       weights[i * 4 + 2] = root;
+    }
+    if (tips && (data[j + 9] === 11 || data[j + 9] === 12)) { // the thumb: beside the palm and before it
+      const z = data[j + 9] === 11 ? sewn[j + 2] : -sewn[j + 2], s = THREE.MathUtils.smoothstep;
+      indices[i * 4 + 1] = THUMB + data[j + 9] - 11;
+      weights[i * 4] = 1 - (weights[i * 4 + 1] = s(-sewn[j + 1], 0.048, 0.078) * s(sewn[j], 0.036, 0.05) * s(z, 0.006, 0.024));
     }
     // The jacket was made for one stiff trunk. Give it a back: hem, belly, chest, by height above the hips.
     if (data[j + 9] === 14 || data[j + 9] === 16) {
@@ -190,6 +203,14 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       if (hand && y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
     }
   }
+  skis?.corners.forEach((c, k) => {
+    const i = count + k;
+    shape.set([...c.p, ...c.n, ...c.uv, c.shade, c.mark, c.bone, 0], 12 * i);
+    // The first bone carries nothing: it only says what this counts as in his own eyes (`interior` below).
+    indices.set([c.mark, c.bone, c.to, 0], 4 * i);
+    weights.set([0, 1 - c.w, c.w, 0], 4 * i);
+    surface.set([(c.p[2] + 0.7 * c.p[0]) / 0.28, c.p[1] / 0.28, c.slot + c.woven, c.shade, c.shade, c.shade, ...(c.snow ?? BARE), 0, 1, 0], 11 * i);
+  });
   closeSeams(index, surface, 11, 6);
   // The bindings stay on the board when the boots walk away.
   for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
@@ -219,17 +240,40 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   let at = 0;
   for (const l of lists) index.set(l, at), (at += l.length);
   g.setIndex(new THREE.BufferAttribute(index, 1));
+  g.userData.skis = skis;
   return g;
+}
+/** The same body on skis: every corner stays where it is on the chip, only the list of triangles is another one (no board, no soft boots; skis, poles, ski boots). Made when he first puts them on. */
+export function skier(g) {
+  const { skis, runs } = g.userData, all = g.index.array, bones = g.getAttribute('skinIndex').array, lists = [], own = [], soft = [[1e9, 0], [1e9, 0]];
+  let at = 0;
+  // A soft boot is one run of corners, its laces and tongue on the shin among them: all of it goes.
+  for (let v = 0; v < skis.first; v++) { const s = soft[bones[4 * v] - 1]; if (s) (s[0] = Math.min(s[0], v)), (s[1] = v); }
+  const worn = v => !soft.some(s => v >= s[0] && v <= s[1]);
+  for (const [k, [, gear, body, head, end]] of runs.entries()) {
+    const { gear: things, boots } = k ? skis.far : skis.near, legs = new Uint32Array(body - gear);
+    let n = 0;
+    for (let i = gear; i < body; i += 3) if (worn(all[i])) (legs[n++] = all[i]), (legs[n++] = all[i + 1]), (legs[n++] = all[i + 2]);
+    const a = at + things.length, b = a + boots.length + n;
+    own.push([at, a, b, b + head - body, b + end - body]);
+    lists.push(things, boots, legs.subarray(0, n), all.subarray(body, end));
+    at = own.at(-1)[4];
+  }
+  const index = new Uint32Array(at), out = new THREE.BufferGeometry();
+  at = 0;
+  for (const l of lists) index.set(l, at), (at += l.length);
+  for (const name in g.attributes) out.setAttribute(name, g.attributes[name]);
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.userData = { runs: own, gearEnd: own[0][1], bodyEnd: own[0][2] };
+  return out;
 }
 
 // Keep the directional key and specular response. Substitute the snow's
 // directional skylight for the generic hemisphere diffuse irradiance.
 /** What the snow round him throws back up at him, as it lies in the sun (src/main.js, shadeRider). Without it the shaded side of a sleeve was thirty times darker than its lit side; over sunlit snow it is four to seven times. */
 export const fromSnow = uniform(new THREE.Color(0, 0, 0));
-class ShellMaterial extends THREE.MeshStandardNodeMaterial {
-  setupModelViewProjection() {
-    return cameraProjectionMatrix.mul(vec4(positionView.mul(tucked.div(positionView.length().max(0.05)).add(1)), 1)); // same spot of the picture, a little deeper
-  }
+/** Cloth in the light of this mountain; `gloss`: how much of it a smooth skin would throw back. */
+export class ClothMaterial extends THREE.MeshStandardNodeMaterial {
   setupSpecular() {
     super.setupSpecular();
     // Cloth is a mat of threads: it throws back less than a smooth skin, most of all along its edge. As a smooth skin it lay under a pale film of sky.
@@ -246,6 +290,11 @@ class ShellMaterial extends THREE.MeshStandardNodeMaterial {
       };
     }
     return model;
+  }
+}
+class ShellMaterial extends ClothMaterial {
+  setupModelViewProjection() {
+    return cameraProjectionMatrix.mul(vec4(positionView.mul(tucked.div(positionView.length().max(0.05)).add(1)), 1)); // same spot of the picture, a little deeper
   }
 }
 
@@ -372,7 +421,7 @@ async function build(figure) {
   return mesh;
 }
 
-export const boneCount = BONES + 8;
+export const boneCount = DRAWN;
 
 const seen = new THREE.Vector3();
 /** His own eyes: how many metres the lens must go forward until this shoulder is out of the picture (below 0: it is out by so much). There the sleeve ends on nothing. */
@@ -427,6 +476,9 @@ export class Figure {
   carrier = new Carrier();
   dress = new Dress();
   ride = new Ride();
+  ski = new Ski();
+  poles = new Poles();
+  skiing = false; // skis under him, not a board
   walk = new Walk();
   /** The whole body in the world, now and one frame ago: what a fall starts from. */
   world = makeBody();
@@ -437,6 +489,8 @@ export class Figure {
   side = 1; // -1: riding switch, tail first
   seat = null; // set to the kind of lift while sitting on one
   cabin = null; // and to the cabin he stands or sits in
+  bare = false; // no board with him: he wears the suit he flies in (src/wing/)
+  aloft = false; // and flies in it
   grip = [0, 0];
   /** The body in a fall: active, phase, center, velocity, heading, slide, hurry, steer. */
   ragdoll = new Fall();
@@ -495,7 +549,7 @@ export class Figure {
         const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
         if (!scene.overrideMaterial && camera.isPerspectiveCamera) this.#slide(camera);
         this.sleeve.value = (this.ahead.value === 3 ? 0.12 : 0.2) - this.handy; // riding, a sleeve close under the lens is whole, or one looks into its open end
-        const start = this.walking && wardrobe(this.worn).alone ? gearEnd : first; // in the films nobody shows where the board is
+        const start = this.bare || (this.walking && wardrobe(this.worn).alone) ? gearEnd : first; // in the films nobody shows where the board is
         const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
         geometry.setDrawRange(start, end - start);
       };
@@ -559,15 +613,64 @@ export class Figure {
     this.dress.snow.wear(o);
     this.dress.snow.start(snow);
     dress(o);
-    dyes(o).forEach((c, i) => this.tints.array[i].set(...c));
-    this.printed.value = this.prints[deck] ??= whiteDeck();
     // Only what he wears is kept: a wardrobe may be as large as it likes.
-    if (old) (this.mesh.geometry = this.cut(o)), old.dispose();
+    if (old) (this.onBoard = this.cut(o)), this.onSkis?.dispose(), (this.onSkis = null), old.dispose();
+    else this.onBoard = this.mesh.geometry;
+    this.#gear();
   }
-  /** Eye point in world space, from the posed head. */
+  /** Board or skis: other triangles of the same body, other paint, nothing else. */
+  #gear() {
+    const { deck = 'own', skis = wardrobe('own').skis } = wardrobe(this.worn), on = this.skiing;
+    this.mesh.geometry = on ? (this.onSkis ??= skier(this.onBoard)) : this.onBoard;
+    dyes(this.worn, on).forEach((c, i) => this.tints.array[i].set(...c));
+    this.dress.cloth.boots(on);
+    this.printed.value = on ? (this.prints[JSON.stringify(skis.print)] ??= topsheet(skis.print)) : (this.prints[deck] ??= whiteDeck());
+  }
+  /** How firmly his right hand has the pair (0..1), and how far before the bindings, m. */
+  grasp = 0; reach = HOLDS_AT;
+  drawn = new THREE.Vector3();
+  /** Skis hang on the boots, poles on the fists. */
+  #carried(dt, limp = 0) {
+    const { ski, bones: b, root } = this;
+    this.poles.move(ski.asks, this.world, root.quaternion, this.#top, dt, limp);
+    back.copy(root.quaternion).conjugate();
+    this.drawn.set(0, 0, 0); // from the shoulder down and up again the pair is where his hand is, never ahead of it
+    if (this.held > 1e-3 && this.grasp > 1e-3) handOn(this.carrier.body[BOARD], this.reach, axis), this.drawn.subVectors(b[HAND + 1].position, axis).clampLength(0, 0.6).multiplyScalar(this.grasp);
+    for (let i = 0; i < 2; i++) {
+      const foot = b[FOOT + i], k = SKI + 3 * i, o = this.poles.at[i], free = this.loose.ski[i], bend = (free.bend = free.off ? free.bend * Math.exp(-9 * dt) : ski.ski[i].bend), B = b[k]; // out of the binding it springs flat, in a moment
+      B.position.copy(foot.position), B.quaternion.copy(foot.quaternion);
+      if (free.on < 1) { // off his foot, or just clicked in again
+        if (!free.off) free.on = Math.min(1, free.on + 7 * dt);
+        B.position.lerp(axis.subVectors(free.p, root.position).applyQuaternion(back), 1 - free.on);
+        B.quaternion.slerp(spin.multiplyQuaternions(back, free.q), 1 - free.on);
+      }
+      if (this.held > 1e-3) {
+        paired(i, this.carrier.body[BOARD], axis, spin2);
+        axis.add(this.drawn);
+        B.position.lerp(axis, this.held), B.quaternion.slerp(spin2, this.held);
+      }
+      for (let j = 1; j < 3; j++) b[k + j].position.copy(B.position), b[k + j].quaternion.copy(B.quaternion);
+      b[k + 1].quaternion.multiply(spin.setFromAxisAngle(Z, 0.47 * bend));
+      b[k + 2].quaternion.multiply(spin.setFromAxisAngle(Z, -0.41 * bend));
+      const P = b[POLE + i];
+      P.position.subVectors(o.p, root.position).applyQuaternion(back);
+      P.quaternion.multiplyQuaternions(back, o.q);
+      if (this.both > 1e-3) {
+        // through the left fist, both of them, grips forward
+        const h = b[HAND];
+        P.position.lerp(axis.set(0.004 + MIDDLE, -0.088 + 0.02 * i, 0.024 - 0.006 * i).applyQuaternion(h.quaternion).add(h.position), this.both);
+        P.quaternion.slerp(spin2.copy(h.quaternion).multiply(LYING), this.both);
+      }
+      if (this.stowed > 1e-3) {
+        leaning(i, this.carrier.body[BOARD], axis, spin2);
+        P.position.lerp(axis, this.stowed), P.quaternion.slerp(spin2, this.stowed);
+      }
+    }
+  }
+  /** Eye point in world space, from the posed head: sideways on a board that of the shoulder he looks over, on skis between his two eyes. */
   eye(out) {
     return out
-      .set(0.154, 0.071, 0.076)
+      .set(0.154, 0.071, this.skiing ? -0.03 : 0.076)
       .applyQuaternion(this.bones[15].quaternion)
       .add(this.bones[15].position)
       .applyQuaternion(this.root.quaternion)
@@ -578,6 +681,7 @@ export class Figure {
   #place(p, q) {
     this.carrier.fresh = true;
     this.dress.fresh = true;
+    this.held = NaN;
     this.frameP.copy(p);
     this.frameQ.copy(q);
     this.frameV.set(0, 0, 0);
@@ -651,15 +755,36 @@ export class Figure {
     return t;
   }
   /** Onto the board without the straps (a lift, a jump in time): it lies under his boots at once, or it would pull his legs along from under his arm. */
-  #under() {
+  #under(at = null) {
     const { board, body } = this.carrier;
     for (const o of [board.p.value, board.p.goal, board.p.speed, board.p.lead, board.q.speed, board.q.lead, body[BOARD].p]) o.set(0, 0, 0);
     for (const o of [board.q.value, board.q.goal, body[BOARD].q]) o.identity();
+    if (at) for (const o of [board.p.value, board.p.goal, body[BOARD].p]) o.copy(at.p);
+    if (at) for (const o of [board.q.value, board.q.goal, body[BOARD].q]) o.copy(at.q);
+  }
+  /** Open the thumb is a part of the hand. With a pole in the fist it lies across the fingers. */
+  #thumbs() {
+    for (let i = 0; i < 2; i++) {
+      const o = this.bones[THUMB + i], h = this.bones[HAND + i];
+      o.position.copy(h.position);
+      o.quaternion.copy(h.quaternion);
+      const k = i ? 1 : -1, shut = !this.skiing || this.bare ? 0 : i ? 1 - this.held : 1 - this.stowed;
+      if (!(shut > 0)) continue;
+      o.quaternion.multiply(spin.setFromAxisAngle(Z, -0.85 * shut));
+      o.position.add(axis.set(0.046, -0.056, -0.022 * k).applyQuaternion(h.quaternion)).sub(axis.set(0.046, -0.056, -0.022 * k).applyQuaternion(o.quaternion));
+    }
   }
   #bindings() {
+    this.#thumbs();
     const B = this.bones[BOARD];
     for (let i = 0; i < 2; i++) {
       const o = this.bones[BIND + i];
+      if (this.skiing) { // a boot that stands on the shin holds the trousers off, no binding
+        const s = this.bones[SHIN + 2 * i];
+        o.quaternion.copy(s.quaternion);
+        o.position.set(0, -0.14, 0).applyQuaternion(s.quaternion).add(s.position);
+        continue;
+      }
       o.position.copy(AT.binding[i]).applyQuaternion(B.quaternion).add(B.position);
       o.quaternion.copy(B.quaternion).multiply(spin.setFromAxisAngle(Y, STANCE[i]));
     }
@@ -671,7 +796,10 @@ export class Figure {
     const f = this.ragdoll;
     f.onContact = c => this.onContact?.(c);
     f.obstacles = this.obstacles;
-    f.begin(this.lies ?? this.ground, this.world, this.past, this.pastDt, e);
+    f.begin(this.lies ?? this.ground, this.world, this.past, this.pastDt, { ...e, bare: this.bare, skis: this.skiing });
+    this.loose.close();
+    this.steps = this.opens = 0;
+    this.opened = this.ski.ski[0].edge > 0 ? 0 : 1; // the outer one first: it carries him
   }
   /** A knock that is not a fall: a branch, a shoulder against a trunk. { part, impulse (N s, world), point }. The body gives and catches itself. */
   knock({ part = 'shoulder', impulse, point }) {
@@ -736,6 +864,7 @@ export class Figure {
   reset() {
     this.ragdoll.active = false;
     this.ragdoll.phase = 'rest';
+    this.loose.close();
     this.frameP.x = NaN;
   }
   /** The whole body as numbers, for recordings: a place and 17 turns. Write `Figure.size` values into `row` from `at`. */
@@ -746,7 +875,7 @@ export class Figure {
     return row;
   }
   /** Show a recorded body exactly (falls). The next ordinary update carries on from it without a jump. */
-  show(row, at, dt, time) {
+  show(row, at, dt, time, skis = null) {
     this.clock += dt;
     if (dt > 0) copyBody(this.world, this.past);
     this.pastDt = dt || 1 / 60;
@@ -764,7 +893,44 @@ export class Figure {
     }
     this.#bindings();
     this.dress.update(this.bones, dt, time, 0.2, this.curls, this.grip, this.root, this.ground);
+    if (skis) this.#filmed(dt, skis);
     this.shown = true;
+  }
+  #ends = makeBody();
+  #filmTime = 0;
+  /** The skis of a fall that is played back. A film knows only the body, but also how it ends: there the skis lie ready under his boots. since, left: seconds of this fall, row: its last moment. */
+  #filmed(dt, { since, left, row }) {
+    const l = this.loose, w = this.world, e = this.#ends, v = push.subVectors(w[13].p, this.past[13].p).divideScalar(this.pastDt), jumped = !(since >= this.#filmTime && since - this.#filmTime < 0.3);
+    this.#takes(true);
+    this.#filmTime = since;
+    SEGMENTS.forEach((k, i) => e[k].q.fromArray(row, 3 + 4 * i).normalize());
+    e[13].p.fromArray(row, 0);
+    joinBody(e);
+    if (jumped) l.close(), v.setScalar(0);
+    v.clampLength(0, 40);
+    this.held = this.both = this.stowed = 0;
+    axis.subVectors(w[13].p, e[13].p).setY(0);
+    const far = THREE.MathUtils.smoothstep(axis.length(), 0.7, 2), ahead = guess.copy(axis).multiplyScalar(far); // as far from there as he still is himself
+    const goal = (i, p, q) => {
+      const g = this.ground.sample(p.copy(e[FOOT + i].p).add(ahead).x, p.z);
+      p.y = this.#top(p.x, p.z);
+      basis(n.set(-g.gx, 1, -g.gz).normalize(), axis.set(1, 0, 0).applyQuaternion(e[FOOT + i].q), q);
+    };
+    for (let i = 0; i < 2; i++) {
+      const o = l.ski[i], foot = w[FOOT + i];
+      if (o.off) {
+        if (left <= 0 || (left < 1.3 && foot.p.distanceTo(o.p) < 0.06 && foot.q.angleTo(o.q) < 0.12)) l.close(i); // toe in, heel down
+      } else if (left > 1.3 && since > 0.2 + 0.15 * i) {
+        if (jumped) goal(i, SLOT.p, SLOT.q), l.lay(i, SLOT.p, SLOT.q);
+        else l.open(i, foot, v);
+      }
+    }
+    l.move(dt, this.#seen, goal, SLOT.p.copy(v).setY(0).multiplyScalar(far));
+    // His boots will not look for them, they go where they went: the last centimetres the skis creep there while he gets up.
+    const creep = (1 - far) * (1 - Math.exp(-1.5 * dt));
+    for (let i = 0; i < 2; i++) if (l.ski[i].since > 1.6) goal(i, SLOT.p, SLOT.q), l.ski[i].p.lerp(SLOT.p, creep), l.ski[i].q.slerp(SLOT.q, creep);
+    for (let i = 0; i < 2; i++) this.ski.asks[i].firm = this.ski.asks[i].still = 0, this.ski.asks[i].dir.set(-0.2, -0.97, i ? 0.12 : -0.12);
+    this.#carried(dt, THREE.MathUtils.smoothstep(left, 0.1, 1));
   }
   #tumble(dt, time) {
     const f = this.ragdoll;
@@ -791,6 +957,7 @@ export class Figure {
       }
       this.#bindings();
       this.dress.update(b, dt, time, Math.min(f.velocity.length() / 23, 1) * 0.8, this.curls, this.grip, this.root, this.lies ?? this.ground);
+      if (this.skiing) this.#looses(dt), this.#carried(dt, 1);
       this.frameP.copy(f.center);
       if (done) {
         f.rise();
@@ -812,11 +979,13 @@ export class Figure {
     s.q.copy(f.q);
     Object.assign(s, { side: 1, speed: f.fast * f.velocity.length(), air: false, height: 0, give: 0, push: 0, powder: 0.15 * (1 - this.ground.surface(f.p.x, f.p.z, 0)) });
     Object.assign(REST, { normal: n, ground: this.ground, pos: f.p });
-    const t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
+    let t = f.lift(this.wish, dt, time, w => this.ride.wish(w, REST, s, dt, time));
+    if (this.skiing) t = this.#boots(f, t, dt);
     this.frameV.copy(f.velocity);
     this.carrier.floor = f.floor;
     this.#show(f.p, f.q, dt, time, 0.1);
     this.carrier.floor = null;
+    if (this.skiing) this.#carried(dt, 1 - THREE.MathUtils.smoothstep(this.steps / STEP, 0.35, 1));
     f.center.copy(this.world[13].p);
     front.set(0, 0, -1).applyQuaternion(f.q);
     f.heading = Math.atan2(front.x, -front.z);
@@ -827,11 +996,143 @@ export class Figure {
       f.phase = 'rest';
       if (!f.caught) s.shaken = 0.5 * Math.min(1, f.pain) * (1 - f.hurry); // still unsteady
       f.center.copy(f.p);
+      if (this.skiing) this.loose.close(), f.center.addVectors(this.loose.ski[0].p, this.loose.ski[1].p).multiplyScalar(0.5);
       this.frameP.copy(f.p);
       this.frameQ.copy(f.q);
       this.frameW.set(0, 0, 0);
     }
   }
+  /** The skis in a fall: the bindings open one after the other once he has hit the snow, and the skis come down the hill beside him. */
+  #looses(dt) {
+    const f = this.ragdoll, l = this.loose;
+    if (f.touch > 0 || f.time > 0.35) this.opens += dt;
+    for (let i = 0; i < 2; i++)
+      if (!l.ski[i].off && l.ski[i].on === 1 && this.opens > (i === this.opened ? 0.04 : 0.3)) {
+        l.open(i, this.world[FOOT + i], f.body.velocities[FOOT + i].v);
+        f.body.open(i);
+      }
+    f.next(SLOT.p, SLOT.q);
+    l.move(dt, this.#seen, this.#slot, f.velocity);
+  }
+  #seen = { height: (x, z) => this.#top(x, z), sample: (x, z) => this.ground.sample(x, z) }; // as high as the snow one sees, sloping like the hill under it
+  #slot = (i, p, q) => {
+    const f = this.ragdoll, d = (f.up === 'kneel' ? -BELOW : BELOW) + (i ? HALF_WAY : -HALF_WAY);
+    p.set(d, 0, 0).applyQuaternion(SLOT.q).add(SLOT.p);
+    const g = this.ground.sample(p.x, p.z);
+    p.y = this.#top(p.x, p.z);
+    basis(push.set(-g.gx, 1, -g.gz).normalize(), axis.set(0, 0, -1).applyQuaternion(SLOT.q), q);
+  };
+  /** Up on his boots he steps into the skis again. */
+  #boots(f, t, dt) {
+    const w = this.wish, l = this.loose;
+    for (let i = 0; i < 2; i++) {
+      if (!l.ski[i].off && l.ski[i].on === 1) l.open(i, this.world[FOOT + i], f.velocity), (l.ski[i].v.y = 0);
+      const o = STANDS[i], k = i ? 1 : -1;
+      o.p.set(0, 0, 0.15 * k).applyQuaternion(w.board.q).add(w.board.p);
+      o.q.copy(w.board.q).multiply(spin.setFromAxisAngle(Y, -0.1 * k));
+      w.foot[i].p.set(0, 0, 0.15 * k);
+      w.foot[i].q.setFromAxisAngle(Y, -0.1 * k);
+      this.ski.asks[i].dir.set(-0.2, -0.97, 0.12 * k);
+      this.ski.asks[i].firm = this.ski.asks[i].still = 0;
+    }
+    f.next(SLOT.p, SLOT.q);
+    if (this.steps === 0) l.move(dt, this.#seen, this.#slot, f.velocity);
+    if (t > 0.9) this.steps += dt * (1 + 0.45 * f.rush);
+    if (this.steps === 0) return Math.min(t, 0.999);
+    const first = f.up === 'kneel' ? 0 : 1, frame = back.copy(f.q).conjugate();
+    stepIn(w, this.steps, (i, p, q) => (p.subVectors(l.ski[i].p, f.p).applyQuaternion(frame), q.multiplyQuaternions(frame, l.ski[i].q)), STANDS, first);
+    this.#clicks(this.steps, first);
+    return this.steps >= STEP ? 1 : 0.999;
+  }
+  /** The heels that are down by now: k s after the first boot was lifted. */
+  #clicks(k, first) {
+    const l = this.loose;
+    for (let i = 0; i < 2; i++) if (l.ski[i].off && k > (i === first ? 0 : 0.46 * STEP) + 0.54 * STEP * CLICK) l.close(i), this.onClick?.(l.ski[i].p, false);
+  }
+  /** Other things under his feet from now on. In the suit he has nothing with him. */
+  #takes(skis) {
+    skis &&= !this.bare;
+    if (skis === this.skiing) return;
+    this.skiing = skis;
+    if (this.worn !== undefined) this.#gear();
+  }
+  held = 0; // 0: each ski is under its boot or where it lies, 1: he has both in one hand
+  both = 0; // the poles: 0 one in each hand, 1 both in the left one
+  stowed = 0; // 1: they stand against the skis
+  #holds(dt, held, both, stowed = 0) {
+    const at = Number.isNaN(this.held), k = at ? 1 : 1 - Math.exp(-16 * dt), l = at ? 1 : 1 - Math.exp(-7 * dt);
+    if (at) this.held = 0;
+    this.held += (held - this.held) * k;
+    this.both += (both - this.both) * l;
+    this.stowed += (stowed - this.stowed) * l;
+  }
+  /** On a chair the skis hang from his boots and the poles from his hands; in a cabin they stand beside him. */
+  #seated(dt) {
+    for (const o of this.ski.ski) o.bend *= Math.exp(-6 * dt);
+    for (let i = 0; i < 2; i++) this.ski.asks[i].dir.set(0.42, -0.86, i ? 0.24 : -0.24).normalize(), (this.ski.asks[i].firm = this.ski.asks[i].still = 0);
+    this.#holds(dt, this.cabin ? 1 : 0, this.cabin ? 1 : 0, this.cabin ? 1 : 0);
+    this.#carried(dt, this.cabin ? 0 : 0.4);
+  }
+  /** He steps out of the bindings, or lays the skis down and steps in: s as `strap` has it, { out, t }. */
+  #buckles(s, dt) {
+    const w = this.wish, l = this.loose, frame = AT_REST, inv = back.copy(face).conjugate();
+    frame.p.copy(place); frame.q.copy(face); frame.up = this.state.up;
+    const inside = (o, p, q) => (p.subVectors(o.p, place).applyQuaternion(inv), q.multiplyQuaternions(inv, o.q));
+    const lies = (i, p, q) => inside(l.ski[i], p, q), on = (p, z, yaw, half) => { // on the snow one sees there, turned that far; so long before and behind: it lies over a dent, and along a drift
+      stand(axis.set(0, 0, z), p.p);
+      const g = this.ground.sample ? this.ground.sample(p.p.x, p.p.z) : null, { x, z: y } = p.p, way = axis.set(Math.cos(yaw), 0, Math.sin(yaw)).applyQuaternion(face).setY(0).normalize();
+      const fore = this.#top(x + way.x * half, y + way.z * half), aft = this.#top(x - way.x * half, y - way.z * half);
+      p.p.y = Math.max(this.#top(x, y), (fore + aft) / 2);
+      if (g) { const more = (fore - aft) / (2 * half) - (g.gx * way.x + g.gz * way.z); push.set(-g.gx - more * way.x, 1, -g.gz - more * way.z).normalize(); } else push.set(0, 1, 0);
+      basis(push, way, p.q);
+      return p;
+    };
+    const n = this.ground.normal(place.x, place.z, push), up = n.dot(axis.set(0, 0, 1).applyQuaternion(face)) > 0 ? -1 : 1; // the hill rises on his right: 1. He stands above his skis
+    if (s.out) {
+      if (!s.to) {
+        s.to = [0, 1].map(i => on({ p: new THREE.Vector3(), q: new THREE.Quaternion() }, up * 0.46 + (i ? 0.125 : -0.125), (i ? 1 : -1) * 0.12, 0.12)).map(o => ((o.p.y -= SOLE_AT + 0.016), inside(o, o.p, o.q), o));
+        s.first = up > 0 ? 1 : 0;
+        s.skis = [0, 1].map(i => ({ p: this.world[FOOT + i].p.clone(), q: this.world[FOOT + i].q.clone(), bend: l.ski[i].bend }));
+        l.close();
+      }
+      for (let i = 0; i < 2; i++) {
+        const o = s.skis[i];
+        this.ski.ski[i].bend = o.bend; // he stands: it lies as it was
+        if (!l.ski[i].off && s.t > (i === s.first ? 0 : SECOND) + OPENS) l.lay(i, o.p, o.q), this.onClick?.(o.p, true);
+        if (l.ski[i].off) l.ski[i].p.copy(o.p).addScaledVector(axis.set(0, 1, 0).applyQuaternion(o.q), SPRINGS * (o.bend - l.ski[i].bend)); // its groove is pressed as he bent it: flat again it lies on its two ends, and its middle comes up
+      }
+      stepOut(w, s.t, (i, p, q) => inside(s.skis[i], p, q), s.to, s.first, frame, this.ski.asks);
+      return this.#holds(dt, 0, 0);
+    }
+    if (!s.from) {
+      s.from = { p: hand.p.clone(), q: hand.q.clone() };
+      s.boots = [0, 1].map(i => { const o = { p: new THREE.Vector3(), q: new THREE.Quaternion() }; inside(this.world[FOOT + i], o.p, o.q); return o; });
+      axis.set(1, 0, 0).applyQuaternion(s.boots[0].q).add(push.set(1, 0, 0).applyQuaternion(s.boots[1].q));
+      s.stood = { p: s.boots[0].p.clone().lerp(s.boots[1].p, 0.5), yaw: Math.atan2(-axis.z, axis.x) };
+      for (let i = 0; i < 2; i++) { // where the craft has them, and as high: there the snow is pressed
+        const o = this.ski.ski[i];
+        on(SLOT, o.p.z, 0, 0.6);
+        if (o.lies) SLOT.p.y = axis.copy(o.p).applyQuaternion(face).add(place).y;
+        l.lay(i, SLOT.p, SLOT.q);
+      }
+      s.at = new THREE.Vector3();
+      lies(0, s.at, spin); lies(1, axis, spin); s.at.lerp(axis, 0.5);
+      s.first = s.stood.p.z > 0 ? 0 : 1; // the far ski first
+    }
+    if (s.t >= LAY) stepIn(w, s.t - LAY, lies, s.boots, s.first, s.stood, frame);
+    layDown(w, s.t, s.from, hand, s.at, s.boots, s.stood, frame);
+    this.#clicks(s.t - LAY, s.first);
+    const ends = THREE.MathUtils.smoothstep(s.t, LAY + 0.35 * STEP, LAY + 0.8 * STEP);
+    for (const o of this.ski.asks) o.firm = 0, (o.still *= ends);
+    this.grasp = THREE.MathUtils.smoothstep(s.t, 0, 0.1) * (1 - THREE.MathUtils.smoothstep(s.t, 0.62, 0.78)); this.reach = reaches(s.t);
+    this.#holds(dt, 1 - THREE.MathUtils.smoothstep(s.t, 0.5, 0.8), 1 - ends);
+  }
+  /** The middle between his boots. */
+  stands(out) { return out.lerpVectors(this.world[FOOT].p, this.world[FOOT + 1].p, 0.5); }
+  steps = 0; opens = 0; opened = 0;
+  loose = new Loose();
+  /** (place, opens) => ...: a binding has just closed under his heel, or opened. */
+  onClick = null;
   curls = [0, 0];
   /** Where a glove drags through the snow: how much (0..1), its place there, how deep the fingers are in (m), and the place of the picture before. */
   touch = [0, 1].map(() => ({ on: 0, deep: 0, p: new THREE.Vector3(), was: new THREE.Vector3(NaN) }));
@@ -863,9 +1164,34 @@ export class Figure {
   state = { q: new THREE.Quaternion(), up: new THREE.Vector3(), calm: new THREE.Quaternion(), side: 1, speed: 0, air: false, height: 0, powder: 0, firm: 1, give: 0, push: 0, held: false, down: 0, shaken: 0, shakenSide: 0, puff: 0 };
   sag = new THREE.Vector3();
 
-  updateWalk(w, dt, time) {
+  /** In the air, without a board. p, q: the frame he flies in, vel: its way through the world, wish(o): fills in how he holds himself (src/wing/pose.js), wind 0..1: how hard the air pulls at his clothes. */
+  updateFly({ p, q, vel, wind }, wish, dt, time) {
     this.clock += dt;
+    this.#takes(false);
+    const first = !this.aloft, jumped = !(this.frameP.distanceToSquared(p) < 9);
+    if (first) {
+      this.aloft = true;
+      this.walking = this.posed = this.fell = this.shown = false;
+      this.buckled = null;
+      this.headless(this.first);
+      if (!jumped) this.carrier.join();
+    }
+    this.#frame(p, q, dt, vel, first);
+    wish(this.wish);
+    if (first) this.#under(this.wish.board);
+    Object.assign(this.dress.powder, { sink: 0, spray: 0, vel, riding: false });
+    for (const t of this.touch) (t.on = 0), (t.held = false);
+    this.#show(p, q, dt, time, wind);
+  }
+
+  /** On foot. skis: he has skis with him, not a board. */
+  updateWalk(w, dt, time, skis = this.skiing) {
+    this.clock += dt;
+    this.#takes(skis);
+    skis = this.skiing;
     const first = !this.walking;
+    if (this.fell) this.fell = false, this.carrier.join();
+    if (this.aloft) this.aloft = false, this.carrier.join();
     if (first) {
       this.walking = true;
       this.headless(this.first);
@@ -874,17 +1200,29 @@ export class Figure {
     const jumped = this.frameP.distanceToSquared(w.pos) > 1;
     if (first && this.buckled && !jumped) this.walk.start(w, 0, [this.world[1], this.world[2]], Math.atan2(-axis.z, axis.x));
     else if (first || !this.walk.pitch || jumped) this.walk.start(w);
+    if (jumped) this.held = NaN;
     this.buckled = null;
     this.#frame(w.pos, STILL, dt, w.vel, first);
     hand.p.copy(this.carrier.board.p.value);
     hand.q.copy(this.carrier.board.q.value);
+    this.walk.bare = this.bare;
+    this.walk.skis = skis;
     this.walk.wish(this.wish, w, dt, time, hand, this.carrier.foot);
     this.#show(w.pos, STILL, dt, time, 0.13 * Math.min(w.speed / 1.35, 1.5));
+    if (!skis || this.bare) return;
+    const { took, far } = this.walk;
+    this.grasp = THREE.MathUtils.smoothstep(took, 0.3, 0.46) * (1 - THREE.MathUtils.smoothstep(took, 1.15, 1.5)); this.reach = far;
+    this.#holds(dt, THREE.MathUtils.smoothstep(took, 0.32, 0.56), 1, w.hands?.board ? w.hands.board.on.v : 0);
+    if (this.held > 0.99) this.loose.close();
+    this.#carried(dt);
   }
 
   update(r, pos, quat, dt, time) {
     this.clock += dt; // riding, sitting and falling alike
     this.ground = r.ground;
+    const skis = r.craft?.name === 'skis' && !this.bare;
+    this.#takes(skis);
+    if (skis && !this.buckled && !this.ragdoll.active && this.loose.off) this.loose.close();
     if (this.shown) {
       this.shown = false;
       this.carrier.adopt(this.world, this.past, this.pastDt, pos, quat, false);
@@ -900,8 +1238,10 @@ export class Figure {
     }
     if (this.fell) this.carrier.join(); // up again, riding begins the way he stands
     this.fell = false;
-    const changed = this.walking || this.seat !== this.sat, atOnce = this.walking && !this.buckled;
+    const changed = this.walking || this.aloft || this.seat !== this.sat || skis !== this.skied, atOnce = (this.walking || this.aloft) && !this.buckled;
     this.sat = this.seat;
+    this.skied = skis;
+    this.aloft = false;
     if (this.walking) {
       this.walking = false;
       if (this.mesh) this.headless(this.first);
@@ -914,14 +1254,18 @@ export class Figure {
       face.copy(quat).multiply(QUARTER);
       this.#frame(place, face, dt, r.vel, changed);
       if (atOnce) this.#under();
-      if (this.cabin) aboard(this.wish, time, this.cabin.stand, place, face);
-      else sit(this.wish, time, this.seat, this.#bar(place, face, dt));
-      return this.#show(place, face, dt, time, 0.12);
+      if (this.cabin) aboard(this.wish, time, this.cabin.stand, place, face, skis);
+      else sit(this.wish, time, this.seat, this.#bar(place, face, dt), skis);
+      this.#show(place, face, dt, time, 0.12);
+      if (skis) this.#seated(dt);
+      return;
     }
     // A landing in switch turns the numbers round, not the rider: the same body now rides tail first.
     face.copy(quat);
-    if (this.side < 0) face.multiply(AROUND);
-    if (this.frameP.distanceToSquared(pos) < 9) {
+    if (skis) this.#faces(r, dt, changed);
+    else if (this.side < 0) face.multiply(AROUND);
+    if (skis) this.side = 1;
+    else if (this.frameP.distanceToSquared(pos) < 9) {
       if (face.angleTo(this.frameQ) > 1.75) {
         this.side = -this.side;
         face.multiply(AROUND);
@@ -966,6 +1310,10 @@ export class Figure {
       s.up.z *= -1;
       s.calm.set(-s.calm.x, -s.calm.y, s.calm.z, s.calm.w);
     }
+    if (skis) {
+      s.gains = this.gained = this.gained + (clamp((speed - (this.sped ?? speed)) / Math.max(dt, 1e-3), -14, 14) - this.gained) * (1 - Math.exp(-7 * dt));
+      this.sped = speed;
+    }
     const groomed = ground?.surface(pos.x, pos.z, 0) ?? 1, rock = ground?.surface(pos.x, pos.z, 1) ?? 0;
     this.posed = false;
     this.#brush(r, dt);
@@ -974,12 +1322,13 @@ export class Figure {
     s.crouch = (s.crouch ?? 0) * Math.exp(-1.5 * dt);
     Object.assign(s, { side: this.side, speed, air, firm: groomed, powder: (1 - groomed) * (1 - Math.min(1, 2.6 * rock)), sink: r.sink ?? null });
     s.q.copy(face);
+    s.place = place;
     s.height = air && ground?.height ? Math.max(0, (pos.y - ground.height(pos.x, pos.z)) * r.normal.y) : 0;
     s.hips = this.carrier.hips.value.y;
     s.first = !!this.first && !this.watched; // his own eyes: the hands come up into the picture
     Object.assign(this.#level, { k: this.side, up: Y.dot(axis.copy(Y).applyQuaternion(face)) });
     s.snow = ground?.height ? this.#level.of : null;
-    this.ride.wish(this.wish, r, s, dt, time);
+    (skis ? this.ski : this.ride).wish(this.wish, r, s, dt, time);
     // From a chair or from walking onto the board: he takes a moment to find his stance.
     this.settling = changed ? 1 : Math.max((this.settling ?? 0) * Math.exp(-2.5 * dt), clamp(((this.crooked ?? 0) - 0.3) * 1.6, 0, 0.8));
     this.crooked = 0;
@@ -990,11 +1339,32 @@ export class Figure {
       hand.q.copy(this.carrier.board.q.value);
       stand.turn.copy(face);
       stand.ground = ground;
-      strap(this.wish, this.buckled, time, hand, stand);
+      if (skis) this.#buckles(this.buckled, dt);
+      else strap(this.wish, this.buckled, time, hand, stand);
     }
     this.#show(place, face, dt, time, wind);
+    if (skis) {
+      if (!this.buckled) this.#holds(dt, 0, 0);
+      this.#carried(dt);
+    }
     this.#touches(ground, !air && !this.buckled);
   }
+  gained = 0;
+  /** On skis he looks along them, not over his toes: the frame follows his way (and turns round with him when he rides backwards), the skis swing under it. */
+  #faces(r, dt, changed) {
+    const s = this.state, k = changed || Number.isNaN(this.frameP.x) ? 1 : 1 - Math.exp(-28 * dt);
+    if (Math.abs(r.about - this.around) > 1) this.around += r.about - this.about; // his way was turned round under him
+    this.about = r.about;
+    this.across += (r.slip - this.across) * k; // the rider steps 120 times a second, the picture does not: what is taken off again is smoothed
+    this.around += (r.about - this.around) * k;
+    face.multiply(spin.setFromAxisAngle(Y, this.across - this.around)).multiply(QUARTER);
+    s.way = this.across - r.slip - this.around;
+    s.turned = this.across + r.about - this.around;
+    s.heading = r.heading + r.slip - this.across + this.around;
+    s.inFrame = this.#into;
+  }
+  across = 0; around = 0; about = 0;
+  #into = (p, out) => out.copy(p).sub(place).applyQuaternion(spin.copy(face).conjugate());
   #sag(r, p, dt, air) {
     if (!this.sagV) {
       this.sagV = r.vel.clone();
@@ -1045,7 +1415,9 @@ const stand = (at, out) => {
   return out;
 };
 stand.turn = new THREE.Quaternion();
+const AT_REST = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, spin2 = new THREE.Quaternion(), LYING = new THREE.Quaternion().setFromAxisAngle(Z, -Math.PI / 2);
 const STILL = new THREE.Quaternion(), AROUND = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI), QUARTER = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI / 2);
+const SLOT = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, STANDS = [0, 1].map(() => ({ p: new THREE.Vector3(), q: new THREE.Quaternion() }));
 const REST = { vel: new THREE.Vector3(), input: { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, edge: 0, slip: 0, skid: 0, charge: 0, load: 1, spinRate: 0, flipRate: 0, flip: 0, air: 0, grounded: true };
 const LENS = [0.154, 0.071, 0.076];
 const BRUSH = [[8, 0.57, 0.13, 'shoulder'], [10, 0.57, 0.13, 'shoulder'], [15, 0, 0.16, 'head'], [11, -0.08, 0.07, 'hand'], [12, -0.08, 0.07, 'hand']], HIT = {}, EYE = { p: new THREE.Vector3(), q: new THREE.Quaternion() };

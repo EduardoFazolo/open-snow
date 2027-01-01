@@ -24,6 +24,10 @@ const { sin, cos, min, max, abs, exp, floor, sqrt, hypot, PI } = Math,
   sat = v => (v < 0 ? 0 : v > 1 ? 1 : v),
   mix = (a, b, t) => a + (b - a) * t,
   ramp = (x, a, b) => ((x = sat((x - a) / (b - a))), x * x * (3 - 2 * x));
+/** How far the day has ridden out the runs by the hour, 0 to 1: nobody yet at nine, a quarter at eleven, all of it at four; between half past seven and half past eight in the evening the machines level it again (as in everyday.js). */
+export const riddenBy = hour => ramp(hour, 8.6, 15.8) * (1 - ramp(hour, 19.5, 20.5));
+/** ... and how much of that a place takes, by how many come by (0..1) and how steep it is (rise per metre): on a steep busy pitch all of it, on a quiet flat way a seventh. */
+export const wears = (busy, tilt) => (0.3 + 0.7 * ramp(busy, 0.1, 0.6)) * (0.45 + 0.55 * ramp(tilt, 0.15, 0.45));
 /** The air over the snow in degrees: its lowest at seven, its highest at two; 6.5 degrees less every 1000 m, and as much colder as the woods end lower. */
 export const air = (y, hour, sunny) => {
   const h = hour < 7 ? hour + 24 : hour, c = h < 14 ? -cos((PI * (h - 7)) / 7) : 2 * (1 - (h - 14) / 17) ** 2 - 1; // under a clear sky most of the warmth is gone by nine in the evening
@@ -38,6 +42,12 @@ export class SnowState {
   /** For the graphics chip: N by N squares of CELL metres, wrapped (square i, j lies at i mod N, j mod N, counted from the zero of the map). Four bytes: the root of new
       loose snow over THICK, ice, wet, ribs; in `more` a second word, whose first byte is the root of the new snow lying on roads there, the next two the way downhill, the last how far water on roads is frozen (src/snow/ice.js reads both). Right within 500 m of him. `version` grows when there is something new to send, twice a second at most. */
   field = { data: new Uint8Array(4 * N * N), more: new Uint8Array(4 * N * N), size: N, cell: CELL, thick: THICK, version: 0 };
+  /** What a square is like whatever the hour, four bytes each, in the same order: how much of the day's riding it takes (`wears`), one that is free, how glazed its crust is by now, and, where hands have shaped the snow, how far the day was then (0: nobody did).
+      The shape of the ground hangs on the first and the last (`drift` in src/wobble/, here and on the chip). whole: grows when all of them are others, some: when a few at the far edge are. */
+  kinds = { data: new Uint8Array(4 * N * N), whole: 0, some: 0 };
+  /** The hour at which the tracks of the day were last laid (src/snowday.js). The runs are as ridden out as they were then: nothing on them changes while somebody looks. null: the clock's own. */
+  laid = null;
+  #held = new Map(); // squares in which hands have shaped snow, and how far the day was
   #sum = new Float64Array(4); // new snow lying loose, by who uses the place ...
   #gone = new Float64Array(4); // ... and how far it has settled and been worked: the snow of an hour ago is exp(what was added since) times less
   #keys = new Int32Array(SLOTS);
@@ -50,7 +60,7 @@ export class SnowState {
   #p = new Float64Array(WIDE); // the place in question
   #lies = new Float64Array(4); // new snow there, by use
   #marks = new Float64Array(4); // how fresh the work of each machine is there, 0 to 1
-  #cell = { loose: 0, new: 0, fresh: 0, soft: 0, hard: 0, ice: 0, wet: 0, ribs: 0, bare: 0 };
+  #cell = { loose: 0, new: 0, fresh: 0, soft: 0, hard: 0, ice: 0, wet: 0, ribs: 0, bare: 0, worn: 0, crust: 0 };
   #out = { ...this.#cell };
   #frost = 0;
   #row = 0;
@@ -175,7 +185,8 @@ export class SnowState {
     for (let c = 0; c < 4; c++) if (l[c] < 0) l[c] = 0;
   }
   /** The snow at a place. One shared object: loose (metres one goes through), new (how much of that has just fallen), fresh 0..1 (how much that hides what lies under it), soft (how
-      deep the board rides: 1 is untouched snow on an ordinary day), hard, ice, wet, ribs, bare 0..1. */
+      deep the board rides: 1 is untouched snow on an ordinary day), hard, ice, wet, ribs, bare 0..1, worn 0..1 (how ridden out a run is just there: 0 the machine has just been over it, 1 a steep busy pitch at four),
+      crust 0..1 (off the runs: a skin that sun by day and frost by night have drawn over it). */
   at(x, z) {
     const { ground } = this, out = this.#out, p = this.#p;
     if (ground.floors?.(x, z)) {
@@ -189,8 +200,37 @@ export class SnowState {
     else for (let k = 0; k <= F.high; k++) p[k] = ((C[s0 + k] * (1 - a) + C[s1 + k] * a) * (1 - b) + (C[s2 + k] * (1 - a) + C[s3 + k] * a) * b) / 255;
     this.#here(x, z, p);
     this.#cleared(x, z);
+    this.#wears = min(s0, s1, s2, s3) < 0 ? this.ridden * wears(p[F.busy], p[F.tilt] * 2) : this.#mixed(s0, s1, s2, s3, a, b);
     return this.#judge(p, 0.5 + 0.5 * sin(x * 0.071 + sin(z * 0.053) * 2) * cos(z * 0.061), 0.5 + 0.5 * sin(x * 0.43 + 2 * sin(z * 0.19)) * cos(z * 0.37 + sin(x * 0.11)), out, x, z);
   }
+  /** How far the day was when its tracks were laid, 0 to 1. */
+  get ridden() { return riddenBy(this.laid ?? this.hour ?? 9); }
+  #wears = 0;
+  #glaze = 0;
+  #ridden(s) { const { data } = this.kinds, o = (4 * s) / WIDE; return (data[o] / 255) * (data[o + 3] ? (data[o + 3] - 1) / 254 : this.ridden); }
+  #mixed(s0, s1, s2, s3, a, b) { return (this.#ridden(s0) * (1 - a) + this.#ridden(s1) * a) * (1 - b) + (this.#ridden(s2) * (1 - a) + this.#ridden(s3) * a) * b; }
+  /** How ridden out a run is or would be at a place, 0 to 1: the very number the chip lays its mounds with (`kindAt` in src/wobble/field.wgsl.js). */
+  worn(x, z) {
+    const u = x / CELL - 0.5, v = z / CELL - 0.5, i = floor(u), j = floor(v), a = u - i, b = v - j, s0 = this.#cellOf(i, j), s1 = this.#cellOf(i + 1, j), s2 = this.#cellOf(i, j + 1), s3 = this.#cellOf(i + 1, j + 1);
+    if (min(s0, s1, s2, s3) < 0) { // far from him nothing is remembered
+      const p = this.#p; this.#look(x, z, p);
+      return this.ridden * wears(p[F.busy], p[F.tilt] * 2);
+    }
+    return this.#mixed(s0, s1, s2, s3, a, b);
+  }
+  /** Hands have shaped snow at a place: the ground under it stays as it is, whatever the hour, or a snowman hung over a run by the evening. */
+  hold(x, z, r = 3) {
+    const now = 1 + Math.round(254 * this.ridden);
+    for (let j = floor((z - r) / CELL - 0.5); j <= floor((z + r) / CELL + 0.5); j++) for (let i = floor((x - r) / CELL - 0.5); i <= floor((x + r) / CELL + 0.5); i++) {
+      const k = this.#key(i, j); if (this.#held.has(k)) continue;
+      this.#held.set(k, now); const s = this.#cellOf(i, j); if (s >= 0) (this.kinds.data[(4 * s) / WIDE + 3] = now), this.kinds.some++;
+    }
+  }
+  /** The same squares as a list to put away, and back again. */
+  get held() { return [...this.#held].flat(); }
+  set held(list) { this.#held.clear(); for (let i = 0; i + 1 < list.length; i += 2) this.#held.set(list[i], list[i + 1]); this.#x = undefined; this.#owner.fill(-1); }
+  /** The tracks of the day were laid anew, at such an hour. */
+  lay(hour) { this.laid = hour; }
   #cellOf(i, j) {
     const s = (j & (N - 1)) * N + (i & (N - 1));
     return this.#owner[s] === this.#key(i, j) ? s * WIDE : -1;
@@ -270,6 +310,7 @@ export class SnowState {
       wild = mix(calm * (0.74 + 0.52 * odd), 0.01 + 0.025 * odd, beside) * stone + newWild,
       wildIce = max(0.4 * crust * frozen, 0.3 * scour, 0.35 * beside * melts * frozen) * (1 - ramp(newWild, 0, 0.08)),
       wildHard = max(mix(0.15, 0.8, scour), 0.55 * crust * (1 - 0.6 * wet), 0.7 * beside, 0.35 * p[F.ice]);
+    this.#glaze = crust * frozen * (1 - beside); // what sun by day and frost by night have drawn over it like a skin of ice
     // Runs. Groomed overnight; from half past ten the busy ones are scraped where they are steep, and what comes off lies in heaps.
     const groomed = m[2], worn = (hour < 5 ? 0 : ramp(hour, 10.5, 15.5) * (1 - ramp(hour, 19.5, 21.5))) * (1 - groomed), busy = p[F.busy], newRun = L[RUN] * more, hidden = 1 - ramp(newRun, 0, 0.08),
       scraped = 0.95 * worn * ramp(g, 0.6, 0.95) /* the bank of a narrow track is steep too, but nobody scrapes it */ * ramp(busy, 0.15, 0.55) * ramp(tilt, 0.25, 0.52) * (0.4 + 0.6 * ramp(patch, 0.15, 0.6)) * (1 - 0.6 * wet),
@@ -277,7 +318,7 @@ export class SnowState {
       runIce = (1 - (1 - scraped) * (1 - glazed)) * hidden,
       run = newRun + 0.045 * worn * busy * (1 - ramp(patch, 0.1, 0.65)) + 0.03 * wet,
       runHard = mix(mix(0.6, 0.72, frozen), 1, runIce) * (1 - 0.6 * wet),
-      ribs = max(groomed, hour > 12 ? ramp(hour, 19.5, 21.5) : 1 - ramp(hour, 9, 12.5 - 2 * busy)) * hidden * (1 - 0.8 * wet) * (1 - ramp(tilt, 0.7, 1));
+      ribs = max(groomed, hour > 12 ? ramp(hour, 19.5, 21.5) : 1 - ramp(hour, 9.5, 13.5 - 1.5 * busy)) * hidden * (1 - 0.8 * wet) * (1 - ramp(tilt, 0.7, 1));
     // Roads. Water from the banks by day, black ice where it stands when frost comes back; salt keeps most of it off the big ones.
     const salt = max(0.55, m[1]), water = ramp(air(y, 14, sunny) + 6 * sunny * max(p[1], p[2], p[3]), 0.5, 3), frost = 1 - ramp(t + 6 * sun, -2.5, 0.5), newRoad = L[ROAD] * more, newFoot = L[FOOT] * more,
       film = max(ramp(newRoad, 0.002, 0.02), 0.45 * m[0] * (1 - m[1]) * ramp(this.fallen, 0, 0.02)),
@@ -297,6 +338,8 @@ export class SnowState {
     out.wet = sat(open * wet * (1 - ramp(out.new, 0, 0.1) * 0.7) + (A * damp + B * 0.8 * damp) * (1 - out.ice) + C * sideWet);
     out.ribs = sat(open * r * ribs);
     out.bare = sat((A + B) * (1 - film));
+    out.worn = this.#wears * open * r;
+    out.crust = open * w * this.#glaze * (1 - ramp(newWild, 0, 0.08));
     return out;
   }
   /** Squares come and go as he moves, and one after the other they are looked at again. far: how many rows more, when the hour runs. */
@@ -317,6 +360,7 @@ export class SnowState {
       this.#z = j0;
       this.#edge = 0;
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) this.#fill(i0 + i, j0 + j);
+      this.kinds.whole++;
     }
     for (let n = 24 * quick; n-- > 0; this.#row = (this.#row + 1) % (N * N)) this.#show(this.#x + (this.#row % N), this.#z + floor(this.#row / N));
   }
@@ -330,6 +374,8 @@ export class SnowState {
     this.#here((i + 0.5) * CELL, (j + 0.5) * CELL, p);
     for (let k = 0; k < WIDE; k++) this.#cells[s * WIDE + k] = p[k] * 255 + 0.5;
     this.#owner[s] = key;
+    const K = this.kinds.data;
+    K[4 * s] = 255 * wears(p[F.busy], p[F.tilt] * 2) + 0.5; K[4 * s + 3] = this.#held.get(key) ?? 0; this.kinds.some++;
     // Which way down, seen over 40 m: skis scrape along that, whatever small bump lies in between.
     const { ground, field } = this, x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, a = ground.height(x - 20, z) - ground.height(x + 20, z), b = ground.height(x, z - 20) - ground.height(x, z + 20), l = 127 / max(hypot(a, b), 1e-3);
     field.more[4 * s + 1] = 127.5 + a * l;
@@ -345,6 +391,7 @@ export class SnowState {
     this.#cleared((i + 0.5) * CELL, (j + 0.5) * CELL);
     const s = this.#judge(p, 0.5, 0.5, this.#cell), a = 255 * sqrt(min(s.new / THICK, 1)) + 0.5, b = 255 * s.ice + 0.5, c = 255 * s.wet + 0.5, e = 255 * s.ribs + 0.5, y = p[F.high] * HIGH * 255 + LOW, f = 255 * sqrt(min((mix(1, 1.4, ramp(y, LITTLE, MORE)) * this.#onRoad(i, j)) / THICK, 1)) + 0.5;
     const g = 255 * this.#frost + 0.5;
+    const c1 = (4 * o) / WIDE + 2, glaze = 255 * this.#glaze + 0.5; if (this.kinds.data[c1] !== (glaze | 0)) (this.kinds.data[c1] = glaze), (this.#dirty = true);
     if (this.field.more[q] !== (f | 0) || this.field.more[q + 3] !== (g | 0)) (this.field.more[q] = f), (this.field.more[q + 3] = g), (this.#dirty = true);
     if (d[q] === (a | 0) && d[q + 1] === (b | 0) && d[q + 2] === (c | 0) && d[q + 3] === (e | 0)) return;
     (d[q] = a), (d[q + 1] = b), (d[q + 2] = c), (d[q + 3] = e);

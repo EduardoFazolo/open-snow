@@ -1,27 +1,18 @@
 import { Quaternion, Vector3 } from 'three';
 import { Cork } from './motion/cork.js';
-// Snowboard physics: a point mass on the real surface plus a board that only slides freely
-// along its length. Turning comes from the edge, never from steering velocity directly.
-export const G = 9.81;
-const SIDECUT = 7.5,
-  FLOW = 0.88,
-  MAX_EDGE = 1.08,
-  ABSORB = 3.0,
+import { Under, under } from './surface/surface.js';
+import { G, clamp, ease, mix, ramp, wrap } from './crafts/sums.js';
+import { board } from './crafts/board.js';
+// The rider: a body on the real surface that glides, jumps, flies, lands and falls. What he stands on, and how its edges turn him, is his craft (src/crafts/).
+export { G };
+const ABSORB = 3.0,
   LEGS = 0.5, // metres of travel in the knees and hips, to take up a landing
   PUSH = 0.1, // seconds between letting go and leaving the snow
   ACROSS = 1.31, // 75 degrees: as far as the second stick swings the board on snow
-  STOP = 1.4, // ... pulled down, to brake
   SHIFTY = 1.57, // ... and in the air
   LEAN = 1.2, // m/s2, the most he bends his flight by leaning
+  LIMBS = 22, // rad/s: what shakes him slower than this his knees follow
   THROWN = 14; // g that no legs hold
-const clamp = (v, a, b) => Math.min(Math.max(v, a), b),
-  mix = (a, b, t) => a + (b - a) * t,
-  ease = (r, dt) => 1 - Math.exp(-r * dt);
-const ramp = (x, a, b) => {
-  const t = clamp((x - a) / (b - a), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const wrap = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const f = new Vector3(),
   right = new Vector3(),
   a = new Vector3(),
@@ -69,6 +60,10 @@ export class Rider {
   g = 1; // the load in the legs, 1 = standing still
   sinking = 0; // how fast that changes
   icy = 0; // how much ice he rides on, 0..1
+  craft = board; // what he stands on (src/crafts/)
+  under = new Under(); // what lies under him (src/surface/): friction, hold, how packed, hard and rough, and of what kind
+  wash = 0; // 0..1: the edge asks for more than the ground can hold and slides out
+  rattle = 0; // 0..1: how hard the ground shakes him
   sink = null; // metres the board rides below untouched snow; null where nobody works it out (the films)
   strain = 0; // 0 fresh legs .. 1 nothing left
   stumble = 0; // a bad landing being saved, 1 = nearly down
@@ -101,6 +96,11 @@ export class Rider {
   constructor(ground) {
     this.ground = ground;
   }
+  /** He steps on to something else: a board, skis (src/crafts/). */
+  mount(craft) {
+    this.craft = craft;
+    craft.clear?.(this);
+  }
 
   place(x, z, heading, speed = 0) {
     this.pos.set(x, this.ground.height(x, z), z);
@@ -126,6 +126,8 @@ export class Rider {
       tweak: 0,
       lean: 0,
       load: 1,
+      wash: 0,
+      rattle: 0,
       bites: 0,
       heap: 0,
       g: 1,
@@ -146,6 +148,7 @@ export class Rider {
     this.tilt.identity();
     this.cork.clear();
     this.forward(this.vel).multiplyScalar(speed);
+    this.craft.clear?.(this);
   }
   /** Ran into something that does not give way. speed: how fast into it. A light brush only costs balance. */
   hit(speed, contact) {
@@ -200,11 +203,13 @@ export class Rider {
     this.since = this.input.jump ? this.since + dt : 0;
     was.copy(this.vel);
     const up = this.grounded;
+    if (up) under(this.ground, this.pos.x, this.pos.z, this.under);
     up ? this.#ride(dt) : this.#fly(dt);
     this.#feel(dt, up);
     this.#settle(dt, up);
     if (this.grounded && !this.crash) this.#scout(dt);
     else if (this.landing) this.danger = ramp(this.landing.g, 8, 14);
+    this.craft.stand?.(this);
   }
 
   /** Deep snow carries like water: slow he sinks in, speed floats him up, a pressed turn pushes him down and he rises again as he lets go.
@@ -217,11 +222,10 @@ export class Rider {
       return;
     }
     const v = this.vel.length(),
-      soft = this.#soft(this.pos.x, this.pos.z),
+      { soft } = up ? this.under : under(this.ground, this.pos.x, this.pos.z, this.under),
       rest = mix(mix(0.13, 0.25, ramp(v, 0.3, 2.5)), 0.12, ramp(v, 3, 15)),
-      // On a groomed run the edge cuts a few centimetres in: board, body and groove agree, or he hovers over his own trail.
-      firm = this.ground.surface(this.pos.x, this.pos.z, 0) * (1 - ramp(this.ground.surface(this.pos.x, this.pos.z, 1), 0.3, 0.7)),
-      cuts = firm * (1 - 0.7 * this.icy) * mix(0.004, 0.006 + 0.012 * Math.abs(Math.sin(this.edge)), ramp(v, 0.5, 4)),
+      // On packed snow the edge cuts a few centimetres in: board, body and groove agree, or he hovers over his own trail. Ice it only scratches, stone not even that.
+      cuts = this.under.firm * (1 - this.under.dry) * (1 - 0.7 * this.icy) * mix(0.004, 0.006 + 0.012 * Math.abs(Math.sin(this.edge)), ramp(v, 0.5, 4)),
       want = (soft * rest + cuts) * clamp(0.62 + 0.38 * this.g + 0.3 * this.skid, 0.6, 1.9);
     if (!up) this.sinking += 0.5 * soft * clamp(this.g - 1, 0, 3); // he drops into it, and it lets him up again
     const w = mix(14, 8.5, Math.min(soft, 1));
@@ -229,7 +233,7 @@ export class Rider {
     this.sink = clamp(this.sink + this.sinking * dt, 0, 0.42);
   }
   /** The board swings under him towards an angle and comes back, with weight: his heading knows nothing of it. A tap is over before it gets far. */
-  #swing(goal, w, damp, dt) {
+  swing(goal, w, damp, dt) {
     if (!goal && !this.drift && !this.driftV) return void (this.driftTo = this.driftFor = 0);
     this.driftFor = goal ? Math.min(this.driftFor + dt, 1) : 0;
     this.driftTo = mix(this.driftTo, goal, ease(goal ? w * mix(0.25, 2.2, ramp(this.driftFor, 0, 0.26)) : w * 1.3, dt));
@@ -281,126 +285,14 @@ export class Rider {
   }
 
   #ride(dt) {
-    const { pos, vel, normal, input, ground } = this;
-    // What the snow is like today; without it (films, tests of the ride) every run is the one of an ordinary morning. New snow makes a run soft, ice lets the edge go sooner.
-    const today = ground.snow?.at(pos.x, pos.z),
-      ice = (this.icy = today ? today.ice : 0),
-      slush = today && !today.bare ? today.wet : 0,
-      kind = ground.ways?.(pos.x, pos.z) ?? 0,
-      way = today && kind ? (today.bare > 0.5 ? 2 : 1) : kind,
-      groomed = (way ? 1 : ground.surface(pos.x, pos.z, 0)) * (today ? 1 - today.fresh : 1),
-      ctl = this.crash > 0 ? 0 : 1,
-      sure = 1 - 0.45 * this.stumble;
-    this.forward(f);
-    right.crossVectors(f, normal);
-    const speed = vel.length(),
-      slide = clamp(input.slide || 0, -1, 1) * ctl,
-      stop = Math.min(input.slideBrake || 0, 1) * ctl,
-      chosen = Math.max(Math.abs(slide), stop), // how much he slides because he wants to
-      press0 = Math.max(input.brake * ctl, stop * (1 - ramp(speed, 1.5, 5))); // the last metres are an ordinary stop, or the board would turn downhill again
-    // Tilted snow and the way to the bottom of it: needed for the edge he brakes on, and below.
-    const tilt = Math.hypot(normal.x, normal.z),
-      off = wrap(Math.atan2(normal.x, -normal.z) - this.heading),
-      hill = ramp(tilt, 0.03, 0.14);
-    if (stop < 0.05) this.driftSide = 0;
-    else if (!this.driftSide)
-      // As he slides already, else as he leans, else with the nose uphill: the edge that bites is then the upper one.
-      this.driftSide =
-        Math.sign(
-          Math.abs(slide) > 0.2 ? slide : Math.abs(this.drift) > 0.1 ? this.drift : Math.abs(this.edge) > 0.08 ? this.edge : Math.abs(off) > 0.1 ? -off * hill : 0,
-        ) || this.slipSide;
-    this.#swing(mix(slide * ACROSS, this.driftSide * STOP, stop) * Math.min(speed / 1.5, 1), 8.5, 0.66, dt);
-    const drift = this.drift,
-      across = Math.abs(Math.sin(drift)),
-      plough = across * across * across; // a few degrees cost nothing, 45 a third, 75 nearly all of it
-    // Nothing slows him but the hill, the air and himself: with no key held he stands up in the wind and lets it run.
-    this.bites = mix(this.bites, press0, ease(press0 > this.bites ? 5 : 9, dt));
-    // Going straight he folds up small against the wind, a turn opens him again.
-    this.low = mix(this.low, input.tuck * ctl * (1 - 0.85 * Math.abs(input.steer)) * (input.jump ? 0.6 : 1), ease(2.2, dt));
-    const brake = this.bites * ctl,
-      along = vel.dot(f),
-      side = vel.dot(right);
-    // Rolling from edge to edge takes time, and a body at speed has weight: it answers at once and arrives half a second later.
-    // Coming out of a pressed turn, the board throws him back up and across.
-    {
-      const goal = input.steer * MAX_EDGE * ctl * sure,
-        x = this.edge - goal,
-        back = x * this.edge > 0 ? clamp(this.g - 1, 0, 1.4) * 0.16 : 0,
-        w = mix(10.5, 6.4, ramp(speed, 3, 15)) * (1 + back + 0.08 * this.flow),
-        v = this.roll + w * x,
-        k = Math.exp(-w * dt);
-      this.edge = goal + (x + v * dt) * k;
-      this.roll = (this.roll - w * v * dt) * k;
-    }
-    // A held turn ends in a traverse, never in a climb that kills the ride. Letting go lets the nose fall back downhill.
-    const climb = input.steer * off < 0 ? 1 - 0.94 * hill * ramp(Math.abs(off), 1.0, 1.62) : 1;
-    // A tilted sidecut bends into an arc; grip caps how tight that arc can be.
-    const press = Math.max(G * normal.y, 0.5) * Math.min(this.load, 3);
-    const grip = press * mix(1.1, 1.32, groomed) * (0.62 + 0.85 * Math.abs(Math.sin(this.edge))) * (1 - 0.34 * ice);
-    // Nose into the turn: tighter, and sliding. Nose out of it: the board pushes against the turn and holds a wide line.
-    const into0 = Math.sin(drift) * Math.sign(this.edge) * ramp(Math.abs(this.edge), 0, 0.25),
-      bent = 1 + (into0 > 0 ? 0.75 : 0.85) * into0;
-    const limit = (grip * (1 + 0.3 * Math.max(into0, 0))) / Math.max(Math.abs(along), 2);
-    const carve = clamp((along * Math.sin(this.edge)) / (SIDECUT * Math.max(Math.cos(this.edge), 0.35)), -limit, limit) * bent;
-    const pivot = input.steer * ctl * 1.5 * Math.exp(-Math.abs(along) / 5); // shuffle round when slow
-    const fall = // sliding he keeps the way he has
-      off * 0.62 * Math.min(tilt / 0.35, 1) * hill * (1 - Math.min(Math.abs(input.steer) * 3, 1)) * ctl * Math.min(speed / 5, 1) * (1 - ramp(Math.max(chosen, across), 0, 0.25));
-    this.heading +=
-      ((carve + pivot) * climb + fall + press0 * (this.edge < -0.05 ? -1 : 1) * 0.6 * Math.exp(-Math.abs(along) / 9)) * dt;
-
+    const { pos, vel, normal, input, ground } = this,
+      ctl = this.crash > 0 ? 0 : 1;
     a.set(0, -G, 0);
-    a.addScaledVector(normal, -a.dot(normal));
-    const hold = grip * (1 - 0.35 * brake) * (1 + 0.3 * Math.max(into0, 0));
-    const bite = clamp(side / Math.max(dt, 0.065), -hold, hold);
-    a.addScaledVector(right, -bite); // the edge scrubs sideways slip, biting over a few hundredths of a second
-    // A clean turn bends the path without eating the speed: most of what the edge takes sideways comes back along the board.
-    if (ctl)
-      a.addScaledVector(
-        f,
-        ((mix(FLOW, 0.97, this.flow) * (1 - brake) * (1 - 0.5 * across * across) * Math.abs(bite * side)) / Math.max(Math.abs(along), 1.5)) *
-          (along < 0 ? -1 : 1),
-      );
-    if (speed > 0.02) {
-      const steep = Math.sqrt(1 - normal.y * normal.y) / normal.y,
-        // A hard stop takes some 4 m/s2 off him on any slope he can stand on, about what a good rider manages: 50 m from 72 km/h (chosen by feel and by what edges can hold, there are no films of it). A little more in deep snow, less on ice, and the heap before the board helps.
-        holds = (Math.min(steep, 1.05) + mix(0.38, 0.25, groomed) + 0.6 * Math.min(this.heap, 0.2)) * (1 - 0.3 * ice),
-        mu = ctl
-          ? mix(0.05, 0.032, groomed) * (1 - 0.3 * ice) * (1 + 0.35 * slush) +
-            (0.012 + 0.03 * ramp(speed, 12, 30)) * Math.abs(Math.sin(this.edge)) * (1 - 0.7 * this.flow) +
-            holds * brake
-          : 0.55, // a sideways edge bites as hard as the slope asks
-        // The same edge, turned by hand: hard snow lets it run on, deep snow takes hold of it.
-        slid = plough * holds * (1 - brake),
-        grind = way === 2 ? 0.24 : 0; // a base on wet tar
-      const drag =
-        (mu + slid + grind) * press +
-        // Air, for 80 kg: standing in the wind or folded into it. Deep snow has to be pushed aside as well. Nothing else holds him back.
-        (mix(0.0042, 0.0023, this.low) + 0.0012 * (1 - groomed)) * speed * speed +
-        (1 - groomed) * 0.01 * speed +
-        // A board across the way ploughs. The faster, the more snow it has to throw.
-        Math.max(brake, plough) * mix(0.0035, 0.0012, groomed) * speed * speed;
-      a.addScaledVector(vel, -Math.min(drag, speed / dt) / speed);
-    }
-    if (input.tuck > 0.05 && ctl && speed < 2.6) a.addScaledVector(f, 1.9 * (1 - speed / 2.6) + clamp(G * f.y, 0, 1.2) + 0.6);
-    // What he scrapes off he shoves before him, until it runs over the top and round both ends of the board. Once the board points along again it stays where it lies.
-    {
-      const lies = Math.abs(Math.sin(this.slip)) * ctl, across = ramp(lies, 0.45, 0.9), full = mix(0.17, 0.085, groomed) * (1 - 0.7 * ice);
-      this.heap += (across * full - this.heap) * (1 - Math.exp(-(across * full > this.heap ? (speed * dt) / mix(2.2, 3.4, groomed) : 7 * dt * (1 - across))));
-    }
-    this.skid = mix(this.skid, clamp(Math.abs(side) / 4 + Math.max(brake, across * Math.sqrt(across)) * Math.min(speed / 6, 1), 0, 1), ease(12, dt));
-    if (brake < 0.05 && Math.abs(this.edge) > 0.08) this.slipSide = Math.sign(this.edge);
-    if (across > 0.15) this.slipSide = Math.sign(drift);
-    this.skew = mix(this.skew, brake * Math.min(speed / 3, 1) * 1.22 * this.slipSide * (1 - ramp(across, 0, 0.9)), ease(9, dt));
-    this.slip = clamp(this.skew + drift, -SHIFTY, SHIFTY);
-    // Right across the way at high speed every lump takes hold of the edge: it wears him and makes him wobble, it does not throw him.
-    if (across > 0.8) {
-      const caught = ramp(across, 0.8, 0.96) * ramp(speed, 15, 27) * clamp(Math.abs(this.load - 1) * 1.6 - 0.25 + 0.5 * (1 - groomed), 0, 1);
-      if (caught > 0.02) {
-        if (!this.stumble) this.stumbleSide = Math.sign(drift);
-        this.stumble = Math.min(Math.max(this.stumble, Math.min(this.stumble + 2.2 * caught * dt, 0.7)), 0.96);
-        this.strain = Math.max(this.strain, Math.min(this.strain + 0.12 * caught * dt, 0.6));
-      }
-    }
+    a.addScaledVector(this.normal, -a.dot(this.normal));
+    const speed = vel.length(),
+      carve = this.craft.steer(this, dt, a); // what the edges of whatever he stands on do to him (src/crafts/)
+    this.#shake(speed, dt);
+    if (this.crash > 0 && ctl) return; // the stones have thrown him
     if (this.tweak) this.tweak = Math.abs(this.tweak) < 1e-3 ? 0 : mix(this.tweak, 0, ease(12, dt));
     this.lean = 0;
     vel.addScaledVector(a, dt);
@@ -456,6 +348,21 @@ export class Rider {
     const s3 = vel.length();
     if (s3 > 0.1 && s3 < s2) vel.multiplyScalar(mix(1, s2 / s3, 0.9)); // terrain bends the path, it does not eat speed
   }
+  /** Rough ground shakes him: its pieces are so high and so long, his legs swallow what comes slower than some four times a second and pass on the rest. Snow he hardly notices,
+      a stone field wears him out within seconds, and then throws him. The same rule for every kind and every sport. */
+  #shake(speed, dt) {
+    const { rough, grain, hard, dry } = this.under, beat = (2 * Math.PI * speed) / Math.max(grain, 0.05) / 2, g = (rough * beat * beat) / (1 + (beat / LIMBS) ** 2) / G;
+    this.rattle = mix(this.rattle, clamp(g * hard * 0.45, 0, 1), ease(14, dt));
+    this.met += speed * dt;
+    if (dry < 0.35 || this.met < Math.max(grain, 0.24 * speed)) return;
+    this.met = 0;
+    this.struck = Math.max(this.struck, clamp(g * hard * 0.4, 0, 1));
+    this.shock(1 + g * hard, this.met2 = -this.met2);
+    if (this.strain > 0.93 && speed > 4) this.fall('rock', speed);
+  }
+  met = 0; // metres since the last stone that counted
+  met2 = 1; // ... and the side it came from
+  struck = 0; // 0..1: how hard the last one struck; whoever shows or plays it sets it back to 0
   #pop(ctl) {
     const p = mix(1.4, 4.7, this.charge) * (1 + 0.12 * clamp(this.load - 1, 0, 1)),
       power = this.charge;
@@ -466,16 +373,9 @@ export class Rider {
     this.trick = power > 0.3;
   }
 
-  /** Untracked snow, 0..1. Bare rock is never soft. */
-  #soft(x, z) {
-    const today = this.ground.snow?.at(x, z);
-    if (today) return today.soft;
-    if (this.ground.ways?.(x, z)) return 0;
-    return (1 - this.ground.surface(x, z, 0)) * (1 - ramp(this.ground.surface(x, z, 1), 0.3, 0.7));
-  }
-  /** What a landing falls into: like `#soft`, but the landings of the snowpark are raked up loose every morning. */
+  /** What a landing falls into: what lies there, but the landings of the snowpark are raked up loose every morning. */
   #bed(x, z) {
-    return Math.max(this.#soft(x, z), this.ground.jump?.(x, z) === 2 ? 0.75 : 0);
+    return Math.max(under(this.ground, x, z).soft, this.ground.jump?.(x, z) === 2 ? 0.75 : 0);
   }
   /** What lies behind the next edge. A few times a second the way ahead is ridden in thought, straight on, for three seconds.
       Nobody can see over a rounded lip, but a rider knows his mountain. */
@@ -586,7 +486,7 @@ export class Rider {
     // Shifty: board and hips turn under shoulders that stay as they are. The way he flies knows nothing of it, only leaning bends it a little.
     const shift = clamp(input.slide || 0, -1, 1) * ctl,
       push = clamp((input.tweak || 0) - (input.slideBrake || 0), -1, 1) * ctl;
-    this.#swing(shift * (this.trick ? SHIFTY : ACROSS), 9.5, 0.78, dt);
+    this.swing(shift * (this.trick ? SHIFTY : ACROSS), 9.5, 0.78, dt);
     this.slip = clamp(this.skew + this.drift, -SHIFTY, SHIFTY);
     if (push || this.tweak) this.tweak = Math.abs((this.tweak = mix(this.tweak, push, ease(7, dt)))) < 1e-3 && !push ? 0 : this.tweak;
     if (shift || this.lean) {
@@ -660,6 +560,7 @@ export class Rider {
     this.edge = mix(this.edge, 0, ease(4, dt));
     this.roll = 0;
     pos.addScaledVector(vel, dt);
+    this.craft.fly?.(this, dt);
     const s = ground.sample(pos.x, pos.z),
       y = s.y;
     n.set(-s.gx, 1, -s.gz).normalize();
@@ -699,6 +600,7 @@ export class Rider {
     if (vel.dot(this.forward(f)) < 0) {
       this.heading += Math.PI;
       this.forward(f);
+      this.craft.turned?.(this);
     } // landing switch is fine
     const across = speed > 3 ? vel.dot(right.crossVectors(f, n)) / speed : 0,
       off = Math.abs(across),
@@ -731,7 +633,7 @@ export class Rider {
         ? 'flip'
         : g > THROWN || (gone > 0.72 && c > 0.2 && gone + c > 1)
           ? 'landing'
-          : off > 0.93 && speed > 12
+          : off > this.craft.catches && speed > 12
             ? 'edge'
             : '';
     if (cause) {

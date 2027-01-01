@@ -1,6 +1,8 @@
 import { belt, mountain } from './mountain.js';
 import { Vector3 } from 'three';
+import { under } from './surface/surface.js';
 import { GameAudio } from './sound/engine.js';
+import { GEAR, voices } from './sound/ground.js';
 // Listens to the game for the sound engine: physics, the snow under the board, the wind, the real
 // slopes that throw sound back, and what stands nearby. One reused state object.
 const { min, max, abs, hypot, floor, sin, cos, sqrt } = Math,
@@ -20,11 +22,14 @@ const bumps = (x, z) => {
     ((hash(i, j) * (1 - a) + hash(i + 1, j) * a) * (1 - b) + (hash(i, j + 1) * (1 - a) + hash(i + 1, j + 1) * a) * b) * 2 - 1
   );
 };
+const NONE = [];
 export class Sound {
   audio = new GameAudio();
   s = { events: [], sources: [], others: [], cars: [], village: 0, lift: 0, open: 0.4, slopes: [] };
   t = 1;
   slow = 1;
+  heard = {};
+  touching = []; // one row for each thing he stands on, used again and again
   charge = 0;
   places = [];
   trunks = [];
@@ -162,6 +167,54 @@ export class Sound {
       }
     this.s.groomer = near;
   }
+  /** What touches the ground (`contacts` in src/crafts/), where the ears have it: two skis 25 degrees left and right however far off the eye is, or nobody would hear two. Then the poles, and what strikes him from below. */
+  #touches(r, o, rx, rz, on) {
+    const { s, touching } = this, parts = on ? (r.craft.contacts?.(r) ?? NONE) : NONE;
+    s.contacts = on ? touching : NONE;
+    // Skating: the ski he pushes off from is on its edge for that moment and swells; between two pushes it runs along nearly silent.
+    const stroke = r.stroke?.kind === 'skate' ? r.stroke.much : 0, shove = stroke * sin(Math.PI * (r.stroke?.phase ?? 0)) ** 2;
+    for (let i = 0; i < parts.length; i++) {
+      const c = parts[i], q = (touching[i] ??= { shape: '', edge: 0, press: 0, slip: 0, up: 0, x: 0, y: 0, z: 0, was: 0 }), at = c.at ?? r.pos;
+      q.shape = c.shape;
+      q.edge = c.edge ?? r.edge;
+      q.slip = c.slip ?? r.slip;
+      q.press = c.drawn ? r.load : c.press;
+      if (stroke && q.press) {
+        q.edge = max(abs(q.edge), 0.6 * shove);
+        q.press *= 1 + 0.9 * shove;
+        q.slip *= 1 - 0.75 * stroke + 0.6 * shove;
+      }
+      const up = c.up ?? 0, side = c.at ? (at.x - r.pos.x) * rx + (at.z - r.pos.z) * rz : 0, far = 0.47 * hypot(at.x - o.x, at.y - o.y, at.z - o.z), wide = max(-far, min(far, 6 * far * side)) - side, lies = c.at ? 0 : 0.45 * r.edge;
+      q.x = at.x - o.x + rx * wide + cos(r.heading) * lies;
+      q.y = at.y - o.y;
+      q.z = at.z - o.z + rz * wide + sin(r.heading) * lies;
+      q.up = up;
+      if (!r.grounded) q.was = 0;
+      else if (up > q.was) q.was = up;
+      else if (up < 0.004 && q.was > 0.03) s.events.push({ type: 'set', force: sat(9 * q.was), x: q.x, y: q.y, z: q.z }), (q.was = 0); // one ski is put down again, the harder the higher it was
+    }
+    if (!on) return;
+    touching.length = parts.length;
+    for (const p of r.poles ?? NONE) {
+      if (p.plant > (p.heard ?? 0) + 0.3) s.events.push({ type: 'plant', force: r.stroke?.kind === 'pole' ? 1 : r.stroke?.kind === 'skate' ? 0.8 : 0.35, x: p.at.x - o.x, y: p.at.y - o.y, z: p.at.z - o.z });
+      p.heard = p.plant;
+    }
+    if (r.struck > 0.04 && r.grounded) s.events.push({ type: 'struck', force: r.struck });
+  }
+  /** What the air is to somebody who flies: for src/sound/wings.js. */
+  #wing(dt) {
+    const { wing } = this.play, f = wing.flight, chute = f.chute ? f.open : 0, w = (this.w ??= {});
+    return Object.assign(w, { speed: f.speed, load: f.chute ? 1 : f.load, attack: f.attack, strain: f.strain, open: wing.open * (1 - chute), chute, skim: wing.skim, beside: wing.beside, walls: wing.walls, bank: f.bank, beat: f.chute ? 5 : 8 + 0.16 * f.speed + 4 * f.strain });
+  }
+  #aired(e, o) {
+    const what = e.type === 'land' && e.chute ? 'down' : e.type === 'crash' ? null : e.type === 'wear' && this.loudGear ? 'change' : e.type, { s, play } = this;
+    if (e.type === 'land') s.events.push({ type: 'land', impact: 2 + e.into, air: 1, groomed: s.groomed });
+    if (!what || e.type === 'land' && !e.chute) return;
+    const out = { type: 'wing', what, force: e.type === 'pass' ? min(1, max(0, 1 - e.near / 5)) * min(1, e.speed / 45) : e.type === 'graze' ? min(1, 0.3 + e.into / 5) : e.type === 'bough' ? min(1, e.deep) : 1 };
+    if (e.point) Object.assign(out, { x: e.point.x - o.x, y: e.point.y - o.y, z: e.point.z - o.z });
+    else if (e.type === 'pass') Object.assign(out, { x: Math.sign(e.side) * cos(play.wing.flight.heading) * (1 + e.near), y: 0, z: Math.sign(e.side) * sin(play.wing.flight.heading) * (1 + e.near) });
+    s.events.push(out);
+  }
   update(dt) {
     const { s, play, resort } = this,
       r = play.rider,
@@ -179,19 +232,29 @@ export class Sound {
       this.slow = 0;
       this.#horizon(o);
     }
-    if (this.wasWalk !== undefined && this.wasWalk !== w) s.events.push({ type: 'strap', on: !w });
-    this.wasWalk = w;
-    const today = this.ground.snow?.at(p.x, p.z), ice = today ? today.ice : 0, wet = today ? today.wet : 0, fresh = today ? today.fresh : 0, bare = today ? today.bare > 0.5 : null;
-    const way = this.ground.ways?.(p.x, p.z) ?? 0, tar = (bare ?? way === 2) && r.grounded && !w && !ride,
-      snow = (way ? 1 : this.ground.surface(p.x, p.z, 0)) * (1 - fresh),
+    const off = w || play.suited; // no board under him
+    const gear = play.gear, had = this.gear ?? gear;
+    this.loudGear = gear !== had && (gear in GEAR || had in GEAR); // skis click shut, a board is strapped on
+    if (this.loudGear) for (const g of [had, gear]) if (g in GEAR) s.events.push({ type: 'gear', gear: g, on: g === gear });
+    if (this.wasOff !== undefined && this.wasOff !== off && !this.loudGear) s.events.push({ type: 'strap', on: !off });
+    this.wasOff = off;
+    this.gear = gear;
+    const on = under(this.ground, p.x, p.z), { ice, wet } = on,
+      snow = on.firm,
       hour = this.day.hour,
       cold = sat((p.y - belt(1300)) / 1900);
     Object.assign(s, {
       speed,
       edge: r.edge,
-      skid: tar ? max(r.skid, 0.6 * sat(speed / 6)) : r.skid, // a base that grinds over tar
+      skid: r.skid,
       brake: Math.max(r.input.brake, Math.abs(Math.sin(r.drift || 0))), // a board slid by hand is heard as much as it lies across
       groomed: snow,
+      grounds: voices(on.shares, this.heard), // what lies under him, by voices (src/sound/ground.js)
+      grain: on.grain,
+      grit: on.rough,
+      stiff: on.hard,
+      rattle: r.rattle, // how the ground shakes him: heard at the same beat
+      wash: r.wash,
       load: r.g, // all that presses: the ground from below and the turn from the side
       strain: r.strain,
       stumble: r.stumble,
@@ -210,12 +273,14 @@ export class Sound {
       hour,
       trees: this.ground.surface(p.x, p.z, 2),
       paused: play.paused || document.hidden || !!this.quiet, // quiet: the title has a voice of its own (src/ui/voice.js)
-      mode: w ? 'walk' : 'ride',
+      mode: w ? 'walk' : play.flying ? 'fly' : 'ride',
       effort: w ? play.walker.effort : 0,
       gust: Math.max(0, 0.45 + 0.55 * Math.sin(play.time * 0.23) + 0.35 * Math.sin(play.time * 0.61 + 2)),
       reach: play.first ? 1 : 0.84,
       film: !!this.film,
     });
+    s.wing = play.flying ? this.#wing(dt) : null;
+    for (const e of play.aired ?? []) this.#aired(e, o);
     s.lifted = ride ? (['gondola', 'cable_car', 'funicular'].includes(ride.lift.kind) ? 'cabin' : 'chair') : '';
     s.wind = ride ? ride.v : w ? play.walker.speed : speed;
     // The snow itself: ruts and grain fixed to the mountain, harder in the cold morning and where many have scraped.
@@ -259,6 +324,7 @@ export class Sound {
       ez += (rz / rl) * wide;
       s.events.push({ ...e, x: ex, y: e.y - o.y, z: ez, cold });
     }
+    this.#touches(r, o, rx / rl, rz / rl, !off && !ride);
     this.#others(o);
     for (const e of play.hands?.events.splice(0) ?? []) s.events.push({ ...e, x: e.at.x - o.x, y: e.at.y - o.y, z: e.at.z - o.z });
     for (const q of s.sources) {
@@ -286,7 +352,7 @@ export class Sound {
     }
     this.wasRide = ride;
     // Trunks that fly past close by, each at the moment it passes.
-    if (speed > 6)
+    if (speed > 6 && !play.flying)
       for (const T of this.trunks) {
         const dx = T[0] - p.x,
           dz = T[2] - p.z,

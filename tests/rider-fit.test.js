@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { tailor } from '../tools/rider/people_head.mjs';
 import { boneCount, geometry, skier as onSkis, cuffRoom } from '../src/figure.js';
-import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
+import { AT, BIND, BOARD, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
 import { around, lie } from '../src/motion/caked.js';
@@ -63,6 +63,24 @@ test('the dressed rider with camera, both sports and all three lists fits 16-bit
     assert.ok(g.index.array.every(v => v < g.attributes.position.count));
     g.dispose();
   }
+});
+
+test('only one copy of each rigid corner casts the rider shadow within a draw range', () => {
+  const thin = readFileSync(new URL('../public/rider/thin.bin', import.meta.url));
+  const g = geometry(bytes, 'own', new Uint32Array(thin.buffer, thin.byteOffset, thin.length / 4), true);
+  const { position, net, skinIndex, skinWeight } = g.attributes, range = g.userData.runs[2];
+  const rigid = new Set([BOARD, FOOT, FOOT + 1, BIND, BIND + 1, HEAD]);
+  for (let k = 0; k < 3; k++) {
+    const seen = new Set();
+    for (const i of new Set(g.index.array.subarray(range[k], range[k + 1]))) {
+      if (net.getZ(i) !== 0 || !rigid.has(skinIndex.getX(i))) continue;
+      const point = [position, skinIndex, skinWeight].flatMap(a => Array.from({ length: a.itemSize }, (_, j) => a.getComponent(i, j))).join(',');
+      assert.ok(!seen.has(point), 'the same moving corner would be skinned twice');
+      seen.add(point);
+    }
+    assert.ok(seen.size);
+  }
+  g.dispose();
 });
 
 test('all four rider buffers fit in 96 bytes per vertex without rounding any weights', () => {

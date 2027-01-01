@@ -3,6 +3,7 @@
 // six counts (gear, body, head for riding, then the same for the shadow), then their corners.
 import { readFileSync, writeFileSync } from 'node:fs';
 import './headless.mjs';
+import { BOARD, FOOT, HEAD, BIND } from '../../src/motion/skeleton.js';
 const { geometry } = await import('../../src/figure.js');
 const { MeshoptSimplifier: M } = await import('three/addons/libs/meshopt_simplifier.module.js');
 const { MeshoptClusterizer: C } = await import('three/addons/libs/meshopt_clusterizer.module.js');
@@ -19,6 +20,23 @@ function nearby(index, xyz) {
     for (const v of triangles) index[write++] = vertices[v];
   }
   if (write !== index.length) throw new Error('lost a triangle while grouping the rider');
+}
+
+// Sunlight projects one solid colour. Rigid corners separated only for
+// paint or a hard normal can use the same skinned position. Keep every
+// cloth corner and work within each draw range, as for the riding lists.
+function shadow(index, rig) {
+  const { position, skinIndex, skinWeight, net } = rig.attributes, seen = new Map();
+  const rigid = new Set([BOARD, FOOT, FOOT + 1, BIND, BIND + 1, HEAD]);
+  const bone = (a, v) => [a.getX(v), a.getY(v), a.getZ(v), a.getW(v)];
+  for (let i = 0; i < index.length; i++) {
+    const v = index[i];
+    if (net.getZ(v) !== 0 || !rigid.has(skinIndex.getX(v))) continue;
+    const key = [position.getX(v), position.getY(v), position.getZ(v), ...bone(skinIndex, v), ...bone(skinWeight, v)].join(',');
+    const first = seen.get(key);
+    if (first === undefined) seen.set(key, v);
+    else index[i] = first;
+  }
 }
 
 const file = readFileSync('public/rider/shell.bin'), bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.length), fine = +(process.argv[2] ?? 3) / 1000;
@@ -45,10 +63,13 @@ const heads = [], all = [], name = 'own';
   }
   const seams = l => { let n = 0; for (let i = 0; i < l.length; i += 3) { const t = [l[i], l[i + 1], l[i + 2]]; if (across(t)) { const c = t.map(col); if (Math.max(...c) - Math.min(...c) > 5) n++; } } return n; };
   const parts = [[0, gearEnd], [gearEnd, bodyEnd], [bodyEnd, index.length]], counts = [];
+  // The boot tongue bends with the shin on the actual rider.
+  const rig = geometry(bytes, name, null, true);
   for (const [error, weight] of [[fine, 0.006], [0.008, 0]])
     for (const [k, [a, b]] of parts.entries()) {
       const [out, off] = M.simplifyWithAttributes(index.slice(a, b), at, 3, more, 5, [weight, weight, weight, weight * 3, weight * 3], lock, 0, k === 2 && weight ? error / 3 : error, ['LockBorder', 'ErrorAbsolute', 'Prune']);
       nearby(out, xyz);
+      if (!weight) shadow(out, rig);
       counts.push(out.length), all.push(out);
       console.log(name, 'error', error, a, b, (b - a) / 3, '->', out.length / 3, off.toFixed(4));
     }

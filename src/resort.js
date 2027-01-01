@@ -415,12 +415,12 @@ export class Resort {
             .mul(sin(paneId.mul(13.7)).mul(0.27).add(0.84))
             .mul(vec3(0.89, 0.95, 1.0)));
         });
-        return t.matter(
+        return t.wallMatter(
           c.rgb.mul(trodden.oneMinus()),
           normalize(mix(n, n0.add(tilt), glass.mul(roof.oneMinus()))), // no pane hangs quite straight: so the sun flashes in one and not in the next
           positionWorld,
           reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.mul(trade.mul(3.4).add(1)).add(step(0.6, glow).mul(0.012)))),
-          vec3(relief.z, relief.w, surface.element(2).x),
+          vec3(relief.z, 0, surface.element(2).x),
         );
       })();
     const m = basic(t, color);

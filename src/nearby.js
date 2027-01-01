@@ -3,6 +3,7 @@
 // eye. Each has a place that follows from its number, so nobody has to look up where it lies, and riding on brings a row of new ones now and then.
 import { Heights } from './heights.js';
 import { free } from './load.js';
+import { format, gathered, number } from './sixteen.js';
 
 export const SIDE = 48, // tiles of 128 m each way
   REACH = (SIDE / 2 - 0.5) * 128 - 58, // metres to the end of the 2 m map, whichever way he stands in his tile
@@ -55,8 +56,8 @@ fn ${name}In(tex: texture_2d<f32>, sm: sampler, tile: vec2<i32>, own: vec2<i32>,
     o += vec3<f32>(dot(rows, z), dot(vec2<f32>(dot(g, dx), dot(h, dx)), z), dot(rows, vec2<f32>(dz[r], dz[r + 1]))); }
   return vec3<f32>(low + o.x * unit, o.yz * unit / cell);
 }
-fn ${name}Four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
-fn ${name}Two(tex: texture_2d<f32>, q: vec2<i32>) -> f32 { let v = textureLoad(tex, q, 0); return v.r * 255.0 + v.g * 65280.0; }
+fn ${name}Four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return ${gathered('tex', 'sm', 'uv')}; }
+fn ${name}Two(tex: texture_2d<f32>, q: vec2<i32>) -> f32 { let v = textureLoad(tex, q, 0); return ${number('v')}; }
 `;
 
 export class Nearby {
@@ -69,7 +70,7 @@ export class Nearby {
     this.across = Math.ceil((ground.w >> 1) / 64);
     this.down = Math.ceil((ground.h >> 1) / 64);
     const lines = Math.ceil((SIDE * SIDE) / this.across);
-    this.map = device.createTexture({ label: 'heights', size: [this.across * 68, (this.down + lines) * 68], format: 'rg8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.map = device.createTexture({ label: 'heights', size: [this.across * 68, (this.down + lines) * 68], format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     eye.w = this.down;
   }
   /** The whole mountain at 4 m: a tenth of a second. */

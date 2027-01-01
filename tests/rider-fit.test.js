@@ -31,7 +31,15 @@ test('every packed corner is used and the rider still fits the original draw bud
 
 test('both street sleeves reach the round shoulder without showing a dark lining', () => {
   const g = geometry(bytes), { position, skinIndex, net } = g.attributes;
+  // The shade shares storage with the grid. Lighting the shoulders must
+  // never move the stitches in the fine coat.
+  const grid = net.data.array.slice();
   const near = tailor(g.attributes);
+  for (let i = 0; i < net.count; i++) {
+    const offset = i * net.data.stride + net.offset;
+    assert.equal(net.getX(i), grid[offset]);
+    assert.equal(net.getY(i), grid[offset + 1]);
+  }
   for (const arm of [7, 9]) {
     let high = 0, far = 0;
     for (let i = 0; i < position.count; i++) {
@@ -84,7 +92,7 @@ test('only one copy of each rigid corner casts the rider shadow within a draw ra
   g.dispose();
 });
 
-test('all four rider buffers fit in 96 bytes per vertex without rounding any weights', () => {
+test('all four rider buffers fit in 88 bytes per vertex without rounding any weights', () => {
   const g = geometry(bytes, 'own', null, true);
   const { position, normal, uv, net, skinIndex, skinWeight } = g.attributes;
   assert.equal(position.data, normal.data);
@@ -99,8 +107,14 @@ test('all four rider buffers fit in 96 bytes per vertex without rounding any wei
     assert.equal(skinWeight.getW(i), 0, 'a fourth bone would be lost by the local palette');
     assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) + skinWeight.getZ(i) - 1) < 1e-6);
   }
+  const { color, pleat } = g.attributes;
+  assert.equal(color.data, net.data);
+  assert.equal(color.itemSize, 1);
+  assert.equal(net.data.stride, 9);
+  assert.equal(pleat.offset, 8);
+  for (let i = 0; i < color.count; i++) assert.ok(Number.isFinite(color.getX(i)));
   const buffers = [position.data, net.data, skinIndex.data, skinWeight];
-  assert.equal(buffers.reduce((bytes, a) => bytes + a.array.byteLength, 0), position.count * 96);
+  assert.equal(buffers.reduce((bytes, a) => bytes + a.array.byteLength, 0), position.count * 88);
   g.dispose();
 });
 

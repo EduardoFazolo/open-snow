@@ -19,7 +19,7 @@ export const MID = -0.029; // z of the neck, seen from the head
 // ---- the jacket
 /** Close the riding coat around the slimmer walking body. Changes the corners of the model in the frames of their bones, before anything is baked, so near and far wear the same. Gives back where the corners lie for the fine body: it rounds its shoulders by itself (people_near.mjs) and starts from sleeves that are not pressed together. */
 export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV, net: NET }) {
-  const shade = (i, k) => SH.setXYZ(i, SH.getX(i) * k, SH.getY(i) * k, SH.getZ(i) * k);
+  const shade = (i, k) => SH.setX(i, SH.getX(i) * k);
   const fine = new Float32Array(3 * P.count);
   for (let i = 0; i < P.count; i++) {
     const bone = SI.getX(i), part = Math.floor(WV.getZ(i) + 0.01);
@@ -35,7 +35,7 @@ export function tailor({ position: P, skinIndex: SI, color: SH, weave: WV, net: 
       if (y > 0.42) NET.setZ(i, abs(NET.getZ(i)));
       shade(i, 1 - 0.5 * soft(inner, 0, 0.9) * soft(y, 0.05, 0.22) * (1 - open)); // between arm and trunk it is dark
       const lit = max(SH.getX(i), 0.85 * open); // the round end of the sleeve lay inside the rider's coat, black
-      SH.setXYZ(i, lit, lit, lit);
+      SH.setX(i, lit);
     } else if (part === 1 && (bone === 13 || bone === 14 || bone === 16 || bone === 17 || bone === 28)) {
       const flank = soft(abs(z) / (hypot(x * 1.3, z) + 1e-4), 0.75, 0.97) * soft(y, -0.05, 0.12) * (1 - soft(y, 0.36, 0.45));
       shade(i, 1 - 0.42 * flank);

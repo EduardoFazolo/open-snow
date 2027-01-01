@@ -83,7 +83,7 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     ['uv', 2, 6],
   ])
     g.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, offset));
-  const surface = new Float32Array(all * 11), spot = [0, 0, 0, 0]; // fabric, shade, and where it hangs on the simulated cloth
+  const surface = new Float32Array(all * 9), spot = [0, 0, 0, 0]; // fabric, shade, and where it hangs on the simulated cloth
   // Nominal panel width, length and channel of the repeatable scan.
   const scans = [
     [0.278 / 0.28522, 0.102 / 0.2789, 3],
@@ -161,19 +161,19 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       bone = data[j + 9];
     if (HANDS(bone) && data[j + 10] === bone) {
       // Hand and fingers: across, tools/rider/glovebake.mjs has measured over the skin; the same size of weave on every side of them.
-      surface[11 * i] = (((v % 1) - 0.514) * 0.24) / 0.972 / 0.28;
-      surface[11 * i + 1] = sewn[j + 1] / 0.28;
-      surface[11 * i + 2] = 0.5;
+      surface[9 * i] = (((v % 1) - 0.514) * 0.24) / 0.972 / 0.28;
+      surface[9 * i + 1] = sewn[j + 1] / 0.28;
+      surface[9 * i + 2] = 0.5;
     } else if (bone === 15 && tile === 1) {
       // The close weave of the gaiter runs around the face.
-      surface[11 * i] = ((u % 1) - 0.5) * 1.8;
-      surface[11 * i + 1] = sewn[j + 1] / 0.24;
-      surface[11 * i + 2] = 0.5;
+      surface[9 * i] = ((u % 1) - 0.5) * 1.8;
+      surface[9 * i + 1] = sewn[j + 1] / 0.24;
+      surface[9 * i + 2] = 0.5;
     } else if (HANDS(bone) && (tile === 9 || tile === 8)) {
       // the strap is woven webbing: coarse, and no plastic
-      surface[11 * i] = Math.atan2(data[j + 2], data[j]) * 0.32;
-      surface[11 * i + 1] = data[j + 1] / 0.14;
-      surface[11 * i + 2] = 0.5;
+      surface[9 * i] = Math.atan2(data[j + 2], data[j]) * 0.32;
+      surface[9 * i + 1] = data[j + 1] / 0.14;
+      surface[9 * i + 2] = 0.5;
     } else if (
       scan &&
       ((tile === 0 && (bone === 11 || bone === 12 || (bone >= 18 && bone <= 25))) ||
@@ -181,20 +181,20 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
         (tile === 3 && (bone === 7 || bone === 9)) ||
         (tile === 4 && (bone === 16 || bone === 14)))
     ) {
-      surface[11 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
-      surface[11 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
-      surface[11 * i + 2] = 0.5; // woven
+      surface[9 * i] = (((u % 1) - 0.014) / 0.972) * scan[0];
+      surface[9 * i + 1] = (((v % 1) - 0.014) / 0.972) * scan[1];
+      surface[9 * i + 2] = 0.5; // woven
     } else if ((PART(bone) === 1 || PART(bone) === 2) && tile !== 14 && tile !== 2 && !(PART(bone) === 1 && tile === 11)) {
       // Hood, collar, patches and linings were never laid out for a weave: straight through, a little askew, in the same measure. A zip has no weave.
-      surface[11 * i] = (data[j + 2] + 0.7 * data[j]) / 0.28;
-      surface[11 * i + 1] = data[j + 1] / 0.28;
-      surface[11 * i + 2] = 0.5;
+      surface[9 * i] = (data[j + 2] + 0.7 * data[j]) / 0.28;
+      surface[9 * i + 1] = data[j + 1] / 0.28;
+      surface[9 * i + 2] = 0.5;
     }
     const part = data[j + 9];
     // The painted shade on the cuff of the glove had teeth, plain to see on light leather: there it only gets darker towards the sleeve.
     const cuff = (part === 11 || part === 12) && tile === 0 && data[j + 1] > -0.05 ? 1 - 0.55 * THREE.MathUtils.smoothstep(data[j + 1], -0.03, 0.02) : data[j + 8];
-    surface.fill(cuff, i * 11 + 3, i * 11 + 6);
-    surface[11 * i + 2] += PART(part); // which part of him, for fabric and dye
+    surface[9 * i + 3] = cuff;
+    surface[9 * i + 2] += PART(part); // which part of him, for fabric and dye
     // What is sewn to trousers, sleeves or jacket moves with that cloth. Its lining fades into the body, and turns its other side out.
     // Seat and upper trousers lie flat under the jacket, or they would bulge through it when he folds.
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
@@ -207,7 +207,7 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       // Patches and seams lie a little prouder than modelled, or a fold below would show through.
       if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];
       onNet(part, x, y, z, spot);
-      surface.set([spot[0], spot[1], cloth * (data[j + 3] * (part === 17 ? spot[4] : x) + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 11 + 6);
+      surface.set([spot[0], spot[1], cloth * (data[j + 3] * (part === 17 ? spot[4] : x) + data[j + 5] * z < 0 ? -1 : 1), spot[2], spot[3]], i * 9 + 4);
     } else {
       // Everything else only needs to know which field of snow it lies in; the bottom of the board and the linings in none.
       // Round a glove the snow is counted from the middle of the bent fingers, back and palm each on its own half: across the end of the count it would be smeared over a knuckle as white threads.
@@ -215,9 +215,9 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       const across = hand && y < -0.03 ? palmSide * (tile === 0 ? Math.min : Math.max)(palmSide * z - bend, tile === 0 ? -1e-4 : 1e-4) : z;
       if (!lie(part, x, y, across, spot)) onNet(part, x, y, z, spot);
       const none = part === 0 ? data[j + 4] < 0.2 : cloth === 0 && part !== 15 && part > 2 && data[j + 3] * x + data[j + 5] * z < -0.02 && part < 10;
-      surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 11 + 6);
+      surface.set([spot[0], spot[1], none ? -1e-4 : 0, 1, 0], i * 9 + 4);
       // Hand and fingers, not the strap and the ball in the wrist: the palm is the side painted in its own field.
-      if (hand && y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
+      if (hand && y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 9 + 7);
     }
     for (let k = 0; k < 8; k++) shape[8 * i + k] = data[j + k];
   }
@@ -227,9 +227,9 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     // The first bone carries nothing: it only says what this counts as in his own eyes (`interior` below).
     indices.set([c.mark, c.bone, c.to, 0], 4 * i);
     weights.set([0, 1 - c.w, c.w, 0], 4 * i);
-    surface.set([(c.p[2] + 0.7 * c.p[0]) / 0.28, c.p[1] / 0.28, c.slot + c.woven, c.shade, c.shade, c.shade, ...(c.snow ?? BARE), 0, 1, 0], 11 * i);
+    surface.set([(c.p[2] + 0.7 * c.p[0]) / 0.28, c.p[1] / 0.28, c.slot + c.woven, c.shade, ...(c.snow ?? BARE), 0, 1, 0], 9 * i);
   });
-  closeSeams(index, surface, 11, 6);
+  closeSeams(index, surface, 9, 4);
   // The bindings stay on the board when the boots walk away.
   for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
   // Four bone numbers fit in one uint8x4. Three r188 widens a plain integer
@@ -237,11 +237,11 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   g.setAttribute('skinIndex', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(indices, 4), 4, 0));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   // Share one slot to leave room for the shadow and velocity pass inputs.
-  const cloth = new THREE.InterleavedBuffer(surface, 11);
+  const cloth = new THREE.InterleavedBuffer(surface, 9);
   g.setAttribute('weave', new THREE.InterleavedBufferAttribute(cloth, 3, 0));
-  g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 3, 3));
-  g.setAttribute('net', new THREE.InterleavedBufferAttribute(cloth, 4, 6));
-  g.setAttribute('pleat', new THREE.InterleavedBufferAttribute(cloth, 1, 10));
+  g.setAttribute('color', new THREE.InterleavedBufferAttribute(cloth, 1, 3));
+  g.setAttribute('net', new THREE.InterleavedBufferAttribute(cloth, 4, 4));
+  g.setAttribute('pleat', new THREE.InterleavedBufferAttribute(cloth, 1, 8));
   // One long list: every triangle, then the few for riding distance, then those for the shadow. Each in the order gear, body, head, camera.
   const runs = (g.userData.runs = []), lists = [];
   const run = (list, gear, body, head) => {
@@ -366,7 +366,6 @@ async function build(figure) {
     roughnessMap: finish,
     metalnessMap: finish,
     metalness: 1,
-    vertexColors: true,
     side: THREE.FrontSide,
   });
   const deck = uv().x.lessThan(0.25).and(uv().y.greaterThan(0.75));
@@ -414,7 +413,9 @@ async function build(figure) {
     // Snow lies on it, and what has melted leaves the cloth dark.
     settle();
     dye.mulAssign(mix(1, 0.6, damp.mul(deck.select(float(0), float(1)))));
-    return mix(dye, vec3(0.86, 0.89, 0.93), crust);
+    // The baked shade is grey even on ski gear. Carry it once and multiply
+    // all three channels here, after the snow, just as vertex colours did.
+    return mix(dye, vec3(0.86, 0.89, 0.93), crust).mul(attribute('color', 'float'));
   })();
   // TerrainView owns the current radiance lookup. The asset viewer can
   // inject the same function, or use the studio fallback without a game.

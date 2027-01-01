@@ -44,9 +44,9 @@ const heads = [], all = [], name = 'own';
 {
   const g = geometry(bytes, name), n = g.attributes.position.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], index = Uint32Array.from(g.index.array.subarray(0, headEnd));
   const at = new Float32Array(3 * n), more = new Float32Array(5 * n), lock = new Uint8Array(n), { position: P, normal: N, uv, net } = g.attributes;
-  const cloth = net.data.array, size = net.data.stride, xyz = new Float32Array(3 * n);
+  const xyz = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) {
-    const c = cloth[size * i + 6], w = cloth[size * i + 9], part = Math.abs(cloth[size * i + 8]), y = P.getY(i);
+    const c = net.getX(i), w = net.getW(i), part = Math.abs(net.getZ(i)), y = P.getY(i);
     // The cloth will bend here, so it keeps corners every few centimetres: it is thinned out as if it lay in waves.
     const wave = part > 0.01 ? 0.0045 * (Math.sin((y * 2 * Math.PI) / 0.05) + Math.sin(((c - 1.5) * w * 2 * Math.PI) / 0.05)) : 0;
     xyz.set([P.getX(i), y, P.getZ(i)], 3 * i);
@@ -54,11 +54,11 @@ const heads = [], all = [], name = 'own';
     more.set([N.getX(i), N.getY(i), N.getZ(i), uv.getX(i), uv.getY(i)], 5 * i);
   }
   // Where a net closes to a ring its corners must stay on their own side: a triangle that lies across the first or last column keeps its corners.
-  const across = t => t.every(k => Math.abs(cloth[size * k + 8]) > 0.01), col = k => cloth[size * k + 6];
+  const across = t => t.every(k => Math.abs(net.getZ(k)) > 0.01), col = k => net.getX(k);
   for (let i = 0; i < index.length; i += 3) {
     const t = [index[i], index[i + 1], index[i + 2]];
     if (!across(t)) continue;
-    const c = t.map(col), low = Math.min(...c), high = Math.max(...c), row = cloth[size * t[0] + 7], end = row < 30 ? 13.5 : row < 56 || row > 70 ? 11.5 : 25.5;
+    const c = t.map(col), low = Math.min(...c), high = Math.max(...c), row = net.getY(t[0]), end = row < 30 ? 13.5 : row < 56 || row > 70 ? 11.5 : 25.5;
     if ((low <= 1.52 && high >= 1.48) || (low <= end + 0.02 && high >= end - 0.02)) for (const k of t) lock[k] = 1;
   }
   const seams = l => { let n = 0; for (let i = 0; i < l.length; i += 3) { const t = [l[i], l[i + 1], l[i + 2]]; if (across(t)) { const c = t.map(col); if (Math.max(...c) - Math.min(...c) > 5) n++; } } return n; };

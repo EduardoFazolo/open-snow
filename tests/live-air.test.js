@@ -122,7 +122,9 @@ test('before his eyes the crumbs are blocks of their own, far off a sheet shows 
   const c = chip(), p = new Powder(c.device, maps), at = V(5, 2400, 5), from = d => { c.did.length = 0; p.seen(c.pass, o(at), view(5, 2400.5, 5 + d)); p.paint(c.pass); return Object.fromEntries(c.did.map(([n, k]) => [n.replace('powder ', ''), k])); };
   for (let i = 0; i < 10; i++) p.handful(5, 2400.1, 5, 0, 3, 0, 0.08, 1, 0.012, 0, 0.8);
   p.step(c.encoder, o(at)); p.step(c.encoder, o(at));
-  const near = from(1.5); assert.ok(near.flyBits > 0 && near.drawBits === 'listed'); assert.equal(p.some - p.down, 0); // never both: the same crumb would be there twice (what has come down already is a sheet that lies)
+  const few = from(4); assert.ok(few.flyBits > 0 && p.some - p.down === 10); // a wave seen from a few metres is one mass, and blocks fly out of it
+  for (let i = 0; i < 24; i++) p.step(c.encoder, o(at)); // until it has opened
+  const near = from(1.3); assert.ok(near.flyBits > 0 && near.drawBits === 'listed'); assert.equal(p.some - p.down, 0); // never both: the same crumb would be there twice (what has come down already is a sheet that lies)
   const far = from(40); assert.equal(far.flyBits ?? far.drawBits, undefined); assert.equal(p.some - p.down, 10);
   for (let i = 0; i < 5000; i++) p.handful(5, 2400.1, 5, 0, 3, 0, 0.08, 1, 0.012, 0, 0.8);
   p.step(c.encoder, o(at)); for (let i = 0; i < 60; i++) from(1.5); assert.ok(p.coarse > 1.3 && p.coarse < 3, String(p.coarse)); // more than one can see: fewer and larger ones

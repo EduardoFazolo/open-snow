@@ -10,7 +10,7 @@ const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 12
   FULL = 600, // so many handfuls near his eyes show all of their crumbs
   ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
-  MOST = 1.2; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
+  MOST = 3; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
 const wrapped = (x, n) => ((x % n) + n) % n, sinks = heavy => 9.81 * heavy * Math.min(1, heavy / 0.3);
 /** Where a handful is after t seconds, as `flown` in powder.wgsl.js: air brakes it, it falls, the wind takes it along. */
 export function flown(s, v, wind, t, heavy, out = [0, 0, 0]) {
@@ -148,9 +148,10 @@ export class Powder {
     for (let j = 0; j < up; j++) { // only what is in the picture
       const k = flying[j], i = k * 3, x = where[i] - e[0], y = where[i + 1] - e[1], z = where[i + 2] - e[2], d = -(x * back[0] + y * back[1] + z * back[2]), age = Math.min(1.6, this.clock - s[k * 4 + 3]), tears = Math.max(0, age - 0.12), wide = h[k * 4] + h[k * 4 + 1] * age + 0.7 * tears * (0.45 + tears) + (h[k * 4 + 2] > 0 ? 0 : 0.3);
       if (d < -wide || Math.abs(x * right[0] + y * right[1] + z * right[2]) > Math.max(d, 0) * tx + wide * 1.3 || Math.abs(x * high[0] + y * high[1] + z * high[2]) > Math.max(d, 0) * ty + wide * 1.3) continue;
-      const seen = (h[k * 4 + 2] * points) / Math.max(d, 0.05); if (seen > W.BITTEN_AT[0]) closest[near++] = k; if (d < 0.2) continue;
-      if (seen > W.BITTEN_AT[1] && (wide > 0.6 * ty * d || h[k * 4 + 3] * (h[k * 4] / wide) ** 2 * Math.exp(-2.6 * age) < 0.006)) continue; // all of its crumbs are blocks of their own, and what was fine in it is gone
-      const room = (0.425 * (wide / d) ** 2) / (tx * ty), keeps = Math.min(1, this.each / room), share = Math.min(1, Math.max(0, (keeps * 1.25 - ((k * 0.618034) % 1)) * 4)); if (share <= 0) continue; // the share of the picture it covers: the largest, right before his eyes, are thinned out first
+      const seen = (h[k * 4 + 2] * points) / Math.max(d, 0.05); if (seen > W.BITTEN_AT[0]) closest[near++] = k; if (d < 0.2) continue; const whole = (W.CELLS * h[k * 4 + 2]) / (0.7 * wide);
+      if (d < W.SHEETS_AT[0] && seen > W.BITTEN_AT[1] && whole < W.BODY[0] && (wide > 0.6 * ty * d || h[k * 4 + 3] * (h[k * 4] / wide) ** 2 * Math.exp(-2.6 * age) < 0.006)) continue; // all of its crumbs are blocks of their own, and what was fine in it is gone
+      const first = seen > W.BITTEN_AT[1] ? Math.min(3, Math.max(0.3, whole / 0.3)) : 1; // what still hangs together is the white of the wave and comes first; what has come apart is seen by its blocks
+      const room = (0.425 * (wide / d) ** 2) / (tx * ty), keeps = Math.min(1, (this.each * first) / room), share = Math.min(1, Math.max(0, (keeps * 1.25 - ((k * 0.618034) % 1)) * 4)); if (share <= 0) continue; // the share of the picture it covers: the largest, right before his eyes, are thinned out first
       used += room * keeps; far[k] = d; shares[k] = Math.ceil(share * 127); shown[some++] = k;
     }
     this.used = used; this.each = Math.min(1, this.each * Math.min(1.08, MOST / Math.max(used, 1e-3))); // a hard stop in deep snow must not cost more than this

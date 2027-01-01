@@ -4,7 +4,7 @@ import { carries, front, leaves as leavesAt, tongueAt } from './slide.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rnd = Math.random, some = n => Math.floor(n) + (rnd() < n % 1 ? 1 : 0), mix = (a, b, k) => a + (b - a) * k, soften = (a, b, v) => { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 const HALF = 0.72, EDGE = 0.125, PIECES = 8, // of the board, metres; and in how many pieces its edge is looked at
   BOARD = { half: HALF, edge: EDGE, pieces: PIECES, share: 1, i: 0 }, NOTHING = { ice: 0, wet: 0 };
-const LITRES = 0.2, MOST = 2600; // loose snow in a handful; handfuls a second at the most, then each holds more
+const LITRES = 0.2, MOST = 3600; // loose snow in a handful; handfuls a second at the most, then each holds more
 const chance = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 /** Soft chance over a plane, 0..1: how much breaks loose here. */
 export function tongue(x, y) { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g); return mix(mix(chance(i, j), chance(i + 1, j), a), mix(chance(i, j + 1), chance(i + 1, j + 1), a), b); }
@@ -59,12 +59,13 @@ export class Throw {
     if (litres.all < 1.5) return;
     const { ice, wet } = this.ground, low1 = (1 - 0.35 * ice) * (1 - 0.3 * wet), gate = 0.52 - 0.38 * Math.sqrt(load), skid = Math.min(1, Math.max(0, V.dot(o)) / Math.max(fast, 1));
     for (let i = 0; i < PIECES; i++) {
-      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft, deep), per = (litres[i] / each) * thin * dt * this.grains;
+      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), wall = deep * (1 - 0.75 * skid), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft, wall), // a stop throws high enough as it is: higher still it only tore to shreds
+        per = (litres[i] / each) * thin * dt * this.grains;
       const one = (n, put) => {
         for (let j = some(n); j > 0; j--) {
           const k = rnd(), u = ((i + rnd()) / PIECES) * 2 * HALF - HALF, w = this.went - along * dt * (1 - k), here = tongue(u * 4.2 + 40 + apart, w * 2.1), goes = soften(gate, gate + 0.4, here); if (rnd() > goes) continue;
           // most of it leaves as one skin: neighbours go the same way, higher here and lower there, and it tears where little comes. The rest fills its foot
-          const crest = soften(0.2, 0.8, tongue(u * 2.3 + 90 + apart, w * 0.8)), finger = tongue(u * 7 + 9 + apart, w * 3.1 + 70), sheet = rnd() < 0.72, r = sheet ? 0.86 + 0.14 * rnd() : rnd(), lob = (0.4 + 0.2 * deep + (0.45 + 0.35 * skid) * crest) * (0.65 + 0.7 * finger), p = edge(u, k).addScaledVector(o, 0.02 + 0.1 * rnd()), high = up * lob * (0.2 + 0.95 * r) * this.high * low1, far = out * lob * (sheet ? 0.72 + 0.16 * rnd() : 0.4 + 0.8 * rnd()) + slip * mix(0.5, 1, skid), stray = (tongue(u * 3 + 5, w * 1.7 + 33) - 0.5) * 1.5 * (0.4 + out * 0.35) + (rnd() - 0.5) * 0.4;
+          const crest = soften(0.2, 0.8, tongue(u * 2.3 + 90 + apart, w * 0.8)), finger = tongue(u * 7 + 9 + apart, w * 3.1 + 70), sheet = rnd() < 0.72, r = sheet ? 0.86 + 0.14 * rnd() : rnd(), lob = (0.4 + 0.2 * wall + (0.45 + 0.35 * skid) * crest) * (0.65 + 0.7 * finger), p = edge(u, k).addScaledVector(o, 0.02 + 0.1 * rnd()), high = up * lob * (0.2 + 0.95 * r) * this.high * low1, far = out * lob * (sheet ? 0.72 + 0.16 * rnd() : 0.4 + 0.8 * rnd()) + slip * mix(0.5, 1, skid), stray = (tongue(u * 3 + 5, w * 1.7 + 33) - 0.5) * 1.5 * (0.4 + out * 0.35) + (rnd() - 0.5) * 0.4;
           p.y = Math.max(p.y, this.height(p.x, p.z)) + 0.035 * rnd(); // a board that lies deep throws over the edge of its own groove
           const g = glide * (0.05 + 0.13 * rnd() + 0.44 * rnd() ** 2 * deep * (0.5 + (0.5 * u * Math.sign(glide)) / HALF)) + stray + (u / HALF) * out * (0.25 + 0.5 * rnd()) * skid; // deep snow goes along with him for a while, from his nose the most; a board that slides sideways throws a fan
           put(p.x, p.y, p.z, T.x * g + o.x * far + G.x * high, T.y * g + o.y * far + G.y * high, T.z * g + o.z * far + G.z * high, (k - 1) * dt + dt, sheet);

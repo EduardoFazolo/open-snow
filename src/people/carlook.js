@@ -211,19 +211,23 @@ export class CarLook {
       const shiny = mix(is(k, ROOF).add(glass.mul(1.5)).add(is(k, DARK_SHINE)).add(is(k, METAL).mul(1.4)), drawn.w, skin1).toVar();
       // Snow runs out thin over the lacquer; what the road threw up reaches to the door handles.
       const speck = sin(at.x.mul(19).add(sin(at.z.mul(13)).mul(1.7))).mul(sin(at.z.mul(23).add(sin(at.x.mul(17)).mul(2.1)))).toVar(), fine = sin(at.x.mul(61).add(sin(at.z.mul(47)).mul(2.3))).mul(sin(at.z.mul(71).add(sin(at.x.mul(53)).mul(1.9)))), thick = smoothstep(0.04, 0.6, crown.add(speck.mul(0.13)).add(fine.mul(0.09))), own2 = mix(mix(rgb, coat, white), mix(rgb, drawn.xyz, skin1), white.oneMinus()).toVar();
-      const salt = smoothstep(0.95, 0.2, at.y.add(sin(at.z.mul(3.1)).mul(0.05)).add(speck.mul(0.035))).mul(varying(dress.w)).mul(white.add(glass).oneMinus()).toVar();
-      const base = mix(mix(own2, vec3(0.25, 0.246, 0.24), salt.mul(mix(float(0.22), float(0.5), skin1.mul(smoothstep(0.03, 0.15, shiny))))), vec3(0.86, 0.89, 0.93), white.mul(thick)).toVar();
+      // What the road threw up: a band along the sills, and a plume behind each wheel that thins out towards the back.
+      const behindOf = a => { const d = a.sub(car[3].y).add(at.z); return smoothstep(-0.25, 0.02, d).mul(smoothstep(0.85, 0.05, d)); }, high = at.y.add(sin(at.z.mul(3.1)).mul(0.05)).add(speck.mul(0.05)).add(fine.mul(0.02)), plume = max(behindOf(car[3].x), behindOf(car[3].x.negate()));
+      const salt = max(smoothstep(0.78, 0.26, high).mul(0.8), smoothstep(1.05, 0.35, high).mul(plume)).mul(varying(dress.w)).mul(white.add(glass).oneMinus()).toVar();
+      const base = mix(mix(own2, vec3(0.25, 0.246, 0.24), salt.mul(mix(float(0.22), float(0.6), skin1.mul(smoothstep(0.03, 0.15, shiny))))), vec3(0.86, 0.89, 0.93), white.mul(thick)).toVar();
       // What its lacquer mirrors: the sky, the mountains round the village, the lit snow at its feet.
       const lit = t.sunlit(P.xz).toVar(), lamp = varying(t.lampOnLevel(P.xz)), ground = t.ambient.add(t.sunColor.mul(t.sunDir.y.max(0)).mul(lit)).add(lamp).mul(0.62).toVar();
       const world = d => { const e = texture(probe, vec2(atan(d.x, d.z.negate()).div(2 * PI).add(0.5), d.y.div(max(0.01, length(d.xz))).add(0.42))).level(0), hill = t.ambient.add(t.sunColor.mul(max(0, dot(e.rgb.mul(2).sub(1), t.sunDir)))).mul(e.a).mul(0.8); return mix(ground, mix(min(t.skyAt(vec3(d.x, d.y.max(0.02), d.z)), t.skyLight(vec3(0, 1, 0)).mul(2.6)), hill, smoothstep(0.03, 0.25, e.a)), smoothstep(-0.06, 0.05, d.y)); };
-      const facing = max(dot(N, V.negate()), 0), mirror = float(0.045).add(pow(float(1).sub(facing), 5).mul(0.75)).add(is(k, METAL).mul(0.1)).mul(shiny).mul(salt.mul(0.75).oneMinus()).min(0.9).toVar();
+      const facing = max(dot(N, V.negate()), 0), mirror = float(0.07).add(pow(float(1).sub(facing), 4.5).mul(0.9)).add(is(k, METAL).mul(0.1)).mul(shiny).mul(salt.mul(0.75).oneMinus()).min(0.9).toVar();
       const toSun = max(dot(ray, t.sunDir), 0), spark = pow(toSun, mix(float(900), float(4000), glass)).mul(12).add(pow(toSun, 60).mul(mix(float(0.05), float(0.004), glass))).mul(shiny.min(1)).mul(salt.oneMinus()).mul(lit).mul(step(0.0001, dot(N, t.sunDir)));
       // Behind the panes: seats, who drives, and through the other side out again.
-      const post = step(at.z.add(car[2].y).abs(), 0.045).mul(step(car[1].x.mul(0.6), at.x.abs())).toVar(), room = inside(at, normalize(at.sub(eye)), car[4], car[2].y, car[1].x.mul(0.8), varying(dress.z.div(2).floor().sub(1).div(8))).toVar(), behind = room.xyz.mul(luminance(t.skyLight(vec3(0, 1, 0))).mul(0.7).add(ground.mul(0.35)).add(lamp.mul(0.5))).mul(room.w.oneMinus()).add(world(V).mul(room.w).mul(0.4)).mul(glass).mul(post.oneMinus()).mul(mirror.oneMinus());
+      const post = step(at.z.add(car[2].y).abs(), 0.045).mul(step(car[1].x.mul(0.6), at.x.abs())).toVar(), room = inside(at, normalize(at.sub(eye)), car[4], car[2].y, car[1].x.mul(0.8), varying(dress.z.div(2).floor().sub(1).div(8))).toVar(), behind = room.xyz.mul(luminance(t.skyLight(vec3(0, 1, 0))).mul(0.7).add(ground.mul(0.35)).add(lamp.mul(0.5))).mul(room.w.oneMinus()).add(world(V).mul(room.w).mul(0.07)).mul(glass).mul(post.oneMinus()).mul(mirror.oneMinus());
       // Its lamps: by day two bright strips, by night they shine; brake lights are seen at any hour.
       const day = luminance(t.skyLight(vec3(0, 1, 0))), on = varying(act.w).toVar(), night = on.mod(2), wink = step(1.5, on.mod(4)), drives = step(3.5, on), burn = varying(act.z);
       const glow = vec3(1, 0.95, 0.87).mul(lamps.x.mul(night).mul(day.mul(2).add(t.lamps.mul(22))).add(lamps.y.mul(drives).mul(day.mul(3).add(t.lamps.mul(2))))).add(vec3(1, 0.022, 0.012).mul(lamps.z).mul(night.mul(day.mul(0.4).add(t.lamps.mul(1.5))).add(burn.mul(day.mul(3).add(t.lamps.mul(5)))))).add(vec3(1, 0.3, 0.02).mul(lamps.w).mul(wink).mul(day.mul(3).add(t.lamps.mul(4))));
-      return t.shade(base.mul(glass.oneMinus()), N, P, world(ray).mul(mirror).mul(glass.mul(post).mul(-0.8).add(1)).add(t.sunColor.mul(spark)).add(behind).add(glow));
+      // Under the clear coat lie flakes: brightest where one looks straight at them, darker towards the edge, where the coat itself takes over. Tyres and black plastic stay matt.
+      const lacquer = skin1.add(is(k, ROOF)).mul(shiny.min(1)).mul(salt.oneMinus()).toVar(), way = vec3(mix(float(0.88), float(0.42), lacquer), 0, -1), flakes = base.mul(mix(ground, t.skyLight(ray), smoothstep(-0.2, 0.35, ray.y))).mul(lacquer).mul(0.5);
+      return t.matter(base.mul(glass.oneMinus()).mul(mix(float(1), facing.mul(0.4).add(0.35), lacquer)), N, P, flakes.add( world(ray).mul(mirror).mul(glass.mul(post).mul(-0.8).add(1)).add(t.sunColor.mul(spark)).add(behind).add(glow)), way);
     })();
     return m;
   }

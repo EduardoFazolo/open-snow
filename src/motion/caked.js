@@ -51,7 +51,7 @@ const hash = (i, n) => { let h = Math.imul(i + 1, 374761393) + Math.imul(n + 1, 
 
 export class Caked {
   /** metres of snow, damp 0..1 for each field */
-  sheet = new Float32Array(FIELD.width * FIELD.height * 4);
+  sheet = new Float32Array(FIELD.width * FIELD.height * 2);
   /** What comes off him: ({ point, velocity, normal, size, count, wet }); the object is used again. */
   onShed = null;
   snowfall = 0; // 0..1: flakes in the air
@@ -74,13 +74,13 @@ export class Caked {
     this.names = this.parts.map(p => p.name);
     this.clean = new Float32Array(n).fill(1); // 0: nothing lies here (under the boots)
     cloth.pieces.forEach((p, k) => {
-      for (let i = 0; i < p.U * p.R; i++) (this.spot[p.base + i] = 4 * ((p.row + 1 + floor(i / p.U)) * W + 1 + (i % p.U))), (this.part[p.base + i] = k);
+      for (let i = 0; i < p.U * p.R; i++) (this.spot[p.base + i] = 2 * ((p.row + 1 + floor(i / p.U)) * W + 1 + (i % p.U))), (this.part[p.base + i] = k);
     });
     PARTS.forEach((p, k) => {
       for (let r = 0; r < p.R; r++)
         for (let c = 0; c < p.U; c++) {
           const i = p.base + r * p.U + c, o = 6 * i, m = cloth.count + i;
-          this.spot[m] = 4 * ((p.row + 1 + r) * W + 1 + c);
+          this.spot[m] = 2 * ((p.row + 1 + r) * W + 1 + c);
           this.part[m] = cloth.pieces.length + k;
           if (p.flat) {
             const z = -0.78 + (1.56 * c) / (p.U - 1);
@@ -243,16 +243,16 @@ export class Caked {
     for (const p of this.parts) {
       const flat = p.flat;
       for (let r = 1; r <= p.R; r++) {
-        const o = 4 * (p.row + r) * W;
+        const o = 2 * (p.row + r) * W;
         for (let e = 0; e < 2; e++) {
-          sheet[o + e] = sheet[o + 4 * (flat ? 1 : p.U) + e];
-          if (p.U + 1 < W) sheet[o + 4 * (p.U + 1) + e] = sheet[o + 4 * (flat ? p.U : 1) + e];
-          if (p.U + 2 < W) sheet[o + 4 * (p.U + 2) + e] = sheet[o + 4 * (flat ? p.U : 2) + e];
+          sheet[o + e] = sheet[o + 2 * (flat ? 1 : p.U) + e];
+          if (p.U + 1 < W) sheet[o + 2 * (p.U + 1) + e] = sheet[o + 2 * (flat ? p.U : 1) + e];
+          if (p.U + 2 < W) sheet[o + 2 * (p.U + 2) + e] = sheet[o + 2 * (flat ? p.U : 2) + e];
         }
       }
-      const a = 4 * p.row * W, z = 4 * (p.row + p.R + 1) * W;
-      sheet.copyWithin(a, a + 4 * W, a + 8 * W);
-      sheet.copyWithin(z, z - 4 * W, z);
+      const a = 2 * p.row * W, z = 2 * (p.row + p.R + 1) * W;
+      sheet.copyWithin(a, a + 2 * W, a + 4 * W);
+      sheet.copyWithin(z, z - 2 * W, z);
     }
   }
 }

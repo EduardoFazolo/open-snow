@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { THREE, Figure, Rider, hills, orient } from '../tools/rider/headless.mjs';
+import { FIELD } from '../src/motion/caked.js';
 
 const dt = 1 / 60, q = new THREE.Quaternion();
 const setup = groomed => {
@@ -31,6 +32,28 @@ const mean = (snow, ...names) => {
   for (let i = 0; i < snow.n; i++) if (ks.includes(snow.part[i])) (s += snow.thick[i]), n++;
   return (1000 * s) / n;
 };
+
+test('each snow texel holds depth and dampness, also over the seams and deck edges', () => {
+  const { snow } = setup(1), { sheet, thick, damp } = snow;
+  assert.equal(sheet.length, 2 * FIELD.width * FIELD.height);
+  for (let i = 0; i < snow.n; i++) {
+    thick[i] = (i + 1) / 1e6;
+    damp[i] = 1 - i / snow.n;
+  }
+  snow.update(null, null, 0); // lay out the fields without advancing the simulation
+  let start = 0;
+  for (const { U, R, row, flat } of snow.parts) {
+    for (let y = 0; y < R + 2; y++) for (let x = 0; x < Math.min(FIELD.width, U + 3); x++) {
+      const r = Math.max(0, Math.min(y - 1, R - 1));
+      const c = flat ? Math.max(0, Math.min(x - 1, U - 1)) : (x + U - 1) % U;
+      const i = start + r * U + c, k = 2 * ((row + y) * FIELD.width + x);
+      assert.equal(sheet[k], thick[i]);
+      assert.equal(sheet[k + 1], damp[i]);
+    }
+    start += U * R;
+  }
+  assert.equal(start, snow.n);
+});
 
 test('a run leaves the jacket clean, powder coats the legs, a fall cakes all of him', () => {
   const run = setup(1), deep = setup(0);

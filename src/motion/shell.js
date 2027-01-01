@@ -6,8 +6,8 @@ import { FIELD } from './caked.js';
 import { PARTS, fabricOf } from './wardrobe.js';
 import * as sewn from './sewn.js';
 
-const sheet = (data, height = SHEET.height) => {
-  const t = new THREE.DataTexture(data, SHEET.width, height, THREE.RGBAFormat, THREE.FloatType);
+const sheet = (data, height = SHEET.height, format = THREE.RGBAFormat) => {
+  const t = new THREE.DataTexture(data, SHEET.width, height, format, THREE.FloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
@@ -61,7 +61,7 @@ const deep = varying(depth), spot = varying(where);
 const tube = at => at.mul(Math.PI).sin().abs().add(0.0004).sqrt();
 const stuffed = own.z.mul(net.z.abs().smoothstep(0.2, 0.9));
 // Snow that sticks. The fields of caked.js say how thick it lies; here it becomes lumps: thin snow keeps only to the high spots, thick snow closes over the cloth.
-const cakes = sheet(new Float32Array(FIELD.width * FIELD.height * 4), FIELD.height);
+const cakes = sheet(new Float32Array(FIELD.width * FIELD.height * 2), FIELD.height, THREE.RGFormat);
 const noise = p => { const t = globalThis.game?.terrain; return t?.noiseAt ? t.noiseAt(p) : float(0.5); };
 /** One size of lump, a cell of the noise being 1 / scale metres. Each size is turned another way: the noise lies in straight rows, and rows on rows look like cut squares. */
 const TURNS = [[[0.8, 0.36, -0.48], [-0.6, 0.48, -0.64], [0, 0.8, 0.6]], [[0.36, -0.8, 0.48], [0.48, 0.6, 0.64], [-0.8, 0, 0.6]], [[-0.48, 0.6, 0.64], [0.64, -0.2571, 0.7244], [0.6, 0.7576, -0.2571]]];
@@ -159,10 +159,14 @@ export function hang(figure) {
     OnObjectUpdate(({ frameId }) => {
       if (frame === frameId) return;
       frame = frameId;
-      was.image.data.set(now.image.data);
+      // The two displacement grids trade storage. Keep the last one intact
+      // for velocity. Strain and snow only need the current simulation.
+      const spare = was.image.data;
+      was.image.data = now.image.data;
+      now.image.data = spare;
       now.image.data.set(cloth.sheet);
-      strains.image.data.set(cloth.strain);
-      cakes.image.data.set(snow.sheet);
+      strains.image.data = cloth.strain;
+      cakes.image.data = snow.sheet;
       was.needsUpdate = cakes.needsUpdate = now.needsUpdate = strains.needsUpdate = true;
       for (let i = 0; i < 31; i++) up[i].copy(v.set(0, 1, 0).applyQuaternion(figure.bones[i].quaternion));
     });

@@ -125,7 +125,6 @@ export class Cloth {
   touch = new Float32Array(COUNT); // 0..1 rubbing on body or snow
   #off = new Float32Array(COUNT * 3);
   #offWas = new Float32Array(COUNT * 3);
-  #squeeze = new Float32Array(COUNT * 3);
   normals = new Float64Array(COUNT * 3); // outward, world
   #from = new Float64Array(BONES * 7);
   #to = new Float64Array(BONES * 7);
@@ -555,7 +554,7 @@ export class Cloth {
 
   /** Hand the nets to the picture, between the last two steps. */
   #write(age, q, placed = false) {
-    const off = this.#off, wasOff = this.#offWas, out = this.sheet, strain = this.strain, W = SHEET.width, x = -q.x, y = -q.y, z = -q.z, w = q.w, X = this.x, { tall, broad, goal, was, seen } = this, sq = this.#squeeze;
+    const off = this.#off, wasOff = this.#offWas, out = this.sheet, strain = this.strain, W = SHEET.width, x = -q.x, y = -q.y, z = -q.z, w = q.w, X = this.x, { tall, broad, goal, was, seen } = this;
     for (const [g, p] of PIECES.entries()) {
       const { U, R, base } = p, k = min(1, TEAMS[this.#turn].includes(g) ? age : age + 0.5), go = placed ? 0 : k; // the other team moved one tick earlier
       for (let r = 0; r < R; r++) {
@@ -578,10 +577,11 @@ export class Cloth {
           const dot = ((X[j] - X[l]) * (X[u] - X[d]) + (X[j + 1] - X[l + 1]) * (X[u + 1] - X[d + 1]) + (X[j + 2] - X[l + 2]) * (X[u + 2] - X[d + 2])) / (lj * lu || 1);
           l = i;
           left = right;
-          sq[i] += (clamp(along, -0.2, 0.6) - sq[i]) * 0.35;
-          sq[i + 1] += (clamp(around, -0.2, 0.6) - sq[i + 1]) * 0.35;
-          sq[i + 2] += (clamp(dot, -0.8, 0.8) - sq[i + 2]) * 0.35;
-          (strain[o] = sq[i]), (strain[o + 1] = sq[i + 1]), (strain[o + 2] = sq[i + 2]);
+          // The inside of the strain map is already the last filtered strain.
+          // Only the padding changes when a row wraps around.
+          strain[o] += (clamp(along, -0.2, 0.6) - strain[o]) * 0.35;
+          strain[o + 1] += (clamp(around, -0.2, 0.6) - strain[o + 1]) * 0.35;
+          strain[o + 2] += (clamp(dot, -0.8, 0.8) - strain[o + 2]) * 0.35;
         }
       }
       // the rim: once around, and straight on beyond both ends

@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clock } from './clock.mjs';
+import { clock, pairedRatios } from './clock.mjs';
 import { SEATS, kinds, listen, seat } from './seats.mjs';
 import { riding } from './way.mjs';
 const { env } = process, [, , port, part = 'ultra', which = part === 'low' ? 'forest,village,carve' : 'forest,village,slope,carve,eyes,night'] = process.argv,
@@ -148,7 +148,7 @@ const q = (v, f) => [...v].sort((a, b) => a - b)[Math.min(Math.floor(v.length * 
 let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 /** How many times as long, and between what chance leaves open nine times out of ten. */
 function times(old, now) {
-  const r = now.map((v, i) => v / old[i]).filter(Number.isFinite);
+  const r = pairedRatios(old, now);
   if (r.length < 6) return { m: NaN, lo: NaN, hi: NaN };
   const b = Array.from({ length: 400 }, () => mid(r.map(() => r[Math.floor(rnd() * r.length)])));
   return { m: mid(r), lo: q(b, 0.05), hi: q(b, 0.95) };

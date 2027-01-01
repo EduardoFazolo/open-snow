@@ -1,3 +1,11 @@
+// A block without enough readings comes back through the browser as null.
+// Dividing that by a good time gives zero, a spurious 100% saving. Drop
+// the whole pair and keep the following blocks lined up with one another.
+export function pairedRatios(old, now) {
+  const valid = t => Number.isFinite(t) && t > 0;
+  return now.map((v, i) => valid(v) && valid(old[i]) ? v / old[i] : NaN).filter(Number.isFinite);
+}
+
 // The graphics chip's own clock for checks: page.evaluateOnNewDocument(clock) before the game is loaded, then clock.make(device) and clock.time(() => game.frame(), list) for every picture. Used by passes.mjs and price.mjs.
 export const clock = () => {
   window.WebSocket = class { addEventListener() {} close() {} send() {} };

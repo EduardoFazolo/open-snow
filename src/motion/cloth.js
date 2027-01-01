@@ -243,9 +243,11 @@ export class Cloth {
       }
     }
     this.hard ??= false;
-    Object.assign(this, this.cuts[+this.hard], { at, who, share, a: Int32Array.from(A), b: Int32Array.from(B), pull: Float64Array.from(S), push: Float64Array.from(C) });
-    this.wa = Float64Array.from(A, (i, e) => (this.hold[i / 3] > 0.99 ? 0 : this.hold[B[e] / 3] > 0.99 ? 1 : 0.5));
-    this.wb = Float64Array.from(B, (j, e) => (this.hold[j / 3] > 0.99 ? 0 : this.hold[A[e] / 3] > 0.99 ? 1 : 0.5));
+    const Index = at.length <= 65536 ? Uint16Array : Uint32Array; // links address the first of three coordinates
+    Object.assign(this, this.cuts[+this.hard], { at, who, share, a: Index.from(A), b: Index.from(B), pull: Float64Array.from(S), push: Float64Array.from(C) });
+    // Two pinned ends were excluded in link(). Every remaining pair shares
+    // the correction equally, or one end takes all of it. One weight suffices.
+    this.wa = Float32Array.from(A, (i, e) => (this.hold[i / 3] > 0.99 ? 0 : this.hold[B[e] / 3] > 0.99 ? 1 : 0.5));
   }
 
   #bones(k) {
@@ -359,7 +361,7 @@ export class Cloth {
   }
 
   #step(k, turn, air) {
-    const { x, old, goal, was, touch, hold, free, a, b, rest, pull, push, wa, wb } = this, N = this.normals, off = this.#off, h = STEP, team = TEAMS[turn], [first, main, slant, end] = this.runs[turn];
+    const { x, old, goal, was, touch, hold, free, a, b, rest, pull, push, wa } = this, N = this.normals, off = this.#off, h = STEP, team = TEAMS[turn], [first, main, slant, end] = this.runs[turn];
     this.steps++;
     this.#time += TICK;
     for (const g of team) {
@@ -424,7 +426,7 @@ export class Cloth {
       for (let e = first; e < links; e++) {
         const i = a[e], j = b[e], dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz + 1e-18, l = rest[e], k = d2 > l * l ? pull[e] : push[e];
         if (k === 0) continue;
-        const w = (1 - l / sqrt(d2)) * k, u = w * wa[e], v = w * wb[e];
+        const w = (1 - l / sqrt(d2)) * k, u = w * wa[e], v = w * (1 - wa[e]);
         x[i] += dx * u;
         x[i + 1] += dy * u;
         x[i + 2] += dz * u;
@@ -441,7 +443,7 @@ export class Cloth {
         const i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
         if (d2 <= l * l) continue;
         held |= 1 << PIECE[i / 3];
-        const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
+        const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * (1 - wa[e]);
         (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
         (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
       }

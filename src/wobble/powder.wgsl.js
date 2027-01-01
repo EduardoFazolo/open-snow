@@ -13,7 +13,7 @@ fn bitten(crumb: f32, far: f32) -> f32 { return smoothstep(${BITTEN_AT[0]}, ${BI
 fn bare(crumb: f32, wide: f32, far: f32) -> f32 { return bitten(crumb, far) * (1.0 - smoothstep(${BODY[0]}, ${BODY[1]}, ${CELLS}.0 * crumb / wide)) * (1.0 - smoothstep(${SHEETS_AT[0].toFixed(1)}, ${SHEETS_AT[1].toFixed(1)}, far)); }`; // bare: how far the sheet is gone and only its blocks are left. As long as they hang together they are one white mass, and so is a wave seen from a few metres: that is the sheet, and the blocks are what flies out of it
 export const AIR = `
 struct Air { now: vec4<f32>, eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, back: vec4<f32>, view: vec4<f32>, sun: vec4<f32>, sunC: vec4<f32>, skyC: vec4<f32>, rings: vec4<f32>, wind: vec4<f32>, him: vec4<f32>,
-  sa: vec4<f32>, sb: vec4<f32>, sd: vec4<f32>, floor1: vec4<f32>, hill: vec4<f32>, dim: vec4<f32> } // sa, sb: across the picture from the sun and its corner; sd: 1 / its width, where it begins in depth, layers a metre; floor1: corner and width of the shade on the snow; dim: the light flat snow gets in the shade here, w: 1 where a high sun is what lights this place, 0 in the shade and under a low one
+  sa: vec4<f32>, sb: vec4<f32>, sd: vec4<f32>, floor1: vec4<f32>, hill: vec4<f32>, dim: vec4<f32> } // sa, sb: across the picture from the sun and its corner; sd: 1 / its width, where it begins in depth, layers a metre, how much every second handful stands for its neighbour too; floor1: corner and width of the shade on the snow; dim: the light flat snow gets in the shade here, w: 1 where a high sun is what lights this place, 0 in the shade and under a low one
 @group(0) @binding(0) var<uniform> A: Air;`;
 export const MAPS = (a, s) => `
 @group(0) @binding(${a}) var nearH: texture_2d<f32>; @group(0) @binding(${a + 1}) var wideH: texture_2d<f32>; @group(0) @binding(${s}) var round1: sampler;
@@ -67,8 +67,8 @@ export const fromSun = `${AIR}
 ${HELD}
 @group(0) @binding(1) var<storage, read> held: array<Held>; @group(0) @binding(2) var<storage, read> order: array<u32>;
 struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) layers: vec4<f32> }
-@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; let g = held[order[n] & 0xffffu]; let q = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; o.q = q; if (g.at.w <= 0.0 || g.how.z > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
-  let wide = max(g.at.w * 0.8, 1.6 / (A.sd.x * 128.0)); let c = ${CELLS}.0 * g.how.x / g.at.w; let much = (min(2.5, g.how.y) + min(2.5, 1.5 * c * c)) * 0.6 * pow(g.at.w / wide, 2.0) * (1.0 - g.how.z);
+@vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; let id = order[n] & 0xffffu; let g = held[id]; let q = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; o.q = q; if (g.at.w <= 0.0 || g.how.z > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
+  let wide = max(g.at.w * 0.8, 1.6 / (A.sd.x * 128.0)); let c = ${CELLS}.0 * g.how.x / g.at.w; let much = (min(2.5, g.how.y) + min(2.5, 1.5 * c * c)) * 0.6 * pow(g.at.w / wide, 2.0) * (1.0 - g.how.z) * select(1.0 + A.sd.w, 1.0 - A.sd.w, (id & 1u) == 1u);
   let x = (-dot(g.at.xyz, A.sun.xyz) - A.sd.y) * A.sd.z; o.layers = clamp(vec4<f32>(1.5, 2.5, 3.5, 9.0) - x, vec4<f32>(0.0), vec4<f32>(1.0)) * much;
   let at = (vec2<f32>(dot(g.at.xyz, A.sa.xyz) - A.sa.w, dot(g.at.xyz, A.sb.xyz) - A.sb.w) + q * wide) * A.sd.x; o.pos = vec4<f32>(at * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.5, 1.0); return o; }
 @fragment fn frag(v: V) -> @location(0) vec4<f32> { let r = dot(v.q, v.q); if (r >= 1.0) { discard; } return v.layers * (1.0 - r) * (1.0 - r) * 1.6; }`;

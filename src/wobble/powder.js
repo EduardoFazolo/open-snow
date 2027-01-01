@@ -7,6 +7,7 @@ import * as B from './bits.wgsl.js';
 // The snow that is thrown (see powder.wgsl.js): handfuls of crumbs, some of them only dust, and clots. Each remembers where, when and how fast it started; its way follows from that.
 // throw.js throws them. Here they are kept in two rings, put in order for the eye, and get their light and their shadow.
 const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8, // seconds after which nothing flies any more
+  PAIRS = 1000, // from so many handfuls on, up to twice as many, every second one takes over the shade of its neighbour
   FULL = 420, // so many handfuls near his eyes show all of their crumbs
   ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
@@ -40,6 +41,7 @@ export function aloft(s, v, wind, heavy, height, most = AIRBORNE) {
 /** How much of a handful that lies there is still drawn, 0..1: the newest and the nearest whole, then its crumbs shrink away, so that a place he rides again and again costs no more than any other. nth: how many newer ones lie round him, far: metres away. */
 export const lies = (nth, far) => { const k = Math.min(1, Math.max(0, (LYING - nth) / (LYING * 0.4))) * Math.min(1, Math.max(0, (24 - far) / 9)); return k * k * (3 - 2 * k); };
 export class Powder {
+  pairs = PAIRS;
   /** maps: { nearH, wideH, nearL, wideL, skies, crystals } */
   constructor(device, maps) {
     Object.assign(this, { device, maps });
@@ -111,7 +113,7 @@ export class Powder {
     }
     const some = l0 < 1e8 && o.sunny > 0.01 && sy > 0.01; this.shades = some; if (!some) { f.set([...a, 0, ...b, 0, 0, 0, 0, 0, 0, 0, 1, 0], 48); return; }
     const wide = 0.5, S = square([l0 - wide, l1 - wide], [h0 + wide, h1 + wide], SUN, box[2]), C = square([u0 - wide, u1 - wide], [v0 + wide, v1 + wide], CAST, now.size); box.splice(0, 3, ...S);
-    f.set([...a, S[0], ...b, S[1], 1 / S[2], l2 - 0.15, 4 / Math.max(0.8, h2 - l2 + 0.3), 1, ...C, 1], 48); now.corner.set(C[0] + home.x, 0, C[1] + home.y); now.size = C[2];
+    f.set([...a, S[0], ...b, S[1], 1 / S[2], l2 - 0.15, 4 / Math.max(0.8, h2 - l2 + 0.3), (this.twice = Math.min(1, Math.max(0, this.up / this.pairs - 1))), ...C, 1], 48); now.corner.set(C[0] + home.x, 0, C[1] + home.y); now.size = C[2];
   }
   #numbers(o) {
     const { f, home } = this, put = (i, ...v) => f.set(v, i * 4), y = Math.min(1, Math.max(0, o.sun[1] / 0.25)), high = y * y * (3 - 2 * y), [r, g, b] = o.sunC, grey = 0.3 * r + 0.6 * g + 0.1 * b, pale = 0.35 * (1 - high); // loose snow mixes a low sun with all the light round it
@@ -132,8 +134,9 @@ export class Powder {
     P.flyHandfuls.use(pass, [...lands, H.start, H.thrown, H.how, H.rest, H.seen]); pass.dispatchWorkgroups(Math.ceil(HANDFULS / 64));
     P.flyClots.use(pass, [...lands, C.start, C.thrown, C.rest, C.seen]); pass.dispatchWorkgroups(Math.ceil(CLOTS / 64)); pass.end();
     if (!this.shades) { this.up && !this.plain && this.#noShade(e); return; } this.plain = false;
-    this.inOrder.set(this.flying.subarray(0, this.up)); device.queue.writeBuffer(this.order, 0, this.inOrder, 0, this.up); // from the sun the order does not matter
-    const r = e.beginRenderPass({ label: 'powder from the sun', colorAttachments: [{ view: T.sun.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] }); P.fromSun.use(r, [A, H.seen, this.order]); r.draw(4, this.up); r.end();
+    let n = 0; for (let j = 0; j < this.up; j++) { const k = this.flying[j]; if (this.twice < 1 || !(k & 1)) this.inOrder[n++] = k; } // from the sun the order does not matter, and where thousands fly every second one, thrown a moment before its neighbour, throws the shade of both
+    device.queue.writeBuffer(this.order, 0, this.inOrder, 0, n);
+    const r = e.beginRenderPass({ label: 'powder from the sun', colorAttachments: [{ view: T.sun.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] }); P.fromSun.use(r, [A, H.seen, this.order]); r.draw(4, n); r.end();
     pass = e.beginComputePass({ label: 'powder shade' }); P.cast.use(pass, [A, maps.nearH, maps.wideH, round, T.sun, T.cast]); pass.dispatchWorkgroups(CAST / 8, CAST / 8); pass.end();
   }
   /** Without a sun nothing throws a shadow: the old one is wiped once. */

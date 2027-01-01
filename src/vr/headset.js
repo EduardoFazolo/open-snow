@@ -87,6 +87,7 @@ async function room(session) {
   }
 }
 
+const middle = list => Math.round(list.sort((a, b) => a - b)[list.length >> 1]);
 const PATIENCE = 40000; // milliseconds for the programs of two eyes; then it goes on with whatever there is
 
 /** told: gets what there is to say when it is over. */
@@ -95,7 +96,8 @@ function enter(game, hooks, session, space, screen, told) {
     loop = renderer.getAnimationLoop(), auto = renderer.frameAutoUpdate,
     pace = game.speed && new Pace(SHARP[game.graphics.get('sharp')]),
     pair = { left: hand(), right: hand() };
-  let last, request, riding, eyes, reset = false, ending = false, gone = false, placed = false, came = 0, asked = 0, begun = 0, pictures = 0, broken = 0, why = '';
+  let last, request, riding, eyes, reset = false, ending = false, gone = false, placed = false, came = 0, asked = 0, begun = 0, pictures = 0, broken = 0, why = '', waits = false;
+  const page = [], chip = []; // milliseconds of work in some of the pictures: so one sees afterwards which of the two was too slow
   const { device } = renderer.backend,
     // A piece of work the chip refuses is left out without a word, and with it the whole picture: black for ever, while the sound goes on.
     refused = e => { broken++; why ||= String(e.error?.message ?? e).split('\n')[0]; };
@@ -145,7 +147,7 @@ function enter(game, hooks, session, space, screen, told) {
     if (gone) return; // nothing can be drawn any more
     device.removeEventListener('uncapturederror', refused);
     const fps = pictures > 20 ? (pictures - 1) * 1000 / (last - begun) : 0;
-    told({ fault: why, fps, text: `${screen.name}, ${renderer.domElement.width} × ${renderer.domElement.height}, ${pictures} pictures` + (begun ? `, the first after ${((begun - came) / 1000).toFixed(1)} s` : ', none of the mountain') });
+    told({ fault: why, fps, text: `${screen.name}, ${renderer.domElement.width} × ${renderer.domElement.height}, ${pictures} pictures` + (begun ? `, the first after ${((begun - came) / 1000).toFixed(1)} s` : ', none of the mountain') + (chip.length > 2 ? `; each took the page ${middle(page)} ms, the chip ${middle(chip)} ms` : '') });
     if (request != null) session.cancelAnimationFrame(request);
     space.removeEventListener('reset', lostOrigin);
     try {
@@ -197,6 +199,7 @@ function enter(game, hooks, session, space, screen, told) {
         const headset = 1000 / (session.frameRate || 72), elapsed = last == null ? headset : t - last,
           dt = Math.min(0.1, Math.max(0, elapsed / 1000));
         last = t;
+        const started = performance.now();
         if (pace?.took(elapsed, { headset })) game.sharp(pace.share);
         renderer.updateFrame(dt);
         read(vr.head, pose.transform);
@@ -209,6 +212,12 @@ function enter(game, hooks, session, space, screen, told) {
         riding.look?.();
         placed = true;
         if (eyes.draw(pose, vr.seat, t)) begun ||= t, pictures++;
+        if (pictures % 20 === 19 && !waits) {
+          const sent = performance.now();
+          page.push(sent - started);
+          waits = true;
+          device.queue.onSubmittedWorkDone().then(() => { waits = false; chip.push(performance.now() - sent); }, () => {});
+        }
         if (pictures === 12) broken = 0;
         if (pictures > 12 && broken > 30) throw Error(why);
       }

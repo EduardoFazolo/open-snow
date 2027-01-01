@@ -190,10 +190,13 @@ export class Clouds {
     this.seen += Math.min(Math.max(goal - this.seen, -most), most);
     this.on.value = this.none ? 0 : this.seen;
     this.dirty = !!this.now && !this.none;
-    const turn = (this.uTurn.value = 1 - this.kept);
     this.uAmong.value = +!!(this.now && this.heaps.among(this.now, this.cam.position));
-    this.sheets.forEach((s, i) => ((s.mesh.visible = !!s.mesh.userData.held || (this.dirty && i === turn)), (s.mesh.count = this.uTiles.value.w * (this.uAmong.value ? CUTS.length : 1))));
     this.uMoved.value.set(this.moved[0], 0, this.moved[1]);
+    this.select();
+  }
+  select() {
+    const turn = (this.uTurn.value = 1 - this.kept);
+    this.sheets.forEach((s, i) => ((s.mesh.visible = !!s.mesh.userData.held || (this.dirty && i === turn)), (s.mesh.count = this.uTiles.value.w * (this.uAmong.value ? CUTS.length : 1))));
   }
   #pictures(depth) {
     const { many, device: d } = this,
@@ -233,8 +236,10 @@ export class Clouds {
       pack = [P[10], P[14]],
       sd = terrain.sunDir.value,
       { fresh } = this,
-      now = performance.now(),
-      vp = new THREE.Matrix4().set(1 / (tan * cam.aspect * WIDER), 0, 0, 0, 0, 1 / (tan * WIDER), 0, 0, 0, 0, 0, 1, 0, 0, -1, 0).multiply(cam.matrixWorldInverse); // without the tremble of the smoothing
+      now = cam.pictureTime ?? performance.now(),
+      x = cam.shiftX ?? 0, y = cam.shiftY ?? 0,
+      vp = new THREE.Matrix4().set(1 / (tan * cam.aspect * WIDER), 0, x / WIDER, 0, 0, 1 / (tan * WIDER), y / WIDER, 0, 0, 0, 0, 1, 0, 0, -1, 0).multiply(cam.matrixWorldInverse); // without the tremble of the smoothing
+    if (x || y) for (let i = 0; i < 3; i++) rays[2][i] += rays[0][i] * x + rays[1][i] * y;
     if (fresh) this.before.copy(vp);
     const swung = !this.stood || this.stood.distanceTo(cam.position) > 10 || [[-1, -1], [1, -1], [-1, 1], [1, 1]].some(([x, y]) => {
       const c = new THREE.Vector4(...[0, 1, 2].map(i => rays[2][i] + rays[0][i] * x + rays[1][i] * y), 0).applyMatrix4(this.before);
@@ -252,7 +257,7 @@ export class Clouds {
       ...this.before.elements, ...sd.toArray(), this.steps,
       ...pack, this.walks % 1024, many, w, h, turn % many, Math.floor(turn / many),
       terrain.air.value, terrain.pure.value, ...this.gone, +fresh, WIDER, 0, 0]));
-    H.tell(n, { sun: sd, ...this.light(), time: this.time, drift: this.drift });
+    if (!cam.secondEye) H.tell(n, { sun: sd, ...this.light(), time: this.time, drift: this.drift });
     this.moved.fill(0);
     if (walks) this.gone.fill(0), this.before.copy(vp);
     // A new sky is made in small steps (below), all of them at once only behind the loading screen: there each is a piece of its own, or a phone takes the chip for hung (src/onesend.js).
@@ -269,9 +274,9 @@ export class Clouds {
       ask = this.clocked && c && !c.busy, // only while a tool wants `ms`
       p = e.beginComputePass(ask ? { label: 'clouds', timestampWrites: { querySet: c.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : { label: 'clouds' }),
       making = atOnce || this.todo.length > 0;
-    for (const job of this.todo.splice(0, 1)) job(p); // one a picture, before anything of it is seen
+    if (!cam.secondEye) for (const job of this.todo.splice(0, 1)) job(p); // one a picture, before anything of it is seen
     // The sun creeps: one slice every fourth picture is enough, and one band of the ground's shade every second. When somebody turns the sky by hand, the light must keep up.
-    if (!making) {
+    if (!making && !cam.secondEye) {
       if (sd.distanceTo(this.sunWas) > 2e-5) this.hurry = H.slices;
       this.sunWas.copy(sd);
       const many = this.hurry > 0;
@@ -286,7 +291,7 @@ export class Clouds {
     const made = [I[last], I[last + 1], this.edge, I[mine], I[mine + 1], I[mine + 2]];
     if (walks) this.#run(p, this.P.gather, [this.F, I[0], I[1], ...made], [cols, rows]), (this.kept = 1 - this.kept);
     else this.#run(p, this.P.between, [this.F, ...made], [cols, rows]);
-    const look = !this.asking && !this.todo.length && this.count % 5 === 0;
+    const look = !cam.secondEye && !this.asking && !this.todo.length && this.count % 5 === 0;
     if (look) H.above(p, this.told);
     p.end();
     if (ask) {
@@ -312,7 +317,7 @@ export class Clouds {
         this.asking = false;
       });
     }
-    this.count++;
+    if (!cam.secondEye) this.count++;
     this.fresh = false;
   }
   /** Sunlight that comes through to the eye, 0..1. */

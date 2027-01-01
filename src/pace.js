@@ -16,14 +16,16 @@ export class Pace {
   }
   get share() { return this.steps[this.level]; }
   /** One picture that took ms. period: how long one has to take at least, when he set a limit. Answers 'down', 'up' or nothing. */
-  took(ms, { period = 0 } = {}) {
+  took(ms, { period = 0, headset = 0 } = {}) {
     if (ms > 250 || ms < 2) return;
     this.best = Math.min(this.best * 1.0004, Math.max(ms, 6));
     if ((this.wait -= ms / 1000) > 0) return;
     this.mean = this.mean ? this.mean + (Math.min(ms, 40) - this.mean) / 30 : ms;
     this.since++;
-    const goal = Math.max(SLOW, this.best * 1.2, period * 1.2), // a screen of 60 Hz never shows more
-      room = this.level < this.first ? goal * 0.96 : Math.max(this.best > 14 ? this.best * 1.05 : FAST, period * 1.05);
+    // An XR session tells us its refresh rate. If we miss every other refresh we must
+    // not mistake those half-rate pictures for the full speed of a slower screen.
+    const goal = headset ? headset * 1.06 : Math.max(SLOW, this.best * 1.2, period * 1.2),
+      room = headset ? headset * 1.015 : this.level < this.first ? goal * 0.96 : Math.max(this.best > 14 ? this.best * 1.05 : FAST, period * 1.05);
     this.slow = this.mean > goal ? this.slow + 1 : Math.max(this.slow - 1, 0);
     this.quick = this.mean < room ? this.quick + 1 : Math.max(this.quick - 2, 0);
     if (this.since > HELD) this.patience = AT_ONCE;

@@ -99,7 +99,7 @@ export class UI {
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement) return void (this.locked = document.pointerLockElement);
       if (this.wheel.on) return this.wheel.close(); // that Escape was meant for the wheel
-      if (this.mode === 'ride' && !this.sight.on && !this.play.replaying && !this.play.manual && !this.play.hands?.busy) this.#pause();
+      if (this.mode === 'ride' && !this.sight.on && !this.play.replaying && !this.play.manual && !this.play.hands?.busy) this.pause();
     });
     this.#index();
     settings.on('sound.off', off => {
@@ -114,6 +114,7 @@ export class UI {
     this.show('title');
   }
   #do(act) {
+    if (this.headset && (act === 'map' || act === 'view' || act === 'gear')) return;
     const { play, mode } = this,
       riding = mode === 'ride' && !this.sight.on;
     if (act === 'weather' && !play.replaying && mode !== 'library') {
@@ -133,7 +134,7 @@ export class UI {
       this.#explain();
     }
     if (!riding) return;
-    if (act === 'pause') this.#pause();
+    if (act === 'pause') this.pause();
     if (act === 'view') play.toggleView();
     if (act === 'gear') this.wheel.ask();
     if (act === 'lift') play.toggleLift();
@@ -241,7 +242,7 @@ export class UI {
     this.play.motors.stop();
     if (this.mode !== 'ride' || this.play.replaying || this.play.manual) return;
     this.lost = true;
-    if (!this.sight.on) this.#pause(); // on the way down: as soon as he is there
+    if (!this.sight.on) this.pause(); // on the way down: as soon as he is there
   }
   /** The sound engine is there: the screens get their own voice in it. */
   join(sound) {
@@ -363,7 +364,8 @@ export class UI {
     if (this.#home?.from === 'title') return this.#toTitle();
     this.#dive(false);
   }
-  #pause() {
+  pause() {
+    if (this.headset) return this.headset.end();
     const far = this.#far,
       { play } = this;
     this.#keep();
@@ -438,7 +440,7 @@ export class UI {
     if (this.mode === 'ride') {
       this.play.paused = false;
       this.play.stats.age = 0; // now he can read what the keys do
-      if (this.lost) this.#pause();
+      if (this.lost) this.pause();
     }
   }
   /** Before the ride moves on: while the camera is still coming down he waits, for the last bit he is already on his way. */

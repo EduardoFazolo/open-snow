@@ -504,6 +504,12 @@ export class WobbleSnow {
     const size = renderer.getDrawingBufferSize((this.size2 ??= new THREE.Vector2())).multiplyScalar(this.share).round(), w = Math.max(8, size.x), h = Math.max(8, size.y), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
     const e = device.createCommandEncoder(), flying = this.layers.filter(l => l.flies),
       eye = { eye: cam.position, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], tanX: tanY * cam.aspect, tanY, w, h, depth, P10: P[10], P14: P[14], mark: has(scene.renderTarget.textures[0]), shutter: this.shutter.value };
+    // Off-centre lenses. The flying layers project by taking a dot product with each row.
+    if (cam.pictureTime != null) eye.pictureTime = cam.pictureTime;
+    if (cam.shiftX || cam.shiftY) for (let i = 0; i < 3; i++) {
+      eye.right[i] += eye.back[i] * eye.tanX * cam.shiftX;
+      eye.up[i] += eye.back[i] * eye.tanY * cam.shiftY;
+    }
     let some = []; // what is to be seen from here: from high up there may be nothing, and then no empty picture is drawn
     if (flying.length) {
       const pass = e.beginComputePass({ label: 'air seen' });

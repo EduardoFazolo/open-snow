@@ -91,10 +91,17 @@ import { SnowState } from './snow/state.js';
 const q = new URLSearchParams(location.search),
   none = new ArrayBuffer(0);
 let files = mapFiles();
+const pretend = q.get('vr') === 'pretend' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+if (pretend) (await import('../tools/vr/pretend.js')).pretend({ gpu: !q.has('gl'), manual: q.has('test') });
+const headset = () => navigator.xr?.isSessionSupported('immersive-vr').catch(() => false),
+  supported = headset();
+let xrGPU = !!window.XRGPUBinding && !!(await supported);
 // The maps come in (src/maps.js), and meanwhile the graphics chip begins: it can make programs beside all else.
 // The ground reads many maps: up to 47 textures. The M3 Pro allows 48.
-const chip = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null),
-  textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 48)),
+const adapter = xr => navigator.gpu?.requestAdapter({ powerPreference: 'high-performance', ...(xr && { xrCompatible: true }) }).catch(() => null);
+let chip = await adapter(xrGPU);
+if (!chip && xrGPU) chip = await adapter(xrGPU = false); // a headset that takes WebGL can still show the finished picture
+const textures = Math.max(24, Math.min(chip?.limits.maxSampledTexturesPerShaderStage ?? 24, 48)),
   most = (name, want) => Math.min(want, chip?.limits[name] ?? want); // a phone's chip may allow less: asked for more than it has, it gives nothing at all
 if (!chip) {
   opening.cannot();
@@ -109,7 +116,9 @@ const renderer = new THREE.WebGPURenderer({
 });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 0.5;
+renderer.xr.enabled = xrGPU; // three asks for its own adapter in init
 await renderer.init();
+renderer.xr.enabled = false; // the game's own passes draw the two eyes
 graphics.slim = renderer.hasFeature('texture-formats-tier1');
 able.smooth = renderer.hasFeature('float32-filterable');
 renderer.backend.device.lost.then(({ reason }) => reason !== 'destroyed' && !q.has('test') && opening.lost());
@@ -743,7 +752,7 @@ export function frame() {
   first();
   second();
 }
-function first() {
+function first(rows) {
   if (replay.busy) return;
   tick.value = (tick.value + 1) % 61;
   terrain.tick.value = tick.value;
@@ -767,7 +776,7 @@ function first() {
   castShadow();
   resort.forest.choose(renderer, cam);
   stones.choose(renderer, cam);
-  terrain.lens(cam, innerHeight * renderer.getPixelRatio() * view.getResolutionScale());
+  terrain.lens(cam, (rows ?? innerHeight * renderer.getPixelRatio()) * view.getResolutionScale());
   terrain.follow(
     play.walking || play.ride || ui.mode === 'title' || q.has('fixed')
       ? cam.position
@@ -776,13 +785,16 @@ function first() {
   );
   terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
 }
-function second() {
+function second(eye = cam) {
   if (replay.busy) return;
-  dome.position.copy(cam.position);
+  dome.position.copy(eye.position);
   dome.updateMatrixWorld();
-  terrain.camera(cam);
-  terrain.mark(scene);
+  if (eye === cam) {
+    terrain.camera(cam);
+    terrain.mark(scene);
+  }
   picture();
+  if (eye !== cam) return; // both eyes go in one sending
   flight?.seal();
   renderer.backend.device.queue.submit([]); // all of it goes now, in one (src/onesend.js)
 }
@@ -1075,7 +1087,7 @@ if (q.has('test')) curtain();
 if (q.has('test')) ui.show('ride');
 // With pictures in between (src/between.js): one is worked out from the last while the next real one is begun, then that is finished and shown.
 let half = 0, // 0: nothing begun, 1: a real picture is half done, 2: it is shown
-  since = 0;
+  since = 0, last, due = 0;
 /** The next picture he sees, dt seconds after the last one. */
 game.next = dt => {
   const doubled = between?.on && !replay.player;
@@ -1110,9 +1122,8 @@ if (!q.has('test')) {
     if (!speed || document.hidden) return;
     if (speed.took(ms, { period })) sharp(speed.share);
   };
-  let last = performance.now(),
-    period = 0, // milliseconds a picture has at least, when he set a limit
-    due = 0;
+  last = performance.now();
+  let period = 0; // milliseconds a picture has at least, when he set a limit
   graphics.on('limit', n => (period = n ? 1000 / n : 0));
   // Another sharpness begins in the middle again.
   size.renewed = () => {
@@ -1173,7 +1184,32 @@ if (!q.has('test'))
     history.replaceState(
       null,
       '',
-      `?${address}at=${p.x.toFixed(1)},${p.z.toFixed(1)},${h.toFixed(0)}${w ? ',walk' : ''}&hour=${day.hour.toFixed(2)}`,
+      `?${address}at=${p.x.toFixed(1)},${p.z.toFixed(1)},${h.toFixed(0)}${w ? ',walk' : ''}&hour=${day.hour.toFixed(2)}${pretend ? '&vr=pretend' : ''}`,
     );
   }, 2000);
+if (navigator.xr) {
+  const hooks = { first, second, newSnow, whole, reset() {
+    half = since = due = 0;
+    between.ready = false;
+    last = performance.now();
+    fps.clear();
+  } };
+  if (pretend && q.has('test')) game.stereo = hooks;
+  let button, check;
+  const refresh = async available => {
+    check = available;
+    const yes = await available;
+    if (yes && !button) {
+      const { offer } = await import('./vr/headset.js');
+      button ??= offer(game, hooks, xrGPU);
+    }
+    if (check === available) button?.(yes);
+  };
+  navigator.xr.addEventListener('devicechange', () => refresh(headset()));
+  const ready = refresh(supported);
+  if (pretend) {
+    await ready;
+    if (!q.has('test')) ui.$('vr').click();
+  }
+}
 game.ready = true;

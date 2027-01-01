@@ -91,5 +91,18 @@ export default defineConfig({
     ],
   },
   server: { watch: { ignored: ['**/shots/**', '**/online/**'] } }, // what the tools write: thousands of files no page needs to hear of
-  build: { target: 'esnext', rolldownOptions: { input: ['index.html', 'lab.html', 'home.html', 'map.html'] } },
+  build: {
+    target: 'esnext',
+    rolldownOptions: {
+      input: ['index.html', 'lab.html', 'home.html', 'map.html'],
+      // The lazy headset also imports these parts of the ordinary game. Letting the
+      // bundler split them again made four more requests even without a headset.
+      output: { codeSplitting: { groups: [
+        { name: 'three', test: /\/(?:three\/build\/three\.webgpu|src\/shared)\.js$/ },
+        // Follow no imports here. The run colours read the mountain, shared with
+        // the other pages, which must never pull in the game or three.js.
+        { name: 'ride', test: /\/src\/(?:moved|settings|graphics|pace|motion\/(?:carrier|skeleton)|crafts\/sums|ui\/(?:pages|level)|pads|signs)\.js$/, includeDependenciesRecursively: false },
+      ] } },
+    },
+  },
 });

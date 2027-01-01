@@ -1518,7 +1518,7 @@ export class TerrainView {
     // How much of the sun things keep from every dot of the ground (src/shades.js), first of all the rider and whatever stands in the sun's own pictures: read there, the paint of the ground has three pictures fewer to read (48 are all a chip may have).
     this.shades = new Shades(() => { const d = depthAt.load(here).r.toVar(); d.lessThanEqual(0).discard(); return spotOf(d); });
     const shape1 = this.shape.updateBefore.bind(this.shape);
-    this.shape.updateBefore = frame => { shape1(frame); this.shades.draw(frame.renderer, cam, this.shape.renderTarget); };
+    this.shape.updateBefore = frame => { shape1(frame); this.shades.draw(frame.renderer, this.shape.camera, this.shape.renderTarget); };
     const his = this.shades.program(wp => {
       const sh = this.shadowMat.mul(vec4(wp, 1)).xy.toVar(), up = dot(this.riderEye.sub(wp), this.sunDir).toVar(), dist = length(wp.sub(cameraPosition)).toVar(),
         side = max(abs(sh.x.sub(0.5)), abs(sh.y.sub(0.5))).toVar(),
@@ -1582,7 +1582,7 @@ export class TerrainView {
     // Where the ground is even, half of it rests in every picture, and three quarters where it is quite smooth, in blocks of 2 x 2 points (smaller ones save nothing: the chip always paints four at a time).
     // A resting point only says where it is and how it moves; its colour is the one the smoothing knows from before (src/taau.js), and one of the next pictures paints it.
     // Whatever was not to be seen one picture ago is painted at once.
-    this.resting = aa => {
+    this.resting = (aa, weight) => {
       const m = flat(), { previousDepthNode: old, previousCameraViewMatrix: eye, previousCameraProjectionMatrix: lens, previousCameraProjectionMatrixInverse: back } = aa._reprojection, spot = spotOf(depthAt.load(here).r).toVar(), detail = texture(aa._resolveRenderTarget.texture);
       Object.assign(m, { depthWrite: false, depthFunc: THREE.AlwaysDepth, stencilFunc: THREE.EqualStencilFunc, stencilZPass: THREE.ZeroStencilOp });
       m.colorNode = Fn(() => {
@@ -1595,7 +1595,8 @@ export class TerrainView {
         d.lessThanEqual(0).or(gap.greaterThan(v.z.negate().mul(0.03).add(0.05))).discard();
         if (looks.many) floatBitsToUint(d).bitAnd(1).equal(1).discard(); // something that moves by itself stood there (src/looks.js), and has gone on
         const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.abs().fract().div(0.98).pow2().toVar();
-        rough.greaterThan(aa.rests.calm).or(rough.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
+        const need = weight ? weight(rough) : rough;
+        need.greaterThan(aa.rests.calm).or(need.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
         return vec3(0);
       })();
       m.outputNode = vec4(0, 0, 0, -1000);

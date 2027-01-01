@@ -66,7 +66,7 @@ export class Glare {
     // The sun is far too bright for a lens. Behind him, out of the picture or under the horizon there is nothing to do.
     const u = (x / z) * 0.5 + 0.5, v = 0.5 - (y / z) * 0.5, ahead = z > 0.01 && Math.abs(u - 0.5) < 0.62 && Math.abs(v - 0.5) < 0.62 && sun > 0.001 && sunColor.length() > 2e-3;
     this.sunAt.value.set(ahead ? u : 0, ahead ? v : 0, h / w, ahead ? 1 - 0.96 * night : 0); this.sunColor.value.copy(sunColor).multiplyScalar(o.scale); // the moon does not burn out
-    const now = performance.now(), dt = Math.max(o.dt, Math.min(0.1, (now - (this.last ?? now)) / 1000)); this.last = now; // the eye also moves while he stands still: over the map, in a pause
+    const now = view.pictureTime ?? performance.now(), dt = Math.max(o.dt, Math.min(0.1, (now - (this.last ?? now)) / 1000)); this.last = now; // the eye also moves while he stands still: over the map, in a pause
     if (ahead) {
       device.queue.writeBuffer(this.S, 0, new Float32Array([u, v, h / w, Math.min(1, sun), this.shown ? 1 - Math.exp(-dt * 20) : 1, 0, 0, 0]));
       pass.setPipeline(this.peek.pipe); pass.setBindGroup(0, this.peek.group(device, [this.S, view.depth, this.open])); pass.dispatchWorkgroups(1);

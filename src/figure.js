@@ -57,6 +57,7 @@ import {
 const X = new THREE.Vector3(1, 0, 0),
   Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
+const SHAFT = 26; // the two free bones before the belly, the shin expressed in boot coordinates
 const PART = b => (b === 0 ? 0 : b === 1 || b === 2 ? 4 : b === 3 || b === 5 || b === 13 ? 2 : b === 15 ? 5 : b === 11 || b === 12 || b >= 18 ? 3 : 1); // of PARTS in wardrobe.js, by bone
 const HANDS = b => b === 11 || b === 12 || (b >= 18 && b <= 25);
 /** tips: fingers bend in the middle too (bones from TIP on, for the drawn rider only). outfit: from the wardrobe. thin: the lighter triangles of tools/rider/thin.mjs, for riding distance and for the shadow. */
@@ -120,6 +121,15 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     indices[i * 4 + 1] = data[j + 10];
     weights[i * 4] = 1 - data[j + 11];
     weights[i * 4 + 1] = data[j + 11];
+    if (tips && (data[j + 9] === FOOT || data[j + 9] === FOOT + 1) && data[j + 10] === data[j + 9]) {
+      // The boot bends at the ankle. A sharp switch to the shin stretched the tongue into points.
+      // A stiff tongue travels only part of the angle. Letting it reach the full
+      // turn could fold its laces back over themselves in a deep crouch.
+      const high = 0.45 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.125, 0.243);
+      indices[i * 4 + 1] = SHAFT + data[j + 9] - FOOT;
+      weights[i * 4] = 1 - high;
+      weights[i * 4 + 1] = high;
+    }
     if (tips && data[j + 9] >= 18 && data[j + 9] < 26) {
       const far = THREE.MathUtils.smoothstep(-sewn[j + 1], 0.119, 0.141);
       indices[i * 4 + 1] = TIP + data[j + 9] - 18;
@@ -184,8 +194,10 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     // Seat and upper trousers lie flat under the jacket, or they would bulge through it when he folds.
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
     if (under) for (let k = 0; k < 3; k++) data[j + k] -= under * data[j + 3 + k];
-    const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10], far = Math.hypot(x, z);
-    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17 || (part === 14 && tile !== 3 && y < 0.46)); // the pulls go with the jacket. The collar folds over it and must keep one set of coordinates throughout
+    const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10];
+    // The whole hem and its turned lining follow the same net right up
+    // to the inner ring which hugs the shin (both bones the same).
+    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (tile === 0 && pair !== part && y < 0.09)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17 || (part === 14 && tile !== 3 && y < 0.46)); // the pulls go with the jacket. The collar folds over it and must keep one set of coordinates throughout
     if (cloth > 0) {
       // Patches and seams lie a little prouder than modelled, or a fold below would show through.
       if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];
@@ -778,11 +790,16 @@ export class Figure {
     this.#thumbs();
     const B = this.bones[BOARD];
     for (let i = 0; i < 2; i++) {
-      const o = this.bones[BIND + i];
-      if (this.skiing) { // a boot that stands on the shin holds the trousers off, no binding
-        const s = this.bones[SHIN + 2 * i];
+      const o = this.bones[BIND + i], s = this.bones[SHIN + 2 * i];
+      if (!this.skiing) {
+        const boot = this.bones[SHAFT + i];
+        boot.quaternion.copy(s.quaternion);
+        boot.position.copy(s.position).sub(axis.copy(AT.ankle).applyQuaternion(s.quaternion));
+      }
+      if (this.skiing || this.bare) { // On foot without a board, its invisible binding once pulled the leg sideways.
+        // Only the shaft of the boot stands inside the trousers. The soft boot's tube is offset for its highback.
         o.quaternion.copy(s.quaternion);
-        o.position.set(0, -0.14, 0).applyQuaternion(s.quaternion).add(s.position);
+        o.position.set(this.skiing ? 0 : 0.048, -0.14, 0).applyQuaternion(s.quaternion).add(s.position);
         continue;
       }
       o.position.copy(AT.binding[i]).applyQuaternion(B.quaternion).add(B.position);

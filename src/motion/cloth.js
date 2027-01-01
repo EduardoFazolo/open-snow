@@ -25,7 +25,7 @@ export function trunk(y, chest = smooth(y, -0.075, 0.145)) {
 }
 
 // The cut of each piece: [height, half width along the toes, half width along the board, middle] as in tools/rider/model.py, on the bones it hangs on.
-const LEG = [[0.045, 0.085, 0.083, 0], [0.105, 0.097, 0.089, 0], [0.22, 0.086, 0.082, 0], [0.36, 0.092, 0.087, 0.004], [0.423, 0.103, 0.089, 0.008], [0.51, 0.095, 0.092, 0], [0.683, 0.101, 0.094, 0], [0.755, 0.091, 0.081, 0], [0.81, 0.071, 0.065, 0], [0.86, 0.05, 0.041, 0]];
+const LEG = [[0.045, 0.087, 0.078, 0], [0.069, 0.093, 0.084, 0], [0.107, 0.091, 0.083, 0], [0.165, 0.082, 0.076, -0.003], [0.233, 0.078, 0.073, -0.008], [0.277, 0.078, 0.071, -0.006], [0.344, 0.071, 0.067, 0.002], [0.388, 0.077, 0.07, 0.008], [0.422, 0.085, 0.072, 0.012], [0.46, 0.081, 0.072, 0.008], [0.511, 0.079, 0.074, 0.002], [0.61, 0.091, 0.084, 0], [0.699, 0.098, 0.091, 0], [0.755, 0.091, 0.081, 0], [0.81, 0.071, 0.065, 0], [0.86, 0.05, 0.041, 0]];
 const SLEEVE = [[0, 0.048, 0.046, 0], [0.038, 0.059, 0.053, 0], [0.085, 0.065, 0.056, 0], [0.16, 0.072, 0.061, 0], [0.267, 0.088, 0.072, -0.009], [0.36, 0.079, 0.066, 0], [0.423, 0.082, 0.065, 0], [0.485, 0.086, 0.068, -0.004], [0.522, 0.084, 0.064, -0.008], [0.55, 0.074, 0.056, -0.011], [0.59, 0.015, 0.014, -0.011]];
 const COAT = [[-0.103, 0.143, 0.196, -0.005], [-0.08, 0.161, 0.213, -0.009], [-0.033, 0.169, 0.219, -0.013], [0.06, 0.162, 0.209, -0.008], [0.17, 0.147, 0.19, -0.003], [0.244, 0.145, 0.199, -0.008], [0.315, 0.141, 0.231, -0.014], [0.366, 0.131, 0.252, -0.017], [0.395, 0.123, 0.249, -0.019], [0.422, 0.114, 0.238, -0.018], [0.451, 0.105, 0.219, -0.014], [0.474, 0.096, 0.189, -0.011], [0.494, 0.09, 0.15, -0.005], [0.53, 0.07, 0.112, 0]];
 // The hood lies on his back as a flat bag, open at the top.
@@ -39,7 +39,9 @@ const over = y => { let i = 1; while (i < OVER.length - 1 && OVER[i][0] < y) i++
 export const PIECES = [
   ...[3, 5].map((b, i) => ({
     name: 'leg' + i, U: 12, R: 13, y0: 0.045, y1: 0.86, cut: LEG, bone: b, share: between(b, b + 1, 0.31, 0.53), own: 4, wide: 1.08, long: 1.1,
-    press: 1.4, hold: y => 0.004 + 0.06 * (1 - smooth(y, 0.045, 0.13)) + 0.996 * smooth(y, 0.7, 0.8), free: y => 0.05 + 0.06 * smooth(y, 0.06, 0.2) - 0.08 * smooth(y, 0.46, 0.64), soft: 0.1,
+    press: 1.4, hold: y => 0.014 + 0.065 * (1 - smooth(y, 0.045, 0.13)) + 0.986 * smooth(y, 0.7, 0.8),
+    // Keep the taper on the calf, with room for the cloth to gather behind a flexed knee.
+    free: y => 0.041 + 0.018 * smooth(y, 0.06, 0.2) - 0.031 * smooth(y, 0.28, 0.55) + 0.065 * exp(-(((y - 0.41) / 0.095) ** 2)), soft: 0.1,
     tubes: [[b, -0.04, 0.1, 0.09, 0.084, 0.084, 0.08, 0], [b, 0.08, 0.42, 0.058, 0.056, 0.063, 0.06, 0], [b + 1, 0.4, 0.86, 0.064, 0.062, 0.088, 0.084, 0], [29 + i, 0.1, 0.3, 0.108, 0.086, 0.104, 0.074, -0.048]], // the last: the back of the binding and the tongue of the boot
   })),
   ...[7, 9].map((b, i) => ({
@@ -142,7 +144,9 @@ export class Cloth {
   }
   /** What the trousers hang over: soft boots in their bindings, or ski boots, round which their legs are drawn in (`OVER`). */
   boots(hard) {
-    for (let i = 0; i < 2; i++) this.tubes[i][3] = hard ? [29 + i, 0.1, 0.31, 0.088, 0.066, 0.084, 0.068, -0.006] : PIECES[i].tubes[3];
+    // The strap and the liner reach 0.216 m over the ankle. Allow a fold
+    // of cloth over them as well, or they poke through the back of the leg.
+    for (let i = 0; i < 2; i++) this.tubes[i][3] = hard ? [29 + i, 0.1, 0.38, 0.091, 0.071, 0.106, 0.078, -0.006] : PIECES[i].tubes[3];
     if (this.hard !== hard) Object.assign(this, this.cuts[+hard], { hard, fresh: true });
   }
   /** Cut the nets for an outfit of the wardrobe: its name, or the outfit itself. */
@@ -229,6 +233,15 @@ export class Cloth {
     });
     const { hold, free } = this;
     this.cuts = [{ rest: Float64Array.from(L), tall, broad, hold, free }, { rest: Float64Array.from(H), tall: high, broad: broad.map((v, i) => v / slim[i]), hold: hold.map((v, i) => (slim[i] < 1 ? 0.3 * v : v)), free: free.map((v, i) => v + 0.15 * (1 - slim[i])) }];
+    // Only a board has a highback to slip over. Leave room for the cloth to
+    // slide off it while getting up from a fall. The ski boot holds it close.
+    for (let g = 0; g < 2; g++) {
+      const { base, R, U, y0, y1 } = PIECES[g];
+      for (let r = 0; r < R; r++) {
+        const y = y0 + (y1 - y0) * r / (R - 1), ease = 0.05 * exp(-(((y - 0.135) / 0.09) ** 2));
+        for (let i = base + r * U; i < base + (r + 1) * U; i++) free[i] += ease;
+      }
+    }
     this.hard ??= false;
     Object.assign(this, this.cuts[+this.hard], { at, who, share, a: Int32Array.from(A), b: Int32Array.from(B), pull: Float64Array.from(S), push: Float64Array.from(C) });
     this.wa = Float64Array.from(A, (i, e) => (this.hold[i / 3] > 0.99 ? 0 : this.hold[B[e] / 3] > 0.99 ? 1 : 0.5));

@@ -99,7 +99,7 @@ export const OUTFITS = {
   // Colours as cloth really has them: the strongest orange gives back half of the red light, a dark cloth 3 %. The paint of the model is far lighter: in the sun it burnt out, jacket like neon, trousers like foil.
   own: {
     jacket: { cut: jacket(), fabric: 'shell', main: '#bd4819', patch: '#a53d15', lining: '#26282b', zip: '#8f8a7c' },
-    trousers: { cut: trousers(), fabric: 'twill', main: '#25272c', patch: '#1f2125', seams: '#1a1b1e' },
+    trousers: { cut: trousers({ wide: 0.01, hem: 0.002, knee: 0.005, long: 0.002, spare: 0.03, stack: 0.2 }), fabric: 'twill', main: '#25272c', patch: '#1f2125', seams: '#1a1b1e' },
     gloves: { fabric: 'leather', main: '#26282b', palm: '#1d1e20', cuff: '#34373a' },
     boots: { main: '#26282c', sole: '#1d1e20' },
     // What he goes on when he skis: which ski and poles (src/motion/skigear.js), how they are painted, and his other boots.

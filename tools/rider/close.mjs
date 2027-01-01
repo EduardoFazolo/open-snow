@@ -1,4 +1,4 @@
-// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view[:hour]][,...]   view = near|side|front|back|low|game|first|chest|rear. DPR=2 STILLS=<folder> saves the individual pictures. QUERY='&day=clear'. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
+// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view[:hour]][,...]   view = near|side|front|back|low|game|first|chest|rear|knees. WEAR=skis for the same scenes on skis. DPR=2 STILLS=<folder> saves the individual pictures. QUERY='&day=clear'. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -56,7 +56,7 @@ try {
   for (const { scene: name, shots, view } of wanted) {
     const s = SCENES[name];
     await p.evaluate(() => { window.filmTime = undefined; });
-    await p.evaluate(async (s, keys, view, shaky, outfit, D, aim, bare, head) => {
+    await p.evaluate(async (s, keys, view, shaky, outfit, D, aim, bare, head, craft) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
       g.ui.show('ride');
       P.figure.outfit(outfit);
@@ -65,15 +65,18 @@ try {
       g.setHour(s.hour ?? 11.5);
       g.terrain.light(g.sky, g.renderer, true);
       P.walking && P.toggleWalk();
-      if (P.first !== (view === 'first')) P.toggleView();
+      if (P.first !== (view === 'first' || view === 'knees')) P.toggleView();
+      if (craft && P.rider.craft.name !== craft) {
+        P.start(x, z, (h * Math.PI) / 180, 0);
+        P.wear(craft);
+      }
       P.start(x, z, (h * Math.PI) / 180, v);
       window.turns = (t, half) => ((t % half) < 0.12 ? 0 : (t / half) % 2 < 1 ? 1 : -1);
-      window.filmLook = null;
       const K = (0, eval)('(' + keys + ')'), S = shaky && (0, eval)('(' + shaky + ')');
       P.rider.stumble = 0;
       let t = 0, done = false;
       window.tickFilm = async (dt, draw, view) => {
-        if (P.first !== (view === 'first')) P.toggleView();
+        if (P.first !== (view === 'first' || view === 'knees')) P.toggleView();
         if (head) ((P.pitch = head[0]), (P.yaw = head[1]), (P.idle = 0));
         Object.assign(P.rider.input, { steer: 0, tuck: 0, brake: 0, jump: false, pitch: 0 }, K(t));
         if (s.fall && !done && t >= s.fall.t) {
@@ -100,8 +103,19 @@ try {
         if (s.hold && P.rider.grounded) P.rider.vel.multiplyScalar(1 + (s.hold / Math.max(P.rider.vel.length(), 1) - 1) * Math.min(1, 3 * dt));
         t += dt;
         const c = g.cam, F = P.figure, at = F.ragdoll?.active ? F.ragdoll.center : P.at;
-        if (P.walking && view !== 'game' && view !== 'first') ((F.mesh.material = F.exterior), (F.seen = true));
-        if (view !== 'game' && view !== 'first') {
+        if (view === 'knees') {
+          // Inspect all cloth from the real eye. Looking down the run can otherwise hide the trousers.
+          F.mesh.material = F.exterior;
+          F.eye(c.position);
+          const forward = new g.THREE.Vector3(1, 0, 0).applyQuaternion(F.world[14].q).setY(0).normalize();
+          const knee = i => new g.THREE.Vector3(0, 0.42, 0).applyQuaternion(F.world[i].q).add(F.world[i].p);
+          const target = knee(3).lerp(knee(5), 0.5).addScaledVector(forward, 0.1);
+          c.up.copy(forward);
+          c.lookAt(target);
+          c.up.set(0, 1, 0);
+        }
+        if (P.walking && view !== 'game' && view !== 'first' && view !== 'knees') ((F.mesh.material = F.exterior), (F.seen = true));
+        if (view !== 'game' && view !== 'first' && view !== 'knees') {
           const d = (window.filmDir ??= P.rider.vel.clone());
           d.lerp(P.rider.vel.clone().setY(0), F.ragdoll?.active ? 0 : 0.04);
           const f = d.clone().setY(0).normalize(), side = new g.THREE.Vector3(-f.z, 0, f.x);
@@ -132,7 +146,7 @@ try {
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 3, view);
       g.terrain.light(g.sky, g.renderer, true);
-    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D, process.env.AIM ? [+process.env.AIM, +(process.env.UP ?? 0)] : null, !!process.env.BARE, process.env.PITCH ? [+process.env.PITCH, +(process.env.YAW ?? 0)] : null);
+    }, { ...s, keys: null, stumble: null }, s.keys.toString(), view, s.stumble?.toString(), process.env.OUTFIT ?? 'own', D, process.env.AIM ? [+process.env.AIM, +(process.env.UP ?? 0)] : null, !!process.env.BARE, process.env.PITCH ? [+process.env.PITCH, +(process.env.YAW ?? 0)] : null, process.env.WEAR);
     for (const [when, how, hour] of shots) {
       await p.evaluate(async ({ when, how, from, hour }) => {
         if (hour) game.setHour(hour);

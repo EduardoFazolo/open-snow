@@ -83,7 +83,9 @@ for s in [-1,1]:
     # Closed upper. The vamp turns up into the tongue at the instep.
     # Use matching rings on the rand and upper to avoid exposed open strips.
     def footform(x,y,z,a,b):
-        return x,y+.011*max(0,cos(a))**7,z*(1-.12*exp(-((x+.035)/.051)**2)),b
+        toe=max(0,cos(a))**7
+        taper=max(0,min(1,(x-.066)/.045))*max(0,min(1,(y-.08)/.035))
+        return x,y+.011*toe-.012*taper,z*(1-.12*exp(-((x+.035)/.051)**2)),b
     outsole=[(.055,.143,.064,.003,0),(.061,.148,.068,.003,0),(.071,.149,.069,.003,0),(.075,.147,.068,.003,0)]
     loft(shadow,[(.055,0,0,0,0)]+outsole+[(.076,0,0,0,0)],40,.7,footform)
     for k in range(13):
@@ -100,10 +102,10 @@ for s in [-1,1]:
     for y,rx,rz in [(.082,.149,.069),(.113,.14,.067)]:
         cord(ink,[footform(.003+rx*signed(cos(a),.7),y,rz*signed(sin(a),.7),a,1)[:3]
                   for a in [tau*i/40 for i in range(41)]],.00145,5)
-    loft(ink,[(.124,.032,.032,.084,0),(.134,.033,.043,.078,0),(.145,.026,.047,.053,0),
+    loft(ink,[(.115,.032,.032,.084,0),(.129,.033,.043,.078,0),(.145,.026,.047,.053,0),
               (.163,.019,.05,.041,0),(.199,.018,.049,.036,0),(.22,.015,.043,.038,0),
               (.23,.01,.041,.037,0),(.232,0,0,.036,0)],24,.7)
-    track=[(.103,.14),(.078,.15),(.061,.164),(.055,.183),(.054,.204),(.054,.226)]
+    track=[(.103,.131),(.078,.146),(.061,.164),(.055,.183),(.054,.204),(.054,.226)]
     for side in [-1,1]:
         cord(strap,[(x-.01,y-.003,side*.042) for x,y in track],.006)
         cord(boot,[(-.106,.094,side*.063),(-.069,.118,side*.061),(-.026,.125,side*.058),(.047,.168,side*.044)],.004)
@@ -113,16 +115,14 @@ for s in [-1,1]:
             cord(tape,[(x-.007,y,side*.038),((x+X)/2+.003,(y+Y)/2+.003+k*.0003+side*.002,0),
                        (X-.007,Y,-side*.038)],.0023)
     # Lock wheel and rolled tongue binding.
-    for mat,r,y in [(boot,.022,.149),(steel,.018,.153),(shadow,.015,.155)]:
+    for mat,r,y in [(boot,.022,.142),(steel,.018,.146),(shadow,.015,.148)]:
         pad(mat,.087,y,0,r*.72,.004,r,16,.96)
-    cord(fire,[(.089,.159,-.009),(.089,.159,.004)],.0016)
-    # The flexible shaft closes around the shin. Both chains share the
-    # ankle pivot but have different bind origins, so rebase the high rings.
+    cord(fire,[(.089,.152,-.009),(.089,.152,.004)],.0016)
+    # Keep the whole upper in foot coordinates. Mark its high rings (second
+    # bone equal to the first) for the ankle blend in geometry(). They used
+    # to be on the shin, so the trouser cut tugged on the laces too.
     for i in range(shoeStart,len(P)):
-        x,y,z=P[i]
-        if y>.193:
-            P[i]=(x+.052,y-.137,z)
-            A[i]=(*A[i][:3],3 if s<0 else 5,0,0)
+        if P[i][1]>.125: A[i]=(*A[i][:3],joint,joint,0)
     shoeFaces=F[:]; F.clear()
     # Heel cup, curved highback with padded insert, two ratchet straps.
     for m,r in [(strap,.085),(ink,.079)]:
@@ -184,6 +184,15 @@ def torso(x,y,z):
     else:
         x+=smooth(x,0,.075)*(.006*swell(.316,.084,.092,.066)-.004*swell(.33,0,.096,.024)
                               +.009*swell(.366,.176,.061,.048)-.009*swell(.4,0,.066,.172))
+    return x,y,z
+
+# The knee projects in front of the shin, the calf behind it and a little to
+# the inside. The high part of the instep lifts the front of the trouser end.
+def legform(x,y,z,side):
+    front=smooth(x,0,.065)
+    x+=front*exp(-(z/.043)**2)*(.011*exp(-((y-.421)/.036)**2)+.004*exp(-((y-.313)/.069)**2))
+    x-=smooth(-x,0,.064)*.007*exp(-((y-.257)/.056)**2-((z+side*.021)/.05)**2)
+    y+=.006*front*(1-smooth(y,.045,.113))
     return x,y,z
 
 def fabric(m,profile,steps,n,phase,amount,weight,p=.87,shape=None):
@@ -249,14 +258,17 @@ def seam(surface,a,y0,y1,weight,m,r=.001):
 for s in [-1,1]:
     j=3 if s<0 else 5; joint=j
     leg=lambda y:blend(j,j+1,y,.31,.53)
-    trouser=fabric(slate,[(.045,.085,.083,0,0,.38),(.069,.099,.094,0,0,.78),(.105,.097,.089,0,0,1),(.22,.086,.082,0,0,1),(.36,.092,.087,.004,0,1),(.423,.103,.089,.008,0,1),(.51,.095,.092,0,0,.82),(.683,.101,.094,0,0,.85),(.755,.091,.081,0,0,.73),(.81,.071,.065,0,0,.53),(.86,.05,.041,0,0,.45)],76,54,s*2,lambda y:.005+.007*exp(-100*(y-.125)**2)+.006*exp(-120*(y-.42)**2),leg)
-    loft(ink,[(.042,.087,.083,0,0),(.059,.093,.09,0,0)],24)
-    # Curved seam at the top of the articulated knee panel.
-    cord(shadow,[trouser(a,.50+.026*cos(a)+.035*s*sin(a),.0005)
-              for a in [-1.64+i*3.28/24 for i in range(25)]],.00085,5,leg)
-    seam(trouser,s*1.63,.07,.763,leg,ink,.00155)
-    welt(trouser,shadow,s*1.3,s*1.45,.566,.716,.37,leg)
-    welt(trouser,zipper,s*1.07,s*1.22,.574,.708,.038,leg,.0035)
+    fabric(slate,[(.045,.087,.078,0,0,.38),(.069,.093,.084,0,0,.78),(.107,.091,.083,0,0,1),
+        (.165,.082,.076,-.003,0,1),(.233,.078,.073,-.008,0,1),(.277,.078,.071,-.006,0,1),
+        (.344,.071,.067,.002,0,1),(.388,.077,.07,.008,0,1),(.422,.085,.072,.012,0,1),
+        (.46,.081,.072,.008,0,1),(.511,.079,.074,.002,0,.89),(.61,.091,.084,0,0,.92),
+        (.699,.098,.091,0,0,.85),(.755,.091,.081,0,0,.73),(.81,.071,.065,0,0,.53),(.86,.05,.041,0,0,.45)],
+        76,54,s*2,lambda y:.005+.007*exp(-100*(y-.125)**2)+.006*exp(-120*(y-.42)**2),
+        leg,.87,lambda x,y,z:legform(x,y,z,s))
+    # The side seam and pocket are sewn into the cloth by CARGO. A second
+    # strip on top bridged the tight bends and poked out beside the knee.
+    loft(ink,[(.042,.086,.079,0,0),(.059,.091,.084,0,0)],24,
+        warp=lambda x,y,z,a,b:(x,y+.006*smooth(x,0,.065),z,b))
     # Wrist to shoulder, articulated through the elbow.
     j=7 if s<0 else 9; joint=j
     sleeve=lambda y:blend(j,j+1,y,.14,.40)

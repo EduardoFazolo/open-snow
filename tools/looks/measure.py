@@ -63,7 +63,8 @@ def measure(model, path, refs, folder):
             health[name] = geometry(vertices, faces)
             health[name]['crossings'] = json.loads((root / (name + '.contacts')).read_text())
             parts = profiles_of(vertices, faces, ids, scene['parts'], pose['frames'], profiles, rest)
-            samples[name] = [dict(region=p['region'], at=p['along'].tolist(), target=p['target'].round(2).tolist(),
+            samples[name] = [dict(region=p['region'], centre=round(p['centre'], 2), at=p['along'].tolist(),
+                                  target=p['target'].round(2).tolist(),
                                   delta=p['error'].round(2).tolist()) for p in parts]
             for view in pose['views']:
                 key = name + '-' + view['name']
@@ -194,6 +195,9 @@ def main():
         cli.error('Missing builder command')
     if not args.propose and args.rounds != 1:
         cli.error('Multiple rounds require --try')
+    if args.propose and read(best)['score'] <= limits.get('target', 0):
+        print('target already reached:', best)
+        return
     stalls = 0
     for index in range(min(args.rounds, limits['rounds'])):
         label = f'{len(history):03}-{args.label}'

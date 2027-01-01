@@ -9,7 +9,7 @@ import cv2 as cv
 import numpy as np
 
 from measure import accepted, geometry, judge, snapshot
-from profiles import references, section, unproject
+from profiles import profiles_of, references, section, unproject
 
 
 class Checks(unittest.TestCase):
@@ -34,6 +34,16 @@ class Checks(unittest.TestCase):
         spec = dict(axes=[1, 0], edge='width', along=[2, 4, 6])
         for side in [faces, faces[:, ::-1]]:
             np.testing.assert_equal(section(side, spec), [4, 3, 2])
+
+    def test_bilateral_crown_is_measured_from_its_own_midline(self):
+        # Same 50 mm high profile, centred 25 mm away from the joint.
+        vertices = np.array([[-.125, 0, 0], [.075, 0, 0], [-.025, .05, 0]])
+        p = dict(parts=['crown'], frame='hat', axes=[0, 1], edge='top', bilateral=True,
+                 centre='span', along=np.array([0., 50., 90.]), target=np.array([50., 25., 5.]))
+        profile, = profiles_of(vertices, np.array([[0, 1, 2]]), np.array([1]), ['background', 'crown'],
+                               dict(hat=np.eye(4).ravel()), [p])
+        self.assertAlmostEqual(profile['centre'], -25)
+        np.testing.assert_allclose(profile['error'], 0, atol=1e-6)
 
     def test_linear_depth(self):
         view = dict(eye=[1, 2, 3], aim=[1, 2, 2], up=[0, 1, 0], fov=90)

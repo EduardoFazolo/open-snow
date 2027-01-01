@@ -111,12 +111,22 @@ def profiles_of(vertices, triangles, ids, names, frames, profiles, rest=None):
         for dim, low, high in p.get('clip', []):
             col = tri[:, :, 'xyz'.index(dim)].mean(axis=1)
             tri = tri[(col >= low) & (col <= high)]
+        # A rigid object's joint need not be its midline. Register the
+        # middle of the span along the sampling axis only. Preserve the
+        # full width and height, and the frame for all the other parts.
+        centre = 0.
+        if p.get('centre') and tri.size:
+            if p['centre'] != 'span' or not p.get('bilateral'):
+                raise ValueError("Only a bilateral profile can use centre=span")
+            axis = p['axes'][0]
+            centre = float((tri[:, :, axis].min() + tri[:, :, axis].max()) * .5)
+            tri[:, :, axis] -= centre
         shape = section(tri, p)
         if p.get('bilateral'):
             shape = (shape + section(tri, dict(p, along=-p['along']))) / 2
         # A missing profile is an error, never a perfect match.
         delta = np.nan_to_num(shape - p['target'], nan=-80.)
-        result.append(dict(p, frame=frame, group=group, error=delta))
+        result.append(dict(p, frame=frame, group=group, error=delta, centre=centre))
     return result
 
 
@@ -147,7 +157,7 @@ def observe(view, passes, profiles, config, stem):
         if not len(selected):
             continue
         xyz = local(world[selected], p['frame'])
-        x = xyz[:, p['axes'][0]]
+        x = xyz[:, p['axes'][0]] - p['centre']
         if p.get('bilateral'):
             x = abs(x)
         at = p['along']

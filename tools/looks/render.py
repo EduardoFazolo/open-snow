@@ -71,12 +71,18 @@ for pose in scene['poses']:
         return BVHTree.FromPolygons(xyz, triangles.tolist(), all_triangles=True)
 
     full = pose.get('full', len(indices))
-    trees, contacts = {}, {}
+    trees, faces, contacts = {}, {}, {}
     for pair in model.get('collisions', []):
         for part in pair:
             if part not in trees:
-                trees[part] = tree(indices[:full][ids[:full] == scene['parts'].index(part)])
-        contacts['/'.join(pair)] = len(trees[pair[0]].overlap(trees[pair[1]]))
+                faces[part] = indices[:full][ids[:full] == scene['parts'].index(part)]
+                trees[part] = tree(faces[part])
+        # A material cut can duplicate the common edge of two panels,
+        # for instance around a lens. Ignore only those touching faces.
+        a, b = pair
+        contacts['/'.join(pair)] = sum(
+            not any(xyz[u] == xyz[v] for u in faces[a][i] for v in faces[b][j])
+            for i, j in trees[a].overlap(trees[b]))
     (out / (name + '.contacts')).write_text(json.dumps(contacts))
     interval = None
     for view in pose['views']:

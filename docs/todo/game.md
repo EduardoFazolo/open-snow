@@ -7,5 +7,5 @@ One line each: what, where, how to see it. What belongs to one part stands in it
 - **At 110 km/h down a steep stretch he dissolves in a coarse grid for some pictures**, inside the cloud of his own snow. `tools/check/flash.mjs <port> <prefix> deep`.
 - **Grounds are hard to tell apart by ear alone**: glide on ice, tar and turf are the weakest; the left and the right ski sound alike. `src/sound/ground.js`, `src/sound/contacts.js`, docs/AUDIO.md.
 - **The sunny gap in a tree's shadow is not equally bright in every ride** past the same tree. `tools/check/pops.mjs <port> <prefix> forest`.
-- **The wingsuit is finished but hidden on the public site** (`trial` in `src/ui/wheel.js`; `?wingsuit` shows it): hardly any wing in his own view, its wind not judged by ear, never flown with a real pad.
+- **The wingsuit**: hardly any wing in his own view, its wind not judged by ear, never flown with a real pad.
 - **Mountains**: Hakuba lacks its two ski jumps, Nozawa Onsen and Shiga Kogen their rivers and bridges; the houses on the Italian side of Zermatt are all 5 m high; only Les 2 Alpes has baked rock walls and loose stones. docs/MOUNTAINS.md.

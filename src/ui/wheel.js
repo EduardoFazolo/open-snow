@@ -5,7 +5,7 @@
  */
 const { atan2, sin, cos, abs, hypot, min, PI } = Math;
 const mark = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-/** What is not finished shows everywhere but on the public site; there the address asks for it (`?wingsuit`). */
+/** A sport that is not finished has a word as its `trial`: it shows everywhere but on the public site; there the address asks for it (`?word`). */
 export const shown = (g, env = import.meta.env, asks = globalThis.location?.search ?? '') => !g.trial || !env?.VITE_SITE || new URLSearchParams(asks).has(g.trial);
 export const GEAR = [
   { gear: 'walk', name: 'On foot', sign: mark('<circle cx="13.2" cy="4" r="1.7"/><path d="M12.6 8 10.8 13.4l3.2 2.7 1 4.7M10.8 13.4 9.9 17 7.4 20.4M12.6 8l2.3 3.1 3 .9M12.6 8 9 9.8 8 13"/>') },
@@ -13,7 +13,7 @@ export const GEAR = [
     tip: '<kbd>A</kbd><kbd>D</kbd> carve <kbd>W</kbd> let it run <kbd>S</kbd> brake <kbd>←</kbd><kbd>→</kbd> slide, turn the board in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab' },
   { gear: 'skis', name: 'Skis', sign: mark('<path d="M5.2 21.6 14.2 3.4c.4-.8 1.3-1.3 2.2-1.2M9.8 21.6l9-18.2c.3-.6.9-1 1.6-1.1M8.3 13.2l2.6 1.3M12.9 14.4l2.6 1.3"/>'), on: 'step into the skis',
     tip: '<kbd>A</kbd><kbd>D</kbd> turn <kbd>W</kbd> tuck and let it run, on the flat skate <kbd>S</kbd> stop, slow it is a plough <kbd>←</kbd><kbd>→</kbd> slide, turn the skis in the air <kbd>↓</kbd> slide to a stop <kbd>Space</kbd> jump, again to grab' },
-  { gear: 'suit', name: 'Wingsuit', trial: 'wingsuit', sign: mark('<circle cx="12" cy="4.2" r="1.6"/><path d="M12 7.2c-1.4 0-2.6.5-3.6 1.3L2.4 13l2.2 2.2 5-.9L7.8 20.8 12 19l4.2 1.8-1.8-6.5 5 .9 2.2-2.2-6-4.5c-1-.8-2.2-1.3-3.6-1.3Z"/>') },
+  { gear: 'suit', name: 'Wingsuit', sign: mark('<circle cx="12" cy="4.2" r="1.6"/><path d="M12 7.2c-1.4 0-2.6.5-3.6 1.3L2.4 13l2.2 2.2 5-.9L7.8 20.8 12 19l4.2 1.8-1.8-6.5 5 .9 2.2-2.2-6-4.5c-1-.8-2.2-1.3-3.6-1.3Z"/>') },
 ].filter(g => shown(g));
 /** All of them in one breath, for the line that says what the held key opens. */
 export const SPORTS = GEAR.map(g => g.name.toLowerCase()).join(', ');

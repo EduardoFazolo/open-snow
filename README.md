@@ -44,7 +44,7 @@ It was made on a MacBook Pro with an M3 Pro, where the full picture runs at abou
 | Space | jump, grab in the air |
 | V | through the rider's own eyes |
 | R, Tab | back a little way, back to where this run began |
-| X | walk/board/skis |
+| X | walk/board/skis/wingsuit: hold it, point, let go |
 | F | take the lift, get off |
 
 | On foot | |
@@ -73,9 +73,11 @@ Currently, this repo is closer to SnowSlop than a Snow Trip Simulator, there's a
 - [ ] Resort Creation Pipeline
 - [x] Volumetric Clouds
 - [x] ADD SKIS
-- [ ] Add some other sports (skydive, wingsuit, paragliding, etc)
+- [x] Wingsuit
+- [ ] Add some other sports (skydive, paragliding, etc)
 - [ ] MMO mode / private mode and all that comes with it: invite links, layered lobbies, and so on. I think we can aim for hundreds of simultaneous players in the same mountain? Who knows.
-- [ ] VR mode (and optional camera body track?)
+- [x] VR mode, in the same game: connect a headset to your computer and press **Enter VR** (only tried with a simulated headset so far)
+- [ ] Optional camera body track?
 
 My goal is to have a full lightweight (somehow) simulation of what it is to be in a ski resort, feeling less gamey and more realistic and the feeling of being in the snow, as well as helping people never get lost at resorts again. Feel free to fork and copy and yank whatever the hell you want, or to contribute if you'd like to help this improve!
 

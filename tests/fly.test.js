@@ -280,8 +280,9 @@ test('the key of the bindings does nothing in the air, and nothing of it is left
 });
 test('the wheel: every sport has its direction, a shaking hand does not flicker between two, and what lay on the stick before does not choose', () => {
   assert.deepEqual(GEAR.map(g => g.gear), ['walk', 'board', 'skis', 'suit']);
-  const suit = GEAR[3];
-  assert.ok(shown(suit, {}, '') && shown(suit, { VITE_SITE: 'https://x' }, '?wingsuit') && !shown(suit, { VITE_SITE: 'https://x' }, '') && shown(GEAR[2], { VITE_SITE: 'https://x' }, ''), 'the public site shows what is finished');
+  const site = { VITE_SITE: 'https://x' }, tried = { gear: 'sledge', trial: 'sledge' };
+  assert.ok(GEAR.every(g => shown(g, site, '')), 'the public site has them all');
+  assert.ok(shown(tried, {}, '') && shown(tried, site, '?sledge') && !shown(tried, site, ''), 'and not what is still being tried');
   assert.deepEqual([[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, y]) => toward(x, y, 4)), [0, 1, 2, 3], 'the keys he walks with reach all four');
   assert.deepEqual([toward(0, 1, 3), toward(1, 0, 3), toward(-1, 0, 3)], [0, 1, 2], 'and with three: up, right, left');
   const between = Math.PI / 3;

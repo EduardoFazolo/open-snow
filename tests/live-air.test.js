@@ -136,3 +136,19 @@ test('a ring that is full forgets its oldest, and he may ride on for kilometres'
   assert.ok(p.up > 0 && p.up <= HANDFULS && p.down <= LYING);
   const k = ((p.handfuls.next - 1 + HANDFULS) % HANDFULS) * 4; assert.ok(Math.abs(p.handfuls.s[k] + p.home.x - 399 * 3) < 0.01 && Math.abs(p.handfuls.s[k]) < 128); // counted from near by: small numbers are exact
 });
+
+test('what he has long left behind is passed over in heaps, and nothing that counts is missed by that', () => {
+  const c = chip(), p = new Powder(c.device, maps), at = V(5, 2400, 5), rnd = (a => () => (a = (a * 48271) % 2147483647) / 2147483647)(7); p.height = () => 2400;
+  for (let f = 0; f < 900; f++) {
+    at.x += 0.25 * Math.cos(f / 150); at.z += 0.25 * Math.sin(f / 150); // round in a circle: he comes back to snow he threw before
+    for (let k = f % 300 < 200 ? 30 : 1; k > 0; k--) p.handful(at.x + rnd(), at.y + 0.1, at.z + rnd(), 4 * rnd() - 2, 1 + 4 * rnd(), 4 * rnd() - 2, 0.1, 0.5, 0.01, rnd() < 0.05 ? -1 : 1, 0.2 + 0.4 * rnd());
+    p.step(c.encoder, o(at, 1 / 100)); if (f % 90) continue;
+    const { s, v, until, most } = p.handfuls, flying = new Set(p.flying.subarray(0, p.up)), wind = [p.f[40], 0, p.f[42]]; let up = 0, off = 0, young = 0, near = 0;
+    for (let k = 0; k < most; k++) {
+      const age = p.clock - s[k * 4 + 3], far = Math.hypot(s[k * 4] + p.home.x - at.x, s[k * 4 + 2] + p.home.y - at.z); if (age < W.FLY) young++; if (age < 60 && age >= until[k] && far < 15) near++;
+      if (!(age < until[k]) || far >= 60) continue; up++; assert.ok(flying.has(k));
+      const q = flown(s.subarray(k * 4, k * 4 + 3), v.subarray(k * 4, k * 4 + 3), wind, age, Math.floor(v[k * 4 + 3]) * 0.01); for (let i = 0; i < 3; i++) off = Math.max(off, Math.abs(q[i] - p.where[k * 3 + i]));
+    }
+    assert.equal(up, p.up); assert.equal(young, p.young); assert.ok(off < 2e-3, `where they are: ${off}`); assert.ok(p.down >= Math.min(near, 0.6 * LYING), `${p.down} of ${near} lie round him`);
+  }
+});

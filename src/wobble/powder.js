@@ -9,6 +9,7 @@ import * as B from './bits.wgsl.js';
 const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8, // seconds after which nothing flies any more
   PAIRS = 1000, // from so many handfuls on, up to twice as many, every second one takes over the shade of its neighbour
   FULL = 420, // so many handfuls near his eyes show all of their crumbs
+  HEAP = 64, // so many, thrown one after the other, are looked at as one where he has long left them behind
   ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
   MOST = 2.1; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
@@ -32,10 +33,10 @@ export function square(lo, hi, points, was = 0, least = 3, most = 28) {
   const need = Math.min(most, Math.max(least, hi[0] - lo[0], hi[1] - lo[1]) * 1.06), size = was >= need && need > was * 0.55 ? was : Math.min(most, 2 ** (Math.ceil(Math.log2(need) * 2) / 2)), cell = size / points, at = i => Math.round(((lo[i] + hi[i]) / 2 - size / 2) / cell) * cell;
   return [at(0), at(1), size];
 }
-/** How long something that was thrown flies at the most (seconds): until its arc is well under the snow. height(x, z): the snow, in the numbers of s. */
+/** How long something that was thrown flies at the most (seconds): until its arc is well under the snow. As long as it is higher than where it began nobody asks for the snow: uphill it then counts as flying a little longer. height(x, z): the snow, in the numbers of s. */
 export function aloft(s, v, wind, heavy, height, most = AIRBORNE) {
   const at = aloft.at ??= [0, 0, 0]; let t = 0.12;
-  for (; t < most; t += 0.06 + 0.12 * t) { flown(s, v, wind, t, heavy, at); if (at[1] < height(at[0], at[2]) - 0.35) break; }
+  for (; t < most; t += 0.06 + 0.12 * t) { flown(s, v, wind, t, heavy, at); if (at[1] < s[1] && at[1] < height(at[0], at[2]) - 0.35) break; }
   return Math.min(t, most);
 }
 /** How much of a handful that lies there is still drawn, 0..1: the newest and the nearest whole, then its crumbs shrink away, so that a place he rides again and again costs no more than any other. nth: how many newer ones lie round him, far: metres away. */
@@ -56,7 +57,7 @@ export class Powder {
     this.round = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
     this.f = new Float32Array(W.ROWS * 4);
     this.A = numbers(device, this.f.byteLength);
-    const list = (n, bytes) => device.createBuffer({ size: n * bytes, usage: BU.STORAGE | BU.COPY_DST }), kind = (most, seen, more) => ({ most, start: list(most, 16), thrown: list(most, 16), ...(more && { how: list(most, 16), h: new Float32Array(most * 4), until: new Float32Array(most) }), rest: list(most, 16), seen: list(most, seen), s: new Float32Array(most * 4).fill(-1e4), v: new Float32Array(most * 4), next: 0, fresh: 0, last: -1e4 });
+    const list = (n, bytes) => device.createBuffer({ size: n * bytes, usage: BU.STORAGE | BU.COPY_DST }), kind = (most, seen, more) => ({ most, start: list(most, 16), thrown: list(most, 16), ...(more && { how: list(most, 16), h: new Float32Array(most * 4), until: new Float32Array(most), brakes: new Float64Array(most), heaps: new Float64Array((most / HEAP) * 6).fill(-1e4) }), rest: list(most, 16), seen: list(most, seen), s: new Float32Array(most * 4).fill(-1e4), v: new Float32Array(most * 4), next: 0, fresh: 0, last: -1e4 });
     this.handfuls = kind(HANDFULS, 48, true); this.clots = kind(CLOTS, 64);
     for (const k of [this.handfuls, this.clots]) device.queue.writeBuffer(k.start, 0, k.s);
     this.order = list(HANDFULS * 2, 4); this.inOrder = new Uint32Array(HANDFULS * 2); this.flying = new Uint32Array(HANDFULS); this.shown = new Uint32Array(HANDFULS); this.lying = new Uint32Array(HANDFULS); this.where = new Float32Array(HANDFULS * 3); this.far = new Float32Array(HANDFULS);
@@ -77,13 +78,18 @@ export class Powder {
   young = 0; // out of how many of the newest grains still fly
   get started() { return this.up > 0; }
   get flies() { return this.clock - Math.max(this.handfuls.last, this.clots.last) < W.LIES; }
+  from = [0, 0, 0]; way = [0, 0, 0]; wind = [0, 0, 0]; // of the handful that is thrown
+  slows = new Float64Array(400); // what is left of a speed after this picture, by how heavy a handful is
+  under = (x, z) => (this.height ? this.height(x + this.home.x, z + this.home.y) - ZERO : -1e9); // the snow, in the numbers of `s`
   #next(k, x, y, z, vx, vy, vz, w, late) {
     const i = k.next * 4, { s, v } = k; s[i] = x - this.home.x; s[i + 1] = y - ZERO; s[i + 2] = z - this.home.y; s[i + 3] = this.clock + late; v[i] = vx; v[i + 1] = vy; v[i + 2] = vz; v[i + 3] = w; k.next = (k.next + 1) % k.most; k.fresh++; k.last = this.clock; return i;
   }
   /** A handful of snow. wide: half its width (metres), opens: how fast it opens (m/s), crumb: radius of its crumbs (0: only dust), thick: how dense its fine part begins, heavy: after how many seconds the air has slowed it, late: how long after the last picture it flew off. thick below 0: it slides, so many metres down the hill. */
   handful(x, y, z, vx, vy, vz, wide, opens, crumb, thick, heavy, late = 0) {
-    const k = this.handfuls, i = this.#next(k, x, y, z, vx, vy, vz, Math.max(1, Math.round(heavy * 100)) + 0.998 * Math.random(), late), { h } = k; h[i] = wide; h[i + 1] = opens; h[i + 2] = crumb; h[i + 3] = thick; const { s, v, until } = k, n = i >> 2, luck = v[i + 3] % 1, wind = [this.f[40], 0, this.f[42]], { home, height } = this;
-    this.where.set([s[i], s[i + 1], s[i + 2]], n * 3); until[n] = aloft(s.subarray(i, i + 3), v.subarray(i, i + 3), wind, Math.floor(v[i + 3]) * 0.01, height ? (x, z) => height(x + home.x, z + home.y) - ZERO : () => -1e9, crumb > 0 ? AIRBORNE : 0.35 + 1.5 * luck * luck);
+    const k = this.handfuls, i = this.#next(k, x, y, z, vx, vy, vz, Math.max(1, Math.round(heavy * 100)) + 0.998 * Math.random(), late), { h } = k; h[i] = wide; h[i + 1] = opens; h[i + 2] = crumb; h[i + 3] = thick; const { s, v, heaps } = k, n = i >> 2, luck = v[i + 3] % 1, { where, from, way, wind, f } = this;
+    from[0] = where[n * 3] = s[i]; from[1] = where[n * 3 + 1] = s[i + 1]; from[2] = where[n * 3 + 2] = s[i + 2]; way[0] = v[i]; way[1] = v[i + 1]; way[2] = v[i + 2]; wind[0] = f[40]; wind[2] = f[42];
+    k.brakes[n] = -1; k.until[n] = aloft(from, way, wind, Math.floor(v[i + 3]) * 0.01, this.under, crumb > 0 ? AIRBORNE : 0.35 + 1.5 * luck * luck);
+    const b = Math.floor(n / HEAP) * 6, down = s[i + 3] + k.until[n], first = n % HEAP === 0; heaps[b] = first ? x : Math.min(heaps[b], x); heaps[b + 1] = first ? z : Math.min(heaps[b + 1], z); heaps[b + 2] = first ? x : Math.max(heaps[b + 2], x); heaps[b + 3] = first ? z : Math.max(heaps[b + 3], z); heaps[b + 4] = first ? s[i + 3] : Math.max(heaps[b + 4], s[i + 3]); heaps[b + 5] = first ? down : Math.max(heaps[b + 5], down);
   }
   /** One clot. size: half its width. */
   clot(x, y, z, vx, vy, vz, size, late = 0) { this.#next(this.clots, x, y, z, vx, vy, vz, Math.max(1, Math.round(size * 1e4)) + 0.998 * Math.random(), late); }
@@ -93,11 +99,24 @@ export class Powder {
   }
   /** Where each of them is now, and which fly. The graphics chip knows where the snow is and lets them lie down; here only the order and the squares follow from it. */
   #follow(o) {
-    const { s, v, h, until, next, most } = this.handfuls, { where, flying, lying, f } = this, wind = [f[40], 0, f[42]], from = [0, 0, 0], way = [0, 0, 0], at = [0, 0, 0], ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = this.ends = 0;
-    for (let j = 1, k = next, { clock } = this; j <= most; j++) { // a minute of snow lies here, a thousand handfuls and more: no work for what is too far to count
-      k = k ? k - 1 : most - 1; const i = k * 4, age = clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const x = s[i] - ax, z = s[i + 2] - az, far2 = x * x + z * z, near = far2 < 3600;
-      if (age < until[k]) { from[0] = s[i]; from[1] = s[i + 1]; from[2] = s[i + 2]; way[0] = v[i]; way[1] = v[i + 1]; way[2] = v[i + 2]; flown(from, way, wind, Math.max(0, age), Math.floor(v[i + 3]) * 0.01, at); where[k * 3] = at[0]; where[k * 3 + 1] = at[1]; where[k * 3 + 2] = at[2]; if (near) flying[this.up++] = k; }
-      else if (far2 < 900 && h[i + 2] > 0 && age < until[k] + (h[i + 3] < 0 ? RUNS : ENDS)) this.after[this.ends++] = k;
+    const { dt } = o, { s, v, h, until, brakes, heaps, next, most } = this.handfuls, { slows } = this, { where, flying, lying, f, wind } = this, ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = this.ends = 0; wind[0] = f[40]; wind[2] = f[42]; slows.fill(0);
+    for (let j = 1, k = next, { clock } = this; j <= most; j++) { // a minute of snow lies here, ten thousand handfuls and more: no work for what is too far to count
+      k = k ? k - 1 : most - 1;
+      if ((k & (HEAP - 1)) === HEAP - 1 && j + HEAP - 1 <= most) { // a whole heap: all of it has come down, and he is further from it than anything below asks
+        const b = (k / HEAP | 0) * 6, old = clock - heaps[b + 4]; if (old > W.LIES) break;
+        if (clock > heaps[b + 5] && Math.max(heaps[b] - o.at.x, o.at.x - heaps[b + 2], heaps[b + 1] - o.at.z, o.at.z - heaps[b + 3]) > 30) {
+          if (old < W.FLY) { let m = HEAP - 1; while (clock - s[(k - m) * 4 + 3] >= W.FLY) m--; this.young = j + m; }
+          j += HEAP - 1; k -= HEAP - 1; continue;
+        }
+      }
+      const i = k * 4, age = clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const x = s[i] - ax, z = s[i + 2] - az, far2 = x * x + z * z, near = far2 < 3600;
+      if (age < until[k]) { // as `flown`, but how far the air has slowed it is carried on from picture to picture: a product where there was a power of e
+        const n = Math.floor(v[i + 3]), heavy = n * 0.01, t = Math.max(0, age); let q = brakes[k];
+        if (q < 0 || n >= slows.length) q = Math.exp(-t / heavy); else q *= slows[n] ||= Math.exp(-dt / heavy);
+        brakes[k] = q; if (!near) continue;
+        const slowed = heavy * (1 - q), rest = t - slowed, at = k * 3; where[at] = s[i] + v[i] * slowed + wind[0] * rest; where[at + 1] = s[i + 1] + v[i + 1] * slowed - sinks(heavy) * rest; where[at + 2] = s[i + 2] + v[i + 2] * slowed + wind[2] * rest;
+        flying[this.up++] = k;
+      } else if (far2 < 900 && h[i + 2] > 0 && age < until[k] + (h[i + 3] < 0 ? RUNS : ENDS)) this.after[this.ends++] = k;
       if (age > 0.03 && far2 < 576 && h[i + 2] > 0) { const share = far2 < 225 && this.down < 0.6 * LYING ? 1 : lies(this.down, Math.sqrt(far2)); if (share > 0) lying[this.down++] = k | 0x10000 | (Math.ceil(share * 127) << 17); }
       if (this.down >= LYING && age > AIRBORNE) break;
     }
@@ -128,7 +147,7 @@ export class Powder {
       const x = Math.round(o.at.x / HOME) * HOME, z = Math.round(o.at.z / HOME) * HOME; for (const k of [H, C]) { for (let i = 0; i < k.most; i++) { k.s[i * 4] += this.home.x - x; k.s[i * 4 + 2] += this.home.y - z; } device.queue.writeBuffer(k.start, 0, k.s); } for (let i = 0; i < HANDFULS * 3; i += 3) { this.where[i] += this.home.x - x; this.where[i + 2] += this.home.y - z; } this.home.set(x, z);
     }
     this.#send(H); this.#send(C); const flies = this.flies;
-    if (!flies) { this.up = this.down = this.young = this.ends = 0; if (this.clock > 600) { this.clock = 1; for (const k of [H, C]) { k.last = -1e4; k.s.fill(-1e4); device.queue.writeBuffer(k.start, 0, k.s); e.clearBuffer(k.rest); } } return; } // small numbers are exact numbers: the clock starts anew when nothing is left
+    if (!flies) { this.up = this.down = this.young = this.ends = 0; if (this.clock > 600) { this.clock = 1; for (const k of [H, C]) { k.last = -1e4; k.s.fill(-1e4); k.heaps?.fill(-1e4); device.queue.writeBuffer(k.start, 0, k.s); e.clearBuffer(k.rest); } } return; } // small numbers are exact numbers: the clock starts anew when nothing is left
     this.#numbers(o); this.#follow(o); this.#frame(o); f.set([o.at.x - this.home.x, o.at.y - ZERO, o.at.z - this.home.y], 4); if (this.right) f.set(this.right, 8); device.queue.writeBuffer(A, 0, f);
     const lands = [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL]; let pass = e.beginComputePass({ label: 'powder' });
     P.flyHandfuls.use(pass, [...lands, H.start, H.thrown, H.how, H.rest, H.seen]); pass.dispatchWorkgroups(Math.ceil(HANDFULS / 64));

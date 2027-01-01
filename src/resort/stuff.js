@@ -124,6 +124,13 @@ export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = 
       way.x.assign(mix(way.x, s.z, near));
       way.z.assign(skin.element(1).w);
     });
+    // Steel and concrete that stand outside are never one even tone: soft patches, drawn out downwards as the rain runs, seen from further off than the grain.
+    const aged = zinc.add(concrete).mul(smoothstep(0.05, 0.02, px)).toVar();
+    If(aged.greaterThan(0), () => {
+      const patch = t.noiseAt(P.mul(vec3(1.9, 0.6, 1.9))).mul(0.6).add(t.noiseAt(P.mul(vec3(7, 1.7, 7)).add(5)).mul(0.4)).sub(0.5).toVar();
+      c.mulAssign(patch.mul(aged).mul(0.75).add(1));
+      way.x.assign(way.x.sub(patch.mul(aged).mul(0.35)).clamp(0.3, 0.84));
+    });
     if (own) way.assign(mix(way, own[1], own[0]));
     return t.matter(c, N, positionWorld, extra, way);
   });

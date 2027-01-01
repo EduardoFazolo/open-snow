@@ -25,6 +25,7 @@ import { Walls, unfold } from './walls.js';
 import { Dry, Pages } from './dry/rock.js';
 import { FarTiles, QUADS as TILE } from './far-tiles.js';
 import { Nearby, nearby } from './nearby.js';
+import { gathered, number, inOne } from './sixteen.js';
 import { Shades } from './shades.js';
 import { ShadeEdges, softShadow } from './shade-edges.js';
 import {
@@ -115,7 +116,7 @@ fn wgt(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(s*s*s, 3.0*t*t*t
 fn slp(t: f32) -> vec4<f32> { let s = 1.0 - t; return vec4<f32>(-s*s, 3.0*t*t - 4.0*t, -3.0*s*s + 4.0*s, t*t) * 0.5; }
 `;
 // The same curve over 16-bit numbers: half the memory, steps of a few centimetres.
-const whole = /* wgsl */ `fn two(v: vec4<f32>) -> f32 { return v.r * 255.0 + v.g * 65280.0; }
+const whole = /* wgsl */ `fn two(v: vec4<f32>) -> f32 { return ${number('v')}; }
 `;
 const packed =
   whole +
@@ -156,8 +157,8 @@ fn spl(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>, cell: f32) -> vec3<f32>
   }
   return vec3<f32>(low + o.x * unit, o.yz * unit / cell);
 }
-fn four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
-fn byte2(v: vec4<f32>) -> f32 { return v.r * 255.0 + v.g * 65280.0; }
+fn four(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return ${gathered('tex', 'sm', 'uv')}; }
+fn byte2(v: vec4<f32>) -> f32 { return ${number('v')}; }
 ` : nearby('spl', LAND.base)) + /* wgsl */ `fn inside(p: vec2<f32>, area: vec4<f32>) -> f32 { let a = p - area.xy; let b = area.xy + area.zw - p; return smoothstep(20.0, 600.0, min(min(a.x, a.y), min(b.x, b.y))); }
 `;
 // Slope of the ground as seen from afar: the 2 m map near you, laser heights every 10 m further out, 25 m on the horizon.
@@ -455,6 +456,13 @@ const dataTex = (d, w, h, f, t, filter = THREE.NearestFilter) => {
   return x;
 };
 
+/** A map of whole numbers of 16 bits (src/sixteen.js). */
+const sixteen = (d, w, h) => {
+  const t = inOne ? dataTex(d, w, h, THREE.RedFormat, THREE.UnsignedShortType) : dataTex(new Uint8Array(d.buffer, d.byteOffset, d.byteLength), w, h, THREE.RGFormat, THREE.UnsignedByteType);
+  t.normalized = inOne;
+  return t;
+};
+
 /** The lowest of every four. */
 const lowest = ({ data, w, h }) => {
   const W = Math.ceil(w / 2), H = Math.ceil(h / 2), out = new Float32Array(W * H).fill(Infinity);
@@ -614,18 +622,14 @@ export class TerrainView {
       cw = W >> 1,
       ch = H >> 1;
     this.area = uniform(new THREE.Vector4(meta.west, meta.north, W * 2, H * 2));
-    if (maps) this.heightTex = dataTex(new Uint8Array(ground.tiles.buffer), ground.tw, ground.th, THREE.RGFormat, THREE.UnsignedByteType);
+    if (maps) this.heightTex = sixteen(ground.tiles, ground.tw, ground.th);
     else {
       this.eye = uniform(new THREE.Vector4());
       this.nearby = new Nearby(tracks.wobble.device, ground, this.eye.value);
-      this.heightTex = Object.assign(new THREE.ExternalTexture(this.nearby.map), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+      this.heightTex = Object.assign(new THREE.ExternalTexture(this.nearby.map), { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, ...(inOne && { format: THREE.RedFormat, type: THREE.UnsignedShortType, normalized: true }) });
     }
-    const pair = d => {
-      const t = dataTex(new Uint8Array(d.buffer), 4000, 4000, THREE.RGFormat, THREE.UnsignedByteType);
-      return t;
-    };
-    this.farTex = pair(far);
-    this.peakTex = pair(peak); // 16 bits as two bytes
+    this.farTex = sixteen(far, 4000, 4000);
+    this.peakTex = sixteen(peak, 4000, 4000);
     // Real cover of the mountains around: R trees, G open sky, B bare rock, A broken ground.
     const coverTex = dataTex(maps ? cover : halved(cover, 2000, 2000, 4), maps ? 2000 : 1000, maps ? 2000 : 1000, THREE.RGBAFormat, THREE.UnsignedByteType, THREE.LinearFilter);
     coverTex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -754,7 +758,7 @@ export class TerrainView {
     // from the top of a lift tower in the evening. Each picture has the edge its dots give it, and the three are mixed by that distance.
     // How far away it is only a look as wide as the widest of these edges can tell: asked of the finest picture alone, the soft edge of a lift tower broke off where that one saw the tower no more, along straight lines.
     // Each picture costs sixteen dots, read four at a time; whole numbers may only be read so by a sampler that mixes nothing, and three.js gives that to a depth alone (`exact`: nothing else is ever read of it). `tops` spares them where nothing stands before the sun, and where nothing stands far enough away for the coarser one.
-    const exact = texture(new THREE.RenderTarget(1, 1, { count: 0, depthTexture: Object.assign(new THREE.DepthTexture(1, 1), { minFilter: THREE.LinearFilter, name: 'exact' }) }).depthTexture);
+    const exact = (this.exact = texture(new THREE.RenderTarget(1, 1, { count: 0, depthTexture: Object.assign(new THREE.DepthTexture(1, 1), { minFilter: THREE.LinearFilter, name: 'exact' }) }).depthTexture));
     const top = (k, u) => texture(this.tops.texture).load(ivec2(u.mul(TOPS)).clamp(0, TOPS - 1).add(ivec2(k * TOPS, 0))).r,
       both = (a, b) => a.x.mul(a.y).add(b.x.mul(b.y)).div(max(a.x.add(b.x), 1e-6)); // how far away what shades is, from two pictures
     this.cast = Fn(([wp]) => {
@@ -822,7 +826,7 @@ export class TerrainView {
     };
     const uvOf = p => p.sub(this.area.xy).div(this.area.zw);
     const ground3 = p =>
-      groundFn({ p, near: texture(this.heightTex), sm: sampler(noise3), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area, eye: this.eye });
+      groundFn({ p, near: texture(this.heightTex), sm: sampler(this.exact), peak: texture(this.peakTex), far: texture(this.farTex), area: this.area, eye: this.eye });
     /** Height of the snow at a place, for things laid on it. */
     this.groundAt = p => ground3(p).x;
     this.groundShape = ground3;
@@ -1031,7 +1035,7 @@ export class TerrainView {
           y,
           pm,
           near: texture(this.heightTex),
-          sm: sampler(noise3),
+          sm: sampler(this.exact),
           peak: texture(this.peakTex),
           far: texture(this.farTex),
           area: this.area,

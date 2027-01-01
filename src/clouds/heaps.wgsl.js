@@ -4,6 +4,7 @@
 import { frame, GROUP, KNOTS, LAND } from './clouds.wgsl.js';
 import { CLEAR } from './forms.js';
 import { mountain, wgsl } from '../mountain.js';
+import { number } from '../sixteen.js';
 const HIGH = mountain.maps.wide.map(wgsl); // where the wide map's heights begin, and one step of them
 export const FX = 512, // cells of the field, across
   FY = 64, // and up
@@ -129,8 +130,8 @@ fn thick(u: vec3<f32>, l: f32) -> f32 { return textureSampleLevel(dens, s, u, ma
 export const land = start + /* wgsl */ `
 @group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var<uniform> H: Heap; @group(0) @binding(2) var lit: texture_3d<f32>; @group(0) @binding(3) var s: sampler; @group(0) @binding(4) var peak: texture_2d<f32>; @group(0) @binding(5) var out: texture_storage_2d<rgba8unorm, write>; @group(1) @binding(0) var<uniform> first: vec4<u32>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3<u32>) {
-  let id = vec2<u32>(id0.x, id0.y + first.x * 8u); let at = (vec2<f32>(id) + 0.5) / ${LAND}.0 * 40000.0 - 20000.0; let c = textureLoad(peak, vec2<i32>(clamp((at + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0;
-  let y = (c.x + c.y * 256.0) * ${HIGH[1]} + ${HIGH[0]}; let up = max(H.map.z + 1.0 - y, 0.0) / max(F.sun.y, 0.05); let p = vec3<f32>(at.x, y, at.y) + F.sun.xyz * up; let h = (p.y - H.map.z) / H.map.y;
+  let id = vec2<u32>(id0.x, id0.y + first.x * 8u); let at = (vec2<f32>(id) + 0.5) / ${LAND}.0 * 40000.0 - 20000.0; let c = textureLoad(peak, vec2<i32>(clamp((at + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0);
+  let y = ${number('c')} * ${HIGH[1]} + ${HIGH[0]}; let up = max(H.map.z + 1.0 - y, 0.0) / max(F.sun.y, 0.05); let p = vec3<f32>(at.x, y, at.y) + F.sun.xyz * up; let h = (p.y - H.map.z) / H.map.y;
   let r = textureSampleLevel(lit, s, vec3<f32>((p.x - H.way.x) / H.map.x + 0.5, clamp(h, 0.016, 0.984), (p.z - H.way.y) / H.map.x + 0.5), 0.0).r;
   textureStore(out, id, vec4<f32>(select(0.05 + 0.95 * pow(r, 1.6), 1.0, h > 1.0), 0.0, 0.0, 1.0)); }`;
 
@@ -144,7 +145,7 @@ export const above = start + /* wgsl */ `
 export const dusk = start + /* wgsl */ `
 @group(0) @binding(0) var<uniform> F: Frame; @group(0) @binding(1) var<uniform> H: Heap; @group(0) @binding(2) var peak: texture_2d<f32>; @group(0) @binding(3) var out: texture_storage_2d<rgba8unorm, write>; @group(1) @binding(0) var<uniform> first: vec4<u32>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3<u32>) { let id = vec2<u32>(id0.x, id0.y + first.x * 2u); let at = (vec2<f32>(id) + 0.5) / ${DUSK}.0 * 40000.0 - 20000.0; let flat_ = max(length(F.sun.xz), 1e-4); let way = F.sun.xz / flat_; let rise = F.sun.y / flat_; var top = -9e3; var t = 60.0;
-  for (var i = 0; i < 110; i++) { let p = at + way * t; if (max(abs(p.x), abs(p.y)) >= 20000.0) { break; } let c = textureLoad(peak, vec2<i32>(clamp((p + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0).xy * 255.0; top = max(top, (c.x + c.y * 256.0) * ${HIGH[1]} + ${HIGH[0]} - rise * t - t * t / 14.8e6); t *= 1.055; }
+  for (var i = 0; i < 110; i++) { let p = at + way * t; if (max(abs(p.x), abs(p.y)) >= 20000.0) { break; } let c = textureLoad(peak, vec2<i32>(clamp((p + 20000.0) / 10.0, vec2<f32>(0.0), vec2<f32>(3999.0))), 0); top = max(top, ${number('c')} * ${HIGH[1]} + ${HIGH[0]} - rise * t - t * t / 14.8e6); t *= 1.055; }
   textureStore(out, id, vec4<f32>((top - H.map.z) / H.map.y * 0.8 + 0.1, 0.0, 0.0, 1.0)); }`;
 
 /** The walk from the eye through the field. */

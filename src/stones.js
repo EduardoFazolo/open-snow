@@ -45,6 +45,7 @@ import {
 import { uniform, uniformArray } from './shared.js';
 import { StoneField } from './stone-field.js';
 import { maps, halved } from './graphics.js';
+import { gathered, number } from './sixteen.js';
 import { nearby } from './nearby.js';
 // The stones of the real mountain, chosen and drawn by the graphics chip. Every shape is one measured surface (tools/bake_stone_shapes.py):
 // three meshes of it, fine to coarse, all painted from the same map, so they melt into each other pixel by pixel, at another distance for
@@ -72,8 +73,8 @@ const underFn = wgslFn(!maps ? nearby('stoneGround', BASE) : `fn stoneGround(p: 
     o += vec3<f32>(dot(rows, y), dot(vec2<f32>(dot(g, dx), dot(h, dx)), y) * 0.5, dot(rows, vec2<f32>(dy[r], dy[r + 1])) * 0.5); }
   return vec3<f32>(low + o.x * unit, o.yz * unit);
 }
-fn stoneFour(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return textureGather(0, tex, sm, uv) * 255.0 + textureGather(1, tex, sm, uv) * 65280.0; }
-fn stoneTwo(tex: texture_2d<f32>, q: vec2<i32>) -> f32 { let v = textureLoad(tex, q, 0); return v.r * 255.0 + v.g * 65280.0; }`);
+fn stoneFour(tex: texture_2d<f32>, sm: sampler, uv: vec2<f32>) -> vec4<f32> { return ${gathered('tex', 'sm', 'uv')}; }
+fn stoneTwo(tex: texture_2d<f32>, q: vec2<i32>) -> f32 { let v = textureLoad(tex, q, 0); return ${number('v')}; }`);
 
 /** One shape as a mesh. part: x how well snow lies here, or for the banked snow how far out (0 to 1); y 0 rock, 1 banked snow; z, w place on the map. */
 function model(S, k, grid, bank) {
@@ -324,7 +325,7 @@ export class Stones {
       trim = floor(A.w.div(65536)).div(100),
       down = () => {
         const at = whole.toVar(),
-          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area, eye: t.eye }).x);
+          d = at.y.sub(underFn({ p: at.xz, tex: texture(t.heightTex), sm: sampler(t.exact), area: t.area, eye: t.eye }).x);
         at.y.subAssign(trim.mul(smoothstep(trim, trim.mul(2.5).add(0.001), d).oneMinus()));
         return at;
       },
@@ -347,7 +348,7 @@ export class Stones {
       // has the shallow hollow of sun and wind (StoneField.carve).
       const kind = floor(F.w.div(256)).mod(4),
         out = rot(vec3(p.x.mul(F.x), 0, p.z.mul(F.y))).xz.mul(mix(0.22, 0.85, part.x)),
-        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), sm: sampler(t.noise3), area: t.area, eye: t.eye }),
+        under = o => underFn({ p: A.xz.add(o), tex: texture(t.heightTex), sm: sampler(t.exact), area: t.area, eye: t.eye }),
         mid = under(vec2(0)).toVar(),
         steep = length(mid.yz),
         up = mid.yz.div(max(steep, 0.02)),

@@ -40,6 +40,7 @@ import {
 } from 'three/tsl';
 import { uniform } from './shared.js';
 import { belt, mountain, wgsl } from './mountain.js';
+import { number } from './sixteen.js';
 // The weather of one day, as plain numbers anybody can set: how far down the snow lies, how clear the air is, where clouds stand and how bright they
 // are, how much sun comes through, and banks of cloud in the valleys. Films bring their own, measured from the picture.
 const PUFFS = 24,
@@ -132,7 +133,7 @@ const hollowFn = wgslFn(`fn hollowAt(p: vec2<f32>, peak: texture_2d<f32>) -> vec
 }
 fn peakTap(p: vec2<f32>, t: texture_2d<f32>) -> f32 {
   let u = clamp((p + 20000.0) / 10.0 - 0.5, vec2<f32>(0.0), vec2<f32>(3998.0)); let i = vec2<i32>(floor(u)); let f = u - floor(u); var h = vec4<f32>(0.0);
-  for (var k = 0; k < 4; k++) { let c = textureLoad(t, i + vec2<i32>(k & 1, k >> 1), 0).xy * 255.0; h[k] = (c.x + c.y * 256.0) * ${wgsl(mountain.maps.wide[1])}; }
+  for (var k = 0; k < 4; k++) { let c = textureLoad(t, i + vec2<i32>(k & 1, k >> 1), 0); h[k] = ${number('c')} * ${wgsl(mountain.maps.wide[1])}; }
   return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }`);
 // Where early snow is thin, tufts of grass and stones stand out of steep ground nobody grooms. One small thing per square of the ground at most, sizes

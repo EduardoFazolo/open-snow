@@ -23,7 +23,7 @@ One change at a time, and only what is better than what is there. `npm test`, th
 | Trees | `src/trees/`, `src/resort/forest.js`, `src/resort/species.js`, `src/resort/trees.js`, `public/trees/` |
 | Mountains, drawing, speed | `src/terrain-view.js`, `src/nearby.js` (heights on the chip of a phone), `src/shades.js`, `src/thin.js`, `src/noise.js`, `src/ground.js`, `src/taau.js`, `src/looks.js`, `src/shade-edges.js`, `src/smooth.js`, `src/gone.js`, `src/between.js`, the drawing pipeline in `src/main.js`, `tools/bake_*` |
 | Body: animation, falls, clothes, skis and poles | `src/figure.js`, `src/body.js`, `src/motion/`, `public/rider/`, `tools/rider/` |
-| Start, maps, memory, what the browser keeps | `src/maps.js`, `src/load.js`, `src/heights.js`, `src/folded.js`, `src/packed/`, `src/kept.js`, `src/programs.js`, `src/ahead.js`, `src/warm.js`, `tools/programs.mjs` |
+| Start, maps, memory, what the browser keeps | `src/maps.js`, `src/load.js`, `src/heights.js`, `src/folded.js`, `src/slim.js`, `src/sixteen.js`, `src/packed/`, `src/kept.js`, `src/programs.js`, `src/ahead.js`, `src/warm.js`, `tools/programs.mjs` |
 | Riding, camera, sound | `src/rider.js`, `src/crafts/` (what he glides on, board or skis: **[docs/SPORTS.md](docs/SPORTS.md)**), `src/surface/` (what the ground does to him: **[docs/SURFACES.md](docs/SURFACES.md)**), `src/play.js`, `src/chase.js`, `src/sound*`, `lab.html`, `public/audio/`, `tools/feel/` |
 | Flying: wingsuit and canopy; the wheel that changes what he goes by | `src/wing/`, `src/ui/wheel.js`, `src/sound/wings.js` |
 | Snow | `src/wobble/` (how it looks, lies and flies), `src/snow/` (what lies where), `src/snowday.js`, `src/replay/snow-*.js` (tracks of earlier riders) |
@@ -50,6 +50,7 @@ Every check opens Chrome through `tools/chrome.mjs`, which finds it on Mac, Wind
 `gate.mjs <port> looks|ultra|low [places]` (part of `tools/ship.sh`): is it as fast and as good to look at as what is on main? Both versions in one browser by turns, the chip's own clock and the page's, ten seats and rides side by side in `shots/gate/`; `MORE='ice=x:z:heading:hour'` more places, `TRY=js` proves that it notices (`ALONE=1` for ultra and low).
 `budget.mjs <port> [list|write]` (part of `tools/ship.sh`): memory of the graphics chip, download and `public/` may not grow more than 1 % over `tools/check/budget.json`, and a fast ride may leave nothing behind. `list` names the largest things. With a good reason `write` puts in the new numbers, in the same commit.
 `textures.mjs <port> [reads]` (every picture on the graphics chip: size, origin, readers, what its channels hold, whether it ever changes; `reads`: how often the ground reads at one point, map by map. What it found: docs/TEXTURES.md).
+`slim.mjs <port>` (`LEVEL=low`; half a minute: how far every packed picture is from the one it was made of, and what the packing takes; docs/HOW.md, "Packed on the chip").
 `phone.mjs <port> ['?mountain=zermatt']` (Mac only, half a minute: how much memory a phone needs for the start and the ride; docs/HOW.md, "Little memory").
 `badnet.mjs <port>` (every start file is refused twice: does the game still come up whole).
 `start.mjs <port> [line]` (how long a first and a second visit take and on what, from this computer or over a line of 100 Mbit/s; `ALONE=1`, `TRACE=1`, `PROFILE=1`).

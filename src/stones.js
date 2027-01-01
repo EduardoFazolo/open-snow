@@ -45,6 +45,7 @@ import {
 import { uniform, uniformArray } from './shared.js';
 import { StoneField } from './stone-field.js';
 import { maps, halved } from './graphics.js';
+import { slim } from './slim.js';
 import { gathered, number } from './sixteen.js';
 import { nearby } from './nearby.js';
 // The stones of the real mountain, chosen and drawn by the graphics chip. Every shape is one measured surface (tools/bake_stone_shapes.py):
@@ -196,8 +197,9 @@ export class Stones {
     t.onUpdate = () => {
       t.onUpdate = null;
       t.image.data = S.map = null;
+      slim.pack(t);
     };
-    return t;
+    return slim.take(t);
   }
   /** The project's own scan of broken rock, at half size: that is all a block needs, and it saves 16 MB. */
   #scan() {

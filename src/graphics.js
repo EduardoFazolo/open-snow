@@ -3,6 +3,7 @@
 // are loading (how large maps are kept) is `maps`, a plain number that never changes afterwards.
 import { settings } from './settings.js';
 import { page } from './ui/pages.js';
+import { slim } from './slim.js';
 
 export const ORDER = ['low', 'medium', 'high', 'ultra'];
 /** What each level is made of. Every value is one of the steps in `ROWS` below. */
@@ -144,15 +145,17 @@ export const smaller = async (image, by) => {
 };
 /** For an unpacked picture only the graphics chip reads: once the chip has it, the page lets go of its own copy. One picture for each map, never shared by two.
     three.js calls `onUpdate` right after it has really sent it, in the rehearsal too (unlike onAfterRender). In its place stay its size, from which three.js
-    counts how often it can be halved, and `complete: false`: asked to send it once more, three.js warns and leaves alone what the chip has, never an empty picture. */
-export const letGo = map => {
+    counts how often it can be halved, and `complete: false`: asked to send it once more, three.js warns and leaves alone what the chip has, never an empty picture.
+    exact: it holds heights or places, not only a look. All others the chip may keep packed (src/slim.js). */
+export const letGo = (map, exact) => {
   map.onUpdate = () => {
     const { image } = map;
     if (!image.close) return;
     map.image = { width: image.width, height: image.height, complete: false };
     image.close();
+    slim.pack(map);
   };
-  return map;
+  return exact ? map : slim.take(map);
 };
 
 const own = () => settings.set('graphics.level', 'own'),

@@ -21,10 +21,13 @@ export const SHARP = {
   high: { canvas: 2, smooth: 1.6, most: 8.3e6, steps: [0.53, 0.56, 0.6], first: 1 },
   ultra: { canvas: 2, smooth: 2, most: Infinity, steps: [0.53, 0.56, 0.6], first: 1 },
 };
-/** A phone or a tablet: fingers on glass, little memory, a small chip. */
-export const handheld = !!globalThis.document && (navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)));
+/** The browser inside a headset (a Quest says "X11; Linux" and that it is no phone, and has the chip of one). */
+export const worn = !!globalThis.document && /OculusBrowser|\bQuest\b|PicoBrowser|\bPico\b|Wolvic/.test(navigator.userAgent);
+/** A phone, a tablet or a headset by itself: little memory, a small chip. */
+export const handheld = !!globalThis.document && (worn || (navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1))));
 // Three dots of its screen lie in one point of the page: with a single one of ours in their place he would be made of small squares.
 if (handheld) Object.assign(SHARP.low, { canvas: 2, smooth: 2 }), Object.assign(SHARP.medium, { canvas: 2, smooth: 2 });
+if (worn) SHARP.low.most = 0.75e6; // of one eye, and there are two of them
 const KEYS = Object.keys(LEVELS.ultra),
   WORDS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },
   NUMBER = { low: 0, medium: 1, ultra: 2 },
@@ -39,9 +42,9 @@ export class Graphics {
   #hear = new Map();
   #last = {};
   #busy = false;
-  /** own: the settings. fixed: a level nobody may change (the checks), then nothing is kept. guess: what the automatic takes while it knows nothing yet. */
-  constructor(own, { fixed = null, guess = 'ultra' } = {}) {
-    Object.assign(this, { own, fixed, guess });
+  /** own: the settings. fixed: a level nobody may change (the checks), then nothing is kept. guess: what the automatic takes while it knows nothing yet. sure: what it takes always, without measuring. */
+  constructor(own, { fixed = null, guess = 'ultra', sure = null } = {}) {
+    Object.assign(this, { own, fixed, guess, sure });
     own.define({ 'graphics.level': 'auto', 'graphics.found': '', ...Object.fromEntries(KEYS.map(k => ['graphics.' + k, LEVELS.ultra[k]])) });
     this.#last = this.all();
     this.maps = NUMBER[this.get('maps')] ?? 2;
@@ -56,7 +59,7 @@ export class Graphics {
   get level() {
     const c = this.chosen;
     if (c === 'own' || LEVELS[c]) return c;
-    const f = this.own.get('graphics.found');
+    const f = this.sure ?? this.own.get('graphics.found');
     return LEVELS[f] ? f : this.guess;
   }
   get(k) {
@@ -76,7 +79,7 @@ export class Graphics {
   }
   /** Nobody has measured this computer yet, and he leaves it to us. */
   get unknown() {
-    return this.chosen === 'auto' && !LEVELS[this.own.get('graphics.found')];
+    return this.chosen === 'auto' && !this.sure && !LEVELS[this.own.get('graphics.found')];
   }
   /** What the measurement behind the loading screen said. It stays: the picture never changes its level by itself again. */
   found(ms) {
@@ -115,6 +118,7 @@ export const graphics = new Graphics(settings, {
   fixed: LEVELS[chosen] ? chosen : q.has('test') ? 'ultra' : null,
   // Before the first measurement: on Apple's chips the full maps, elsewhere the smaller ones, which fit everywhere.
   guess: handheld ? 'low' : !globalThis.document || /Mac/.test(navigator.platform) ? 'ultra' : 'medium',
+  sure: worn ? 'low' : null, // what an older version measured there on the flat page says nothing about two eyes
 });
 /** How fine the large maps are kept: 2 full, 1 and 0 smaller. Fixed for as long as the page is open. */
 export const maps = graphics.maps;

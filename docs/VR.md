@@ -6,6 +6,16 @@ Lean forward to go, sideways to turn and back to brake. Or steer with the left s
 
 Without a headset, open `/?vr=pretend` on localhost. Move the mouse to look around, ride with the usual keys and press Escape to leave. Right-click for the menu, look at a choice and click it. Add `&gl` to try the WebGL copy.
 
+## In the headset's own browser
+
+A Quest by itself has the chip of a phone, but its browser says it is a computer. `worn` (`src/graphics.js`) knows it by name: it gets Low, the small maps and work in small pieces, like a phone, and 0.8 of the dots the headset asks for. A computer with a headset on its cable keeps its own level.
+
+The first thing in the glass is always `src/vr/wait.js`: an evening sky with "Getting the mountain ready". It costs almost nothing. Behind it `Eyes.prepare` goes once through a whole picture and only asks for its programs. The mountain comes when they are there, or after 40 s with whatever there is.
+
+Nobody can see an error in there, so the page says it afterwards, under the button: what went wrong, or how many FPS it ran at, and which way the picture went to the glass. Work the chip refuses drops the whole picture without a word. When that goes on for 30 errors, or the chip is lost, he is let out of VR.
+
+`tools/vr/alone.mjs` is the game as that browser sees it. `LOST=3` takes the chip away in the middle, `GONE=1` never gives a surface.
+
 ## One ride, two eyes
 
 Each headset frame advances the ride once. One camera encloses both views to choose ground, buildings and trees. The eyes share shadows, cloud lighting and snow maps. Each eye uses its own position in metres and its own off-centre lens. Only the depth scale changes.
@@ -16,10 +26,11 @@ Scene size follows the usual sharpness steps, counting missed headset refreshes.
 
 ## Checks
 
-With Vite running, replace `PORT` with its port. The simulator has two 1440 × 1584 views 64 mm apart, a 72 Hz clock and two controllers.
+With Vite running, replace `PORT` with its port. The simulator has two 1440 × 1584 views 64 mm apart, a 72 Hz clock and two controllers. It is as strict as a real one: the window's own clock stands still meanwhile (checks wait for `window.beat`) and every picture gets a new surface.
 
 ```sh
 bash tools/turn.sh node tools/vr/session.mjs PORT
+bash tools/turn.sh node tools/vr/alone.mjs PORT gpu
 bash tools/turn.sh node tools/vr/see.mjs PORT gpu
 bash tools/turn.sh node tools/vr/see.mjs PORT gl thick
 PLAIN=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT

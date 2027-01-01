@@ -45,7 +45,7 @@ export function stop(why, ways = []) {
   const make = (tag, o) => Object.assign(document.createElement(tag), o),
     box = make('div', {}),
     picture = make('img', { alt: '', src: `/maps/${place}/${innerWidth > innerHeight ? 'map' : 'maptall'}.webp`, onerror: () => picture.remove() }); // a mountain may have none yet
-  const name = note.querySelector('h1');
+  const name = note.querySelector('h1') ?? title; // in the middle of a ride it is long gone (`end`)
   name.style.transform = '';
   box.append(name, make('p', { textContent: why }), ...ways.map(([textContent, href]) => make('a', { textContent, href })));
   worker?.postMessage({ stop: true });
@@ -54,6 +54,7 @@ export function stop(why, ways = []) {
   note.replaceChildren(picture, box);
   Object.assign(note.style, { opacity: 1, pointerEvents: 'auto' });
 }
+const title = note?.querySelector('h1')?.cloneNode(true);
 const place = /[?&]mountain=([\w-]+)/.exec(globalThis.location?.search ?? '')?.[1] ?? index[0],
   again = () => location.pathname + location.search;
 /** What still comes over the line is let go of when it is over: a signal for fetch. */

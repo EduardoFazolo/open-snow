@@ -121,7 +121,12 @@ await renderer.init();
 renderer.xr.enabled = false; // the game's own passes draw the two eyes
 graphics.slim = renderer.hasFeature('texture-formats-tier1');
 able.smooth = renderer.hasFeature('float32-filterable');
-renderer.backend.device.lost.then(({ reason }) => reason !== 'destroyed' && !q.has('test') && opening.lost());
+renderer.backend.device.lost.then(({ reason }) => {
+  if (reason === 'destroyed' || q.has('test')) return;
+  const { sound, vr } = globalThis.game ?? {};
+  sound?.audio?.ctx?.suspend?.();
+  vr?.lost() || opening.lost();
+});
 inSlices(renderer.backend.device);
 oneSend(renderer.backend.device, +q.get('pieces') || (handheld ? 12 : Infinity)); // ?pieces=12: as on a phone
 // A phone's chip is slow where many points share a memory of their own: there the smoothing does the same sums without (src/smooth-plain.js). ?smooth=plain, plain6, plainstep on a computer, squares on a phone.
@@ -1209,7 +1214,7 @@ if (navigator.xr) {
   const ready = refresh(supported);
   if (pretend) {
     await ready;
-    if (!q.has('test')) ui.$('vr').click();
+    if (!q.has('test') && !q.has('wait')) ui.$('vr').click(); // &wait: he presses it himself (tools/vr/alone.mjs)
   }
 }
 game.ready = true;

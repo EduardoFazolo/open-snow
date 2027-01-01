@@ -31,7 +31,8 @@ try {
       game.ui.show('title');
       game.ui.$('vr').click(); // drive the headset itself, including the game's session loop
     });
-    await page.waitForFunction('game.vr?.on', { timeout: 8000 });
+    await page.waitForFunction('game.vr?.on', { timeout: 8000, polling: 50 });
+    await page.evaluate(() => navigator.xr.session.ready(game.vr));
   }
   const report = await page.evaluate(async (gear, film, fps, stereo, menu, x, z, heading) => {
     const { ride } = await import('/src/vr/body.js'), { play: P, cam, THREE, renderer } = game,
@@ -64,7 +65,7 @@ try {
     game.terrain.light(game.sky, renderer, true);
     let most = 0, error = 0, elapsed = 0;
     async function draw(dt, i = null, name = null) {
-      await new Promise(requestAnimationFrame);
+      await new Promise(window.beat ?? requestAnimationFrame);
       if (session) {
         for (const source of session.inputSources) {
           const { down } = hands[source.handedness], { buttons } = source.gamepad;

@@ -61,7 +61,7 @@ test('the local headset gives two moving views and two tracked controllers with 
       s.requestAnimationFrame((time, frame) => {
         calls++;
         const [l, r] = frame.getViewerPose(s.space).views;
-        const a = l.transform.position, b = r.transform.position;
+        const [a, b] = [l, r].map(v => new Vector3().copy(v.transform.position));
         close(a.distanceTo(b), 0.064);
         close(a.clone().lerp(b, 0.5).distanceTo(s.head.position), 0);
         assert.ok(a.z > b.z && l.projectionMatrix[8] < 0 && r.projectionMatrix[8] > 0);

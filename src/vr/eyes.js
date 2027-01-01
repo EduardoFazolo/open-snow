@@ -1,7 +1,9 @@
-import { DepthTexture, HalfFloatType, Matrix4, NearestFilter, PerspectiveCamera, RedFormat, FloatType, RenderTarget, Vector4 } from 'three/webgpu';
+import { DepthTexture, HalfFloatType, Matrix4, NearestFilter, PerspectiveCamera, RedFormat, FloatType, RenderTarget, LinearSRGBColorSpace, NoToneMapping, Vector3, Vector4 } from 'three/webgpu';
 import { SHARP } from '../graphics.js';
 import { cameraProjectionMatrixInverse, dot, float, screenUV, smoothstep, vec4 } from 'three/tsl';
+import { rehearse } from '../warm.js';
 import { enclose, place, project } from './lenses.js';
+import { Waiting } from './wait.js';
 
 // Only at the rim, let more of the ground use the colour it already knows. The
 // angle is from the optical axis, not the centre of a lopsided picture. A fresh
@@ -72,6 +74,8 @@ function use(camera, { view, terrain, clouds, aa }, snow) {
   r.cameraProjectionMatrixInverse.value = camera.projectionMatrixInverse;
 }
 
+const AHEAD = new Vector3(), NOWHERE = { at: new Vector3(), yaw: 0 };
+
 export class Eyes {
   constructor(game, hooks, screen) {
     this.game = game;
@@ -110,19 +114,67 @@ export class Eyes {
     newSnow.share = Math.min(size.share, 0.75) * size.flying;
     this.game.sharp(size.scene);
   }
-  draw(pose, seat, now) {
+  /** The view of each lens as the headset gives it. */
+  look(pose, seat) {
+    for (const v of pose.views) {
+      const eye = this.eyes[+(v.eye === 'right')];
+      project(eye, v.projectionMatrix);
+      place(eye, seat, v.transform);
+      if (!(eye.image = this.screen.view(v))) return [0, 0];
+    }
+    const { width, height } = this.eyes[+(pose.views[0].eye === 'right')].image.viewport;
+    return [width, height];
+  }
+  /** The picture before the mountain is there. share: how far it has come. */
+  wait(pose, share, line) {
+    if (!pose.views.length) return;
+    const first = !this.waiting, w = (this.waiting ??= new Waiting(this.game.renderer)), [width, height] = this.look(pose, NOWHERE);
+    if (!width || !height) return;
+    this.resize(width, height);
+    if (first) {
+      const { x, z } = AHEAD.set(0, 0, -1).applyQuaternion(this.eyes[0].quaternion), far = Math.hypot(x, z);
+      if (far > 0.1) w.ahead.value.set(x / far, z / far);
+    }
+    w.share.value = share;
+    if (line && line !== w.line) w.say((w.line = line));
+    for (const v of pose.views) {
+      const eye = this.eyes[+(v.eye === 'right')];
+      this.screen.draw(eye.image, () => w.paint(eye));
+      eye.image = null;
+    }
+    this.game.renderer.backend.device.queue.submit([]);
+  }
+  /** Goes once through a whole picture, and where it would draw it only asks for the programs: two eyes need some of their own, and a small chip takes seconds for one.
+      Answers when they are there. Until then `wait`. */
+  prepare(pose, seat, now) {
+    const { renderer, terrain, resort, aa, cam, clouds, sky } = this.game, jobs = [], well = terrain.wellAt.value.clone();
+    renderer.render = (scene, camera) => { jobs.push(rehearse(renderer, scene, camera)); };
+    try {
+      this.draw(pose, seat, now, true);
+    } finally {
+      delete renderer.render;
+    }
+    return Promise.all(jobs).then(() => {
+      // What the rehearsal believes it has drawn is drawn now (as in src/warm.js), and nobody remembers a picture that never was.
+      terrain.wellAt.value.copy(well);
+      const forget = () => {
+        aa.setSize?.(1, 1);
+        aa._was = null;
+        Object.assign(clouds, { owed: 1, last: null, fresh: true, stood: null });
+      };
+      forget();
+      if (this.other) this.other.swap(), forget(), this.other.swap();
+      resort.castShadows(renderer, sky.key, cam.position, true);
+    });
+  }
+  /** dry: only asked, not painted. Answers whether the headset gave a surface. */
+  draw(pose, seat, now, dry = false) {
     const { game, screen, hooks, saved, eyes } = this, { terrain, cam, view, clouds, renderer } = game, { first, second, newSnow } = hooks;
     if (!pose.views.length) return;
     const views = pose.views;
-    for (const v of views) {
-      const eye = eyes[+(v.eye === 'right')];
-      project(eye, v.projectionMatrix);
-      place(eye, seat, v.transform);
-      eye.pictureTime = now;
-      eye.image = screen.view(v);
-    }
-    const { width, height } = eyes[+(views[0].eye === 'right')].image.viewport;
-    if (!width || !height) return;
+    const [width, height] = this.look(pose, seat);
+    for (const eye of eyes) eye.pictureTime = now;
+    if (!width || !height) return false;
     this.resize(width, height);
     saved.copy(cam, false);
     place(cam, seat, pose.transform);
@@ -155,7 +207,7 @@ export class Eyes {
           const { corner } = newSnow.powder.now, shade = newSnow.look.shadeAt.value;
           shade.x = corner.x - eye.position.x; shade.y = corner.z - eye.position.z;
           powder.each = allowance;
-          screen.draw(eye.image, () => second(eye));
+          screen.draw(eye.image, () => second(eye), () => this.words(eye, dry), dry);
           next = Math.min(next, powder.each);
         } finally {
           if (this.right) this.other.swap();
@@ -165,9 +217,23 @@ export class Eyes {
       }
       powder.each = next;
       renderer.backend.device.queue.submit([]);
+      return true;
     } finally {
       cam.copy(saved, false);
       use(cam, game, newSnow);
+    }
+  }
+  /** What he reads lies over the finished picture. */
+  words(eye, dry) {
+    const { renderer, vr } = this.game, sheets = vr?.over?.children ?? [], shown = sheets.map(s => s.visible);
+    if (dry) for (const s of sheets) s.visible = true;
+    else if (!shown.includes(true)) return;
+    const { toneMapping, outputColorSpace, autoClear } = renderer;
+    Object.assign(renderer, { toneMapping: NoToneMapping, outputColorSpace: LinearSRGBColorSpace, autoClear: false });
+    try { renderer.render(vr.over, eye); }
+    finally {
+      Object.assign(renderer, { toneMapping, outputColorSpace, autoClear });
+      sheets.forEach((s, i) => (s.visible = shown[i]));
     }
   }
   dispose() {
@@ -180,6 +246,7 @@ export class Eyes {
     }
     for (const pass of this.passes) delete pass.updateReference;
     this.other?.dispose();
+    this.waiting?.dispose();
     if (aa._squares) {
       aa._squares.kept = [];
       if (aa._squares.plain) aa._squares.plain.kept = [];

@@ -1,8 +1,9 @@
 // This module is fetched only when immersive VR is available. The headset lends us
 // a clock, two views of the same room, and somewhere to put the finished picture.
-import { Quaternion, Vector3 } from 'three/webgpu';
-import { SHARP } from '../graphics.js';
+import { Quaternion, Scene, Vector3 } from 'three/webgpu';
+import { SHARP, worn } from '../graphics.js';
 import { Pace } from '../pace.js';
+import * as opening from '../opening/opening.js';
 import { Eyes } from './eyes.js';
 import { display } from './show.js';
 
@@ -86,14 +87,21 @@ async function room(session) {
   }
 }
 
-function enter(game, hooks, session, space, screen) {
+const PATIENCE = 40000; // milliseconds for the programs of two eyes; then it goes on with whatever there is
+
+/** told: gets what there is to say when it is over. */
+function enter(game, hooks, session, space, screen, told) {
   const { ui, play, renderer, cam } = game, fromTitle = ui.mode === 'title',
     loop = renderer.getAnimationLoop(), auto = renderer.frameAutoUpdate,
     pace = game.speed && new Pace(SHARP[game.graphics.get('sharp')]),
     pair = { left: hand(), right: hand() };
-  let last, request, riding, eyes, reset = false, ending = false, placed = false;
+  let last, request, riding, eyes, reset = false, ending = false, gone = false, placed = false, came = 0, asked = 0, begun = 0, pictures = 0, broken = 0, why = '';
+  const { device } = renderer.backend,
+    // A piece of work the chip refuses is left out without a word, and with it the whole picture: black for ever, while the sound goes on.
+    refused = e => { broken++; why ||= String(e.error?.message ?? e).split('\n')[0]; };
+  device.addEventListener('uncapturederror', refused);
   const vr = game.vr = ui.headset = {
-    on: true, head: pose(), hands: { left: null, right: null }, seat: { at: new Vector3(), yaw: 0 }, parts: [],
+    on: true, ready: false, head: pose(), hands: { left: null, right: null }, seat: { at: new Vector3(), yaw: 0 }, parts: [], over: new Scene(),
     recentre() {
       if (last == null) reset = true;
       else riding.recentre();
@@ -102,6 +110,14 @@ function enter(game, hooks, session, space, screen) {
       if (ending || !vr.on) return;
       ending = true;
       return session.end().catch(leave);
+    },
+    /** The chip is gone (src/main.js): out of the dark, and say so. A new page gets it back. */
+    lost() {
+      why ||= 'The graphics chip stopped';
+      gone = true;
+      session.end().catch(leave);
+      told({ fault: why, lost: true }); // this stops the page, and throws to do so: last
+      return true;
     },
   };
   // Window frames may stop completely, or continue at another rate. Advance three
@@ -126,6 +142,10 @@ function enter(game, hooks, session, space, screen) {
   function leave() {
     if (!vr.on) return;
     vr.on = false;
+    if (gone) return; // nothing can be drawn any more
+    device.removeEventListener('uncapturederror', refused);
+    const fps = pictures > 20 ? (pictures - 1) * 1000 / (last - begun) : 0;
+    told({ fault: why, fps, text: `${screen.name}, ${renderer.domElement.width} × ${renderer.domElement.height}, ${pictures} pictures` + (begun ? `, the first after ${((begun - came) / 1000).toFixed(1)} s` : ', none of the mountain') });
     if (request != null) session.cancelAnimationFrame(request);
     space.removeEventListener('reset', lostOrigin);
     try {
@@ -157,6 +177,22 @@ function enter(game, hooks, session, space, screen) {
           renderer.updateFrame(0);
           eyes.draw(pose, vr.seat, t);
         }
+      } else if (!vr.ready) {
+        came ||= t;
+        renderer.updateFrame(0);
+        read(vr.head, pose.transform);
+        const waited = t - came;
+        if (!asked && waited > 250) { // the waiting picture is on the glass
+          asked = t;
+          controllers(vr.hands, frame, space, pair);
+          for (const part of vr.parts) part.step(1 / 72, game);
+          game.sim(1 / 72);
+          riding.look?.();
+          const go = () => { vr.ready = true; last = undefined; };
+          eyes.prepare(pose, vr.seat, t).then(go, error => { console.warn('The pictures for both eyes are made one by one:', error); go(); });
+        }
+        if (asked && t - asked > PATIENCE) vr.ready = true;
+        eyes.wait(pose, 1 - Math.exp(-waited / 9000));
       } else {
         const headset = 1000 / (session.frameRate || 72), elapsed = last == null ? headset : t - last,
           dt = Math.min(0.1, Math.max(0, elapsed / 1000));
@@ -172,11 +208,14 @@ function enter(game, hooks, session, space, screen) {
         if (ending || !vr.on) return;
         riding.look?.();
         placed = true;
-        eyes.draw(pose, vr.seat, t);
+        if (eyes.draw(pose, vr.seat, t)) begun ||= t, pictures++;
+        if (pictures === 12) broken = 0;
+        if (pictures > 12 && broken > 30) throw Error(why);
       }
       request = session.requestAnimationFrame(draw);
     } catch (error) {
       console.error('Headset picture failed', error);
+      why ||= String(error?.message ?? error).split('\n')[0];
       vr.end();
     }
   }
@@ -185,7 +224,17 @@ function enter(game, hooks, session, space, screen) {
 
 export function offer(game, hooks, gpu) {
   const { ui, cam, renderer } = game,
-    button = Object.assign(document.createElement('button'), { id: 'vr', textContent: 'Enter VR' });
+    button = Object.assign(document.createElement('button'), { id: 'vr', textContent: 'Enter VR' }),
+    note = Object.assign(document.createElement('p'), { id: 'vrsays' });
+  note.style.cssText = 'margin:0;max-width:22em;font-size:15px;line-height:1.4;white-space:pre-line';
+  // Nobody can look over his shoulder in there. What went wrong stands here afterwards, and how fast it was in a headset by itself.
+  const told = ({ fault, lost, fps, text }) => {
+    if (lost) return opening.stop('VR was too much for this headset: its graphics chip stopped.', [['Play without VR', location.href]]);
+    const slow = fps && fps < 40 ? 'By itself this headset is a small computer. With a PC on its cable (Link) the same button is much smoother.' : '';
+    note.textContent = fault || worn || slow ? [fault ? 'VR stopped: ' + fault : fps ? `VR ran at ${Math.round(fps)} FPS.` : '', slow, text].filter(Boolean).join('\n') : '';
+    if (note.textContent) button.after(note);
+    else note.remove();
+  };
   button.onclick = async () => {
     if (button.disabled || game.vr?.on) return;
     button.disabled = true;
@@ -201,9 +250,9 @@ export function offer(game, hooks, gpu) {
       const space = await room(session);
       if (ended) return;
       session.updateRenderState({ depthNear: cam.near, depthFar: cam.far });
-      screen = display(renderer, session, gpu);
-      if (screen.layer.fixedFoveation != null) screen.layer.fixedFoveation = 0.5;
-      enter(game, hooks, session, space, screen);
+      screen = display(renderer, session, gpu, worn ? 0.8 : 1);
+      note.remove();
+      enter(game, hooks, session, space, screen, told);
       button.textContent = 'Enter VR';
     } catch (error) {
       // A WebGPU session cannot switch to a WebGL layer. On a broken binding the
@@ -212,13 +261,14 @@ export function offer(game, hooks, gpu) {
       if (!game.vr?.on) screen?.dispose();
       await session?.end().catch(() => {});
       button.textContent = 'Retry VR';
+      if (error?.name !== 'NotAllowedError') told({ fault: String(error?.message ?? error).split('\n')[0] });
       console.warn('Could not enter VR', error);
     } finally {
       button.disabled = false;
     }
   };
   return yes => {
-    if (!yes) button.remove();
+    if (!yes) button.remove(), note.remove();
     else if (!button.isConnected) ui.$('go').after(button);
   };
 }

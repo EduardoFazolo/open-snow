@@ -18,6 +18,24 @@ const hold = o => {
     delete o.userData.held;
   };
 
+/** Get ready to draw exactly this, in place of drawing it: its programs are made side by side. */
+export function rehearse(renderer, scene, camera) {
+  // compileAsync takes these two from the renderer, a real drawing takes them from the target: made for the wrong one, a program is made twice
+  const { depth, stencil } = renderer,
+    target = renderer.getRenderTarget();
+  if (target) Object.assign(renderer, { depth: target.depthBuffer, stencil: target.stencilBuffer });
+  // One material for a whole scene borrows the shape of each object only while it draws. The programs are made later, so it keeps it that long.
+  const over = scene.overrideMaterial,
+    shape = over?.positionNode;
+  if (over) scene.traverse(o => o.material?.positionNode && (over.positionNode = o.material.positionNode));
+  try {
+    const job = renderer.compileAsync(scene, camera);
+    return over ? job.finally(() => (over.positionNode = shape)) : job;
+  } finally {
+    Object.assign(renderer, { depth, stencil });
+  }
+}
+
 /** Everything the title and the first seconds of riding need. When it fails in any way, what it made is thrown away and the game starts as it did without it.
     place: puts the camera where the first picture is taken from. kernels: objects whose own compute passes are wanted.
     hidden: things that are not in the first picture, but in one of the next. */
@@ -42,23 +60,6 @@ export async function warm(game, place, kernels, hidden) {
       timer = setTimeout(give, 1000, e); // a second for what is under way
     },
     picture = () => new Promise(done => (requestAnimationFrame(done), setTimeout(done, 200))); // a page in the background gets no frames
-  const rehearse = (scene, camera) => {
-    scene.traverse(o => [scene.overrideMaterial ?? o.material].flat().forEach(m => m && used.add(m)));
-    // compileAsync takes these two from the renderer, a real drawing takes them from the target: made for the wrong one, a program is made twice
-    const { depth, stencil } = renderer,
-      target = renderer.getRenderTarget();
-    if (target) Object.assign(renderer, { depth: target.depthBuffer, stencil: target.stencilBuffer });
-    // One material for a whole scene borrows the shape of each object only while it draws. The programs are made later, so it keeps it that long.
-    const over = scene.overrideMaterial,
-      shape = over?.positionNode;
-    if (over) scene.traverse(o => o.material?.positionNode && (over.positionNode = o.material.positionNode));
-    try {
-      const job = renderer.compileAsync(scene, camera);
-      jobs.push(over ? job.finally(() => (over.positionNode = shape)) : job);
-    } finally {
-      Object.assign(renderer, { depth, stencil });
-    }
-  };
   const work = async () => {
     place();
     resort.update(0, cam.position);
@@ -68,7 +69,8 @@ export async function warm(game, place, kernels, hidden) {
     const well = terrain.wellAt.value.clone();
     renderer.render = (scene, camera) => {
       try {
-        rehearse(scene, camera);
+        scene.traverse(o => [scene.overrideMaterial ?? o.material].flat().forEach(m => m && used.add(m)));
+        jobs.push(rehearse(renderer, scene, camera));
       } catch (e) {
         failed(e); // the frame round it goes on: it has things of the mountain in its hands and must put them back
       }

@@ -43,34 +43,35 @@ try {
       assert.equal(await p.$('#vr'), null);
       console.log(path, 'no headset modules, button or compatible adapter');
     } else if (live) {
-      await p.waitForFunction('game.vr?.hands.left?.seen && game.play.time > 0.5');
+      const until = (what, timeout = 30000) => p.waitForFunction(what, { timeout, polling: 50 }); // the window's own clock stands still meanwhile
+      await until('game.vr?.hands.left?.seen && game.play.time > 0.5');
       await p.mouse.move(315, 210);
       await p.mouse.move(455, 300, { steps: 4 });
-      await p.waitForFunction('Math.abs(game.vr.head.turn.y) > 0.08');
+      await until('Math.abs(game.vr.head.turn.y) > 0.08');
       await p.screenshot({ path: 'shots/vr/mouse.jpg', quality: 97 });
       if (await p.evaluate(() => !!game.vr.parts[0]?.board)) {
         await p.mouse.click(455, 300, { button: 'right' });
-        await p.waitForFunction('game.vr.parts[0].board.open');
+        await until('game.vr.parts[0].board.open');
         const pitch = await p.evaluate(() => new game.THREE.Euler().setFromQuaternion(game.vr.head.turn, 'YXZ').x);
         const y = Math.max(1, Math.round(300 + (pitch - 0.17) / 0.003));
         await p.mouse.move(455, y, { steps: 6 });
-        await p.waitForFunction('game.vr.parts[0].board.hover === "go"', { timeout: 3000 });
+        await until('game.vr.parts[0].board.hover === "go"', 3000);
         await p.screenshot({ path: 'shots/vr/menu.jpg', quality: 97 });
         await p.mouse.click(455, y);
-        await p.waitForFunction('!game.vr.parts[0].board.open');
+        await until('!game.vr.parts[0].board.open');
         console.log('right click opens the menu, aim and click to resume');
       }
       await p.keyboard.press('Escape');
-      await p.waitForFunction('!game.vr?.on && game.ui.mode === "pause" && game.renderer.getAnimationLoop()');
+      await until('!game.vr?.on && game.ui.mode === "pause" && game.renderer.getAnimationLoop()');
       await p.click('#go');
-      await p.waitForFunction('game.ui.mode === "ride" && !game.ui.sight.on && !game.play.paused');
+      await until('game.ui.mode === "ride" && !game.ui.sight.on && !game.play.paused');
       console.log(path, 'both eyes, mouse, escape, resume');
     } else {
       await p.evaluate(async () => {
         const g = game;
         g.ui.show('title');
         g.ui.onIdle();
-        const wait = () => new Promise(requestAnimationFrame);
+        const wait = () => new Promise(window.beat ?? requestAnimationFrame);
         for (let i = 0; i < 18; i++) {
           await wait();
           g.sim(1 / 72);
@@ -101,11 +102,12 @@ try {
       }
       for (let round = 0; round < 2; round++) {
         await p.click('#vr');
-        await p.waitForFunction('game.vr?.on', { timeout: 5000 });
+        await p.waitForFunction('game.vr?.on', { timeout: 5000, polling: 50 });
+        await p.evaluate(() => navigator.xr.session.ready(game.vr));
         const result = await p.evaluate(async round => {
           const g = game, { renderer, vr, play } = g, s = navigator.xr.session, queue = renderer.backend.device.queue;
           if (!play.first || play.paused || !g.ui.el.inert) throw Error('did not take the ride');
-          const sim = g.sim, calls = [], wait = () => new Promise(requestAnimationFrame);
+          const sim = g.sim, calls = [], wait = () => new Promise(window.beat ?? requestAnimationFrame);
           g.sim = dt => { calls.push('sim'); return sim(dt); };
           vr.parts.push({ step(dt, game) {
             if (game !== g || !(dt > 0 && dt <= 0.1)) throw Error('bad step');

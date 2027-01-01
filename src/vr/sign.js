@@ -1,6 +1,7 @@
-// Letters on two small surfaces in the scene. Repaint only when the words or the choice change.
-import { CanvasTexture, Mesh, MeshBasicNodeMaterial, PlaneGeometry, SRGBColorSpace, Vector2, Vector3 } from 'three/webgpu';
-import { min, mix, mrt, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
+// Letters on two small surfaces, laid over the finished picture of each eye (`words` in eyes.js): as sharp as the glass, however coarse the mountain is drawn.
+// Repaint only when the words or the choice change.
+import { CanvasTexture, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Vector2, Vector3 } from 'three/webgpu';
+import { min, mix, smoothstep, texture, uv, vec3, vec4 } from 'three/tsl';
 import { uniform } from '../shared.js';
 import { LEVEL } from '../ui/level.js';
 
@@ -16,21 +17,19 @@ function panel(game, height, dots) {
   const sheet = Object.assign(document.createElement('canvas'), { width: 800, height }), map = new CanvasTexture(sheet),
     m = new MeshBasicNodeMaterial({ map, transparent: true, fog: false, depthWrite: false, depthTest: false, forceSinglePass: true }),
     mesh = new Mesh(new PlaneGeometry(1, height / 800), m);
-  map.colorSpace = SRGBColorSpace;
-  // Keep the same contrast all the way into the night. Both pointers are drawn in the same
+  // Its colours go to the glass as they are, the same by day and by night. Both pointers are drawn in the same
   // pass as the letters, without painting and sending a fresh sheet whenever a hand moves.
-  const { exposure, balance } = game.play.tracks.wobble, sheetColor = texture(map);
+  const sheetColor = texture(map);
   let rgb = sheetColor.rgb;
   if (dots) {
     const r = min(uv().sub(dots[0]).length(), uv().sub(dots[1]).length());
-    const ring = mix(vec3(0.98, 0.10, 0.008), vec3(0.007), smoothstep(0.011, 0.013, r));
+    const ring = mix(vec3(0.99, 0.35, 0.07), vec3(0.06), smoothstep(0.011, 0.013, r));
     rgb = mix(ring, rgb, smoothstep(0.016, 0.018, r));
   }
-  m.colorNode = vec4(rgb.mul(1.85).div(balance.mul(exposure).max(0.00001)), sheetColor.a);
-  m.mrtNode = mrt({ velocity: vec4(0) });
+  m.colorNode = vec4(rgb, sheetColor.a);
   mesh.renderOrder = 10000;
   mesh.visible = false;
-  game.play.figure.root.parent.add(mesh);
+  game.vr.over.add(mesh);
   return mesh;
 }
 function text(c, line, size, x, y, color, max = 700, align = 'center') {

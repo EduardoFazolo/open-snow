@@ -22,6 +22,14 @@ test('automatic: measured once, then it stays', () => {
   const order = [22, 33, 40, 90].map(fitting);
   assert.deepEqual(order, ['ultra', 'high', 'medium', 'low']);
 });
+test('a level that is sure: nothing is measured, and what was measured before does not count', () => {
+  const g = fresh({ guess: 'low', sure: 'low' });
+  g.own.set('graphics.found', 'ultra');
+  assert.equal(g.level, 'low');
+  assert.ok(!g.unknown, 'nothing to measure');
+  g.own.set('graphics.level', 'medium');
+  assert.equal(g.level, 'medium', 'what he chooses counts');
+});
 test('only what changes is told, and own begins from the level before', async () => {
   const g = fresh({ guess: 'ultra' }), said = [];
   g.on('trees', v => said.push(v));

@@ -40,6 +40,7 @@ try {
       if (stereo) {
         const { Eyes } = await import('/src/vr/eyes.js'), { display } = await import('/src/vr/show.js');
         session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['webgpu'] });
+        renderer.frameAutoUpdate = false; // the window's clock stands still, as in the game (src/vr/headset.js)
         eyes = new Eyes(g, g.stereo, display(renderer, session, !!globalThis.XRGPUBinding));
       }
       window.finish = async () => { eyes?.dispose(); await session?.end(); };
@@ -54,7 +55,8 @@ try {
         const seat = { at: new THREE.Vector3(), yaw: -P.rider.heading };
         const errors = [];
         for (let i = 0; i < 40; i++) {
-          await new Promise(requestAnimationFrame);
+          await new Promise(window.beat ?? requestAnimationFrame);
+          renderer.updateFrame(1 / 72);
           g.sim(1 / 72);
           seat.at.copy(cam.position).sub(session.head.position);
           session.head.orientation.setFromEuler(new THREE.Euler(-0.16, 0.23 * Math.sin(i / 20), 0, 'YXZ'));
@@ -102,7 +104,8 @@ try {
         if (stereo) session.head.orientation.setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch);
         const snaps = [], previous = [];
         for (let i = 0; i < 48; i++) {
-          await new Promise(requestAnimationFrame);
+          await new Promise(window.beat ?? requestAnimationFrame);
+          if (stereo) renderer.updateFrame(dt);
           g.sim(dt);
           KINDS.on(dt);
           cam.rotation.set(pitch, yaw, 0, 'YXZ');

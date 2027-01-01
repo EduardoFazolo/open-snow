@@ -51,7 +51,7 @@ export class Board {
   age = 0;
   constructor(game) {
     this.game = game;
-    if (game.THREE && game.play.figure.root.parent) this.sign = new Sign(game);
+    if (game.vr.over) this.sign = new Sign(game);
   }
   #show() {
     const { vr, play } = this.game, { head } = vr;

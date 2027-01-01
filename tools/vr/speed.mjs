@@ -45,7 +45,7 @@ try {
         game.ui.$('vr').click();
       }
     }, !!env.PLAIN, !!env.FLAT);
-    if (!env.FLAT) await p.waitForFunction('game.vr?.on', { timeout: 5000 });
+    if (!env.FLAT) await p.waitForFunction('game.vr?.on', { timeout: 5000, polling: 50 }), await p.evaluate(() => navigator.xr.session.ready(game.vr));
     const shares = configs ?? [await p.evaluate(() => game.size.scene)];
     if (env.RIM) shares.push(shares[0]);
     for (const place of places.split(',')) {
@@ -61,7 +61,7 @@ try {
         const sent = [], all = [], blocks = shares.map(() => []);
         let i = 0, count = 0;
         const one = async block => {
-          await new Promise(requestAnimationFrame);
+          await new Promise(window.beat ?? requestAnimationFrame);
           if (sent.length > 2) await sent.shift();
           const t = performance.now();
           C.time(() => {

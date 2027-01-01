@@ -167,23 +167,26 @@ try {
     await V[n].evaluate(player);
   }
   if (env.TRY) await V.new.evaluate(env.TRY);
+  const sports = await V.new.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => [])), knows = await V.old.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => ['board']));
+  // When both versions have skis, compare the same turn on skis. Only
+  // a sport the old version never had needs a board for comparison.
+  const gear = (n, wear) => n === 'new' || knows.includes(wear) ? wear : undefined;
   // How it looks: the same seats, with time, dice and crowd held still.
   mkdirSync('shots/gate', { recursive: true });
   const more = env.MORE?.split(',').map(m => { const [n, at] = m.split('='), [x, z, h, hour, wear] = at.split(':'); return [n, [+x, +z, +h, +hour], wear]; }) ?? [];
   for (const [s, at, wear] of part === 'looks' ? [...LOOKS.map(s => [s]), ...more] : []) {
     const f = {};
-    for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, n === 'new' ? wear : undefined));
+    for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, gear(n, wear)));
     const apart = await V.new.evaluate(clearly, f.old, f.new), [a, c] = [await V.new.evaluate(fine, f.old), await V.new.evaluate(fine, f.new)], soft = c / a < SOFT;
     if (apart > OTHER || soft) seen.push(s), writeFileSync(`shots/gate/${s}.jpg`, Buffer.from(await V.new.evaluate(both, f.old, f.new), 'base64'));
     console.log(`looks ${s.padEnd(10)} ${(apart * 100).toFixed(2).padStart(6)} % of the dots differ, fine contrast ${((c / a) * 100).toFixed(1)} %${soft ? '  LESS SHARP' : apart > OTHER ? '  look at it' : ''}`);
   }
   // How fast it is.
-  const sports = await V.new.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => [])), knows = await V.old.evaluate(() => import('/src/crafts/index.js').then(m => Object.keys(m.CRAFTS ?? {}), () => ['board'])),
-    places = [...which.split(',').map(n => [n]), ...more, ...sports.filter(s => !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
+  const places = [...which.split(',').map(n => [n]), ...more, ...sports.filter(s => !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
   if (part === 'looks') places.length = 0; else console.log(`${`\n${level}, FPS`.padEnd(22)}    old    new      chip, ms a picture: old, new              page: old, new                  longest on the page`);
   for (const [name, at, wear] of places) {
     const m = { old: [], new: [] };
-    for (const n in V) await V[n].bringToFront(), await V[n].evaluate((name, at, wear) => BEGIN(name, at, wear), name, at, n === 'new' ? wear : undefined);
+    for (const n in V) await V[n].bringToFront(), await V[n].evaluate((name, at, wear) => BEGIN(name, at, wear), name, at, gear(n, wear));
     let chip, page;
     for (let r = 0; r < 26; r++) {
       for (const n of r % 2 ? ['new', 'old'] : ['old', 'new']) await V[n].bringToFront(), m[n].push(await V[n].evaluate(() => BLOCK(20)));

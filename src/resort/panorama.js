@@ -5,33 +5,42 @@ import * as THREE from 'three/webgpu';
 export function panorama(g, [X, Y, Z]) {
   const W = 1536,
     H = 384,
-    pixels = new Uint8Array(W * H * 4);
+    pixels = new Uint8Array(W * H * 4),
+    // between the points of the survey, or every one of them is a step on the skyline in a window
+    at = (u, v) => {
+      const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+      return (g.at(i, j) * (1 - a) + g.at(i + 1, j) * a) * (1 - b) + (g.at(i, j + 1) * (1 - a) + g.at(i + 1, j + 1) * a) * b;
+    };
   for (let i = 0; i < W; i++) {
     const a = ((i + 0.5) / W - 0.5) * 2 * Math.PI,
       dx = Math.sin(a),
       dz = -Math.cos(a);
-    let row = 0;
+    let top = 0, last = null;
     for (let d = 42; d < 13600; d += 2 + d * 0.006) {
       const x = X + d * dx,
-        z = Z + d * dz;
-      const u = Math.floor((x - g.west) / g.step),
-        v = Math.floor((z - g.north) / g.step);
-      if (u < 1 || u >= g.w - 1 || v < 1 || v >= g.h - 1) break;
-      const h = g.at(u, v),
-        limit = Math.min(H, Math.round(H * (0.42 + (h - Y) / d)));
-      if (limit <= row) continue;
-      const nx = g.at(u - 1, v) - g.at(u + 1, v),
-        nz = g.at(u, v - 1) - g.at(u, v + 1),
-        ny = g.step * 2;
-      const s = 127 / Math.hypot(nx, ny, nz);
-      const cover = 245 - 175 * g.surface(x, z, 1) - 119 * g.surface(x, z, 2);
-      while (row < limit) {
-        const k = (row++ * W + i) * 4;
-        pixels[k] = 128 + nx * s;
-        pixels[k + 1] = 128 + ny * s;
-        pixels[k + 2] = 128 + nz * s;
-        pixels[k + 3] = Math.max(35, cover);
+        z = Z + d * dz,
+        u = (x - g.west) / g.step,
+        v = (z - g.north) / g.step;
+      if (u < 2 || u >= g.w - 3 || v < 2 || v >= g.h - 3) break;
+      const reach = Math.min(H, H * (0.42 + (at(u, v) - Y) / d));
+      if (reach <= top) {
+        last = null; // something stands in front: what comes up behind it is another slope
+        continue;
       }
+      const nx = at(u - 1, v) - at(u + 1, v),
+        nz = at(u, v - 1) - at(u, v + 1),
+        ny = g.step * 2;
+      const s = 127 / Math.hypot(nx, ny, nz),
+        now = [128 + nx * s, 128 + ny * s, 128 + nz * s, Math.max(35, 245 - 175 * g.surface(x, z, 1) - 119 * g.surface(x, z, 2))],
+        from = last ?? now;
+      for (let row = Math.floor(top); row < reach; row++) {
+        const k = (row * W + i) * 4,
+          t = Math.min(1, Math.max(0, (row + 0.5 - top) / (reach - top)));
+        for (let c = 0; c < 4; c++) pixels[k + c] = from[c] + (now[c] - from[c]) * t;
+        if (row + 1 > reach) pixels[k + 3] *= reach - row; // the skyline ends within a dot
+      }
+      top = reach;
+      last = now;
     }
   }
   // Blur the nearest, most widely spaced samples as through double glazing.

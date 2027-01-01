@@ -493,7 +493,7 @@ const FAR = 900; // metres before the camera, from where the ground is painted b
 // Asked for right here, while the map is still loading, so that they are there for the first picture.
 const pictures = Object.fromEntries(
   ['grain', 'crumb', 'rock'].map(n => {
-    const t = letGo(new THREE.Texture());
+    const t = letGo(new THREE.Texture(), n === 'rock'); // it also says where snow holds on rock
     bringPicture(`/scan/${n}.webp`, at => new THREE.ImageBitmapLoader().loadAsync(at)).then(image => smaller(image, maps === 2 ? 1 : 0.5)).then(image => Object.assign(t, { image, needsUpdate: true }));
     return [n, t];
   }),

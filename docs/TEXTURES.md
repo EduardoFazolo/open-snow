@@ -48,3 +48,16 @@ Measured and left out, because all of them together with the four above brought 
 - The sky behind the mist with one smoothed read in place of four (3): not the same picture to the last digit.
 - Cover with rock, runs with roads in one picture: at most 2 reads of 45, and new maps to download.
 - The picture of the shades with four looks (30 MB): three.js already asks the chip to keep none of it where the browser can (`TRANSIENT_ATTACHMENT`).
+
+## Packed (`src/slim.js`)
+| | pictures | less on the chip | time of the chip, once, behind the loading screen |
+|---|---|---|---|
+| Ultra | 12 | 143 MB | 0.6 s |
+| Low | 14 | 67 MB | 0.4 s |
+
+The start takes as long as before (GTX 1070, 29.3 s and 27.7 s; without packing 30.2 and 28.6), and so does a picture while riding (old and new by turns: village 44.0 and 44.2 FPS, forest 31.1 and 31.4, Low the same within 1 %). It is there for the memory.
+Left plain because it could be seen or measured (fine contrast of the picture against the plain one):
+- the tile of broken snow: 94 % at Toura, every crumb a little softer. It holds heights;
+- the scan of rock: 99 %, the specks where snow holds on rock grew coarser. It says where;
+- on Ultra and High the two pictures of all trees (another 95 MB): 2 % of the dots in a wood differ by more than 6 of 255;
+- phones and headsets keep everything: they know other ways of packing (ASTC, ETC2), and no chip that has them was there to check on.

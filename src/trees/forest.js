@@ -12,6 +12,7 @@ import { Litter } from './litter.js';
 import { kinds, boughs, records, size as unit, shapes, leaf, form, barks, spines, KNOTS, thorns } from './library.js';
 import { ROWS, PACK, SPAN } from './needles.js';
 import { graphics, maps } from '../graphics.js';
+import { slim } from '../slim.js';
 import { above0, looks, seen } from '../looks.js';
 // A forest of any size, chosen and drawn by the graphics chip. A tree is a trunk and up to 250 boughs out of a small library, and each
 // bough picks its own detail by its own distance: twigs and rounded snow at arm's length, one bent sheet at 40 m. Beyond that the whole tree is a
@@ -799,7 +800,7 @@ export class Forest {
       };
     this.film = name(new THREE.RenderTarget(PILES * SIDES * TW, PILE * RISES.length * TH, { ...opts, generateMipmaps: true, depthBuffer: false }));
     this.rough = name(new THREE.RenderTarget(SIDES * TW * 2, RISES.length * TH * 2, { ...opts, minFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true, samples: 4 }));
-    for (const x of this.film.textures) x.anisotropy = 2;
+    for (const x of this.film.textures) (maps < 2 ? slim.take(x) : x).anisotropy = 2; // packed it shows faintly in the crowns (2 % of the dots by more than 6 of 255): not with the full maps
     const views = SIDES * RISES.length, entries = [], args = [], runs = kinds.map(() => ({ leaf: [], solid: [] }));
     kinds.forEach((k, ki) => {
       const by = new Map(), put = (key, e) => (by.has(key) ? by.get(key).push(e) : by.set(key, [e]));
@@ -880,6 +881,7 @@ export class Forest {
     renderer.setClearColor(c, a);
     this.rough.dispose();
     this.sets = this.copy = null;
+    for (const x of this.film.textures) slim.pack(x);
   }
   #card(geo, cast) {
     const t = this.t, who = storage(cast ? this.castList : this.cardList, 'uint', CARDS).toReadOnly().element(instanceIndex), T = storage(this.trees, 'vec4', this.n).toReadOnly().element(who), I = storage(this.info, 'vec4', this.n).toReadOnly().element(who),

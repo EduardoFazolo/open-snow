@@ -36,6 +36,7 @@ import {
   uniform,
 } from 'three/tsl';
 import { graphics, handheld, maps, SHARP } from './graphics.js';
+import { slim } from './slim.js';
 import { Pace } from './pace.js';
 import { leaveIslands } from './snow/islands.js';
 import { digOut, moveIn, plan } from './resort/halls.js';
@@ -138,6 +139,7 @@ gone(renderer);
 const keeps = q.get('kept') !== '0' && (!q.has('test') || q.has('kept')),
   sort = maps + (fourLooks ? '' : 'p'), // the size of the maps and the looks a point are what most programs differ by: with the wrong list a phone made a hundred of them for nobody
   programs = keeps ? early(renderer.backend.device, await begin(sort)) : null;
+slim.begin(renderer, q.get('slim') !== '0'); // photographs lie packed on the chip (src/slim.js). ?slim=0: as they came, to compare
 const snowComes = ahead(renderer, (await import('./wobble/game.js')).WobbleSnow); // the snow (src/wobble/): the chip makes its programs while the page goes on with the ground
 let [meta, h, c, far, peak, cover, tiles, rock10, stone, crags, cragIdx, bv, bi, bb, tr, tc, ln, rd, st, ss, resortData, ways, thingData] =
   await files;
@@ -1034,6 +1036,7 @@ const replay = attachReplay(game);
 opening.step('snow');
 await play.figure.load?.();
 await clouds.ready;
+await slim.all();
 if (q.get('warm') !== '0') {
   // ?warm=0: without, to compare
   stones.ready = true;

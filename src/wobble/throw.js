@@ -59,7 +59,7 @@ export class Throw {
     if (litres.all < 1.5) return;
     const { ice, wet } = this.ground, low1 = (1 - 0.35 * ice) * (1 - 0.3 * wet), gate = 0.52 - 0.38 * Math.sqrt(load), skid = Math.min(1, Math.max(0, V.dot(o)) / Math.max(fast, 1));
     for (let i = 0; i < PIECES; i++) {
-      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), wall = deep * (1 - 0.75 * skid), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft, wall), // a stop throws high enough as it is: higher still it only tore to shreds
+      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), wall = deep * (1 - soften(0.35, 0.7, skid)), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft, wall), // a stop throws high enough as it is: higher still it only tore to shreds
         per = (litres[i] / each) * thin * dt * this.grains;
       const one = (n, put) => {
         for (let j = some(n); j > 0; j--) {

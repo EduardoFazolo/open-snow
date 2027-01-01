@@ -68,7 +68,7 @@ ${HELD}
 @group(0) @binding(1) var<storage, read> held: array<Held>; @group(0) @binding(2) var<storage, read> order: array<u32>;
 struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @location(1) @interpolate(flat) layers: vec4<f32> }
 @vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V { var o: V; let g = held[order[n] & 0xffffu]; let q = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; o.q = q; if (g.at.w <= 0.0 || g.how.z > 0.5) { o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); return o; }
-  let wide = max(g.at.w * 0.8, 1.6 / (A.sd.x * 128.0)); let c = ${CELLS}.0 * g.how.x / g.at.w; let much = (min(2.5, g.how.y) + min(2.5, 1.5 * c * c)) * pow(g.at.w / wide, 2.0) * (1.0 - g.how.z);
+  let wide = max(g.at.w * 0.8, 1.6 / (A.sd.x * 128.0)); let c = ${CELLS}.0 * g.how.x / g.at.w; let much = (min(2.5, g.how.y) + min(2.5, 1.5 * c * c)) * 0.6 * pow(g.at.w / wide, 2.0) * (1.0 - g.how.z);
   let x = (-dot(g.at.xyz, A.sun.xyz) - A.sd.y) * A.sd.z; o.layers = clamp(vec4<f32>(1.5, 2.5, 3.5, 9.0) - x, vec4<f32>(0.0), vec4<f32>(1.0)) * much;
   let at = (vec2<f32>(dot(g.at.xyz, A.sa.xyz) - A.sa.w, dot(g.at.xyz, A.sb.xyz) - A.sb.w) + q * wide) * A.sd.x; o.pos = vec4<f32>(at * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.5, 1.0); return o; }
 @fragment fn frag(v: V) -> @location(0) vec4<f32> { let r = dot(v.q, v.q); if (r >= 1.0) { discard; } return v.layers * (1.0 - r) * (1.0 - r) * 1.6; }`;

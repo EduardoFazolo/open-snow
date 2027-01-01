@@ -7,7 +7,7 @@ import * as B from './bits.wgsl.js';
 // The snow that is thrown (see powder.wgsl.js): handfuls of crumbs, some of them only dust, and clots. Each remembers where, when and how fast it started; its way follows from that.
 // throw.js throws them. Here they are kept in two rings, put in order for the eye, and get their light and their shadow.
 const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8, // seconds after which nothing flies any more
-  FULL = 600, // so many handfuls near his eyes show all of their crumbs
+  FULL = 420, // so many handfuls near his eyes show all of their crumbs
   ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
   MOST = 2.1; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it

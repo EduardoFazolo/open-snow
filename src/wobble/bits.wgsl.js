@@ -16,7 +16,7 @@ fn lucks(a: u32, b: u32) -> vec3<f32> { var v = vec3<u32>(a, b, a ^ (b * 2654435
   let k = near[id.x / ${BITS}u]; let j = id.x % ${BITS}u; let g = held[k]; let h = how[k]; if (g.at.w <= 0.0 || h.z <= 0.0) { return; }
   let middle = -dot(g.at.xyz - A.eye.xyz, A.back.xyz); let share = bitten(g.how.x, middle); if (share <= 0.0 || middle < -2.0) { return; }
   let s = start[k]; let v = thrown[k]; let age = A.now.x - s.w; let own = bitcast<u32>(v.w); let r = lucks(own, j + 300u); let q = lucks(own + 13u, j + 300u); let w = lucks(own + 29u, j + 300u);
-  var size = g.how.x * select((0.13 + 0.30 * r.x * r.x) * A.eye.w * smoothstep(-0.12, 0.12, pow(A.eye.w, -3.0) * 1.24 - 0.12 - fract(f32(j) * 0.618034)), 0.34 + 0.80 * pow(r.x, 3.0), j < ${LARGE}u) * smoothstep(-0.12, 0.12, share * 1.24 - 0.12 - r.y);
+  var size = g.how.x * select((0.17 + 0.33 * r.x * r.x) * A.eye.w * smoothstep(-0.12, 0.12, pow(A.eye.w, -3.0) * 1.24 - 0.12 - fract(f32(j) * 0.618034)), 0.34 + 0.80 * pow(r.x, 3.0), j < ${LARGE}u) * smoothstep(-0.12, 0.12, share * 1.24 - 0.12 - r.y); if (size <= 0.0) { return; } // with many near, two in three are left out: nothing more is worked out for them
   // A handful holds together in a few lumps, denser in the middle, and is longer the way it was thrown.
   let lump = lucks(own + 7u, 900u + u32(r.z * 6.0)) * 2.0 - 1.0; let a = q.y * 6.2832; let u = q.x * 2.0 - 1.0; let ring = sqrt(1.0 - u * u); var off = lump * 0.62 + vec3<f32>(ring * cos(a), u, ring * sin(a)) * pow(q.z, 0.8) * 0.55; let way = normalize(v.xyz + vec3<f32>(0.0, 1e-4, 0.0)); off = off * 0.62 + way * dot(off, way) * 0.55;
   let heavy = floor(v.w) * 0.01; let tears = max(0.0, age - 0.12); var p = vec3<f32>(0.0); var turns = age * (4.0 + 15.0 * w.x);
@@ -28,9 +28,9 @@ fn lucks(a: u32, b: u32) -> vec3<f32> { var v = vec3<u32>(a, b, a ^ (b * 2654435
   }
   let e = project(p); size *= smoothstep(0.16, 0.5, e.z); let edge = e.z + size * 2.0; if (e.z < 0.12 || abs(e.x) > edge || abs(e.y) > edge) { return; }
   let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(normalize(p - A.eye.xyz), toHim)) / 0.9; let shows = 1.0 - A.him.w * exp(-beside * beside) * (1.0 - smoothstep(apart - 0.3, apart + 0.3, e.z)); size *= smoothstep(-0.1, 0.1, shows * 1.2 - 0.1 - w.x); // between the eye and him there are fewer, or he vanishes behind his own snow
-  // What is smaller than half a point is left to the grains.
-  let dot1 = 2.0 * A.up.w * e.z / A.view.y; let seen = smoothstep(0.35, 0.6, size / dot1); if (seen <= 0.0) { return; } let m = atomicAdd(&todo.corners, 3u) / 3u; if (m >= ${ROOM}u) { return; }
-  bits[m] = Bit(vec4<f32>(p, size), vec4<f32>(r.y, turns + w.y * 40.0, pastSnow(p + vec3<f32>(0.0, 0.01, 0.0), 0.018) * mix(0.3, 1.0, sunThrough(p)), seen)); }`;
+  // What is not as wide as a point is left to the grains.
+  let dot1 = 2.0 * A.up.w * e.z / A.view.y; let seen = smoothstep(0.5, 0.75, size / dot1); if (seen <= 0.0) { return; } let m = atomicAdd(&todo.corners, 3u) / 3u; if (m >= ${ROOM}u) { return; }
+  bits[m] = Bit(vec4<f32>(p, size), vec4<f32>(r.y, turns + w.y * 40.0, pastSnow(p + vec3<f32>(0.0, 0.01, 0.0), 0.018) * mix(0.45, 1.0, sunThrough(p)), seen)); }`;
 /** A block is what three pairs of sides and four pairs of cut corners leave of a cube, looked at along the line of sight; where its sides lie differs from one to the next. */
 export const drawBits = `${AIR}${EYES}${LIT}
 ${BIT}
@@ -40,7 +40,7 @@ fn turned(v: vec3<f32>, t: vec4<f32>) -> vec3<f32> { let c = cos(t.w); let s = s
 @vertex fn vert(@builtin(vertex_index) i: u32) -> V { var o: V; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); let n = i / 3u; if (n >= ${ROOM}u) { return o; } let g = bits[n]; let corner = array<vec2<f32>, 3>(vec2<f32>(0.0, 2.0), vec2<f32>(-1.7321, -1.0), vec2<f32>(1.7321, -1.0))[i % 3u];
   let rel0 = g.at.xyz - A.eye.xyz; let far = -dot(rel0, A.back.xyz); let dot1 = 2.0 * A.up.w * far / A.view.y; let size = max(g.at.w, 0.75 * dot1); let aside = vec2<f32>(dot(rel0, A.right.xyz), dot(rel0, A.up.xyz)) / far;
   let q = corner * (size * sqrt(1.0 + aside * aside) / sqrt(max(0.3, 1.0 - size * size / (far * far))) + 0.6 * dot1); let rel = A.right.xyz * q.x + A.up.xyz * q.y; let s = project(g.at.xyz + rel);
-  let luck = g.how.x; o.at = q / size; if (size < 1.7 * dot1) { let a = luck * 80.0 + g.how.y; let u = sin(luck * 50.0 + g.how.y * 0.7); let n1 = normalize(A.back.xyz * 0.55 + vec3<f32>(cos(a) * sqrt(1.0 - u * u), u, sin(a) * sqrt(1.0 - u * u))); o.plain = vec4<f32>(lit(n1, g.how.z, 1.0 + 0.1 * n1.y, 0.6 - 0.3 * dot(n1, A.back.xyz)), 1.0); } // too small to have sides: one light for all of it
+  let luck = g.how.x; o.at = q / size; if (size < 2.0 * dot1) { let a = luck * 80.0 + g.how.y; let u = sin(luck * 50.0 + g.how.y * 0.7); let n1 = normalize(A.back.xyz * 0.55 + vec3<f32>(cos(a) * sqrt(1.0 - u * u), u, sin(a) * sqrt(1.0 - u * u))); o.plain = vec4<f32>(lit(n1, g.how.z, 1.0 + 0.1 * n1.y, 0.6 - 0.3 * dot(n1, A.back.xyz)), 1.0); } // too small to have sides: one light for all of it
   let axis = normalize(fract(luck * vec3<f32>(53.0, 97.0, 29.0)) - 0.49); let back1 = vec4<f32>(axis, -g.how.y); o.from1 = turned(rel, back1) / size; o.ray = turned(rel0 + rel, back1) / size; o.turn = vec4<f32>(axis, g.how.y);
   o.how = vec4<f32>(g.how.z, min(1.0, pow(g.at.w / size, 2.0)) * g.how.w, dot1 / size, far); let slim = vec3<f32>(1.0, 0.62 + 0.38 * fract(luck * 311.0), 0.72 + 0.28 * fract(luck * 173.0)); // how far its sides lie from the middle
   o.low = vec4<f32>((0.56 + 0.34 * fract(luck * vec3<f32>(701.0, 433.0, 577.0))) * slim, 0.66 + 0.16 * fract(luck * 811.0)); o.high = vec4<f32>((0.56 + 0.34 * fract(luck * vec3<f32>(641.0, 887.0, 379.0))) * slim, 0.60 + 0.20 * fract(luck * 977.0));

@@ -421,15 +421,16 @@ export class Fall {
     if (!sit) hipsAt.y -= 0.05 * fail * smooth(t, 0.4, 0.54) * (1 - smooth(t, 0.56, 0.68));
     w.knees = sit ? 0 : 1 - swing;
     // First forward, low, until the weight is over the feet; only then up.
-    const over2 = smooth(t, sit ? 0.44 : 0.42, sit ? 0.76 : 0.8), stand2 = smooth(t, sit ? 0.5 : 0.56, 1);
+    const over2 = smooth(t, sit ? 0.44 : 0.42, sit ? 0.72 : 0.78), stand2 = smooth(t, sit ? 0.5 : 0.54, 1);
     w.hips.set(lerp(hipsAt.x, keep.x, over2), lerp(hipsAt.y + (sit ? 0.16 : 0) * over2, keep.y, stand2), lerp(hipsAt.z, keep.z, over2));
     // The weight has to come over the feet before the legs can lift it. Facing down a slope the hill does a part of that.
     v.set(0, 1, 0).applyQuaternion(relq.copy(this.q).conjugate());
-    if (sit) w.hips.x += (0.1 - 0.16 * clamp(v.x / v.y, 0, 0.6)) * smooth(t, 0.46, 0.76) * (1 - smooth(t, 0.78, 1));
+    const hill = clamp(v.x / v.y, 0, 0.6);
+    if (sit) w.hips.x += (0.1 - 0.16 * hill) * smooth(t, 0.46, 0.74) * (1 - smooth(t, 0.76, 0.98));
     // Still sliding, the edge brakes him: he leans back against that, or he would go over the front.
     u.copy(this.velocity).applyQuaternion(relq);
     w.hips.x -= clamp((1.35 * drag * u.x * w.hips.y) / 9.81, -0.28, 0.28) * smooth(t, 0.42, 0.62);
-    const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9, swing) + (0.42 - 0.2 * this.fast) * over2 + 0.25 * tuck : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
+    const bend = sit ? lerp(lerp(this.from, -0.25, a), 0.9 - 0.5 * hill, swing) + (0.3 - 0.15 * this.fast - 0.3 * hill) * over2 * (1 - stand2) + 0.25 * tuck : lerp(1.4, 1.5, swing), strain = 0.05 * tired * sin(time * 7.3) * k;
     q.setFromAxisAngle(Y, 0.1).multiply(turn(Z, -bend * 0.45 + strain));
     w.pelvis.slerpQuaternions(relq.copy(q), half.copy(w.pelvis), up);
     // The trunk turns towards the hand it leans on.
@@ -437,7 +438,7 @@ export class Fall {
     // Then he sinks onto that arm, the elbow bends under the weight, and straightens to throw the hips over the feet.
     const load = smooth(t, 0.36, 0.48) * (1 - smooth(t, 0.5, 0.64)), over = sit ? (0.55 + 0.4 * work) * sin(PI * smooth(t, 0, 0.42 + 0.12 * work)) + 0.34 * swing + 0.3 * load : 0;
     q.setFromAxisAngle(Y, sit ? -0.75 * lean * smooth(t, 0.05, 0.3) * k * (1 - 0.6 * tuck) : 0.1).multiply(turn(Z, -bend)).multiply(turn(X, strain + lean * over * (1 - 0.25 * tuck) - 0.16 * min(slump, 0) * (sit ? lean : 0.6))).multiply(turn(Z, 0.22 * slump));
-    w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, sit ? 0.68 : 0.66, 1));
+    w.chest.slerpQuaternions(relq.copy(q), half.copy(w.chest), smooth(t, sit ? 0.58 : 0.6, 0.94));
     // Shake the head clear, then look at the way ahead.
     const shake = 0.4 * tired * sin(t * 26) * smooth(t, 0.12, 0.2) * (1 - smooth(t, 0.34, 0.42));
     gaze.set(1, sit ? -0.35 + 0.3 * up + 0.2 * smooth(t, 0, 0.08) * (1 - smooth(t, 0.14, 0.3)) - 0.45 * smooth(t, 0.2, 0.34) * (1 - smooth(t, 0.5, 0.7)) : -0.7 + 0.7 * up, -0.3 - shake).normalize();

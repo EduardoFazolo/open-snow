@@ -1072,7 +1072,8 @@ export class Figure {
     front.set(0, 0, -1).applyQuaternion(f.q);
     f.heading = Math.atan2(front.x, -front.z);
     s.puff = Math.min(1, 0.25 + f.pain);
-    s.crouch = 1;
+    // Out of the crouch while he comes up, not only once he rides: bent flat over his knees he used to hang there for a second and more. Still sliding he stays lower.
+    s.crouch = f.caught ? 1 : 1 - (0.85 - 0.35 * f.fast) * THREE.MathUtils.smoothstep(t, 0.5, 1);
     if (t >= 1) {
       f.active = false;
       f.phase = 'rest';

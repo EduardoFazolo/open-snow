@@ -117,6 +117,12 @@ def read(folder):
     return json.loads((folder / 'score.json').read_text())
 
 
+def accepted(history):
+    # A ride, a fall or a closer look can overrule a good measurement later.
+    vetoed = {r['reverts'] for r in history if 'reverts' in r}
+    return [r['name'] for r in history if not r['rejected'] and r['name'] not in vetoed]
+
+
 def snapshot(folder, files, restore=False):
     for file in files:
         a, b = Path(file), folder / 'saved' / file
@@ -147,6 +153,7 @@ def main():
     cli.add_argument('--rounds', type=int, default=1)
     cli.add_argument('--regions', nargs='+', help='Only propose changes to these parts. Still judge the whole model.')
     cli.add_argument('--restore', action='store_true', help='Also restore a rejected hand edit from the best snapshot')
+    cli.add_argument('--veto', metavar='REASON', help='Reject the current best after inspection and restore its predecessor')
     cli.add_argument('--try', dest='propose', nargs=argparse.REMAINDER, help='Trusted local command, last argument group')
     args = cli.parse_args()
     cv.setNumThreads(1)
@@ -166,11 +173,24 @@ def main():
     signature = fingerprint(path, model, args.refs)
     if history and history[-1]['inputs'] != signature:
         cli.error('The model settings or photo inputs changed. Start a separate history.')
-    best = next((root / r['name'] for r in reversed(history) if not r['rejected']), None)
-    if args.propose:
+    kept = accepted(history)
+    best = root / kept[-1] if kept else None
+    if args.propose or args.veto is not None:
         if not best or any((best / 'saved' / f).read_bytes() != Path(f).read_bytes() for f in files):
-            cli.error('Measure the current checkout first. The automated loop starts from the saved best.')
-    elif args.rounds != 1:
+            cli.error('This operation needs a checkout identical to the saved best.')
+    if args.veto is not None:
+        if not args.veto.strip() or args.propose or args.rounds != 1 or len(kept) < 2:
+            cli.error('A veto needs a reason, a previous accepted model and no other operation.')
+        record = dict(name=f'{len(history):03}-{args.label}', inputs=signature, reverts=kept[-1],
+                      restores=kept[-2], rejected=[args.veto])
+        snapshot(root / kept[-2], files, restore=True)
+        with log.open('a') as stream:
+            stream.write(json.dumps(record) + '\n')
+        print('restored:', kept[-2], 'after', args.veto)
+        return
+    if args.propose is not None and not args.propose:
+        cli.error('Missing builder command')
+    if not args.propose and args.rounds != 1:
         cli.error('Multiple rounds require --try')
     stalls = 0
     for index in range(min(args.rounds, limits['rounds'])):

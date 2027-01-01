@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
-from measure import geometry, judge, snapshot
+from measure import accepted, geometry, judge, snapshot
 from profiles import references, section, unproject
 
 
@@ -73,6 +73,13 @@ class Checks(unittest.TestCase):
             snapshot(Path('round'), ['part'], restore=True)
             self.assertEqual(Path('part').read_text(), 'best')
             self.assertEqual(Path('other').read_text(), 'unrelated')
+
+    def test_bad_ride_overrules_a_good_score(self):
+        log = [dict(name='a', rejected=[]), dict(name='b', rejected=['side']),
+               dict(name='c', rejected=[]), dict(name='d', rejected=['fall'], reverts='c')]
+        self.assertEqual(accepted(log), ['a'])
+        log.append(dict(name='e', rejected=[]))
+        self.assertEqual(accepted(log), ['a', 'e'])
 
 
 if __name__ == '__main__':

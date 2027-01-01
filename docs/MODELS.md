@@ -17,6 +17,8 @@ The check starts Blender through `tools/turn.sh`. No browser. Each numbered fold
 
 A hand edit stays in place on rejection unless you give `--restore`. This flag puts **every file in the model's save list** back to the best copy. Work in a checkout where those files are yours to change.
 
+A good measurement can still fail on a ride. Run the same command with a new label and `--veto 'what went wrong'` to record the reason and restore the previous accepted version. The last accepted model must still be in place. A veto keeps the pictures and numbers of both versions in the history.
+
 ## A run by itself
 
 The model knows what can change. The inspector chooses the region, measures and keeps or undoes the attempt. Pass a trusted local builder last, for example

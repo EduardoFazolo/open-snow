@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { bringOwn } from '../bring.js';
 import { mountain } from '../mountain.js';
-import { texture, vec2, vec3 } from 'three/tsl';
+import { Fn, If, texture, vec2, vec3 } from 'three/tsl';
 import { REACH, level } from './lampfile.js';
 
 const W = 1024, H = 2048, [WEST, NORTH] = mountain.village?.lit ?? [0, 0], // a value every 1.5 m from this corner
@@ -20,10 +20,14 @@ export function villageSpill() {
       map.needsUpdate = true;
     })
     .catch(e => console.warn('Village lighting unavailable', e));
-  const read = at => texture(map, at.div(vec2(W, H + ROWS))).level(0), spill = (xz, lamps) => {
-    const q = xz.sub(vec2(WEST, NORTH)).div(1.5), light = read(vec2(q.x, q.y.clamp(0.5, H - 0.5)));
-    return light.r.mul(vec3(1.05, 0.51, 0.205)).add(light.g.mul(vec3(0.42, 0.42, 0.47))).mul(lamps);
-  };
+  const read = at => texture(map, at.div(vec2(W, H + ROWS))).level(0), windows = Fn(([xz, lamps]) => {
+    const o = vec3(0).toVar();
+    If(lamps.greaterThan(0), () => { // by day nobody reads it
+      const q = xz.sub(vec2(WEST, NORTH)).div(1.5), light = read(vec2(q.x, q.y.clamp(0.5, H - 0.5)));
+      o.assign(light.r.mul(vec3(1.05, 0.51, 0.205)).add(light.g.mul(vec3(0.42, 0.42, 0.47))).mul(lamps));
+    });
+    return o;
+  }), spill = (xz, lamps) => windows(xz, lamps);
   /** The street lamps from far away (src/snow/lamps.js lights the near snow). glow: what holds beyond this map, orange. */
   spill.lamps = (xz, glow) => {
     const q = xz.sub(vec2(WEST, NORTH)).div(3), v = read(vec2(q.y.clamp(0.5, W - 0.5), q.x.clamp(0.5, ROWS - 0.5).add(H))).rg;

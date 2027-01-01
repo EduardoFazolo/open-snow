@@ -9,7 +9,7 @@
 // TRY='js': run on the new page before it is measured, to see whether the gate notices (game.sharp(0.57) paints 3.6 % more dots).
 // 75: too much else was going on to tell. Try again when the computer is quiet.
 import puppeteer from '../chrome.mjs';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -155,7 +155,7 @@ function times(old, now) {
   const b = Array.from({ length: 400 }, () => mid(r.map(() => r[Math.floor(rnd() * r.length)])));
   return { m: mid(r), lo: q(b, 0.05), hi: q(b, 0.95) };
 }
-const old = await live(), bad = [], unsure = [], seen = [];
+const old = await live(), bad = [], unsure = [], seen = [], ask = [];
 const b = await puppeteer.launch({ headless: true, protocolTimeout: 180000, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--enable-dawn-features=allow_unsafe_apis', '--disable-dawn-features=timestamp_quantization', '--disable-frame-rate-limit', '--disable-gpu-vsync'], defaultViewport: { width: 1512, height: 982, deviceScaleFactor: 2 } }); // prettier-ignore
 try {
   const V = {};
@@ -166,7 +166,7 @@ try {
     await p.evaluateOnNewDocument(listen);
     await p.evaluateOnNewDocument(clock);
   }));
-  for (const [n, at] of [['old', old], ['new', port]]) {
+  for (const [n, at] of env.AGAIN === '2' ? [['new', port], ['old', old]] : [['old', old], ['new', port]]) {
     await V[n].bringToFront();
     await V[n].goto(`http://localhost:${at}/?test&level=${level}${level === 'low' ? '' : '&scale=0.56'}&day=clear`);
     await V[n].waitForFunction('window.game?.ready', { timeout: 90000, polling: 100 });
@@ -182,7 +182,7 @@ try {
   const gear = (n, wear) => n === 'new' || knows.includes(wear) ? wear : undefined;
   // How it looks: the same seats, with time, dice and crowd held still.
   mkdirSync('shots/gate', { recursive: true });
-  const more = env.MORE?.split(',').map(m => { const [n, at] = m.split('='), [x, z, h, hour, wear] = at.split(':'); return [n, [+x, +z, +h, +hour], wear]; }) ?? [];
+  const more = env.MORE?.split(',').filter(Boolean).map(m => { const [n, at] = m.split('='), [x, z, h, hour, wear] = at.split(':'); return [n, [+x, +z, +h, +hour], wear]; }) ?? [];
   for (const [s, at, wear] of part === 'looks' ? [...LOOKS.map(s => [s]), ...more] : []) {
     const f = {};
     for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, gear(n, wear)));
@@ -191,7 +191,7 @@ try {
     console.log(`looks ${s.padEnd(10)} ${(apart * 100).toFixed(2).padStart(6)} % of the dots differ, fine contrast ${((c / a) * 100).toFixed(1)} %${soft ? '  LESS SHARP' : apart > OTHER ? '  look at it' : ''}`);
   }
   // How fast it is.
-  const places = [...which.split(',').map(n => [n]), ...more, ...sports.filter(s => !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
+  const places = [...which.split(',').filter(Boolean).map(n => [n]), ...more, ...sports.filter(s => !env.AGAIN && !knows.includes(s)).flatMap(s => [['carve', null, s], ...(level === 'low' ? [] : [['eyes', null, s]])])];
   if (part === 'looks') places.length = 0; else console.log(`${`\n${level}, FPS`.padEnd(22)}    old    new      chip, ms a picture: old, new              page: old, new                  longest on the page`);
   for (const [name, at, wear] of places) {
     const m = { old: [], new: [] };
@@ -205,12 +205,21 @@ try {
     }
     const v = (n, k) => mid(m[n].map(o => o[k]).filter(Number.isFinite)), fps = n => 1000 / v(n, 'wall'), pc = t => `${((t.m - 1) * 100).toFixed(1).padStart(5)} % (${((t.lo - 1) * 100).toFixed(1)} to ${((t.hi - 1) * 100).toFixed(1)})`,
       slow = [chip.lo > CHIP && 'the chip', page.lo > PAGE && 'the page'].filter(Boolean), label = name + (wear ? ` on ${wear}` : '');
-    if (slow.length) bad.push(`${label}: ${slow.join(' and ')} need${slow.length > 1 ? '' : 's'} longer`);
+    if (slow.join() === 'the page' && !env.AGAIN && (at || !wear)) ask.push([name, at]);
+    else if (slow.length) bad.push(`${label}: ${slow.join(' and ')} need${slow.length > 1 ? '' : 's'} longer`);
     else if (!(chip.m < CHIP + 0.004) || !(page.m < PAGE + 0.02)) unsure.push(label);
     console.log(`${label.padEnd(20)}${fps('old').toFixed(1).padStart(7)}${fps('new').toFixed(1).padStart(7)}   ${v('old', 'chip').toFixed(2).padStart(6)} ${v('new', 'chip').toFixed(2).padStart(6)} ${pc(chip).padEnd(26)} ${v('old', 'page').toFixed(2).padStart(6)} ${v('new', 'page').toFixed(2).padStart(6)} ${pc(page).padEnd(26)} ${v('old', 'most').toFixed(1)}, ${v('new', 'most').toFixed(1)}${slow.length ? '   SLOWER' : ''}`);
   }
 } finally {
   await Promise.race([b.close(), wait(4000)]);
+}
+// How quick a page runs is also luck of its start: one and the same version against itself came out 4 and 6 % apart, each time "beyond chance", for all pairs of a run share that luck.
+// So a no about the page alone is asked twice more, in browsers of their own, once with the new page opened first. Both have to take it back.
+for (const [name, at] of bad.length ? [] : ask) {
+  console.log(`\n${name}: the page again, twice, in a new browser`);
+  const again = ['1', '2'].map(k => spawnSync(process.execPath, [process.argv[1], port, part, at ? '' : name], { stdio: 'inherit', env: { ...env, OLD: String(old), AGAIN: k, MORE: at ? env.MORE.split(',').filter(m => m.startsWith(name + '=')).join() : '' } }).status);
+  if (again.some(c => c !== 0 && c !== 75)) bad.push(`${name}: the page needs longer`);
+  else if (again.includes(75)) unsure.push(name);
 }
 if (seen.length) console.log(`\nIt looks different from: ${seen.join(', ')}. shots/gate/<name>.jpg: above as it is on main, below the new one.${env.LOOKED ? ` Looked at: ${env.LOOKED}` : ' Look at every one, then say what changed with LOOKED=\'...\'.'}`);
 if (bad.length) console.log(`\nNO: ${bad.join('; ')}. Make it cheaper, not coarser.`);

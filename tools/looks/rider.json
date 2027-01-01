@@ -1,0 +1,31 @@
+{
+  "export": ["node", "tools/looks/rider.mjs"],
+  "mesh": "public/rider/shell.bin",
+  "thin": "public/rider/thin.bin",
+  "save": [
+    "tools/rider/model.py","tools/rider/threads.py","tools/rider/people_head.mjs","tools/rider/thin.mjs",
+    "src/motion/cloth.js","src/motion/dress.js","src/figure.js","src/motion/wardrobe.js","src/motion/outfit.js",
+    "public/rider/shell.bin","public/rider/thin.bin","public/people/people.bin","public/people/street.bin"
+  ],
+  "outfit": "own",
+  "frames": {"jacket":14,"waist":28,"hip":13,"head":15,"thigh":4,"shin":3,"foot":1},
+  "poses": [
+    {"name":"stand","angle":0,"speed":0,"ticks":120},
+    {"name":"walk","angle":0,"speed":1,"ticks":165},
+    {"name":"board","angle":14,"speed":15,"ticks":120,"steer":0.19,"tuck":1},
+    {"name":"ski","angle":16,"speed":14,"ticks":129,"steer":1,"tuck":1}
+  ],
+  "views": [
+    {"name":"chase","level":1,"distance":4,"rise":1,"fov":71,"weight":2},
+    {"name":"back","distance":5,"yaw":180,"fov":24,"weight":1.5},
+    {"name":"three","distance":5,"yaw":132,"fov":24,"weight":1.5},
+    {"name":"side","distance":5,"yaw":90,"fov":24},
+    {"name":"front","distance":5,"yaw":0,"fov":24},
+    {"name":"eyes","fov":71,"weight":1.5}
+  ],
+  "size": [560,704],
+  "references": "fitting.json",
+  "weights": {"shoulder":2,"chest":1,"waist":1,"back":1.5,"hood":1.5,"collar":1,"thigh":1,"knee":1.5,"calf":1,"boot":1,"helmet":1.5,"face":1},
+  "collisions": [["lens","collar"],["hood","lens"],["glove","helmet"],["sleeve","helmet"],["boot","coat"],["glove","lens"],["boot","hood"]],
+  "limits": {"vertices":65535,"triangles":112000,"view":1.0,"region":3,"target":7,"minimum":0.1,"rounds":8,"patience":2}
+}

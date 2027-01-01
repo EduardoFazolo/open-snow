@@ -1,15 +1,21 @@
-// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view[:hour]][,...]   view = near|side|front|back|low|game|first. QUERY='&day=clear'. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
+// Sharp stills of the clothes from close by: node tools/rider/close.mjs <port> <out.jpg> scene:second[:view[:hour]][,...]   view = near|side|front|back|low|game|first|chest|rear. DPR=2 STILLS=<folder> saves the individual pictures. QUERY='&day=clear'. Needs a running vite. OUTFIT=<name of the wardrobe> NEAR=<metres> AIM=<bone to look at, 11 a glove> UP=<metres along it; the knee: AIM=6 UP=0.42> BARE=1 keeps the snow off him. PITCH=-0.8 YAW=0.5 turns his head in the view first.
 import puppeteer from '../chrome.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const [, , port, out, list] = process.argv, D = +(process.env.NEAR ?? 1.9);
-const wanted = {}, dir = `${tmpdir()}/open-snow-close-${process.pid}`;
+const wanted = [], dir = `${tmpdir()}/open-snow-close-${process.pid}`;
 let k = 0;
-for (const w of list.split(',')) { const [scene, t, view = 'near', hour] = w.split(':'); (wanted[scene] ??= []).push([+t, view, hour && +hour]); }
+// A different eye needs the ride from the start, even for two pictures at the same second.
+for (const w of list.split(',')) {
+  const [scene, t, view = 'near', hour] = w.split(':'), last = wanted.at(-1);
+  if (last?.scene !== scene || last.view !== view || last.shots.at(-1)[0] >= +t) wanted.push({ scene, view, shots: [] });
+  wanted.at(-1).shots.push([+t, view, hour && +hour]);
+}
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
+if (process.env.STILLS) mkdirSync(process.env.STILLS, { recursive: true });
 // place: x z heading speed; from: seconds before filming; keys(t): what is pressed
 const SCENES = {
   carve: { at: [-4231, 331, 350, 12], from: 1.5, long: 5, keys: t => ({ steer: Math.sin((t * 2 * Math.PI) / 3.2) > 0 ? 1 : -1, tuck: 1 }) },
@@ -37,7 +43,7 @@ const SCENES = {
 const b = await puppeteer.launch({
   executablePath: CHROME, headless: true,
   args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio', '--window-size=640,640'],
-  defaultViewport: { width: 480, height: 480, deviceScaleFactor: 2 },
+  defaultViewport: { width: 480, height: 480, deviceScaleFactor: +(process.env.DPR ?? 2) },
 });
 try {
   const p = await b.newPage();
@@ -47,8 +53,8 @@ try {
   await p.waitForFunction('window.game?.ready', { timeout: 60000 });
   if (process.env.FINE) await p.evaluate(d => { game.play.figure.fine = d; }, +process.env.FINE); // FINE=0.1: the lighter model from close by
   await p.addStyleTag({ content: '#ui,#load{opacity:0!important;transition:none!important}' });
-  for (const [name, shots] of Object.entries(wanted)) {
-    const s = SCENES[name], view = shots[0][1];
+  for (const { scene: name, shots, view } of wanted) {
+    const s = SCENES[name];
     await p.evaluate(() => { window.filmTime = undefined; });
     await p.evaluate(async (s, keys, view, shaky, outfit, D, aim, bare, head) => {
       const g = game, P = g.play, [x, z, h, v] = s.at;
@@ -57,6 +63,7 @@ try {
       if (bare) (P.figure.dress.snow.start(0), (P.figure.dress.snow.update = () => {}));
       P.manual = true;
       g.setHour(s.hour ?? 11.5);
+      g.terrain.light(g.sky, g.renderer, true);
       P.walking && P.toggleWalk();
       if (P.first !== (view === 'first')) P.toggleView();
       P.start(x, z, (h * Math.PI) / 180, v);
@@ -99,6 +106,9 @@ try {
           d.lerp(P.rider.vel.clone().setY(0), F.ragdoll?.active ? 0 : 0.04);
           const f = d.clone().setY(0).normalize(), side = new g.THREE.Vector3(-f.z, 0, f.x);
           const o = view === 'side' ? side.multiplyScalar(D).addScaledVector(f, 0.1) : view === 'front' ? f.multiplyScalar(D).addScaledVector(side, D * 0.4) : view === 'back' ? side.multiplyScalar(-D).addScaledVector(f, -0.3 * D) : view === 'low' ? f.multiplyScalar(0.5 * D).addScaledVector(side, -0.86 * D) : f.multiplyScalar(-0.86 * D).addScaledVector(side, 0.5 * D);
+          if (view === 'chest' || view === 'rear') {
+            o.set(1, 0, 0).applyQuaternion(F.world[14].q).setY(0).normalize().multiplyScalar(view === 'chest' ? D : -D);
+          }
           const m = (window.filmAt ??= at.clone());
           // During a fall he is looked for at his hips, riding at his feet: the aim moves over in a third of a second.
           const down = +!!F.ragdoll?.active, was = window.filmLook ?? down;
@@ -117,6 +127,7 @@ try {
           await g.renderer.backend.device.queue.onSubmittedWorkDone();
         }
       };
+      window.filmLook = undefined;
       window.filmDir = window.filmAt = null;
       const n = Math.round(s.from * 60);
       for (let i = 0; i < n; i++) await window.tickFilm(1 / 60, i > n - 3, view);
@@ -132,7 +143,9 @@ try {
         await game.renderer.backend.device.queue.onSubmittedWorkDone();
       }, { when, how, from: s.from, hour });
       const file = `${dir}/${String(k++).padStart(3, '0')}.jpg`;
-      writeFileSync(file, await p.screenshot({ type: 'jpeg', quality: 92 }));
+      const photo = await p.screenshot({ type: 'jpeg', quality: 95 });
+      writeFileSync(file, photo);
+      if (process.env.STILLS) writeFileSync(`${process.env.STILLS}/${name}-${when}-${how}.jpg`, photo);
     }
   }
   const wide = Math.min(4, k);

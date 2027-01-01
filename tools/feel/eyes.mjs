@@ -10,7 +10,7 @@ const b = await puppeteer.launch({ headless: true, protocolTimeout: 100000, args
 try {
   const p = await b.newPage(); p.on('pageerror', e => console.log('ERR', String(e).slice(0, 300))); p.on('console', m => /error|invalid/i.test(m.text()) && console.log(m.text().slice(0, 300)));
   await p.evaluateOnNewDocument(() => { window.WebSocket = class { addEventListener() {} close() {} send() {} }; });
-  await p.goto(`http://localhost:${port}/?test&scale=${process.env.SCALE ?? 1}&hour=${process.env.HOUR ?? 13}${query}`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
+  await p.goto(`http://localhost:${port}/${process.env.PAGE ?? ''}?test&scale=${process.env.SCALE ?? 1}&hour=${process.env.HOUR ?? 13}${query}`); await p.waitForFunction('window.game?.ready', { timeout: 60000 });
   await p.exposeFunction('keep', (n, d) => writeFileSync(`shots/${pre}_${n}.jpg`, Buffer.from(d, 'base64')));
   await p.evaluate(async (at, keys, steer, T, vars, back, hour, init, big, every, wear) => {
     const g = game, P = g.play, r = P.rider, c = new OffscreenCanvas(1600 * big, 900 * big), k = c.getContext('2d'); g.ui.show('ride'); if (!back) P.toggleView(); document.getElementById('tip').style.display = 'none'; P.manual = true;

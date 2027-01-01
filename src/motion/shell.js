@@ -47,15 +47,16 @@ const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
 // A glove hangs on no net: it brings its place on the sheet of seams and the depth of its folds along, see onGlove in sewn.js.
 const glove = pleat.greaterThan(5);
 const where = Fn(() => glove.select(vec2(net.w, pleat.mod(10)), vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55))))();
-/** How deep each family of cloth folds is here, in metres. */
-const foldDepth = () => {
+/** How deep each family of folds is here, in metres. */
+const depth = Fn(() => {
   const s = smoothAt(strains, net.xy).toVar(), askew = s.z.mul(0.5), mean = s.x.add(s.y).mul(0.5);
   const squeeze = vec4(s.x, s.y, mean.add(askew), mean.sub(askew)).max(0).add(0.008);
   // the strongest direction wins, or crossing folds would crumple it like foil
   const most = squeeze.x.max(squeeze.y).max(squeeze.z).max(squeeze.w);
-  return squeeze.sqrt().mul(squeeze.div(most).pow(2.4)).mul(0.031).min(0.017).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
-};
-const deep = varying(vec4(0), 'foldDepthV'), spot = varying(where);
+  const cloth = squeeze.sqrt().mul(squeeze.div(most).pow(2.4)).mul(0.031).min(0.017).mul(net.z.abs().smoothstep(0.2, 0.9)).mul(own.y);
+  return glove.select(vec4(1, 0.2, 0.5, 0.5).mul(pleat.div(10).floor().mul(0.0001)).mul(own.y), cloth);
+})();
+const deep = varying(depth), spot = varying(where);
 /** Filled tubes round the body, as sewn into a down jacket: round between two seams. */
 const tube = at => at.mul(Math.PI).sin().abs().add(0.0004).sqrt();
 const stuffed = own.z.mul(net.z.abs().smoothstep(0.2, 0.9));
@@ -170,16 +171,6 @@ export function hang(figure) {
       positionLocal.addAssign(texture(now, net.xy.div(SIZE)).level(0).xyz.mul(net.z.abs()));
       return positionLocal;
     }
-    // The outline and its light share the same four samples of strain.
-    // Gloves bring their own creases. On rigid gear the smoothstep above
-    // is zero, so neither needs to read the net.
-    const depth = vec4(0).toVar();
-    If(glove, () => {
-      depth.assign(vec4(1, 0.2, 0.5, 0.5).mul(pleat.div(10).floor().mul(0.0001)).mul(own.y));
-    }).ElseIf(net.z.abs().greaterThan(0.2), () => {
-      depth.assign(foldDepth());
-    });
-    deep.assign(depth);
     If(net.z.notEqual(0), () => {
       const part = net.z.abs(), out = sign(net.z), D = smoothAt(now, net.xy).xyz.toVar();
       const near = (x, y) => texture(now, net.xy.add(vec2(x, y)).div(SIZE)).level(0).xyz, du = near(0.5, 0).sub(near(-0.5, 0)), dv = near(0, 0.5).sub(near(0, -0.5)); // its slope, smooth too

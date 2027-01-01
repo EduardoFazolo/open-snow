@@ -1,9 +1,10 @@
 import { DepthTexture, HalfFloatType, Matrix4, NearestFilter, PerspectiveCamera, RedFormat, FloatType, RenderTarget, LinearSRGBColorSpace, NoToneMapping, Vector3, Vector4 } from 'three/webgpu';
-import { SHARP } from '../graphics.js';
+import { SHARP, worn } from '../graphics.js';
 import { cameraProjectionMatrixInverse, dot, float, screenUV, smoothstep, vec4 } from 'three/tsl';
 import { rehearse } from '../warm.js';
 import { enclose, place, project } from './lenses.js';
 import { Waiting } from './wait.js';
+import { Once } from './once.js';
 
 // Only at the rim, let more of the ground use the colour it already knows. The
 // angle is from the optical axis, not the centre of a lopsided picture. A fresh
@@ -74,6 +75,9 @@ function use(camera, { view, terrain, clouds, aa }, snow) {
   r.cameraProjectionMatrixInverse.value = camera.projectionMatrixInverse;
 }
 
+/** Is the landscape painted once for both eyes (src/vr/once.js)? In a headset by itself. On localhost ?twice=1 and ?twice=0 choose, to compare. */
+const asked = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(globalThis.location?.hostname) ? new URLSearchParams(location.search).get('twice') : null;
+
 const AHEAD = new Vector3(), NOWHERE = { at: new Vector3(), yaw: 0 };
 
 export class Eyes {
@@ -85,6 +89,7 @@ export class Eyes {
     this.eyes = [false, true].map(secondEye => Object.assign(new PerspectiveCamera(71, 1, cam.near, cam.far), { secondEye, previous: new Matrix4() }));
     this.saved = cam.clone();
     this.scale = game.size.scene;
+    if (aa.rests && (asked ? asked === '0' : worn)) this.once = new Once(game, hooks);
     // Begin cloud sampling at the same instant in both eyes, even when the
     // desktop was already looking at this sky on a different clock.
     Object.assign(clouds, { walks: 0, owed: 1, last: null, fresh: true, stood: null });
@@ -188,7 +193,34 @@ export class Eyes {
       // and the busier eye decides how much may be drawn in the next picture.
       const cloudy = clouds.dirty, { powder } = newSnow, allowance = powder.each;
       let next = 1;
+      const at = eye => {
+        use(eye, game, newSnow);
+        terrain.lens(eye, height * view.getResolutionScale());
+        const vp = terrain.viewProj.value;
+        vp.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
+        terrain.prevViewProj.value.copy(eye.previous);
+        eye.previous.copy(vp);
+        newSnow.look.follow(eye.position, newSnow.near.mid, newSnow.mid?.mid, newSnow.wide.mid, newSnow.vast.mid);
+        const { corner } = newSnow.powder.now, shade = newSnow.look.shadeAt.value;
+        shade.x = corner.x - eye.position.x; shade.y = corner.z - eye.position.z;
+      };
+      const { once } = this;
+      if (once) {
+        const both = once.enclose(looking, width, height);
+        both.pictureTime = now;
+        at(both);
+        once.landscape(paint => second(both, paint));
+      }
       for (const eye of looking) {
+        if (once) {
+          at(eye);
+          powder.each = allowance;
+          once.look(eye, eye === looking[0]);
+          screen.draw(eye.image, () => once.show(), () => this.words(eye, dry), dry);
+          next = Math.min(next, powder.each);
+          eye.image = null;
+          continue;
+        }
         if ((this.right = eye.secondEye)) {
           this.other ??= memories(game, newSnow);
           this.other.swap();
@@ -197,15 +229,7 @@ export class Eyes {
           clouds.select();
         }
         try {
-          use(eye, game, newSnow);
-          terrain.lens(eye, height * view.getResolutionScale());
-          const vp = terrain.viewProj.value;
-          vp.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
-          terrain.prevViewProj.value.copy(eye.previous);
-          eye.previous.copy(vp);
-          newSnow.look.follow(eye.position, newSnow.near.mid, newSnow.mid?.mid, newSnow.wide.mid, newSnow.vast.mid);
-          const { corner } = newSnow.powder.now, shade = newSnow.look.shadeAt.value;
-          shade.x = corner.x - eye.position.x; shade.y = corner.z - eye.position.z;
+          at(eye);
           powder.each = allowance;
           screen.draw(eye.image, () => second(eye), () => this.words(eye, dry), dry);
           next = Math.min(next, powder.each);
@@ -246,6 +270,7 @@ export class Eyes {
     }
     for (const pass of this.passes) delete pass.updateReference;
     this.other?.dispose();
+    this.once?.dispose();
     this.waiting?.dispose();
     if (aa._squares) {
       aa._squares.kept = [];

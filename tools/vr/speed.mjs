@@ -8,6 +8,7 @@
 import puppeteer from '../chrome.mjs';
 import { clock } from '../check/clock.mjs';
 import { riding } from '../check/way.mjs';
+import { asQuest } from './quest.mjs';
 
 const [, , port, levels = 'ultra,high,medium,low', places = 'slope,forest,village'] = process.argv;
 const { env } = process, configs = env.STEPS?.split(',').map(Number);
@@ -30,6 +31,7 @@ try {
         console.log('ERROR', errors.at(-1));
       }
     });
+    if (env.WORN) await asQuest(p);
     await p.evaluateOnNewDocument(clock);
     await p.goto('http://localhost:' + port + '/?test&level=' + level + (env.FLAT ? '' : '&vr=pretend') + '&day=' + (env.DAY ?? 'clear') + (env.GL ? '&gl' : '') + (env.QUERY ?? ''));
     await p.waitForFunction('window.game?.ready', { timeout: 90000 });

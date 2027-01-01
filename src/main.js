@@ -790,7 +790,7 @@ function first(rows) {
   );
   terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y);
 }
-function second(eye = cam) {
+function second(eye = cam, paint = picture) {
   if (replay.busy) return;
   dome.position.copy(eye.position);
   dome.updateMatrixWorld();
@@ -798,7 +798,7 @@ function second(eye = cam) {
     terrain.camera(cam);
     terrain.mark(scene);
   }
-  picture();
+  paint();
   if (eye !== cam) return; // both eyes go in one sending
   flight?.seal();
   renderer.backend.device.queue.submit([]); // all of it goes now, in one (src/onesend.js)
@@ -1193,7 +1193,10 @@ if (!q.has('test'))
     );
   }, 2000);
 if (navigator.xr) {
-  const hooks = { first, second, newSnow, whole, reset() {
+  // enlarge, finish, near: for one landscape in both eyes (src/vr/once.js). light, near: the sun and the sky on him, and all that is so close that each eye must see it from its own side.
+  const hooks = { first, second, newSnow, whole, enlarge: enlargeOf,
+    finish: (picture, flying) => Object.assign(new THREE.RenderPipeline(renderer, drawnThere(seenOf(picture, p => flying.sample(p)).rgb.add(newSnow.glare.over(through())))), { outputColorTransform: false }),
+    light: [sunLight, sunLight.target, fill], near: [play.figure.root, play.hands.group, play.hands.sample, play.hands.crumbs.mesh, ...fabric.all], reset() {
     half = since = due = 0;
     between.ready = false;
     last = performance.now();

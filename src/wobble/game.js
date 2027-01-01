@@ -497,12 +497,14 @@ export class WobbleSnow {
     const near = this.way?.filter(r => Math.hypot(r.b[0] - x, r.b[2] - z) < 0.34 + r.radius);
     if (near?.length > 1) for (const [i, j] of [[0, near.length >> 1], [near.length >> 1, near.length - 1]]) this.steps.push({ kind: 2, a: near[i].a, b: near[j].b, radius: near[j].radius, much: 0 });
   }
-  /** What flies, once the picture and its depth are finished: all layers into one picture that is laid over it. */
-  air() {
+  /** What flies, once the picture and its depth are finished: all layers into one picture that is laid over it.
+      on: where it goes and what it is made of, when that is not the whole of it over the game's own picture (src/vr/once.js): `picture`, `layers` (which of them), `light` and `deep` (of another picture), `glare` (with the light that spills over). */
+  air(on = this) {
     if (!this.o) return;
-    const { cam, renderer, device, view: scene } = this, has = t => renderer.backend.get(t).texture, depth = has(scene.deep ?? scene.renderTarget.depthTexture), light = !this.film && this.aa.getTextureNode && has(this.aa.getTextureNode().value); if (!depth) return;
+    const { cam, renderer, device, view: scene } = this, has = t => renderer.backend.get(t).texture, whole = on === this, light = on.light ?? ((whole || on.glare) && !this.film && this.aa.getTextureNode && has(this.aa.getTextureNode().value));
     const size = renderer.getDrawingBufferSize((this.size2 ??= new THREE.Vector2())).multiplyScalar(this.share).round(), w = Math.max(8, size.x), h = Math.max(8, size.y), m = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, tanY = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom;
-    const e = device.createCommandEncoder(), flying = this.layers.filter(l => l.flies),
+    const flying = this.layers.filter(l => l.flies && (whole || on.layers(l))), depth = on.deep ? on.deep(w, h) : has(scene.deep ?? scene.renderTarget.depthTexture); if (!depth) return;
+    const e = device.createCommandEncoder(),
       eye = { eye: cam.position, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], back: [m[8], m[9], m[10]], tanX: tanY * cam.aspect, tanY, w, h, depth, P10: P[10], P14: P[14], mark: has(scene.renderTarget.textures[0]), shutter: this.shutter.value };
     // Off-centre lenses. The flying layers project by taking a dot product with each row.
     if (cam.pictureTime != null) eye.pictureTime = cam.pictureTime;
@@ -517,19 +519,19 @@ export class WobbleSnow {
       pass.end();
     }
     if (some.length) {
-      if (this.drawn?.width !== w || this.drawn?.height !== h) {
-        this.drawn?.destroy(); this.close?.destroy();
+      if (on.drawn?.width !== w || on.drawn?.height !== h) {
+        on.drawn?.destroy(); on.close?.destroy();
         const t = format => device.createTexture({ size: [w, h], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
-        this.drawn = t('rgba16float'); this.close = t('depth32float');
+        on.drawn = t('rgba16float'); on.close = t('depth32float');
       }
-      const r = e.beginRenderPass({ label: 'air drawn', colorAttachments: [{ view: this.drawn.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }], depthStencilAttachment: { view: this.close.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
+      const r = e.beginRenderPass({ label: 'air drawn', colorAttachments: [{ view: on.drawn.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }], depthStencilAttachment: { view: on.close.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: 0 } });
       for (const l of some) l.paint?.(r, this.o, eye);
       r.end();
     }
-    if (light) this.glare.step(e, { light, flying: some.length ? this.drawn : null, sunColor: this.look.sunColor.value, o: this.o, view: eye, sun: (this.clear?.() ?? 1) * this.disc.value, night: this.night.value });
+    if (light) this.glare.step(e, { light, flying: some.length ? on.drawn : null, sunColor: this.look.sunColor.value, o: this.o, view: eye, sun: (this.clear?.() ?? 1) * this.disc.value, night: this.night.value });
     device.queue.submit([e.finish()]);
-    const now = some.length ? this.drawn : null;
-    if (this.shown !== now) { this.shown = now; this.picture.value = now ? new THREE.ExternalTexture(now) : (this.blank ??= new THREE.ExternalTexture(this.none)); }
+    const now = some.length ? on.drawn : null;
+    if (on.shown !== now) { on.shown = now; on.picture.value = now ? new THREE.ExternalTexture(now) : (this.blank ??= new THREE.ExternalTexture(this.none)); }
   }
   get bytes() { return this.near.bytes + (this.mid?.bytes ?? 0) + this.wide.bytes + this.vast.bytes + this.glare.bytes + this.layers.reduce((n, l) => n + (l.bytes ?? 0), 0); }
 }

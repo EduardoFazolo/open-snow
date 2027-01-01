@@ -18,8 +18,8 @@ export function shoved(depths, slips, along, tilt, soft, out = [], { half, share
   for (let i = 0; i < depths.length; i++) { const d = clamp(depths[i], 0, 0.35), l = 1000 * soft * d * long * shove(slips[i], along, tilt, d, soft); all += l; out[i] = l; }
   out.length = depths.length; out.all = all; return out;
 }
-/** How fast it leaves the edge, upwards and to the side (m/s). A clean cut throws ankle high, a hard stop over his head. */
-export const leaves = (pushed, along, tilt, soft) => ({ up: Math.min(5.4, (0.45 + 0.6 * pushed + 0.15 * along * tilt) * (0.72 + 0.28 * soft)), out: Math.min(5, 0.35 + 0.42 * pushed + 0.06 * along * tilt) });
+/** How fast it leaves the edge, upwards and to the side (m/s). A clean cut throws ankle high, a hard stop over his head, and a turn deep in loose snow (deep: 0..1, `sunk`) a wall as tall as he is: nothing holds that snow back. */
+export const leaves = (pushed, along, tilt, soft, deep = 0) => ({ up: Math.min(5.4 + 2.2 * deep, (0.45 + 0.6 * pushed + 0.15 * along * tilt) * (0.72 + 0.28 * soft) * (1 + 0.45 * deep)), out: Math.min(5, 0.35 + 0.42 * pushed + 0.06 * along * tilt) * (1 + 0.15 * deep) });
 export class Throw {
   grains = 1; // how much of everything
   dust = 1; // how much of it is dust
@@ -59,14 +59,14 @@ export class Throw {
     if (litres.all < 1.5) return;
     const { ice, wet } = this.ground, low1 = (1 - 0.35 * ice) * (1 - 0.3 * wet), gate = 0.52 - 0.38 * Math.sqrt(load), skid = Math.min(1, Math.max(0, V.dot(o)) / Math.max(fast, 1));
     for (let i = 0; i < PIECES; i++) {
-      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft), per = (litres[i] / each) * thin * dt * this.grains;
+      const slip = Math.max(0, slips[i]), deep = sunk(depths[i], soft), { up, out } = leaves(shove(slip, along, tilt, depths[i], soft), along, tilt, soft, deep), per = (litres[i] / each) * thin * dt * this.grains;
       const one = (n, put) => {
         for (let j = some(n); j > 0; j--) {
           const k = rnd(), u = ((i + rnd()) / PIECES) * 2 * HALF - HALF, w = this.went - along * dt * (1 - k), here = tongue(u * 4.2 + 40 + apart, w * 2.1), goes = soften(gate, gate + 0.4, here); if (rnd() > goes) continue;
           // most of it leaves as one skin: neighbours go the same way, higher here and lower there, and it tears where little comes. The rest fills its foot
-          const crest = soften(0.2, 0.8, tongue(u * 2.3 + 90 + apart, w * 0.8)), finger = tongue(u * 7 + 9 + apart, w * 3.1 + 70), sheet = rnd() < 0.72, r = sheet ? 0.86 + 0.14 * rnd() : rnd(), lob = (0.4 + (0.45 + 0.35 * skid) * crest) * (0.65 + 0.7 * finger), p = edge(u, k).addScaledVector(o, 0.02 + 0.1 * rnd()), high = up * lob * (0.2 + 0.95 * r) * this.high * low1, far = out * lob * (sheet ? 0.72 + 0.16 * rnd() : 0.4 + 0.8 * rnd()) + slip * mix(0.5, 1, skid), stray = (tongue(u * 3 + 5, w * 1.7 + 33) - 0.5) * 1.5 * (0.4 + out * 0.35) + (rnd() - 0.5) * 0.4;
+          const crest = soften(0.2, 0.8, tongue(u * 2.3 + 90 + apart, w * 0.8)), finger = tongue(u * 7 + 9 + apart, w * 3.1 + 70), sheet = rnd() < 0.72, r = sheet ? 0.86 + 0.14 * rnd() : rnd(), lob = (0.4 + 0.2 * deep + (0.45 + 0.35 * skid) * crest) * (0.65 + 0.7 * finger), p = edge(u, k).addScaledVector(o, 0.02 + 0.1 * rnd()), high = up * lob * (0.2 + 0.95 * r) * this.high * low1, far = out * lob * (sheet ? 0.72 + 0.16 * rnd() : 0.4 + 0.8 * rnd()) + slip * mix(0.5, 1, skid), stray = (tongue(u * 3 + 5, w * 1.7 + 33) - 0.5) * 1.5 * (0.4 + out * 0.35) + (rnd() - 0.5) * 0.4;
           p.y = Math.max(p.y, this.height(p.x, p.z)) + 0.035 * rnd(); // a board that lies deep throws over the edge of its own groove
-          const g = glide * (0.05 + 0.13 * rnd() + 0.34 * rnd() ** 2 * deep * (0.5 + (0.5 * u * Math.sign(glide)) / HALF)) + stray + (u / HALF) * out * (0.25 + 0.5 * rnd()) * skid; // deep snow goes along with him for a while, from his nose the most; a board that slides sideways throws a fan
+          const g = glide * (0.05 + 0.13 * rnd() + 0.44 * rnd() ** 2 * deep * (0.5 + (0.5 * u * Math.sign(glide)) / HALF)) + stray + (u / HALF) * out * (0.25 + 0.5 * rnd()) * skid; // deep snow goes along with him for a while, from his nose the most; a board that slides sideways throws a fan
           put(p.x, p.y, p.z, T.x * g + o.x * far + G.x * high, T.y * g + o.y * far + G.y * high, T.z * g + o.z * far + G.z * high, (k - 1) * dt + dt, sheet);
         }
       };
@@ -76,8 +76,8 @@ export class Throw {
   }
   /** Where his nose dives deep into loose snow a wave breaks over it now and then and goes along with him: through his own eyes that is what one sees of a turn in deep snow. */
   #bow(edge, low, { S, T }, o, G, dt, soft, tilt, glide, depths, { half: HALF, edge: EDGE, pieces: PIECES, share, i }) {
-    const nose = Math.sign(glide) || 1, along = Math.abs(glide), much = soften(0.09, 0.22, depths.reduce((a, b) => a + b) / PIECES) * soft * soften(0.12, 0.5, tilt) * Math.min(1, along / 9), bursts = soften(0.4, 0.7, tongue(this.went * 0.45 + 7, 3.5 + 5 * i)) * much * share; if (bursts < 0.02) return;
-    for (const [n, clot] of [[520, false], [70, true]]) for (let i = some(n * bursts * dt * this.grains); i > 0; i--) {
+    const nose = Math.sign(glide) || 1, along = Math.abs(glide), much = soften(0.09, 0.22, depths.reduce((a, b) => a + b) / PIECES) * soft * soften(0.12, 0.5, tilt) * Math.min(1, along / 9), bursts = soften(0.3, 0.62, tongue(this.went * 0.45 + 7, 3.5 + 5 * i)) * much * share; if (bursts < 0.02) return;
+    for (const [n, clot] of [[800, false], [90, true]]) for (let i = some(n * bursts * dt * this.grains); i > 0; i--) {
       const k = rnd(), w = 2 * rnd() - 1, s = tongue(w * 2.2 + 31, this.went * 1.3), p = edge(nose * HALF * (1 - 0.4 * rnd()), k).addScaledVector(S, -low + w * 1.28 * EDGE), on = glide * (1 + 0.4 * rnd()), up = (1.2 + 0.17 * along) * (0.3 + 1.3 * s * rnd() ** 0.8) * this.high, out = 0.8 * w + (1.4 + 0.2 * along) * tilt * rnd(); p.y = Math.max(p.y, this.height(p.x, p.z)) + 0.03 * rnd();
       const v = [T.x * on + o.x * out + G.x * up, T.y * on + o.y * out + G.y * up, T.z * on + o.z * out + G.z * up]; if (clot) this.powder.clot(p.x, p.y, p.z, ...v, this.#size(soft) * 0.6, k * dt); else this.#handful(rnd() < 0.6 ? 0 : 1, p.x, p.y, p.z, ...v, 0.9, k * dt, 1, 1.6);
     }

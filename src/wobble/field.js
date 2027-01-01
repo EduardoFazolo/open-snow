@@ -198,7 +198,7 @@ export class Field {
       const less = k => (q.kind === 1 ? f.half - Math.max(...[[q.aT, q.aS], [q.bT, q.bS]].map(([T, S]) => Math.min(f.half, Math.abs(T[k]) * f.half + Math.abs(S[k]) * (f.wide + 0.01 + 0.5 * Math.abs(q.bends?.[1] ?? 0) * f.half ** 2)))) : 0), wx = room - less(0), wz = room - less(2); // what glides is long and slim: no round room for it
       const mine = [Math.min(...xs) - wx, Math.min(...zs) - wz, Math.max(...xs) + wx, Math.max(...zs) + wz]; box = join(box, q.box ?? mine); if (q.kind < 6 || q.kind === 8) this.steep = join(this.steep, mine);
     });
-    for (const q of now) this.now = Math.max(this.now, q.kind === 6 ? q.much + 0.3 : q.kind === 1 && q.deep !== undefined ? Math.min(TALL, 0.12 + 2 * q.deep) : TALL);
+    for (const q of now) this.now = Math.max(this.now, q.kind === 6 ? q.much + 0.3 : q.kind === 1 && q.deep !== undefined ? Math.min(TALL, 0.12 + 2 * q.deep) : q.kind === 7 ? 0.25 + 1.5 * q.much : TALL);
     this.pi[COUNT] = now.length; this.pi[COUNT + 1] = +now.some(q => q.kind > 1 && q.kind < 6);
     return box;
   }
@@ -219,14 +219,14 @@ export class Field {
     slides(Infinity); go(); return most;
   }
   /** Up to 32 pushes into a part of the map. Gives the cells it touched. */
-  #stamp(pass, all, strip, due) {
+  #stamp(pass, all, strip, due, rests = this.fine) { // rests: it slides until it lies, and what is beside it too
     const { cell, hasNow: s } = this, X = s[0] * cell, Z = s[1] * cell, b = this.#pack(all, X, Z), box = [Math.max(Math.floor(b[0] / cell), strip[0], s[0]), Math.max(Math.floor(b[1] / cell), strip[1], s[1]), Math.min(Math.ceil(b[2] / cell), strip[2], s[2]), Math.min(Math.ceil(b[3] / cell), strip[3], s[3])];
     if (box[2] <= box[0] || box[3] <= box[1]) return null;
     const pool = (this.pool ??= []), k = this.pooled++, own = (pool[k] ??= (() => { const buffer = numbers(this.device, BYTES); return { buffer, group: null, of: null }; })());
     if (own.of !== this.pressing.group) { own.of = this.pressing.group; own.group = this.pressing.with(this.presses.map(r => (r === this.pushes ? own.buffer : r))); }
     this.device.queue.writeBuffer(own.buffer, 0, this.p);
     this.pressing.over(pass, rect0(box), null, own.group); this.#touch(box, due);
-    if (this.fine) for (let a = box[0]; a < box[2]; a += 480) for (let c = box[1]; c < box[3]; c += 480) { // a little of what lies beside it comes along, so nothing ends at the edge of a strip
+    if (rests) for (let a = box[0]; a < box[2]; a += 480) for (let c = box[1]; c < box[3]; c += 480) { // a little of what lies beside it comes along, so nothing ends at the edge of a strip
       const r = rect0([Math.max(a - 8, s[0]), Math.max(c - 8, s[1]), Math.min(a + 488, box[2] + 8, s[2]), Math.min(c + 488, box[3] + 8, s[3])]);
       for (let i = 0; i < RESTS; i++) { this.slumping.over(pass, r); this.settled.over(pass, r); }
     }
@@ -258,8 +258,9 @@ export class Field {
     if (this.trail) { let most = whole ? ATONCE : ATONCE / 2; for (const r of fresh) most = this.#relay(pass, r, due, most); }
     const cut = ([x0, z0, x1, z1]) => [Math.max(x0, shape[0]), Math.max(z0, shape[1]), Math.min(x1, shape[2]), Math.min(z1, shape[3])], rect = b => [b[0], b[1], b[2] - b[0], b[3] - b[1]];
     // what presses
-    let dirty = null;
-    const now = pushes.slice(0, W.PUSHES);
+    let dirty = null, low = 0;
+    const all = pushes.slice(0, W.PUSHES), ran = [], now = this.fine ? all.filter(q => q.kind !== 7) : all;
+    if (now.length < all.length) for (const q of all) if (q.kind === 7) { const b = this.#stamp(pass, [q], shape, due, false); low = Math.max(low, this.now); if (b) ran.push(b); } // snow that runs down the hill ahead of him, each piece of it by itself: one box round it and his board was mostly snow that nothing touched
     if (now.length) {
       const box = this.#pack(now, X, Z);
       this.device.queue.writeBuffer(this.pushes, 0, this.p);
@@ -287,6 +288,7 @@ export class Field {
     const buried = this.bury(pass, due, cut);
     for (const [x0, z0, x1, z1] of buried) shapes.push(rect(cut([x0 - 1, z0 - 1, x1 + 1, z1 + 1])));
     if (dirty) shapes.push(rect(cut([dirty[0] - 1, dirty[1] - 1, dirty[2] + 1, dirty[3] + 1])));
+    for (const [x0, z0, x1, z1] of ran) shapes.push(rect(cut([x0 - 1, z0 - 1, x1 + 1, z1 + 1])));
     if (T) { // further out it has only seen their tracks as a blur: now they come near enough for the finer picture, before light falls on them
       const more = Math.ceil(W.GIVES / cell) + 4;
       if (!whole) for (const [x, z, w, d] of news(this.hasTold, told)) shapes.push(rect(cut([Math.max(told[0], x - more), Math.max(told[1], z - more), Math.min(told[2], x + w + more), Math.min(told[3], z + d + more)])));
@@ -307,7 +309,7 @@ export class Field {
         sx = (-sun[0] / flat) * long, sz = (-sun[2] / flat) * long;
       return [Math.floor((b[0] - near + Math.min(0, sx)) / per), Math.floor((b[1] - near + Math.min(0, sz)) / per), Math.ceil((b[2] + near + Math.max(0, sx)) / per), Math.ceil((b[3] + near + Math.max(0, sz)) / per)];
     }, shaded = (b, tall) => lights.push(inLight(around(b, tall)));
-    if (dirty) for (const b of slices(parts.map(b => around(b, this.tall)))) lights.push(inLight(b));
+    if (dirty || ran.length) for (const b of slices([...(dirty ? parts : []).map(b => around(b, this.tall)), ...ran.map(b => around(b, low))])) lights.push(inLight(b));
     if (late.length && !whole) shaded(late.reduce(join), 0.35); // a trail without its own light lay there lit like the untouched snow, in dashes, until the rows below came by
     if (buried.length) { if (this.turning === Infinity) this.turning = 0; else this.again = true; } // its light changes little by little: row by row, as when the sun moves
     if (whole) { this.turning = Infinity; this.sun = sun; }

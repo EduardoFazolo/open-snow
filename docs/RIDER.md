@@ -106,7 +106,7 @@ The ski bindings and the blocks under each boot are identical at both distances.
 
 After the cut, keep eight floats for the position, normal and UV. Shade and the rig in the file have already been used. Each joint index fits in a byte. An explicitly strided `uint8x4` keeps four of them in one word on WebGPU. A plain integer attribute is widened to four words by three.js r188. All four weights stay at full precision. The four vertex buffers together take 88 bytes per corner.
 
-Every corner of the surface buffer has nine floats, weave (3), shade (1), `net` (column, row, how much it follows, width of a column), `pleat`. The three colour channels share the same shade multiplier, applied after the snow. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
+Every corner of the surface buffer has nine floats, weave (3), shade (1), `net` (column, row, how much it follows, width of a column), `pleat` (the horizontal fold coordinate on the laid-out cloth, or a glove code). Above the upper arm the sleeve cap slopes in and the grid no longer closes along the back of the arm. Follow the original UV across the cap. The cloth grid still determines movement and caught snow. The three colour channels share the same shade multiplier, applied after the snow. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
 
 ### Checks
 

@@ -47,7 +47,7 @@ const own = fabricAt(attribute('weave', 'vec3').z, 1);
 const net = attribute('net', 'vec4'), pleat = attribute('pleat', 'float');
 // A glove hangs on no net: it brings its place on the sheet of seams and the depth of its folds along, see onGlove in sewn.js.
 const glove = pleat.greaterThan(5);
-const where = Fn(() => glove.select(vec2(net.w, pleat.mod(10)), vec2(net.x.sub(1.5).mul(pleat), net.y.mul(0.0635 / 0.55))))();
+const where = Fn(() => glove.select(vec2(net.w, pleat.mod(10)), vec2(pleat, net.y.mul(0.0635 / 0.55))))();
 /** How deep each family of folds is here, in metres. */
 const depth = Fn(() => {
   const s = smoothAt(strains, net.xy).toVar(), askew = s.z.mul(0.5), mean = s.x.add(s.y).mul(0.5);

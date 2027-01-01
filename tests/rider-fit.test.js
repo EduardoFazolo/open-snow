@@ -74,6 +74,27 @@ test('the dressed rider with camera, both sports and all three lists fits 16-bit
   }
 });
 
+test('the stitched pattern never wraps across a triangle on either sleeve cap', () => {
+  const thin = readFileSync(new URL('../public/rider/thin.bin', import.meta.url));
+  const g = geometry(bytes, 'own', new Uint32Array(thin.buffer, thin.byteOffset, thin.length / 4), true);
+  const { skinIndex, net, uv, pleat } = g.attributes, index = g.index.array;
+  for (const [start, , end] of g.userData.runs) {
+    const counts = [0, 0];
+    for (let j = start; j < end; j += 3) {
+      const a = index[j], bone = skinIndex.getX(a);
+      if ((bone !== 7 && bone !== 9) || Math.abs(net.getZ(a)) < 0.01 || uv.getX(a) < 0.75 || uv.getY(a) >= 0.25) continue;
+      const u = pleat.getX(a), v = pleat.getX(index[j + 1]), w = pleat.getX(index[j + 2]);
+      assert.ok(Math.max(u, v, w) - Math.min(u, v, w) < 0.5, 'one triangle stretches over half the sleeve');
+      if (uv.getY(a) * 4 > 0.8) {
+        assert.ok(Math.abs(u - (uv.getX(a) * 4 - 3.014) / 0.972) < 1e-5, 'the cap follows the original cut');
+        counts[(bone - 7) / 2]++;
+      }
+    }
+    assert.ok(counts.every(n => n > 0));
+  }
+  g.dispose();
+});
+
 test('only one copy of each rigid corner casts the rider shadow within a draw range', () => {
   const thin = readFileSync(new URL('../public/rider/thin.bin', import.meta.url));
   const g = geometry(bytes, 'own', new Uint32Array(thin.buffer, thin.byteOffset, thin.length / 4), true);

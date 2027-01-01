@@ -230,6 +230,23 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     surface.set([(c.p[2] + 0.7 * c.p[0]) / 0.28, c.p[1] / 0.28, c.slot + c.woven, c.shade, ...(c.snow ?? BARE), 0, 1, 0], 9 * i);
   });
   closeSeams(index, surface, 9, 4);
+  // Store the horizontal fold coordinate once, after closing the cloth grid.
+  // A cap leans in over the shoulder. Its seam no longer lies on the back
+  // meridian of the arm. Follow the grain of the flat cutting pattern there,
+  // so one triangle never spans a whole sleeve's worth of stitches.
+  for (let i = 0; i < count; i++) {
+    const k = 9 * i, j = 12 * i, repeat = surface[k + 8];
+    if (!repeat || repeat > 5) continue; // rigid gear or encoded glove
+    let across = (surface[k + 4] - 1.5) * repeat;
+    const b = data[j + 9], u = data[j + 6] * 4, v = data[j + 7] * 4;
+    if ((b === 7 || b === 9) && u >= 3 && v < 1) {
+      // cap() in model.py starts bending the 59 cm panel at 41.5 cm.
+      // Use the cut alone before the first seam crossing at 48.5 cm.
+      const around = (u - 3.014) / 0.972, along = (v - 0.014) / 0.972;
+      across = THREE.MathUtils.lerp(across, around, THREE.MathUtils.smoothstep(along * 0.59, 0.415, 0.475));
+    }
+    surface[k + 8] = across;
+  }
   // The bindings stay on the board when the boots walk away.
   for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
   // Four bone numbers fit in one uint8x4. Three r188 widens a plain integer

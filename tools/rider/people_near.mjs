@@ -48,11 +48,11 @@ export function near({ M, g, coat, count, shell, gearEnd, outside, posed, kindOf
     if (part < 0.001) continue;
     smoothAt(sheet, NET.getX(i), NET.getY(i), D);
     for (let k = 0; k < 3; k++) at[3 * i + k] += D[k] * part;
-    const pleat = PL.array[PL.offset + i * PL.data.stride];
+    const pleat = PL.getX(i);
     if (pleat > 5) continue;
     const [a, b, c] = smoothAt(strain, NET.getX(i), NET.getY(i), D), askew = c / 2, mean = (a + b) / 2, s = [a, b, mean + askew, mean - askew].map(q => max(q, 0) + 0.02), most = max(...s), own = soft(part, 0.2, 0.9);
     const depth = s.map(q => min(0.017, sqrt(q) * (q / most) ** 2 * 0.05) * own);
-    crease((NET.getX(i) - 1.5) * pleat, (NET.getY(i) * 0.0635) / 0.55, F);
+    crease(pleat, (NET.getY(i) * 0.0635) / 0.55, F);
     const up = depth.reduce((q, d, k) => q + d * (F[k] - 0.26), 0);
     lift[i] = up * 1.7 * Math.sign(NET.getZ(i)); // a lining follows its cloth
     dark[i] = min(1.06, max(0.7, 1 + up * 40));

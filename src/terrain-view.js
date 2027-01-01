@@ -1074,10 +1074,10 @@ export class TerrainView {
         });
     const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
-    const streetAt = (w, px) => streetSnow({ w, px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3) });
+    const streetAt = (w, px) => streetSnow({ w, px, area: this.area, lanes: texture(laneTex), tiles: uint(box.tiles), nt: noise3, ns: sampler(noise3) });
     const sprayed = dye(ground.jumps);
     this.crumbs = scans.crumb; // torn snow in close-up: slopes and hollows
-    this.asphalt = new Asphalt(this, ground, noise3, streetAt, (w, px) => setts({ w, px, area: this.area, lanes: texture(laneTex) }));
+    this.asphalt = new Asphalt(this, ground, noise3, streetAt, (w, px) => setts({ w, px, area: this.area, lanes: texture(laneTex), tiles: uint(box.tiles) }));
     this.ice = new Ice(this, noise3, sampler(noise3));
     /** How deep a place lies inside a road without snow, in metres; below 0 it is snow. */
     this.bareness = (x, z) => inside(lanes, meta, x, z).bare;

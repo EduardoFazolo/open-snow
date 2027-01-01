@@ -1,7 +1,7 @@
 import { widths, sills, heads } from './architecture.js';
 import { wgslFn } from 'three/tsl';
 import { BAYS, shopWgsl } from './shops.js';
-import { LAYER, STUFF, stuffWgsl } from './stuff.js';
+import { BOARD, LAYER, STUFF, stuffWgsl } from './stuff.js';
 
 /** One surface at a place on a wall, by its name. */
 const skin = (name, uv = 'uv + phase', dx = 'dx', dy = 'dy') => `stuffAt(full, hue, ss, (${uv}) / ${STUFF[name].size.toFixed(2)}, ${dx} / ${STUFF[name].size.toFixed(2)}, ${dy} / ${STUFF[name].size.toFixed(2)}, ${LAYER[name]}, near)`;
@@ -56,7 +56,7 @@ export const facade =
   let wood = tone*select(1.0,0.21,round(layoutCode)%16.0==6.0 && kind<0.5);
   if (kind > 1.5) {
     let t = ${skin('boards')};
-    result[0] = vec4<f32>(wood*0.45*t[1].xyz,0.0);
+    result[0] = vec4<f32>(wood*0.45*t[1].xyz*planks(uv+phase,px,seed),0.0);
     result[1] = vec4<f32>(t[0].xyz,0.0);
     result[2].x = t[1].w;
     return result;
@@ -117,7 +117,8 @@ export const facade =
   wall *= scan[1].xyz;
   // Weather, by rule for every house. Render and concrete: broad patches of a few metres, none like another; thin streaks where a sill sheds its water, most at its corners and on the side the wind comes from;
   // wet and a little darker where snow lies against the wall, with a torn upper edge. Less of it the further off, so nothing shimmers.
-  let broad=soft2(uv*0.43+phase*7.0)-0.5;
+  var broad=0.0;
+  if (px<0.5) { broad=(soft2(uv*0.43+phase*7.0)-0.5)*(1.0-smoothstep(0.3,0.5,px)); }
   let windward=clamp(0.45-0.55*facing.x,0.0,1.0);
   var shed=0.0;
   if (px<0.2 && !clad && !foot && q.y<low && q.y>low-1.1) { shed=smoothstep(0.35,0.85,soft2(vec2<f32>(uv.x*7.0,uv.y*0.45)+phase*5.0))*smoothstep(-1.1,-0.05,q.y-low)*(1.0-smoothstep(halfW-0.02,halfW+0.10,abs(q.x))); }
@@ -128,8 +129,9 @@ export const facade =
   wall *= mix(vec3<f32>(1.0),vec3<f32>(0.70,0.69,0.68),wet);
   scan[0].z = mix(scan[0].z,0.48,wet*0.7);
   if (clad && style != 6) { let sun=0.5+0.25*sin(uv.x*0.31+seed*70.0)+0.25*sin(uv.x*0.13+uv.y*0.41+seed*31.0); let grey=dot(wall,vec3<f32>(0.35,0.5,0.15)); wall=mix(wall,vec3<f32>(grey*1.22,grey*1.10,grey*0.95),(0.10+0.28*max(facing.y,0.0)+0.12*windward)*sun); wall *= 1.0+0.24*broad; }
+  if (clad && !foot) { wall *= planks(select(uv,uv.yx,style==1)+phase,px,seed); }
   // Far away a wall is matt: the faint gleam of wood and stone is not worth its sums there. Bare metal keeps its own.
-  result[1]=vec4<f32>(scan[0].xy,mix(scan[0].z,1.0,smoothstep(0.03,0.07,px)*step(metal,0.0)),metal);
+  result[1]=vec4<f32>(scan[0].xy,mix(scan[0].z,1.0,smoothstep(0.015,0.035,px)*step(metal,0.0)),metal);
   result[2].x=scan[1].w;
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
   if (shed>0.0) { wall *= mix(vec3<f32>(1.0),vec3<f32>(0.80,0.79,0.77),shed*(0.35+0.65*windward)*(1.0-smoothstep(0.05,0.2,px))); } // only where there is a sill
@@ -144,6 +146,14 @@ export const facade =
   let inset = min(halfW-abs(reveal.x),min(reveal.y-low,high-reveal.y));
   let bar = select(min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028),abs(q.x)-0.026,retail);
   let glass = smoothstep(-aa,aa,min(min(inset,edge),bar));
+  let roller=h2(cell+seed*101.0);
+  let temp=pow(h2(cell+seed*83.0),1.7);
+  let spill=0.087*exp(-3.45*abs(edge))*smoothstep(0.0,0.52,q.y);
+  if (glass<=0.0) { // plain wall: what stands in the room behind it need not be worked out, only the glow round a lit window
+    let round_=spill*(0.15+0.74*roller*roller);
+    result[0]=vec4<f32>(wall,select(0.0,-(1.0+floor(temp*15.0)+round_),lamp*spill>0.001));
+    return result;
+  }
   result[1].z = mix(result[1].z,0.14,glass);
   if (glass>0.5) { result[2].x = -1.0; } // it mirrors by itself (src/resort.js)
   if (retail && glass > 0.5) { // a shop: 32 says that its colours shine themselves (src/resort.js)
@@ -165,7 +175,6 @@ export const facade =
   let curtainX = abs(drape+(fabric-0.5)*0.46)/max(halfW,0.1);
   let opening = select(select(r*1.18,1.65,r>0.81),-0.08,r<0.2);
   let curtain = smoothstep(0.0,0.055,curtainX-opening)*select(1.0,0.0,retail || style==7);
-  let roller=h2(cell+seed*101.0);
   let blind=select(0.0,smoothstep(-aa,aa,reveal.y-mix(low,high,fract(roller*6.0))),roller<0.31 && !retail && style!=7);
   let pleat = drape*(14.0+13.0*fabric)+sin(drape*8.0+q.y*0.4)*1.65;
   let folds = 0.69+(0.105*sin(pleat)+0.064*sin(pleat*1.81))*(1.0-smoothstep(0.02,0.1,px));
@@ -193,13 +202,22 @@ export const facade =
   let shade=(1.0-smoothstep(0.12,0.14,abs(offset.y)))*(1.0-smoothstep(0.19,0.21,abs(offset.x)+offset.y*0.32));
   let light=exp(-0.53*dot(hit-fixture,hit-fixture));
   let bulb=shade*step(0.7+r*1.3,depth)*step(0.3,fabric);
-  let spill=0.087*exp(-3.45*abs(edge))*smoothstep(0.0,0.52,q.y);
   let glow=mix(interior*(0.37+0.72*light)*(1.0-furniture*0.74)+0.97*bulb,folds*(0.21+0.55*fabric),curtain)*glass*(1.0-blind*0.81)+spill;
-  let temp=pow(h2(cell+seed*83.0),1.7);
   let open=select(1.0,0.09,roller>0.967 && q.x>0.0 && !retail);
   let alpha=select(glass*open*(0.56+0.55*fabric),-(1.0+16.0*step(0.5,glass*open)+floor(temp*15.0)+min(0.98,glow*(0.15+0.74*roller*roller))),lamp*glow>0.001);
   result[0] = vec4<f32>(mix(wall,pane,glass),alpha);
   return result;
+}
+// Light and dark of a boarded wall that one still sees from the other end of the street: no board like the next, a dark gap between them as long as a dot is narrower than a board, then whole stretches that the weather took differently. p: along and across the boards.
+fn planks(p: vec2<f32>, px: f32, seed: f32) -> f32 {
+  if (px>0.34) { return 1.0; }
+  let row=p.y/${BOARD}; let id=floor(row); let w=max(px/${BOARD},0.05);
+  let end=floor(p.x/3.6+h2(vec2<f32>(id,seed*91.0))*7.0);
+  let each=h2(vec2<f32>(id+seed*57.0,end))-0.5;
+  let gap=(1.0-smoothstep(0.0,w,abs(abs(fract(row)-0.5)-0.5)))*0.05/w*smoothstep(0.008,0.02,px);
+  let fine=1.0-smoothstep(0.05,0.11,px);
+  let wide=(soft2(vec2<f32>(p.x*0.42,p.y*2.1)+seed*40.0)-0.5)*(1.0-smoothstep(0.16,0.34,px));
+  return (1.0+each*0.56*fine+wide*0.42)*(1.0-0.7*gap*fine);
 }
 // Soft patches between 0 and 1, one a unit.
 fn soft2(p: vec2<f32>) -> f32 {

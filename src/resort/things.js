@@ -41,9 +41,9 @@ function cushion(w, d, h, x, y, z, seed = 1, round = false) {
   return part(g, WHITEST, SNOW);
 }
 /** Upright boards in a ring, a finger apart. */
-const slats = (n, r, high, y, rgb, thick = 0.028) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI, shade = 0.82 + 0.36 * abs(sin(i * 7.7)); return part(new THREE.BoxGeometry(((2 * PI * r) / n) * 0.8, high, thick).translate(0, y + high / 2, r).rotateY(a), rgb.map(v => v * shade), FINE, undefined, 1); });
+const slats = (n, r, high, y, rgb, thick = 0.028) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI, shade = 0.68 + 0.6 * abs(sin(i * 7.7)); return part(new THREE.BoxGeometry(((2 * PI * r) / n) * 0.8, high, thick).translate(0, y + high / 2, r).rotateY(a), rgb.map(v => v * shade), FINE, undefined, 1); });
 /** Upright boards side by side along x. */
-const boards = (from, to, high, y, z, rgb, turn = 0, off = 0) => { const n = Math.round((to - from) / 0.165), w = (to - from) / n; return Array.from({ length: n }, (_, i) => { const shade = 0.8 + 0.4 * abs(sin(i * 5.3 + z * 9)); return part(new THREE.BoxGeometry(w - 0.012, high, 0.026).translate(from + (i + 0.5) * w, y + high / 2, z).rotateY(turn).translate(off, 0, 0), rgb.map(v => v * shade), FINE, undefined, 1); }); };
+const boards = (from, to, high, y, z, rgb, turn = 0, off = 0) => { const n = Math.round((to - from) / 0.165), w = (to - from) / n; return Array.from({ length: n }, (_, i) => { const shade = 0.66 + 0.62 * abs(sin(i * 5.3 + z * 9)); return part(new THREE.BoxGeometry(w - 0.012, high, 0.026).translate(from + (i + 0.5) * w, y + high / 2, z).rotateY(turn).translate(off, 0, 0), rgb.map(v => v * shade), FINE, undefined, 1); }); };
 
 function rubbish(seed) {
   return [
@@ -96,7 +96,7 @@ function boulder(seed, v) {
   return [part(g, [0.27 + 0.09 * rnd(3), 0.245 + 0.075 * rnd(3), 0.21 + 0.05 * rnd(5)], STONE)];
 }
 function board(seed) { // one metre long, drawn out to its length
-  return [...[0, 1, 2, 3, 4].map(i => box(0.985, 0.186, 0.03, 0, 0.13 + i * 0.2, 0, PINE.map(v => v * (0.8 + 0.35 * abs(sin(i * 3.1 + seed * 9)))))), ...[-1, 1].map(k => box(0.05, 1.4, 0.075, 0.468 * k, 0.4, -0.02, DARK)), box(1, 0.035, 0.12, 0, 1.075, 0, DARK), cushion(1, 0.13, 0.05 + 0.04 * seed, 0, 1.09, 0, seed)];
+  return [...[0, 1, 2, 3, 4].map(i => box(0.985, 0.186, 0.03, 0, 0.13 + i * 0.2, 0, (i ? PINE : PINE.map((v, k) => v * 0.5 + PINE[1] * [0.72, 0.64, 0.54][k])).map(v => v * (0.64 + 0.62 * abs(sin(i * 3.1 + seed * 9)))))), ...[-1, 1].map(k => box(0.05, 1.4, 0.075, 0.468 * k, 0.4, -0.02, DARK)), box(1, 0.035, 0.12, 0, 1.075, 0, DARK), cushion(1, 0.13, 0.05 + 0.04 * seed, 0, 1.09, 0, seed)];
 }
 function parasol(seed, v) {
   const rgb = [[0.42, 0.37, 0.28], [0.20, 0.016, 0.018], [0.42, 0.37, 0.28], [0.022, 0.065, 0.04]][v % 4], high = 10, at = [], index = [], rows = [[0.92, 0.05], [0.94, 0.15], [1.2, 0.165], [1.5, 0.125], [1.56, 0.105], [1.62, 0.13], [2.1, 0.105], [2.5, 0.06], [2.62, 0.035], [2.66, 0]];

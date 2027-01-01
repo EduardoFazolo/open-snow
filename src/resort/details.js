@@ -1,5 +1,5 @@
 import { belt, mountain } from '../mountain.js';
-import { BOARDED, UPRIGHT, built } from './stuff.js';
+import { UPRIGHT, built, formed } from './stuff.js';
 import { cornice, driftNormal } from './roof.js';
 import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
 import { walls } from './homes.js';
@@ -17,11 +17,9 @@ export function paint(g, rgb) {
   g.deleteAttribute('uv');
   return g;
 }
-export function block(w, h, d, x, y, z, rgb) {
-  const g = paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), rgb), { array } = g.attributes.normal;
-  const long = [w, h, d].sort((a, c) => a - c)[1] > 0.45 ? BOARDED : h > w && h > d ? UPRIGHT : 1; // which way its grain runs, and whether it is one piece (stuff.js)
-  for (let i = 0; i < array.length; i++) array[i] *= long;
-  return g;
+/** what: how its wood is laid, where its size does not say it (UPRIGHT and the others in stuff.js). */
+export function block(w, h, d, x, y, z, rgb, what) {
+  return formed(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), rgb), w, h, d, what); // which way its grain runs, whether it is one piece (stuff.js)
 }
 export const join = parts => mergeGeometries(parts);
 const timber = [0.193, 0.102, 0.053],
@@ -235,7 +233,9 @@ export function details(resort, v, basic, cores) {
   const glazing = batch(resort, block(0.984, 0.83, 0.028, 0, 0.5, 0, zinc), screen, 108, 4000, true);
   const shutter = make(
     join([
-      ...Array.from({ length: 4 }, (_, i) => block(0.238, 1.49, 0.058, (i - 1.5) * 0.25, 0, 0.046, timber)),
+      // four boards, none like the next, and the dark behind their gaps
+      ...[0.86, 1.22, 0.7, 1.08].map((k, i) => block(0.228, 1.49, 0.058, (i - 1.5) * 0.25, 0, 0.046, timber.map(v => v * k), UPRIGHT)),
+      block(0.96, 1.46, 0.02, 0, 0, 0.026, [0.02, 0.0135, 0.0095]),
       ...[-1, 1].map(k => block(0.9, 0.053, 0.032, 0, k * 0.51, 0.09, dark)),
     ]),
     66,

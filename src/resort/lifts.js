@@ -6,7 +6,7 @@ import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, dot, normalLocal, normalize, positionWorld, smoothstep, varying, vec3, step, mix } from 'three/tsl';
 import { paint, block, join, batch } from './details.js';
-import { built } from './stuff.js';
+import { PANELS, built, formed } from './stuff.js';
 
 const iron = [0.089, 0.107, 0.12],
   metal = [0.38, 0.415, 0.437],
@@ -172,7 +172,7 @@ export function blackCabin() {
 /** Open station of a lift with detachable grips: the section of terminal.js, 19 m long, stretched sideways to the lift's own width. */
 function openStation() {
   const parts = [];
-  canopy((geo, rgb) => parts.push(paint(geo, rgb)), -9.5, 9.5);
+  canopy((geo, rgb, finish) => parts.push(finish === 'hood' ? formed(paint(geo, rgb), 0, 0, 0, PANELS) : paint(geo, rgb)), -9.5, 9.5);
   // all of it stands on two posts in the middle, between the chairs that come and go
   parts.push(
     paint(new THREE.CylinderGeometry(0.43, 0.43, 8.4, 16).translate(0, -5.8, -4.5), [0.12, 0.13, 0.135]),
@@ -182,7 +182,7 @@ function openStation() {
 }
 export function hardware(resort, basic, ends) {
   const t = resort.t;
-  const mat = basic(t, built(t, resort.maps, { rgb: attribute('finish', 'vec3') }));
+  const mat = basic(t, built(t, resort.maps, { rgb: attribute('finish', 'vec3'), sheets: true }));
   // One line of wheels under the rope. Its middle is the rope's own height at the pylon.
   const train = (n, r, step) => {
     const L = n * step + 0.2,

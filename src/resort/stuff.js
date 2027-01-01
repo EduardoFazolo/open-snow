@@ -1,7 +1,7 @@
 // What everything people built is made of: eight surfaces, shared by houses, lifts, rails, street things and furniture (docs/HOUSES.md, "What they are made of"; the pictures: tools/resort/stuff.py).
 // All of them lie as layers in two pictures, so a thing of six materials binds as much as a thing of one. How light falls on them is one rule for all: `matter` in src/terrain-view.js.
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, cameraPosition, dot, float, length, max, min, mix, normalGeometry, normalLocal, normalize, positionWorld, sampler, smoothstep, step, texture, varying, vec2, vec3, wgslFn } from 'three/tsl';
+import { Fn, If, abs, cameraPosition, dot, exp, float, floor, fract, fwidth, length, max, min, mix, normalGeometry, normalLocal, normalize, positionGeometry, positionWorld, sampler, sin, smoothstep, step, texture, varying, vec2, vec3, wgslFn } from 'three/tsl';
 import { bringPicture } from '../bring.js';
 import { maps, smaller } from '../graphics.js';
 
@@ -23,7 +23,7 @@ export const LAYER = Object.fromEntries(NAMES.map((name, i) => [name, i]));
 function layers(tail, full) {
   const size = maps === 2 ? full : full / 2,
     map = new THREE.DataArrayTexture(null, size, size, NAMES.length);
-  Object.assign(map, { isArrayTexture: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, colorSpace: THREE.NoColorSpace });
+  Object.assign(map, { isArrayTexture: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, colorSpace: THREE.NoColorSpace });
   if (!globalThis.createImageBitmap) return map; // tests without a browser
   const data = new Uint8Array(size * size * 4 * NAMES.length),
     plain = new THREE.ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -53,8 +53,10 @@ export const stuff = () => {
 export const stuffWgsl = `
 fn stuffAt(full: texture_2d_array<f32>, hue: texture_2d_array<f32>, ss: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, layer: i32, near: f32) -> mat4x4<f32> {
   let way = vec2<f32>(1.0, -1.0);
+  let wide = smoothstep(0.035, 0.06, max(length(dx), length(dy))); // so far off a tile is one even tone: nothing is read at all
+  if (wide >= 1.0 && near <= 0.0) { return mat4x4<f32>(vec4<f32>(0.0, 0.0, 0.7, 0.5), vec4<f32>(1.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
   let a = textureSampleGrad(full, ss, uv * way, layer, dx * way, dy * way);
-  var skin = mat4x4<f32>(vec4<f32>((a.xy - 0.502) * 2.0 * near, (a.w - 0.4) / 0.6, 0.5), vec4<f32>(vec3<f32>(a.z * 2.0), 1.0), vec4<f32>(0.0), vec4<f32>(0.0));
+  var skin = mat4x4<f32>(vec4<f32>((a.xy - 0.502) * 2.0 * near, (a.w - 0.4) / 0.6, 0.5), vec4<f32>(vec3<f32>(mix(a.z * 2.0, 1.0, wide)), 1.0), vec4<f32>(0.0), vec4<f32>(0.0));
   if (near > 0.0) {
     let b = textureSampleGrad(hue, ss, uv * way, layer, dx * way, dy * way);
     let red = exp((b.x - 0.502) * 2.0); let blue = exp((b.z - 0.502) * 2.0);
@@ -91,29 +93,51 @@ export function named([r, g, b]) {
   return light >= 0.12 && light <= 0.45 ? 'zinc' : 'paint';
 }
 
-/** An upright piece has normals twice as long (`block` in details.js): then the grain of its wood runs up and down. */
-export const UPRIGHT = 2;
-/** Three times as long on a broad wooden face: it is made of boards, not of one piece. */
-export const BOARDED = 3;
+/** How long the normals of a box are (`formed`) says what its wood is: 1 one piece that lies, 2 one that stands (the grain runs up and down), 3 a broad face of lying boards, 4 of upright ones, 5 sheet metal in panels (`panels`).
+ *  The part behind the point says how low a place is on its piece: 0 at the top edge, LOW at the bottom, where wood goes grey and dirt gathers. */
+export const UPRIGHT = 2, BOARDED = 3, STANDING = 4, PANELS = 5;
+const LOW = 0.4;
+/** Breadth of a board, metres: fifteen in a tile of `boards` (tools/resort/stuff.py lays them evenly). */
+export const BOARD = STUFF.boards.size / 15;
+/** Writes that into the normals of a box of this size, before anything turns it. */
+export function formed(geo, w, h, d, what) {
+  const [thin, broad] = [w, h, d].sort((a, c) => a - c), stands = h > w && h > d, { normal: { array }, position } = geo.attributes;
+  const long = what ?? (broad > 0.45 || (broad > 0.2 && thin < 0.1) ? (stands ? STANDING : BOARDED) : stands ? UPRIGHT : 1);
+  geo.computeBoundingBox();
+  const { min: a, max: b } = geo.boundingBox;
+  for (let i = 0; i < array.length; i++) array[i] *= long + (LOW * (b.y - position.getY((i / 3) | 0))) / Math.max(b.y - a.y, 1e-6);
+  return geo;
+}
+
+/** Painted sheet in panels, a seam every 1.1 m: how light it is and how rough. along: metres across the seams; up: metres up; px: a dot in metres; wall: 1 on upright faces. Even in colour: dirt lies in the seams and runs down beside them in thin threads. */
+export function panels(t, along, up, px, wall) {
+  const a = along.div(1.1).toVar(), d = abs(fract(a).sub(0.5)).sub(0.5).abs().mul(1.1).toVar(), w = max(px, 0.014).toVar(),
+    seam = smoothstep(w, 0, d).mul(float(0.014).div(w)), lip = smoothstep(w, 0, abs(d.sub(0.026))).mul(float(0.014).div(w)),
+    thread = smoothstep(0.52, 0.72, t.noiseAt(vec3(along.mul(9), up.mul(0.5), 3.7))).mul(exp(d.mul(-7)).mul(0.8).add(0.12)).mul(smoothstep(0.12, 0.03, px)).mul(wall),
+    each = fract(sin(floor(a).mul(12.9898)).mul(43758.55)).sub(0.5);
+  return { tone: seam.mul(-0.62).add(1).mul(lip.mul(0.07).add(1)).mul(thread.mul(-0.3).add(1)).mul(each.mul(0.05).add(1)), rough: each.mul(0.08).add(0.36).add(thread.mul(0.3)) };
+}
 
 /** Everything that is not a wall, in its own light. rgb: its colour; n: its normal in the world; at: the place on it in metres, in axes that go with it (a thing that moves brings its own, or the grain swims);
  *  side: the normal in the same axes; turn: brings a direction from those axes into the world; kind: the colour that says what it is made of, if rgb is already stained; own: [share, way] where somebody has worked out the surface himself, a window for instance; extra: light of its own. upright: 1 where the grain runs up and down.
  *  Only what stands near enough to see it reads the pictures (6 to 14 mm a dot, some 9 m and more); further off it has the mean of its stuff, and the change goes over metres. */
-export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = positionWorld, side = n, extra = vec3(0), upright = step(1.5, varying(length(normalGeometry))).mul(step(varying(length(normalGeometry)), 2.5)), turn = v => v, kind = rgb, own = null, cast = 1, boarded = step(2.5, varying(length(normalGeometry))) }) {
+export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = positionWorld, side = n, extra = vec3(0), upright = null, turn = v => v, kind = rgb, own = null, cast = 1, boarded = null, sheets = false }) {
   const body = Fn(() => {
-    const c = vec3(rgb).toVar(), is = kindOf(vec3(kind), cast), timber = is.timber.toVar(), zinc = is.zinc.toVar(), concrete = is.concrete.toVar(), rubber = is.rubber.toVar(), snow = is.snow.toVar(), paint = is.paint.toVar(),
+    const long = upright ? null : varying(length(normalGeometry)).toVar(), sort = long && floor(long.add(0.05)).toVar(), is1 = k => step(abs(sort.sub(k)), 0.5), broad = (boarded ? float(boarded) : step(2.5, sort)).toVar(), stands = (upright ? float(upright) : is1(UPRIGHT).add(is1(STANDING))).toVar(),
+      low = long ? long.sub(sort).div(LOW).clamp(0, 1).toVar() : float(0), fall = long ? fwidth(varying(length(normalGeometry))).div(LOW).max(1e-5).toVar() : float(1);
+    const c = vec3(rgb).toVar(), is = kindOf(vec3(kind), cast), sheet = is.zinc.mul(cast ? 0 : 1).mul(broad).toVar(), timber = is.timber.toVar(), zinc = is.zinc.sub(sheet).toVar(), concrete = is.concrete.toVar(), rubber = is.rubber.toVar(), snow = is.snow.toVar(), paint = is.paint.add(sheet).toVar(), // on lifts only tubes are bare zinc, what is broad there is painted sheet
       N = vec3(n).toVar(), S = vec3(side).toVar(), P = vec3(at).toVar(), away = positionWorld.sub(cameraPosition).toVar(), far = length(away).toVar(),
       of = key => timber.mul(STUFF.timber[key]).add(zinc.mul(STUFF.zinc[key])).add(concrete.mul(STUFF.concrete[key])).add(rubber.mul(STUFF.rubber[key])).add(paint.mul(STUFF.paint[key])),
       way = vec3(of('rough').add(snow), zinc.mul(STUFF.zinc.metal), 1).toVar(),
       // how wide a dot of the picture is on it, in metres
       px = far.mul(length(t.pixR)).div(max(abs(dot(N, away)).div(far.max(0.01)), 0.18)).toVar(),
-      planks = timber.mul(boarded).toVar(), reach = planks.mul(2).add(1).toVar(), near = smoothstep(reach.mul(0.014), reach.mul(0.006), px).mul(snow.oneMinus()).toVar();
+      planks = timber.mul(broad).toVar(), reach = planks.mul(2).add(1).toVar(), near = smoothstep(reach.mul(0.014), reach.mul(0.006), px).mul(snow.oneMinus()).toVar();
     if (own) near.mulAssign(float(own[0]).oneMinus());
+    // the side of the box it lies on: three flat views, never one that turns with the surface (far from the middle of the map that tore the grain apart on everything round)
+    const flat = step(0.72, abs(S.y)).toVar(), across = step(abs(S.z), abs(S.x)).mul(flat.oneMinus()).toVar(), right = S.z.sign().mul(flat.add(across).oneMinus()).add(flat).toVar(), back = S.x.sign().negate().mul(across).toVar(),
+      u = P.x.mul(right).add(P.z.mul(back)).toVar(), v = mix(P.y, P.z.negate(), flat).toVar(), tall = stands.mul(timber).add(timber.oneMinus()).toVar();
     If(near.greaterThan(0), () => {
-      // the side of the box it lies on: three flat views, never one that turns with the surface (far from the middle of the map that tore the grain apart on everything round)
-      const flat = step(0.72, abs(S.y)).toVar(), across = step(abs(S.z), abs(S.x)).mul(flat.oneMinus()).toVar(), right = S.z.sign().mul(flat.add(across).oneMinus()).add(flat).toVar(), back = S.x.sign().negate().mul(across).toVar(),
-        u = P.x.mul(right).add(P.z.mul(back)), v = mix(P.y, P.z.negate(), flat), tall = upright.mul(timber).add(timber.oneMinus()).toVar(),
-        uv = mix(vec2(v, u), vec2(u, v), tall), size = of('size').add(planks.mul(STUFF.boards.size - STUFF.timber.size)).max(0.1).toVar(), d = px.div(size).toVar(),
+      const uv = mix(vec2(v, u), vec2(u, v), tall), size = of('size').add(planks.mul(STUFF.boards.size - STUFF.timber.size)).max(0.1).toVar(), d = px.div(size).toVar(),
         layer = timber.mul(LAYER.timber).mul(planks.oneMinus()).add(zinc.mul(LAYER.zinc)).add(concrete.mul(LAYER.concrete)).add(rubber.mul(LAYER.rubber)).add(paint.mul(LAYER.paint)).add(0.5).toInt(),
         skin = stuffAt({ full: maps.full, hue: maps.hue, ss: maps.ss, uv: uv.div(size), dx: vec2(d, 0), dy: vec2(0, d), layer, near }).toVar(),
         s = skin.element(0), lean = mix(s.yx, s.xy, tall).toVar();
@@ -127,12 +151,34 @@ export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = 
     // Steel and concrete that stand outside are never one even tone: soft patches, drawn out downwards as the rain runs, seen from further off than the grain.
     const aged = zinc.add(concrete).mul(smoothstep(0.05, 0.02, px)).toVar();
     If(aged.greaterThan(0), () => {
-      const patch = t.noiseAt(P.mul(vec3(1.9, 0.6, 1.9))).mul(0.6).add(t.noiseAt(P.mul(vec3(7, 1.7, 7)).add(5)).mul(0.4)).sub(0.5).toVar();
+      const patch = t.noiseAt(P.mul(vec3(3.1, 0.9, 3.1))).sub(0.5).mul(0.8).toVar();
       c.mulAssign(patch.mul(aged).mul(0.75).add(1));
       way.x.assign(way.x.sub(patch.mul(aged).mul(0.35)).clamp(0.3, 0.84));
     });
+    // Wood keeps its light and dark from afar: no board is as light as the next, a dark gap lies between them, and one piece has long streaks. Drawn by how much of a dot they cover, and gone before a dot is as wide as a board.
+    const grown = timber.mul(smoothstep(0.1, 0.045, px)).toVar();
+    If(grown.greaterThan(0), () => {
+      const b = mix(v, u, stands).div(BOARD).toVar(), w = max(px.div(BOARD), 0.05).toVar(), gap = smoothstep(w, 0, abs(fract(b).sub(0.5)).sub(0.5).abs()).mul(float(0.05).div(w)).mul(planks),
+        each = fract(sin(floor(b).mod(997).mul(12.9898).add(across.mul(7))).mul(43758.55)).sub(0.5).mul(planks), streak = t.noiseAt(P.mul(mix(vec3(0.7, 19, 0.7), vec3(19, 0.7, 19), stands))).sub(0.5);
+      c.mulAssign(each.mul(0.62).add(streak.mul(0.55)).mul(grown).add(1).mul(gap.mul(grown).mul(-0.75).add(1)));
+    });
+    if (long) {
+      // At its lower edge wood goes grey and pale from wet snow, and on paint stands a thin line of dirt.
+      const edge = low.oneMinus().mul(px).div(fall).toVar(), side1 = smoothstep(0.6, 0.3, abs(S.y)).mul(step(1e-3, low)).toVar(), grey = timber.mul(side1).mul(exp(edge.mul(-9))).mul(smoothstep(0.12, 0.05, px)).mul(0.5), line = paint.mul(broad).mul(side1).mul(smoothstep(px.add(0.045), 0, edge)).mul(float(0.045).div(px.add(0.045)));
+      c.assign(mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))).mul(vec3(1.5, 1.42, 1.3)), grey).mul(line.mul(-0.6).add(1)));
+      way.x.addAssign(line.mul(0.3));
+    }
+    if (sheets) {
+      const on = is1(PANELS).mul(step(0.5, paint)).toVar(), here = varying(positionGeometry).toVar(), ends = step(0.9, abs(varying(normalGeometry).z.div(long))).toVar();
+      If(on.greaterThan(0), () => {
+        const skin = panels(t, mix(here.z, here.x, ends), here.y, px, smoothstep(0.6, 0.3, abs(S.y)));
+        c.mulAssign(skin.tone);
+        way.x.assign(skin.rough);
+      });
+    }
+    way.x.addAssign(timber.add(concrete).add(rubber).mul(smoothstep(0.015, 0.035, px)).mul(0.45)); // the faint gleam of what is matt is not worth its sums from afar
     if (own) way.assign(mix(way, own[1], own[0]));
-    return t.matter(c, N, positionWorld, extra, way);
+    return t.matter(c, N, sheets ? positionWorld.add(S.mul(is1(PANELS).mul(0.15))) : positionWorld, extra, way); // panels: lit a hand's breadth above themselves, or the dots of the shadow picture stand on them like bricks
   });
   return body();
 }

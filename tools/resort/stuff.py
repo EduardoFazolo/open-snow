@@ -17,7 +17,7 @@ out.mkdir(parents=True, exist_ok=True)
 N = 1024
 # asset, how strongly its light and dark show, its hues, its slopes, and up to how many waves a tile patches are levelled (they repeat as stripes along a wall)
 SCANS = {
-    'boards': ('wooden_planks', .95, .9, 1, 2.2),
+    'boards': ('wooden_planks', 1.1, .9, 1, 2.2),
     'plaster': ('white_stucco_02', .3, .12, .38, 9),
     'concrete': ('concrete_wall_008', .8, .6, 1, 2.2),
     'stone': ('rustic_stone_wall', .85, .55, 1, 0),
@@ -63,6 +63,16 @@ def spangle(seed, n):
     return who, best, second
 
 
+def even(a, gaps):
+    """Boards of one width: every gap moves to its place, so that the shader can count them (BOARD in src/resort/stuff.js)."""
+    k = len(gaps)
+    want = np.arange(k + 1) * N / k
+    have = np.interp(np.arange(N) + .5, want, np.append(gaps, gaps[0] + N)) % N
+    i = np.floor(have).astype(int)
+    f = (have - i).reshape(-1, *[1] * (a.ndim - 1))
+    return (a[i % N] * (1 - f) + a[(i + 1) % N] * f).astype(np.float32)
+
+
 def scan(name):
     asset, contrast, colour, steep, level = SCANS[name]
 
@@ -71,6 +81,11 @@ def scan(name):
             return np.asarray(image.convert('RGB').resize((N, N), Image.LANCZOS), np.float32) / 255
 
     normal, diffuse, arm = read('nor_gl') * 2 - 1, read('diff') ** 2.2, read('arm')
+    if name == 'boards':
+        rows = (diffuse @ LUM).mean(1)
+        gaps = [74, 136, 205, 281, 351, 420, 489, 536, 606, 682, 745, 820, 890, 952, 1022]  # where this scan has them
+        gaps = [g - 6 + int(np.argmin(rows[np.arange(g - 6, g + 7) % N])) for g in gaps]
+        normal, diffuse, arm = (even(a, gaps) for a in (normal, diffuse, arm))
     slope = normal[:, :, :2] / np.maximum(normal[:, :, 2:], .3) * steep
     light = diffuse @ LUM
     if level:
@@ -85,11 +100,11 @@ def made(name):
     if name == 'paint':
         # a roller's or spray gun's orange peel, a few runs, knocks that go down to the primer
         peel = noise(3, 40, 110)
-        h = peel * .55 + noise(4, 3, 9) * 2.0
-        knocks = np.clip((noise(5, 14, 46) - 2.55) * 1.6, 0, 1)
+        h = peel * .55 + noise(4, 3, 9) * .6
+        knocks = np.clip((noise(5, 14, 46) - 3.1) * 1.6, 0, 1)
         a, b = lean(h - knocks * 2.5)
-        fade = noise(6, 1, 4) * .035 + noise(8, 3, 20, 7) * .02
-        return a * .33, b * .33, (1 + fade) * (1 - .42 * knocks), np.clip(.40 + noise(7, 2, 12) * .05 + knocks * .4, 0, 1), flat + knocks * .22, flat - knocks * .15, 1 - knocks * .3, .5 - knocks * .3
+        fade = noise(6, 1, 4) * .01 + noise(8, 3, 20, 7) * .008  # sheet is even in colour, only its shine changes
+        return a * .15, b * .15, (1 + fade) * (1 - .42 * knocks), np.clip(.40 + noise(7, 2, 12) * .05 + knocks * .4, 0, 1), flat + knocks * .22, flat - knocks * .15, 1 - knocks * .3, .5 - knocks * .3
     if name == 'zinc':
         who, d, e = spangle(11, 900)
         rng = np.random.default_rng(12)

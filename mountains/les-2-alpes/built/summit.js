@@ -1,6 +1,7 @@
 // Top of the Crêtes chairlift, 2400 m. Built by hand from a helmet film
 // and placed on the IGN aerial photo. The surveyed shells here are removed by tools/finish.py.
 import * as THREE from 'three/webgpu';
+import { panels } from '../../../src/resort/stuff.js';
 import { canopy } from '../../../src/resort/terminal.js';
 import { above0 } from '../../../src/looks.js';
 import { plaza } from './plaza.js';
@@ -891,7 +892,9 @@ export function summit(resort, basic) {
             .mul(is(LOGS).add(masonry).add(is(PLATE))),
         ),
     );
-    return t.shade(laid, n, wp, shine.add(glow));
+    // the white hood is painted sheet: even, in panels, with a soft gleam of sky and snow (lit a hand's breadth above itself, or the dots of the shadow picture stand on it like bricks)
+    const hood = is(HOOD).toVar(), flat = step(0.8, abs(n0.y)), sheet = panels(t, mix(face.x, face.y, flat), face.y, px, flat.oneMinus());
+    return t.matter(laid.mul(mix(float(1), sheet.tone, hood)), n, wp.add(n0.mul(hood.mul(0.15))), shine.add(glow), vec3(mix(float(1), sheet.rough, hood), 0, 1));
   })();
   const mesh = new THREE.Mesh(geo, basic(t, color));
   mesh.material.side = THREE.DoubleSide;

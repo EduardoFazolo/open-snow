@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { LAYER, STUFF, named } from '../src/resort/stuff.js';
+import { BOARD, LAYER, STUFF, named } from '../src/resort/stuff.js';
+import { block } from '../src/resort/details.js';
 
 /** The colours a file gives its parts by name. */
 const colours = file => Object.fromEntries([...readFileSync(`src/resort/${file}.js`, 'utf8').matchAll(/(\w+) = \[([\d.]+), ([\d.]+), ([\d.]+)\]/g)].map(m => [m[1], m.slice(2).map(Number)]));
@@ -34,4 +35,17 @@ test('every surface has its two pictures, in the order the shader counts them, a
   assert.ok(size < 3.5e6, `${size} bytes`);
   const order = /^ORDER = \[(.*)\]/m.exec(readFileSync('tools/resort/stuff.py', 'utf8'))[1].replace(/[' ]/g, '').split(',');
   assert.deepEqual(order, Object.keys(STUFF));
+});
+
+test('a box says how its wood is laid and how low each corner is', () => {
+  const sort = (...size) => {
+    const { normal } = block(...size, 3, 5, 7, [0.2, 0.1, 0.05]).attributes;
+    return Array.from({ length: normal.count }, (_, i) => Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)));
+  };
+  for (const [size, what] of [[[2, 0.1, 0.1], 1], [[0.1, 2, 0.1], 2], [[1, 0.9, 0.05], 3], [[0.9, 2, 0.05], 4], [[1.9, 0.24, 0.03], 3], [[0.2, 2, 0.2], 2]]) {
+    const all = sort(...size);
+    assert.ok(Math.abs(Math.min(...all) - what) < 1e-4, `${size}: ${Math.min(...all)}`);
+    assert.ok(Math.abs(Math.max(...all) - what - 0.4) < 1e-4, `${size}: ${Math.max(...all)}`);
+  }
+  assert.ok(Math.abs((STUFF.boards.size / BOARD) % 1) < 1e-9 || Math.abs(((STUFF.boards.size / BOARD) % 1) - 1) < 1e-9); // whole boards in a tile
 });

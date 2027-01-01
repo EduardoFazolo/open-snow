@@ -156,6 +156,7 @@ export class Eyes {
     renderer.render = (scene, camera) => { jobs.push(rehearse(renderer, scene, camera)); };
     try {
       this.draw(pose, seat, now, true);
+      if (this.once) this.draw(pose, seat, now, true, true); // the lifts
     } finally {
       delete renderer.render;
     }
@@ -173,7 +174,7 @@ export class Eyes {
     });
   }
   /** dry: only asked, not painted. Answers whether the headset gave a surface. */
-  draw(pose, seat, now, dry = false) {
+  draw(pose, seat, now, dry = false, twice = !!this.game.play.ride) {
     const { game, screen, hooks, saved, eyes } = this, { terrain, cam, view, clouds, renderer } = game, { first, second, newSnow } = hooks;
     if (!pose.views.length) return;
     const views = pose.views;
@@ -204,7 +205,8 @@ export class Eyes {
         const { corner } = newSnow.powder.now, shade = newSnow.look.shadeAt.value;
         shade.x = corner.x - eye.position.x; shade.y = corner.z - eye.position.z;
       };
-      const { once } = this;
+      // On a lift its posts and its roof stand an arm's length away, and what only one eye sees beside them is as wide as a hand: there each eye gets its own.
+      const once = !twice && this.once;
       if (once) {
         const both = once.enclose(looking, width, height);
         both.pictureTime = now;

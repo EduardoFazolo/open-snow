@@ -6,7 +6,7 @@
 // RIM=1 compares the ordinary resting ground to the one with a softer threshold at
 // the rim, by turns at the very same size. FLAT=1 is a single 1920 x 1080 view.
 // WORN=1: as the browser inside a headset. TWICE=1 compares both eyes painted to one landscape for both (src/vr/once.js), by turns in the same ride, and to a single eye painted alone.
-// STOP=1: he rides and stops hard all the time, with the snow that throws in the air.
+// STOP=1: before every sample he comes at 55 km/h and stops hard, and the snow he throws is in the air.
 import puppeteer from '../chrome.mjs';
 import { clock } from '../check/clock.mjs';
 import { riding } from '../check/way.mjs';
@@ -58,7 +58,8 @@ try {
         const g = game, s = !flat && navigator.xr.session, Q = g.renderer.backend.device.queue, C = window.clock, path = WAY(where);
         g.setHour(13);
         g.play.start(...path[0], Math.atan2(path[1][0] - path[0][0], path[0][1] - path[1][1]), 60 / 3.6);
-        RIDE(where, 60, 900);
+        if (stop) g.play.manual = true, g.vr && (g.vr.parts.length = 0); // nobody leans, or that would be his brake
+        else RIDE(where, 60, 900);
         if (!flat) {
           g.vr.recentre();
           s.head.orientation.setFromAxisAngle(new g.THREE.Vector3(1, 0, 0), -0.2);
@@ -68,7 +69,6 @@ try {
         const eyes = g.vr?.eyes, once = eyes?.once, draw = eyes?.draw;
         if (twice && !once) throw Error('No single landscape to compare: WORN=1, or QUERY="&twice=0"');
         const one = async block => {
-          if (stop) Object.assign(g.play.rider.input, i % 90 < 45 ? { tuck: 1, brake: 0, steer: 0 } : { tuck: 0, brake: 1, steer: 0.6 });
           await new Promise(window.beat ?? requestAnimationFrame);
           if (sent.length > 2) await sent.shift();
           const t = performance.now();
@@ -107,7 +107,11 @@ try {
             eyes.once = index === 1 ? once : null;
             eyes.draw = index === 2 ? (pose, ...rest) => draw.call(eyes, { transform: pose.transform, views: pose.views.slice(0, 1) }, ...rest) : draw;
           }
-          await part(12);
+          if (stop) {
+            g.play.start(...path[2], Math.atan2(path[3][0] - path[2][0], path[2][1] - path[3][1]), 55 / 3.6);
+            Object.assign(g.play.rider.input, { tuck: 0, brake: 1, steer: 0.6, jump: false, pitch: 0 });
+          }
+          await part(stop ? 110 : 12);
           blocks[index].push(await part(24));
         }
         if (twice) eyes.once = once, delete eyes.draw;

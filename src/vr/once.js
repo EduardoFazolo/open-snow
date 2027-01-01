@@ -34,16 +34,20 @@ const find = wgslFn(`fn oneFind(at: vec2<f32>, size: vec2<f32>, to: mat4x4<f32>,
     if (!clear && (s < b * 1.35 || i == steps)) { return vec3<f32>(oneBack(q, n, jitter), d); }
     if (clear && s <= bc * 1.03) {
       let own = select(d, d * s / b, b > 1e-9);
-      if (hidden) { return vec3<f32>(oneBack(q, n, jitter), own); } // out again on the other side of a pole
+      if (hidden) { return vec3<f32>(oneBack(oneBeside(q, dir, long, s, depth), n, jitter), own); } // out again on the other side of a pole
       let hit = select(mix(dc, d, clamp((bc - sc) / max(bc - sc + s - b, 1e-12), 0.0, 1.0)), min(own, dc), s > sc * 1.15 + 1e-9);
-      return vec3<f32>(oneBack(onePoint(far + way * hit, n, jitter), n, jitter), hit);
+      return vec3<f32>(oneBack(oneBeside(onePoint(far + way * hit, n, jitter), dir, long, s, depth), n, jitter), hit);
     }
     hidden = true; // the line goes on behind something near
   }
   // Only this eye sees it. The last place that was free lies at the edge, and what stood there goes on behind.
   let behind = dc * sc / max(bc, 1e-9); let inside = onePoint(far + way * behind, n, jitter); let wide = qc - inside; var q = qc + wide * min(1.0, 10.0 / max(length(wide), 1e-6)); let there = oneDeep(q, depth);
   if (there > sc * 1.2 || there < sc * 0.8) { q = qc; }
-  return vec3<f32>(oneBack(q, n, jitter), behind); }
+  return vec3<f32>(oneBack(oneBeside(q, dir, long, sc, depth), n, jitter), behind); }
+// The smoothing leaves a breath of a near thing around its rim. In this eye that thing stands elsewhere, and the breath would stay behind as a thin line: take the colour a little farther off.
+fn oneBeside(q: vec2<f32>, dir: vec2<f32>, long: f32, s: f32, depth: texture_depth_2d) -> vec2<f32> {
+  let a = oneDeep(q + dir * 1.5, depth); let b = oneDeep(q - dir * 1.5, depth); let much = s + 0.03 / max(long, 1e-6); // three points apart in the two eyes
+  return q + dir * 1.5 * (f32(b > much && a <= much) - f32(a > much && b <= much)); }
 fn onePoint(c: vec4<f32>, n: vec2<f32>, jitter: vec2<f32>) -> vec2<f32> { return (c.xy / c.w * vec2<f32>(0.5, -0.5) + 0.5) * n - 0.5 - jitter; }
 fn oneBack(q: vec2<f32>, n: vec2<f32>, jitter: vec2<f32>) -> vec2<f32> { return (q + 0.5 + jitter) / n; }
 // On one surface the depth lies evenly between four points. Across an edge the near thing counts, so it takes a hair of what is behind along, and never leaves a dot of itself there.

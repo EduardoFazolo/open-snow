@@ -15,6 +15,8 @@ const places = { // x, z, heading, hour, km/h, how far down he looks
   trunk: [-5045, -1709, 300, 13, 15, -0.1], // through a tree, a hand's breadth beside his eyes
   village: [-5901, 78, 180, 12.5, 15, -0.1],
   stop: [-3130, 494, 347, 9.5, 55, -0.45],
+  chair: [-3130, 494, 347, 9.5, 0, -0.2], // on a lift
+  cabin: [-3130, 494, 347, 9.5, 0, -0.2],
   turn: [-5044.1, -1706.6, 300, 13, 15, -0.1],
 };
 const [, , port, path = 'gpu', which = 'slope,forest,village,stop,turn'] = process.argv, { env } = process, list = which.split(','), out = 'shots/vr', bad = [], was = new Map();
@@ -79,6 +81,11 @@ try {
           r.vel.set(v * fx, r.vel.y, v * fz);
         };
         const ten = canvas(5 * 400, 2 * 400), strip = ten.getContext('2d'), marks = [], last = [];
+        P.ride = null;
+        if (place === 'chair' || place === 'cabin') { // on his way up
+          const lift = g.resort.data.lifts.find(l => !!g.resort.room(l) === (place === 'cabin') && (place === 'cabin' || /chair/.test(l.kind)));
+          P.ride = { lift, room: g.resort.room(lift), s: 150, v: 3 };
+        }
         for (let i = 0; i < many; i++) {
           await new Promise(window.beat);
           if (place === 'stop' && i === 30) Object.assign(r.input, { tuck: 0, brake: 1, steer: 0.6 });

@@ -4,19 +4,20 @@
 const STUCK = 15000; // milliseconds without a single program finished: something is broken
 
 // Some hide themselves in every picture while they have nothing to show, or count none: `userData.held` asks them to stay for the rehearsal.
-export const hold = o => {
+const hold = o => {
     o.visible = o.userData.held = true;
     if (o.count === undefined) return;
     let own = o.count; // what it counts meanwhile
     Object.defineProperty(o, 'count', { get: () => own || 2, set: v => (own = v), configurable: true, enumerable: true });
     o.userData.held = () => own;
-};
-export const free = (o, seen) => {
+  },
+  free = (o, seen) => {
     const { held } = o.userData;
     if (held) o.visible = seen;
     if (held?.call) Object.defineProperty(o, 'count', { value: held(), writable: true, configurable: true, enumerable: true });
     delete o.userData.held;
-};
+  };
+export { hold, free };
 
 /** Get ready to draw exactly this, in place of drawing it: its programs are made side by side. */
 export function rehearse(renderer, scene, camera) {

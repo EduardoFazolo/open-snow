@@ -1,13 +1,14 @@
 // Film a pair of turns in the game with a made-up headset. No headset hardware, no second rendering path.
 // bash tools/turn.sh node tools/vr/ride.mjs 5312 shots/vr-ride/board [board|skis]
 // STILL=1 for pictures alone. STEREO=gpu or gl to film both submitted layers instead of the
-// camera between the eyes. MENU=1 to point at the pause board and try every choice.
+// camera between the eyes. AT=x:z:heading:hour for another place. MENU=1 to point at the pause board and try every choice.
 import puppeteer from '../chrome.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-const [, , port, prefix, gear = 'board'] = process.argv, film = !process.env.STILL, fps = 30, stereo = process.env.STEREO;
+const [, , port, prefix, gear = 'board'] = process.argv, film = !process.env.STILL, fps = 30, stereo = process.env.STEREO,
+  [x, z, heading, hour] = (process.env.AT ?? '-4231:331:-10:12.8').split(':').map(Number);
 mkdirSync(dirname(prefix), { recursive: true });
 const browser = await puppeteer.launch({
   headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--mute-audio'],
@@ -23,7 +24,7 @@ try {
     if (name) writeFileSync(prefix + '-' + name + '.jpg', image);
     if (film && i !== null) writeFileSync(join(dir, ('0000' + i).slice(-4) + '.jpg'), image);
   });
-  await page.goto(`http://localhost:${port}/?test&scale=1&level=ultra&day=clear&hour=12.8${stereo ? '&vr=pretend' + (stereo === 'gl' ? '&gl' : '') : ''}`);
+  await page.goto(`http://localhost:${port}/?test&scale=1&level=ultra&day=clear&hour=${hour}${stereo ? '&vr=pretend' + (stereo === 'gl' ? '&gl' : '') : ''}`);
   await page.waitForFunction('window.game?.ready', { timeout: 90000 });
   if (stereo) {
     await page.evaluate(() => {
@@ -32,7 +33,7 @@ try {
     });
     await page.waitForFunction('game.vr?.on', { timeout: 8000 });
   }
-  const report = await page.evaluate(async (gear, film, fps, stereo, menu) => {
+  const report = await page.evaluate(async (gear, film, fps, stereo, menu, x, z, heading) => {
     const { ride } = await import('/src/vr/body.js'), { play: P, cam, THREE, renderer } = game,
       pose = (x, y, z) => ({ at: new THREE.Vector3(x, y, z), turn: new THREE.Quaternion() }),
       hand = x => ({ ...pose(x, 1.24, -0.39), aim: pose(x, 1.24, -0.39), stick: { x: 0, y: 0 }, down: {}, seen: true, buzz() {} }),
@@ -43,10 +44,10 @@ try {
       report = {};
     if (!stereo) game.ui.show('ride');
     if (P.gear !== gear) {
-      P.start(-4231, 331, 0, 0);
+      P.start(x, z, 0, 0);
       if (!P.wear(gear)) throw Error('Failed to put on ' + gear);
     }
-    P.start(-4231, 331, -Math.PI / 18, 12);
+    P.start(x, z, (heading * Math.PI) / 180, 12);
     P.update(0);
     const session = stereo ? navigator.xr.session : null, part = !session ? ride(game) : vr.parts.find(p => p.body),
       source = session?.canvas ?? renderer.domElement, canvas = new OffscreenCanvas(source.width, source.height),
@@ -158,7 +159,7 @@ try {
     } else await vr.end();
     if (session && (game.ui.mode !== 'pause' || game.vr)) throw Error('Did not restore the ordinary game');
     return report;
-  }, gear, film, fps, stereo, !!process.env.MENU);
+  }, gear, film, fps, stereo, !!process.env.MENU, x, z, heading);
   console.log(gear, 'km/h, steer, brake', report);
   if (errors.length) throw Error(errors.slice(0, 6).join('\n'));
   await browser.close();

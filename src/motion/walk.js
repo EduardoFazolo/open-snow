@@ -53,7 +53,8 @@ export class Walk {
     const soft = clamp((w.sink - 0.016) / 0.17, 0, 1), rest = 1 - act;
     w.ground.normal(w.pos.x, w.pos.z, normal);
     const up = -(normal.x * fx + normal.z * fz) / max(normal.y, 0.4); // metres up a metre, the way his hips look
-    const tread = spring(this, 'tread', act * (1 - run) * (1 - soft) * max(ahead, 0) * (1 - 0.7 * smooth(abs(up), 0.1, 0.4)), 4, dt); // strolling on firm ground: the hips over his feet, the leg that carries nearly straight
+    const tread = spring(this, 'tread', act * (1 - run) * (1 - soft) * max(ahead, 0) * (1 - 0.7 * smooth(max(up, 0.4 * -up), 0.1, 0.4)), 4, dt); // strolling on firm ground: the hips over his feet, the leg that carries nearly straight
+    const steep = smooth(-up * max(ahead, 0), 0.03, 0.3) * (1 - run);
     const breath = sin(time * 1.81), stir = sin(time * 0.61 + sin(time * 0.23)); // standing he breathes, and shifts his weight now and then
 
     // ---- the soles
@@ -68,19 +69,19 @@ export class Walk {
       let pitch;
       if (flies) {
         if (this.was[i] !== f.off) this.pitch0[i] = this.pitch[i];
-        const m = act * lerp(0.35, 0.6, run), e = u * u * (3 - 2 * u) + m * u * (1 - u) ** 2, wide = w.deep(f.tx, f.tz), g0 = w.ground.height(P.p.x, P.p.z), low = P.p.y - g0;
+        const m = act * lerp(0.35 + 0.5 * steep, 0.6, run), e = u * u * (3 - 2 * u) + m * u * (1 - u) ** 2, wide = w.deep(f.tx, f.tz), g0 = w.ground.height(P.p.x, P.p.z), low = P.p.y - g0;
         P.p.x += (f.tx - P.p.x) * e;
         P.p.z += (f.tz - P.p.z) * e;
         // clear of the snow at once, close over it when it comes down; running the heel comes up behind him
-        const high = lerp((0.03 + 0.03 * act + 0.5 * (f.depth + wide)) * sin(PI * min(1, u * 1.15) ** 0.8), 0.23 * sin(PI * u ** 0.75) ** 1.3, run);
+        const high = lerp((0.03 + 0.03 * act * (1 - steep) + 0.5 * (f.depth + wide)) * sin(PI * min(1, u * 1.15) ** 0.8), 0.23 * sin(PI * u ** 0.75) ** 1.3, run);
         P.p.y = w.ground.height(P.p.x, P.p.z) + lerp(low, -wide, smooth(u, 0.15, 1)) + high;
         w.ground.normal(f.tx, f.tz, normal);
         P.q.slerp(other.setFromUnitVectors(Y, normal).multiply(turn(Y, PI / 2 - f.th)), e);
-        const fold = act * max(ahead, 0) * lerp(-0.62 * (1 - smooth(u, 0.12, 0.62)), -1.35 * (1 - smooth(u, 0.3, 0.86)), run);
+        const fold = act * max(ahead, 0) * lerp(-0.62 * (1 - 0.75 * steep) * (1 - smooth(u, 0.12, 0.62)), -1.35 * (1 - smooth(u, 0.3, 0.86)), run);
         pitch = lerp(lerp(this.pitch0[i], fold, smooth(u, 0, 0.3)), strike, smooth(u, 0.6, 1));
       } else {
         const c = w.cycle(s) / w.duty;
-        pitch = strike * (1 - smooth(c, 0, 0.16)) - act * smooth(c, 0.5, 1.02) ** 1.5 * (ahead > 0 ? lerp(0.55, 0.85, run) : 0.14) * ahead;
+        pitch = strike * (1 - smooth(c, 0, 0.16)) - act * smooth(c, 0.5, 1.02) ** 1.5 * (ahead > 0 ? lerp(0.55 - 0.2 * steep, 0.85, run) : 0.14) * ahead;
       }
       P.landed = !flies && this.was[i] != null;
       if (P.landed) (P.p.x -= this.beside[i].x), (P.p.z -= this.beside[i].z), this.beside[i].set(0, 0, 0);
@@ -95,12 +96,12 @@ export class Walk {
     const lean = spring(this, 'lean', (ahead * speed - (this.pace ?? ahead * speed)) / max(dt, 1 / 240), 9, dt); // he leans into a start and back into a stop
     this.pace = ahead * speed;
     const a = 2 * PI * w.phase, bounce = act * lerp(-0.017 * cos(a - 0.35), 0.03 * cos(a - 5), run);
-    const tall = 0.932 - 0.007 * act + 0.035 * tread - 0.075 * run - 0.035 * soft * act - 0.1 * min(abs(up), 0.8) * (0.35 + 0.65 * act) - 0.3 * gather, high = w.level - w.pos.y - w.sink;
+    const tall = 0.932 - 0.007 * act + 0.035 * tread + 0.015 * steep - 0.075 * run - 0.035 * soft * act - 0.1 * min(max(up, 0.3 * -up), 0.8) * (0.35 + 0.65 * act) - 0.3 * gather, high = w.level - w.pos.y - w.sink;
     local(ZERO, facing, HIPS + 0.03 * act + 0.06 * tread + 0.03 * run + 0.05 * clamp(up, -0.6, 0.8) - 0.12 * gather, tall + high + bounce + 0.0025 * breath * rest, lerp(0.036, 0.022, run) * over + 0.012 * stir * rest, o.hips);
     // Where a leg would get too long the hips sink over it: a wide step, a steep slope.
     let low = 0;
     for (let i = 0; i < 2; i++) {
-      const P = SOLES[i], s = i * 2 - 1, on = P.flies ? smooth(w.swing(s), 0.55, 1) : 1 - 0.9 * smooth(w.cycle(s) / w.duty, 0.6, 1.05) * act;
+      const P = SOLES[i], s = i * 2 - 1, on = P.flies ? smooth(w.swing(s), 0.55 - 0.3 * steep, 1) : 1 - 0.9 * smooth(w.cycle(s) / w.duty, 0.6, 1.05) * act;
       const dx = P.p.x - w.pos.x - o.hips.x + s * 0.113 * fz, dz = P.p.z - w.pos.z - o.hips.z - s * 0.113 * fx, flat = max(sqrt(dx * dx + dz * dz) - 0.03, 0);
       low = max(low, on * (o.hips.y + w.pos.y - P.p.y - 0.087 - sqrt(max(LEG ** 2 - flat * flat, 0.2))));
     }

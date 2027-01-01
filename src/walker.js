@@ -97,8 +97,8 @@ export class Walker {
   }
   /** How fast he can go that way. rise: metres up a metre. */
   pace(rise, depth, run) {
-    // Uphill every metre costs more, a little downhill helps, steep down he holds back. Deep snow costs more again, but he never crawls.
-    const hill = rise > 0 ? 1 / (1 + 0.95 * rise) : 1 + 0.35 * Math.min(-rise, 0.25) - 0.45 * clamp(-rise - 0.3, 0, 0.7),
+    // Uphill every metre costs more, a little downhill helps a run, steep down he holds back, walking sooner. Deep snow costs more again, but he never crawls.
+    const hill = rise > 0 ? 1 / (1 + 0.95 * rise) : run ? 1 + 0.35 * Math.min(-rise, 0.25) - 0.45 * clamp(-rise - 0.3, 0, 0.7) : 1 - 0.9 * clamp(-rise - 0.08, 0, 0.5),
       snow = 1 - clamp((depth - 0.016) * 1.9, 0, 0.3);
     return Math.max((run ? RUN * this.quick : WALK) * hill * snow, run ? 2.4 : 1.1);
   }
@@ -220,7 +220,7 @@ export class Walker {
     this.run += (smooth(v, 2, 2.7) - this.run) * ease(14, dt);
     this.ground.normal(this.pos.x, this.pos.z, n);
     const up = v > 0.1 ? -(n.x * this.vel.x + n.z * this.vel.z) / (n.y * v) : 0,
-      long = (0.26 + mix(0.31, 0.278, this.run) * v) / (1 + 0.5 * Math.max(up, 0) + 0.25 * Math.max(-up, 0));
+      long = (0.26 + mix(0.31, 0.278, this.run) * v) / (1 + 0.5 * Math.max(up, 0) + mix(1.1, 0.25, this.run) * Math.max(-up, 0));
     this.duty = mix(1.24 - 0.04 * v, mix(0.74, 0.58, smooth(v, 2.4, 4.8)), this.run);
     const cadence = Math.max(v / long, 1.6 + 1.1 * smooth(0.5 - v, 0, 0.4));
     // behind his own hips a foot hurries

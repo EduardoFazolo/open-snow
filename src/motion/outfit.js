@@ -81,7 +81,7 @@ export function whiteDeck() {
 /** The camera on top of the helmet, with its foot. Added at the very end, so that who wears none leaves it out. */
 export function helmetCamera(data) {
   const old = data.length / 12, corners = [], faces = [];
-  for (const [cx, cy, cz, sx, sy, sz] of [[0.02, 0.175, 0, 0.028, 0.016, 0.018], [0.022, 0.213, 0, 0.018, 0.024, 0.036]])
+  for (const [cx, cy, cz, sx, sy, sz] of [[0.02, 0.175, -0.025, 0.028, 0.016, 0.018], [0.022, 0.213, -0.025, 0.018, 0.024, 0.036]])
     for (const axis of [0, 1, 2])
       for (const side of [-1, 1]) {
         const at = old + corners.length / 12, a = (axis + 1) % 3, b = (axis + 2) % 3, c = [cx, cy, cz], s = [sx, sy, sz];

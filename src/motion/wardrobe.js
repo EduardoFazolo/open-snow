@@ -102,6 +102,7 @@ export const OUTFITS = {
     trousers: { cut: trousers({ wide: 0.01, hem: 0.002, knee: 0.005, long: 0.002, spare: 0.03, stack: 0.2 }), fabric: 'twill', main: '#25272c', patch: '#1f2125', seams: '#1a1b1e' },
     gloves: { fabric: 'leather', main: '#26282b', palm: '#1d1e20', cuff: '#34373a' },
     boots: { main: '#26282c', sole: '#1d1e20' },
+    head: { mask: '#2e343a', strap: '#303438' },
     // What he goes on when he skis: which ski and poles (src/motion/skigear.js), how they are painted, and his other boots.
     skis: {
       model: 'allround', poles: 'own', print: { top: '#17191c', band: '#bd4819', line: '#d9d4c6', quiet: '#2c3f45' },

@@ -164,6 +164,11 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       surface[11 * i] = (((v % 1) - 0.514) * 0.24) / 0.972 / 0.28;
       surface[11 * i + 1] = sewn[j + 1] / 0.28;
       surface[11 * i + 2] = 0.5;
+    } else if (bone === 15 && tile === 1) {
+      // The close weave of the gaiter runs around the face.
+      surface[11 * i] = ((u % 1) - 0.5) * 1.8;
+      surface[11 * i + 1] = sewn[j + 1] / 0.24;
+      surface[11 * i + 2] = 0.5;
     } else if (HANDS(bone) && (tile === 9 || tile === 8)) {
       // the strap is woven webbing: coarse, and no plastic
       surface[11 * i] = Math.atan2(data[j + 2], data[j]) * 0.32;

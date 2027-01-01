@@ -9,7 +9,7 @@ import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
 import { around, lie } from '../src/motion/caked.js';
-import { build } from '../src/motion/skigear.js';
+import { build, SKIS } from '../src/motion/skigear.js';
 import { slope, skier } from '../tools/feel/skis.mjs';
 
 const file = readFileSync(new URL('../public/rider/shell.bin', import.meta.url));
@@ -43,6 +43,26 @@ test('both street sleeves reach the round shoulder without showing a dark lining
     assert.ok(high > 0.545 + 0.064 && far > 0.545);
   }
   g.dispose();
+});
+
+test('the dressed rider with camera, both sports and all three lists fits 16-bit indices', () => {
+  const thin = readFileSync(new URL('../public/rider/thin.bin', import.meta.url));
+  const board = geometry(bytes, 'own', new Uint32Array(thin.buffer, thin.byteOffset, thin.length / 4), true);
+  for (const model of Object.keys(SKIS)) {
+    const gear = build({ model }, board.userData.skis.first);
+    assert.ok(gear.first + gear.corners.length <= 65535);
+    for (const part of ['gear', 'boots']) {
+      const near = new Set(gear.near[part]);
+      assert.ok(gear.far[part].some(i => near.has(i)));
+    }
+  }
+  for (const g of [onSkis(board), board]) {
+    assert.ok(g.index.array instanceof Uint16Array);
+    assert.equal(g.userData.runs.length, 3);
+    assert.equal(g.userData.runs.at(-1)[4], g.index.count);
+    assert.ok(g.index.array.every(v => v < g.attributes.position.count));
+    g.dispose();
+  }
 });
 
 test('both boots flex around the ankle and the whole outside of the hem follows its net', () => {

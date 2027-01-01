@@ -36,6 +36,16 @@ export const modelOf = o => ({ ...SKIS[o?.model ?? 'allround'], ...(typeof o?.sh
 /** Collects corners and triangles. Every corner knows the field it is painted from, the part of him it counts as (`slot`), what hides it in his own eyes (`mark`: a bone's number, see `interior` in src/figure.js), and up to two bones. */
 class Parts {
   at = []; faces = [];
+  shared = new Map();
+  // Binding plates and boot soles have the same shape and light in both
+  // lists. Both can point to the same corners in the rider's one buffer.
+  share(name, draw) {
+    const list = this.shared.get(name);
+    if (list) return this.faces.push(...list);
+    const start = this.faces.length;
+    draw();
+    this.shared.set(name, this.faces.slice(start));
+  }
   constructor(first) { this.first = first; }
   look(tile, o = {}) { this.now = { slot: 0, mark: 0, bone: 0, to: 0, share: () => 0, shade: 1, woven: 0, snow: null, turn: null, ...this.now, ...o, tile }; return this; }
   put(p, n, u = 0.5, v = 0.5) {
@@ -107,14 +117,16 @@ function ski(m, s, i, fine) {
   // The binding: a plate, a toe piece with two wings, a heel piece with its lever, the arms of the brake beside the ski.
   m.look(T.binding, { ...both, to: bone, share: () => 0 });
   const t = s.thick[0];
-  m.block([0.212, t + 0.008, 0], [0.13, 0.016, 0.062], { top: [0.9, 0.86] });
-  m.block([-0.19, t + 0.008, 0], [0.19, 0.016, 0.058], { top: [0.95, 0.86] });
-  m.block([0.232, t + 0.032, 0], [0.075, 0.034, 0.05], { top: [0.55, 0.72] });
-  for (const k of [-1, 1]) m.block([0.186, t + 0.036, k * 0.034], [0.034, 0.022, 0.012], { top: [0.8, 0.8] });
-  m.block([-0.183, t + 0.036, 0], [0.066, 0.05, 0.056], { top: [0.72, 0.8] });
-  m.look(T.clamp);
-  m.block([-0.142, t + 0.058, 0], [0.026, 0.02, 0.05], { top: [0.7, 0.9] });
-  m.block([-0.232, t + 0.066, 0], [0.075, 0.009, 0.034], { turn: -0.42 });
+  m.share('binding' + i, () => {
+    m.block([0.212, t + 0.008, 0], [0.13, 0.016, 0.062], { top: [0.9, 0.86] });
+    m.block([-0.19, t + 0.008, 0], [0.19, 0.016, 0.058], { top: [0.95, 0.86] });
+    m.block([0.232, t + 0.032, 0], [0.075, 0.034, 0.05], { top: [0.55, 0.72] });
+    for (const k of [-1, 1]) m.block([0.186, t + 0.036, k * 0.034], [0.034, 0.022, 0.012], { top: [0.8, 0.8] });
+    m.block([-0.183, t + 0.036, 0], [0.066, 0.05, 0.056], { top: [0.72, 0.8] });
+    m.look(T.clamp);
+    m.block([-0.142, t + 0.058, 0], [0.026, 0.02, 0.05], { top: [0.7, 0.9] });
+    m.block([-0.232, t + 0.066, 0], [0.075, 0.009, 0.034], { turn: -0.42 });
+  });
   if (fine > 20) {
     m.look(T.binding);
     for (const k of [-1, 1]) m.block([-0.172, t + 0.012, k * (s.waist / 2 + 0.006)], [0.13, 0.006, 0.006]);
@@ -141,7 +153,9 @@ function boot(m, i, N) {
   m.skin(SHELL.map(l => ringOf(N, l)));
   m.lid(ringOf(N, SHELL[0]), [0, -1, 0]);
   m.look(T.sole, { ...on, snow: null });
-  for (const [from, to] of [[0.172, 0.06], [-0.045, -0.13]]) { const mid = (from + to) / 2; m.block([mid, 0.0445, 0], [from - to, 0.019, 0.069]); }
+  m.share('sole' + i, () => {
+    for (const [from, to] of [[0.172, 0.06], [-0.045, -0.13]]) { const mid = (from + to) / 2; m.block([mid, 0.0445, 0], [from - to, 0.019, 0.069]); }
+  });
   m.lid(ringOf(N, SHELL.at(-1)), [0, 1, 0]);
   // two buckles over the instep: a strap that follows the shell, and the lever on the outer side
   const strap = (rows, tile, o, lift) => { m.look(tile, o); m.skin(rows.map(r => r.map(([x, y, z]) => { const l = hypot(x, z) || 1; return [x + (lift * x) / l, y + lift * 0.6, z + (lift * z) / l]; })), { ring: false }); };

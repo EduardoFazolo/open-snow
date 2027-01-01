@@ -98,6 +98,8 @@ The everyday trousers add 10 mm at the thigh, 5 mm around the knee and 12 mm at 
 
 `thin.bin` holds the same model with fewer triangles (about 48 000 on a board beyond `figure.fine`, 2.3 m, and 32 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
 
+The ski bindings and the blocks under each boot are identical at both distances. The two lists share those corners. Including the camera, bindings, boots, skis and poles, both sports together use 65,381 corners. Each draw can address them with 16-bit indices. The loader falls back to 32 bits for a larger rig. The fit test checks the limit on all three skis.
+
 Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
 
 ### Checks

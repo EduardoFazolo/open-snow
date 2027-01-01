@@ -253,7 +253,9 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       const [gear, body, head] = thin.subarray(k, k + 3), many = gear + body + head;
       run(thin.subarray(from, (from += many)), gear, gear + body, many);
     }
-  index = new Uint32Array(runs.at(-1)[4]);
+  // Ski gear has a separate list. Only the shell and camera can appear here.
+  const Index = count <= 65535 ? Uint16Array : Uint32Array;
+  index = new Index(runs.at(-1)[4]);
   let at = 0;
   for (const l of lists) index.set(l, at), (at += l.length);
   if (tips) {
@@ -295,7 +297,8 @@ export function skier(g) {
     lists.push(things, boots, legs.subarray(0, n), all.subarray(body, end));
     at = own.at(-1)[4];
   }
-  const index = new Uint32Array(at), out = new THREE.BufferGeometry();
+  const Index = g.attributes.position.count <= 65535 ? Uint16Array : Uint32Array;
+  const index = new Index(at), out = new THREE.BufferGeometry();
   at = 0;
   for (const l of lists) index.set(l, at), (at += l.length);
   for (const name in g.attributes) out.setAttribute(name, g.attributes[name]);

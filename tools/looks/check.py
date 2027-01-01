@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2 as cv
 import numpy as np
 
+from adjust import adjust
 from measure import accepted, geometry, judge, snapshot
 from profiles import profiles_of, references, section, unproject
 
@@ -59,6 +60,38 @@ class Checks(unittest.TestCase):
         g = geometry(v, t)
         self.assertEqual((g['inverted'], g['winding']), (1, 1))
 
+    def test_one_panel_at_a_time(self):
+        source = ('const COAT = [[0, 0.13, 0.21, 0], [0.3, 0.13, 0.2, 0], [0.5, 0.11, 0.19, 0]];\n'
+                  'const LEG = [[0, 0.07, 0.08, 0], [0.3, 0.09, 0.08, 0], [0.6, 0.09, 0.08, 0]];')
+        def changed(region):
+            edge = {'chest': 'right', 'back': 'left'}.get(region, 'width')
+            plane = 'zy' if edge == 'width' else 'xy'
+            samples = {i: [dict(region=region, edge=edge, plane=plane, at=[280, 300, 320], delta=[d] * 3)]
+                       for i, d in enumerate([21, -3, 17])}
+            return adjust(source, region, samples, 0).splitlines()
+        coat, leg = source.splitlines()
+        front, same = changed('chest')
+        self.assertEqual(same, leg)
+        self.assertIn('[0.3, 0.128, 0.2, -0.002]', front)
+        back, same = changed('back')
+        self.assertEqual(same, leg)
+        self.assertIn('[0.3, 0.128, 0.2, 0.002]', back)
+        same, narrow = changed('calf')
+        self.assertEqual(same, coat)
+        self.assertIn('[0.3, 0.09, 0.076, 0]', narrow)
+
+    def test_shoulder_uses_width_as_the_station(self):
+        source = 'const COAT = [[0.1, 0.15, 0.2, 0], [0.3, 0.14, 0.2, 0], [0.42, 0.13, 0.2, 0], [0.5, 0.1, 0.1, 0]];'
+        p = dict(region='shoulder', edge='top', plane='zy', at=[170, 200, 230], delta=[10] * 3)
+        self.assertEqual(adjust(source, 'shoulder', {'stand': [p]}, 1), source.replace('0.42,', '0.418,'))
+
+    def test_opposite_sides_of_one_cut(self):
+        source = 'const LEG = [[0, 0.07, 0.08, 0], [0.3, 0.09, 0.08, 0], [0.6, 0.09, 0.08, 0]];'
+        p = dict(region='calf', edge='width', plane='zy', at=[280, 300, 320], delta=[12] * 3)
+        self.assertEqual(adjust(source, 'calf', {'stand': [p, dict(p, delta=[-12] * 3)]}, 0), source)
+        with self.assertRaises(ValueError):
+            adjust(source, 'calf', {'stand': [dict(p, edge='top')]}, 0)
+
     def test_regression(self):
         limits = dict(vertices=12, triangles=10, minimum=.1, region=3, view=1)
         view = dict(score=10, pixels=100, reversed=0, holes=[])
@@ -83,6 +116,44 @@ class Checks(unittest.TestCase):
             snapshot(Path('round'), ['part'], restore=True)
             self.assertEqual(Path('part').read_text(), 'best')
             self.assertEqual(Path('other').read_text(), 'unrelated')
+
+    def test_rejected_and_broken_trials_restore_the_last_success(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        from measure import main
+
+        def inspect(*_):
+            value = int(Path('part').read_text())
+            return dict(score=value, vertices=8, triangles=6, views={}, geometry={},
+                        worst=['wall'], regions=dict(wall=value))
+
+        def launch(label, *args):
+            argv = ['measure.py', 'model.json', label, '--out', 'out', '--refs', '.', *args]
+            with patch('sys.argv', argv), patch('measure.measure', inspect), contextlib.redirect_stdout(io.StringIO()):
+                main()
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.chdir(tmp):
+            limits = dict(vertices=10, triangles=10, rounds=6, patience=2, target=1, minimum=.1, region=2)
+            Path('model.json').write_text(json.dumps(dict(mesh='part', export=[], limits=limits, references='refs')))
+            Path('refs').write_text('{"photos": {}}')
+            Path('part').write_text('9')
+            launch('start')
+            starts = []
+            def build(cmd, env, check):
+                self.assertEqual(env['LOOKS_REGION'], 'wall')
+                starts.append(Path('part').read_text())
+                Path('part').write_text('5' if len(starts) == 1 else '7')
+                if cmd == ['broken']:
+                    raise RuntimeError('interrupted')
+            with patch('measure.subprocess.run', build):
+                launch('step', '--rounds', '6', '--try', 'builder')
+                self.assertEqual(starts, ['9', '5', '5'])
+                with self.assertRaises(RuntimeError):
+                    launch('abort', '--try', 'broken')
+            self.assertEqual(Path('part').read_text(), '5')
+            launch('reject', '--veto', 'An opening under the door')
+            self.assertEqual(Path('part').read_text(), '9')
 
     def test_bad_ride_overrules_a_good_score(self):
         log = [dict(name='a', rejected=[]), dict(name='b', rejected=['side']),

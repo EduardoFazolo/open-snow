@@ -63,7 +63,8 @@ def measure(model, path, refs, folder):
             health[name] = geometry(vertices, faces)
             health[name]['crossings'] = json.loads((root / (name + '.contacts')).read_text())
             parts = profiles_of(vertices, faces, ids, scene['parts'], pose['frames'], profiles, rest)
-            samples[name] = [dict(region=p['region'], centre=round(p['centre'], 2), at=p['along'].tolist(),
+            samples[name] = [dict(region=p['region'], parts=p['parts'], edge=p['edge'], plane=p['plane'],
+                                  centre=round(p['centre'], 2), at=p['along'].tolist(),
                                   target=p['target'].round(2).tolist(),
                                   delta=p['error'].round(2).tolist()) for p in parts]
             for view in pose['views']:

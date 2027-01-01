@@ -10,7 +10,7 @@ At the project root, with Node and the packages of the game, Blender 5 on the pa
 python3 tools/looks/check.py
 python3 tools/looks/measure.py tools/looks/rider.json start --refs "$REF" --out shots/looks
 # Make one change, rebuild the model and all the lists made from it, then
-python3 tools/looks/measure.py tools/looks/rider.json shoulder --refs "$REF" --out shots/looks
+python3 tools/looks/measure.py tools/looks/rider.json shoulder --refs "$REF" --out shots/looks --restore
 ```
 
 The check starts Blender through `tools/turn.sh`. No browser. Each numbered folder has a plain picture, a binary silhouette, 16-bit camera depth in mm (0 outside), and an error picture for every view. Orange means too much material, blue too little, grey outside a measured region or a good fit. `score.json` gives the fit of the landmarks, signed differences at every station, mean absolute error in mm by region and by view, and the mesh checks. A region out of sight is null. `history.jsonl` gives the verdicts in order and the last accepted folder has the best model in `saved/`.
@@ -21,14 +21,16 @@ A good measurement can still fail on a ride. Run the same command with a new lab
 
 ## A run by itself
 
-The model knows what can change. The inspector chooses the region, measures and keeps or undoes the attempt. Pass a trusted local builder last, for example
+The inspector chooses the worst part, measures again and keeps or undoes the attempt. The rider has a local builder for the jacket and trouser profiles. Use the same model, references and output directory as the starting measurement above. This changes the working copy and requires SciPy plus the [rider build tools](RIDER.md#rebuild-and-verify).
 
 ```sh
 python3 tools/looks/measure.py tools/looks/rider.json fit --refs "$REF" --out shots/looks \
-  --rounds 6 --regions shoulder chest back waist --try python3 my_cut.py
+  --rounds 4 --regions shoulder chest back waist thigh knee calf --try python3 tools/looks/adjust.py
 ```
 
-The builder gets `LOOKS_REGION` (largest weighted error among the allowed regions, all by default), `LOOKS_BEST` (absolute path of the best folder, including the sample errors) and `LOOKS_ROUND` (from zero). Try one adjustment of that part and rebuild its files. Touch only files in `save`. An automated run needs a measured, byte-identical starting point. It restores those files after any rejection or failed builder. It stops at the requested number of rounds, the model's own cap, a score at or below `target`, or `patience` consecutive misses. The history includes rejected pictures. Inspect the result before committing.
+The rider builder takes the median signed error of the poses for each station and averages nearby stations. It changes the selected profile by at most 4 mm, less on later steps, then rebuilds the mesh, hands, riding lists and other people. Both legs share a cut. To measure both, repeat the same stations and photographs for the other side, using `right` on `otherShin` or `otherThigh`, and `otherBoot` on `otherFoot`. The builder gives them equal weight. Measure the shoulders upwards at offsets from the neck, the chest and back at successive heights in side view, and half widths at successive heights for the waist and legs. Both the bake and the simulated cloth read the same two tables in `src/motion/cloth.js`. Keep the arrays `COAT` and `LEG` as literal JSON there. A step can move the front of the coat without moving its back. It cannot add a missing panel, change which parts join, or invent a boot or a helmet. Make those changes in the model and measure them in the same history.
+
+For another model, put its own trusted command after `--try`. The builder gets `LOOKS_REGION` (largest weighted error among the allowed regions, all by default), `LOOKS_BEST` (absolute path of the best folder, including the sample errors) and `LOOKS_ROUND` (from zero). Try one adjustment of that part and rebuild its files. Touch only files in `save`. An automated run needs a measured, byte-identical starting point. It restores those files after any rejection or failed builder. It stops at the requested number of rounds, the model's own cap, a score at or below `target`, or `patience` consecutive misses. The history includes rejected pictures. Inspect the result before committing.
 
 For the rider, an improvement must reach 0.1 mm overall. A view more than 1 mm worse or a region more than 3 mm worse vetoes it. The score averages the visible errors with the weights of the parts, then the views with their own weights. The checks also count open edges after welding seams, inconsistent winding, inverted faces, thin spikes, back-facing pixels, windows in the outline, crossings of forbidden pairs, vertices and triangles. Garments are open at the ends, and one can see between the arm and the body. Check increases against the same pose before the edit. The crossing count leaves out neighbouring faces that share a point, even along a material cut such as the rim of the goggles. There is no general test for how cloth ought to fold or which small gaps ought to close.
 

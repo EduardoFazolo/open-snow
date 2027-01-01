@@ -255,15 +255,19 @@ def welt(surface,m,a,b,y0,y1,w,weight,lift=.002,steps=18):
     grid(86 if w==pi else 6,steps,point)
 def seam(surface,a,y0,y1,weight,m,r=.001):
     cord(m,[surface(a,y0+(y1-y0)*k/30,.0016) for k in range(31)],r,5,weight)
+
+# One set of sections for the mesh and the cloth simulation. Visibility
+# belongs only to the mesh. Its last two rings close up under the neck.
+pattern=json.loads(subprocess.check_output(['node',str(Path(__file__).with_name('pose.mjs'))]))
+def clothrows(sections,visibility):
+    return [(*row,0,light) for row,light in zip(sections,visibility,strict=True)]
+legs=clothrows(pattern['leg'],[.38,.78,1,1,1,1,1,1,1,1,.89,.92,.85,.73,.53,.45])
+jacket=clothrows(pattern['coat'][:-1],[.48,.78]+[1]*11)
+jacket.extend([(.513,.078,.112,0,0,1),(.53,0,0,0,0,.6)])
 for s in [-1,1]:
     j=3 if s<0 else 5; joint=j
     leg=lambda y:blend(j,j+1,y,.31,.53)
-    fabric(slate,[(.045,.087,.078,0,0,.38),(.069,.093,.084,0,0,.78),(.107,.091,.083,0,0,1),
-        (.165,.082,.076,-.003,0,1),(.233,.078,.073,-.008,0,1),(.277,.078,.071,-.006,0,1),
-        (.344,.071,.067,.002,0,1),(.388,.077,.07,.008,0,1),(.422,.085,.072,.012,0,1),
-        (.46,.081,.072,.008,0,1),(.511,.079,.074,.002,0,.89),(.61,.091,.084,0,0,.92),
-        (.699,.098,.091,0,0,.85),(.755,.091,.081,0,0,.73),(.81,.071,.065,0,0,.53),(.86,.05,.041,0,0,.45)],
-        76,54,s*2,lambda y:.005+.007*exp(-100*(y-.125)**2)+.006*exp(-120*(y-.42)**2),
+    fabric(slate,legs,76,54,s*2,lambda y:.005+.007*exp(-100*(y-.125)**2)+.006*exp(-120*(y-.42)**2),
         leg,.87,lambda x,y,z:legform(x,y,z,s))
     # The side seam and pocket are sewn into the cloth by CARGO. A second
     # strip on top bridged the tight bends and poked out beside the knee.
@@ -326,12 +330,7 @@ loft(slate,[(y,.127*r,.177*r,-.012,0) for y,r in [(-.108,.28),(-.094,.68),(-.065
 joint=14
 coat=lambda y:blend(16,14,y,-.075,.145)
 # A single yoke from the neck to the outside of the shoulder, cut high under the arm.
-shell=fabric(rust,[(-.103,.143,.196,-.005,0,.48),(-.08,.161,.213,-.009,0,.78),
-    (-.033,.169,.219,-.013,0,1),(.06,.162,.209,-.008,0,1),(.17,.147,.19,-.003,0,1),
-    (.244,.145,.199,-.008,0,1),(.315,.141,.231,-.014,0,1),(.366,.131,.252,-.017,0,1),
-    (.395,.123,.249,-.019,0,1),(.422,.114,.238,-.018,0,1),(.451,.105,.219,-.014,0,1),
-    (.474,.096,.189,-.011,0,1),(.494,.09,.15,-.005,0,1),(.513,.078,.112,0,0,1),
-    (.53,0,0,0,0,.6)],74,86,.63,lambda y:(.005+.008*exp(-95*(y-.01)**2))*min(1,max(0,(.39-y)*12)),
+shell=fabric(rust,jacket,74,86,.63,lambda y:(.005+.008*exp(-95*(y-.01)**2))*min(1,max(0,(.39-y)*12)),
     coat,.86,torso)
 # Turn the cut edge inward, then gather it into the pelvic liner. Sample
 # the hem itself so flutter and delayed yaw cannot split the outer join.
@@ -563,7 +562,7 @@ N=[v.normal.copy() for v in mesh.vertices]
 for i,j in weld: N[i]=N[j]=(N[i]+N[j]).normalized()
 # Bake the short-range visibility of the articulated outfit. The far field
 # changes with the pose and is deliberately excluded from this local bake.
-pose=json.loads(subprocess.check_output(['node',str(Path(__file__).with_name('pose.mjs'))]))
+pose=pattern['pose']
 M=[Matrix([a[i:i+4] for i in range(0,16,4)]).transposed() for a in pose]
 def skin(p,n,attr):
     _,_,_,j,k,t=attr

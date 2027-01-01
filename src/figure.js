@@ -185,7 +185,7 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     const under = part === 13 ? 0.012 : part === 3 || part === 5 ? 0.012 * THREE.MathUtils.smoothstep(sewn[j + 1], 0.64, 0.76) : 0;
     if (under) for (let k = 0; k < 3; k++) data[j + k] -= under * data[j + 3 + k];
     const x = sewn[j], y = sewn[j + 1], z = sewn[j + 2], pair = data[j + 10], far = Math.hypot(x, z);
-    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17 || (part === 14 && y < 0.46)); // the pulls of the zips on his chest go with the jacket
+    const cloth = part === 3 || part === 5 ? +(pair === part + 1 || (y < 0.0595 && far > 0.079)) : part === 7 || part === 9 ? +!(pair === part) : part === 16 ? (pair === 13 ? 1 - data[j + 11] : 1) : +(part === 17 || (part === 14 && tile !== 3 && y < 0.46)); // the pulls go with the jacket. The collar folds over it and must keep one set of coordinates throughout
     if (cloth > 0) {
       // Patches and seams lie a little prouder than modelled, or a fold below would show through.
       if (tile !== 1 && tile !== 3 && part < 14) for (let k = 0; k < 3; k++) data[j + k] += 0.0022 * data[j + 3 + k];

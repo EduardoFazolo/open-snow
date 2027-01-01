@@ -162,7 +162,31 @@ for s in [-1,1]:
     else: boots.extend(shoeFaces)
 F=gear+boots
 # Cloth profiles sampled at regular spacing. Bias folds fade around the circumference.
-def fabric(m,profile,steps,n,phase,amount,weight,p=.87):
+def smooth(y,a,b):
+    t=min(1,max(0,(y-a)/(b-a)))
+    return t*t*(3-2*t)
+
+# A sleeve ends under the yoke. The outer edge rolls down over the upper arm,
+# the edge facing the neck runs on into the shoulder.
+def cap(x,y,z,side):
+    top=smooth(y,.415,.578)
+    return x-.014*top,y-.60*top*(z*side+.014),z-side*.019*top
+
+# Ease across the blades and the two fronts of the jacket. The hollows of the
+# lower back and the spine are broad enough to survive the riding list.
+def torso(x,y,z):
+    def swell(h,w,r,d):
+        return exp(-((y-h)/r)**2-((abs(z)-w)/d)**2)
+    if x<0:
+        x+=smooth(-x,0,.085)*(.011*swell(.268,0,.16,.046)-.019*swell(.347,.112,.091,.061)
+                              -.013*swell(.369,.184,.067,.049)-.014*swell(.208,.058,.072,.13)
+                              -.011*swell(-.035,.094,.083,.086))
+    else:
+        x+=smooth(x,0,.075)*(.006*swell(.316,.084,.092,.066)-.004*swell(.33,0,.096,.024)
+                              +.009*swell(.366,.176,.061,.048)-.009*swell(.4,0,.066,.172))
+    return x,y,z
+
+def fabric(m,profile,steps,n,phase,amount,weight,p=.87,shape=None):
     rows=[]
     for i in range(steps+1):
         y=profile[0][0]+(profile[-1][0]-profile[0][0])*i/steps
@@ -201,7 +225,9 @@ def fabric(m,profile,steps,n,phase,amount,weight,p=.87):
                 z*=1-.15*min(1,max(0,(y-.032)*16),max(0,(.58-y)*9))
         elif m==rust:
             d+=.006*sin(9*a+27*y)*exp(-340*(y+.062)**2)
-        return x+d*cos(a),y+.002*sin(3*a+4*y+phase)*min(1,(rows[-1][0]-y)*36),z+d*sin(a),ao*(.98+min(.02,d*6))
+        x,y,z=x+d*cos(a),y+.002*sin(3*a+4*y+phase)*min(1,(rows[-1][0]-y)*36),z+d*sin(a)
+        if shape: x,y,z=shape(x,y,z)
+        return x,y,z,ao*(.98+min(.02,d*6))
     start=len(P)
     loft(m,rows,n,p,fold,weight=weight)
     # Interpolate the actual cut cloth so zips and welts deform with it.
@@ -234,9 +260,13 @@ for s in [-1,1]:
     # Wrist to shoulder, articulated through the elbow.
     j=7 if s<0 else 9; joint=j
     sleeve=lambda y:blend(j,j+1,y,.14,.40)
-    arm=fabric(fire,[(0,.048,.046,0,0,.48),(.038,.059,.057,0,0,.85),(.085,.065,.063,0,0,1),(.16,.072,.07,0,0,1),(.267,.088,.084,-.009,0,.98),(.36,.079,.077,0,0,1),(.50,.082,.078,0,0,.9),(.568,.083,.078,0,0,1),(.605,.074,.067,0,0,1),(.629,.052,.047,0,0,1),(.641,.03,.028,0,0,1),(.648,.001,.001,0,0,1)],82,50,s*.9,lambda y:(.006+.004*exp(-260*(y-.26)**2)+.005*exp(-450*(y-.082)**2))*min(1,abs(y-.646)*14,y*24),sleeve,.80)
+    arm=fabric(fire,[(0,.048,.046,0,0,.48),(.038,.059,.057,0,0,.85),(.085,.065,.063,0,0,1),(.16,.072,.07,0,0,1),(.267,.088,.084,-.009,0,.98),(.36,.079,.077,0,0,1),
+        (.423,.082,.076,0,0,1),(.485,.086,.075,0,0,1),(.522,.084,.069,0,0,1),
+        (.55,.074,.056,0,0,1),(.575,.047,.033,0,0,1),(.59,.001,.001,0,0,1)],
+        76,50,s*.9,lambda y:(.006+.004*exp(-260*(y-.26)**2)+.005*exp(-450*(y-.082)**2))*min(1,abs(y-.59)*14,y*24),
+        sleeve,.80,lambda x,y,z:cap(x,y,z,s))
     loft(rust,[(.004,.044,.042,0,0),(.001,.05,.049,0,0),(.005,.053,.052,0,0),(.032,.061,.06,0,0),(.036,.058,.056,0,0)],36)
-    seam(arm,s*2.41,.036,.593,sleeve,rust,.00145)
+    seam(arm,s*2.41,.036,.553,sleeve,rust,.00145)
     # The hook-and-loop tab wraps the outer cuff, independently of
     # the gathered fabric underneath it.
     loft(ink,[(.008,.055,.054,0,0),(.01,.056,.055,0,0),(.025,.0605,.0595,0,0),(.027,.0605,.0595,0,0)],12,arc=(s*1.59-.68,s*1.59+.68))
@@ -283,7 +313,14 @@ joint=13
 loft(slate,[(y,.127*r,.177*r,-.012,0) for y,r in [(-.108,.28),(-.094,.68),(-.065,.91),(-.021,1),(.034,.96),(.068,.76),(.089,0)]],40,.88)
 joint=14
 coat=lambda y:blend(16,14,y,-.075,.145)
-shell=fabric(rust,[(-.103,.143,.197,-.005,0,.48),(-.08,.161,.218,-.009,0,.78),(-.033,.172,.223,-.01,0,1),(.06,.169,.213,-.008,0,1),(.18,.15,.197,0,0,1),(.325,.155,.213,0,0,1),(.438,.135,.228,-.004,0,.96),(.485,.104,.211,0,0,1),(.523,.073,.126,0,0,1),(.53,0,0,0,0,.6)],74,86,.63,lambda y:(.005+.008*exp(-95*(y-.01)**2))*min(1,max(0,(.39-y)*12)),coat,.92)
+# A single yoke from the neck to the outside of the shoulder, cut high under the arm.
+shell=fabric(rust,[(-.103,.143,.196,-.005,0,.48),(-.08,.161,.213,-.009,0,.78),
+    (-.033,.169,.219,-.013,0,1),(.06,.162,.209,-.008,0,1),(.17,.147,.19,-.003,0,1),
+    (.244,.145,.199,-.008,0,1),(.315,.141,.231,-.014,0,1),(.366,.131,.252,-.017,0,1),
+    (.395,.123,.249,-.019,0,1),(.422,.114,.238,-.018,0,1),(.451,.105,.219,-.014,0,1),
+    (.474,.096,.189,-.011,0,1),(.494,.09,.15,-.005,0,1),(.513,.078,.112,0,0,1),
+    (.53,0,0,0,0,.6)],74,86,.63,lambda y:(.005+.008*exp(-95*(y-.01)**2))*min(1,max(0,(.39-y)*12)),
+    coat,.86,torso)
 # Turn the cut edge inward, then gather it into the pelvic liner. Sample
 # the hem itself so flutter and delayed yaw cannot split the outer join.
 def lining(u,v):
@@ -294,8 +331,6 @@ def lining(u,v):
     pt.y-=.021*sin(pi*v)
     vert(pt,rust,u,v,.48-.3*v,(16,13,v))
 grid(86,3,lining,True,True)
-# Taped storm yoke follows the same underlying fabric.
-welt(shell,rust,0,0,.353,.526,pi,coat,.002,25)
 welt(shell,rust,0,0,-.102,-.084,pi,coat,.002,3)
 for s in [-1,1]:
     seam(shell,s*2.52,-.082,.351,coat,rust,.0014)
@@ -315,7 +350,7 @@ cord(gold,[shell(-.42,.345,.004),shell(-.43,.317,.006)],.0019)
 cord(ink,[shell(0,.449,.008),shell(0,.43,.009)],.005)
 cord(gold,[shell(0,.431,.01),shell(.015,.394,.014)],.002)
 bodyEnd=len(F)
-cord(zipper,[(.126,.49,0),(.138,.55,0),(.142,.585,0)],.007,8,coat)
+cord(zipper,[(.093,.448,0),(.122,.51,0),(.14,.55,0),(.144,.585,0)],.007,8,coat)
 # Collapsed hood draped over upper back, raised collar, drawcord.
 hood=lambda y:blend(17,14,y,.30,.55)
 loft(fire,[(.283,.006,.009,-.194,0,.55),(.299,.035,.079,-.19,0,.8),(.346,.062,.146,-.167,0,1),(.41,.072,.177,-.15,0,1),(.486,.098,.176,-.132,0,.85),(.512,.093,.166,-.126,0,.65),(.523,.081,.156,-.118,0,.36),(.428,.044,.115,-.121,0,.26)],36,.88,lambda x,y,z,a,b:(x+.008*sin(5*a+y*16),y+.023*cos(a)+.009*sin(3*a),z,b),weight=hood)
@@ -325,7 +360,7 @@ for s in [-1,1]:
     cord(rust,[(-.24,.461,0),(-.229,.463,s*.065),(-.211,.478,s*.108),(-.183,.493,s*.144),(-.143,.51,s*.163)],.004,weight=hood)
     cord(rust,[(-.151,.36,s*.111),(-.131,.364,s*.166),(-.085,.368,s*.207)],.003)
     cord(ink,[(-.166,.031,s*.137),(-.178,-.025,s*.144),(-.177,-.079,s*.155)],.0014,weight=coat)
-loft(fire,[(.461,.129,.157,0,0,.57),(.51,.136,.146,0,0),(.548,.141,.14,0,0),(.572,.144,.138,0,0),(.576,.138,.132,0,0,.55),(.51,.099,.094,0,0,.25)],84,.83,lambda x,y,z,a,b:(x,y+.014*cos(a)+.006*sin(3*a),z,b))
+loft(fire,[(.398,.078,.108,-.012,0,.57),(.448,.103,.132,-.004,0,.87),(.51,.122,.14,0,0),(.548,.141,.14,0,0),(.572,.144,.138,0,0),(.576,.138,.132,0,0,.55),(.51,.099,.094,0,0,.25)],84,.83,lambda x,y,z,a,b:(x,y+.014*cos(a)+.006*sin(3*a),z,b))
 for s in [-1,1]:
     cord(ink,[(.121,.569,s*.087),(.137,.485,s*.076)],.002)
     pad(boot,.137,.485,s*.076,.004,.011,.005,8)

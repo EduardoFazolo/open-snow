@@ -4,3 +4,4 @@
 - A sleeve can fill a lower corner of the picture when he leans as far as he can.
 - Thrown snow can cover the lower edge of the board of choices for a moment.
 - The big map, the wheel, the settings and the library of films have no headset version: the board of choices offers the next run, board or skis, the hour and the way out.
+- Looking down on skis, small pointed bits of trim stand out of the trousers at the knees.

@@ -471,7 +471,7 @@ export class Fall {
       // The free hand reaches forward over the knees for balance.
       v.set(0.42 + 0.1 * load, -0.26 + 0.1 * up + 0.12 * load + 0.08 * s * over2 * (1 - stand2), s * (0.24 + 0.12 * over2 * (1 - stand2))).applyQuaternion(q.setFromAxisAngle(Y, 0.1)).add(at);
       if (sit && early) {
-        const low2 = smooth(t, 0.4, 0.54) * (1 - smooth(t, 0.58, 0.8));
+        const low2 = smooth(t, 0.4, 0.52) * (1 - smooth(t, 0.54, 0.68)); // away again before the knee comes up
         u.set(0.38, 0, s * 0.42); // beside the knee, not behind it
         u.y = this.#over(u) + 0.07;
         v.lerp(u, low2);

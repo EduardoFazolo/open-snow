@@ -10,7 +10,7 @@ const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 12
   FULL = 600, // so many handfuls near his eyes show all of their crumbs
   ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
-  MOST = 3; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
+  MOST = 2.1; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
 const wrapped = (x, n) => ((x % n) + n) % n, sinks = heavy => 9.81 * heavy * Math.min(1, heavy / 0.3);
 /** Where a handful is after t seconds, as `flown` in powder.wgsl.js: air brakes it, it falls, the wind takes it along. */
 export function flown(s, v, wind, t, heavy, out = [0, 0, 0]) {

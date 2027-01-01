@@ -6,7 +6,7 @@ export const SYSTEMS = [
   ['rock walls', /^src\/walls\.js$/],
   ['stones', /^src\/stone(s|-field)\.js$/],
   ['trees', /^src\/(trees\/.*|resort\/(forest|species|trees))(\.js)?$/],
-  ['snow that flies', /^src\/wobble\/(powder(\.wgsl)?|throw|airborne|flakes(\.wgsl)?|veils(\.wgsl)?|glints(\.wgsl)?)\.js$/],
+  ['snow that flies', /^src\/wobble\/(powder(\.wgsl)?|bits\.wgsl|throw|airborne|flakes(\.wgsl)?|veils(\.wgsl)?|glints(\.wgsl)?)\.js$/],
   ['light round bright things', /^src\/wobble\/glare\.js$/],
   ['snow under and round him', /^src\/wobble\/.*/],
   ['earlier riders, days, groomers', /^src\/(snowday|snow-paint|snow\/.*|replay\/snow-.*)(\.js)?$/],

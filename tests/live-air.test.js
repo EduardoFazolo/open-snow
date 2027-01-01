@@ -89,6 +89,7 @@ test('litres follow from depth, width and speed, and a hard stop does not throw 
   assert.equal(shoved(even, Array(8).fill(-3), 0, 0, 1).all, 0); // an edge that is drawn away shoves nothing
   assert.ok(shove(0, 15, 0.9, 0.05, 0.5) > 4 * shove(0, 15, 0.3, 0.05, 0.5));
   assert.ok(leaves(40, 30, 1, 1).up <= 5.4 && leaves(40, 30, 1, 1).out <= 5);
+  const turn = d => leaves(5, 15, 0.6, 1, d).up; assert.ok(turn(1) > 1.3 * turn(0) && leaves(40, 30, 1, 1, 1).up < 8); // a turn deep in loose snow throws a wall, and no fountain
 });
 
 test('snow breaks loose in groups, with gaps between them', () => {
@@ -115,6 +116,16 @@ test('the grains fly only as long as their handful is young, and the clock start
   const later = paint(); assert.equal(later.drawGrains ?? later.flyGrains, undefined); assert.equal(later.drawHandfuls, 10); // now they lie there
   for (let i = 0; i < 61 * 10; i++) p.step(c.encoder, o(at, 0.1)); assert.equal(p.flies, false); c.did.length = 0; p.step(c.encoder, o(at)); assert.deepEqual(c.did, []); // nothing to do
   while (p.clock > 2) p.step(c.encoder, o(at, 1)); p.handful(5, 2400.1, 5, 0, 3, 0, 0.08, 1, 0.01, 0.1, 0.8); p.step(c.encoder, o(at)); assert.equal(p.up, 1);
+});
+
+test('before his eyes the crumbs are blocks of their own, far off a sheet shows them all', () => {
+  const c = chip(), p = new Powder(c.device, maps), at = V(5, 2400, 5), from = d => { c.did.length = 0; p.seen(c.pass, o(at), view(5, 2400.5, 5 + d)); p.paint(c.pass); return Object.fromEntries(c.did.map(([n, k]) => [n.replace('powder ', ''), k])); };
+  for (let i = 0; i < 10; i++) p.handful(5, 2400.1, 5, 0, 3, 0, 0.08, 1, 0.012, 0, 0.8);
+  p.step(c.encoder, o(at)); p.step(c.encoder, o(at));
+  const near = from(1.5); assert.ok(near.flyBits > 0 && near.drawBits === 'listed'); assert.equal(p.some - p.down, 0); // never both: the same crumb would be there twice (what has come down already is a sheet that lies)
+  const far = from(40); assert.equal(far.flyBits ?? far.drawBits, undefined); assert.equal(p.some - p.down, 10);
+  for (let i = 0; i < 5000; i++) p.handful(5, 2400.1, 5, 0, 3, 0, 0.08, 1, 0.012, 0, 0.8);
+  p.step(c.encoder, o(at)); for (let i = 0; i < 60; i++) from(1.5); assert.ok(p.coarse > 1.3 && p.coarse < 3, String(p.coarse)); // more than one can see: fewer and larger ones
 });
 
 test('a ring that is full forgets its oldest, and he may ride on for kilometres', () => {

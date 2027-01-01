@@ -556,7 +556,11 @@ export class Cloth {
     const off = this.#off, wasOff = this.#offWas, out = this.sheet, strain = this.strain, W = SHEET.width, x = -q.x, y = -q.y, z = -q.z, w = q.w, X = this.x, { tall, broad, goal, was, seen } = this, sq = this.#squeeze;
     for (const [g, p] of PIECES.entries()) {
       const { U, R, base } = p, k = min(1, TEAMS[this.#turn].includes(g) ? age : age + 0.5), go = placed ? 0 : k; // the other team moved one tick earlier
-      for (let r = 0; r < R; r++)
+      for (let r = 0; r < R; r++) {
+        // Each edge around the ring belongs to two nodes. Measure it once,
+        // starting with the closing edge which also ends the row.
+        const first = 3 * (base + r * U), last = first + 3 * (U - 1), seam = len(first, last, X);
+        let l = last, left = seam;
         for (let c = 0; c < U; c++) {
           const n = base + r * U + c, i = 3 * n, o = 4 * ((p.row + 1 + r) * W + 1 + c);
           const vx = wasOff[i] + (off[i] - wasOff[i]) * k, vy = wasOff[i + 1] + (off[i + 1] - wasOff[i + 1]) * k, vz = wasOff[i + 2] + (off[i + 2] - wasOff[i + 2]) * k;
@@ -567,14 +571,17 @@ export class Cloth {
           out[o + 1] = vy + w * ty + z * tx - x * tz;
           out[o + 2] = vz + w * tz + x * ty - y * tx;
           // how much cloth there is for the room it has
-          const l = 3 * (base + r * U + ((c + U - 1) % U)), j = 3 * (base + r * U + ((c + 1) % U)), u = r < R - 1 ? i + 3 * U : i, d = r ? i - 3 * U : i;
-          const lu = len(u, d, X), lj = len(j, l, X), along = 1 - lu * tall[n], around = 1 - (len(i, l, X) + len(i, j, X)) * broad[n];
+          const j = i === last ? first : i + 3, right = i === last ? seam : len(i, j, X), u = r < R - 1 ? i + 3 * U : i, d = r ? i - 3 * U : i;
+          const lu = len(u, d, X), lj = len(j, l, X), along = 1 - lu * tall[n], around = 1 - (left + right) * broad[n];
           const dot = ((X[j] - X[l]) * (X[u] - X[d]) + (X[j + 1] - X[l + 1]) * (X[u + 1] - X[d + 1]) + (X[j + 2] - X[l + 2]) * (X[u + 2] - X[d + 2])) / (lj * lu || 1);
+          l = i;
+          left = right;
           sq[i] += (clamp(along, -0.2, 0.6) - sq[i]) * 0.35;
           sq[i + 1] += (clamp(around, -0.2, 0.6) - sq[i + 1]) * 0.35;
           sq[i + 2] += (clamp(dot, -0.8, 0.8) - sq[i + 2]) * 0.35;
           (strain[o] = sq[i]), (strain[o + 1] = sq[i + 1]), (strain[o + 2] = sq[i + 2]);
         }
+      }
       // the rim: once around, and straight on beyond both ends
       for (const s of [out, strain]) {
         for (let r = 1; r <= R; r++) {

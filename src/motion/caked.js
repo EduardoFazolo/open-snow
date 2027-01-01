@@ -70,7 +70,8 @@ export class Caked {
     this.spot = new Int32Array(n);
     this.part = new Uint8Array(n);
     this.rest = new Float64Array(6 * total);
-    this.names = [...cloth.pieces, ...PARTS].map(p => p.name);
+    this.parts = [...cloth.pieces, ...PARTS];
+    this.names = this.parts.map(p => p.name);
     this.clean = new Float32Array(n).fill(1); // 0: nothing lies here (under the boots)
     cloth.pieces.forEach((p, k) => {
       for (let i = 0; i < p.U * p.R; i++) (this.spot[p.base + i] = 4 * ((p.row + 1 + floor(i / p.U)) * W + 1 + (i % p.U))), (this.part[p.base + i] = k);
@@ -98,7 +99,7 @@ export class Caked {
   #takes() {
     const own = (this.own = new Float32Array(this.n));
     let start = 0;
-    [...this.cloth.pieces, ...PARTS].forEach((p, k) => {
+    this.parts.forEach((p, k) => {
       for (let i = 0; i < p.U * p.R; i++) own[start + i] = min(1.45, (0.12 + 1.25 * hash(floor((i % p.U) / 3) + 9 * floor(i / p.U / 3), 40 + k) ** 1.6) * (0.35 + hash(start + i, 3)));
       start += p.U * p.R;
     });
@@ -142,7 +143,7 @@ export class Caked {
   /** bones: seen from the figure, root: where that is, under: the snow above the ground he rides on, metres; spray: powder thrown up by the ride, metres high. */
   update(b, root, dt, ground, { sink = 0, spray = 0, vel = null, riding = false } = {}) {
     if (!(dt > 0)) return this.#write();
-    const { cloth, now, p, v, normal, thick, damp, part, n } = this, N = cloth.count, still = !this.#known || dt > 0.25, tick = ++this.#tick;
+    const { cloth, now, p, v, normal, thick, damp, parts } = this, N = cloth.count, still = !this.#known || dt > 0.25, tick = ++this.#tick;
     // where everything is now
     const { x: qx, y: qy, z: qz, w: qw } = root.quaternion, P = root.position;
     for (let k = 0; k < PARTS.length; k++) {
@@ -164,11 +165,11 @@ export class Caked {
       return this.#write();
     }
     // the snow under each part: a plane, asked for only when it is near
-    const many = cloth.pieces.length + PARTS.length;
+    const speed = spray > 0.02 && vel ? vel.length() || 1 : 0;
+    const dry = 1 - dt / 260, wet = min(1, dt / 45), melt = exp(-dt * (1 / 190));
     let start = 0;
-    for (let k = 0; k < many; k++) {
-      let end = start;
-      while (end < n && part[end] === k) end++;
+    for (let k = 0; k < parts.length; k++) {
+      const end = start + parts[k].U * parts[k].R;
       const mid = 3 * ((start + end) >> 1), mx = now[mid], my = now[mid + 1], mz = now[mid + 2];
       let h = -1e9, gx = 0, gz = 0, soft = 0;
       if (ground?.height) {
@@ -180,7 +181,7 @@ export class Caked {
       for (let i = start; i < end; i++) {
         const o = 3 * i, x = now[o], y = now[o + 1], z = now[o + 2];
         const vx = (x - p[o]) / dt, vy = (y - p[o + 1]) / dt, vz = (z - p[o + 2]) / dt, V2 = vx * vx + vy * vy + vz * vz;
-        const jx = vx - v[o], jy = vy - v[o + 1], jz = vz - v[o + 2], jolt = sqrt(jx * jx + jy * jy + jz * jz); // not hypot: each call made a new object, 70 KB a picture
+        const jx = vx - v[o], jy = vy - v[o + 1], jz = vz - v[o + 2];
         (p[o] = x), (p[o + 1] = y), (p[o + 2] = z), (v[o] = vx), (v[o + 1] = vy), (v[o + 2] = vz);
         const nx = normal[o], ny = normal[o + 1], nz = normal[o + 2], own = this.own[i] * (riding ? this.reach[i] : 1), V = sqrt(V2);
         if (h > -1e8) {
@@ -189,31 +190,39 @@ export class Caked {
           if (deep > -0.012) {
             const into = V > 0.3 ? (nx * vx + ny * vy + nz * vz) / V : 0, side = max(smooth(-ny, -0.1, 0.7), into, 0.22 * smooth(deep, 0.03, 0.12));
             if (!deck || deep > 0.012) this.#add(i, dt * (0.3 + min(V, 6)) * side * 0.009 * (0.3 + 0.7 * soft) * own, most * own * (0.12 + 0.88 * side));
-          } else if (spray > 0.02 && deep > -spray && vel) {
-            const l = vel.length() || 1, face = max(0, (nx * vel.x + ny * vel.y + nz * vel.z) / l) + 0.35, high = 1 + deep / spray;
+          } else if (speed && deep > -spray) {
+            const face = max(0, (nx * vel.x + ny * vel.y + nz * vel.z) / speed) + 0.35, high = 1 + deep / spray;
             this.#add(i, dt * 0.004 * face * high * own, 0.009 * high * own * sticks);
           }
         }
         if (this.snowfall > 0 && ny > 0.15) this.#add(i, (dt * this.snowfall * ny * own * 0.0001) / (1 + V2 / 9), 0.012 * own);
         const t = thick[i];
         if (t < 1e-5) {
-          damp[i] *= 1 - dt / 260;
+          damp[i] *= dry;
           continue;
         }
         // Dry snow lets go in pieces when the part under it is jerked away.
         // Getting up he beats it off: thick lumps go first.
         // What a fall left on jacket and thighs breaks up within a few seconds of riding; thin crusts too, for they look as white as thick ones.
         const loose = this.shaking * (0.08 + 42 * t) + (riding ? (1 - this.reach[i]) * (0.35 + 170 * t) * min(1, V / 3) : 0), shaken = loose > 0 && t > 0.0008 && hash(i, tick) < dt * loose;
-        const hold = (3 + 9 * hash(i, tick >> 7)) * (1 - 0.7 * this.shaking) * (1 + 40 * max(0, 0.005 - t) / 0.005);
-        if (shaken || (jolt > hold && jolt < 40 && t > 0.002)) { // faster than any blow: he was put somewhere else
+        // Neither a jolt nor the wind can lift a crust up to 2 mm thick.
+        let loosePiece = shaken;
+        if (!shaken && t > 0.002) {
+          const jolt = sqrt(jx * jx + jy * jy + jz * jz);
+          const hold = (3 + 9 * hash(i, tick >> 7)) * (1 - 0.7 * this.shaking) * (1 + 40 * max(0, 0.005 - t) / 0.005);
+          loosePiece = jolt > hold && jolt < 40; // faster than any blow: he was put somewhere else
+        }
+        if (loosePiece) {
           const off = t * (0.55 + 0.42 * hash(i, tick + 5));
           thick[i] = t - off;
           if (this.onShed && off > 0.0025) this.#shed(o, off, damp[i]);
         }
         // Wind wears away what is thick; a packed skin stays for minutes and melts into the cloth.
-        const blown = V2 > 30 ? (V2 / 225) * (0.4 + max(0, (nx * vx + ny * vy + nz * vz) / V)) * smooth(t, 0.002, 0.012) / 22 : 0;
-        thick[i] *= exp(-dt * (blown + 1 / 190));
-        damp[i] += (min(1, t * 160) - damp[i]) * min(1, dt / 45);
+        if (V2 > 30 && t > 0.002) {
+          const blown = (V2 / 225) * (0.4 + max(0, (nx * vx + ny * vy + nz * vz) / V)) * smooth(t, 0.002, 0.012) / 22;
+          thick[i] *= exp(-dt * (blown + 1 / 190));
+        } else thick[i] *= melt;
+        damp[i] += (min(1, t * 160) - damp[i]) * wet;
       }
       start = end;
     }
@@ -231,7 +240,7 @@ export class Caked {
   #write() {
     const { sheet, spot, thick, damp, n } = this;
     for (let i = 0; i < n; i++) (sheet[spot[i]] = thick[i]), (sheet[spot[i] + 1] = damp[i]);
-    for (const p of [...this.cloth.pieces, ...PARTS]) {
+    for (const p of this.parts) {
       const flat = p.flat;
       for (let r = 1; r <= p.R; r++) {
         const o = 4 * (p.row + r) * W;

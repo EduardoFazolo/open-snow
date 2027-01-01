@@ -14,6 +14,9 @@ const save = (name, values) => writeFileSync(out + '/' + name, Buffer.from(value
 function pose({ name, angle, speed, ticks, steer, tuck }) {
   const g = slope(angle), f = new Figure(), dt = 1 / 120, q = new THREE.Quaternion();
   f.dress.cloth.wear(config.outfit);
+  // Normally the mesh switches the nets with the boots. A headless figure
+  // has no mesh, so the ski pose would still hang over snowboard bindings.
+  f.dress.cloth.boots(name === 'ski');
   if (name === 'stand' || name === 'walk') {
     const w = new Walker(g);
     w.place(0, 0, 0);

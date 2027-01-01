@@ -139,7 +139,9 @@ def snapshot(folder, files, restore=False):
 def fingerprint(path, model, refs):
     h = hashlib.sha256()
     book = refs / model['references']
-    for f in [path, book, *(refs / p['file'] for p in json.loads(book.read_text())['photos'].values())]:
+    scripts = [Path(__file__).with_name(n) for n in ['measure.py', 'profiles.py', 'render.py']]
+    scripts.extend(Path(v) for v in model['export'] if Path(v).is_file())
+    for f in [path, *scripts, book, *(refs / p['file'] for p in json.loads(book.read_text())['photos'].values())]:
         h.update(f.read_bytes())
     return h.hexdigest()
 

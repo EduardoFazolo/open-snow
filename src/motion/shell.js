@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, attribute, texture, uniformArray, positionLocal, positionPrevious, normalLocal, vec2, OnObjectUpdate, positionGeometry, property, float, vec3, mix, normalViewGeometry, sign, cross, vec4, varying, positionView, faceDirection, step, int } from 'three/tsl';
 import { SHEET } from './cloth.js';
+import { Palette } from './palette.js';
 import { FIELD } from './caked.js';
 import { PARTS, fabricOf } from './wardrobe.js';
 import * as sewn from './sewn.js';
@@ -153,12 +154,14 @@ export function hang(figure) {
   const up = Array.from({ length: 31 }, () => new THREE.Vector4(0, 1, 0, 0)), ups = uniformArray(up);
   const v = new THREE.Vector3(), snow = figure.dress.snow, FIELDS = vec2(FIELD.width, FIELD.height);
   let frame = -1;
+  const palette = (figure.palette = new Palette(figure.bones));
   figure.sheets = { now, was };
   return Fn((_, builder) => {
     // Once a frame, like the bones: what was shown last becomes the past, for the motion of every pixel.
     OnObjectUpdate(({ frameId }) => {
       if (frame === frameId) return;
       frame = frameId;
+      palette.update();
       // The two displacement grids trade storage. Keep the last one intact
       // for velocity. Strain and snow only need the current simulation.
       const spare = was.image.data;
@@ -170,6 +173,7 @@ export function hang(figure) {
       was.needsUpdate = cakes.needsUpdate = now.needsUpdate = strains.needsUpdate = true;
       for (let i = 0; i < 31; i++) up[i].copy(v.set(0, 1, 0).applyQuaternion(figure.bones[i].quaternion));
     });
+    palette.skin(builder.needsPreviousData());
     // The shadow on the snow needs the outline alone, not every fold and crumb.
     if (builder.material !== figure.exterior && builder.material !== figure.interior && builder.material?.isMeshBasicNodeMaterial && !builder.material.userData.fine) {
       positionLocal.addAssign(texture(now, net.xy.div(SIZE)).level(0).xyz.mul(net.z.abs()));

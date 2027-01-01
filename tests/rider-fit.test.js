@@ -6,6 +6,7 @@ import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mj
 import { tailor } from '../tools/rider/people_head.mjs';
 import { boneCount, geometry, skier as onSkis, cuffRoom } from '../src/figure.js';
 import { AT, BIND, BOARD, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
+import { Palette } from '../src/motion/palette.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
 import { around, lie } from '../src/motion/caked.js';
@@ -94,9 +95,41 @@ test('all four rider buffers fit in 96 bytes per vertex without rounding any wei
   assert.equal(skinIndex.data.stride, 4);
   assert.ok(skinIndex.array.every(i => i < boneCount));
   assert.ok(skinWeight.array instanceof Float32Array);
+  for (let i = 0; i < skinWeight.count; i++) {
+    assert.equal(skinWeight.getW(i), 0, 'a fourth bone would be lost by the local palette');
+    assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) + skinWeight.getZ(i) - 1) < 1e-6);
+  }
   const buffers = [position.data, net.data, skinIndex.data, skinWeight];
   assert.equal(buffers.reduce((bytes, a) => bytes + a.array.byteLength, 0), position.count * 96);
   g.dispose();
+});
+
+test('the local bone palette keeps the preceding draw and is independent of world position', () => {
+  const { bones, root } = new Figure(true), pose = new Palette(bones);
+  for (const [i, bone] of bones.entries()) {
+    assert.equal(bone.parent, root);
+    bone.position.set(0.001 * i, 1 - 0.02 * i, -0.17);
+    bone.rotation.set(-0.215, i * 0.08, 0.016);
+    bone.scale.y = 0.84 + i / 100;
+  }
+  root.updateMatrixWorld(true);
+  pose.update();
+  const first = pose.now.slice();
+  assert.deepEqual(pose.was, first);
+  assert.equal(first.length, 16 * boneCount);
+  for (const [i, bone] of bones.entries())
+    assert.deepEqual(first.subarray(16 * i, 16 * (i + 1)), Float32Array.from(bone.matrix.elements));
+  root.position.set(8000, 2800, -6000);
+  root.rotation.set(-0.4, 0.13, 1.9);
+  root.updateMatrixWorld(true);
+  pose.update();
+  assert.deepEqual(pose.now, first);
+  bones[SHIN].position.y += 0.0003;
+  root.updateMatrixWorld(true);
+  pose.update();
+  assert.deepEqual(pose.was, first);
+  assert.equal(pose.now[16 * SHIN + 13], Math.fround(bones[SHIN].position.y));
+  assert.notEqual(pose.now[16 * SHIN + 13], first[16 * SHIN + 13]);
 });
 
 test('both boots flex around the ankle and the whole outside of the hem follows its net', () => {

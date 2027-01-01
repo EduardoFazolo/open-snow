@@ -4,7 +4,7 @@
   "thin": "public/rider/thin.bin",
   "save": [
     "tools/rider/model.py","tools/rider/pose.mjs","tools/rider/threads.py","tools/rider/people_head.mjs","tools/rider/thin.mjs",
-    "src/motion/cloth.js","src/motion/caked.js","src/motion/shell.js","src/motion/skigear.js","src/motion/dress.js","src/figure.js","src/motion/wardrobe.js","src/motion/outfit.js",
+    "src/motion/cloth.js","src/motion/caked.js","src/motion/shell.js","src/motion/palette.js","src/motion/skigear.js","src/motion/dress.js","src/figure.js","src/motion/wardrobe.js","src/motion/outfit.js",
     "public/rider/shell.bin","public/rider/thin.bin","public/people/people.bin","public/people/street.bin"
   ],
   "outfit": "own",

@@ -2,6 +2,7 @@
 <script type="module">
 import * as T from 'three/webgpu';
 import { Figure } from '/src/figure.js';
+import { HEAD } from '/src/motion/skeleton.js';
 import { Rider } from '/src/rider.js';
 import { Sky } from '/src/sky.js';
 import { Fn, asin, atan, sign, sqrt, abs, texture, vec2 } from 'three/tsl';
@@ -80,7 +81,6 @@ window.bench=async()=>{
   const copies=[];
   for(let i=0;i<8;i++){
     const copy=fig.mesh.clone();
-    copy.bindMode=T.DetachedBindMode;
     copy.position.set((i<4?i-4:i-3)*.41,0,0);
     copies.push(copy);scene.add(copy);
   }
@@ -107,7 +107,7 @@ window.bench=async()=>{
   }
   fig.mesh.visible=true;
   const t=performance.now();
-  for(let i=0;i<3000;i++){state.edge=Math.sin(i*.03);fig.update(state,origin,q,1/60,i/60);fig.root.updateMatrixWorld();fig.mesh.skeleton.update()}
+  for(let i=0;i<3000;i++){state.edge=Math.sin(i*.03);fig.update(state,origin,q,1/60,i/60);fig.root.updateMatrixWorld();fig.palette.update()}
   const js=(performance.now()-t)/3000;
   const sorted=times.map(([a,b])=>a+b).sort((a,b)=>a-b);
   const baseline=empty.map(([a,b])=>a+b).sort((a,b)=>a-b);
@@ -176,7 +176,7 @@ window.povBench=async walk=>{
   const start=performance.now();
   for(let j=0;j<4000;j++){
     if(walk)fig.updateWalk(w,.01,j*.01);else fig.update(state,origin,q,.01,j*.01);
-    fig.root.updateMatrixWorld();fig.mesh.skeleton.update();
+    fig.root.updateMatrixWorld();fig.palette.update();
   }
   const js=(performance.now()-start)/4000;
   const median=a=>{a.sort((x,y)=>x-y);return (a[9]+a[10])/2};
@@ -188,16 +188,46 @@ window.verifyHistory=async()=>{
   const target=new T.RenderTarget(128,128,{count:2,type:T.HalfFloatType});
   target.textures[0].name='output'; target.textures[1].name='velocity';
   const outputs=mrt({output,velocity});
+  function passes(eye){
+    scene.overrideMaterial=shadow;renderer.setRenderTarget(caster);renderer.render(scene,light);
+    scene.overrideMaterial=null;renderer.setRenderTarget(target);renderer.setMRT(outputs);renderer.render(scene,eye);
+    renderer.setMRT(null);renderer.setRenderTarget(null);
+  }
   for(let i=0;i<4;i++){
     await new Promise(requestAnimationFrame);
     state.edge=i*.25;
     fig.update(state,origin,q,1/60,i/60);
-    const skeleton=fig.mesh.skeleton, before=skeleton.boneMatrices.slice(0,fig.bones.length*16);
-    scene.overrideMaterial=shadow;renderer.setRenderTarget(caster);renderer.render(scene,light);
-    scene.overrideMaterial=null;renderer.setRenderTarget(target);renderer.setMRT(outputs);renderer.render(scene,cam);
-    renderer.setMRT(null);renderer.setRenderTarget(null);
-    if(i && (!before.every((x,j)=>x===skeleton.previousBoneMatrices[j]) || before.every((x,j)=>x===skeleton.boneMatrices[j])))throw Error('Lost prior pose at frame '+i);
+    const {now,was}=fig.palette, before=now.slice();
+    passes(cam);
+    for(const [j,bone] of fig.bones.entries()) if (!bone.matrix.elements.every((v,k)=>Math.fround(v)===now[16*j+k])) throw Error('Lost local bone '+j+' at frame '+i);
+    if(i && (!before.every((x,j)=>x===was[j]) || before.every((x,j)=>x===now[j])))throw Error('Lost prior pose at frame '+i);
   }
+  // Correct matrices on the CPU are insufficient. Check what reaches the
+  // second attachment with only one moving joint and a stationary camera.
+  await show('idle');
+  const eye=new T.PerspectiveCamera(71,1,.01,50), head=fig.bones[HEAD], x=head.position.x;
+  eye.position.set(0,1,2);
+  let last;
+  for(const offset of [0,0,.08,.08,0,0]){
+    await new Promise(requestAnimationFrame);
+    head.position.x=x+offset;
+    passes(eye);
+    const pixels=await renderer.readRenderTargetPixelsAsync(target,0,0,128,128,1);
+    if(last!==undefined){
+      const expected=Math.sign(offset-last);
+      let moving=0;
+      for(let i=0;i<pixels.length;i+=4){
+        const dx=T.DataUtils.fromHalfFloat(pixels[i]), dy=T.DataUtils.fromHalfFloat(pixels[i+1]);
+        if(!Number.isFinite(dx+dy)||Math.abs(dy)>.005)throw Error('Unexpected head velocity');
+        if(Math.abs(dx)<=.005)continue;
+        if(Math.sign(dx)!==expected)throw Error('Wrong direction or stale joint velocity');
+        moving++;
+      }
+      if(expected&&!moving)throw Error('Lost joint motion in velocity attachment');
+    }
+    last=offset;
+  }
+  target.dispose();
   return 'Shadow + velocity MRT preserved all '+fig.bones.length+' prior transforms';
 };
 // Sample one continuous physics run for all three views. The camera follows

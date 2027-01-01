@@ -344,7 +344,6 @@ class ShellMaterial extends ClothMaterial {
 }
 
 async function build(figure) {
-  const { bones } = figure;
   const loader = new THREE.TextureLoader();
   const [bytes, thin, map, normalMap, finish, mirror, print, weave] = await Promise.all([
     ...['shell', 'thin'].map(name => bring(`/rider/${name}.bin`)),
@@ -454,15 +453,9 @@ async function build(figure) {
     return reflection.mul(crust.oneMinus());
   })();
   figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin), true);
-  const mesh = new THREE.SkinnedMesh(figure.cut(figure.wears), mat);
+  const mesh = new THREE.Mesh(figure.cut(figure.wears), mat);
   mesh.name = 'Snow Trip Simulator';
   mesh.frustumCulled = false;
-  mesh.bind(
-    new THREE.Skeleton(
-      bones,
-      bones.map(() => new THREE.Matrix4()),
-    ),
-  );
   return mesh;
 }
 
@@ -622,11 +615,8 @@ export class Figure {
       this.root.add(mesh);
       // On foot and in first person he wears another program. Never drawn: with it that one is made behind the loading screen (src/warm.js), not at the first step. It hangs in
       // the scene itself: on him, the rehearsal of his shadow would take it for the shape that throws it.
-      const inner = (this.inner = new THREE.SkinnedMesh(mesh.geometry, this.interior));
+      const inner = (this.inner = new THREE.Mesh(mesh.geometry, this.interior));
       inner.frustumCulled = inner.visible = false;
-      inner.bind(mesh.skeleton, mesh.bindMatrix);
-      // The program keeps asking the first thing it was made for where the body stands: with a place of its own, he was drawn kilometres away from his own eyes.
-      Object.assign(inner, { bindMatrix: mesh.bindMatrix, bindMatrixInverse: mesh.bindMatrixInverse, updateMatrixWorld() {} });
     });
   }
   load() {

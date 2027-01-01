@@ -256,6 +256,25 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   index = new Uint32Array(runs.at(-1)[4]);
   let at = 0;
   for (const l of lists) index.set(l, at), (at += l.length);
+  if (tips) {
+    // Give the eyes one uninterrupted run of board, boots and arms. The
+    // rest of the body follows in the same buffer. Only the full list
+    // ever sees this camera. Read the original while writing the new one.
+    const source = lists[0];
+    let at = gearEnd;
+    while (at < bodyEnd && indices[4 * source[at]] <= FOOT + 1) at += 3;
+    g.userData.arms = at;
+    for (const arms of [true, false]) {
+      for (let i = g.userData.arms; i < bodyEnd; i += 3) {
+        const b = indices[4 * source[i]];
+        if (((b >= 7 && b <= 10) || HANDS(b)) !== arms) continue;
+        index[at++] = source[i];
+        index[at++] = source[i + 1];
+        index[at++] = source[i + 2];
+      }
+      if (arms) g.userData.trunk = at;
+    }
+  }
   g.setIndex(new THREE.BufferAttribute(index, 1));
   g.userData.skis = skis;
   return g;
@@ -281,7 +300,10 @@ export function skier(g) {
   for (const l of lists) index.set(l, at), (at += l.length);
   for (const name in g.attributes) out.setAttribute(name, g.attributes[name]);
   out.setIndex(new THREE.BufferAttribute(index, 1));
-  out.userData = { runs: own, gearEnd: own[0][1], bodyEnd: own[0][2] };
+  // The poles count as arms and travel with the skis. Keep that whole
+  // first group. The body after the arms is identical in both lists.
+  const { bodyEnd, trunk: torso } = g.userData;
+  out.userData = { runs: own, gearEnd: own[0][1], bodyEnd: own[0][2], trunk: own[0][2] - (bodyEnd - torso) };
   return out;
 }
 
@@ -566,8 +588,15 @@ export class Figure {
         const [first, gearEnd, bodyEnd, headEnd, all] = geometry.userData.runs[shade ? 2 : far ? 1 : 0], last = wardrobe(this.worn).camera ? all : headEnd;
         if (!scene.overrideMaterial && camera.isPerspectiveCamera) this.#slide(camera);
         this.sleeve.value = (this.ahead.value === 3 ? 0.12 : 0.2) - this.handy; // riding, a sleeve close under the lens is whole, or one looks into its open end
-        const start = this.bare || (this.walking && wardrobe(this.worn).alone) ? gearEnd : first; // in the films nobody shows where the board is
-        const end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
+        let start = this.bare || (this.walking && wardrobe(this.worn).alone) ? gearEnd : first; // in the films nobody shows where the board is
+        let end = !this.watched && (this.walking ? !this.seen && !this.outside : this.first) && !shade ? bodyEnd : last;
+        // The same conditions as "shown" above. Only omit whole groups
+        // once completely hidden. Looking down or in transition keeps
+        // every triangle, as do the shadow and the cameras behind him.
+        if (!far && !shade && mesh.material === this.interior && end === bodyEnd && this.ahead.value > 0 && this.slid.value.w >= 0.999) {
+          end = geometry.userData.trunk;
+          if (!this.skiing && (this.ahead.value < 3 || this.slid.value.z >= 0.999)) start = geometry.userData.arms;
+        }
         geometry.setDrawRange(start, end - start);
       };
       this.root.add(mesh);

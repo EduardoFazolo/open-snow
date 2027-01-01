@@ -436,13 +436,16 @@ export class Cloth {
     }
     // Caught on two sides of a leg the hem would be drawn out like rubber: cloth holds, whatever pulls on it. What that draws into the body comes out again bit by bit, or one point alone would make a spike.
     let held = 0;
-    for (let k = first; k < 2 * main - first; k++) {
-      const e = k < main ? k : k - main + first, i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 <= l * l) continue;
-      held |= 1 << PIECE[i / 3];
-      const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
-      (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
-      (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let e = first; e < main; e++) {
+        const i = a[e], j = b[e], l = rest[e] * 1.6, dx = x[j] - x[i], dy = x[j + 1] - x[i + 1], dz = x[j + 2] - x[i + 2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 <= l * l) continue;
+        held |= 1 << PIECE[i / 3];
+        const w = 1 - l / sqrt(d2), u = w * wa[e], v = w * wb[e];
+        (x[i] += dx * u), (x[i + 1] += dy * u), (x[i + 2] += dz * u);
+        (x[j] -= dx * v), (x[j + 1] -= dy * v), (x[j + 2] -= dz * v);
+      }
+      if (!held) break; // no link moved, so a second sweep would find the same distances
     }
     if (held) for (const g of team) if (held & (1 << g)) for (let p = PIECES[g], e = 0; e < p.own; e++) this.#tube(p, this.tubes[g][e], p.base + p.U * p.span[e][0], p.base + p.U * p.span[e][1], g < 2 ? 0.04 : 0.02); // the legs quicker: there the binding pushes back
     // Seen from the body no piece of cloth leaps: a pose that changes at once pulls it along.

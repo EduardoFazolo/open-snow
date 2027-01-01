@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
-import { geometry } from '../src/figure.js';
+import { geometry, skier as onSkis } from '../src/figure.js';
 import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
@@ -139,4 +139,20 @@ test('the liner leaves the whole inside of the goggle lens clear', () => {
     }
   }
   g.dispose();
+});
+
+// These ranges avoid the work of drawing the very parts hidden by the
+// first person material. No visible corner or pole may be in the gap.
+test('the arms and gear visible through his eyes precede all the hidden clothing', () => {
+  const b = geometry(bytes, 'own', null, true);
+  for (const g of [b, onSkis(b)]) {
+    const { bodyEnd, trunk, arms } = g.userData, index = g.index.array, bones = g.attributes.skinIndex.array;
+    assert.ok(g.userData.gearEnd < trunk && trunk < bodyEnd);
+    for (let i = 0; i < bodyEnd; i++) {
+      const bone = bones[4 * index[i]], gear = bone <= 2 || bone >= 29, arm = (bone >= 7 && bone <= 12) || (bone >= 18 && bone <= 25);
+      assert.equal(i < trunk, gear || arm);
+      if (g === b) assert.equal(i < arms, gear);
+    }
+    g.dispose();
+  }
 });

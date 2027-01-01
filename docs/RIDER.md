@@ -88,7 +88,7 @@ What riders look like in motion (Steep's trailers; the reference films show only
 
 What makes it cloth and not clay is made in `sewn.js`, once, from numbers. The folds are short bent creases with a sharp crest and one steep side, not waves. A second picture holds crumple, which stays in a crisp fabric even when nothing squeezes it. `sew(outfit)` draws the sewing pattern on the nets as a sheet of distances (3 to 4 mm a point): from it `relief` in `shell.js` makes the groove of a seam, the double row of stitches 5 mm beside it, the small puckers across it, raised pockets and the tape and teeth of a zip. A line thinner than a pixel becomes as wide as one and as much fainter, or it would crawl. From riding distance the fine creases melt together; the folds that are left are drawn up to twice as strong (`far`), or he would look smooth again. Woven cloth throws back a part of what a smooth skin does (`gloss` in `figure.js`): with the full amount all colours lay under a pale film of sky. With the sun on the other side a thin cloth (`thin`) glows in its own colour (`through`): the lining always, his outer side only at the hems and in the hood, because elsewhere he himself is in the way.
 
-The everyday trousers are cut 26 mm wider at the thigh, 20 mm at knee and calf and 28 mm at the hem, and are 15 % too long, 55 % at the boot, so they bunch there. His seat is round and lies inside the body the jacket hangs on (the tubes of the coat); a jacket is cut closer there (`back`). As a wide box it pushed the jacket out like a tail in every deep crouch. Where trousers and seat run under the jacket the picture draws them 35 mm further away (`tucked`), so none of their folds shows through it.
+The everyday trousers add 10 mm at the thigh, 5 mm around the knee and 12 mm at the hem. Their net has 13 % spare length and 33 % over the soft boot, so it bunches there. Over a ski boot the extra gathering is smaller. His seat is round and lies inside the body the jacket hangs on (the tubes of the coat); a jacket is cut closer there (`back`). As a wide box it pushed the jacket out like a tail in every deep crouch. Where trousers and seat run under the jacket the picture draws them 35 mm further away (`tucked`), so none of their folds shows through it.
 
 ### Snow on him
 
@@ -96,7 +96,7 @@ The everyday trousers are cut 26 mm wider at the thigh, 20 mm at knee and calf a
 
 `shell.js` turns thickness into lumps of five sizes, from 11 cm down to 3 mm, each size turned another way because the shared noise lies in straight rows. Thin snow keeps to a few spots, thick snow closes over the cloth, dust thins out between. The big lumps stand off the cloth for real and change the outline.
 
-`thin.bin` holds the same model with fewer triangles (46 000 instead of 111 000 for the view from more than 2.3 m, `figure.fine`; 33 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
+`thin.bin` holds the same model with fewer triangles (about 48 000 on a board beyond `figure.fine`, 2.3 m, and 32 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
 
 Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
 
@@ -108,7 +108,7 @@ The shell uses the terrain’s `skyLight` for diffuse irradiance and the existin
 
 ## Helmet view and walking
 
-Play already calls `headless()`, `eye()` and `updateWalk()`. The interior material keeps the `ahead` uniform. When looking ahead in goggles, it discards the entire interior body, including hands and legs. Walking and looking down restore the full outfit below the collar. The draw range excludes the head, hood and collar in first person and the board and bindings on foot. The shadow override always includes the head.
+Play already calls `headless()`, `eye()` and `updateWalk()`. The interior material uses `ahead` to show sleeves, gloves and the board while riding. As he looks down, the rest of the body comes in from below. In the full list of triangles the boots and arms come before the legs and trunk. Only once the trunk is completely out of sight can the draw end before it, at `userData.trunk`. In a fall the draw can also start at `userData.arms` if the board is hidden. On skis the poles belong with his hands, so keep the first group. The draw range excludes the head, hood and collar in first person and the board and bindings on foot. The shadow override always includes the head.
 
 On foot V shows him from behind (`foot` in `src/chase.js`); then `figure.outside` draws him whole, head included.
 

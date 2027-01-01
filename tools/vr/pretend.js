@@ -4,6 +4,7 @@
 // ask `window.beat`, the one of the monitor), and every picture has a new surface that is gone afterwards.
 import { Euler, Matrix4, Quaternion, Vector3, WebGPUCoordinateSystem, WebGLCoordinateSystem } from 'three/webgpu';
 
+const dots = (n, share) => Math.round(n * share);
 export const width = 1440, height = 1584, rate = 72;
 const clock = fn => beat(fn);
 let beat = null;
@@ -48,8 +49,9 @@ class Binding {
     this.screen.configure({ device, format: this.getPreferredColorFormat(), usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
   }
   getPreferredColorFormat() { return 'rgba8unorm'; } // not the one of a Mac's window
-  createProjectionLayer({ colorFormat, textureUsage = GPUTextureUsage.RENDER_ATTACHMENT }) {
-    const { device, screen } = this;
+  createProjectionLayer({ colorFormat, textureUsage = GPUTextureUsage.RENDER_ATTACHMENT, scaleFactor = 1 }) {
+    const { device, screen } = this, width = dots(1440, scaleFactor), height = dots(1584, scaleFactor);
+    Object.assign(this.session.canvas, { width: 2 * width, height });
     const layer = { textureWidth: width, textureHeight: height, textureArrayLength: 2, fixedFoveation: null,
       next: () => device.createTexture({ label: 'headset', size: [width, height, 2], format: colorFormat, usage: textureUsage | GPUTextureUsage.COPY_SRC }) };
     this.session.present = () => {
@@ -66,14 +68,16 @@ class Binding {
     return layer;
   }
   getViewSubImage(layer, view) {
+    const { textureWidth: width, textureHeight: height } = layer;
     return { colorTexture: (layer.now ??= layer.next()), viewport: { x: 0, y: 0, width, height },
       getViewDescriptor: () => ({ dimension: '2d', baseArrayLayer: side(view), arrayLayerCount: 1 }) };
   }
 }
 class Layer {
-  constructor(session, gl) {
+  constructor(session, gl, { framebufferScaleFactor = 1 } = {}) {
     display(session, gl.canvas);
-    const w = (this.framebufferWidth = 2 * width);
+    const width = (this.width = dots(1440, framebufferScaleFactor)), height = dots(1584, framebufferScaleFactor), w = (this.framebufferWidth = gl.canvas.width = 2 * width);
+    gl.canvas.height = height;
     this.framebufferHeight = height;
     // A real layer owns a framebuffer, independent of the window's drawing buffer.
     const image = gl.createRenderbuffer();
@@ -92,7 +96,7 @@ class Layer {
     };
     session.addEventListener('end', () => { gl.deleteFramebuffer(this.framebuffer); gl.deleteRenderbuffer(image); });
   }
-  getViewport(view) { return { x: side(view) * width, y: 0, width, height }; }
+  getViewport(view) { const { width, framebufferHeight: height } = this; return { x: side(view) * width, y: 0, width, height }; }
 }
 class Session extends EventTarget {
   frameRate = rate;

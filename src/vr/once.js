@@ -4,8 +4,9 @@
 // Beside near things lies a strip only the right eye can see. There what stands behind goes on, mirrored at the edge; never the near thing.
 // He himself (body, hands, board, poles) is not in that landscape at all: a hand before the eyes would leave a hole as wide as itself. He is drawn for each eye over it, at his real distance, and so is the snow that flies.
 import { AlwaysDepth, DepthTexture, ExternalTexture, FloatType, HalfFloatType, LinearSRGBColorSpace, Matrix4, Mesh, NearestFilter, NodeMaterial, NoToneMapping, PerspectiveCamera, PlaneGeometry, RedFormat, RenderPipeline, RenderTarget, Scene, Vector2, Vector3 } from 'three/webgpu';
-import { Fn, positionGeometry, screenCoordinate, texture, uniform, vec4, wgslFn } from 'three/tsl';
+import { Fn, If, ivec2, positionGeometry, screenCoordinate, texture, uniform, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { Kept, compute } from '../wobble/glints.js';
+import { free, hold } from '../warm.js';
 import { project } from './lenses.js';
 
 const MORE = 0.03; // what is near lies farther out in the other eye: so much more is painted there, as the tangent of an angle
@@ -72,6 +73,7 @@ export class Once {
     this.first = compute(device, 'nearest', near);
     this.seen = new RenderTarget(1, 1, { type: HalfFloatType, samples: 4, depthTexture: Object.assign(new DepthTexture(1, 1), { type: FloatType }) });
     this.seen.texture.name = 'one eye';
+    this.seen.storeMultisampledColorBuffer = false; // only the mean of the four looks is wanted
     const at = (this.at = { size: uniform(new Vector2(1, 1)), to: uniform(new Matrix4()), jitter: uniform(new Vector2()), same: uniform(0) });
     this.known = texture(aa._resolveRenderTarget.texture);
     this.deep = texture(game.view.deep);
@@ -86,7 +88,9 @@ export class Once {
       found = find({ at: screenCoordinate.xy, size, to, jitter, same, depth: this.deep, tiles: this.tiles }).toVar();
     Object.assign(m, { name: 'landscape of one eye', depthFunc: AlwaysDepth, vertexNode: vec4(positionGeometry.xy, 1, 1), depthNode: found.z, fragmentNode: Fn(() => {
       const on = this.lies.picture.sample(found.xy).toVar();
-      return vec4(enlarge(found.xy).mul(on.a.oneMinus()).add(on.rgb), 1);
+      const own = vec3(0).toVar();
+      If(same.greaterThan(0.5), () => own.assign(this.known.load(ivec2(found.xy.mul(vec2(this.known.size())))).rgb)).Else(() => own.assign(enlarge(found.xy))); // dot for dot
+      return vec4(own.mul(on.a.oneMinus()).add(on.rgb), 1);
     })() });
     this.near = new Scene();
     this.sheet = Object.assign(new Mesh(new PlaneGeometry(2, 2), m), { frustumCulled: false, renderOrder: -1e6 });
@@ -116,8 +120,9 @@ export class Once {
         most[0] = Math.min(most[0], u); most[1] = Math.max(most[1], u); most[2] = Math.min(most[2], v); most[3] = Math.max(most[3], v);
       }
     }
-    for (let i = 0; i < 4; i++) if (most[i] !== side[i]) most[i] += SIDES[i & 1] * MORE;
-    const dx = (side[1] - side[0]) / size.x, dy = (side[3] - side[2]) / size.y, more = n => Math.max(0, Math.ceil(n - 0.01)),
+    // Rounded: the turn of the head leaves a breath in the last digits, and a dot more or less makes every picture anew.
+    for (let i = 0; i < 4; i++) most[i] = Math.abs(most[i] - side[i]) > 1e-3 ? Math.round((most[i] + SIDES[i & 1] * MORE) * 1e3) / 1e3 : side[i];
+    const dx = (side[1] - side[0]) / size.x, dy = (side[3] - side[2]) / size.y, more = n => Math.max(0, Math.ceil(n - 0.1)),
       l = more((side[0] - most[0]) / dx), r = more((most[1] - side[1]) / dx), down = more((side[2] - most[2]) / dy), up = more((most[3] - side[3]) / dy);
     wide.set(size.x + l + r, size.y + down + up);
     const x0 = side[0] - l * dx, x1 = side[1] + r * dx, y0 = side[2] - down * dy, y1 = side[3] + up * dy, p = lens.copy(left.projectionMatrix).elements;
@@ -170,19 +175,22 @@ export class Once {
     pass.end();
     device.queue.submit([e.finish()]);
   }
-  /** One eye: its landscape, he himself, and what flies. */
-  look(eye, first) {
+  /** One eye: its landscape, he himself, and what flies. dry: only asked for, and then everything he may have on him later too (the wings, the snow in his hands). */
+  look(eye, first, dry) {
     const { game, hooks, at, near, seen, size } = this, { renderer } = game, { newSnow } = hooks, { toneMapping, outputColorSpace } = renderer, target = renderer.getRenderTarget();
     seen.setSize(size.x, size.y);
     at.size.value.copy(size);
     at.same.value = +first;
     at.to.value.multiplyMatrices(this.eye.matrixWorldInverse, eye.matrixWorld).premultiply(this.eye.projectionMatrix).multiply(eye.projectionMatrixInverse); // in double precision: these are kilometres
     near.add(...hooks.light, ...hooks.near);
+    const later = dry ? [...hooks.near.slice(1), ...(game.play.hands.things?.meshes ?? [])].map(o => [o, o.visible]) : [];
+    for (const [o] of later) hold(o);
     Object.assign(renderer, { toneMapping: NoToneMapping, outputColorSpace: LinearSRGBColorSpace });
     try {
       renderer.setRenderTarget(seen);
       renderer.render(near, eye);
     } finally {
+      for (const o of later) free(...o);
       renderer.setRenderTarget(target);
       Object.assign(renderer, { toneMapping, outputColorSpace });
       game.view.scene.add(...hooks.light, ...hooks.near);

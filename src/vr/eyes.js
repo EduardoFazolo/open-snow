@@ -215,7 +215,7 @@ export class Eyes {
         if (once) {
           at(eye);
           powder.each = allowance;
-          once.look(eye, eye === looking[0]);
+          once.look(eye, eye === looking[0], dry);
           screen.draw(eye.image, () => once.show(), () => this.words(eye, dry), dry);
           next = Math.min(next, powder.each);
           eye.image = null;

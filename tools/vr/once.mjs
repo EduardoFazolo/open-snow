@@ -45,7 +45,7 @@ try {
       renderer.frameAutoUpdate = false;
       const eyes = (window.eyes = new Eyes(g, g.stereo, display(renderer, session, !!globalThis.XRGPUBinding, scale)));
       window.finish = async () => { eyes.dispose(); await session.end(); };
-      const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), both = canvas(2 * 1440, 1584), k = both.getContext('2d', { willReadFrequently: true });
+      const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), both = canvas(2 * W, H), k = both.getContext('2d', { willReadFrequently: true });
       const jpg = (c, q = 0.95) => c.toDataURL('image/jpeg', q).split(',')[1], dt = 1 / 72;
       // the middle of 3 by 3 dots: what one sees of a single dot is next to nothing
       const soft = ({ data: d, width: w, height: h }) => {
@@ -93,25 +93,25 @@ try {
           const n = i - many + 10;
           if (n >= 0) {
             k.drawImage(session.canvas, 0, 0);
-            strip.drawImage(both, 1440 + at[0] * 1440, at[1] * 1584, 400, 400, (n % 5) * 400, (n / 5 | 0) * 400, 400, 400);
-            if (n > 6) last.push(soft(k.getImageData(1440, 0, 1440, 1584)));
+            strip.drawImage(both, W + at[0] * W, at[1] * H, 400, 400, (n % 5) * 400, (n / 5 | 0) * 400, 400, 400);
+            if (n > 6) last.push(soft(k.getImageData(W, 0, W, H)));
           }
           await renderer.backend.device.queue.onSubmittedWorkDone();
         }
         // off and on again within three pictures: that is no movement
         let restless = 0;
         for (let i = 0; i < last[0].length; i += 3) if (apart(last[0], last[1], i) > 12 && apart(last[1], last[2], i) > 12 && apart(last[0], last[2], i) < 6) restless++;
-        const size = 1440 * 1584, answer = { restless: +(100 * restless / size).toFixed(3), ten: jpg(ten), him: cam.position.toArray() };
+        const size = W * H, answer = { restless: +(100 * restless / size).toFixed(3), ten: jpg(ten), him: cam.position.toArray() };
         if (!known) return { ...answer, pair: both.toDataURL('image/png').split(',')[1] };
-        const old = canvas(2880, 1584), ok = old.getContext('2d', { willReadFrequently: true }), photo = new Image();
+        const old = canvas(2 * W, H), ok = old.getContext('2d', { willReadFrequently: true }), photo = new Image();
         photo.src = 'data:image/png;base64,' + known;
         await photo.decode();
         ok.drawImage(photo, 0, 0);
-        const sheet = canvas(1440, 3 * 1584), sk = sheet.getContext('2d'), off = {};
-        sk.drawImage(old, -1440, 0);
-        sk.drawImage(both, -1440, 1584);
-        for (const [name, x0] of [['left', 0], ['right', 1440]]) {
-          const a = soft(ok.getImageData(x0, 0, 1440, 1584)), b = soft(k.getImageData(x0, 0, 1440, 1584)), red = sk.createImageData(1440, 1584);
+        const sheet = canvas(W, 3 * H), sk = sheet.getContext('2d'), off = {};
+        sk.drawImage(old, -W, 0);
+        sk.drawImage(both, -W, H);
+        for (const [name, x0] of [['left', 0], ['right', W]]) {
+          const a = soft(ok.getImageData(x0, 0, W, H)), b = soft(k.getImageData(x0, 0, W, H)), red = sk.createImageData(W, H);
           let n = 0, sum = 0;
           for (let i = 0, j = 0; i < a.length; i += 3, j += 4) {
             const e = apart(a, b, i), much = e > 12;
@@ -119,7 +119,7 @@ try {
             red.data.set(much ? [255, 90 - Math.min(90, e), 60, 255] : [b[i] * 0.35, b[i + 1] * 0.35, b[i + 2] * 0.35, 255], j);
           }
           off[name] = [+(100 * n / size).toFixed(2), +(sum / size).toFixed(2)];
-          if (name === 'right') sk.putImageData(red, 0, 2 * 1584);
+          if (name === 'right') sk.putImageData(red, 0, 2 * H);
         }
         return { ...answer, off, sheet: jpg(sheet), pair: jpg(both) };
       };

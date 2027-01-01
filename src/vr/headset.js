@@ -139,7 +139,7 @@ function enter(game, hooks, session, space, screen, told) {
   ui.el.inert = true;
   play.input.clear();
   riding = ride(game);
-  eyes = new Eyes(game, hooks, screen);
+  eyes = vr.eyes = new Eyes(game, hooks, screen);
   if (pace) game.sharp(pace.share);
   function leave() {
     if (!vr.on) return;

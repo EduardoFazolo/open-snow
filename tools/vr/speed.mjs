@@ -5,6 +5,8 @@
 // Chrome limits animation frames on a motionless page to about 62 FPS even uncapped.
 // RIM=1 compares the ordinary resting ground to the one with a softer threshold at
 // the rim, by turns at the very same size. FLAT=1 is a single 1920 x 1080 view.
+// WORN=1: as the browser inside a headset. TWICE=1 compares both eyes painted to one landscape for both (src/vr/once.js), by turns in the same ride, and to a single eye painted alone.
+// STOP=1: he rides and stops hard all the time, with the snow that throws in the air.
 import puppeteer from '../chrome.mjs';
 import { clock } from '../check/clock.mjs';
 import { riding } from '../check/way.mjs';
@@ -50,8 +52,9 @@ try {
     if (!env.FLAT) await p.waitForFunction('game.vr?.on', { timeout: 5000, polling: 50 }), await p.evaluate(() => navigator.xr.session.ready(game.vr));
     const shares = configs ?? [await p.evaluate(() => game.size.scene)];
     if (env.RIM) shares.push(shares[0]);
+    if (env.TWICE) shares.push(shares[0], shares[0]);
     for (const place of places.split(',')) {
-      const result = await p.evaluate(async (where, shares, rounds, profile, flat, rim) => {
+      const result = await p.evaluate(async (where, shares, rounds, profile, flat, rim, twice, stop) => {
         const g = game, s = !flat && navigator.xr.session, Q = g.renderer.backend.device.queue, C = window.clock, path = WAY(where);
         g.setHour(13);
         g.play.start(...path[0], Math.atan2(path[1][0] - path[0][0], path[0][1] - path[1][1]), 60 / 3.6);
@@ -62,7 +65,10 @@ try {
         }
         const sent = [], all = [], blocks = shares.map(() => []);
         let i = 0, count = 0;
+        const eyes = g.vr?.eyes, once = eyes?.once, draw = eyes?.draw;
+        if (twice && !once) throw Error('No single landscape to compare: WORN=1, or QUERY="&twice=0"');
         const one = async block => {
+          if (stop) Object.assign(g.play.rider.input, i % 90 < 45 ? { tuck: 1, brake: 0, steer: 0 } : { tuck: 0, brake: 1, steer: 0.6 });
           await new Promise(window.beat ?? requestAnimationFrame);
           if (sent.length > 2) await sent.shift();
           const t = performance.now();
@@ -97,27 +103,34 @@ try {
             normalRest.visible = !index;
             g.terrain.rest.visible = !!index;
           }
+          if (twice) {
+            eyes.once = index === 1 ? once : null;
+            eyes.draw = index === 2 ? (pose, ...rest) => draw.call(eyes, { transform: pose.transform, views: pose.views.slice(0, 1) }, ...rest) : draw;
+          }
           await part(12);
           blocks[index].push(await part(24));
         }
+        if (twice) eyes.once = once, delete eyes.draw;
         await Promise.all([...sent, ...C.busy]);
         const timed = C.added(all.flatMap(b => b.gpu));
         C.sound(timed);
         const passes = {};
-        if (profile) for (const sample of C.sound(blocks[0].flatMap(b => b.gpu))) {
+        let many = 0;
+        if (profile) for (const sample of C.sound(blocks[twice ? 1 : 0].flatMap(b => b.gpu))) {
+          many++;
           for (const [name, cost] of Object.entries(sample.passes)) passes[name] = (passes[name] ?? 0) + cost;
         }
         const total = Object.values(passes).reduce((a, v) => a + v, 0);
         return {
           count, parts: g.vr?.parts.length ?? 0, share: g.size.share,
-          passes: Object.entries(passes).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => Math.round(1000 * v / total) / 10 + '% ' + k),
+          passes: Object.entries(passes).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => Math.round(1000 * v / total) / 10 + '% ' + (v / many).toFixed(3) + ' ms ' + k),
           blocks: blocks.map(list => list.map(({ page, gpu, wall }) => ({ wall, page, gpu: C.sound(gpu).map(t => t.own) }))),
         };
-      }, place, shares, +(env.ROUNDS ?? 3), !!env.PROFILE, !!env.FLAT, !!env.RIM);
+      }, place, shares, +(env.ROUNDS ?? 3), !!env.PROFILE, !!env.FLAT, !!env.RIM, !!env.TWICE, !!env.STOP);
       for (const [i, blocks] of result.blocks.entries()) {
         const chip = blocks.filter(b => b.gpu.length > 6).map(b => median(b.gpu));
         const pixels = Math.round((env.FLAT ? 1920 : 1440) * shares[i] * result.share) + 'x' + Math.round((env.FLAT ? 1080 : 1584) * shares[i] * result.share);
-        console.log(env.FLAT ? 'flat' : env.GL ? 'GL' : 'GPU', level, place, env.RIM ? (i ? 'rim' : 'plain') : '', shares[i], pixels, 'FPS', fps(blocks.map(b => b.wall)),
+        console.log(env.FLAT ? 'flat' : env.GL ? 'GL' : 'GPU', level, place, env.RIM ? (i ? 'rim' : 'plain') : env.TWICE ? ['twice', 'once', 'one eye alone'][i] : '', shares[i], pixels, 'FPS', fps(blocks.map(b => b.wall)),
           'page', fps(blocks.map(b => median(b.page))), 'GPU', chip.length ? fps(chip) : env.PLAIN ? 'off' : 'busy',
           'full clock', chip.length + '/' + blocks.length, 'passes', result.count, 'ride parts', result.parts);
         if (result.count >= 127) throw Error('GPU clock ran out of queries');
@@ -127,6 +140,7 @@ try {
     if (!env.FLAT) await p.evaluate(() => game.vr.end());
     await p.close();
   }
+  for (let i = errors.length; i--; ) if (/ERR_CACHE/.test(errors[i])) errors.splice(i, 1); // the browser's own store was busy, it asked again
   if (errors.length) throw Error(errors.slice(0, 3).join('\n'));
 } finally { await browser.close(); }
 process.exit(0);

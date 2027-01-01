@@ -69,7 +69,14 @@ const player = () => {
     g.ui.show('ride');
     P.manual = true;
     P.time = g.resort.time = 100; dice(); // the same snow flies on both sides
-    if (P.wear && P.gear !== (wear ?? 'board')) P.wear(wear ?? 'board');
+    const sport = wear ?? 'board';
+    if (P.wear && P.gear !== sport) {
+      // He cannot take off a board at speed. A refused change once
+      // counted the last run on the board as a run on skis.
+      P.start(R.pos.x, R.pos.z, 0, 0);
+      P.wear(sport);
+      if (P.gear !== sport) throw Error(`wanted ${sport}, still on ${P.gear}`);
+    }
     if (P.first !== (name === 'eyes')) P.toggleView();
     const hour = at?.[3] ?? (name === 'night' ? 20.5 : name === 'slope' ? 16.4 : 12.5); g.setHour(hour);
     i = 0; free = null;

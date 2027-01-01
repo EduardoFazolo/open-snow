@@ -10,9 +10,9 @@
 // 75: too much else was going on to tell. Try again when the computer is quiet.
 import puppeteer from '../chrome.mjs';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { clock, pairedRatios } from './clock.mjs';
 import { SEATS, kinds, listen, seat } from './seats.mjs';
@@ -32,7 +32,9 @@ let server;
 /** The version it is measured against, on a port of its own. */
 async function live() {
   if (env.OLD) return +env.OLD;
-  const dir = join(realpathSync(tmpdir()), 'snow-trip-gate');
+  // Never in the system's folder for temporary things: a Mac clears that every night of what was long untouched, and borrowed files are as old as their originals.
+  const home = env.XDG_CACHE_HOME || join(homedir(), '.cache'), dir = join(home, 'snow-trip-gate');
+  mkdirSync(home, { recursive: true });
   git('worktree', 'prune');
   if (existsSync(join(dir, '.git'))) git('-C', dir, 'checkout', '-q', '--force', '--detach', git('rev-parse', base));
   else rmSync(dir, { recursive: true, force: true }), git('worktree', 'add', '-q', '--detach', dir, base);

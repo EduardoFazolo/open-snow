@@ -63,7 +63,7 @@ await p.waitForFunction('!game.ui.sight.on');
 await rest(400);
 let s;
 if (part !== 2) {
-await wheel('suit', ['a', 's']);
+await wheel('suit', ['a']);
 await wait(500);
 await pic('suit');
 s = await run();
@@ -122,7 +122,7 @@ check('and he comes down on his feet', s?.walking && !s.falling, { ...s, crash: 
 await wait(300);
 await pic('stands');
 await wait(1200);
-await wheel('board', ['d', 's']);
+await wheel('board', ['d']);
 await wait(500);
 await k.down('w');
 await wait(3500);
@@ -132,7 +132,7 @@ check('the board is under him and runs', s.gear === 'board' && s.v > 1.5, s);
 await pic('board');
 await k.down('ArrowDown');
 await until(s => s.v < 1, 6000);
-await wheel('suit', ['a', 's']); // on a hill he stands only as long as he brakes
+await wheel('suit', ['a']); // on a hill he stands only as long as he brakes
 await k.up('ArrowDown');
 await k.press('Tab', { delay: 60 });
 await wait(300);
@@ -140,7 +140,7 @@ s = await now();
 check('one key takes him back to the edge', Math.hypot(s.x - ex, s.z - ez) < 25 && s.walking, s);
 }
 if (part !== 1) {
-if (part === 2) await wheel('suit', ['a', 's']);
+if (part === 2) await wheel('suit', ['a']);
 s = await run();
 await k.down('w');
 s = await until(s => s.falling, 25000);
@@ -153,10 +153,10 @@ await wait(300);
 s = await now();
 check('and one key takes him back up', s.walking && !s.falling && Math.hypot(s.x - ex, s.z - ez) < 25, s);
 // On the board over the same edge, and into the suit while he is in the air.
-await wheel('board', ['d', 's']);
+await wheel('board', ['d']);
 await p.evaluate(([x, z, a]) => game.play.start(x, z, a, 13), [ex - 2 * Math.sin(a), ez + 2 * Math.cos(a), a]);
 await until(s => s.off > 0.25, 6000);
-await wheel('suit', ['a', 's']);
+await wheel('suit', ['a']);
 s = await until(s => s.flying && s.stage === 'fly', 2500);
 check('off the board in the air he flies', !!s, s ?? (await now()));
 await wait(500);

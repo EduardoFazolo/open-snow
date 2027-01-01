@@ -102,6 +102,8 @@ The shader turns thickness into lumps of five sizes, from 11 cm down to 3 mm, ea
 
 After grouping the shadow triangles, the bake joins rigid corners with identical positions, bones and weights within each range. The sun sees a silhouette, so the two sides of a painted seam can share a corner here. The index order of each triangle stays the same. Leave cloth and gloves out of this step because their cut can change with the outfit.
 
+The sun camera writes a solid red silhouette into a single 8-bit channel at 1024 × 1024. The ground and the frames in between sample only that channel. Keep all six levels, down to 32 × 32. The override explicitly disables blending. A material can pass its transparency to the override, and blending by source alpha would need a component that this output lacks.
+
 The ski bindings and the blocks under each boot are identical at both distances. The two lists share those corners. Including the camera, bindings, boots, skis and poles, both sports together use 65,381 corners. Each draw can address them with 16-bit indices. The loader falls back to 32 bits for a larger rig. The fit test checks the limit on all three skis.
 
 After the cut, keep eight floats for the position, normal and UV. Shade and the rig in the file have already been used. Each joint index fits in a byte. An explicitly strided `uint8x4` keeps four of them in one word on WebGPU. A plain integer attribute is widened to four words by three.js r188. All four weights stay at full precision. The four vertex buffers together take 88 bytes per corner.

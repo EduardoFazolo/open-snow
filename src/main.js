@@ -167,7 +167,10 @@ const SHUTTER = 1 / 1000, // seconds: whatever flies is a dot in the picture, no
 const scene = new THREE.Scene(),
   cam = new THREE.PerspectiveCamera(60, 1, 0.1, 90000);
 const tracks = { wobble: newSnow, worked: null }, // the snow, and what hands have shaped of it
+  // Terrain, snow in his hands and the frames in between all read the same
+  // red silhouette. Keep all six levels at the same size and precision.
   caster = new THREE.RenderTarget(1024, 1024, {
+    format: THREE.RedFormat,
     depthBuffer: false,
     magFilter: THREE.LinearFilter,
     minFilter: THREE.LinearMipmapLinearFilter,
@@ -489,7 +492,9 @@ relight(true);
 scene.add(sunLight, sunLight.target, fill);
 // The rider's silhouette seen from the sun, dropped onto the snow as a shadow.
 const sunCam = new THREE.OrthographicCamera(-2.5, 2.5, 2.5, -2.5, 0.1, 40),
-  ink = new THREE.MeshBasicNodeMaterial({ color: 0xff0000, side: THREE.DoubleSide, fog: false }),
+  // The override can inherit transparency. Solid ink needs no source
+  // alpha, and the one-channel fragment output cannot supply it.
+  ink = new THREE.MeshBasicNodeMaterial({ color: 0xff0000, side: THREE.DoubleSide, fog: false, blending: THREE.NoBlending }),
   shadowScene = new THREE.Scene(),
   bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
 shadowScene.background = new THREE.Color(0);

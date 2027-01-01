@@ -90,3 +90,13 @@ test('on the way up over the mountain nothing is missing in any picture, however
     }
   }
 });
+
+test('where the ground in front hides even the highest mountain, nobody looks what stands behind it, and the skyline is the same', () => {
+  const t = new FarTiles(world()), all = new FarTiles(world()), land = (x, z) => 300 * Math.sin(x / 700) + 500 * Math.cos(z / 1900) + (Math.hypot(x, z) > 20000 ? 700 : 0);
+  let looked = 0;
+  t.peak = 1500;
+  all.peak = Infinity;
+  for (let i = 0; i < 80; i++) t.horizon((x, z) => (looked++, land(x, z)), i * 0.3, -400, i * 0.1), all.horizon(land, i * 0.3, -400, i * 0.1);
+  assert.deepEqual(t.rise, all.rise);
+  assert.ok(looked < 0.8 * 110 * (720 + 79 * 29), `${looked} questions`);
+});

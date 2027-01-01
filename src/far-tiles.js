@@ -30,6 +30,7 @@ export class FarTiles {
       o += n * n * 6;
       return a;
     });
+    this.peak = this.level[0].low.reduce((m, v, i) => (i % 3 === 2 ? Math.max(m, v / 2) : m), 0) + 50; // nothing stands higher, with today's snow on it
   }
   /** The skyline all round as seen from the eye, a few directions per frame: for each direction, how high the ground rises up to every
       distance. A tile below the skyline in front of it is hidden, and in mountains most of them are.
@@ -48,19 +49,23 @@ export class FarTiles {
     this.wasY = y;
     this.wasZ = z;
     for (let r; this.known && this.went - this.when[(r = (this.turn + 1 + RAYS - this.known) % RAYS)] > LONG; this.known--) this.rise.fill(OPEN, r * RINGS, (r + 1) * RINGS);
-    // So many that the round is done within half of that way, if that can be: all of them at one go would stop the picture for 10 ms or more. In fast flight there is no use in looking.
-    let rays = first ? RAYS : step > LONG / 4 ? 0 : Math.min(AT_ONCE, Math.max(this.known < RAYS ? AT_ONCE : 0, Math.ceil((step * 2 * RAYS) / LONG)));
+    // So many that the round is done within 8 m of that way, if that can be: all of them at one go would stop the picture for 10 ms or more. In fast flight there is no use in looking.
+    let rays = first ? RAYS : step > LONG / 4 ? 0 : Math.min(AT_ONCE, Math.max(this.known < RAYS ? AT_ONCE : 0, Math.ceil((step * 1.25 * RAYS) / LONG)));
     for (; rays > 0; rays--) {
       const r = (this.turn = (this.turn + 1) % RAYS),
         a = (r / RAYS) * 2 * Math.PI,
         sx = Math.sin(a),
-        sz = -Math.cos(a);
-      let top = OPEN;
-      for (let k = 0; k < RINGS; k++) {
+        sz = -Math.cos(a),
+        o = r * RINGS;
+      let top = OPEN,
+        k = 0;
+      for (; k < RINGS; k++) {
         const d = FAR[k];
+        if (top * d > this.peak - y && top > 0) break; // behind this even the highest mountain is hidden: no need to look how high it is
         top = Math.max(top, (height(x + sx * d, z + sz * d) - LOW[k] - y) / d);
-        this.rise[r * RINGS + k] = top;
+        this.rise[o + k] = top;
       }
+      this.rise.fill(top, o + k, o + RINGS);
       this.when[r] = this.went;
       if (this.known < RAYS) this.known++;
     }

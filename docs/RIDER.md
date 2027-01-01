@@ -96,7 +96,7 @@ The everyday trousers add 10 mm at the thigh, 5 mm around the knee and 12 mm at 
 
 `shell.js` turns thickness into lumps of five sizes, from 11 cm down to 3 mm, each size turned another way because the shared noise lies in straight rows. Thin snow keeps to a few spots, thick snow closes over the cloth, dust thins out between. The big lumps stand off the cloth for real and change the outline.
 
-`thin.bin` holds the same model with fewer triangles (about 48 000 on a board beyond `figure.fine`, 2.3 m, and 32 000 for the shadow). It uses the same corners, only the list of triangles differs. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
+`thin.bin` holds the same model with fewer triangles (about 48 000 on a board beyond `figure.fine`, 2.3 m, and 32 000 for the shadow). It uses the same corners, only the list of triangles differs. After thinning, each of the six lists is put in groups of up to 64 corners and 96 triangles. Nearby triangles reuse the bones and cloth read for the same corner. The groups cost nothing at load time and still draw in one pass. Bake it again with `node tools/rider/thin.mjs` after any change of `shell.bin`, `outfit.js` or the shape of the nets; one list serves every outfit.
 
 The ski bindings and the blocks under each boot are identical at both distances. The two lists share those corners. Including the camera, bindings, boots, skis and poles, both sports together use 65,381 corners. Each draw can address them with 16-bit indices. The loader falls back to 32 bits for a larger rig. The fit test checks the limit on all three skis.
 

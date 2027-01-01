@@ -5,17 +5,33 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import './headless.mjs';
 const { geometry } = await import('../../src/figure.js');
 const { MeshoptSimplifier: M } = await import('three/addons/libs/meshopt_simplifier.module.js');
-await M.ready;
+const { MeshoptClusterizer: C } = await import('three/addons/libs/meshopt_clusterizer.module.js');
+await Promise.all([M.ready, C.ready]);
+
+// Keep triangles which share a corner close together in the draw. Otherwise
+// the chip can have to skin the same corner and read the cloth there again.
+// Keep the six ranges separate and expand each cluster in its original winding.
+function nearby(index, xyz) {
+  const groups = C.buildMeshlets(index, xyz, 3, 64, 96, 0);
+  let write = 0;
+  for (let i = 0; i < groups.meshletCount; i++) {
+    const { vertices, triangles } = C.extractMeshlet(groups, i);
+    for (const v of triangles) index[write++] = vertices[v];
+  }
+  if (write !== index.length) throw new Error('lost a triangle while grouping the rider');
+}
+
 const file = readFileSync('public/rider/shell.bin'), bytes = file.buffer.slice(file.byteOffset, file.byteOffset + file.length), fine = +(process.argv[2] ?? 3) / 1000;
 const heads = [], all = [], name = 'own';
 {
   const g = geometry(bytes, name), n = g.attributes.position.count, [, gearEnd, bodyEnd, headEnd] = g.userData.runs[0], index = Uint32Array.from(g.index.array.subarray(0, headEnd));
   const at = new Float32Array(3 * n), more = new Float32Array(5 * n), lock = new Uint8Array(n), { position: P, normal: N, uv, net } = g.attributes;
-  const cloth = net.data.array, size = net.data.stride;
+  const cloth = net.data.array, size = net.data.stride, xyz = new Float32Array(3 * n);
   for (let i = 0; i < n; i++) {
     const c = cloth[size * i + 6], w = cloth[size * i + 9], part = Math.abs(cloth[size * i + 8]), y = P.getY(i);
     // The cloth will bend here, so it keeps corners every few centimetres: it is thinned out as if it lay in waves.
     const wave = part > 0.01 ? 0.0045 * (Math.sin((y * 2 * Math.PI) / 0.05) + Math.sin(((c - 1.5) * w * 2 * Math.PI) / 0.05)) : 0;
+    xyz.set([P.getX(i), y, P.getZ(i)], 3 * i);
     at.set([P.getX(i) + N.getX(i) * wave, y + N.getY(i) * wave, P.getZ(i) + N.getZ(i) * wave], 3 * i);
     more.set([N.getX(i), N.getY(i), N.getZ(i), uv.getX(i), uv.getY(i)], 5 * i);
   }
@@ -32,6 +48,7 @@ const heads = [], all = [], name = 'own';
   for (const [error, weight] of [[fine, 0.006], [0.008, 0]])
     for (const [k, [a, b]] of parts.entries()) {
       const [out, off] = M.simplifyWithAttributes(index.slice(a, b), at, 3, more, 5, [weight, weight, weight, weight * 3, weight * 3], lock, 0, k === 2 && weight ? error / 3 : error, ['LockBorder', 'ErrorAbsolute', 'Prune']);
+      nearby(out, xyz);
       counts.push(out.length), all.push(out);
       console.log(name, 'error', error, a, b, (b - a) / 3, '->', out.length / 3, off.toFixed(4));
     }

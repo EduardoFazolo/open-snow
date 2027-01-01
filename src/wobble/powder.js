@@ -3,11 +3,14 @@ import { numbers, picture } from './job.js';
 import { Program, over } from './airborne.js';
 import { ZERO } from './field.js';
 import * as W from './powder.wgsl.js';
+import * as B from './bits.wgsl.js';
 // The snow that is thrown (see powder.wgsl.js): handfuls of crumbs, some of them only dust, and clots. Each remembers where, when and how fast it started; its way follows from that.
 // throw.js throws them. Here they are kept in two rings, put in order for the eye, and get their light and their shadow.
-const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8; // seconds after which nothing flies any more
+const TU = globalThis.GPUTextureUsage, BU = globalThis.GPUBufferUsage, HOME = 128, AIRBORNE = 2.8, // seconds after which nothing flies any more
+  FULL = 600, // so many handfuls near his eyes show all of their crumbs
+  ENDS = 0.5, RUNS = 3.2; // seconds after a handful has come down in which some of its crumbs are still on their way, and for which it runs down a hill
 export const HANDFULS = 16384, LYING = 1300, CLOTS = 3000, SUN = 128, CAST = 128, SLICES = 2048, REACH = 41, // metres to which they are put in order
-  MOST = 3.5; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
+  MOST = 1.2; // pictures full of flying snow, one behind the other: what the graphics chip may spend on it
 const wrapped = (x, n) => ((x % n) + n) % n, sinks = heavy => 9.81 * heavy * Math.min(1, heavy / 0.3);
 /** Where a handful is after t seconds, as `flown` in powder.wgsl.js: air brakes it, it falls, the wind takes it along. */
 export function flown(s, v, wind, t, heavy, out = [0, 0, 0]) {
@@ -45,6 +48,7 @@ export class Powder {
     this.P = {
       flyHandfuls: job('flyHandfuls'), flyClots: job('flyClots'), flyGrains: job('flyGrains'), cast: job('cast'), drawShades: drawn('drawShades', over), drawClots: drawn('drawClots', solid),
       drawHandfuls: drawn('drawHandfuls', behind), drawGrains: drawn('drawGrains', behind),
+      flyBits: new Program(device, 'powder flyBits', B.flyBits), drawBits: new Program(device, 'powder drawBits', B.drawBits, (m, l) => ({ ...solid(m, l), primitive: { topology: 'triangle-list' } })),
       fromSun: drawn('fromSun', (m, l) => { const { depthStencil, ...p } = over(m, l); return { ...p, fragment: { ...p.fragment, targets: [{ format: 'rgba16float', blend: { color: adds, alpha: adds } }] } }; }),
     };
     this.round = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
@@ -55,7 +59,8 @@ export class Powder {
     for (const k of [this.handfuls, this.clots]) device.queue.writeBuffer(k.start, 0, k.s);
     this.order = list(HANDFULS * 2, 4); this.inOrder = new Uint32Array(HANDFULS * 2); this.flying = new Uint32Array(HANDFULS); this.shown = new Uint32Array(HANDFULS); this.lying = new Uint32Array(HANDFULS); this.where = new Float32Array(HANDFULS * 3); this.far = new Float32Array(HANDFULS);
     { const e = device.createCommandEncoder(), pass = e.beginComputePass({ label: 'crumbs' }); for (const n of ['crumbs', 'folds']) { job(n).use(pass, [T[n]]); const groups = (n === 'crumbs' ? 512 : 128) / 8; pass.dispatchWorkgroups(groups, groups); } pass.end(); device.queue.submit([e.finish()]); }
-    this.grains = list(W.SEEN, 32); this.todo = device.createBuffer({ size: 16, usage: BU.STORAGE | BU.INDIRECT | BU.COPY_DST });
+    const many = () => device.createBuffer({ size: 16, usage: BU.STORAGE | BU.INDIRECT | BU.COPY_DST }); this.grains = list(W.SEEN, 32); this.todo = many();
+    this.bits = list(B.ROOM, 32); this.bitten = many(); this.close = list(HANDFULS, 4); this.closest = new Uint32Array(HANDFULS); this.after = new Uint32Array(HANDFULS);
     this.home = new THREE.Vector2(0, 0);
     this.now = { corner: new THREE.Vector3(), size: 0 }; // the square of snow their shadow falls on
     this.box = [0, 0, 0];
@@ -64,6 +69,9 @@ export class Powder {
   gust = 0.5;
   up = 0; // how many fly
   some = 0; // how many are drawn
+  near = 0; // how many are so close that their crumbs are blocks of their own
+  coarse = 1; // how much larger its fine ones are because there are so many handfuls
+  ends = 0; // how many have just come down or run down the hill: some of their crumbs still move
   young = 0; // out of how many of the newest grains still fly
   get started() { return this.up > 0; }
   get flies() { return this.clock - Math.max(this.handfuls.last, this.clots.last) < W.LIES; }
@@ -83,10 +91,11 @@ export class Powder {
   }
   /** Where each of them is now, and which fly. The graphics chip knows where the snow is and lets them lie down; here only the order and the squares follow from it. */
   #follow(o) {
-    const { s, v, h, until, next, most } = this.handfuls, { where, flying, lying, f } = this, wind = [f[40], 0, f[42]], from = [0, 0, 0], way = [0, 0, 0], at = [0, 0, 0], ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = 0;
+    const { s, v, h, until, next, most } = this.handfuls, { where, flying, lying, f } = this, wind = [f[40], 0, f[42]], from = [0, 0, 0], way = [0, 0, 0], at = [0, 0, 0], ax = o.at.x - this.home.x, az = o.at.z - this.home.y; this.up = this.down = this.young = this.ends = 0;
     for (let j = 1, k = next, { clock } = this; j <= most; j++) { // a minute of snow lies here, a thousand handfuls and more: no work for what is too far to count
       k = k ? k - 1 : most - 1; const i = k * 4, age = clock - s[i + 3]; if (age > W.LIES) break; if (age < W.FLY) this.young = j; const x = s[i] - ax, z = s[i + 2] - az, far2 = x * x + z * z, near = far2 < 3600;
       if (age < until[k]) { from[0] = s[i]; from[1] = s[i + 1]; from[2] = s[i + 2]; way[0] = v[i]; way[1] = v[i + 1]; way[2] = v[i + 2]; flown(from, way, wind, Math.max(0, age), Math.floor(v[i + 3]) * 0.01, at); where[k * 3] = at[0]; where[k * 3 + 1] = at[1]; where[k * 3 + 2] = at[2]; if (near) flying[this.up++] = k; }
+      else if (far2 < 900 && h[i + 2] > 0 && age < until[k] + (h[i + 3] < 0 ? RUNS : ENDS)) this.after[this.ends++] = k;
       if (age > 0.03 && far2 < 576 && h[i + 2] > 0) { const share = far2 < 225 && this.down < 0.6 * LYING ? 1 : lies(this.down, Math.sqrt(far2)); if (share > 0) lying[this.down++] = k | 0x10000 | (Math.ceil(share * 127) << 17); }
       if (this.down >= LYING && age > AIRBORNE) break;
     }
@@ -117,7 +126,7 @@ export class Powder {
       const x = Math.round(o.at.x / HOME) * HOME, z = Math.round(o.at.z / HOME) * HOME; for (const k of [H, C]) { for (let i = 0; i < k.most; i++) { k.s[i * 4] += this.home.x - x; k.s[i * 4 + 2] += this.home.y - z; } device.queue.writeBuffer(k.start, 0, k.s); } this.home.set(x, z);
     }
     this.#send(H); this.#send(C); const flies = this.flies;
-    if (!flies) { this.up = this.down = this.young = 0; if (this.clock > 600) { this.clock = 1; for (const k of [H, C]) { k.last = -1e4; k.s.fill(-1e4); device.queue.writeBuffer(k.start, 0, k.s); e.clearBuffer(k.rest); } } return; } // small numbers are exact numbers: the clock starts anew when nothing is left
+    if (!flies) { this.up = this.down = this.young = this.ends = 0; if (this.clock > 600) { this.clock = 1; for (const k of [H, C]) { k.last = -1e4; k.s.fill(-1e4); device.queue.writeBuffer(k.start, 0, k.s); e.clearBuffer(k.rest); } } return; } // small numbers are exact numbers: the clock starts anew when nothing is left
     this.#numbers(o); this.#follow(o); this.#frame(o); f.set([o.at.x - this.home.x, o.at.y - ZERO, o.at.z - this.home.y], 4); if (this.right) f.set(this.right, 8); device.queue.writeBuffer(A, 0, f);
     const lands = [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL]; let pass = e.beginComputePass({ label: 'powder' });
     P.flyHandfuls.use(pass, [...lands, H.start, H.thrown, H.how, H.rest, H.seen]); pass.dispatchWorkgroups(Math.ceil(HANDFULS / 64));
@@ -133,23 +142,29 @@ export class Powder {
   each = 1; // how much of the picture one handful may cover before some of its size are left out
   seen(pass, o, view) {
     const { f, home, where, far, flying, shown, inOrder, device, up } = this, { eye, right, up: high, back } = view, put = (i, ...v) => f.set(v, i * 4), e = [eye.x - home.x, eye.y - ZERO, eye.z - home.y];
-    this.#numbers(o); put(1, ...e, 0); put(2, ...right, view.tanX); put(3, ...high, view.tanY); put(4, ...back, o.scale); put(5, view.w, view.h, view.P10, view.P14); put(11, o.him.x - home.x, o.him.y - ZERO, o.him.z - home.y, o.shows); this.right = right;
+    this.#numbers(o); put(1, ...e, this.coarse); put(2, ...right, view.tanX); put(3, ...high, view.tanY); put(4, ...back, o.scale); put(5, view.w, view.h, view.P10, view.P14); put(11, o.him.x - home.x, o.him.y - ZERO, o.him.z - home.y, o.shows); this.right = right;
     device.queue.writeBuffer(this.A, 0, f); this.depth = view.depth;
-    let some = 0, used = 0; const { h, s } = this.handfuls, tx = view.tanX, ty = view.tanY, shares = (this.shares ??= new Uint8Array(HANDFULS));
+    let some = 0, used = 0, near = 0; const { h, s } = this.handfuls, { closest } = this, tx = view.tanX, ty = view.tanY, points = view.h / 2 / ty, shares = (this.shares ??= new Uint8Array(HANDFULS));
     for (let j = 0; j < up; j++) { // only what is in the picture
       const k = flying[j], i = k * 3, x = where[i] - e[0], y = where[i + 1] - e[1], z = where[i + 2] - e[2], d = -(x * back[0] + y * back[1] + z * back[2]), age = Math.min(1.6, this.clock - s[k * 4 + 3]), tears = Math.max(0, age - 0.12), wide = h[k * 4] + h[k * 4 + 1] * age + 0.7 * tears * (0.45 + tears) + (h[k * 4 + 2] > 0 ? 0 : 0.3);
-      if (d < 0.2 || Math.abs(x * right[0] + y * right[1] + z * right[2]) > d * tx + wide || Math.abs(x * high[0] + y * high[1] + z * high[2]) > d * ty + wide) continue;
+      if (d < -wide || Math.abs(x * right[0] + y * right[1] + z * right[2]) > Math.max(d, 0) * tx + wide * 1.3 || Math.abs(x * high[0] + y * high[1] + z * high[2]) > Math.max(d, 0) * ty + wide * 1.3) continue;
+      const seen = (h[k * 4 + 2] * points) / Math.max(d, 0.05); if (seen > W.BITTEN_AT[0]) closest[near++] = k; if (d < 0.2) continue;
+      if (seen > W.BITTEN_AT[1] && (wide > 0.6 * ty * d || h[k * 4 + 3] * (h[k * 4] / wide) ** 2 * Math.exp(-2.6 * age) < 0.006)) continue; // all of its crumbs are blocks of their own, and what was fine in it is gone
       const room = (0.425 * (wide / d) ** 2) / (tx * ty), keeps = Math.min(1, this.each / room), share = Math.min(1, Math.max(0, (keeps * 1.25 - ((k * 0.618034) % 1)) * 4)); if (share <= 0) continue; // the share of the picture it covers: the largest, right before his eyes, are thinned out first
       used += room * keeps; far[k] = d; shares[k] = Math.ceil(share * 127); shown[some++] = k;
     }
     this.used = used; this.each = Math.min(1, this.each * Math.min(1.08, MOST / Math.max(used, 1e-3))); // a hard stop in deep snow must not cost more than this
     for (let j = 0; j < this.down; j++) inOrder[j] = this.lying[this.down - 1 - j]; // what lies there: the newest on top
     ordered(shown, some, far, inOrder, this.down); this.some = this.down + some; for (let j = this.down; j < this.some; j++) inOrder[j] |= shares[inOrder[j]] << 17; if (this.some) device.queue.writeBuffer(this.order, 0, inOrder, 0, this.some);
+    this.coarse += (Math.max(1, near / FULL) ** (1 / 3) - this.coarse) * 0.15; // never more crumbs than one can see: then each handful has fewer and larger ones
+    for (let j = 0; j < this.ends; j++) closest[near++] = this.after[j];
+    this.near = near; if (near) { const { P, A, T, maps, round, handfuls: H } = this; device.queue.writeBuffer(this.close, 0, closest, 0, near); device.queue.writeBuffer(this.bitten, 0, new Uint32Array([0, 1, 0, 0])); P.flyBits.use(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, H.start, H.thrown, T.sun, H.how, H.seen, this.close, this.bits, this.bitten]); pass.dispatchWorkgroups(near * (B.BITS / 64)); }
     if (this.young) { const { P, A, T, maps, round, handfuls: H } = this; device.queue.writeBuffer(this.todo, 0, new Uint32Array([4, 0, 0, 0])); P.flyGrains.use(pass, [A, maps.nearH, maps.wideH, round, maps.nearL, maps.wideL, H.start, H.thrown, T.sun, H.how, this.grains, this.todo]); pass.dispatchWorkgroups(Math.ceil((this.young * W.GRAINS) / 64)); }
   }
   paint(r) {
     const { P, T, A, round, depth, handfuls: H, clots: C } = this;
     if (this.clock - C.last < W.LIES) { P.drawShades.use(r, [A, C.seen, depth]); r.draw(4, CLOTS); P.drawClots.use(r, [A, C.seen, depth, round, T.sun]); r.draw(4, CLOTS); }
+    if (this.near) { P.drawBits.use(r, [A, this.bits, depth]); r.drawIndirect(this.bitten, 0); }
     if (this.some) { P.drawHandfuls.use(r, [A, H.seen, this.order, round, T.sun, T.crumbs, T.folds, depth]); r.draw(4, this.some); }
     if (this.young) { P.drawGrains.use(r, [A, this.grains]); r.drawIndirect(this.todo, 0); }
   }

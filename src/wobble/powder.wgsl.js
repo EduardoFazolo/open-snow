@@ -6,29 +6,33 @@ export const CELLS = 7; // crumbs from the middle of a handful to its rim
 export const TILE = 22; // crumbs across the tile they come from
 export const LIES = 60; // seconds until what lies there is gone at the latest
 export const ROWS = 18;
-const AIR = `
+/** Near the eye a handful's crumbs are blocks of their own (bits.wgsl.js), far away a picture on a sheet. Here it goes over, by the radius of its crumbs in points of the picture. */
+export const BITTEN_AT = [0.9, 1.5];
+export const BITTEN = `
+fn bitten(crumb: f32, far: f32) -> f32 { return smoothstep(${BITTEN_AT[0]}, ${BITTEN_AT[1]}, crumb * 0.5 * A.view.y / (A.up.w * max(far, 0.05))); }`;
+export const AIR = `
 struct Air { now: vec4<f32>, eye: vec4<f32>, right: vec4<f32>, up: vec4<f32>, back: vec4<f32>, view: vec4<f32>, sun: vec4<f32>, sunC: vec4<f32>, skyC: vec4<f32>, rings: vec4<f32>, wind: vec4<f32>, him: vec4<f32>,
   sa: vec4<f32>, sb: vec4<f32>, sd: vec4<f32>, floor1: vec4<f32>, hill: vec4<f32>, dim: vec4<f32> } // sa, sb: across the picture from the sun and its corner; sd: 1 / its width, where it begins in depth, layers a metre; floor1: corner and width of the shade on the snow; dim: the light flat snow gets in the shade here, w: 1 where a high sun is what lights this place, 0 in the shade and under a low one
 @group(0) @binding(0) var<uniform> A: Air;`;
-const MAPS = (a, s) => `
+export const MAPS = (a, s) => `
 @group(0) @binding(${a}) var nearH: texture_2d<f32>; @group(0) @binding(${a + 1}) var wideH: texture_2d<f32>; @group(0) @binding(${s}) var round1: sampler;
 fn byNear(p: vec2<f32>) -> f32 { return 1.0 - smoothstep(${NEAR.sure[0]}, ${NEAR.sure[1].toFixed(1)}, max(abs(p.x - A.rings.x), abs(p.y - A.rings.y))); }
 fn snowHeight(p: vec2<f32>, gap: f32) -> f32 {
   let k = byNear(p); var h = 0.0; if (k < 1.0) { h = textureSampleLevel(wideH, round1, p / ${WIDE.size}.0, max(0.0, log2(gap * ${(WIDE.n / WIDE.size).toFixed(1)}))).r; }
   if (k > 0.0) { h = mix(h, textureSampleLevel(nearH, round1, p / ${NEAR.size}.0, max(0.0, log2(gap * ${(NEAR.n / NEAR.size).toFixed(1)}))).r, k); } return h; }`;
-const SHADE = a => `
+export const SHADE = a => `
 @group(0) @binding(${a}) var nearL: texture_2d<f32>; @group(0) @binding(${a + 1}) var wideL: texture_2d<f32>;
 fn pastSnow(p: vec3<f32>, soft: f32) -> f32 { // how much sun reaches a point in the air: none below the height the snow shades
   let k = byNear(p.xz); var h = 0.0; if (k < 1.0) { h = textureSampleLevel(wideL, round1, p.xz / ${WIDE.size}.0, 0.0).b; } if (k > 0.0) { h = mix(h, textureSampleLevel(nearL, round1, p.xz / ${NEAR.size}.0, 0.0).b, k); }
   return smoothstep(-soft, soft, p.y - snowHeight(p.xz, 0.02) + 0.010 - h); }`;
-const EYES = `
+export const EYES = `
 fn farOf(d: f32) -> f32 { return select(1e5, A.view.w / (d + A.view.z), d > 1e-7); }
 fn project(p: vec3<f32>) -> vec3<f32> { let r = p - A.eye.xyz; return vec3<f32>(dot(r, A.right.xyz) / A.right.w, dot(r, A.up.xyz) / A.up.w, -dot(r, A.back.xyz)); }`; // times the distance; the game counts depth from 1 near the eye to 0 far away
 /** Where something is that was thrown: air brakes it (heavy: after how many seconds it has the speed of the air), it falls, the wind takes it along. powder.js does the same sum. */
-const FLOWN = `
+export const FLOWN = `
 fn sinks(heavy: f32) -> f32 { return 9.81 * heavy * min(1.0, heavy / 0.3); }
 fn flown(s: vec3<f32>, v: vec3<f32>, t: f32, heavy: f32) -> vec3<f32> { let slowed = heavy * (1.0 - exp(-t / heavy)); return s + v * slowed + (A.wind.xyz - vec3<f32>(0.0, sinks(heavy), 0.0)) * (t - slowed); }`;
-const PIECES = '@group(0) @binding(6) var<storage, read> start: array<vec4<f32>>; @group(0) @binding(7) var<storage, read> thrown: array<vec4<f32>>;';
+export const PIECES = '@group(0) @binding(6) var<storage, read> start: array<vec4<f32>>; @group(0) @binding(7) var<storage, read> thrown: array<vec4<f32>>;';
 /** It comes down where its arc meets the snow: found once, in the picture in which it happens, and written down (rest: when, and how the eye stood to it). */
 const LANDS = (way, gap) => `
     let p = ${way('age')}; if (p.y < snowHeight(p.xz, ${gap}) && p.y < ${way('max(0.0, age - 0.004)')}.y) { var low = max(0.0, age - A.now.y); var high = age;
@@ -40,7 +44,7 @@ fn falls(p: vec2<f32>) -> vec2<f32> { return vec2<f32>(snowHeight(p - vec2<f32>(
 fn runs(fall: vec2<f32>, luck: f32, least: f32, most: f32) -> f32 { return smoothstep(0.20, 0.75, length(fall)) * (least + most * luck * luck * luck); }
 fn slid(v: vec2<f32>, fall: vec2<f32>, run: f32, t: f32, luck: f32) -> vec3<f32> { let way = fall / max(length(fall), 1e-4); let sets = max(dot(v, way), 2.0 * sqrt(run)); let u = min(1.0, t * sets / (2.0 * max(run, 0.01))); let dies = exp(-t / 0.22); let far = run * u * (2.0 - u); let fast = sets * (1.0 - u);
   return vec3<f32>(v * 0.11 * (1.0 - dies) + way * far + vec2<f32>(-way.y, way.x) * sin(far * 1.4 + luck * 40.0) * 0.10 * min(1.0, far), length(v * 0.5 * dies + way * fast)); }`;
-const HELD = 'struct Held { at: vec4<f32>, how: vec4<f32>, more: vec4<f32> }'; // middle, half its width | radius of its crumbs, how thick the fine part is, 0 flies .. 1 lies, sunlight | how the eye stood as it came down, luck, age, which way it was thrown on the picture
+export const HELD = 'struct Held { at: vec4<f32>, how: vec4<f32>, more: vec4<f32> }'; // middle, half its width | radius of its crumbs, how thick the fine part is, 0 flies .. 1 lies, sunlight | how the eye stood as it came down, luck, age (below 0: it runs down the hill), which way it was thrown on the picture
 /** Every handful, one picture on. how: half its width at the start, how fast it opens, radius of its crumbs (0: nothing but dust), how thick the fine part begins; below 0: it belongs to a slide and runs so many metres. */
 export const flyHandfuls = `${AIR}${MAPS(1, 3)}${SHADE(4)}${PIECES}${FLOWN}${SLIDES}
 ${HELD}
@@ -55,8 +59,8 @@ ${HELD}
   var moves = 0.0; var way1 = vec2<f32>(0.0); if (landed) { let own = fract(luck * 91.7); way1 = down.zw; let g = slid(v.xz * exp(-t / heavy), down.zw, select(runs(down.zw, own, 0.15, 3.2), -h.w, h.w < 0.0), since, luck); moves = smoothstep(0.10, 1.1, g.z); p.x += g.x; p.z += g.y; p.y = mix(p.y, snowHeight(p.xz, 0.03) + moves * wide * 0.20, lies); lies = max(0.02, lies * (1.0 - select(0.0, 0.6, h.w < 0.0) * moves)); }
   let old = f32((u32(A.now.z) + all - 1u - k) % all) / f32(all); let kept = (1.0 - smoothstep(0.7, 0.97, old)) * (1.0 - smoothstep(${(LIES * 0.5).toFixed(1)}, ${LIES}.0, age)); // before its place in the list is needed again its crumbs have shrunk to nothing
   var thick = max(0.0, h.w) * h.x * h.x / (wide * wide) * exp(-age * select(2.6, 0.5, dust)); if (landed) { thick *= 1.0 - smoothstep(0.0, 0.25, since); } if (h.w < 0.0) { thick = 0.22 * moves * smoothstep(1.2, 2.6, distance(p, A.eye.xyz)); } if (dust) { thick *= 1.0 - smoothstep(0.35, 1.0, age / life); }
-  let seen1 = ${CELLS}.0 * h.z / wide; let size1 = h.z * kept * smoothstep(0.055, 0.11, seen1); if (size1 <= 0.0 && thick < 0.02) { return; } // crumbs that cover not even a hundredth of their frame are left to the bright grains: they were a quarter of the work
-  held[k] = Held(vec4<f32>(p, wide), vec4<f32>(size1, thick, lies, pastSnow(p + vec3<f32>(0.0, 0.02, 0.0), mix(max(0.02, wide * 0.8), 0.018, lies))), vec4<f32>(down.y, luck, age, atan2(dot(v.xyz, mix(A.up.xyz, vec3<f32>(-sin(down.y), 0.0, cos(down.y)), lies)), dot(v.xyz, mix(A.right.xyz, vec3<f32>(cos(down.y), 0.0, sin(down.y)), lies))))); }`;
+  let size1 = h.z * kept; if (size1 <= 0.0 && thick < 0.02) { return; }
+  held[k] = Held(vec4<f32>(p, wide), vec4<f32>(size1, thick, lies, pastSnow(p + vec3<f32>(0.0, 0.02, 0.0), mix(max(0.02, wide * 0.8), 0.018, lies))), vec4<f32>(down.y, luck, select(age, -age, h.w < 0.0), atan2(dot(v.xyz, mix(A.up.xyz, vec3<f32>(-sin(down.y), 0.0, cos(down.y)), lies)), dot(v.xyz, mix(A.right.xyz, vec3<f32>(cos(down.y), 0.0, sin(down.y)), lies))))); }`;
 /** What the sun sees of them: how much lies in front of each of four depths. */
 export const fromSun = `${AIR}
 ${HELD}
@@ -67,7 +71,7 @@ struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec2<f32>, @locati
   let x = (-dot(g.at.xyz, A.sun.xyz) - A.sd.y) * A.sd.z; o.layers = clamp(vec4<f32>(1.5, 2.5, 3.5, 9.0) - x, vec4<f32>(0.0), vec4<f32>(1.0)) * much;
   let at = (vec2<f32>(dot(g.at.xyz, A.sa.xyz) - A.sa.w, dot(g.at.xyz, A.sb.xyz) - A.sb.w) + q * wide) * A.sd.x; o.pos = vec4<f32>(at * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.5, 1.0); return o; }
 @fragment fn frag(v: V) -> @location(0) vec4<f32> { let r = dot(v.q, v.q); if (r >= 1.0) { discard; } return v.layers * (1.0 - r) * (1.0 - r) * 1.6; }`;
-const THROUGH = (a, k) => `
+export const THROUGH = (a, k) => `
 @group(0) @binding(${a}) var fromSun1: texture_2d<f32>;
 fn sunThrough(p: vec3<f32>) -> f32 { let at = vec2<f32>(dot(p, A.sa.xyz) - A.sa.w, dot(p, A.sb.xyz) - A.sb.w) * A.sd.x; if (A.sd.x <= 0.0 || any(at <= vec2<f32>(0.0)) || any(at >= vec2<f32>(1.0))) { return 1.0; }
   let s = textureSampleLevel(fromSun1, round1, at, 0.0); let x = clamp((-dot(p, A.sun.xyz) - A.sd.y) * A.sd.z, 0.0, 4.0); var sum = min(x, 1.0) * s.r; sum += clamp(x - 1.0, 0.0, 1.0) * (s.g - s.r) + clamp(x - 2.0, 0.0, 1.0) * (s.b - s.g) + clamp(x - 3.0, 0.0, 1.0) * (s.a - s.b); return exp(-${k} * sum); }`;
@@ -94,22 +98,23 @@ fn high(q: vec2<f32>) -> f32 { return balls(q, 5.0) * 0.5 + balls(q, 11.0) * 0.3
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(textureDimensions(out1)); let h = high(q); let e = 1.0 / 128.0; let slope = vec2<f32>(high(q + vec2<f32>(e, 0.0)) - h, high(q + vec2<f32>(0.0, e)) - h) / e;
   textureStore(out1, vec2<i32>(id.xy), vec4<f32>(clamp(slope * 0.05 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0, smoothstep(0.25, 0.95, h))); }${RANDOM}`;
 /** Snow in the light: a side towards the sun and one away from it. n: which way it faces, sun: what reaches it, open: how much of the sky it sees. Flat snow beside it is about sunC * (n . sun) + skyC, and dim in the shade: with less than that, what he threw there looked like blue gravel, and like sand under a low sun. */
-const LIT = `
+export const LIT = `
 fn lit(n: vec3<f32>, sun: f32, open: f32, thin: f32) -> vec3<f32> { let ahead = max(0.0, -dot(A.back.xyz, A.sun.xyz)); let back1 = A.sun.w * max(0.0, dot(A.hill.xyz, A.sun.xyz)) * (0.5 - 0.5 * dot(n, A.hill.xyz)) * (0.6 + 0.35 * sun); let lands = pow(max(0.0, (dot(n, A.sun.xyz) + 0.35) / 1.35), 1.5) * sun; let soaks = 0.25 * (0.48 * A.sun.w + 0.52 * sun); // light goes round inside a piece and from one to the next: it has half tones, and its shaded side is blue and never black
   return (A.sunC.rgb * (lands * 0.86 * vec3<f32>(0.95, 0.99, 1.06) + soaks * vec3<f32>(0.66, 0.86, 1.16)) + mix(A.dim.rgb * (0.3 + 0.7 * open) * max(0.42, 1.06 + 0.52 * n.y + 0.26 * dot(n, A.sun.xyz)), A.skyC.rgb * (vec3<f32>(1.0) + A.sunC.w * vec3<f32>(1.2, 0.75, 0.38)) * open * (0.68 + 0.24 * n.y + 0.16 * dot(n, A.sun.xyz)), A.dim.w) + A.sunC.rgb * (back1 + sun * thin * ahead * ahead) * vec3<f32>(0.88, 0.96, 1.08)) * vec3<f32>(0.91, 0.94, 0.97); }`; // back1: what the sunny slope throws up from below; thin: small pieces against the sun glow, as real spray does. Without the two he threw grey dirt there
 /** The handfuls, the farthest first; those that lie on the snow before those that fly. */
 export const drawHandfuls = `${AIR}${EYES}
 ${HELD}
 @group(0) @binding(1) var<storage, read> held: array<Held>; @group(0) @binding(2) var<storage, read> order: array<u32>; @group(0) @binding(3) var round1: sampler; @group(0) @binding(5) var crumbs1: texture_2d<f32>; @group(0) @binding(6) var folds1: texture_2d<f32>; @group(0) @binding(7) var depth: texture_depth_2d;
-${THROUGH(4, '0.42')}${LIT}
+${THROUGH(4, '0.42')}${LIT}${BITTEN}
 struct V { @builtin(position) pos: vec4<f32>, @location(0) q: vec3<f32>, @location(1) sun: f32, @location(2) @interpolate(flat) how: vec4<f32>, @location(3) @interpolate(flat) across: vec4<f32>, @location(4) @interpolate(flat) along: vec4<f32>, @location(5) @interpolate(flat) more: vec4<f32>, @location(6) k: vec2<f32>, @location(7) plain1: vec3<f32>, @location(8) plain2: vec3<f32> }
 @vertex fn vert(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> V {
-  var o: V; let k = order[n]; let g = held[k & 0xffffu]; let lies = g.how.z; let ground = (k & 0x10000u) != 0u; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); if (g.at.w <= 0.0 || ground != (lies > 0.0)) { return o; } let some0 = f32(k >> 17u) / 127.0;
+  var o: V; let k = order[n]; let g = held[k & 0xffffu]; let lies = g.how.z; let ground = (k & 0x10000u) != 0u; o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); if (g.at.w <= 0.0 || ground != (lies > 0.0)) { return o; } var some0 = f32(k >> 17u) / 127.0;
   let far = -dot(g.at.xyz - A.eye.xyz, A.back.xyz); let points = g.at.w * 0.5 * A.view.y / (A.up.w * max(far, 0.05)); if (far < 0.2) { return o; }
+  let runs1 = select(0.0, clamp((1.0 - lies) / 0.6, 0.0, 1.0), g.more.z < 0.0); let size1 = g.how.x * smoothstep(0.055, 0.11, ${CELLS}.0 * g.how.x / g.at.w) * (1.0 - bitten(g.how.x, far) * select(1.0, runs1, ground)); if (size1 <= 0.0 && g.how.y < 0.006) { return o; } // crumbs that cover not even a hundredth of their frame are left to the bright grains: they were a quarter of the work. And near the eye they are blocks of their own (bits.wgsl.js)
   var U = A.right.xyz; var W = A.up.xyz; if (ground) { let c = vec3<f32>(cos(g.more.x), 0.0, sin(g.more.x)); let flat1 = normalize(c - A.hill.xyz * dot(c, A.hill.xyz)); U = normalize(mix(U, flat1, lies)); W = normalize(mix(W, cross(A.hill.xyz, flat1), lies)); W = normalize(W - U * dot(U, W)); }
   if (points < 0.7 || points > A.view.y * 0.6) { return o; } let k1 = (vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0) * vec2<f32>(0.85, 0.5); let way = vec2<f32>(cos(g.more.w), sin(g.more.w)); let q = vec2<f32>(way.x * k1.x - way.y * k1.y, way.y * k1.x + way.x * k1.y); let p = g.at.xyz + (U * q.x + W * q.y) * g.at.w; let s = project(p); if (s.z < 0.1) { return o; } // the frame fits the heap, which is long the way it was thrown
   let toHim = A.him.xyz - A.eye.xyz; let apart = length(toHim); let beside = length(cross(normalize(g.at.xyz - A.eye.xyz), toHim)) / 0.9; let shows = 1.0 - A.him.w * exp(-beside * beside) * (1.0 - smoothstep(apart - 0.3, apart + 0.3, far)); // between the eye and him it is thinner, or he vanishes behind his own snow
-  o.q = vec3<f32>(q, s.z); o.k = k1; o.sun = sunThrough(p) * g.how.w; o.how = vec4<f32>(${CELLS}.0 * g.how.x * some0 / g.at.w, g.how.y * shows * some0, g.more.y, g.at.w); o.across = vec4<f32>(U, points); o.along = vec4<f32>(W, lies); o.more = vec4<f32>(shows * smoothstep(0.35, 1.0, far) * (1.0 - smoothstep(0.3, 0.6, points / A.view.y)), g.more.z, g.more.w, (1.0 - smoothstep(0.05, 0.3, points / A.view.y)));
+  o.q = vec3<f32>(q, s.z); o.k = k1; o.sun = sunThrough(p) * g.how.w; o.how = vec4<f32>(${CELLS}.0 * size1 * some0 / g.at.w, g.how.y * shows * some0, g.more.y, g.at.w); o.across = vec4<f32>(U, points); o.along = vec4<f32>(W, lies); o.more = vec4<f32>(shows * smoothstep(0.35, 1.0, far) * (1.0 - smoothstep(0.3, 0.6, points / A.view.y)), abs(g.more.z), g.more.w, (1.0 - smoothstep(0.05, 0.3, points / A.view.y)));
   let toEye = cross(U, W); let open = openAt(o.sun, U.y * q.x + W.y * q.y); o.plain1 = lit(toEye, o.sun, open, (1.0 - lies) * 0.20); o.plain2 = lit(toEye, o.sun, open * mix(0.78, 0.95, A.dim.w), (1.0 - lies) * 0.30); // the light on crumbs that are too small to have a side of their own
   o.pos = vec4<f32>(s.xy, 0.05, s.z); return o; }
 fn openAt(sun: f32, high: f32) -> f32 { return 0.7 + 0.3 * sun + (1.0 - A.dim.w) * 0.42 * high; } // without a sun the top of a heap sees the sky and its foot does not

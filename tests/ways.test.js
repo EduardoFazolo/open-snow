@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS, PAINT, TARRED, TILE, YARD } from '../src/snow/ways.js';
+import { boxed, pack, under, crossed, inside, pavements, CELL, ROOM, FINE, KINDS, PAINT, REACH, TARRED, TILE, YARD } from '../src/snow/ways.js';
 import { chosen, chosenPanes } from '../src/snow/lights.js';
 import { read as readBanks } from '../src/resort/bankfile.js';
 import { read as lampsOf } from '../src/resort/lampfile.js';
@@ -178,6 +178,17 @@ test('the short lists of a tile say the same as all pieces of its square, to the
     }
     return out;
   };
+  // What street.js goes by: every piece no further away than it reaches, in the same order (of two that are alike the first one counts).
+  const close = (d, from, many, u, v) => {
+    const out = [];
+    for (let k = from; k < from + many; k++) {
+      const [a, b] = [d[2 * k], d[2 * k + 1]], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE, az = ((a >> 11) & 2047) / FINE, dx = (b & 2047) / FINE - ax, dz = ((b >> 11) & 2047) / FINE - az, l = dx * dx + dz * dz, px = u + ROOM - ax, pz = v + ROOM - az;
+      if (l < 4e-4) continue;
+      const t = Math.min(Math.max((px * dx + pz * dz) / l, 0), 1);
+      if (Math.hypot(px - t * dx, pz - t * dz) <= KINDS[kind][1] / 2 + REACH) out.push(a, b);
+    }
+    return out.join();
+  };
   const real = existsSync('data/baked/terrain.json') && JSON.parse(readFileSync('data/baked/terrain.json')), f = p => { const b = readFileSync(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
   let seed = 5; const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647, at = i => [-300, 100][i] + dice() * [2048, 1024][i];
   const drawn = pack(Array.from({ length: 160 }, (_, i) => { const x = at(0), z = at(1), a = dice() * 7, r = dice() * 90; return [x, z, x + r * Math.cos(a), z + r * Math.sin(a), ...KINDS[i % KINDS.length]]; }), meta);
@@ -189,7 +200,7 @@ test('the short lists of a tile say the same as all pieces of its square, to the
       const c = busy[Math.floor(dice() * busy.length)], u = dice() * CELL, v = dice() * CELL, from = d[2 * tiles + c], list = d[2 * from + Math.floor(v / TILE) * PER + Math.floor(u / TILE)];
       const a = most(d, first + Math.floor(d[c] / 256), d[c] % 256, u, v), b = most(d, from + (PER * PER) / 2 + Math.floor(list / 256), list % 256, u, v);
       if (a > 0) on++;
-      if (a !== b) wrong++;
+      if (a !== b || close(d, first + Math.floor(d[c] / 256), d[c] % 256, u, v) !== close(d, from + (PER * PER) / 2 + Math.floor(list / 256), list % 256, u, v)) wrong++;
       (all += d[c] % 256), (few += list % 256);
     }
     assert.ok(on > 4000, `${on} places in a street`);

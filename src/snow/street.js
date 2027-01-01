@@ -1,5 +1,5 @@
 import { vec2, wgslFn } from 'three/tsl';
-import { CELL, FINE, ROOM } from './ways.js';
+import { CELL, FINE, REACH, ROOM, shortList } from './ways.js';
 // The snow in the streets: pressed firm and bright by cars and boots, two soft wheel ways where cars drive, a trodden path along the houses and to every door, on it the
 // shallow dents of boots. All of it is slope of the surface along the real roads (ways.js), never a painted tone, so light brings it out and shade hides it.
 // Only the painting of the ground's maps asks for it (src/snow-paint.js), once a spot: near ways they serve right up to the eye and hold everything within some 450 m, and further off no pixel is fine enough to
@@ -8,10 +8,9 @@ import { CELL, FINE, ROOM } from './ways.js';
 // Beside the avenue runs a pavement of stone setts, swept clear, with rests of ice at its edge; where one crosses a bare road there is a zebra crossing.
 // Along streets that were measured (tools/resort/measured.mjs) there are yards too, asphalt without wheel ways: parking bays with their white lines, crusts of ice between them and the lanes; and swept paths of old asphalt.
 // x, y: slope along x and z. z: how firmly the snow is pressed, 0..1; above 1 no snow lies there, up to 2 where wheels keep it clear even while it snows. w: 1 = open, less in a dent; on asphalt 1 + how white it is painted, on a pavement 0, on a path of asphalt 0.5.
-export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>, nt: texture_3d<f32>, ns: sampler) -> vec4<f32> {
+export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>, tiles: u32, nt: texture_3d<f32>, ns: sampler) -> vec4<f32> {
   let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x; /* the ways lie above the lanes of the runs */ if (px > 9.0 || q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u; if (many == 0u) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = (across * u32(ceil(area.w / ${CELL}.0)) + 1u) / 2u + (head >> 8u);
+  ${shortList('return vec4<f32>(0.0, 0.0, 0.0, 1.0);')}
   let n1 = streetNoise(nt, ns, w / 7.3 + 21.0); let n2 = streetNoise(nt, ns, w / 1.35 + 41.0); let n3 = streetNoise(nt, ns, w / 0.42 + 13.0).x - 0.5;
   let stray = (n1.x - 0.5) * 0.9 + (n2.x - 0.5) * 0.16; /* nobody drives or walks along a ruler */ let fray = (n1.x - 0.5) * 1.5 + (n2.x - 0.5) * 0.9 + n3 * 0.35;
   let seeWay = 1.0 - smoothstep(0.10, 0.34, px); let seeFoot = 1.0 - smoothstep(0.02, 0.07, px);
@@ -19,7 +18,7 @@ export const streetSnow = wgslFn(/* wgsl */ `fn streetSnow(w: vec3<f32>, px: f32
   for (var i = 0u; i < many; i++) {
     let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy);
     let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u); let two = kind > 5u; let wide = streetWide(kind);
-    let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02) { continue; } let al = ab / L; let ac = vec2<f32>(-al.y, al.x); let d = o - at.xy; let v = dot(d, al); let out = max(-v, v - L); let over = max(out, 0.0); let u = dot(d, ac); let D = length(vec2<f32>(u, over)); if (D > wide * 0.5 + 3.3) { continue; }
+    let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02) { continue; } let al = ab / L; let ac = vec2<f32>(-al.y, al.x); let d = o - at.xy; let v = dot(d, al); let out = max(-v, v - L); let over = max(out, 0.0); let u = dot(d, ac); let D = length(vec2<f32>(u, over)); if (D > wide * 0.5 + ${REACH}) { continue; }
     if (kind == 5u) { paint = max(paint, streetLine(D, 0.06, px)); continue; }
     let away = (ac * u + al * (over * select(1.0, -1.0, v < 0.0))) / max(D, 0.05);
     if (kind == 1u || kind == 8u) { if (D - 1.25 < stony) { stony = D - 1.25; toStone = away; sort = kind; stripe = v; } continue; }
@@ -91,10 +90,9 @@ export const trampled = wgslFn(/* wgsl */ `fn trampled(w: vec3<f32>, px: f32, ar
   return vec4<f32>((lumps * 1.5 + n2.yw * 0.10) * see + fs * much * fine, 1.0 - most * 5.0 * much * fine - max(-t.z, 0.0) * 0.30 * see, see); }`, [streetSnow]);
 // The setts of a pavement near the eye: x, y slope, z: how much of the pixel is joint, w: how light this stone is, 0..1. Rows across the way one walks, half a stone apart, a kerb of long stones on both sides.
 // A path of asphalt has only the seams where it was laid: one along it, others across.
-export const setts = wgslFn(/* wgsl */ `fn setts(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>) -> vec4<f32> {
+export const setts = wgslFn(/* wgsl */ `fn setts(w: vec3<f32>, px: f32, area: vec4<f32>, lanes: texture_2d<f32>, tiles: u32) -> vec4<f32> {
   let q = w.xz - area.xy; let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x; if (q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return vec4<f32>(0.0, 0.0, 0.0, 0.5); }
-  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let head = u32(textureLoad(lanes, vec2<u32>((k / 2u) % row, k / 2u / row), 0)[k & 1u]); let many = head & 255u;
-  let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = (across * u32(ceil(area.w / ${CELL}.0)) + 1u) / 2u + (head >> 8u); var best = 9.0; var sort = 1u; var al = vec2<f32>(1.0, 0.0); var uv = vec2<f32>(0.0);
+  ${shortList('return vec4<f32>(0.0, 0.0, 0.0, 0.5);')} var best = 9.0; var sort = 1u; var al = vec2<f32>(1.0, 0.0); var uv = vec2<f32>(0.0);
   for (var i = 0u; i < many; i++) { let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u); if (kind != 1u && kind != 8u) { continue; }
     let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let ab = at.zw - at.xy; let L = length(ab); if (L < 0.02) { continue; } let d = o - at.xy; let a = ab / L; let v = dot(d, a); let D = length(d - a * clamp(v, 0.0, L)); if (D < best) { best = D; sort = kind; al = a; uv = vec2<f32>(dot(d, vec2<f32>(-a.y, a.x)), v); } }
   if (sort == 8u) { let bent = 0.03 * sin(uv.y * 0.9) + 0.012 * sin(uv.y * 3.7); let run = (uv.y + 0.02 * sin(uv.x * 5.0)) / 5.5; let rag = 0.004 * sin(uv.y * 23.0) * sin(uv.y * 7.3 + 1.0) + 0.003 * sin(uv.x * 31.0); let near = min(abs(uv.x - 0.42 - bent + rag), abs(fract(run) - 0.5) * 5.5 + rag); let half = 0.008 + rag * 0.5; return vec4<f32>(0.0, 0.0, clamp((half + 0.5 * px - near) / max(px, 0.006), 0.0, min(1.0, 2.0 * half / max(px, 0.006))) * 0.85, 0.5); }

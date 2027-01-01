@@ -5,6 +5,7 @@ export const CELL = 64, // metres a square
   ROOM = 8, // so far beyond its square a piece is kept: wider than half a road and its edge
   FINE = 2047 / (CELL + 2 * ROOM), // steps a metre
   TILE = 16, // metres a tile of the short lists the graphics chip reads, see `tiled`
+  REACH = 3.3, // metres beside a piece that it still changes: its bank and the snow thrown there (street.js)
   // What a piece can be: how many pairs of wheel ways (0: people walk), how wide the road is, and what keeps it: 0 snow lies on it, 1 plough and salt keep it bare. The ground works all of it out of the number
   // (street.js): a table there is slow. Bare roads with two pairs have a white line in the middle. The second kind is a pavement of stone setts, swept clear; where it crosses a bare road it is a zebra crossing.
   // YARD: bare asphalt beside the lanes, with square ends (parking bays, a bus stop, a forecourt); PAINT: one white line on it; TARRED: a swept path of old asphalt. They come from tools/resort/measured.mjs.
@@ -78,19 +79,21 @@ export function firm(map, meta, x, z) {
 }
 /** The same for the ground, which asks at every point near the eye: 191 pieces lie in the fullest square, and to go through all of them cost a village 3 pictures a second. So it reads the short lists of `boxed`, two pieces a tile.
  *  tiles: where these begin. */
+/** Where a point finds its short list: after it `o` is the place, `first` the first piece and `many` how many there are. none: what to do in a square without ways. */
+export const shortList = none => `let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let ka = tiles + k / 2u; let begin = u32(textureLoad(lanes, vec2<u32>(ka % row, ka / row), 0)[k & 1u]); if (begin == 0u) { ${none} }
+  let t = min(vec2<u32>((q - c * ${CELL}.0) / ${TILE}.0), vec2<u32>(${CELL / TILE - 1}u)); let n = t.y * ${CELL / TILE}u + t.x; let na = begin + n / 2u; let head = u32(textureLoad(lanes, vec2<u32>(na % row, na / row), 0)[n & 1u]); let many = head & 255u;
+  let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = begin + ${(CELL / TILE) ** 2 / 2}u + (head >> 8u);`;
 export const firmCode = `fn wayFirm(p: vec2<f32>, area: vec4<f32>, lanes: texture_2d<f32>, tiles: u32) -> f32 {
   let q = p - area.xy; if (q.x < 0.0 || q.y < 0.0 || q.x >= area.z || q.y >= area.w) { return 0.0; } let across = u32(ceil(area.z / ${CELL}.0)); let row = textureDimensions(lanes).x;
-  let c = floor(q / ${CELL}.0); let k = u32(c.y) * across + u32(c.x); let ka = tiles + k / 2u; let begin = u32(textureLoad(lanes, vec2<u32>(ka % row, ka / row), 0)[k & 1u]); if (begin == 0u) { return 0.0; }
-  let t = min(vec2<u32>((q - c * ${CELL}.0) / ${TILE}.0), vec2<u32>(${CELL / TILE - 1}u)); let n = t.y * ${CELL / TILE}u + t.x; let na = begin + n / 2u; let head = u32(textureLoad(lanes, vec2<u32>(na % row, na / row), 0)[n & 1u]); let many = head & 255u;
-  let o = q - c * ${CELL}.0 + ${ROOM}.0; let first = begin + ${(CELL / TILE) ** 2 / 2}u + (head >> 8u); var out = 0.0;
+  ${shortList('return 0.0;')} var out = 0.0;
   for (var i = 0u; i < many; i++) {
-    let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u);
+    let e = vec2<u32>(textureLoad(lanes, vec2<u32>((first + i) % row, (first + i) / row), 0).xy); let at = vec4<f32>(vec4<u32>(e.x, e.x >> 11u, e.y, e.y >> 11u) & vec4<u32>(2047u)) / ${FINE}; let kind = (e.x >> 22u) | ((e.y >> 22u) << 2u); if (kind == ${PAINT}u) { continue; }
     let ab = at.zw - at.xy; let l = dot(ab, ab); let d = o - at.xy;
     let deep = 0.5 * wayWide(kind) - length(d - ab * clamp(dot(d, ab) / l, 0.0, 1.0)); out = max(out, smoothstep(-3.0, 0.3, deep) * select(0.75, 1.0, kind == 1u || kind == 3u || kind > 7u)); }
   return out;
 }
 fn wayWide(kind: u32) -> f32 { var w = array<f32, ${KINDS.length}>(${KINDS.map(k => k[1].toFixed(2))}); return w[min(kind, ${KINDS.length - 1}u)]; }`;
-/** The short lists `wayFirm` reads: for every tile of TILE metres only the pieces that reach into it with their own width and the three metres beside it, for beyond them they count for nothing.
+/** The short lists the chip reads: for every tile of TILE metres only the pieces that reach into it with their own width and the REACH metres beside it, for beyond them they count for nothing. In the order they had.
  *  (Tiles of 8 m: one piece in place of two, 1.4 MB more, not faster.)
  *  Texels of two numbers: for every square where its lists begin (0: no ways; `base`: where all of this will lie), then square by square its tiles (256 times which piece is their first, and how many) and after them the pieces, as in `under`. */
 export function tiled({ ways }, meta, base) {
@@ -105,9 +108,9 @@ export function tiled({ ways }, meta, base) {
     many.fill(0);
     for (let k = 0; k < count; k++) {
       const a = ways[begin + 2 * k], b = ways[begin + 2 * k + 1], kind = (a >> 22) | ((b >> 22) << 2), ax = (a & 2047) / FINE - ROOM, az = ((a >> 11) & 2047) / FINE - ROOM, dx = (b & 2047) / FINE - ROOM - ax, dz = ((b >> 11) & 2047) / FINE - ROOM - az, l = dx * dx + dz * dz;
-      if (l < 4e-4 || kind === PAINT) continue;
+      if (l < 4e-4) continue;
       // Which tiles does it reach? Those whose middle lies no further from its line, and beyond its ends, than it counts and the tile is wide that way. Two centimetres more: the chip rounds otherwise.
-      const far = KINDS[kind][1] / 2 + 3.02, L = Math.sqrt(l), ux = dx / L, uz = dz / L, most = far + half * (Math.abs(ux) + Math.abs(uz)), i0 = tile(Math.min(ax, ax + dx) - far), i1 = tile(Math.max(ax, ax + dx) + far), j1 = tile(Math.max(az, az + dz) + far);
+      const far = KINDS[kind][1] / 2 + REACH + 0.02, L = Math.sqrt(l), ux = dx / L, uz = dz / L, most = far + half * (Math.abs(ux) + Math.abs(uz)), i0 = tile(Math.min(ax, ax + dx) - far), i1 = tile(Math.max(ax, ax + dx) + far), j1 = tile(Math.max(az, az + dz) + far);
       for (let j = tile(Math.min(az, az + dz) - far); j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * TILE - ax, z = (j + 0.5) * TILE - az, on = x * ux + z * uz;
         if (Math.abs(x * uz - z * ux) <= most && on >= -most && on <= L + most) (hits[n++] = k * ALL + j * PER + i), many[j * PER + i]++;

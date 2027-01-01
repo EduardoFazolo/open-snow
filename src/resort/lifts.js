@@ -6,6 +6,7 @@ import { lattice, plinth } from './towers.js';
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, dot, normalLocal, normalize, positionWorld, smoothstep, varying, vec3, step, mix } from 'three/tsl';
 import { paint, block, join, batch } from './details.js';
+import { built } from './stuff.js';
 
 const iron = [0.089, 0.107, 0.12],
   metal = [0.38, 0.415, 0.437],
@@ -181,7 +182,7 @@ function openStation() {
 }
 export function hardware(resort, basic, ends) {
   const t = resort.t;
-  const mat = basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalLocal)), positionWorld, vec3(0)));
+  const mat = basic(t, built(t, resort.maps, { rgb: attribute('finish', 'vec3') }));
   // One line of wheels under the rope. Its middle is the rope's own height at the pylon.
   const train = (n, r, step) => {
     const L = n * step + 0.2,
@@ -431,7 +432,7 @@ export async function streetLights(resort, basic) {
   // Glass is what is pale; the white of the globes is soft, the orange lamp is small and strong.
   const facing = normalize(varying(normalLocal)), rim = smoothstep(0.97, 0.62, dot(facing, normalize(cameraPosition.sub(positionWorld))).abs()); // towards its edge a globe is less bright, and greener
   const light = mix(vec3(...H.hue).mul(8), mix(vec3(...L.hue).mul(3.4), vec3(0.02, 1.4, 2.6), rim), step(0.6, finish.b)).mul(step(0.8, finish.r)).mul(t.lamps);
-  const mat = basic(t, t.shade(finish, facing, positionWorld, light));
+  const mat = basic(t, built(t, resort.maps, { rgb: finish, n: facing, extra: light }));
   const add = shapes.map((parts, kind) => batch(resort, join(parts), mat, 670, lamps.list.filter(q => q.kind === kind).length));
   for (const { x, z, a, kind } of lamps.list) add[kind](x, ground.height(x, z) - sink, z, -Math.cos(a), -Math.sin(a)), resort.solids.post(x, z, LAMPS[kind].half, LAMPS[kind].high);
   farLamps(resort, lamps.list);
@@ -444,7 +445,7 @@ export async function streetLights(resort, basic) {
 // apron along the approach, with two worn channels and splayed queue fences.
 export function loadingAreas(resort, basic, ends) {
   const t = resort.t;
-  const mat = basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalLocal)), positionWorld, vec3(0)));
+  const mat = basic(t, built(t, resort.maps, { rgb: attribute('finish', 'vec3') }));
   const hurdle = batch(
     resort,
     join([

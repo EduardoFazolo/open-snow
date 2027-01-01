@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, normalLocal, normalize, positionWorld, texture, uv, varying, vec3 } from 'three/tsl';
 import { block, join } from './details.js';
+import { built } from './stuff.js';
 import { rod } from './lifts.js';
 import { ARM, POST, hallSign } from './gates.js';
 import { lettering } from './lettering.js';
@@ -64,7 +65,7 @@ export function gatework(resort, basic) {
   if (parts.length) {
     let from = 0;
     for (const [i, g] of own.entries()) ranges.push({ x: g.x, y: ground.height(g.x, g.z), z: g.z, span: 16, from, to: (from += parts[i].attributes.position.count) });
-    show('gates', new THREE.Mesh(join(parts), basic(t, t.shade(finish, normalize(varying(normalLocal)), positionWorld, vec3(0)))), ranges);
+    show('gates', new THREE.Mesh(join(parts), basic(t, built(t, resort.maps, { rgb: finish }))), ranges);
   }
   // All names on one sheet, each once: plain dark letters on white.
   const ROW = 64, WIDE = 512, down = Math.ceil(byName.length / 2), at = [], P = [], N = [], U = [], where = []; // prettier-ignore

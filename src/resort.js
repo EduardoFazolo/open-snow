@@ -6,7 +6,6 @@ import { Traffic } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
-  sampler,
   attribute,
   positionWorld,
   positionGeometry,
@@ -64,7 +63,7 @@ import {
   chairWidth,
 } from './resort/lifts.js';
 import { lettering } from './resort/lettering.js';
-import { finishes } from './resort/finishes.js';
+import { built as made, stuff, wayOf } from './resort/stuff.js';
 import { facade } from './resort/facade.js';
 import { block, join, details, buildingIndex } from './resort/details.js';
 import { within } from './resort/halls.js';
@@ -279,7 +278,7 @@ export class Resort {
     this.halls = raw.halls?.halls ?? [];
     if (this.halls.length) this.boxes = wallBoxes(this.boxes, this.halls);
     if (raw.queue !== false) openStation(this.boxes);
-    this.maps = finishes();
+    this.maps = stuff();
     // shells of the survey that are built by hand go under the ground: every other list counts on their number
     const gone = new Set((this.data.gone ?? []).map(Math.fround));
     for (const s of shellsAt(raw.bv, replaced)) gone.add(s);
@@ -344,11 +343,10 @@ export class Resort {
           wall = attribute('wall', 'vec4').mul(vec4(...span)),
           ray = vec2(eye.x.mul(n0.z).sub(eye.z.mul(n0.x)), eye.y).div(max(0.26, abs(dot(eye, n0)))),
           surface = facade({
-            siding: this.maps.siding,
-            plasterMap: this.maps.render,
-            cement: this.maps.cement,
-            masonry: this.maps.masonry,
-            ss: sampler(this.maps.siding),
+            full: this.maps.full,
+            hue: this.maps.hue,
+            ss: this.maps.ss,
+            facing: n0.xz,
             dx: uv.dFdx(),
             dy: uv.dFdy(),
             uv,
@@ -363,6 +361,7 @@ export class Resort {
           }).toVar(),
           c = surface.element(0),
           relief = surface.element(1),
+          roof = step(0.5, k.x).mul(step(k.x, 1.5)),
           wallNormal = normalize(n0.add(vec3(n0.z.mul(relief.x), relief.y, n0.x.negate().mul(relief.x)))),
           mark = trail({ uv, span: wall.x.mul(step(0.5, k.x)).mul(step(k.x, 1.5)) }),
           dent = vec3(mark.x.mul(wall.y).add(mark.y.mul(wall.z)), 0, mark.x.mul(wall.z).sub(mark.y.mul(wall.y))),
@@ -406,11 +405,12 @@ export class Resort {
           .mul(fresnel)
           .mul(sin(paneId.mul(13.7)).mul(0.27).add(0.84))
           .mul(vec3(0.89, 0.95, 1.0));
-        return t.shade(
+        return t.matter(
           c.rgb.mul(mark.z.oneMinus()),
-          n,
+          normalize(mix(n, n0.add(tilt), glass.mul(roof.oneMinus()))), // no pane hangs quite straight: so the sun flashes in one and not in the next
           positionWorld,
           reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.mul(trade.mul(3.4).add(1)).add(step(0.6, glow).mul(0.012)))),
+          vec3(relief.z, relief.w, surface.element(2).x),
         );
       })();
     const m = basic(t, color);
@@ -501,7 +501,7 @@ export class Resort {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(ropeD, 3));
     g.setAttribute('bundle', new THREE.Float32BufferAttribute(ropeK, 1)); // ropes side by side share the darkness, or they add up to a band
     g.setIndex(idx);
-    const steel = c => t.shade(c, normalize(varying(normalGeometry)), positionWorld, vec3(0));
+    const steel = (c, stain) => made(t, this.maps, { rgb: stain(c), kind: c });
     // A rope thinner than a pixel breaks into dots. It is drawn one pixel wide instead and let through as much light as its true width leaves:
     // the same amount of dark, but in one piece.
     const away = length(positionGeometry.sub(cameraPosition)),
@@ -552,12 +552,12 @@ export class Resort {
     };
     const pole = new THREE.InstancedMesh(
         new THREE.CylinderGeometry(0.4, 0.49, 1, 14).translate(0, 0.5, 0),
-        basic(t, steel(weathered(vec3(0.27, 0.29, 0.29)))),
+        basic(t, steel(vec3(0.27, 0.29, 0.29), weathered)),
         masts.length,
       ),
       arm = new THREE.InstancedMesh(
         new THREE.BoxGeometry(1, 0.42, 0.5),
-        basic(t, steel(weathered(vec3(0.062, 0.066, 0.067)))),
+        basic(t, steel(vec3(0.062, 0.066, 0.067), weathered)),
         masts.length,
       ),
       o = new THREE.Object3D(),
@@ -678,17 +678,17 @@ export class Resort {
           ink = lettered(mark, words, here, side);
         coat = mix(coat, vec3(0.55), k === 'named' ? mix(ink, lettered(name, words, here, side), step(0, side)) : ink);
       } else if (k === 'big' && close) coat = mix(coat, vec3(0.55), lettered(mark, NAME, here, varying(normalGeometry).x));
-      const color = t.shade(
-        coat,
-        n,
-        positionWorld,
-        k !== 'cabin' && k !== 'big' && !dark
-          ? vec3(0)
-          : t
-              .skyAt(normalize(vec3(n.x, 0.25, n.z)))
-              .mul(glass)
-              .mul(dark ? 0.1 : 0.18),
-      );
+      const cs = varying(vec2(c, s)),
+        color = made(t, this.maps, {
+          rgb: coat,
+          kind: attribute('finish', 'vec3'),
+          cast: 0,
+          n,
+          at: here,
+          side: normalize(varying(normalGeometry)),
+          turn: v => vec3(v.x.mul(cs.x).add(v.z.mul(cs.y)), v.y, v.z.mul(cs.x).sub(v.x.mul(cs.y))),
+          own: k !== 'cabin' && k !== 'big' && !dark ? null : [glass, wayOf(0.13)],
+        });
       const mesh = new THREE.InstancedMesh(
         geo,
         basic(t, this.halls.length ? color.mul(shut.mul(-0.62).add(1)) : color, rot(body).add(p.xyz)),

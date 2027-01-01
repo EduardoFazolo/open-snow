@@ -1,25 +1,7 @@
-import { hardwareFinish } from './finishes.js';
+import { built, wayOf } from './stuff.js';
 import { bringOwn } from '../bring.js';
 import * as THREE from 'three/webgpu';
-import {
-  smoothstep,
-  cameraPosition,
-  reflect,
-  dot,
-  vec2,
-  texture,
-  atan,
-  max,
-  length,
-  mix,
-  attribute,
-  step,
-  normalLocal,
-  normalize,
-  positionWorld,
-  varying,
-  vec3,
-} from 'three/tsl';
+import { length, attribute, step, normalLocal, normalize, positionWorld, varying, vec3 } from 'three/tsl';
 import { block, paint, join, batch } from './details.js';
 
 const snow = [0.86, 0.89, 0.94],
@@ -44,12 +26,10 @@ export async function streetFurniture(resort, basic) {
     rgb = attribute('finish', 'vec3');
   const material = basic(
     t,
-    t.shade(
+    built(t, resort.maps, {
       rgb,
-      normalize(varying(normalLocal)),
-      positionWorld,
-      vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4).add(rgb.mul(varying(t.lampOnLevel(positionWorld.xz))).mul(normalLocal.y.max(0))), // what lies on the ground looks up into the lamps like the ground itself
-    ),
+      extra: vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4).add(rgb.mul(varying(t.lampOnLevel(positionWorld.xz))).mul(normalize(normalLocal).y.max(0))), // what lies on the ground looks up into the lamps like the ground itself
+    }),
   );
   const start = resort.batches.length;
   const make = (g, r = 114, n = 220) => batch(resort, g, material, r, n);
@@ -88,24 +68,7 @@ export async function streetFurniture(resort, basic) {
       ),
     ]),
   );
-  const finish = hardwareFinish(resort.maps, rgb);
-  const view = normalize(positionWorld.sub(cameraPosition));
-  const n = normalize(varying(normalLocal));
-  const ray = reflect(view, n);
-  const probe = texture(
-    resort.probe,
-    vec2(
-      atan(ray.x, ray.z.negate())
-        .div(2 * Math.PI)
-        .add(0.5),
-      ray.y.div(max(0.01, length(ray.xz))).add(0.42),
-    ),
-  ).level(0);
-  const hill = t.ambient.add(t.sunColor.mul(max(0, dot(probe.rgb.mul(2).sub(1), t.sunDir)))).mul(probe.a);
-  const reflectedSnow = mix(t.ambient.mul(vec3(0.57, 0.71, 0.83)), hill, smoothstep(-0.12, 0.16, ray.y));
-  const reflection = mix(t.skyAt(ray), reflectedSnow, smoothstep(0.03, 0.25, probe.a))
-    .mul(0.12)
-    .mul(step(length(rgb.sub(vec3(...glass))), 0.005));
+  const pane = step(length(rgb.sub(vec3(...glass))), 0.005);
   const door = batch(
     resort,
     join([
@@ -130,12 +93,7 @@ export async function streetFurniture(resort, basic) {
     ]),
     basic(
       t,
-      t.shade(
-        finish.color,
-        finish.normal,
-        positionWorld,
-        vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4).add(reflection),
-      ),
+      built(t, resort.maps, { rgb, own: [pane, wayOf(0.12)], extra: vec3(1, 0.56, 0.23).mul(step(0.96, rgb.r)).mul(t.lamps).mul(4) }),
     ),
     134,
     220,

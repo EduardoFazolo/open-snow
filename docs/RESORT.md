@@ -2,7 +2,7 @@
 
 ## Sources and wiring
 
-The lift machinery, trees, architectural details, curtains, lamps, street props, signs and shader patterns are procedural. The five scanned finishes below are the photographic assets added to the village. An earlier pass used the [Les 2 Alpes tourist office winter view](https://www.les2alpes.com/winter/offers/electric-vehicle-charging-point-in-rue-des-vikings-les-deux-alpes-en-winter-5284501/) for visual comparison.
+The lift machinery, trees, architectural details, curtains, lamps, street props, signs and shader patterns are procedural. The five scanned surfaces below are the photographic assets added to the village. An earlier pass used the [Les 2 Alpes tourist office winter view](https://www.les2alpes.com/winter/offers/electric-vehicle-charging-point-in-rue-des-vikings-les-deux-alpes-en-winter-5284501/) for visual comparison.
 
 Building shells, canopy positions, the height field, roads and the simplified Avenue de la Muzelle centreline come from the project's existing IGN data. Lift alignments come from the project's OpenStreetMap bake; pylons, rope heights, sag and roof heights from IGN LiDAR HD, see [LIFTS.md](LIFTS.md). Furniture locations, shop occupancy, machinery, species and architectural finishes are artistic estimates.
 
@@ -10,19 +10,21 @@ The existing Resort constructor and update, ride, collision and shadow interface
 
 Regenerate mountains/les-2-alpes/town/street.f32 with `node tools/resort/streets.mjs` from the project root after rebaking roads or buildings. Each record has nine little-endian floats for model ID, world x/y/z, cosine, sine and three scales. The generator samples roads_4m.rg8 at lamp positions to find kerbs, rejects steep or obstructed parking sites and casts rays out from wall bays to select paths to the road. Furniture is decorative and has no extra collision shapes.
 
-## Scanned finishes
+## Surfaces
 
-Each Poly Haven asset page identifies its files as [CC0 1.0 Universal](https://polyhaven.com/license). The dimensions below are the physical repeat widths from the Poly Haven catalogue.
+What everything built is made of: eight layers in two pictures (`src/resort/stuff.js`, `public/resort/stuff/`), written by `tools/resort/stuff.py`; how they are used and lit is in [HOUSES.md](HOUSES.md), "What they are made of". Five come from scans; each Poly Haven asset page identifies its files as [CC0 1.0 Universal](https://polyhaven.com/license). The widths are the physical ones from the Poly Haven catalogue, except the wood of single pieces.
 
-| Source | Author | Licence | Width | Output and use |
+| Source | Author | Licence | Width | Layer and use |
 |---|---|---|---|---|
-| [Weathered Plank Siding](https://polyhaven.com/a/weathered_plank_siding) | Dimitrios Savva | CC0 1.0 | 1.57 m | siding.webp for cladding, shutters and rails |
-| [Grey Plaster](https://polyhaven.com/a/grey_plaster) | Rob Tuytel | CC0 1.0 | 1 m | render.webp for plaster and render |
-| [Concrete Wall 009](https://polyhaven.com/a/concrete_wall_009) | Charlotte Baglioni | CC0 1.0 | 1.805 m | cement.webp for exposed concrete and stair cores |
-| [Rustic Stone Wall](https://polyhaven.com/a/rustic_stone_wall) | Dimitrios Savva | CC0 1.0 | 1.52 m | masonry.webp for damp plinths |
-| [Blue Metal Plate](https://polyhaven.com/a/blue_metal_plate) | Rob Tuytel | CC0 1.0 | 2.5 m | steel.webp for rails, gutters and flashing |
+| [Wooden Planks](https://polyhaven.com/a/wooden_planks) | Charlotte Baglioni, Dario Barresi | CC0 1.0 | 2 m | boards: cladding, broad wooden faces |
+| [White Stucco 02](https://polyhaven.com/a/white_stucco_02) | Dimitrios Savva | CC0 1.0 | 1.8 m | plaster: render |
+| [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008) | Charlotte Baglioni, Dario Barresi | CC0 1.0 | 2.71 m | concrete: bands, stair cores, foundations of lifts |
+| [Rustic Stone Wall](https://polyhaven.com/a/rustic_stone_wall) | Dimitrios Savva | CC0 1.0 | 1.52 m | stone: the foot of a house |
+| [Rough Wood](https://polyhaven.com/a/rough_wood) | Rob Tuytel | CC0 1.0 | 1 m (0.5 in the catalogue) | timber: beams, posts, rails, benches |
 
-Save the 1k JPG diffuse and OpenGL normal files as `<asset_id>_diff.jpg` and `<asset_id>_nor_gl.jpg`. Run `python3 tools/resort/scans.py <directory>` with Pillow and NumPy. The bake stores normal slopes in RG and relative linear luminance in B. Building colours come from the footprint seed. The shell shader selects one of four maps with explicit gradients. Hardware uses three maps in world metres. The front door reuses the terrain probe. All five maps use trilinear mipmaps and 8× anisotropy. The five RGBA8 mip chains cost about 26.67 MiB resident, plus 0.33 MiB for the branch mask. No survey rebake or entry point changes are needed.
+Paint, zinc and rubber are made by rule in the same script.
+
+Save the 1k JPG files as `<asset_id>_diff.jpg`, `_nor_gl.jpg` and `_arm.jpg` and run `python tools/resort/stuff.py <folder> [sheet.png]` with Pillow and NumPy (half a minute). `<name>.webp` (1024): slope right and up, light against its mean, how rough. `<name>_hue.webp` (512): hue against the mean, how open a dimple is, how high. Eight layers of RGBA8 with their smaller sizes take 53 MiB on the chip (26.7 before, for five pictures that had neither hue nor roughness). No survey rebake is needed.
 
 ## Village light on terrain
 

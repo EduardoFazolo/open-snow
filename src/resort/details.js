@@ -1,5 +1,5 @@
 import { belt, mountain } from '../mountain.js';
-import { hardwareFinish } from './finishes.js';
+import { BOARDED, UPRIGHT, built } from './stuff.js';
 import { cornice, driftNormal } from './roof.js';
 import { HALL, STONE, TIMBER, spacing, widths, sills, heads, occupied, trade, wingOffset } from './architecture.js';
 import { walls } from './homes.js';
@@ -17,7 +17,12 @@ export function paint(g, rgb) {
   g.deleteAttribute('uv');
   return g;
 }
-export const block = (w, h, d, x, y, z, rgb) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), rgb);
+export function block(w, h, d, x, y, z, rgb) {
+  const g = paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), rgb), { array } = g.attributes.normal;
+  const long = [w, h, d].sort((a, c) => a - c)[1] > 0.45 ? BOARDED : h > w && h > d ? UPRIGHT : 1; // which way its grain runs, and whether it is one piece (stuff.js)
+  for (let i = 0; i < array.length; i++) array[i] *= long;
+  return g;
+}
 export const join = parts => mergeGeometries(parts);
 const timber = [0.193, 0.102, 0.053],
   dark = [0.074, 0.053, 0.041],
@@ -167,27 +172,16 @@ export function details(resort, v, basic, cores) {
   resort.housed = new Set([...shells.values()].flat().map(([x, z]) => x + ' ' + z));
   const t = resort.t,
     rgb = attribute('finish', 'vec3');
-  const finish = hardwareFinish(resort.maps, rgb);
   const material = basic(
     t,
-    t.shade(
-      finish.color,
-      finish.normal,
-      positionWorld,
-      vec3(1, 0.55, 0.26).mul(t.lamps).mul(rgb.r).mul(step(rgb.r, 0.7)).mul(0.065),
-    ),
+    built(t, resort.maps, { rgb, extra: vec3(1, 0.55, 0.26).mul(t.lamps).mul(rgb.r).mul(step(rgb.r, 0.7)).mul(0.065) }),
   );
   const make = (g, r, n) => batch(resort, g, material, r, n);
   const ends = attribute('spill', 'vec2');
   const windowLight = mix(ends.x, ends.y, varying(positionGeometry.x).add(0.5).clamp(0, 1));
   const bounce = basic(
     t,
-    t.shade(
-      finish.color,
-      finish.normal,
-      positionWorld,
-      vec3(1, 0.52, 0.23).mul(t.lamps).mul(windowLight).mul(step(rgb.r, 0.7)).mul(rgb.r.mul(0.21).add(0.045)),
-    ),
+    built(t, resort.maps, { rgb, extra: vec3(1, 0.52, 0.23).mul(t.lamps).mul(windowLight).mul(step(rgb.r, 0.7)).mul(rgb.r.mul(0.21).add(0.045)) }),
   );
   const fitting = (g, r, n) => batch(resort, g, bounce, r, n, true);
   const column = make(block(0.43, 1, 0.54, 0, 0.5, 0, zinc), 1300, 1300);

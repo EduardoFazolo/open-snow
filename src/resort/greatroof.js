@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { abs, attribute, fract, mix, mx_noise_float, normalGeometry, normalize, positionWorld, smoothstep, step, uv, varying, vec3 } from 'three/tsl'; // prettier-ignore
 
 import { block, join } from './details.js';
+import { built } from './stuff.js';
 const steel = [0.34, 0.355, 0.355],
   white = [0.86, 0.88, 0.91];
 /** Wooden railings and a dark eave round a roof people sit on. */
@@ -27,7 +28,7 @@ export function roofRails(resort, basic) {
   const t = resort.t,
     o = new THREE.Mesh(
       join(parts),
-      basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
+      basic(t, built(t, resort.maps, { rgb: attribute('finish', 'vec3') })),
     );
   o.frustumCulled = false;
   resort.group.add(o);
@@ -108,7 +109,7 @@ export function greatRoofs(resort, basic) {
     ),
     // the snow below throws its light up under the edge
     eye = c.mul(t.sunColor.mul(0.09).add(t.ambient.mul(0.45))).mul(n.y.negate().max(0)),
-    m = basic(t, t.shade(c, n, positionWorld, eye));
+    m = basic(t, built(t, resort.maps, { rgb: c, kind: attribute('finish', 'vec3'), n, extra: eye }));
   m.side = THREE.DoubleSide;
   const o = new THREE.Mesh(geo, m);
   o.frustumCulled = false;

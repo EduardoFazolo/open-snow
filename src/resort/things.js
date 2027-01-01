@@ -2,7 +2,7 @@ import { mountain } from '../mountain.js';
 import * as THREE from 'three/webgpu';
 import { attribute, dot, length, mix, normalize, positionWorld, smoothstep, step, texture, varying, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { hardwareFinish } from './finishes.js';
+import { built, wayOf } from './stuff.js';
 import { FIR, NAMES as K } from './thingfile.js';
 // Draws what stands along the streets (town/things.bin, thingfile.js): wooden boxes for rubbish, baskets, bins, hydrants, parking meters, signs, boulders, the board walls and closed parasols of terraces.
 // All of it is one drawing call: each kind is made once out of a few numbers, and whatever stands near him is written into one list of corners, a square of 24 m at a time. Nothing further than REACH, nothing at all outside villages.
@@ -161,14 +161,13 @@ export function things(resort, basic, list) {
   const place = attribute('position', 'vec4'), up = smoothstep(REACH, REACH - 25, length(place.xz.sub(t.near.xz))), pos = vec3(place.x, place.y.sub(place.w.mul(up.oneMinus())), place.z);
   const tone = varying(attribute('tone', 'vec4')), rgb = tone.rgb.mul(tone.rgb), how = tone.w.mul(3), n0 = normalize(varying(attribute('normal', 'vec4').xyz)), wp = positionWorld, px = length(wp.sub(t.near)).mul(length(t.pixR));
   const isFine = how.lessThan(0.5), isStone = how.greaterThan(1.5).and(how.lessThan(2.5)), isSnow = step(2.5, how);
-  const wood = hardwareFinish(resort.maps, rgb, n0, step(0.5, varying(attribute('normal', 'vec4').w)));
   // Rock: broad patches, fine grain, lichen; it shows its own small faces near by. Snow lies wherever it is flat enough, with a torn edge.
   const broad = t.noiseAt(wp.div(0.42).add(9)), mid = t.lumpAt(wp.div(0.16).add(31)), fine = t.noiseAt(wp.div(0.035).add(4)), near = smoothstep(0.03, 0.006, px), stoneN = normalize(n0.add(vec3(mid.y, 0, mid.w).mul(0.42)).add(vec3(0, fine.sub(0.5).mul(0.5).mul(near), 0)));
   const rock = rgb.mul(broad.mul(0.7).add(0.62)).mul(mid.x.mul(0.3).add(0.85)).mul(mix(1, fine.mul(0.7).add(0.65), near));
   const lies = smoothstep(0.50, 0.66, n0.y.add(broad.sub(0.5).mul(0.34)).add(mid.x.sub(0.5).mul(0.22)));
   const written = texture(letters(), varying(attribute('ink', 'vec2'))).r, light = dot(rgb, vec3(0.3, 0.6, 0.1)), plain = mix(rgb, mix(vec3(0.75), vec3(0.018, 0.022, 0.035), step(0.35, light)), written);
-  const N = isFine.select(wood.normal, isStone.select(stoneN, n0)), body = isFine.select(wood.color, isStone.select(rock, plain)), white = isStone.select(lies, isSnow), snowN = normalize(isStone.select(n0.add(vec3(0, 0.8, 0)), n0));
-  const mesh = new THREE.Mesh(g, basic(t, mix(t.shade(body, N, wp, vec3(0)), t.snowShade(snowN, wp), white), pos));
+  const N = isStone.select(stoneN, n0), body = isFine.select(rgb, isStone.select(rock, plain)), white = isStone.select(lies, isSnow), snowN = normalize(isStone.select(n0.add(vec3(0, 0.8, 0)), n0));
+  const mesh = new THREE.Mesh(g, basic(t, mix(built(t, resort.maps, { rgb: body, kind: rgb, n: N, upright: step(0.5, varying(attribute('normal', 'vec4').w)), boarded: step(varying(attribute('normal', 'vec4').w), 0.5), own: [isStone.select(1, 0), wayOf(0.82)] }), t.snowShade(snowN, wp), white), pos));
   mesh.frustumCulled = false;
   mesh.userData.street = true;
   const spots = (mesh.userData.spots = []);

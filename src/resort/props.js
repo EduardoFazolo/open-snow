@@ -9,6 +9,7 @@ import * as THREE from 'three/webgpu';
 import { built } from './own.js';
 import { blurred, stripe } from '../shades.js';
 import { thin } from '../thin.js';
+import { built as made } from './stuff.js';
 import {
   floor,
   min,
@@ -1122,7 +1123,7 @@ export class Props {
     if (!this.timber) {
       this.timber = this.basic(
         t,
-        t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+        made(t, this.resort.maps, { rgb: attribute('finish', 'vec3') }),
       );
       this.timber.alphaTestNode = float(0.5);
       this.timber.opacityNode = step(away, 45);
@@ -1198,7 +1199,7 @@ export class Props {
       }
     this.solid ??= this.basic(
       t,
-      t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+      made(t, this.resort.maps, { rgb: attribute('finish', 'vec3') }),
     );
     const o = new THREE.Mesh(join(parts), this.solid);
     o.frustumCulled = false;
@@ -1246,7 +1247,7 @@ export class Props {
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
     const poles = new THREE.Mesh(
       join([a, b].map(p => tube(0.014, 0.014, 1.5, p[0], y(p) + 0.1, p[1], [0.4, 0.05, 0.03], 6))),
-      this.basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
+      this.basic(t, made(t, this.resort.maps, { rgb: attribute('finish', 'vec3') })),
     );
     for (const o of [new THREE.Mesh(cloth, m), poles]) {
       o.frustumCulled = false;
@@ -1318,7 +1319,7 @@ export class Props {
     m.mrtNode = mrt({ velocity: t.velocity(positionWorld) });
     const poles = new THREE.Mesh(
       join(pts.map(p => tube(0.018, 0.018, 1.5, p[0], ground.height(...p) + 0.5, p[1], [0.4, 0.05, 0.03], 6))),
-      this.basic(t, t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0))),
+      this.basic(t, made(t, this.resort.maps, { rgb: attribute('finish', 'vec3') })),
     );
     for (const o of [new THREE.Mesh(cloth, m), poles]) {
       o.frustumCulled = false;
@@ -1469,7 +1470,7 @@ export class Props {
     };
     this.solid ??= this.basic(
       t,
-      t.shade(attribute('finish', 'vec3'), normalize(varying(normalGeometry)), positionWorld, vec3(0)),
+      made(t, this.resort.maps, { rgb: attribute('finish', 'vec3') }),
     );
     if (parts.length) add(join(parts), this.solid, true);
     if (net.length) {

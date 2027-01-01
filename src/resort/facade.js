@@ -1,14 +1,23 @@
 import { widths, sills, heads } from './architecture.js';
 import { wgslFn } from 'three/tsl';
 import { BAYS, shopWgsl } from './shops.js';
+import { LAYER, STUFF, stuffWgsl } from './stuff.js';
+
+/** One surface at a place on a wall, by its name. */
+const skin = (name, uv = 'uv + phase', dx = 'dx', dy = 'dy') => `stuffAt(full, hue, ss, (${uv}) / ${STUFF[name].size.toFixed(2)}, ${dx} / ${STUFF[name].size.toFixed(2)}, ${dy} / ${STUFF[name].size.toFixed(2)}, ${LAYER[name]}, near)`;
 
 // Local metres, with the viewing ray expressed in the wall basis.
-// Alpha carries reflected sky weight or a negative packed room temperature and radiance.
+// The first column is the colour; its alpha carries reflected sky weight or a negative packed room temperature and radiance.
+// The second says how the surface leans right and up, how rough it is and how much of it is bare metal; the third how much sky its dimples see.
 export const facade =
-  wgslFn(`fn facade(uv: vec2<f32>, kind: f32, seed: f32, px: f32, ray: vec2<f32>, bay: f32, shop: f32, height: f32, layoutCode: f32,
-  siding: texture_2d<f32>, plasterMap: texture_2d<f32>, cement: texture_2d<f32>, masonry: texture_2d<f32>,
+  wgslFn(`fn facade(uv: vec2<f32>, kind: f32, seed: f32, px: f32, ray: vec2<f32>, bay: f32, shop: f32, height: f32, layoutCode: f32, facing: vec2<f32>,
+  full: texture_2d_array<f32>, hue: texture_2d_array<f32>,
   ss: sampler, dx: vec2<f32>, dy: vec2<f32>) -> mat4x4<f32> {
   var result: mat4x4<f32>;
+  result[1] = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+  result[2] = vec4<f32>(1.0, 0.0, 0.0, 0.0);
+  let phase = fract(seed * vec2<f32>(17.3, 53.7)) * 3.0;
+  let near = 1.0 - smoothstep(0.010, 0.030, px); // wider than this nobody sees its dimples, and nothing more is read
   let wing = floor(round(layoutCode)/16.0);
   let family = round(layoutCode)-wing*16.0;
   if ((kind > 0.5 && kind < 1.5)) { result[0] = vec4<f32>(0.90,0.925,0.95,0.0); return result; }
@@ -17,16 +26,18 @@ export const facade =
     let lamp = step(0.53,h2(vec2<f32>(floor(uv.x/5.45),floor(uv.y/4.8))+seed+height*0.37));
     let ribs = slats(uv.x*2.8,px*2.8,0.92);
     let metal = mix(vec3<f32>(0.13,0.15,0.165),vec3<f32>(0.4,0.43,0.44),ribs);
-    result[0] = vec4<f32>(mix(metal,vec3<f32>(0.027,0.044,0.05),strip),select(strip,-26.14,lamp*strip>0.5)); return result;
+    result[0] = vec4<f32>(mix(metal,vec3<f32>(0.027,0.044,0.05),strip),select(strip,-26.14,lamp*strip>0.5)); result[1].z = mix(0.5,0.12,strip); result[1].w = 0.55*(1.0-strip); return result;
   }
   if (kind > 6.5) {
-    let block = grain(cement,ss,uv,dx,dy,1.805);
+    let block = ${skin('concrete', 'uv')};
     let panel = abs(fract(uv.x/bay)-0.5)*bay;
     let landing = fract((uv.y+1.23)/2.75);
     let opening = kind<7.5 && panel<bay*0.235 && panel>0.04 && landing>0.12 && landing<0.93 && uv.y>0.1;
     let light = h2(vec2<f32>(floor((uv.y+1.23)/2.75),seed*57.0+wing));
-    result[0]=vec4<f32>(vec3<f32>(0.235,0.22,0.194)*block.z,0.0);
-    if (opening) { result[0]=vec4<f32>(0.025,0.032,0.036,select(0.68,-28.13,light<0.36)); }
+    result[0]=vec4<f32>(vec3<f32>(0.235,0.22,0.194)*block[1].xyz,0.0);
+    result[1]=vec4<f32>(block[0].xyz,0.0);
+    result[2].x=block[1].w;
+    if (opening) { result[1]=vec4<f32>(0.0,0.0,0.14,0.0); result[0]=vec4<f32>(0.025,0.032,0.036,select(0.68,-28.13,light<0.36)); }
     return result;
   }
   if (kind > 2.5) {
@@ -35,6 +46,7 @@ export const facade =
     let lamp=onLight(seed,cell);
     let glow=lamp*(1.0-smoothstep(0.1,0.55,abs(fract(bayU)-0.5)))*(0.23-0.1*min(shop,1.0));
     let ledge=select(vec3<f32>(0.36,0.345,0.32)*(0.58+0.34*min(shop,1.0)),vec3<f32>(0.085,0.061,0.045),kind<3.5);
+    result[1].z = select(0.78,1.0,kind>5.5);
     result[0] = vec4<f32>(select(ledge,vec3<f32>(0.87,0.89,0.92),kind>5.5),select(0.0,-(1.0+floor(h2(cell+seed*83.0)*15.0)+glow*0.55),glow>0.001 && kind<5.5)); return result;
   }
   let s = fract(seed * vec3<f32>(17.3,53.7,91.1));
@@ -42,10 +54,11 @@ export const facade =
   let tone = mix(vec3<f32>(0.12,0.060,0.033),vec3<f32>(0.43,0.268,0.145),s.y);
   // weathered darker up on the mountain
   let wood = tone*select(1.0,0.21,round(layoutCode)%16.0==6.0 && kind<0.5);
-  let phase = s.xy*3.0;
   if (kind > 1.5) {
-    let t = grain(siding,ss,uv+phase,dx,dy,1.57);
-    result[0] = vec4<f32>(wood*0.45*t.z,0.0);
+    let t = ${skin('boards')};
+    result[0] = vec4<f32>(wood*0.45*t[1].xyz,0.0);
+    result[1] = vec4<f32>(t[0].xyz,0.0);
+    result[2].x = t[1].w;
     return result;
   }
   let f = uv.y/2.75;
@@ -76,43 +89,61 @@ export const facade =
   if (style==6) { clad=true; }
   if (style>6) { clad=false; }
   var wall = select(plaster,wood,clad);
-  var scan: vec3<f32>;
-  if (uv.y < select(select(select(0.76,2.75,s.x<0.38),0.5,style>5),1e4,style==9)) {
+  var scan: mat4x4<f32>;
+  var metal = 0.0;
+  let foot = uv.y < select(select(select(0.76,2.75,s.x<0.38),0.5,style>5),1e4,style==9);
+  if (foot) {
     wall=mix(vec3<f32>(0.145,0.132,0.12),vec3<f32>(0.37,0.345,0.30),s.z);
-    scan=grain(masonry,ss,uv+phase,dx,dy,1.52);
-    scan=scan*vec3<f32>(1.55,1.55,1.0);
+    scan=${skin('stone')};
   } else if (clad) {
     if (style==1) {
-      scan=grain(siding,ss,uv.yx+phase,dx.yx,dy.yx,1.57).yxz;
-    } else { scan=grain(siding,ss,uv+phase,dx,dy,1.57); }
+      scan=${skin('boards', 'uv.yx + phase', 'dx.yx', 'dy.yx')};
+      scan[0]=scan[0].yxzw;
+    } else { scan=${skin('boards')}; }
   } else if (style==7) {
     wall=vec3<f32>(0.23,0.255,0.265)*(0.8+0.3*slats(uv.x*2.8,px*2.8,0.92));
-    scan=vec3<f32>(0.0,0.0,1.0);
+    metal=0.55;
+    scan=mat4x4<f32>(vec4<f32>(0.0,0.0,0.46,0.5),vec4<f32>(1.0),vec4<f32>(0.0),vec4<f32>(0.0));
   } else if (style==2 || style==5) {
     wall=select(vec3<f32>(0.42,0.4,0.365),vec3<f32>(0.126,0.15,0.16),style==5)*(0.67+s.z*0.59);
-    scan=grain(cement,ss,uv+phase,dx,dy,1.805);
+    scan=${skin('concrete')};
   } else {
-    scan=grain(plasterMap,ss,uv+phase,dx,dy,1.0);
+    scan=${skin('plaster')};
   }
   let streak=0.5+0.5*sin(uv.x*8.4+sin(uv.x*23.0)+seed*28.0);
   // Walls there are clean: a breath of dark under the corners of a sill and at the foot, nothing under the eaves. Wood pales where the sun reaches it, in stretches many metres long.
   let runoff=exp(-10.0*abs(abs(q.x)-halfW))*smoothstep(0.0,0.55,q.y-low+0.75)*step(q.y,low);
   let smooth_=!clad && (style<2 || style==3 || style==4 || style==8);
-  wall *= mix(1.0,scan.z,select(1.0,0.32,smooth_))*(1.0-(0.03+0.07*streak)*runoff);
-  wall *= mix(select(0.62,0.80,smooth_),1.0,smoothstep(-0.12,0.75,uv.y+0.18*scan.z));
-  if (clad && style != 6) { let sun=0.5+0.25*sin(uv.x*0.31+seed*70.0)+0.25*sin(uv.x*0.13+uv.y*0.41+seed*31.0); let grey=dot(wall,vec3<f32>(0.35,0.5,0.15)); wall=mix(wall,vec3<f32>(grey*1.22,grey*1.10,grey*0.95),0.22*sun); }
-  result[1]=vec4<f32>(scan.xy,0.0,0.0);
+  wall *= scan[1].xyz;
+  // Weather, by rule for every house. Render and concrete: broad patches of a few metres, none like another; thin streaks where a sill sheds its water, most at its corners and on the side the wind comes from;
+  // wet and a little darker where snow lies against the wall, with a torn upper edge. Less of it the further off, so nothing shimmers.
+  let broad=soft2(uv*0.43+phase*7.0)*0.6+soft2(uv*1.17+phase*13.0)*0.4-0.5;
+  let fine=soft2(vec2<f32>(uv.x*7.0,uv.y*0.45)+phase*5.0);
+  let crag=soft2(vec2<f32>(uv.x*2.3,uv.y*0.7)+phase*3.0);
+  let windward=clamp(0.45-0.55*facing.x,0.0,1.0);
+  let shed=smoothstep(0.35,0.85,fine)*smoothstep(-1.1,-0.05,q.y-low)*step(q.y,low)*(1.0-smoothstep(halfW-0.02,halfW+0.10,abs(q.x)));
+  if (!clad && !foot) { wall *= 1.0+broad*select(0.16,0.10,smooth_); }
+  wall *= 1.0-(0.03+0.07*streak)*runoff;
+  let wet=1.0-smoothstep(0.05,0.55,uv.y+0.5*(crag-0.5));
+  wall *= mix(vec3<f32>(1.0),vec3<f32>(0.70,0.69,0.68),wet);
+  scan[0].z = mix(scan[0].z,0.48,wet*0.7);
+  if (clad && style != 6) { let sun=0.5+0.25*sin(uv.x*0.31+seed*70.0)+0.25*sin(uv.x*0.13+uv.y*0.41+seed*31.0); let grey=dot(wall,vec3<f32>(0.35,0.5,0.15)); wall=mix(wall,vec3<f32>(grey*1.22,grey*1.10,grey*0.95),(0.10+0.28*max(facing.y,0.0)+0.12*windward)*sun); wall *= 1.0+0.24*broad; }
+  result[1]=vec4<f32>(scan[0].xyz,metal);
+  result[2].x=scan[1].w;
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
+  if (!clad && !foot) { wall *= mix(vec3<f32>(1.0),vec3<f32>(0.80,0.79,0.77),shed*(0.35+0.65*windward)*(1.0-smoothstep(0.05,0.2,px))); } // only where there is a sill
   let deal = trade(seed,cell.x,shop,wing);
   let lamp = select(onLight(seed,cell),deal.x,retail);
   let frame = select(select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32),vec3<f32>(0.05,0.06,0.065),style==7);
   let surround = smoothstep(-0.114-aa,-0.114+aa,edge);
-  result[1] *= 1.0-surround;
+  result[1] = mix(result[1],vec4<f32>(0.0,0.0,0.52,0.0),surround);
+  result[2].x = mix(result[2].x,0.55+0.45*smoothstep(0.02,-0.1,edge),surround);
   wall = mix(wall,frame*(0.48+0.52*smoothstep(-0.02,0.0,-edge)),surround);
   let reveal = q + ray*0.125;
   let inset = min(halfW-abs(reveal.x),min(reveal.y-low,high-reveal.y));
   let bar = select(min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028),abs(q.x)-0.026,retail);
   let glass = smoothstep(-aa,aa,min(min(inset,edge),bar));
+  result[1].z = mix(result[1].z,0.14,glass);
   if (retail && glass > 0.5) { // a shop: 32 says that its colours shine themselves (src/resort.js)
     let middle = (floor(cell.x/${BAYS}.0)+0.5)*${BAYS}.0-wing;
     let inside = shopRoom(vec2<f32>((u-middle)*bay,q.y),ray,bay*${BAYS / 2},deal.z,i32(deal.y),px);
@@ -168,10 +199,10 @@ export const facade =
   result[0] = vec4<f32>(mix(wall,pane,glass),alpha);
   return result;
 }
-fn grain(tex: texture_2d<f32>, ss: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, size: f32) -> vec3<f32> {
-  let scale=vec2<f32>(1.0,-1.0)/size;
-  let t=textureSampleGrad(tex,ss,uv*scale,dx*scale,dy*scale);
-  return vec3<f32>((t.xy-0.502)*0.83,t.z*2.0);
+// Soft patches between 0 and 1, one a unit.
+fn soft2(p: vec2<f32>) -> f32 {
+  let i=floor(p); let f=fract(p); let w=f*f*(3.0-2.0*f);
+  return mix(mix(h2(i),h2(i+vec2<f32>(1.0,0.0)),w.x),mix(h2(i+vec2<f32>(0.0,1.0)),h2(i+1.0),w.x),w.y);
 }
 fn onLight(seed:f32,cell:vec2<f32>) -> f32 {
   let n = (u32(round(seed * 65535.0)) + u32(cell.x)*193u + u32(cell.y)*569u + u32(cell.x)*u32(cell.y)*71u)%1009u;
@@ -183,4 +214,5 @@ fn slats(x: f32, w: f32, part: f32) -> f32 {
   return clamp((floor(b)*part+max(fract(b)-1.0+part,0.0)-floor(a)*part-max(fract(a)-1.0+part,0.0))/s,0.0,1.0);
 }
 fn h2(p: vec2<f32>) -> f32 { var q = fract(vec3<f32>(p.xyx)*0.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-${shopWgsl}`);
+${shopWgsl}
+${stuffWgsl}`);

@@ -17,7 +17,7 @@ What Snow Trip Simulator is built on, and the terms it comes under. The document
 
 ## Pictures
 
-Photo scans from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://polyhaven.com/license): snow_02, snow_03, marble_cliff_02 ([docs/SCANS.md](docs/SCANS.md)); fir_tree_01, pine_tree_01 ([docs/TREES.md](docs/TREES.md)); weathered_plank_siding and rustic_stone_wall by Dimitrios Savva, grey_plaster and blue_metal_plate by Rob Tuytel, concrete_wall_009 by Charlotte Baglioni ([docs/RESORT.md](docs/RESORT.md)); stretch_poplin, bi_stretch and scuba_suede, photographed by colormass, processed by Rico Cilliers ([docs/RIDER.md](docs/RIDER.md)).
+Photo scans from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://polyhaven.com/license): snow_02, snow_03, marble_cliff_02 ([docs/SCANS.md](docs/SCANS.md)); fir_tree_01, pine_tree_01 ([docs/TREES.md](docs/TREES.md)); white_stucco_02 and rustic_stone_wall by Dimitrios Savva, rough_wood by Rob Tuytel, wooden_planks and concrete_wall_008 by Charlotte Baglioni and Dario Barresi ([docs/RESORT.md](docs/RESORT.md)); stretch_poplin, bi_stretch and scuba_suede, photographed by colormass, processed by Rico Cilliers ([docs/RIDER.md](docs/RIDER.md)).
 
 ## Code
 

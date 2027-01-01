@@ -141,6 +141,7 @@ const SOLE = [[0.034, 0.17, -0.128, 0.034, 0.5], [0.053, 0.172, -0.13, 0.036, 0.
 // Its cuff, along the shin: [height over the ankle, front, back, half width].
 const CUFF = [[-0.022, 0.062, -0.07, 0.049], [0.02, 0.071, -0.072, 0.051], [0.075, 0.075, -0.075, 0.053], [0.13, 0.075, -0.081, 0.057], [0.172, 0.072, -0.087, 0.059]];
 const LINER = [[0.15, 0.068, -0.08, 0.053], [0.2, 0.074, -0.082, 0.055], [0.216, 0.068, -0.078, 0.05]];
+export const CUFF_TOP = LINER.at(-1)[0]; // metres above the ankle, along the shin
 const ringOf = (N, [y, front, back, half, square = 1]) => Array.from({ length: N }, (_, i) => {
   const a = (-2 * PI * i) / N, c = cos(a), q = sin(a), mid = (front + back) / 2, long = (front - back) / 2, e = c > 0 ? square : 0.86;
   return [mid + long * sign(c) * abs(c) ** e, y, half * sign(q) * abs(q) ** (0.55 + 0.45 * square)];

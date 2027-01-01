@@ -110,7 +110,7 @@ The shell uses the terrain’s `skyLight` for diffuse irradiance and the existin
 
 ## Helmet view and walking
 
-Play already calls `headless()`, `eye()` and `updateWalk()`. The interior material uses `ahead` to show sleeves, gloves and the board while riding. As he looks down, the rest of the body comes in from below. In the full list of triangles the boots and arms come before the legs and trunk. Only once the trunk is completely out of sight can the draw end before it, at `userData.trunk`. In a fall the draw can also start at `userData.arms` if the board is hidden. On skis the poles belong with his hands, so keep the first group. The draw range excludes the head, hood and collar in first person and the board and bindings on foot. The shadow override always includes the head.
+Play already calls `headless()`, `eye()` and `updateWalk()`. The interior material uses `ahead` to show sleeves, gloves and the board while riding. As he looks down, the rest of the body comes in from below. If he looks down faster than this slide, `cuffRoom` projects both boot tops against the lower edge of the frame. The trousers must meet the taller ski liner by the time it comes into sight. In the full list of triangles the boots and arms come before the legs and trunk. Only once the trunk is completely out of sight can the draw end before it, at `userData.trunk`. In a fall the draw can also start at `userData.arms` if the board is hidden. On skis the poles belong with his hands, so keep the first group. The draw range excludes the head, hood and collar in first person and the board and bindings on foot. The shadow override always includes the head.
 
 On foot V shows him from behind (`foot` in `src/chase.js`); then `figure.outside` draws him whole, head included.
 

@@ -20,7 +20,7 @@ import { Fall } from './motion/fall.js';
 import { strap } from './motion/strap.js';
 import { whiteDeck, helmetCamera, closedCuffs } from './motion/outfit.js';
 import { roll, linedLegs } from './motion/edges.js';
-import { build as skiGear, topsheet, BARE } from './motion/skigear.js';
+import { build as skiGear, topsheet, BARE, CUFF_TOP } from './motion/skigear.js';
 import { outfit as wardrobe, dyes, cut, PARTS } from './motion/wardrobe.js';
 import {
   smoothstep,
@@ -510,6 +510,20 @@ export function deckSeen(cam, board) {
   const along = Math.abs(seen.x * e[8] + seen.z * e[10]) / long;
   return THREE.MathUtils.smoothstep(along, 0.67, 0.73) * THREE.MathUtils.smoothstep(seen.set(0, 1, 0).applyQuaternion(board.q).y, 0.3, 0.4);
 }
+const SLIDE = 0.55;
+/** How much of the slide can remain as he looks down, from 1 to 0.
+ * Even the taller ski liner must already be inside its trouser leg when it enters the picture. */
+export function cuffRoom(cam, world) {
+  // At the lower edge y = slope * z in camera space. Allow a 9 cm radius around the shin.
+  const p = cam.projectionMatrix.elements, slope = (1 - p[9]) / p[5], rim = 0.09 * Math.sqrt(1 + slope * slope);
+  let room = SLIDE;
+  for (let i = 0; i < 2; i++) {
+    const shin = world[SHIN + 2 * i];
+    seen.set(0, CUFF_TOP, 0).applyQuaternion(shin.q).add(shin.p).applyMatrix4(cam.matrixWorldInverse);
+    room = Math.min(room, seen.z * slope - seen.y - rim);
+  }
+  return Math.max(0, room / SLIDE);
+}
 export class Figure {
   root = new THREE.Group();
   fine = 2.3; // metres: closer than this every triangle of him is drawn
@@ -623,6 +637,8 @@ export class Figure {
     const dt = Math.min(this.clock - (this.slidAt ?? this.clock), 0.1), all = this.ahead.value === 0, q = back.copy(this.root.quaternion).conjugate(), e = camera.matrixWorld.elements;
     this.slidAt = this.clock;
     this.slidWas.value.copy(this.slid.value);
+    // A quick glance down can overtake the slide and expose two empty boots.
+    if (this.first && this.trunk && !this.thrown && this.way[3] > 0) this.way[3] = Math.min(this.way[3], cuffRoom(camera, this.world));
     for (let i = 0; i < 4; i++) {
       let gone = i === 3 ? !all && !this.trunk : !all && this.hide[i];
       if (i < 2) {
@@ -634,7 +650,7 @@ export class Figure {
       const w = (this.way[i] = clamp(this.way[i] + (gone ? dt : -dt) / (this.thrown ? 0.08 : 0.2), 0, 1));
       this.slid.value.setComponent(i, w * w * (3 - 2 * w));
     }
-    this.outward.value.set(-e[4], -e[5], -e[6]).multiplyScalar(0.55).applyQuaternion(q);
+    this.outward.value.set(-e[4], -e[5], -e[6]).multiplyScalar(SLIDE).applyQuaternion(q);
     this.sunk.value.set(0, -0.5, 0).applyQuaternion(q);
   }
   headless(on) {

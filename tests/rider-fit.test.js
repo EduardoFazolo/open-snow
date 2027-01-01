@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { tailor } from '../tools/rider/people_head.mjs';
-import { geometry, skier as onSkis } from '../src/figure.js';
+import { geometry, skier as onSkis, cuffRoom } from '../src/figure.js';
 import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
 import { around, lie } from '../src/motion/caked.js';
-import { build, SKIS } from '../src/motion/skigear.js';
+import { build, SKIS, CUFF_TOP } from '../src/motion/skigear.js';
 import { slope, skier } from '../tools/feel/skis.mjs';
 
 const file = readFileSync(new URL('../public/rider/shell.bin', import.meta.url));
@@ -177,6 +177,34 @@ test('the liner leaves the whole inside of the goggle lens clear', () => {
     }
   }
   g.dispose();
+});
+
+test('a glance down reaches neither boot before the trouser leg covers it', () => {
+  const cam = new THREE.PerspectiveCamera(71, 1.5, 0.01, 80), { world } = new Figure();
+  cam.position.set(4, 1.72, -9);
+  cam.rotation.set(-0.53, 0.4, -0.1);
+  cam.updateMatrixWorld();
+  const shin = [world[SHIN], world[SHIN + 2]];
+  // Place the centre of each liner in the view, below its lower edge by a known distance.
+  const place = (leg, gap) => {
+    const point = new THREE.Vector3(0, -1, 0).unproject(cam);
+    point.lerpVectors(cam.position, point, 1 / point.distanceTo(cam.position));
+    leg.q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.6);
+    leg.p.copy(point).add(new THREE.Vector3(0, -gap, 0).applyQuaternion(cam.quaternion));
+    leg.p.sub(new THREE.Vector3(0, CUFF_TOP, 0).applyQuaternion(leg.q));
+  };
+  for (const half of [false, true]) {
+    if (half) cam.setViewOffset(1200, 800, 0, 0, 1200, 640);
+    for (const leg of shin) {
+      for (const other of shin) place(other, 1);
+      assert.equal(cuffRoom(cam, world), 1);
+      place(leg, 0.35);
+      const room = cuffRoom(cam, world);
+      assert.ok(room > 0 && room < 1);
+      place(leg, 0.07);
+      assert.equal(cuffRoom(cam, world), 0);
+    }
+  }
 });
 
 // These ranges avoid the work of drawing the very parts hidden by the

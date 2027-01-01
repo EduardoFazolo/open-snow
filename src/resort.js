@@ -6,6 +6,7 @@ import { Traffic } from './snow/everyday.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
   attribute,
   positionWorld,
   positionGeometry,
@@ -363,50 +364,59 @@ export class Resort {
           relief = surface.element(1),
           roof = step(0.5, k.x).mul(step(k.x, 1.5)),
           wallNormal = normalize(n0.add(vec3(n0.z.mul(relief.x), relief.y, n0.x.negate().mul(relief.x)))),
-          mark = trail({ uv, span: wall.x.mul(step(0.5, k.x)).mul(step(k.x, 1.5)) }),
-          dent = vec3(mark.x.mul(wall.y).add(mark.y.mul(wall.z)), 0, mark.x.mul(wall.z).sub(mark.y.mul(wall.y))),
-          snowN = driftNormal(t, positionWorld, n0.sub(dent)),
-          n = mix(wallNormal, snowN, step(0.5, k.x).mul(step(k.x, 1.5)).mul(step(0.4, n0.y))),
-          V = normalize(positionWorld.sub(cameraPosition)),
+          n = wallNormal.toVar(),
+          trodden = float(0).toVar(),
           paneId = uv.x.div(wall.x.max(1)).mul(2).floor().mul(17.31).add(uv.y.div(2.75).floor().mul(79.47)).add(k.y.mul(213)),
-          tilt = vec3(n.z.mul(sin(paneId)), cos(paneId.mul(7.1)), n.x.negate().mul(sin(paneId))).mul(0.012),
-          r = reflect(V, normalize(n0.add(tilt)));
+          tilt = vec3(wallNormal.z.mul(sin(paneId)), cos(paneId.mul(7.1)), wallNormal.x.negate().mul(sin(paneId))).mul(0.012).toVar(),
+          span4 = wall.toVar(),
+          at = vec2(uv).toVar();
+        // Drifts only on roofs, a mirrored world only in panes: everywhere else nobody works them out.
+        If(roof.greaterThan(0), () => {
+          const mark = trail({ uv: at, span: span4.x }).toVar(),
+            dent = vec3(mark.x.mul(span4.y).add(mark.y.mul(span4.z)), 0, mark.x.mul(span4.z).sub(mark.y.mul(span4.y)));
+          trodden.assign(mark.z);
+          n.assign(mix(n, driftNormal(t, positionWorld, n0.sub(dent)), step(0.4, n0.y)));
+        });
         const packed = max(0, c.a.negate()),
           trade = step(33, packed), // the room of a shop, whose colours shine
           room = packed.mod(32),
           glow = room.fract().mul(2.42);
         const temp = mix(vec3(1, 0.347, 0.082), vec3(0.84, 0.85, 0.87), room.floor().mod(16).sub(1).max(0).div(14));
-        const sky = t.skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)));
-        const sample = texture(
-          probe,
-          vec2(
-            atan(r.x, r.z.negate())
-              .div(2 * Math.PI)
-              .add(0.5),
-            r.y.div(max(length(r.xz), 0.01)).add(0.42),
-          ),
-        ).level(0);
-        const slope = sample.rgb.mul(2).sub(1);
-        const diffuse = t.ambient
-          .mul(0.88)
-          .add(t.sunColor.mul(max(0, dot(slope, t.sunDir))).mul(0.55))
-          .mul(sample.a);
-        const groundLight = t.ambient.add(t.sunColor.mul(t.sunDir.y.max(0)).mul(0.46));
-        const mountains = mix(groundLight.mul(vec3(0.83, 0.89, 0.98)), diffuse, smoothstep(-0.15, 0.08, r.y));
-        const environment = mix(sky, mountains, smoothstep(0.02, 0.18, sample.a));
-        const glass = c.a.max(0).add(step(16.5, room)).min(1);
-        const fresnel = float(1)
-          .sub(abs(dot(V, n)))
-          .pow(4)
-          .mul(0.47)
-          .add(0.115);
-        const reflection = environment
-          .mul(glass)
-          .mul(fresnel)
-          .mul(sin(paneId.mul(13.7)).mul(0.27).add(0.84))
-          .mul(vec3(0.89, 0.95, 1.0));
+        const glass = c.a.max(0).add(step(16.5, room)).min(1).toVar(),
+          reflection = vec3(0).toVar();
+        If(glass.greaterThan(0), () => {
+          const V = normalize(positionWorld.sub(cameraPosition)), r = reflect(V, normalize(n0.add(tilt))).toVar();
+          const sky = t.skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)));
+          const sample = texture(
+            probe,
+            vec2(
+              atan(r.x, r.z.negate())
+                .div(2 * Math.PI)
+                .add(0.5),
+              r.y.div(max(length(r.xz), 0.01)).add(0.42),
+            ),
+          ).level(0);
+          const slope = sample.rgb.mul(2).sub(1);
+          const diffuse = t.ambient
+            .mul(0.88)
+            .add(t.sunColor.mul(max(0, dot(slope, t.sunDir))).mul(0.55))
+            .mul(sample.a);
+          const groundLight = t.ambient.add(t.sunColor.mul(t.sunDir.y.max(0)).mul(0.46));
+          const mountains = mix(groundLight.mul(vec3(0.83, 0.89, 0.98)), diffuse, smoothstep(-0.15, 0.08, r.y));
+          const environment = mix(sky, mountains, smoothstep(0.02, 0.18, sample.a));
+          const fresnel = float(1)
+            .sub(abs(dot(V, wallNormal)))
+            .pow(4)
+            .mul(0.47)
+            .add(0.115);
+          reflection.assign(environment
+            .mul(glass)
+            .mul(fresnel)
+            .mul(sin(paneId.mul(13.7)).mul(0.27).add(0.84))
+            .mul(vec3(0.89, 0.95, 1.0)));
+        });
         return t.matter(
-          c.rgb.mul(mark.z.oneMinus()),
+          c.rgb.mul(trodden.oneMinus()),
           normalize(mix(n, n0.add(tilt), glass.mul(roof.oneMinus()))), // no pane hangs quite straight: so the sun flashes in one and not in the next
           positionWorld,
           reflection.add(temp.mul(glow).mul(mix(vec3(1), c.rgb.mul(8.5), trade)).mul(t.lamps.mul(trade.mul(3.4).add(1)).add(step(0.6, glow).mul(0.012)))),

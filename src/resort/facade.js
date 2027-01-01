@@ -117,21 +117,22 @@ export const facade =
   wall *= scan[1].xyz;
   // Weather, by rule for every house. Render and concrete: broad patches of a few metres, none like another; thin streaks where a sill sheds its water, most at its corners and on the side the wind comes from;
   // wet and a little darker where snow lies against the wall, with a torn upper edge. Less of it the further off, so nothing shimmers.
-  let broad=soft2(uv*0.43+phase*7.0)*0.6+soft2(uv*1.17+phase*13.0)*0.4-0.5;
-  let fine=soft2(vec2<f32>(uv.x*7.0,uv.y*0.45)+phase*5.0);
-  let crag=soft2(vec2<f32>(uv.x*2.3,uv.y*0.7)+phase*3.0);
+  let broad=soft2(uv*0.43+phase*7.0)-0.5;
   let windward=clamp(0.45-0.55*facing.x,0.0,1.0);
-  let shed=smoothstep(0.35,0.85,fine)*smoothstep(-1.1,-0.05,q.y-low)*step(q.y,low)*(1.0-smoothstep(halfW-0.02,halfW+0.10,abs(q.x)));
+  var shed=0.0;
+  if (px<0.2 && !clad && !foot && q.y<low && q.y>low-1.1) { shed=smoothstep(0.35,0.85,soft2(vec2<f32>(uv.x*7.0,uv.y*0.45)+phase*5.0))*smoothstep(-1.1,-0.05,q.y-low)*(1.0-smoothstep(halfW-0.02,halfW+0.10,abs(q.x))); }
   if (!clad && !foot) { wall *= 1.0+broad*select(0.16,0.10,smooth_); }
   wall *= 1.0-(0.03+0.07*streak)*runoff;
-  let wet=1.0-smoothstep(0.05,0.55,uv.y+0.5*(crag-0.5));
+  var wet=0.0;
+  if (uv.y<0.8) { wet=1.0-smoothstep(0.05,0.55,uv.y+0.5*(soft2(vec2<f32>(uv.x*2.3,uv.y*0.7)+phase*3.0)-0.5)); }
   wall *= mix(vec3<f32>(1.0),vec3<f32>(0.70,0.69,0.68),wet);
   scan[0].z = mix(scan[0].z,0.48,wet*0.7);
   if (clad && style != 6) { let sun=0.5+0.25*sin(uv.x*0.31+seed*70.0)+0.25*sin(uv.x*0.13+uv.y*0.41+seed*31.0); let grey=dot(wall,vec3<f32>(0.35,0.5,0.15)); wall=mix(wall,vec3<f32>(grey*1.22,grey*1.10,grey*0.95),(0.10+0.28*max(facing.y,0.0)+0.12*windward)*sun); wall *= 1.0+0.24*broad; }
-  result[1]=vec4<f32>(scan[0].xyz,metal);
+  // Far away a wall is matt: the faint gleam of wood and stone is not worth its sums there. Bare metal keeps its own.
+  result[1]=vec4<f32>(scan[0].xy,mix(scan[0].z,1.0,smoothstep(0.03,0.07,px)*step(metal,0.0)),metal);
   result[2].x=scan[1].w;
   if (level<0.0 || bay<1.4 || level*2.75+high>height+0.06) {result[0] = vec4<f32>(wall,0.0); return result;}
-  if (!clad && !foot) { wall *= mix(vec3<f32>(1.0),vec3<f32>(0.80,0.79,0.77),shed*(0.35+0.65*windward)*(1.0-smoothstep(0.05,0.2,px))); } // only where there is a sill
+  if (shed>0.0) { wall *= mix(vec3<f32>(1.0),vec3<f32>(0.80,0.79,0.77),shed*(0.35+0.65*windward)*(1.0-smoothstep(0.05,0.2,px))); } // only where there is a sill
   let deal = trade(seed,cell.x,shop,wing);
   let lamp = select(onLight(seed,cell),deal.x,retail);
   let frame = select(select(tone*0.42,vec3<f32>(0.57,0.54,0.46),s.z<0.32),vec3<f32>(0.05,0.06,0.065),style==7);
@@ -144,6 +145,7 @@ export const facade =
   let bar = select(min(abs(q.x)-0.037,abs(q.y-mix(low,high,0.81))-0.028),abs(q.x)-0.026,retail);
   let glass = smoothstep(-aa,aa,min(min(inset,edge),bar));
   result[1].z = mix(result[1].z,0.14,glass);
+  if (glass>0.5) { result[2].x = -1.0; } // it mirrors by itself (src/resort.js)
   if (retail && glass > 0.5) { // a shop: 32 says that its colours shine themselves (src/resort.js)
     let middle = (floor(cell.x/${BAYS}.0)+0.5)*${BAYS}.0-wing;
     let inside = shopRoom(vec2<f32>((u-middle)*bay,q.y),ray,bay*${BAYS / 2},deal.z,i32(deal.y),px);

@@ -1008,7 +1008,7 @@ export class TerrainView {
       );
     });
     /** The one light of everything people built (src/resort/stuff.js): the same sun, shadows, sky, snow below, lamps and air as `shade`, and what a surface mirrors of them.
-     *  way: how rough it is (1: nothing shines, as snow), how much of it is bare metal, how much sky a dimple of it still sees. n: of length 1. */
+     *  way: how rough it is (1: nothing shines, as snow), how much of it is bare metal, how much sky a dimple of it still sees (below 0: a pane that brings its own mirrored sky in `extra`; only the sun flashes in it here). n: of length 1. */
     this.matter = Fn(([albedo, n, wp, extra, way]) => {
       const c = vec3(albedo).toVar(), N = vec3(n).toVar(), rough = way.x.toVar(), metal = way.y.toVar(), V = normalize(cameraPosition.sub(wp)).toVar(), NV = abs(dot(N, V)).clamp(0.02, 1).toVar(),
         up = N.y.mul(0.5).add(0.5), lit = this.sunlit(wp.xz).mul(this.cast(wp)).toVar(), NL = max(dot(N, this.sunDir), 0).toVar(),
@@ -1016,18 +1016,23 @@ export class TerrainView {
         turns = dot(N.dFdx(), N.dFdx()).add(dot(N.dFdy(), N.dFdy())).mul(0.5).min(0.2).toVar(),
         sky = this.skyLight(N).toVar(), lamp = this.lampOnThing(wp, N).toVar(),
         below = this.sunColor.mul(mix(mix(0.09, 0.05, this.snowDay.film), 0.16, lit)).mul(up.oneMinus().add(0.1)), // sunlit snow in front of a shaded wall lights it
-        seen = c.mul(metal.oneMinus()).mul(this.sunColor.mul(lit).mul(NL).add(sky.add(below).mul(way.z))).add(c.mul(lamp)).toVar();
-      If(rough.lessThan(0.99), () => {
+        seen = c.mul(metal.oneMinus()).mul(this.sunColor.mul(lit).mul(NL).add(sky.add(below).mul(abs(way.z)))).add(c.mul(lamp)).toVar();
+      If(rough.lessThan(0.86), () => {
         const f0 = mix(vec3(0.04), c.mul(1.25).add(0.1).min(0.95), metal).toVar(), a2 = rough.mul(rough).max(0.02).pow(2).add(turns).min(1).toVar(), wide = a2.sqrt().sqrt().toVar();
-        // what it mirrors: sky above, sunlit snow below, torn into one another the rougher it is
-        const r = reflect(V.negate(), N).toVar(), soft = this.skyLight(normalize(vec3(r.x, r.y.max(0.05), r.z))).toVar(), above = soft.toVar();
-        If(wide.lessThan(0.6), () => { above.assign(mix(min(this.skyAt(normalize(vec3(r.x, r.y.max(0.03), r.z))), soft.mul(3)), soft, smoothstep(0.25, 0.6, wide))); });
-        const snow = this.ambient.mul(0.55).add(this.sunColor.mul(this.sunDir.y.max(0)).mul(mix(0.14, 0.45, lit))), world = mix(snow, above, smoothstep(wide.mul(-0.45).sub(0.03), wide.mul(0.45).add(0.05), r.y)).mul(way.z);
-        // how much of it: Karis' fit of the whole lobe
-        const k = vec4(-1, -0.0275, -0.572, 0.022).mul(wide).add(vec4(1, 0.0425, 1.04, -0.04)).toVar(), q = min(k.x.mul(k.x), exp(NV.mul(-9.28 * 0.6931))).mul(k.x).add(k.y), share = f0.mul(q.mul(-1.04).add(k.z)).add(q.mul(1.04).add(k.w)).max(0).mul(smoothstep(1, 0.5, rough)); // what is rough shades its own grazing light: without it black cushions looked like blue glass
-        // the sun's own highlight (GGX); sunColor is already divided by pi, as the rest of the game counts
-        const H = normalize(V.add(this.sunDir)), NH = max(dot(N, H), 0), VH = max(dot(V, H), 0).toVar(), e = NH.mul(NH).mul(a2.sub(1)).add(1), spot = a2.div(e.mul(e).max(1e-6)).div(VH.mul(VH).max(0.1).mul(wide.mul(4).add(2))).mul(NL).min(5);
-        seen.addAssign(world.mul(share).mul(mix(0.75, 1, metal)).add(this.sunColor.mul(lit).mul(spot).mul(mix(f0, vec3(1), VH.oneMinus().pow(5)))));
+        If(way.z.greaterThan(0), () => {
+          // what it mirrors: sky above, sunlit snow below, torn into one another the rougher it is
+          const r = reflect(V.negate(), N).toVar(), soft = this.skyLight(normalize(vec3(r.x, r.y.max(0.05), r.z))).toVar(), above = soft.toVar();
+          If(wide.lessThan(0.6), () => { above.assign(mix(min(this.skyAt(normalize(vec3(r.x, r.y.max(0.03), r.z))), soft.mul(3)), soft, smoothstep(0.25, 0.6, wide))); });
+          const snow = this.ambient.mul(0.55).add(this.sunColor.mul(this.sunDir.y.max(0)).mul(mix(0.14, 0.45, lit))), world = mix(snow, above, smoothstep(wide.mul(-0.45).sub(0.03), wide.mul(0.45).add(0.05), r.y)).mul(way.z);
+          // how much of it: Karis' fit of the whole lobe. What is rough shades its own grazing light: without that, black cushions looked like blue glass.
+          const k = vec4(-1, -0.0275, -0.572, 0.022).mul(wide).add(vec4(1, 0.0425, 1.04, -0.04)).toVar(), q = min(k.x.mul(k.x), exp(NV.mul(-9.28 * 0.6931))).mul(k.x).add(k.y), share = f0.mul(q.mul(-1.04).add(k.z)).add(q.mul(1.04).add(k.w)).max(0).mul(smoothstep(0.86, 0.5, rough));
+          seen.addAssign(world.mul(share).mul(mix(0.75, 1, metal)));
+        });
+        If(lit.mul(NL).greaterThan(0.001), () => {
+          // the sun's own highlight (GGX); sunColor is already divided by pi, as the rest of the game counts
+          const H = normalize(V.add(this.sunDir)), NH = max(dot(N, H), 0), VH = max(dot(V, H), 0).toVar(), e = NH.mul(NH).mul(a2.sub(1)).add(1), spot = a2.div(e.mul(e).max(1e-6)).div(VH.mul(VH).max(0.1).mul(wide.mul(4).add(2))).mul(NL).min(5);
+          seen.addAssign(this.sunColor.mul(lit).mul(spot).mul(mix(f0, vec3(1), VH.oneMinus().pow(5))));
+        });
       });
       const near3 = wp.sub(cameraPosition), white = smoothstep(0.72, 0.84, min(c.r, min(c.g, c.b))).mul(smoothstep(0.1, 0.35, N.y)).mul(step(0.99, rough));
       If(white.greaterThan(0), () => { seen.assign(mix(seen, tracks.wobble.look.color({ near3, away: true, far: length(near3), slope: N.xz.negate().div(N.y.max(0.2)), lit, by: noise3 }).mul(c.g.div(0.925)).add(c.mul(lamp)), white)); });

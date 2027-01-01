@@ -18,7 +18,7 @@ N = 1024
 # asset, how strongly its light and dark show, its hues, its slopes, and up to how many waves a tile patches are levelled (they repeat as stripes along a wall)
 SCANS = {
     'boards': ('wooden_planks', .95, .9, 1, 2.2),
-    'plaster': ('white_stucco_02', .4, .4, .5, 9),
+    'plaster': ('white_stucco_02', .3, .12, .38, 9),
     'concrete': ('concrete_wall_008', .8, .6, 1, 2.2),
     'stone': ('rustic_stone_wall', .85, .55, 1, 0),
     'timber': ('rough_wood', .5, .6, 1, 2.2),
@@ -77,7 +77,7 @@ def scan(name):
         light = light / np.maximum(band(light, 0, level), .02)
     value = (light / light.mean()) ** contrast
     hue = lambda k: np.log(np.maximum(diffuse[:, :, k] / diffuse[:, :, k].mean(), .02) / np.maximum(diffuse @ LUM / (diffuse @ LUM).mean(), .02)) * colour
-    return slope[:, :, 0], slope[:, :, 1], value, arm[:, :, 1], hue(0), hue(2), arm[:, :, 0], np.clip(.5 + band(light / light.mean() - 1, 6, 400), 0, 1)
+    return slope[:, :, 0], slope[:, :, 1], value, arm[:, :, 1], hue(0), hue(2), 1 - (1 - arm[:, :, 0]) * steep ** 1.5, np.clip(.5 + band(light / light.mean() - 1, 6, 400), 0, 1)
 
 
 def made(name):

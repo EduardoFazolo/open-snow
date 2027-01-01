@@ -13,7 +13,7 @@ export const STUFF = {
   stone: { size: 1.52, rough: 0.78, metal: 0 },
   timber: { size: 1, rough: 0.6, metal: 0 }, // beams, rails, posts: one piece without joints, the grain runs up and down
   paint: { size: 1, rough: 0.4, metal: 0 }, // painted steel
-  zinc: { size: 0.5, rough: 0.56, metal: 0.8 }, // hot-dipped steel, flake beside flake
+  zinc: { size: 0.5, rough: 0.54, metal: 0.8 }, // hot-dipped steel, flake beside flake
   rubber: { size: 0.4, rough: 0.78, metal: 0 }, // tyres, cushions, plastic
 };
 const NAMES = Object.keys(STUFF);
@@ -98,7 +98,7 @@ export const BOARDED = 3;
 
 /** Everything that is not a wall, in its own light. rgb: its colour; n: its normal in the world; at: the place on it in metres, in axes that go with it (a thing that moves brings its own, or the grain swims);
  *  side: the normal in the same axes; turn: brings a direction from those axes into the world; kind: the colour that says what it is made of, if rgb is already stained; own: [share, way] where somebody has worked out the surface himself, a window for instance; extra: light of its own. upright: 1 where the grain runs up and down.
- *  Only what stands near enough to see it reads the pictures (4 to 7 mm a dot, some 9 m and more); further off it has the mean of its stuff, and the change goes over metres. */
+ *  Only what stands near enough to see it reads the pictures (6 to 14 mm a dot, some 9 m and more); further off it has the mean of its stuff, and the change goes over metres. */
 export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = positionWorld, side = n, extra = vec3(0), upright = step(1.5, varying(length(normalGeometry))).mul(step(varying(length(normalGeometry)), 2.5)), turn = v => v, kind = rgb, own = null, cast = 1, boarded = step(2.5, varying(length(normalGeometry))) }) {
   const body = Fn(() => {
     const c = vec3(rgb).toVar(), is = kindOf(vec3(kind), cast), timber = is.timber.toVar(), zinc = is.zinc.toVar(), concrete = is.concrete.toVar(), rubber = is.rubber.toVar(), snow = is.snow.toVar(), paint = is.paint.toVar(),
@@ -107,7 +107,7 @@ export function built(t, maps, { rgb, n = normalize(varying(normalLocal)), at = 
       way = vec3(of('rough').add(snow), zinc.mul(STUFF.zinc.metal), 1).toVar(),
       // how wide a dot of the picture is on it, in metres
       px = far.mul(length(t.pixR)).div(max(abs(dot(N, away)).div(far.max(0.01)), 0.18)).toVar(),
-      planks = timber.mul(boarded).toVar(), reach = planks.mul(5).add(1).toVar(), near = smoothstep(reach.mul(0.0075), reach.mul(0.0035), px).mul(snow.oneMinus()).toVar();
+      planks = timber.mul(boarded).toVar(), reach = planks.mul(2).add(1).toVar(), near = smoothstep(reach.mul(0.014), reach.mul(0.006), px).mul(snow.oneMinus()).toVar();
     if (own) near.mulAssign(float(own[0]).oneMinus());
     If(near.greaterThan(0), () => {
       // the side of the box it lies on: three flat views, never one that turns with the surface (far from the middle of the map that tore the grain apart on everything round)

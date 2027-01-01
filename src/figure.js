@@ -73,10 +73,10 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   g.userData = { gearEnd, bodyEnd };
   count = data.length / 12;
   // Skis, their boots and the poles stand behind everything else, finished as they are: no cut and no cloth touches them.
-  const skis = tips ? skiGear(wardrobe(outfit).skis ?? wardrobe('own').skis, count) : null, all = count + (skis?.corners.length ?? 0), shape = new Float32Array(all * 12);
-  shape.set(data);
-  data = shape.subarray(0, count * 12);
-  const buffer = new THREE.InterleavedBuffer(shape, 12);
+  const skis = tips ? skiGear(wardrobe(outfit).skis ?? wardrobe('own').skis, count) : null, all = count + (skis?.corners.length ?? 0), shape = new Float32Array(all * 8);
+  // Shade, bones and weight in the file are inputs to the cut below. Only the first
+  // eight floats per vertex are still read by the GPU once the suit has been cut.
+  const buffer = new THREE.InterleavedBuffer(shape, 8);
   for (const [name, size, offset] of [
     ['position', 3, 0],
     ['normal', 3, 3],
@@ -92,7 +92,7 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
     [0.47 / 0.29102, 0.648 / 0.2808, 1],
     [1.18 / 0.29102, 0.633 / 0.2808, 1],
   ];
-  const indices = new Uint16Array(all * 4),
+  const indices = new Uint8Array(all * 4),
     weights = new Float32Array(all * 4);
   // The seat of the trousers was a flat plug hidden in the jacket. Folded deep, the jacket opened on a hole: give him a behind.
   for (let j = 0; j < data.length; j += 12)
@@ -219,10 +219,11 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
       // Hand and fingers, not the strap and the ball in the wrist: the palm is the side painted in its own field.
       if (hand && y < 0.02 && tile !== 10 && !(tile === 9 && part < 13) && data[j + 8] !== 0.3) surface.set(onGlove(x, y, tile !== 0, spot), i * 11 + 9);
     }
+    for (let k = 0; k < 8; k++) shape[8 * i + k] = data[j + k];
   }
   skis?.corners.forEach((c, k) => {
     const i = count + k;
-    shape.set([...c.p, ...c.n, ...c.uv, c.shade, c.mark, c.bone, 0], 12 * i);
+    shape.set([...c.p, ...c.n, ...c.uv], 8 * i);
     // The first bone carries nothing: it only says what this counts as in his own eyes (`interior` below).
     indices.set([c.mark, c.bone, c.to, 0], 4 * i);
     weights.set([0, 1 - c.w, c.w, 0], 4 * i);
@@ -231,7 +232,9 @@ export function geometry(bytes, outfit = 'own', thin = null, tips = false) {
   closeSeams(index, surface, 11, 6);
   // The bindings stay on the board when the boots walk away.
   for (let i = 0; i < gearEnd; i++) if (indices[4 * index[i]] === 1 || indices[4 * index[i]] === 2) indices[4 * index[i]] += BIND - 1;
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
+  // Four bone numbers fit in one uint8x4. Three r188 widens a plain integer
+  // BufferAttribute to four 32-bit words, but honours an explicit stride.
+  g.setAttribute('skinIndex', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(indices, 4), 4, 0));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   // Share one slot to leave room for the shadow and velocity pass inputs.
   const cloth = new THREE.InterleavedBuffer(surface, 11);

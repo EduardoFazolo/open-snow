@@ -100,6 +100,8 @@ The everyday trousers add 10 mm at the thigh, 5 mm around the knee and 12 mm at 
 
 The ski bindings and the blocks under each boot are identical at both distances. The two lists share those corners. Including the camera, bindings, boots, skis and poles, both sports together use 65,381 corners. Each draw can address them with 16-bit indices. The loader falls back to 32 bits for a larger rig. The fit test checks the limit on all three skis.
 
+After the cut, keep eight floats for the position, normal and UV. Shade and the rig in the file have already been used. Each joint index fits in a byte. An explicitly strided `uint8x4` keeps four of them in one word on WebGPU. A plain integer attribute is widened to four words by three.js r188. All four weights stay at full precision. The four vertex buffers together take 96 bytes per corner.
+
 Every corner of the surface buffer has 11 floats: weave (3), colour (3), `net` (column, row, how much it follows, width of a column), `pleat`. The third number of weave is the part of him (`PARTS` in `wardrobe.js`) plus a half where the cloth is woven.
 
 ### Checks

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { THREE, Figure, Walker, hills, orient } from '../tools/rider/headless.mjs';
 import { tailor } from '../tools/rider/people_head.mjs';
-import { geometry, skier as onSkis, cuffRoom } from '../src/figure.js';
+import { boneCount, geometry, skier as onSkis, cuffRoom } from '../src/figure.js';
 import { AT, BIND, FOOT, HEAD, SHIN } from '../src/motion/skeleton.js';
 import { PIECES } from '../src/motion/cloth.js';
 import { HELMET } from '../src/motion/wardrobe.js';
@@ -63,6 +63,22 @@ test('the dressed rider with camera, both sports and all three lists fits 16-bit
     assert.ok(g.index.array.every(v => v < g.attributes.position.count));
     g.dispose();
   }
+});
+
+test('all four rider buffers fit in 96 bytes per vertex without rounding any weights', () => {
+  const g = geometry(bytes, 'own', null, true);
+  const { position, normal, uv, net, skinIndex, skinWeight } = g.attributes;
+  assert.equal(position.data, normal.data);
+  assert.equal(position.data, uv.data);
+  assert.equal(position.data.stride, 8);
+  // With an explicit stride the renderer can fetch four integers in a word.
+  assert.ok(boneCount <= 256 && skinIndex.array instanceof Uint8Array);
+  assert.equal(skinIndex.data.stride, 4);
+  assert.ok(skinIndex.array.every(i => i < boneCount));
+  assert.ok(skinWeight.array instanceof Float32Array);
+  const buffers = [position.data, net.data, skinIndex.data, skinWeight];
+  assert.equal(buffers.reduce((bytes, a) => bytes + a.array.byteLength, 0), position.count * 96);
+  g.dispose();
 });
 
 test('both boots flex around the ankle and the whole outside of the hem follows its net', () => {

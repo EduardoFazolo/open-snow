@@ -37,6 +37,13 @@ The landscape is painted for up to four pictures, as long as his eyes went no fu
 Each eye is put together in one drawing, already in the camera's colours, and then enlarged once onto the glass. It has 0.6 million dots. At 0.5 million far ridges were soft in the middle of the lens. His clothes keep dyes, broad folds and snow, but no weave, seams or gloss.
 What is left to see: behind a trunk two or three metres away the trees are streaked in some pictures, mostly at the outer rim. Wet roads at night are a little grainier. On a lift each eye still gets its own landscape in every picture, so there only the dots are saved.
 
+## A headset linked to a computer (OpenXR)
+
+Measured with Chrome 159, SteamVR and its null driver at 80 Hz, 1904 × 1992 an eye, on a GTX 1070. Chrome gives WebGPU straight into the headset only with `--enable-features=WebXRWebGPUBinding`; without it the WebGL copy runs, and the same level lost about 10 FPS.
+`?level=least` paints one landscape for several pictures there too, as in a headset by itself: 80 of 80 on the slope, in the forest and in the village. With two landscapes the same level had 58 to 70, Low 45 to 57. Low with one landscape (`?twice=0`) had 78, 69 and 78.
+Uncapped numbers of `speed` are too kind here: the runtime waits for page and chip one after the other, so what the page does counts in full. Still to do: on a computer with a headset the game should measure this itself and choose between Lowest and Low with one landscape.
+The null driver of SteamVR hangs on its head (orientation 0, 0, 1, 0). The picture is upside down in its window, and right in a headset.
+
 ## Checks
 
 With Vite running, replace `PORT` with its port. The simulator has two 1440 × 1584 views 64 mm apart, a 72 Hz clock and two controllers. It is as strict as a real one: the window's own clock stands still meanwhile (checks wait for `window.beat`) and every picture gets a new surface.

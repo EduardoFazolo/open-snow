@@ -78,7 +78,7 @@ function use(camera, { view, terrain, clouds, aa }, snow) {
   r.cameraProjectionMatrixInverse.value = camera.projectionMatrixInverse;
 }
 
-/** Is the landscape painted once for both eyes (src/vr/once.js)? In a headset by itself. On localhost ?twice=1 and ?twice=0 choose, to compare. */
+/** Is the landscape painted once for both eyes (src/vr/once.js)? In a headset by itself, and on a computer that was asked for the lowest level (?level=least). On localhost ?twice=1 and ?twice=0 choose, to compare. */
 const asked = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(globalThis.location?.hostname) ? new URLSearchParams(location.search).get('twice') : null;
 
 const AHEAD = new Vector3(), NOWHERE = { at: new Vector3(), yaw: 0 };
@@ -92,7 +92,7 @@ export class Eyes {
     this.eyes = [false, true].map(secondEye => Object.assign(new PerspectiveCamera(71, 1, cam.near, cam.far), { secondEye, previous: new Matrix4() }));
     this.saved = cam.clone();
     this.scale = game.size.scene;
-    if (aa.rests && (asked ? asked === '0' : worn)) this.once = this.half = new Once(game, hooks);
+    if (aa.rests && (asked ? asked === '0' : worn || LEVELS.least)) this.once = this.half = new Once(game, hooks);
     if (this.once && LEVELS.least) this.light = new Light(game, hooks);
     this.chooses();
     // Begin cloud sampling at the same instant in both eyes, even when the

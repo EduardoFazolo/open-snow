@@ -122,7 +122,7 @@ export class WobbleSnow {
     const asked = globalThis.location?.search ?? '', stored = !/[?&]test\b/.test(asked) || /[?&]trail=1/.test(asked); // a check begins on clean snow, whatever the page before it left; trail=1: there too it comes back
     if (!/[?&]trail=0/.test(asked)) { // ?trail=0: it goes with the maps as before, to compare
       for (const f of [this.near, this.mid, this.wide]) if (f) f.trail = this.trail;
-      if (stored) this.shelf.load().then(have => { if (!have) return; this.wind.due += this.trail.before; this.relaid(); this.ridden = NaN; });
+      if (stored) this.shelf.load().then(have => { if (!have) return; this.wind.due += this.trail.before; this.relaid(); this.rodeOut = NaN; });
       if (stored) globalThis.addEventListener?.('pagehide', () => { this.trail.lift(); this.shelf.save(); });
       this.keeps = true; this.stored = stored; if (this.history) this.history.his = this.trail;
       this.far = new FarTrail(terrain, this.trail, this.renderer); terrain.sheet.parent.add(this.far.mesh);
@@ -131,14 +131,15 @@ export class WobbleSnow {
   }
   /** His trail is another one than the maps know (read from the store, or the groomer has been out): they take all of it anew. */
   relaid() { for (const f of [this.near, this.mid, this.wide]) f?.reset(); const far = this.history?.levels[2]; if (far) far.x = null; }
+  rodeOut = NaN; // how ridden out the runs are in the maps. Not `ridden`: that is the method above, and a number in its place broke the warm start of everybody who had been here before
   /** How far the day was when its tracks were laid, and what the squares round him are like: another hour is another snow on the runs, so all four maps take it anew (src/snowday.js: only after a jump in time or place). */
   #today() {
     const state = this.film ? null : this.play.ground.snow, K = state?.kinds, now = state ? state.ridden : -1, { trail } = this;
     if (K && (K.whole !== this.known || (K.some !== this.some && (this.since = (this.since ?? 0) + 1) > 20))) { this.known = K.whole; this.some = K.some; this.since = 0; this.device.queue.writeBuffer(this.kinds, 0, K.data); }
-    const other = !(Math.abs(now - this.ridden) < 0.01), day = state ? [other ? now : this.ridden, 0] : [0, RUNS]; for (const f of [this.near, this.mid, this.wide, this.vast]) if (f) f.day = day; // a clock that runs on is no jump
+    const other = !(Math.abs(now - this.rodeOut) < 0.01), day = state ? [other ? now : this.rodeOut, 0] : [0, RUNS]; for (const f of [this.near, this.mid, this.wide, this.vast]) if (f) f.day = day; // a clock that runs on is no jump
     if (!other) return;
-    if (this.ridden !== undefined) { this.relaid(); this.vast.reset(); this.kept?.fill(NaN); }
-    this.ridden = now;
+    if (this.rodeOut !== undefined) { this.relaid(); this.vast.reset(); this.kept?.fill(NaN); }
+    this.rodeOut = now;
     if (state && this.keeps && trail.count) { trail.rode ??= now; if (Math.abs(now - trail.rode) > 0.12) { trail.lift(); trail.wiped = trail.count; } } // hundreds have been over his tracks on a run since, or the groomer: cut into mounds of another hour they were trenches
     if (state && !(trail.count > trail.wiped)) trail.rode = undefined;
   }

@@ -20,6 +20,7 @@ import { riding } from './way.mjs';
 const { env } = process, [, , port, part = 'ultra', which = part === 'low' ? 'forest,village,carve' : 'forest,village,slope,carve,eyes,night'] = process.argv,
   base = env.BASE ?? 'origin/main',
   CHIP = 1.01, PAGE = 1.03, // so many times as long is still the same: less cannot be told apart in a minute
+  SHAKEN = 0.06, // in a calm moment what chance leaves open about the chip is 1 to 4 % wide. Wider, somebody else was drawing: such a "slower" is neither a yes nor a no, and is measured again
   level = part === 'looks' ? 'ultra' : part,
   LOOKS = ['glacier', 'middle', 'toura', 'village', 'night', 'forest', 'valley', 'summitwest', 'carve', 'eyes'], // the last two: himself in a turn, his track and the snow he throws
   OTHER = 0.004, // share of the dots that may differ clearly between two runs of the same code
@@ -204,10 +205,10 @@ try {
       if (r >= 9 && (chip.hi < CHIP || chip.lo > CHIP) && (page.hi < PAGE || page.lo > PAGE)) break; // it is clear
     }
     const v = (n, k) => mid(m[n].map(o => o[k]).filter(Number.isFinite)), fps = n => 1000 / v(n, 'wall'), pc = t => `${((t.m - 1) * 100).toFixed(1).padStart(5)} % (${((t.lo - 1) * 100).toFixed(1)} to ${((t.hi - 1) * 100).toFixed(1)})`,
-      slow = [chip.lo > CHIP && 'the chip', page.lo > PAGE && 'the page'].filter(Boolean), label = name + (wear ? ` on ${wear}` : '');
+      shaken = chip.hi - chip.lo > SHAKEN, slow = [chip.lo > CHIP && !shaken && 'the chip', page.lo > PAGE && 'the page'].filter(Boolean), label = name + (wear ? ` on ${wear}` : '');
     if (slow.join() === 'the page' && !env.AGAIN && (at || !wear)) ask.push([name, at]);
     else if (slow.length) bad.push(`${label}: ${slow.join(' and ')} need${slow.length > 1 ? '' : 's'} longer`);
-    else if (!(chip.m < CHIP + 0.004) || !(page.m < PAGE + 0.02)) unsure.push(label);
+    else if ((shaken && chip.lo > CHIP) || !(chip.m < CHIP + 0.004) || !(page.m < PAGE + 0.02)) unsure.push(label);
     console.log(`${label.padEnd(20)}${fps('old').toFixed(1).padStart(7)}${fps('new').toFixed(1).padStart(7)}   ${v('old', 'chip').toFixed(2).padStart(6)} ${v('new', 'chip').toFixed(2).padStart(6)} ${pc(chip).padEnd(26)} ${v('old', 'page').toFixed(2).padStart(6)} ${v('new', 'page').toFixed(2).padStart(6)} ${pc(page).padEnd(26)} ${v('old', 'most').toFixed(1)}, ${v('new', 'most').toFixed(1)}${slow.length ? '   SLOWER' : ''}`);
   }
 } finally {

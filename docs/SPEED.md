@@ -101,3 +101,13 @@ Again: `ALONE=1 bash tools/turn.sh node tools/feel/cost.mjs <port> [open|brake|c
 
 Processor and graphics chip work at the same time, so the slower of the two sets the pace. Not in it: riding, sound and spray on the processor (see the Feel lane's table).
 Under heavier load the same forest read 12.0 and the village 11.1.
+
+## A headset by itself: Lowest against Low (1 January)
+Both eyes, with the dots of a Quest 2, by turns in one browser on a GTX 1070. Share of Low, chip / page. `ALONE=1 bash tools/turn.sh node tools/vr/light.mjs <port>`.
+
+| Pictures a second | Slope, 60 km/h | Forest, 40 km/h | Village, 30 km/h | Hard stop |
+|---|---|---|---|---|
+| 72 | 47 / 57 % | 48 / 56 % | 43 / 59 % | 46 / 54 % |
+| 18 (`RATE=18`) | 65 / 61 % | 62 / 71 % | 67 / 70 % | 43 / 45 % |
+
+The fewer pictures a second, the further he goes in each, and the fewer a landscape lasts: at 18 it is every second one. A picture without a new landscape costs the chip about a third of one with it. What is left is spread thin: the drawing of both eyes, the scene, the snow maps.

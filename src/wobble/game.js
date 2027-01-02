@@ -165,9 +165,10 @@ export class WobbleSnow {
   hover(dt) { this.hovers += dt; }
   /** A picture in which the maps of the snow rest (src/vr/light.js): only what is in the air flies on. What he does meanwhile comes with the next step, all at once. */
   glide() {
-    const dt = Math.min(this.left, 0.1) - this.flown; if (!this.o || !(dt > 0)) return;
+    this.glides++; const dt = Math.min(this.left, 0.1 * this.glides) - this.flown; if (!this.o || !(dt > 0)) return;
     this.flown += dt; this.time += dt; const e = this.device.createCommandEncoder(), o = { ...this.o, dt, time: this.time }; for (const l of this.layers) l.step?.(e, o); this.device.queue.submit([e.finish()]);
   }
+  glides = 0; // such pictures since the last step: a tenth of a second is the most for each
   flown = 0; // seconds of the next step that are done already for what is in the air
   /** The sun, the sky and what the camera makes of them. */
   relight() {
@@ -280,9 +281,9 @@ export class WobbleSnow {
   steps = []; // boots that come down, from play.js
   body = new Body(); // his own, while he falls
   step() {
-    const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1), s = play.strapping, before = this.last, pushes = [];
+    const { play, sky } = this, r = play.rider, dt = Math.min(this.left, 0.1 * (1 + this.glides)), s = play.strapping, before = this.last, pushes = [];
     this.relight();
-    this.left = this.hovers = 0; this.fast = false;
+    this.left = this.hovers = this.glides = 0; this.fast = false;
     if (!this.film && (this.asked = (this.asked ?? 0) - dt) <= 0) { this.asked = 1; this.wind.reaches(play.ground, r.pos.x, r.pos.z); }
     this.wind.pass(dt, this.film ? 0 : this.kind.wind, this.terrain.snowing.value); this.gust = this.wind.gust;
     if (this.keeps && !this.film) { this.#night(); if (this.stored) this.shelf.step(dt); }

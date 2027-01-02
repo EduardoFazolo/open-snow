@@ -8,7 +8,7 @@ Without a headset, open `/?vr=pretend` on localhost. Move the mouse to look arou
 
 ## In the headset's own browser
 
-A Quest by itself has the chip of a phone, but its browser says it is a computer. `worn` (`src/graphics.js`) knows it by name: it gets Low, the small maps and work in small pieces, like a phone, and 0.8 of the dots the headset asks for. A computer with a headset on its cable keeps its own level.
+A Quest by itself has the chip of a phone, but its browser says it is a computer. `worn` (`src/graphics.js`) knows it by name: it gets the level Lowest, which only it has, the small maps and work in small pieces, like a phone, and 0.8 of the dots the headset asks for. A computer with a headset on its cable keeps its own level.
 
 The first thing in the glass is always `src/vr/wait.js`: an evening sky with "Getting the mountain ready". It costs almost nothing. Behind it `Eyes.prepare` goes once through a whole picture and only asks for its programs. The mountain comes when they are there, or after 40 s with whatever there is.
 
@@ -30,6 +30,13 @@ In a headset by itself (`worn`) the landscape is painted once, from the left eye
 His body, hands and board and the snow in the air are drawn for each eye, at their real distance. On a lift each eye still gets its own landscape: posts and roof are too near there.
 What is left to see: behind a branch nearer than an arm's length the right eye has a combed strip, and its outermost dots on the right smear when a tree stands right there. A computer's sharper picture shows that more, so a headset on a cable keeps two landscapes. On localhost `?twice=1` paints two and `?twice=0` one, in any headset.
 
+### One landscape for several pictures (`src/vr/light.js`)
+
+The level of a headset by itself (`least`, menu: Lowest) goes further. Its numbers stand in `src/graphics.js` (`LEVELS.least`, `SHARP.least`, `LEAST`), and no other machine has it. `?level=least` shows it on localhost.
+The landscape is painted for up to four pictures, as long as his eyes went no further than 0.7 m since (0.4 m beside trees and walls), and never twice in a row while he rides. In between each eye looks for its dots in the last one from where it is now, by the distance painted there. So the head, his body, his shadow and the snow in the air move in every picture. People, lifts, cars, clouds and the trough in the snow move once for each landscape, and the snow within a step of him goes along with him until the next one.
+Each eye is put together in one drawing, already in the camera's colours, and then enlarged once onto the glass. It has 0.6 million dots. At 0.5 million far ridges were soft in the middle of the lens. His clothes keep dyes, broad folds and snow, but no weave, seams or gloss.
+What is left to see: behind a trunk two or three metres away the trees are streaked in some pictures, mostly at the outer rim. Wet roads at night are a little grainier. On a lift each eye still gets its own landscape in every picture, so there only the dots are saved.
+
 ## Checks
 
 With Vite running, replace `PORT` with its port. The simulator has two 1440 × 1584 views 64 mm apart, a 72 Hz clock and two controllers. It is as strict as a real one: the window's own clock stands still meanwhile (checks wait for `window.beat`) and every picture gets a new surface.
@@ -44,6 +51,6 @@ WORN=1 TWICE=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT low fores
 bash tools/turn.sh node tools/vr/once.mjs PORT gpu slope,forest,village,stop,turn
 ```
 
-`see` puts the two eyes above the ordinary game at the same moment in `shots/vr/`. `speed` counts uncapped pairs at 60 km/h including the monitor copy. Add `GL=1` for the WebGL path. `WORN=1 TWICE=1` is the headset by itself and takes two landscapes, one landscape and one eye alone by turns (`STOP=1` while he brakes hard). `once` draws the same moment with two landscapes and with one, counts the dots that are off and shows where in red (`shots/vr/once-*.jpg`, `-ten` is ten pictures in a row; also `woods`, `trunk`, `chair`, `cabin`).
+`see` puts the two eyes above the ordinary game at the same moment in `shots/vr/`. `speed` counts uncapped pairs at 60 km/h including the monitor copy. Add `GL=1` for the WebGL path. `WORN=1 TWICE=1` is the headset by itself and takes two landscapes, one landscape and one eye alone by turns (`STOP=1` while he brakes hard). `once` draws the same moment with two landscapes and with one, counts the dots that are off and shows where in red (`shots/vr/once-*.jpg`, `-ten` is ten pictures in a row; also `woods`, `trunk`, `chair`, `cabin`, `dusk`, `powder`, `back`). `LEAST=1` compares Low with the level of a headset by itself instead, `FPS=36` at as many pictures a second as a small chip manages. `light` gives what both levels cost the chip and the page, by turns in one browser; it can also say which pass or which part of the page.
 
 On an M3 Pro, Medium was the highest level above 72 FPS on all three rides with direct WebGPU. It reached 90 FPS on the slope, 74 in the forest and 85 in the village. With WebGL the highest was Low. A real headset still needs testing for speed, tracking, comfort and controller fit.

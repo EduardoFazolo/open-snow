@@ -67,7 +67,8 @@ export class Light extends Once {
   soon = false; // the next picture needs a new one
   sinks = uniform(0); // the snow under him is pressed down only when a landscape is painted, and he has gone on since: so near him it counts as lying a hand deeper, and more the further he has gone, or it swallowed his board in every second picture
   // The same with the trough he presses and the heap before his board: each lies half a metre back by the next landscape, and came and went beside the board. So for so long the snow within a step of him goes along with him.
-  along = { from: uniform(new Matrix4()), to: uniform(new Matrix4()), by: uniform(new Vector3()), feet: new Vector3() };
+  // His shadow falls on that snow too, as high as it lies there. from: this lens to metres from his feet; see: and back; to: from there to the landscape's lens; back: and back.
+  along = { from: uniform(new Matrix4()), see: uniform(new Matrix4()), back: uniform(new Matrix4()), to: uniform(new Matrix4()), by: uniform(new Vector3()), feet: new Vector3() };
   age = Infinity; // pictures since it was painted
   // His shadow goes with his feet, and that of the snow he throws goes with the snow: so they are not painted into the landscape but laid over it. from, over: from this lens into the two pictures of them (and y of the second: metres behind his feet, as the sun sees it; high: and behind his head); keeps: how much light shaded snow has left.
   shade = { from: uniform(new Matrix4()), over: uniform(new Matrix4()), high: uniform(0), clouds: uniform(0), keeps: uniform(new Vector3(1, 1, 1)), reach: uniform(200) };
@@ -97,17 +98,19 @@ export class Light extends Once {
     });
     const m = new NodeMaterial(), enlarge = hooks.enlarge(this.known), found = find({ at: screenCoordinate.xy, size, to, jitter, same, depth: this.deep, tiles: this.tiles }).toVar();
     Object.assign(m, { name: 'landscape for an eye', depthFunc: AlwaysDepth, vertexNode: vec4(positionGeometry.xy, 1, 1), depthNode: found.z.div(found.z.mul(this.sinks).add(1)), fragmentNode: Fn(() => {
-      const spot = found.xy.toVar();
+      const spot = found.xy.toVar(), high = found.z.toVar();
       If(same.lessThan(0.5).and(found.z.greaterThan(near)), () => {
         const p = along.from.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), found.z, 1)).toVar(), at = p.xyz.div(p.w).toVar(), far = length(at);
         If(far.lessThan(REACH), () => {
-          const c = along.to.mul(vec4(at.sub(along.by.mul(smoothstep(REACH, 1, far))), 1)).toVar();
+          const by = along.by.mul(smoothstep(REACH, 1, far)).toVar(), c = along.to.mul(vec4(at.sub(by), 1)).toVar();
           spot.assign(c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5));
+          const lies = along.back.mul(vec4(c.xy.div(c.w), this.deep.load(ivec2(spot.mul(vec2(this.deep.size())))).r, 1)).toVar(), seen = along.see.mul(vec4(lies.xyz.div(lies.w).add(by), 1)).toVar();
+          high.assign(seen.z.div(seen.w));
         });
       });
       const on = lies.picture.sample(spot).toVar(), own = vec3(0).toVar();
       If(same.greaterThan(0.5), () => own.assign(this.known.load(ivec2(spot.mul(vec2(this.known.size())))).rgb)).Else(() => own.assign(enlarge(spot)));
-      If(found.z.greaterThan(0), () => own.mulAssign(mix(vec3(1), shade.keeps, shadow(found.z))));
+      If(found.z.greaterThan(0), () => own.mulAssign(mix(vec3(1), shade.keeps, shadow(high))));
       return hooks.tone(own.mul(on.a.oneMinus()).add(on.rgb).add(newSnow.glare.over(spot)));
     })() });
     this.sheet.material = m;
@@ -181,12 +184,14 @@ export class Light extends Once {
     at.size.value.copy(size);
     at.same.value = +(first && !this.age);
     {
-      const { from, to, by, feet } = this.along, { at } = game.play;
+      const { from, see, to, back, by, feet } = this.along, { at } = game.play;
       if (first && !this.age) feet.copy(at);
       by.value.subVectors(at, feet);
       if (by.value.length() > 1.5 || game.play.walking) by.value.set(0, 0, 0);
       from.value.makeTranslation(-at.x, -at.y, -at.z).multiply(eye.matrixWorld).multiply(eye.projectionMatrixInverse);
       to.value.multiplyMatrices(this.eye.projectionMatrix, this.eye.matrixWorldInverse).multiply(moved.makeTranslation(at.x, at.y, at.z));
+      see.value.copy(from.value).invert();
+      back.value.copy(to.value).invert();
     }
     at.to.value.multiplyMatrices(this.eye.matrixWorldInverse, eye.matrixWorld).premultiply(this.eye.projectionMatrix).multiply(eye.projectionMatrixInverse);
     {

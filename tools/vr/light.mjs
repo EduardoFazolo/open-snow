@@ -1,7 +1,7 @@
 // ALONE=1 bash tools/turn.sh node tools/vr/light.mjs <port> [slope,forest,village,stop] ['name=js;;name=js']      a minute or so for two ways
 // What one picture for both eyes costs the chip and the page in a headset by itself: several ways by turns on the same ride in one browser, the first one is the measure. Without names: Low as it is for
 // everybody else against the level of a headset (`least` in src/graphics.js). A way is a line of js that sets everything it changes.
-// STEPS=1: what every pass of the chip costs, each way. PAGE=1: what the page works on, by system. DRAWN=1: how many things and triangles every pass draws. ROUNDS=3. GL=1: the way through WebGL.
+// STEPS=1: what every pass of the chip costs, each way. PAGE=1: what the page works on, by system. DRAWN=1: how many things and triangles every pass draws. ROUNDS=3. GL=1: the way through WebGL. RATE=36: as if so many pictures a second were shown: he then goes further in each, and a landscape lasts for fewer.
 import puppeteer from '../chrome.mjs';
 import { clock } from '../check/clock.mjs';
 import { system } from '../check/systems.mjs';
@@ -32,10 +32,10 @@ try {
   for (let i = 0; !(await p.evaluate('!!window.game?.ready')); i++) { if (errors.length || i > 400) throw Error(errors[0] ?? 'the game does not start'); await new Promise(r => setTimeout(r, 200)); }
   await p.evaluate(() => { delete Object.prototype.isObject3D; clock.make(game.renderer.backend.device); clock.fresh = true; clock.who = (kind, d, name) => `${window.who()}|${name}`; if (!game.play.first) game.play.toggleView(); game.ui.$('vr').click(); });
   await p.waitForFunction('game.vr?.on', { timeout: 20000, polling: 50 });
-  await p.evaluate(async () => {
+  await p.evaluate(async rate => {
     const g = game, s = navigator.xr.session, P = g.play, r = P.rider, step = r.step.bind(r), Q = g.renderer.backend.device.queue, sent = []; let n = 0, place;
     await s.ready(g.vr); P.manual = true; P.stones = null; g.resort.collide = () => 0; g.vr.parts.length = 0;
-    const one = async (chip, page) => { await new Promise(window.beat); if (sent.length > 2) await sent.shift(); const from = performance.now(), go = () => s.draw((++n * 1000) / s.frameRate); chip ? clock.time(go, chip) : go(); page?.push(performance.now() - from); if (!g.vr?.on) throw Error('he was let out'); sent.push(Q.onSubmittedWorkDone()); };
+    const one = async (chip, page) => { await new Promise(window.beat); if (sent.length > 2) await sent.shift(); const from = performance.now(), go = () => s.draw((++n * 1000) / rate); chip ? clock.time(go, chip) : go(); page?.push(performance.now() - from); if (!g.vr?.on) throw Error('he was let out'); sent.push(Q.onSubmittedWorkDone()); };
     window.T = {
       async go(name, [x, z, deg, hour, kmh, pitch]) {
         place = name; const yaw = (deg * Math.PI) / 180, v = kmh / 3.6, fx = Math.sin(yaw), fz = -Math.cos(yaw); let way = -v * 0.6;
@@ -46,7 +46,7 @@ try {
       },
       async part(js, chip, page, many, lead = 16) { (0, eval)(js); T.again?.(); for (let i = 0; i < (T.again ? 50 : lead); i++) await one(); for (let i = 0; i < many; i++) await one(chip, page); while (sent.length) await sent.shift(); await Promise.all([...clock.busy]); },
     };
-  });
+  }, +(env.RATE ?? 72));
   await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 120 });
   const all = [];
   for (const place of places.split(',')) {

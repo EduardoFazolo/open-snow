@@ -15,7 +15,9 @@ bash tools/turn.sh node tools/check/warm.mjs $port
 bash tools/turn.sh node tools/check/budget.mjs $port
 # Nothing ships that costs pictures a second or looks worse than what is on main (tools/check/gate.mjs)
 bash tools/turn.sh node tools/check/gate.mjs $port looks
-for level in ultra low; do for try in 1 2 3; do c=0; ALONE=1 bash tools/turn.sh node tools/check/gate.mjs $port $level || c=$?; [ $c -eq 75 ] || break; sleep 20; done; [ $c -eq 0 ] || exit $c; done
+# Other programs may hold the chip of a Mac for hours, a minute here and a minute there: each try waits (up to 20 minutes) until nobody has used it for 15 s. What the gate asks for stays the same.
+calm() { [ "$(uname)" = Darwin ] || return 0; local n=0 u; for i in $(seq 400); do u=$(ioreg -r -d 1 -c IOAccelerator | grep -o '"Device Utilization %"=[0-9]*' | head -1 | grep -o '[0-9]*$' || true); [ "${u:-0}" -lt 30 ] && n=$((n+1)) || n=0; [ $n -ge 5 ] && return 0; sleep 3; done; }
+for level in ultra low; do for try in 1 2 3 4 5; do c=0; calm; ALONE=1 bash tools/turn.sh node tools/check/gate.mjs $port $level || c=$?; [ $c -eq 75 ] || break; sleep 20; done; [ $c -eq 0 ] || exit $c; done
 git push origin HEAD:main
 if [ "$main" != "$PWD" ] && [ "$(git -C "$main" branch --show-current)" = main ]; then git -C "$main" pull -q --ff-only && (cd "$main" && node tools/data.mjs get) || echo "main checkout not refreshed (it has local changes)"; fi
 echo "shipped $(git rev-parse --short HEAD)"

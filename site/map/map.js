@@ -242,13 +242,17 @@ async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words
   const touch = () => { eye.moved = true; wake(); }; // prettier-ignore
   for (const name of ['pointerdown', 'pointermove', 'pointerup', 'wheel']) canvas.addEventListener(name, wake, { passive: true });
   // A run lights up where the arrow comes to rest, not all those it sweeps over on its way.
-  let rests = 0;
+  let rests = 0, waits; // prettier-ignore
   eye.hover = (x, y) => {
     const got = x === null ? null : marks.data && marks.find(x, y, off?.reach), run = got?.run ?? null; // prettier-ignore
     canvas.style.cursor = got ? 'pointer' : 'grab';
+    if (off && rests && run === waits) return; // a hand in the air never rests: there it is enough that it stays on one run
     clearTimeout(rests);
+    rests = 0;
+    waits = run;
     if (run === marks.over) return;
     rests = setTimeout(() => {
+      rests = 0;
       marks.over = run;
       wording = due = true;
       say('over', got);

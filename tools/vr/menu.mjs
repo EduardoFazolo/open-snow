@@ -50,9 +50,9 @@ try {
     const run = await p.evaluate(async () => {
       const { map } = T.part.board;
       if (!map) return null;
-      for (const y of [0.05, -0.05, 0.12, -0.12, 0.18]) for (let x = -0.4; x < 0.4; x += 0.02) {
+      for (const y of [0.05, -0.05, 0.12, -0.12, 0.18]) for (let x = -0.4; x < 0.4; x += 0.03) {
         T.aim(map, x, y);
-        await T.wait(0.05);
+        await T.wait(0.2); // a run lights up when the hand has been on it for a moment
         if (!map.run || !map.place) continue;
         await T.wait(0.6);
         if (map.run && map.place) return { name: map.run.name, place: map.place };
@@ -65,7 +65,7 @@ try {
     await picture('there');
   }
   if (parts.includes('suit')) {
-    await p.evaluate(async () => { const { board } = T.part; await T.press(5); await T.until(() => !board.map || board.map.living); T.aim(board, 0.29, -0.005); await T.wait(0.5); }); // prettier-ignore
+    await p.evaluate(async () => { const { board } = T.part; if (!board.open) await T.press(5); await T.until(() => !board.map || board.map.living); T.aim(board, 0.29, -0.005); await T.wait(0.5); }); // prettier-ignore
     await picture('wingsuit');
     const edge = await p.evaluate(async () => { T.longest = 0; await T.press(0); const ok = await T.until(() => !T.part.board.open, 8); await T.wait(1.5); return { ok, gear: game.play.gear, longest: Math.round(T.longest) }; }); // prettier-ignore
     say('edge', JSON.stringify(edge), await at());

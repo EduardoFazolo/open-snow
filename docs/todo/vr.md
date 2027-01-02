@@ -1,6 +1,6 @@
 # VR: what is missing or weak
-- **Tried once on a real headset, in its own browser (1 January 2027): the page and the sound were fine, the picture went black on entering VR.** Since then it is treated like a phone and says what went wrong, but why it was black is not proven, and nobody has seen it there since. Everything else was checked with a made-up one (`tools/vr/pretend.js`): comfort, tracking, the fit of the hands on real controllers, the speed with Link or Air Link.
-- A Quest 2 by itself is too weak for this picture: single figures of FPS are expected. A computer draws it and the headset shows it. The estimate for a GTX 1070 is 31 to 44 FPS on Ultra, so it should start on Low there. The aim is 72.
+- **Where it stands (2 January 2027):** ridden in a real Quest 2. On a computer with a GTX 1070 through Steam Link it is playable (Lowest, 75 to 80 FPS). In the headset's own browser it runs, but far too slowly to play. How the hands sit on real controllers and how long one can ride before feeling sick have not been judged.
+- A headset by itself is too weak for this picture, and Lowest did not change that. It would need a landscape that costs a fraction of today's, not another level. Until then a computer draws it and the headset shows it.
 - On Low the shaded snow at his feet shows small squares near the lower rim of the lens.
 - A sleeve can fill a lower corner of the picture when he leans as far as he can.
 - The settings and the library of films have no headset version. On a mountain without a fast map (`site/ready.json`) the menu stands alone.

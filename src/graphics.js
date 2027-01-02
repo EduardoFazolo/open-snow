@@ -22,6 +22,8 @@ export const SHARP = {
   high: { canvas: 2, smooth: 1.6, most: 8.3e6, steps: [0.53, 0.56, 0.6], first: 1 },
   ultra: { canvas: 2, smooth: 2, most: Infinity, steps: [0.53, 0.56, 0.6], first: 1 },
 };
+const q = new URLSearchParams(globalThis.location?.search ?? ''),
+  asked = q.get('level') === 'least'; // ?level=least: on a computer too, for the checks
 /** The browser inside a headset (a Quest says "X11; Linux" and that it is no phone, and has the chip of one). */
 export const worn = !!globalThis.document && /OculusBrowser|\bQuest\b|PicoBrowser|\bPico\b|Wolvic/.test(navigator.userAgent);
 /** A phone, a tablet or a headset by itself: little memory, a small chip. */
@@ -29,11 +31,19 @@ export const handheld = !!globalThis.document && (worn || (navigator.userAgentDa
 // Three dots of its screen lie in one point of the page: with a single one of ours in their place he would be made of small squares.
 if (handheld) Object.assign(SHARP.low, { canvas: 2, smooth: 2 }), Object.assign(SHARP.medium, { canvas: 2, smooth: 2 });
 if (worn) SHARP.low.most = 0.75e6; // of one eye, and there are two of them
+// A headset by itself has the chip and the page of a phone, and two eyes: one level more, below Low. Nobody else has it.
+if (worn || asked) {
+  LEVELS.least = { sharp: 'least', limit: 0, shadows: 'low', trees: 'least', ground: 'least', clouds: 'low', powder: 'low', people: 'least', maps: 'low' };
+  SHARP.least = { ...SHARP.low, most: 0.75e6, steps: [0.53, 0.56], first: 0 };
+}
+/** What only that level asks for (src/vr/light.js). every: the landscape is painted in every so manieth picture, and moved to where his eyes are in those between. wider: so much more of it is painted for that,
+    to the sides and up and down, as the tangent of an angle. */
+export const LEAST = { every: 2, wider: [0.08, 0.05] };
 const KEYS = Object.keys(LEVELS.ultra),
-  WORDS = { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },
+  WORDS = { least: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },
   NUMBER = { low: 0, medium: 1, ultra: 2 },
   steps = (...names) => names.map(n => [n, WORDS[n]]),
-  q = new URLSearchParams(globalThis.location?.search ?? '');
+  under = LEVELS.least ? ['least'] : [];
 
 /** Which level fits this machine. ms: how long the quickest picture of the title took at full quality, on the screen he has, page and chip one after the other: riding, where both
     work at once, takes about two thirds of it (a GTX 1070 at 1920 x 1080: 22 here, 14 to 16 riding; an M3 Pro in Low Power Mode at 3024 x 1720: 19 to 22). */
@@ -118,8 +128,8 @@ export const graphics = new Graphics(settings, {
   // The checks compare with yesterday's pictures: always the full one, unless they name a level.
   fixed: LEVELS[chosen] ? chosen : q.has('test') ? 'ultra' : null,
   // Before the first measurement: on Apple's chips the full maps, elsewhere the smaller ones, which fit everywhere.
-  guess: handheld ? 'low' : !globalThis.document || /Mac/.test(navigator.platform) ? 'ultra' : 'medium',
-  sure: worn ? 'low' : null, // what an older version measured there on the flat page says nothing about two eyes
+  guess: worn ? 'least' : handheld ? 'low' : !globalThis.document || /Mac/.test(navigator.platform) ? 'ultra' : 'medium',
+  sure: worn ? 'least' : null, // what an older version measured there on the flat page says nothing about two eyes
 });
 /** How fine the large maps are kept: 2 full, 1 and 0 smaller. Fixed for as long as the page is open. */
 export const maps = graphics.maps;
@@ -166,16 +176,16 @@ page('Graphics', 3, [
     name: 'graphics.level',
     label: 'Quality',
     kind: 'choice',
-    choices: [['auto', 'Automatic'], ...steps(...ORDER), ['own', 'Own']],
+    choices: [['auto', 'Automatic'], ...steps(...under, ...ORDER), ['own', 'Own']],
     hint: () => (graphics.chosen === 'auto' ? `Measured for this computer: ${WORDS[graphics.level]}` : '') + (graphics.stale ? `${graphics.chosen === 'auto' ? '. ' : ''}The maps follow when the game is loaded again` : ''),
   },
-  row('sharp', 'Sharpness', steps(...ORDER), 'How finely the picture is drawn. Costs the most'),
+  row('sharp', 'Sharpness', steps(...under, ...ORDER), 'How finely the picture is drawn. Costs the most'),
   row('limit', 'Frames a second', [[0, 'No limit'], [60, '60'], [100, '100'], [120, '120']]),
   row('shadows', 'Shadows', steps('low', 'medium', 'ultra')),
-  row('trees', 'Trees', steps(...ORDER), 'How far away they are drawn bough by bough'),
-  row('ground', 'Snow and rock', steps(...ORDER)),
+  row('trees', 'Trees', steps(...under, ...ORDER), 'How far away they are drawn bough by bough'),
+  row('ground', 'Snow and rock', steps(...under, ...ORDER)),
   row('clouds', 'Clouds', [['off', 'Off'], ...steps('low', 'medium', 'ultra')]),
   row('powder', 'Thrown snow', steps('low', 'medium', 'ultra')),
-  row('people', 'People', steps('low', 'medium', 'ultra'), 'How far away they are drawn finely'),
+  row('people', 'People', steps(...under, 'low', 'medium', 'ultra'), 'How far away they are drawn finely'),
   row('maps', 'Maps in memory', [['low', 'Small'], ['medium', 'Medium'], ['ultra', 'Full']], again),
 ]);

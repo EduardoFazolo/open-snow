@@ -163,6 +163,12 @@ export class WobbleSnow {
   usual = 0.36; // how much light his level floor throws back at his golden hour
   pass(dt) { this.left += dt; }
   hover(dt) { this.hovers += dt; }
+  /** A picture in which the maps of the snow rest (src/vr/light.js): only what is in the air flies on. What he does meanwhile comes with the next step, all at once. */
+  glide() {
+    const dt = Math.min(this.left, 0.1) - this.flown; if (!this.o || !(dt > 0)) return;
+    this.flown += dt; this.time += dt; const e = this.device.createCommandEncoder(), o = { ...this.o, dt, time: this.time }; for (const l of this.layers) l.step?.(e, o); this.device.queue.submit([e.finish()]);
+  }
+  flown = 0; // seconds of the next step that are done already for what is in the air
   /** The sun, the sky and what the camera makes of them. */
   relight() {
     const { sky, terrain } = this, film = terrain.snowDay.filmed.value > 0; if (film !== this.film) { this.film = film; this.was = null; this.fast = true; }
@@ -375,7 +381,7 @@ export class WobbleSnow {
     put.ground.ice = under ? under.ice : today?.ice ?? 0; put.ground.wet = under ? under.shares[K.slush] : 0;
     was.copy(at); put.high = play.first ? this.own : 1; // (as he begins to fall the point that stands for him jumps from the board to the middle of his body: taken for speed, that threw a fountain of snow over his head)
     vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground
-    this.time += dt;
+    const flies = Math.max(dt - this.flown, 0); this.flown = 0; this.time += flies;
     if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
       const v = a => new THREE.Vector3(...a);
       if (now && before && r.grounded && before.at.distanceTo(now.at) < 4 && before.feet.length === now.feet.length) for (const f of now.feet) { const f0 = before.feet[f.i]; if (f.row !== f0.row || !f.down) continue; const rise = this.rise; this.rise = f.raised ?? rise; put.board({ at: f0.at, T: v(f0.T), S: v(f0.S) }, { at: f.at, T: v(f.T), S: v(f.S), N: v(f.S).cross(v(f.T)) }, vel, G, dt, soft, f === this.leads && this.bank?.rest === 0.8 ? this.bank.high : 0, this.#throws(f, now.feet, vel)); this.rise = rise; }
@@ -398,7 +404,7 @@ export class WobbleSnow {
     if (this.rolls?.length) { const { a, radius } = this.rolls[0], { b } = this.rolls.at(-1); if (dt > 0) put.plough(new THREE.Vector3(...b), new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(Math.max(dt, 1 / 120)).clampLength(0, 8), radius, dt, G, 0.12); this.rolls.length = 0; }
     const free = clamp((lit - 0.1) / 0.75, 0, 1), full = clamp((lum(sun.x, sun.y, sun.z) * lit) / (4 * lum(a, b, c)), 0, 1) * free * free * (3 - 2 * free); // how much of the light is the sun's. Under a thin cloud little of it is, however strong what is left: the ground there takes the filled light of shade, and snow thrown without it was grey gravel
     this.fell = !!rag; this.hit = 0; this.blows.length = 0;
-    this.o = { dt, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), dimC: [a, b, c].map((v, i) => v * look.filled.value * look.tinted.value.getComponent(i) * (1 + look.velvet.value.w * PALE[i])), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, pale: look.velvet.value.w, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
+    this.o = { dt: flies, time: this.time, at, him: at.clone().setY(at.y + (rag ? 0.1 : 0.8)), shows: play.first ? 0 : this.shows, ground: height(at.x, at.z), lean: [-G.x / G.y, -G.z / G.y], vel, sun: sky.key.toArray(), sunC: [sun.x * s * lit, sun.y * s * lit, sun.z * s * lit], skyC: [a, b, c].map(v => v * (look.filled.value + (s - look.filled.value) * full)), dimC: [a, b, c].map((v, i) => v * look.filled.value * look.tinted.value.getComponent(i) * (1 + look.velvet.value.w * PALE[i])), scale: s, sunny: full, glows: this.glows * (1 - full) + 0.82 * full, near: this.near.mid, wide: this.wide.mid, height, gust: this.gust, pale: look.velvet.value.w, snowing: terrain.snowing?.value ?? 0, night: sky.night, home: powder.home };
     powder.gust = this.gust;
     for (const l of this.layers) l.step?.(e, this.o);
   }

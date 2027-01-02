@@ -12,8 +12,8 @@ const { worn, handheld, graphics, maps, SHARP } = await import('../src/graphics.
 test('the browser inside a headset calls itself a computer, and is treated like the phone it is', () => {
   assert.ok(worn);
   assert.ok(handheld);
-  assert.equal(graphics.level, 'low');
+  assert.equal(graphics.level, 'least', 'the level below Low is its own');
   assert.equal(maps, 0);
   assert.ok(!graphics.unknown, 'nobody tries Ultra there first');
-  assert.ok(SHARP.low.most <= 1e6, 'there are two eyes to paint');
+  assert.ok(SHARP.least.most <= 1e6, 'there are two eyes to paint');
 });

@@ -1599,7 +1599,7 @@ export class TerrainView {
         d.lessThanEqual(0).or(gap.greaterThan(v.z.negate().mul(0.03).add(0.05))).discard();
         if (looks.many) floatBitsToUint(d).bitAnd(1).equal(1).discard(); // something that moves by itself stood there (src/looks.js), and has gone on
         const rough = detail.load(ivec2(at.mul(vec2(detail.size())))).a.abs().fract().div(0.98).pow2().toVar();
-        const need = weight ? weight(rough) : rough;
+        const need = weight ? weight(rough, spot) : rough;
         need.greaterThan(aa.rests.calm).or(need.greaterThan(aa.rests.smooth).and(turn.bitAnd(1).equal(beat.bitAnd(1)))).discard(); // fine detail is painted in every picture
         return vec3(0);
       })();

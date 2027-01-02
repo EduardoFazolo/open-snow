@@ -45,7 +45,7 @@ import {
   max,
   normalView,
   positionViewDirection,
-  positionView, cameraProjectionMatrix, cameraViewMatrix, vec4,
+  positionView, cameraProjectionMatrix, cameraViewMatrix, cameraWorldMatrix, vec4,
   faceDirection,
   normalMap as normalMapped,
   specularColor,
@@ -360,6 +360,9 @@ class ShellMaterial extends ClothMaterial {
   }
 }
 
+class SimpleMaterial extends THREE.MeshBasicNodeMaterial {
+  setupModelViewProjection() { return ShellMaterial.prototype.setupModelViewProjection.call(this); }
+}
 async function build(figure) {
   const loader = new THREE.TextureLoader();
   const [bytes, thin, map, normalMap, finish, mirror, print, weave] = await Promise.all([
@@ -470,6 +473,25 @@ async function build(figure) {
     });
     return reflection.mul(crust.oneMinus());
   })();
+  // For the smallest chip (src/vr/light.js): the same dyes, folds as they are baked and the snow on him, in the light of the sun and the sky. No weave, no fine creases, nothing that shines: that was three quarters of what he cost.
+  figure.simply = () => {
+    const terrain = globalThis.game.terrain, m = new SimpleMaterial();
+    m.positionNode = mat.positionNode;
+    m.side = THREE.DoubleSide;
+    figure.sunOn = uniform(new THREE.Color());
+    m.colorNode = Fn(() => {
+      const field = uv().mul(4).floor().clamp(0, 3), dye = texture(map).level(detail(1024)).rgb.mul(tints.element(int(field.x.add(field.y.mul(4)).add(slot.mul(16))))).toVar();
+      If(woven.greaterThan(0.25), () => dye.mulAssign(mix(vec3(1), dye.pow(0.18).mul(0.95), dye.dot(vec3(0.3, 0.6, 0.1)).smoothstep(0.03, 0.2))));
+      const dx = printUV.dFdx().toVar(), dy = printUV.dFdy().toVar();
+      If(deck, () => dye.assign(figure.printed.grad(dx, dy).rgb));
+      settle();
+      dye.mulAssign(mix(1, 0.6, damp.mul(deck.select(float(0), float(1)))));
+      const n = cameraWorldMatrix.transformDirection(normalMapped(texture(normalMap))).toVar();
+      return mix(dye, vec3(0.86, 0.89, 0.93), crust).mul(attribute('color', 'float')).mul(
+        terrain.skyLight(n).add(fromSnow.mul(n.y.mul(-0.5).add(0.5))).add(figure.sunOn.mul(n.dot(terrain.sunDir).max(0))));
+    })();
+    return m;
+  };
   figure.cut = outfit => geometry(bytes, outfit, new Uint32Array(thin), true);
   const mesh = new THREE.Mesh(figure.cut(figure.wears), mat);
   mesh.name = 'Snow Trip Simulator';
@@ -624,7 +646,7 @@ export class Figure {
         // The same conditions as "shown" above. Only omit whole groups
         // once completely hidden. Looking down or in transition keeps
         // every triangle, as do the shadow and the cameras behind him.
-        if (!far && !shade && mesh.material === this.interior && end === bodyEnd && this.ahead.value > 0 && this.slid.value.w >= 0.999) {
+        if (!far && !shade && (mesh.material === this.interior || mesh.material === this.simple) && end === bodyEnd && this.ahead.value > 0 && this.slid.value.w >= 0.999) {
           end = geometry.userData.trunk;
           if (!this.skiing && (this.ahead.value < 3 || this.slid.value.z >= 0.999)) start = geometry.userData.arms;
         }
@@ -639,6 +661,19 @@ export class Figure {
   }
   load() {
     return this.ready;
+  }
+  /** How he sees himself, as cheap as can be, for one drawing: answers what puts his own cloth back. sun: the light that falls on him. */
+  plainly(sun) {
+    const { mesh, interior } = this;
+    if (mesh?.material !== interior || !interior) return () => {};
+    if (!this.simple) {
+      this.simple = this.simply();
+      this.simple.opacityNode = interior.opacityNode;
+      this.simple.alphaTestNode = interior.alphaTestNode;
+    }
+    this.sunOn.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI);
+    mesh.material = this.simple;
+    return () => (mesh.material = interior);
   }
   /**
    * What he sees of himself comes into the picture like everything else does: it moves in from below, solid all the time. It used to fade in point by point, and glove and board stood over the snow as a mesh of holes.

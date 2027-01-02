@@ -1,18 +1,21 @@
 import { DepthTexture, HalfFloatType, Matrix4, NearestFilter, PerspectiveCamera, RedFormat, FloatType, RenderTarget, LinearSRGBColorSpace, NoToneMapping, Vector3, Vector4 } from 'three/webgpu';
-import { SHARP, worn } from '../graphics.js';
-import { cameraProjectionMatrixInverse, dot, float, screenUV, smoothstep, vec4 } from 'three/tsl';
+import { LEVELS, SHARP, worn } from '../graphics.js';
+import { cameraProjectionMatrixInverse, dot, float, length, screenUV, select, smoothstep, vec4 } from 'three/tsl';
 import { rehearse } from '../warm.js';
 import { enclose, place, project } from './lenses.js';
 import { Waiting } from './wait.js';
 import { Once } from './once.js';
+import { Light } from './light.js';
 
 // Only at the rim, let more of the ground use the colour it already knows. The
 // angle is from the optical axis, not the centre of a lopsided picture. A fresh
 // point, a moving shadow or an edge uncovered this instant still paints at once.
-function rim(rough) {
+// In a headset by itself nothing rests round his feet either: a shadow that moves kept all awake there, and it is no longer painted (src/vr/light.js).
+function rim(rider, rough, spot) {
   const ray = cameraProjectionMatrixInverse.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), 1, 1)).toVar();
   const tan2 = dot(ray.xy, ray.xy).div(ray.z.pow2());
-  return rough.div(smoothstep(0.48, 1.15, tan2).mul(3).add(1)).toVar();
+  const need = rough.div(smoothstep(0.48, 1.15, tan2).mul(3).add(1)).toVar();
+  return rider ? select(length(spot.xz.sub(rider)).lessThan(2.5), float(1), need) : need;
 }
 
 // The screen becomes the left eye. Exchange only what lasts into the next picture.
@@ -89,7 +92,9 @@ export class Eyes {
     this.eyes = [false, true].map(secondEye => Object.assign(new PerspectiveCamera(71, 1, cam.near, cam.far), { secondEye, previous: new Matrix4() }));
     this.saved = cam.clone();
     this.scale = game.size.scene;
-    if (aa.rests && (asked ? asked === '0' : worn)) this.once = new Once(game, hooks);
+    if (aa.rests && (asked ? asked === '0' : worn)) this.once = this.half = new Once(game, hooks);
+    if (this.once && LEVELS.least) this.light = new Light(game, hooks);
+    this.chooses();
     // Begin cloud sampling at the same instant in both eyes, even when the
     // desktop was already looking at this sky on a different clock.
     Object.assign(clouds, { walks: 0, owed: 1, last: null, fresh: true, stood: null });
@@ -97,7 +102,7 @@ export class Eyes {
     if (terrain.rest) {
       this.rest = terrain.rest;
       this.rest.visible = false;
-      terrain.resting(aa, rim);
+      terrain.resting(aa, rim.bind(null, LEVELS.least && terrain.rider));
     }
     // three.js visits a frame pass once per reference. Both eyes are the SAME animation
     // frame (bones and moving objects must only advance once), but need these passes twice.
@@ -109,10 +114,21 @@ export class Eyes {
     aa.setSize?.(1, 1);
     aa._was = null;
   }
+  /** The lowest level has a cheaper way from the landscape to the two eyes. */
+  chooses() {
+    const was = this.once;
+    if (this.light) this.once = this.game.graphics.level === 'least' ? this.light : this.half;
+    if (was !== this.once) this.forget();
+  }
+  /** What was painted before is no longer worth looking at. */
+  forget() { if (this.light) this.light.age = Infinity; }
+  /** The next picture paints a landscape that lasts for more than one: then the world round him moves in the picture after it, so that no picture has to do both. */
+  get paints() { return !!this.once?.holds && !this.game.play.ride && this.once.due(); }
   resize(width, height) {
     const { renderer, size, aa, graphics } = this.game, { whole, newSnow } = this.hooks;
     if (renderer.domElement.width === width && renderer.domElement.height === height && this.width === width && this.height === height) return;
     this.width = width; this.height = height;
+    this.forget();
     renderer.setDrawingBufferSize(width, height, 1);
     size.share = size.grow = aa.grow = Math.min(1, Math.sqrt(SHARP[graphics.get('sharp')].most / (width * height)));
     whole.value = +(size.share === 1);
@@ -168,6 +184,7 @@ export class Eyes {
         aa._was = null;
         Object.assign(clouds, { owed: 1, last: null, fresh: true, stood: null });
       };
+      this.forget();
       forget();
       if (this.other) this.other.swap(), forget(), this.other.swap();
       resort.castShadows(renderer, sky.key, cam.position, true);
@@ -182,14 +199,29 @@ export class Eyes {
     for (const eye of eyes) eye.pictureTime = now;
     if (!width || !height) return false;
     this.resize(width, height);
+    this.chooses();
     saved.copy(cam, false);
     place(cam, seat, pose.transform);
     const looking = views.length === 2 ? eyes : [eyes[+(views[0].eye === 'right')]];
     enclose(cam, looking);
+    if (twice) this.forget();
+    // On a lift its posts and its roof stand an arm's length away, and what only one eye sees beside them is as wide as a hand: there each eye gets its own.
+    const once = !twice && this.once, fresh = !once?.holds || dry || once.due(looking);
+    let both;
+    if (once && fresh) {
+      both = once.enclose(looking, width, height);
+      both.pictureTime = now;
+      if (once.holds) enclose(cam, [both]);
+    }
     try {
-      first(height);
-      terrain.camera(cam); // rings, distant squares, walls and street lamps chosen once
-      terrain.mark(view.scene);
+      if (fresh) {
+        first(height);
+        terrain.camera(cam); // rings, distant squares, walls and street lamps chosen once
+        terrain.mark(view.scene);
+      } else {
+        newSnow.glide();
+        hooks.shade.cast();
+      }
       // The same handfuls fly in front of both eyes. Each measures the same allowance,
       // and the busier eye decides how much may be drawn in the next picture.
       const cloudy = clouds.dirty, { powder } = newSnow, allowance = powder.each;
@@ -205,11 +237,7 @@ export class Eyes {
         const { corner } = newSnow.powder.now, shade = newSnow.look.shadeAt.value;
         shade.x = corner.x - eye.position.x; shade.y = corner.z - eye.position.z;
       };
-      // On a lift its posts and its roof stand an arm's length away, and what only one eye sees beside them is as wide as a hand: there each eye gets its own.
-      const once = !twice && this.once;
-      if (once) {
-        const both = once.enclose(looking, width, height);
-        both.pictureTime = now;
+      if (both) {
         at(both);
         once.landscape(paint => second(both, paint));
       }
@@ -272,7 +300,7 @@ export class Eyes {
     }
     for (const pass of this.passes) delete pass.updateReference;
     this.other?.dispose();
-    this.once?.dispose();
+    for (const o of [this.half, this.light]) o?.dispose();
     this.waiting?.dispose();
     if (aa._squares) {
       aa._squares.kept = [];

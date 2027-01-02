@@ -1,6 +1,7 @@
 // bash tools/turn.sh node tools/vr/once.mjs <port> [gpu|gl] [slope,forest,village,stop,turn]      about a minute
 // The same moment drawn both ways, as the browser inside a headset draws it: the right eye really painted (?twice=1) and the right eye out of the left one's landscape (src/vr/once.js).
 // Says how many dots are off by more than is seen (a dot and its neighbours together by more than 12 of 255), for the left eye too: that is what two ways of smoothing differ by anyway.
+// LEAST=1: instead of that, Low as it is for everybody above the level of a headset by itself (src/vr/light.js).
 // `restless`: how many dots of the right eye change by as much from one picture to the next, and change back. Pictures in shots/vr/: once-<place>.jpg has the right eye really painted, shifted, and red where they differ;
 // once-<place>-ten.jpg ten pictures in a row, painted above shifted. AT=x,y: where that piece lies (shares of the eye). LEVEL=ultra COMPUTER=1: as a computer with a headset on its cable.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -18,6 +19,9 @@ const places = { // x, z, heading, hour, km/h, how far down he looks
   chair: [-3130, 494, 347, 9.5, 0, -0.2], // on a lift
   cabin: [-3130, 494, 347, 9.5, 0, -0.2],
   turn: [-5044.1, -1706.6, 300, 13, 15, -0.1],
+  back: [-4700, 900, 20, 13, 25, -0.45], // the sun behind him: his shadow lies in front of him
+  dusk: [-5901, 78, 180, 18.6, 15, -0.1],
+  powder: [-4700, 900, 270, 13, 45, -0.45], // a hard turn off the runs
 };
 const [, , port, path = 'gpu', which = 'slope,forest,village,stop,turn'] = process.argv, { env } = process, list = which.split(','), out = 'shots/vr', bad = [], was = new Map();
 mkdirSync(out, { recursive: true });
@@ -31,7 +35,7 @@ try {
     p.on('pageerror', e => bad.push(String(e.stack ?? e).slice(0, 600)));
     p.on('console', m => { if ((m.type() === 'error' && !/ERR_CACHE/.test(m.text())) || /INVALID_|validation error/i.test(m.text())) bad.push(m.text().slice(0, 900)); });
     await p.evaluateOnNewDocument(listen);
-    await p.goto(`http://localhost:${port}/?test&day=${env.DAY ?? 'clear'}&level=${env.LEVEL ?? 'low'}&vr=pretend&twice=${twice}${path === 'gl' ? '&gl' : ''}${env.QUERY ?? ''}`);
+    await p.goto(`http://localhost:${port}/?test&day=${env.DAY ?? 'clear'}&level=${env.LEAST && !twice ? 'least' : env.LEVEL ?? 'low'}&vr=pretend&twice=${env.LEAST ? 0 : twice}${path === 'gl' ? '&gl' : ''}${env.QUERY ?? ''}`);
     for (let i = 0; !(await p.evaluate('!!window.game?.ready')); i++) { // says at once what is wrong, and not after a minute
       if (bad.length || i > 200) throw Error(bad[0] ?? 'the game does not start');
       await new Promise(r => setTimeout(r, 200));
@@ -72,7 +76,7 @@ try {
         KINDS.set(hour);
         terrain.light(g.sky, renderer, true);
         Object.assign(r.input, { steer: 0, tuck: 1, brake: 0, jump: false, pitch: 0 });
-        if (place !== 'stop') r.step = dt => {
+        if (place !== 'stop' && place !== 'powder') r.step = dt => {
           step(dt);
           r.crash = r.strain = r.stumble = 0;
           way += dt * v;
@@ -90,7 +94,8 @@ try {
           await new Promise(window.beat);
           if (place === 'stop' && i === 30) Object.assign(r.input, { tuck: 0, brake: 1, steer: 0.6 });
           renderer.updateFrame(dt);
-          g.sim(dt);
+          if (place === 'powder' && i === 12) Object.assign(r.input, { tuck: 0, steer: 0.9 });
+          g.sim(dt, eyes.paints);
           KINDS.on(dt);
           session.head.orientation.setFromEuler(new THREE.Euler(pitch, place === 'turn' ? 1.5 * (i - many) * dt : 0, 0, 'YXZ')); // 86 degrees a second
           seat.at.copy(cam.position).sub(session.head.position);

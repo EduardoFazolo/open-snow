@@ -753,6 +753,7 @@ function skipUnseen() {
     o.layers.mask = 0;
   }
 }
+let owed = 0, unlit = 0; // seconds the world and its light have still to go (`sim`)
 let flight = null; // the recorder of src/flight.js, on localhost
 /** One picture. Its work comes in two halves (`first`, `second`), so that a picture in between fits evenly between them. */
 export function frame() {
@@ -894,14 +895,14 @@ graphics.on('sharp', step => {
   size.renewed?.();
 });
 graphics.on('shadows', step => terrain.castDots(step) && resort.castShadows(renderer, sky.key, cam.position, true));
-graphics.on('trees', step => ([resort.forest.far, resort.forest.thick, resort.forest.more, resort.forest.least] = { low: [0.7, 0.48, 1, 0], medium: [0.8, 0.52, 1, 0], high: [0.9, 0.56, 2, 0.6], ultra: [1, 0.6, 2.4, 0.8] }[step]));
-graphics.on('ground', step => ([terrain.fault, terrain.least] = { low: [1.4, 6], medium: [1.1, 4.5], high: [0.9, 3.5], ultra: [0.8, 3] }[step]));
+graphics.on('trees', step => ([resort.forest.far, resort.forest.thick, resort.forest.more, resort.forest.least] = { least: [0.7, 0.48, 1, 0], low: [0.7, 0.48, 1, 0], medium: [0.8, 0.52, 1, 0], high: [0.9, 0.56, 2, 0.6], ultra: [1, 0.6, 2.4, 0.8] }[step]));
+graphics.on('ground', step => ([terrain.fault, terrain.least] = { least: [1.4, 6], low: [1.4, 6], medium: [1.1, 4.5], high: [0.9, 3.5], ultra: [0.8, 3] }[step]));
 graphics.on('clouds', step => clouds.level(step));
 graphics.on('powder', step => {
   size.flying = { low: 0.5, medium: 0.7, ultra: 1 }[step];
   newSnow.share = Math.min(size.share, 0.75) * size.flying;
 });
-graphics.on('people', step => resort.people?.crowd.reach({ low: 0.4, medium: 0.65, ultra: 1 }[step]));
+graphics.on('people', step => resort.people?.crowd.reach({ least: 0.4, low: 0.4, medium: 0.65, ultra: 1 }[step]));
 window.game = {
   crisp,
   graphics,
@@ -926,11 +927,15 @@ window.game = {
   resort,
   stones,
   timer: new THREE.GPUTimer(renderer),
-  sim(dt) {
-    const wait = dt;
+  /** his: only he himself goes on. The world round him waits for a picture in which it is painted anew after this (src/vr/light.js), and then makes one longer step. */
+  sim(dt, his = false) {
+    // Its light does go on with him: `newSnow.step` makes the camera's own of it, and comes only with a new landscape.
+    const wait = dt, all = his ? 0 : owed + dt, relit = his || !owed, dim = unlit + dt;
+    owed = his ? owed + dt : 0;
+    unlit = relit ? 0 : dim;
     play.input.poll();
     ui.fingers(dt);
-    clouds.pass(dt);
+    if (!his) clouds.pass(all);
     dt = replay.update(dt);
     if (dt === null) return ui.sight.on ? aloft(wait) : undefined;
     const real = dt;
@@ -954,10 +959,10 @@ window.game = {
     else play.hands.rode = null;
     play.hands.pass(dt, play.figure.obstacles, play.at);
     newSnow.pass(dt);
-    snow(dt);
+    if (!his) snow(all);
     shutter.value = Math.min(SHUTTER / Math.max(dt, 1 / 240), 1.2); // only what flies draws a line, and a short one
     resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
-    resort.update(dt, cam.position, cam);
+    if (!his) resort.update(all, cam.position, cam);
     {
       const r = play.rider,
         x = Math.min(Math.max((r.strain - 0.55) / 0.4, 0), 1) * (play.walking || play.ride ? 0 : 1),
@@ -968,9 +973,11 @@ window.game = {
     day.held = play.input.axis('earlier', 'later');
     if (!replay.player) day.update(dt);
     replay.record(dt);
-    settle(dt);
-    shadeRider(dt);
-    relight(false);
+    if (relit) {
+      settle(dim);
+      shadeRider(dim);
+      relight(false);
+    }
     replay.player?.grade(balance.value);
   },
   look(x, z, up, tx, ty, tz) {
@@ -1197,7 +1204,8 @@ if (!q.has('test'))
   }, 2000);
 if (navigator.xr) {
   // enlarge, finish, near: for one landscape in both eyes (src/vr/once.js). light, near: the sun and the sky on him, and all that is so close that each eye must see it from its own side.
-  const hooks = { first, second, newSnow, whole, enlarge: enlargeOf,
+  const hooks = { first, second, newSnow, whole, enlarge: enlargeOf, tone: drawnThere,
+    shade: { cast: castShadow, picture: caster.texture, falls: () => Math.max(shadeRider.up.dot(sky.key), 0.05) }, // his shadow on the snow, and how steeply the sun falls on the snow under him
     finish: (picture, flying) => Object.assign(new THREE.RenderPipeline(renderer, drawnThere(seenOf(picture, p => flying.sample(p)).rgb.add(newSnow.glare.over(through())))), { outputColorTransform: false }),
     light: [sunLight, sunLight.target, fill], near: [play.figure.root, play.hands.group, play.hands.sample, play.hands.crumbs.mesh, ...fabric.all], reset() {
     half = since = due = 0;

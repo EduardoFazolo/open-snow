@@ -204,9 +204,66 @@ const seamFn = wgslFn(`fn heldSeam(p: vec2<f32>, much: f32, up: f32, tex: textur
 }
 ${frame('heldBt')}`);
 // Column 0: world normal, roughness. Column 1: albedo, bare rock. Column 2: glint, groomed, cavity, facet.
-const surfaceFn =
-  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, cut: vec3<f32>, much: f32, whole: f32, crag: vec4<f32>, shape: f32, pm: f32, rise: vec2<f32>, to: vec3<f32>, lay: vec4<f32>, lane: vec4<f32>, road: f32, dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, grainT: texture_2d<f32>, crumbT: texture_2d<f32>, rockT: texture_2d<f32>, ss: sampler, alive: f32, used: f32, hang: f32, tread: vec4<f32>, only: f32) -> mat4x4<f32> {
-  let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
+// How this paint's own snow lies: drifts, ribs, tracks, grain. Only for the squares worked out ahead.
+const PAINTED = `bare *= 1.0 - veil; let a1 = nz(nt, ns, w / 47.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x;
+  // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
+  var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
+  var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
+  // Free riding: swells of 1 to 8 m gather in some places and leave others smooth. The same size everywhere looks like choppy water on a far slope.
+  let patches = 1.0 - alive * (1.0 - 0.10 - 0.95 * smoothstep(0.46, 0.62, nz(nt, ns, w / 97.0 + 33.0).x));
+  // None of it from afar: there the survey itself knows every form a pixel can show, and invented ones, all of one size, made whole mountains look like kneaded clay.
+  let nearby = 1.0 - smoothstep(0.30, 1.5, px); if (nearby > 0.0) { for (var i = 0; i < 6; i++) { let see = (1.0 - smoothstep(0.25, 0.7, px / l)) * nearby * select(1.0, 1.0 - 0.7 * alive, i == 0); if (see <= 0.0) { break; } let windy = i < 4; let base = select(w, wind, windy); let t = nz(nt, ns, turnM * base / l + f32(i) * 2.3); let g0 = transpose(turnM) * t.yzw; let v = vec3<f32>(g0.x * 0.82 - g0.z * 0.57, g0.y, g0.x * 0.57 + g0.z * 0.82);
+    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(select(1.0, patches, i > 0), 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; } }
+  // Wind-cut relief: long narrow crests. Two fixed wind directions blend over the slope. The axis itself must never vary:
+  // turning coordinates kilometres from the origin by a stepped noise value breaks the snow into blocks.
+  let blown = smoothstep(0.50, 0.74, nz(nt, ns, w / 71.0 + 2.0).x) * (1.0 - groomed) * 0.34 * (1.0 - life); let veer = smoothstep(0.38, 0.62, broad * 0.6 + a1 * 0.4); let bow = (nz(nt, ns, w / 5.7 + 3.0).x - 0.5) * 1.6; var sl = 2.7;
+  if (blown > 0.0 && px < 0.97) { for (var i = 0; i < 3; i++) { let see = 1.0 - smoothstep(0.10, 0.36, px / sl); if (see <= 0.0) { break; }
+    for (var j = 0; j < 2; j++) { let ax = select(vec2<f32>(0.921, 0.390), vec2<f32>(0.267, 0.964), j == 1); let cr = vec2<f32>(-ax.y, ax.x); let part = select(1.0 - veer, veer, j == 1); if (part <= 0.0) { continue; }
+      let t = nz(nt, ns, vec3<f32>((dot(p, cr) + bow * sl * 0.3) / (sl * 0.55), w.y / 9.0, dot(p, ax) / (sl * 2.4)) + f32(i) * 4.1 + f32(j) * 7.7); let flank = clamp((t.x - 0.5) * 7.0, -1.0, 1.0); let crest = 1.0 - abs(t.x * 2.0 - 1.0); let dcr = cr * t.y; let dax = ax * t.w * 0.35; let amt = blown * part * see * (0.25 + 0.75 * crest) * (0.30 - 0.05 * f32(i));
+      sg += vec3<f32>(dcr.x + dax.x, 0.0, dcr.y + dax.y) * -flank * amt; } sl *= 0.37; } }
+  var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss, c.a * k * (1.0 - 0.38 * alive)); sg += vec3<f32>(s9.x, 0.0, s9.z) * nearby * 0.4; sunk = s9.y; }
+  if (life > 0.0 && groomed > 0.1) { let roll = swells(w, px, nt, ns) * life * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
+  // Streets: what cars and boots pressed flat keeps nothing of the wind's forms and has its own (src/snow/street.js). Runs win where they cross a road.
+  let road9 = max(tread.z - 1.0, 0.0) * (1.0 - groomed) * (1.0 - bare); let firm = max(min(tread.z, 1.0) * (1.0 - groomed) * (1.0 - bare), min(road9 * 8.0, 1.0)); sg = sg * (1.0 - firm) + vec3<f32>(tread.x, 0.0, tread.y) * (1.0 - groomed) * (1.0 - bare); sunk = mix(sunk, select(min(tread.w, 1.0), 1.0, road9 > 0.0), firm);
+  // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
+  let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
+  if (onRun > 0.05 && px < 2.2) {
+    let busy = smoothstep(14.0, 2.0, abs(lane.x)); wear = smoothstep(0.30, 0.66, nz(nt, ns, vec3<f32>(lane.x / 1.9, lane.y / 17.0, 3.0)).x * 0.62 + a2 * 0.18 + busy * 0.26);
+    let across = abs(dot(dpx, side)) + abs(dot(dpy, side)); var rib = 0.0; if (across < 0.013 && wear < 0.995 && road < 0.12) { let tuft = nz(nt, ns, vec3<f32>(lane.x / 0.16, lane.y / 0.55, 5.0)).x; let patchy = nz(nt, ns, vec3<f32>(lane.x / 1.1, lane.y / 3.2, 8.0)).x; let phase = lane.x * 139.6 + (nz(nt, ns, vec3<f32>(lane.x / 0.7, lane.y / 1.6, 1.0)).x - 0.5) * 1.6; rib = (cos(phase) + 0.22 * cos(phase * 2.0 + 0.6) * (1.0 - smoothstep(0.002, 0.006, across))) * 0.10 * (0.45 + 1.1 * tuft) * smoothstep(0.24, 0.46, patchy) * (1.0 - wear) * (1.0 - smoothstep(0.004, 0.013, across)) * (1.0 - smoothstep(0.04, 0.12, road)) * (1.0 - smoothstep(0.0004, 0.0030, abs(cut.x))); } let seam = exp(-pow((pass5 - 2.6) / 0.09, 2.0)) * 0.10 * (1.0 - smoothstep(0.03, 0.12, px));
+    var pull = 0.0;
+    for (var j = 0; j < 3; j++) { let fj = f32(j); let cellL = 61.0 + fj * 13.0; let run0 = floor(lane.y / cellL); let r1 = hash(vec2<f32>(run0, fj * 7.0 + 1.0)); let r2 = hash(vec2<f32>(run0, fj * 7.0 + 2.0)); let w0 = 6.2831853 / (17.0 + 26.0 * r1); let amp = 1.2 + 4.5 * r2; let ph = r1 * 40.0 + fj; let at = (r2 - 0.5) * 15.0 + amp * sin(lane.y * w0 + ph); let bend = amp * w0 * cos(lane.y * w0 + ph); let far = sqrt(1.0 + bend * bend); if (abs(lane.x - at) > 0.45 + 1.4 * far) { continue; } let t3 = nz(nt, ns, vec3<f32>(lane.y / 8.0, fj * 3.3 + r1 * 9.0, 2.0)); let gone = smoothstep(0.29, 0.44, t3.x); let u = (lane.x - at - (t3.y * 0.05 + (t3.x - 0.5) * 0.7)) / sqrt(1.0 + bend * bend);
+      let ends = smoothstep(0.0, 6.0, lane.y - run0 * cellL) * smoothstep(0.0, 6.0, (run0 + 1.0) * cellL - lane.y); let hard = abs(sin(lane.y * w0 + ph)); let scrape = step(0.80, hash(vec2<f32>(run0, fj + 31.0))); var wide = mix(0.11, 0.030, hard) + 0.20 * scrape; wide *= 0.6 + 0.9 * t3.x; let see = ends * gone * (1.0 - smoothstep(wide * 0.8, wide * 3.5, px)); let q1 = u / wide; pull += q1 * exp(-q1 * q1) * see * mix(0.02, 0.09, hard) * (1.0 - 0.6 * scrape); press += exp(-q1 * q1) * see * 0.5; }
+    pull += (rib + seam * (1.0 - wear * 0.6)) * (1.0 - life * smoothstep(0.14, 0.36, used)) * (1.0 - smoothstep(0.03, 0.22, press));
+    sg += vec3<f32>(side.x, 0.0, side.y) * pull * onRun; sg *= 1.0 + 0.35 * wear * onRun * (1.0 - smoothstep(0.02, 0.2, px));
+  }
+  let broken = smoothstep(0.002, 0.012, abs(cut.x)) * smoothstep(0.75, 1.25, length(cut.yz));
+  // Your own trail: a soft trough full of loose snow, never a polished wall.
+  sg += vec3<f32>(cut.y, 0.0, cut.z) * (1.0 - bare) * 0.62; let trail = smoothstep(0.004, 0.035, abs(cut.x)) * (1.0 - smoothstep(0.03, 0.14, px)) * (1.0 - bare);
+  if (trail > 0.0) { let q1 = nz(nt, ns, w / 0.42 + 3.0); let q2 = nz(nt, ns, w / 0.13 + 8.0); let c1 = scan(crumbT, ss, p / 0.83, dpx / 0.83, dpy / 0.83); sg += (vec3<f32>(q1.y, 0.0, q1.w) * 0.16 + vec3<f32>(q2.y, 0.0, q2.w) * 0.10 * (1.0 - smoothstep(0.01, 0.05, px)) + vec3<f32>(c1.x, 0.0, c1.y) * 0.055) * trail; }
+  if (groomed > 0.05 && px < 1.3) { let near1 = 1.0 - smoothstep(0.7, 1.3, px);
+    let fresh = 1.0 - smoothstep(0.0004, 0.0030, abs(cut.x)); let chop = smoothstep(0.30, 0.62, nz(nt, ns, w / 3.1 + 2.0).x) ; let lump = scan(crumbT, ss, p / 2.9, dpx / 2.9, dpy / 2.9);
+    let rough3 = groomed * fresh * (1.0 - bare) * near1; let crowd = wear * onRun; sg += vec3<f32>(lump.x, 0.0, lump.y) * (0.007 + (0.012 + 0.030 * crowd) * chop) * rough3 * (1.0 - 0.75 * life); ridden = clamp(1.0 + (lump.z - 1.0) * 0.04 * chop, 0.90, 1.04) * rough3 + 1.0 - rough3; }
+  // Real snow, scanned: fine grain on the open surface, crumbs wherever something broke it.
+  let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x; var pit = 0.0;
+  if (px < 0.8 && dist >= 0.0) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
+    let ga = scan(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scan(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
+    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - 0.8 * life); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - life); }
+  var grit = 1.0; if (broken > 0.0) { let cr1 = scan(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
+  let rn = normalize(nR - (rg - nR * dot(rg, nR)));
+  let sn = normalize(nS - (sg - nS * dot(sg, nS)));
+  let n = normalize(mix(sn, rn, smoothstep(0.30, 0.80, bare))); // fracture planes belong to open rock, never to a dusting over it
+  // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
+  // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
+  let wood = ${WOOD}; let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
+  let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55)')};
+  let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
+  let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
+  return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(mix(a2, 0.5 * tread.w, step(0.02, road9)), 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * (firm + road9),  1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));`;
+// Two programs from one text. ahead: for the squares worked out in advance (src/snow-paint.js), which also keep how the painted snow lies there. The picture itself only asks for what is not snow, and with the other half in it
+// the chip looked for the lanes of every run beside a rock and kept room for numbers nobody read.
+const surfaceOf = ahead =>
+  wgslFn(`fn surface(cv: vec4<f32>, known: f32, w: vec3<f32>, g: vec3<f32>, c: vec4<f32>, k: f32, px: f32, dist: f32, ${ahead ? 'cut: vec3<f32>, ' : ''}much: f32, whole: f32, crag: vec4<f32>, shape: f32, pm: f32, rise: vec2<f32>, to: vec3<f32>, lay: vec4<f32>, ${ahead ? 'lane: vec4<f32>, road: f32, ' : ''}dpx: vec2<f32>, dpy: vec2<f32>, nt: texture_3d<f32>, ns: sampler, ${ahead ? 'grainT: texture_2d<f32>, crumbT: texture_2d<f32>, ' : ''}rockT: texture_2d<f32>, ss: sampler, ${ahead ? 'alive: f32, used: f32, tread: vec4<f32>, ' : ''}hang: f32) -> mat4x4<f32> {
+  ${ahead ? 'let life = max(alive, c.a * k); /* films keep their own snow, but untouched islands round pylons (src/snow/islands.js) lie in soft drifts there too */ ' : ''}let p = w.xz; let n0 = normalize(vec3<f32>(-g.y, 1.0, -g.z)); let slope = degrees(acos(clamp(n0.y, 0.0, 1.0)));
   let a2 = nz(nt, ns, w / 13.0 + 5.0).x; /* round an island the groomer turned sharply: its edge is a metre wide, not the eight metres between two cells of the map */ let groomed = mix(c.r, smoothstep(0.40, 0.66, c.r + (a2 - 0.5) * 0.30), smoothstep(0.0, 0.10, c.a)) * k;
   /* shape: how much of the ground here is steep rock with its own form down to 25 cm (src/walls.js); pm: metres of rock a pixel covers */ let f13 = 1.0 - smoothstep(0.10, 0.42, pm / 13.0); let f4 = 1.0 - smoothstep(0.10, 0.42, pm / 4.3); let f2 = 1.0 - smoothstep(0.10, 0.42, pm / 1.9); let f1 = 1.0 - smoothstep(0.10, 0.42, pm / 1.15); let f47 = 1.0 - smoothstep(0.10, 0.42, pm / 47.0);
   // Rock. much: how much of it the laser shows here, crag: its real shape at 1 m, lay: how it is layered. Snow and rock meet in detail of every
@@ -267,74 +324,20 @@ const surfaceFn =
     // Snow on rock has thickness: the stone right under its rim lies in its shade, and the rim itself turns away from the light. Only near enough to see it.
     stone *= 1.0 - (0.55 - 0.40 * soil.y) * exp(-max(E, 0.0) / 0.07) * close1; }
     cav = clamp(crack * 1.4 + (F - 0.05) * 0.5 - gap * 0.32, -0.7, 0.0); rim = exp(-max(-E, 0.0) / 0.05) * close1 * (1.0 - bare); } }
-  ${SEA}if (bare < 0.002 && dist > 0.0 && only > 0.0) { // the snow of wobble-fx lies here (src/wobble/): all that counts is whether anything else shows
+  ${SEA}${ahead ? PAINTED : `if (bare < 0.002) { // the snow of wobble-fx lies here (src/wobble/): all that counts is whether anything else shows
     let wood = ${WOOD};
     if (wood <= 0.0) { return mat4x4<f32>(vec4<f32>(nS, 0.7), vec4<f32>(0.91, 0.93, 0.95, 0.0), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
-    // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of this function).
-    if (px >= 2.2) { let a1 = nz(nt, ns, w / 47.0).x; let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
-      return mat4x4<f32>(vec4<f32>(nS, mix(mix(0.72, 0.6, groomed), 0.9, far9)), vec4<f32>(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung9 * 0.55)')}, far9), far9), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); } }
+    // Painted woods begin 1900 m off, where a point of the picture is wider than any form of the snow under them: only their own colour is left to work out (the same sums as at the end of PAINTED).
+    let a1 = nz(nt, ns, w / 47.0).x; let far9 = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95; let hung9 = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4);
+      return mat4x4<f32>(vec4<f32>(nS, mix(mix(0.72, 0.6, groomed), 0.9, far9)), vec4<f32>(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung9 * 0.55)')}, far9), far9), vec4<f32>(1.0, groomed, 1.0, 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
   // Where rock shows no form of this paint's own snow is seen: the real snow lies over what the rock leaves free. All the sums below would count for nothing, also along its rims, where they once were half the cost of a slope with stones in it.
-  // Only the squares worked out ahead (dist below 0) still ask how the snow lies there.
-  if (bare >= 0.002 && dist > 0.0 && only > 0.0) { let wood = ${WOOD}; var trees = 0.0; var needles = vec3<f32>(0.0); if (wood > 0.0) { let a1 = nz(nt, ns, w / 47.0).x; trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
+  // Only the squares worked out ahead still ask how the snow lies there.
+  let wood = ${WOOD}; var trees = 0.0; var needles = vec3<f32>(0.0); if (wood > 0.0) { let a1 = nz(nt, ns, w / 47.0).x; trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
       let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); needles = ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55)')}; }
     let rn = normalize(nR - (rg - nR * dot(rg, nR))); if (bare >= 1.0) { return mat4x4<f32>(vec4<f32>(rn, 0.9), vec4<f32>(mix(stone, needles, trees), 1.0 - veil), vec4<f32>(0.0, groomed, max(1.0 + cav * 0.3, 0.55), 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
-    bare *= 1.0 - veil; return mat4x4<f32>(vec4<f32>(normalize(mix(nS, rn, smoothstep(0.30, 0.80, bare))), mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), stone, bare), needles, trees), max(bare, trees)), vec4<f32>(1.0 - bare, groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim), 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0)); }
-  bare *= 1.0 - veil; let a1 = nz(nt, ns, w / 47.0).x; let broad = nz(nt, ns, w / 310.0 + 9.0).x;
-  // Snow relief: wind drifts, ripples and grain. Corduroy on groomed runs.
-  var sg = vec3<f32>(0.0); var ridden = 1.0; let wind = vec3<f32>(w.x * 0.82 + w.z * 0.57, w.y, (w.z * 0.82 - w.x * 0.57) * (2.6 - 1.2 * alive)); let soft = 1.0 - 0.50 * groomed; var l = 21.0;
-  var turnM = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0); let spin3 = mat3x3<f32>(0.36, 0.48, -0.80, -0.80, 0.60, 0.0, 0.48, 0.64, 0.60);
-  // Free riding: swells of 1 to 8 m gather in some places and leave others smooth. The same size everywhere looks like choppy water on a far slope.
-  let patches = 1.0 - alive * (1.0 - 0.10 - 0.95 * smoothstep(0.46, 0.62, nz(nt, ns, w / 97.0 + 33.0).x));
-  // None of it from afar: there the survey itself knows every form a pixel can show, and invented ones, all of one size, made whole mountains look like kneaded clay.
-  let nearby = 1.0 - smoothstep(0.30, 1.5, px); if (nearby > 0.0) { for (var i = 0; i < 6; i++) { let see = (1.0 - smoothstep(0.25, 0.7, px / l)) * nearby * select(1.0, 1.0 - 0.7 * alive, i == 0); if (see <= 0.0) { break; } let windy = i < 4; let base = select(w, wind, windy); let t = nz(nt, ns, turnM * base / l + f32(i) * 2.3); let g0 = transpose(turnM) * t.yzw; let v = vec3<f32>(g0.x * 0.82 - g0.z * 0.57, g0.y, g0.x * 0.57 + g0.z * 0.82);
-    let amt = array<f32, 6>(0.140, 0.105, 0.036, 0.016, 0.012, 0.012)[i]; sg += select(g0, v, windy) * see * amt * soft * (0.55 + 0.9 * a1) * select(select(1.0, patches, i > 0), 1.0 - 0.75 * life, i > 3); turnM = spin3 * turnM; l *= 0.36; } }
-  // Wind-cut relief: long narrow crests. Two fixed wind directions blend over the slope. The axis itself must never vary:
-  // turning coordinates kilometres from the origin by a stepped noise value breaks the snow into blocks.
-  let blown = smoothstep(0.50, 0.74, nz(nt, ns, w / 71.0 + 2.0).x) * (1.0 - groomed) * 0.34 * (1.0 - life); let veer = smoothstep(0.38, 0.62, broad * 0.6 + a1 * 0.4); let bow = (nz(nt, ns, w / 5.7 + 3.0).x - 0.5) * 1.6; var sl = 2.7;
-  if (blown > 0.0 && px < 0.97) { for (var i = 0; i < 3; i++) { let see = 1.0 - smoothstep(0.10, 0.36, px / sl); if (see <= 0.0) { break; }
-    for (var j = 0; j < 2; j++) { let ax = select(vec2<f32>(0.921, 0.390), vec2<f32>(0.267, 0.964), j == 1); let cr = vec2<f32>(-ax.y, ax.x); let part = select(1.0 - veer, veer, j == 1); if (part <= 0.0) { continue; }
-      let t = nz(nt, ns, vec3<f32>((dot(p, cr) + bow * sl * 0.3) / (sl * 0.55), w.y / 9.0, dot(p, ax) / (sl * 2.4)) + f32(i) * 4.1 + f32(j) * 7.7); let flank = clamp((t.x - 0.5) * 7.0, -1.0, 1.0); let crest = 1.0 - abs(t.x * 2.0 - 1.0); let dcr = cr * t.y; let dax = ax * t.w * 0.35; let amt = blown * part * see * (0.25 + 0.75 * crest) * (0.30 - 0.05 * f32(i));
-      sg += vec3<f32>(dcr.x + dax.x, 0.0, dcr.y + dax.y) * -flank * amt; } sl *= 0.37; } }
-  var sunk = 1.0; let open9 = life * (1.0 - smoothstep(0.10, 0.60, groomed)) * (1.0 - bare); if (open9 > 0.01) { let s9 = slopes(w, g.yz, px, open9, dpx, dpy, nt, ns, crumbT, ss, c.a * k * (1.0 - 0.38 * alive)); sg += vec3<f32>(s9.x, 0.0, s9.z) * nearby * 0.4; sunk = s9.y; }
-  if (life > 0.0 && groomed > 0.1) { let roll = swells(w, px, nt, ns) * life * smoothstep(0.10, 0.60, groomed) * (1.0 - bare) * (1.0 - smoothstep(0.02, 0.2, road)); sg += vec3<f32>(roll.x, 0.0, roll.y); }
-  // Streets: what cars and boots pressed flat keeps nothing of the wind's forms and has its own (src/snow/street.js). Runs win where they cross a road.
-  let road9 = max(tread.z - 1.0, 0.0) * (1.0 - groomed) * (1.0 - bare); let firm = max(min(tread.z, 1.0) * (1.0 - groomed) * (1.0 - bare), min(road9 * 8.0, 1.0)); sg = sg * (1.0 - firm) + vec3<f32>(tread.x, 0.0, tread.y) * (1.0 - groomed) * (1.0 - bare); sunk = mix(sunk, select(min(tread.w, 1.0), 1.0, road9 > 0.0), firm);
-  // The run itself: machine passes 5 m wide, ribs that survive only where nobody has ridden, and the day's old cuts.
-  let onRun = groomed * step(abs(lane.x), 200.0); let side = lane.zw; let pass5 = abs(fract(lane.x / 5.2) - 0.5) * 5.2; var wear = 0.0; var press = 0.0;
-  if (onRun > 0.05 && px < 2.2) {
-    let busy = smoothstep(14.0, 2.0, abs(lane.x)); wear = smoothstep(0.30, 0.66, nz(nt, ns, vec3<f32>(lane.x / 1.9, lane.y / 17.0, 3.0)).x * 0.62 + a2 * 0.18 + busy * 0.26);
-    let across = abs(dot(dpx, side)) + abs(dot(dpy, side)); var rib = 0.0; if (across < 0.013 && wear < 0.995 && road < 0.12) { let tuft = nz(nt, ns, vec3<f32>(lane.x / 0.16, lane.y / 0.55, 5.0)).x; let patchy = nz(nt, ns, vec3<f32>(lane.x / 1.1, lane.y / 3.2, 8.0)).x; let phase = lane.x * 139.6 + (nz(nt, ns, vec3<f32>(lane.x / 0.7, lane.y / 1.6, 1.0)).x - 0.5) * 1.6; rib = (cos(phase) + 0.22 * cos(phase * 2.0 + 0.6) * (1.0 - smoothstep(0.002, 0.006, across))) * 0.10 * (0.45 + 1.1 * tuft) * smoothstep(0.24, 0.46, patchy) * (1.0 - wear) * (1.0 - smoothstep(0.004, 0.013, across)) * (1.0 - smoothstep(0.04, 0.12, road)) * (1.0 - smoothstep(0.0004, 0.0030, abs(cut.x))); } let seam = exp(-pow((pass5 - 2.6) / 0.09, 2.0)) * 0.10 * (1.0 - smoothstep(0.03, 0.12, px));
-    var pull = 0.0;
-    for (var j = 0; j < 3; j++) { let fj = f32(j); let cellL = 61.0 + fj * 13.0; let run0 = floor(lane.y / cellL); let r1 = hash(vec2<f32>(run0, fj * 7.0 + 1.0)); let r2 = hash(vec2<f32>(run0, fj * 7.0 + 2.0)); let w0 = 6.2831853 / (17.0 + 26.0 * r1); let amp = 1.2 + 4.5 * r2; let ph = r1 * 40.0 + fj; let at = (r2 - 0.5) * 15.0 + amp * sin(lane.y * w0 + ph); let bend = amp * w0 * cos(lane.y * w0 + ph); let far = sqrt(1.0 + bend * bend); if (abs(lane.x - at) > 0.45 + 1.4 * far) { continue; } let t3 = nz(nt, ns, vec3<f32>(lane.y / 8.0, fj * 3.3 + r1 * 9.0, 2.0)); let gone = smoothstep(0.29, 0.44, t3.x); let u = (lane.x - at - (t3.y * 0.05 + (t3.x - 0.5) * 0.7)) / sqrt(1.0 + bend * bend);
-      let ends = smoothstep(0.0, 6.0, lane.y - run0 * cellL) * smoothstep(0.0, 6.0, (run0 + 1.0) * cellL - lane.y); let hard = abs(sin(lane.y * w0 + ph)); let scrape = step(0.80, hash(vec2<f32>(run0, fj + 31.0))); var wide = mix(0.11, 0.030, hard) + 0.20 * scrape; wide *= 0.6 + 0.9 * t3.x; let see = ends * gone * (1.0 - smoothstep(wide * 0.8, wide * 3.5, px)); let q1 = u / wide; pull += q1 * exp(-q1 * q1) * see * mix(0.02, 0.09, hard) * (1.0 - 0.6 * scrape); press += exp(-q1 * q1) * see * 0.5; }
-    pull += (rib + seam * (1.0 - wear * 0.6)) * (1.0 - life * smoothstep(0.14, 0.36, used)) * (1.0 - smoothstep(0.03, 0.22, press));
-    sg += vec3<f32>(side.x, 0.0, side.y) * pull * onRun; sg *= 1.0 + 0.35 * wear * onRun * (1.0 - smoothstep(0.02, 0.2, px));
-  }
-  let broken = smoothstep(0.002, 0.012, abs(cut.x)) * smoothstep(0.75, 1.25, length(cut.yz));
-  // Your own trail: a soft trough full of loose snow, never a polished wall.
-  sg += vec3<f32>(cut.y, 0.0, cut.z) * (1.0 - bare) * 0.62; let trail = smoothstep(0.004, 0.035, abs(cut.x)) * (1.0 - smoothstep(0.03, 0.14, px)) * (1.0 - bare);
-  if (trail > 0.0) { let q1 = nz(nt, ns, w / 0.42 + 3.0); let q2 = nz(nt, ns, w / 0.13 + 8.0); let c1 = scan(crumbT, ss, p / 0.83, dpx / 0.83, dpy / 0.83); sg += (vec3<f32>(q1.y, 0.0, q1.w) * 0.16 + vec3<f32>(q2.y, 0.0, q2.w) * 0.10 * (1.0 - smoothstep(0.01, 0.05, px)) + vec3<f32>(c1.x, 0.0, c1.y) * 0.055) * trail; }
-  if (groomed > 0.05 && px < 1.3) { let near1 = 1.0 - smoothstep(0.7, 1.3, px);
-    let fresh = 1.0 - smoothstep(0.0004, 0.0030, abs(cut.x)); let chop = smoothstep(0.30, 0.62, nz(nt, ns, w / 3.1 + 2.0).x) ; let lump = scan(crumbT, ss, p / 2.9, dpx / 2.9, dpy / 2.9);
-    let rough3 = groomed * fresh * (1.0 - bare) * near1; let crowd = wear * onRun; sg += vec3<f32>(lump.x, 0.0, lump.y) * (0.007 + (0.012 + 0.030 * crowd) * chop) * rough3 * (1.0 - 0.75 * life); ridden = clamp(1.0 + (lump.z - 1.0) * 0.04 * chop, 0.90, 1.04) * rough3 + 1.0 - rough3; }
-  // Real snow, scanned: fine grain on the open surface, crumbs wherever something broke it.
-  let pg = p + cut.yz / max(length(cut.yz), 0.05) * cut.x; var pit = 0.0;
-  if (px < 0.8 && dist >= 0.0) { let trade = smoothstep(0.35, 0.65, nz(nt, ns, w / 1.7 + 9.0).x); let r2 = mat2x2<f32>(0.7986, 0.6018, -0.6018, 0.7986);
-    let ga = scan(grainT, ss, pg / 1.63, dpx / 1.63, dpy / 1.63); let gb = scan(grainT, ss, r2 * pg / 2.41, r2 * dpx / 2.41, r2 * dpy / 2.41); let gbs = transpose(r2) * gb.xy;
-    let fine = mix(ga.xy, gbs, trade) * (0.019 + 0.036 * smoothstep(5.0, 0.8, dist)) * (1.0 - 0.45 * groomed) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - 0.8 * life); sg += vec3<f32>(fine.x, 0.0, fine.y); pit = clamp((1.0 - mix(ga.z, gb.z, trade)) * 6.0, -1.0, 1.0) * (1.0 - smoothstep(0.3, 0.8, px)) * (1.0 - life); }
-  var grit = 1.0; if (broken > 0.0) { let cr1 = scan(crumbT, ss, pg / 1.1, dpx / 1.1, dpy / 1.1); let deep = min(abs(cut.x), 0.16); let floor1 = smoothstep(0.0, -0.02, cut.x); sg += vec3<f32>(cr1.x, 0.0, cr1.y) * broken * (0.05 + deep * 0.85 * (0.4 + 0.6 * floor1)) * (1.0 - smoothstep(0.02, 0.10, px)); grit = mix(1.0, clamp(cr1.z, 0.6, 1.12), broken * min(0.10 + deep * 1.2, 0.30)); }
-  let rn = normalize(nR - (rg - nR * dot(rg, nR)));
-  let sn = normalize(nS - (sg - nS * dot(sg, nS)));
-  let n = normalize(mix(sn, rn, smoothstep(0.30, 0.80, bare))); // fracture planes belong to open rock, never to a dusting over it
-  // Woods too far away for single trees. Seen from the side they hide the snow between them, so half a wood already looks like a whole one; and a wood is
-  // dark: needles, trunks and its own shade, a little lighter high up where more snow hangs in it. Checked against photographs (docs/SKYLINE.md).
-  let wood = ${WOOD}; let trees = smoothstep(0.10, 0.62, wood + ((a2 - 0.5) * 0.35 * f13 + (a1 - 0.5) * 0.25 * f47) * smoothstep(0.02, 0.2, wood)) * 0.95;
-  let hung = smoothstep(${wgsl(belt(1300))}, ${wgsl(belt(2200))}, g.x) * (0.35 + 0.9 * a2) * min(hang / 0.62, 1.4); let needles = ${LEAVES('mix(vec3<f32>(0.019, 0.025, 0.020), vec3<f32>(0.105, 0.115, 0.122), hung * 0.55)')};
-  let albedo = mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2) * (1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0)), stone, bare), needles, trees);
-  let glint = (1.0 - bare) * (1.0 - firm); /* loose crystals sparkle, trodden ones do not */
-  return mat4x4<f32>(vec4<f32>(n, mix(mix(mix(0.72, 0.6, groomed), 0.52, firm), 0.9, max(bare, trees))), vec4<f32>(albedo, max(bare, trees)), vec4<f32>(glint * (1.0 - 0.6 * wear), groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim) * (1.0 - 0.07 * pit * (1.0 - bare)) * mix(grit * ridden * sunk, 1.0, bare), 0.0), vec4<f32>(mix(a2, 0.5 * tread.w, step(0.02, road9)), 1.0 - 0.05 * wear * onRun - 0.05 * min(press, 1.0), wear, select(-0.001 * (firm + road9),  1.0, (C0 > 0.02 && (bare > 0.0 || rim > 0.004)) || trees > 0.001)));
+    bare *= 1.0 - veil; return mat4x4<f32>(vec4<f32>(normalize(mix(nS, rn, smoothstep(0.30, 0.80, bare))), mix(mix(0.72, 0.6, groomed), 0.9, max(bare, trees))), vec4<f32>(mix(mix(mix(vec3<f32>(0.88, 0.905, 0.94), vec3<f32>(0.94, 0.95, 0.96), a2), stone, bare), needles, trees), max(bare, trees)), vec4<f32>(1.0 - bare, groomed, max(1.0 + cav * 0.3 * bare, 0.55) * (1.0 - 0.22 * rim), 0.0), vec4<f32>(0.5, 1.0, 0.0, 1.0));`}
 }
-${slopes}
+${ahead ? slopes : ''}
 ${SOIL}
 fn scan(t: texture_2d<f32>, s: sampler, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { let v = textureSampleGrad(t, s, uv, dx, dy).xyz; return vec3<f32>((v.xy - 0.502) * 8.0, v.z * 2.0); }
 fn nz(t: texture_3d<f32>, s: sampler, p: vec3<f32>) -> vec4<f32> { let v = textureSampleLevel(t, s, p / 24.0, 0.0); return vec4<f32>(v.x, (v.yzw - 0.5) * 4.05); }
@@ -344,6 +347,7 @@ fn joints(p: vec3<f32>, i: i32, t: vec4<f32>) -> vec3<f32> { let a = f32(i) * 2.
 fn shifted(p: vec3<f32>) -> vec3<f32> { let row = floor(p.y); return vec3<f32>(p.x + hash(vec2<f32>(row, 1.7)), p.y, p.z + hash(vec2<f32>(row, 5.3))); }
 fn block(p: vec3<f32>) -> vec4<f32> { let c = floor(shifted(p)); var q = fract(vec4<f32>(c.xyzx) * vec4<f32>(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); let h = fract((q.xxyz + q.yzzw) * q.zywx); return vec4<f32>(h.xyz - 0.5, h.w); }
 fn blockEdge(p: vec3<f32>) -> f32 { let f = abs(fract(shifted(p)) - 0.5); return 0.5 - max(f.x, max(f.y, f.z)); }`);
+const surfaceFn = surfaceOf(false), aheadFn = surfaceOf(true);
 
 // The rock as the laser saw it, against the winter surface: height, slope east and south, and whether it is known here (tools/bake_crags.py).
 const cragFn =
@@ -1042,7 +1046,7 @@ export class TerrainView {
           eye: this.eye,
         }),
       paintAt = o =>
-        surfaceFn({
+        (o.ahead ? aheadFn : surfaceFn)({
           cv: o.cover,
           known: o.known,
           w: vec3(o.p.x, o.g.x.add(o.cut.x), o.p.y),
@@ -1051,7 +1055,7 @@ export class TerrainView {
           k: o.k,
           px: o.px,
           dist: o.dist,
-          cut: o.cut,
+          ...(o.ahead && { cut: o.cut, road: o.road, lane: laneFn({ p: o.p, groomed: o.ctlAt.r.mul(o.k), tex: texture(laneTex), area: this.area, box: ivec3(box.x, box.z, box.rows) }), grainT: scans.grain, crumbT: scans.crumb, alive: this.snowDay.life, used: this.snowDay.used, tread: o.tread }),
           much: o.much,
           whole: o.whole,
           crag: cragOf(o.p, o.pm, o.whole),
@@ -1060,21 +1064,13 @@ export class TerrainView {
           rise: o.rise ?? vec2(dot(o.g.yz, o.dpx), dot(o.g.yz, o.dpy)),
           to: o.to ?? vec3(0),
           lay: o.lay,
-          road: o.road,
           dpx: o.dpx,
           dpy: o.dpy,
-          lane: laneFn({ p: o.p, groomed: o.ctlAt.r.mul(o.k), tex: texture(laneTex), area: this.area, box: ivec3(box.x, box.z, box.rows) }),
           nt: noise3,
           ns: sampler(noise3),
-          grainT: scans.grain,
-          crumbT: scans.crumb,
           rockT: scans.rock,
           ss: sampler(scans.grain),
-          alive: this.snowDay.life,
-          used: this.snowDay.used,
           hang: this.treeSnow,
-          tread: o.tread ?? vec4(0, 0, 0, 1),
-          only: float(1),
         });
     const seam = (p, much, up) => seamFn({ p, much, up, tex: texture(stoneTex), nt: noise3, s: sampler(noise3) });
     this.paint = new SnowPaint();
@@ -1102,6 +1098,7 @@ export class TerrainView {
         tread = streetAt(vec3(p.x, g.x, p.y), px).toVar(),
         boots = trampled({ w: vec3(p.x, g.x, p.y), px, area: this.area, lanes: texture(laneTex), nt: noise3, ns: sampler(noise3), crumb: texture(scans.crumb), cs: sampler(scans.grain) }).toVar(),
         s = paintAt({
+          ahead: true,
           p,
           g,
           px,
@@ -1274,7 +1271,6 @@ export class TerrainView {
             known,
             k,
             ctlAt,
-            road: town.r.mul(k),
             pm,
             rise: vec2(foot1x.y, foot1y.y),
             much,

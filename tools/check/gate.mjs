@@ -185,9 +185,14 @@ try {
   mkdirSync('shots/gate', { recursive: true });
   const more = env.MORE?.split(',').filter(Boolean).map(m => { const [n, at] = m.split('='), [x, z, h, hour, wear] = at.split(':'); return [n, [+x, +z, +h, +hour], wear]; }) ?? [];
   for (const [s, at, wear] of part === 'looks' ? [...LOOKS.map(s => [s]), ...more] : []) {
-    const f = {};
-    for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, gear(n, wear)));
-    const apart = await V.new.evaluate(clearly, f.old, f.new), [a, c] = [await V.new.evaluate(fine, f.old), await V.new.evaluate(fine, f.new)], soft = c / a < SOFT;
+    const f = {}, look = async () => {
+      for (const n in V) await V[n].bringToFront(), (f[n] = SEATS[s] ? await V[n].evaluate(seat, [s, SEATS[s]]) : await V[n].evaluate((s, at, wear) => SNAP(s, at, wear), s, at, gear(n, wear)));
+      const apart = await V.new.evaluate(clearly, f.old, f.new), [a, c] = [await V.new.evaluate(fine, f.old), await V.new.evaluate(fine, f.new)];
+      return { apart, a, c, soft: c / a < SOFT };
+    };
+    let { apart, a, c, soft } = await look();
+    // While somebody else holds the chip one of the two rides can come out otherwise (a change that touches nothing there: 1.5 %, and 0.00 the three times after). What has really changed is there every time.
+    if (apart > OTHER || soft) console.log(`looks ${s.padEnd(10)} ${(apart * 100).toFixed(2).padStart(6)} % the first time, once more`), ({ apart, a, c, soft } = await look());
     if (apart > OTHER || soft) seen.push(s), writeFileSync(`shots/gate/${s}.jpg`, Buffer.from(await V.new.evaluate(both, f.old, f.new), 'base64'));
     console.log(`looks ${s.padEnd(10)} ${(apart * 100).toFixed(2).padStart(6)} % of the dots differ, fine contrast ${((c / a) * 100).toFixed(1)} %${soft ? '  LESS SHARP' : apart > OTHER ? '  look at it' : ''}`);
   }

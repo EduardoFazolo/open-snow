@@ -61,7 +61,20 @@ What is left to see: behind a trunk two or three metres away the trees are strea
 ## A headset linked to a computer (OpenXR)
 
 Measured with Chrome 159, SteamVR and its null driver at 80 Hz, 1904 × 1992 an eye, on a GTX 1070. Chrome gives WebGPU straight into the headset only with `--enable-features=WebXRWebGPUBinding`; without it the WebGL copy runs, and the same level lost about 10 FPS.
-`?level=least` paints one landscape for several pictures there too, as in a headset by itself: 80 of 80 on the slope, in the forest and in the village. With two landscapes the same level had 58 to 70, Low 45 to 57. Low with one landscape (`?twice=0`) had 78, 69 and 78.
+On a computer Lowest finishes each eye at 1.8 million dots, a headset by itself at 0.6, and a landscape lasts for 0.6 m beside trees and walls (0.4). Measured at the 2576 × 2700 an eye that SteamVR asks for with a Quest 2 on this card, 80 Hz, pictures a second:
+
+| dots of an eye | slope | village | hard stop | forest |
+|---|---|---|---|---|
+| 0.6 million | 80 | 80 | 80 | 76 to 79 |
+| 1.2 | 80 | 79 | 80 | 69 to 70 |
+| 1.8 | 80 | 80 | 80 | 68 to 69 |
+| 1.8, a landscape for 0.6 m | | | 80 | 75 |
+| 1.8, the scene at 0.6 of it each way instead of 0.53 | | | 75 | 62 |
+| 2.4, for 0.6 m | | | 68 | 67 |
+| 3.2 | 80 | 80 | 69 | 49 |
+
+Filling fewer dots of the glass (4.5 million in place of 7) gained nothing one could measure. The forest is the dearest: its landscape takes the chip some 20 ms, and comes in every third picture.
+Older numbers, at 1904 × 1992: `?level=least` paints one landscape for several pictures there too, as in a headset by itself: 80 of 80 on the slope, in the forest and in the village. With two landscapes the same level had 58 to 70, Low 45 to 57. Low with one landscape (`?twice=0`) had 78, 69 and 78.
 Uncapped numbers of `speed` are too kind here: the runtime waits for page and chip one after the other, so what the page does counts in full. Still to do: on a computer with a headset the game should measure this itself and choose between Lowest and Low with one landscape.
 The null driver of SteamVR hangs on its head (orientation 0, 0, 1, 0). The picture is upside down in its window, and right in a headset.
 

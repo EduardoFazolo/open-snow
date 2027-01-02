@@ -35,7 +35,7 @@ try {
     });
     if (env.WORN) await asQuest(p);
     await p.evaluateOnNewDocument(clock);
-    await p.goto('http://localhost:' + port + '/?test&level=' + level + (env.FLAT ? '' : '&vr=pretend') + '&day=' + (env.DAY ?? 'clear') + (env.GL ? '&gl' : '') + (env.QUERY ?? ''));
+    await p.goto('http://localhost:' + port + '/?test&level=' + level + (env.FLAT ? '' : '&vr=pretend') + '&day=' + (env.DAY ?? 'clear') + (env.GL ? '&gl' : '') + (env.EYE ? '&glass=' + env.EYE : '') + (env.QUERY ?? ''));
     await p.waitForFunction('window.game?.ready', { timeout: 90000 });
     await p.evaluate(riding);
     await p.evaluate((plain, flat) => {
@@ -133,7 +133,7 @@ try {
       }, place, shares, +(env.ROUNDS ?? 3), !!env.PROFILE, !!env.FLAT, !!env.RIM, !!env.TWICE, !!env.STOP);
       for (const [i, blocks] of result.blocks.entries()) {
         const chip = blocks.filter(b => b.gpu.length > 6).map(b => median(b.gpu));
-        const pixels = Math.round((env.FLAT ? 1920 : 1440) * shares[i] * result.share) + 'x' + Math.round((env.FLAT ? 1080 : 1584) * shares[i] * result.share);
+        const pixels = Math.round((env.FLAT ? 1920 : +(env.EYE ?? '1440x1584').split('x')[0]) * shares[i] * result.share) + 'x' + Math.round((env.FLAT ? 1080 : +(env.EYE ?? '1440x1584').split('x')[1]) * shares[i] * result.share);
         console.log(env.FLAT ? 'flat' : env.GL ? 'GL' : 'GPU', level, place, env.RIM ? (i ? 'rim' : 'plain') : env.TWICE ? ['twice', 'once', 'one eye alone'][i] : '', shares[i], pixels, 'FPS', fps(blocks.map(b => b.wall)),
           'page', fps(blocks.map(b => median(b.page))), 'GPU', chip.length ? fps(chip) : env.PLAIN ? 'off' : 'busy',
           'full clock', chip.length + '/' + blocks.length, 'passes', result.count, 'ride parts', result.parts);

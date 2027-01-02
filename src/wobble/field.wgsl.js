@@ -35,8 +35,9 @@ fn bedAt(cell: vec2<i32>) -> Bed {
 }`;
 const MAIN = '@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) { if (any(vec2<i32>(id.xy) >= R.n)) { return; } let c = R.at + vec2<i32>(id.xy);';
 
-/** What lies on untouched snow: wide calm swells, here and there a few round soft forms, and long ribs only where the wind really blows (`reached`). own: cells of the map to one of these, 1 or 2. The same sums stand in drift.js: change both. */
-export const untouched = own => `${AREA}${RECT}${NOISE}${BASE}
+/** What lies on untouched snow: wide calm swells, here and there a few round soft forms, and long ribs only where the wind really blows (`reached`). own: cells of the map to one of these, 1 or 2. The same sums stand in drift.js: change both.
+ * plain: nobody asks the map far from him how high its drifts are nor how wild the place is. There it keeps two slow patterns of the snow's skin instead (x, w), which the picture of the ground (look.js) worked out anew for every dot. */
+export const untouched = (own, plain) => `${AREA}${RECT}${NOISE}${BASE}
 @group(0) @binding(1) var<storage, read> base: array<vec4<f32>>;
 @group(0) @binding(2) var out1: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<storage, read> kinds: array<u32>;
@@ -89,7 +90,7 @@ fn drift(p: Three, fine: f32, wild0: f32, worn: vec3<f32>) -> vec3<f32> { let wi
 ${MAIN}
   let gap = A.cell * ${own}.0; let p = (vec2<f32>(c) + 0.5) * gap; let wild = clamp(bedAt(c * ${own}).wild, -1.0, 2.0); let to = vec3<f32>(0.0, 1.0, 0.0); let so = vec3<f32>(0.0, 0.0, 1.0);
   let h = drift(Three(p.x + gap * to, p.y + gap * so), A.sun.w, wild, kindAt(p, gap));
-  textureStore(out1, c & vec2<i32>(A.n / ${own} - 1), vec4<f32>(h.x, (h.yz - h.x) / gap, max(wild, 0.0))); }`;
+  textureStore(out1, c & vec2<i32>(A.n / ${own} - 1), vec4<f32>(${plain ? 'wbLayered(p * 0.9 + 11.0, 2)' : 'h.x'}, (h.yz - h.x) / gap, ${plain ? 'wbLayered(p * 0.13 + 5.0, 2)' : 'max(wild, 0.0)'})); }`;
 
 export const clear = `${AREA}${RECT}
 @group(0) @binding(1) var<storage, read_write> tracks: array<vec2<u32>>;

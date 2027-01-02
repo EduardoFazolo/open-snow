@@ -41,7 +41,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   var kn = 1.0 - smoothstep(${NEAR.sure[0] - 2.4}, ${NEAR.sure[1].toFixed(1)}, en); let kw = 1.0 - smoothstep(${WIDE.sure[0]}.0, ${WIDE.sure[1]}.0, ew); var km = ${MID ? `1.0 - smoothstep(${MID.sure[0].toFixed(1)}, ${MID.sure[1].toFixed(1)}, max(abs(p.x - middle.x), abs(p.y - middle.y)))` : '0.0'};
   let kn0 = kn; let fine0 = smoothstep(0.0, 0.25, bare); kn *= fine0; km *= fine0; // on ice stand no tracks, crumbs or lumps, only the mounds it lies between: those the wide map knows, and the fine ones need not be asked. Both are asked only along the innermost quarter of its rim
   // The mountain itself with its drifts, where no map of light lies: open to the sun, and to as much sky as its own slope leaves.
-  var lean = slope; if (kw < 1.0) { let kf = 1.0 - smoothstep(${VAST.sure[0]}.0, ${VAST.sure[1]}.0, max(abs(p.x - vast.x), abs(p.y - vast.y))); if (kf > 0.0) { lean += kf * textureSampleGrad(fd, s, p / ${VAST.size}.0 + vast.zw, dx.xz / ${VAST.size}.0, dy.xz / ${VAST.size}.0).yz; } }
+  var lean = slope; let kf = 1.0 - smoothstep(${VAST.sure[0]}.0, ${VAST.sure[1]}.0, max(abs(p.x - vast.x), abs(p.y - vast.y))); if (kw < 1.0) { if (kf > 0.0) { lean += kf * textureSampleGrad(fd, s, p / ${VAST.size}.0 + vast.zw, dx.xz / ${VAST.size}.0, dy.xz / ${VAST.size}.0).yz; } }
   // Beyond the near map the ground is drawn level where hundreds have ridden, and the pictures of earlier riders know how high every piece and every rim stands: from there on the eye's way goes down into them, so they hide each other and throw shade as close by.
   var q = p; var shade2 = 0.0; let seen2 = smoothstep(5.4, 6.6, en) * (1.0 - smoothstep(26.0, 38.0, en)) * run * off2.z * (1.0 - own.w) * bare; if (seen2 > 0.02) { let m = wbMeets(p, near / far, lean, sun, en, seen2, min(length(dx), length(dy)), off1, s, o1, o2); q = m.xy; shade2 = m.z * (1.0 - kn); }
   // Whoever rode here before him: beyond the near map their tracks, heaps and lumps come from pictures of their own, each coarser and wider.
@@ -76,7 +76,9 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   if (sides.y > least) { let c = wbCrust(near.xz, dx.xz, dy.xz, rough, a11.xz, a30.xz, t1.xy, t1.zw, velvet.xy, crystals, clods, s); tip += sides.y * vec3<f32>(c.x, 0.0, c.y); pits += sides.y * c.z; }
   if (sides.x > least) { let c = wbCrust(near.zy, dx.zy, dy.zy, rough, a11.zy, a30.zy, t2.xy, t2.zw, velvet.xy, crystals, clods, s); tip += sides.x * vec3<f32>(0.0, c.y, c.x); pits += sides.x * c.z; }
   if (sides.z > least) { let c = wbCrust(near.xy, dx.xy, dy.xy, rough, a11.xy, a30.xy, t3.xy, t3.zw, velvet.xy, crystals, clods, s); tip += sides.z * vec3<f32>(c.x, c.y, 0.0); pits += sides.z * c.z; }
-  let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, wbLayered(world * 0.9 + 11.0, 2)); let close = smoothstep(0.95, 0.35, far);
+  // Where its skin is thicker and where the wind has packed it: two slow patterns, read from the map of the drifts as far as it reaches, sixteen corners of noise a dot beyond it. Cells of half a metre (Low and Medium) are too coarse for the first.
+  var slow = vec2<f32>(0.0); if (kf > 0.0) { slow = textureSampleLevel(fd, s, p / ${VAST.size}.0 + vast.zw, 0.0).xw; } else if (far < 700.0) { slow.y = wbLayered(world * 0.13 + 5.0, 2); } ${maps < 2 ? '' : 'if (kf <= 0.0) '}{ slow.x = wbLayered(world * 0.9 + 11.0, 2); }
+  let patchy = 0.62 + 0.55 * smoothstep(-0.5, 0.6, slow.x); let close = smoothstep(0.95, 0.35, far);
   tip *= tufts; pits = mix(pits, 0.5, max(max(0.55 * run, 0.9 * crumbs), 0.9 * max(hard, pressed)));
   let fine = normalize(up - tip * grain * patchy * (1.0 + 0.35 * close));
   pits = mix(1.0, mix(0.50 + 0.84 * pits, 0.40 + 1.02 * pits, close), grain * 0.85 * patchy);
@@ -100,7 +102,7 @@ const look = wgslFn(`fn wbLook(near: vec3<f32>, far: f32, dx: vec3<f32>, dy: vec
   // The wet shine: every crystal is ice, and seen flat towards a low sun ice mirrors. One wide soft band that follows the forms, and close by the crystals break it into points. Where the wind has packed the snow it shines more, broken snow hardly.
   // A crust that sun and frost have glazed and snow full of water shine far more, in patches of a metre.
   let shines = wet + 2.6 * skin.x * smoothstep(0.66, 0.96, patchy) + 1.6 * skin.z;
-  var gloss = 0.0; if (shines * open1 > 0.0) { var packed = 1.0; if (far < 700.0) { packed = mix(1.0, 0.55 + 0.9 * smoothstep(-0.35, 0.5, wbLayered(world * 0.13 + 5.0, 2)), smoothstep(700.0, 300.0, far)); } packed *= 1.0 - 0.75 * rough; let point = sqrt(length(dx) * length(dy)); let single = smoothstep(0.006, 0.0015, point);
+  var gloss = 0.0; if (shines * open1 > 0.0) { var packed = 1.0; if (far < 700.0) { packed = mix(1.0, 0.55 + 0.9 * smoothstep(-0.35, 0.5, slow.y), smoothstep(700.0, 300.0, far)); } packed *= 1.0 - 0.75 * rough; let point = sqrt(length(dx) * length(dy)); let single = smoothstep(0.006, 0.0015, point);
     gloss = shines * open1 * packed * (wbGloss(normalize(mix(up, fine, 0.25)), view, sun, 0.15 + 0.05 * smoothstep(40.0, 600.0, far)) * (1.0 - 0.35 * single) + 0.55 * single * wbGloss(fine, view, sun, 0.035)); }
   let pale1 = mix(wbPale(velvet.w), vec3<f32>(1.0), smoothstep(0.0, 0.22, wbSoft(dot(up, sun)) * open1) * wbShines(sunColor));
   // Packed by hundreds of skis its grains are large and it is a step darker than snow nobody touched: what stands up into the sun has room to shine. Between crumbs shade is grey rather than blue: sunlit snow lies all round it.

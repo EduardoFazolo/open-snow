@@ -86,6 +86,7 @@ try {
           r.vel.set(v * fx, r.vel.y, v * fz);
         };
         const ten = canvas(5 * 400, 2 * 400), strip = ten.getContext('2d'), marks = [], last = [];
+        let handfuls = 0;
         P.ride = null;
         if (place === 'chair' || place === 'cabin') { // on his way up
           const lift = g.resort.data.lifts.find(l => !!g.resort.room(l) === (place === 'cabin') && (place === 'cabin' || /chair/.test(l.kind)));
@@ -104,6 +105,7 @@ try {
           session.requestAnimationFrame((time, f) => eyes.draw(f.getViewerPose(), seat, time));
           session.draw(t += 1000 * dt);
           const n = i - many + 10;
+          if (n >= 0) handfuls += g.stereo.newSnow.powder.up / 10;
           if (n >= 0) {
             k.drawImage(session.canvas, 0, 0);
             strip.drawImage(both, W + at[0] * W, at[1] * H, 400, 400, (n % 5) * 400, (n / 5 | 0) * 400, 400, 400);
@@ -114,7 +116,7 @@ try {
         // off and on again within three pictures: that is no movement
         let restless = 0;
         for (let i = 0; i < last[0].length; i += 3) if (apart(last[0], last[1], i) > 12 && apart(last[1], last[2], i) > 12 && apart(last[0], last[2], i) < 6) restless++;
-        const size = W * H, answer = { restless: +(100 * restless / size).toFixed(3), ten: jpg(ten), him: cam.position.toArray() };
+        const size = W * H, answer = { handfuls: Math.round(handfuls), restless: +(100 * restless / size).toFixed(3), ten: jpg(ten), him: cam.position.toArray() };
         if (!known) return { ...answer, pair: both.toDataURL('image/png').split(',')[1] };
         const old = canvas(2 * W, H), ok = old.getContext('2d', { willReadFrequently: true }), photo = new Image();
         photo.src = 'data:image/png;base64,' + known;
@@ -142,7 +144,7 @@ try {
       if (bad.length) throw Error(bad.slice(0, 3).join('\n'));
       if (!old) { was.set(place, shot); continue; }
       if (Math.hypot(...shot.him.map((v, i) => v - old.him[i])) > 0.001) console.log(place, 'THE TWO RIDES WERE NOT THE SAME');
-      console.log(place.padEnd(8), 'dots off: left', shot.off.left[0] + ' %', 'right', shot.off.right[0] + ' %', '| average of 255: left', shot.off.left[1], 'right', shot.off.right[1], '| restless %: painted', old.restless, 'shifted', shot.restless);
+      console.log(place.padEnd(8), 'dots off: left', shot.off.left[0] + ' %', 'right', shot.off.right[0] + ' %', '| average of 255: left', shot.off.left[1], 'right', shot.off.right[1], '| restless %: painted', old.restless, 'shifted', shot.restless, '| handfuls of snow in the air', old.handfuls, shot.handfuls);
       save(place, shot.sheet); save(place + '-pair', shot.pair); save(place + '-ten-painted', old.ten); save(place + '-ten', shot.ten);
     }
     await p.evaluate(() => window.finish());

@@ -25,6 +25,9 @@ const bends = [0, 0], hinge = new Vector3();
 export class Dress {
   cloth = new Cloth();
   snow = new Caked(this.cloth);
+  every = 1; // in every so manieth picture the cloth is worked out: in between it lies on him as it did
+  rests = 0;
+  owed = 0; // seconds
   powder = {}; // how the ride throws snow at him: see Caked.update
   /** b: bones, wind 0..1, curl: how closed each hand is, grip: holding the board, root: where all this is in the world, ground: the snow below or null */
   update(b, dt, time, wind, curl, grip, root, ground) {
@@ -49,6 +52,10 @@ export class Dress {
         tip.position.copy(hinge).applyQuaternion(o.quaternion).add(o.position).sub(v.copy(hinge).applyQuaternion(tip.quaternion));
       }
     }
+    this.owed += dt;
+    if (++this.rests < this.every && dt > 0 && !this.cloth.fresh) return;
+    dt = this.owed;
+    this.owed = this.rests = 0;
     this.cloth.update(b, root.position, root.quaternion, dt, ground);
     this.snow.update(b, root, dt, ground, this.powder);
   }

@@ -902,7 +902,11 @@ graphics.on('powder', step => {
   size.flying = { low: 0.5, medium: 0.7, ultra: 1 }[step];
   newSnow.share = Math.min(size.share, 0.75) * size.flying;
 });
-graphics.on('people', step => resort.people?.crowd.reach({ least: 0.4, low: 0.4, medium: 0.65, ultra: 1 }[step]));
+graphics.on('people', step => {
+  resort.people?.crowd.reach({ least: 0.4, low: 0.4, medium: 0.65, ultra: 1 }[step]);
+  const { dress } = play.figure;
+  if (dress) [dress.every, dress.cloth.most] = step === 'least' ? [2, 5] : [1, 9];
+});
 window.game = {
   crisp,
   graphics,

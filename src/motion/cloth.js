@@ -290,6 +290,7 @@ export class Cloth {
   scale = new Float64Array(BONES).fill(1);
   phase = new Float64Array(PIECES.length);
 
+  most = 9; // steps in one picture
   /** b: the bones seen from the figure, p and q: the figure in the world. ground: what lies under him, or null. air: how the air itself moves. */
   update(b, p, q, dt, ground = null, air = null) {
     const { x: qx, y: qy, z: qz, w: qw } = q, t = this.#to, f = this.#from;
@@ -313,7 +314,7 @@ export class Cloth {
     }
     this.#left += dt;
     let n = floor(this.#left / TICK + 1e-6);
-    if (n > 9) (n = 9), (this.#left = 9 * TICK); // a very slow frame: the cloth misses a little time, never its body
+    if (n > this.most) (n = this.most), (this.#left = n * TICK); // a very slow frame: the cloth misses a little time, never its body
     const first = 1 - this.#left / dt;
     this.#snow(ground);
     for (let i = 1; i <= n; i++) this.#step(clamp(first + (i * TICK) / dt, 0, 1), this.#turn ^= 1, air);

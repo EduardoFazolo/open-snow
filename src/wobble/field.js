@@ -46,7 +46,7 @@ export class Field {
     renderer.backend.createStorageAttribute(this.base.value);
     this.base.value.array = new Float32Array(0); // the graphics chip has its own now
     const base = renderer.backend.get(this.base.value).buffer, smooth = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' }),
-      job = (name, things) => new Job(device, 'wobble ' + name, name === 'untouched' ? W.untouched(this.own) : name === 'arriving' ? W.arriving(asks, fine) : typeof W[name] === 'function' ? W[name](asks) : W[name], things, rects), A = this.A;
+      job = (name, things) => new Job(device, 'wobble ' + name, name === 'untouched' ? W.untouched(this.own, plain) : name === 'arriving' ? W.arriving(asks, fine) : typeof W[name] === 'function' ? W[name](asks) : W[name], things, rects), A = this.A;
     this.old = old;
     this.small = picture(device, n / this.own, 'rgba16float', { mips: plain ? this.mips - 1 : 1 });
     this.mid = new THREE.Vector2();

@@ -226,6 +226,7 @@ export class Eyes {
       } else {
         newSnow.glide();
         hooks.shade.cast();
+        if (terrain.paint.level.some(s => s.left)) terrain.paint.follow(renderer, terrain.focus.value.x, terrain.focus.value.y); // after a jump the ground is not to come four times later
       }
       // The same handfuls fly in front of both eyes. Each measures the same allowance,
       // and the busier eye decides how much may be drawn in the next picture.

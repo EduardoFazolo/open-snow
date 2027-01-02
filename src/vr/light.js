@@ -59,8 +59,8 @@ const sharper = map => Fn(([p]) => {
   return own(b.x, a.y).mul(k[0]).add(own(a.x, b.y).mul(k[1])).add(own(b.x, b.y).mul(k[2])).add(own(c.x, b.y).mul(k[3])).add(own(b.x, c.y).mul(k[4])).div(k.reduce((x, y) => x.add(y))).clamp(0, 1);
 });
 
-const REACH = 2.4; // metres from his feet
-const gone = new Vector3(), moved = new Matrix4();
+const REACH = 3.2; // metres from his feet
+const gone = new Vector3(), moved = new Matrix4(), stands = {};
 
 export class Light extends Once {
   holds = true; // the landscape outlasts one picture
@@ -133,7 +133,8 @@ export class Light extends Once {
     if (far > LEAST.far * 3 || turned > 0.35) return true; // set down somewhere else
     // A picture further on it would be too far. But never without one between: the world has to move, and two landscapes in a row are what there is no time for.
     const more = 1 + 1 / (this.age + 1);
-    this.soon = far * more > LEAST.far || turned * more > LEAST.wider[0];
+    const { x, y, z } = now.position, past = this.game.play.figure.obstacles?.(x, y - 1, z, 5, stands);
+    this.soon = far * more > (past ? LEAST.close : LEAST.far) || turned * more > LEAST.wider[0];
     return false;
   }
   /** More than both eyes see now: in the next picture he looks a little further round. Most of it lies where his head is turning to. */

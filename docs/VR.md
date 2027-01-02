@@ -10,7 +10,7 @@ B or Y stops the ride and opens both sheets at once: the menu (`src/vr/board.js`
 
 On the map the run he points at lights up, and a blue dot shows where he would stand. **Trigger:** he stands there. **Trigger beside a run, or the grip:** he takes hold of the mountain and moves it. **Stick:** closer, further, round. The map is `site/map/map.js` with its `off`: a size, a clock and no page. It is fetched when the menu opens for the first time and drawn only while something on it moves. A headset by itself lets go of it when the menu closes.
 
-**Wingsuit** in the menu, or a place on the map while he wears it, takes him to the nearest edge he can fly from. `src/wing/edges.js` looks for it by rule, a little in every picture, and also flies the first seconds in numbers to see that no tree, house or rope is in the way.
+**Wingsuit** in the menu, or a place on the map while he wears it, takes him to the nearest edge he can fly from. `src/wing/edges.js` looks for it by rule, a little in every picture, and also flies the first seconds in numbers to see that no tree, house or rope is in the way. It puts him on the very edge: from standing he leaps only two metres far, and his boots hang behind him by then. So it also leaps from half a step behind and to either side, turned a little, and takes the first spot from which all of these come clear (`lip`).
 
 | | |
 |---|---|

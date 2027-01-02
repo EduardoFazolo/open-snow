@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { THREE } from '../tools/rider/headless.mjs';
-import { falls, glide, nearest } from '../src/wing/edges.js';
+import { falls, glide, lip, nearest } from '../src/wing/edges.js';
+import { Wing } from '../src/wing/wing.js';
 import { Flight } from '../src/wing/flight.js';
 globalThis.addEventListener ??= () => {};
 Object.assign(document, { addEventListener() {}, pointerLockElement: null });
@@ -58,6 +59,23 @@ test('the nearest edge is a real one: he can stand on it and fly from it', () =>
   const level = nearest({ ...hill, height: () => 0 }, { x: 0, z: 0 }, { reach: 400 });
   while (!(got = level.next()).done);
   assert.equal(got.value, null, 'no edge on a plain, and the search ends');
+});
+
+test('he is put on the very edge: a leap from standing clears it, also from a step behind and turned a little', () => {
+  // A ledge that is level for three metres more, then a wall.
+  const ledge = { ...hill, height: (x, z) => 3000 - (z > -403 ? 0 : z > -404 ? 6 * (-403 - z) : 6 + 2 * (-404 - z)) }, leaps = (x, z, yaw) => {
+    const w = new Wing({ ground: ledge });
+    w.leap(new Vector3(x, ledge.height(x, z), z), new Vector3(), yaw);
+    for (let t = 0; t < 2; t += dt) if (w.update(dt)) return false;
+    return true;
+  };
+  ledge.sample = (x, z) => ({ y: ledge.height(x, z), gx: 0, gz: (ledge.height(x, z + 0.1) - ledge.height(x, z - 0.1)) / 0.2 });
+  ledge.normal = (x, z, o) => o.set(0, 1, -(ledge.height(x, z + 0.1) - ledge.height(x, z - 0.1)) / 0.2).normalize();
+  assert.ok(!leaps(0, -400, 0), 'from three metres behind it he comes down on the ledge');
+  const on = lip(ledge, 0, -400, 0);
+  assert.ok(on >= 1.5 && on <= 3, `${on}`);
+  for (const [x, back, yaw] of [[0, 0, 0], [0.4, 0.3, 0.2], [-0.4, 0.3, -0.2], [0, 0.5, 0]]) assert.ok(leaps(x, -400 - on + back, yaw), `${x} ${back}`);
+  assert.equal(lip({ ...hill, height: () => 0, sample: () => ({ y: 0, gx: 0, gz: 0 }) }, 0, 0, 0), null, 'no edge, nowhere to stand');
 });
 
 test('menu, edge, leap, weight and arms, parachute, his feet, back to the edge, the board again', () => {

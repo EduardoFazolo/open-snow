@@ -30,6 +30,50 @@ Columns come from different runs, so compare within half a millisecond at best. 
 | Trees, village | buildings, lifts, choosing trees (forest itself costs more in the forest) | 1.6 |
 | Trees, body | shadow pictures of trees and rider | 0.5 |
 
+## What the paint of the ground is made of (1 January, `tools/check/paint.mjs`)
+Ultra, 1512 x 860 with doubled dots, on a graphics card of 2016 (GTX 1070). Every part was answered by a plain number and the scene drawn with and without it by turns; share of the time of the whole scene pass, at a hard stop / in the forest / on a fast slope.
+Another chip has other shares: compare the order, not the numbers. Parts overlap, so they add up to more than the whole.
+
+| Part | Stop | Forest | Slope |
+|---|---|---|---|
+| All paint of the ground | 84 % | 84 % | 79 % |
+| The look of the snow (`wbLook`) | 42 % | 61 % | 48 % |
+| ...its crust, four readings a side, two sides on steep snow | 14 % | 15 % | 4 % |
+| ...the slow patterns of its skin (now read from a map) | 5 % | 8 % | 6 % |
+| ...the near, middle and wide map, three readings each | 5 % | 6 % | |
+| ...the light of the sky on it | 4.5 % | 7 % | |
+| ...its wet shine | 2 % | 7 % | |
+| Rock (`surface`) | 30 % | 23 % | 21 % |
+| ...seven sizes of blocks | 19 % | 12 % | |
+| ...the scanned surface | 6 % | | |
+| ...the colour of the stone | 3 % | | |
+| ...dead grass and loose stones, only by being in the program | 12 % | 17 % | |
+| How firm a street is (`wayFirm`) | 3 % | 8 % | 4 % |
+| Lanes of the runs, asked beside rock | 2.4 % | 0 | 0 |
+| The groomer's ribs | 1 % | 0 | 7 % |
+| Ice and its squares | 2.5 % | 6 % | 7 % |
+| The slope of the mountain itself | 2 % | 2 % | 2.5 % |
+| Haze | 3 % | 0.5 % | |
+| Light on all that is not snow (`before`) | 2 % | | |
+| The eye's way down to the snow, tracks and lumps of earlier riders, glints, clouds | below 1 % each | | |
+
+- The sheet beyond 900 m costs a quarter of the paint at the stop and next to nothing in the forest. Three quarters of it is rock, and half of that the blocks.
+- *Code that never runs costs too, on this chip.* Near him next to no dot is rock, and yet the scene is 15 to 20 % sooner done with the rock taken out of the near program: the chip keeps as much room for every dot as the worst corner of the program needs, and so
+  works on fewer dots at once. The worst corners are the loops of `straw` and `stones` (src/dry/soil.js), with everything the rest still needs held beside them. Taking out one of the two wins nothing, both nearly everything. Seven other ways to write them (loops written out, fewer numbers kept,
+  worked out first, readings moved behind them) won nothing either. What would: a program of its own for dots that are sure to be snow. Newer chips hand that room out while they run (Apple since the M3), so measure there first.
+
+Two savings so far, the whole scene pass against the version before on the same card (each side its own browser, one after the other, so to about half a millisecond):
+
+| | Stop | Forest | Slope | Village | Thick forest |
+|---|---|---|---|---|---|
+| Before | 13.1 ms | 10.5 | 7.95 | 11.8 | 12.6 |
+| After | 11.95 ms | 9.75 | 7.5 | 11.6 | 11.7 |
+
+- Two slow patterns of the snow's skin are read from the map of the drifts: fewer sums, which holds on every chip.
+- The program of the picture no longer carries the old painted snow (that is for the squares worked out ahead). That code hardly ever ran, so most of this hangs on how a chip hands out its room.
+- Tried, and not worth it: a map of the sky's light without its angles, and shine worked out only where it shows (both under 1 %, within the noise); the turns of the blocks from a table (6 % slower).
+- Not done yet, with numbers: docs/todo/ground-paint.md.
+
 ## How the snow maps work (`src/snow-paint.js`)
 Untouched snow looks the same from everywhere, so eight nested maps round the rider keep its paint. Only new ground is painted as you move, by the same
 `surfaceFn` the pixels use. Rock, roads and far ground still paint themselves. So: nothing that changes with time, weather or the eye may go into `surfaceFn`;

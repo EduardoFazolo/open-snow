@@ -24,6 +24,12 @@ Each eye goes through the game's drawing and smoothing, remembering its own colo
 
 Scene size follows the usual sharpness steps, counting missed headset refreshes. Both eyes always get a fresh view. Near the rim of each lens we reuse more of the last picture on still ground. This saved work at the same resolution. Moving shadows and newly exposed edges still get painted immediately.
 
+### One landscape for both (`src/vr/once.js`)
+
+In a headset by itself (`worn`) the landscape is painted once, from the left eye and about a tenth wider. The left eye cuts its own part out, dot for dot. The right eye looks for each of its dots in that picture, by the distance painted there and with both real lenses. Where only the right eye can see, beside something near, what stands behind goes on; never the near thing.
+His body, hands and board and the snow in the air are drawn for each eye, at their real distance. On a lift each eye still gets its own landscape: posts and roof are too near there.
+What is left to see: behind a branch nearer than an arm's length the right eye has a combed strip, and its outermost dots on the right smear when a tree stands right there. A computer's sharper picture shows that more, so a headset on a cable keeps two landscapes. On localhost `?twice=1` paints two and `?twice=0` one, in any headset.
+
 ## Checks
 
 With Vite running, replace `PORT` with its port. The simulator has two 1440 × 1584 views 64 mm apart, a 72 Hz clock and two controllers. It is as strict as a real one: the window's own clock stands still meanwhile (checks wait for `window.beat`) and every picture gets a new surface.
@@ -34,8 +40,10 @@ bash tools/turn.sh node tools/vr/alone.mjs PORT gpu
 bash tools/turn.sh node tools/vr/see.mjs PORT gpu
 bash tools/turn.sh node tools/vr/see.mjs PORT gl thick
 PLAIN=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT
+WORN=1 TWICE=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT low forest
+bash tools/turn.sh node tools/vr/once.mjs PORT gpu slope,forest,village,stop,turn
 ```
 
-`see` puts the two eyes above the ordinary game at the same moment in `shots/vr/`. `speed` counts uncapped pairs at 60 km/h including the monitor copy. Add `GL=1` for the WebGL path.
+`see` puts the two eyes above the ordinary game at the same moment in `shots/vr/`. `speed` counts uncapped pairs at 60 km/h including the monitor copy. Add `GL=1` for the WebGL path. `WORN=1 TWICE=1` is the headset by itself and takes two landscapes, one landscape and one eye alone by turns (`STOP=1` while he brakes hard). `once` draws the same moment with two landscapes and with one, counts the dots that are off and shows where in red (`shots/vr/once-*.jpg`, `-ten` is ten pictures in a row; also `woods`, `trunk`, `chair`, `cabin`).
 
 On an M3 Pro, Medium was the highest level above 72 FPS on all three rides with direct WebGPU. It reached 90 FPS on the slope, 74 in the forest and 85 in the village. With WebGL the highest was Low. A real headset still needs testing for speed, tracking, comfort and controller fit.

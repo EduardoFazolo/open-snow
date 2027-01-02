@@ -3,7 +3,9 @@
 - A Quest 2 by itself is too weak for this picture: single figures of FPS are expected. A computer draws it and the headset shows it. The estimate for a GTX 1070 is 31 to 44 FPS on Ultra, so it should start on Low there. The aim is 72.
 - On Low the shaded snow at his feet shows small squares near the lower rim of the lens.
 - A sleeve can fill a lower corner of the picture when he leans as far as he can.
-- The big map, the wheel, the settings and the library of films have no headset version: the board of choices offers the next run, board or skis, the hour and the way out.
+- The settings and the library of films have no headset version. On a mountain without a fast map (`site/ready.json`) the menu stands alone.
+- **Flying has not been tried by anybody in a real headset yet:** does the falling after the leap make one dizzy, is 0.17 m the right way to lean for somebody on a chair, do the arms steer as one expects?
+- In the suit the blue dot on the map shows where he points, not the edge he is taken to.
 - Looking down on skis, small pointed bits of trim stand out of the trousers at the knees.
 - **How many pictures a second a headset by itself really shows with the level Lowest** has not been read off one yet: after a ride the line under the VR button says it, with the time of the page and of the chip.
 - **Lowest, close beside a tree:** the outermost dots of the lens are streaked where the last landscape never saw (`once.mjs` with `LEAST=1`, `forest`, `turn`). Painting wider costs every landscape.

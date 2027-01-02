@@ -82,6 +82,7 @@ export class Input {
   glass = {}; // what his fingers want on a touch screen, action by action, 0 to 1 (src/ui/touch.js)
   pad = null; // the Gamepad that was moved last
   by = 'keys'; // what he plays with just now: 'keys', 'pad' or 'touch'
+  fine = false; // he leans with his own body (src/vr/body.js): more or less, as with a stick, and no key's all or nothing
   signs = 'xbox'; // whose signs that pad carries: 'xbox' or 'ps'
   onLost = null; // called when the pad he plays with is gone
   #next = new Set();

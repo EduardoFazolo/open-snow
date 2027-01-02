@@ -15,6 +15,7 @@ export class Marks {
   only = null; // the colours that are asked for; the others stand back
   names = [];
   here = null; // where the visitor stands: x, z, and how sure that is, metres
+  ratio = 0; // dots to a point of the page; 0: as the screen has them
   constructor(gl, sheet, eye) {
     Object.assign(this, { gl, sheet, eye, c: sheet.getContext('2d') });
     this.draws = program(gl, `
@@ -146,7 +147,7 @@ export class Marks {
   }
   /** Gives true while a word is still coming or going. */
   words(dt, show, free, edge = { left: 0, right: 0 }) {
-    const { c, sheet, eye } = this, ratio = min(devicePixelRatio || 1, 2), W = eye.w, H = eye.h, far = eye.now.d, o = [0, 0], taken = [], e = 1 - Math.exp(-7 * dt), runs = soft(4200, 2600, far); // prettier-ignore
+    const { c, sheet, eye } = this, ratio = this.ratio || min(devicePixelRatio || 1, 2), W = eye.w, H = eye.h, far = eye.now.d, o = [0, 0], taken = [], e = 1 - Math.exp(-7 * dt), runs = soft(4200, 2600, far); // prettier-ignore
     if (sheet.width !== Math.round(W * ratio) || sheet.height !== Math.round(H * ratio)) (sheet.width = Math.round(W * ratio)), (sheet.height = Math.round(H * ratio));
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     c.clearRect(0, 0, W, H);

@@ -387,9 +387,9 @@ test('the pause board stays where it opened and both controllers can aim and cho
   assert.equal(g.day.hour, 0.5);
   choose(r, -0.39, -0.21);
   assert.equal(g.day.hour, 23.5);
-  choose(r, 0.22, 0);
+  choose(r, -0.04, 0);
   assert.equal(play.gear, 'skis');
-  choose(l, -0.22, 0);
+  choose(l, -0.33, 0);
   assert.equal(play.gear, 'board');
   vr.head.at.z += 0.12;
   aim(r, 0, 0.4);
@@ -428,7 +428,7 @@ test('the pause board stays where it opened and both controllers can aim and cho
   assert.ok(ended === 1 && !play.paused && vr.parts.length === 0);
 });
 
-test('the three hints leave as soon as he has tried the action, or by themselves', () => {
+test('the hints leave as soon as he has tried the action, or by themselves', () => {
   const g = game(), { vr, step } = g, { board } = ride(g);
   step();
   assert.equal(board.tip, 0);
@@ -444,6 +444,8 @@ test('the three hints leave as soon as he has tried the action, or by themselves
   const fresh = game(), b = ride(fresh).board;
   for (let i = 0; i < 12 * 60; i++) b.hint(dt, { steer: 0, brake: 0, tuck: 0 });
   assert.equal(b.tip, 3);
+  for (let i = 0; i < 4 * 60; i++) b.hint(dt, { steer: 0, brake: 0, tuck: 0 });
+  assert.equal(b.tip, 4);
 });
 
 test('looking down in a ski tuck keeps the collar behind both eyes', () => {

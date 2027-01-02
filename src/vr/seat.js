@@ -17,6 +17,8 @@ export class Seat {
   fresh = true;
   held = false;
   way = 0;
+  up = 1; // in the air: 1 he is upright, 0 he lies on it
+  rise = Math.PI / 2; // and how far his head then stands over the horizon
   /** One step per push. With the board moving, the stick must come back before the next stop. */
   snap(stick, play) {
     if (Math.abs(stick) < 0.32) this.held = false;
@@ -27,6 +29,19 @@ export class Seat {
     if (play.walking) play.walker.yaw = this.way;
   }
   /** Called after the steps of this very picture. Following the helmet bone instead would throw him about in a carve or a fall. */
+  /** His eyes in the suit: over his boots at the leap, before his chest when he lies on the air, over him again under the canopy. The world never leans, however he banks. */
+  #fly(dt, { wing, at }, { middle }) {
+    const { pose, flight } = wing, fresh = this.fresh || Math.hypot(this.feet.x - at.x, this.feet.z - at.z) > 5 + flight.speed * dt, k = fresh ? 1 : ease(6, dt);
+    this.up += (pose.up - this.up) * k;
+    this.rise += (pose.rise - this.rise) * k;
+    if (fresh) this.way = flight.heading, this.origin.copy(middle);
+    this.way += clamp(wrap(flight.heading - this.way) * ease(5, dt), -1.45 * dt, 1.45 * dt);
+    this.origin.lerp(middle, ease(4, dt));
+    this.fresh = false;
+    this.slow = 0;
+    const over = 0.18 - 0.22 * this.up, s = Math.sin(this.rise), c = Math.cos(this.rise), out = 0.63 * c - over * s;
+    this.feet.set(at.x + out * Math.sin(this.way), at.y + 0.63 * s + over * c, at.z - out * Math.cos(this.way));
+  }
   place(dt, play, vr, stance) {
     const { seat } = vr, { rider: r, walking, walker, falling, ride, cam } = play, at = walking ? walker.pos : play.at,
       v = r.vel, speed = Math.hypot(v.x, v.z),
@@ -37,7 +52,8 @@ export class Seat {
       y = walking ? walker.level - walker.sink : falling ? r.pos.y : at.y - (ride ? 0 : play.tracks.wobble?.bumps.over ?? 0),
       eye = down ? 1.04 : ride ? (ride.room ? (ride.room.stand ? 1.6 : 1.25) : 1.45) : 1.58,
       newPlace = this.fresh || Math.hypot(this.feet.x - at.x, this.feet.z - at.z) > 5 + speed * dt;
-    if (newPlace) {
+    if (play.flying) this.#fly(dt, play, stance);
+    else if (newPlace) {
       this.fresh = false;
       this.feet.set(at.x, y + eye, at.z);
       this.origin.copy(stance.middle);

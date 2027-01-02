@@ -417,7 +417,7 @@ export class Play {
       if (f.chute) i.pitch = -pad.value('flatten') || i.pitch;
       i.bank = pad.axis('bankLeft', 'bankRight');
       i.brake = pad.value('airBrake');
-      i.fine = pad.by !== 'keys';
+      i.fine = pad.fine || pad.by !== 'keys';
       if (begins) this.#pulls = 0;
       else {
         if (pad.hit('dodgeLeft')) wing.dodge(-1);

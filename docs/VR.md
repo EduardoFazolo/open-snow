@@ -2,7 +2,28 @@
 
 Open the game over HTTPS or on localhost in a WebXR browser with WebGPU. **Enter VR** appears on the title and pause screens when the browser reports a headset. Leaving VR pauses the ride in place. **Resume** uses your previous view and settings.
 
-Lean forward to go, sideways to turn and back to brake. Or steer with the left stick and use the right trigger to go or the left one to brake. On Touch controllers press B or Y for the menu, point and squeeze a trigger.
+Lean forward to go, sideways to turn and back to brake. Or steer with the left stick and use the right trigger to go or the left one to brake. On Touch controllers press B or Y for the menu and the map, point and squeeze a trigger.
+
+## The menu, the map and the wingsuit
+
+B or Y stops the ride and opens both sheets at once: the menu (`src/vr/board.js`, drawn by `sign.js`) and beside it the living map of the website (`map.js`; only where a mountain has one). A beam of light from each hand shows where it points (`beam.js`). Slow movements of the hand are calmed there, quick ones come through at once, and it is held firmer while a finger goes down. The glove feels a new choice and the click.
+
+On the map the run he points at lights up, and a blue dot shows where he would stand. **Trigger:** he stands there. **Trigger beside a run, or the grip:** he takes hold of the mountain and moves it. **Stick:** closer, further, round. The map is `site/map/map.js` with its `off`: a size, a clock and no page. It is fetched when the menu opens for the first time and drawn only while something on it moves. A headset by itself lets go of it when the menu closes.
+
+**Wingsuit** in the menu, or a place on the map while he wears it, takes him to the nearest edge he can fly from. `src/wing/edges.js` looks for it by rule, a little in every picture, and also flies the first seconds in numbers to see that no tree, house or rope is in the way.
+
+| | |
+|---|---|
+| Leap | trigger, or a real jump |
+| Turn | lean sideways, hold both arms out and lower one, or the left stick |
+| Dive, climb | lean forward, lean back, or the left stick |
+| Slow down | grip |
+| Roll aside | right stick |
+| Parachute | trigger, pressed anew |
+| Land softly | lean back, or hold the trigger |
+| Back to the edge | A, in the snow or on his feet |
+
+His eyes go from over his boots to before his chest as he lies down on the air (`Seat.#fly`), and the world never leans, however he banks.
 
 Without a headset, open `/?vr=pretend` on localhost. Move the mouse to look around, ride with the usual keys and press Escape to leave. Right-click for the menu, look at a choice and click it. Add `&gl` to try the WebGL copy.
 
@@ -56,6 +77,10 @@ bash tools/turn.sh node tools/vr/see.mjs PORT gl thick
 PLAIN=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT
 WORN=1 TWICE=1 ALONE=1 bash tools/turn.sh node tools/vr/speed.mjs PORT low forest
 bash tools/turn.sh node tools/vr/once.mjs PORT gpu slope,forest,village,stop,turn
+bash tools/turn.sh node tools/vr/menu.mjs PORT PREFIX
+bash tools/turn.sh node tools/vr/menu.mjs PORT PREFIX '&mountain=zermatt'
+bash tools/turn.sh node tools/vr/change.mjs PORT
+bash tools/turn.sh node tools/vr/sharp.mjs PORT PREFIX 'least:0.6,least:1.8,medium:3.7' slope,forest,village
 ```
 
 `see` puts the two eyes above the ordinary game at the same moment in `shots/vr/`. `speed` counts uncapped pairs at 60 km/h including the monitor copy. Add `GL=1` for the WebGL path. `WORN=1 TWICE=1` is the headset by itself and takes two landscapes, one landscape and one eye alone by turns (`STOP=1` while he brakes hard). `once` draws the same moment with two landscapes and with one, counts the dots that are off and shows where in red (`shots/vr/once-*.jpg`, `-ten` is ten pictures in a row; also `woods`, `trunk`, `chair`, `cabin`, `dusk`, `powder`, `back`). `LEAST=1` compares Low with the level of a headset by itself instead, `FPS=36` at as many pictures a second as a small chip manages. `light` gives what both levels cost the chip and the page, by turns in one browser; it can also say which pass or which part of the page.

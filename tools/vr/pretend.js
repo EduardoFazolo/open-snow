@@ -5,7 +5,9 @@
 import { Euler, Matrix4, Quaternion, Vector3, WebGPUCoordinateSystem, WebGLCoordinateSystem } from 'three/webgpu';
 
 const dots = (n, share) => Math.round(n * share);
-export const width = 1440, height = 1584, rate = 72;
+/** ?glass=2576x2696: as many dots an eye as SteamVR asks for with a Quest 2. */
+export const [width, height] = /[?&]glass=(\d+)x(\d+)/.exec(globalThis.location?.search ?? '')?.slice(1).map(Number) ?? [1440, 1584], rate = 72;
+const glass = [width, height];
 const clock = fn => beat(fn);
 let beat = null;
 // `window.beat`: the clock of the monitor. The window gets no frames while the headset is worn. What asked for one gets it afterwards.
@@ -50,15 +52,15 @@ class Binding {
   }
   getPreferredColorFormat() { return 'rgba8unorm'; } // not the one of a Mac's window
   createProjectionLayer({ colorFormat, textureUsage = GPUTextureUsage.RENDER_ATTACHMENT, scaleFactor = 1 }) {
-    const { device, screen } = this, width = dots(1440, scaleFactor), height = dots(1584, scaleFactor);
-    Object.assign(this.session.canvas, { width: 2 * width, height });
-    const layer = { textureWidth: width, textureHeight: height, textureArrayLength: 2, fixedFoveation: null,
-      next: () => device.createTexture({ label: 'headset', size: [width, height, 2], format: colorFormat, usage: textureUsage | GPUTextureUsage.COPY_SRC }) };
+    const { device, screen } = this, w = dots(width, scaleFactor), h = dots(height, scaleFactor);
+    Object.assign(this.session.canvas, { width: 2 * w, height: h });
+    const layer = { textureWidth: w, textureHeight: h, textureArrayLength: 2, fixedFoveation: null,
+      next: () => device.createTexture({ label: 'headset', size: [w, h, 2], format: colorFormat, usage: textureUsage | GPUTextureUsage.COPY_SRC }) };
     this.session.present = () => {
       const { now } = layer;
       if (!now) return;
       const e = device.createCommandEncoder(), texture = screen.getCurrentTexture();
-      for (const i of [0, 1]) e.copyTextureToTexture({ texture: now, origin: [0, 0, i] }, { texture, origin: [i * width, 0] }, [width, height]);
+      for (const i of [0, 1]) e.copyTextureToTexture({ texture: now, origin: [0, 0, i] }, { texture, origin: [i * w, 0] }, [w, h]);
       device.queue.submit([e.finish()]);
       device.queue.submit([]);
       now.destroy();
@@ -76,7 +78,7 @@ class Binding {
 class Layer {
   constructor(session, gl, { framebufferScaleFactor = 1 } = {}) {
     display(session, gl.canvas);
-    const width = (this.width = dots(1440, framebufferScaleFactor)), height = dots(1584, framebufferScaleFactor), w = (this.framebufferWidth = gl.canvas.width = 2 * width);
+    const width = (this.width = dots(glass[0], framebufferScaleFactor)), height = dots(glass[1], framebufferScaleFactor), w = (this.framebufferWidth = gl.canvas.width = 2 * width);
     gl.canvas.height = height;
     this.framebufferHeight = height;
     // A real layer owns a framebuffer, independent of the window's drawing buffer.

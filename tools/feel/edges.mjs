@@ -7,33 +7,22 @@ import { pathToFileURL } from 'node:url';
 import { Vector3 } from 'three';
 import { Ground } from '../../src/ground.js';
 import { Flight } from '../../src/wing/flight.js';
-import { Wing, HIPS } from '../../src/wing/wing.js';
+import { falls, glide } from '../../src/wing/edges.js';
+import { Wing } from '../../src/wing/wing.js';
 import { Pilot } from './pilot.mjs';
 const [from = 'data/baked', reach = 260, many = 24, low = 0] = process.argv.slice(2), D = pathToFileURL(fs.realpathSync(from) + '/'),
   buf = n => fs.readFileSync(new URL(n, D)), b = buf('height_2m.f32'),
   ground = new Ground(JSON.parse(buf('terrain.json')), new Float32Array(b.buffer, b.byteOffset, b.length / 4), buf('control_4m.rgba')),
   { lifts } = JSON.parse(buf('resort.json')), f = new Flight(ground), pos = new Vector3(), vel = new Vector3(), out = [], h = (x, z) => ground.height(x, z);
-/** How far he comes with free hands before the hill is 2 m under him, and how deep that is. */
-function fly(x, z, a) {
-  const sx = Math.sin(a), sz = -Math.cos(a), y = h(x, z);
-  f.begin(pos.set(x, y + HIPS, z), vel.set(sx * 7, 2.2, sz * 7), a, 0);
-  let t = 0, near = 1e9;
-  for (; t < 90; t += 1 / 30) {
-    f.step(1 / 30);
-    if (t > 0.8) near = Math.min(near, f.air);
-    if (f.air < (t < 1.2 ? HIPS : 1.6)) break;
-  }
-  return { t, far: Math.hypot(f.pos.x - x, f.pos.z - z), deep: y - f.pos.y };
-}
 for (const l of lifts) {
   const [cx, , cz] = l.pts.at(-1), best = [];
   for (let dx = -reach; dx <= reach; dx += 8) for (let dz = -reach; dz <= reach; dz += 8) {
     if (dx * dx + dz * dz > reach * reach) continue;
     const x = cx + dx, z = cz + dz, y = h(x, z);
     for (let k = 0; k < 12; k++) {
-      const a = (k / 12) * 2 * Math.PI, sx = Math.sin(a), sz = -Math.cos(a), down = r => y - h(x + sx * r, z + sz * r);
-      if (down(3) < 1.4 || down(28) < 17 || Math.abs(down(-6)) > 2.2 || Math.abs(down(-3)) > 1.2) continue;
-      const r = fly(x, z, a);
+      const a = (k / 12) * 2 * Math.PI;
+      if (!falls(ground, x, z, a, y)) continue;
+      const r = glide(f, ground, x, z, a);
       if (r.t > 12) best.push({ x, z, a, ...r, lift: l.name ?? '' });
     }
   }

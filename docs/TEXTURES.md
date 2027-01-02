@@ -10,7 +10,7 @@ Asked of the chip itself by `tools/check/textures.mjs <port>` (every picture) an
 | 163 | heights, 2 m, 16 bits in two channels | a number: stays |
 | 121 | rock of the laser, 1 m, one channel | a height: stays exact on Ultra |
 | 96 | runs (4 channels; the last one is nearly empty, 0.0002 in the middle) | packed, if the edges of runs bear it |
-| 168 | the two pictures of all trees from every side, drawn at the start | packed by the chip itself |
+| 168 | the two pictures of all trees from every side, drawn at the start | packed by the chip itself: tried, one sees it in the crowns |
 | 89 | bark and needles, colour and lean (alpha of the second always 1) | packed |
 | 67 | the three scans: grain, crumb, rock (alpha always 1) | packed |
 | 64 | heights of the mountains around, 16 bits | a number: stays |
@@ -53,11 +53,11 @@ Measured and left out, because all of them together with the four above brought 
 | | pictures | less on the chip | time of the chip, once, behind the loading screen |
 |---|---|---|---|
 | Ultra | 12 | 143 MB | 0.6 s |
-| Low | 14 | 67 MB | 0.4 s |
+| Low | 12 | 36 MB | 0.1 s |
 
 The start takes as long as before (GTX 1070, 29.3 s and 27.7 s; without packing 30.2 and 28.6), and so does a picture while riding (old and new by turns: village 44.0 and 44.2 FPS, forest 31.1 and 31.4, Low the same within 1 %). It is there for the memory.
 Left plain because it could be seen or measured (fine contrast of the picture against the plain one):
 - the tile of broken snow: 94 % at Toura, every crumb a little softer. It holds heights;
 - the scan of rock: 99 %, the specks where snow holds on rock grew coarser. It says where;
-- on Ultra and High the two pictures of all trees (another 95 MB): 2 % of the dots in a wood differ by more than 6 of 255;
+- the two pictures of all trees (another 95 MB on Ultra): 2 % of the dots in a wood differ by more than 6 of 255;
 - phones and headsets keep everything: they know other ways of packing (ASTC, ETC2), and no chip that has them was there to check on.

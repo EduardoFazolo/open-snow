@@ -1,5 +1,5 @@
 // Pictures that never change may lie on the chip packed, at a quarter of their size (src/slim.wgsl.js). What comes over the line stays what it was: the chip packs them itself, once, behind the loading screen.
-// Only what is looked at may be packed: photographs of snow, rock, bark and walls, and the pictures of the trees. Whatever says WHERE or HOW HIGH something is (heights, runs, rock, cover, roads, lanes) stays
+// Only what is looked at may be packed: photographs of snow, rock, bark and walls. Whatever says WHERE or HOW HIGH something is (heights, runs, rock, cover, roads, lanes) stays
 // exact, or there is rock on the runs. Whoever owns such a picture says `slim.take(map)`; `letGo` (src/graphics.js) says it for every picture it is given. Small ones are left alone: nothing is gained.
 // Needs `texture-compression-bc` (every computer, Macs too). Phones and headsets do not have it: there all stays as it was.
 import * as codes from './slim.wgsl.js';

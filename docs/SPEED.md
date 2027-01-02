@@ -109,5 +109,6 @@ Both eyes, with the dots of a Quest 2, by turns in one browser on a GTX 1070. Sh
 |---|---|---|---|---|
 | 72 | 47 / 57 % | 48 / 56 % | 43 / 59 % | 46 / 54 % |
 | 18 (`RATE=18`) | 65 / 61 % | 62 / 71 % | 67 / 70 % | 43 / 45 % |
+| 24 (`RATE=24`), M3 Pro | 68 / 65 % | 70 / 65 % | 58 / 56 % | 62 / 47 % |
 
 The fewer pictures a second, the further he goes in each, and the fewer a landscape lasts: at 18 it is every second one. A picture without a new landscape costs the chip about a third of one with it. What is left is spread thin: the drawing of both eyes, the scene, the snow maps.

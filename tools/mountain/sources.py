@@ -30,7 +30,7 @@ def fetch(url, path, fresh=False):
         if raw.joinpath(*own).is_file(): os.link(raw.joinpath(*own), path); return path
     r = subprocess.run(["curl", "-sSL", "--fail", "-g", "--connect-timeout", "15", "--speed-limit", "2000", "--speed-time", "40", "--retry", "5", "--retry-delay", "4", "--retry-all-errors", "-A", "map-reader/1.0", "-o", str(part), url], capture_output=True, text=True)
     if r.returncode: part.unlink(missing_ok=True); raise RuntimeError(f"{url[:200]}: {r.stderr.strip()[-200:]}")
-    part.rename(path); time.sleep(.05); return path
+    part.replace(path); time.sleep(.05); return path
 
 def big(url, path):
     """A file of hundreds of megabytes that never changes. Which machine of a large store answers is luck: one gives 6 MB a second, the next 0.05.
@@ -42,7 +42,7 @@ def big(url, path):
     still = tries = 0
     while True:
         had = size(); r = subprocess.run(["curl", "-sSL", "--fail", "-g", "--connect-timeout", "15", "--speed-limit", "300000", "--speed-time", str(min(6 + tries, 60)), "-C", "-", "-A", "map-reader/1.0", "-o", str(part), url], capture_output=True, text=True)
-        if not r.returncode: part.rename(path); return path
+        if not r.returncode: part.replace(path); return path
         tries += 1; still = 0 if size() > had else still + 1
         if still > 5: raise RuntimeError(f"{url[:200]}: {r.stderr.strip()[-200:]}")
         time.sleep(1 + 8 * still)
@@ -117,7 +117,7 @@ class Ign(Source):
                 elif not f.exists():
                     b = fetch(url, f.with_suffix(".bil"), True); a = np.fromfile(b, "<f4"); b.unlink(); assert a.size == n * n, f"{f.name}: {a.size} numbers"; a = self.value(what, a.reshape(n, n)).astype(np.float32); t = f.with_suffix(".part")
                     with rasterio.open(t, "w", driver="GTiff", width=n, height=n, count=1, dtype="float32", nodata=np.nan, crs=self.crs, transform=from_origin(x, y + T, px, px), compress="lzw", predictor=3, tiled=True) as w: w.write(a, 1)
-                    t.rename(f)
+                    t.replace(f)
                 yield f
     def stands(self, box):
         """Every stand of the official map of the woods (BD Foret v2), as tools/trees/species.py reads it."""
@@ -147,7 +147,7 @@ class Aosta(Source):
                             q = self.square(self.LAST, i * 16 + x, j * 16 + y)
                             if q: a[y * 128:y * 128 + 128, x * 128:x * 128 + 128] = np.where(q[1], q[0] / 10, np.nan)[1:129, 1:129]
                     with rasterio.open(f.with_suffix(".part"), "w", driver="GTiff", width=2048, height=2048, count=1, dtype="float32", nodata=np.nan, crs=self.crs, transform=from_origin(self.X + i * t, self.Y - j * t, 2, 2), compress="lzw", tiled=True) as w: w.write(a, 1)
-                    f.with_suffix(".part").rename(f)
+                    f.with_suffix(".part").replace(f)
                 yield f
     def records(self, k, i, j):
         """The squares of one file, still packed."""
@@ -251,7 +251,7 @@ class Gsi(Source):
                     a[:, r * 256:r * 256 + 256, c * 256:c * 256 + 256] = v
                 part = f.with_suffix(".part"); how = dict(driver="GTiff", width=n, height=n, count=len(a), dtype=a.dtype, transform=from_origin(i * t - self.R, self.R - j * t, t / n, t / n), tiled=True, blockxsize=256, blockysize=256, compress="deflate", predictor=2 if photo else 3)
                 with rasterio.open(part, "w", **how) as w: w.write(a)
-                part.rename(f)
+                part.replace(f)
     def houses(self, box):
         """Every house of the survey's own map (vector tiles, 80 kB to the square kilometre in a village): outline in the grid of the mountain, and whether it is a solid one, which there means concrete and three
         floors or more. A house on the border of two tiles stands in both, cut 10 m behind it: such pieces are joined."""
@@ -261,7 +261,7 @@ class Gsi(Source):
         for n in range(0, len(lack), 60):
             some = lack[n:n + 60]; p = subprocess.run(["curl", "-sS", "--compressed", "-K", "-", "--rate", "15/s", "--connect-timeout", "15", "--max-time", "60", "--retry", "5", "--retry-all-errors", "-A", "map-reader/1.0", "-w", "%{http_code}\n"], input="".join(f'url = "{self.URL}{name}/{z}/{i}/{j}.pbf"\noutput = "{d}/{i}_{j}.part"\n' for i, j in some), capture_output=True, text=True); said = p.stdout.split()
             if len(said) != len(some) or set(said) - {"200", "404"}: raise RuntimeError(f"{self.URL}{name}: {sorted(set(said))} {p.stderr.strip()[-200:]}")
-            for (i, j), code in zip(some, said): f = d/f"{i}_{j}.part"; f.write_bytes(f.read_bytes() if code == "200" and f.exists() else b""); f.rename(f.with_suffix(".pbf"))  # 404: nothing stands there
+            for (i, j), code in zip(some, said): f = d/f"{i}_{j}.part"; f.write_bytes(f.read_bytes() if code == "200" and f.exists() else b""); f.replace(f.with_suffix(".pbf"))  # 404: nothing stands there
         for i, j in at:
             for kind, r in outlines((d/f"{i}_{j}.pbf").read_bytes(), "BldA"):
                 if kind not in (3101, 3102, 3103) or len(r) < 3: continue  # 3111 and 3112 are roofs without walls

@@ -18,8 +18,8 @@ const BOOK = 'data/tiles.json',
 /** All pieces of a mountain as one file. The same pieces always give the same bytes. */
 export function wrap(dir) {
   const list = OWN.flatMap(n => (!existsSync(join(dir, n)) ? [] : statSync(join(dir, n)).isDirectory() ? readdirSync(join(dir, n), { recursive: true }).map(f => join(n, f)) : [n]))
+      .map(f => f.replaceAll('\\', '/')) // first, or Windows packs the mark as well
       .filter(f => f !== MARK && statSync(join(dir, f)).isFile())
-      .map(f => f.replaceAll('\\', '/'))
       .sort(),
     parts = list.map(f => readFileSync(join(dir, f))),
     head = Buffer.from(JSON.stringify(list.map((f, i) => [f, parts[i].length]))),

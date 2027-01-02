@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
+import { along, join as joined } from './map/join.mjs';
 
 export const LARGEST = 24e6, // bytes in one file
   MOST = 20000, // files
@@ -32,16 +33,7 @@ export function cuts(parts, most = LARGEST) {
  * squares: [x, z, how many cubes, where it begins]; size: bytes of each. Lists of places in `squares`, none with much more than `most` bytes.
  */
 export function lots(squares, size, most = WALLS) {
-  const along = (x, z) => {
-      let d = 0;
-      for (let s = 4096; s; s >>= 1) {
-        const a = x & s ? 1 : 0, b = z & s ? 1 : 0; // prettier-ignore
-        d += s * s * ((3 * a) ^ b);
-        if (!b) [x, z] = a ? [8191 - z, 8191 - x] : [z, x];
-      }
-      return d;
-    },
-    west = Math.min(...squares.map(q => q[0])),
+  const west = Math.min(...squares.map(q => q[0])),
     north = Math.min(...squares.map(q => q[1])),
     line = squares.map(q => along((q[0] - west) / 64, (q[1] - north) / 64)),
     out = [];
@@ -138,6 +130,15 @@ async function maps(id, site) {
   for (const n of m.own ?? []) if (existsSync(`mountains/${id}/${n}`)) clone(`mountains/${id}/${n}`, join(site, 'mountains', id, n));
 }
 
+/** The fast maps of the website: their squares put together into a few hundred files a mountain (tools/map/join.mjs). */
+export async function fast(site) {
+  for (const id of readdirSync('public/maps')) {
+    const from = join('public/maps', id), to = join(site, 'maps', id), whole = existsSync(join(from, 't')); // prettier-ignore
+    for (const n of readdirSync(from)) if (!whole || !['t', 'tiles.json', 'tall.bin', 'wide.bin'].includes(n)) clone(join(from, n), join(to, n));
+    if (whole) console.log(`map of ${id}: ${await joined(from, to)} files of squares`);
+  }
+}
+
 async function publish(address, folder) {
   const site = join(folder, 'site'), host = new URL(address).hostname; // prettier-ignore
   if (existsSync(folder) && !existsSync(join(folder, 'wrangler.json'))) throw Error(`${folder} is something else`);
@@ -149,7 +150,8 @@ async function publish(address, folder) {
   rmSync(join(site, 'lab.html')); // a workshop
   renameSync(join(site, 'index.html'), join(site, 'play.html'));
   renameSync(join(site, 'home.html'), join(site, 'index.html'));
-  for (const n of readdirSync('public')) if (!n.startsWith('.')) clone(join('public', n), join(site, n));
+  for (const n of readdirSync('public')) if (!n.startsWith('.') && n !== 'maps') clone(join('public', n), join(site, n));
+  await fast(site);
   rmSync(join(site, 'films/own'), { recursive: true, force: true }); // rides of one's own stay at home
   for (const id of read('mountains/index.json')) await maps(id, site);
   const forever = 'Cache-Control: public, max-age=31536000, immutable';

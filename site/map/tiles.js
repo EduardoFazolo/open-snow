@@ -6,14 +6,16 @@ export class Tiles {
   stood = 0; // and every one with trees or houses on it
   all = new Map();
   busy = 0;
+  coming = new Map(); // file of several tiles: how many of them are awaited
   clock = 0;
   came = [];
-  /** index: [level, x, y, lowest, highest, ...] of every tile. most: how many may lie on the graphics chip. */
-  constructor(gl, base, index, { most, many, stamp = '' }) {
+  /** index: [level, x, y, lowest, highest, ...] of every tile. lots: where several lie in one file, how many in each, in the order of the index (lots.js); without it every tile has its own. most: how many may lie on the graphics chip. */
+  constructor(gl, base, index, { most, many, stamp = '', lots = null }) {
     Object.assign(this, { gl, base, most, many, stamp });
+    const lot = lots?.flatMap((n, file) => Array.from({ length: n }, (_, which) => ({ file, many: n, which })));
     for (let i = 0; i < index.length; i += 5) {
       const [l, x, y, low, top] = index.slice(i, i + 5), span = ROOT / 2 ** l; // prettier-ignore
-      this.all.set(`${l}/${x}/${y}`, { key: `${l}/${x}/${y}`, l, x, y, low, top, span, x0: x * span - ROOT / 2, z0: y * span - ROOT / 2, state: 0, used: 0, born: 0, kids: null, up: null });
+      this.all.set(`${l}/${x}/${y}`, { key: `${l}/${x}/${y}`, l, x, y, low, top, span, x0: x * span - ROOT / 2, z0: y * span - ROOT / 2, state: 0, used: 0, born: 0, kids: null, up: null, lot: lot?.[i / 5] });
     }
     for (const t of this.all.values()) {
       t.up = this.all.get(`${t.l - 1}/${t.x >> 1}/${t.y >> 1}`) ?? null;
@@ -31,10 +33,18 @@ export class Tiles {
     t.gift = true;
     this.worker.postMessage({ key, bytes }, [bytes]);
   }
+  /** One tile less on its way. Tiles that lie in one file need one place on the line together (`busy` counts places): its bytes come anyway. */
+  #came(t) {
+    const left = t.lot ? this.coming.get(t.lot.file) - 1 : 0;
+    if (left) return void this.coming.set(t.lot.file, left);
+    if (t.lot) this.coming.delete(t.lot.file);
+    this.busy--;
+  }
   #got(o) {
     const t = this.all.get(o.key);
-    if (!t.gift) this.busy--;
-    if (o.failed) return void ((t.state = 0), (t.gift = false), (t.wait = performance.now() + 2500), setTimeout(() => this.again?.(), 2550)); // the line is gone: once more in a moment, also when nobody moves
+    if (!t.gift) this.#came(t);
+    t.gift = false; // let go and asked for again later, it comes over the line like any other: once its place on the line was never given back, and after eight of those nothing came any more
+    if (o.failed) return void ((t.state = 0), (t.wait = performance.now() + 2500), setTimeout(() => this.again?.(), 2550)); // the line is gone: once more in a moment, also when nobody moves
     this.came.push([t, o]);
     this.wake?.();
   }
@@ -116,11 +126,13 @@ export class Tiles {
     visit(root, inside(root, (1 << (P.length / 4)) - 1), true);
     wanted.sort((a, b) => a.l - b.l < -1 ? -1 : a.l - b.l > 1 ? 1 : b.need / (1 + b.l * 0.2) - a.need / (1 + a.l * 0.2)); // prettier-ignore
     for (const t of wanted) {
-      if (this.busy >= this.many) break;
+      const along = t.lot && this.coming.get(t.lot.file); // its file is on the way already
+      if (this.busy >= this.many && !along) { if (t.lot) continue; break; } // prettier-ignore
       if (t.state || (t.wait ?? 0) > now || (t.up && !t.up.state)) continue;
       t.state = 1;
-      this.busy++;
-      this.worker.postMessage({ key: t.key, url: new URL(`${this.base}t/${t.l}/${t.x}_${t.y}.bin${this.stamp}`, location.href).href });
+      if (t.lot) this.coming.set(t.lot.file, (along ?? 0) + 1);
+      if (!along) this.busy++;
+      this.worker.postMessage({ key: t.key, url: new URL(`${this.base}t/${t.lot ? t.lot.file : `${t.l}/${t.x}_${t.y}`}.bin${this.stamp}`, location.href).href, lot: t.lot && [t.lot.many, t.lot.which] });
     }
     this.missing = wanted.length;
     if (this.clock % 30 === 0) this.#tidy();

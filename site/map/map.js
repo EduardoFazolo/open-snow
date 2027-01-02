@@ -80,7 +80,7 @@ async function make(canvas, id, { hour = 15, base = '/maps/', view = null, words
   const wake = () => { if (!frame && !closed && set) frame = beat(tick); }; // prettier-ignore
   const begun = new Promise((yes, no) => {
     parcel(`${base}${(off ? off.w > off.h : canvas.clientWidth > canvas.clientHeight) ? 'wide' : 'tall'}.bin`, asked, told => {
-      tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '' });
+      tiles = new Tiles(gl, base, told.index, { most: small ? 150 : 320, many: small ? 8 : 14, stamp: told.stamp ? `?${told.stamp}` : '', lots: told.lots });
       if (sharp) tiles.sharp = [sharp.TEXTURE_MAX_ANISOTROPY_EXT, min(small ? 4 : 8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))];
       tiles.wake = wake;
       tiles.again = () => { due = true; wake(); }; // prettier-ignore

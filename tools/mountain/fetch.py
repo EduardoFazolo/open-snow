@@ -13,7 +13,7 @@ RAW = Path(sys.argv[1]); ask = sys.argv[2].split(",") if len(sys.argv) > 2 else 
 FROM = [sources.ALL[n](RAW, CRS) for n in S["from"]]; soft = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1))
 for s in FROM: s.whole = [WIDE[0] - 1000, WIDE[1] - 1000, WIDE[2] + 1000, WIDE[3] + 1000] if s.crs == CRS else None
 def say(*a): print(f"{time.time() - begun:5.0f} s", *a, flush=True)
-def save(f, a): f.parent.mkdir(parents=True, exist_ok=True); t = f.with_suffix(".part"); a.astype("<f4").tofile(t); t.rename(f)
+def save(f, a): f.parent.mkdir(parents=True, exist_ok=True); t = f.with_suffix(".part"); a.astype("<f4").tofile(t); t.replace(f)
 
 # --- one land out of several surveys -----------------------------------------------------------------------------------------------------------------------
 def spread(d, ok):
@@ -129,7 +129,7 @@ def photos():
     """Photos from the air, 2 m a dot. Only the loose stones ask for them (docs/STONES.md): no step of make.mjs does."""
     for x, y in FILES:
         p = RAW/"ortho"/f"{x}_{y}.jpg"
-        if not p.exists(): q = first("photo", (x, y, x + T, y + T), 2, 0); p.parent.mkdir(parents=True, exist_ok=True); i = Image.fromarray(np.clip(q, 0, 255).astype(np.uint8).transpose(1, 2, 0)).resize((T, T), Image.BICUBIC); i.save(p.with_suffix(".part"), "JPEG", quality=92); p.with_suffix(".part").rename(p)
+        if not p.exists(): q = first("photo", (x, y, x + T, y + T), 2, 0); p.parent.mkdir(parents=True, exist_ok=True); i = Image.fromarray(np.clip(q, 0, 255).astype(np.uint8).transpose(1, 2, 0)).resize((T, T), Image.BICUBIC); i.save(p.with_suffix(".part"), "JPEG", quality=92); p.with_suffix(".part").replace(p)
     say("photos")
 def roofs():
     from PIL import ImageDraw

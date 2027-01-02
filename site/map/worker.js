@@ -1,6 +1,8 @@
 // Fetches tiles and unpacks them beside the page. A tile tells only what its parent did not know (tools/map/bake.py), so the parent is unpacked first; the bytes of both may come at the same time.
 import { CELLS as H, WIDE as W, ROOT } from './gl.js';
+import { opener } from './lots.js';
 import { finer, leans } from './slopes.js';
+const piece = opener();
 const told = new Map(); // key: a promise of the heights as they were told
 const unpack = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 /** What stands on a tile (tools/map/near.py): its trees, four bytes each, one quarter of the tile after the other; and the corners and triangles of its houses. */
@@ -41,10 +43,10 @@ async function open(key, bytes, parent) {
   for (let i = 0; i < n; i++) v[i] = (h[i] - lo) / by + 0.5;
   return { out: { v, lo, by }, lean: leans(h, ROOT / 2 ** l / H), picture: await picture, bare: await bare, near: await near };
 }
-onmessage = ({ data: { key, url, bytes, drop } }) => {
+onmessage = ({ data: { key, url, lot, bytes, drop } }) => {
   if (drop) return void told.delete(drop);
   const up = key === '0/0/0' ? null : key.split('/').map((v, i) => (i ? v >> 1 : v - 1)).join('/'),
-    all = (async () => (bytes ??= await (await fetch(url, { priority: 'high' }).then(r => (r.ok ? r : Promise.reject(new Error(r.status))))).arrayBuffer()))().then(b => open(key, b, up && told.get(up)));
+    all = (async () => (bytes ??= lot ? await piece(url, ...lot) : await (await fetch(url, { priority: 'high' }).then(r => (r.ok ? r : Promise.reject(new Error(r.status))))).arrayBuffer()))().then(b => open(key, b, up && told.get(up)));
   told.set(key, all.then(a => a.out)); // stands here before its children ask
   all.then(
     ({ out, lean, picture, bare, near }) => {

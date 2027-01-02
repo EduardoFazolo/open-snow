@@ -7,6 +7,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { foot } from './foot.mjs';
@@ -79,10 +80,11 @@ const last = flag('until') ? STEPS.findIndex(s => s.name === flag('until')) : ST
 if (last < 0) stop(`There is no step ${flag('until')}: ${STEPS.map(s => s.name).join(', ')}`);
 
 for (const d of [raw, fresh, maps]) mkdirSync(d, { recursive: true });
-const python = process.env.PYTHON ?? join(dirname(raw), 'py/bin/python');
+const windows = process.platform === 'win32',
+  python = process.env.PYTHON ?? join(dirname(raw), windows ? 'py/Scripts/python.exe' : 'py/bin/python');
 if (!existsSync(python)) {
   console.log('python and what the bakes need, once');
-  execFileSync('python3', ['-m', 'venv', join(dirname(raw), 'py')], { stdio: 'inherit' });
+  execFileSync(windows ? 'python' : 'python3', ['-m', 'venv', join(dirname(raw), 'py')], { stdio: 'inherit' });
   execFileSync(python, ['-m', 'pip', 'install', '-q', 'numpy', 'scipy', 'pillow', 'requests', 'pyproj', 'shapely', 'mapbox_earcut', 'scikit-image', 'laspy[lazrs]', 'rasterio', 'imagecodecs'], { stdio: 'inherit' });
 }
 
@@ -155,6 +157,7 @@ function treeline() {
   console.log(`the woods end at ${told.treeline} m`);
   keys();
 }
+if (windows) setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
 let i = 0;
 while (i <= last && good(STEPS[i])) i++;
 const chain = STEPS[i]?.chain;
@@ -170,7 +173,8 @@ for (; i <= last; i++) {
     writeFileSync(diary, JSON.stringify(done, null, 1));
   }
   for (const [file, ...a] of s.run) {
-    const r = spawnSync('nice', ['-n', '10', python, file, ...a], { stdio: 'inherit', env: { ...process.env, MOUNTAIN: id, OMP_NUM_THREADS: '4', OPENBLAS_NUM_THREADS: '4', VECLIB_MAXIMUM_THREADS: '4', PYTHONDONTWRITEBYTECODE: '1' } });
+    // Behind everything else on this computer: Windows has no `nice` of its own, there this program steps back and what it starts does as it does. Files are read as UTF-8 everywhere.
+    const r = spawnSync(...(windows ? [python, [file, ...a]] : ['nice', ['-n', '10', python, file, ...a]]), { stdio: 'inherit', env: { ...process.env, MOUNTAIN: id, PYTHONUTF8: '1', OMP_NUM_THREADS: '4', OPENBLAS_NUM_THREADS: '4', VECLIB_MAXIMUM_THREADS: '4', PYTHONDONTWRITEBYTECODE: '1' } });
     if (r.status !== 0) stop(`${file} did not finish. What is there stays: run the same command again.`);
   }
   s.then?.();

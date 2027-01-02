@@ -1,6 +1,6 @@
 // Which system of the game a file belongs to. tools/check/profile.mjs clocks everything by the file that asked for it and adds it up by these names. The first line that fits counts; tests/systems.test.js sees to it that every file has one.
 export const SYSTEMS = [
-  ['glue', /^src\/(main|onesend|shared|lean|thin|finer|slices|moved|graphics|flight|halves|recoil|rehearse|programs|ahead|warm|pace|settings|kept|load|maps|packed\/.*|bring|mountain|lacking|lay|folded|heights)\.?(js)?$/],
+  ['glue', /^src\/(main|onesend|shared|lean|thin|slim(\.wgsl)?|finer|slices|moved|graphics|flight|halves|recoil|rehearse|programs|ahead|warm|pace|settings|kept|load|maps|packed\/.*|bring|mountain|lacking|lay|folded|heights)\.?(js)?$/],
   ['ground, painted', /^src\/(terrain-view|noise|nearby|sixteen|far-tiles)\.js$/],
   ['ground, asked (height, slope, sun)', /^src\/(ground|surface\/.*|dry\/.*|snow\/(ice|comb))(\.js)?$/],
   ['rock walls', /^src\/walls\.js$/],

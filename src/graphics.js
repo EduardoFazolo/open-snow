@@ -36,9 +36,9 @@ if (worn || asked) {
   LEVELS.least = { sharp: 'least', limit: 0, shadows: 'low', trees: 'least', ground: 'least', clouds: 'low', powder: 'low', people: 'least', maps: 'low' };
   SHARP.least = { ...SHARP.low, most: 0.75e6, steps: [0.53, 0.56], first: 0 };
 }
-/** What only that level asks for (src/vr/light.js). every: the landscape is painted in every so manieth picture, and moved to where his eyes are in those between. wider: so much more of it is painted for that,
+/** What only that level asks for (src/vr/light.js). every: a landscape lasts for so many pictures, and is moved to where his eyes are; far: but no longer than they have gone so many metres. wider: so much more of it is painted for that,
     to the sides and up and down, as the tangent of an angle. */
-export const LEAST = { every: 2, wider: [0.08, 0.05] };
+export const LEAST = { every: 3, far: 0.5, wider: [0.08, 0.05] };
 const KEYS = Object.keys(LEVELS.ultra),
   WORDS = { least: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' },
   NUMBER = { low: 0, medium: 1, ultra: 2 },

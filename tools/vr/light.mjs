@@ -12,8 +12,8 @@ const WAYS = (said ?? "before=game.graphics.try('low');;now=game.graphics.try('l
 const AT = { // x, z, heading, hour, km/h, how far down he looks
   slope: [-3130, 494, 347, 9.5, 60, -0.3], forest: [-5044.1, -1706.6, 300, 13, 40, -0.1], village: [-5901, 78, 180, 12.5, 30, -0.1], stop: [-3130, 494, 347, 9.5, 55, -0.45], dusk: [-5901, 78, 180, 18.6, 30, -0.1],
 };
-// Where heavy and light pictures take turns (src/vr/light.js) the middle one says nothing: the middle of the lower half and of the upper half together.
-const even = l => { const s = [...l].sort((a, b) => a - b); return (s[s.length >> 2] + s[(3 * s.length) >> 2]) / 2; };
+// Where heavy and light pictures take turns (src/vr/light.js) the middle one says nothing: the mean, without those in which something else held the computer up.
+const even = l => { const s = [...l].sort((a, b) => a - b), most = 1.5 * s[Math.floor(s.length * 0.9)], own = s.filter(v => v < most); return own.reduce((a, b) => a + b, 0) / own.length; };
 const mid = l => [...l].sort((a, b) => a - b)[l.length >> 1] ?? NaN, mean = l => l.reduce((a, b) => a + b, 0) / Math.max(l.length, 1), errors = [];
 const spy = () => {
   const GLUE = /^src\/(main|onesend|shared|lean|thin|finer|slices|moved|halves|recoil|glow|ahead|warm|rehearse|looks|vr\/\w+)\.js$/;
@@ -55,7 +55,7 @@ try {
     const got = WAYS.map(() => ({ chip: [], page: [] })), share = [];
     for (let r = 0; r < +(env.ROUNDS ?? 3); r++) {
       const turn = WAYS.map((_, i) => i); if (r % 2) turn.reverse(); const now = [];
-      for (const i of turn) { const a = await p.evaluate(async js => { const chip = [], page = []; await T.part(js, chip, null, 20); await T.part(js, null, page, 24, 4); return { chip: clock.added(clock.sound(chip)), page }; }, WAYS[i][1]); got[i].chip.push(...a.chip); got[i].page.push(...a.page); now[i] = [even(a.chip.map(c => c.own)), even(a.page)]; }
+      for (const i of turn) { const a = await p.evaluate(async js => { const chip = [], page = []; await T.part(js, chip, null, 24); await T.part(js, null, page, 24, 4); return { chip: clock.added(clock.sound(chip)), page }; }, WAYS[i][1]); got[i].chip.push(...a.chip); got[i].page.push(...a.page); now[i] = [even(a.chip.map(c => c.own)), even(a.page)]; }
       share.push(now);
       if (errors.length) throw Error(errors.slice(0, 3).join('\n'));
     }

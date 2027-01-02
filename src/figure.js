@@ -13,7 +13,7 @@ import { aboard } from './motion/aboard.js';
 import { stance } from './motion/stance.js';
 import { Dress } from './motion/dress.js';
 import { trunk, closeSeams, place as onNet } from './motion/cloth.js';
-import { hang, folded, worked, settle, through, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
+import { hang, folded, pleated, worked, settle, through, tucked, crust, damp, fabricAt, dress } from './motion/shell.js';
 import { lie } from './motion/caked.js';
 import { onGlove, ready as creased } from './motion/sewn.js';
 import { Fall } from './motion/fall.js';
@@ -473,7 +473,7 @@ async function build(figure) {
     });
     return reflection.mul(crust.oneMinus());
   })();
-  // For the smallest chip (src/vr/light.js): the same dyes, folds as they are baked and the snow on him, in the light of the sun and the sky. No weave, no fine creases, nothing that shines: that was three quarters of what he cost.
+  // For the smallest chip (src/vr/light.js): the same dyes, folds as they are baked and the snow on him, in the light of the sun and the sky. Broad folds, but no weave, no fine creases, nothing that shines: that was three quarters of what he cost.
   figure.simply = () => {
     const terrain = globalThis.game.terrain, m = new SimpleMaterial();
     m.positionNode = mat.positionNode;
@@ -486,8 +486,8 @@ async function build(figure) {
       If(deck, () => dye.assign(figure.printed.grad(dx, dy).rgb));
       settle();
       dye.mulAssign(mix(1, 0.6, damp.mul(deck.select(float(0), float(1)))));
-      const n = cameraWorldMatrix.transformDirection(normalMapped(texture(normalMap))).toVar();
-      return mix(dye, vec3(0.86, 0.89, 0.93), crust).mul(attribute('color', 'float')).mul(
+      const folds = pleated(normalMapped(texture(normalMap)).toVar(), look), n = cameraWorldMatrix.transformDirection(folds.normal).toVar();
+      return mix(dye.mul(folds.low), vec3(0.86, 0.89, 0.93), crust).mul(attribute('color', 'float')).mul(
         terrain.skyLight(n).add(fromSnow.mul(n.y.mul(-0.5).add(0.5))).add(figure.sunOn.mul(n.dot(terrain.sunDir).max(0))));
     })();
     return m;

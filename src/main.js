@@ -927,15 +927,14 @@ window.game = {
   resort,
   stones,
   timer: new THREE.GPUTimer(renderer),
-  /** his: only he himself goes on. The world round him waits for a picture in which it is painted anew after this (src/vr/light.js), and then makes one longer step. */
-  sim(dt, his = false) {
-    // Its light does go on with him: `newSnow.step` makes the camera's own of it, and comes only with a new landscape.
-    const wait = dt, all = his ? 0 : owed + dt, relit = his || !owed, dim = unlit + dt;
-    owed = his ? owed + dt : 0;
-    unlit = relit ? 0 : dim;
+  /** In a headset by itself the landscape lasts for some pictures (src/vr/light.js), and not all goes on in each of them: what waits makes one longer step later. world: whatever moves round him; lit: its light. */
+  sim(dt, { world = true, lit = true } = {}) {
+    const wait = dt, all = world ? owed + dt : 0, dim = unlit + dt;
+    owed = world ? 0 : owed + dt;
+    unlit = lit ? 0 : dim;
     play.input.poll();
     ui.fingers(dt);
-    if (!his) clouds.pass(all);
+    if (world) clouds.pass(all);
     dt = replay.update(dt);
     if (dt === null) return ui.sight.on ? aloft(wait) : undefined;
     const real = dt;
@@ -959,10 +958,10 @@ window.game = {
     else play.hands.rode = null;
     play.hands.pass(dt, play.figure.obstacles, play.at);
     newSnow.pass(dt);
-    if (!his) snow(all);
+    if (world) snow(all);
     shutter.value = Math.min(SHUTTER / Math.max(dt, 1 / 240), 1.2); // only what flies draws a line, and a short one
     resort.seat = play.ride ? { at: play.at, room: play.ride.room, s: play.ride.s, first: play.first, eye: replay.player && play.first ? cam.position : null } : null;
-    if (!his) resort.update(all, cam.position, cam);
+    if (world) resort.update(all, cam.position, cam);
     {
       const r = play.rider,
         x = Math.min(Math.max((r.strain - 0.55) / 0.4, 0), 1) * (play.walking || play.ride ? 0 : 1),
@@ -973,7 +972,7 @@ window.game = {
     day.held = play.input.axis('earlier', 'later');
     if (!replay.player) day.update(dt);
     replay.record(dt);
-    if (relit) {
+    if (lit) {
       settle(dim);
       shadeRider(dim);
       relight(false);

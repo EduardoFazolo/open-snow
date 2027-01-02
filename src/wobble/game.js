@@ -381,7 +381,7 @@ export class WobbleSnow {
     put.ground.ice = under ? under.ice : today?.ice ?? 0; put.ground.wet = under ? under.shares[K.slush] : 0;
     was.copy(at); put.high = play.first ? this.own : 1; // (as he begins to fall the point that stands for him jumps from the board to the middle of his body: taken for speed, that threw a fountain of snow over his head)
     vel.addScaledVector(G, -Math.min(0, vel.dot(G))); // the snow stops his fall: what flies up knows only his way along the slope, or it was thrown into the ground
-    const flies = Math.max(dt - this.flown, 0); this.flown = 0; this.time += flies;
+    const flies = Math.max(dt - this.flown, 0); powder.ahead = this.flown; this.flown = 0; this.time += flies;
     if (dt > 0 && Number.isFinite(vel.x + vel.y + vel.z)) {
       const v = a => new THREE.Vector3(...a);
       if (now && before && r.grounded && before.at.distanceTo(now.at) < 4 && before.feet.length === now.feet.length) for (const f of now.feet) { const f0 = before.feet[f.i]; if (f.row !== f0.row || !f.down) continue; const rise = this.rise; this.rise = f.raised ?? rise; put.board({ at: f0.at, T: v(f0.T), S: v(f0.S) }, { at: f.at, T: v(f.T), S: v(f.S), N: v(f.S).cross(v(f.T)) }, vel, G, dt, soft, f === this.leads && this.bank?.rest === 0.8 ? this.bank.high : 0, this.#throws(f, now.feet, vel)); this.rise = rise; }

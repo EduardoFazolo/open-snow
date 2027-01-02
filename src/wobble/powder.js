@@ -69,6 +69,7 @@ export class Powder {
     this.box = [0, 0, 0];
   }
   clock = 1;
+  ahead = 0; // seconds that it has already gone on since he last threw anything (`glide` in game.js)
   gust = 0.5;
   up = 0; // how many fly
   some = 0; // how many are drawn
@@ -82,7 +83,7 @@ export class Powder {
   slows = new Float64Array(400); // what is left of a speed after this picture, by how heavy a handful is
   under = (x, z) => (this.height ? this.height(x + this.home.x, z + this.home.y) - ZERO : -1e9); // the snow, in the numbers of `s`
   #next(k, x, y, z, vx, vy, vz, w, late) {
-    const i = k.next * 4, { s, v } = k; s[i] = x - this.home.x; s[i + 1] = y - ZERO; s[i + 2] = z - this.home.y; s[i + 3] = this.clock + late; v[i] = vx; v[i + 1] = vy; v[i + 2] = vz; v[i + 3] = w; k.next = (k.next + 1) % k.most; k.fresh++; k.last = this.clock; return i;
+    const i = k.next * 4, { s, v } = k; s[i] = x - this.home.x; s[i + 1] = y - ZERO; s[i + 2] = z - this.home.y; s[i + 3] = this.clock - this.ahead + late; v[i] = vx; v[i + 1] = vy; v[i + 2] = vz; v[i + 3] = w; k.next = (k.next + 1) % k.most; k.fresh++; k.last = this.clock; return i;
   }
   /** A handful of snow. wide: half its width (metres), opens: how fast it opens (m/s), crumb: radius of its crumbs (0: only dust), thick: how dense its fine part begins, heavy: after how many seconds the air has slowed it, late: how long after the last picture it flew off. thick below 0: it slides, so many metres down the hill. */
   handful(x, y, z, vx, vy, vz, wide, opens, crumb, thick, heavy, late = 0) {

@@ -122,8 +122,13 @@ export class Eyes {
   }
   /** What was painted before is no longer worth looking at. */
   forget() { if (this.light) this.light.age = Infinity; }
-  /** The next picture paints a landscape that lasts for more than one: then the world round him moves in the picture after it, so that no picture has to do both. */
-  get paints() { return !!this.once?.holds && !this.game.play.ride && this.once.due(); }
+  /** What goes on in the next picture (`sim` in src/main.js). One that paints a landscape for several has enough to do: the world moves in the one after it. Its light goes with the landscape, for there `newSnow.step` makes the camera's own of it. */
+  get steps() {
+    const { once } = this;
+    if (!once?.holds || this.game.play.ride) return undefined;
+    const lit = once.due();
+    return { lit, world: !lit && once.age === 0 };
+  }
   resize(width, height) {
     const { renderer, size, aa, graphics } = this.game, { whole, newSnow } = this.hooks;
     if (renderer.domElement.width === width && renderer.domElement.height === height && this.width === width && this.height === height) return;

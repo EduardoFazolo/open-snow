@@ -207,7 +207,7 @@ function enter(game, hooks, session, space, screen, told) {
         if (reset) { reset = false; riding.recentre(); }
         for (const part of vr.parts) part.step(dt, game);
         if (ending || !vr.on) return;
-        game.sim(dt, eyes.paints);
+        game.sim(dt, eyes.steps);
         if (ending || !vr.on) return;
         riding.look?.();
         placed = true;

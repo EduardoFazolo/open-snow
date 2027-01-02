@@ -1,9 +1,9 @@
-// The landscape for a headset by itself, as cheap as it can be. It is painted in every second picture only (`LEAST` in src/graphics.js). In between both eyes look at the last one from where they are now: every dot looks along
+// The landscape for a headset by itself, as cheap as it can be. It is painted once for two or three pictures (`LEAST` in src/graphics.js). In between both eyes look at the last one from where they are now: every dot looks along
 // its line for the place in that picture at which the distance painted there is the one it would have here, as the right eye does in src/vr/once.js, only that the head has also turned and gone on. So the head, his body and the
 // snow that flies move in every picture; the mountain is the same one, seen from the new place. Whatever moves in the landscape (people, lifts, cars) takes its step when it is painted.
 // What an eye sees is put together in one drawing: the landscape and he himself, each already as the camera shows it (curve, colours, darker corners). The last step only enlarges that onto the glass and lays the flying snow over it.
 import { AlwaysDepth, BlendMode, DepthTexture, ExternalTexture, FloatType, LinearSRGBColorSpace, MaterialBlending, Matrix4, Mesh, NodeMaterial, NoToneMapping, PlaneGeometry, RenderPipeline, RenderTarget, UnsignedByteType, Vector3 } from 'three/webgpu';
-import { Fn, If, exp2, float, ivec2, log2, max, mix, mrt, output, positionGeometry, screenCoordinate, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { Fn, If, exp2, float, ivec2, length, log2, max, mix, mrt, output, positionGeometry, screenCoordinate, screenUV, smoothstep, texture, uniform, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { LEAST } from '../graphics.js';
 import { free, hold } from '../warm.js';
 import { compute } from '../wobble/glints.js';
@@ -59,11 +59,15 @@ const sharper = map => Fn(([p]) => {
   return own(b.x, a.y).mul(k[0]).add(own(a.x, b.y).mul(k[1])).add(own(b.x, b.y).mul(k[2])).add(own(c.x, b.y).mul(k[3])).add(own(b.x, c.y).mul(k[4])).div(k.reduce((x, y) => x.add(y))).clamp(0, 1);
 });
 
-const gone = new Vector3();
+const REACH = 2.4; // metres from his feet
+const gone = new Vector3(), moved = new Matrix4();
 
 export class Light extends Once {
   holds = true; // the landscape outlasts one picture
-  sinks = uniform(0); // the snow under him is pressed down only when a landscape is painted, and he has gone on since: so near him it counts as lying a hand deeper, or it swallowed his board in every second picture
+  soon = false; // the next picture needs a new one
+  sinks = uniform(0); // the snow under him is pressed down only when a landscape is painted, and he has gone on since: so near him it counts as lying a hand deeper, and more the further he has gone, or it swallowed his board in every second picture
+  // The same with the trough he presses and the heap before his board: each lies half a metre back by the next landscape, and came and went beside the board. So for so long the snow within a step of him goes along with him.
+  along = { from: uniform(new Matrix4()), to: uniform(new Matrix4()), by: uniform(new Vector3()), feet: new Vector3() };
   age = Infinity; // pictures since it was painted
   // His shadow goes with his feet, and that of the snow he throws goes with the snow: so they are not painted into the landscape but laid over it. from, over: from this lens into the two pictures of them (and y of the second: metres behind his feet, as the sun sees it; high: and behind his head); keeps: how much light shaded snow has left.
   shade = { from: uniform(new Matrix4()), over: uniform(new Matrix4()), high: uniform(0), clouds: uniform(0), keeps: uniform(new Vector3(1, 1, 1)), reach: uniform(200) };
@@ -79,7 +83,7 @@ export class Light extends Once {
     lies.glare = true; // what is bright spills over once, in the landscape
     flies.glare = false;
     this.sheet.material.dispose();
-    const { shade } = this, cloud = texture(new ExternalTexture(newSnow.powder.T.cast)), shadow = Fn(([d]) => {
+    const { shade, along } = this, near = game.cam.near / 6, cloud = texture(new ExternalTexture(newSnow.powder.T.cast)), shadow = Fn(([d]) => {
       const own = vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), d, 1).toVar(), c = shade.from.mul(own).toVar(), s = c.xy.div(c.w).toVar(), u = shade.over.mul(own).toVar(), on = u.xyz.div(u.w).toVar(), side = max(s.x.sub(0.5).abs(), s.y.sub(0.5).abs()).toVar(), dark = float(0).toVar();
       If(side.lessThan(0.5).and(on.y.greaterThan(-0.4)), () => { // behind him, as the sun sees it
         const far = on.y.add(shade.high).max(0.4).toVar(), level = log2(far.mul(0.0093 / 5).min(0.05).mul(1024 * 0.34).max(1.5)).toVar(), step1 = exp2(level).mul(0.35 / 1024).toVar(), at = vec2(s.x, s.y.oneMinus()).toVar(), look = (x, y) => shape.sample(at.add(vec2(x, y).mul(step1))).level(level).r;
@@ -93,18 +97,26 @@ export class Light extends Once {
     });
     const m = new NodeMaterial(), enlarge = hooks.enlarge(this.known), found = find({ at: screenCoordinate.xy, size, to, jitter, same, depth: this.deep, tiles: this.tiles }).toVar();
     Object.assign(m, { name: 'landscape for an eye', depthFunc: AlwaysDepth, vertexNode: vec4(positionGeometry.xy, 1, 1), depthNode: found.z.div(found.z.mul(this.sinks).add(1)), fragmentNode: Fn(() => {
-      const on = lies.picture.sample(found.xy).toVar(), own = vec3(0).toVar();
-      If(same.greaterThan(0.5), () => own.assign(this.known.load(ivec2(found.xy.mul(vec2(this.known.size())))).rgb)).Else(() => own.assign(enlarge(found.xy)));
+      const spot = found.xy.toVar();
+      If(same.lessThan(0.5).and(found.z.greaterThan(near)), () => {
+        const p = along.from.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), found.z, 1)).toVar(), at = p.xyz.div(p.w).toVar(), far = length(at);
+        If(far.lessThan(REACH), () => {
+          const c = along.to.mul(vec4(at.sub(along.by.mul(smoothstep(REACH, 1, far))), 1)).toVar();
+          spot.assign(c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5));
+        });
+      });
+      const on = lies.picture.sample(spot).toVar(), own = vec3(0).toVar();
+      If(same.greaterThan(0.5), () => own.assign(this.known.load(ivec2(spot.mul(vec2(this.known.size())))).rgb)).Else(() => own.assign(enlarge(spot)));
       If(found.z.greaterThan(0), () => own.mulAssign(mix(vec3(1), shade.keeps, shadow(found.z))));
-      return hooks.tone(own.mul(on.a.oneMinus()).add(on.rgb).add(newSnow.glare.over(found.xy)));
+      return hooks.tone(own.mul(on.a.oneMinus()).add(on.rgb).add(newSnow.glare.over(spot)));
     })() });
     this.sheet.material = m;
-    // He is drawn as the camera shows him at once: no step after this one works on light. What spills over from the bright sky lies on him too, and on what flies: without it he was black against the snow. That light knows nothing of him, so two thirds of what would spill there are his own colour.
+    // He is drawn as the camera shows him at once: no step after this one works on light. What spills over from the bright sky lies on him too, and on what flies: without it he was black against the snow. That light knows nothing of him, so most of what would spill there is his own colour.
     const spills = Fn(() => {
       const c = to.mul(vec4(screenUV.x.mul(2).sub(1), float(1).sub(screenUV.y.mul(2)), 0, 1)).toVar();
       return newSnow.glare.over(c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5));
     });
-    this.shown = mrt({ eye: vec4(hooks.tone(output.rgb.mul(1.12).add(spills().mul(0.3))).rgb, output.a) }).setBlendMode('eye', new BlendMode(MaterialBlending));
+    this.shown = mrt({ eye: vec4(hooks.tone(output.rgb.mul(1.16).add(spills().mul(0.17))).rgb, output.a) }).setBlendMode('eye', new BlendMode(MaterialBlending));
     this.last.dispose();
     const eye = texture(this.seen.texture), larger = sharper(eye);
     this.last = Object.assign(new RenderPipeline(renderer, Fn(() => {
@@ -115,9 +127,14 @@ export class Light extends Once {
   }
   /** Is it time for a new landscape? looking: the eyes as they are now; when one has gone or turned too far since, it is. */
   due(looking) {
-    if (this.age + 1 >= LEAST.every) return true;
-    const [now] = looking ?? [];
-    return !!now && (gone.subVectors(now.position, this.eye.position).lengthSq() > 9 || Math.abs(now.quaternion.dot(this.eye.quaternion)) < 0.985);
+    if (this.soon || this.age + 1 >= LEAST.every) return true;
+    if (!looking) return false;
+    const [now] = looking, far = gone.subVectors(now.position, this.eye.position).length(), turned = 2 * Math.acos(Math.min(1, Math.abs(now.quaternion.dot(this.eye.quaternion))));
+    if (far > LEAST.far * 3 || turned > 0.35) return true; // set down somewhere else
+    // A picture further on it would be too far. But never without one between: the world has to move, and two landscapes in a row are what there is no time for.
+    const more = 1 + 1 / (this.age + 1);
+    this.soon = far * more > LEAST.far || turned * more > LEAST.wider[0];
+    return false;
   }
   /** More than both eyes see now: in the next picture he looks a little further round. Most of it lies where his head is turning to. */
   room([l, r, down, up], dx, dy, left) {
@@ -133,6 +150,7 @@ export class Light extends Once {
     cloud.w = 0;
     try { super.landscape(paint); } finally { value.elements[12] = x; value.elements[13] = y; cloud.w = w; }
     this.age = -1;
+    this.soon = false;
   }
   nearest() {
     const was = this.map;
@@ -161,6 +179,14 @@ export class Light extends Once {
     seen.setSize(size.x, size.y);
     at.size.value.copy(size);
     at.same.value = +(first && !this.age);
+    {
+      const { from, to, by, feet } = this.along, { at } = game.play;
+      if (first && !this.age) feet.copy(at);
+      by.value.subVectors(at, feet);
+      if (by.value.length() > 1.5 || game.play.walking) by.value.set(0, 0, 0);
+      from.value.makeTranslation(-at.x, -at.y, -at.z).multiply(eye.matrixWorld).multiply(eye.projectionMatrixInverse);
+      to.value.multiplyMatrices(this.eye.projectionMatrix, this.eye.matrixWorldInverse).multiply(moved.makeTranslation(at.x, at.y, at.z));
+    }
     at.to.value.multiplyMatrices(this.eye.matrixWorldInverse, eye.matrixWorld).premultiply(this.eye.projectionMatrix).multiply(eye.projectionMatrixInverse);
     {
       const { look: l, skyHere } = newSnow, { from, keeps, reach } = this.shade, { terrain } = game, sky = skyHere ?? [1, 1, 1], lit = (hooks.light[0].intensity / 3.1) * hooks.shade.falls() * l.scale.value, { x, y, z } = l.sunColor.value;
@@ -173,7 +199,7 @@ export class Light extends Once {
       reach.value = terrain.riderReach.value;
       keeps.value.set(...[x, y, z].map((sun, i) => { const shade = sky[i] * l.filled.value; return shade / Math.max(shade + sun * lit, 1e-9); }));
     }
-    this.sinks.value = game.play.walking ? 0 : 0.16 / eye.near;
+    if (first) this.sinks.value = game.play.walking ? 0 : (0.16 + (this.age ? Math.min(0.6 * gone.subVectors(eye.position, this.eye.position).length(), 0.4) : 0)) / eye.near;
     near.add(...hooks.light, ...hooks.near);
     const later = dry ? [...hooks.near.slice(1), ...(game.play.hands.things?.meshes ?? [])].map(o => [o, o.visible]) : [];
     for (const [o] of later) hold(o);

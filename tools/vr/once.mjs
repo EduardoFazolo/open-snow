@@ -2,6 +2,7 @@
 // The same moment drawn both ways, as the browser inside a headset draws it: the right eye really painted (?twice=1) and the right eye out of the left one's landscape (src/vr/once.js).
 // Says how many dots are off by more than is seen (a dot and its neighbours together by more than 12 of 255), for the left eye too: that is what two ways of smoothing differ by anyway.
 // LEAST=1: instead of that, Low as it is for everybody above the level of a headset by itself (src/vr/light.js).
+// FPS=36: so many pictures a second; what is moved from picture to picture is the worse the fewer there are.
 // `restless`: how many dots of the right eye change by as much from one picture to the next, and change back. Pictures in shots/vr/: once-<place>.jpg has the right eye really painted, shifted, and red where they differ;
 // once-<place>-ten.jpg ten pictures in a row, painted above shifted. AT=x,y: where that piece lies (shares of the eye). LEVEL=ultra COMPUTER=1: as a computer with a headset on its cable.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -41,7 +42,7 @@ try {
       await new Promise(r => setTimeout(r, 200));
     }
     await p.evaluate(kinds);
-    await p.evaluate(async scale => {
+    await p.evaluate(async (scale, fps) => {
       const g = game, { play: P, renderer, cam, THREE, terrain } = g, r = P.rider, step = r.step.bind(r), W = Math.round(1440 * scale), H = Math.round(1584 * scale);
       P.manual = true;
       if (!P.first) P.toggleView();
@@ -52,7 +53,7 @@ try {
       const eyes = (window.eyes = new Eyes(g, g.stereo, display(renderer, session, !!globalThis.XRGPUBinding, scale)));
       window.finish = async () => { eyes.dispose(); await session.end(); };
       const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), both = canvas(2 * W, H), k = both.getContext('2d', { willReadFrequently: true });
-      const jpg = (c, q = 0.95) => c.toDataURL('image/jpeg', q).split(',')[1], dt = 1 / 72;
+      const jpg = (c, q = 0.95) => c.toDataURL('image/jpeg', q).split(',')[1], dt = 1 / (fps || 72);
       // the middle of 3 by 3 dots: what one sees of a single dot is next to nothing
       const soft = ({ data: d, width: w, height: h }) => {
         const o = new Float32Array(w * h * 3);
@@ -95,7 +96,7 @@ try {
           if (place === 'stop' && i === 30) Object.assign(r.input, { tuck: 0, brake: 1, steer: 0.6 });
           renderer.updateFrame(dt);
           if (place === 'powder' && i === 12) Object.assign(r.input, { tuck: 0, steer: 0.9 });
-          g.sim(dt, eyes.paints);
+          g.sim(dt, eyes.steps);
           KINDS.on(dt);
           session.head.orientation.setFromEuler(new THREE.Euler(pitch, place === 'turn' ? 1.5 * (i - many) * dt : 0, 0, 'YXZ')); // 86 degrees a second
           seat.at.copy(cam.position).sub(session.head.position);
@@ -135,7 +136,7 @@ try {
         }
         return { ...answer, off, sheet: jpg(sheet), pair: jpg(both) };
       };
-    }, env.COMPUTER ? 1 : 0.8);
+    }, env.COMPUTER ? 1 : 0.8, +env.FPS);
     for (const place of list) {
       const old = was.get(place), shot = await p.evaluate((...a) => window.take(...a), place, places[place], at, old?.pair);
       if (bad.length) throw Error(bad.slice(0, 3).join('\n'));

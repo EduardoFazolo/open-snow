@@ -134,6 +134,12 @@ export const folded = (normal, look) =>
     const vx = positionView.dFdx(), vy = positionView.dFdy(), r1 = vy.cross(n), r2 = n.cross(vx), det = vx.dot(r1).mul(faceDirection);
     return det.abs().mul(n).sub(sign(det).mul(r1.mul(hx).add(r2.mul(hy)))).normalize();
   })();
+/** Only the broad folds, for a small chip: three looks at one picture. Gives back the normal, and the light that is left down in them. */
+export const pleated = (normal, look) => {
+  const dx = spot.dFdx().toVar(), dy = spot.dFdy().toVar(), kind = int(float(1).sub(look.x.div(0.0016)).clamp(0, 1).mul(sewn.ROUND).add(0.5)).toVar(), h = at => texture(folds, at).depth(kind).grad(dx, dy).dot(deep), full = h(spot).toVar(), bare = crust.oneMinus();
+  const hx = h(spot.add(dx)).sub(full).mul(bare), hy = h(spot.add(dy)).sub(full).mul(bare), vx = positionView.dFdx(), vy = positionView.dFdy(), r1 = vy.cross(normal), r2 = normal.cross(vx), det = vx.dot(r1).mul(faceDirection).toVar();
+  return { normal: det.abs().mul(normal).sub(sign(det).mul(r1.mul(hx).add(r2.mul(hy)))).normalize(), low: full.sub(deep.dot(vec4(MEAN))).mul(62).clamp(-0.55, 0.14).add(1) };
+};
 /** The dye where it is sewn and folded: less light down in the folds, dark lines, a dark zip. Called in the colour, before the light. */
 export const worked = (dye, look) => {
   const dx = spot.dFdx().toVar(), dy = spot.dFdy().toVar(), r = relief(spot, look, dx, dy, pixel(dx, dy).toVar());

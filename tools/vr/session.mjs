@@ -35,7 +35,7 @@ try {
     }, none);
     await p.goto('http://localhost:' + port + '/?level=ultra&flight=0&day=clear' + (live ? '' : '&test') + (none ? '' : '&vr=pretend') + (path === 'gl' ? '&gl' : ''));
     await p.waitForFunction('window.game?.ready', { timeout: 90000 });
-    const adapters = await p.evaluate(() => window.adapters);
+    const adapters = (await p.evaluate(() => window.adapters)).slice(1); // the first only asks what the chip can (src/sixteen.js)
     assert.ok(adapters.length >= 2 && adapters.every(v => v === !(none || path === 'gl')), String(adapters));
     if (!none) assert.ok(requests.length >= 2, 'missing headset or simulated device');
     if (none) {
